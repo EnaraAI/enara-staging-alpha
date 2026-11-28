@@ -440,6 +440,18 @@ router.post('/kt-backfill', async (req, res, next) => {
     res.json(await ktBackfill({ dryRun: b.dryRun !== false, institutionId: id(b.institutionId), after: id(b.after), limit: typeof b.limit === 'number' ? b.limit : undefined, report: b.report === true }));
   } catch (e) { next(e); }
 });
+// Knowledge tracing E2E (scenario 46): the evidence job for one fake learner, as the cron runs it (pending events -> evidence ->
+// mastery-v1 and, with KT_ENGINE shadow / on, the kt ledger and state). Returns counts only.
+router.post('/kt-process', async (req, res, next) => {
+  try {
+    const studentId = (req.body ?? {}).studentId;
+    if (typeof studentId !== 'string' || !/^[A-Za-z0-9_.:@-]{1,128}$/.test(studentId)) { res.status(400).json({ error: 'studentId required' }); return; }
+    const { processPendingEvidence } = await import('../services/evidenceProcessor');
+    const { KtLedgerRow, KtMasteryState } = await import('../models/KtLedger');
+    const evidence = await processPendingEvidence({ studentId, limit: 500 });
+    res.json({ evidence, ktLedgerRows: await KtLedgerRow.countDocuments({ learner_id: studentId }), ktStates: await KtMasteryState.countDocuments({ learner_id: studentId }) });
+  } catch (e) { next(e); }
+});
 // Tutor provider checks (llmCheck.ts): the endpoint's models and timings, and one request through the adapter for the quality check.
 router.get('/llm-check', async (_req, res, next) => {
   try { res.json(await llmCheck()); } catch (e) { next(e); }
