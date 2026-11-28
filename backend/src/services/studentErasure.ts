@@ -51,6 +51,7 @@ import { SuppressionKeyError, suppressIdentities } from '../integrations/lms/cor
 import { AppError } from '../middleware/errorHandler';
 import { logger, serializeError } from '../utils/logging';
 import { anonymiseGradeLedger } from './gradeLedger';
+import { anonymiseKtLedger } from './kt/ktErasure';
 import { anonymiseAttempt, anonymiseProposal, keepsFinalResult, newAnonymousAttemptId, newAnonymousProposalId, newAnonymousStudentId } from './anonymisedResults';
 import { type Actor, studentUserFilter } from './archive';
 import { groupsOfStudent, refreshGroupCounts } from './groupCounts';
@@ -175,6 +176,10 @@ async function anonymiseResults(sid: string, removed: Record<string, number>, an
   const ledger = await anonymiseGradeLedger(sid, allIds, newAttemptId, anonymousId);
   Object.assign(anonymised, ledger.anonymised);
   Object.assign(removed, ledger.removed);
+  // Knowledge tracing: kt_ledger rows anonymised (quotes dropped), kt_mastery_state deleted.
+  const kt = await anonymiseKtLedger(sid);
+  Object.assign(anonymised, kt.anonymised);
+  Object.assign(removed, kt.removed);
   // What is left under the old IDs is deleted.
   removed.grading_proposals = allIds.length ? (await GradingProposal.deleteMany({ attemptId: { $in: allIds } })).deletedCount : 0;
   removed.assessment_attempts = (await AssessmentAttempt.deleteMany({ studentId: sid })).deletedCount;

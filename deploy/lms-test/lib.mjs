@@ -90,11 +90,17 @@ const TUTOR_LLM_VALUES = {
   TUTOR_LLM_GRADE_REASONING: /^(none|low|high)$/,
   TUTOR_LLM_WARM_MIN: /^([1-9]|[12]\d|30)$/,
 };
+// Knowledge tracing switch (docs/specs/knowledge-tracing-phase1-plan.md §2): exact values only. KT_ENGINE is off | shadow | on;
+// KT_ENGINE_ON_SCHOOLS lists the school ids that are 'on' while the others follow KT_ENGINE.
+const KT_VALUES = {
+  KT_ENGINE: /^(off|shadow|on)$/,
+  KT_ENGINE_ON_SCHOOLS: /^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,19}$/,
+};
 const FORBIDDEN_IN_NAME = /(KEY|KEK|SECRET|TOKEN|PASSWORD|URI|URL|DSN|CREDENTIAL|PRIVATE)/;
 const FLAG_VALUE = /^[A-Za-z0-9_,.:-]{0,200}$/;
 // ENARA_ENGINE_V2 is a comma list of switch names only (no other characters); it may be longer than other flags.
 const ENGINE_FLAG_VALUE = /^[A-Za-z0-9]+(,[A-Za-z0-9]+){0,79}$/; // up to 80 names; the whole value is also capped at 1000 characters
-const flagValueOk = (key, value) => (key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : FLAG_VALUE.test(value));
+const flagValueOk = (key, value) => (key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : FLAG_VALUE.test(value));
 
 /**
  * Reads deploy/lms-test.flags.json: every feature's flags, merged. Refuses a
@@ -110,7 +116,7 @@ export function manifestFlags(manifest) {
   for (const feature of manifest.features ?? []) {
     if (!feature?.name || typeof feature.flags !== 'object') throw new Error('each feature needs a name and flags');
     for (const [key, value] of Object.entries(feature.flags)) {
-      if (!(FLAG_NAME.test(key) || EXTRA_FLAG_NAMES.includes(key)) || (FORBIDDEN_IN_NAME.test(key) && !(key in TUTOR_LLM_VALUES))) throw new GuardError(`${key} is not a feature switch the pipeline may set`);
+      if (!(FLAG_NAME.test(key) || EXTRA_FLAG_NAMES.includes(key) || key in KT_VALUES) || (FORBIDDEN_IN_NAME.test(key) && !(key in TUTOR_LLM_VALUES))) throw new GuardError(`${key} is not a feature switch the pipeline may set`);
       if (typeof value !== 'string' || !flagValueOk(key, value)) throw new GuardError(`${key}: the value must be a short plain string`);
       if (key in out && out[key] !== value) throw new Error(`${key}: "${from[key]}" wants ${out[key]}, "${feature.name}" wants ${value}`);
       out[key] = value;
