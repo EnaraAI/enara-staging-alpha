@@ -637,6 +637,14 @@ export const MIGRATIONS: Migration[] = [
       await NextStepsNote.createIndexes();
     },
   },
+  {
+    id: '2026-12-11-kt-phase1-schema',
+    description: 'Knowledge tracing Phase 1 (docs/specs/knowledge-tracing-phase1-plan.md §1): indexes of kt_ledger (append-only), kt_mastery_state, kt_subjects and item_formats (new collections); item formats and subjects seeded when missing; learning_objectives.prerequisites (strength 1) filled from prerequisiteObjectiveIds where missing. Additive; nothing existing is changed or removed.',
+    up: async () => {
+      const { ktPhase1Schema } = await import('./ktPhase1');
+      await ktPhase1Schema({ dryRun: false });
+    },
+  },
 ];
 
 type TtlCollection = { collectionName: string; indexes(): Promise<{ key: Record<string, unknown>; expireAfterSeconds?: number }[]>; createIndex(key: Record<string, 1>, opts: { expireAfterSeconds: number }): Promise<unknown> };
