@@ -1,4 +1,5 @@
 import { Schema, model, Document } from 'mongoose';
+import { KT_PARAM_VERSION, paramProblems } from '../services/kt/params';
 
 // A learning objective in a curriculum: the unit the knowledge model tracks.
 // Prerequisites point at other objectives in the same curriculum (no cycles).
@@ -53,6 +54,13 @@ export interface ILearningObjective extends Document {
   approvedAt?: Date;
   createdBy?: string;
   history: IObjectiveRevision[];
+  // Knowledge tracing (docs/specs/knowledge-tracing-phase1-plan.md §1a): the objective is the skill. All optional; without `kt`
+  // the engine uses the spec defaults. Bounds are checked on save (services/kt/params.ts). An objective with `kt` needs a subjectId.
+  kt?: { L0?: number; T?: number; G?: number; S?: number; H?: number; paramVersion?: string; youngest?: boolean };
+  skillType?: 'recognition' | 'production';
+  curriculumCodes?: { framework: string; code: string }[];
+  /** Weighted prerequisites. Kept in sync with prerequisiteObjectiveIds on save, so existing callers keep working. */
+  prerequisites?: { objectiveId: string; strength: number }[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -97,9 +105,40 @@ const objectiveSchema = new Schema<ILearningObjective>(
       type: [{ version: Number, changedBy: String, changedAt: Date, fields: [String], note: String, _id: false }],
       default: [],
     },
+    kt: {
+      type: new Schema({ L0: Number, T: Number, G: Number, S: Number, H: Number, paramVersion: { type: String, default: KT_PARAM_VERSION }, youngest: Boolean }, { _id: false }),
+      default: undefined,
+    },
+    skillType: { type: String, enum: ['recognition', 'production'], default: 'recognition' },
+    curriculumCodes: {
+      type: [{ framework: { type: String, required: true, match: /^[A-Za-z0-9_-]{1,20}$/ }, code: { type: String, required: true, maxlength: 80 }, _id: false }],
+      default: undefined,
+    },
+    prerequisites: {
+      type: [{ objectiveId: { type: String, required: true }, strength: { type: Number, min: 0, max: 1, default: 1 }, _id: false }],
+      default: undefined,
+    },
   },
   { collection: 'learning_objectives', timestamps: true, versionKey: false },
 );
+
+// Knowledge tracing: bounds, the subject a tracked skill needs, and prerequisites kept in sync both ways.
+objectiveSchema.pre('validate', function ktChecks(next) {
+  const problems = paramProblems(this.kt, { youngest: this.kt?.youngest === true });
+  if (problems.length) return next(new Error(`kt: ${problems.join('; ')}`));
+  if (this.kt && !this.subjectId) return next(new Error('kt: an objective that knowledge tracing tracks needs a subjectId'));
+  const ids = this.prerequisiteObjectiveIds ?? [];
+  const weighted = this.prerequisites;
+  if (weighted && (this.isModified('prerequisites') || !this.isModified('prerequisiteObjectiveIds'))) {
+    // The weighted list is the source when it changed (or nothing else did).
+    this.prerequisiteObjectiveIds = [...new Set(weighted.map((p) => p.objectiveId))];
+  } else if (weighted || this.isModified('prerequisiteObjectiveIds')) {
+    // The old list changed: keep known strengths, new ones count 1.
+    const strength = new Map((weighted ?? []).map((p) => [p.objectiveId, p.strength]));
+    this.prerequisites = ids.map((objectiveId) => ({ objectiveId, strength: strength.get(objectiveId) ?? 1 }));
+  }
+  next();
+});
 
 objectiveSchema.index({ institutionId: 1, curriculumId: 1, code: 1 }, { unique: true });
 objectiveSchema.index({ institutionId: 1, curriculumId: 1, status: 1 });

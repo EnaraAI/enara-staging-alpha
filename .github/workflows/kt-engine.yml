@@ -1,0 +1,60 @@
+# Knowledge tracing tests (docs/specs/knowledge-tracing-phase1-plan.md §6): parameters and schema, the pure engine, the ledger and
+# replay, the agnostic checks and the tutor session plan: everything under backend/test/kt. A Mongo service gives the ledger tests
+# a throwaway database. No secrets, no network calls to any ENARA site; test.enara.app is frozen and never called.
+name: kt-engine
+
+on:
+  pull_request:
+    paths:
+      - 'backend/src/services/kt/**'
+      - 'backend/src/models/Kt*'
+      - 'backend/src/models/LearningObjective.ts'
+      - 'backend/src/models/appendOnly.ts'
+      - 'backend/src/migrations/**'
+      - 'backend/src/data/kt/**'
+      - 'backend/src/services/evidenceProcessor.ts'
+      - 'backend/src/services/learningContext.ts'
+      - 'backend/src/services/studentErasure.ts'
+      - 'backend/src/routes/kt*'
+      - 'backend/src/controllers/kt*'
+      - 'backend/src/integrations/lms/core/masteryExport.ts'
+      - 'backend/sim/kt/**'
+      - 'backend/test/kt/**'
+      - '.github/workflows/kt-engine.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kt-engine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: kt tests (unit, ledger, agnostic, tutor plan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Typecheck
+        working-directory: backend
+        run: npx tsc --noEmit -p .
+      - name: Tests (backend/test/kt)
+        working-directory: backend
+        env:
+          KT_TEST_MONGODB_URI: mongodb://localhost:27017
+        run: npx vitest run test/kt
