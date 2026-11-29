@@ -14,8 +14,8 @@
 import { randomUUID } from 'crypto';
 import { LearningEvidence } from '../../models/LearningEvidence';
 import { LearningObjective } from '../../models/LearningObjective';
-import { KtLedgerRow, KtMasteryState, LIVE_RUN, type IKtLedgerRow, type IKtMasteryState } from '../../models/KtLedger';
-import { applyEvidence, blameSplit, initialState, masteryNow, tEffective, type MasteryRule, type SkillState } from './engine';
+import { KtLearnerProfile, KtLedgerRow, KtMasteryState, LIVE_RUN, type IKtLedgerRow, type IKtMasteryState } from '../../models/KtLedger';
+import { KT_THRESHOLDS, applyEvidence, blameSplit, guessEffective, initialState, isReview, masteryNow, tEffective, updateForgetFactor, type MasteryRule, type SkillState } from './engine';
 import { ktTuning, ruleFor } from './config';
 import { inputsFor, type KtInput } from './evidenceInputs';
 import { KT_ENGINE_MODES, KT_PARAM_VERSION, resolveParams, type KtEngineMode, type KtParams } from './params';
@@ -46,7 +46,8 @@ async function skillsById(ids: string[]): Promise<Map<string, SkillInfo>> {
   }]));
 }
 
-const toEngine = (s: IKtMasteryState): SkillState => ({
+const toEngine = (s: IKtMasteryState, hFactor = 1): SkillState => ({
+  hFactor: hFactor === 1 ? undefined : hFactor,
   p: s.p_mastery, pPrevious: s.p_previous ?? null, l0: s.l0, halfLife: s.half_life, lastAt: new Date(s.last_evidence_at),
   evidenceCount: s.evidence_count, opportunities: s.opportunities, opportunitiesSinceMastered: s.opportunities_since_mastered,
   unaidedFreeResponseOk: Boolean(s.unaided_free_response_ok),
@@ -71,11 +72,11 @@ async function saveState(doc: ReturnType<typeof stateDoc>) {
 }
 
 /** One ledger row's engine input (what a rebuild replays). */
-type RowInput = { id: string; at: Date; score: number; confidence: number; support: number; guess: number; blame: number; errorCause: IKtLedgerRow['error_cause']; freeResponse: boolean; T: number; S: number; L0: number; H0: number };
+type RowInput = { id: string; at: Date; score: number; confidence: number; support: number; guess: number; blame: number; errorCause: IKtLedgerRow['error_cause']; freeResponse: boolean; T: number; S: number; L0: number; H0: number; F?: number };
 
 const rowInput = (r: Pick<IKtLedgerRow, 'source_evidence_id' | 'occurred_at' | 'score' | 'confidence' | 'support' | 'blame' | 'error_cause' | 'free_response' | 'params'>): RowInput => ({
   id: r.source_evidence_id, at: new Date(r.occurred_at), score: r.score, confidence: r.confidence, support: r.support, guess: r.params.G,
-  blame: r.blame ?? 1, errorCause: r.error_cause, freeResponse: Boolean(r.free_response), T: r.params.T, S: r.params.S, L0: r.params.L0, H0: r.params.H0 ?? r.params.H,
+  blame: r.blame ?? 1, errorCause: r.error_cause, freeResponse: Boolean(r.free_response), T: r.params.T, S: r.params.S, L0: r.params.L0, H0: r.params.H0 ?? r.params.H, F: r.params.F,
 });
 
 /** Runs a skill's inputs in order from a fresh state with the given starting level and half-life. Pure. */
@@ -85,6 +86,7 @@ export function runInputs(inputs: RowInput[], l0: number, h0: number, rule?: Mas
   let state: SkillState = { ...initialState({ L0: l0, T: 0.1, S: 0.1, H: h0 }), l0, p: l0 };
   const steps: { input: RowInput; pBefore: number; pAfter: number; hBefore: number; hAfter: number; used: { L0: number; T: number; G: number; S: number; H: number } }[] = [];
   for (const x of sorted) {
+    state = { ...state, hFactor: x.F && x.F !== 1 ? x.F : undefined }; // the learner's forgetting factor used live, from the row
     // The stored T is already T_eff (prerequisite-scaled at the time), so a replay reproduces it without the prerequisites.
     const r = applyEvidence(state, { L0: l0, T: x.T, S: x.S, H: h0 }, { at: x.at, score: x.score, confidence: x.confidence, support: x.support, formatGuess: x.guess, blame: x.blame, errorCause: x.errorCause, freeResponse: x.freeResponse }, [], { rule: rule ?? ruleFor('recognition', t), sticky: t.sticky });
     // The first evidence must not re-derive L0 from prerequisites: l0 is fixed for the skill.
@@ -118,12 +120,12 @@ async function liveInputs(learnerId: string, skillId: string, paramVersion = KT_
  * Replays one learner and skill from `from` under a fresh replay run. `trigger` (late evidence) gets its own 'evidence' row; the
  * other evidence at or after `from` gets 'replay' rows. The state is recomputed from all valid evidence and saved.
  */
-async function replaySkill(learnerId: string, institutionId: string | null | undefined, skill: SkillInfo, from: Date, current: IKtMasteryState, trigger?: { input: KtInput; blame: number; T?: number }) {
+async function replaySkill(learnerId: string, institutionId: string | null | undefined, skill: SkillInfo, from: Date, current: IKtMasteryState, trigger?: { input: KtInput; blame: number; T?: number; F?: number }) {
   const run = `run_${randomUUID().replace(/-/g, '')}`;
   const rows = await liveInputs(learnerId, skill.id);
   const h0 = rows[0]?.params.H0 ?? rows[0]?.params.H ?? skill.params.H;
   const inputs = rows.map(rowInput);
-  if (trigger) inputs.push({ id: trigger.input.evidenceId, at: trigger.input.occurredAt, score: trigger.input.score, confidence: trigger.input.confidence, support: trigger.input.support, guess: typeof skill.params.G === 'number' ? skill.params.G : trigger.input.guess, blame: trigger.blame, errorCause: 'concept', freeResponse: trigger.input.format === 'free_response', T: trigger.T ?? skill.params.T, S: skill.params.S, L0: current.l0, H0: h0 });
+  if (trigger) inputs.push({ id: trigger.input.evidenceId, at: trigger.input.occurredAt, score: trigger.input.score, confidence: trigger.input.confidence, support: trigger.input.support, guess: typeof skill.params.G === 'number' ? skill.params.G : trigger.input.guess, blame: trigger.blame, errorCause: 'concept', freeResponse: trigger.input.format === 'free_response', T: trigger.T ?? skill.params.T, S: skill.params.S, L0: current.l0, H0: h0, F: trigger.F });
   const { state, steps } = runInputs(inputs, current.l0, h0, ruleFor(skill.skillType));
   const byId = new Map(rows.map((r) => [r.source_evidence_id, r]));
   const writes: Partial<IKtLedgerRow>[] = [];
@@ -166,6 +168,14 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
   const prereqIds = [...skills.values()].flatMap((s) => s.prerequisites.map((p) => p.objectiveId));
   const prereqSkills = await skillsById(prereqIds);
   const states = new Map<string, IKtMasteryState>((await KtMasteryState.find({ learner_id: studentId }).lean()).map((s) => [s.skill_id, s as IKtMasteryState]));
+  // Per-learner forgetting (switch): the factor in force, updated by each review below and saved at the end.
+  const tuning0 = ktTuning();
+  // learnerForgetting: the factor is used in decisions; learnerForgettingShadow: it is learned and logged only (decisions use 1).
+  const learnFactor = tuning0.learnerForgetting || tuning0.learnerForgettingShadow;
+  const profile = learnFactor ? await KtLearnerProfile.findOne({ learner_id: studentId }).lean() : null;
+  let learned = profile?.forget_factor ?? 1;
+  let hFactor = tuning0.learnerForgetting ? learned : 1;
+  let reviews = profile?.reviews ?? 0;
 
   // One answer (source event) may evidence several skills: blame for its wrong part is split across them.
   const groups = new Map<string, KtInput[]>();
@@ -175,7 +185,7 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
     const at = group[0].occurredAt;
     const pNow = (skillId: string) => {
       const s = states.get(skillId);
-      return s ? masteryNow(toEngine(s), at) : (skills.get(skillId) ?? prereqSkills.get(skillId))?.params.L0 ?? resolveParams({}).L0;
+      return s ? masteryNow(toEngine(s, hFactor), at) : (skills.get(skillId) ?? prereqSkills.get(skillId))?.params.L0 ?? resolveParams({}).L0;
     };
     const known = group.filter((i) => skills.has(i.objectiveId));
     result.skipped += group.length - known.length;
@@ -192,7 +202,7 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
         .filter((p) => !tuning.prereqEvidencedOnly || (states.get(p.objectiveId)?.evidence_count ?? 0) > 0)
         .map((p) => ({ p: pNow(p.objectiveId), strength: p.strength }));
       if (current && before({ at: input.occurredAt, id: input.evidenceId }, { at: new Date(current.last_evidence_at), id: current.last_source_evidence_id ?? '' })) {
-        await replaySkill(studentId, input.institutionId, skill, input.occurredAt, current, { input, blame: share, T: tuning.tScaling ? tEffective(skill.params.T, prereqNow) : skill.params.T });
+        await replaySkill(studentId, input.institutionId, skill, input.occurredAt, current, { input, blame: share, T: tuning.tScaling ? tEffective(skill.params.T, prereqNow) : skill.params.T, F: hFactor !== 1 ? hFactor : undefined });
         const s = await KtMasteryState.findOne({ learner_id: studentId, skill_id: skill.id }).lean();
         if (s) states.set(skill.id, s);
         result.late += 1;
@@ -200,7 +210,17 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
       }
       const prereqs = current || stored ? [] : prereqNow;
       const h0 = stored ? (await firstH0(studentId, skill.id)) ?? skill.params.H : skill.params.H;
-      const prev = current ? toEngine(current) : stored ? { ...initialState({ ...skill.params, H: h0 }), l0: stored.l0, p: stored.l0 } : null;
+      const prev = current ? toEngine(current, hFactor) : stored ? { ...initialState({ ...skill.params, H: h0 }), l0: stored.l0, p: stored.l0 } : null;
+      // A review updates the learner's forgetting factor (the outcome against what the current factor predicted); this
+      // evidence still decays with the factor in force before it.
+      if (learnFactor && prev && isReview(prev, { at: input.occurredAt, support: input.support, confidence: input.confidence })) {
+        const pDec = masteryNow({ ...prev, hFactor: learned }, input.occurredAt); // predicted under the learned factor
+        const g = Math.min(guessEffective(typeof skill.params.G === 'number' ? skill.params.G : input.guess, 0), 1 - skill.params.S);
+        const predicted = pDec * (1 - skill.params.S) + (1 - pDec) * g;
+        learned = updateForgetFactor(learned, predicted, input.score >= KT_THRESHOLDS.successScore, reviews);
+        reviews += 1;
+        if (tuning.learnerForgetting) hFactor = learned;
+      }
       const r = applyEvidence(prev, skill.params, { at: input.occurredAt, score: input.score, confidence: input.confidence, support: input.support, formatGuess: input.guess, blame: share, errorCause: 'concept', freeResponse: input.format === 'free_response' }, prereqs, { tPrerequisites: tuning.tScaling ? prereqNow : undefined, rule: ruleFor(skill.skillType, tuning), sticky: tuning.sticky });
       try {
         await KtLedgerRow.create(rowFor(input, skill, { pBefore: r.pBefore, pAfter: r.pAfter, hBefore: r.halfLifeBefore, hAfter: r.halfLifeAfter, used: r.used }, share, 'evidence', LIVE_RUN, h0));
@@ -213,6 +233,10 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
       states.set(skill.id, doc as IKtMasteryState);
       result.applied += 1;
     }
+  }
+
+  if (learnFactor && (learned !== (profile?.forget_factor ?? 1) || reviews !== (profile?.reviews ?? 0))) {
+    await KtLearnerProfile.updateOne({ learner_id: studentId }, { $set: { forget_factor: learned, reviews } }, { upsert: true });
   }
 
   // Invalidations: one row each (fresh run id), then a replay of that learner and skill from the evidence's time.

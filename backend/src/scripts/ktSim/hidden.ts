@@ -7,6 +7,9 @@
 //   - each practice item is a learning opportunity at T; each tutor explanation of the skill is one at T_explain = 0.3 T
 //     (owner change 3: the same in every condition); T is a quarter as large while a prerequisite is not known;
 //   - forgetting: over dt days the state is redrawn from L0 with probability 1 - 2^(-dt/H) (the engine's forgetting, in 0/1 form);
+//   - forgetting model (switch): 'sudden' (above: the skill is lost all at once) or 'gradual' (a known skill keeps a memory
+//     strength s that decays smoothly toward L0 like the engine assumes; a right answer has chance s(1-S) + (1-s)G; the skill
+//     counts as known while s >= 0.5; practice refreshes s, an explanation refreshes it by 0.3 of the way);
 //   - spacing effect (switch, gate 2 item 4): after a successful unaided recall of a known skill at or after its due time (when
 //     the expected retention fell below 0.8), that skill's hidden half-life grows by SPACING_FACTOR. Off: H never changes.
 // Non-BKT learners ("slow continuous learning"): a hidden mastery m in [0, 1]; right with G + (1 - G - S) m; practice moves m by
@@ -69,18 +72,21 @@ export function makeLearner(key: string, kind: LearnerKind, skills: SimSkill[], 
 }
 
 /** The hidden state of one learner across a subject's skills. */
+export type ForgettingModel = 'sudden' | 'gradual';
 export class HiddenLearner {
   known = new Map<string, boolean>();
+  /** Gradual forgetting: memory strength of a known skill (1 right after learning or practice). */
+  strength = new Map<string, number>();
   m = new Map<string, number>();
   /** Each skill's true half-life (the profile's H; it grows with the spacing effect when that is on). */
   h = new Map<string, number>();
   private last = new Map<string, number>();
   private r: () => number;
-  constructor(public profile: LearnerProfile, private skills: SimSkill[], seed: number, startAt: Date, public spacing = false) {
+  constructor(public profile: LearnerProfile, private skills: SimSkill[], seed: number, startAt: Date, public spacing = false, public forgetting: ForgettingModel = 'sudden') {
     this.r = rng(seed);
     for (const s of skills) {
       this.h.set(s.id, profile.H);
-      if (profile.kind === 'bkt') this.known.set(s.id, this.r() < profile.L0[s.id]);
+      if (profile.kind === 'bkt') { this.known.set(s.id, this.r() < profile.L0[s.id]); this.strength.set(s.id, 1); }
       else this.m.set(s.id, profile.L0[s.id]);
       this.last.set(s.id, startAt.getTime());
     }
@@ -95,15 +101,21 @@ export class HiddenLearner {
     this.last.set(id, at.getTime());
     if (!(dt > 0)) return;
     const keep = Math.pow(2, -dt / this.H(id));
-    if (this.profile.kind === 'bkt') { if (this.r() > keep) this.known.set(id, this.r() < this.profile.L0[id]); }
-    else this.m.set(id, this.profile.L0[id] + ((this.m.get(id) ?? 0) - this.profile.L0[id]) * keep);
+    if (this.profile.kind === 'bkt') {
+      if (this.forgetting === 'gradual') { const L0 = this.profile.L0[id]; this.strength.set(id, L0 + ((this.strength.get(id) ?? 1) - L0) * keep); }
+      else if (this.r() > keep) this.known.set(id, this.r() < this.profile.L0[id]);
+    } else this.m.set(id, this.profile.L0[id] + ((this.m.get(id) ?? 0) - this.profile.L0[id]) * keep);
   }
   /** Probability of a right answer now (after aging). */
   pCorrect(id: string, guess: number, weakerLanguage: boolean) {
     const gap = weakerLanguage ? this.profile.gap : 0;
     const S = Math.min(0.9, this.profile.S + gap);
     const G = guess * (1 - gap);
-    if (this.profile.kind === 'bkt') return this.known.get(id) ? 1 - S : G;
+    if (this.profile.kind === 'bkt') {
+      if (!this.known.get(id)) return G;
+      if (this.forgetting === 'gradual') { const st = this.strength.get(id) ?? 1; return st * (1 - S) + (1 - st) * G; }
+      return 1 - S;
+    }
     const m = this.m.get(id) ?? 0;
     return G + (1 - G - S) * m;
   }
@@ -113,7 +125,8 @@ export class HiddenLearner {
     const L0 = this.profile.L0[id];
     if (L0 >= REVIEW_LINE) return false;
     const dt = Math.max(0, (at.getTime() - (this.last.get(id) ?? at.getTime())) / DAY);
-    return L0 + (1 - L0) * Math.pow(2, -dt / this.H(id)) < REVIEW_LINE;
+    const from = this.forgetting === 'gradual' && this.profile.kind === 'bkt' ? this.strength.get(id) ?? 1 : 1;
+    return L0 + (from - L0) * Math.pow(2, -dt / this.H(id)) < REVIEW_LINE;
   }
   answer(id: string, at: Date, guess: number, weakerLanguage: boolean): boolean {
     const due = this.dueSince(id, at); // measured before aging resets the clock
@@ -127,16 +140,22 @@ export class HiddenLearner {
   opportunity(id: string, at: Date, share: number) {
     this.age(id, at);
     const T = this.profile.T * share * (this.prereqOk(id) ? 1 : PREREQ_GATE);
-    if (this.profile.kind === 'bkt') { if (!this.known.get(id) && this.r() < T) this.known.set(id, true); }
-    else { const m = this.m.get(id) ?? 0; this.m.set(id, m + T * (1 - m)); }
+    if (this.profile.kind === 'bkt') {
+      if (!this.known.get(id)) { if (this.r() < T) { this.known.set(id, true); this.strength.set(id, 1); } }
+      else if (this.forgetting === 'gradual') { const st = this.strength.get(id) ?? 1; this.strength.set(id, st + (1 - st) * Math.min(1, share)); }
+    } else { const m = this.m.get(id) ?? 0; this.m.set(id, m + T * (1 - m)); }
   }
   /** The hidden state as 0/1 (continuous learners: m >= 0.5). */
   state(id: string): 0 | 1 {
-    return this.profile.kind === 'bkt' ? (this.known.get(id) ? 1 : 0) : (this.m.get(id) ?? 0) >= 0.5 ? 1 : 0;
+    if (this.profile.kind === 'bkt') return this.knows(id) ? 1 : 0;
+    return (this.m.get(id) ?? 0) >= 0.5 ? 1 : 0;
+  }
+  private knows(id: string): boolean {
+    return Boolean(this.known.get(id)) && (this.forgetting !== 'gradual' || (this.strength.get(id) ?? 1) >= 0.5);
   }
   /** Mastered in the hidden sense (continuous learners: m >= 0.8). */
   mastered(id: string): boolean {
-    return this.profile.kind === 'bkt' ? Boolean(this.known.get(id)) : (this.m.get(id) ?? 0) >= 0.8;
+    return this.profile.kind === 'bkt' ? this.knows(id) : (this.m.get(id) ?? 0) >= 0.8;
   }
   /** Expected unaided free-response correctness d days after `at` (retention): no randomness. */
   retention(id: string, at: Date, days: number): number {
@@ -144,7 +163,8 @@ export class HiddenLearner {
     const keep = Math.pow(2, -dt / this.H(id));
     const L0 = this.profile.L0[id];
     if (this.profile.kind === 'bkt') {
-      const pk = this.known.get(id) ? keep + (1 - keep) * L0 : (1 - keep) * L0;
+      const from = this.forgetting === 'gradual' ? this.strength.get(id) ?? 1 : 1;
+      const pk = this.known.get(id) ? L0 + (from - L0) * keep : (1 - keep) * L0;
       return pk * (1 - this.profile.S) + (1 - pk) * 0.02;
     }
     const m = L0 + ((this.m.get(id) ?? 0) - L0) * keep;

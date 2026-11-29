@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   KT_THRESHOLDS, applyEvidence, blameSplit, dueAt, evidenceUpdate, forget, guessEffective, initialState, l0Effective, learn,
-  MASTERY_RULES, masteryNow, posteriorRight, posteriorWrong, routeError, skillStatus, tEffective, trendOf,
+  MASTERY_RULES, isReview, masteryNow, updateForgetFactor, posteriorRight, posteriorWrong, routeError, skillStatus, tEffective, trendOf,
 } from '../../src/services/kt/engine';
 import { resolveParams } from '../../src/services/kt/params';
 
@@ -242,5 +242,36 @@ describe('the lasting mastered status and prerequisite-scaled learning (gate 2 c
     const later = applyEvidence(m, P, { at: at(10), score: 1, confidence: 0, support: 0, formatGuess: 0.25 }, [], { rule: MASTERY_RULES.recognition, sticky: false }).state;
     expect(later.mastered).toBe(false); // decayed below the line: no longer mastered
     expect(skillStatus({ ...m, mastered: undefined }, at(1.01))).toBe('mastered'); // a state written before the field: P >= 0.95
+  });
+});
+
+describe('per-learner forgetting factor (gate 2 addition)', () => {
+  it('H_eff = H * f: a factor below 1 decays faster; the ledger records the f used', () => {
+    const s = { ...initialState(P), p: 0.95, lastAt: t0, evidenceCount: 3 };
+    expect(masteryNow({ ...s, hFactor: 0.5 }, at(7))).toBeCloseTo(forget(0.95, 0.2, 7, 3.5), 12);
+    expect(masteryNow(s, at(7))).toBeCloseTo(forget(0.95, 0.2, 7, 7), 12);
+    const r = applyEvidence({ ...s, hFactor: 0.5 }, P, { at: at(7), score: 1, confidence: 1, support: 0, formatGuess: 0.25 });
+    expect(r.pBefore).toBeCloseTo(forget(0.95, 0.2, 7, 3.5), 12);
+    expect(r.used.F).toBe(0.5);
+    expect(applyEvidence(s, P, { at: at(7), score: 1, confidence: 1, support: 0, formatGuess: 0.25 }).used.F).toBeUndefined();
+  });
+  it('a review: unaided, confident, on a learned skill, a day or more after its last evidence', () => {
+    const learned = { ...initialState(P), p: 0.85, lastAt: t0, evidenceCount: 3 };
+    const ev = (d: number, o: Partial<{ support: number; confidence: number }> = {}) => ({ at: at(d), support: o.support ?? 0, confidence: o.confidence ?? 1 });
+    expect(isReview(learned, ev(2))).toBe(true);
+    expect(isReview(learned, ev(0.5))).toBe(false);
+    expect(isReview(learned, ev(2, { support: 0.33 }))).toBe(false);
+    expect(isReview({ ...learned, p: 0.5 }, ev(2))).toBe(false);
+    expect(isReview({ ...learned, p: 0.5, mastered: true }, ev(2))).toBe(true);
+  });
+  it('unexpected misses lower f (a fast forgetter is spotted after a few reviews); unexpected recalls raise it; within bounds', () => {
+    let f = 1;
+    for (let n = 0; n < 4; n += 1) f = updateForgetFactor(f, 0.85, false, n);
+    expect(f).toBeLessThan(0.45);
+    let g = 1;
+    for (let n = 0; n < 4; n += 1) g = updateForgetFactor(g, 0.4, true, n);
+    expect(g).toBeGreaterThan(1.5);
+    expect(updateForgetFactor(0.26, 0.99, false, 0)).toBe(0.25);
+    expect(updateForgetFactor(1, 0.7, true, 100)).toBeGreaterThan(1); // still moves, by less
   });
 });

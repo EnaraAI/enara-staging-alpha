@@ -3,7 +3,7 @@
 // school's KT_ENGINE mode is 'on'. The state report backs GET /api/kt/state.
 import { ErrorToWorkOn } from '../../models/ErrorToWorkOn';
 import { LearningObjective } from '../../models/LearningObjective';
-import { KtLedgerRow, KtMasteryState, type IKtMasteryState } from '../../models/KtLedger';
+import { KtLearnerProfile, KtLedgerRow, KtMasteryState, type IKtMasteryState } from '../../models/KtLedger';
 import { masteryNow, type SkillState } from './engine';
 import { ktTuning } from './config';
 import { UNASSIGNED_SUBJECT } from './ktService';
@@ -16,7 +16,8 @@ const cache = new Map<string, { at: number; plan: KtSessionPlan }>();
 
 export type KtSessionPlan = SessionPlan & { subjectId: string; learnerId: string; at: string; skillCodes: Record<string, { code: string; title: string }> };
 
-const toEngine = (s: IKtMasteryState): SkillState => ({
+const toEngine = (s: IKtMasteryState, hFactor = 1): SkillState => ({
+  hFactor: hFactor === 1 ? undefined : hFactor,
   p: s.p_mastery, pPrevious: s.p_previous ?? null, l0: s.l0, halfLife: s.half_life, lastAt: new Date(s.last_evidence_at), evidenceCount: s.evidence_count,
   opportunities: s.opportunities, opportunitiesSinceMastered: s.opportunities_since_mastered, unaidedFreeResponseOk: Boolean(s.unaided_free_response_ok),
   mastered: typeof s.mastered === 'boolean' ? s.mastered : undefined, masteredAt: s.mastered_at ? new Date(s.mastered_at) : null, unaidedCorrectDays: s.unaided_correct_days ?? [], rightStreak: s.right_streak ?? 0,
@@ -31,6 +32,12 @@ async function subjectSkills(institutionId: string | null | undefined, subjectId
     : { $or: [{ subjectId }, { subjectId: { $in: [null, ''] }, subjectKey: subjectId }] };
   return LearningObjective.find({ ...(institutionId ? { institutionId } : {}), status: 'approved', ...subjectFilter })
     .select('id code title kt prerequisites prerequisiteObjectiveIds skillType difficultyLevel').limit(300).lean();
+}
+
+/** The learner's forgetting factor when per-learner forgetting is on (else 1). */
+export async function learnerForgetFactor(learnerId: string): Promise<number> {
+  if (!ktTuning().learnerForgetting) return 1;
+  return (await KtLearnerProfile.findOne({ learner_id: learnerId }).select('forget_factor').lean())?.forget_factor ?? 1;
 }
 
 /** Builds the plan for one learner and subject (goal: the session's objective). Cached per tutor session when a key is given. */
@@ -49,6 +56,7 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
       .select('skill_id occurred_at').sort({ occurred_at: -1 }).limit(50).lean(),
   ]);
   const stateOf = new Map(states.map((s) => [s.skill_id, s]));
+  const hFactor = await learnerForgetFactor(params.learnerId);
   // A wrong assessment answer counts while it is the skill's latest evidence; an open error to work on counts as it is.
   const latestWrong = new Map<string, Date>();
   for (const r of wrongRows) if (!latestWrong.has(r.skill_id)) latestWrong.set(r.skill_id, new Date(r.occurred_at));
@@ -61,7 +69,7 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
     return {
       id: o.id, code: o.code, order: i, skillType: (o.skillType as PlanSkill['skillType']) ?? 'recognition',
       prerequisites: o.prerequisites?.length ? o.prerequisites.map((p) => p.objectiveId) : o.prerequisiteObjectiveIds ?? [],
-      state: s && s.evidence_count > 0 ? toEngine(s) : null,
+      state: s && s.evidence_count > 0 ? toEngine(s, hFactor) : null,
       l0: s ? s.l0 : resolveParams(o.kt, { defaultH: ktTuning().defaultH }).L0,
     };
   });
@@ -69,7 +77,7 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
   skills.sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
   skills.forEach((s, i) => { s.order = i; });
   const tuning = ktTuning();
-  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack } });
+  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack, reviewLine: tuning.reviewLine, displayLine: tuning.displayLine, checkupDays: tuning.checkupDays } });
   const out: KtSessionPlan = { ...plan, subjectId: params.subjectId, learnerId: params.learnerId, at: now.toISOString(), skillCodes: Object.fromEntries(objectives.map((o) => [o.id, { code: o.code, title: o.title }])) };
   if (params.cacheKey) {
     if (cache.size > 2000) cache.clear();
@@ -85,6 +93,7 @@ export async function stateReport(params: { learnerId: string; institutionId?: s
   const now = params.now ?? new Date();
   const plan = await sessionPlan({ learnerId: params.learnerId, institutionId: params.institutionId, subjectId: params.subjectId, now });
   const states = new Map((await KtMasteryState.find({ learner_id: params.learnerId, skill_id: { $in: plan.skills.map((s) => s.skillId) } }).lean()).map((s) => [s.skill_id, s]));
+  const hFactor = await learnerForgetFactor(params.learnerId);
   return {
     learnerId: params.learnerId,
     subjectId: params.subjectId,
@@ -94,7 +103,7 @@ export async function stateReport(params: { learnerId: string; institutionId?: s
       const st = states.get(s.skillId);
       return {
         skillId: s.skillId, code: plan.skillCodes[s.skillId]?.code, title: plan.skillCodes[s.skillId]?.title, state: s.status,
-        pMastery: st && st.evidence_count > 0 ? Math.round(masteryNow(toEngine(st), now) * 1000) / 1000 : null,
+        pMastery: st && st.evidence_count > 0 ? Math.round(masteryNow(toEngine(st, hFactor), now) * 1000) / 1000 : null,
         trend: s.trend, evidenceCount: st?.evidence_count ?? 0, lastEvidenceAt: st?.last_evidence_at ? new Date(st.last_evidence_at).toISOString() : null,
         evidenceUrl: `/api/kt/evidence?learner=${encodeURIComponent(params.learnerId)}&skill=${encodeURIComponent(s.skillId)}`,
       };

@@ -22,11 +22,18 @@ Each (learner, skill) pair holds one number: P(L), the probability the learner h
 | T | Chance of learning it per practice opportunity | 0.1 | 0.01–0.5 |
 | G | Correct without knowing it (guess) | Set by item format (below) | ≤ 0.3 for a skill's own override |
 | S | Wrong despite knowing it (slip) | 0.1 | ≤ 0.1; ≤ 0.15 for the youngest age band |
-| H | Forgetting half-life, per learner and skill | 7 days (being tuned in simulation: 7, 14 or 30) | 1–180 days |
+| H | Forgetting half-life, per learner and skill | 7 days (chosen in simulation over 4, 14 and 30) | 1–180 days |
 
 The G bound applies to a guess rate stored on a skill. Format guesses come from the item-format table (true/false is 0.5 because a learner who does not know it still gets half right).
 
 **Step 1: forgetting.** Before each update, mastery decays toward the starting level by the time since the last evidence (Δt): P(L) ← P(L0) + (P(L) − P(L0)) · 2^(−Δt/H). H doubles after each successful unaided review and halves after a failed one, within its bounds. This is what makes review spacing grow.
+
+**Per-learner forgetting (learned in shadow; not used in decisions yet).** Each learner has one forgetting factor f, across all skills, that scales every half-life: H_eff = H · f. It is learned from reviews, meaning unaided, confident answers on a learned skill at least a day after its last evidence.
+- After each review, log f moves by a step that shrinks with the number of reviews, toward explaining the outcome: right or wrong, against the chance of a right answer that the current f predicted.
+- A fast forgetter gets f below 1 after a few missed reviews. f stays between 0.25 and 4.
+- The ledger row records the f used, so a rebuild reproduces it.
+- f is derived data, erased with the mastery state.
+- **Live default:** f is learned and logged for every learner, in `kt_learner_profiles`, but decisions use f = 1. Real review outcomes will show how learners forget, whether all at once or gradually; the simulation's verdict depended on this. A switch (`learnerForgetting`) turns its use on later.
 
 **Step 2: evidence.**
 - P(L|right) = P(L)(1−S) / [P(L)(1−S) + (1−P(L))G_eff]
@@ -75,7 +82,7 @@ Promotion rule: a challenger replaces part of the engine only if it beats BKT on
 
 One skill can carry codes from several frameworks: CEFR for foreign-language English or Arabic; the national curriculum where Arabic is the first language; Egypt, Saudi Arabia, Iraq and GCC national curricula; Cambridge, IB, US.
 
-- **Prerequisites:** a skill is taught once its prerequisites are at 0.8 or more, or mastered. L0_eff = L0 · min(1, mean prerequisite mastery ÷ 0.95), and T_eff = T · min(1, mean prerequisite mastery ÷ 0.95) at every evidence.
+- **Prerequisites:** a skill is taught once its prerequisites are at 0.8 or more, or mastered. L0_eff = L0 · min(1, mean prerequisite mastery ÷ 0.95), and T_eff = T · min(1, mean prerequisite mastery ÷ 0.95) at every evidence. Both count only prerequisites that have evidence: an untested prerequisite is unknown, not weak. Counting untested ones as 0.2 made measurement worse where prerequisites are weak (recovery error 0.12 against 0.10).
 - **Recognition vs production:** production depends on recognition.
 - **Cross-subject skills** route language-of-instruction errors.
 - The LLM drafts each subject's graph from official curriculum documents; simulation, then real data, validate it.
@@ -93,7 +100,10 @@ Invalid events are rejected. Answers may be in English, Arabic or mixed.
 1. **Review first.** A learned skill (mastered, or once at 0.8 or more) is due when its decayed mastery is below 0.8. Due skills only open the session. A recent wrong answer is not a review: the skill stays the current skill, or an error to work on. Review takes at most 20% of the session's turns, counted from the real session length: floor(20% × turns), never more turns than due skills. The caller passes the session length. The live tutor uses the median of real sessions (config `KT_SESSION_TURNS`, default 10).
 2. **Next.** Skills that are not mastered, with all prerequisites at 0.8 or more (or mastered), in curriculum order. A mastered skill never re-enters "next", however much it has decayed. Decay only feeds the review queue.
 3. **Move on** when the skill is mastered (Step 4): recognition at 0.90, production at 0.95 plus one unaided free-response item, and in both cases unaided right answers on two different days. At the line but not yet confirmed, the tutor asks for one unaided answer.
-4. **Stuck.** After 10 opportunities without mastery: switch teaching method, check prerequisites, step back if one is weak.
+4. **Not used (switches kept for later):**
+   - a fixed check-up review after 7 days without practice: added review in simulation without lowering false mastery;
+   - a cold-start fast track (step aside after the first right answers): saved some turns, but raised false mastery.
+5. **Stuck.** After 10 opportunities without mastery: switch teaching method, check prerequisites, step back if one is weak.
 
 Method choice in Phases 1–2 stays as now, with the method logged on every event; Thompson sampling comes in Phase 3.
 
@@ -109,7 +119,7 @@ Mastery state is a cached projection, replayed under a new param_version on refi
 
 ## Reporting
 
-Per subject, each skill is mastered, learning, due for review or not started, with its trend; any number opens to its evidence.
+Per subject, each skill is mastered, learning, due for review or not started, with its trend; any number opens to its evidence. **What is shown:** a mastered skill shows as "mastered" only while its decayed P(L) is at least **0.95**. Between the review line (0.8) and 0.95 it shows as "learning", and below 0.8 as "due for review". In simulation this cut false mastery (skills shown as mastered that the learner does not know) from about 10% to 2–8%, depending on how learners forget. **"Due for review" overrides "mastered" in every display:** a mastered skill whose decayed P(L) is below 0.8 shows as due for review to parents, teachers and reports. The lasting mastered status still governs what the tutor teaches next: a mastered skill is reviewed, not taught again.
 
 - Parents portal.
 - Teacher class view, with stuck learners flagged.
