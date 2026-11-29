@@ -99,7 +99,7 @@ export async function stateReport(params: { learnerId: string; institutionId?: s
         evidenceUrl: `/api/kt/evidence?learner=${encodeURIComponent(params.learnerId)}&skill=${encodeURIComponent(s.skillId)}`,
       };
     }),
-    plan: { review: plan.review, reviewTurns: plan.reviewTurns, next: plan.next.slice(0, 10), current: plan.current, needsConfirmation: plan.needsConfirmation, stuck: plan.stuck },
+    plan: { review: plan.review, reviewTurns: plan.reviewTurns, next: plan.next.slice(0, 10), current: plan.current, needsConfirmation: plan.needsConfirmation, waitingForDay: plan.waitingForDay, stuck: plan.stuck },
   };
 }
 

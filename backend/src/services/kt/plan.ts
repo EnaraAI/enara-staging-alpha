@@ -6,7 +6,9 @@
 //   2. Next: skills not mastered whose prerequisites are all at 0.8+, in curriculum order (code / order). Mastered skills never
 //      come back to "next": "mastered" is a lasting status (engine.ts); forgetting only makes them due for review.
 //   3. Move on when the skill is mastered: P at its line (recognition 0.90, production 0.95 plus one unaided free-response item)
-//      and unaided right answers on two different days. At the line but not yet confirmed: needsConfirmation.
+//      and unaided right answers on two different days. At the line but not yet confirmed: needsConfirmation. A skill that only
+//      lacks another day's answer (it already has today's) waits: it leaves "next" for the rest of today and comes back as the
+//      confirmation in a later session, so the session moves on instead of re-practising a skill the learner already knows.
 //   4. Stuck: 10 opportunities without reaching 0.95: switch method, and step back to the nearest prerequisite below 0.8.
 import { weakPrerequisites } from '../objectiveGraph';
 import { KT_THRESHOLDS, MASTERY_RULES, masteryNow, skillStatus, trendOf, type MasteryRule, type SkillState, type SkillStatus } from './engine';
@@ -31,6 +33,8 @@ export interface SessionPlan {
   current: string | null;
   mastered: string[];
   needsConfirmation: string[];
+  /** At the line with today's unaided right answer, waiting for another day's to be confirmed (not taught again today). */
+  waitingForDay: string[];
   stuck: { skillId: string; opportunities: number; weakPrerequisites: string[]; stepBackTo: string | null }[];
   skills: { skillId: string; status: SkillStatus; p: number; trend: ReturnType<typeof trendOf> }[];
 }
@@ -72,8 +76,16 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
   const isMastered = (s: PlanSkill) => (sticky && typeof s.state?.mastered === 'boolean' ? s.state.mastered : p(s.id) >= ruleOf(s).line && confirmed(s));
   const mastered = ordered.filter(isMastered).map((s) => s.id);
   const needsConfirmation = ordered.filter((s) => !isMastered(s) && p(s.id) >= ruleOf(s).line).map((s) => s.id);
+  const today = now.toISOString().slice(0, 10);
+  const waits = (s: PlanSkill) => {
+    if (!needsConfirmation.includes(s.id)) return false;
+    const days = s.state?.unaidedCorrectDays ?? [];
+    const onlyDayMissing = confirmed(s) && days.length < ruleOf(s).needDays;
+    return onlyDayMissing && days.includes(today);
+  };
+  const waitingForDay = ordered.filter(waits).map((s) => s.id);
   const next = ordered
-    .filter((s) => !isMastered(s) && s.prerequisites.every((q) => p(q) >= KT_THRESHOLDS.ready || (sticky && byId.get(q)?.state?.mastered === true)))
+    .filter((s) => !isMastered(s) && !waits(s) && s.prerequisites.every((q) => p(q) >= KT_THRESHOLDS.ready || (sticky && byId.get(q)?.state?.mastered === true)))
     .map((s) => ({ skillId: s.id, p: p(s.id) }));
 
   const nodes = skills.map((s) => ({ id: s.id, prerequisiteObjectiveIds: s.prerequisites.filter((q) => byId.has(q)) }));
@@ -89,7 +101,7 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
   const goalStuck = stuck.find((x) => x.skillId === goal);
   const current = goalStuck?.stepBackTo ?? (goal && next.some((n) => n.skillId === goal) ? goal : next[0]?.skillId ?? null);
   return {
-    review, reviewTurns, next, current, mastered, needsConfirmation, stuck,
+    review, reviewTurns, next, current, mastered, needsConfirmation, waitingForDay, stuck,
     skills: ordered.map((s) => ({ skillId: s.id, status: status.get(s.id)!, p: p(s.id), trend: trendOf(s.state) })),
   };
 }

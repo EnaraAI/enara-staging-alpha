@@ -58,6 +58,18 @@ describe('planSession (pure)', () => {
     expect(old.next.map((n) => n.skillId)).toEqual(['m1']);
     expect(old.current).toBe('m1');
   });
+  it('two-day rule: a skill at the line with today\'s answer waits for another day (the session moves on), then comes back', () => {
+    const today = t0.toISOString().slice(0, 10);
+    const skills = [sk('a', st(0.93, { unaidedCorrectDays: [today] }), { code: 'A' }), sk('b', st(0.3), { code: 'B' })];
+    const plan = planSession({ now: t0, skills });
+    expect(plan.needsConfirmation).toEqual(['a']);
+    expect(plan.waitingForDay).toEqual(['a']);
+    expect(plan.next.map((n) => n.skillId)).toEqual(['b']);
+    expect(plan.current).toBe('b');
+    const tomorrow = planSession({ now: at(1), skills });
+    expect(tomorrow.waitingForDay).toEqual([]);
+    expect(tomorrow.current).toBe('a'); // back for the second day's confirmation (if still at the line)
+  });
   it('move-on lines: recognition 0.90, production 0.95 plus one unaided free-response item; at the line but not confirmed waits', () => {
     const p1 = planSession({ now: t0, skills: [sk('rec', st(0.92, { mastered: true })), sk('prod', st(0.96), { skillType: 'production', prerequisites: ['rec'] })] });
     expect(p1.mastered).toEqual(['rec']);
