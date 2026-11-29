@@ -66,6 +66,12 @@ export const VARIANTS: Record<string, Record<string, unknown>> = {
 const VARIANT = arg('variant', 'v4-twoday')!;
 if (!VARIANTS[VARIANT]) throw new Error(`unknown --variant ${VARIANT} (one of ${Object.keys(VARIANTS).join(', ')})`);
 const DEFAULT_H = Number(arg('h', '7'));
+/** --params file.json: fitted per-skill parameters { "<subject skill id>": { L0, T, S, H } } (from ktSimFit.ts), set on every
+ * condition's objectives (the engine is the same in every condition). Omitted: defaults. */
+const PARAMS_FILE = arg('params');
+const FITTED: Record<string, { L0?: number; T?: number; S?: number; H?: number }> = PARAMS_FILE ? JSON.parse(readFileSync(PARAMS_FILE, 'utf8')).params ?? {} : {};
+/** --dump-ledger: write every live evidence row of the run (all conditions) to ledger.json, for fitting. */
+const DUMP_LEDGER = process.argv.includes('--dump-ledger');
 /** --tuning '{"tScaling":false}': fields on top of the variant (for single-rule checks); recorded in the report. */
 const TUNING_EXTRA = (() => { try { return JSON.parse(arg('tuning', '{}')!) as Record<string, unknown>; } catch { throw new Error('--tuning must be JSON'); } })();
 const TUNING = { ...VARIANTS[VARIANT], ...TUNING_EXTRA };
@@ -201,7 +207,7 @@ async function seedSchool(M: Record<string, any>, subjects: Subject[]) { // esli
       const languages = s.languageOfInstruction === 'en' ? ['English'] : s.languageOfInstruction === 'ar' ? ['Arabic'] : ['English', 'Arabic'];
       await M.Curriculum.create({ id: cur, name: s.name.en, institutionId: SCHOOL[c], courseName: s.name.en, type: s.subjectId === 'en-efl' ? 'Language' : 'National', level: s.subjectId === 'en-efl' ? 'A2' : 'Grade 8', languages, summary: 'Simulation course', lastUpdated: '2026-11-29', status: 'deployed', chapters: [{ id: `lsn-${c}-${s.subjectId}`, title: s.name.en, description: s.skills.map((k) => k.title.en).join('; ') }] });
       for (const k of s.skills) {
-        await M.LearningObjective.create({ id: oid(c, k.id), institutionId: SCHOOL[c], curriculumId: cur, courseId: `crs-${c}-${s.subjectId}`, subjectId: s.subjectId, lessonIds: [`lsn-${c}-${s.subjectId}`], code: k.code, title: k.title.en, translations: { ar: { title: k.title.ar } }, status: 'approved', origin: 'seed', skillType: k.skillType, curriculumCodes: k.curriculumCodes, prerequisiteObjectiveIds: k.prerequisites.map((p) => oid(c, p)) });
+        await M.LearningObjective.create({ id: oid(c, k.id), institutionId: SCHOOL[c], curriculumId: cur, courseId: `crs-${c}-${s.subjectId}`, subjectId: s.subjectId, lessonIds: [`lsn-${c}-${s.subjectId}`], code: k.code, title: k.title.en, translations: { ar: { title: k.title.ar } }, status: 'approved', origin: 'seed', skillType: k.skillType, curriculumCodes: k.curriculumCodes, prerequisiteObjectiveIds: k.prerequisites.map((p) => oid(c, p)), ...(FITTED[k.id] ? { kt: FITTED[k.id] } : {}) });
       }
       await M.Assessment.collection.insertOne({ id: `asm-${c}-${s.subjectId}`, institutionId: SCHOOL[c], subject: s.name.en, title: `${s.name.en} practice`, origin: 'live', questions: s.skills.flatMap((k) => k.items.map((it) => ({
         id: it.id, type: QTYPE[it.format] ?? 'engine', text: it.prompt, options: it.options, correctAnswer: it.answer, objectiveIds: [oid(c, k.id)], points: 1,
@@ -470,6 +476,10 @@ async function main() {
   await Promise.all(Array.from({ length: Math.max(1, CONCURRENCY) }, worker));
 
   const minutes = Math.round((Date.now() - t0) / 60000);
+  if (DUMP_LEDGER) {
+    const rows = await KtLedgerRow.find({ kind: 'evidence', replay_run_id: 'live' }).select('learner_id skill_id occurred_at score confidence support item_format params').lean();
+    writeFileSync(path.join(OUT, 'ledger.json'), JSON.stringify(rows.map((r) => ({ l: r.learner_id, k: r.skill_id, t: new Date(r.occurred_at).getTime(), s: r.score, c: r.confidence, h: r.support, f: r.item_format, g: r.params.G }))));
+  }
   writeFileSync(path.join(OUT, 'runs.json'), JSON.stringify({ runs, errors, usage, voiceStatus, minutes, subjects: subjects.map((x) => x.subjectId) }));
   writeReport(subjects.map((x) => x.subjectId), runs, errors, usage, voiceStatus, minutes);
   server.close(); await mongoose.disconnect();
@@ -489,7 +499,7 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
   }
   const g = res.bkt.overall ? gate(res.bkt.overall) : { pass: false, checks: [] };
   const date = new Date().toISOString().slice(0, 10);
-  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, defaultH: DEFAULT_H, spacing: SPACING, forgetting: FORGETTING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
+  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, fittedParams: PARAMS_FILE ? Object.keys(FITTED).length : 0, defaultH: DEFAULT_H, spacing: SPACING, forgetting: FORGETTING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
   const cost = { ...u, voiceUsd: Math.round(((u.voiceIn * VOICE_PRICE.in + u.voiceOut * VOICE_PRICE.out) / 1e6) * 100) / 100, minutes };
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ config, cost, gate: g, tables: res, errors, runs: runs.map(({ answers, ...rest }) => ({ ...rest, answers: answers.length })) }, null, 1));
   writeFileSync(path.join(OUT, 'answers.json'), JSON.stringify(runs.map((x) => ({ learner: x.learner, condition: x.condition, answers: x.answers }))));

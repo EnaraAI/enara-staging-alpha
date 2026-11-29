@@ -17,6 +17,8 @@ export interface KtTuning {
   displayLine: number | null;
   /** A mastered skill not practised for this many days is due for a fixed check-up review (null: off). */
   checkupDays: number | null;
+  /** Use fitted per-skill parameters from kt_skill_params (scripts/ktFit.ts) in place of the defaults. Off on lms-test. */
+  fittedParams: boolean;
   /** Per-learner forgetting factor learned from review outcomes across all skills (H_eff = H * f), used in decisions. */
   learnerForgetting: boolean;
   /** Compute and log the factor (kt_learner_profiles) without using it in decisions: real review outcomes show how learners forget. */
@@ -42,6 +44,7 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   prereqEvidencedOnly: true,
   stepAsideAt: null,
   fastTrack: null,
+  fittedParams: false,
   learnerForgetting: false,
   learnerForgettingShadow: true,
   reviewLine: 0.8,
@@ -68,6 +71,7 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
     displayLine: o.displayLine === null ? null : typeof o.displayLine === 'number' && o.displayLine > 0.5 && o.displayLine <= 1 ? o.displayLine : KT_TUNING_DEFAULTS.displayLine,
     checkupDays: typeof o.checkupDays === 'number' && o.checkupDays >= 1 && o.checkupDays <= 90 ? o.checkupDays : null,
     reviewLine: typeof o.reviewLine === 'number' && o.reviewLine >= 0.5 && o.reviewLine < 1 ? o.reviewLine : KT_TUNING_DEFAULTS.reviewLine,
+    fittedParams: typeof o.fittedParams === 'boolean' ? o.fittedParams : KT_TUNING_DEFAULTS.fittedParams,
     learnerForgetting: typeof o.learnerForgetting === 'boolean' ? o.learnerForgetting : KT_TUNING_DEFAULTS.learnerForgetting,
     learnerForgettingShadow: typeof o.learnerForgettingShadow === 'boolean' ? o.learnerForgettingShadow : KT_TUNING_DEFAULTS.learnerForgettingShadow,
     fastTrack: typeof o.fastTrack === 'number' && Number.isInteger(o.fastTrack) && o.fastTrack >= 1 ? o.fastTrack : null,
