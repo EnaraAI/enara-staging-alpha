@@ -36,6 +36,11 @@
       "flags": { "KT_ENGINE": "shadow" }
     },
     {
+      "name": "Knowledge tracing Phase 1, on for the test school LT-SCHOOL-A only: the tutor's session plan (review first, next skill, move on at 0.95, stuck) reads the BKT state; GET /api/kt/state; other schools stay in shadow (owner, 29 Nov 2026)",
+      "docs": "docs/specs/knowledge-tracing-phase1-plan.md",
+      "flags": { "KT_ENGINE_ON_SCHOOLS": "LT-SCHOOL-A" }
+    },
+    {
       "name": "Design front end: design.enara.app may call the lms-test API (CORS adds exactly https://design.enara.app; owner, 27 Nov 2026)",
       "docs": "docs/lms/DESIGN_APP.md",
       "flags": { "LMS_DESIGN_APP_ORIGIN": "true" }

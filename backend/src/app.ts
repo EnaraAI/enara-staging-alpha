@@ -40,6 +40,7 @@ import uploadRoutes from './routes/upload.routes';
 import teacherAttendanceRoutes from './routes/teacherAttendance.routes';
 import creditsRoutes from './routes/credits.routes';
 import learningRoutes from './routes/learning.routes';
+import ktRoutes from './routes/kt.routes';
 import assignmentsRoutes from './routes/assignments.routes';
 import gradingRoutes from './routes/grading.routes';
 import teachingRoutes from './routes/teaching.routes';
@@ -355,6 +356,8 @@ export function createApp() {
   app.use('/api/assessments', assessmentRoutes);
   app.use('/api/me', meRoutes);
   app.use('/api/learning', learningRoutes);
+  // Knowledge tracing, read-only state and evidence (docs/specs/knowledge-tracing-phase1-plan.md §3).
+  app.use('/api/kt', ktRoutes);
   app.use('/api/assignments', assignmentsRoutes);
   app.use('/api/grading', gradingRoutes);
   app.use('/api/teaching', teachingRoutes);

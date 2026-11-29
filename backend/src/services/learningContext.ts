@@ -23,6 +23,8 @@ import { errorsForTutor } from './errorsToWorkOn';
 import { bestMethodFor, learnerBrief, memoryLines } from './learnerMemory';
 import { PEDAGOGY_PLAN_VERSION, selectTeachingPlan, belowB1, type PlanInput, type TeachingPlan } from './pedagogyPolicy';
 import { REGISTRY_VERSION, STRATEGY_BY_ID } from './strategyRegistry';
+import { ktMode } from './kt/ktService';
+import { sessionPlan, subjectOf, type KtSessionPlan } from './kt/session';
 
 // The level used for adult learners: above every method's minimum grade, and
 // past the age where game-style motivation is chosen.
@@ -61,6 +63,8 @@ export interface ObjectiveContext {
   lessonStage?: { shape: string; stage: string; quickCheck: boolean; ladContent?: boolean };
   /** workOn: the errors in this turn's brief and, server-side only, their assessment question texts (the reply guard removes them). Not stored. */
   workOn?: { errorIds: string[]; objectiveIds: string[]; guardTexts: string[] };
+  /** Knowledge tracing (KT_ENGINE on for the school): what the session plan decided for this turn. Not stored. */
+  kt?: { current: string | null; review: string[]; reviewNow: boolean; mastered: boolean; needsConfirmation: boolean; stuck: boolean; stepBackTo: string | null };
 }
 
 export type Channel = 'chat' | 'stream' | 'voice' | 'intervention';
@@ -189,6 +193,24 @@ export async function buildObjectiveContext(params: {
         ? await StudentObjectiveMastery.countDocuments({ studentId: params.studentId, objectiveId: { $in: relatedObjectives.map((o) => o.id) }, masteryStatus: { $in: [...MET] } })
         : 0,
     };
+    // Knowledge tracing on (plan §3): the session plan (cached per tutor session) decides review first, next skill, move on and stuck.
+    // One source of "due": the BKT state replaces ret-v1's objective schedule. Stuck: the last method counts as tried without
+    // improvement (so the next-best method is chosen) and the weak prerequisites are stepped back to.
+    let kt: KtSessionPlan | null = null;
+    if (ktMode(params.institutionId) === 'on') {
+      kt = await sessionPlan({ learnerId: params.studentId, institutionId: params.institutionId, subjectId: subjectOf(objective), goalSkillId: objective.id, cacheKey: params.tutorSessionId ? `kt:${params.tutorSessionId}` : undefined })
+        .catch((error) => { logger.warn('kt_session_plan_failed', { error: serializeError(error) }); return null; });
+      if (kt) {
+        input.retention = { due: kt.skills.find((x) => x.skillId === objective.id)?.status === 'due', lapsed: false };
+        const stuck = kt.stuck.find((x) => x.skillId === objective.id);
+        if (stuck) {
+          if (previous?.strategyId) input.triedWithoutImprovement = [...new Set([...input.triedWithoutImprovement, previous.strategyId])];
+          const extra = prereqs.filter((pq) => stuck.weakPrerequisites.includes(pq.id) && !weak.some((w) => w.id === pq.id));
+          weak.push(...extra);
+          input.weakPrerequisiteIds = weak.map((w) => w.id);
+        }
+      }
+    }
     // methodFromEvidence: the method that clearly worked for this learner before (their own sessions; cached; off: nothing).
     if (engineV2('methodFromEvidence') && params.studentId) { const m = await bestMethodFor(params.studentId); if (m) input.evidenceMethod = m; }
     // workOn (learner memory phase 1): errors from released assessments open the session (gated in errorsToWorkOn.ts). Off: nothing.
@@ -304,6 +326,7 @@ export async function buildObjectiveContext(params: {
       ...weak.map((w) => `- Prerequisite not secure yet: ${w.code} "${w.title}".`),
       ...misconceptions.map((m) => `- Possible misconception (${m.status === 'confirmed' ? 'confirmed by a teacher' : 'not confirmed'}): ${m.description}`),
       ...(engineV2('sessionMemory') ? learnerBrief([workOn?.lines ?? [], memory.lines]) : [...(workOn?.lines ?? []), ...memory.lines]),
+      ...(kt ? ktLines(kt, objective.id, (params.history ?? []).filter((t) => t.role === 'assistant').length) : []),
       ...(quickCheckActive(lesson) ? [QUICK_CHECK_PLAN_LINE] : planLines(plan, target && target.id !== objective.id ? `${target.code} "${target.title}"` : undefined, status, params.compact)),
       ...(lesson ? shapeLines(lesson, progress ? stageNow(lesson, progress) : undefined) : []),
       // kidsPack: the listen-and-do content for this stage (code picks it; the model says it).
@@ -328,11 +351,34 @@ export async function buildObjectiveContext(params: {
       ...(lesson ? { lessonShape: lesson.shape, shapeRule: lesson.shapeRule, methodRule: lesson.methodRule, plannerVersion: lesson.plannerVersion, explanation: lesson.explanation } : {}),
     };
     const lessonStage = lesson ? { shape: lesson.shape, stage: progress ? stageNow(lesson, progress) : lesson.startStage, quickCheck: lesson.shapeRule === 'S4q', ...(lesson.shape === 'LAD' && ladContentFor(objective.code ? String(objective.code) : undefined, objective.title) ? { ladContent: true } : {}) } : undefined;
-    return { decision: { ...plan, id }, masteryStatus: status, prompt: lines.join('\n'), teaching, ...(workOn ? { workOn: { errorIds: workOn.items.map((i) => i.id), objectiveIds: workOn.items.map((i) => i.objectiveId), guardTexts: workOn.guardTexts } } : {}), ...(lessonStage ? { lessonStage } : {}), ...(objective.code ? { objectiveCode: String(objective.code) } : {}) };
+    const ktSummary = kt ? (() => {
+      const stuck = kt.stuck.find((x) => x.skillId === objective.id);
+      return { current: kt.current, review: kt.review.map((r) => r.skillId), reviewNow: kt.review.length > 0 && (params.history ?? []).filter((t) => t.role === 'assistant').length < kt.reviewTurns,
+        mastered: kt.mastered.includes(objective.id), needsConfirmation: kt.needsConfirmation.includes(objective.id), stuck: Boolean(stuck), stepBackTo: stuck?.stepBackTo ?? null };
+    })() : undefined;
+    return { decision: { ...plan, id }, masteryStatus: status, prompt: lines.join('\n'), teaching, ...(ktSummary ? { kt: ktSummary } : {}), ...(workOn ? { workOn: { errorIds: workOn.items.map((i) => i.id), objectiveIds: workOn.items.map((i) => i.objectiveId), guardTexts: workOn.guardTexts } } : {}), ...(lessonStage ? { lessonStage } : {}), ...(objective.code ? { objectiveCode: String(objective.code) } : {}) };
   } catch (error) {
     logger.warn('learning_context_failed', { error: serializeError(error) });
     return null;
   }
+}
+
+// Knowledge tracing lines for the tutor (plan §3). Numbers stay out of what the learner hears; codes and titles name the skills.
+export function ktLines(kt: KtSessionPlan, objectiveId: string, assistantTurns: number): string[] {
+  const name = (id: string) => (kt.skillCodes[id] ? `${kt.skillCodes[id].code} "${kt.skillCodes[id].title}"` : id);
+  const me = kt.skills.find((x) => x.skillId === objectiveId);
+  const out = [`- Knowledge tracing (from quiz and assessment answers): the target is ${me ? me.status.replace('_', ' ') : 'not started'}${me && me.status !== 'not_started' ? ` (estimated ${Math.round(me.p * 100)}% likely mastered)` : ''}.`];
+  if (kt.review.length && assistantTurns < kt.reviewTurns) {
+    out.push(`- Review first, for about ${kt.reviewTurns} turn(s) of this session, then go to the target: ${kt.review.slice(0, 3).map((r) => `${name(r.skillId)} (${r.reason === 'due' ? 'due for review' : 'missed on a recent assessment'})`).join('; ')}. One short retrieval question each.`);
+  }
+  const stuck = kt.stuck.find((x) => x.skillId === objectiveId);
+  if (stuck) out.push(`- Stuck: ${stuck.opportunities} tries without mastery. Use a different teaching method from before${stuck.stepBackTo ? `, and step back to the prerequisite ${name(stuck.stepBackTo)} first` : ''}.`);
+  if (kt.needsConfirmation.includes(objectiveId)) out.push('- Almost mastered: before moving on, ask for one answer in their own words with no hints, and check it.');
+  if (kt.mastered.includes(objectiveId)) {
+    const next = kt.next.find((n) => n.skillId !== objectiveId);
+    out.push(`- Mastered: keep practice short${next ? ` and move on to ${name(next.skillId)}` : ''}.`);
+  }
+  return out;
 }
 
 // The plan as tutor instructions: the primary method's full instructions; one
