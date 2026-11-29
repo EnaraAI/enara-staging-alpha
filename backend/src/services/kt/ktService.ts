@@ -187,8 +187,10 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
       // A state whose evidence was all invalidated keeps its starting level but starts again (as a rebuild does).
       const current = stored && stored.evidence_count > 0 ? stored : undefined;
       // Prerequisite mastery now: scales T (T_eff) at every evidence, and sets L0_eff at the first.
-      const prereqNow = skill.prerequisites.map((p) => ({ p: pNow(p.objectiveId), strength: p.strength }));
       const tuning = ktTuning();
+      const prereqNow = skill.prerequisites
+        .filter((p) => !tuning.prereqEvidencedOnly || (states.get(p.objectiveId)?.evidence_count ?? 0) > 0)
+        .map((p) => ({ p: pNow(p.objectiveId), strength: p.strength }));
       if (current && before({ at: input.occurredAt, id: input.evidenceId }, { at: new Date(current.last_evidence_at), id: current.last_source_evidence_id ?? '' })) {
         await replaySkill(studentId, input.institutionId, skill, input.occurredAt, current, { input, blame: share, T: tuning.tScaling ? tEffective(skill.params.T, prereqNow) : skill.params.T });
         const s = await KtMasteryState.findOne({ learner_id: studentId, skill_id: skill.id }).lean();

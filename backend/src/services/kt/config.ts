@@ -8,6 +8,8 @@ export interface KtTuning {
   sticky: boolean;
   /** Prerequisite-scaled learning, T_eff (spec change 2). */
   tScaling: boolean;
+  /** L0_eff and T_eff count only prerequisites that have evidence (an untested prerequisite is unknown, not weak). */
+  prereqEvidencedOnly: boolean;
   /** Review holds only skills that are due; recent wrong answers stay with the current skill (plan item 9). */
   dueOnlyReview: boolean;
   /** Mastery rules by skill type (plan items 10-11). */
@@ -21,6 +23,7 @@ export interface KtTuning {
 export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   sticky: true,
   tScaling: true,
+  prereqEvidencedOnly: false,
   dueOnlyReview: true,
   rules: { recognition: { ...MASTERY_RULES.recognition }, production: { ...MASTERY_RULES.production } },
   defaultH: KT_DEFAULTS.H,
@@ -39,6 +42,7 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
   const value: KtTuning = {
     sticky: typeof o.sticky === 'boolean' ? o.sticky : KT_TUNING_DEFAULTS.sticky,
     tScaling: typeof o.tScaling === 'boolean' ? o.tScaling : KT_TUNING_DEFAULTS.tScaling,
+    prereqEvidencedOnly: typeof o.prereqEvidencedOnly === 'boolean' ? o.prereqEvidencedOnly : KT_TUNING_DEFAULTS.prereqEvidencedOnly,
     dueOnlyReview: typeof o.dueOnlyReview === 'boolean' ? o.dueOnlyReview : KT_TUNING_DEFAULTS.dueOnlyReview,
     rules: {
       recognition: { ...KT_TUNING_DEFAULTS.rules.recognition, ...(o.rules?.recognition ?? {}) },
