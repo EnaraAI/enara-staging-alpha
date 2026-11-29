@@ -440,6 +440,14 @@ router.post('/kt-backfill', async (req, res, next) => {
     res.json(await ktBackfill({ dryRun: b.dryRun !== false, institutionId: id(b.institutionId), after: id(b.after), limit: typeof b.limit === 'number' ? b.limit : undefined, report: b.report === true }));
   } catch (e) { next(e); }
 });
+// Knowledge tracing gate 2: the shape of real tutor sessions (read-only; medians and counts only).
+router.post('/kt-session-stats', async (req, res, next) => {
+  try {
+    const d = (req.body ?? {}).days;
+    const { tutorSessionStats } = await import('../services/kt/sessionStats');
+    res.json(await tutorSessionStats({ days: typeof d === 'number' ? d : undefined }));
+  } catch (e) { next(e); }
+});
 // Knowledge tracing E2E (scenario 46): the evidence job for one fake learner, as the cron runs it (pending events -> evidence ->
 // mastery-v1 and, with KT_ENGINE shadow / on, the kt ledger and state). Returns counts only.
 router.post('/kt-process', async (req, res, next) => {

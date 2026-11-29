@@ -102,3 +102,56 @@ describe('hidden learners and the oracle', () => {
     expect(err / n).toBeLessThan(0.2); // Brier of the oracle against the hidden state
   });
 });
+
+describe('gate 2: the tie rule, the primary outcome, the new metrics, the spacing effect and the schedule', () => {
+  const ans = (o: Partial<LearnerRun['answers'][number]> = {}) => ({ pBefore: 0.2, pAfter: 0.5, predicted: 0.5, correct: true, oracle: 0.5, hidden: 1 as const, ...o });
+  it('a tie is a tie: better but overlapping 95% intervals do not pass; the primary outcome is checked first', () => {
+    const many = (c: 'A0' | 'A1' | 'B', base: number, spread: number) => Array.from({ length: 30 }, (_, i) => run({ learner: `l${i}`, condition: c, retention30: base + ((i % 10) - 4.5) * spread }));
+    const tie = gate(table([...many('B', 0.31, 0.02), ...many('A0', 0.30, 0.02), ...many('A1', 0.30, 0.02)], { resamples: 200 }));
+    expect(tie.checks[0].name).toMatch(/^PRIMARY/);
+    expect(tie.checks[0].pass).toBe(false);
+    expect(tie.checks[0].detail).toMatch(/a tie/);
+    const clear = gate(table([...many('B', 0.5, 0.002), ...many('A0', 0.3, 0.002), ...many('A1', 0.3, 0.002)], { resamples: 200 }));
+    expect(clear.checks[0].pass).toBe(true);
+  });
+  it('turns on known skills, review share, false mastery with the lasting status, and mastery-v1 scored on the same answers', () => {
+    const rs = [run({
+      answers: [ans({ onKnown: true, review: true, v1Before: 0.9, v1After: 0.8, oracle: 0.6 }), ans({ onKnown: false, correct: false, hidden: 0, v1Before: 0.2, v1After: 0.1, oracle: 0.3 }), ans({ onKnown: false })],
+      statusMastered: 4, statusFalse: 1, v1Mastered: 2, v1False: 2,
+    })];
+    expect(METRICS.turnsOnKnown.fn(rs)).toBeCloseTo(1 / 3, 12);
+    expect(METRICS.reviewShare.fn(rs)).toBeCloseTo(1 / 3, 12);
+    expect(METRICS.falseMasteryStatus.fn(rs)).toBe(0.25);
+    expect(METRICS.v1RecoveryError.fn(rs)).toBeCloseTo((0.2 + 0.2) / 2, 12);
+    expect(METRICS.v1Brier.fn(rs)).toBeCloseTo((0.04 + 0.01) / 2, 12);
+    expect(METRICS.v1Auc.fn(rs)).toBe(1);
+    expect(METRICS.v1FalseMastery.fn(rs)).toBe(1);
+  });
+  it('spacing on: a successful unaided recall of a known skill at or after its due time grows its half-life (1.5x); off: never', () => {
+    const skills = [{ id: 'a', prerequisites: [] }];
+    const p = { ...makeLearner('sp', 'bkt', skills, 1), S: 0, H: 7, L0: { a: 0.1 } };
+    const on = new HiddenLearner(p, skills, 3, t0, true);
+    const off = new HiddenLearner(p, skills, 3, t0, false);
+    for (const h of [on, off]) h.known.set('a', true);
+    expect(on.answer('a', new Date(t0.getTime() + 3_600_000), 0.25, false)).toBe(true); // an hour later: not due
+    expect(on.H('a')).toBe(7);
+    // Due: 0.1 + 0.9 * 2^(-dt/7) < 0.8 after ~2.5 days. Keep it known so the recall is a real one.
+    const later = new Date(t0.getTime() + 3 * 86_400_000);
+    on.known.set('a', true);
+    const right = on.answer('a', later, 0.25, false);
+    if (right && on.known.get('a')) expect(on.H('a')).toBeCloseTo(10.5, 12);
+    off.answer('a', later, 0.25, false);
+    expect(off.H('a')).toBe(7);
+    const o = new Oracle(p, skills, (id) => on.H(id));
+    o.evidence('a', later, true, 0.25, false);
+    expect(o.states.get('a')!.halfLife).toBe(on.H('a')); // the oracle knows the true half-life
+  });
+  it('the schedule: sessions every 7/per-week days over the given days; else gate 1 days; the variants are cumulative', async () => {
+    const { sessionDays, VARIANTS } = await import('../../src/scripts/ktSim');
+    expect(sessionDays(30, 3, 5)).toEqual([0, 2, 5, 7, 9, 12, 14, 16, 19, 21, 23, 26, 28]);
+    expect(sessionDays(0, 0, 5)).toEqual([0, 1, 3, 6, 10]);
+    expect(Object.keys(VARIANTS)).toEqual(['v0-old', 'v1-sticky', 'v2-due', 'v3-lines', 'v4-twoday']);
+    expect(VARIANTS['v4-twoday']).toMatchObject({ sticky: true, tScaling: true, dueOnlyReview: true });
+    expect(VARIANTS['v0-old']).toMatchObject({ sticky: false, tScaling: false, dueOnlyReview: false });
+  });
+});

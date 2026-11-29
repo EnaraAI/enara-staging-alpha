@@ -18,6 +18,9 @@
 // Needs: MONGODB_URI (throwaway; else in-memory), LMSTEST_MAINTENANCE_TOKEN (real runs), KT_SIM_ANTHROPIC_KEY* (optional, never printed).
 // Usage: npx tsx src/scripts/ktSim.ts [--fake] [--learners 40] [--continuous 10] [--sessions 5] [--turns 6] [--subjects a,b]
 //        [--concurrency 6] [--seed 1] [--estimate-only]       Output: KT_SIM_OUT (default ./kt-sim): report.md, results.json.
+// Gate 2 options: [--days 30 --per-week 3] (a schedule: sessions every 7/per-week days over `days`, instead of --sessions)
+//        [--variant v4-twoday] (the session-plan rules, see VARIANTS) [--h 7|14|30] (default half-life) [--spacing on|off].
+// The seed keys the learners: a new seed is new learners (tune on seeds 1-2, gate on a fresh seed 3).
 import http from 'http';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import path from 'path';
@@ -34,7 +37,36 @@ const SESSIONS = Number(arg('sessions', '5'));
 const TURNS = Number(arg('turns', '6'));
 const CONCURRENCY = Number(arg('concurrency', '6'));
 const SEED = Number(arg('seed', '1'));
-const SESSION_DAYS = [0, 1, 3, 6, 10, 15, 21, 28].slice(0, SESSIONS);
+const DAYS = Number(arg('days', '0'));
+const PER_WEEK = Number(arg('per-week', '0'));
+/** Session days: a schedule over DAYS at PER_WEEK sessions a week when given (gate 2 item 5), else gate 1's fixed days. */
+export function sessionDays(days: number, perWeek: number, sessions: number): number[] {
+  if (days > 0 && perWeek > 0) { const out: number[] = []; for (let i = 0; ; i += 1) { const d = Math.round((i * 7) / perWeek); if (d >= days) break; out.push(d); } return out; }
+  return [0, 1, 3, 6, 10, 15, 21, 28].slice(0, sessions);
+}
+const SESSION_DAYS = sessionDays(DAYS, PER_WEEK, SESSIONS);
+const SPACING = arg('spacing', 'off') === 'on';
+/**
+ * Session-plan variants (gate 2 tuning), cumulative. Every variant passes the real session length to the plan (change 3).
+ *   v0-old     gate 1's rules: P >= 0.95 now, no T_eff, review takes recent errors too, one day is enough
+ *   v1-sticky  + the lasting mastered status and T_eff (changes 1-2)
+ *   v2-due     + review only due skills
+ *   v3-lines   + recognition moves on at 0.90
+ *   v4-twoday  + unaided right answers on two different days (the live defaults)
+ */
+export const VARIANTS: Record<string, Record<string, unknown>> = {
+  'v0-old': { sticky: false, tScaling: false, dueOnlyReview: false, rules: { recognition: { line: 0.95, needFreeResponse: false, needDays: 0 }, production: { line: 0.95, needFreeResponse: true, needDays: 0 } } },
+  'v1-sticky': { sticky: true, tScaling: true, dueOnlyReview: false, rules: { recognition: { line: 0.95, needFreeResponse: false, needDays: 0 }, production: { line: 0.95, needFreeResponse: true, needDays: 0 } } },
+  'v2-due': { sticky: true, tScaling: true, dueOnlyReview: true, rules: { recognition: { line: 0.95, needFreeResponse: false, needDays: 0 }, production: { line: 0.95, needFreeResponse: true, needDays: 0 } } },
+  'v3-lines': { sticky: true, tScaling: true, dueOnlyReview: true, rules: { recognition: { line: 0.9, needFreeResponse: false, needDays: 0 }, production: { line: 0.95, needFreeResponse: true, needDays: 0 } } },
+  'v4-twoday': { sticky: true, tScaling: true, dueOnlyReview: true, rules: { recognition: { line: 0.9, needFreeResponse: false, needDays: 2 }, production: { line: 0.95, needFreeResponse: true, needDays: 2 } } },
+};
+const VARIANT = arg('variant', 'v4-twoday')!;
+if (!VARIANTS[VARIANT]) throw new Error(`unknown --variant ${VARIANT} (one of ${Object.keys(VARIANTS).join(', ')})`);
+const DEFAULT_H = Number(arg('h', '7'));
+/** --tuning '{"tScaling":false}': fields on top of the variant (for single-rule checks); recorded in the report. */
+const TUNING_EXTRA = (() => { try { return JSON.parse(arg('tuning', '{}')!) as Record<string, unknown>; } catch { throw new Error('--tuning must be JSON'); } })();
+const TUNING = { ...VARIANTS[VARIANT], ...TUNING_EXTRA };
 const OUT = process.env.KT_SIM_OUT || path.resolve('kt-sim');
 const SITE = 'https://lms-test.enara.app';
 const ROOT = path.resolve(__dirname, '../../');
@@ -199,8 +231,8 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   const skills: SimSkill[] = s.skills.map((k) => ({ id: k.id, prerequisites: k.prerequisites }));
   const start = new Date('2026-12-01T08:00:00Z');
   // Same seeds in every condition: the hidden learner and the voice start from the same point.
-  const hidden = new HiddenLearner(profile, skills, seedOf(SEED, profile.key, 'hidden'), start);
-  const oracle = profile.kind === 'bkt' ? new Oracle(profile, skills) : null;
+  const hidden = new HiddenLearner(profile, skills, seedOf(SEED, profile.key, 'hidden'), start, SPACING);
+  const oracle = profile.kind === 'bkt' ? new Oracle(profile, skills, (id) => hidden.H(id)) : null;
   const r = rng(seedOf(SEED, profile.key, 'voice'));
   const startMastered = new Set(s.skills.filter((k) => hidden.mastered(k.id)).map((k) => k.id));
   const ids = await seedLearner(M, c, s, profile.key);
@@ -214,6 +246,8 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   const { guessFor } = await import('../services/kt/params');
   const { ITEM_FORMAT_SEED } = await import('../data/kt/itemFormats');
   const { masteryNow } = await import('../services/kt/engine');
+  const { StudentObjectiveMastery } = await import('../models/StudentObjectiveMastery');
+  const v1Of = async (objectiveId: string) => { const m = await StudentObjectiveMastery.findOne({ studentId: ids.student, objectiveId }).select('masteryEstimate').lean(); return typeof m?.masteryEstimate === 'number' ? m.masteryEstimate : null; };
   const itemCursor = new Map<string, number>();
   const answers: AnswerPoint[] = [];
   let a0Next: string | null = null;
@@ -230,9 +264,12 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       at = new Date(at.getTime() + 3 * 60_000);
       // 1. What to practise (the condition's rule).
       let target: string;
+      let isReview = false;
       if (c === 'B') {
-        const plan = await sessionPlan({ learnerId: ids.student, institutionId: SCHOOL.B, subjectId: s.subjectId, now: at });
+        // The real session length (gate 2 change 3): review takes floor(20%) of these turns.
+        const plan = await sessionPlan({ learnerId: ids.student, institutionId: SCHOOL.B, subjectId: s.subjectId, now: at, turnBudget: TURNS });
         const rev = t < plan.reviewTurns && plan.review.length ? plan.review[t % plan.review.length].skillId : null;
+        isReview = Boolean(rev);
         target = skillOf(rev ?? plan.current ?? plan.next[0]?.skillId ?? oid('B', s.skills[s.skills.length - 1].id));
       } else if (c === 'A1') {
         const res = await resolveTeachingObjective({ institutionId: SCHOOL.A1, studentId: ids.student, lessonId: ids.lesson });
@@ -241,6 +278,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
         target = a0Next && s.skills.some((k) => k.id === a0Next) ? a0Next : s.skills[0].id;
       }
       const skill = s.skills.find((k) => k.id === target)!;
+      const onKnown = hidden.mastered(target); // before the turn: was this skill already known?
       // 2. The tutor's turn (the live model): feedback on the last answer and teaching on the target.
       let reply = '';
       try {
@@ -267,6 +305,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       const item = skill.items[k % skill.items.length];
       at = new Date(at.getTime() + 60_000);
       const guess = guessFor(ITEM_FORMAT_SEED.find((f) => f.id === item.format), item.options?.length);
+      const v1Before = await v1Of(oid(c, target));
       const weaker = s.languageOfInstruction === 'bilingual' && item.language === 'en';
       const right = hidden.answer(target, at, guess, weaker);
       const mixed = s.languageOfInstruction === 'bilingual' && r() < 0.2;
@@ -290,7 +329,8 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       const graded = score >= 0.5;
       const oracleP = oracle ? oracle.evidence(target, at, graded, guess, weaker) : null;
       hidden.opportunity(target, at, 1);
-      if (row) answers.push({ pBefore: row.p_before, pAfter: row.p_after, predicted: row.p_before * (1 - row.params.S) + (1 - row.p_before) * row.params.G, correct: graded, oracle: oracleP, hidden: hidden.state(target) });
+      const v1After = await v1Of(oid(c, target));
+      if (row) answers.push({ pBefore: row.p_before, pAfter: row.p_after, predicted: row.p_before * (1 - row.params.S) + (1 - row.p_before) * row.params.G, correct: graded, oracle: oracleP, hidden: hidden.state(target), skill: target, review: isReview, onKnown, v1Before, v1After });
       learnerMsg = `${item.prompt}\n${said}`;
       turnsDone += 1;
     }
@@ -298,22 +338,39 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   const end = at;
   const states = await KtMasteryState.find({ learner_id: ids.student }).lean();
   const enara = states.filter((st) => masteryNow({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at) }, end) >= 0.95);
+  // The lasting status as parents and the tutor see it: mastered and not due (a mastered skill decayed below 0.8 shows as due for
+  // review, so it is not a claim that the learner knows it now).
+  const status = states.filter((st) => st.mastered === true && masteryNow({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at) }, end) >= 0.8);
+  const v1 = await StudentObjectiveMastery.find({ studentId: ids.student, masteryStatus: 'mastered' }).select('objectiveId').lean();
+  const isFalse = (skillId: string) => !hidden.mastered(skillOf(skillId));
   const ret = (d: number) => s.skills.reduce((a, k) => a + hidden.retention(k.id, end, d), 0) / s.skills.length;
   return {
     learner: profile.key, subject: s.subjectId, kind: profile.kind, condition: c, turns: turnsDone, answers,
     newlyMastered: s.skills.filter((k) => !startMastered.has(k.id) && hidden.mastered(k.id)).length,
     retention7: ret(7), retention30: ret(30),
-    enaraMastered: enara.length, falseMastered: enara.filter((st) => !hidden.mastered(skillOf(st.skill_id))).length,
+    enaraMastered: enara.length, falseMastered: enara.filter((st) => isFalse(st.skill_id)).length,
+    falseSkills: enara.filter((st) => isFalse(st.skill_id)).map((st) => skillOf(st.skill_id)),
+    statusMastered: status.length, statusFalse: status.filter((st) => isFalse(st.skill_id)).length,
+    statusFalseSkills: status.filter((st) => isFalse(st.skill_id)).map((st) => skillOf(st.skill_id)),
+    v1Mastered: v1.length, v1False: v1.filter((m) => isFalse(m.objectiveId)).length,
   };
 }
 
 // ------------------------------------------------------------------------------------------------ report
+const pct = (x: number | null | undefined) => (x === null || x === undefined ? 'n/a' : `${Math.round(x * 1000) / 10}%`);
+function falseList(runs: LearnerRun[], k: 'statusFalseSkills' | 'falseSkills'): string {
+  const n = new Map<string, number>();
+  for (const r of runs) for (const sk of r[k] ?? []) { const key = `${r.condition}:${sk}`; n.set(key, (n.get(key) ?? 0) + 1); }
+  const rows = [...n].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([key, c]) => `${key} ×${c}`);
+  return rows.length ? rows.join(', ') : 'none';
+}
 const f3 = (x: number | null | undefined) => (x === null || x === undefined ? 'n/a' : x.toFixed(3));
 const est = (e: { value: number | null; lo: number | null; hi: number | null }) => (e.value === null ? 'n/a' : `${f3(e.value)} [${f3(e.lo)}, ${f3(e.hi)}]`);
 function mdTable(t: Table): string {
   const lines = ['| Metric | B (with KT) | A0 (plain tutor) | A1 (ENARA today) | Target |', '|---|---|---|---|---|'];
-  const target: Record<string, string> = { recoveryError: `B < ${TARGETS.recoveryError}`, auc: `B ≥ ${TARGETS.auc}`, falseMastery: `B < ${TARGETS.falseMastery * 100}%`, turnsPerMastered: 'B < A0, A1', retention7: 'B > A0, A1', retention30: 'B > A0, A1', nextItemCorrect: 'B > A0, A1', brier: 'reported' };
-  for (const [k, m] of Object.entries(METRICS)) lines.push(`| ${m.label} | ${est(t[k].B)} | ${est(t[k].A0)} | ${est(t[k].A1)} | ${target[k] ?? ''} |`);
+  const target: Record<string, string> = { retention30: 'PRIMARY: B > A0, A1 (intervals apart)', recoveryError: `B < ${TARGETS.recoveryError}`, auc: `B ≥ ${TARGETS.auc}`, falseMasteryStatus: `B < ${TARGETS.falseMastery * 100}%`, falseMastery: 'reported', turnsPerMastered: 'B < A0, A1 (apart)', retention7: 'B > A0, A1 (apart)', nextItemCorrect: 'B > A0, A1 (apart)', brier: 'reported', turnsOnKnown: 'reported', reviewShare: 'reported' };
+  const order = ['retention30', ...Object.keys(METRICS).filter((k) => k !== 'retention30')];
+  for (const [k, m] of order.map((k) => [k, METRICS[k]] as const)) lines.push(`| ${m.label} | ${est(t[k].B)} | ${est(t[k].A0)} | ${est(t[k].A1)} | ${target[k] ?? ''} |`);
   return lines.join('\n');
 }
 
@@ -343,6 +400,8 @@ async function main() {
     LOGIN_RATE_LIMIT_MAX: '100000', API_RATE_LIMIT_MAX: '100000', LOG_LEVEL: 'error', ENARA_ENGINE_V2: BASE_V2.join(','),
     // Knowledge tracing: shadow for A0 and A1 (nothing reads it there; it gives the comparison numbers), on for B.
     KT_ENGINE: 'shadow', KT_ENGINE_ON_SCHOOLS: SCHOOL.B,
+    // The session-plan variant and the default half-life (gate 2 tuning); the engine's rules are the same in every condition.
+    KT_TUNING: JSON.stringify({ ...TUNING, defaultH: DEFAULT_H }), KT_SESSION_TURNS: String(TURNS),
   });
   for (const k of ['ENARA_ORCHESTRATOR_URL', 'ENARA_API_KEY', 'AI_ENGINE_URL', 'DATABASE_URL', 'AI_PAUSED', 'AI_TEST_SPEND_CAP_USD', 'AI_TEST_SPEND_ID']) delete process.env[k];
   if (!process.env.MONGODB_URI) { const { MongoMemoryServer } = await import('mongodb-memory-server'); process.env.MONGODB_URI = (await MongoMemoryServer.create()).getUri('kt_sim'); }
@@ -356,12 +415,23 @@ async function main() {
   const { KtLedgerRow, KtMasteryState } = await import('../models/KtLedger');
   await KtLedgerRow.createIndexes(); await KtMasteryState.createIndexes();
   await seedSchool(M, subjects);
+  // The sim's three schools are not real schools: the per-school AI attempt cap (an abuse guard, 600 a minute) would refuse a fast
+  // canned run's tutor replies and so change what the hidden learners hear. It is lifted for the sim's own throwaway database only.
+  // The counters live in the throwaway database's rate_limits collection; the sim clears its own schools' counters every 2 seconds.
+  const clearLimits = setInterval(() => { void mongoose.connection.db!.collection('rate_limits').deleteMany({ _id: { $regex: /^(ai-gateway-inst|tutor-inst|tutor-user):/ } } as never).catch(() => undefined); }, 2000);
+  clearLimits.unref();
   const app = (await import('../app')).createApp();
   const server = http.createServer(app); await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  // The app's own per-minute AI limits apply to the simulated learners too; a canned (fast) run waits and retries instead of failing.
   const api = async (p: string, token: string | null, body?: unknown) => {
-    const r = await fetch(`${base}${p}`, { method: body === undefined ? 'GET' : 'POST', headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-    const t = await r.text(); if (!r.ok) throw new Error(`${p} -> ${r.status}: ${t.slice(0, 300)}`); return JSON.parse(t);
+    for (let attempt = 1; ; attempt += 1) {
+      const r = await fetch(`${base}${p}`, { method: body === undefined ? 'GET' : 'POST', headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const t = await r.text();
+      if (r.status === 429 && attempt < 30) { await new Promise((res) => setTimeout(res, 2000 + 1000 * Math.min(attempt, 10))); continue; }
+      if (!r.ok) throw new Error(`${p} -> ${r.status}: ${t.slice(0, 300)}`);
+      return JSON.parse(t);
+    }
   };
   const ctx: Ctx = { M, api };
   const runs: LearnerRun[] = [];
@@ -400,15 +470,17 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
   }
   const g = res.bkt.overall ? gate(res.bkt.overall) : { pass: false, checks: [] };
   const date = new Date().toISOString().slice(0, 10);
-  const config = { date, fake: FAKE, seed: SEED, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
+  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, defaultH: DEFAULT_H, spacing: SPACING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
   const cost = { ...u, voiceUsd: Math.round(((u.voiceIn * VOICE_PRICE.in + u.voiceOut * VOICE_PRICE.out) / 1e6) * 100) / 100, minutes };
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ config, cost, gate: g, tables: res, errors, runs: runs.map(({ answers, ...rest }) => ({ ...rest, answers: answers.length })) }, null, 1));
   writeFileSync(path.join(OUT, 'answers.json'), JSON.stringify(runs.map((x) => ({ learner: x.learner, condition: x.condition, answers: x.answers }))));
   const md = [
-    `# Knowledge tracing Phase 1 gate run (${date})${FAKE ? ' (FAKE: wiring check only, canned replies)' : ''}`,
+    `# Knowledge tracing gate run (${date})${FAKE ? ' (FAKE: canned tutor replies)' : ''}: variant ${VARIANT}${Object.keys(TUNING_EXTRA).length ? ` + ${JSON.stringify(TUNING_EXTRA)}` : ''}, default H ${DEFAULT_H} days, spacing effect ${SPACING ? 'on' : 'off'}, seed ${SEED}`,
     '',
     `- **Gate (BKT learners, overall): ${g.pass ? 'PASS' : 'NOT PASSED'}**`,
     ...g.checks.map((c) => `  - ${c.pass === true ? 'pass' : c.pass === false ? 'FAIL' : 'n/a'}: ${c.name} (${c.detail})`),
+    `- Turns on a skill the learner already knew: ${['B', 'A1', 'A0'].map((c) => `${c} ${pct(res.bkt.overall?.turnsOnKnown?.[c as Condition]?.value)}`).join(', ')} (BKT learners). Review turns in B: ${pct(res.bkt.overall?.reviewShare?.B?.value)}.`,
+    `- Skills wrongly called mastered (lasting status, all learners): ${falseList(runs, 'statusFalseSkills')}. By P ≥ 0.95 now: ${falseList(runs, 'falseSkills')}.`,
     `- Learners: ${new Set(runs.filter((x) => x.kind === 'bkt').map((x) => x.learner)).size} BKT + ${new Set(runs.filter((x) => x.kind === 'continuous').map((x) => x.learner)).size} non-BKT in all (settings: ${N_BKT} + ${N_CONT} per subject); subjects ${subjects.map((s) => s.subjectId).join(', ')}; ${SESSION_DAYS.length} sessions (days ${SESSION_DAYS.join(', ')}) × ${TURNS} turns; seed ${SEED}.`,
     `- Tutor model: ${flag('TUTOR_LLM_MODEL')} in every condition. Learner voice: ${voiceLine}. Hidden learning from explanations: T_explain = ${T_EXPLAIN_SHARE} × T.`,
     `- Calls: tutor/grader model ${u.tutorCalls} (open-answer grades ${u.graderCalls}), voice ${u.voiceCalls} (≈ $${cost.voiceUsd}); failures ${u.failures}; errors ${errors.length}; ${minutes} min. Model calls whose tutor context carried the knowledge-tracing plan (B only): ${u.ktContextTurns}.`,
@@ -428,7 +500,9 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
     '## Notes',
     '',
     '- Recovery error is measured against an oracle BKT that knows each learner\'s true parameters and sees the same evidence (owner change 1); it also knows the explanations happened. ENARA learns only from answers in Phase 1, so part of the gap is the explanations it does not see.',
-    '- Retention is the expected unaided free-response correctness over the subject\'s skills, +7 and +30 days after the last session. Hidden half-lives do not change with review (no built-in spacing effect), so the simulation does not flatter review.',
+    '- PRIMARY outcome: expected unaided correctness over ALL the subject\'s skills at +30 days after the last session, with the same turns in every condition. A "B beats" check passes only when the 95% intervals do not overlap (a tie is a tie).',
+    `- Spacing effect ${SPACING ? 'ON: a successful unaided recall of a known skill at or after its due time lengthens its hidden half-life by 1.5×' : 'OFF: hidden half-lives never change, so review can only help by relearning'}.`,
+    '- mastery-v1 is scored on the same answers as BKT (its estimate as P; its "mastered" status for false mastery).',
     '- Turns per newly mastered skill: all turns divided by the skills that were not known at the start and were known at the end (lower is better).',
     '- Language-error routing: n/a until Phase 2.',
   ].join('\n');

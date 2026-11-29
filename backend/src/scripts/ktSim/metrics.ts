@@ -18,6 +18,14 @@ export interface AnswerPoint {
   oracle: number | null;
   /** The hidden state right after the answer and its learning step (0/1). */
   hidden: 0 | 1;
+  /** The skill practised (gate 2: per-skill logging). */
+  skill?: string;
+  /** The turn was a review turn (B's plan), and the hidden learner already knew the skill when it was chosen. */
+  review?: boolean;
+  onKnown?: boolean;
+  /** mastery-v1's estimate for the skill before and after this answer (null: none yet), scored next to BKT. */
+  v1Before?: number | null;
+  v1After?: number | null;
 }
 
 /** Everything one (learner, condition) run contributes. */
@@ -36,6 +44,13 @@ export interface LearnerRun {
   /** At the end: skills ENARA marks mastered (P >= 0.95), and how many of those are not mastered in the hidden state. */
   enaraMastered: number;
   falseMastered: number;
+  /** Gate 2: the same with the lasting status (what the tutor acts on), the skills behind each false call, and mastery-v1's. */
+  statusMastered?: number;
+  statusFalse?: number;
+  falseSkills?: string[];
+  statusFalseSkills?: string[];
+  v1Mastered?: number;
+  v1False?: number;
 }
 
 export function auc(points: { score: number; label: boolean }[]): number | null {
@@ -69,7 +84,17 @@ export const METRICS: Record<string, { label: string; fn: MetricFn; better: 'low
   retention30: { label: 'Retention at +30 days', better: 'higher', fn: (rs) => mean(rs.map((r) => r.retention30)) },
   falseMastery: { label: 'False mastery (ENARA mastered, hidden not)', better: 'lower', fn: (rs) => { const m = rs.reduce((a, r) => a + r.enaraMastered, 0); return m ? rs.reduce((a, r) => a + r.falseMastered, 0) / m : 0; } },
   nextItemCorrect: { label: 'Next-item correctness after help (unaided)', better: 'higher', fn: (rs) => mean(rs.flatMap((r) => r.answers.map((a) => (a.correct ? 1 : 0)))) },
+  falseMasteryStatus: { label: 'False mastery, lasting status shown as mastered (not due)', better: 'lower', fn: (rs) => { const m = rs.reduce((a, r) => a + (r.statusMastered ?? 0), 0); return m ? rs.reduce((a, r) => a + (r.statusFalse ?? 0), 0) / m : 0; } },
+  turnsOnKnown: { label: 'Share of turns on a skill the learner already knew', better: 'lower', fn: (rs) => mean(rs.flatMap((r) => r.answers.filter((a) => a.onKnown !== undefined).map((a) => (a.onKnown ? 1 : 0)))) },
+  reviewShare: { label: 'Share of turns that were review', better: 'lower', fn: (rs) => mean(rs.flatMap((r) => r.answers.map((a) => (a.review ? 1 : 0)))) },
+  v1RecoveryError: { label: 'mastery-v1: recovery error (|v1 estimate - oracle P|)', better: 'lower', fn: (rs) => mean(rs.flatMap((r) => r.answers.filter((a) => a.oracle !== null && typeof a.v1After === 'number').map((a) => Math.abs((a.v1After as number) - (a.oracle as number))))) },
+  v1Brier: { label: 'mastery-v1: Brier score vs the hidden state', better: 'lower', fn: (rs) => mean(rs.flatMap((r) => r.answers.filter((a) => typeof a.v1After === 'number').map((a) => ((a.v1After as number) - a.hidden) ** 2))) },
+  v1Auc: { label: 'mastery-v1: next-answer AUC (its estimate before the answer)', better: 'higher', fn: (rs) => auc(rs.flatMap((r) => r.answers.filter((a) => typeof a.v1Before === 'number').map((a) => ({ score: a.v1Before as number, label: a.correct })))) },
+  v1FalseMastery: { label: 'mastery-v1: false mastery (status "mastered", hidden not)', better: 'lower', fn: (rs) => { const m = rs.reduce((a, r) => a + (r.v1Mastered ?? 0), 0); return m ? rs.reduce((a, r) => a + (r.v1False ?? 0), 0) / m : 0; } },
 };
+
+/** The metrics reported first (gate 2 item 8: the primary outcome) and the ones the gate checks, in report order. */
+export const PRIMARY = 'retention30';
 
 export interface Estimate { value: number | null; lo: number | null; hi: number | null; n: number }
 
@@ -110,24 +135,35 @@ export function table(runs: LearnerRun[], opts: { resamples?: number } = {}): Ta
 }
 
 /** The Phase 1 gate (plan §5-6): recovery error < 0.1 and B beats both A0 and A1, on BKT learners, overall. */
+/**
+ * Gate 2 (item 7): a "B beats the baseline" check passes only when B is better AND its 95% interval does not overlap the
+ * baseline's (a tie is a tie). The primary outcome (item 8) comes first.
+ */
 export function gate(t: Table): { pass: boolean; checks: { name: string; pass: boolean | null; detail: string }[] } {
   const v = (k: string, c: Condition) => t[k]?.[c]?.value ?? null;
   const fmt = (x: number | null) => (x === null ? 'n/a' : x.toFixed(3));
   const beats = (k: string) => {
     const better = METRICS[k].better;
+    const e = (c: Condition) => t[k]?.[c];
     const b = v(k, 'B'); const a0 = v(k, 'A0'); const a1 = v(k, 'A1');
     if (b === null || a0 === null || a1 === null) return { pass: null, detail: `B ${fmt(b)}, A0 ${fmt(a0)}, A1 ${fmt(a1)}` };
-    const ok = better === 'lower' ? b < a0 && b < a1 : b > a0 && b > a1;
-    return { pass: ok, detail: `B ${fmt(b)}, A0 ${fmt(a0)}, A1 ${fmt(a1)}` };
+    const clear = (c: Condition) => {
+      const x = e('B'); const y = e(c);
+      if (!x || !y || x.lo === null || x.hi === null || y.lo === null || y.hi === null) return false;
+      return better === 'lower' ? x.hi < y.lo : x.lo > y.hi;
+    };
+    const ok = clear('A0') && clear('A1');
+    const tie = !ok && (better === 'lower' ? b < a0 && b < a1 : b > a0 && b > a1) ? ' (better, but the intervals overlap: a tie)' : '';
+    return { pass: ok, detail: `B ${fmt(b)}, A0 ${fmt(a0)}, A1 ${fmt(a1)}${tie}` };
   };
   const checks = [
+    { name: 'PRIMARY: unaided correctness over all skills at +30 days: B above A0 and A1, intervals apart', ...beats('retention30') },
     { name: 'Recovery error (B) < 0.1', pass: v('recoveryError', 'B') === null ? null : (v('recoveryError', 'B') as number) < TARGETS.recoveryError, detail: fmt(v('recoveryError', 'B')) },
     { name: 'Next-answer AUC (B) >= 0.75', pass: v('auc', 'B') === null ? null : (v('auc', 'B') as number) >= TARGETS.auc, detail: fmt(v('auc', 'B')) },
-    { name: 'False mastery (B) < 5%', pass: (v('falseMastery', 'B') ?? 0) < TARGETS.falseMastery, detail: fmt(v('falseMastery', 'B')) },
-    { name: 'Turns per newly mastered skill: B < A0 and B < A1', ...beats('turnsPerMastered') },
-    { name: 'Retention +7 days: B > A0 and B > A1', ...beats('retention7') },
-    { name: 'Retention +30 days: B > A0 and B > A1', ...beats('retention30') },
-    { name: 'Next-item correctness: B > A0 and B > A1', ...beats('nextItemCorrect') },
+    { name: 'False mastery, lasting status (B) < 5%', pass: (v('falseMasteryStatus', 'B') ?? 0) < TARGETS.falseMastery, detail: fmt(v('falseMasteryStatus', 'B')) },
+    { name: 'Turns per newly mastered skill: B below A0 and A1, intervals apart', ...beats('turnsPerMastered') },
+    { name: 'Retention +7 days: B above A0 and A1, intervals apart', ...beats('retention7') },
+    { name: 'Next-item correctness: B above A0 and A1, intervals apart', ...beats('nextItemCorrect') },
   ];
   return { pass: checks.every((c) => c.pass === true), checks };
 }
