@@ -50,6 +50,8 @@ export interface PlanOptions {
   rules?: Record<'recognition' | 'production', MasteryRule>;
   /** Step aside for today at this P (with today's unaided right answer) instead of only at the line. */
   stepAsideAt?: number | null;
+  /** Cold-start fast track: never wrong, the first N unaided answers right, today's among them: step aside for today. */
+  fastTrack?: number | null;
 }
 
 export function planSession(input: { skills: PlanSkill[]; now: Date; recentErrorSkillIds?: string[]; goalSkillId?: string | null; turnBudget?: number; options?: PlanOptions }): SessionPlan {
@@ -83,6 +85,9 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
   const waits = (s: PlanSkill) => {
     const days = s.state?.unaidedCorrectDays ?? [];
     if (stepAside !== null && !isMastered(s) && p(s.id) >= stepAside && days.includes(today)) return true;
+    const ft = input.options?.fastTrack ?? null;
+    const st = s.state;
+    if (ft !== null && st && !isMastered(s) && (st.rightStreak ?? 0) >= ft && st.rightStreak === st.evidenceCount && days.includes(today)) return true;
     if (!needsConfirmation.includes(s.id)) return false;
     const onlyDayMissing = confirmed(s) && days.length < ruleOf(s).needDays;
     return onlyDayMissing && days.includes(today);

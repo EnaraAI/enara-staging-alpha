@@ -172,6 +172,8 @@ export interface SkillState {
   masteredAt?: Date | null;
   /** Distinct UTC days (YYYY-MM-DD) with an unaided right answer since the skill was last un-mastered; the latest few. */
   unaidedCorrectDays?: string[];
+  /** Unaided right answers in a row since the last wrong one (cold-start fast track). */
+  rightStreak?: number;
 }
 
 export interface EngineEvidence {
@@ -200,7 +202,7 @@ export interface ApplyResult {
 /** A fresh state before any evidence: P = L0_eff. */
 export function initialState(params: KtParams, prerequisites: { p: number; strength?: number }[] = []): SkillState {
   const l0 = l0Effective(params.L0, prerequisites);
-  return { p: l0, pPrevious: null, l0, halfLife: clampH(params.H), lastAt: null, evidenceCount: 0, opportunities: 0, opportunitiesSinceMastered: 0, unaidedFreeResponseOk: false, mastered: false, masteredAt: null, unaidedCorrectDays: [] };
+  return { p: l0, pPrevious: null, l0, halfLife: clampH(params.H), lastAt: null, evidenceCount: 0, opportunities: 0, opportunitiesSinceMastered: 0, unaidedFreeResponseOk: false, mastered: false, masteredAt: null, unaidedCorrectDays: [], rightStreak: 0 };
 }
 
 export interface ApplyOptions {
@@ -255,6 +257,7 @@ export function applyEvidence(prev: SkillState | null, params: KtParams, ev: Eng
     mastered,
     masteredAt: mastered ? (wasMastered && start.masteredAt ? start.masteredAt : ev.at) : null,
     unaidedCorrectDays: days,
+    rightStreak: unaided && success ? (start.rightStreak ?? 0) + 1 : !success && ev.errorCause !== 'careless' ? 0 : start.rightStreak ?? 0,
   };
   return { state, pBefore, pAfter, halfLifeBefore: start.halfLife, halfLifeAfter: halfLife, used: { L0: start.l0, T, G, S: params.S, H: start.halfLife } };
 }

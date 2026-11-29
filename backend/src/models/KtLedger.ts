@@ -132,6 +132,7 @@ export interface IKtMasteryState {
   mastered?: boolean;
   mastered_at?: Date | null;
   unaided_correct_days?: string[];
+  right_streak?: number;
   param_version: string;
   last_source_evidence_id?: string;
   updatedAt?: Date;
@@ -156,6 +157,7 @@ const stateSchema = new Schema<IKtMasteryState>(
     mastered: { type: Boolean, default: undefined },
     mastered_at: { type: Date, default: null },
     unaided_correct_days: { type: [String], default: undefined },
+    right_streak: { type: Number, default: undefined },
     param_version: { type: String, required: true },
     last_source_evidence_id: String,
   },

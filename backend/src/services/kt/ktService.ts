@@ -51,7 +51,7 @@ const toEngine = (s: IKtMasteryState): SkillState => ({
   evidenceCount: s.evidence_count, opportunities: s.opportunities, opportunitiesSinceMastered: s.opportunities_since_mastered,
   unaidedFreeResponseOk: Boolean(s.unaided_free_response_ok),
   mastered: typeof s.mastered === 'boolean' ? s.mastered : undefined, masteredAt: s.mastered_at ? new Date(s.mastered_at) : null,
-  unaidedCorrectDays: s.unaided_correct_days ?? [],
+  unaidedCorrectDays: s.unaided_correct_days ?? [], rightStreak: s.right_streak ?? 0,
 });
 
 const before = (a: { at: Date; id: string }, b: { at: Date; id: string }) => a.at.getTime() < b.at.getTime() || (a.at.getTime() === b.at.getTime() && a.id < b.id);
@@ -61,7 +61,7 @@ function stateDoc(learnerId: string, institutionId: string | null | undefined, s
     learner_id: learnerId, institution_id: institutionId ?? null, subject_id: subjectId, skill_id: skillId, p_mastery: s.p, p_previous: s.pPrevious,
     l0: s.l0, half_life: s.halfLife, last_evidence_at: s.lastAt!, evidence_count: s.evidenceCount, opportunities: s.opportunities,
     opportunities_since_mastered: s.opportunitiesSinceMastered, unaided_free_response_ok: s.unaidedFreeResponseOk, param_version: paramVersion,
-    mastered: Boolean(s.mastered), mastered_at: s.masteredAt ?? null, unaided_correct_days: s.unaidedCorrectDays ?? [],
+    mastered: Boolean(s.mastered), mastered_at: s.masteredAt ?? null, unaided_correct_days: s.unaidedCorrectDays ?? [], right_streak: s.rightStreak ?? 0,
     last_source_evidence_id: lastId,
   };
 }

@@ -19,7 +19,7 @@ export type KtSessionPlan = SessionPlan & { subjectId: string; learnerId: string
 const toEngine = (s: IKtMasteryState): SkillState => ({
   p: s.p_mastery, pPrevious: s.p_previous ?? null, l0: s.l0, halfLife: s.half_life, lastAt: new Date(s.last_evidence_at), evidenceCount: s.evidence_count,
   opportunities: s.opportunities, opportunitiesSinceMastered: s.opportunities_since_mastered, unaidedFreeResponseOk: Boolean(s.unaided_free_response_ok),
-  mastered: typeof s.mastered === 'boolean' ? s.mastered : undefined, masteredAt: s.mastered_at ? new Date(s.mastered_at) : null, unaidedCorrectDays: s.unaided_correct_days ?? [],
+  mastered: typeof s.mastered === 'boolean' ? s.mastered : undefined, masteredAt: s.mastered_at ? new Date(s.mastered_at) : null, unaidedCorrectDays: s.unaided_correct_days ?? [], rightStreak: s.right_streak ?? 0,
 });
 
 /** The subject of an objective as knowledge tracing sees it. */
@@ -69,7 +69,7 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
   skills.sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
   skills.forEach((s, i) => { s.order = i; });
   const tuning = ktTuning();
-  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt } });
+  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack } });
   const out: KtSessionPlan = { ...plan, subjectId: params.subjectId, learnerId: params.learnerId, at: now.toISOString(), skillCodes: Object.fromEntries(objectives.map((o) => [o.id, { code: o.code, title: o.title }])) };
   if (params.cacheKey) {
     if (cache.size > 2000) cache.clear();

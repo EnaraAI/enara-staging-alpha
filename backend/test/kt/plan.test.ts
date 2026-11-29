@@ -70,6 +70,15 @@ describe('planSession (pure)', () => {
     expect(tomorrow.waitingForDay).toEqual([]);
     expect(tomorrow.current).toBe('a'); // back for the second day's confirmation (if still at the line)
   });
+  it('cold-start fast track (switch): never wrong, N unaided right answers today: the skill steps aside for today', () => {
+    const today = t0.toISOString().slice(0, 10);
+    const fresh = sk('a', st(0.7, { evidenceCount: 2, rightStreak: 2, unaidedCorrectDays: [today] }), { code: 'A' });
+    const missed = sk('a', st(0.7, { evidenceCount: 3, rightStreak: 2, unaidedCorrectDays: [today] }), { code: 'A' });
+    const b = sk('b', st(0.3), { code: 'B' });
+    expect(planSession({ now: t0, skills: [fresh, b], options: { fastTrack: 2 } }).current).toBe('b');
+    expect(planSession({ now: t0, skills: [missed, b], options: { fastTrack: 2 } }).current).toBe('a'); // it had a wrong answer
+    expect(planSession({ now: t0, skills: [fresh, b] }).current).toBe('a'); // off by default
+  });
   it('move-on lines: recognition 0.90, production 0.95 plus one unaided free-response item; at the line but not confirmed waits', () => {
     const p1 = planSession({ now: t0, skills: [sk('rec', st(0.92, { mastered: true })), sk('prod', st(0.96), { skillType: 'production', prerequisites: ['rec'] })] });
     expect(p1.mastered).toEqual(['rec']);
