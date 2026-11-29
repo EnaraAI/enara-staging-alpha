@@ -1,0 +1,199 @@
+{
+  "subjectId": "ar-l1",
+  "name": { "en": "Arabic (first language), preparatory stage", "ar": "اللغة العربية للمرحلة الإعدادية" },
+  "languageOfInstruction": "ar",
+  "skills": [
+    {
+      "id": "ar-l1.mubtada-khabar-identify",
+      "code": "AR.01",
+      "title": { "en": "Nominal sentence: identify the subject (mubtada) and predicate (khabar)", "ar": "الجملة الاسمية: تحديد المبتدأ والخبر" },
+      "skillType": "recognition",
+      "prerequisites": [],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P1.GR.01" } ],
+      "items": [
+        { "id": "ar-l1.mubtada-khabar-identify.i1", "format": "mcq", "language": "ar", "prompt": "ما الخبر في جملة: «العلمُ نورٌ»؟", "options": ["العلمُ", "نورٌ", "الجملة كلها", "لا يوجد خبر"], "answer": "نورٌ", "wrongAnswer": "العلمُ", "explainer": "الخبر هو الجزء الذي يُتمّ معنى المبتدأ ويُخبر عنه." },
+        { "id": "ar-l1.mubtada-khabar-identify.i2", "format": "mcq", "language": "ar", "prompt": "ما المبتدأ في جملة: «الطالبُ مجتهدٌ»؟", "options": ["الطالبُ", "مجتهدٌ", "الطالبُ مجتهدٌ", "لا يوجد مبتدأ"], "answer": "الطالبُ", "wrongAnswer": "مجتهدٌ", "explainer": "المبتدأ اسم مرفوع تبدأ به الجملة الاسمية ونُخبر عنه." },
+        { "id": "ar-l1.mubtada-khabar-identify.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: في جملة «الحديقةُ جميلةٌ» الخبرُ هو «الحديقةُ».", "answer": "خطأ", "wrongAnswer": "صواب", "explainer": "«الحديقةُ» مبتدأ، و«جميلةٌ» هي الخبر لأنها تُخبر عن الحديقة." },
+        { "id": "ar-l1.mubtada-khabar-identify.i4", "format": "mcq", "language": "ar", "prompt": "ما نوع الخبر في جملة: «الأزهارُ تتفتّحُ في الربيعِ»؟", "options": ["مفرد", "جملة فعلية", "جملة اسمية", "شبه جملة"], "answer": "جملة فعلية", "wrongAnswer": "مفرد", "explainer": "إذا جاء الخبر فعلًا مع فاعله فهو جملة فعلية." },
+        { "id": "ar-l1.mubtada-khabar-identify.i5", "format": "mcq", "language": "ar", "prompt": "ما علامة رفع المبتدأ في جملة: «المعلمونَ مخلصونَ»؟", "options": ["الضمة", "الواو", "الألف", "الفتحة"], "answer": "الواو", "wrongAnswer": "الضمة", "explainer": "جمع المذكر السالم يُرفع بالواو نيابةً عن الضمة." },
+        { "id": "ar-l1.mubtada-khabar-identify.i6", "format": "free_response", "language": "ar", "prompt": "استخرج المبتدأ والخبر من جملة: «الكتابُ على المكتبِ».", "answer": "المبتدأ: الكتابُ، والخبر: شبه الجملة «على المكتبِ».", "wrongAnswer": "المبتدأ: الكتابُ، والخبر: المكتبِ.", "explainer": "الخبر هنا شبه جملة من الجار والمجرور معًا، لا الاسم المجرور وحده." }
+      ]
+    },
+    {
+      "id": "ar-l1.singular-dual-plural",
+      "code": "AR.02",
+      "title": { "en": "Singular, dual and plural", "ar": "المفرد والمثنى والجمع" },
+      "skillType": "recognition",
+      "prerequisites": [],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P1.GR.02" } ],
+      "items": [
+        { "id": "ar-l1.singular-dual-plural.i1", "format": "mcq", "language": "ar", "prompt": "ما مثنى كلمة «كتاب» في حالة الرفع؟", "options": ["كتابان", "كتابين", "كُتب", "كتابون"], "answer": "كتابان", "wrongAnswer": "كتابين", "explainer": "المثنى يُرفع بالألف، ويُنصب ويُجرّ بالياء." },
+        { "id": "ar-l1.singular-dual-plural.i2", "format": "mcq", "language": "ar", "prompt": "ما نوع الجمع في كلمة «المهندسات»؟", "options": ["جمع مذكر سالم", "جمع مؤنث سالم", "جمع تكسير", "مثنى"], "answer": "جمع مؤنث سالم", "wrongAnswer": "جمع تكسير", "explainer": "جمع المؤنث السالم يُصاغ بزيادة ألف وتاء على المفرد دون تغيير بنائه." },
+        { "id": "ar-l1.singular-dual-plural.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: كلمة «أقلام» جمع تكسير.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "جمع التكسير يتغير فيه بناء المفرد، فـ«قلم» صارت «أقلام»." },
+        { "id": "ar-l1.singular-dual-plural.i4", "format": "matching", "language": "ar", "prompt": "صِل كل كلمة بنوعها.", "options": ["شجرتان = مثنى", "معلمون = جمع مذكر سالم", "طالبات = جمع مؤنث سالم", "رجال = جمع تكسير"], "answer": "شجرتان = مثنى؛ معلمون = جمع مذكر سالم؛ طالبات = جمع مؤنث سالم؛ رجال = جمع تكسير", "wrongAnswer": "شجرتان = مثنى؛ معلمون = جمع مذكر سالم؛ طالبات = جمع مؤنث سالم؛ رجال = جمع مذكر سالم", "explainer": "جمع المذكر السالم يُختم بواو ونون أو ياء ونون دون تغيير المفرد، أما «رجال» فتغيّر فيها بناء «رجل»." },
+        { "id": "ar-l1.singular-dual-plural.i5", "format": "fill_blank", "language": "ar", "prompt": "جمع كلمة «مسجد» جمع تكسير هو ____.", "answer": "مساجد", "wrongAnswer": "مسجدات", "explainer": "«مسجد» تُجمع جمع تكسير على وزن «مفاعل»: مساجد." },
+        { "id": "ar-l1.singular-dual-plural.i6", "format": "free_response", "language": "ar", "prompt": "اكتب مفرد كلمة «أطباء» ومثناه في حالة النصب.", "answer": "المفرد: طبيب، والمثنى في حالة النصب: طبيبَيْنِ.", "wrongAnswer": "المفرد: طبيب، والمثنى في حالة النصب: طبيبانِ.", "explainer": "المثنى يُنصب بالياء، أما الألف فللرفع." }
+      ]
+    },
+    {
+      "id": "ar-l1.mubtada-khabar-produce",
+      "code": "AR.03",
+      "title": { "en": "Nominal sentence: write sentences with a mubtada and khabar", "ar": "الجملة الاسمية: تكوين جمل بالمبتدأ والخبر" },
+      "skillType": "production",
+      "prerequisites": ["ar-l1.mubtada-khabar-identify"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P1.GR.03" } ],
+      "items": [
+        { "id": "ar-l1.mubtada-khabar-produce.i1", "format": "fill_blank", "language": "ar", "prompt": "أكمل بخبر مناسب مضبوط: «السماءُ ____».", "answer": "صافيةٌ", "wrongAnswer": "صافيةً", "explainer": "الخبر مرفوع، ويطابق المبتدأ في التذكير والتأنيث." },
+        { "id": "ar-l1.mubtada-khabar-produce.i2", "format": "fill_blank", "language": "ar", "prompt": "أكمل بمبتدأ مناسب مضبوط: «____ مفيدةٌ للجسمِ».", "answer": "الرياضةُ", "wrongAnswer": "الرياضةَ", "explainer": "المبتدأ مرفوع دائمًا، وعلامة رفع المفرد الضمة." },
+        { "id": "ar-l1.mubtada-khabar-produce.i3", "format": "mcq", "language": "ar", "prompt": "اختر الخبر الصحيح: «الطالبتان ____».", "options": ["مجتهدتان", "مجتهدتين", "مجتهدة", "مجتهدات"], "answer": "مجتهدتان", "wrongAnswer": "مجتهدتين", "explainer": "يطابق الخبرُ المبتدأَ في العدد، والمثنى المرفوع يكون بالألف." },
+        { "id": "ar-l1.mubtada-khabar-produce.i4", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: جملة «اللاعبون ماهرين» صحيحة.", "answer": "خطأ", "wrongAnswer": "صواب", "explainer": "الخبر جمع مذكر سالم مرفوع بالواو، فالصواب: اللاعبون ماهرون." },
+        { "id": "ar-l1.mubtada-khabar-produce.i5", "format": "fill_blank", "language": "ar", "prompt": "حوّل إلى جملة اسمية: «نجحَ المجتهدُ» ← «المجتهدُ ____».", "answer": "ناجحٌ", "wrongAnswer": "ناجحًا", "explainer": "الخبر المفرد مرفوع بالضمة، ولا يُنصب إلا إذا دخل عليه ناسخ." },
+        { "id": "ar-l1.mubtada-khabar-produce.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة اسمية خبرها جملة فعلية.", "answer": "الطيورُ تغرّدُ فوق الأشجارِ.", "wrongAnswer": "تغرّدُ الطيورُ فوق الأشجارِ.", "explainer": "إذا بدأت الجملة بالفعل صارت جملة فعلية، فابدأ بالمبتدأ ثم اجعل الفعل بعده خبرًا." }
+      ]
+    },
+    {
+      "id": "ar-l1.kana-sisters",
+      "code": "AR.04",
+      "title": { "en": "Kana and its sisters", "ar": "كان وأخواتها" },
+      "skillType": "production",
+      "prerequisites": ["ar-l1.mubtada-khabar-produce"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P1.GR.04" } ],
+      "items": [
+        { "id": "ar-l1.kana-sisters.i1", "format": "mcq", "language": "ar", "prompt": "أدخل «كان» على جملة: «الجوُّ باردٌ».", "options": ["كان الجوُّ باردٌ", "كان الجوَّ باردًا", "كان الجوُّ باردًا", "كان الجوَّ باردٌ"], "answer": "كان الجوُّ باردًا", "wrongAnswer": "كان الجوُّ باردٌ", "explainer": "كان ترفع المبتدأ ويُسمّى اسمها، وتنصب الخبر ويُسمّى خبرها." },
+        { "id": "ar-l1.kana-sisters.i2", "format": "fill_blank", "language": "ar", "prompt": "أكمل بضبط صحيح: «أصبحَ الطقسُ ____» (معتدل).", "answer": "معتدلًا", "wrongAnswer": "معتدلٌ", "explainer": "أصبح من أخوات كان، فخبرها منصوب." },
+        { "id": "ar-l1.kana-sisters.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: «ليس» من أخوات كان.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "ليس فعل ناسخ من أخوات كان، يرفع الاسم وينصب الخبر ويفيد النفي." },
+        { "id": "ar-l1.kana-sisters.i4", "format": "fill_blank", "language": "ar", "prompt": "أكمل بضبط صحيح: «صار المتسابقون ____» (فائز).", "answer": "فائزين", "wrongAnswer": "فائزون", "explainer": "خبر صار منصوب، وجمع المذكر السالم يُنصب بالياء." },
+        { "id": "ar-l1.kana-sisters.i5", "format": "mcq", "language": "ar", "prompt": "ما إعراب «مجتهدًا» في جملة: «كان عليٌّ مجتهدًا»؟", "options": ["خبر كان منصوب", "اسم كان مرفوع", "مفعول به منصوب", "حال منصوب"], "answer": "خبر كان منصوب", "wrongAnswer": "مفعول به منصوب", "explainer": "كان فعل ناقص لا يأخذ مفعولًا به، والمنصوب بعد اسمها هو خبرها." },
+        { "id": "ar-l1.kana-sisters.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة تبدأ بـ«ما زال» واضبط آخر اسمها وخبرها.", "answer": "ما زال الجوُّ حارًّا.", "wrongAnswer": "ما زال الجوَّ حارٌّ.", "explainer": "ما زال من أخوات كان: اسمها مرفوع وخبرها منصوب." }
+      ]
+    },
+    {
+      "id": "ar-l1.inna-sisters",
+      "code": "AR.05",
+      "title": { "en": "Inna and its sisters", "ar": "إنّ وأخواتها" },
+      "skillType": "production",
+      "prerequisites": ["ar-l1.mubtada-khabar-produce", "ar-l1.kana-sisters"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P1.GR.05" } ],
+      "items": [
+        { "id": "ar-l1.inna-sisters.i1", "format": "mcq", "language": "ar", "prompt": "أدخل «إنّ» على جملة: «العلمُ نافعٌ».", "options": ["إنّ العلمُ نافعٌ", "إنّ العلمَ نافعٌ", "إنّ العلمَ نافعًا", "إنّ العلمُ نافعًا"], "answer": "إنّ العلمَ نافعٌ", "wrongAnswer": "إنّ العلمَ نافعًا", "explainer": "إنّ تنصب المبتدأ ويُسمّى اسمها، وترفع الخبر ويُسمّى خبرها، عكس كان." },
+        { "id": "ar-l1.inna-sisters.i2", "format": "fill_blank", "language": "ar", "prompt": "اضبط الاسم: «لعلّ ____ يعودُ قريبًا» (المسافر).", "answer": "المسافرَ", "wrongAnswer": "المسافرُ", "explainer": "لعلّ من أخوات إنّ، فاسمها منصوب." },
+        { "id": "ar-l1.inna-sisters.i3", "format": "fill_blank", "language": "ar", "prompt": "أكمل بضبط صحيح: «إنّ المعلمين ____» (مخلص).", "answer": "مخلصون", "wrongAnswer": "مخلصين", "explainer": "خبر إنّ مرفوع، وجمع المذكر السالم يُرفع بالواو." },
+        { "id": "ar-l1.inna-sisters.i4", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: «كأنّ» تفيد التشبيه.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "كأنّ من أخوات إنّ، وتفيد التشبيه، مثل: كأنّ القمرَ مصباحٌ." },
+        { "id": "ar-l1.inna-sisters.i5", "format": "matching", "language": "ar", "prompt": "صِل كل حرف بمعناه.", "options": ["لكنّ = الاستدراك", "ليت = التمني", "لعلّ = الترجي", "كأنّ = التشبيه"], "answer": "لكنّ = الاستدراك؛ ليت = التمني؛ لعلّ = الترجي؛ كأنّ = التشبيه", "wrongAnswer": "لكنّ = الاستدراك؛ ليت = الترجي؛ لعلّ = التمني؛ كأنّ = التشبيه", "explainer": "ليت للتمني وهو طلب المستحيل أو البعيد، ولعلّ للترجي وهو طلب الممكن القريب." },
+        { "id": "ar-l1.inna-sisters.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة تبدأ بـ«ليت» واضبط آخر اسمها وخبرها.", "answer": "ليتَ الامتحانَ سهلٌ.", "wrongAnswer": "ليتَ الامتحانُ سهلًا.", "explainer": "ليت من أخوات إنّ: اسمها منصوب وخبرها مرفوع." }
+      ]
+    },
+    {
+      "id": "ar-l1.fail",
+      "code": "AR.06",
+      "title": { "en": "The doer of the action (fa'il)", "ar": "الفاعل" },
+      "skillType": "recognition",
+      "prerequisites": ["ar-l1.singular-dual-plural"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P1.GR.06" } ],
+      "items": [
+        { "id": "ar-l1.fail.i1", "format": "mcq", "language": "ar", "prompt": "ما الفاعل في جملة: «كتبَ الطالبُ الدرسَ»؟", "options": ["كتبَ", "الطالبُ", "الدرسَ", "لا يوجد فاعل"], "answer": "الطالبُ", "wrongAnswer": "الدرسَ", "explainer": "الفاعل اسم مرفوع يدل على من قام بالفعل." },
+        { "id": "ar-l1.fail.i2", "format": "mcq", "language": "ar", "prompt": "ما علامة رفع الفاعل في جملة: «حضرَ المهندسانِ»؟", "options": ["الضمة", "الألف", "الواو", "الياء"], "answer": "الألف", "wrongAnswer": "الضمة", "explainer": "الفاعل المثنى يُرفع بالألف نيابةً عن الضمة." },
+        { "id": "ar-l1.fail.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: الفاعل في جملة «سافرتُ إلى أسوان» ضمير متصل.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "التاء في «سافرتُ» ضمير متصل مبني في محل رفع فاعل." },
+        { "id": "ar-l1.fail.i4", "format": "fill_blank", "language": "ar", "prompt": "الفاعل في جملة «تُشرقُ الشمسُ صباحًا» هو ____.", "answer": "الشمسُ", "wrongAnswer": "صباحًا", "explainer": "اسأل: من الذي أشرق؟ الجواب هو الفاعل، أما «صباحًا» فظرف زمان." },
+        { "id": "ar-l1.fail.i5", "format": "mcq", "language": "ar", "prompt": "اختر الضبط الصحيح للفاعل: «فاز ____ بالجائزة».", "options": ["اللاعبُ", "اللاعبَ", "اللاعبِ", "اللاعبين"], "answer": "اللاعبُ", "wrongAnswer": "اللاعبَ", "explainer": "الفاعل المفرد مرفوع وعلامة رفعه الضمة." },
+        { "id": "ar-l1.fail.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة فعلية فاعلها جمع مذكر سالم، وبيّن علامة رفعه.", "answer": "نجحَ المجتهدون، والفاعل «المجتهدون» مرفوع وعلامة رفعه الواو.", "wrongAnswer": "نجحَ المجتهدين، والفاعل مرفوع وعلامة رفعه الياء.", "explainer": "جمع المذكر السالم يُرفع بالواو، أما الياء فللنصب والجر." }
+      ]
+    },
+    {
+      "id": "ar-l1.maful-bih",
+      "code": "AR.07",
+      "title": { "en": "The direct object (maf'ul bih)", "ar": "المفعول به" },
+      "skillType": "recognition",
+      "prerequisites": ["ar-l1.fail"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P1.GR.07" } ],
+      "items": [
+        { "id": "ar-l1.maful-bih.i1", "format": "mcq", "language": "ar", "prompt": "ما المفعول به في جملة: «قرأَ أحمدُ القصةَ»؟", "options": ["قرأَ", "أحمدُ", "القصةَ", "لا يوجد مفعول به"], "answer": "القصةَ", "wrongAnswer": "أحمدُ", "explainer": "المفعول به اسم منصوب يدل على من وقع عليه فعل الفاعل." },
+        { "id": "ar-l1.maful-bih.i2", "format": "mcq", "language": "ar", "prompt": "ما علامة نصب المفعول به في جملة: «كافأ المديرُ المتفوقين»؟", "options": ["الفتحة", "الياء", "الكسرة", "الألف"], "answer": "الياء", "wrongAnswer": "الفتحة", "explainer": "جمع المذكر السالم يُنصب بالياء نيابةً عن الفتحة." },
+        { "id": "ar-l1.maful-bih.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: في جملة «زرعَ الفلاحُ شجرتين» المفعول به مثنى منصوب بالياء.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "«شجرتين» مثنى وقع عليه الفعل، والمثنى يُنصب بالياء." },
+        { "id": "ar-l1.maful-bih.i4", "format": "fill_blank", "language": "ar", "prompt": "اضبط المفعول به: «شاهدتُ ____ في السماءِ» (الطائرات).", "answer": "الطائراتِ", "wrongAnswer": "الطائراتَ", "explainer": "جمع المؤنث السالم يُنصب بالكسرة نيابةً عن الفتحة." },
+        { "id": "ar-l1.maful-bih.i5", "format": "mcq", "language": "ar", "prompt": "أين المفعول به في جملة: «ساعدني صديقي»؟", "options": ["الفعل «ساعد»", "ياء المتكلم في «ساعدني»", "صديقي", "لا يوجد مفعول به"], "answer": "ياء المتكلم في «ساعدني»", "wrongAnswer": "صديقي", "explainer": "الياء في «ساعدني» ضمير متصل في محل نصب مفعول به، والنون للوقاية، و«صديقي» هو الفاعل." },
+        { "id": "ar-l1.maful-bih.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة فعلية فيها فاعل ومفعول به، وحدّد كلًّا منهما.", "answer": "أكلَ الطفلُ التفاحةَ: «الطفلُ» فاعل، و«التفاحةَ» مفعول به.", "wrongAnswer": "أكلَ الطفلُ التفاحةَ: «التفاحةَ» فاعل، و«الطفلُ» مفعول به.", "explainer": "الفاعل هو من قام بالفعل وهو مرفوع، والمفعول به هو من وقع عليه الفعل وهو منصوب." }
+      ]
+    },
+    {
+      "id": "ar-l1.mudari-cases",
+      "code": "AR.08",
+      "title": { "en": "Present-tense verb: nominative, subjunctive and jussive", "ar": "الفعل المضارع المرفوع والمنصوب والمجزوم" },
+      "skillType": "production",
+      "prerequisites": ["ar-l1.fail"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P2.GR.01" } ],
+      "items": [
+        { "id": "ar-l1.mudari-cases.i1", "format": "mcq", "language": "ar", "prompt": "اختر الضبط الصحيح: «لن ____ الطالبُ عن موعدِه».", "options": ["يتأخرُ", "يتأخرَ", "يتأخرْ", "يتأخرون"], "answer": "يتأخرَ", "wrongAnswer": "يتأخرُ", "explainer": "لن من أدوات النصب، فيُنصب المضارع بعدها بالفتحة." },
+        { "id": "ar-l1.mudari-cases.i2", "format": "fill_blank", "language": "ar", "prompt": "اضبط الفعل: «لم ____ أخي إلى النادي أمسِ» (يذهب).", "answer": "يذهبْ", "wrongAnswer": "يذهبُ", "explainer": "لم تجزم المضارع، وعلامة جزم الصحيح الآخر السكون." },
+        { "id": "ar-l1.mudari-cases.i3", "format": "fill_blank", "language": "ar", "prompt": "أكمل بالصيغة الصحيحة: «الطلابُ لن ____ إلا بالمذاكرةِ» (ينجحون).", "answer": "ينجحوا", "wrongAnswer": "ينجحون", "explainer": "الأفعال الخمسة تُنصب بحذف النون." },
+        { "id": "ar-l1.mudari-cases.i4", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: الفعل «يكتبُ» في جملة «يكتبُ الطالبُ الدرسَ» مرفوع.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "المضارع يُرفع إذا لم يسبقه ناصب ولا جازم." },
+        { "id": "ar-l1.mudari-cases.i5", "format": "matching", "language": "ar", "prompt": "صِل كل أداة بأثرها في الفعل المضارع.", "options": ["لن = تنصب", "كي = تنصب", "لم = تجزم", "لا الناهية = تجزم"], "answer": "لن = تنصب؛ كي = تنصب؛ لم = تجزم؛ لا الناهية = تجزم", "wrongAnswer": "لن = تجزم؛ كي = تنصب؛ لم = تنصب؛ لا الناهية = تجزم", "explainer": "أنْ ولن وكي ولام التعليل تنصب المضارع، ولم ولا الناهية ولام الأمر تجزمه." },
+        { "id": "ar-l1.mudari-cases.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة فيها فعل مضارع مجزوم بـ«لا» الناهية، واضبط آخره.", "answer": "لا تُهملْ واجباتِك.", "wrongAnswer": "لا تُهملُ واجباتِك.", "explainer": "لا الناهية تجزم المضارع، فيُختم الفعل الصحيح الآخر بالسكون." }
+      ]
+    },
+    {
+      "id": "ar-l1.naat",
+      "code": "AR.09",
+      "title": { "en": "The adjective (na't)", "ar": "النعت" },
+      "skillType": "production",
+      "prerequisites": ["ar-l1.singular-dual-plural", "ar-l1.maful-bih"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P2.GR.02" } ],
+      "items": [
+        { "id": "ar-l1.naat.i1", "format": "mcq", "language": "ar", "prompt": "اختر النعت المناسب: «قرأتُ قصةً ____».", "options": ["ممتعٌ", "ممتعةً", "ممتعةٌ", "ممتعًا"], "answer": "ممتعةً", "wrongAnswer": "ممتعةٌ", "explainer": "النعت يتبع منعوته في الإعراب والتذكير والتأنيث والتعريف والتنكير والعدد." },
+        { "id": "ar-l1.naat.i2", "format": "fill_blank", "language": "ar", "prompt": "أكمل بالنعت مضبوطًا: «شاركَ في المسابقةِ طلابٌ ____» (متفوق).", "answer": "متفوقون", "wrongAnswer": "متفوقين", "explainer": "المنعوت «طلابٌ» فاعل مرفوع، فيُرفع النعت، وجمع المذكر السالم يُرفع بالواو." },
+        { "id": "ar-l1.naat.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: جملة «رأيتُ الطالبَ المجتهدُ» صحيحة الضبط.", "answer": "خطأ", "wrongAnswer": "صواب", "explainer": "المنعوت «الطالبَ» منصوب، فيُنصب النعت: المجتهدَ." },
+        { "id": "ar-l1.naat.i4", "format": "mcq", "language": "ar", "prompt": "ما النعت في جملة: «سكنتُ في بيتٍ واسعٍ»؟", "options": ["سكنتُ", "بيتٍ", "واسعٍ", "في"], "answer": "واسعٍ", "wrongAnswer": "بيتٍ", "explainer": "النعت كلمة تصف اسمًا قبلها، و«واسعٍ» تصف «بيتٍ»." },
+        { "id": "ar-l1.naat.i5", "format": "fill_blank", "language": "ar", "prompt": "أكمل بالنعت المطابق: «مررتُ بالحديقتين ____» (الجميلة).", "answer": "الجميلتين", "wrongAnswer": "الجميلة", "explainer": "يطابق النعت منعوته في العدد، والمثنى المجرور يُختم بالياء والنون." },
+        { "id": "ar-l1.naat.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة فيها نعت لمنعوت مجرور، واضبط النعت.", "answer": "نظرتُ إلى السماءِ الصافيةِ.", "wrongAnswer": "نظرتُ إلى السماءِ الصافيةُ.", "explainer": "المنعوت مجرور بحرف الجر، فيُجرّ النعت مثله." }
+      ]
+    },
+    {
+      "id": "ar-l1.pronouns",
+      "code": "AR.10",
+      "title": { "en": "Pronouns: separate, attached and implied", "ar": "الضمائر: المنفصلة والمتصلة والمستترة" },
+      "skillType": "recognition",
+      "prerequisites": ["ar-l1.singular-dual-plural", "ar-l1.fail"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P2.GR.03" } ],
+      "items": [
+        { "id": "ar-l1.pronouns.i1", "format": "mcq", "language": "ar", "prompt": "ما الضمير المناسب للمثنى المؤنث الغائب؟", "options": ["هما", "هنّ", "هم", "أنتما"], "answer": "هما", "wrongAnswer": "هنّ", "explainer": "«هما» للمثنى الغائب مذكرًا كان أو مؤنثًا، و«هنّ» لجماعة الإناث." },
+        { "id": "ar-l1.pronouns.i2", "format": "mcq", "language": "ar", "prompt": "ما نوع الضمير «نا» في كلمة «ذهبْنا»؟", "options": ["منفصل", "متصل", "مستتر", "اسم إشارة"], "answer": "متصل", "wrongAnswer": "منفصل", "explainer": "الضمير المتصل لا يُنطق وحده ويتصل بآخر الكلمة." },
+        { "id": "ar-l1.pronouns.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: الفاعل في «اجتهدْ» ضمير مستتر وجوبًا تقديره «أنت».", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "فعل الأمر للمفرد المخاطب فاعله ضمير مستتر وجوبًا تقديره أنت." },
+        { "id": "ar-l1.pronouns.i4", "format": "fill_blank", "language": "ar", "prompt": "أكمل بضمير منفصل مناسب: «____ طالباتٌ مجتهداتٌ».", "answer": "هنّ", "wrongAnswer": "هم", "explainer": "«هنّ» لجماعة الإناث الغائبات، و«هم» لجماعة الذكور." },
+        { "id": "ar-l1.pronouns.i5", "format": "matching", "language": "ar", "prompt": "صِل كل ضمير بمن يدل عليه.", "options": ["أنا = المتكلم المفرد", "نحن = المتكلمون", "أنتم = جماعة المخاطبين", "هو = المفرد الغائب"], "answer": "أنا = المتكلم المفرد؛ نحن = المتكلمون؛ أنتم = جماعة المخاطبين؛ هو = المفرد الغائب", "wrongAnswer": "أنا = المتكلم المفرد؛ نحن = المثنى الغائب؛ أنتم = المفرد المخاطب؛ هو = المفرد الغائب", "explainer": "ضمائر المتكلم أنا ونحن، وضمائر المخاطب تبدأ بـ«أنت»، وضمائر الغائب تبدأ بالهاء." },
+        { "id": "ar-l1.pronouns.i6", "format": "free_response", "language": "ar", "prompt": "استخرج الضمائر من جملة «نحن نحبّ وطنَنا»، وبيّن نوع كلٍّ منها.", "answer": "«نحن» ضمير منفصل، والفاعل في «نحبّ» ضمير مستتر تقديره «نحن»، و«نا» في «وطنَنا» ضمير متصل.", "wrongAnswer": "«نحن» ضمير متصل، و«نا» في «وطنَنا» ضمير منفصل.", "explainer": "الضمير المنفصل يُنطق وحده، والمتصل يلتصق بالكلمة، والمستتر لا يظهر في النطق." }
+      ]
+    },
+    {
+      "id": "ar-l1.number",
+      "code": "AR.11",
+      "title": { "en": "Numbers and the counted noun", "ar": "العدد والمعدود" },
+      "skillType": "production",
+      "prerequisites": ["ar-l1.singular-dual-plural", "ar-l1.naat"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P2.GR.04" } ],
+      "items": [
+        { "id": "ar-l1.number.i1", "format": "mcq", "language": "ar", "prompt": "اختر العدد الصحيح: «في الفصلِ ____ طلابٍ».", "options": ["ثلاث", "ثلاثة", "ثلاثون", "ثالث"], "answer": "ثلاثة", "wrongAnswer": "ثلاث", "explainer": "الأعداد من ثلاثة إلى تسعة تخالف المعدود في التذكير والتأنيث، والمعدود «طالب» مذكر." },
+        { "id": "ar-l1.number.i2", "format": "fill_blank", "language": "ar", "prompt": "أكمل بالعدد الصحيح: «قرأتُ ____ قصصٍ» (5).", "answer": "خمسَ", "wrongAnswer": "خمسةَ", "explainer": "مفرد المعدود «قصة» مؤنث، فيأتي العدد مذكرًا مخالفًا له." },
+        { "id": "ar-l1.number.i3", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: جملة «اشتريتُ سبعةَ كتبٍ» صحيحة.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "مفرد المعدود «كتاب» مذكر، فيأتي العدد «سبعة» مؤنثًا مخالفًا له." },
+        { "id": "ar-l1.number.i4", "format": "fill_blank", "language": "ar", "prompt": "أكمل بالعدد الصحيح: «حضرَ ____ لاعبًا» (11).", "answer": "أحدَ عشرَ", "wrongAnswer": "إحدى عشرةَ", "explainer": "العددان أحد عشر واثنا عشر يوافقان المعدود في التذكير والتأنيث." },
+        { "id": "ar-l1.number.i5", "format": "mcq", "language": "ar", "prompt": "أيّ التعبيرات الآتية صحيح؟", "options": ["عشرون طالبةً", "عشرون طالباتٍ", "عشرين طالبةٌ", "عشرون طالبةٍ"], "answer": "عشرون طالبةً", "wrongAnswer": "عشرون طالباتٍ", "explainer": "تمييز ألفاظ العقود مفرد منصوب." },
+        { "id": "ar-l1.number.i6", "format": "free_response", "language": "ar", "prompt": "اكتب جملة تستخدم فيها العدد 4 بالحروف مع كلمة «بنت».", "answer": "في الحديقةِ أربعُ بناتٍ.", "wrongAnswer": "في الحديقةِ أربعةُ بناتٍ.", "explainer": "المعدود «بنت» مؤنث، فيأتي العدد مذكرًا: أربعُ بناتٍ." }
+      ]
+    },
+    {
+      "id": "ar-l1.main-idea",
+      "code": "AR.12",
+      "title": { "en": "Reading comprehension: the main idea", "ar": "فهم المقروء: الفكرة الرئيسة" },
+      "skillType": "recognition",
+      "prerequisites": ["ar-l1.mubtada-khabar-produce", "ar-l1.pronouns"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "AR.P2.RC.01" } ],
+      "items": [
+        { "id": "ar-l1.main-idea.i1", "format": "mcq", "language": "ar", "prompt": "ما الفكرة الرئيسة لـ: «النيلُ شريانُ الحياةِ في مصر؛ منه نشرب، وبه نزرع، وعليه تسير السفن»؟", "options": ["أهمية النيل في حياة المصريين", "السفن في النيل", "الزراعة في مصر", "طول نهر النيل"], "answer": "أهمية النيل في حياة المصريين", "wrongAnswer": "الزراعة في مصر", "explainer": "الفكرة الرئيسة تجمع كل التفاصيل، لا تفصيلة واحدة منها." },
+        { "id": "ar-l1.main-idea.i2", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: الفكرة الرئيسة لـ«القراءةُ تُوسّع المدارك وتُنمّي اللغة وتُسلّي النفس» هي «التسلية».", "answer": "خطأ", "wrongAnswer": "صواب", "explainer": "التسلية فكرة جزئية، والفكرة الرئيسة هي فوائد القراءة." },
+        { "id": "ar-l1.main-idea.i3", "format": "mcq", "language": "ar", "prompt": "ما أنسب عنوان لفقرة تتحدث عن تنقية الأشجار للهواء وتوفيرها الظلّ والثمار؟", "options": ["فوائد الأشجار", "الظل في الصيف", "تلوث الهواء", "أنواع الأشجار"], "answer": "فوائد الأشجار", "wrongAnswer": "الظل في الصيف", "explainer": "العنوان المناسب يعبّر عن الفكرة الرئيسة التي تشمل كل ما في الفقرة." },
+        { "id": "ar-l1.main-idea.i4", "format": "fill_blank", "language": "ar", "prompt": "أكمل: «الفكرة الرئيسة هي ____ الذي تدور حوله الفقرة كلها».", "answer": "المعنى العام", "wrongAnswer": "التفصيل الجزئي", "explainer": "الفكرة الرئيسة معنى عام شامل، والتفاصيل تخدمها وتوضحها." },
+        { "id": "ar-l1.main-idea.i5", "format": "ordering", "language": "ar", "prompt": "رتّب الأفكار ترتيبًا منطقيًّا لموضوع «يوم في الرحلة المدرسية».", "options": ["العودة إلى المدرسة مساءً", "التجمع في المدرسة صباحًا", "زيارة المتحف"], "answer": "التجمع في المدرسة صباحًا، ثم زيارة المتحف، ثم العودة إلى المدرسة مساءً", "wrongAnswer": "زيارة المتحف، ثم التجمع في المدرسة صباحًا، ثم العودة إلى المدرسة مساءً", "explainer": "ترتيب الأفكار ترتيبًا زمنيًّا يساعد على فهم النص وتتبّع أحداثه." },
+        { "id": "ar-l1.main-idea.i6", "format": "free_response", "language": "ar", "prompt": "اكتب الفكرة الرئيسة لـ: «الرياضةُ تقوّي الجسم، وتُريح الأعصاب، وتُعلّم التعاون».", "answer": "فوائد ممارسة الرياضة.", "wrongAnswer": "الرياضة تقوّي الجسم.", "explainer": "اختر عبارة شاملة تجمع الفوائد الثلاث، لا فائدة واحدة منها." }
+      ]
+    }
+  ]
+}

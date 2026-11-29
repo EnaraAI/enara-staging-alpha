@@ -1,0 +1,199 @@
+{
+  "subjectId": "en-efl",
+  "name": { "en": "English as a Foreign Language (A2-B1)", "ar": "اللغة الإنجليزية لغةً أجنبية (A2-B1)" },
+  "languageOfInstruction": "en",
+  "skills": [
+    {
+      "id": "en-efl.present-simple",
+      "code": "EFL.01",
+      "title": { "en": "Present simple", "ar": "المضارع البسيط" },
+      "skillType": "production",
+      "prerequisites": [],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.PresentSimple" } ],
+      "items": [
+        { "id": "en-efl.present-simple.i1", "format": "mcq", "language": "en", "prompt": "She ___ to school every day.", "options": ["go", "goes", "going", "is go"], "answer": "goes", "wrongAnswer": "go", "explainer": "With he, she or it in the present simple, add -s or -es to the verb." },
+        { "id": "en-efl.present-simple.i2", "format": "fill_blank", "language": "en", "prompt": "My brother ___ (not / like) coffee.", "answer": "doesn't like", "wrongAnswer": "don't like", "explainer": "For he, she or it, make the negative with doesn't plus the base verb." },
+        { "id": "en-efl.present-simple.i3", "format": "true_false", "language": "en", "prompt": "True or false: 'He watchs TV every evening' is correct.", "answer": "false", "wrongAnswer": "true", "explainer": "Verbs ending in -ch take -es, so the correct form is watches." },
+        { "id": "en-efl.present-simple.i4", "format": "fill_blank", "language": "en", "prompt": "Water ___ (boil) at 100 degrees Celsius.", "answer": "boils", "wrongAnswer": "boil", "explainer": "We use the present simple for facts, and water is it, so add -s." },
+        { "id": "en-efl.present-simple.i5", "format": "mcq", "language": "en", "prompt": "___ your parents work in Cairo?", "options": ["Do", "Does", "Are", "Is"], "answer": "Do", "wrongAnswer": "Does", "explainer": "Use do with plural subjects like your parents and does only with he, she or it." },
+        { "id": "en-efl.present-simple.i6", "format": "free_response", "language": "en", "prompt": "Write one sentence about what your best friend does every weekend.", "answer": "My best friend plays football every Saturday.", "wrongAnswer": "My best friend play football every Saturday.", "explainer": "A habit of one other person needs the -s form of the verb." }
+      ]
+    },
+    {
+      "id": "en-efl.prepositions-time",
+      "code": "EFL.02",
+      "title": { "en": "Prepositions of time (at, on, in)", "ar": "حروف الجر الزمنية (at, on, in)" },
+      "skillType": "recognition",
+      "prerequisites": [],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.PrepositionsOfTime" } ],
+      "items": [
+        { "id": "en-efl.prepositions-time.i1", "format": "mcq", "language": "en", "prompt": "The lesson starts ___ 9 o'clock.", "options": ["in", "on", "at", "by"], "answer": "at", "wrongAnswer": "in", "explainer": "Use at for clock times." },
+        { "id": "en-efl.prepositions-time.i2", "format": "mcq", "language": "en", "prompt": "My birthday is ___ March.", "options": ["at", "on", "in", "by"], "answer": "in", "wrongAnswer": "on", "explainer": "Use in for months, years and seasons." },
+        { "id": "en-efl.prepositions-time.i3", "format": "fill_blank", "language": "en", "prompt": "We have no school ___ Friday.", "answer": "on", "wrongAnswer": "in", "explainer": "Use on for days and dates." },
+        { "id": "en-efl.prepositions-time.i4", "format": "matching", "language": "en", "prompt": "Match each preposition with a time expression.", "options": ["at = midnight", "on = 6 October", "in = the summer"], "answer": "at = midnight; on = 6 October; in = the summer", "wrongAnswer": "in = midnight; on = the summer; at = 6 October", "explainer": "At is for points in time, on for days and dates, and in for longer periods." },
+        { "id": "en-efl.prepositions-time.i5", "format": "true_false", "language": "en", "prompt": "True or false: 'I was born in 2012' is correct.", "answer": "true", "wrongAnswer": "false", "explainer": "Years take in, so 'in 2012' is correct." },
+        { "id": "en-efl.prepositions-time.i6", "format": "free_response", "language": "en", "prompt": "Write a sentence saying when you usually have breakfast, using a preposition of time.", "answer": "I usually have breakfast at 7 o'clock.", "wrongAnswer": "I usually have breakfast in 7 o'clock.", "explainer": "A clock time always takes at." }
+      ]
+    },
+    {
+      "id": "en-efl.present-continuous",
+      "code": "EFL.03",
+      "title": { "en": "Present continuous", "ar": "المضارع المستمر" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.present-simple"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.PresentContinuous" } ],
+      "items": [
+        { "id": "en-efl.present-continuous.i1", "format": "mcq", "language": "en", "prompt": "Look! The children ___ in the garden.", "options": ["play", "plays", "are playing", "is playing"], "answer": "are playing", "wrongAnswer": "play", "explainer": "Use am, is or are plus the -ing form for actions happening now." },
+        { "id": "en-efl.present-continuous.i2", "format": "fill_blank", "language": "en", "prompt": "I ___ (read) a book right now.", "answer": "am reading", "wrongAnswer": "read", "explainer": "Right now tells us to use the present continuous: am plus reading." },
+        { "id": "en-efl.present-continuous.i3", "format": "true_false", "language": "en", "prompt": "True or false: 'She is swiming now' is spelled correctly.", "answer": "false", "wrongAnswer": "true", "explainer": "Short verbs ending consonant-vowel-consonant double the last letter: swimming." },
+        { "id": "en-efl.present-continuous.i4", "format": "mcq", "language": "en", "prompt": "Which sentence describes an action happening now?", "options": ["He plays tennis on Sundays.", "He is playing tennis now.", "He played tennis yesterday.", "He can play tennis."], "answer": "He is playing tennis now.", "wrongAnswer": "He plays tennis on Sundays.", "explainer": "The present continuous, not the present simple, is for actions in progress at the moment." },
+        { "id": "en-efl.present-continuous.i5", "format": "fill_blank", "language": "en", "prompt": "They ___ (not / watch) TV at the moment.", "answer": "aren't watching", "wrongAnswer": "don't watch", "explainer": "At the moment needs the present continuous, so the negative is aren't plus -ing." },
+        { "id": "en-efl.present-continuous.i6", "format": "free_response", "language": "en", "prompt": "Write one sentence saying what someone in your family is doing now.", "answer": "My mother is cooking dinner now.", "wrongAnswer": "My mother cooking dinner now.", "explainer": "Don't forget the verb be before the -ing form." }
+      ]
+    },
+    {
+      "id": "en-efl.question-forms",
+      "code": "EFL.04",
+      "title": { "en": "Question forms", "ar": "صيغ السؤال" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.present-simple", "en-efl.present-continuous"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.QuestionForms" } ],
+      "items": [
+        { "id": "en-efl.question-forms.i1", "format": "mcq", "language": "en", "prompt": "___ do you live? - In Giza.", "options": ["What", "Where", "Who", "When"], "answer": "Where", "wrongAnswer": "What", "explainer": "Use where to ask about places." },
+        { "id": "en-efl.question-forms.i2", "format": "ordering", "language": "en", "prompt": "Put the words in order to make a question.", "options": ["your", "do", "What", "sister", "does"], "answer": "What does your sister do?", "wrongAnswer": "What your sister does do?", "explainer": "In present simple questions the order is question word, do or does, subject, base verb." },
+        { "id": "en-efl.question-forms.i3", "format": "fill_blank", "language": "en", "prompt": "___ you watching TV now? - Yes, I am.", "answer": "Are", "wrongAnswer": "Do", "explainer": "A question in the present continuous starts with am, is or are." },
+        { "id": "en-efl.question-forms.i4", "format": "true_false", "language": "en", "prompt": "True or false: 'Where you are going?' is a correct question.", "answer": "false", "wrongAnswer": "true", "explainer": "In questions, put be before the subject: Where are you going?" },
+        { "id": "en-efl.question-forms.i5", "format": "mcq", "language": "en", "prompt": "Which question is correct?", "options": ["Does he likes pizza?", "Do he like pizza?", "Does he like pizza?", "He does like pizza?"], "answer": "Does he like pizza?", "wrongAnswer": "Does he likes pizza?", "explainer": "After does, the main verb has no -s." },
+        { "id": "en-efl.question-forms.i6", "format": "free_response", "language": "en", "prompt": "Write a question to ask a new classmate about their hobbies.", "answer": "What do you do in your free time?", "wrongAnswer": "What you do in your free time?", "explainer": "Remember the helping verb do after the question word." }
+      ]
+    },
+    {
+      "id": "en-efl.past-simple-regular",
+      "code": "EFL.05",
+      "title": { "en": "Past simple: regular verbs", "ar": "الماضي البسيط: الأفعال المنتظمة" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.present-simple", "en-efl.prepositions-time"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.PastSimpleRegular" } ],
+      "items": [
+        { "id": "en-efl.past-simple-regular.i1", "format": "mcq", "language": "en", "prompt": "Yesterday we ___ football after school.", "options": ["play", "plays", "played", "playing"], "answer": "played", "wrongAnswer": "play", "explainer": "Yesterday is finished time, so add -ed to a regular verb." },
+        { "id": "en-efl.past-simple-regular.i2", "format": "fill_blank", "language": "en", "prompt": "She ___ (study) for three hours last night.", "answer": "studied", "wrongAnswer": "studyed", "explainer": "After a consonant, change y to i and add -ed." },
+        { "id": "en-efl.past-simple-regular.i3", "format": "true_false", "language": "en", "prompt": "True or false: 'He stoped the car' is spelled correctly.", "answer": "false", "wrongAnswer": "true", "explainer": "Stop doubles the final p before -ed: stopped." },
+        { "id": "en-efl.past-simple-regular.i4", "format": "fill_blank", "language": "en", "prompt": "We ___ (not / visit) our grandparents last week.", "answer": "didn't visit", "wrongAnswer": "didn't visited", "explainer": "After didn't, use the base verb without -ed." },
+        { "id": "en-efl.past-simple-regular.i5", "format": "matching", "language": "en", "prompt": "Match each verb with its past simple form.", "options": ["walk = walked", "carry = carried", "plan = planned", "dance = danced"], "answer": "walk = walked; carry = carried; plan = planned; dance = danced", "wrongAnswer": "walk = walked; carry = carryed; plan = planed; dance = danceed", "explainer": "Regular verbs add -ed, with spelling changes for -y, short verbs and a final -e." },
+        { "id": "en-efl.past-simple-regular.i6", "format": "free_response", "language": "en", "prompt": "Write one sentence about something you watched last weekend.", "answer": "I watched a funny film last Saturday.", "wrongAnswer": "I watch a funny film last Saturday.", "explainer": "A finished action in the past needs the past form, here watched." }
+      ]
+    },
+    {
+      "id": "en-efl.past-simple-irregular-recognise",
+      "code": "EFL.06",
+      "title": { "en": "Past simple irregular: recognise", "ar": "الماضي البسيط الشاذ: التعرّف" },
+      "skillType": "recognition",
+      "prerequisites": ["en-efl.past-simple-regular"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.PastSimpleIrregular.Recognise" } ],
+      "items": [
+        { "id": "en-efl.past-simple-irregular-recognise.i1", "format": "mcq", "language": "en", "prompt": "What is the past simple of 'go'?", "options": ["goed", "went", "gone", "going"], "answer": "went", "wrongAnswer": "goed", "explainer": "Go is irregular: its past simple is went." },
+        { "id": "en-efl.past-simple-irregular-recognise.i2", "format": "mcq", "language": "en", "prompt": "Which sentence is in the past simple?", "options": ["I eat breakfast at 7.", "I ate breakfast at 7.", "I am eating breakfast.", "I will eat breakfast."], "answer": "I ate breakfast at 7.", "wrongAnswer": "I eat breakfast at 7.", "explainer": "Ate is the irregular past form of eat." },
+        { "id": "en-efl.past-simple-irregular-recognise.i3", "format": "true_false", "language": "en", "prompt": "True or false: 'bought' is the past simple of 'bring'.", "answer": "false", "wrongAnswer": "true", "explainer": "Bought comes from buy; the past of bring is brought." },
+        { "id": "en-efl.past-simple-irregular-recognise.i4", "format": "matching", "language": "en", "prompt": "Match each verb with its past simple form.", "options": ["see = saw", "take = took", "write = wrote", "make = made"], "answer": "see = saw; take = took; write = wrote; make = made", "wrongAnswer": "see = seed; take = taked; write = writed; make = maked", "explainer": "Irregular verbs don't add -ed; their past forms must be learned." },
+        { "id": "en-efl.past-simple-irregular-recognise.i5", "format": "mcq", "language": "en", "prompt": "In 'She told me a story', what is the base verb of 'told'?", "options": ["tell", "talk", "tale", "toll"], "answer": "tell", "wrongAnswer": "talk", "explainer": "Told is the irregular past of tell; the past of talk is talked." },
+        { "id": "en-efl.past-simple-irregular-recognise.i6", "format": "free_response", "language": "en", "prompt": "Find the irregular past verb in 'We swam in the sea and walked home' and give its base form.", "answer": "swam; its base form is swim", "wrongAnswer": "walked; its base form is walk", "explainer": "Walked is regular because it ends in -ed; swam is the irregular past of swim." }
+      ]
+    },
+    {
+      "id": "en-efl.past-simple-irregular-produce",
+      "code": "EFL.07",
+      "title": { "en": "Past simple irregular: produce", "ar": "الماضي البسيط الشاذ: الاستخدام" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.past-simple-irregular-recognise"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.PastSimpleIrregular.Produce" } ],
+      "items": [
+        { "id": "en-efl.past-simple-irregular-produce.i1", "format": "fill_blank", "language": "en", "prompt": "Last summer we ___ (go) to Alexandria.", "answer": "went", "wrongAnswer": "goed", "explainer": "Go is irregular, so its past is went, not goed." },
+        { "id": "en-efl.past-simple-irregular-produce.i2", "format": "fill_blank", "language": "en", "prompt": "I ___ (see) my cousin at the mall yesterday.", "answer": "saw", "wrongAnswer": "seen", "explainer": "Saw is the past simple; seen is the past participle used after have." },
+        { "id": "en-efl.past-simple-irregular-produce.i3", "format": "fill_blank", "language": "en", "prompt": "She ___ (not / buy) a new phone.", "answer": "didn't buy", "wrongAnswer": "didn't bought", "explainer": "After didn't, always use the base verb, even for irregular verbs." },
+        { "id": "en-efl.past-simple-irregular-produce.i4", "format": "mcq", "language": "en", "prompt": "Choose the correct sentence.", "options": ["He catched the ball.", "He caught the ball.", "He cought the ball.", "He catch the ball yesterday."], "answer": "He caught the ball.", "wrongAnswer": "He catched the ball.", "explainer": "Catch is irregular: its past simple is caught." },
+        { "id": "en-efl.past-simple-irregular-produce.i5", "format": "ordering", "language": "en", "prompt": "Put the words in order to make a sentence.", "options": ["a", "letter", "wrote", "She", "yesterday"], "answer": "She wrote a letter yesterday.", "wrongAnswer": "She a letter wrote yesterday.", "explainer": "English word order is subject, verb, object, then the time expression." },
+        { "id": "en-efl.past-simple-irregular-produce.i6", "format": "free_response", "language": "en", "prompt": "Write two sentences about what you did last Eid, using irregular verbs.", "answer": "I went to my grandmother's house. We ate a big lunch.", "wrongAnswer": "I goed to my grandmother's house. We eated a big lunch.", "explainer": "Irregular verbs like go and eat change form in the past: went, ate." }
+      ]
+    },
+    {
+      "id": "en-efl.countable-uncountable",
+      "code": "EFL.08",
+      "title": { "en": "Countable and uncountable nouns: some, any, much, many", "ar": "الأسماء المعدودة وغير المعدودة: some, any, much, many" },
+      "skillType": "recognition",
+      "prerequisites": ["en-efl.present-simple"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.CountableUncountable" } ],
+      "items": [
+        { "id": "en-efl.countable-uncountable.i1", "format": "mcq", "language": "en", "prompt": "Is there ___ milk in the fridge?", "options": ["a", "any", "many", "an"], "answer": "any", "wrongAnswer": "a", "explainer": "Milk is uncountable, so use any in questions, not a." },
+        { "id": "en-efl.countable-uncountable.i2", "format": "fill_blank", "language": "en", "prompt": "There are ___ apples on the table. (some / any)", "answer": "some", "wrongAnswer": "any", "explainer": "Use some in positive sentences and any in questions and negatives." },
+        { "id": "en-efl.countable-uncountable.i3", "format": "true_false", "language": "en", "prompt": "True or false: 'information' is a countable noun.", "answer": "false", "wrongAnswer": "true", "explainer": "Information is uncountable: we never say informations." },
+        { "id": "en-efl.countable-uncountable.i4", "format": "mcq", "language": "en", "prompt": "How ___ water do you drink every day?", "options": ["many", "much", "a lot", "any"], "answer": "much", "wrongAnswer": "many", "explainer": "Use much with uncountable nouns and many with plural countable nouns." },
+        { "id": "en-efl.countable-uncountable.i5", "format": "matching", "language": "en", "prompt": "Match each noun with countable or uncountable.", "options": ["rice = uncountable", "egg = countable", "bread = uncountable", "chair = countable"], "answer": "rice = uncountable; egg = countable; bread = uncountable; chair = countable", "wrongAnswer": "rice = countable; egg = countable; bread = countable; chair = countable", "explainer": "Countable nouns have a plural form; uncountable nouns like rice and bread do not." },
+        { "id": "en-efl.countable-uncountable.i6", "format": "free_response", "language": "en", "prompt": "Write a sentence about your kitchen using 'some' and an uncountable noun.", "answer": "There is some rice in the cupboard.", "wrongAnswer": "There are some rices in the cupboard.", "explainer": "Uncountable nouns take a singular verb and no plural -s." }
+      ]
+    },
+    {
+      "id": "en-efl.comparatives",
+      "code": "EFL.09",
+      "title": { "en": "Comparative adjectives", "ar": "صيغ المقارنة للصفات" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.present-simple"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.Comparatives" } ],
+      "items": [
+        { "id": "en-efl.comparatives.i1", "format": "mcq", "language": "en", "prompt": "An elephant is ___ than a horse.", "options": ["big", "bigger", "more big", "biggest"], "answer": "bigger", "wrongAnswer": "more big", "explainer": "Short adjectives add -er; big doubles the g: bigger." },
+        { "id": "en-efl.comparatives.i2", "format": "fill_blank", "language": "en", "prompt": "This book is ___ (interesting) than that one.", "answer": "more interesting", "wrongAnswer": "interestinger", "explainer": "Long adjectives use more before the adjective." },
+        { "id": "en-efl.comparatives.i3", "format": "fill_blank", "language": "en", "prompt": "My handwriting is ___ (bad) than my brother's.", "answer": "worse", "wrongAnswer": "badder", "explainer": "Bad is irregular: bad, worse, worst." },
+        { "id": "en-efl.comparatives.i4", "format": "true_false", "language": "en", "prompt": "True or false: 'Cairo is more hot than London' is correct.", "answer": "false", "wrongAnswer": "true", "explainer": "Hot is a short adjective, so we say hotter, not more hot." },
+        { "id": "en-efl.comparatives.i5", "format": "mcq", "language": "en", "prompt": "Which sentence is correct?", "options": ["She is more tall than me.", "She is taller than me.", "She is taller as me.", "She is tallest than me."], "answer": "She is taller than me.", "wrongAnswer": "She is taller as me.", "explainer": "Comparatives are followed by than, not as." },
+        { "id": "en-efl.comparatives.i6", "format": "free_response", "language": "en", "prompt": "Write a sentence comparing two of your school subjects.", "answer": "Maths is more difficult than art.", "wrongAnswer": "Maths is difficulter than art.", "explainer": "Difficult is a long adjective, so use more difficult than." }
+      ]
+    },
+    {
+      "id": "en-efl.going-to-future",
+      "code": "EFL.10",
+      "title": { "en": "Future with going to", "ar": "المستقبل باستخدام going to" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.present-continuous"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.GoingToFuture" } ],
+      "items": [
+        { "id": "en-efl.going-to-future.i1", "format": "mcq", "language": "en", "prompt": "Look at those dark clouds! It ___ rain.", "options": ["is going to", "going to", "goes to", "is go to"], "answer": "is going to", "wrongAnswer": "going to", "explainer": "Going to needs am, is or are before it." },
+        { "id": "en-efl.going-to-future.i2", "format": "fill_blank", "language": "en", "prompt": "We ___ (visit) the museum next Saturday.", "answer": "are going to visit", "wrongAnswer": "going to visit", "explainer": "For plans, use am, is or are plus going to plus the base verb." },
+        { "id": "en-efl.going-to-future.i3", "format": "true_false", "language": "en", "prompt": "True or false: 'She is going to travels to Aswan' is correct.", "answer": "false", "wrongAnswer": "true", "explainer": "After going to, use the base verb: travel." },
+        { "id": "en-efl.going-to-future.i4", "format": "fill_blank", "language": "en", "prompt": "I ___ (not / play) computer games tonight.", "answer": "am not going to play", "wrongAnswer": "don't going to play", "explainer": "Make the negative by putting not after am, is or are." },
+        { "id": "en-efl.going-to-future.i5", "format": "mcq", "language": "en", "prompt": "___ you going to study tonight?", "options": ["Do", "Are", "Is", "Will"], "answer": "Are", "wrongAnswer": "Do", "explainer": "Questions with going to start with am, is or are." },
+        { "id": "en-efl.going-to-future.i6", "format": "free_response", "language": "en", "prompt": "Write one sentence about a plan you have for the next holiday.", "answer": "I am going to visit my cousins in Luxor.", "wrongAnswer": "I going to visit my cousins in Luxor.", "explainer": "Never leave out the verb be before going to." }
+      ]
+    },
+    {
+      "id": "en-efl.modals-can-should",
+      "code": "EFL.11",
+      "title": { "en": "Modals: can and should", "ar": "الأفعال الناقصة: can و should" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.question-forms"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "A2.GR.ModalsCanShould" } ],
+      "items": [
+        { "id": "en-efl.modals-can-should.i1", "format": "mcq", "language": "en", "prompt": "You look tired. You ___ go to bed early.", "options": ["should", "can", "shoulds", "should to"], "answer": "should", "wrongAnswer": "should to", "explainer": "Should gives advice and is followed by the base verb without to." },
+        { "id": "en-efl.modals-can-should.i2", "format": "fill_blank", "language": "en", "prompt": "My sister ___ (can / swim) very well.", "answer": "can swim", "wrongAnswer": "cans swim", "explainer": "Modals never take -s, even with he, she or it." },
+        { "id": "en-efl.modals-can-should.i3", "format": "true_false", "language": "en", "prompt": "True or false: 'He can speaks French' is correct.", "answer": "false", "wrongAnswer": "true", "explainer": "After can, use the base verb: He can speak French." },
+        { "id": "en-efl.modals-can-should.i4", "format": "mcq", "language": "en", "prompt": "Which sentence gives advice?", "options": ["You can open the window.", "You should see a doctor.", "Can you help me?", "I can't hear you."], "answer": "You should see a doctor.", "wrongAnswer": "You can open the window.", "explainer": "Should is for advice; can is for ability or permission." },
+        { "id": "en-efl.modals-can-should.i5", "format": "fill_blank", "language": "en", "prompt": "You ___ eat too many sweets; they are bad for your teeth. (should, negative)", "answer": "shouldn't", "wrongAnswer": "don't should", "explainer": "Make modals negative by adding not: should not, or shouldn't." },
+        { "id": "en-efl.modals-can-should.i6", "format": "free_response", "language": "en", "prompt": "Write one piece of advice for a student who has an exam tomorrow.", "answer": "You should revise your notes and go to bed early.", "wrongAnswer": "You should to revise your notes.", "explainer": "Should is followed directly by the base verb." }
+      ]
+    },
+    {
+      "id": "en-efl.present-perfect-intro",
+      "code": "EFL.12",
+      "title": { "en": "Present perfect: introduction (ever, never, already, yet)", "ar": "المضارع التام: مقدمة (ever, never, already, yet)" },
+      "skillType": "production",
+      "prerequisites": ["en-efl.past-simple-irregular-produce", "en-efl.question-forms"],
+      "curriculumCodes": [ { "framework": "CEFR", "code": "B1.GR.PresentPerfect" } ],
+      "items": [
+        { "id": "en-efl.present-perfect-intro.i1", "format": "mcq", "language": "en", "prompt": "I ___ never ___ to London.", "options": ["have / been", "has / been", "have / went", "did / be"], "answer": "have / been", "wrongAnswer": "have / went", "explainer": "The present perfect is have or has plus the past participle: been, not went." },
+        { "id": "en-efl.present-perfect-intro.i2", "format": "fill_blank", "language": "en", "prompt": "She ___ (finish) her homework already.", "answer": "has finished", "wrongAnswer": "have finished", "explainer": "Use has with he, she or it in the present perfect." },
+        { "id": "en-efl.present-perfect-intro.i3", "format": "mcq", "language": "en", "prompt": "___ you ever eaten sushi?", "options": ["Have", "Did", "Has", "Do"], "answer": "Have", "wrongAnswer": "Did", "explainer": "Ever with a past participle like eaten needs the present perfect: Have you ever...?" },
+        { "id": "en-efl.present-perfect-intro.i4", "format": "true_false", "language": "en", "prompt": "True or false: 'I have seen that film last week' is correct.", "answer": "false", "wrongAnswer": "true", "explainer": "With a finished time like last week, use the past simple: I saw that film last week." },
+        { "id": "en-efl.present-perfect-intro.i5", "format": "fill_blank", "language": "en", "prompt": "They ___ (not / visit) Aswan yet.", "answer": "haven't visited", "wrongAnswer": "didn't visit", "explainer": "Yet goes with the present perfect: haven't plus the past participle." },
+        { "id": "en-efl.present-perfect-intro.i6", "format": "free_response", "language": "en", "prompt": "Write a sentence about something you have never done.", "answer": "I have never flown in a plane.", "wrongAnswer": "I have never flew in a plane.", "explainer": "The present perfect uses the past participle (flown), not the past simple (flew)." }
+      ]
+    }
+  ]
+}
