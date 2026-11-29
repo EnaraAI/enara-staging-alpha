@@ -429,6 +429,17 @@ router.get('/avatar-usage', async (req, res, next) => {
 router.get('/parent-recs-check', async (req, res, next) => {
   try { const { rewordCheck } = await import('../parents/recommendations'); res.json(await rewordCheck(typeof req.query.institutionId === 'string' ? req.query.institutionId : undefined)); } catch (e) { next(e); }
 });
+// Knowledge tracing backfill (docs/specs/knowledge-tracing-phase1-plan.md §7 PR 3): one page of learners replayed into kt_ledger /
+// kt_mastery_state under kt-v1, or counted only (dryRun, the default). report: also the tagging coverage per subject and the ledger
+// size. Counts and ids only; test database only (the guards above).
+router.post('/kt-backfill', async (req, res, next) => {
+  try {
+    const b = (req.body ?? {}) as { dryRun?: unknown; institutionId?: unknown; after?: unknown; limit?: unknown; report?: unknown };
+    const id = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(v) ? v : undefined);
+    const { ktBackfill } = await import('../services/kt/backfill');
+    res.json(await ktBackfill({ dryRun: b.dryRun !== false, institutionId: id(b.institutionId), after: id(b.after), limit: typeof b.limit === 'number' ? b.limit : undefined, report: b.report === true }));
+  } catch (e) { next(e); }
+});
 // Tutor provider checks (llmCheck.ts): the endpoint's models and timings, and one request through the adapter for the quality check.
 router.get('/llm-check', async (_req, res, next) => {
   try { res.json(await llmCheck()); } catch (e) { next(e); }
