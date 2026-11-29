@@ -155,3 +155,22 @@ describe('gate 2: the tie rule, the primary outcome, the new metrics, the spacin
     expect(VARIANTS['v0-old']).toMatchObject({ sticky: false, tScaling: false, dueOnlyReview: false });
   });
 });
+
+describe('gate 2 round 3: gradual hidden forgetting', () => {
+  it('gradual: a known skill decays smoothly (no sudden loss); practice refreshes it; known while strength >= 0.5', () => {
+    const skills = [{ id: 'a', prerequisites: [] }];
+    const p = { ...makeLearner('g', 'bkt', skills, 1), S: 0, H: 7, L0: { a: 0.1 } };
+    const g = new HiddenLearner(p, skills, 5, t0, false, 'gradual');
+    g.known.set('a', true); g.strength.set('a', 1);
+    g.age('a', new Date(t0.getTime() + 7 * 86_400_000));
+    expect(g.strength.get('a')).toBeCloseTo(0.1 + 0.9 * 0.5, 12); // halfway to L0 after one half-life
+    expect(g.mastered('a')).toBe(true);
+    expect(g.pCorrect('a', 0.25, false)).toBeCloseTo(0.55 + 0.45 * 0.25, 12);
+    g.age('a', new Date(t0.getTime() + 14 * 86_400_000));
+    expect(g.mastered('a')).toBe(false); // 0.325 < 0.5
+    expect(g.known.get('a')).toBe(true); // not lost all at once
+    g.opportunity('a', new Date(t0.getTime() + 14 * 86_400_000), 1);
+    expect(g.strength.get('a')).toBe(1);
+    expect(g.mastered('a')).toBe(true);
+  });
+});

@@ -304,12 +304,18 @@ export type SkillStatus = 'mastered' | 'learning' | 'due' | 'not_started';
  * States without the lasting status (sticky off, or written before it) count as mastered at P >= 0.95 now. A skill that never
  * reached 0.8 is still learning.
  */
-export function skillStatus(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt' | 'evidenceCount' | 'mastered' | 'hFactor'> | null, now: Date, opts: { sticky?: boolean; reviewLine?: number } = {}): SkillStatus {
+export function skillStatus(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt' | 'evidenceCount' | 'mastered' | 'hFactor'> | null, now: Date, opts: { sticky?: boolean; reviewLine?: number; displayLine?: number | null; checkupDays?: number | null } = {}): SkillStatus {
   if (!state || !state.evidenceCount || !state.lastAt) return 'not_started';
   const p = masteryNow(state, now);
   const learned = state.p >= KT_THRESHOLDS.ready || (opts.sticky !== false && Boolean(state.mastered));
   if (learned && p < (opts.reviewLine ?? KT_THRESHOLDS.ready)) return 'due';
-  if (opts.sticky !== false && typeof state.mastered === 'boolean') return state.mastered ? 'mastered' : 'learning';
+  // Fixed check-up (switch): a mastered skill not practised for checkupDays is due for a check-up review.
+  if (opts.checkupDays && opts.sticky !== false && state.mastered && (now.getTime() - state.lastAt.getTime()) / DAY_MS >= opts.checkupDays) return 'due';
+  if (opts.sticky !== false && typeof state.mastered === 'boolean') {
+    if (!state.mastered) return 'learning';
+    // Display line (switch): "mastered" is shown only while decayed P(L) is at or above it; below, the skill shows as learning.
+    return opts.displayLine && p < opts.displayLine ? 'learning' : 'mastered';
+  }
   return p >= KT_THRESHOLDS.mastered ? 'mastered' : 'learning';
 }
 

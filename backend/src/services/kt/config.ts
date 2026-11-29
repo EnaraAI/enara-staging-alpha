@@ -13,6 +13,10 @@ export interface KtTuning {
   stepAsideAt: number | null;
   /** A learned skill is due for review, and shown as due rather than mastered, below this decayed P(L) (0.8; tuned). */
   reviewLine: number;
+  /** Show "mastered" only while decayed P(L) is at or above this (null: no extra line). Display only; teach-next unchanged. */
+  displayLine: number | null;
+  /** A mastered skill not practised for this many days is due for a fixed check-up review (null: off). */
+  checkupDays: number | null;
   /** Per-learner forgetting factor learned from review outcomes across all skills (H_eff = H * f). */
   learnerForgetting: boolean;
   /** Cold-start fast track: a skill never answered wrong whose first N unaided answers were all right steps aside for the rest
@@ -38,6 +42,8 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   fastTrack: null,
   learnerForgetting: false,
   reviewLine: 0.8,
+  displayLine: null,
+  checkupDays: null,
   dueOnlyReview: true,
   rules: { recognition: { ...MASTERY_RULES.recognition }, production: { ...MASTERY_RULES.production } },
   defaultH: KT_DEFAULTS.H,
@@ -56,6 +62,8 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
   const value: KtTuning = {
     sticky: typeof o.sticky === 'boolean' ? o.sticky : KT_TUNING_DEFAULTS.sticky,
     tScaling: typeof o.tScaling === 'boolean' ? o.tScaling : KT_TUNING_DEFAULTS.tScaling,
+    displayLine: typeof o.displayLine === 'number' && o.displayLine > 0.5 && o.displayLine <= 1 ? o.displayLine : null,
+    checkupDays: typeof o.checkupDays === 'number' && o.checkupDays >= 1 && o.checkupDays <= 90 ? o.checkupDays : null,
     reviewLine: typeof o.reviewLine === 'number' && o.reviewLine >= 0.5 && o.reviewLine < 1 ? o.reviewLine : KT_TUNING_DEFAULTS.reviewLine,
     learnerForgetting: typeof o.learnerForgetting === 'boolean' ? o.learnerForgetting : KT_TUNING_DEFAULTS.learnerForgetting,
     fastTrack: typeof o.fastTrack === 'number' && Number.isInteger(o.fastTrack) && o.fastTrack >= 1 ? o.fastTrack : null,

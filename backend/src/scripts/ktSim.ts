@@ -46,6 +46,8 @@ export function sessionDays(days: number, perWeek: number, sessions: number): nu
 }
 const SESSION_DAYS = sessionDays(DAYS, PER_WEEK, SESSIONS);
 const SPACING = arg('spacing', 'off') === 'on';
+/** Hidden forgetting model: 'sudden' (a skill is lost all at once) or 'gradual' (smooth decay of memory strength). */
+const FORGETTING = (arg('forgetting', 'sudden') === 'gradual' ? 'gradual' : 'sudden') as 'sudden' | 'gradual';
 /**
  * Session-plan variants (gate 2 tuning), cumulative. Every variant passes the real session length to the plan (change 3).
  *   v0-old     gate 1's rules: P >= 0.95 now, no T_eff, review takes recent errors too, one day is enough
@@ -231,7 +233,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   const skills: SimSkill[] = s.skills.map((k) => ({ id: k.id, prerequisites: k.prerequisites }));
   const start = new Date('2026-12-01T08:00:00Z');
   // Same seeds in every condition: the hidden learner and the voice start from the same point.
-  const hidden = new HiddenLearner(profile, skills, seedOf(SEED, profile.key, 'hidden'), start, SPACING);
+  const hidden = new HiddenLearner(profile, skills, seedOf(SEED, profile.key, 'hidden'), start, SPACING, FORGETTING);
   const oracle = profile.kind === 'bkt' ? new Oracle(profile, skills, (id) => hidden.H(id)) : null;
   const r = rng(seedOf(SEED, profile.key, 'voice'));
   const startMastered = new Set(s.skills.filter((k) => hidden.mastered(k.id)).map((k) => k.id));
@@ -344,7 +346,10 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   // The lasting status as parents and the tutor see it: mastered and not due (a mastered skill decayed below 0.8 shows as due for
   // review, so it is not a claim that the learner knows it now).
   const { ktTuning } = await import('../services/kt/config');
-  const status = states.filter((st) => st.mastered === true && pEnd(st) >= ktTuning().reviewLine);
+  const { skillStatus } = await import('../services/kt/engine');
+  const tu = ktTuning();
+  // "Shown as mastered": the status parents and teachers would see at the end (review line, display line, check-up all applied).
+  const status = states.filter((st) => skillStatus({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at), evidenceCount: st.evidence_count, mastered: st.mastered, hFactor }, end, { sticky: tu.sticky, reviewLine: tu.reviewLine, displayLine: tu.displayLine, checkupDays: tu.checkupDays }) === 'mastered');
   const statusAll = states.filter((st) => st.mastered === true);
   const v1 = await StudentObjectiveMastery.find({ studentId: ids.student, masteryStatus: 'mastered' }).select('objectiveId').lean();
   const isFalse = (skillId: string) => !hidden.mastered(skillOf(skillId));
@@ -484,12 +489,12 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
   }
   const g = res.bkt.overall ? gate(res.bkt.overall) : { pass: false, checks: [] };
   const date = new Date().toISOString().slice(0, 10);
-  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, defaultH: DEFAULT_H, spacing: SPACING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
+  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, defaultH: DEFAULT_H, spacing: SPACING, forgetting: FORGETTING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
   const cost = { ...u, voiceUsd: Math.round(((u.voiceIn * VOICE_PRICE.in + u.voiceOut * VOICE_PRICE.out) / 1e6) * 100) / 100, minutes };
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ config, cost, gate: g, tables: res, errors, runs: runs.map(({ answers, ...rest }) => ({ ...rest, answers: answers.length })) }, null, 1));
   writeFileSync(path.join(OUT, 'answers.json'), JSON.stringify(runs.map((x) => ({ learner: x.learner, condition: x.condition, answers: x.answers }))));
   const md = [
-    `# Knowledge tracing gate run (${date})${FAKE ? ' (FAKE: canned tutor replies)' : ''}: variant ${VARIANT}${Object.keys(TUNING_EXTRA).length ? ` + ${JSON.stringify(TUNING_EXTRA)}` : ''}, default H ${DEFAULT_H} days, spacing effect ${SPACING ? 'on' : 'off'}, seed ${SEED}`,
+    `# Knowledge tracing gate run (${date})${FAKE ? ' (FAKE: canned tutor replies)' : ''}: variant ${VARIANT}${Object.keys(TUNING_EXTRA).length ? ` + ${JSON.stringify(TUNING_EXTRA)}` : ''}, default H ${DEFAULT_H} days, spacing effect ${SPACING ? 'on' : 'off'}, ${FORGETTING} forgetting, seed ${SEED}`,
     '',
     `- **Gate (BKT learners, overall): ${g.pass ? 'PASS' : 'NOT PASSED'}**`,
     ...g.checks.map((c) => `  - ${c.pass === true ? 'pass' : c.pass === false ? 'FAIL' : 'n/a'}: ${c.name} (${c.detail})`),
