@@ -170,10 +170,12 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
   const states = new Map<string, IKtMasteryState>((await KtMasteryState.find({ learner_id: studentId }).lean()).map((s) => [s.skill_id, s as IKtMasteryState]));
   // Per-learner forgetting (switch): the factor in force, updated by each review below and saved at the end.
   const tuning0 = ktTuning();
-  const profile = tuning0.learnerForgetting ? await KtLearnerProfile.findOne({ learner_id: studentId }).lean() : null;
-  let hFactor = tuning0.learnerForgetting ? profile?.forget_factor ?? 1 : 1;
+  // learnerForgetting: the factor is used in decisions; learnerForgettingShadow: it is learned and logged only (decisions use 1).
+  const learnFactor = tuning0.learnerForgetting || tuning0.learnerForgettingShadow;
+  const profile = learnFactor ? await KtLearnerProfile.findOne({ learner_id: studentId }).lean() : null;
+  let learned = profile?.forget_factor ?? 1;
+  let hFactor = tuning0.learnerForgetting ? learned : 1;
   let reviews = profile?.reviews ?? 0;
-  const factorBefore = hFactor;
 
   // One answer (source event) may evidence several skills: blame for its wrong part is split across them.
   const groups = new Map<string, KtInput[]>();
@@ -211,12 +213,13 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
       const prev = current ? toEngine(current, hFactor) : stored ? { ...initialState({ ...skill.params, H: h0 }), l0: stored.l0, p: stored.l0 } : null;
       // A review updates the learner's forgetting factor (the outcome against what the current factor predicted); this
       // evidence still decays with the factor in force before it.
-      if (tuning.learnerForgetting && prev && isReview(prev, { at: input.occurredAt, support: input.support, confidence: input.confidence })) {
-        const pDec = masteryNow(prev, input.occurredAt);
+      if (learnFactor && prev && isReview(prev, { at: input.occurredAt, support: input.support, confidence: input.confidence })) {
+        const pDec = masteryNow({ ...prev, hFactor: learned }, input.occurredAt); // predicted under the learned factor
         const g = Math.min(guessEffective(typeof skill.params.G === 'number' ? skill.params.G : input.guess, 0), 1 - skill.params.S);
         const predicted = pDec * (1 - skill.params.S) + (1 - pDec) * g;
-        hFactor = updateForgetFactor(hFactor, predicted, input.score >= KT_THRESHOLDS.successScore, reviews);
+        learned = updateForgetFactor(learned, predicted, input.score >= KT_THRESHOLDS.successScore, reviews);
         reviews += 1;
+        if (tuning.learnerForgetting) hFactor = learned;
       }
       const r = applyEvidence(prev, skill.params, { at: input.occurredAt, score: input.score, confidence: input.confidence, support: input.support, formatGuess: input.guess, blame: share, errorCause: 'concept', freeResponse: input.format === 'free_response' }, prereqs, { tPrerequisites: tuning.tScaling ? prereqNow : undefined, rule: ruleFor(skill.skillType, tuning), sticky: tuning.sticky });
       try {
@@ -232,8 +235,8 @@ export async function syncLearner(studentId: string, opts: { institutionId?: str
     }
   }
 
-  if (tuning0.learnerForgetting && (hFactor !== factorBefore || reviews !== (profile?.reviews ?? 0))) {
-    await KtLearnerProfile.updateOne({ learner_id: studentId }, { $set: { forget_factor: hFactor, reviews } }, { upsert: true });
+  if (learnFactor && (learned !== (profile?.forget_factor ?? 1) || reviews !== (profile?.reviews ?? 0))) {
+    await KtLearnerProfile.updateOne({ learner_id: studentId }, { $set: { forget_factor: learned, reviews } }, { upsert: true });
   }
 
   // Invalidations: one row each (fresh run id), then a replay of that learner and skill from the evidence's time.

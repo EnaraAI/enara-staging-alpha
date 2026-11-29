@@ -41,6 +41,21 @@ describe('per-learner forgetting factor (database)', () => {
       const live = await M.KtMasteryState.findOne({ learner_id: 'stu-f', skill_id: k.split('|')[1] }).lean();
       expect(doc.p_mastery).toBeCloseTo(live.p_mastery, 12);
     }
+    // Shadow (the live default): the factor is learned and logged, but decisions use 1 (no F on rows).
+    process.env.KT_TUNING = JSON.stringify({});
+    for (const sk of ['sa', 'sb']) {
+      await M.LearningObjective.create({ id: sk, institutionId: SCHOOL, curriculumId: 'cur-f', code: sk, title: sk, subjectId: 'math', status: 'approved' });
+      for (let i = 0; i < 4; i += 1) await answer(sk, true, 10 + i * 0.01);
+    }
+    await svc.syncLearner('stu-f', { institutionId: SCHOOL });
+    const before = (await M.KtLearnerProfile.findOne({ learner_id: 'stu-f' }).lean()).reviews;
+    await answer('sa', false, 12); await answer('sb', false, 12.1);
+    await svc.syncLearner('stu-f', { institutionId: SCHOOL });
+    const shadow = await M.KtLearnerProfile.findOne({ learner_id: 'stu-f' }).lean();
+    expect(shadow.reviews).toBe(before + 2);
+    const sbRow = await M.KtLedgerRow.findOne({ learner_id: 'stu-f', skill_id: 'sb' }).sort({ occurred_at: -1 }).lean();
+    expect(sbRow.params.F).toBeUndefined(); // not used in decisions
+    process.env.KT_TUNING = JSON.stringify({ learnerForgetting: true });
     // Erasure removes the profile with the state.
     const { anonymiseKtLedger } = await import('../../src/services/kt/ktErasure');
     await anonymiseKtLedger('stu-f');

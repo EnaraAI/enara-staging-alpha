@@ -17,8 +17,10 @@ export interface KtTuning {
   displayLine: number | null;
   /** A mastered skill not practised for this many days is due for a fixed check-up review (null: off). */
   checkupDays: number | null;
-  /** Per-learner forgetting factor learned from review outcomes across all skills (H_eff = H * f). */
+  /** Per-learner forgetting factor learned from review outcomes across all skills (H_eff = H * f), used in decisions. */
   learnerForgetting: boolean;
+  /** Compute and log the factor (kt_learner_profiles) without using it in decisions: real review outcomes show how learners forget. */
+  learnerForgettingShadow: boolean;
   /** Cold-start fast track: a skill never answered wrong whose first N unaided answers were all right steps aside for the rest
    * of today (confirmed in a later session). null: off. */
   fastTrack: number | null;
@@ -37,12 +39,13 @@ export interface KtTuning {
 export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   sticky: true,
   tScaling: true,
-  prereqEvidencedOnly: false,
+  prereqEvidencedOnly: true,
   stepAsideAt: null,
   fastTrack: null,
   learnerForgetting: false,
+  learnerForgettingShadow: true,
   reviewLine: 0.8,
-  displayLine: null,
+  displayLine: 0.95,
   checkupDays: null,
   dueOnlyReview: true,
   rules: { recognition: { ...MASTERY_RULES.recognition }, production: { ...MASTERY_RULES.production } },
@@ -62,10 +65,11 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
   const value: KtTuning = {
     sticky: typeof o.sticky === 'boolean' ? o.sticky : KT_TUNING_DEFAULTS.sticky,
     tScaling: typeof o.tScaling === 'boolean' ? o.tScaling : KT_TUNING_DEFAULTS.tScaling,
-    displayLine: typeof o.displayLine === 'number' && o.displayLine > 0.5 && o.displayLine <= 1 ? o.displayLine : null,
+    displayLine: o.displayLine === null ? null : typeof o.displayLine === 'number' && o.displayLine > 0.5 && o.displayLine <= 1 ? o.displayLine : KT_TUNING_DEFAULTS.displayLine,
     checkupDays: typeof o.checkupDays === 'number' && o.checkupDays >= 1 && o.checkupDays <= 90 ? o.checkupDays : null,
     reviewLine: typeof o.reviewLine === 'number' && o.reviewLine >= 0.5 && o.reviewLine < 1 ? o.reviewLine : KT_TUNING_DEFAULTS.reviewLine,
     learnerForgetting: typeof o.learnerForgetting === 'boolean' ? o.learnerForgetting : KT_TUNING_DEFAULTS.learnerForgetting,
+    learnerForgettingShadow: typeof o.learnerForgettingShadow === 'boolean' ? o.learnerForgettingShadow : KT_TUNING_DEFAULTS.learnerForgettingShadow,
     fastTrack: typeof o.fastTrack === 'number' && Number.isInteger(o.fastTrack) && o.fastTrack >= 1 ? o.fastTrack : null,
     stepAsideAt: typeof o.stepAsideAt === 'number' && o.stepAsideAt > 0 && o.stepAsideAt <= 1 ? o.stepAsideAt : null,
     prereqEvidencedOnly: typeof o.prereqEvidencedOnly === 'boolean' ? o.prereqEvidencedOnly : KT_TUNING_DEFAULTS.prereqEvidencedOnly,
