@@ -50,6 +50,8 @@ export interface PlanOptions {
   rules?: Record<'recognition' | 'production', MasteryRule>;
   /** Step aside for today at this P (with today's unaided right answer) instead of only at the line. */
   stepAsideAt?: number | null;
+  /** A learned skill is due for review (and shown as due, not mastered) below this decayed P(L). Default 0.8. */
+  reviewLine?: number;
   /** Cold-start fast track: never wrong, the first N unaided answers right, today's among them: step aside for today. */
   fastTrack?: number | null;
 }
@@ -65,7 +67,7 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
     return s ? (s.state ? masteryNow(s.state, now) : s.l0) : 1; // a prerequisite outside this subject does not block
   };
   const ordered = [...skills].sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.code.localeCompare(b.code, 'en', { numeric: true }) || a.id.localeCompare(b.id));
-  const status = new Map(skills.map((s) => [s.id, skillStatus(s.state, now, { sticky })]));
+  const status = new Map(skills.map((s) => [s.id, skillStatus(s.state, now, { sticky, reviewLine: input.options?.reviewLine })]));
 
   const review: SessionPlan['review'] = [];
   for (const s of ordered) if (status.get(s.id) === 'due') review.push({ skillId: s.id, reason: 'due', p: p(s.id) });

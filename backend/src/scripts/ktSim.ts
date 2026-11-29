@@ -343,7 +343,8 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   const enara = states.filter((st) => pEnd(st) >= 0.95);
   // The lasting status as parents and the tutor see it: mastered and not due (a mastered skill decayed below 0.8 shows as due for
   // review, so it is not a claim that the learner knows it now).
-  const status = states.filter((st) => st.mastered === true && pEnd(st) >= 0.8);
+  const { ktTuning } = await import('../services/kt/config');
+  const status = states.filter((st) => st.mastered === true && pEnd(st) >= ktTuning().reviewLine);
   const statusAll = states.filter((st) => st.mastered === true);
   const v1 = await StudentObjectiveMastery.find({ studentId: ids.student, masteryStatus: 'mastered' }).select('objectiveId').lean();
   const isFalse = (skillId: string) => !hidden.mastered(skillOf(skillId));

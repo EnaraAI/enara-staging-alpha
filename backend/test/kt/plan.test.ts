@@ -79,6 +79,12 @@ describe('planSession (pure)', () => {
     expect(planSession({ now: t0, skills: [missed, b], options: { fastTrack: 2 } }).current).toBe('a'); // it had a wrong answer
     expect(planSession({ now: t0, skills: [fresh, b] }).current).toBe('a'); // off by default
   });
+  it('review line (tuned): a mastered skill below it is due and shown as due; default 0.8', () => {
+    const skills = [sk('m1', st(0.95, { mastered: true }), { code: 'M.1' })];
+    expect(planSession({ now: at(1), skills }).skills[0].status).toBe('mastered'); // ~0.88 after a day
+    expect(planSession({ now: at(1), skills, options: { reviewLine: 0.9 } }).skills[0].status).toBe('due');
+    expect(planSession({ now: at(1), skills, options: { reviewLine: 0.9 } }).review.map((r) => r.skillId)).toEqual(['m1']);
+  });
   it('move-on lines: recognition 0.90, production 0.95 plus one unaided free-response item; at the line but not confirmed waits', () => {
     const p1 = planSession({ now: t0, skills: [sk('rec', st(0.92, { mastered: true })), sk('prod', st(0.96), { skillType: 'production', prerequisites: ['rec'] })] });
     expect(p1.mastered).toEqual(['rec']);
