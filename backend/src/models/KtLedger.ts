@@ -49,7 +49,7 @@ export interface IKtLedgerRow {
    * Parameters used, so every number can be re-derived from the row: L0 is the level forgetting decays toward (L0_eff), G the guess
    * before support (the skill's G or the format's), H the half-life going in, H0 the skill's starting half-life (for a rebuild).
    */
-  params: { L0: number; T: number; G: number; S: number; H: number; H0?: number };
+  params: { L0: number; T: number; G: number; S: number; H: number; H0?: number; F?: number };
   p_before: number;
   p_after: number;
   half_life_before: number;
@@ -87,7 +87,7 @@ const ledgerSchema = new Schema<IKtLedgerRow>(
     recorded_at: { type: Date, required: true, default: () => new Date() },
     extractor_version: { type: String, required: true },
     param_version: { type: String, required: true },
-    params: { type: new Schema({ L0: Number, T: Number, G: Number, S: Number, H: Number, H0: Number }, { _id: false }), required: true },
+    params: { type: new Schema({ L0: Number, T: Number, G: Number, S: Number, H: Number, H0: Number, F: Number }, { _id: false }), required: true },
     p_before: { type: Number, required: true, min: 0, max: 1 },
     p_after: { type: Number, required: true, min: 0, max: 1 },
     half_life_before: { type: Number, required: true },
@@ -167,3 +167,23 @@ stateSchema.index({ learner_id: 1, skill_id: 1 }, { unique: true });
 stateSchema.index({ learner_id: 1, subject_id: 1 });
 
 export const KtMasteryState = (models.KtMasteryState as Model<IKtMasteryState>) || model<IKtMasteryState>('KtMasteryState', stateSchema);
+
+/**
+ * Per-learner forgetting (gate 2, switch KT_TUNING.learnerForgetting): one factor per learner across all skills, learned from review
+ * outcomes (engine.updateForgetFactor). H_eff = H * forget_factor. Derived state like kt_mastery_state (erased with it).
+ */
+export interface IKtLearnerProfile {
+  learner_id: string;
+  forget_factor: number;
+  reviews: number;
+  updatedAt?: Date;
+}
+const learnerProfileSchema = new Schema<IKtLearnerProfile>(
+  {
+    learner_id: { type: String, required: true, unique: true },
+    forget_factor: { type: Number, required: true, default: 1, min: 0.25, max: 4 },
+    reviews: { type: Number, required: true, default: 0 },
+  },
+  { collection: 'kt_learner_profiles', versionKey: false, timestamps: { createdAt: false, updatedAt: true } },
+);
+export const KtLearnerProfile = (models.KtLearnerProfile as Model<IKtLearnerProfile>) || model<IKtLearnerProfile>('KtLearnerProfile', learnerProfileSchema);

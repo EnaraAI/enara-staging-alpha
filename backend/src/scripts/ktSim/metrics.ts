@@ -49,6 +49,11 @@ export interface LearnerRun {
   statusFalse?: number;
   falseSkills?: string[];
   statusFalseSkills?: string[];
+  statusAllMastered?: number;
+  statusAllFalse?: number;
+  /** The learner's forgetting factor at the end (per-learner forgetting on; else 1). */
+  forgetFactor?: number;
+  trueH?: number;
   v1Mastered?: number;
   v1False?: number;
 }
@@ -85,6 +90,7 @@ export const METRICS: Record<string, { label: string; fn: MetricFn; better: 'low
   falseMastery: { label: 'False mastery (ENARA mastered, hidden not)', better: 'lower', fn: (rs) => { const m = rs.reduce((a, r) => a + r.enaraMastered, 0); return m ? rs.reduce((a, r) => a + r.falseMastered, 0) / m : 0; } },
   nextItemCorrect: { label: 'Next-item correctness after help (unaided)', better: 'higher', fn: (rs) => mean(rs.flatMap((r) => r.answers.map((a) => (a.correct ? 1 : 0)))) },
   falseMasteryStatus: { label: 'False mastery, lasting status shown as mastered (not due)', better: 'lower', fn: (rs) => { const m = rs.reduce((a, r) => a + (r.statusMastered ?? 0), 0); return m ? rs.reduce((a, r) => a + (r.statusFalse ?? 0), 0) / m : 0; } },
+  falseMasteryStatusAll: { label: 'False mastery, lasting status including due skills', better: 'lower', fn: (rs) => { const m = rs.reduce((a, r) => a + (r.statusAllMastered ?? 0), 0); return m ? rs.reduce((a, r) => a + (r.statusAllFalse ?? 0), 0) / m : 0; } },
   turnsOnKnown: { label: 'Share of turns on a skill the learner already knew', better: 'lower', fn: (rs) => mean(rs.flatMap((r) => r.answers.filter((a) => a.onKnown !== undefined).map((a) => (a.onKnown ? 1 : 0)))) },
   reviewShare: { label: 'Share of turns that were review', better: 'lower', fn: (rs) => mean(rs.flatMap((r) => r.answers.map((a) => (a.review ? 1 : 0)))) },
   v1RecoveryError: { label: 'mastery-v1: recovery error (|v1 estimate - oracle P|)', better: 'lower', fn: (rs) => mean(rs.flatMap((r) => r.answers.filter((a) => a.oracle !== null && typeof a.v1After === 'number').map((a) => Math.abs((a.v1After as number) - (a.oracle as number))))) },

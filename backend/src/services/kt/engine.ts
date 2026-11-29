@@ -12,6 +12,9 @@
 //   4. status  "mastered" is lasting (sticky): set when P reaches the skill's move-on line (recognition 0.90, production 0.95 plus
 //              one unaided free-response item) with unaided right answers on two different days; forgetting never clears it (it
 //              only makes the skill due for review); only a failed unaided answer while mastered (a failed review) removes it.
+//   Per-learner forgetting (switch): the learner's forgetting factor f (learned from review outcomes across all skills, see
+//   updateForgetFactor) scales every half-life: H_eff = H * f. f < 1 is a fast forgetter. Not stored on the skill; the ledger row
+//   records the f used, so a rebuild reproduces it.
 //   H doubles after an unaided success at or after the due time and halves after an unaided failure, within 1-180 days.
 import { KT_BOUNDS, type KtParams } from './params';
 
@@ -174,6 +177,29 @@ export interface SkillState {
   unaidedCorrectDays?: string[];
   /** Unaided right answers in a row since the last wrong one (cold-start fast track). */
   rightStreak?: number;
+  /** The learner's forgetting factor in force (H_eff = halfLife * hFactor); not stored on the skill. Missing: 1. */
+  hFactor?: number;
+}
+
+export const FORGET_FACTOR_BOUNDS = [0.25, 4] as const;
+
+/** A review: an unaided, confident answer on a learned skill (mastered, or once at 0.8+) at least a day after its last evidence. */
+export function isReview(state: SkillState | null, ev: Pick<EngineEvidence, 'at' | 'support' | 'confidence' | 'errorCause'>): boolean {
+  if (!state || !state.lastAt || ev.errorCause === 'careless') return false;
+  if (clamp01(ev.support) !== 0 || ev.confidence < 0.5) return false;
+  if (!(state.mastered || state.p >= KT_THRESHOLDS.ready)) return false;
+  return (ev.at.getTime() - state.lastAt.getTime()) / DAY_MS >= 1;
+}
+
+/**
+ * Per-learner forgetting factor, learned from review outcomes across all skills: log f moves toward explaining the outcomes.
+ * predicted = the chance of a right answer from the decayed P(L) under the current f; a miss the model did not expect lowers f
+ * (shorter half-lives: a fast forgetter), an unexpected recall raises it. The step shrinks as reviews accumulate.
+ */
+export function updateForgetFactor(f: number, predicted: number, recalled: boolean, reviews: number): number {
+  const step = 0.8 / Math.sqrt(1 + reviews);
+  const next = Math.exp(Math.log(f) + step * ((recalled ? 1 : 0) - clamp01(predicted)));
+  return Math.min(FORGET_FACTOR_BOUNDS[1], Math.max(FORGET_FACTOR_BOUNDS[0], next));
 }
 
 export interface EngineEvidence {
@@ -196,7 +222,7 @@ export interface ApplyResult {
   halfLifeBefore: number;
   halfLifeAfter: number;
   /** The parameters actually used (G is G_eff's base: the skill's G or the format guess). */
-  used: { L0: number; T: number; G: number; S: number; H: number };
+  used: { L0: number; T: number; G: number; S: number; H: number; F?: number };
 }
 
 /** A fresh state before any evidence: P = L0_eff. */
@@ -220,7 +246,8 @@ const KEEP_DAYS = 5;
 export function applyEvidence(prev: SkillState | null, params: KtParams, ev: EngineEvidence, prerequisites: { p: number; strength?: number }[] = [], opts: ApplyOptions = {}): ApplyResult {
   const start = prev ?? initialState(params, prerequisites);
   const dtDays = start.lastAt ? Math.max(0, (ev.at.getTime() - start.lastAt.getTime()) / DAY_MS) : 0;
-  const pBefore = forget(start.p, start.l0, dtDays, start.halfLife);
+  const hf = start.hFactor ?? 1;
+  const pBefore = forget(start.p, start.l0, dtDays, start.halfLife * hf);
   const G = typeof params.G === 'number' ? params.G : ev.formatGuess;
   const Geff = guessEffective(G, ev.support);
   const posterior = evidenceUpdate(pBefore, { score: ev.score, confidence: ev.confidence, S: params.S, G: Geff, blame: ev.blame, errorCause: ev.errorCause });
@@ -231,7 +258,7 @@ export function applyEvidence(prev: SkillState | null, params: KtParams, ev: Eng
   const unaided = clamp01(ev.support) === 0 && ev.confidence >= 0.5;
   if (unaided && start.lastAt && ev.errorCause !== 'careless') {
     const success = ev.score >= KT_THRESHOLDS.successScore;
-    if (success && ev.at.getTime() >= dueAt(start.p, start.l0, start.halfLife, start.lastAt).getTime()) halfLife = clampH(halfLife * 2);
+    if (success && ev.at.getTime() >= dueAt(start.p, start.l0, start.halfLife * hf, start.lastAt).getTime()) halfLife = clampH(halfLife * 2);
     else if (!success) halfLife = clampH(halfLife / 2);
   }
   const rule = opts.rule ?? MASTERY_RULES.recognition;
@@ -257,15 +284,16 @@ export function applyEvidence(prev: SkillState | null, params: KtParams, ev: Eng
     mastered,
     masteredAt: mastered ? (wasMastered && start.masteredAt ? start.masteredAt : ev.at) : null,
     unaidedCorrectDays: days,
+    hFactor: start.hFactor,
     rightStreak: unaided && success ? (start.rightStreak ?? 0) + 1 : !success && ev.errorCause !== 'careless' ? 0 : start.rightStreak ?? 0,
   };
-  return { state, pBefore, pAfter, halfLifeBefore: start.halfLife, halfLifeAfter: halfLife, used: { L0: start.l0, T, G, S: params.S, H: start.halfLife } };
+  return { state, pBefore, pAfter, halfLifeBefore: start.halfLife, halfLifeAfter: halfLife, used: { L0: start.l0, T, G, S: params.S, H: start.halfLife, ...(hf !== 1 ? { F: hf } : {}) } };
 }
 
 /** P(L) now: the state decayed to `now`. */
-export function masteryNow(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt'>, now: Date): number {
+export function masteryNow(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt' | 'hFactor'>, now: Date): number {
   if (!state.lastAt) return state.p;
-  return forget(state.p, state.l0, (now.getTime() - state.lastAt.getTime()) / DAY_MS, state.halfLife);
+  return forget(state.p, state.l0, (now.getTime() - state.lastAt.getTime()) / DAY_MS, state.halfLife * (state.hFactor ?? 1));
 }
 
 export type SkillStatus = 'mastered' | 'learning' | 'due' | 'not_started';
@@ -276,7 +304,7 @@ export type SkillStatus = 'mastered' | 'learning' | 'due' | 'not_started';
  * States without the lasting status (sticky off, or written before it) count as mastered at P >= 0.95 now. A skill that never
  * reached 0.8 is still learning.
  */
-export function skillStatus(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt' | 'evidenceCount' | 'mastered'> | null, now: Date, opts: { sticky?: boolean } = {}): SkillStatus {
+export function skillStatus(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt' | 'evidenceCount' | 'mastered' | 'hFactor'> | null, now: Date, opts: { sticky?: boolean } = {}): SkillStatus {
   if (!state || !state.evidenceCount || !state.lastAt) return 'not_started';
   const p = masteryNow(state, now);
   const learned = state.p >= KT_THRESHOLDS.ready || (opts.sticky !== false && Boolean(state.mastered));

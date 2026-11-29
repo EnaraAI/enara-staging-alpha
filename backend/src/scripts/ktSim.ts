@@ -337,10 +337,14 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   }
   const end = at;
   const states = await KtMasteryState.find({ learner_id: ids.student }).lean();
-  const enara = states.filter((st) => masteryNow({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at) }, end) >= 0.95);
+  const { learnerForgetFactor } = await import('../services/kt/session');
+  const hFactor = await learnerForgetFactor(ids.student);
+  const pEnd = (st: (typeof states)[number]) => masteryNow({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at), hFactor }, end);
+  const enara = states.filter((st) => pEnd(st) >= 0.95);
   // The lasting status as parents and the tutor see it: mastered and not due (a mastered skill decayed below 0.8 shows as due for
   // review, so it is not a claim that the learner knows it now).
-  const status = states.filter((st) => st.mastered === true && masteryNow({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at) }, end) >= 0.8);
+  const status = states.filter((st) => st.mastered === true && pEnd(st) >= 0.8);
+  const statusAll = states.filter((st) => st.mastered === true);
   const v1 = await StudentObjectiveMastery.find({ studentId: ids.student, masteryStatus: 'mastered' }).select('objectiveId').lean();
   const isFalse = (skillId: string) => !hidden.mastered(skillOf(skillId));
   const ret = (d: number) => s.skills.reduce((a, k) => a + hidden.retention(k.id, end, d), 0) / s.skills.length;
@@ -352,12 +356,21 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
     falseSkills: enara.filter((st) => isFalse(st.skill_id)).map((st) => skillOf(st.skill_id)),
     statusMastered: status.length, statusFalse: status.filter((st) => isFalse(st.skill_id)).length,
     statusFalseSkills: status.filter((st) => isFalse(st.skill_id)).map((st) => skillOf(st.skill_id)),
+    statusAllMastered: statusAll.length, statusAllFalse: statusAll.filter((st) => isFalse(st.skill_id)).length, forgetFactor: hFactor, trueH: profile.H,
     v1Mastered: v1.length, v1False: v1.filter((m) => isFalse(m.objectiveId)).length,
   };
 }
 
 // ------------------------------------------------------------------------------------------------ report
 const pct = (x: number | null | undefined) => (x === null || x === undefined ? 'n/a' : `${Math.round(x * 1000) / 10}%`);
+function forgetLine(runs: LearnerRun[]): string {
+  const b = runs.filter((r) => r.condition === 'B' && r.kind === 'bkt' && typeof r.forgetFactor === 'number');
+  const m = (xs: number[]) => (xs.length ? (xs.reduce((a, x) => a + x, 0) / xs.length).toFixed(2) : 'n/a');
+  const fast = b.filter((r) => (r.trueH ?? 99) < 6).map((r) => r.forgetFactor as number);
+  const mid = b.filter((r) => (r.trueH ?? 0) >= 6 && (r.trueH ?? 0) < 15).map((r) => r.forgetFactor as number);
+  const slow = b.filter((r) => (r.trueH ?? 0) >= 15).map((r) => r.forgetFactor as number);
+  return `mean ${m(fast)} for fast forgetters (true H 3-5 days, n ${fast.length}), ${m(mid)} for middle (7-11, n ${mid.length}), ${m(slow)} for slow (15-25, n ${slow.length})`;
+}
 function falseList(runs: LearnerRun[], k: 'statusFalseSkills' | 'falseSkills'): string {
   const n = new Map<string, number>();
   for (const r of runs) for (const sk of r[k] ?? []) { const key = `${r.condition}:${sk}`; n.set(key, (n.get(key) ?? 0) + 1); }
@@ -368,7 +381,7 @@ const f3 = (x: number | null | undefined) => (x === null || x === undefined ? 'n
 const est = (e: { value: number | null; lo: number | null; hi: number | null }) => (e.value === null ? 'n/a' : `${f3(e.value)} [${f3(e.lo)}, ${f3(e.hi)}]`);
 function mdTable(t: Table): string {
   const lines = ['| Metric | B (with KT) | A0 (plain tutor) | A1 (ENARA today) | Target |', '|---|---|---|---|---|'];
-  const target: Record<string, string> = { retention30: 'PRIMARY: B > A0, A1 (intervals apart)', recoveryError: `B < ${TARGETS.recoveryError}`, auc: `B ≥ ${TARGETS.auc}`, falseMasteryStatus: `B < ${TARGETS.falseMastery * 100}%`, falseMastery: 'reported', turnsPerMastered: 'B < A0, A1 (apart)', retention7: 'B > A0, A1 (apart)', nextItemCorrect: 'B > A0, A1 (apart)', brier: 'reported', turnsOnKnown: 'reported', reviewShare: 'reported' };
+  const target: Record<string, string> = { retention30: 'PRIMARY: B > A0, A1 (intervals apart)', recoveryError: `B < ${TARGETS.recoveryError}`, auc: `B ≥ ${TARGETS.auc}`, falseMasteryStatus: `B < ${TARGETS.falseMastery * 100}%`, falseMastery: 'reported (P ≥ 0.95 now)', falseMasteryStatusAll: 'reported', turnsPerMastered: 'B < A0, A1 (apart)', retention7: 'B > A0, A1 (apart)', nextItemCorrect: 'B > A0, A1 (apart)', brier: 'reported', turnsOnKnown: 'reported', reviewShare: 'reported' };
   const order = ['retention30', ...Object.keys(METRICS).filter((k) => k !== 'retention30')];
   for (const [k, m] of order.map((k) => [k, METRICS[k]] as const)) lines.push(`| ${m.label} | ${est(t[k].B)} | ${est(t[k].A0)} | ${est(t[k].A1)} | ${target[k] ?? ''} |`);
   return lines.join('\n');
@@ -480,6 +493,7 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
     `- **Gate (BKT learners, overall): ${g.pass ? 'PASS' : 'NOT PASSED'}**`,
     ...g.checks.map((c) => `  - ${c.pass === true ? 'pass' : c.pass === false ? 'FAIL' : 'n/a'}: ${c.name} (${c.detail})`),
     `- Turns on a skill the learner already knew: ${['B', 'A1', 'A0'].map((c) => `${c} ${pct(res.bkt.overall?.turnsOnKnown?.[c as Condition]?.value)}`).join(', ')} (BKT learners). Review turns in B: ${pct(res.bkt.overall?.reviewShare?.B?.value)}.`,
+    `- Per-learner forgetting factor in B (BKT learners; 1 = off or no reviews yet): ${forgetLine(runs)}.`,
     `- Skills wrongly called mastered (lasting status, all learners): ${falseList(runs, 'statusFalseSkills')}. By P ≥ 0.95 now: ${falseList(runs, 'falseSkills')}.`,
     `- Learners: ${new Set(runs.filter((x) => x.kind === 'bkt').map((x) => x.learner)).size} BKT + ${new Set(runs.filter((x) => x.kind === 'continuous').map((x) => x.learner)).size} non-BKT in all (settings: ${N_BKT} + ${N_CONT} per subject); subjects ${subjects.map((s) => s.subjectId).join(', ')}; ${SESSION_DAYS.length} sessions (days ${SESSION_DAYS.join(', ')}) × ${TURNS} turns; seed ${SEED}.`,
     `- Tutor model: ${flag('TUTOR_LLM_MODEL')} in every condition. Learner voice: ${voiceLine}. Hidden learning from explanations: T_explain = ${T_EXPLAIN_SHARE} × T.`,

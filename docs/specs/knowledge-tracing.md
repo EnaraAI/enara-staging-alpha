@@ -28,6 +28,12 @@ The G bound applies to a guess rate stored on a skill. Format guesses come from 
 
 **Step 1: forgetting.** Before each update, mastery decays toward the starting level by the time since the last evidence (Δt): P(L) ← P(L0) + (P(L) − P(L0)) · 2^(−Δt/H). H doubles after each successful unaided review and halves after a failed one, within its bounds. This is what makes review spacing grow.
 
+**Per-learner forgetting (switch, being tuned).** Each learner has one forgetting factor f, across all skills, that scales every half-life: H_eff = H · f. It is learned from reviews, meaning unaided, confident answers on a learned skill at least a day after its last evidence.
+- After each review, log f moves by a step that shrinks with the number of reviews, toward explaining the outcome: right or wrong, against the chance of a right answer that the current f predicted.
+- A fast forgetter gets f below 1 after a few missed reviews. f stays between 0.25 and 4.
+- The ledger row records the f used, so a rebuild reproduces it.
+- f is derived data, erased with the mastery state.
+
 **Step 2: evidence.**
 - P(L|right) = P(L)(1−S) / [P(L)(1−S) + (1−P(L))G_eff]
 - P(L|wrong) = P(L)S / [P(L)S + (1−P(L))(1−G_eff)]
@@ -109,7 +115,7 @@ Mastery state is a cached projection, replayed under a new param_version on refi
 
 ## Reporting
 
-Per subject, each skill is mastered, learning, due for review or not started, with its trend; any number opens to its evidence.
+Per subject, each skill is mastered, learning, due for review or not started, with its trend; any number opens to its evidence. **"Due for review" overrides "mastered" in every display:** a mastered skill whose decayed P(L) is below 0.8 shows as due for review to parents, teachers and reports. The lasting mastered status still governs what the tutor teaches next: a mastered skill is reviewed, not taught again.
 
 - Parents portal.
 - Teacher class view, with stuck learners flagged.

@@ -11,6 +11,8 @@ export interface KtTuning {
   /** Step aside for the rest of today once a not-yet-mastered skill is at this P with today's unaided right answer (default:
    * the skill's own line, i.e. only when it lacks just another day). Lower: move on sooner and confirm in a later session. */
   stepAsideAt: number | null;
+  /** Per-learner forgetting factor learned from review outcomes across all skills (H_eff = H * f). */
+  learnerForgetting: boolean;
   /** Cold-start fast track: a skill never answered wrong whose first N unaided answers were all right steps aside for the rest
    * of today (confirmed in a later session). null: off. */
   fastTrack: number | null;
@@ -32,6 +34,7 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   prereqEvidencedOnly: false,
   stepAsideAt: null,
   fastTrack: null,
+  learnerForgetting: false,
   dueOnlyReview: true,
   rules: { recognition: { ...MASTERY_RULES.recognition }, production: { ...MASTERY_RULES.production } },
   defaultH: KT_DEFAULTS.H,
@@ -50,6 +53,7 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
   const value: KtTuning = {
     sticky: typeof o.sticky === 'boolean' ? o.sticky : KT_TUNING_DEFAULTS.sticky,
     tScaling: typeof o.tScaling === 'boolean' ? o.tScaling : KT_TUNING_DEFAULTS.tScaling,
+    learnerForgetting: typeof o.learnerForgetting === 'boolean' ? o.learnerForgetting : KT_TUNING_DEFAULTS.learnerForgetting,
     fastTrack: typeof o.fastTrack === 'number' && Number.isInteger(o.fastTrack) && o.fastTrack >= 1 ? o.fastTrack : null,
     stepAsideAt: typeof o.stepAsideAt === 'number' && o.stepAsideAt > 0 && o.stepAsideAt <= 1 ? o.stepAsideAt : null,
     prereqEvidencedOnly: typeof o.prereqEvidencedOnly === 'boolean' ? o.prereqEvidencedOnly : KT_TUNING_DEFAULTS.prereqEvidencedOnly,
