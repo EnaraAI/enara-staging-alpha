@@ -335,7 +335,9 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   const end = at;
   const states = await KtMasteryState.find({ learner_id: ids.student }).lean();
   const enara = states.filter((st) => masteryNow({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at) }, end) >= 0.95);
-  const status = states.filter((st) => st.mastered === true);
+  // The lasting status as parents and the tutor see it: mastered and not due (a mastered skill decayed below 0.8 shows as due for
+  // review, so it is not a claim that the learner knows it now).
+  const status = states.filter((st) => st.mastered === true && masteryNow({ p: st.p_mastery, l0: st.l0, halfLife: st.half_life, lastAt: new Date(st.last_evidence_at) }, end) >= 0.8);
   const v1 = await StudentObjectiveMastery.find({ studentId: ids.student, masteryStatus: 'mastered' }).select('objectiveId').lean();
   const isFalse = (skillId: string) => !hidden.mastered(skillOf(skillId));
   const ret = (d: number) => s.skills.reduce((a, k) => a + hidden.retention(k.id, end, d), 0) / s.skills.length;
