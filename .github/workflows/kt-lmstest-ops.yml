@@ -2,10 +2,11 @@
 # into the ledger (dry run first, then for real) and its report (tagging coverage per subject, ledger size). Runs on a push to its
 # own branch only. lms-test.enara.app only, through its maintenance route with the pipeline's token (never printed); test.enara.app
 # is frozen and never called. Output: counts and subject names only.
+# A push to claude/tutor-kt-ops-stats runs only the read-only session-shape report (gate 2 step 0): medians and counts, no writes.
 name: kt lms-test ops
 on:
   push:
-    branches: ['claude/tutor-kt-ops']
+    branches: ['claude/tutor-kt-ops', 'claude/tutor-kt-ops-stats']
 permissions:
   contents: read
 concurrency:
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backfill:
-    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.ref == 'refs/heads/claude/tutor-kt-ops'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,5 +36,31 @@ jobs:
         if: always()
         with:
           name: kt-ops-${{ github.run_id }}
+          path: ${{ github.workspace }}/kt-ops
+          retention-days: 30
+
+  session-stats:
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.ref == 'refs/heads/claude/tutor-kt-ops-stats'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Real tutor session shape (read-only)
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          KT_OPS_OUT: ${{ github.workspace }}/kt-ops
+        run: npx tsx src/scripts/ktLmsTestOps.ts --session-stats
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kt-session-stats-${{ github.run_id }}
           path: ${{ github.workspace }}/kt-ops
           retention-days: 30

@@ -6,7 +6,9 @@
 //     both error chances on items in the learner's weaker language (S + gap, G * (1 - gap));
 //   - each practice item is a learning opportunity at T; each tutor explanation of the skill is one at T_explain = 0.3 T
 //     (owner change 3: the same in every condition); T is a quarter as large while a prerequisite is not known;
-//   - forgetting: over dt days the state is redrawn from L0 with probability 1 - 2^(-dt/H) (the engine's forgetting, in 0/1 form).
+//   - forgetting: over dt days the state is redrawn from L0 with probability 1 - 2^(-dt/H) (the engine's forgetting, in 0/1 form);
+//   - spacing effect (switch, gate 2 item 4): after a successful unaided recall of a known skill at or after its due time (when
+//     the expected retention fell below 0.8), that skill's hidden half-life grows by SPACING_FACTOR. Off: H never changes.
 // Non-BKT learners ("slow continuous learning"): a hidden mastery m in [0, 1]; right with G + (1 - G - S) m; practice moves m by
 // r(1 - m), an explanation by 0.3 r(1 - m); forgetting decays m toward m0 by the half-life. They have no true BKT parameters.
 // Whether an answer is right always comes from here (code), never from a model.
@@ -14,6 +16,8 @@ import { applyEvidence, forget, initialState, learn, type SkillState } from '../
 
 export const T_EXPLAIN_SHARE = 0.3;
 export const PREREQ_GATE = 0.25;
+export const SPACING_FACTOR = 1.5;
+const REVIEW_LINE = 0.8;
 const DAY = 86_400_000;
 
 /** Mulberry32: small, fast, seeded. */
@@ -68,11 +72,14 @@ export function makeLearner(key: string, kind: LearnerKind, skills: SimSkill[], 
 export class HiddenLearner {
   known = new Map<string, boolean>();
   m = new Map<string, number>();
+  /** Each skill's true half-life (the profile's H; it grows with the spacing effect when that is on). */
+  h = new Map<string, number>();
   private last = new Map<string, number>();
   private r: () => number;
-  constructor(public profile: LearnerProfile, private skills: SimSkill[], seed: number, startAt: Date) {
+  constructor(public profile: LearnerProfile, private skills: SimSkill[], seed: number, startAt: Date, public spacing = false) {
     this.r = rng(seed);
     for (const s of skills) {
+      this.h.set(s.id, profile.H);
       if (profile.kind === 'bkt') this.known.set(s.id, this.r() < profile.L0[s.id]);
       else this.m.set(s.id, profile.L0[s.id]);
       this.last.set(s.id, startAt.getTime());
@@ -87,7 +94,7 @@ export class HiddenLearner {
     const dt = Math.max(0, (at.getTime() - (this.last.get(id) ?? at.getTime())) / DAY);
     this.last.set(id, at.getTime());
     if (!(dt > 0)) return;
-    const keep = Math.pow(2, -dt / this.profile.H);
+    const keep = Math.pow(2, -dt / this.H(id));
     if (this.profile.kind === 'bkt') { if (this.r() > keep) this.known.set(id, this.r() < this.profile.L0[id]); }
     else this.m.set(id, this.profile.L0[id] + ((this.m.get(id) ?? 0) - this.profile.L0[id]) * keep);
   }
@@ -100,9 +107,21 @@ export class HiddenLearner {
     const m = this.m.get(id) ?? 0;
     return G + (1 - G - S) * m;
   }
+  H(id: string) { return this.h.get(id) ?? this.profile.H; }
+  /** Due: the expected retention since the last opportunity fell below 0.8 (from a known state). */
+  private dueSince(id: string, at: Date) {
+    const L0 = this.profile.L0[id];
+    if (L0 >= REVIEW_LINE) return false;
+    const dt = Math.max(0, (at.getTime() - (this.last.get(id) ?? at.getTime())) / DAY);
+    return L0 + (1 - L0) * Math.pow(2, -dt / this.H(id)) < REVIEW_LINE;
+  }
   answer(id: string, at: Date, guess: number, weakerLanguage: boolean): boolean {
+    const due = this.dueSince(id, at); // measured before aging resets the clock
     this.age(id, at);
-    return this.r() < this.pCorrect(id, guess, weakerLanguage);
+    const right = this.r() < this.pCorrect(id, guess, weakerLanguage);
+    // The spacing effect: a successful unaided recall of a known skill at or after its due time lengthens its half-life.
+    if (this.spacing && right && due && this.state(id) === 1) this.h.set(id, Math.min(180, this.H(id) * SPACING_FACTOR));
+    return right;
   }
   /** A learning opportunity: share 1 for a practice item, T_EXPLAIN_SHARE for a tutor explanation. */
   opportunity(id: string, at: Date, share: number) {
@@ -122,7 +141,7 @@ export class HiddenLearner {
   /** Expected unaided free-response correctness d days after `at` (retention): no randomness. */
   retention(id: string, at: Date, days: number): number {
     const dt = Math.max(0, (at.getTime() - (this.last.get(id) ?? at.getTime())) / DAY) + days;
-    const keep = Math.pow(2, -dt / this.profile.H);
+    const keep = Math.pow(2, -dt / this.H(id));
     const L0 = this.profile.L0[id];
     if (this.profile.kind === 'bkt') {
       const pk = this.known.get(id) ? keep + (1 - keep) * L0 : (1 - keep) * L0;
@@ -140,11 +159,12 @@ export class HiddenLearner {
  */
 export class Oracle {
   states = new Map<string, SkillState>();
-  constructor(private profile: LearnerProfile, private skills: SimSkill[]) {}
+  /** hOf: the skill's true half-life now (the hidden learner's, so the oracle follows the spacing effect too). */
+  constructor(private profile: LearnerProfile, private skills: SimSkill[], private hOf: (id: string) => number = () => profile.H) {}
   p(id: string, at: Date): number {
     const s = this.states.get(id);
     if (!s || !s.lastAt) return this.profile.L0[id];
-    return forget(s.p, s.l0, (at.getTime() - s.lastAt.getTime()) / DAY, s.halfLife);
+    return forget(s.p, s.l0, (at.getTime() - s.lastAt.getTime()) / DAY, this.hOf(id));
   }
   private T(id: string, at: Date) {
     const pre = this.skills.find((x) => x.id === id)?.prerequisites ?? [];
@@ -152,15 +172,16 @@ export class Oracle {
     return this.profile.T * (q + (1 - q) * PREREQ_GATE);
   }
   private start(id: string): SkillState {
-    return this.states.get(id) ?? { ...initialState({ L0: this.profile.L0[id], T: 0.1, S: 0.1, H: this.profile.H }), l0: this.profile.L0[id], p: this.profile.L0[id] };
+    const s = this.states.get(id) ?? { ...initialState({ L0: this.profile.L0[id], T: 0.1, S: 0.1, H: this.hOf(id) }), l0: this.profile.L0[id], p: this.profile.L0[id] };
+    return { ...s, halfLife: this.hOf(id) };
   }
   evidence(id: string, at: Date, correct: boolean, guess: number, weakerLanguage: boolean): number {
     const gap = weakerLanguage ? this.profile.gap : 0;
     const T = Math.min(0.5, Math.max(0.0001, this.T(id, at)));
     const S = Math.min(0.9, this.profile.S + gap);
-    const r = applyEvidence(this.start(id), { L0: this.profile.L0[id], T, S, H: this.profile.H, G: guess * (1 - gap) }, { at, score: correct ? 1 : 0, confidence: 1, support: 0, formatGuess: guess * (1 - gap) });
-    // Keep the true half-life (hidden learners' H does not change).
-    this.states.set(id, { ...r.state, halfLife: this.profile.H });
+    const r = applyEvidence(this.start(id), { L0: this.profile.L0[id], T, S, H: this.hOf(id), G: guess * (1 - gap) }, { at, score: correct ? 1 : 0, confidence: 1, support: 0, formatGuess: guess * (1 - gap) });
+    // Keep the true half-life (the engine's own doubling rule is not the truth; the hidden learner's H is).
+    this.states.set(id, { ...r.state, halfLife: this.hOf(id) });
     return r.pAfter;
   }
   explanation(id: string, at: Date) {
