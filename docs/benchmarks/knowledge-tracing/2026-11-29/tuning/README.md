@@ -1,104 +1,87 @@
-# Knowledge tracing gate 2: free tuning results (29 Nov 2026, interim)
+# Knowledge tracing gate 2: free tuning results, seeds 1–2 (29 Nov 2026)
 
 ![Tuning results](tuning-results.png)
 
-**Status:** interim. 4 of the 12 seed 1–2 tuning runs are done. The rest, and the fast-track runs, are still running. No paid run has happened (there is no budget). The real-model gate on seed 3 waits for Mohamed.
-
 ## What these runs are
 
-- **Code:** the real ENARA session plan and knowledge tracing engine (PRs #187 and #188).
-- **Tutor replies:** canned. This makes the runs free.
-- **Learners:** 20 simulated BKT learners per run, 5 per subject (Arabic, English, Math, Physics).
-- **Schedules:**
-  - **30-day:** the fallback Mohamed set (10 turns, 3 sessions a week, 30 days, 13 sessions). The real session shape on lms-test can be measured once #188 is deployed.
-  - **Gate 1:** 5 sessions × 6 turns, to compare like for like.
-- **Spacing effect:** on.
+- **Code:** the real ENARA session plan and knowledge tracing engine, as deployed to lms-test today:
+  - #187 at 11:21 AM;
+  - #188 at 11:48 AM;
+  - plus the switches in #189, which is not merged and has every switch off by default.
+- **Tutor replies:** canned. No money is spent.
+- **Learners:** 20 simulated BKT learners per run (5 per subject).
+- **Seeds:** 1 and 2. Every setting ran on both.
+- **Schedule:** 30 days, 3 sessions a week, 10 turns a session (13 sessions), with the spacing effect on.
 - **Limits:**
-  - The canned grader marks every open answer right.
-  - A0 (plain tutor) is not comparable without the real model.
-  - These runs compare B's rule options, not the final gate.
+  - the canned grader marks every open answer right;
+  - A0 (plain tutor) is not comparable without the real model;
+  - this is not the gate.
+- **How to read the chart:** dot = mean of seeds 1–2; line = the widest 95% interval of the two seeds.
+- **Common to every setting:** the new rules:
+  - a lasting "mastered" status;
+  - the real session length;
+  - review covers due skills only;
+  - recognition skills move on at 0.90;
+  - the two-day rule, with a skill that only lacks its second day stepping aside for the rest of today.
 
-## The rule changes tested
+## Results (B, mean of seeds 1–2)
 
-| Change | In the live defaults? |
-|---|---|
-| Lasting "mastered" status (only a failed unaided review removes it) | yes |
-| T_eff: learning scaled by prerequisite mastery | yes |
-| Real session length, so review takes floor(20%) of the turns | yes |
-| Review covers due skills only | yes |
-| Recognition skills move on at 0.90 | yes |
-| Two-day rule, with a skill that only lacks its second day stepping aside for the rest of today | yes |
-| Step aside at 0.8 | no: no gain, more false mastery |
-| Only prerequisites with evidence count for L0_eff and T_eff | switch; being tuned |
-| Cold-start fast track | switch; being tuned |
-| Default half-life (H) of 7, 14 or 30 days | being tuned |
+| Setting | False mastery (shown as mastered, not due) | False mastery (P ≥ 0.95 now) | Turns on known skills | Primary: +30-day correctness | Turns per mastered skill | Recovery error |
+|---|---:|---:|---:|---:|---:|---:|
+| **H 7 (default)** | 10.2% | 1.4% | 48% | **0.302** | 19.0 | 0.094 |
+| H 14 | 10.5% | 2.2% | 47% | 0.293 | 20.2 | 0.092 |
+| H 30 | 8.4% | 5.8% | 48% | 0.298 | 17.6 | 0.083 |
+| H 4 | 9.8% | 8.2% | 47% | 0.296 | 21.3 | 0.096 |
+| H 7 + fast track after 2 | 11.8% | 1.1% | **44%** | 0.293 | 20.2 | 0.098 |
+| H 7 + fast track after 3 | 10.5% | 4.7% | 49% | 0.302 | 18.1 | 0.094 |
+| H 4 + fast track after 2 | 10.4% | 9.3% | 46% | 0.296 | 20.4 | 0.099 |
+| H 7 + learner forgetting | **9.1%** | 12.9% | 47% | 0.293 | 19.4 | 0.093 |
+| H 4 + learner forgetting | 10.9% | 6.8% | 48% | 0.293 | 20.7 | 0.093 |
 
-## Results
+A1 (ENARA today) in the same runs: 57% of turns on known skills, primary outcome 0.266, 23.4 turns per mastered skill.
 
-**1. Turns on skills the learner already knew (B, with A1 for reference)**
+**Recovery error for A0 and A1** (where practice happens with weak prerequisites):
 
-| Schedule | Old rules | New rules | A1 |
-|---|---|---|---|
-| 30-day | 59% | **46%** | 59% |
-| Gate 1 | 50% | **46%** | 38% |
+| Setting | A0 | A1 |
+|---|---:|---:|
+| T_eff from all prerequisites | 0.120–0.122 | 0.080–0.091 |
+| T_eff from prerequisites with evidence only | **0.100–0.102** | 0.080–0.091 |
 
-- On the realistic 30-day schedule, B is now well below A1.
-- On gate 1's short schedule, B is still 8 points above A1. The rest is cold starts: the engine starts every skill at 0.2, but many simulated learners already know skills from day one, and B confirms each one before moving on.
-- These changes did not move the number:
-  - prerequisite scaling off;
-  - evidence-only prerequisites;
-  - H 14;
-  - no two-day rule (44.5%);
-  - step aside at 0.8 (41%, but with more false mastery).
+Evidence-only prerequisites bring A0 back to the 0.1 line and make no difference to B.
 
-**2. False mastery in B** (skills shown as mastered that the learner doesn't know; target under 5%)
+## What we learned
 
-| Setting | False mastery |
-|---|---|
-| New rules, H 7, 30-day | 9.8% |
-| New rules, H 14, 30-day | 10.1% |
-| Step aside at 0.8, 30-day | 13.4% |
-| New rules, H 14, gate 1 | 3.6% |
-| No two-day rule, gate 1 | 5.9% |
+1. **No setting gets false mastery under 5%.** Every setting lands between 8% and 12%, and the intervals overlap.
+   - The cause is the review line, not the tuning:
+     - a skill shows as mastered while its estimate stays at or above 0.8;
+     - if the estimate is accurate, about 1 in 10 of those skills is one the learner has lost (the average of 1 − P over 0.8–1.0);
+     - that is the number we see.
+   - Almost every false case is a skill the learner learned and then forgot.
+   - Reaching 5% needs a higher review line: a skill shows as "due" sooner and is reviewed more often. A free test at 0.9 is running now.
+2. **Learner forgetting works as a detector.** After a few reviews, fast forgetters average a factor of 0.76 and slow ones 1.72.
+   - It lowers false mastery only a little: 9.1% against 10.2% at H 7, which is within the noise.
+   - It doesn't change turns on known skills.
+3. **The default half-life barely matters on its own.**
+   - H 4 adds turns: 21.3 per mastered skill.
+   - H 30 is close to H 7 on most measures.
+   - H 7 has the best primary outcome (0.302) and false mastery by P ≥ 0.95 of only 1.4%.
+4. **The fast track after 2 right answers** cuts turns on known skills to 44%, but raises false mastery to 11.8%. After 3, it gains nothing.
+5. **Against A1:**
+   - B uses fewer turns on known skills (44–49% against 57%).
+   - B needs fewer turns per mastered skill (18–21 against 23).
+   - B has a higher primary outcome (0.29–0.30 against 0.27), though the intervals still overlap at 20 learners.
 
-- **Cause:** almost every case is a skill the learner really learned and later forgot (12 of 13 at H 7, and 15 of 15 at H 14).
-- The simulated fast forgetters have half-lives of 3–5 days, while the engine assumes 7 or more, so a skill is still shown as mastered after the learner forgot it.
-- A longer H makes this worse, not better.
-- **Next:** test a shorter default, H 4 (already queued).
+## Settings chosen so far
 
-**3. Recovery error** (the engine's estimate against the oracle; target under 0.1)
-- B is under target on every setting: 0.085–0.097.
-- T_eff hurts A0 and A1, where practice happens with untested prerequisites, because an untested prerequisite counts as 0.2.
+- **Keep:** the new rules; T_eff from **prerequisites with evidence only**; **H 7**.
+- **Learner forgetting:** keep it built (#189), switch off for now. Turn it on if the 0.9 review-line test shows it helps there.
+- **Fast track:** off. Its turn saving costs too much false mastery.
+- **Open:** the review line, 0.8 or 0.9. This decides whether false mastery can reach 5%. Results in about 20 minutes.
 
-| Condition | T_eff on | T_eff off |
-|---|---|---|
-| A0 | 0.132 | 0.097 |
-| A1 | 0.119 | 0.093 |
+## Next (all free)
 
-- Counting only prerequisites with evidence brings A0 back to 0.101 on the 30-day schedule, against 0.121 with plain T_eff.
+1. The review-line test: 0.9 against 0.8, with and without learner forgetting, on seeds 1–2.
+2. The read-only lms-test session shape (now running), to set the provisional gate's schedule.
+3. The provisional canned gate on seed 3 at full size: 160 BKT + 40 continuous learners, so the intervals are tight. It's labelled provisional: canned grader, A0 not comparable.
 
-**4. 30-day schedule, new rules: B against the baselines**
-
-| Measure | B | A0 | A1 |
-|---|---|---|---|
-| Primary: unaided correctness over all skills at +30 days | **0.300** | 0.242 | 0.260 |
-| Turns per newly mastered skill | **19.8** | 47.3 | 25.0 |
-| Recovery error | 0.091 | 0.121 | 0.082 |
-
-- B leads on the primary outcome, but the 95% intervals overlap at 20 learners, so by the tie rule it is a tie.
-- mastery-v1, scored on the same answers, measures worse than BKT: recovery error 0.28 against 0.09.
-
-## Settings that work so far
-
-- **Keep:** the new rules (lasting status, real session length, due-only review, recognition at 0.90, two-day rule with the step-aside).
-- **Keep T_eff, but count only prerequisites that have evidence.** It leaves B unchanged and fixes A0's and A1's measurement.
-- **Default H: not settled.** 7 and 14 give the same result, so 30 brings nothing. H 4 is being tested against false mastery.
-- **Off:** step aside at 0.8.
-- **Being tuned:** the cold-start fast track, after 2 or 3 right answers.
-
-## Still running (free)
-
-- The rest of seeds 1–2: H 30, evidence-only prerequisites at each H, and seed 2 for every setting.
-- Stage 2: H 4, and the fast track after 2 or 3 right answers.
-- Then a provisional canned seed 3 gate.
-- The real-model seed 3 gate waits for budget.
+The real-model gate waits for budget. The smallest one costs about $157–196 at most, before allowing for longer sessions (up to about $245); details in the chat.
