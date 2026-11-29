@@ -410,6 +410,11 @@ async function main() {
   const { KtLedgerRow, KtMasteryState } = await import('../models/KtLedger');
   await KtLedgerRow.createIndexes(); await KtMasteryState.createIndexes();
   await seedSchool(M, subjects);
+  // The sim's three schools are not real schools: the per-school AI attempt cap (an abuse guard, 600 a minute) would refuse a fast
+  // canned run's tutor replies and so change what the hidden learners hear. It is lifted for the sim's own throwaway database only.
+  // The counters live in the throwaway database's rate_limits collection; the sim clears its own schools' counters every 2 seconds.
+  const clearLimits = setInterval(() => { void mongoose.connection.db!.collection('rate_limits').deleteMany({ _id: { $regex: /^(ai-gateway-inst|tutor-inst|tutor-user):/ } } as never).catch(() => undefined); }, 2000);
+  clearLimits.unref();
   const app = (await import('../app')).createApp();
   const server = http.createServer(app); await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
