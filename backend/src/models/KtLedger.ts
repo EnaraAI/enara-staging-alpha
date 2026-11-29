@@ -45,8 +45,11 @@ export interface IKtLedgerRow {
   recorded_at: Date;
   extractor_version: string;
   param_version: string;
-  /** Parameters used (after defaults and the format guess), so every number can be re-derived from the row. */
-  params: { L0: number; T: number; G: number; S: number; H: number };
+  /**
+   * Parameters used, so every number can be re-derived from the row: L0 is the level forgetting decays toward (L0_eff), G the guess
+   * before support (the skill's G or the format's), H the half-life going in, H0 the skill's starting half-life (for a rebuild).
+   */
+  params: { L0: number; T: number; G: number; S: number; H: number; H0?: number };
   p_before: number;
   p_after: number;
   half_life_before: number;
@@ -56,6 +59,8 @@ export interface IKtLedgerRow {
   replay_run_id: string;
   /** For 'invalidation' rows: why, and who. */
   note?: string | null;
+  /** Production confirmation input: the item was free response. */
+  free_response?: boolean;
   anonymised?: boolean;
   createdAt?: Date;
 }
@@ -82,7 +87,7 @@ const ledgerSchema = new Schema<IKtLedgerRow>(
     recorded_at: { type: Date, required: true, default: () => new Date() },
     extractor_version: { type: String, required: true },
     param_version: { type: String, required: true },
-    params: { type: new Schema({ L0: Number, T: Number, G: Number, S: Number, H: Number }, { _id: false }), required: true },
+    params: { type: new Schema({ L0: Number, T: Number, G: Number, S: Number, H: Number, H0: Number }, { _id: false }), required: true },
     p_before: { type: Number, required: true, min: 0, max: 1 },
     p_after: { type: Number, required: true, min: 0, max: 1 },
     half_life_before: { type: Number, required: true },
@@ -91,6 +96,7 @@ const ledgerSchema = new Schema<IKtLedgerRow>(
     kind: { type: String, enum: KT_ROW_KINDS, required: true },
     replay_run_id: { type: String, required: true, default: LIVE_RUN },
     note: { type: String, default: null, maxlength: 300 },
+    free_response: { type: Boolean, default: undefined },
     anonymised: { type: Boolean, default: undefined },
   },
   { collection: 'kt_ledger', versionKey: false, timestamps: { createdAt: true, updatedAt: false } },

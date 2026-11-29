@@ -10,6 +10,7 @@ import { detectMisconceptions } from './misconceptionRules';
 import { updateTimeToUnderstand } from './timeToUnderstand';
 import { updateRetention } from './retention';
 import { recomputeStudentEpisodesSafely } from './teachingImpact';
+import { syncLearnerSafely } from './kt/ktService';
 
 const MAX_ATTEMPTS = 5;
 
@@ -183,6 +184,8 @@ export async function processPendingEvidence(params: { studentId?: string; insti
   );
   // Teaching episodes (P21) read the new evidence: derived, never throws.
   await inBatches([...byStudent.keys()], STUDENT_CONCURRENCY, (studentId) => recomputeStudentEpisodesSafely(studentId));
+  // Knowledge tracing (KT_ENGINE shadow / on): the ledger and BKT state follow the new evidence. mastery-v1 above stays live.
+  await inBatches([...byStudent], STUDENT_CONCURRENCY, ([studentId, entry]) => syncLearnerSafely(studentId, entry.institutionId));
   return { processed, failed, masteryUpdated: touched.size };
 }
 
@@ -209,5 +212,6 @@ export async function invalidateEvidence(evidenceId: string, by: string, reason:
   );
   if (!evidence) return null;
   await recomputeMastery(evidence.studentId, evidence.objectiveId, `invalidation:${evidence.id}`, evidence.institutionId);
+  await syncLearnerSafely(evidence.studentId, evidence.institutionId);
   return evidence;
 }

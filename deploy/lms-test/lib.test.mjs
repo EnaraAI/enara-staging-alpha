@@ -89,8 +89,8 @@ test('the flags manifest accepts exactly ENARA_ENGINE_V2 (tutor engine, comma li
 test('the flags manifest: the current lms-test set, switches only', () => {
   const flags = manifestFlags(manifest());
   for (const k of ['LMS_LTI_ENABLED', 'LMS_GRADE_PASSBACK_ENABLED', 'LMS_ROSTER_SYNC_ENABLED', 'LMS_DEEP_LINKING_ENABLED', 'GRADE_LEDGER_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED']) assert.equal(flags[k], 'true', k);
-  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2).
-  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || v === 'true'));
+  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider and knowledge tracing (KT_ENGINE).
+  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || v === 'true'));
   const m = manifest();
   for (const bad of ['LMS_KEK', 'MAINTENANCE_TOKEN', 'MAINTENANCE_CI_TOKEN', 'LMS_TOOL_BASE_URL', 'MONGODB_URI', 'JWT_SECRET', 'VERCEL_TOKEN', 'MOODLE_TEST_WS_TOKEN', 'lms_lti_enabled']) {
     assert.throws(() => manifestFlags({ ...m, features: [{ name: 'x', flags: { [bad]: 'true' } }] }), /not a feature switch/, bad);
@@ -142,4 +142,13 @@ test('tutor provider switch: exact names and values only; the API key can never 
   assert.throws(() => manifestFlags(m({ TUTOR_LLM_PROVIDER: 'openai' })), /short plain string/);
   assert.throws(() => manifestFlags(m({ TUTOR_LLM_ENDPOINT: 'https://evil.example.com/v1' })), /short plain string/);
   assert.throws(() => manifestFlags(m({ TUTOR_LLM_API_KEY: 'x' })), /not a feature switch/);
+});
+
+test('knowledge tracing: KT_ENGINE takes off | shadow | on and KT_ENGINE_ON_SCHOOLS a list of school ids, nothing else', () => {
+  const m = (flags) => ({ project: { name: 'enara-lms-test', id: 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', target: 'production' }, features: [{ name: 'kt', flags }] });
+  for (const v of ['off', 'shadow', 'on']) assert.equal(manifestFlags(m({ KT_ENGINE: v })).KT_ENGINE, v);
+  assert.equal(manifestFlags(m({ KT_ENGINE_ON_SCHOOLS: 'LT-SCHOOL-A,school_2' })).KT_ENGINE_ON_SCHOOLS, 'LT-SCHOOL-A,school_2');
+  for (const bad of ['ON', 'true', 'shadow,on', '']) assert.throws(() => manifestFlags(m({ KT_ENGINE: bad })), /short plain string/);
+  for (const bad of ['a b', 'a;b', 'x'.repeat(65), 'a,,b']) assert.throws(() => manifestFlags(m({ KT_ENGINE_ON_SCHOOLS: bad })), /short plain string/);
+  assert.throws(() => manifestFlags(m({ KT_ENGINE_KEY: 'on' })), /not a feature switch/);
 });
