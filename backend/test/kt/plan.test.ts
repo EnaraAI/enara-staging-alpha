@@ -4,9 +4,9 @@ import { planSession, type PlanSkill } from '../../src/services/kt/plan';
 import { resolveParams } from '../../src/services/kt/params';
 import { startDb, stopDb } from './helpers';
 
-// Knowledge tracing PR 4: the tutor's session plan. Pure rules first (review first with the 20% cap, next-skill order, move on at
-// 0.95, production confirmation, stuck after 10 opportunities with a prerequisite step-back), then the database side and the
-// tutor context with KT_ENGINE on vs shadow.
+// Knowledge tracing: the tutor's session plan. Pure rules first (review of due skills with the 20% cap of the real session length,
+// next-skill order, the lasting mastered status, the move-on lines and confirmation, stuck after 10 opportunities with a
+// prerequisite step-back), then the database side and the tutor context with KT_ENGINE on vs shadow.
 const DAY = 86_400_000;
 const t0 = new Date(Date.now() - 3_600_000); // an hour ago: the tutor context reads the real clock
 const at = (d: number) => new Date(t0.getTime() + d * DAY);
@@ -15,17 +15,18 @@ const st = (p: number, o: Partial<SkillState> = {}): SkillState => ({ ...initial
 const sk = (id: string, state: SkillState | null, o: Partial<PlanSkill> = {}): PlanSkill => ({ id, code: id, prerequisites: [], skillType: 'recognition', state, l0: 0.2, ...o });
 
 describe('planSession (pure)', () => {
-  it('review first: due skills (learned, then forgotten) and recent assessment errors; capped at 20% of the turns', () => {
-    const plan = planSession({
-      now: at(30),
-      skills: [sk('a', st(0.97)), sk('b', st(0.6)), sk('c', null)],
-      recentErrorSkillIds: ['b', 'zz-not-in-subject'],
-      turnBudget: 20,
-    });
-    expect(plan.review).toEqual([expect.objectContaining({ skillId: 'a', reason: 'due' }), expect.objectContaining({ skillId: 'b', reason: 'assessment_error' })]);
-    expect(plan.reviewTurns).toBe(4);
+  it('review first: only due skills (learned, then forgotten); floor(20%) of the real session length, at most one turn per skill', () => {
+    const skills = [sk('a', st(0.97, { mastered: true })), sk('d', st(0.85)), sk('b', st(0.6)), sk('c', null)];
+    const plan = planSession({ now: at(30), skills, recentErrorSkillIds: ['b', 'zz-not-in-subject'], turnBudget: 20 });
+    expect(plan.review).toEqual([expect.objectContaining({ skillId: 'a', reason: 'due' }), expect.objectContaining({ skillId: 'd', reason: 'due' })]);
+    expect(plan.reviewTurns).toBe(2); // 20% of 20 is 4, but only two skills are due
+    expect(planSession({ now: at(30), skills, turnBudget: 6 }).reviewTurns).toBe(1); // a 6-turn session: 1, not 4
+    expect(planSession({ now: at(30), skills, turnBudget: 4 }).reviewTurns).toBe(0);
     expect(planSession({ now: at(0), skills: [sk('a', st(0.5))], turnBudget: 20 }).reviewTurns).toBe(0);
-    expect(planSession({ now: at(30), skills: [sk('a', st(0.97))], turnBudget: 3 }).reviewTurns).toBe(1); // at least one turn
+    // The old rule (switch off): recent assessment errors join the review.
+    const old = planSession({ now: at(30), skills, recentErrorSkillIds: ['b'], turnBudget: 20, options: { dueOnlyReview: false } });
+    expect(old.review.map((r) => [r.skillId, r.reason])).toEqual([['a', 'due'], ['d', 'due'], ['b', 'assessment_error']]);
+    expect(old.reviewTurns).toBe(3);
   });
   it('next: prerequisites at 0.8+ and own P below 0.95, in curriculum order', () => {
     const plan = planSession({
@@ -34,24 +35,38 @@ describe('planSession (pure)', () => {
         sk('m3', null, { code: 'M.3', prerequisites: ['m2'] }),
         sk('m10', null, { code: 'M.10', prerequisites: [] }),
         sk('m2', st(0.85), { code: 'M.2', prerequisites: ['m1'] }),
-        sk('m1', st(0.97), { code: 'M.1' }),
+        sk('m1', st(0.97, { mastered: true }), { code: 'M.1' }),
         sk('m4', null, { code: 'M.4', prerequisites: ['m3'] }),
       ],
     });
     expect(plan.next.map((n) => n.skillId)).toEqual(['m2', 'm3', 'm10']); // m1 mastered; m4 waits for m3; numeric-aware order
     expect(plan.mastered).toEqual(['m1']);
     expect(plan.current).toBe('m2');
-    expect(planSession({ now: t0, skills: [sk('m1', st(0.97)), sk('m2', st(0.85), { prerequisites: ['m1'] }), sk('m3', null, { prerequisites: ['m2'] })], goalSkillId: 'm3' }).current).toBe('m3');
+    expect(planSession({ now: t0, skills: [sk('m1', st(0.97, { mastered: true })), sk('m2', st(0.85), { prerequisites: ['m1'] }), sk('m3', null, { prerequisites: ['m2'] })], goalSkillId: 'm3' }).current).toBe('m3');
   });
-  it('move on at 0.95; a production skill first needs one unaided free-response item', () => {
-    const p1 = planSession({ now: t0, skills: [sk('rec', st(0.96)), sk('prod', st(0.96), { skillType: 'production', prerequisites: ['rec'] })] });
+  it('mastered is lasting: forgetting never sends a mastered skill back to "next"; it only makes it due for review', () => {
+    // m1 mastered 3 days ago at 0.95: decayed to ~0.76 (H 7, L0 0.2), below the line and below 0.8.
+    const skills = [sk('m1', st(0.95, { mastered: true }), { code: 'M.1' }), sk('m2', st(0.5), { code: 'M.2', prerequisites: ['m1'] })];
+    const plan = planSession({ now: at(3), skills, turnBudget: 10 });
+    expect(plan.mastered).toEqual(['m1']);
+    expect(plan.next.map((n) => n.skillId)).toEqual(['m2']); // m1 stays out; its prerequisite role still counts as met
+    expect(plan.current).toBe('m2');
+    expect(plan.review.map((r) => [r.skillId, r.reason])).toEqual([['m1', 'due']]);
+    expect(plan.skills.find((x) => x.skillId === 'm1')!.status).toBe('due');
+    // The old rule (sticky off): m1 is back in "next" and curriculum order sends the tutor back to it.
+    const old = planSession({ now: at(3), skills, turnBudget: 10, options: { sticky: false } });
+    expect(old.next.map((n) => n.skillId)).toEqual(['m1']);
+    expect(old.current).toBe('m1');
+  });
+  it('move-on lines: recognition 0.90, production 0.95 plus one unaided free-response item; at the line but not confirmed waits', () => {
+    const p1 = planSession({ now: t0, skills: [sk('rec', st(0.92, { mastered: true })), sk('prod', st(0.96), { skillType: 'production', prerequisites: ['rec'] })] });
     expect(p1.mastered).toEqual(['rec']);
     expect(p1.needsConfirmation).toEqual(['prod']);
     expect(p1.next.map((n) => n.skillId)).toEqual(['prod']);
-    const p2 = planSession({ now: t0, skills: [sk('prod', st(0.96, { unaidedFreeResponseOk: true }), { skillType: 'production' })] });
-    expect(p2.mastered).toEqual(['prod']);
-    expect(p2.needsConfirmation).toEqual([]);
-    expect(planSession({ now: t0, skills: [sk('x', st(0.94))] }).mastered).toEqual([]);
+    // Without the lasting status (sticky off) the lines apply to P now.
+    const old = planSession({ now: t0, skills: [sk('rec', st(0.92)), sk('prod', st(0.96, { unaidedFreeResponseOk: true }), { skillType: 'production' }), sk('x', st(0.89))], options: { sticky: false } });
+    expect(old.mastered).toEqual(['prod', 'rec']);
+    expect(old.needsConfirmation).toEqual([]);
   });
   it('stuck after 10 opportunities without mastery: steps back to the nearest weak prerequisite', () => {
     let s = initialState(P);
@@ -86,24 +101,26 @@ describe('sessionPlan, state report and the tutor context (database)', () => {
       await M.LearningEvent.create({ id: `pe-${n}`, studentId: 'stu-p', institutionId: SCHOOL, type: 'question_answered', source: 'assessment', verified: true, gradedBy: 'rule', refs: {}, objectiveIds: [objectiveId], at: at(day), outcome: { correct }, processing: { evidence: 'done', attempts: 1 } });
       await M.LearningEvidence.create({ id: `pev-${n}`, institutionId: SCHOOL, studentId: 'stu-p', objectiveId, sourceEventId: `pe-${n}`, evidenceType: 'independent_assessment', result: correct ? 'correct' : 'incorrect', normalizedScore: correct ? 1 : 0, assistanceLevel: 'none', reliabilityWeight: 1, evidenceVersion: 'evidence-v3', occurredAt: at(day), recordedAt: new Date() });
     };
-    await event(1, 'f1', true, 0);
-    await event(2, 'f1', true, 0);
-    await event(3, 'f1', true, 0);
-    await event(5, 'f1', true, 0); // four right answers: 0.2 -> 0.53 -> 0.82 -> 0.948 -> 0.987
+    await event(1, 'f1', true, -1);
+    await event(2, 'f1', true, -1);
+    await event(3, 'f1', true, -1);
+    await event(5, 'f1', true, 0); // right answers on two different days: 0.2 -> 0.53 -> 0.82 -> 0.948; a day later -> above 0.95
     await event(4, 'f2', false, 0);
     const { syncLearner } = await import('../../src/services/kt/ktService');
     await syncLearner('stu-p', { institutionId: SCHOOL });
   });
   afterAll(async () => { delete process.env.KT_ENGINE; delete process.env.KT_ENGINE_ON_SCHOOLS; await stopDb(); });
 
-  it('the plan reads the BKT state: f1 learned, f2 missed on an assessment (review), f2 next; f1 due once forgotten', async () => {
+  it('the plan reads the BKT state: f1 mastered (two days), f2 next (a miss does not make it a review); f1 due once forgotten', async () => {
     const { sessionPlan, stateReport, evidenceReport } = await import('../../src/services/kt/session');
     const plan = await sessionPlan({ learnerId: 'stu-p', institutionId: SCHOOL, subjectId: 'sci-physics', goalSkillId: 'f3', now: at(0.01) });
-    expect(plan.review.map((r) => [r.skillId, r.reason])).toEqual([['f2', 'assessment_error']]);
+    expect(plan.review).toEqual([]);
+    expect(plan.mastered).toEqual(['f1']);
     expect(plan.next.map((n) => n.skillId)).toEqual(['f2']);
     expect(plan.current).toBe('f2'); // the goal f3 is not ready (f2 below 0.8)
     const later = await sessionPlan({ learnerId: 'stu-p', institutionId: SCHOOL, subjectId: 'sci-physics', now: at(40) });
-    expect(later.review.map((r) => [r.skillId, r.reason])).toEqual([['f1', 'due']]); // the f2 error is older than 14 days now
+    expect(later.review.map((r) => [r.skillId, r.reason])).toEqual([['f1', 'due']]);
+    expect(later.mastered).toEqual(['f1']); // still mastered: forgetting alone never ends the status
     const report = await stateReport({ learnerId: 'stu-p', institutionId: SCHOOL, subjectId: 'sci-physics', now: at(0.01) });
     expect(report.skills.map((s) => [s.skillId, s.state])).toEqual([['f1', 'mastered'], ['f2', 'learning'], ['f3', 'not_started']]);
     expect(report.skills[0].pMastery).toBeGreaterThan(0.95);
@@ -124,12 +141,9 @@ describe('sessionPlan, state report and the tutor context (database)', () => {
     process.env.KT_ENGINE_ON_SCHOOLS = SCHOOL;
     forgetSessionPlans();
     const on = await buildObjectiveContext({ institutionId: SCHOOL, studentId: 'stu-p', objectiveId: 'f2', tutorSessionId: 'ts-2', history: [] });
-    expect(on!.kt).toMatchObject({ current: 'f2', review: ['f2'], reviewNow: true, mastered: false, stuck: false });
+    expect(on!.kt).toMatchObject({ current: 'f2', review: [], reviewNow: false, mastered: false, stuck: false });
     expect(on!.prompt).toMatch(/Knowledge tracing \(from quiz and assessment answers\): the target is learning/);
-    expect(on!.prompt).toMatch(/Review first, for about 4 turn\(s\).*F\.2 "Forces F\.2" \(missed on a recent assessment\)/);
-    // After the review turns, the review line goes.
-    const later = await buildObjectiveContext({ institutionId: SCHOOL, studentId: 'stu-p', objectiveId: 'f2', tutorSessionId: 'ts-2', history: Array.from({ length: 4 }, () => ({ role: 'assistant' })) });
-    expect(later!.prompt).not.toMatch(/Review first/);
+    expect(on!.prompt).not.toMatch(/Review first/);
     // A mastered target: move on to the next skill.
     const done = await buildObjectiveContext({ institutionId: SCHOOL, studentId: 'stu-p', objectiveId: 'f1', tutorSessionId: 'ts-3' });
     expect(done!.kt!.mastered).toBe(true);

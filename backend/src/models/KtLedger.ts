@@ -128,6 +128,10 @@ export interface IKtMasteryState {
   opportunities_since_mastered: number;
   /** Production skills: an unaided free-response item was answered right. */
   unaided_free_response_ok: boolean;
+  /** The lasting mastered status (spec change 1); undefined on states written before it. */
+  mastered?: boolean;
+  mastered_at?: Date | null;
+  unaided_correct_days?: string[];
   param_version: string;
   last_source_evidence_id?: string;
   updatedAt?: Date;
@@ -149,6 +153,9 @@ const stateSchema = new Schema<IKtMasteryState>(
     opportunities: { type: Number, required: true, default: 0 },
     opportunities_since_mastered: { type: Number, required: true, default: 0 },
     unaided_free_response_ok: { type: Boolean, default: false },
+    mastered: { type: Boolean, default: undefined },
+    mastered_at: { type: Date, default: null },
+    unaided_correct_days: { type: [String], default: undefined },
     param_version: { type: String, required: true },
     last_source_evidence_id: String,
   },

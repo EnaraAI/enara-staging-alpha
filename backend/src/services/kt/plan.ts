@@ -1,12 +1,15 @@
 // Knowledge tracing: the tutor's session plan (plan §3; spec "Tutor decisions"). PURE: callers pass the skills of one subject with
 // their states, the latest assessment errors and the time. Numbers come from engine.ts thresholds (config, not code paths).
-//   1. Review first: learned skills whose decayed P(L) fell below 0.8, plus the latest assessment errors, open the session,
-//      capped at 20% of its turns.
-//   2. Next: skills whose prerequisites are all at 0.8+ and whose own P(L) is below 0.95, in curriculum order (code / order).
-//   3. Move on at 0.95; a production skill also needs one unaided free-response item (needsConfirmation).
+//   1. Review first: learned skills (mastered, or once at 0.8+) whose decayed P(L) fell below 0.8 open the session, capped at
+//      20% of its turns (floor of 20% of the real session length, never more turns than skills to review). With dueOnlyReview off
+//      (the old rule) the latest assessment errors join the review too.
+//   2. Next: skills not mastered whose prerequisites are all at 0.8+, in curriculum order (code / order). Mastered skills never
+//      come back to "next": "mastered" is a lasting status (engine.ts); forgetting only makes them due for review.
+//   3. Move on when the skill is mastered: P at its line (recognition 0.90, production 0.95 plus one unaided free-response item)
+//      and unaided right answers on two different days. At the line but not yet confirmed: needsConfirmation.
 //   4. Stuck: 10 opportunities without reaching 0.95: switch method, and step back to the nearest prerequisite below 0.8.
 import { weakPrerequisites } from '../objectiveGraph';
-import { KT_THRESHOLDS, masteryNow, skillStatus, trendOf, type SkillState, type SkillStatus } from './engine';
+import { KT_THRESHOLDS, MASTERY_RULES, masteryNow, skillStatus, trendOf, type MasteryRule, type SkillState, type SkillStatus } from './engine';
 
 export interface PlanSkill {
   id: string;
@@ -21,7 +24,7 @@ export interface PlanSkill {
 
 export interface SessionPlan {
   review: { skillId: string; reason: 'due' | 'assessment_error'; p: number }[];
-  /** How many of the session's turns review may take (20% of the budget; at least 1 when there is anything to review). */
+  /** How many of the session's turns review may take: floor(20% of the session's turns), at most one per skill to review. */
   reviewTurns: number;
   next: { skillId: string; p: number }[];
   /** The skill the session should teach (the goal skill when it is ready and not mastered, else the first ready one). */
@@ -32,35 +35,51 @@ export interface SessionPlan {
   skills: { skillId: string; status: SkillStatus; p: number; trend: ReturnType<typeof trendOf> }[];
 }
 
-export const DEFAULT_TURN_BUDGET = 20;
+/** Turns in a session when the caller does not say (the live default; config ktTuning().sessionTurns overrides it). */
+export const DEFAULT_TURN_BUDGET = 10;
 
-export function planSession(input: { skills: PlanSkill[]; now: Date; recentErrorSkillIds?: string[]; goalSkillId?: string | null; turnBudget?: number }): SessionPlan {
+export interface PlanOptions {
+  /** The lasting status (default true). false: the old rule, mastered = P >= line now. */
+  sticky?: boolean;
+  /** Review only skills that are due (default true). */
+  dueOnlyReview?: boolean;
+  rules?: Record<'recognition' | 'production', MasteryRule>;
+}
+
+export function planSession(input: { skills: PlanSkill[]; now: Date; recentErrorSkillIds?: string[]; goalSkillId?: string | null; turnBudget?: number; options?: PlanOptions }): SessionPlan {
   const { skills, now } = input;
+  const sticky = input.options?.sticky !== false;
+  const rules = input.options?.rules ?? MASTERY_RULES;
+  const ruleOf = (s: PlanSkill) => rules[s.skillType === 'production' ? 'production' : 'recognition'];
   const byId = new Map(skills.map((s) => [s.id, s]));
   const p = (id: string) => {
     const s = byId.get(id);
     return s ? (s.state ? masteryNow(s.state, now) : s.l0) : 1; // a prerequisite outside this subject does not block
   };
   const ordered = [...skills].sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.code.localeCompare(b.code, 'en', { numeric: true }) || a.id.localeCompare(b.id));
-  const status = new Map(skills.map((s) => [s.id, skillStatus(s.state, now)]));
+  const status = new Map(skills.map((s) => [s.id, skillStatus(s.state, now, { sticky })]));
 
   const review: SessionPlan['review'] = [];
   for (const s of ordered) if (status.get(s.id) === 'due') review.push({ skillId: s.id, reason: 'due', p: p(s.id) });
-  for (const id of input.recentErrorSkillIds ?? []) if (byId.has(id) && !review.some((r) => r.skillId === id)) review.push({ skillId: id, reason: 'assessment_error', p: p(id) });
-  const budget = Math.max(1, input.turnBudget ?? DEFAULT_TURN_BUDGET);
-  const reviewTurns = review.length ? Math.max(1, Math.floor(budget * KT_THRESHOLDS.reviewShare)) : 0;
+  if (input.options?.dueOnlyReview === false) {
+    for (const id of input.recentErrorSkillIds ?? []) if (byId.has(id) && !review.some((r) => r.skillId === id)) review.push({ skillId: id, reason: 'assessment_error', p: p(id) });
+  }
+  const budget = Math.max(1, Math.floor(input.turnBudget ?? DEFAULT_TURN_BUDGET));
+  const reviewTurns = Math.min(review.length, Math.floor(budget * KT_THRESHOLDS.reviewShare));
 
-  const confirmed = (s: PlanSkill) => s.skillType !== 'production' || Boolean(s.state?.unaidedFreeResponseOk);
-  const mastered = ordered.filter((s) => p(s.id) >= KT_THRESHOLDS.mastered && confirmed(s)).map((s) => s.id);
-  const needsConfirmation = ordered.filter((s) => p(s.id) >= KT_THRESHOLDS.mastered && !confirmed(s)).map((s) => s.id);
+  // Mastered: the lasting status (sticky), else the old rule (P at the line now, plus the free-response confirmation).
+  const confirmed = (s: PlanSkill) => !ruleOf(s).needFreeResponse || Boolean(s.state?.unaidedFreeResponseOk);
+  const isMastered = (s: PlanSkill) => (sticky && typeof s.state?.mastered === 'boolean' ? s.state.mastered : p(s.id) >= ruleOf(s).line && confirmed(s));
+  const mastered = ordered.filter(isMastered).map((s) => s.id);
+  const needsConfirmation = ordered.filter((s) => !isMastered(s) && p(s.id) >= ruleOf(s).line).map((s) => s.id);
   const next = ordered
-    .filter((s) => (p(s.id) < KT_THRESHOLDS.mastered || needsConfirmation.includes(s.id)) && s.prerequisites.every((q) => p(q) >= KT_THRESHOLDS.ready))
+    .filter((s) => !isMastered(s) && s.prerequisites.every((q) => p(q) >= KT_THRESHOLDS.ready || (sticky && byId.get(q)?.state?.mastered === true)))
     .map((s) => ({ skillId: s.id, p: p(s.id) }));
 
   const nodes = skills.map((s) => ({ id: s.id, prerequisiteObjectiveIds: s.prerequisites.filter((q) => byId.has(q)) }));
   const isMet = (id: string) => p(id) >= KT_THRESHOLDS.ready;
   const stuck = ordered
-    .filter((s) => s.state && s.state.opportunitiesSinceMastered >= KT_THRESHOLDS.stuckAfter && p(s.id) < KT_THRESHOLDS.mastered)
+    .filter((s) => s.state && s.state.opportunitiesSinceMastered >= KT_THRESHOLDS.stuckAfter && !isMastered(s))
     .map((s) => {
       const weak = weakPrerequisites(nodes, s.id, isMet).map((w) => w.id);
       return { skillId: s.id, opportunities: s.state!.opportunitiesSinceMastered, weakPrerequisites: weak, stepBackTo: weak[0] ?? null };

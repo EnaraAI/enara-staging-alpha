@@ -8,7 +8,10 @@
 //              graded and uncertain evidence (Jeffrey's rule): P' = c [s P(L|right) + (1-s) P(L|wrong)] + (1-c) P
 //              a wrong part shared between skills counts only the skill's share of the blame (the rest leaves P as it was);
 //              a careless error is a slip: P(wrong|L) = P(wrong|not L) = S, so it does not move P (learning still applies)
-//   3. learn   P_next = P' + (1 - P') T
+//   3. learn   P_next = P' + (1 - P') T_eff, T_eff = T * min(1, mean prerequisite mastery / 0.95) (mirrors L0_eff)
+//   4. status  "mastered" is lasting (sticky): set when P reaches the skill's move-on line (recognition 0.90, production 0.95 plus
+//              one unaided free-response item) with unaided right answers on two different days; forgetting never clears it (it
+//              only makes the skill due for review); only a failed unaided answer while mastered (a failed review) removes it.
 //   H doubles after an unaided success at or after the due time and halves after an unaided failure, within 1-180 days.
 import { KT_BOUNDS, type KtParams } from './params';
 
@@ -24,6 +27,35 @@ export const KT_THRESHOLDS = Object.freeze({
   /** An answer at or above this score counts as a success for the half-life rule. */
   successScore: 0.5,
 });
+
+/** What it takes to call a skill mastered (the lasting status). Config, not code paths: the simulation tunes these. */
+export interface MasteryRule {
+  /** P(L) at which the skill can move on. */
+  line: number;
+  /** A production skill also needs one unaided, fully right free-response answer. */
+  needFreeResponse: boolean;
+  /** Unaided right answers needed on this many different (UTC) days. */
+  needDays: number;
+}
+
+export const MASTERY_RULES: Readonly<Record<'recognition' | 'production', MasteryRule>> = Object.freeze({
+  recognition: Object.freeze({ line: 0.9, needFreeResponse: false, needDays: 2 }),
+  production: Object.freeze({ line: 0.95, needFreeResponse: true, needDays: 2 }),
+});
+
+export function masteryRuleFor(skillType: string | null | undefined, overrides: Partial<Record<'recognition' | 'production', Partial<MasteryRule>>> = {}): MasteryRule {
+  const type = skillType === 'production' ? 'production' : 'recognition';
+  return { ...MASTERY_RULES[type], ...(overrides[type] ?? {}) };
+}
+
+/** Prerequisite-scaled learning: T_eff = T * min(1, weighted mean prerequisite mastery / 0.95). No prerequisites: T. */
+export function tEffective(T: number, prerequisites: { p: number; strength?: number }[] = []): number {
+  const used = prerequisites.filter((x) => (x.strength ?? 1) > 0);
+  if (!used.length) return T;
+  const wsum = used.reduce((a, x) => a + (x.strength ?? 1), 0);
+  const mean = used.reduce((a, x) => a + clamp01(x.p) * (x.strength ?? 1), 0) / wsum;
+  return T * Math.min(1, mean / KT_THRESHOLDS.mastered);
+}
 
 const DAY_MS = 86_400_000;
 const clamp01 = (v: number) => (v <= 0 ? 0 : v >= 1 ? 1 : v);
@@ -135,6 +167,11 @@ export interface SkillState {
   opportunities: number;
   opportunitiesSinceMastered: number;
   unaidedFreeResponseOk: boolean;
+  /** The lasting "mastered" status (see the header). Missing on states written before it existed: false. */
+  mastered?: boolean;
+  masteredAt?: Date | null;
+  /** Distinct UTC days (YYYY-MM-DD) with an unaided right answer since the skill was last un-mastered; the latest few. */
+  unaidedCorrectDays?: string[];
 }
 
 export interface EngineEvidence {
@@ -163,18 +200,30 @@ export interface ApplyResult {
 /** A fresh state before any evidence: P = L0_eff. */
 export function initialState(params: KtParams, prerequisites: { p: number; strength?: number }[] = []): SkillState {
   const l0 = l0Effective(params.L0, prerequisites);
-  return { p: l0, pPrevious: null, l0, halfLife: clampH(params.H), lastAt: null, evidenceCount: 0, opportunities: 0, opportunitiesSinceMastered: 0, unaidedFreeResponseOk: false };
+  return { p: l0, pPrevious: null, l0, halfLife: clampH(params.H), lastAt: null, evidenceCount: 0, opportunities: 0, opportunitiesSinceMastered: 0, unaidedFreeResponseOk: false, mastered: false, masteredAt: null, unaidedCorrectDays: [] };
 }
 
-/** One evidence application: forget, evidence, learn, then the half-life rule. */
-export function applyEvidence(prev: SkillState | null, params: KtParams, ev: EngineEvidence, prerequisites: { p: number; strength?: number }[] = []): ApplyResult {
+export interface ApplyOptions {
+  /** Prerequisite mastery at the time of the evidence: scales T (T_eff). Omitted: T as given (a replay passes the stored T_eff). */
+  tPrerequisites?: { p: number; strength?: number }[];
+  /** The mastery rule for the lasting status. Omitted: the recognition rule. */
+  rule?: MasteryRule;
+  /** false: the old, non-lasting status (mastered = P >= line now); the simulation's switch. Default true. */
+  sticky?: boolean;
+}
+
+const KEEP_DAYS = 5;
+
+/** One evidence application: forget, evidence, learn, then the half-life rule and the lasting status. */
+export function applyEvidence(prev: SkillState | null, params: KtParams, ev: EngineEvidence, prerequisites: { p: number; strength?: number }[] = [], opts: ApplyOptions = {}): ApplyResult {
   const start = prev ?? initialState(params, prerequisites);
   const dtDays = start.lastAt ? Math.max(0, (ev.at.getTime() - start.lastAt.getTime()) / DAY_MS) : 0;
   const pBefore = forget(start.p, start.l0, dtDays, start.halfLife);
   const G = typeof params.G === 'number' ? params.G : ev.formatGuess;
   const Geff = guessEffective(G, ev.support);
   const posterior = evidenceUpdate(pBefore, { score: ev.score, confidence: ev.confidence, S: params.S, G: Geff, blame: ev.blame, errorCause: ev.errorCause });
-  const pAfter = learn(posterior, params.T);
+  const T = opts.tPrerequisites ? tEffective(params.T, opts.tPrerequisites) : params.T;
+  const pAfter = learn(posterior, T);
 
   let halfLife = start.halfLife;
   const unaided = clamp01(ev.support) === 0 && ev.confidence >= 0.5;
@@ -183,7 +232,16 @@ export function applyEvidence(prev: SkillState | null, params: KtParams, ev: Eng
     if (success && ev.at.getTime() >= dueAt(start.p, start.l0, start.halfLife, start.lastAt).getTime()) halfLife = clampH(halfLife * 2);
     else if (!success) halfLife = clampH(halfLife / 2);
   }
-  const mastered = pAfter >= KT_THRESHOLDS.mastered;
+  const rule = opts.rule ?? MASTERY_RULES.recognition;
+  const success = ev.score >= KT_THRESHOLDS.successScore;
+  const unaidedFreeResponseOk = start.unaidedFreeResponseOk || Boolean(ev.freeResponse && unaided && ev.score >= 1);
+  let wasMastered = Boolean(start.mastered);
+  let days = [...(start.unaidedCorrectDays ?? [])];
+  // A failed unaided answer while mastered (a failed review) removes the status; the days start again.
+  if (wasMastered && unaided && !success && ev.errorCause !== 'careless') { wasMastered = false; days = []; }
+  if (unaided && success) { const d = ev.at.toISOString().slice(0, 10); if (!days.includes(d)) days = [...days, d].slice(-KEEP_DAYS); }
+  const meets = pAfter >= rule.line && (!rule.needFreeResponse || unaidedFreeResponseOk) && days.length >= rule.needDays;
+  const mastered = opts.sticky === false ? meets : wasMastered || meets;
   const state: SkillState = {
     p: pAfter,
     pPrevious: pBefore,
@@ -193,9 +251,12 @@ export function applyEvidence(prev: SkillState | null, params: KtParams, ev: Eng
     evidenceCount: start.evidenceCount + 1,
     opportunities: start.opportunities + 1,
     opportunitiesSinceMastered: mastered ? 0 : start.opportunitiesSinceMastered + 1,
-    unaidedFreeResponseOk: start.unaidedFreeResponseOk || Boolean(ev.freeResponse && unaided && ev.score >= 1),
+    unaidedFreeResponseOk,
+    mastered,
+    masteredAt: mastered ? (wasMastered && start.masteredAt ? start.masteredAt : ev.at) : null,
+    unaidedCorrectDays: days,
   };
-  return { state, pBefore, pAfter, halfLifeBefore: start.halfLife, halfLifeAfter: halfLife, used: { L0: start.l0, T: params.T, G, S: params.S, H: start.halfLife } };
+  return { state, pBefore, pAfter, halfLifeBefore: start.halfLife, halfLifeAfter: halfLife, used: { L0: start.l0, T, G, S: params.S, H: start.halfLife } };
 }
 
 /** P(L) now: the state decayed to `now`. */
@@ -207,15 +268,18 @@ export function masteryNow(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'la
 export type SkillStatus = 'mastered' | 'learning' | 'due' | 'not_started';
 
 /**
- * The four states parents, teachers and LMSs see. Due: a learned skill (P was at or above 0.8 after its last evidence) that
- * forgetting has taken below 0.8. A skill that never reached 0.8 is still learning.
+ * The four states parents, teachers and LMSs see. Due: a learned skill (mastered, or P was at or above 0.8 after its last evidence)
+ * that forgetting has taken below 0.8. Mastered: the lasting status (forgetting alone never ends it; it makes the skill due).
+ * States without the lasting status (sticky off, or written before it) count as mastered at P >= 0.95 now. A skill that never
+ * reached 0.8 is still learning.
  */
-export function skillStatus(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt' | 'evidenceCount'> | null, now: Date): SkillStatus {
+export function skillStatus(state: Pick<SkillState, 'p' | 'l0' | 'halfLife' | 'lastAt' | 'evidenceCount' | 'mastered'> | null, now: Date, opts: { sticky?: boolean } = {}): SkillStatus {
   if (!state || !state.evidenceCount || !state.lastAt) return 'not_started';
   const p = masteryNow(state, now);
-  if (state.p >= KT_THRESHOLDS.ready && p < KT_THRESHOLDS.ready) return 'due';
-  if (p >= KT_THRESHOLDS.mastered) return 'mastered';
-  return 'learning';
+  const learned = state.p >= KT_THRESHOLDS.ready || (opts.sticky !== false && Boolean(state.mastered));
+  if (learned && p < KT_THRESHOLDS.ready) return 'due';
+  if (opts.sticky !== false && typeof state.mastered === 'boolean') return state.mastered ? 'mastered' : 'learning';
+  return p >= KT_THRESHOLDS.mastered ? 'mastered' : 'learning';
 }
 
 export function trendOf(state: Pick<SkillState, 'p' | 'pPrevious' | 'evidenceCount'> | null): 'up' | 'steady' | 'down' | 'new' {
