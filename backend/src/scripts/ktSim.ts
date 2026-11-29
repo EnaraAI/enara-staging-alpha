@@ -64,6 +64,9 @@ export const VARIANTS: Record<string, Record<string, unknown>> = {
 const VARIANT = arg('variant', 'v4-twoday')!;
 if (!VARIANTS[VARIANT]) throw new Error(`unknown --variant ${VARIANT} (one of ${Object.keys(VARIANTS).join(', ')})`);
 const DEFAULT_H = Number(arg('h', '7'));
+/** --tuning '{"tScaling":false}': fields on top of the variant (for single-rule checks); recorded in the report. */
+const TUNING_EXTRA = (() => { try { return JSON.parse(arg('tuning', '{}')!) as Record<string, unknown>; } catch { throw new Error('--tuning must be JSON'); } })();
+const TUNING = { ...VARIANTS[VARIANT], ...TUNING_EXTRA };
 const OUT = process.env.KT_SIM_OUT || path.resolve('kt-sim');
 const SITE = 'https://lms-test.enara.app';
 const ROOT = path.resolve(__dirname, '../../');
@@ -398,7 +401,7 @@ async function main() {
     // Knowledge tracing: shadow for A0 and A1 (nothing reads it there; it gives the comparison numbers), on for B.
     KT_ENGINE: 'shadow', KT_ENGINE_ON_SCHOOLS: SCHOOL.B,
     // The session-plan variant and the default half-life (gate 2 tuning); the engine's rules are the same in every condition.
-    KT_TUNING: JSON.stringify({ ...VARIANTS[VARIANT], defaultH: DEFAULT_H }), KT_SESSION_TURNS: String(TURNS),
+    KT_TUNING: JSON.stringify({ ...TUNING, defaultH: DEFAULT_H }), KT_SESSION_TURNS: String(TURNS),
   });
   for (const k of ['ENARA_ORCHESTRATOR_URL', 'ENARA_API_KEY', 'AI_ENGINE_URL', 'DATABASE_URL', 'AI_PAUSED', 'AI_TEST_SPEND_CAP_USD', 'AI_TEST_SPEND_ID']) delete process.env[k];
   if (!process.env.MONGODB_URI) { const { MongoMemoryServer } = await import('mongodb-memory-server'); process.env.MONGODB_URI = (await MongoMemoryServer.create()).getUri('kt_sim'); }
@@ -467,12 +470,12 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
   }
   const g = res.bkt.overall ? gate(res.bkt.overall) : { pass: false, checks: [] };
   const date = new Date().toISOString().slice(0, 10);
-  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: VARIANTS[VARIANT], defaultH: DEFAULT_H, spacing: SPACING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
+  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, defaultH: DEFAULT_H, spacing: SPACING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
   const cost = { ...u, voiceUsd: Math.round(((u.voiceIn * VOICE_PRICE.in + u.voiceOut * VOICE_PRICE.out) / 1e6) * 100) / 100, minutes };
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ config, cost, gate: g, tables: res, errors, runs: runs.map(({ answers, ...rest }) => ({ ...rest, answers: answers.length })) }, null, 1));
   writeFileSync(path.join(OUT, 'answers.json'), JSON.stringify(runs.map((x) => ({ learner: x.learner, condition: x.condition, answers: x.answers }))));
   const md = [
-    `# Knowledge tracing gate run (${date})${FAKE ? ' (FAKE: canned tutor replies)' : ''}: variant ${VARIANT}, default H ${DEFAULT_H} days, spacing effect ${SPACING ? 'on' : 'off'}, seed ${SEED}`,
+    `# Knowledge tracing gate run (${date})${FAKE ? ' (FAKE: canned tutor replies)' : ''}: variant ${VARIANT}${Object.keys(TUNING_EXTRA).length ? ` + ${JSON.stringify(TUNING_EXTRA)}` : ''}, default H ${DEFAULT_H} days, spacing effect ${SPACING ? 'on' : 'off'}, seed ${SEED}`,
     '',
     `- **Gate (BKT learners, overall): ${g.pass ? 'PASS' : 'NOT PASSED'}**`,
     ...g.checks.map((c) => `  - ${c.pass === true ? 'pass' : c.pass === false ? 'FAIL' : 'n/a'}: ${c.name} (${c.detail})`),
