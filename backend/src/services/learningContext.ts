@@ -25,6 +25,7 @@ import { PEDAGOGY_PLAN_VERSION, selectTeachingPlan, belowB1, type PlanInput, typ
 import { REGISTRY_VERSION, STRATEGY_BY_ID } from './strategyRegistry';
 import { ktMode } from './kt/ktService';
 import { sessionPlan, subjectOf, type KtSessionPlan } from './kt/session';
+import { ktTuning } from './kt/config';
 
 // The level used for adult learners: above every method's minimum grade, and
 // past the age where game-style motivation is chosen.
@@ -198,7 +199,7 @@ export async function buildObjectiveContext(params: {
     // improvement (so the next-best method is chosen) and the weak prerequisites are stepped back to.
     let kt: KtSessionPlan | null = null;
     if (ktMode(params.institutionId) === 'on') {
-      kt = await sessionPlan({ learnerId: params.studentId, institutionId: params.institutionId, subjectId: subjectOf(objective), goalSkillId: objective.id, cacheKey: params.tutorSessionId ? `kt:${params.tutorSessionId}` : undefined })
+      kt = await sessionPlan({ learnerId: params.studentId, institutionId: params.institutionId, subjectId: subjectOf(objective), goalSkillId: objective.id, turnBudget: ktTuning().sessionTurns, cacheKey: params.tutorSessionId ? `kt:${params.tutorSessionId}` : undefined })
         .catch((error) => { logger.warn('kt_session_plan_failed', { error: serializeError(error) }); return null; });
       if (kt) {
         input.retention = { due: kt.skills.find((x) => x.skillId === objective.id)?.status === 'due', lapsed: false };

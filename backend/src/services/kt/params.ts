@@ -42,7 +42,7 @@ export function paramProblems(p: Partial<KtParams> | null | undefined, opts: { y
 }
 
 /** Fills missing parameters with the defaults (clamped to the bounds). */
-export function resolveParams(p: Partial<KtParams> | null | undefined, opts: { youngest?: boolean } = {}): KtParams {
+export function resolveParams(p: Partial<KtParams> | null | undefined, opts: { youngest?: boolean; defaultH?: number } = {}): KtParams {
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
   const n = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   return {
@@ -50,7 +50,7 @@ export function resolveParams(p: Partial<KtParams> | null | undefined, opts: { y
     T: clamp(n(p?.T, KT_DEFAULTS.T), ...KT_BOUNDS.T),
     ...(typeof p?.G === 'number' && Number.isFinite(p.G) ? { G: clamp(p.G, ...KT_BOUNDS.G) } : {}),
     S: clamp(n(p?.S, KT_DEFAULTS.S), KT_BOUNDS.S[0], opts.youngest ? KT_YOUNGEST_MAX_SLIP : KT_BOUNDS.S[1]),
-    H: clamp(n(p?.H, KT_DEFAULTS.H), ...KT_BOUNDS.H),
+    H: clamp(n(p?.H, opts.defaultH ?? KT_DEFAULTS.H), ...KT_BOUNDS.H),
   };
 }
 

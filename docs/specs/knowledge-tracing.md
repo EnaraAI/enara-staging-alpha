@@ -22,7 +22,7 @@ Each (learner, skill) pair holds one number: P(L), the probability the learner h
 | T | Chance of learning it per practice opportunity | 0.1 | 0.01–0.5 |
 | G | Correct without knowing it (guess) | Set by item format (below) | ≤ 0.3 for a skill's own override |
 | S | Wrong despite knowing it (slip) | 0.1 | ≤ 0.1; ≤ 0.15 for the youngest age band |
-| H | Forgetting half-life, per learner and skill | 7 days | 1–180 days |
+| H | Forgetting half-life, per learner and skill | 7 days (being tuned in simulation: 7, 14 or 30) | 1–180 days |
 
 The G bound applies to a guess rate stored on a skill. Format guesses come from the item-format table (true/false is 0.5 because a learner who does not know it still gets half right).
 
@@ -35,7 +35,9 @@ The G bound applies to a guess rate stored on a skill. Format guesses come from 
 ENARA's evidence is graded, not binary. Each event carries a score s (0 to 1) and the grader's confidence c (0 to 1). They combine with Jeffrey's rule, shrinking toward the prior when confidence is low:
 P'(L) = c[s·P(L|right) + (1−s)·P(L|wrong)] + (1−c)·P(L).
 
-**Step 3: learning.** P(L_next) = P'(L) + (1 − P'(L))·T.
+**Step 3: learning.** P(L_next) = P'(L) + (1 − P'(L))·T_eff, with T_eff = T · min(1, mean prerequisite mastery ÷ 0.95) at the time of the evidence (it mirrors L0_eff: practice on a skill whose prerequisites are weak teaches less). The ledger stores T_eff on each row, so a rebuild reproduces it.
+
+**Step 4: the mastered status (lasting).** "Mastered" is a status, not a reading of P(L) at the moment. A skill becomes mastered when P(L) reaches its move-on line (recognition 0.90; production 0.95 plus one unaided free-response item) **and** the learner has given unaided right answers on two different days. Forgetting never removes the status. It only makes the skill due for review once decayed mastery falls below 0.8. Only a failed unaided answer while mastered (a failed review) removes it, and then two fresh days are needed again. A careless slip or a hinted miss does not remove it. States written before this rule existed fall back to P(L) ≥ 0.95 until their next evidence.
 
 **Adjustments to the guess rate.**
 - By format: multiple choice uses 1 ÷ number of options; matching and true/false likewise; free response (spoken, written, worked solution) uses 0.02.
@@ -73,7 +75,7 @@ Promotion rule: a challenger replaces part of the engine only if it beats BKT on
 
 One skill can carry codes from several frameworks: CEFR for foreign-language English or Arabic; the national curriculum where Arabic is the first language; Egypt, Saudi Arabia, Iraq and GCC national curricula; Cambridge, IB, US.
 
-- **Prerequisites:** a skill is taught once its prerequisites are at 0.8 or more. L0_eff = L0 · min(1, mean prerequisite mastery ÷ 0.95).
+- **Prerequisites:** a skill is taught once its prerequisites are at 0.8 or more, or mastered. L0_eff = L0 · min(1, mean prerequisite mastery ÷ 0.95), and T_eff = T · min(1, mean prerequisite mastery ÷ 0.95) at every evidence.
 - **Recognition vs production:** production depends on recognition.
 - **Cross-subject skills** route language-of-instruction errors.
 - The LLM drafts each subject's graph from official curriculum documents; simulation, then real data, validate it.
@@ -88,9 +90,9 @@ Invalid events are rejected. Answers may be in English, Arabic or mixed.
 
 ## Tutor decisions
 
-1. **Review first.** A skill is due when its decayed mastery is below 0.8. Due skills plus the latest assessment errors open the session, up to 20% of its time.
-2. **Next.** Skills with all prerequisites at 0.8 or more and their own mastery below 0.95, in curriculum order.
-3. **Move on** at 0.95. Production skills need one unaided free-response item first.
+1. **Review first.** A learned skill (mastered, or once at 0.8 or more) is due when its decayed mastery is below 0.8. Due skills only open the session. A recent wrong answer is not a review: the skill stays the current skill, or an error to work on. Review takes at most 20% of the session's turns, counted from the real session length: floor(20% × turns), never more turns than due skills. The caller passes the session length. The live tutor uses the median of real sessions (config `KT_SESSION_TURNS`, default 10).
+2. **Next.** Skills that are not mastered, with all prerequisites at 0.8 or more (or mastered), in curriculum order. A mastered skill never re-enters "next", however much it has decayed. Decay only feeds the review queue.
+3. **Move on** when the skill is mastered (Step 4): recognition at 0.90, production at 0.95 plus one unaided free-response item, and in both cases unaided right answers on two different days. At the line but not yet confirmed, the tutor asks for one unaided answer.
 4. **Stuck.** After 10 opportunities without mastery: switch teaching method, check prerequisites, step back if one is weak.
 
 Method choice in Phases 1–2 stays as now, with the method logged on every event; Thompson sampling comes in Phase 3.

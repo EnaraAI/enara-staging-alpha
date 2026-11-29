@@ -5,6 +5,7 @@ import { ErrorToWorkOn } from '../../models/ErrorToWorkOn';
 import { LearningObjective } from '../../models/LearningObjective';
 import { KtLedgerRow, KtMasteryState, type IKtMasteryState } from '../../models/KtLedger';
 import { masteryNow, type SkillState } from './engine';
+import { ktTuning } from './config';
 import { UNASSIGNED_SUBJECT } from './ktService';
 import { KT_PARAM_VERSION, resolveParams } from './params';
 import { DEFAULT_TURN_BUDGET, planSession, type PlanSkill, type SessionPlan } from './plan';
@@ -18,6 +19,7 @@ export type KtSessionPlan = SessionPlan & { subjectId: string; learnerId: string
 const toEngine = (s: IKtMasteryState): SkillState => ({
   p: s.p_mastery, pPrevious: s.p_previous ?? null, l0: s.l0, halfLife: s.half_life, lastAt: new Date(s.last_evidence_at), evidenceCount: s.evidence_count,
   opportunities: s.opportunities, opportunitiesSinceMastered: s.opportunities_since_mastered, unaidedFreeResponseOk: Boolean(s.unaided_free_response_ok),
+  mastered: typeof s.mastered === 'boolean' ? s.mastered : undefined, masteredAt: s.mastered_at ? new Date(s.mastered_at) : null, unaidedCorrectDays: s.unaided_correct_days ?? [], rightStreak: s.right_streak ?? 0,
 });
 
 /** The subject of an objective as knowledge tracing sees it. */
@@ -60,13 +62,14 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
       id: o.id, code: o.code, order: i, skillType: (o.skillType as PlanSkill['skillType']) ?? 'recognition',
       prerequisites: o.prerequisites?.length ? o.prerequisites.map((p) => p.objectiveId) : o.prerequisiteObjectiveIds ?? [],
       state: s && s.evidence_count > 0 ? toEngine(s) : null,
-      l0: s ? s.l0 : resolveParams(o.kt).L0,
+      l0: s ? s.l0 : resolveParams(o.kt, { defaultH: ktTuning().defaultH }).L0,
     };
   });
   // Curriculum order: by code (numeric-aware), as the plan says; order indexes only break ties.
   skills.sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
   skills.forEach((s, i) => { s.order = i; });
-  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? DEFAULT_TURN_BUDGET });
+  const tuning = ktTuning();
+  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack } });
   const out: KtSessionPlan = { ...plan, subjectId: params.subjectId, learnerId: params.learnerId, at: now.toISOString(), skillCodes: Object.fromEntries(objectives.map((o) => [o.id, { code: o.code, title: o.title }])) };
   if (params.cacheKey) {
     if (cache.size > 2000) cache.clear();
@@ -96,7 +99,7 @@ export async function stateReport(params: { learnerId: string; institutionId?: s
         evidenceUrl: `/api/kt/evidence?learner=${encodeURIComponent(params.learnerId)}&skill=${encodeURIComponent(s.skillId)}`,
       };
     }),
-    plan: { review: plan.review, reviewTurns: plan.reviewTurns, next: plan.next.slice(0, 10), current: plan.current, needsConfirmation: plan.needsConfirmation, stuck: plan.stuck },
+    plan: { review: plan.review, reviewTurns: plan.reviewTurns, next: plan.next.slice(0, 10), current: plan.current, needsConfirmation: plan.needsConfirmation, waitingForDay: plan.waitingForDay, stuck: plan.stuck },
   };
 }
 

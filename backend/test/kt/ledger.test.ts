@@ -110,6 +110,9 @@ describe('incremental writes', () => {
     // sk-b started from L0_eff (its prerequisite sk-a was below 0.95)
     const b = await M.KtLedgerRow.findOne({ learner_id: 'stu-2', skill_id: 'sk-b' }).lean();
     expect(b.params.L0).toBeLessThan(0.2);
+    // ...and learns at T_eff (prerequisite-scaled), stored on the row so a rebuild reproduces it; sk-a has no prerequisite
+    expect(b.params.T).toBeLessThan(0.1);
+    expect(wrong.find((r: { skill_id: string }) => r.skill_id === 'sk-a').params.T).toBe(0.1);
     await answer('stu-2', { day: 0.3, objectives: ['sk-a', 'sk-b'], correct: true, q: 'q-open' });
     await svc.syncLearner('stu-2', { institutionId: SCHOOL });
     const right = await M.KtLedgerRow.find({ learner_id: 'stu-2', occurred_at: at(0.3) }).lean();

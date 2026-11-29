@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   KT_THRESHOLDS, applyEvidence, blameSplit, dueAt, evidenceUpdate, forget, guessEffective, initialState, l0Effective, learn,
-  masteryNow, posteriorRight, posteriorWrong, routeError, skillStatus, trendOf,
+  MASTERY_RULES, masteryNow, posteriorRight, posteriorWrong, routeError, skillStatus, tEffective, trendOf,
 } from '../../src/services/kt/engine';
 import { resolveParams } from '../../src/services/kt/params';
 
@@ -182,5 +182,65 @@ describe('random checks (fixed seed)', () => {
       expect(a.state.halfLife).toBeGreaterThanOrEqual(1);
       expect(a.state.halfLife).toBeLessThanOrEqual(180);
     }
+  });
+});
+
+describe('the lasting mastered status and prerequisite-scaled learning (gate 2 changes 1-2)', () => {
+  const right = (d: number, o: Partial<{ support: number; freeResponse: boolean }> = {}) => ({ at: at(d), score: 1, confidence: 1, support: o.support ?? 0, formatGuess: 0.25, freeResponse: o.freeResponse });
+  const run = (evs: ReturnType<typeof right>[], rule = MASTERY_RULES.recognition, sticky = true) => {
+    let s = null as ReturnType<typeof applyEvidence>['state'] | null;
+    for (const e of evs) s = applyEvidence(s, P, e, [], { rule, sticky }).state;
+    return s!;
+  };
+  it('T_eff = T * min(1, mean prerequisite mastery / 0.95), like L0_eff', () => {
+    expect(tEffective(0.1)).toBe(0.1);
+    expect(tEffective(0.1, [{ p: 0.475 }])).toBeCloseTo(0.05, 12);
+    expect(tEffective(0.1, [{ p: 1 }, { p: 0.95 }])).toBeCloseTo(0.1, 12);
+    expect(tEffective(0.1, [{ p: 0.2, strength: 1 }, { p: 0.9, strength: 0 }])).toBeCloseTo(0.1 * 0.2 / 0.95, 12);
+    const plain = applyEvidence(null, P, right(0));
+    const gated = applyEvidence(null, P, right(0), [], { tPrerequisites: [{ p: 0.19 }] });
+    expect(gated.used.T).toBeCloseTo(0.02, 12); // the ledger stores T_eff, so a replay reproduces it
+    expect(gated.pAfter).toBeLessThan(plain.pAfter);
+  });
+  it('mastered needs the line and unaided right answers on two different days', () => {
+    const oneDay = run([right(0), right(0.01), right(0.02), right(0.03)]);
+    expect(oneDay.p).toBeGreaterThan(0.95);
+    expect(oneDay.mastered).toBe(false); // one day only
+    expect(oneDay.unaidedCorrectDays).toEqual(['2026-11-01']);
+    const twoDays = run([right(0), right(0.01), right(0.02), right(1)]);
+    expect(twoDays.mastered).toBe(true);
+    expect(twoDays.masteredAt).toEqual(at(1));
+    const hinted = run([right(0), right(0.01), right(0.02), right(1, { support: 0.33 })]);
+    expect(hinted.mastered).toBe(false); // a hinted answer is not unaided
+  });
+  it('production: 0.95 plus one unaided, fully right free-response answer', () => {
+    const noFree = run([right(0), right(0.01), right(0.02), right(1), right(1.01)], MASTERY_RULES.production);
+    expect(noFree.p).toBeGreaterThan(0.95);
+    expect(noFree.mastered).toBe(false);
+    expect(run([right(0), right(0.01), right(0.02), right(1, { freeResponse: true })], MASTERY_RULES.production).mastered).toBe(true);
+  });
+  it('lasting: forgetting never clears it (it makes the skill due); only a failed unaided answer while mastered does', () => {
+    const m = run([right(0), right(0.01), right(0.02), right(1)]);
+    expect(masteryNow(m, at(8))).toBeLessThan(0.8);
+    expect(skillStatus(m, at(8))).toBe('due');
+    expect(skillStatus(m, at(1.01))).toBe('mastered');
+    const kept = applyEvidence(m, P, right(4), [], { rule: MASTERY_RULES.recognition }).state;
+    expect(kept.mastered).toBe(true);
+    expect(kept.masteredAt).toEqual(at(1)); // the original date
+    const careless = applyEvidence(m, P, { at: at(4), score: 0, confidence: 1, support: 0, formatGuess: 0.25, errorCause: 'careless' }, [], { rule: MASTERY_RULES.recognition }).state;
+    expect(careless.mastered).toBe(true);
+    const hintedMiss = applyEvidence(m, P, { at: at(4), score: 0, confidence: 1, support: 0.33, formatGuess: 0.25 }, [], { rule: MASTERY_RULES.recognition }).state;
+    expect(hintedMiss.mastered).toBe(true);
+    const failed = applyEvidence(m, P, { at: at(4), score: 0, confidence: 1, support: 0, formatGuess: 0.25 }, [], { rule: MASTERY_RULES.recognition }).state;
+    expect(failed.mastered).toBe(false);
+    expect(failed.masteredAt).toBeNull();
+    expect(failed.unaidedCorrectDays).toEqual([]); // two fresh days are needed again
+  });
+  it('sticky off (the old rule): mastered follows P now', () => {
+    const m = run([right(0), right(0.01), right(0.02), right(1)], MASTERY_RULES.recognition, false);
+    expect(m.mastered).toBe(true);
+    const later = applyEvidence(m, P, { at: at(10), score: 1, confidence: 0, support: 0, formatGuess: 0.25 }, [], { rule: MASTERY_RULES.recognition, sticky: false }).state;
+    expect(later.mastered).toBe(false); // decayed below the line: no longer mastered
+    expect(skillStatus({ ...m, mastered: undefined }, at(1.01))).toBe('mastered'); // a state written before the field: P >= 0.95
   });
 });

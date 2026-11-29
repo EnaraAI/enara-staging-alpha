@@ -3,8 +3,9 @@ import { enaraApi, login, maintenance } from '../lib/enara';
 import { saveState } from '../lib/state';
 
 // Scenario 46: knowledge tracing Phase 1 (docs/specs/knowledge-tracing-phase1-plan.md §6), KT_ENGINE=on for LT-SCHOOL-A as on lms-test.
-// A quiz answered makes ledger rows and BKT state; the session plan the tutor reads opens with the missed skill, and with the learned
-// skill once forgetting has made it due; the state API shows each skill with its evidence. Fake data only; AI stays paused.
+// A quiz answered makes ledger rows and BKT state; the session plan the tutor reads keeps the missed skill in "next" (a recent miss is
+// not a review: gate 2 rule), and opens with the learned skill once forgetting has made it due; the state API shows each skill with
+// its evidence. Fake data only; AI stays paused.
 test.describe.configure({ mode: 'serial' });
 
 const CLASS = 'LT-C-ENG-7A';
@@ -68,7 +69,7 @@ test('a quiz answered makes ledger rows and BKT state', async () => {
   expect(ev.rows[0].p_before).toBeCloseTo(0.2, 6);
 });
 
-test('the state API shows each skill (state, trend, evidence link); the session plan opens with the missed skill', async () => {
+test('the state API shows each skill (state, trend, evidence link); the missed skill stays in "next", not in review', async () => {
   const s = await state('teacher.a1', `learner=${STUDENT_ID}&subject=${encodeURIComponent(ids.subject!)}`);
   const a = s.skills.find((x: any) => x.skillId === ids.a);
   const b = s.skills.find((x: any) => x.skillId === ids.b);
@@ -76,8 +77,10 @@ test('the state API shows each skill (state, trend, evidence link); the session 
   expect(a.pMastery).toBeGreaterThan(0.8);
   expect(b).toMatchObject({ state: 'learning', evidenceCount: 1 });
   expect(b.pMastery).toBeLessThan(0.2);
-  expect(s.plan.review).toEqual(expect.arrayContaining([expect.objectContaining({ skillId: ids.b, reason: 'assessment_error' })]));
-  expect(s.plan.reviewTurns).toBe(4);
+  // Review holds only due skills (nothing is due yet); the missed skill is taught as a next skill, and nothing is mastered yet.
+  expect(s.plan.review).toEqual([]);
+  expect(s.plan.reviewTurns).toBe(0);
+  expect(s.plan.next.map((n: any) => n.skillId)).toEqual(expect.arrayContaining([ids.b]));
   // The learner reads their own state; the time preview is for staff; another school cannot read it.
   const mine = await state(STUDENT_KEY, `learner=me&subject=${encodeURIComponent(ids.subject!)}`);
   expect(mine.skills.find((x: any) => x.skillId === ids.a).state).toBe('learning');
