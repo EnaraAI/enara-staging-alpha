@@ -1,0 +1,199 @@
+{
+  "subjectId": "math",
+  "name": { "en": "Mathematics, grades 6-8: fractions to linear equations", "ar": "الرياضيات للصفوف 6-8: من الكسور إلى المعادلات الخطية" },
+  "languageOfInstruction": "bilingual",
+  "skills": [
+    {
+      "id": "math.fractions-equivalent",
+      "code": "M.01",
+      "title": { "en": "Equivalent fractions", "ar": "الكسور المتكافئة" },
+      "skillType": "recognition",
+      "prerequisites": [],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G6.U1.L1" } ],
+      "items": [
+        { "id": "math.fractions-equivalent.i1", "format": "mcq", "language": "en", "prompt": "Which fraction is equivalent to 2/3?", "options": ["4/6", "3/4", "2/6", "4/5"], "answer": "4/6", "wrongAnswer": "2/6", "explainer": "Multiply the numerator and the denominator by the same number to get an equivalent fraction." },
+        { "id": "math.fractions-equivalent.i2", "format": "fill_blank", "language": "en", "prompt": "3/5 = ___/20", "answer": "12", "wrongAnswer": "18", "explainer": "5 × 4 = 20, so the numerator must also be multiplied by 4: 3 × 4 = 12." },
+        { "id": "math.fractions-equivalent.i3", "format": "true_false", "language": "en", "prompt": "True or false: 6/8 is equivalent to 3/4.", "answer": "true", "wrongAnswer": "false", "explainer": "Dividing 6 and 8 by 2 gives 3/4, so the fractions are equal." },
+        { "id": "math.fractions-equivalent.i4", "format": "numeric", "language": "ar", "prompt": "اكتب الكسر 12/18 في أبسط صورة.", "answer": "2/3", "wrongAnswer": "6/9", "explainer": "اقسم البسط والمقام على العامل المشترك الأكبر وهو 6 لتصل إلى أبسط صورة." },
+        { "id": "math.fractions-equivalent.i5", "format": "matching", "language": "ar", "prompt": "صِل كل كسر بكسر يكافئه.", "options": ["1/2 = 5/10", "2/5 = 4/10", "3/4 = 9/12"], "answer": "1/2 = 5/10؛ 2/5 = 4/10؛ 3/4 = 9/12", "wrongAnswer": "1/2 = 5/10؛ 2/5 = 4/10؛ 3/4 = 6/12", "explainer": "اضرب البسط والمقام في العدد نفسه: 3/4 = (3×3)/(4×3) = 9/12." },
+        { "id": "math.fractions-equivalent.i6", "format": "free_response", "language": "ar", "prompt": "اشرح لماذا الكسران 4/10 و 2/5 متكافئان.", "answer": "لأن 4/10 = (4÷2)/(10÷2) = 2/5، فقسمة البسط والمقام على العدد نفسه لا تغيّر قيمة الكسر.", "wrongAnswer": "لأن 4 − 2 = 2 و 10 − 5 = 5.", "explainer": "التكافؤ يكون بضرب البسط والمقام أو قسمتهما على العدد نفسه، لا بالطرح." }
+      ]
+    },
+    {
+      "id": "math.fractions-compare",
+      "code": "M.02",
+      "title": { "en": "Comparing and ordering fractions", "ar": "مقارنة الكسور وترتيبها" },
+      "skillType": "recognition",
+      "prerequisites": ["math.fractions-equivalent"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G6.U1.L2" } ],
+      "items": [
+        { "id": "math.fractions-compare.i1", "format": "mcq", "language": "en", "prompt": "Which is greater: 3/4 or 5/8?", "options": ["3/4", "5/8", "They are equal", "You cannot tell"], "answer": "3/4", "wrongAnswer": "5/8", "explainer": "Write both with denominator 8: 3/4 = 6/8, and 6/8 > 5/8." },
+        { "id": "math.fractions-compare.i2", "format": "true_false", "language": "en", "prompt": "True or false: 1/5 > 1/3.", "answer": "false", "wrongAnswer": "true", "explainer": "With the same numerator, the larger denominator gives the smaller fraction." },
+        { "id": "math.fractions-compare.i3", "format": "ordering", "language": "en", "prompt": "Order from smallest to largest.", "options": ["1/2", "2/5", "3/4"], "answer": "2/5, 1/2, 3/4", "wrongAnswer": "1/2, 2/5, 3/4", "explainer": "Use a common denominator of 20: 8/20, 10/20, 15/20." },
+        { "id": "math.fractions-compare.i4", "format": "fill_blank", "language": "ar", "prompt": "ضع العلامة المناسبة (< أو > أو =): 2/3 ___ 3/5", "answer": ">", "wrongAnswer": "<", "explainer": "2/3 = 10/15 و 3/5 = 9/15، إذن 2/3 أكبر." },
+        { "id": "math.fractions-compare.i5", "format": "mcq", "language": "ar", "prompt": "أيّ الكسور الآتية أصغر؟", "options": ["5/6", "2/3", "7/12", "3/4"], "answer": "7/12", "wrongAnswer": "2/3", "explainer": "وحِّد المقامات إلى 12: 10/12، 8/12، 7/12، 9/12، فأصغرها 7/12." },
+        { "id": "math.fractions-compare.i6", "format": "free_response", "language": "ar", "prompt": "أيهما أكبر: 4/9 أم 1/2؟ وضّح طريقتك.", "answer": "1/2 أكبر، لأن 1/2 = 9/18 و 4/9 = 8/18.", "wrongAnswer": "4/9 أكبر لأن 4 أكبر من 1.", "explainer": "قارن الكسور بعد توحيد المقامات، لا بمقارنة البسطين وحدهما." }
+      ]
+    },
+    {
+      "id": "math.fractions-add-subtract",
+      "code": "M.03",
+      "title": { "en": "Adding and subtracting fractions with unlike denominators", "ar": "جمع الكسور مختلفة المقامات وطرحها" },
+      "skillType": "production",
+      "prerequisites": ["math.fractions-equivalent", "math.fractions-compare"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G6.U1.L3" } ],
+      "items": [
+        { "id": "math.fractions-add-subtract.i1", "format": "numeric", "language": "en", "prompt": "1/2 + 1/3 = ?", "answer": "5/6", "wrongAnswer": "2/5", "explainer": "Find a common denominator first: 3/6 + 2/6 = 5/6; never add the denominators." },
+        { "id": "math.fractions-add-subtract.i2", "format": "numeric", "language": "en", "prompt": "3/4 − 1/6 = ?", "answer": "7/12", "wrongAnswer": "2/12", "explainer": "Rename both fractions in twelfths: 9/12 − 2/12 = 7/12." },
+        { "id": "math.fractions-add-subtract.i3", "format": "mcq", "language": "en", "prompt": "2 1/2 + 1 3/4 = ?", "options": ["3 4/6", "4 1/4", "3 1/4", "4 3/4"], "answer": "4 1/4", "wrongAnswer": "3 4/6", "explainer": "Rewrite 1/2 as 2/4, add to get 3 5/4, then change 5/4 to 1 1/4: 4 1/4." },
+        { "id": "math.fractions-add-subtract.i4", "format": "numeric", "language": "ar", "prompt": "احسب: 2/5 + 3/10", "answer": "7/10", "wrongAnswer": "5/15", "explainer": "حوّل 2/5 إلى 4/10 ثم اجمع البسطين: 4/10 + 3/10 = 7/10." },
+        { "id": "math.fractions-add-subtract.i5", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: 5/6 − 1/3 = 1/2", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "1/3 = 2/6، إذن 5/6 − 2/6 = 3/6 = 1/2." },
+        { "id": "math.fractions-add-subtract.i6", "format": "free_response", "language": "ar", "prompt": "شربت منى 1/4 لتر ماء صباحًا و 2/3 لتر مساءً. كم لترًا شربت؟ وضّح الحل.", "answer": "1/4 + 2/3 = 3/12 + 8/12 = 11/12 لتر", "wrongAnswer": "1/4 + 2/3 = 3/7 لتر", "explainer": "وحّد المقامات قبل الجمع، ولا تجمع المقامات معًا." }
+      ]
+    },
+    {
+      "id": "math.fractions-multiply",
+      "code": "M.04",
+      "title": { "en": "Multiplying fractions", "ar": "ضرب الكسور" },
+      "skillType": "production",
+      "prerequisites": ["math.fractions-equivalent"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G6.U1.L4" } ],
+      "items": [
+        { "id": "math.fractions-multiply.i1", "format": "numeric", "language": "en", "prompt": "2/3 × 3/5 = ? (simplest form)", "answer": "2/5", "wrongAnswer": "10/9", "explainer": "Multiply numerators and denominators straight across: 6/15 = 2/5; don't cross-multiply." },
+        { "id": "math.fractions-multiply.i2", "format": "mcq", "language": "en", "prompt": "What is 3/4 of 20?", "options": ["15", "5", "12", "80/3"], "answer": "15", "wrongAnswer": "5", "explainer": "1/4 of 20 is 5, so 3/4 of 20 is 3 × 5 = 15." },
+        { "id": "math.fractions-multiply.i3", "format": "true_false", "language": "en", "prompt": "True or false: 8 × 1/2 is greater than 8.", "answer": "false", "wrongAnswer": "true", "explainer": "Multiplying by a fraction less than 1 makes the number smaller: 8 × 1/2 = 4." },
+        { "id": "math.fractions-multiply.i4", "format": "numeric", "language": "ar", "prompt": "احسب: 1 1/2 × 2/3", "answer": "1", "wrongAnswer": "1 1/3", "explainer": "حوّل العدد الكسري إلى كسر غير حقيقي أولًا: 3/2 × 2/3 = 6/6 = 1." },
+        { "id": "math.fractions-multiply.i5", "format": "fill_blank", "language": "ar", "prompt": "4/9 × 3/8 = ____ (في أبسط صورة)", "answer": "1/6", "wrongAnswer": "12/72", "explainer": "اختصر الناتج 12/72 بالقسمة على 12، أو اختصر قبل الضرب." },
+        { "id": "math.fractions-multiply.i6", "format": "free_response", "language": "ar", "prompt": "حديقة مساحتها 3/4 فدان، زُرع 2/3 منها قمحًا. ما مساحة القمح؟ وضّح.", "answer": "2/3 × 3/4 = 6/12 = 1/2 فدان", "wrongAnswer": "3/4 − 2/3 = 1/12 فدان", "explainer": "كلمة «من» بعد الكسر تعني الضرب." }
+      ]
+    },
+    {
+      "id": "math.fractions-divide",
+      "code": "M.05",
+      "title": { "en": "Dividing fractions", "ar": "قسمة الكسور" },
+      "skillType": "production",
+      "prerequisites": ["math.fractions-multiply"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G6.U1.L5" } ],
+      "items": [
+        { "id": "math.fractions-divide.i1", "format": "numeric", "language": "en", "prompt": "3/4 ÷ 1/2 = ?", "answer": "3/2", "wrongAnswer": "3/8", "explainer": "Multiply by the reciprocal: 3/4 × 2/1 = 6/4 = 3/2." },
+        { "id": "math.fractions-divide.i2", "format": "mcq", "language": "en", "prompt": "How many 1/4-cup servings are in 3 cups?", "options": ["12", "3/4", "7", "4"], "answer": "12", "wrongAnswer": "3/4", "explainer": "3 ÷ 1/4 = 3 × 4 = 12; dividing by a fraction less than 1 gives a bigger number." },
+        { "id": "math.fractions-divide.i3", "format": "true_false", "language": "en", "prompt": "True or false: 2/5 ÷ 3/7 = 2/5 × 7/3.", "answer": "true", "wrongAnswer": "false", "explainer": "To divide by a fraction, multiply by its reciprocal." },
+        { "id": "math.fractions-divide.i4", "format": "numeric", "language": "ar", "prompt": "احسب: 5/6 ÷ 5/12", "answer": "2", "wrongAnswer": "25/72", "explainer": "اضرب في مقلوب المقسوم عليه: 5/6 × 12/5 = 2." },
+        { "id": "math.fractions-divide.i5", "format": "fill_blank", "language": "ar", "prompt": "المعكوس الضربي (المقلوب) للكسر 4/9 هو ____.", "answer": "9/4", "wrongAnswer": "-4/9", "explainer": "مقلوب الكسر نبدّل فيه البسط والمقام، وحاصل ضربهما يساوي 1." },
+        { "id": "math.fractions-divide.i6", "format": "free_response", "language": "ar", "prompt": "شريط طوله 6 أمتار قُسّم إلى قطع طول كل منها 3/4 متر. كم قطعة؟ وضّح.", "answer": "6 ÷ 3/4 = 6 × 4/3 = 8 قطع", "wrongAnswer": "6 × 3/4 = 4.5 قطعة", "explainer": "نقسم الطول الكلي على طول القطعة، والقسمة على كسر تعني الضرب في مقلوبه." }
+      ]
+    },
+    {
+      "id": "math.decimals-fractions",
+      "code": "M.06",
+      "title": { "en": "Decimals and fractions", "ar": "الكسور العشرية والكسور الاعتيادية" },
+      "skillType": "production",
+      "prerequisites": ["math.fractions-equivalent"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G6.U2.L1" } ],
+      "items": [
+        { "id": "math.decimals-fractions.i1", "format": "numeric", "language": "en", "prompt": "Write 3/8 as a decimal.", "answer": "0.375", "wrongAnswer": "3.8", "explainer": "Divide the numerator by the denominator: 3 ÷ 8 = 0.375." },
+        { "id": "math.decimals-fractions.i2", "format": "mcq", "language": "en", "prompt": "Which fraction equals 0.6?", "options": ["3/5", "6/100", "1/6", "6/5"], "answer": "3/5", "wrongAnswer": "6/100", "explainer": "0.6 means 6 tenths: 6/10 = 3/5." },
+        { "id": "math.decimals-fractions.i3", "format": "true_false", "language": "en", "prompt": "True or false: 0.25 = 1/4.", "answer": "true", "wrongAnswer": "false", "explainer": "0.25 = 25/100, which simplifies to 1/4." },
+        { "id": "math.decimals-fractions.i4", "format": "numeric", "language": "ar", "prompt": "اكتب 0.45 في صورة كسر اعتيادي في أبسط صورة.", "answer": "9/20", "wrongAnswer": "45/10", "explainer": "0.45 تعني 45 من مئة: 45/100 = 9/20." },
+        { "id": "math.decimals-fractions.i5", "format": "matching", "language": "ar", "prompt": "صِل كل كسر بالكسر العشري المساوي له.", "options": ["1/2 = 0.5", "1/5 = 0.2", "3/4 = 0.75", "1/8 = 0.125"], "answer": "1/2 = 0.5؛ 1/5 = 0.2؛ 3/4 = 0.75؛ 1/8 = 0.125", "wrongAnswer": "1/2 = 0.5؛ 1/5 = 0.15؛ 3/4 = 0.34؛ 1/8 = 0.18", "explainer": "اقسم البسط على المقام لتحويل الكسر إلى كسر عشري، ولا تكتب الرقمين متجاورين." },
+        { "id": "math.decimals-fractions.i6", "format": "free_response", "language": "ar", "prompt": "أيهما أكبر: 0.7 أم 2/3؟ وضّح.", "answer": "0.7 أكبر، لأن 2/3 ≈ 0.667 وهي أصغر من 0.7.", "wrongAnswer": "2/3 أكبر لأن 0.7 = 7/100.", "explainer": "حوّل الكسر إلى كسر عشري ثم قارن؛ 0.7 تساوي 7/10 لا 7/100." }
+      ]
+    },
+    {
+      "id": "math.ratio",
+      "code": "M.07",
+      "title": { "en": "Ratio", "ar": "النسبة" },
+      "skillType": "production",
+      "prerequisites": ["math.fractions-equivalent"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G7.U1.L1" } ],
+      "items": [
+        { "id": "math.ratio.i1", "format": "mcq", "language": "en", "prompt": "A class has 12 boys and 18 girls. What is the ratio of boys to girls in simplest form?", "options": ["2 : 3", "3 : 2", "12 : 30", "2 : 5"], "answer": "2 : 3", "wrongAnswer": "3 : 2", "explainer": "Keep the order asked for, boys first, and divide both by 6: 12 : 18 = 2 : 3." },
+        { "id": "math.ratio.i2", "format": "fill_blank", "language": "en", "prompt": "Simplify the ratio 15 : 25 = ___", "answer": "3 : 5", "wrongAnswer": "5 : 3", "explainer": "Divide both terms by their greatest common factor, 5, and keep the order." },
+        { "id": "math.ratio.i3", "format": "true_false", "language": "en", "prompt": "True or false: the ratios 4 : 6 and 6 : 9 are equivalent.", "answer": "true", "wrongAnswer": "false", "explainer": "Both simplify to 2 : 3." },
+        { "id": "math.ratio.i4", "format": "numeric", "language": "ar", "prompt": "قُسّم 40 جنيهًا بين أحمد وعلي بنسبة 3 : 5. كم جنيهًا نصيب أحمد؟", "answer": "15", "wrongAnswer": "24", "explainer": "مجموع الأجزاء 3 + 5 = 8، وقيمة الجزء 40 ÷ 8 = 5، فنصيب أحمد 3 × 5 = 15." },
+        { "id": "math.ratio.i5", "format": "mcq", "language": "ar", "prompt": "في كيس 8 كرات حمراء و 4 زرقاء. ما نسبة الكرات الزرقاء إلى عدد الكرات كلها؟", "options": ["1 : 3", "1 : 2", "2 : 1", "4 : 8"], "answer": "1 : 3", "wrongAnswer": "1 : 2", "explainer": "عدد الكرات كلها 12، فالنسبة 4 : 12 = 1 : 3، لا 4 : 8." },
+        { "id": "math.ratio.i6", "format": "free_response", "language": "ar", "prompt": "خلطة عصير: 2 كوب برتقال لكل 3 أكواب ماء. كم كوب ماء يلزم لـ 8 أكواب برتقال؟ وضّح.", "answer": "12 كوبًا، لأن 2 × 4 = 8 فنضرب 3 × 4 = 12.", "wrongAnswer": "9 أكواب، لأن 8 + 1 = 9.", "explainer": "اضرب حدّي النسبة في العدد نفسه، ولا تجمع عليهما." }
+      ]
+    },
+    {
+      "id": "math.unit-rate",
+      "code": "M.08",
+      "title": { "en": "Rate and unit rate", "ar": "المعدل ومعدل الوحدة" },
+      "skillType": "production",
+      "prerequisites": ["math.ratio", "math.fractions-divide"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G7.U1.L2" } ],
+      "items": [
+        { "id": "math.unit-rate.i1", "format": "numeric", "language": "en", "prompt": "A car travels 240 km in 3 hours. What is its speed in km per hour?", "answer": "80", "wrongAnswer": "720", "explainer": "A unit rate is per one unit, so divide: 240 ÷ 3 = 80 km per hour." },
+        { "id": "math.unit-rate.i2", "format": "mcq", "language": "en", "prompt": "Which is the better buy?", "options": ["5 pens for 20 pounds", "3 pens for 15 pounds", "They cost the same per pen", "You cannot tell"], "answer": "5 pens for 20 pounds", "wrongAnswer": "3 pens for 15 pounds", "explainer": "Compare the price of one pen: 20 ÷ 5 = 4 pounds and 15 ÷ 3 = 5 pounds." },
+        { "id": "math.unit-rate.i3", "format": "true_false", "language": "en", "prompt": "True or false: typing 90 words in 3 minutes is a rate of 30 words per minute.", "answer": "true", "wrongAnswer": "false", "explainer": "90 ÷ 3 = 30 words in each minute." },
+        { "id": "math.unit-rate.i4", "format": "numeric", "language": "ar", "prompt": "اشترت سلمى 4 كجم تفاح بـ 60 جنيهًا. كم جنيهًا سعر الكيلوجرام؟", "answer": "15", "wrongAnswer": "240", "explainer": "سعر الوحدة = الثمن الكلي ÷ عدد الوحدات = 60 ÷ 4 = 15." },
+        { "id": "math.unit-rate.i5", "format": "fill_blank", "language": "ar", "prompt": "آلة تطبع 450 صفحة في 5 ساعات. معدلها ____ صفحة في الساعة.", "answer": "90", "wrongAnswer": "2250", "explainer": "لإيجاد معدل الوحدة نقسم: 450 ÷ 5 = 90." },
+        { "id": "math.unit-rate.i6", "format": "free_response", "language": "ar", "prompt": "صنبور يملأ 36 لترًا في 4 دقائق. كم لترًا يملأ في 7 دقائق؟ وضّح.", "answer": "المعدل 36 ÷ 4 = 9 لترات في الدقيقة، إذن في 7 دقائق: 9 × 7 = 63 لترًا.", "wrongAnswer": "39 لترًا، لأن 36 + 3 = 39.", "explainer": "أوجد معدل الوحدة أولًا ثم اضربه في عدد الدقائق." }
+      ]
+    },
+    {
+      "id": "math.proportion",
+      "code": "M.09",
+      "title": { "en": "Proportion (direct and inverse)", "ar": "التناسب (الطردي والعكسي)" },
+      "skillType": "production",
+      "prerequisites": ["math.ratio"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G7.U1.L3" } ],
+      "items": [
+        { "id": "math.proportion.i1", "format": "numeric", "language": "en", "prompt": "Solve: 3/4 = x/20", "answer": "15", "wrongAnswer": "19", "explainer": "4 was multiplied by 5 to get 20, so multiply 3 by 5 too; don't add 16." },
+        { "id": "math.proportion.i2", "format": "true_false", "language": "en", "prompt": "True or false: 2/5 and 6/15 form a proportion.", "answer": "true", "wrongAnswer": "false", "explainer": "The cross products are equal: 2 × 15 = 30 and 5 × 6 = 30." },
+        { "id": "math.proportion.i3", "format": "mcq", "language": "en", "prompt": "If 4 notebooks cost 36 pounds, how much do 7 notebooks cost?", "options": ["63 pounds", "39 pounds", "252 pounds", "49 pounds"], "answer": "63 pounds", "wrongAnswer": "39 pounds", "explainer": "One notebook costs 36 ÷ 4 = 9 pounds, so 7 cost 63 pounds." },
+        { "id": "math.proportion.i4", "format": "numeric", "language": "ar", "prompt": "أوجد قيمة س: 5/س = 15/27", "answer": "9", "wrongAnswer": "81", "explainer": "بضرب الطرفين في الوسطين: 15 × س = 5 × 27، إذن س = 135 ÷ 15 = 9." },
+        { "id": "math.proportion.i5", "format": "fill_blank", "language": "ar", "prompt": "مقياس رسم خريطة 1 سم : 50 كم. المسافة 3.5 سم على الخريطة تمثل ____ كم.", "answer": "175", "wrongAnswer": "53.5", "explainer": "التناسب طردي، فنضرب: 3.5 × 50 = 175 كم." },
+        { "id": "math.proportion.i6", "format": "free_response", "language": "ar", "prompt": "إذا أنهى 6 عمال عملًا في 10 أيام، ففي كم يومًا يُنهيه 12 عاملًا؟ وضّح.", "answer": "5 أيام، لأن التناسب عكسي: 6 × 10 = 60، و 60 ÷ 12 = 5.", "wrongAnswer": "20 يومًا، لأن العمال تضاعفوا فتتضاعف الأيام.", "explainer": "كلما زاد عدد العمال قلّ عدد الأيام، فهذا تناسب عكسي يبقى فيه حاصل الضرب ثابتًا." }
+      ]
+    },
+    {
+      "id": "math.percentages",
+      "code": "M.10",
+      "title": { "en": "Percentages", "ar": "النسبة المئوية" },
+      "skillType": "production",
+      "prerequisites": ["math.decimals-fractions", "math.proportion"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G7.U2.L1" } ],
+      "items": [
+        { "id": "math.percentages.i1", "format": "numeric", "language": "en", "prompt": "What is 25% of 80?", "answer": "20", "wrongAnswer": "3.2", "explainer": "25% = 25/100, so 25/100 × 80 = 20." },
+        { "id": "math.percentages.i2", "format": "mcq", "language": "en", "prompt": "Write 3/5 as a percentage.", "options": ["60%", "35%", "53%", "0.6%"], "answer": "60%", "wrongAnswer": "35%", "explainer": "3/5 = 60/100 = 60%." },
+        { "id": "math.percentages.i3", "format": "true_false", "language": "en", "prompt": "True or false: increasing 40 by 50% gives 60.", "answer": "true", "wrongAnswer": "false", "explainer": "50% of 40 is 20, and 40 + 20 = 60." },
+        { "id": "math.percentages.i4", "format": "numeric", "language": "ar", "prompt": "قميص سعره 200 جنيه عليه خصم 15%. كم جنيهًا سعره بعد الخصم؟", "answer": "170", "wrongAnswer": "185", "explainer": "الخصم = 15% × 200 = 30 جنيهًا، فالسعر الجديد 200 − 30 = 170." },
+        { "id": "math.percentages.i5", "format": "fill_blank", "language": "ar", "prompt": "حصل طالب على 36 درجة من 40. نسبته المئوية = ____ %", "answer": "90", "wrongAnswer": "36", "explainer": "النسبة المئوية = (36 ÷ 40) × 100 = 90%." },
+        { "id": "math.percentages.i6", "format": "free_response", "language": "ar", "prompt": "زاد عدد طلاب مدرسة من 500 إلى 600. ما النسبة المئوية للزيادة؟ وضّح.", "answer": "الزيادة 100، والنسبة = (100 ÷ 500) × 100 = 20%.", "wrongAnswer": "16.7% لأن 100 ÷ 600 ≈ 0.167.", "explainer": "نسبة الزيادة تُحسب دائمًا من القيمة الأصلية قبل التغير." }
+      ]
+    },
+    {
+      "id": "math.equations-one-step",
+      "code": "M.11",
+      "title": { "en": "One-step linear equations", "ar": "المعادلات الخطية ذات الخطوة الواحدة" },
+      "skillType": "production",
+      "prerequisites": ["math.fractions-add-subtract", "math.fractions-divide"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G8.U1.L1" } ],
+      "items": [
+        { "id": "math.equations-one-step.i1", "format": "numeric", "language": "en", "prompt": "Solve: x + 7 = 15", "answer": "8", "wrongAnswer": "22", "explainer": "Undo adding 7 by subtracting 7 from both sides: x = 8." },
+        { "id": "math.equations-one-step.i2", "format": "numeric", "language": "en", "prompt": "Solve: 4x = 28", "answer": "7", "wrongAnswer": "24", "explainer": "4x means 4 times x, so divide both sides by 4: x = 7." },
+        { "id": "math.equations-one-step.i3", "format": "mcq", "language": "en", "prompt": "Solve: x/3 = 6", "options": ["18", "2", "9", "3"], "answer": "18", "wrongAnswer": "2", "explainer": "Undo dividing by 3 by multiplying both sides by 3: x = 18." },
+        { "id": "math.equations-one-step.i4", "format": "numeric", "language": "ar", "prompt": "حل المعادلة: س − 9 = 4", "answer": "13", "wrongAnswer": "-5", "explainer": "أضف 9 إلى الطرفين لتتخلص من الطرح: س = 13." },
+        { "id": "math.equations-one-step.i5", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: حل المعادلة 5س = 35 هو س = 30.", "answer": "خطأ", "wrongAnswer": "صواب", "explainer": "5س تعني 5 × س، فنقسم الطرفين على 5: س = 7." },
+        { "id": "math.equations-one-step.i6", "format": "free_response", "language": "ar", "prompt": "اكتب معادلة تعبّر عن «عدد إذا أُضيف إليه 12 كان الناتج 30»، ثم حلّها.", "answer": "س + 12 = 30، إذن س = 30 − 12 = 18.", "wrongAnswer": "س + 12 = 30، إذن س = 30 + 12 = 42.", "explainer": "نستخدم العملية العكسية: نطرح 12 من الطرفين." }
+      ]
+    },
+    {
+      "id": "math.equations-two-step",
+      "code": "M.12",
+      "title": { "en": "Two-step linear equations", "ar": "المعادلات الخطية ذات الخطوتين" },
+      "skillType": "production",
+      "prerequisites": ["math.equations-one-step"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "MATH.G8.U1.L2" } ],
+      "items": [
+        { "id": "math.equations-two-step.i1", "format": "numeric", "language": "en", "prompt": "Solve: 2x + 5 = 17", "answer": "6", "wrongAnswer": "11", "explainer": "Subtract 5 first (2x = 12), then divide by 2: x = 6." },
+        { "id": "math.equations-two-step.i2", "format": "mcq", "language": "en", "prompt": "Solve: 3x − 4 = 11", "options": ["5", "7/3", "15", "3"], "answer": "5", "wrongAnswer": "7/3", "explainer": "Add 4 to both sides (3x = 15), then divide by 3: x = 5." },
+        { "id": "math.equations-two-step.i3", "format": "true_false", "language": "en", "prompt": "True or false: x = 4 is the solution of 5x − 3 = 17.", "answer": "true", "wrongAnswer": "false", "explainer": "Check by substituting: 5 × 4 − 3 = 17." },
+        { "id": "math.equations-two-step.i4", "format": "numeric", "language": "ar", "prompt": "حل المعادلة: 4س + 3 = 23", "answer": "5", "wrongAnswer": "6.5", "explainer": "اطرح 3 من الطرفين (4س = 20) ثم اقسم على 4: س = 5." },
+        { "id": "math.equations-two-step.i5", "format": "fill_blank", "language": "ar", "prompt": "حل المعادلة س/2 − 1 = 5 هو س = ____", "answer": "12", "wrongAnswer": "8", "explainer": "أضف 1 إلى الطرفين (س/2 = 6) ثم اضرب في 2: س = 12." },
+        { "id": "math.equations-two-step.i6", "format": "free_response", "language": "ar", "prompt": "اشترى كريم 3 كراسات متساوية السعر ودفع 5 جنيهات للتغليف، فكان المجموع 35 جنيهًا. ما سعر الكراسة؟ وضّح.", "answer": "3س + 5 = 35، إذن 3س = 30، وس = 10 جنيهات.", "wrongAnswer": "3س + 5 = 35، إذن 3س = 40، وس = 40 ÷ 3.", "explainer": "اطرح 5 من الطرفين أولًا، ثم اقسم على 3." }
+      ]
+    }
+  ]
+}

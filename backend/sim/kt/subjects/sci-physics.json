@@ -1,0 +1,199 @@
+{
+  "subjectId": "sci-physics",
+  "name": { "en": "Physics, grade 8: forces and motion", "ar": "الفيزياء للصف الثامن: القوى والحركة" },
+  "languageOfInstruction": "bilingual",
+  "skills": [
+    {
+      "id": "sci-physics.distance-displacement",
+      "code": "P.01",
+      "title": { "en": "Distance and displacement", "ar": "المسافة والإزاحة" },
+      "skillType": "recognition",
+      "prerequisites": [],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U1.L1" }, { "framework": "CAM", "code": "8Pf.01" } ],
+      "items": [
+        { "id": "sci-physics.distance-displacement.i1", "format": "mcq", "language": "en", "prompt": "A girl walks 3 m east, then 3 m west. What is her displacement?", "options": ["0 m", "6 m", "3 m east", "6 m west"], "answer": "0 m", "wrongAnswer": "6 m", "explainer": "Displacement is the straight-line change in position; she ends where she started, so it is zero." },
+        { "id": "sci-physics.distance-displacement.i2", "format": "true_false", "language": "en", "prompt": "True or false: displacement has both size and direction.", "answer": "true", "wrongAnswer": "false", "explainer": "Displacement is a vector quantity, so it has magnitude and direction." },
+        { "id": "sci-physics.distance-displacement.i3", "format": "numeric", "language": "en", "prompt": "A runner completes one 400 m lap and stops at the start line. What distance did she run, in m?", "answer": "400", "wrongAnswer": "0", "explainer": "Distance is the total length of the path, even though her displacement is zero." },
+        { "id": "sci-physics.distance-displacement.i4", "format": "mcq", "language": "ar", "prompt": "سار طالب 4 م شمالًا ثم 3 م شرقًا. ما مقدار إزاحته؟", "options": ["5 م", "7 م", "1 م", "12 م"], "answer": "5 م", "wrongAnswer": "7 م", "explainer": "الإزاحة هي الخط المستقيم من البداية إلى النهاية، وهنا وتر مثلث قائم: √(4² + 3²) = 5 م." },
+        { "id": "sci-physics.distance-displacement.i5", "format": "fill_blank", "language": "ar", "prompt": "المسافة كمية ____ لأن لها مقدارًا فقط.", "answer": "قياسية", "wrongAnswer": "متجهة", "explainer": "الكمية القياسية لها مقدار فقط، أما المتجهة فلها مقدار واتجاه." },
+        { "id": "sci-physics.distance-displacement.i6", "format": "free_response", "language": "ar", "prompt": "ما الفرق بين المسافة والإزاحة؟", "answer": "المسافة هي طول المسار الكلي ولها مقدار فقط، أما الإزاحة فهي طول الخط المستقيم من نقطة البداية إلى نقطة النهاية ولها مقدار واتجاه.", "wrongAnswer": "لا فرق بينهما، فكلاهما طول المسار الذي قطعه الجسم.", "explainer": "المسافة تتبع المسار كله، والإزاحة تهتم بالبداية والنهاية والاتجاه فقط." }
+      ]
+    },
+    {
+      "id": "sci-physics.forces-push-pull",
+      "code": "P.02",
+      "title": { "en": "Forces as pushes and pulls", "ar": "القوة دفع أو سحب" },
+      "skillType": "recognition",
+      "prerequisites": [],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U2.L1" }, { "framework": "CAM", "code": "8Pf.02" } ],
+      "items": [
+        { "id": "sci-physics.forces-push-pull.i1", "format": "mcq", "language": "en", "prompt": "Which of these is a pull?", "options": ["Opening a drawer", "Kicking a ball", "Pressing a button", "Pushing a trolley"], "answer": "Opening a drawer", "wrongAnswer": "Kicking a ball", "explainer": "A pull moves an object towards you; opening a drawer pulls it out towards you." },
+        { "id": "sci-physics.forces-push-pull.i2", "format": "true_false", "language": "en", "prompt": "True or false: a force can change the shape of an object.", "answer": "true", "wrongAnswer": "false", "explainer": "Forces can start or stop motion, change speed or direction, and change shape, like squashing clay." },
+        { "id": "sci-physics.forces-push-pull.i3", "format": "fill_blank", "language": "en", "prompt": "Force is measured in ____.", "answer": "newtons", "wrongAnswer": "kilograms", "explainer": "The unit of force is the newton (N); the kilogram is the unit of mass." },
+        { "id": "sci-physics.forces-push-pull.i4", "format": "mcq", "language": "ar", "prompt": "ما الجهاز المستخدم لقياس القوة؟", "options": ["الميزان الزنبركي (النيوتن ميتر)", "الميزان ذو الكفتين", "الترمومتر", "ساعة الإيقاف"], "answer": "الميزان الزنبركي (النيوتن ميتر)", "wrongAnswer": "الميزان ذو الكفتين", "explainer": "الميزان الزنبركي يقيس القوة بالنيوتن، أما الميزان ذو الكفتين فيقيس الكتلة." },
+        { "id": "sci-physics.forces-push-pull.i5", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: يجب أن تلامس القوةُ الجسمَ دائمًا لكي تؤثر فيه.", "answer": "خطأ", "wrongAnswer": "صواب", "explainer": "بعض القوى تؤثر عن بُعد، مثل قوة الجاذبية والقوة المغناطيسية." },
+        { "id": "sci-physics.forces-push-pull.i6", "format": "free_response", "language": "ar", "prompt": "اذكر ثلاثة تأثيرات للقوة على الأجسام.", "answer": "تحريك الجسم الساكن، وتغيير سرعة الجسم المتحرك أو اتجاه حركته، وتغيير شكل الجسم.", "wrongAnswer": "القوة تحرّك الجسم فقط.", "explainer": "القوة لا تحرّك الأجسام فقط، بل قد توقفها أو تغيّر سرعتها أو اتجاهها أو شكلها." }
+      ]
+    },
+    {
+      "id": "sci-physics.speed-velocity",
+      "code": "P.03",
+      "title": { "en": "Speed and velocity", "ar": "السرعة والسرعة المتجهة" },
+      "skillType": "production",
+      "prerequisites": ["sci-physics.distance-displacement"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U1.L2" }, { "framework": "CAM", "code": "8Pf.03" } ],
+      "items": [
+        { "id": "sci-physics.speed-velocity.i1", "format": "numeric", "language": "en", "prompt": "A cyclist travels 150 m in 30 s. What is her average speed in m/s?", "answer": "5", "wrongAnswer": "4500", "explainer": "Speed = distance ÷ time = 150 ÷ 30 = 5 m/s; don't multiply." },
+        { "id": "sci-physics.speed-velocity.i2", "format": "mcq", "language": "en", "prompt": "Which quantity includes a direction?", "options": ["Velocity", "Speed", "Distance", "Time"], "answer": "Velocity", "wrongAnswer": "Speed", "explainer": "Velocity is speed in a given direction." },
+        { "id": "sci-physics.speed-velocity.i3", "format": "true_false", "language": "en", "prompt": "True or false: a car going round a bend at a steady 40 km/h has a constant velocity.", "answer": "false", "wrongAnswer": "true", "explainer": "Its direction changes, so its velocity changes even though its speed stays the same." },
+        { "id": "sci-physics.speed-velocity.i4", "format": "numeric", "language": "ar", "prompt": "قطعت سيارة 180 كم في ساعتين. ما متوسط سرعتها بوحدة كم/ساعة؟", "answer": "90", "wrongAnswer": "360", "explainer": "السرعة = المسافة ÷ الزمن = 180 ÷ 2 = 90 كم/ساعة." },
+        { "id": "sci-physics.speed-velocity.i5", "format": "fill_blank", "language": "ar", "prompt": "السرعة = المسافة ÷ ____", "answer": "الزمن", "wrongAnswer": "الكتلة", "explainer": "السرعة هي المسافة التي يقطعها الجسم في وحدة الزمن." },
+        { "id": "sci-physics.speed-velocity.i6", "format": "free_response", "language": "ar", "prompt": "قطار يسير بسرعة 25 م/ث. كم مترًا يقطع في دقيقتين؟ وضّح.", "answer": "دقيقتان = 120 ثانية، والمسافة = 25 × 120 = 3000 م.", "wrongAnswer": "المسافة = 25 × 2 = 50 م.", "explainer": "حوّل الزمن إلى ثوانٍ أولًا لأن السرعة بوحدة م/ث." }
+      ]
+    },
+    {
+      "id": "sci-physics.distance-time-graphs",
+      "code": "P.04",
+      "title": { "en": "Distance-time graphs", "ar": "منحنى (المسافة - الزمن)" },
+      "skillType": "recognition",
+      "prerequisites": ["sci-physics.speed-velocity"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U1.L3" }, { "framework": "CAM", "code": "8Pf.04" } ],
+      "items": [
+        { "id": "sci-physics.distance-time-graphs.i1", "format": "mcq", "language": "en", "prompt": "On a distance-time graph, what does a horizontal line show?", "options": ["The object is stationary", "Constant speed", "Speeding up", "Slowing down"], "answer": "The object is stationary", "wrongAnswer": "Constant speed", "explainer": "A flat line means the distance is not changing, so the object is not moving." },
+        { "id": "sci-physics.distance-time-graphs.i2", "format": "true_false", "language": "en", "prompt": "True or false: a steeper straight line on a distance-time graph means a greater speed.", "answer": "true", "wrongAnswer": "false", "explainer": "The gradient of a distance-time graph is the speed, so steeper means faster." },
+        { "id": "sci-physics.distance-time-graphs.i3", "format": "numeric", "language": "en", "prompt": "A distance-time graph is a straight line from (0 s, 0 m) to (10 s, 50 m). What is the speed in m/s?", "answer": "5", "wrongAnswer": "0.2", "explainer": "Speed is the gradient: distance ÷ time = 50 ÷ 10 = 5 m/s, not time ÷ distance." },
+        { "id": "sci-physics.distance-time-graphs.i4", "format": "mcq", "language": "ar", "prompt": "ماذا يمثّل ميل الخط في منحنى (المسافة - الزمن)؟", "options": ["السرعة", "العجلة", "القوة", "الإزاحة الكلية"], "answer": "السرعة", "wrongAnswer": "العجلة", "explainer": "الميل = التغير في المسافة ÷ التغير في الزمن، وهذا هو تعريف السرعة." },
+        { "id": "sci-physics.distance-time-graphs.i5", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: الخط المستقيم المائل في منحنى (المسافة - الزمن) يعني أن الجسم يتسارع.", "answer": "خطأ", "wrongAnswer": "صواب", "explainer": "الخط المستقيم المائل يعني سرعة ثابتة، أما التسارع فيظهر على شكل منحنى يزداد ميله." },
+        { "id": "sci-physics.distance-time-graphs.i6", "format": "free_response", "language": "ar", "prompt": "صِف حركة جسم يمثّلها خط مستقيم مائل ثم خط أفقي في منحنى (المسافة - الزمن).", "answer": "تحرّك الجسم أولًا بسرعة ثابتة، ثم توقّف وظلّ ساكنًا.", "wrongAnswer": "تحرّك الجسم بسرعة ثابتة، ثم استمر بسرعة ثابتة أكبر.", "explainer": "الخط الأفقي في منحنى (المسافة - الزمن) يعني أن المسافة لا تتغير، أي أن الجسم ساكن." }
+      ]
+    },
+    {
+      "id": "sci-physics.acceleration",
+      "code": "P.05",
+      "title": { "en": "Acceleration", "ar": "العجلة (التسارع)" },
+      "skillType": "production",
+      "prerequisites": ["sci-physics.speed-velocity"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U1.L4" }, { "framework": "CAM", "code": "8Pf.05" } ],
+      "items": [
+        { "id": "sci-physics.acceleration.i1", "format": "numeric", "language": "en", "prompt": "A car speeds up from 0 to 20 m/s in 5 s. What is its acceleration in m/s²?", "answer": "4", "wrongAnswer": "100", "explainer": "Acceleration = change in velocity ÷ time = 20 ÷ 5 = 4 m/s²." },
+        { "id": "sci-physics.acceleration.i2", "format": "mcq", "language": "en", "prompt": "What is the unit of acceleration?", "options": ["m/s²", "m/s", "N", "kg"], "answer": "m/s²", "wrongAnswer": "m/s", "explainer": "Acceleration is metres per second gained each second, so its unit is m/s²." },
+        { "id": "sci-physics.acceleration.i3", "format": "true_false", "language": "en", "prompt": "True or false: an object that is slowing down has a negative acceleration.", "answer": "true", "wrongAnswer": "false", "explainer": "Slowing down means velocity decreases, so the acceleration is negative (a deceleration)." },
+        { "id": "sci-physics.acceleration.i4", "format": "numeric", "language": "ar", "prompt": "تتباطأ دراجة من 12 م/ث إلى 4 م/ث في 4 ثوانٍ. ما عجلتها بوحدة م/ث²؟", "answer": "-2", "wrongAnswer": "4", "explainer": "العجلة = (السرعة النهائية − السرعة الابتدائية) ÷ الزمن = (4 − 12) ÷ 4 = −2 م/ث²." },
+        { "id": "sci-physics.acceleration.i5", "format": "fill_blank", "language": "ar", "prompt": "العجلة = التغير في ____ ÷ الزمن", "answer": "السرعة", "wrongAnswer": "المسافة", "explainer": "العجلة هي معدل تغير السرعة، أما معدل تغير المسافة فهو السرعة." },
+        { "id": "sci-physics.acceleration.i6", "format": "free_response", "language": "ar", "prompt": "هل يمكن أن يتسارع جسم ومقدار سرعته ثابت؟ وضّح بمثال.", "answer": "نعم، إذا تغيّر اتجاه حركته، مثل سيارة تدور في مسار دائري بسرعة ثابتة المقدار، فسرعتها المتجهة تتغير.", "wrongAnswer": "لا، لأن العجلة تحدث فقط عندما يتغير مقدار السرعة.", "explainer": "العجلة تغيّر في السرعة المتجهة، وتغيّر الاتجاه وحده يكفي لحدوثها." }
+      ]
+    },
+    {
+      "id": "sci-physics.speed-time-graphs",
+      "code": "P.06",
+      "title": { "en": "Speed-time graphs", "ar": "منحنى (السرعة - الزمن)" },
+      "skillType": "recognition",
+      "prerequisites": ["sci-physics.distance-time-graphs", "sci-physics.acceleration"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U1.L5" }, { "framework": "CAM", "code": "8Pf.06" } ],
+      "items": [
+        { "id": "sci-physics.speed-time-graphs.i1", "format": "mcq", "language": "en", "prompt": "On a speed-time graph, what does a horizontal line above zero show?", "options": ["Constant speed", "The object is stationary", "Constant acceleration", "Slowing down"], "answer": "Constant speed", "wrongAnswer": "The object is stationary", "explainer": "On a speed-time graph a flat line means the speed is not changing; stationary would be a line on zero." },
+        { "id": "sci-physics.speed-time-graphs.i2", "format": "numeric", "language": "en", "prompt": "A speed-time graph shows a steady 10 m/s for 6 s. What distance is travelled, in m?", "answer": "60", "wrongAnswer": "16", "explainer": "Distance is the area under the graph: 10 × 6 = 60 m." },
+        { "id": "sci-physics.speed-time-graphs.i3", "format": "true_false", "language": "en", "prompt": "True or false: the gradient of a speed-time graph gives the acceleration.", "answer": "true", "wrongAnswer": "false", "explainer": "Gradient = change in speed ÷ time, which is acceleration." },
+        { "id": "sci-physics.speed-time-graphs.i4", "format": "mcq", "language": "ar", "prompt": "ماذا تمثّل المساحة تحت منحنى (السرعة - الزمن)؟", "options": ["المسافة المقطوعة", "العجلة", "متوسط السرعة", "القوة"], "answer": "المسافة المقطوعة", "wrongAnswer": "العجلة", "explainer": "المساحة تحت المنحنى = السرعة × الزمن = المسافة، أما الميل فيمثّل العجلة." },
+        { "id": "sci-physics.speed-time-graphs.i5", "format": "numeric", "language": "ar", "prompt": "تزداد سرعة جسم بانتظام من 0 إلى 8 م/ث في 4 ثوانٍ. ما المسافة المقطوعة بالمتر؟", "answer": "16", "wrongAnswer": "32", "explainer": "المساحة تحت المنحنى مثلث: ½ × 4 × 8 = 16 م." },
+        { "id": "sci-physics.speed-time-graphs.i6", "format": "free_response", "language": "ar", "prompt": "كيف تميّز بين منحنى (السرعة - الزمن) لجسم يتسارع وآخر يتباطأ؟", "answer": "منحنى الجسم المتسارع يصعد إلى أعلى (ميله موجب)، ومنحنى الجسم المتباطئ ينزل إلى أسفل (ميله سالب).", "wrongAnswer": "الجسم المتباطئ يمثّله خط أفقي.", "explainer": "الخط الأفقي يعني سرعة ثابتة، أما التباطؤ فيظهر خطًا ينحدر نحو الصفر." }
+      ]
+    },
+    {
+      "id": "sci-physics.balanced-unbalanced",
+      "code": "P.07",
+      "title": { "en": "Balanced and unbalanced forces", "ar": "القوى المتزنة وغير المتزنة" },
+      "skillType": "recognition",
+      "prerequisites": ["sci-physics.forces-push-pull"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U2.L2" }, { "framework": "CAM", "code": "8Pf.07" } ],
+      "items": [
+        { "id": "sci-physics.balanced-unbalanced.i1", "format": "mcq", "language": "en", "prompt": "Two teams pull a rope with 300 N each in opposite directions. What is the resultant force?", "options": ["0 N", "600 N", "300 N", "150 N"], "answer": "0 N", "wrongAnswer": "600 N", "explainer": "Equal forces in opposite directions cancel, so the resultant is zero." },
+        { "id": "sci-physics.balanced-unbalanced.i2", "format": "numeric", "language": "en", "prompt": "A box is pushed right with 50 N and left with 20 N. What is the size of the resultant force, in N?", "answer": "30", "wrongAnswer": "70", "explainer": "For opposite forces, subtract: 50 − 20 = 30 N to the right." },
+        { "id": "sci-physics.balanced-unbalanced.i3", "format": "true_false", "language": "en", "prompt": "True or false: when the forces on a moving object become balanced, it stops immediately.", "answer": "false", "wrongAnswer": "true", "explainer": "Balanced forces keep a moving object at constant velocity; they don't stop it." },
+        { "id": "sci-physics.balanced-unbalanced.i4", "format": "mcq", "language": "ar", "prompt": "كتاب ساكن على منضدة. ماذا تقول عن القوى المؤثرة عليه؟", "options": ["متزنة", "غير متزنة", "لا توجد قوى", "قوة واحدة فقط"], "answer": "متزنة", "wrongAnswer": "لا توجد قوى", "explainer": "يؤثر على الكتاب وزنه لأسفل وردّ فعل المنضدة لأعلى، وهما متساويتان فتتزنان." },
+        { "id": "sci-physics.balanced-unbalanced.i5", "format": "fill_blank", "language": "ar", "prompt": "إذا كانت القوى المؤثرة على جسم غير متزنة فإن سرعته أو اتجاه حركته ____.", "answer": "يتغير", "wrongAnswer": "يبقى ثابتًا", "explainer": "القوة المحصلة غير الصفرية تُغيّر الحالة الحركية للجسم." },
+        { "id": "sci-physics.balanced-unbalanced.i6", "format": "free_response", "language": "ar", "prompt": "تدفع سارة صندوقًا متحركًا بقوة 80 نيوتن يمينًا، والاحتكاك 80 نيوتن يسارًا. صف حركته.", "answer": "القوى متزنة والمحصلة صفر، فيستمر الصندوق في الحركة بسرعة ثابتة.", "wrongAnswer": "يتوقف الصندوق فورًا لأن المحصلة صفر.", "explainer": "المحصلة الصفرية لا توقف الجسم المتحرك، بل تجعله يتحرك بسرعة ثابتة." }
+      ]
+    },
+    {
+      "id": "sci-physics.newton-first-law",
+      "code": "P.08",
+      "title": { "en": "Newton's first law (inertia)", "ar": "قانون نيوتن الأول (القصور الذاتي)" },
+      "skillType": "production",
+      "prerequisites": ["sci-physics.balanced-unbalanced", "sci-physics.speed-velocity"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U2.L3" }, { "framework": "CAM", "code": "9Pf.01" } ],
+      "items": [
+        { "id": "sci-physics.newton-first-law.i1", "format": "mcq", "language": "en", "prompt": "Why do passengers lurch forward when a bus brakes suddenly?", "options": ["Their bodies keep moving because of inertia", "The bus pushes them forward", "Gravity suddenly increases", "Friction pulls them forward"], "answer": "Their bodies keep moving because of inertia", "wrongAnswer": "The bus pushes them forward", "explainer": "The bus slows down, but the passengers' bodies tend to keep moving at the same velocity." },
+        { "id": "sci-physics.newton-first-law.i2", "format": "true_false", "language": "en", "prompt": "True or false: an object needs a resultant force to keep moving at constant velocity.", "answer": "false", "wrongAnswer": "true", "explainer": "With no resultant force, a moving object keeps moving at constant velocity." },
+        { "id": "sci-physics.newton-first-law.i3", "format": "fill_blank", "language": "en", "prompt": "The tendency of an object to resist changes in its motion is called ____.", "answer": "inertia", "wrongAnswer": "friction", "explainer": "Inertia is the property of resisting changes in motion; friction is a force." },
+        { "id": "sci-physics.newton-first-law.i4", "format": "mcq", "language": "ar", "prompt": "يبقى الجسم ساكنًا أو متحركًا بسرعة ثابتة في خط مستقيم ما لم:", "options": ["تؤثر عليه قوة محصلة", "تزد كتلته", "يقل حجمه", "يتغير لونه"], "answer": "تؤثر عليه قوة محصلة", "wrongAnswer": "تزد كتلته", "explainer": "هذا نص قانون نيوتن الأول: تغيير الحالة الحركية يحتاج إلى قوة محصلة." },
+        { "id": "sci-physics.newton-first-law.i5", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: يُعرف قانون نيوتن الأول بقانون القصور الذاتي.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "القصور الذاتي هو ميل الجسم إلى الاحتفاظ بحالته من سكون أو حركة." },
+        { "id": "sci-physics.newton-first-law.i6", "format": "free_response", "language": "ar", "prompt": "لماذا يجب ربط حزام الأمان في السيارة؟ استخدم قانون نيوتن الأول.", "answer": "عند التوقف المفاجئ يستمر جسم الراكب في الحركة إلى الأمام بسبب القصور الذاتي، والحزام يؤثر عليه بقوة توقفه.", "wrongAnswer": "لأن السيارة تدفع الراكب إلى الأمام عند التوقف.", "explainer": "لا توجد قوة تدفع الراكب للأمام؛ جسمه يحتفظ بحركته، والحزام هو القوة التي توقفه." }
+      ]
+    },
+    {
+      "id": "sci-physics.newton-second-law",
+      "code": "P.09",
+      "title": { "en": "Newton's second law (F = ma)", "ar": "قانون نيوتن الثاني (ق = ك × جـ)" },
+      "skillType": "production",
+      "prerequisites": ["sci-physics.acceleration", "sci-physics.balanced-unbalanced"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U2.L4" }, { "framework": "CAM", "code": "9Pf.02" } ],
+      "items": [
+        { "id": "sci-physics.newton-second-law.i1", "format": "numeric", "language": "en", "prompt": "What force, in N, gives a 5 kg mass an acceleration of 3 m/s²?", "answer": "15", "wrongAnswer": "8", "explainer": "F = m × a = 5 × 3 = 15 N; multiply, don't add." },
+        { "id": "sci-physics.newton-second-law.i2", "format": "numeric", "language": "en", "prompt": "A 20 N resultant force acts on a 4 kg trolley. What is its acceleration in m/s²?", "answer": "5", "wrongAnswer": "80", "explainer": "a = F ÷ m = 20 ÷ 4 = 5 m/s²." },
+        { "id": "sci-physics.newton-second-law.i3", "format": "mcq", "language": "en", "prompt": "If the same resultant force acts on a heavier object, its acceleration is:", "options": ["smaller", "larger", "the same", "zero"], "answer": "smaller", "wrongAnswer": "larger", "explainer": "a = F ÷ m, so a bigger mass gives a smaller acceleration." },
+        { "id": "sci-physics.newton-second-law.i4", "format": "numeric", "language": "ar", "prompt": "قوة محصلة مقدارها 600 نيوتن تُكسب سيارة عجلة 0.5 م/ث². ما كتلتها بالكيلوجرام؟", "answer": "1200", "wrongAnswer": "300", "explainer": "ك = ق ÷ جـ = 600 ÷ 0.5 = 1200 كجم." },
+        { "id": "sci-physics.newton-second-law.i5", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: إذا تضاعفت القوة المحصلة على جسم ثابت الكتلة تتضاعف عجلته.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "العجلة تتناسب طرديًّا مع القوة المحصلة عند ثبات الكتلة." },
+        { "id": "sci-physics.newton-second-law.i6", "format": "free_response", "language": "ar", "prompt": "لماذا تحتاج الشاحنة المحمّلة إلى مسافة أطول للتوقف من الشاحنة الفارغة؟", "answer": "لأن كتلتها أكبر، فبقوة الفرامل نفسها تكون عجلة تباطئها أصغر (جـ = ق ÷ ك)، فتقطع مسافة أطول قبل أن تتوقف.", "wrongAnswer": "لأن الشاحنة المحمّلة تتحرك دائمًا بسرعة أكبر.", "explainer": "عند ثبات القوة تقل العجلة كلما زادت الكتلة." }
+      ]
+    },
+    {
+      "id": "sci-physics.weight-mass",
+      "code": "P.10",
+      "title": { "en": "Weight and mass", "ar": "الوزن والكتلة" },
+      "skillType": "production",
+      "prerequisites": ["sci-physics.newton-second-law"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U2.L5" }, { "framework": "CAM", "code": "8Pf.08" } ],
+      "items": [
+        { "id": "sci-physics.weight-mass.i1", "format": "numeric", "language": "en", "prompt": "What is the weight of a 6 kg bag on Earth, in N? (g = 10 N/kg)", "answer": "60", "wrongAnswer": "6", "explainer": "Weight = mass × g = 6 × 10 = 60 N; mass and weight are different quantities." },
+        { "id": "sci-physics.weight-mass.i2", "format": "mcq", "language": "en", "prompt": "An astronaut travels from Earth to the Moon. What happens to her mass?", "options": ["It stays the same", "It decreases", "It increases", "It becomes zero"], "answer": "It stays the same", "wrongAnswer": "It decreases", "explainer": "Mass is the amount of matter and doesn't change; only her weight is smaller on the Moon." },
+        { "id": "sci-physics.weight-mass.i3", "format": "true_false", "language": "en", "prompt": "True or false: weight is measured in kilograms.", "answer": "false", "wrongAnswer": "true", "explainer": "Weight is a force, so it is measured in newtons; mass is measured in kilograms." },
+        { "id": "sci-physics.weight-mass.i4", "format": "numeric", "language": "ar", "prompt": "جسم وزنه على الأرض 450 نيوتن. ما كتلته بالكيلوجرام؟ (عجلة الجاذبية = 10 م/ث²)", "answer": "45", "wrongAnswer": "4500", "explainer": "الكتلة = الوزن ÷ عجلة الجاذبية = 450 ÷ 10 = 45 كجم." },
+        { "id": "sci-physics.weight-mass.i5", "format": "fill_blank", "language": "ar", "prompt": "الوزن هو قوة ____ الأرض للجسم.", "answer": "جذب", "wrongAnswer": "دفع", "explainer": "الوزن هو قوة جذب الأرض للجسم، ويتجه نحو مركز الأرض." },
+        { "id": "sci-physics.weight-mass.i6", "format": "free_response", "language": "ar", "prompt": "كتلة رائد فضاء 70 كجم. احسب وزنه على القمر حيث عجلة الجاذبية 1.6 م/ث²، ووضّح.", "answer": "الوزن = الكتلة × عجلة الجاذبية = 70 × 1.6 = 112 نيوتن.", "wrongAnswer": "70 نيوتن، لأن الوزن لا يتغير من مكان إلى آخر.", "explainer": "الكتلة ثابتة، أما الوزن فيتغير بتغير عجلة الجاذبية." }
+      ]
+    },
+    {
+      "id": "sci-physics.friction",
+      "code": "P.11",
+      "title": { "en": "Friction", "ar": "الاحتكاك" },
+      "skillType": "production",
+      "prerequisites": ["sci-physics.balanced-unbalanced"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U2.L6" }, { "framework": "CAM", "code": "9Pf.03" } ],
+      "items": [
+        { "id": "sci-physics.friction.i1", "format": "mcq", "language": "en", "prompt": "Which surface gives the most friction for a sliding box?", "options": ["Rough carpet", "Ice", "Polished floor", "Wet glass"], "answer": "Rough carpet", "wrongAnswer": "Polished floor", "explainer": "Rougher surfaces grip more, so they produce more friction." },
+        { "id": "sci-physics.friction.i2", "format": "true_false", "language": "en", "prompt": "True or false: friction on a sliding object acts opposite to its direction of motion.", "answer": "true", "wrongAnswer": "false", "explainer": "Friction opposes sliding, so it points against the motion." },
+        { "id": "sci-physics.friction.i3", "format": "fill_blank", "language": "en", "prompt": "Oil between moving machine parts ____ friction.", "answer": "reduces", "wrongAnswer": "increases", "explainer": "Lubricants keep surfaces apart, so they reduce friction and wear." },
+        { "id": "sci-physics.friction.i4", "format": "mcq", "language": "ar", "prompt": "أيّ مما يأتي مثال على فائدة الاحتكاك؟", "options": ["المشي دون انزلاق", "تآكل إطارات السيارة", "سخونة أجزاء الآلات", "استهلاك وقود إضافي"], "answer": "المشي دون انزلاق", "wrongAnswer": "تآكل إطارات السيارة", "explainer": "الاحتكاك بين الحذاء والأرض يمنع الانزلاق، أما التآكل والسخونة فمن أضراره." },
+        { "id": "sci-physics.friction.i5", "format": "true_false", "language": "ar", "prompt": "صواب أم خطأ: مقاومة الهواء نوع من الاحتكاك.", "answer": "صواب", "wrongAnswer": "خطأ", "explainer": "مقاومة الهواء قوة احتكاك تنشأ بين الجسم المتحرك والهواء وتعاكس حركته." },
+        { "id": "sci-physics.friction.i6", "format": "free_response", "language": "ar", "prompt": "اذكر طريقتين لتقليل الاحتكاك في الآلات.", "answer": "استخدام الزيوت والشحوم، واستخدام كرات البلي (المحامل)، وصقل الأسطح.", "wrongAnswer": "زيادة خشونة الأسطح وزيادة الوزن.", "explainer": "الخشونة والوزن يزيدان الاحتكاك؛ أما التزييت والمحامل والصقل فتقلله." }
+      ]
+    },
+    {
+      "id": "sci-physics.newton-third-law",
+      "code": "P.12",
+      "title": { "en": "Newton's third law (action and reaction)", "ar": "قانون نيوتن الثالث (الفعل ورد الفعل)" },
+      "skillType": "production",
+      "prerequisites": ["sci-physics.forces-push-pull", "sci-physics.newton-first-law"],
+      "curriculumCodes": [ { "framework": "EG-NC", "code": "SCI.G8.U2.L7" }, { "framework": "CAM", "code": "9Pf.04" } ],
+      "items": [
+        { "id": "sci-physics.newton-third-law.i1", "format": "mcq", "language": "en", "prompt": "A swimmer pushes the water backwards. What pushes the swimmer forwards?", "options": ["The water pushes on the swimmer", "Gravity", "Air resistance", "The swimmer's weight"], "answer": "The water pushes on the swimmer", "wrongAnswer": "Gravity", "explainer": "Every action has an equal and opposite reaction: the water pushes the swimmer forward." },
+        { "id": "sci-physics.newton-third-law.i2", "format": "true_false", "language": "en", "prompt": "True or false: action and reaction forces act on the same object.", "answer": "false", "wrongAnswer": "true", "explainer": "Action and reaction act on two different objects, so they never cancel each other out." },
+        { "id": "sci-physics.newton-third-law.i3", "format": "numeric", "language": "en", "prompt": "A book presses down on a table with 8 N. How big is the force of the table on the book, in N?", "answer": "8", "wrongAnswer": "0", "explainer": "The reaction force is equal in size and opposite in direction: 8 N upwards." },
+        { "id": "sci-physics.newton-third-law.i4", "format": "mcq", "language": "ar", "prompt": "عند إطلاق صاروخ تندفع الغازات إلى أسفل، فيندفع الصاروخ:", "options": ["إلى أعلى", "إلى أسفل", "لا يتحرك", "إلى اليمين"], "answer": "إلى أعلى", "wrongAnswer": "لا يتحرك", "explainer": "الصاروخ يدفع الغازات لأسفل، فتدفعه الغازات بقوة مساوية لأعلى." },
+        { "id": "sci-physics.newton-third-law.i5", "format": "fill_blank", "language": "ar", "prompt": "لكل فعل ردّ فعل مساوٍ له في المقدار و____ له في الاتجاه.", "answer": "مضاد", "wrongAnswer": "مماثل", "explainer": "هذا نص قانون نيوتن الثالث: القوتان متساويتان مقدارًا ومتضادتان اتجاهًا." },
+        { "id": "sci-physics.newton-third-law.i6", "format": "free_response", "language": "ar", "prompt": "لماذا يرتدّ المدفع إلى الخلف عند إطلاق القذيفة؟", "answer": "لأن المدفع يؤثر على القذيفة بقوة إلى الأمام، فتؤثر القذيفة على المدفع بقوة مساوية في المقدار ومضادة في الاتجاه إلى الخلف.", "wrongAnswer": "لأن القذيفة أثقل من المدفع.", "explainer": "الارتداد هو قوة رد الفعل التي تؤثر بها القذيفة على المدفع." }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+# Knowledge tracing Phase 1 simulation (docs/specs/knowledge-tracing-phase1-plan.md §5-6). SIMULATION ONLY: fake learners, a
+# throwaway database.
+#   fake  every KT pull request: the harness wiring with canned replies (no network, no secrets), 1+1 learners per subject.
+#   real  the gate run, on a push to its own branch only (claude/tutor-kt-sim-run), with the settings in backend/sim/kt/run.json.
+#         The tutor and the open-answer grader are lms-test's live model, reached through lms-test's maintenance route with the
+#         pipeline's token (never printed). The learner's voice is the Anthropic API when one of the listed secrets holds a valid
+#         key (never printed; the report says which voice ran). test.enara.app is frozen and never called. The report is committed
+#         to branch claude/tutor-kt-7-gate under docs/benchmarks/knowledge-tracing/<date>/<label>/.
+name: kt-sim
+
+on:
+  pull_request:
+    paths:
+      - 'backend/src/scripts/ktSim.ts'
+      - 'backend/src/scripts/ktSim/**'
+      - 'backend/sim/kt/**'
+      - 'backend/src/services/kt/**'
+      - '.github/workflows/kt-sim.yml'
+  push:
+    branches: ['claude/tutor-kt-sim-run']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kt-sim-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fake:
+    if: github.event_name == 'pull_request'
+    name: kt-sim fake (wiring, canned replies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Simulation, fake mode
+        working-directory: backend
+        env:
+          MONGODB_URI: mongodb://localhost:27017/kt_sim_fake
+          KT_SIM_OUT: ${{ github.workspace }}/kt-sim
+        run: npx tsx src/scripts/ktSim.ts --fake --learners 1 --continuous 1 --sessions 2 --turns 3 --concurrency 4
+      - name: The fake run produced a report with every condition
+        run: |
+          test -s kt-sim/report.md
+          node -e "const r=require('./kt-sim/results.json'); const c=new Set(r.runs.map(x=>x.condition)); if(c.size!==3||r.errors.length) { console.error(JSON.stringify(r.errors).slice(0,2000)); process.exit(1); }"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kt-sim-fake-${{ github.run_id }}
+          path: ${{ github.workspace }}/kt-sim
+          retention-days: 14
+
+  real:
+    if: github.event_name == 'push' && github.repository == 'EnaraAI/enara-staging-alpha'
+    name: kt-sim gate run (${{ matrix.subject }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        subject: [en-efl, ar-l1, math, sci-physics]
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Settings
+        id: cfg
+        working-directory: backend
+        run: |
+          node -e "const c=require('./sim/kt/run.json'); for (const k of ['learners','continuous','sessions','turns','concurrency','seed']) { if(!Number.isInteger(c[k])) throw new Error(k); } if(!/^[a-z0-9-]{1,30}$/.test(c.label)) throw new Error('label'); console.log('args=--learners '+c.learners+' --continuous '+c.continuous+' --sessions '+c.sessions+' --turns '+c.turns+' --concurrency '+c.concurrency+' --seed '+c.seed)" >> "$GITHUB_OUTPUT"
+      - name: Gate run, one subject
+        working-directory: backend
+        env:
+          MONGODB_URI: mongodb://localhost:27017/kt_sim
+          KT_SIM_OUT: ${{ github.workspace }}/kt-sim
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          KT_SIM_ANTHROPIC_KEY_1: ${{ secrets.ANTHROPIC_API_KEY }}
+          KT_SIM_ANTHROPIC_KEY_2: ${{ secrets.ANTHROPIC_KEY }}
+          KT_SIM_ANTHROPIC_KEY_3: ${{ secrets.CLAUDE_API_KEY }}
+          KT_SIM_ANTHROPIC_KEY_4: ${{ secrets.ANTHROPIC_API_KEY_SIM }}
+          KT_SIM_ANTHROPIC_KEY_5: ${{ secrets.KT_SIM_ANTHROPIC_KEY }}
+        run: npx tsx src/scripts/ktSim.ts ${{ steps.cfg.outputs.args }} --subjects ${{ matrix.subject }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kt-sim-${{ matrix.subject }}
+          path: ${{ github.workspace }}/kt-sim
+          retention-days: 30
+
+  report:
+    if: always() && github.event_name == 'push' && github.repository == 'EnaraAI/enara-staging-alpha'
+    needs: [real]
+    name: kt-sim report (all subjects)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kt-sim-*
+          path: ${{ runner.temp }}/parts
+      - name: Merge the subjects into one report
+        working-directory: backend
+        env:
+          KT_SIM_OUT: ${{ github.workspace }}/kt-sim
+        run: |
+          set -euo pipefail
+          args=$(node -e "const c=require('./sim/kt/run.json'); console.log('--learners '+c.learners+' --continuous '+c.continuous+' --sessions '+c.sessions+' --turns '+c.turns+' --seed '+c.seed)")
+          dirs=$(ls -d "$RUNNER_TEMP"/parts/kt-sim-*/ 2>/dev/null | while read d; do [ -f "$d/runs.json" ] && echo "${d%/}"; done | paste -sd, -)
+          [ -n "$dirs" ] || { echo "::error::no subject finished"; exit 1; }
+          npx tsx src/scripts/ktSim.ts $args --merge "$dirs"
+          cp sim/kt/run.json "$KT_SIM_OUT/run.json"
+      - name: Commit the report to claude/tutor-kt-7-gate
+        run: |
+          set -euo pipefail
+          label=$(node -e "console.log(require('./backend/sim/kt/run.json').label)")
+          day=$(TZ=Africa/Cairo date +%F)
+          dir="docs/benchmarks/knowledge-tracing/$day/$label"
+          git fetch -q origin lms-test-live
+          git fetch -q origin claude/tutor-kt-7-gate || true
+          if git rev-parse -q --verify origin/claude/tutor-kt-7-gate >/dev/null; then git checkout -q -B claude/tutor-kt-7-gate origin/claude/tutor-kt-7-gate; else git checkout -q -B claude/tutor-kt-7-gate origin/lms-test-live; fi
+          mkdir -p "$dir"
+          cp kt-sim/report.md kt-sim/results.json kt-sim/run.json "$dir"/
+          git add "$dir"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Knowledge tracing gate run ($label, $day): report, results, settings"
+          git push -q origin claude/tutor-kt-7-gate
