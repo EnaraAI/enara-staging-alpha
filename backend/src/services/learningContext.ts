@@ -66,6 +66,8 @@ export interface ObjectiveContext {
   workOn?: { errorIds: string[]; objectiveIds: string[]; guardTexts: string[] };
   /** Knowledge tracing (KT_ENGINE on for the school): what the session plan decided for this turn. Not stored. */
   kt?: { current: string | null; review: string[]; reviewNow: boolean; mastered: boolean; needsConfirmation: boolean; stuck: boolean; stepBackTo: string | null };
+  /** Learning method 5 (loadCaps): this turn's reply is checked against the load caps (child or EAL learner, target below 0.8). Not stored. */
+  loadCaps?: boolean;
 }
 
 export type Channel = 'chat' | 'stream' | 'voice' | 'intervention';
@@ -320,6 +322,13 @@ export async function buildObjectiveContext(params: {
       }
     }
 
+    // Learning method 5 (loadCaps): with KT on, a child or EAL learner on a target below P 0.8 gets light replies (the caps ease above it).
+    let loadCaps = false;
+    if (engineV2('loadCaps') && kt && (kt.skills.find((x) => x.skillId === objective.id)?.p ?? 0) < LOAD_EASE_AT) {
+      const school = params.institutionId ? (await Institution.findOne({ id: params.institutionId }).select('learningSettings').lean() as { learningSettings?: { ealLearners?: boolean } } | null) : null;
+      const eal = school?.learningSettings?.ealLearners === true || (objective.curriculumId ? belowA2((await Curriculum.findOne({ id: objective.curriculumId }).select('level').lean())?.level) : false);
+      loadCaps = eal || (input.ageBand ?? (await loadTrustedAgeBand({ institutionId: params.institutionId, studentId: params.studentId, learningSettings: school?.learningSettings })).band) === 'child';
+    }
     const status = mine?.masteryStatus ?? 'not_assessed';
     const lines = [
       'Learning focus for this conversation (from the school\'s learning records; use it, don\'t recite it):',
@@ -331,6 +340,7 @@ export async function buildObjectiveContext(params: {
       ...misconceptions.map((m) => `- Possible misconception (${m.status === 'confirmed' ? 'confirmed by a teacher' : 'not confirmed'}): ${m.description}`),
       ...(engineV2('sessionMemory') ? learnerBrief([workOn?.lines ?? [], memory.lines]) : [...(workOn?.lines ?? []), ...memory.lines]),
       // Another opener already runs this session (planner2's lesson shape, or a review opener): the KT recall opener stays silent.
+      ...(loadCaps ? [KT_LOAD_LINE] : []),
       ...(kt ? ktLines(kt, objective.id, (params.history ?? []).filter((t) => t.role === 'assistant').length, { otherOpener: Boolean(lesson) || Boolean(input.reviewOpening), gradeLevel: input.gradeLevel }) : []),
       ...(quickCheckActive(lesson) ? [QUICK_CHECK_PLAN_LINE] : planLines(plan, target && target.id !== objective.id ? `${target.code} "${target.title}"` : undefined, status, params.compact)),
       ...(lesson ? shapeLines(lesson, progress ? stageNow(lesson, progress) : undefined) : []),
@@ -361,7 +371,7 @@ export async function buildObjectiveContext(params: {
       return { current: kt.current, review: kt.review.map((r) => r.skillId), reviewNow: kt.review.length > 0 && (params.history ?? []).filter((t) => t.role === 'assistant').length < kt.reviewTurns,
         mastered: kt.mastered.includes(objective.id), needsConfirmation: kt.needsConfirmation.includes(objective.id), stuck: Boolean(stuck), stepBackTo: stuck?.stepBackTo ?? null };
     })() : undefined;
-    return { decision: { ...plan, id }, masteryStatus: status, prompt: lines.join('\n'), teaching, ...(ktSummary ? { kt: ktSummary } : {}), ...(workOn ? { workOn: { errorIds: workOn.items.map((i) => i.id), objectiveIds: workOn.items.map((i) => i.objectiveId), guardTexts: workOn.guardTexts } } : {}), ...(lessonStage ? { lessonStage } : {}), ...(objective.code ? { objectiveCode: String(objective.code) } : {}) };
+    return { decision: { ...plan, id }, masteryStatus: status, prompt: lines.join('\n'), teaching, ...(ktSummary ? { kt: ktSummary } : {}), ...(workOn ? { workOn: { errorIds: workOn.items.map((i) => i.id), objectiveIds: workOn.items.map((i) => i.objectiveId), guardTexts: workOn.guardTexts } } : {}), ...(lessonStage ? { lessonStage } : {}), ...(objective.code ? { objectiveCode: String(objective.code) } : {}), ...(loadCaps ? { loadCaps: true } : {}) };
   } catch (error) {
     logger.warn('learning_context_failed', { error: serializeError(error) });
     return null;
@@ -378,6 +388,11 @@ export const KT_FADE_LINES: Record<'full' | 'late' | 'early' | 'independent', st
   early: '- Partly solved problem: give a problem of this kind with only the first step done, and ask them to finish it.',
   independent: '- Independent problem: give a problem of this kind with no steps shown. Give a hint only if they ask or get stuck. If they get it wrong, show the step they missed.',
 };
+/** Learning method 5: the caps ease at this P(L) (expertise reversal: Kalyuga et al. 2003). */
+export const LOAD_EASE_AT = 0.8;
+/** A course level below A2 (Pre-A1, A1): the learner counts as EAL when the level is known. */
+export const belowA2 = (level?: string | null): boolean => /^\s*(pre-?\s*a1|a1)\b/i.test(String(level ?? ''));
+export const KT_LOAD_LINE = '- Keep each reply light for this learner: at most one new word or term, at most two steps (split a longer example over several turns), and one question or task.';
 /** Learning method 4: interleaving lines (ENARA's own wording). Grade 4 and up, as the registry's interleaving method. */
 export const KT_MIX_MIN_GRADE = 4;
 export const KT_SIMILAR_REVIEW = ' Some of these are alike: before each answer, ask which kind of problem it is and how they can tell.';

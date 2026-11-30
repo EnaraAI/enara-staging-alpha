@@ -62,6 +62,10 @@ export const setLearningSettings = asyncHandler(async (req: AuthRequest, res: Re
     if (typeof body.adultLearners !== 'boolean') throw new AppError('adultLearners must be true or false', 400, 'VALIDATION_ERROR');
     (set as Record<string, unknown>)['learningSettings.adultLearners'] = body.adultLearners;
   }
+  if (body.ealLearners !== undefined) {
+    if (typeof body.ealLearners !== 'boolean') throw new AppError('ealLearners must be true or false', 400, 'VALIDATION_ERROR');
+    (set as Record<string, unknown>)['learningSettings.ealLearners'] = body.ealLearners;
+  }
   if (body.shadowMode !== undefined) {
     // A rollout decision, so Enara admins only.
     if (!isGlobalAdmin(req)) throw new AppError('Only Enara administrators can change shadow mode', 403, 'FORBIDDEN');

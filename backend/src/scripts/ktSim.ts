@@ -77,11 +77,12 @@ export const BASE_OVERLOAD = 0.5;
 export const EAL_GAP = 0.1;
 /** The tutor's move on the target, decided by code (today: an explanation; later PRs add the methods' moves behind their switches). */
 const STAGE_MOVE = { full: 'example_full', late: 'example_late', early: 'example_early', independent: 'independent' } as const;
-export function moveFor(input: { loadSensitive: boolean; draw: number; recall?: boolean; stage?: keyof typeof STAGE_MOVE }): Move {
+export function moveFor(input: { loadSensitive: boolean; draw: number; recall?: boolean; stage?: keyof typeof STAGE_MOVE; capped?: boolean }): Move {
   // Method 1 (retrievalFirst): the plan says recall and this is the session's first turn on the skill.
   // Method 3 (fadeByMastery): otherwise the plan's worked-example stage for a procedural skill.
   const kind = input.recall ? 'recall' : input.stage ? STAGE_MOVE[input.stage] : 'explain';
-  return { kind, overload: input.loadSensitive && input.draw < BASE_OVERLOAD };
+  // Method 5 (loadCaps): a capped reply is never over the caps. The draw is taken either way, so the random stream does not shift.
+  return { kind, overload: !input.capped && input.loadSensitive && input.draw < BASE_OVERLOAD };
 }
 /** A recall question is graded by code (never the canned grader, which marks every open answer right): the next closed item. */
 export function itemIndexFor<T extends { format: string }>(items: T[], cursor: number, closedOnly: boolean): number {
@@ -100,7 +101,11 @@ const SITE = 'https://lms-test.enara.app';
 const ROOT = path.resolve(__dirname, '../../');
 const FLAGS = JSON.parse(readFileSync(path.resolve(ROOT, '../deploy/lms-test.flags.json'), 'utf8')) as { features: { flags: Record<string, string> }[] };
 const flag = (k: string) => FLAGS.features.find((f) => f.flags[k])?.flags[k] ?? '';
-const BASE_V2 = flag('ENARA_ENGINE_V2').split(',').map((x) => x.trim()).filter((x) => x && !/^ds[A-Z]/.test(x));
+/** --v2 loadCaps: engine switches added on top of lms-test's (learning method 5). */
+const EXTRA_V2 = (arg('v2') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const BASE_V2 = [...flag('ENARA_ENGINE_V2').split(',').map((x) => x.trim()).filter((x) => x && !/^ds[A-Z]/.test(x)), ...EXTRA_V2];
+/** Learning method 5 in the simulation: with loadCaps on, no tutor turn goes over the load caps. */
+const LOAD_CAPS_ON = EXTRA_V2.includes('loadCaps');
 const VOICE_MODEL = process.env.KT_SIM_VOICE_MODEL || 'claude-opus-5-5';
 // Opus 5.5 list prices per million tokens (input, output), for the cost line only.
 const VOICE_PRICE = { in: 4, out: 20 };
@@ -340,7 +345,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       }
       // The explanation teaches the target (tagged by code, never judged by the tutor): T_explain for the hidden learner and the oracle.
       // Teaching moves (ls-1): the move is decided by code from the plan; with no method switch on it is today's explanation.
-      const move = moveFor({ loadSensitive, draw: rMove(), recall: recallFirst, stage });
+      const move = moveFor({ loadSensitive, draw: rMove(), recall: recallFirst, stage, capped: LOAD_CAPS_ON && c === 'B' });
       seenThisSession.add(target);
       if (reply) {
         const key = `${move.kind}${move.overload ? '+overload' : ''}`; moveCounts[key] = (moveCounts[key] ?? 0) + 1;

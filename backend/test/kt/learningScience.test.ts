@@ -4,7 +4,9 @@ import { RECALL_MIN, fadeStageFor, planSession, siblings, type PlanSkill } from 
 import { teachingTypeOf } from '../../src/services/teachingType';
 import { resolveParams } from '../../src/services/kt/params';
 import { ktTuning } from '../../src/services/kt/config';
-import { KT_FADE_LINES, KT_MIX_LINE, KT_RECALL_LINE, KT_SIMILAR_REVIEW, ktLines } from '../../src/services/learningContext';
+import { KT_FADE_LINES, KT_LOAD_LINE, KT_MIX_LINE, KT_RECALL_LINE, KT_SIMILAR_REVIEW, belowA2, ktLines } from '../../src/services/learningContext';
+import { loadCheck, trimSteps } from '../../src/services/teachingQuality';
+import { engineV2 } from '../../src/services/engineV2';
 import { itemIndexFor, moveFor } from '../../src/scripts/ktSim';
 import { withoutObjectives } from '../../src/services/errorsToWorkOn';
 
@@ -128,5 +130,32 @@ describe('method 4: mix similar skills', () => {
     expect(ktLines(mk({ interleaveReview: true }, learnedPair), 'b', 0)).toContain(KT_MIX_LINE('d'));
     expect(ktLines(mk({ interleaveReview: true }, learnedPair), 'b', 0, { otherOpener: true })).not.toContain(KT_MIX_LINE('d'));
     expect(ktLines(mk({}, learnedPair), 'b', 0)).not.toContain(KT_MIX_LINE('d'));
+  });
+});
+
+describe('method 5: load caps for young children and EAL learners', () => {
+  it('counts new terms, steps and instructions; within the caps or not', () => {
+    expect(loadCheck('Great work! What is **area**?').within).toBe(true);
+    const heavy = loadCheck('**Area** and **perimeter** differ.\n1. Measure.\n2. Multiply.\n3. Write the unit.\nWhat is the area? And the perimeter?');
+    expect(heavy.newTerms).toBe(2); expect(heavy.steps).toBe(3); expect(heavy.instructions).toBe(2);
+    expect(heavy.flags).toEqual(['too_many_new_terms', 'too_many_steps', 'too_many_instructions']);
+    expect(loadCheck('الخطوة الأولى: اجمع.\nالخطوة الثانية: اطرح.\nالخطوة الثالثة: اقسم.\nما الناتج؟').steps).toBe(3);
+  });
+  it('the last resort keeps two steps and everything that is not a step', () => {
+    const t = 'Here is how.\n1. Measure the sides.\n2. Multiply them.\n3. Write the unit.\n   (cm²)\n\nNow you try: 3 × 4?';
+    expect(trimSteps(t)).toBe('Here is how.\n1. Measure the sides.\n2. Multiply them.\n\nNow you try: 3 × 4?');
+  });
+  it('EAL from the course level when known (below A2); the tutor line; the switch is named-only', () => {
+    expect([belowA2('Pre-A1'), belowA2('A1'), belowA2('A2'), belowA2('Grade 8'), belowA2(undefined)]).toEqual([true, true, false, false, false]);
+    expect(KT_LOAD_LINE).toContain('one new word');
+    process.env.ENARA_ENGINE_V2 = 'all';
+    expect(engineV2('loadCaps')).toBe(false);
+    process.env.ENARA_ENGINE_V2 = 'loadCaps';
+    expect(engineV2('loadCaps')).toBe(true);
+    delete process.env.ENARA_ENGINE_V2;
+  });
+  it('simulation: a capped reply is never over the caps', () => {
+    expect(moveFor({ loadSensitive: true, draw: 0, capped: false }).overload).toBe(true);
+    expect(moveFor({ loadSensitive: true, draw: 0, capped: true }).overload).toBe(false);
   });
 });
