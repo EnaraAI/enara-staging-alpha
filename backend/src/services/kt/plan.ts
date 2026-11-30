@@ -10,6 +10,9 @@
 //      lacks another day's answer (it already has today's) waits: it leaves "next" for the rest of today and comes back as the
 //      confirmation in a later session, so the session moves on instead of re-practising a skill the learner already knows.
 //   4. Stuck: 10 opportunities without reaching 0.95: switch method, and step back to the nearest prerequisite below 0.8.
+//   5. First move (learning method 1, switch retrievalFirst, off by default): on a skill with evidence and P(L) >= 0.3 the
+//      session's first move on it is one unaided recall question ("recall"); otherwise "teach". Below 0.3 a recall question would
+//      ask for something not yet learned (Karpicke & Roediger 2008; Roediger & Butler 2011; Rowland 2014).
 import { weakPrerequisites } from '../objectiveGraph';
 import { KT_THRESHOLDS, MASTERY_RULES, masteryNow, skillStatus, trendOf, type MasteryRule, type SkillState, type SkillStatus } from './engine';
 
@@ -36,11 +39,15 @@ export interface SessionPlan {
   /** At the line with today's unaided right answer, waiting for another day's to be confirmed (not taught again today). */
   waitingForDay: string[];
   stuck: { skillId: string; opportunities: number; weakPrerequisites: string[]; stepBackTo: string | null }[];
+  /** The session's first move on each skill: recall (retrievalFirst on, seen before, P >= RECALL_MIN) or teach. */
+  firstMove: Record<string, 'recall' | 'teach'>;
   skills: { skillId: string; status: SkillStatus; p: number; trend: ReturnType<typeof trendOf> }[];
 }
 
 /** Turns in a session when the caller does not say (the live default; config ktTuning().sessionTurns overrides it). */
 export const DEFAULT_TURN_BUDGET = 10;
+/** Below this P(L) the first move teaches: recall would ask for something not yet learned. */
+export const RECALL_MIN = 0.3;
 
 export interface PlanOptions {
   /** The lasting status (default true). false: the old rule, mastered = P >= line now. */
@@ -56,6 +63,8 @@ export interface PlanOptions {
   checkupDays?: number | null;
   /** Cold-start fast track: never wrong, the first N unaided answers right, today's among them: step aside for today. */
   fastTrack?: number | null;
+  /** Learning method 1: the first move on a skill seen before is recall (default false). */
+  retrievalFirst?: boolean;
 }
 
 export function planSession(input: { skills: PlanSkill[]; now: Date; recentErrorSkillIds?: string[]; goalSkillId?: string | null; turnBudget?: number; options?: PlanOptions }): SessionPlan {
@@ -113,8 +122,9 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
   const goal = input.goalSkillId && byId.has(input.goalSkillId) ? input.goalSkillId : null;
   const goalStuck = stuck.find((x) => x.skillId === goal);
   const current = goalStuck?.stepBackTo ?? (goal && next.some((n) => n.skillId === goal) ? goal : next[0]?.skillId ?? null);
+  const firstMove = Object.fromEntries(ordered.map((s) => [s.id, input.options?.retrievalFirst === true && (s.state?.evidenceCount ?? 0) > 0 && p(s.id) >= RECALL_MIN ? 'recall' : 'teach'])) as SessionPlan['firstMove'];
   return {
-    review, reviewTurns, next, current, mastered, needsConfirmation, waitingForDay, stuck,
+    review, reviewTurns, next, current, mastered, needsConfirmation, waitingForDay, stuck, firstMove,
     skills: ordered.map((s) => ({ skillId: s.id, status: status.get(s.id)!, p: p(s.id), trend: trendOf(s.state) })),
   };
 }
