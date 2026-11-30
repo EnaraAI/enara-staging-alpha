@@ -37,6 +37,12 @@ export interface KtTuning {
   /** Learning method 1 (the learning methods plan in docs/specs): on a skill seen before with P(L) >= 0.3, the first move
    * is one unaided recall question before any explanation. Off by default. */
   retrievalFirst: boolean;
+  /** Learning method 2: when a skill is due, a session of 2 or more turns gives review at least 1 turn (floor(20%) gives 0 below
+   * 5 turns). Off by default. */
+  reviewFloor: boolean;
+  /** Learning method 2: with KT on, KT's review list is the one the tutor sees; spaced error reviews (workOn) on a skill KT
+   * reviews this session are dropped from the prompt (they keep recording). Off by default. */
+  ktReviewSource: boolean;
 }
 
 export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
@@ -55,6 +61,8 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   defaultH: KT_DEFAULTS.H,
   sessionTurns: 10,
   retrievalFirst: false,
+  reviewFloor: false,
+  ktReviewSource: false,
 });
 
 let cached: { raw: string; value: KtTuning } | null = null;
@@ -83,6 +91,8 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
       production: { ...KT_TUNING_DEFAULTS.rules.production, ...(o.rules?.production ?? {}) },
     },
     retrievalFirst: o.retrievalFirst === true,
+    reviewFloor: o.reviewFloor === true,
+    ktReviewSource: o.ktReviewSource === true,
     defaultH: typeof o.defaultH === 'number' && o.defaultH >= 1 && o.defaultH <= 180 ? o.defaultH : KT_TUNING_DEFAULTS.defaultH,
     sessionTurns: Number.isInteger(turns) && turns >= 1 && turns <= 200 ? turns : typeof o.sessionTurns === 'number' && o.sessionTurns >= 1 ? Math.floor(o.sessionTurns) : KT_TUNING_DEFAULTS.sessionTurns,
   };
