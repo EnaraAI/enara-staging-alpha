@@ -1,6 +1,6 @@
 # Five learning-science methods driven by knowledge tracing (plan)
 
-Status: **plan only. Nothing gets built until Mohamed says "go".**
+Status: **approved by Mohamed (30 Nov 2026), with the answers below.** Every switch ships off; turning a method on for LT-SCHOOL-A waits for his go after its simulation report (load caps for Kids also wait for his iPhone check).
 
 ## Ground rules
 
@@ -277,11 +277,15 @@ Each PR is small and lands with its switch off. Done means E2E passes on the PR;
    - Citations live in the spec only.
 7. **Prompt length.** Each method adds one line at most. Template voice only, so no cost in the free runs.
 
-## Open questions for Mohamed
+## Decisions (Mohamed, 30 Nov 2026)
 
-1. **Short sessions:** may review take 1 turn in a 2–4-turn session when a skill is due? Today it gets 0.
-2. **Skill type:** set it from the subject (maths/science → procedural), or add a field that teachers can edit?
-3. **Similar skills:** graph siblings only for now, or also a teacher "confused with" mark?
-4. **EAL:** the learner's English level below A2, or a school setting?
-5. **Bar for switching on:** is "no harm under no-effect, and a gain under research-effect" enough to turn a method on for LT-SCHOOL-A? Or should it wait for real learners?
-6. **Seeds:** tune on seed 4, check once on seed 5. OK?
+1. **Short sessions:** review takes 1 turn in a 2–4-turn session, only when a skill is actually due.
+2. **Skill type:** defaults from the subject; teachers can edit it.
+3. **Similar skills:** graph siblings only for now. A teacher "confused with" mark comes later, in its own PR.
+4. **EAL:** a school setting by default; an English level below A2 turns it on automatically when the level is known.
+5. **Bar for LT-SCHOOL-A:** "no harm under no-effect" is enough to switch a method on for the test school. The research-effect run is a plumbing check only. Real schools need real data first.
+6. **Seeds:** tune on seed 4, check once on seed 5.
+
+**Reporting:**
+- one line per deploy (Cairo time, 12-hour, passed or rolled back);
+- after each method's PR, its simulation table: +30-day correctness, false mastery under sudden and gradual forgetting, turns per mastered skill, turns on known skills.
