@@ -6,9 +6,10 @@
 //   LMS_SA_IMPORT_SCHOOLS    PR 1: Noor / Madrasati Excel import and export
 //   LMS_SA_ANALYSIS_SCHOOLS  PR 2: test analysis and remedial plans
 //   LMS_SA_SPEC_SCHOOLS      PR 3: table of specifications
+//   LMS_SA_LESSONS_SCHOOLS   PR 4: lesson plans on the school's template
 //
 // test.enara.app never has these switches.
-export const SA_FEATURES = ['pack', 'import', 'analysis', 'spec'] as const;
+export const SA_FEATURES = ['pack', 'import', 'analysis', 'spec', 'lessons'] as const;
 export type SaFeature = (typeof SA_FEATURES)[number];
 
 export const SA_FLAG_NAMES: Record<SaFeature, string> = {
@@ -16,6 +17,7 @@ export const SA_FLAG_NAMES: Record<SaFeature, string> = {
   import: 'LMS_SA_IMPORT_SCHOOLS',
   analysis: 'LMS_SA_ANALYSIS_SCHOOLS',
   spec: 'LMS_SA_SPEC_SCHOOLS',
+  lessons: 'LMS_SA_LESSONS_SCHOOLS',
 };
 
 const listOf = (v: unknown) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);

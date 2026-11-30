@@ -27,6 +27,7 @@ export interface SaDistribution { category: SubjectCategory; label: string; comp
 export interface SaLevel { key: string; label: string; min: number; plan: PlanKind }
 export interface SaMasteryLevel { key: string; label: string; min: number; mastered: boolean }
 export interface SaSubject { name: string; category: SubjectCategory }
+export interface SaLessonField { key: string; label: string; hidden: boolean; custom?: boolean }
 export interface SaPackConfig {
   country: 'SA';
   academicYear: string;
@@ -40,6 +41,8 @@ export interface SaPackConfig {
   classificationLevels: SaLevel[];
   /** Optional school logo for printed reports: a small PNG or JPEG data URL. */
   logoDataUrl?: string;
+  /** PR 4: the fields of the school's lesson-plan template (rename, add or hide). Not an official form. */
+  lessonTemplate: SaLessonField[];
   updatedAt?: Date;
   updatedBy?: string;
 }
@@ -50,8 +53,24 @@ export const SA_SOURCES = {
   markDistribution: { verified: false, note: 'توزيع افتراضي من مصدر ثانوي؛ لم نتمكن من الوصول إلى دليل التقويم الرسمي لعام 2025.' },
   primaryMasteryLevels: { verified: false, note: 'مستويات من قواعد تنفيذية سابقة (مصدر ثانوي).' },
   classificationLevels: { verified: false, note: 'لا توجد حدود رسمية لتصنيف الطلاب في تحليل الاختبارات؛ هذه قيم افتراضية من إنارة.' },
+  lessonTemplate: { verified: false, note: 'لا يوجد نموذج رسمي منشور لتحضير الدروس؛ هذه الحقول هي الشائعة في المدارس، وليست نموذجاً رسمياً.' },
   editable: 'قابلة للتعديل من المدرسة',
 } as const;
+
+/** PR 4: the commonly used lesson-plan fields (no official MOE form was found; not an official form). */
+export const DEFAULT_LESSON_FIELDS: SaLessonField[] = [
+  { key: 'objectives', label: 'الأهداف السلوكية', hidden: false },
+  { key: 'warmup', label: 'التمهيد', hidden: false },
+  { key: 'vocabulary', label: 'مفردات الدرس', hidden: false },
+  { key: 'strategies', label: 'الاستراتيجيات (التعلّم النشط)', hidden: false },
+  { key: 'resources', label: 'الوسائل والمصادر', hidden: false },
+  { key: 'thinking', label: 'مهارات التفكير', hidden: false },
+  { key: 'formative', label: 'التقويم المرحلي', hidden: false },
+  { key: 'summative', label: 'التقويم الختامي', hidden: false },
+  { key: 'closure', label: 'غلق الدرس', hidden: false },
+  { key: 'homework', label: 'الواجب', hidden: false },
+  { key: 'realLife', label: 'الربط بالواقع', hidden: false },
+];
 
 export function defaultSaConfig(): SaPackConfig {
   const performance = { key: 'performance', label: 'المهام الأدائية والمشاركة', weight: 40 };
@@ -88,6 +107,7 @@ export function defaultSaConfig(): SaPackConfig {
       { key: 'acceptable', label: 'مقبول', min: 50, plan: 'remedial' },
       { key: 'weak', label: 'ضعيف', min: 0, plan: 'remedial' },
     ],
+    lessonTemplate: DEFAULT_LESSON_FIELDS.map((f) => ({ ...f })),
   };
 }
 
@@ -171,6 +191,16 @@ export function validateSaConfig(input: unknown): SaPackConfig {
     return { key: key(o.key, `مفتاح مستوى الإتقان ${i + 1}`), label: text(o.label, `اسم مستوى الإتقان ${i + 1}`), min: num(o.min, `حد مستوى الإتقان ${i + 1}`, 0, 100), mastered: o.mastered === true };
   });
   checkLevels(masteryIn, 'مستويات الإتقان');
+  // PR 4: the lesson template (a config saved before PR 4 has none: the defaults).
+  const lessonTemplate = b.lessonTemplate === undefined || b.lessonTemplate === null ? DEFAULT_LESSON_FIELDS.map((f) => ({ ...f })) : arr(b.lessonTemplate, 'حقول تحضير الدرس', 1, 20).map((f, i) => {
+    const o = obj(f, `حقل التحضير ${i + 1}`);
+    const k = typeof o.key === 'string' ? o.key : '';
+    const builtIn = DEFAULT_LESSON_FIELDS.some((d) => d.key === k);
+    if (!builtIn && !/^custom_[a-z0-9]{1,12}$/.test(k)) throw bad(`حقل التحضير ${i + 1}: مفتاح غير صالح`);
+    return { key: k, label: text(o.label, `اسم حقل التحضير ${i + 1}`), hidden: o.hidden === true, ...(builtIn ? {} : { custom: true }) };
+  });
+  unique(lessonTemplate.map((f) => f.key), 'حقول تحضير الدرس');
+  if (!lessonTemplate.some((f) => !f.hidden)) throw bad('حقول تحضير الدرس: أظهر حقلاً واحداً على الأقل');
   let logoDataUrl: string | undefined;
   if (b.logoDataUrl !== undefined && b.logoDataUrl !== null && b.logoDataUrl !== '') {
     if (typeof b.logoDataUrl !== 'string' || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.logoDataUrl) || b.logoDataUrl.length > 200_000) throw bad('الشعار: صورة PNG أو JPEG حتى 150 كيلوبايت تقريباً');
@@ -180,6 +210,7 @@ export function validateSaConfig(input: unknown): SaPackConfig {
     country: 'SA', academicYear: text(b.academicYear, 'العام الدراسي', 20), semesters, passMark: num(b.passMark, 'درجة النجاح', 0, 100), markDistribution, subjects,
     earlyGrades: { grades, masteredLabel: text(e.masteredLabel, 'وصف المتقن', 30), notMasteredLabel: text(e.notMasteredLabel, 'وصف غير المتقن', 30) },
     primaryMasteryLevels: [...masteryIn].sort((x, y) => y.min - x.min), classificationLevels: [...levelsIn].sort((x, y) => y.min - x.min), ...(logoDataUrl ? { logoDataUrl } : {}),
+    lessonTemplate,
   };
 }
 

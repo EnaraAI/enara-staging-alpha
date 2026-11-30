@@ -34,7 +34,8 @@ async function parseSections(raw: unknown, institutionId?: string, previous: ILe
   const sections = raw.map((r, i) => {
     const s = ensurePlainObject(r, `sections[${i}]`);
     const kind = String(s.kind);
-    if (!(SECTION_KINDS as readonly string[]).includes(kind)) throw new AppError(`sections[${i}].kind is invalid`, 400, 'VALIDATION_ERROR');
+    // 'sa:<field>': a field of a Saudi lesson template (Saudi pack PR 4), editable here too.
+    if (!(SECTION_KINDS as readonly string[]).includes(kind) && !/^sa:[a-zA-Z0-9_]{1,30}$/.test(kind)) throw new AppError(`sections[${i}].kind is invalid`, 400, 'VALIDATION_ERROR');
     const id = getOptionalString(s, 'id', { max: 80 }) || `s${randomUUID().slice(0, 8)}`;
     const title = getRequiredString(s, 'title', { max: 200 });
     const content = getRequiredString(s, 'content', { max: 6000 });
