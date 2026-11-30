@@ -303,6 +303,27 @@ export async function recordRolePlayError(p: { institutionId?: string; studentId
   }
 }
 
+/** Saudi pack PR 2: an approved remedial / reinforcement plan puts the learner's missed objectives on their list (errorCode
+ *  'teacher_plan'), so the tutor works on them. A row the teacher dismissed stays dismissed; an existing row only gains the source.
+ *  Written whatever the workOn switch (the teacher approved it; the tutor reads the list only when workOn is on). Returns rows added. */
+export async function recordTeacherPlanErrors(p: { institutionId: string; studentId: string; objectiveIds: string[]; planId: string; assessmentId: string; label: string; courseId?: string; curriculumId?: string; by: string; at?: Date }): Promise<number> {
+  const at = p.at ?? new Date(); let added = 0;
+  for (const objectiveId of [...new Set(p.objectiveIds)].slice(0, 20)) {
+    const src = { kind: 'teacher_plan' as const, attemptId: p.planId, assessmentId: p.assessmentId, questionId: 'plan', at };
+    const row = await ErrorToWorkOn.findOne({ studentId: p.studentId, objectiveId, errorCode: 'teacher_plan' });
+    if (row) {
+      if (row.status === 'dismissed' || row.sources.some((x) => x.attemptId === p.planId)) continue;
+      row.sources.push(src); row.lastSeenAt = at;
+      if (row.status === 'resolved') { row.statusHistory.push({ at, by: p.by, from: 'resolved', to: 'open', reason: 'teacher_plan' }); row.status = 'open'; row.rightStreak = 0; }
+      await row.save();
+      continue;
+    }
+    await ErrorToWorkOn.create({ id: `ewo_${randomUUID()}`, institutionId: p.institutionId, studentId: p.studentId, courseId: p.courseId, curriculumId: p.curriculumId, objectiveId, errorCode: 'teacher_plan', errorLabel: p.label.slice(0, 120), sources: [src], occurrences: 1, firstSeenAt: at, lastSeenAt: at, status: 'open', rightStreak: 0, countedKeys: [], statusHistory: [{ at, by: p.by, to: 'open', reason: 'teacher_plan' }], ...(spacedReviewOn() ? { lastWrongAt: at, reviewStep: 0, nextReviewAt: at } : {}) });
+    added += 1;
+  }
+  return added;
+}
+
 /** Open errors the gate allows now (released AND over for this learner), optionally for one course. */
 export async function eligibleErrors(studentId: string, opts: { institutionId?: string; courseId?: string; now?: Date; ignoreDue?: boolean } = {}) {
   const { AssessmentAttempt } = await import('../models/AssessmentAttempt');
@@ -323,7 +344,8 @@ export async function eligibleErrors(studentId: string, opts: { institutionId?: 
     return Boolean(att && assignmentId && gateOpen({ attempt: att, assignment: asgOf.get(assignmentId), attemptsUsed: tries.filter((t) => t.status === 'submitted').length, attemptInProgress: tries.some((t) => t.status === 'in-progress'), now }));
   };
   // Moodle quiz errors are imported only after their own gate (closed or no attempts left, review allowed, finished): usable at once.
-  return rows.filter((r) => r.sources.some((s) => s.kind === 'practice_attempt' || s.kind === 'moodle_quiz_attempt' || s.kind === 'roleplay' || ok(s.attemptId, s.assignmentId)));
+  // A teacher-approved plan (Saudi pack) is usable at once: the teacher released it by approving it.
+  return rows.filter((r) => r.sources.some((s) => s.kind === 'practice_attempt' || s.kind === 'moodle_quiz_attempt' || s.kind === 'roleplay' || s.kind === 'teacher_plan' || ok(s.attemptId, s.assignmentId)));
 }
 
 /** The tutor's list for a session: synced, gated, prioritised, with objective titles and (server-side only) the source question texts for the guard. */
