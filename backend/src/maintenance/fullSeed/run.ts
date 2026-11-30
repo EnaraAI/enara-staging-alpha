@@ -207,11 +207,20 @@ export async function runSaudiSeed(password?: string, now = new Date(), env: Nod
   return { batch: SAUDI_BATCH, school: SAUDI_SCHOOL_ID, counts, total: built.docs.length, users: built.users.map(({ key: _k, userId: _u, ...u }) => u) };
 }
 
+/** The Saudi school's registry batches (saudi-v1, saudi-v2 ...). */
+export async function saudiBatches(): Promise<string[]> {
+  const found = (await mongoose.connection.collection(REGISTRY).distinct('batch', { batch: { $regex: '^saudi-v[0-9]+$' } })) as string[];
+  const { SAUDI_BATCH } = await import('./saudiPlan');
+  return [...new Set([...found, SAUDI_BATCH])].sort();
+}
+
 /** The deploy step: writes the Saudi school only when this batch is not in the database yet (so a school's own edits stay). */
 export async function ensureSaudiSeed(now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; ran: boolean; total: number }> {
   const { SAUDI_BATCH } = await import('./saudiPlan');
   const st = await fullSeedStatus(SAUDI_BATCH);
-  if (st.total > 0) return { batch: SAUDI_BATCH, ran: false, total: st.total };
+  // Rows an earlier batch wrote keep that batch, so this batch alone may count only its new rows: report the school's whole size.
+  const all = await Promise.all((await saudiBatches()).map((b) => fullSeedStatus(b)));
+  if (st.total > 0) return { batch: SAUDI_BATCH, ran: false, total: all.reduce((n, b) => n + b.total, 0) };
   const out = await runSaudiSeed(undefined, now, env);
   return { batch: SAUDI_BATCH, ran: true, total: out.total };
 }
