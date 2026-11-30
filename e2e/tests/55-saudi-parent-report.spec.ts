@@ -4,7 +4,7 @@ import { ENARA, secrets } from '../lib/env';
 import { shot } from '../lib/state';
 
 // Scenario 55: the parent report (Saudi pack PR 5; LMS_SA_PARENTS_SCHOOLS=SA-RIYADH-DEMO, as on lms-test). The maths teacher opens a
-// learner's report (strengths, support, home suggestions, results, attendance), reviews the WhatsApp message and presses
+// learner's report (strengths, support, home suggestions, results, attendance, behaviour), reviews the WhatsApp message and presses
 // "إرسال عبر واتساب": WhatsApp opens (here intercepted) with the message and a signed link; ENARA sends nothing. The parent opens the
 // link with no sign-in and can print it.
 const TEACHER = 'noura.alotaibi@riyadh.school.enara.app';
@@ -29,7 +29,8 @@ test.describe.serial('55 · Saudi pack: parent report and WhatsApp share', () =>
     await expect(report).toContainText('مدارس الرياض الأهلية (تجريبية)');
     await expect(page.getByTestId('sa-pr-strengths')).toBeVisible();
     await expect(page.getByTestId('sa-pr-attendance')).toContainText('أيام الدراسة');
-    await expect(page.getByTestId('sa-pr-behaviour')).toHaveCount(0); // behaviour notes are not on yet
+    // Behaviour notes are on for the Saudi school since PR 6 (LMS_SA_BEHAVIOUR_SCHOOLS), so the report shows the behaviour section.
+    await expect(page.getByTestId('sa-pr-behaviour')).toContainText('درجة السلوك');
     await expect(page.getByTestId('sa-pr-message')).toHaveValue(/^السلام عليكم/);
     await shot(page, 'saudi-55-01-report');
 
