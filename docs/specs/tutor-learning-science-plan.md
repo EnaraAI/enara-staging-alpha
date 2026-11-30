@@ -4,7 +4,7 @@ Status: **approved by Mohamed (30 Nov 2026), with the answers below.** Every swi
 
 ## Ground rules
 
-- **Branches:** `claude/tutor-ls-*`.
+- **Branches:** `claude/tutor-kt-ls-*` (the E2E pipeline runs on `claude/tutor-kt*` branches).
 - **Environments:**
   - lms-test only.
   - test.enara.app stays frozen until Mohamed reopens it.
@@ -250,13 +250,13 @@ Status: **approved by Mohamed (30 Nov 2026), with the answers below.** Every swi
 
 Each PR is small and lands with its switch off. Done means E2E passes on the PR; the pipeline then merges and deploys to lms-test.
 
-1. **`claude/tutor-ls-0-plan`:** this plan (docs only).
-2. **`claude/tutor-ls-1-sim`:** the teaching-move model in the simulation, with the no-effect and research-effect settings. No live change. It comes first so every later PR has its check.
-3. **`claude/tutor-ls-2-retrieval`:** method 1. The simplest change, and the biggest expected effect on KT's evidence.
-4. **`claude/tutor-ls-3-spacing`:** method 2 (review floor plus one review source).
-5. **`claude/tutor-ls-4-fading`:** method 3, plus `skillType`.
-6. **`claude/tutor-ls-5-interleave`:** method 4.
-7. **`claude/tutor-ls-6-load`:** method 5 (checker and switch).
+1. **`claude/tutor-kt-ls-0-plan`:** this plan (docs only).
+2. **`claude/tutor-kt-ls-1-sim`:** the teaching-move model in the simulation, with the no-effect and research-effect settings. No live change. It comes first so every later PR has its check.
+3. **`claude/tutor-kt-ls-2-retrieval`:** method 1. The simplest change, and the biggest expected effect on KT's evidence.
+4. **`claude/tutor-kt-ls-3-spacing`:** method 2 (review floor plus one review source).
+5. **`claude/tutor-kt-ls-4-fading`:** method 3, plus `skillType`.
+6. **`claude/tutor-kt-ls-5-interleave`:** method 4.
+7. **`claude/tutor-kt-ls-6-load`:** method 5 (checker and switch).
 8. **Report:** `docs/benchmarks/learning-science/<date>/`, one md and one chart per method, plus the all-five run.
 
 **After that:** turning any switch on, even for LT-SCHOOL-A only, waits for Mohamed's go on the report.
