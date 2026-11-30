@@ -11,6 +11,15 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const manifest = () => JSON.parse(readFileSync(join(HERE, '..', 'lms-test.flags.json'), 'utf8'));
+
+// Vercel refuses the whole deploy when a function's includeFiles is longer than 256 characters (deploy of PR #204, 30 Nov 2026).
+// Libraries reached by a static import/require are traced by Vercel on their own and need no entry here.
+test('vercel.json: every functions.*.includeFiles fits Vercel\'s 256-character limit', () => {
+  const v = JSON.parse(readFileSync(join(HERE, '..', '..', 'vercel.json'), 'utf8'));
+  const entries = Object.entries(v.functions ?? {}).filter(([, f]) => typeof f?.includeFiles === 'string');
+  assert.ok(entries.length > 0);
+  for (const [name, f] of entries) assert.ok(f.includeFiles.length <= 256, `${name}: includeFiles is ${f.includeFiles.length} characters (Vercel allows 256)`);
+});
 const project = { id: PROJECT_ID, name: PROJECT_NAME, accountId: TEAM_ID };
 
 test('site calls: only https://lms-test.enara.app; test.enara.app is refused', () => {
