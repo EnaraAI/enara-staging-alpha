@@ -5,6 +5,7 @@ import { resolveParams } from '../../src/services/kt/params';
 import { ktTuning } from '../../src/services/kt/config';
 import { KT_RECALL_LINE, ktLines } from '../../src/services/learningContext';
 import { itemIndexFor, moveFor } from '../../src/scripts/ktSim';
+import { withoutObjectives } from '../../src/services/errorsToWorkOn';
 
 // Learning-science methods (docs/specs/tutor-learning-science-plan.md). Method 1: retrieval first.
 const t0 = new Date('2026-12-01T08:00:00Z');
@@ -42,5 +43,27 @@ describe('method 1: retrieval first', () => {
     expect(itemIndexFor(items, 0, true)).toBe(1);
     expect(itemIndexFor(items, 2, true)).toBe(1);
     expect(itemIndexFor(items, 2, false)).toBe(2);
+  });
+});
+
+describe('method 2: review on KT due times', () => {
+  const due = st(0.3, { mastered: true, masteredAt: new Date(t0.getTime() - 40 * 86_400_000), lastAt: new Date(t0.getTime() - 30 * 86_400_000) });
+  const skills = [sk('d', due), sk('n', null)];
+  it('a short session gives a due skill no review turn today; the floor gives it one (2+ turns, due only)', () => {
+    expect(planSession({ now: t0, skills, turnBudget: 2 }).reviewTurns).toBe(0);
+    expect(planSession({ now: t0, skills, turnBudget: 2, options: { reviewFloor: true } }).reviewTurns).toBe(1);
+    expect(planSession({ now: t0, skills, turnBudget: 1, options: { reviewFloor: true } }).reviewTurns).toBe(0);
+    expect(planSession({ now: t0, skills, turnBudget: 10, options: { reviewFloor: true } }).reviewTurns).toBe(1); // one skill due
+    expect(planSession({ now: t0, skills: [sk('n', null)], turnBudget: 3, options: { reviewFloor: true } }).reviewTurns).toBe(0); // nothing due
+    expect(ktTuning({}).reviewFloor).toBe(false);
+    expect(ktTuning({}).ktReviewSource).toBe(false);
+  });
+  it('one review source: error reviews on a skill KT reviews leave the brief, the rest stay', () => {
+    const w = { items: [{ objectiveId: 'd', errorCode: 'x', occurrences: 2 }, { objectiveId: 'n', errorCode: 'y', occurrences: 1 }], lines: ['old'], guardTexts: [] };
+    const out = withoutObjectives(w, ['d'])!;
+    expect(out.items.map((i) => i.objectiveId)).toEqual(['n']);
+    expect(out.lines.join(' ')).not.toBe('old');
+    expect(withoutObjectives(w, ['d', 'n'])).toBeNull();
+    expect(withoutObjectives(null, ['d'])).toBeNull();
   });
 });

@@ -13,6 +13,8 @@
 //   5. First move (learning method 1, switch retrievalFirst, off by default): on a skill with evidence and P(L) >= 0.3 the
 //      session's first move on it is one unaided recall question ("recall"); otherwise "teach". Below 0.3 a recall question would
 //      ask for something not yet learned (Karpicke & Roediger 2008; Roediger & Butler 2011; Rowland 2014).
+//   6. Review floor (learning method 2, switch reviewFloor, off by default): when a skill is due, a session of 2 or more turns
+//      gives review at least 1 turn; short real sessions (median 2 turns) otherwise never review (Cepeda et al. 2006).
 import { weakPrerequisites } from '../objectiveGraph';
 import { KT_THRESHOLDS, MASTERY_RULES, masteryNow, skillStatus, trendOf, type MasteryRule, type SkillState, type SkillStatus } from './engine';
 
@@ -65,6 +67,8 @@ export interface PlanOptions {
   fastTrack?: number | null;
   /** Learning method 1: the first move on a skill seen before is recall (default false). */
   retrievalFirst?: boolean;
+  /** Learning method 2: at least 1 review turn when a skill is due and the session has 2 or more turns (default false). */
+  reviewFloor?: boolean;
 }
 
 export function planSession(input: { skills: PlanSkill[]; now: Date; recentErrorSkillIds?: string[]; goalSkillId?: string | null; turnBudget?: number; options?: PlanOptions }): SessionPlan {
@@ -86,7 +90,8 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
     for (const id of input.recentErrorSkillIds ?? []) if (byId.has(id) && !review.some((r) => r.skillId === id)) review.push({ skillId: id, reason: 'assessment_error', p: p(id) });
   }
   const budget = Math.max(1, Math.floor(input.turnBudget ?? DEFAULT_TURN_BUDGET));
-  const reviewTurns = Math.min(review.length, Math.floor(budget * KT_THRESHOLDS.reviewShare));
+  const share = Math.min(review.length, Math.floor(budget * KT_THRESHOLDS.reviewShare));
+  const reviewTurns = input.options?.reviewFloor === true && budget >= 2 && review.some((r) => r.reason === 'due') ? Math.max(1, share) : share;
 
   // Mastered: the lasting status (sticky), else the old rule (P at the line now, plus the free-response confirmation).
   const confirmed = (s: PlanSkill) => !ruleOf(s).needFreeResponse || Boolean(s.state?.unaidedFreeResponseOk);

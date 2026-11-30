@@ -19,7 +19,7 @@ import { logger, serializeError } from '../utils/logging';
 import { applicationGapFrom, examContextFor } from './assessmentEvidenceContext';
 import { isAdultSchool, isFeatureEnabled, isShadowMode } from './featureFlags';
 import { engineV2 } from './engineV2';
-import { errorsForTutor } from './errorsToWorkOn';
+import { errorsForTutor, withoutObjectives } from './errorsToWorkOn';
 import { bestMethodFor, learnerBrief, memoryLines } from './learnerMemory';
 import { PEDAGOGY_PLAN_VERSION, selectTeachingPlan, belowB1, type PlanInput, type TeachingPlan } from './pedagogyPolicy';
 import { REGISTRY_VERSION, STRATEGY_BY_ID } from './strategyRegistry';
@@ -215,10 +215,13 @@ export async function buildObjectiveContext(params: {
     // methodFromEvidence: the method that clearly worked for this learner before (their own sessions; cached; off: nothing).
     if (engineV2('methodFromEvidence') && params.studentId) { const m = await bestMethodFor(params.studentId); if (m) input.evidenceMethod = m; }
     // workOn (learner memory phase 1): errors from released assessments open the session (gated in errorsToWorkOn.ts). Off: nothing.
-    const workOn = engineV2('workOn')
+    let workOn = engineV2('workOn')
       ? await errorsForTutor({ studentId: params.studentId, institutionId: params.institutionId, courseId: objective.courseId ? String(objective.courseId) : undefined,
         child: (input.ageBand ?? (await loadTrustedAgeBand({ institutionId: params.institutionId, studentId: params.studentId, learningSettings: params.institutionId ? (await Institution.findOne({ id: params.institutionId }).select('learningSettings').lean() as { learningSettings?: unknown } | null)?.learningSettings : undefined })).band) === 'child' })
       : null;
+    // Learning method 2 (ktReviewSource): with KT on, KT's review list is the one the tutor sees; error reviews on a skill KT
+    // reviews this session leave the prompt (they keep recording).
+    if (kt && workOn && ktTuning().ktReviewSource) workOn = withoutObjectives(workOn, kt.review.slice(0, kt.reviewTurns).map((r) => r.skillId));
     const firstTurn = !(params.history ?? []).some((t) => t.role === 'assistant');
     if (workOn && firstTurn) input.reviewOpening = true; // the review opener (S1 / M3) at the session start
     // Learner memory phases 2-3 (sessionMemory / learnerProfile; off: nothing): last session, profile effects, a long break.

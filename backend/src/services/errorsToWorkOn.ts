@@ -327,6 +327,14 @@ export async function eligibleErrors(studentId: string, opts: { institutionId?: 
 }
 
 /** The tutor's list for a session: synced, gated, prioritised, with objective titles and (server-side only) the source question texts for the guard. */
+/** Learning method 2 (ktReviewSource): the brief without the items on the given objectives (KT reviews them this session). */
+export function withoutObjectives<T extends { items: { objectiveId: string }[]; guardTexts: string[] }>(w: T | null, objectiveIds: string[]): (Omit<T, 'items' | 'lines'> & { items: T['items']; lines: string[] }) | null {
+  if (!w) return null;
+  const items = w.items.filter((i) => !objectiveIds.includes(i.objectiveId)) as T['items'];
+  if (!items.length) return null;
+  return { ...w, items, lines: briefLines(items as never) };
+}
+
 export async function errorsForTutor(p: { studentId: string; institutionId?: string; courseId?: string; child: boolean }) {
   if (!workOnOn()) return null;
   try {
