@@ -54,6 +54,15 @@ At `/sa/import` a teacher (their own classes) or the school admin (the whole sch
 
 Fixtures (made up): `backend/test/fixtures/saudi` (`generate.ts` writes them).
 
+## Test analysis and plans (PR 2)
+
+At `/sa/analysis` a teacher (the tests of the classes they teach) or the school admin opens a test with released results:
+
+- **Report:** learners, average, pass rate (the school's pass mark); mastery per objective (and how many learners reached the school's mastered level, 80 by default); missed skills (objectives below it); correct answers per Bloom level; the five classification levels with counts and percentages (marked editable and unverified). One class or all classes.
+- **Plans:** one per group (ضعيف/مقبول → علاجية, جيد → تعزيزية, جيد جداً/ممتاز → إثرائية, as the school's levels say). "Draft" makes one model call through the AI gateway (`askForJson`, feature `sa_group_plan`: metered and tracked), in formal Arabic, with the subject, the group's levels and missed objectives, never a learner's name. With no model (paused, unconfigured, failed) the draft comes from a template. The teacher edits and approves; an approved plan is not changed.
+- **Tutor focus:** approving a remedial or reinforcement plan adds each learner's missed objectives to their "errors to work on" (`errorCode` `teacher_plan`, usable at once), the list the tutor works from (`workOn`).
+- **Print:** "طباعة / حفظ PDF" prints the report (A4, right to left) with the school's logo and name; the browser saves it as PDF. No server-side PDF library.
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.

@@ -46,3 +46,49 @@ const importSchema = new Schema<ISaImport>({
 importSchema.index({ institutionId: 1, createdAt: -1 });
 
 export const SaImport = model<ISaImport>('SaImport', importSchema);
+
+// sa_plans (PR 2): one plan per test, class ('all' = every class of the test) and kind (remedial / reinforcement / enrichment).
+// Drafted by the model through the AI gateway (or from a template when no model answers), edited by the teacher, then approved.
+// The content is formal Arabic text written for a group; it never names a learner (learners are listed by id).
+export interface ISaPlanContent { title: string; goals: string[]; activities: { title: string; description: string; duration: string }[]; strategies: string[]; resources: string[]; followUp: string; timeline: string }
+export interface ISaPlan extends Document {
+  id: string;
+  institutionId: string;
+  assessmentId: string;
+  classId: string;
+  kind: 'remedial' | 'reinforcement' | 'enrichment';
+  status: 'draft' | 'approved';
+  content: ISaPlanContent;
+  studentIds: string[];
+  objectiveIds: string[];
+  draftedBy: 'ai' | 'template';
+  modelName?: string;
+  createdBy: string;
+  updatedBy?: string;
+  approvedBy?: string;
+  approvedAt?: Date;
+  errorsWritten?: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+const planSchema = new Schema<ISaPlan>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  assessmentId: { type: String, required: true },
+  classId: { type: String, required: true },
+  kind: { type: String, enum: ['remedial', 'reinforcement', 'enrichment'], required: true },
+  status: { type: String, enum: ['draft', 'approved'], default: 'draft' },
+  content: { type: Schema.Types.Mixed, required: true },
+  studentIds: { type: [String], default: [] },
+  objectiveIds: { type: [String], default: [] },
+  draftedBy: { type: String, enum: ['ai', 'template'], required: true },
+  modelName: { type: String, maxlength: 120 },
+  createdBy: { type: String, required: true },
+  updatedBy: String,
+  approvedBy: String,
+  approvedAt: Date,
+  errorsWritten: Number,
+}, { collection: 'sa_plans', timestamps: true, versionKey: false });
+planSchema.index({ institutionId: 1, assessmentId: 1, classId: 1, kind: 1 }, { unique: true });
+
+export const SaPlan = model<ISaPlan>('SaPlan', planSchema);

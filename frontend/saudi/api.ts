@@ -36,6 +36,28 @@ export const saImportPreview = (r: ImportRequest) => apiRequest<ImportPreview>('
 export const saImportConfirm = (r: ImportRequest) => apiRequest<{ importId: string; counts: ImportSummary['counts'] }>('POST', '/api/sa/import/confirm', r);
 export const saImports = () => apiRequest<{ imports: ImportSummary[] }>('GET', '/api/sa/import');
 
+// PR 2: test analysis and group plans.
+export interface PlanContent { title: string; goals: string[]; activities: { title: string; description: string; duration: string }[]; strategies: string[]; resources: string[]; followUp: string; timeline: string }
+export interface GroupPlan { id: string; kind: PlanKind; status: 'draft' | 'approved'; content: PlanContent; draftedBy: 'ai' | 'template'; approvedAt: string | null; errorsWritten: number | null; updatedAt?: string | null }
+export interface Analysis {
+  school: { name: string; logoDataUrl: string | null }; test: { id: string; title: string; subject: string; questions: number };
+  classId: string; classes: { id: string; name: string }[];
+  summary: { students: number; average: number | null; passMark: number; passed: number; passPct: number; masteredMin: number };
+  objectives: { id: string; code: string; title: string; questions: number; mastery: number; masteredStudents: number; masteredPct: number }[];
+  missedSkills: { objectiveId: string; title: string; mastery: number }[];
+  questions: { id: string; text: string; topic: string; objectiveId: string | null; bloom: number | null; correctPct: number }[];
+  bloom: { level: number; label: string; questions: number; correctPct: number | null }[];
+  levels: { key: string; label: string; min: number; plan: PlanKind; count: number; pct: number }[];
+  groups: { kind: PlanKind; label: string; levels: string[]; count: number; pct: number; averageScore: number | null; students: { id: string; name: string; className: string; score: number; level: string }[]; missed: { objectiveId: string; title: string; mastery: number }[]; plan: (Omit<GroupPlan, 'kind'> & { kind?: PlanKind }) | null }[];
+  students: { id: string; name: string; className: string; score: number; level: string; plan: PlanKind }[];
+  levelsNote: string;
+}
+export const saTests = () => apiRequest<{ tests: { id: string; title: string; subject: string; results: number; classes: { id: string; name: string }[] }[] }>('GET', '/api/sa/analysis');
+export const saAnalysis = (id: string, classId = 'all') => apiRequest<Analysis>('GET', `/api/sa/analysis/${encodeURIComponent(id)}?classId=${encodeURIComponent(classId)}`);
+export const saDraftPlan = (id: string, classId: string, kind: PlanKind) => apiRequest<GroupPlan>('POST', `/api/sa/analysis/${encodeURIComponent(id)}/plans`, { classId, kind });
+export const saSavePlan = (planId: string, content: PlanContent) => apiRequest<GroupPlan>('PUT', `/api/sa/plans/${encodeURIComponent(planId)}`, { content });
+export const saApprovePlan = (planId: string) => apiRequest<GroupPlan>('POST', `/api/sa/plans/${encodeURIComponent(planId)}/approve`, {});
+
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {
   const m = (e as { message?: string })?.message;
