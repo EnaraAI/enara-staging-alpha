@@ -203,7 +203,9 @@ export const AdminSidebar: React.FC<{
   /** Parents P1: show "Parents" (only when PARENT_SETTINGS_ENABLED is on). */
   showParents?: boolean;
   showBus?: boolean;
-}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus }) => {
+  /** Saudi pack: the school's Saudi tools at /sa (only when the pack is on for the school). */
+  showSaudi?: boolean;
+}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi }) => {
   const adminMenuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'live-avatars', label: 'Live Avatar Control', icon: Radio },
@@ -239,6 +241,8 @@ export const AdminSidebar: React.FC<{
     ...(showParents ? [{ id: 'parents-admin', label: 'Parents', icon: Users }] : []),
     // Live bus map: the school's bus supervisors, switches, stop pins and running trips (school admins; off unless SCHOOL_APP_BUS_LIVE_ENABLED).
     ...(showBus ? [{ id: 'bus-admin', label: 'Bus supervisors', icon: Radio, workspaceAdminOnly: true }] : []),
+    // Saudi pack (LMS_SA_PACK_SCHOOLS): opens /sa.
+    ...(showSaudi ? [{ id: 'saudi', label: 'أدوات المدارس السعودية', icon: ClipboardCheck }] : []),
   ];
 
   const enaraMenuItems = [

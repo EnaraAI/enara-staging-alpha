@@ -89,8 +89,13 @@ test('the flags manifest accepts exactly ENARA_ENGINE_V2 (tutor engine, comma li
 test('the flags manifest: the current lms-test set, switches only', () => {
   const flags = manifestFlags(manifest());
   for (const k of ['LMS_LTI_ENABLED', 'LMS_GRADE_PASSBACK_ENABLED', 'LMS_ROSTER_SYNC_ENABLED', 'LMS_DEEP_LINKING_ENABLED', 'GRADE_LEDGER_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED']) assert.equal(flags[k], 'true', k);
-  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider and knowledge tracing (KT_ENGINE).
-  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || v === 'true'));
+  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE)
+  // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
+  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || v === 'true'));
+  // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
+  assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO');
+  assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);
+  assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: '' } }] }), /short plain string/);
   const m = manifest();
   for (const bad of ['LMS_KEK', 'MAINTENANCE_TOKEN', 'MAINTENANCE_CI_TOKEN', 'LMS_TOOL_BASE_URL', 'MONGODB_URI', 'JWT_SECRET', 'VERCEL_TOKEN', 'MOODLE_TEST_WS_TOKEN', 'lms_lti_enabled']) {
     assert.throws(() => manifestFlags({ ...m, features: [{ name: 'x', flags: { [bad]: 'true' } }] }), /not a feature switch/, bad);

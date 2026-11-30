@@ -131,6 +131,19 @@ test('maintenance: migrate, setup and a failing health run (exit 1, reason = the
   assert.equal(run(['check-site'], baseScenario()).status, 0);
 });
 
+test('saudi-seed: asks the site to ensure the Saudi school (token sent, never printed); a refusal fails the step with its reason', () => {
+  const ok = run(['saudi-seed'], { ...baseScenario(), saudi: { body: { batch: 'saudi-v1', ran: true, total: 512 } } });
+  assert.equal(ok.status, 0, ok.stderr);
+  const call = ok.calls.find((c) => c.url.endsWith('/api/maintenance/full-seed'));
+  assert.ok(call?.auth);
+  assert.match(ok.summary, /Saudi school \(saudi-v1\): written now, 512 records/);
+  assert.ok(!`${ok.stdout}${ok.stderr}${ok.summary}`.includes(MTOKEN));
+  assert.match(run(['saudi-seed'], { ...baseScenario(), saudi: { body: { batch: 'saudi-v1', ran: false, total: 512 } } }).stdout, /already there/);
+  const refused = run(['saudi-seed'], { ...baseScenario(), saudi: { status: 409, body: { error: 'SEED_USER_PASSWORD is not set on the server; nothing was created' } } });
+  assert.equal(refused.status, 1);
+  assert.match(refused.outputs.reason, /SEED_USER_PASSWORD is not set/);
+});
+
 test('report: one line in the step summary and a PR comment ending with the footer', () => {
   const r = run(['report'], { ...baseScenario(), env: { OUTCOME: 'rolled_back', REASON: 'health check failed at lti_launch (http_401_invalid_signature)', PR_TITLE: 'LMS phase 5', MIGRATIONS: '2026-11-19-x' } });
   assert.equal(r.status, 0);

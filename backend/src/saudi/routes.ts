@@ -1,0 +1,61 @@
+import { Router, type NextFunction, type Response } from 'express';
+import { authMiddleware, requireRole, type AuthRequest } from '../middleware/auth.middleware';
+import { AppError, asyncHandler } from '../middleware/errorHandler';
+import { Institution } from '../models/Institution';
+import { ensurePlainObject, rejectMongoOperators } from '../utils/validation';
+import { defaultSaConfig, loadSaConfig, saveSaConfig, SA_SOURCES, PLAN_LABELS } from './config';
+import { saFeatureOn, saFeatures, saPackOnAnywhere, type SaFeature } from './flags';
+
+// Saudi pack routes (/api/sa; docs/saudi/SAUDI_PACK.md). Every route 404s unless the pack (and the route's feature) is on for the
+// caller's school (LMS_SA_*_SCHOOLS). Staff only: teachers and academic managers read, the school admin edits; an ENARA admin
+// names the school with ?institutionId=.
+export type SaActor = { id: string; role: string; institutionId?: string };
+const h = (fn: (req: AuthRequest, res: Response) => Promise<unknown>) => asyncHandler(fn as never);
+const notFound = () => new AppError('Route not found', 404, 'NOT_FOUND');
+
+export const actorOf = (req: AuthRequest): SaActor => ({ id: req.user!.id, role: req.user!.role, institutionId: req.user!.institutionId });
+
+/** The school a request acts on: the caller's own, or (ENARA admin) the one named in the query or body. */
+export function schoolOf(req: AuthRequest): string {
+  const u = req.user!;
+  if (u.role === 'enara-admin') {
+    const q = req.query.institutionId ?? (req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>).institutionId : undefined);
+    if (typeof q !== 'string' || !/^[A-Za-z0-9_.:-]{1,64}$/.test(q)) throw new AppError('institutionId is required', 400, 'VALIDATION_ERROR');
+    return q;
+  }
+  if (!u.institutionId) throw notFound();
+  return u.institutionId;
+}
+
+/** Route guard: the feature must be on for the school the request acts on (404 otherwise, as if the route did not exist). */
+export function requireSa(feature: SaFeature) {
+  return (req: AuthRequest, _res: Response, next: NextFunction) => {
+    try { next(saFeatureOn(feature, schoolOf(req)) ? undefined : notFound()); } catch (e) { next(e); }
+  };
+}
+
+export const body = (req: AuthRequest) => { const b = ensurePlainObject(req.body); rejectMongoOperators(b); return b; };
+
+export const saRoutes = Router();
+saRoutes.use((_req, _res, next) => next(saPackOnAnywhere() ? undefined : notFound()), authMiddleware, requireRole('teacher', 'academic_manager', 'admin', 'enara-admin'));
+
+// Which Saudi features are on for the school, and the school's name (the app's header and tabs).
+saRoutes.get('/status', requireSa('pack'), h(async (req, res) => {
+  const id = schoolOf(req);
+  const inst = await Institution.findOne({ id }).select('id name country').lean();
+  if (!inst) throw notFound();
+  const { config } = await loadSaConfig(id);
+  res.json({ school: { id: inst.id, name: inst.name, logoDataUrl: config.logoDataUrl ?? null }, features: saFeatures(id), role: req.user!.role });
+}));
+
+saRoutes.get('/config', requireSa('pack'), h(async (req, res) => {
+  const { config, saved } = await loadSaConfig(schoolOf(req));
+  const canEdit = req.user!.role === 'admin' || req.user!.role === 'enara-admin';
+  res.json({ config, saved, canEdit, defaults: defaultSaConfig(), sources: SA_SOURCES, planLabels: PLAN_LABELS });
+}));
+
+saRoutes.put('/config', requireSa('pack'), requireRole('admin', 'enara-admin'), h(async (req, res) => {
+  const b = body(req);
+  const config = await saveSaConfig(schoolOf(req), b.config, req.user!.id);
+  res.json({ config, saved: true });
+}));
