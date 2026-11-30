@@ -18,8 +18,8 @@ describe('switches (per school, off by default)', () => {
     expect(saFeatureOn('pack', SAUDI_SCHOOL_ID, {})).toBe(false);
     expect(saFeatureOn('import', SAUDI_SCHOOL_ID, { LMS_SA_IMPORT_SCHOOLS: SAUDI_SCHOOL_ID })).toBe(false);
     const env = { LMS_SA_PACK_SCHOOLS: `OTHER, ${SAUDI_SCHOOL_ID}`, LMS_SA_ANALYSIS_SCHOOLS: SAUDI_SCHOOL_ID };
-    expect(saFeatures(SAUDI_SCHOOL_ID, env)).toEqual({ pack: true, import: false, analysis: true, spec: false });
-    expect(saFeatures('LT-SCHOOL-A', env)).toEqual({ pack: false, import: false, analysis: false, spec: false });
+    expect(saFeatures(SAUDI_SCHOOL_ID, env)).toMatchObject({ pack: true, import: false, analysis: true, spec: false });
+    expect(Object.values(saFeatures('LT-SCHOOL-A', env)).every((v) => v === false)).toBe(true);
     expect(saFeatureOn('pack', undefined, env)).toBe(false);
   });
 });

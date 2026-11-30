@@ -68,7 +68,12 @@
 .sa-questions { padding-inline-start: 22px; }
 .sa-questions > li { margin-bottom: 10px; }
 .sa-options { list-style: arabic-indic; padding-inline-start: 22px; color: var(--sa-ink); }
+.sa-print-only { display: none; }
+.sa-pre { white-space: pre-wrap; }
+.sa-lesson-table th.sa-lesson-label { width: 180px; vertical-align: top; background: #f2f5f9; }
+.sa-lesson-table textarea { width: 100%; }
 @media print {
+  .sa-print-only { display: block; }
   .sa-no-print { display: none !important; }
   .sa-app { background: #fff; }
   .sa-main { max-width: none; padding: 0; }

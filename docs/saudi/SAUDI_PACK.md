@@ -12,6 +12,7 @@ Same pattern as `KT_ENGINE_ON_SCHOOLS`: each switch is a comma list of school id
 | `LMS_SA_IMPORT_SCHOOLS` | Noor / Madrasati Excel import and export at `/sa/import` | PR 1 |
 | `LMS_SA_ANALYSIS_SCHOOLS` | Test analysis and remedial plans at `/sa/analysis` | PR 2 |
 | `LMS_SA_SPEC_SCHOOLS` | Table of specifications at `/sa/spec` | PR 3 |
+| `LMS_SA_LESSONS_SCHOOLS` | Lesson plans on the school's template at `/sa/lessons` | PR 4 |
 
 On lms-test each is set to `SA-RIYADH-DEMO` only (`deploy/lms-test.flags.json`). Off: every `/api/sa` route answers 404 and the link is hidden.
 
@@ -70,6 +71,15 @@ At `/sa/spec` a teacher (their subjects) or the school admin makes the standard 
 - **Cells:** items = topic weight × level weight × number of items, rounded so that every row, column and the total add up exactly.
 - **Build:** the test is filled cell by cell from the school's own questions with that objective and Bloom level (tests built from tables and unreviewed AI drafts excluded). When the teacher ticks it, the cells still short are drafted through the AI gateway (`generateAssessmentDraft`, one call per topic, formal Arabic) for the teacher to review. Whatever is still missing is a coverage warning (per cell), with the coverage percentage. The result is a draft test in the assessment builder.
 - **Print:** the table and the built test print (A4, right to left) with the school's name.
+
+## Lesson plans (PR 4)
+
+Switch `LMS_SA_LESSONS_SCHOOLS`. At `/sa/lessons` a teacher prepares a lesson on the school's template:
+
+- **Template:** no official MOE lesson-plan form was found, so the fields are the ones commonly used: الأهداف السلوكية، التمهيد، مفردات الدرس، الاستراتيجيات (التعلّم النشط)، الوسائل والمصادر، مهارات التفكير، التقويم المرحلي، التقويم الختامي، غلق الدرس، الواجب، الربط بالواقع. The school admin renames, adds or hides fields in `/sa/settings` ("نموذج تحضير الدروس"). Every screen says it is not an official form.
+- **Objectives:** from the chosen lesson of the subject, or from a table of specifications (PR 3), written as behavioural objectives («أن يتمكّن الطالب من …»).
+- **Storage:** an ordinary lesson plan of the existing lesson planner (`lesson_plans`; one section per field, kind `sa:<field>`); saving keeps a version. Plans are private to their author; the school admin may read them.
+- **Print:** A4, right to left, with the school's name and logo and signature lines.
 
 ## Privacy
 

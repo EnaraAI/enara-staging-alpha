@@ -1,7 +1,7 @@
 import { apiRequest } from '../services/apiService';
 
 // Saudi pack API (/api/sa; backend/src/saudi). Every call 404s while the pack is off for the school.
-export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec';
+export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons';
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
@@ -12,10 +12,11 @@ export interface SaConfig {
   country: 'SA'; academicYear: string; semesters: { key: string; name: string }[]; passMark: number; markDistribution: SaDistribution[];
   subjects: { name: string; category: SaDistribution['category'] }[]; earlyGrades: { grades: number[]; masteredLabel: string; notMasteredLabel: string };
   primaryMasteryLevels: SaMasteryLevel[]; classificationLevels: SaLevel[]; logoDataUrl?: string; updatedAt?: string; updatedBy?: string;
+  lessonTemplate: { key: string; label: string; hidden: boolean; custom?: boolean }[];
 }
 export interface SaConfigResponse {
   config: SaConfig; saved: boolean; canEdit: boolean; defaults: SaConfig; planLabels: Record<PlanKind, string>;
-  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; editable: string };
+  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; editable: string };
 }
 
 export const saStatus = () => apiRequest<SaStatus>('GET', '/api/sa/status');
@@ -73,6 +74,16 @@ export const saSpecs = () => apiRequest<{ specs: SpecSummary[] }>('GET', '/api/s
 export const saSpec = (id: string) => apiRequest<SpecDetail>('GET', `/api/sa/spec/${encodeURIComponent(id)}`);
 export const saSaveSpec = (s: SpecInput, id?: string) => apiRequest<SpecSummary>(id ? 'PUT' : 'POST', id ? `/api/sa/spec/${encodeURIComponent(id)}` : '/api/sa/spec', s);
 export const saBuildSpec = (id: string, useAi: boolean) => apiRequest<{ assessmentId: string; filled: number; total: number; aiAdded: number; coveragePct: number; warnings: string[] }>('POST', `/api/sa/spec/${encodeURIComponent(id)}/build`, { useAi });
+
+// PR 4: lesson plans on the school's template.
+export interface LessonField { key: string; label: string; hidden: boolean }
+export interface LessonView { id: string; title: string; curriculumId: string; lessonId: string | null; objectiveIds: string[]; durationMinutes: number; learnerLevel: string; status: string; version: number; specId: string | null; sections: { key: string; label: string; content: string }[] }
+export const saLessonOptions = () => apiRequest<{ fields: LessonField[]; note: string; subjects: { curriculumId: string; name: string; lessons: { id: string; title: string }[]; objectives: { id: string; title: string; lessonIds: string[] }[]; specs: { id: string; title: string; objectiveIds: string[] }[] }[] }>('GET', '/api/sa/lessons/options');
+export const saLessons = () => apiRequest<{ lessons: { id: string; title: string; curriculumId: string; status: string; version: number; updatedAt: string }[] }>('GET', '/api/sa/lessons');
+export const saCreateLesson = (b: { curriculumId: string; title: string; lessonId?: string; specId?: string; className?: string; durationMinutes?: number }) => apiRequest<LessonView>('POST', '/api/sa/lessons', b);
+export const saLesson = (id: string) => apiRequest<{ lesson: LessonView; subject: string; lessonTitle: string | null; objectives: { id: string; code: string; title: string }[]; note: string }>('GET', `/api/sa/lessons/${encodeURIComponent(id)}`);
+export const saUpdateLesson = (id: string, b: { title?: string; className?: string; durationMinutes?: number; sections?: { key: string; content: string }[] }) => apiRequest<LessonView>('PUT', `/api/sa/lessons/${encodeURIComponent(id)}`, b);
+export const saSaveLesson = (id: string) => apiRequest<LessonView>('POST', `/api/sa/lessons/${encodeURIComponent(id)}/save`, {});
 
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {

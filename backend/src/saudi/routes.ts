@@ -99,6 +99,15 @@ saRoutes.get('/spec/:id', requireSa('spec'), h(async (req, res) => { res.json(aw
 saRoutes.put('/spec/:id', requireSa('spec'), writers, h(async (req, res) => { res.json(await (await spec()).saveSpec(actorOf(req), schoolOf(req), body(req), String(req.params.id))); }));
 saRoutes.post('/spec/:id/build', requireSa('spec'), writers, h(async (req, res) => { res.json(await (await spec()).buildFromSpec(actorOf(req), schoolOf(req), String(req.params.id), { useAi: body(req).useAi === true })); }));
 
+// PR 4: lesson plans on the school's template (LMS_SA_LESSONS_SCHOOLS). Teachers write their own; the school admin reads them.
+const les = () => import('./lessons/lessons');
+saRoutes.get('/lessons/options', requireSa('lessons'), h(async (req, res) => { res.json(await (await les()).lessonOptions(actorOf(req), schoolOf(req))); }));
+saRoutes.get('/lessons', requireSa('lessons'), h(async (req, res) => { res.json(await (await les()).listLessons(actorOf(req), schoolOf(req))); }));
+saRoutes.post('/lessons', requireSa('lessons'), writers, h(async (req, res) => { res.status(201).json(await (await les()).createLesson(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.get('/lessons/:id', requireSa('lessons'), h(async (req, res) => { res.json(await (await les()).getLesson(actorOf(req), schoolOf(req), String(req.params.id))); }));
+saRoutes.put('/lessons/:id', requireSa('lessons'), writers, h(async (req, res) => { res.json(await (await les()).updateLesson(actorOf(req), schoolOf(req), String(req.params.id), body(req))); }));
+saRoutes.post('/lessons/:id/save', requireSa('lessons'), writers, h(async (req, res) => { res.json(await (await les()).saveLessonVersion(actorOf(req), schoolOf(req), String(req.params.id))); }));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {

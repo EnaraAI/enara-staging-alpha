@@ -142,6 +142,23 @@ export const SettingsPage: React.FC = () => {
         </table>
       </section>
 
+      <section className="sa-card" data-testid="sa-lesson-template">
+        <h2 className="sa-h2">نموذج تحضير الدروس</h2>
+        <p className="sa-source sa-source--unverified"><span className="sa-badge">{data.sources.editable}</span><span className="sa-badge sa-badge--warn">ليس نموذجاً رسمياً</span>{data.sources.lessonTemplate.note}</p>
+        <table className="sa-table">
+          <thead><tr><th>الحقل</th><th>إخفاء</th></tr></thead>
+          <tbody>
+            {c.lessonTemplate.map((f, i) => (
+              <tr key={f.key}>
+                <td><input value={f.label} disabled={ro} onChange={(e) => set((x) => { x.lessonTemplate[i].label = e.target.value; })} data-testid={`sa-lesson-field-${f.key}`} /></td>
+                <td><input type="checkbox" checked={f.hidden} disabled={ro} onChange={(e) => set((x) => { x.lessonTemplate[i].hidden = e.target.checked; })} aria-label="إخفاء الحقل" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!ro && <button className="sa-btn sa-btn--ghost" onClick={() => set((x) => { x.lessonTemplate.push({ key: `custom_${Date.now().toString(36).slice(-8)}`, label: 'حقل جديد', hidden: false, custom: true }); })}>إضافة حقل</button>}
+      </section>
+
       <section className="sa-card">
         <h2 className="sa-h2">شعار المدرسة للتقارير المطبوعة</h2>
         {c.logoDataUrl ? <img className="sa-logo sa-logo--big" src={c.logoDataUrl} alt="شعار المدرسة" /> : <p className="sa-muted">لا يوجد شعار؛ يظهر الحرف الأول من اسم المدرسة.</p>}
