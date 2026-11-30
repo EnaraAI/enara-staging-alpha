@@ -37,6 +37,13 @@
 .sa-ok { border-color: #9fd5bf; background: var(--sa-brand-soft); }
 .sa-error { color: var(--sa-bad); }
 .sa-card.sa-error { border-color: #f1b5ae; background: #fff5f4; }
+.sa-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; }
+.sa-grid .sa-field { max-width: none; }
+.sa-scroll { overflow-x: auto; }
+.sa-stats { margin: 6px 0 10px; }
+.sa-stat { padding: 4px 12px; border-radius: 8px; background: var(--sa-brand-soft); color: var(--sa-brand); font-weight: 700; }
+.sa-stat--warn { background: var(--sa-warn-soft); color: var(--sa-warn); }
+.sa-row--warn td { background: #fffaf0; }
 @media print {
   .sa-no-print { display: none !important; }
   .sa-app { background: #fff; }

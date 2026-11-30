@@ -8,7 +8,7 @@ import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v1';
+export const SAUDI_BATCH = 'saudi-v2'; // v2: four-part names (as in Noor)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -150,12 +150,13 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
     for (let i = 0; i < g.size; i++) {
       n += 1;
       let name = '';
-      for (let tries = 0; !name || used.has(name); tries++) name = `${MALE[Math.floor(R() * MALE.length)]} ${FAMILY[Math.floor(R() * FAMILY.length)]}`;
+      // Four-part names (الاسم الرباعي), as Noor lists learners: first, father, grandfather, family.
+      for (let tries = 0; !name || used.has(name); tries++) name = `${MALE[Math.floor(R() * MALE.length)]} ${MALE[Math.floor(R() * MALE.length)]} ${MALE[Math.floor(R() * MALE.length)]} ${FAMILY[Math.floor(R() * FAMILY.length)]}`;
       used.add(name);
       // Abilities spread over the whole range, so every classification level has learners.
       const ability = Math.min(0.98, Math.max(0.2, 0.98 - (i / (g.size - 1)) * 0.72 + (R() - 0.5) * 0.08));
       const id = `STU-SA-${String(n).padStart(3, '0')}`; const key = `sa.s${n}`; const email = `student${String(n).padStart(2, '0')}@${SAUDI_EMAIL_DOMAIN}`;
-      add('Student', id, { id, name, email, grade: g.grade, avatar: name.split(' ').map((p) => p[0]).join(''), institutionId: school, batchId: gid, academicYear: YEAR, learnerAgeBand: g.gradeNumber < 7 ? 'child' : 'teen',
+      add('Student', id, { id, name, email, grade: g.grade, avatar: `${name.split(' ')[0][0]}${name.split(' ').slice(-1)[0].replace(/^ال/, '')[0]}`, institutionId: school, batchId: gid, academicYear: YEAR, learnerAgeBand: g.gradeNumber < 7 ? 'child' : 'teen',
         schoolStudentNumber: `44${g.gradeNumber}${String(n).padStart(4, '0')}`, uiMode: 'standard', uiLanguage: 'ar', learningGoal: 'school', status: ability > 0.85 ? 'excelling' : ability < 0.5 ? 'at risk' : 'on track',
         progress: Math.round(ability * 80), avgScore: Math.round(ability * 100), origin: 'live', createdAt: created, updatedAt: created });
       user(key, name, email, 'student', `${g.name}، رقم الطالب ${44}${g.gradeNumber}${String(n).padStart(4, '0')}`, { studentId: id });

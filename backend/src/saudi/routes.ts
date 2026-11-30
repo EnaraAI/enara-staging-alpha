@@ -59,3 +59,24 @@ saRoutes.put('/config', requireSa('pack'), requireRole('admin', 'enara-admin'), 
   const config = await saveSaConfig(schoolOf(req), b.config, req.user!.id);
   res.json({ config, saved: true });
 }));
+
+// PR 1: Noor / Madrasati import (LMS_SA_IMPORT_SCHOOLS). Teachers and school admins import; academic managers read and export.
+const writers = requireRole('teacher', 'admin', 'enara-admin');
+const imp = () => import('./import/importer');
+saRoutes.post('/import/preview', requireSa('import'), writers, h(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await (await imp()).previewImport(actorOf(req), schoolOf(req), body(req)));
+}));
+saRoutes.post('/import/confirm', requireSa('import'), writers, h(async (req, res) => {
+  res.status(201).json(await (await imp()).confirmImport(actorOf(req), schoolOf(req), body(req)));
+}));
+saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
+saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
+saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {
+  const f = await (await imp()).exportImport(actorOf(req), schoolOf(req), String(req.params.id));
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(f.body);
+}));

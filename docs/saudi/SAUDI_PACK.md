@@ -37,10 +37,22 @@ The screen marks every default "قابلة للتعديل من المدرسة" a
 
 "مدارس الرياض الأهلية (تجريبية)" (`SA-RIYADH-DEMO`), `backend/src/maintenance/fullSeed/saudiPlan.ts`: an admin, 3 teachers (Maths, Science, لغتي), 3 classes (two of الأول المتوسط, one of الثاني الابتدائي), 32 students with school student numbers, and a released end-of-term test per subject with results across all five levels. Made-up names; no national id anywhere.
 
-- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v1`); it never fails or rolls back a deploy.
-- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v1`, so `remove-saudi` deletes exactly them.
+- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v2`); it never fails or rolls back a deploy.
+- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v2`, so `remove-saudi` deletes exactly them.
 - **Sign-in:** every account uses the password in Vercel as `SEED_USER_PASSWORD` (not in the repo). Admin `admin@riyadh.school.enara.app`; teachers `noura.alotaibi@`, `fahad.alshehri@`, `sara.aldosari@riyadh.school.enara.app`; students `student01@` … `student32@riyadh.school.enara.app`.
 - **Open:** sign in at https://lms-test.enara.app/sa (or https://saudi.enara.app/sa once the domain is live), or use "أدوات المدارس السعودية" in the staff menu.
+
+## Noor / Madrasati import (PR 1)
+
+At `/sa/import` a teacher (their own classes) or the school admin (the whole school) uploads an .xlsx or .csv export.
+
+1. **Read:** parser `read-excel-file` 9.3.20 and writer `write-excel-file` 4.1.1 (both MIT; npm audit on 30 Nov 2026: no advisories for them or their dependencies). Files up to 700 KB, 3,000 rows; the old .xls format is refused with a message.
+2. **Headers:** the real Noor and Madrasati headers could not be verified, so the header row (or two merged rows) is found by Arabic synonyms per field (`backend/src/saudi/import/headers.ts`): name, school student number, national id, grade, section, subject, semester, each mark-distribution component, total, absence. The mapping screen shows every column with its guessed field; the teacher can change or ignore any. The school's last mapping is offered again.
+3. **Dry run:** matched / not matched / not imported, with the reason for each row. Learners are matched by school student number, else by normalised Arabic name and class (ال، أ/إ/آ→ا، ة/ه، ى/ي and diacritics; "عبد الله" = "عبدالله"; first and family name when the file lists four names and ENARA fewer).
+4. **Import:** each changed grade is an append-only grade-ledger entry, reason `external_import`, source `noor` or `madrasati` (old value → new value, who, when). Not KT evidence. Re-importing the same file adds nothing. Absence stays on the import record.
+5. **Export:** the import's own column layout, filled with the learners and their current ledger values; the national id column stays empty.
+
+Fixtures (made up): `backend/test/fixtures/saudi` (`generate.ts` writes them).
 
 ## Privacy
 
