@@ -156,3 +156,31 @@ shareSchema.index({ institutionId: 1, createdBy: 1, createdAt: -1 });
 shareSchema.index({ studentId: 1 });
 
 export const SaReportShare = model<ISaReportShare>('SaReportShare', shareSchema);
+
+// sa_behaviour_notes (PR 6): one quick note by a teacher about a learner, from a fixed list (positive / needs follow-up and a
+// sub-type). No free text about health or family: the optional comment is short and checked (behaviour/notes.ts).
+export interface ISaBehaviourNote extends Document {
+  id: string;
+  institutionId: string;
+  studentId: string;
+  teacherId: string;
+  kind: 'positive' | 'followUp';
+  type: string;
+  comment?: string;
+  date: string; // YYYY-MM-DD (Riyadh)
+  createdAt?: Date;
+}
+const noteSchema = new Schema<ISaBehaviourNote>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  studentId: { type: String, required: true },
+  teacherId: { type: String, required: true },
+  kind: { type: String, enum: ['positive', 'followUp'], required: true },
+  type: { type: String, required: true, maxlength: 40 },
+  comment: { type: String, maxlength: 140 },
+  date: { type: String, required: true },
+}, { collection: 'sa_behaviour_notes', timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
+noteSchema.index({ institutionId: 1, studentId: 1, date: -1 });
+noteSchema.index({ institutionId: 1, teacherId: 1, createdAt: -1 });
+
+export const SaBehaviourNote = model<ISaBehaviourNote>('SaBehaviourNote', noteSchema);

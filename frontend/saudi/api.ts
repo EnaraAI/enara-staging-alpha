@@ -1,7 +1,7 @@
 import { apiRequest } from '../services/apiService';
 
 // Saudi pack API (/api/sa; backend/src/saudi). Every call 404s while the pack is off for the school.
-export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents';
+export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour';
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
@@ -13,10 +13,11 @@ export interface SaConfig {
   subjects: { name: string; category: SaDistribution['category'] }[]; earlyGrades: { grades: number[]; masteredLabel: string; notMasteredLabel: string };
   primaryMasteryLevels: SaMasteryLevel[]; classificationLevels: SaLevel[]; logoDataUrl?: string; updatedAt?: string; updatedBy?: string;
   lessonTemplate: { key: string; label: string; hidden: boolean; custom?: boolean }[];
+  behaviour: { baseLabel: string; baseMax: number; distinguishedLabel: string; distinguishedMax: number; followUpPoints: number; positivePoints: number; counsellorIds: string[] };
 }
 export interface SaConfigResponse {
   config: SaConfig; saved: boolean; canEdit: boolean; defaults: SaConfig; planLabels: Record<PlanKind, string>;
-  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; editable: string };
+  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; behaviour: { verified: boolean; note: string }; editable: string };
 }
 
 export const saStatus = () => apiRequest<SaStatus>('GET', '/api/sa/status');
@@ -95,6 +96,18 @@ export interface ParentReportData {
 export const saParentStudents = () => apiRequest<{ students: { id: string; name: string; grade: string; className: string }[] }>('GET', '/api/sa/parent-report');
 export const saParentReport = (id: string) => apiRequest<{ report: ParentReportData; share: { message: string; hasPhone: boolean; days: number } }>('GET', `/api/sa/parent-report/${encodeURIComponent(id)}`);
 export const saShareReport = (id: string, message: string) => apiRequest<{ url: string; whatsapp: string; whatsappApp: string; hasPhone: boolean; expiresAt: string }>('POST', `/api/sa/parent-report/${encodeURIComponent(id)}/share`, { message });
+
+// PR 6: behaviour notes.
+export interface BehaviourCatalog { types: { key: string; kind: 'positive' | 'followUp'; label: string; area: string }[]; settings: Omit<SaConfig['behaviour'], 'counsellorIds'>; note: string; wholeSchool: boolean; canWrite: boolean }
+export interface BehaviourMark { positive: number; followUp: number; base: number; distinguished: number; mark: number; max: number }
+export interface BehaviourReport { period: { from: string; to: string }; wholeSchool: boolean; classes: string[]; settings: SaConfig['behaviour']; note: string; rows: { id: string; name: string; className: string; academic: { tests: number; average: number | null; level: string | null }; behaviour: BehaviourMark }[] }
+export const saBehaviourCatalog = () => apiRequest<BehaviourCatalog>('GET', '/api/sa/behaviour/catalog');
+export const saAddNote = (b: { studentId: string; type: string; comment?: string }) => apiRequest<{ id: string; label: string }>('POST', '/api/sa/behaviour/notes', b);
+export const saDeleteNote = (id: string) => apiRequest('DELETE', `/api/sa/behaviour/notes/${encodeURIComponent(id)}`);
+export const saStudentBehaviour = (id: string) => apiRequest<{ mark: BehaviourMark; notes: { id: string; kind: string; label: string; comment: string | null; date: string; teacher: string; mine: boolean }[] }>('GET', `/api/sa/behaviour/students/${encodeURIComponent(id)}`);
+export const saBehaviourReport = (q: { from?: string; to?: string; classId?: string }) => apiRequest<BehaviourReport>('GET', `/api/sa/behaviour/report?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString()}`);
+export const saBehaviourStudents = () => apiRequest<{ students: { id: string; name: string; grade: string; className: string }[] }>('GET', '/api/sa/behaviour/students');
+export const saStaff = () => apiRequest<{ staff: { id: string; name: string; role: string }[] }>('GET', '/api/sa/staff');
 
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {

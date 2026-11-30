@@ -1,5 +1,5 @@
 import type { Model } from 'mongoose';
-import { SaImport, SaPlan, SaReportShare } from '../saudi/models';
+import { SaBehaviourNote, SaImport, SaPlan, SaReportShare } from '../saudi/models';
 import { Invitation, PasswordReset } from '../models/AccountToken';
 import { AiCall } from '../models/AiCall';
 import { Assessment } from '../models/Assessment';
@@ -79,6 +79,7 @@ import { deleteUpload } from './uploadStorage';
 // Collections whose rows are the student's personal records, keyed by studentId.
 const DELETE_BY_STUDENT_ID: [string, Model<any>][] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
   ['sa_report_shares', SaReportShare], // Saudi pack PR 5: parent report links
+  ['sa_behaviour_notes', SaBehaviourNote], // Saudi pack PR 6: behaviour notes
   ['class_enrollments', ClassEnrollment],
   ['errors_to_work_on', ErrorToWorkOn], // learner memory phase 1
   ['errors_to_work_on_sync', ErrorToWorkOnSync],

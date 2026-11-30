@@ -28,6 +28,7 @@ export interface SaLevel { key: string; label: string; min: number; plan: PlanKi
 export interface SaMasteryLevel { key: string; label: string; min: number; mastered: boolean }
 export interface SaSubject { name: string; category: SubjectCategory }
 export interface SaLessonField { key: string; label: string; hidden: boolean; custom?: boolean }
+export interface SaBehaviourSettings { baseLabel: string; baseMax: number; distinguishedLabel: string; distinguishedMax: number; followUpPoints: number; positivePoints: number; counsellorIds: string[] }
 export interface SaPackConfig {
   country: 'SA';
   academicYear: string;
@@ -43,6 +44,8 @@ export interface SaPackConfig {
   logoDataUrl?: string;
   /** PR 4: the fields of the school's lesson-plan template (rename, add or hide). Not an official form. */
   lessonTemplate: SaLessonField[];
+  /** PR 6: behaviour marks (UNVERIFIED secondary source: إيجابي 80 + متميز 20; editable) and the school's student counsellors. */
+  behaviour: SaBehaviourSettings;
   updatedAt?: Date;
   updatedBy?: string;
 }
@@ -54,8 +57,11 @@ export const SA_SOURCES = {
   primaryMasteryLevels: { verified: false, note: 'مستويات من قواعد تنفيذية سابقة (مصدر ثانوي).' },
   classificationLevels: { verified: false, note: 'لا توجد حدود رسمية لتصنيف الطلاب في تحليل الاختبارات؛ هذه قيم افتراضية من إنارة.' },
   lessonTemplate: { verified: false, note: 'لا يوجد نموذج رسمي منشور لتحضير الدروس؛ هذه الحقول هي الشائعة في المدارس، وليست نموذجاً رسمياً.' },
+  behaviour: { verified: false, note: 'درجة السلوك الافتراضية (إيجابي 80 + متميز 20) من مصدر ثانوي، وطريقة الاحتساب من الملاحظات افتراض من إنارة.' },
   editable: 'قابلة للتعديل من المدرسة',
 } as const;
+
+export const DEFAULT_BEHAVIOUR: SaBehaviourSettings = { baseLabel: 'السلوك الإيجابي', baseMax: 80, distinguishedLabel: 'السلوك المتميز', distinguishedMax: 20, followUpPoints: 2, positivePoints: 2, counsellorIds: [] };
 
 /** PR 4: the commonly used lesson-plan fields (no official MOE form was found; not an official form). */
 export const DEFAULT_LESSON_FIELDS: SaLessonField[] = [
@@ -108,6 +114,7 @@ export function defaultSaConfig(): SaPackConfig {
       { key: 'weak', label: 'ضعيف', min: 0, plan: 'remedial' },
     ],
     lessonTemplate: DEFAULT_LESSON_FIELDS.map((f) => ({ ...f })),
+    behaviour: { ...DEFAULT_BEHAVIOUR, counsellorIds: [] },
   };
 }
 
@@ -201,6 +208,15 @@ export function validateSaConfig(input: unknown): SaPackConfig {
   });
   unique(lessonTemplate.map((f) => f.key), 'حقول تحضير الدرس');
   if (!lessonTemplate.some((f) => !f.hidden)) throw bad('حقول تحضير الدرس: أظهر حقلاً واحداً على الأقل');
+  // PR 6: behaviour marks and counsellors (a config saved before PR 6 has none: the defaults).
+  let behaviour: SaBehaviourSettings = { ...DEFAULT_BEHAVIOUR, counsellorIds: [] };
+  if (b.behaviour !== undefined && b.behaviour !== null) {
+    const o = obj(b.behaviour, 'السلوك');
+    const ids = arr(o.counsellorIds ?? [], 'الموجّهون الطلابيون', 0, 10).map((x, i) => { if (typeof x !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(x)) throw bad(`الموجّه الطلابي ${i + 1}: معرّف غير صالح`); return x; });
+    unique(ids, 'الموجّهون الطلابيون');
+    behaviour = { baseLabel: text(o.baseLabel, 'اسم درجة السلوك', 40), baseMax: num(o.baseMax, 'درجة السلوك الإيجابي', 0, 100), distinguishedLabel: text(o.distinguishedLabel, 'اسم درجة التميز', 40), distinguishedMax: num(o.distinguishedMax, 'درجة السلوك المتميز', 0, 100), followUpPoints: num(o.followUpPoints, 'نقاط الملاحظة التي تحتاج متابعة', 0, 20), positivePoints: num(o.positivePoints, 'نقاط الملاحظة الإيجابية', 0, 20), counsellorIds: ids };
+    if (behaviour.baseMax + behaviour.distinguishedMax <= 0) throw bad('درجة السلوك: يجب أن يكون المجموع أكبر من صفر');
+  }
   let logoDataUrl: string | undefined;
   if (b.logoDataUrl !== undefined && b.logoDataUrl !== null && b.logoDataUrl !== '') {
     if (typeof b.logoDataUrl !== 'string' || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.logoDataUrl) || b.logoDataUrl.length > 200_000) throw bad('الشعار: صورة PNG أو JPEG حتى 150 كيلوبايت تقريباً');
@@ -211,6 +227,7 @@ export function validateSaConfig(input: unknown): SaPackConfig {
     earlyGrades: { grades, masteredLabel: text(e.masteredLabel, 'وصف المتقن', 30), notMasteredLabel: text(e.notMasteredLabel, 'وصف غير المتقن', 30) },
     primaryMasteryLevels: [...masteryIn].sort((x, y) => y.min - x.min), classificationLevels: [...levelsIn].sort((x, y) => y.min - x.min), ...(logoDataUrl ? { logoDataUrl } : {}),
     lessonTemplate,
+    behaviour,
   };
 }
 

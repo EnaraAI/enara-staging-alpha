@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { errorText, saConfig, saSaveConfig, type PlanKind, type SaConfig, type SaConfigResponse } from './api';
+import { errorText, saConfig, saSaveConfig, saStaff, saStatus, type PlanKind, type SaConfig, type SaConfigResponse } from './api';
 
 // The school's Saudi settings: semesters, mark distribution, subjects, early grades, mastery and classification levels, logo.
 // Every value is an editable default; the ones without an official source say so. Only the school admin can save.
@@ -19,6 +19,8 @@ export const SettingsPage: React.FC = () => {
   const [c, setC] = useState<SaConfig | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [staff, setStaff] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => { saStatus().then((s) => { if (s.features.behaviour && (s.role === 'admin' || s.role === 'enara-admin')) saStaff().then((r) => setStaff(r.staff), () => setStaff(null)); }, () => undefined); }, []);
   useEffect(() => { saConfig().then((d) => { setData(d); setC(copy(d.config)); }, (e) => setMsg({ ok: false, text: errorText(e) })); }, []);
   if (!data || !c) return msg ? <div className="sa-card sa-error">{msg.text}</div> : <div className="sa-muted">جارٍ التحميل…</div>;
   const ro = !data.canEdit;
@@ -157,6 +159,27 @@ export const SettingsPage: React.FC = () => {
           </tbody>
         </table>
         {!ro && <button className="sa-btn sa-btn--ghost" onClick={() => set((x) => { x.lessonTemplate.push({ key: `custom_${Date.now().toString(36).slice(-8)}`, label: 'حقل جديد', hidden: false, custom: true }); })}>إضافة حقل</button>}
+      </section>
+
+      <section className="sa-card" data-testid="sa-behaviour-settings">
+        <h2 className="sa-h2">درجة السلوك والموجّهون الطلابيون</h2>
+        <Source s={data.sources.behaviour} editable={data.sources.editable} />
+        <div className="sa-grid">
+          <label className="sa-field">اسم الجزء الأول<input value={c.behaviour.baseLabel} disabled={ro} onChange={(e) => set((x) => { x.behaviour.baseLabel = e.target.value; })} /></label>
+          <label className="sa-field">درجته<input type="number" min={0} max={100} value={c.behaviour.baseMax} disabled={ro} onChange={(e) => set((x) => { x.behaviour.baseMax = num(e.target.value); })} data-testid="sa-beh-base-max" /></label>
+          <label className="sa-field">اسم الجزء الثاني<input value={c.behaviour.distinguishedLabel} disabled={ro} onChange={(e) => set((x) => { x.behaviour.distinguishedLabel = e.target.value; })} /></label>
+          <label className="sa-field">درجته<input type="number" min={0} max={100} value={c.behaviour.distinguishedMax} disabled={ro} onChange={(e) => set((x) => { x.behaviour.distinguishedMax = num(e.target.value); })} /></label>
+          <label className="sa-field">يُخصم لكل ملاحظة تحتاج متابعة<input type="number" min={0} max={20} value={c.behaviour.followUpPoints} disabled={ro} onChange={(e) => set((x) => { x.behaviour.followUpPoints = num(e.target.value); })} /></label>
+          <label className="sa-field">يُضاف لكل ملاحظة إيجابية<input type="number" min={0} max={20} value={c.behaviour.positivePoints} disabled={ro} onChange={(e) => set((x) => { x.behaviour.positivePoints = num(e.target.value); })} /></label>
+        </div>
+        {staff && (
+          <div>
+            <h3 className="sa-h3">الموجّهون الطلابيون (يرون التقرير الدوري للمدرسة كلها)</h3>
+            {staff.map((u) => (
+              <label key={u.id} className="sa-row"><input type="checkbox" disabled={ro} checked={c.behaviour.counsellorIds.includes(u.id)} onChange={(e) => set((x) => { x.behaviour.counsellorIds = e.target.checked ? [...x.behaviour.counsellorIds, u.id] : x.behaviour.counsellorIds.filter((i) => i !== u.id); })} data-testid={`sa-counsellor-${u.id}`} /> {u.name}</label>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="sa-card">

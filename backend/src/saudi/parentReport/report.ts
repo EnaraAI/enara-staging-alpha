@@ -98,7 +98,12 @@ export async function buildReport(institutionId: string, studentId: string, now 
     student: { firstName: first, name: s.name, grade: s.grade ?? '', className: batch?.name ?? '' },
     period: { from: from.toISOString().slice(0, 10), to: now.toISOString().slice(0, 10) },
     strengths, support, recommendations, results, attendance,
-    behaviour: null as null | Record<string, unknown>, // PR 6 fills this when behaviour notes are on for the school
+    // PR 6: behaviour over the same period, only when behaviour notes are on for the school (hidden otherwise).
+    behaviour: saFeatureOn('behaviour', institutionId) ? await (async () => {
+      const { behaviourSummary } = await import('../behaviour/notes');
+      const b = await behaviourSummary(institutionId, studentId, from.toISOString().slice(0, 10), now.toISOString().slice(0, 10));
+      return { positive: b.positive, followUp: b.followUp, mark: b.mark, max: b.max, highlights: b.highlights } as Record<string, unknown>;
+    })() : null,
   };
 }
 
