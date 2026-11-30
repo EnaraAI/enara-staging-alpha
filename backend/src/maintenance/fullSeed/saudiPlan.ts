@@ -8,7 +8,7 @@ import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v4'; // v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v5'; // v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -124,7 +124,8 @@ const STAFF = [
 
 export function buildSaudiPlan(now: Date): FullSeedPlan {
   const R = rng(20261130);
-  const RA = rng(20261201); // attendance (v4) has its own stream, so the names and results of v1-v3 stay the same
+  const RA = rng(20261201);
+  const RB = rng(20261202); // behaviour notes (v5), own stream too // attendance (v4) has its own stream, so the names and results of v1-v3 stay the same
   const DAY = 86_400_000;
   const ago = (days: number, hour = 9) => { const d = new Date(now.getTime() - days * DAY); d.setUTCHours(hour, 0, 0, 0); return d.getTime() > now.getTime() - 20 * 60_000 ? new Date(now.getTime() - 20 * 60_000) : d; };
   const docs: PlannedDoc[] = []; const users: SeedUser[] = [];
@@ -191,6 +192,13 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
       user(key, name, email, 'student', `${g.name}، رقم الطالب ${44}${g.gradeNumber}${String(n).padStart(4, '0')}`, { studentId: id });
       add('ClassEnrollment', `${id}:${gid}`, { id: `enr-${id.toLowerCase()}-${gid.toLowerCase()}`, institutionId: school, studentId: id, scope: 'group', targetId: gid, role: 'learner', status: 'active', source: 'manual', startedAt: created, createdBy: admin, createdAt: created, updatedAt: created });
       members.push({ id, key, ability, name });
+      // A few behaviour notes over the last month from the class's teachers (grades 7 only): more positive notes for stronger learners.
+      if (g.gradeNumber >= 7) for (let k = 0; k < 3; k++) {
+        const positive = RB() < 0.35 + ability * 0.55; const types = positive ? ['participation', 'discipline', 'cooperation', 'homework', 'initiative', 'respect'] : ['participation_low', 'late', 'homework_missing', 'discipline_issue'];
+        const type = types[Math.floor(RB() * types.length)]; const teacherKey = ['math', 'science', 'arabic'][k % 3]; const day = new Date(now.getTime() - (2 + Math.floor(RB() * 26)) * DAY);
+        if (day.getUTCDay() === 5 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 2);
+        add('SaBehaviourNote', `${id}:b${k}`, { id: `sab_${saOid(`beh:${id}:${k}`)}`, institutionId: school, studentId: id, teacherId: uid(`sa.${teacherKey}`), kind: positive ? 'positive' : 'followUp', type, date: day.toISOString().slice(0, 10), createdAt: day });
+      }
       // Daily attendance for the last six school weeks (Sunday to Thursday): mostly present, a few absences and late arrivals.
       for (let d = 1; d <= 42; d++) {
         const day = new Date(now.getTime() - d * DAY); const wd = day.getUTCDay();

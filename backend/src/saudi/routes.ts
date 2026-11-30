@@ -123,6 +123,17 @@ saRoutes.get('/parent-report/:studentId/shares', requireSa('parents'), h(async (
 saRoutes.post('/parent-report/:studentId/share', requireSa('parents'), writers, h(async (req, res) => { res.status(201).json(await (await rep()).shareReport(actorOf(req), schoolOf(req), String(req.params.studentId).slice(0, 80), body(req), linkOrigin(req))); }));
 saRoutes.post('/parent-report/shares/:shareId/revoke', requireSa('parents'), writers, h(async (req, res) => { res.json(await (await rep()).revokeShare(actorOf(req), schoolOf(req), String(req.params.shareId))); }));
 
+// PR 6: behaviour notes (LMS_SA_BEHAVIOUR_SCHOOLS). Teachers note the learners of their classes; the principal (school admin) and the
+// student counsellors named in the settings see the whole school's report.
+const beh = () => import('./behaviour/notes');
+saRoutes.get('/behaviour/catalog', requireSa('behaviour'), h(async (req, res) => { res.json(await (await beh()).behaviourCatalog(actorOf(req), schoolOf(req))); }));
+saRoutes.get('/behaviour/report', requireSa('behaviour'), h(async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await (await beh()).periodicReport(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
+saRoutes.get('/behaviour/students', requireSa('behaviour'), h(async (req, res) => { const { studentsInScope } = await rep(); res.json({ students: req.user!.role === 'teacher' || req.user!.role === 'admin' || req.user!.role === 'enara-admin' ? await studentsInScope(actorOf(req), schoolOf(req)) : [] }); }));
+saRoutes.get('/behaviour/students/:studentId', requireSa('behaviour'), h(async (req, res) => { res.json(await (await beh()).studentBehaviour(actorOf(req), schoolOf(req), String(req.params.studentId).slice(0, 80), req.query as Record<string, unknown>)); }));
+saRoutes.post('/behaviour/notes', requireSa('behaviour'), requireRole('teacher', 'admin'), h(async (req, res) => { res.status(201).json(await (await beh()).addNote(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.delete('/behaviour/notes/:id', requireSa('behaviour'), requireRole('teacher', 'admin', 'enara-admin'), h(async (req, res) => { res.json(await (await beh()).deleteNote(actorOf(req), schoolOf(req), String(req.params.id))); }));
+saRoutes.get('/staff', requireSa('behaviour'), requireRole('admin', 'enara-admin'), h(async (req, res) => { res.json(await (await beh()).staffList(schoolOf(req))); }));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {

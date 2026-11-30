@@ -6,25 +6,27 @@ import { AnalysisList, AnalysisReport } from './AnalysisPage';
 import { SpecEditor, SpecList } from './SpecPage';
 import { LessonEditor, LessonList } from './LessonsPage';
 import { ParentReportStaff, ParentStudentList } from './ParentReport';
+import { BehaviourPage } from './BehaviourPage';
 import './saudi.css';
 
 // Saudi pack (docs/saudi/SAUDI_PACK.md): the school's Saudi tools at /sa, in Arabic, right to left. Staff of a school with the pack
 // on (LMS_SA_PACK_SCHOOLS) see the tabs of the features switched on for their school; everyone else sees that it is not available.
 // Paths: /sa/settings (the pack settings), /sa/import (Noor / Madrasati files), /sa/analysis[/<test id>] (analysis and plans),
 // /sa/spec[/new | /<spec id>] (tables of specifications).
-export type SaRoute = { tab: 'settings' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents'; id?: string };
+export type SaRoute = { tab: 'settings' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour'; id?: string };
 const TABS: { tab: SaRoute['tab']; label: string; feature: SaFeature }[] = [
   { tab: 'analysis', label: 'تحليل الاختبارات والخطط', feature: 'analysis' },
   { tab: 'spec', label: 'جدول المواصفات', feature: 'spec' },
   { tab: 'lessons', label: 'تحضير الدروس', feature: 'lessons' },
   { tab: 'parents', label: 'تقارير أولياء الأمور', feature: 'parents' },
+  { tab: 'behaviour', label: 'السلوك والمواظبة', feature: 'behaviour' },
   { tab: 'import', label: 'استيراد نور ومدرستي', feature: 'import' },
   { tab: 'settings', label: 'إعدادات المدرسة', feature: 'pack' },
 ];
 
 export function parseSaPath(pathname: string): SaRoute {
   const [, , tab, id] = pathname.replace(/\/+$/, '').split('/');
-  const known = ['settings', 'import', 'analysis', 'spec', 'lessons', 'parents'];
+  const known = ['settings', 'import', 'analysis', 'spec', 'lessons', 'parents', 'behaviour'];
   return { tab: (known.includes(tab) ? tab : 'settings') as SaRoute['tab'], ...(id ? { id: decodeURIComponent(id) } : {}) };
 }
 export const onSaudiPath = () => /^\/sa(\/|$)/.test(window.location.pathname);
@@ -77,6 +79,7 @@ export const SaudiApp: React.FC<{ userName: string; onSignOut: () => void }> = (
         {status && route.tab === 'settings' && <SettingsPage />}
         {status && route.tab === 'analysis' && !status.features.analysis && <div className="sa-card" data-testid="sa-off">تحليل الاختبارات غير مفعّل لمدرستك.</div>}
         {status && route.tab === 'analysis' && status.features.analysis && (route.id ? <AnalysisReport id={route.id} onBack={() => go({ tab: 'analysis' })} /> : <AnalysisList onOpen={(id) => go({ tab: 'analysis', id })} />)}
+        {status && route.tab === 'behaviour' && (status.features.behaviour ? <BehaviourPage school={status.school} /> : <div className="sa-card" data-testid="sa-off">السلوك غير مفعّل لمدرستك.</div>)}
         {status && route.tab === 'parents' && !status.features.parents && <div className="sa-card" data-testid="sa-off">تقارير أولياء الأمور غير مفعّلة لمدرستك.</div>}
         {status && route.tab === 'parents' && status.features.parents && (route.id
           ? <ParentReportStaff key={route.id} studentId={route.id} onBack={() => go({ tab: 'parents' })} />

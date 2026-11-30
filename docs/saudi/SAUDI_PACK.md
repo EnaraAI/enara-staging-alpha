@@ -14,6 +14,7 @@ Same pattern as `KT_ENGINE_ON_SCHOOLS`: each switch is a comma list of school id
 | `LMS_SA_SPEC_SCHOOLS` | Table of specifications at `/sa/spec` | PR 3 |
 | `LMS_SA_LESSONS_SCHOOLS` | Lesson plans on the school's template at `/sa/lessons` | PR 4 |
 | `LMS_SA_PARENTS_SCHOOLS` | Parent report and WhatsApp share at `/sa/parents` | PR 5 |
+| `LMS_SA_BEHAVIOUR_SCHOOLS` | Behaviour notes and the periodic report at `/sa/behaviour` | PR 6 |
 
 On lms-test each is set to `SA-RIYADH-DEMO` only (`deploy/lms-test.flags.json`). Off: every `/api/sa` route answers 404 and the link is hidden.
 
@@ -39,8 +40,8 @@ The screen marks every default "قابلة للتعديل من المدرسة" a
 
 "مدارس الرياض الأهلية (تجريبية)" (`SA-RIYADH-DEMO`), `backend/src/maintenance/fullSeed/saudiPlan.ts`: an admin, 3 teachers (Maths, Science, لغتي), 3 classes (two of الأول المتوسط, one of الثاني الابتدائي), 32 students with school student numbers, a released end-of-term test per subject with results across all five levels, and a maths question bank (a draft test) for tables of specifications. Made-up names; no national id anywhere.
 
-- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v4`); it never fails or rolls back a deploy.
-- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v4`, so `remove-saudi` deletes exactly them.
+- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v5`); it never fails or rolls back a deploy.
+- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v5`, so `remove-saudi` deletes exactly them.
 - **Sign-in:** every account uses the password in Vercel as `SEED_USER_PASSWORD` (not in the repo). Admin `admin@riyadh.school.enara.app`; teachers `noura.alotaibi@`, `fahad.alshehri@`, `sara.aldosari@riyadh.school.enara.app`; students `student01@` … `student32@riyadh.school.enara.app`.
 - **Open:** sign in at https://lms-test.enara.app/sa (or https://saudi.enara.app/sa once the domain is live), or use "أدوات المدارس السعودية" in the staff menu.
 
@@ -91,6 +92,16 @@ Switch `LMS_SA_PARENTS_SCHOOLS`. At `/sa/parents` a teacher (their classes) or t
 - **WhatsApp:** "إرسال عبر واتساب" opens `https://wa.me/<number>?text=…` (or without a number) with a short formal message the teacher reviews and edits first, and a link to the report. ENARA sends nothing; no WhatsApp Business API.
 - **The guardian's number** comes only from the parent's own profile (`ParentProfile.whatsappNumber`, active link, owner first). Missing: WhatsApp opens with no number.
 - **The link** `/sa/r/<token>` needs no sign-in. It is HMAC-signed, expires after 14 days, can be revoked, and stops working when the school's switch is off. A share row (`sa_report_shares`) records who shared and when; no phone number or message text is stored. Deleted with the learner.
+
+## Behaviour notes (PR 6)
+
+Switch `LMS_SA_BEHAVIOUR_SCHOOLS`. At `/sa/behaviour`:
+
+- **Notes:** a teacher notes a learner of their classes from a fixed list: positive (مشاركة، انضباط، تعاون، واجبات، مبادرة، احترام) or needs follow-up (ضعف المشاركة، عدم الانضباط، التأخر، ضعف التعاون، عدم إنجاز الواجبات، استخدام غير مناسب للأجهزة). An optional comment of at most 140 characters is refused when it mentions health, family or personal circumstances, a phone number, an email or a link. The author may delete a note within 24 hours; the principal at any time.
+- **Mark:** default إيجابي 80 + متميز 20 (secondary source, unverified; editable in the settings). The base starts at 80, and each follow-up note takes off 2. Each positive note adds 2 to the distinguished part, up to 20. ENARA chose this way of counting; the screen says so.
+- **Periodic report:** academic (released results: count, average, the school's level) and behaviour, per learner and period, printable. It is for the principal (the school admin) and the student counsellors the admin names in the settings (الموجّه الطلابي). A teacher sees only the learners of their classes; others see nothing.
+- **Parent report (PR 5):** shows the period's behaviour (counts, mark, the most frequent positive notes) when the switch is on.
+- The Saudi school has a few notes per learner (seed v5). Notes are deleted with the learner.
 
 ## Privacy
 

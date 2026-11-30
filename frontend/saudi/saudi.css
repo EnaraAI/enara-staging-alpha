@@ -76,6 +76,10 @@
 .sa-search { margin: 0 0 12px; width: 100%; max-width: 420px; }
 .sa-report ol > li { margin-bottom: 10px; }
 .sa-app textarea { width: 100%; }
+.sa-chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--sa-line); background: #fff; font: inherit; cursor: pointer; }
+.sa-chip:disabled { opacity: .5; cursor: default; }
+.sa-chip--pos { border-color: #9fd5bf; color: var(--sa-brand); }
+.sa-chip--fol { border-color: #f0c78a; color: var(--sa-warn); }
 @media print {
   .sa-print-only { display: block; }
   .sa-no-print { display: none !important; }
