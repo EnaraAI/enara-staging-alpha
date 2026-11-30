@@ -18,6 +18,9 @@ export const LIVE_BRANCH = 'lms-test-live';
 export const VERCEL_CLI_VERSION = '65.9.0';
 /** Hosts the pipeline must never touch. Compared exactly (lms-test.enara.app ends with "test.enara.app"). */
 export const FROZEN_HOSTS = ['test.enara.app', 'www.test.enara.app'];
+/** Extra domains the project may carry (owner, 30 Nov 2026: saudi.enara.app serves the same lms-test deployment; Saudi work
+ *  is separated per school). Allowed, not required: the guard passes before and after it is added. Site calls stay lms-test only. */
+export const EXTRA_HOSTS = ['saudi.enara.app'];
 
 export class GuardError extends Error {
   constructor(message) {
@@ -55,7 +58,7 @@ export function projectProblems(project, domains) {
   const names = (domains ?? []).map((d) => String(typeof d === 'string' ? d : d?.name).toLowerCase());
   for (const frozen of FROZEN_HOSTS) if (names.includes(frozen)) problems.push(`project has the frozen domain ${frozen}`);
   if (!names.includes(SITE_HOST)) problems.push(`project does not have the domain ${SITE_HOST}`);
-  const unexpected = names.filter((n) => n !== SITE_HOST && !FROZEN_HOSTS.includes(n) && !n.endsWith('.vercel.app'));
+  const unexpected = names.filter((n) => n !== SITE_HOST && !EXTRA_HOSTS.includes(n) && !FROZEN_HOSTS.includes(n) && !n.endsWith('.vercel.app'));
   if (unexpected.length) problems.push(`project has unexpected domains: ${unexpected.join(', ')}`);
   return problems;
 }
