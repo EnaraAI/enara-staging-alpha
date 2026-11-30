@@ -1,5 +1,5 @@
 {
-  "$comment": "Feature switches each feature needs on lms-test.enara.app (Vercel project enara-lms-test, Production). Before every deploy the pipeline (deploy/lms-test/cli.mjs apply-flags) creates the ones that are missing and corrects the ones that differ, as plain variables. It never removes a variable and never touches a Sensitive one. Only switch names are allowed here (LMS_*, ENROLLMENT_*, GRADE_LEDGER_*, MAINTENANCE_ENDPOINTS_*, MOODLE_TEST_WS_*, PARENT_*, exactly ENARA_ENGINE_V2 for the tutor engine, and KT_ENGINE / KT_ENGINE_ON_SCHOOLS for knowledge tracing; nothing that looks like a key, token, password or address). A feature PR adds its own entry. test.enara.app is frozen: this file is for lms-test only. docs/lms/CONTINUOUS_DELIVERY.md",
+  "$comment": "Feature switches each feature needs on lms-test.enara.app (Vercel project enara-lms-test, Production). Before every deploy the pipeline (deploy/lms-test/cli.mjs apply-flags) creates the ones that are missing and corrects the ones that differ, as plain variables. It never removes a variable and never touches a Sensitive one. Only switch names are allowed here (LMS_*, ENROLLMENT_*, GRADE_LEDGER_*, MAINTENANCE_ENDPOINTS_*, MOODLE_TEST_WS_*, PARENT_*, exactly ENARA_ENGINE_V2 for the tutor engine, and KT_ENGINE / KT_ENGINE_ON_SCHOOLS / KT_METHODS for knowledge tracing; nothing that looks like a key, token, password or address). A feature PR adds its own entry. test.enara.app is frozen: this file is for lms-test only. docs/lms/CONTINUOUS_DELIVERY.md",
   "project": { "name": "enara-lms-test", "id": "prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn", "target": "production" },
   "features": [
     { "name": "LMS Phase 1a: LTI 1.3 launch", "docs": "docs/lms/PHASE_1A_NOTES.md", "flags": { "LMS_LTI_ENABLED": "true" } },
@@ -59,6 +59,11 @@
       "name": "Saudi pack, PR 3: table of specifications (objectives x Bloom levels with weights; the test is built to the table from the school's own questions, AI drafts for the rest only when the teacher asks; coverage warning; printable) at /sa/spec, on for SA-RIYADH-DEMO only",
       "docs": "docs/saudi/SAUDI_PACK.md",
       "flags": { "LMS_SA_SPEC_SCHOOLS": "SA-RIYADH-DEMO" }
+    },
+    {
+      "name": "Learning methods where KT is on (LT-SCHOOL-A only): retrieval first (one recall question before explaining a skill seen before) and fading worked examples by mastery (procedural skills); spacing, interleaving and load caps stay off; other schools stay in shadow, unchanged (owner, 30 Nov 2026, after the simulation report)",
+      "docs": "docs/specs/tutor-learning-science-plan.md",
+      "flags": { "KT_METHODS": "retrievalFirst,fadeByMastery" }
     },
     {
       "name": "Design front end: design.enara.app may call the lms-test API (CORS adds exactly https://design.enara.app; owner, 27 Nov 2026)",
