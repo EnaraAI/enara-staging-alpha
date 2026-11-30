@@ -1,0 +1,47 @@
+# Saudi pack (Saudi Phase 1)
+
+Owner-approved plan: Saudi Phase 1, 30 Nov 2026. lms-test only (also reachable as saudi.enara.app, the same Vercel project and database). test.enara.app is frozen until Mohamed reopens it.
+
+## Switches (per school, off by default)
+
+Same pattern as `KT_ENGINE_ON_SCHOOLS`: each switch is a comma list of school ids (`backend/src/saudi/flags.ts`). Every feature also needs the pack.
+
+| Switch | What | PR |
+|---|---|---|
+| `LMS_SA_PACK_SCHOOLS` | Saudi settings at `/sa/settings` | PR 0 |
+| `LMS_SA_IMPORT_SCHOOLS` | Noor / Madrasati Excel import and export at `/sa/import` | PR 1 |
+| `LMS_SA_ANALYSIS_SCHOOLS` | Test analysis and remedial plans at `/sa/analysis` | PR 2 |
+| `LMS_SA_SPEC_SCHOOLS` | Table of specifications at `/sa/spec` | PR 3 |
+
+On lms-test each is set to `SA-RIYADH-DEMO` only (`deploy/lms-test.flags.json`). Off: every `/api/sa` route answers 404 and the link is hidden.
+
+## Settings (editable defaults)
+
+Kept on the school (`Institution.saPack`), edited by the school admin; teachers and academic managers read them. `backend/src/saudi/config.ts`.
+
+| Setting | Default | Source |
+|---|---|---|
+| Semesters | 2 (from 1447 AH) | official (MOE news, 5 Aug 2025) |
+| Maths and science | performance tasks and participation 40, written assessments 20, end-of-term test 40 | unverified (secondary source) |
+| Arabic and languages | 40, oral and written assessments 20, 40 | unverified |
+| Formative subjects | 40 + 60 | unverified |
+| Pass mark | 50 | unverified |
+| Grades 1-2 | skills as متقن / غير متقن, no numbers | unverified |
+| Primary mastery | 100, 90 to <100, 80 to <90, <80 غير متقن | unverified (older executive rules) |
+| Classification | ممتاز ≥90, جيد جداً 80 to <90, جيد 65 to <80, مقبول 50 to <65, ضعيف <50 | no official thresholds: ENARA default |
+| Plans | ضعيف, مقبول → علاجية; جيد → تعزيزية; جيد جداً, ممتاز → إثرائية | ENARA default |
+
+The screen marks every default "قابلة للتعديل من المدرسة" and the unverified ones "غير موثّق رسمياً".
+
+## The Saudi school on lms-test
+
+"مدارس الرياض الأهلية (تجريبية)" (`SA-RIYADH-DEMO`), `backend/src/maintenance/fullSeed/saudiPlan.ts`: an admin, 3 teachers (Maths, Science, لغتي), 3 classes (two of الأول المتوسط, one of الثاني الابتدائي), 32 students with school student numbers, and a released end-of-term test per subject with results across all five levels. Made-up names; no national id anywhere.
+
+- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v1`); it never fails or rolls back a deploy.
+- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v1`, so `remove-saudi` deletes exactly them.
+- **Sign-in:** every account uses the password in Vercel as `SEED_USER_PASSWORD` (not in the repo). Admin `admin@riyadh.school.enara.app`; teachers `noura.alotaibi@`, `fahad.alshehri@`, `sara.aldosari@riyadh.school.enara.app`; students `student01@` … `student32@riyadh.school.enara.app`.
+- **Open:** sign in at https://lms-test.enara.app/sa (or https://saudi.enara.app/sa once the domain is live), or use "أدوات المدارس السعودية" in the staff menu.
+
+## Privacy
+
+A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.

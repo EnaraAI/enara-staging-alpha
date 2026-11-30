@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  COMMENT_FOOTER, PROJECT_ID, PROJECT_NAME, TEAM_ID, assertSiteUrl, cleanReason, commentBody, deploymentProblems, healthFailure,
+  COMMENT_FOOTER, EXTRA_HOSTS, PROJECT_ID, PROJECT_NAME, TEAM_ID, assertSiteUrl, cleanReason, commentBody, deploymentProblems, healthFailure,
   manifestFlags, planFlags, projectProblems, resultLine,
 } from './lib.mjs';
 
@@ -29,6 +29,16 @@ test('project guard: exactly enara-lms-test with lms-test.enara.app; any sign of
   assert.match(projectProblems(project, ['lms-test.enara.app', 'app.enara.app']).join(), /unexpected domains: app\.enara\.app/);
   assert.match(projectProblems({ ...project, accountId: 'team_other' }, ['lms-test.enara.app']).join(), /another team/);
   assert.notEqual(projectProblems(null, []).length, 0);
+});
+
+test('project guard: saudi.enara.app is an allowed extra domain, not a required one', () => {
+  assert.deepEqual(EXTRA_HOSTS, ['saudi.enara.app']);
+  assert.deepEqual(projectProblems(project, ['lms-test.enara.app', 'saudi.enara.app', 'enara-lms-test.vercel.app']), []);
+  assert.deepEqual(projectProblems(project, ['lms-test.enara.app']), []);
+  assert.match(projectProblems(project, ['lms-test.enara.app', 'saudi.enara.app', 'some-other.enara.app']).join(), /unexpected domains: some-other\.enara\.app/);
+  assert.match(projectProblems(project, ['lms-test.enara.app', 'saudi.enara.app', 'test.enara.app']).join(), /frozen domain test\.enara\.app/);
+  assert.match(projectProblems(project, ['saudi.enara.app']).join(), /does not have the domain lms-test\.enara\.app/);
+  assert.throws(() => assertSiteUrl('https://saudi.enara.app/ready'), /only talks to lms-test\.enara\.app/);
 });
 
 test('deployment guard: this project, production, never aliased to test.enara.app', () => {
@@ -82,15 +92,22 @@ test('the flags manifest accepts exactly ENARA_ENGINE_V2 (tutor engine, comma li
   // Owner "go" for LIT_REVIEW_GAP_PLAN (20 Nov): spacedReview on after its PR passed E2E.
   // Owner "go" for LIT_REVIEW_GAP_PLAN (20 Nov): ruleOnWrong on after its PR passed E2E.
   // Owner "go" for LIT_REVIEW_GAP_PLAN (20 Nov): switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,modelFallback,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck on after its PR passed E2E.
-  assert.equal(real, 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,modelFallback,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast');
+  // Brought up to date with the manifest (30 Nov 2026): modelFallback off (owner, 23 Nov, ae8910d02); assess*, mishkatSplit,
+  // anamNoRecording and live* switched on by their own PRs after E2E.
+  assert.equal(real, 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,mishkatSplit,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive');
   for (const off of ['kidsPack', 'all', 'graderV2']) assert.ok(!real.split(',').includes(off), off);
 });
 
 test('the flags manifest: the current lms-test set, switches only', () => {
   const flags = manifestFlags(manifest());
   for (const k of ['LMS_LTI_ENABLED', 'LMS_GRADE_PASSBACK_ENABLED', 'LMS_ROSTER_SYNC_ENABLED', 'LMS_DEEP_LINKING_ENABLED', 'GRADE_LEDGER_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED']) assert.equal(flags[k], 'true', k);
-  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider and knowledge tracing (KT_ENGINE).
-  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || v === 'true'));
+  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE, KT_METHODS)
+  // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
+  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || v === 'true'));
+  // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
+  assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO');
+  assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);
+  assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: '' } }] }), /short plain string/);
   const m = manifest();
   for (const bad of ['LMS_KEK', 'MAINTENANCE_TOKEN', 'MAINTENANCE_CI_TOKEN', 'LMS_TOOL_BASE_URL', 'MONGODB_URI', 'JWT_SECRET', 'VERCEL_TOKEN', 'MOODLE_TEST_WS_TOKEN', 'lms_lti_enabled']) {
     assert.throws(() => manifestFlags({ ...m, features: [{ name: 'x', flags: { [bad]: 'true' } }] }), /not a feature switch/, bad);

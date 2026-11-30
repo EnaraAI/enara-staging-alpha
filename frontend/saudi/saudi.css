@@ -1,0 +1,46 @@
+/* Saudi pack (/sa): Arabic, right to left, printable. Plain CSS so print pages do not depend on the app's utility classes. */
+.sa-app { --sa-ink: #10233f; --sa-muted: #5b6b82; --sa-line: #dbe3ef; --sa-brand: #0b6b4f; --sa-brand-soft: #e7f4ef; --sa-warn: #9a5b00; --sa-warn-soft: #fff4e0; --sa-bad: #b42318; --sa-bg: #f6f8fb;
+  min-height: 100vh; background: var(--sa-bg); color: var(--sa-ink); font-family: 'IBM Plex Sans Arabic', 'Source Sans 3', system-ui, sans-serif; font-size: 16px; line-height: 1.6; }
+.sa-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 24px; background: #fff; border-bottom: 1px solid var(--sa-line); flex-wrap: wrap; }
+.sa-school { display: flex; align-items: center; gap: 12px; }
+.sa-school-name { font-weight: 700; font-size: 18px; }
+.sa-logo { width: 44px; height: 44px; border-radius: 10px; object-fit: contain; background: #fff; }
+.sa-logo--mark { display: inline-flex; align-items: center; justify-content: center; background: var(--sa-brand); color: #fff; font-weight: 700; font-size: 22px; }
+.sa-logo--big { width: 96px; height: 96px; }
+.sa-header-actions { display: flex; gap: 16px; }
+.sa-link { color: var(--sa-brand); background: none; border: 0; cursor: pointer; font: inherit; text-decoration: none; }
+.sa-tabs { display: flex; gap: 6px; padding: 8px 24px 0; background: #fff; border-bottom: 1px solid var(--sa-line); overflow-x: auto; }
+.sa-tab { padding: 10px 14px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-weight: 600; color: var(--sa-muted); cursor: pointer; white-space: nowrap; }
+.sa-tab--on { color: var(--sa-brand); border-bottom-color: var(--sa-brand); }
+.sa-main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 80px; }
+.sa-card { background: #fff; border: 1px solid var(--sa-line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; }
+.sa-h1 { font-size: 24px; font-weight: 700; margin: 0 0 6px; }
+.sa-h2 { font-size: 18px; font-weight: 700; margin: 0 0 8px; }
+.sa-h3 { font-size: 16px; font-weight: 600; margin: 12px 0 6px; }
+.sa-muted { color: var(--sa-muted); }
+.sa-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-weight: 600; max-width: 420px; }
+.sa-app input:not([type=file]), .sa-app select, .sa-app textarea { font: inherit; padding: 6px 10px; border: 1px solid var(--sa-line); border-radius: 8px; background: #fff; color: inherit; min-width: 0; }
+.sa-app input:disabled, .sa-app select:disabled { background: #f2f4f7; color: var(--sa-ink); }
+.sa-table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.sa-table th, .sa-table td { border-bottom: 1px solid var(--sa-line); padding: 6px 8px; text-align: right; vertical-align: middle; }
+.sa-table th { background: #f2f5f9; font-weight: 600; }
+.sa-table input { width: 100%; }
+.sa-table tfoot td { font-weight: 700; }
+.sa-badge { display: inline-block; padding: 0 8px; margin-inline-end: 6px; border-radius: 999px; background: var(--sa-brand-soft); color: var(--sa-brand); font-size: 13px; font-weight: 600; }
+.sa-badge--warn { background: var(--sa-warn-soft); color: var(--sa-warn); }
+.sa-source { font-size: 14px; color: var(--sa-muted); margin: 4px 0 8px; }
+.sa-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.sa-sticky { position: sticky; bottom: 0; background: var(--sa-bg); padding: 12px 0; }
+.sa-btn { padding: 8px 18px; border-radius: 10px; border: 1px solid var(--sa-brand); background: var(--sa-brand); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.sa-btn:disabled { opacity: .6; cursor: default; }
+.sa-btn--ghost { background: #fff; color: var(--sa-brand); }
+.sa-ok { border-color: #9fd5bf; background: var(--sa-brand-soft); }
+.sa-error { color: var(--sa-bad); }
+.sa-card.sa-error { border-color: #f1b5ae; background: #fff5f4; }
+@media print {
+  .sa-no-print { display: none !important; }
+  .sa-app { background: #fff; }
+  .sa-main { max-width: none; padding: 0; }
+  .sa-card { border: 0; padding: 0; margin-bottom: 12px; break-inside: avoid; }
+  @page { size: A4; margin: 14mm; }
+}

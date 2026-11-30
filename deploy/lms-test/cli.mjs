@@ -10,6 +10,7 @@
 //   node deploy/lms-test/cli.mjs wait-serving <deployment host> [--timeout 300]
 //   node deploy/lms-test/cli.mjs check-site
 //   node deploy/lms-test/cli.mjs maintenance migrate|setup|run
+//   node deploy/lms-test/cli.mjs saudi-seed            (the Saudi school, once per seed batch; docs/saudi/SAUDI_PACK.md)
 //   node deploy/lms-test/cli.mjs rollback <previous deployment id> <previous deployment host>
 //   node deploy/lms-test/cli.mjs report
 //
@@ -245,6 +246,16 @@ async function maintenance(what) {
   if (why) throw new Error(why);
 }
 
+/** Saudi pack (docs/saudi/SAUDI_PACK.md): make sure the Saudi school exists on lms-test (written once per seed batch, with the
+ *  server's SEED_USER_PASSWORD; never sent from here). Counts only. The deploy step runs it with continue-on-error. */
+async function saudiSeed() {
+  const r = await site('/api/maintenance/full-seed', { method: 'POST', auth: true, body: { action: 'ensure-saudi' } });
+  if (r.status !== 200 || typeof r.json?.total !== 'number') throw new Error(`saudi seed: ${typeof r.json?.error === 'string' ? r.json.error.slice(0, 160) : `HTTP ${r.status}`}`);
+  const line = `Saudi school (${r.json.batch}): ${r.json.ran ? `written now, ${r.json.total} records` : `already there, ${r.json.total} records`}`;
+  console.log(line);
+  summary(`**${line}**`);
+}
+
 async function checkSite() {
   if (!(await siteReady())) throw new Error('/ready: mongo not ok');
   const j = await site('/.well-known/jwks.json');
@@ -338,6 +349,9 @@ try {
       break;
     case 'maintenance':
       await maintenance(args[0]);
+      break;
+    case 'saudi-seed':
+      await saudiSeed();
       break;
     case 'rollback': {
       const [prevId, prevUrl] = args;

@@ -14,6 +14,9 @@ const KidsApp = React.lazy(() => import('./kids/KidsApp'));
 // Parents Portal: parent accounts only, under /parents. Loaded on demand.
 const ParentsApp = React.lazy(() => import('./parents/ParentsApp'));
 const BusApp = React.lazy(() => import('./bus/BusApp'));
+// Saudi pack (docs/saudi/SAUDI_PACK.md): the school's Saudi tools at /sa, Arabic and right to left. Loaded on demand.
+const SaudiApp = React.lazy(() => import('./saudi/SaudiApp'));
+const onSaudiPath = () => /^\/sa(\/|$)/.test(window.location.pathname);
 const onParentsPath = () => /^\/parents(\/|$)/.test(window.location.pathname);
 // P0 item 6: a student whose ENARA account came from an LMS (the server says
 // so at sign-in), or any LMS session (a staff "preview as student" included).
@@ -246,6 +249,8 @@ const App: React.FC = () => {
   };
 
   const navigate = (target: string) => {
+    // Saudi pack: its own pages at /sa (Arabic, right to left).
+    if (target === 'saudi') { window.location.assign('/sa/settings'); return; }
     // Teachers in the staff portal never open school-admin pages.
     const backendRole = getSessionUser()?.role;
     setState(prev => ({ 
@@ -323,6 +328,13 @@ const App: React.FC = () => {
     apiRequest('GET', '/api/school-app/bus-live').then(() => setBusAdmin(true)).catch(() => setBusAdmin(false));
   }, [state.role]);
 
+  // Saudi pack: the "Saudi schools" link for staff of a school with the pack on (the API answers 404 otherwise).
+  const [saudiOn, setSaudiOn] = useState(false);
+  useEffect(() => {
+    if (state.role !== 'admin' || onSaudiPath()) return setSaudiOn(false);
+    apiRequest('GET', '/api/sa/status').then(() => setSaudiOn(true)).catch(() => setSaudiOn(false));
+  }, [state.role]);
+
   const [isTutorOpen, setIsTutorOpen] = useState(false);
   const [tutorMessage, setTutorMessage] = useState<string | null>(null);
   const [tutorSessionId, setTutorSessionId] = useState<string | null>(null);
@@ -397,6 +409,15 @@ const App: React.FC = () => {
         isSharedAssessment={!!state.sharedAssessmentId}
         initialPortal={onParentsPath() ? 'parent' : undefined}
       />
+    );
+  }
+
+  // Saudi pack: staff (teachers, school admins, academic managers) open the school's Saudi tools at /sa.
+  if (onSaudiPath() && (state.role === 'admin' || state.role === 'academic-manager')) {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-500">…</div>}>
+        <SaudiApp userName={userName} onSignOut={handleLogout} />
+      </React.Suspense>
     );
   }
 
@@ -670,6 +691,7 @@ const App: React.FC = () => {
           showLms={lmsEnabled}
             showParents={parentsAdminEnabled}
           showBus={busAdmin}
+          showSaudi={saudiOn}
         />
         <main className="flex-1 overflow-y-auto">
           <PageSuspense>

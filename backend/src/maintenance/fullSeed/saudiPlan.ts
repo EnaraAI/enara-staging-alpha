@@ -1,0 +1,192 @@
+// The Saudi school on lms-test (docs/saudi/SAUDI_PACK.md): "مدارس الرياض الأهلية (تجريبية)" with its admin, teachers, classes,
+// subjects, students (each with a school student number, never a national ID) and released end-of-term tests with results.
+// Pure, like plan.ts: given the run time it returns every document to write, with fixed ids and a seeded random generator, so a
+// re-run updates the same documents. run.ts writes them under their own batch (SAUDI_BATCH) in the hidden seed_registry, so they
+// are removed on their own. Users carry no password here (run.ts adds the bcrypt hash).
+import { createHash } from 'crypto';
+import { defaultSaConfig } from '../../saudi/config';
+import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
+
+/** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
+export const SAUDI_BATCH = 'saudi-v1';
+export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
+export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
+export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
+export const SAUDI_ADMIN_EMAIL = `admin@${SAUDI_EMAIL_DOMAIN}`;
+const YEAR = '1448';
+
+export const saOid = (key: string) => createHash('sha1').update(`enara-saudi-v1:${key}`).digest('hex').slice(0, 24);
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+type Q = { id: string; text: string; options: string[]; answer: string; objective: number; bloom: number; topic: string };
+interface SubjectDef { key: 'MATH' | 'SCI' | 'ARB'; name: string; course: string; lessons: string[]; objectives: string[]; test: { title: string; questions: Q[] }; teacher: string }
+
+// Bloom (revised): 1 تذكر, 2 فهم, 3 تطبيق, 4 تحليل, 5 تقويم, 6 تركيب (إبداع).
+export const SA_SUBJECTS: SubjectDef[] = [
+  {
+    key: 'MATH', name: 'الرياضيات', course: 'الرياضيات', teacher: 'math',
+    lessons: ['الأعداد الصحيحة', 'مقارنة الأعداد الصحيحة وترتيبها', 'جمع الأعداد الصحيحة وطرحها', 'ضرب الأعداد الصحيحة وقسمتها', 'حل المعادلات ذات الخطوة الواحدة'],
+    objectives: ['مقارنة الأعداد الصحيحة وترتيبها', 'جمع الأعداد الصحيحة وطرحها', 'ضرب الأعداد الصحيحة وقسمتها', 'حل معادلات ذات خطوة واحدة'],
+    test: {
+      title: 'اختبار نهاية الفترة: الأعداد الصحيحة والمعادلات',
+      questions: [
+        { id: 'q1', text: 'أي الأعداد الآتية أصغر؟', options: ['-7', '-2', '0', '3'], answer: '-7', objective: 0, bloom: 1, topic: 'مقارنة الأعداد الصحيحة' },
+        { id: 'q2', text: 'رتّب الأعداد تصاعدياً: 4، -5، 0، -1', options: ['-5، -1، 0، 4', '-1، -5، 0، 4', '4، 0، -1، -5', '0، -1، -5، 4'], answer: '-5، -1، 0، 4', objective: 0, bloom: 2, topic: 'ترتيب الأعداد الصحيحة' },
+        { id: 'q3', text: 'ناتج (-8) + 5 يساوي:', options: ['-3', '3', '-13', '13'], answer: '-3', objective: 1, bloom: 3, topic: 'جمع الأعداد الصحيحة' },
+        { id: 'q4', text: 'ناتج 6 - (-4) يساوي:', options: ['10', '2', '-10', '-2'], answer: '10', objective: 1, bloom: 3, topic: 'طرح الأعداد الصحيحة' },
+        { id: 'q5', text: 'كانت درجة الحرارة -3 ثم ارتفعت 7 درجات، فكم أصبحت؟', options: ['4', '-10', '10', '-4'], answer: '4', objective: 1, bloom: 4, topic: 'مسائل على الأعداد الصحيحة' },
+        { id: 'q6', text: 'ناتج (-6) × (-3) يساوي:', options: ['18', '-18', '9', '-9'], answer: '18', objective: 2, bloom: 1, topic: 'ضرب الأعداد الصحيحة' },
+        { id: 'q7', text: 'ناتج (-24) ÷ 6 يساوي:', options: ['-4', '4', '-18', '18'], answer: '-4', objective: 2, bloom: 3, topic: 'قسمة الأعداد الصحيحة' },
+        { id: 'q8', text: 'قال طالب إن ناتج ضرب عددين سالبين سالب. ما الحكم على قوله؟', options: ['خطأ، لأن الناتج موجب', 'صحيح دائماً', 'صحيح إذا كان العددان زوجيين', 'لا يمكن الحكم'], answer: 'خطأ، لأن الناتج موجب', objective: 2, bloom: 5, topic: 'قواعد الإشارات' },
+        { id: 'q9', text: 'حل المعادلة: س + 9 = 4', options: ['-5', '5', '13', '-13'], answer: '-5', objective: 3, bloom: 3, topic: 'معادلات الجمع' },
+        { id: 'q10', text: 'أي المعادلات الآتية حلها س = -3؟', options: ['4س = -12', 'س - 3 = 0', '2س = 6', 'س + 3 = 6'], answer: '4س = -12', objective: 3, bloom: 4, topic: 'معادلات الضرب' },
+      ],
+    },
+  },
+  {
+    key: 'SCI', name: 'العلوم', course: 'العلوم', teacher: 'science',
+    lessons: ['المادة وخصائصها', 'حالات المادة', 'التغيرات الفيزيائية والكيميائية', 'الخلية وتركيبها'],
+    objectives: ['وصف خصائص المادة', 'التمييز بين التغيرات الفيزيائية والكيميائية', 'تعرّف تركيب الخلية ووظائف أجزائها'],
+    test: {
+      title: 'اختبار نهاية الفترة: المادة والخلية',
+      questions: [
+        { id: 'q1', text: 'المادة التي لها شكل ثابت وحجم ثابت هي المادة:', options: ['الصلبة', 'السائلة', 'الغازية', 'البلازما'], answer: 'الصلبة', objective: 0, bloom: 1, topic: 'حالات المادة' },
+        { id: 'q2', text: 'لماذا يأخذ السائل شكل الإناء الذي يوضع فيه؟', options: ['لأن جزيئاته تتحرك وتنزلق بعضها فوق بعض', 'لأن جزيئاته ثابتة', 'لأنه ليس له حجم', 'لأن كتلته صغيرة'], answer: 'لأن جزيئاته تتحرك وتنزلق بعضها فوق بعض', objective: 0, bloom: 2, topic: 'خصائص السوائل' },
+        { id: 'q3', text: 'أي مما يأتي تغير كيميائي؟', options: ['احتراق الورق', 'انصهار الجليد', 'تقطيع الخشب', 'ذوبان السكر في الماء'], answer: 'احتراق الورق', objective: 1, bloom: 2, topic: 'التغيرات الكيميائية' },
+        { id: 'q4', text: 'لاحظت تكوّن فقاعات غاز عند وضع قرص فوّار في الماء. هذا دليل على:', options: ['حدوث تغير كيميائي', 'حدوث تغير فيزيائي فقط', 'تجمد الماء', 'تبخر القرص'], answer: 'حدوث تغير كيميائي', objective: 1, bloom: 4, topic: 'أدلة التغير الكيميائي' },
+        { id: 'q5', text: 'صنّف: تجمد الماء في الثلاجة.', options: ['تغير فيزيائي', 'تغير كيميائي', 'تغير نووي', 'ليس تغيراً'], answer: 'تغير فيزيائي', objective: 1, bloom: 3, topic: 'التغيرات الفيزيائية' },
+        { id: 'q6', text: 'الجزء المسؤول عن التحكم في أنشطة الخلية هو:', options: ['النواة', 'الغشاء البلازمي', 'السيتوبلازم', 'الفجوة'], answer: 'النواة', objective: 2, bloom: 1, topic: 'أجزاء الخلية' },
+        { id: 'q7', text: 'ما الذي يميز الخلية النباتية عن الخلية الحيوانية؟', options: ['الجدار الخلوي والبلاستيدات الخضراء', 'النواة', 'الغشاء البلازمي', 'السيتوبلازم'], answer: 'الجدار الخلوي والبلاستيدات الخضراء', objective: 2, bloom: 4, topic: 'الخلية النباتية والحيوانية' },
+        { id: 'q8', text: 'اقترح طالب أن الخلية بلا غشاء بلازمي تبقى حية. ما تقويمك؟', options: ['اقتراح غير صحيح لأن الغشاء ينظم دخول المواد وخروجها', 'اقتراح صحيح', 'صحيح للخلايا النباتية فقط', 'لا يمكن الحكم'], answer: 'اقتراح غير صحيح لأن الغشاء ينظم دخول المواد وخروجها', objective: 2, bloom: 5, topic: 'وظائف أجزاء الخلية' },
+      ],
+    },
+  },
+  {
+    key: 'ARB', name: 'لغتي', course: 'لغتي الخالدة', teacher: 'arabic',
+    lessons: ['الفهم القرائي', 'الهمزة المتوسطة', 'الجملة الاسمية', 'التعبير الكتابي'],
+    objectives: ['استنتاج الفكرة الرئيسة من النص', 'كتابة الهمزة المتوسطة كتابة صحيحة', 'تمييز ركني الجملة الاسمية'],
+    test: {
+      title: 'اختبار نهاية الفترة: الفهم القرائي والرسم الإملائي',
+      questions: [
+        { id: 'q1', text: 'الفكرة الرئيسة للنص هي:', options: ['المعنى العام الذي يدور حوله النص', 'أول جملة في النص', 'عنوان الدرس', 'آخر كلمة في النص'], answer: 'المعنى العام الذي يدور حوله النص', objective: 0, bloom: 1, topic: 'الفكرة الرئيسة' },
+        { id: 'q2', text: 'قرأت نصاً عن فوائد القراءة اليومية. أنسب عنوان له:', options: ['القراءة غذاء العقل', 'رحلة إلى البحر', 'فصل الشتاء', 'مباراة كرة القدم'], answer: 'القراءة غذاء العقل', objective: 0, bloom: 4, topic: 'استنتاج العنوان' },
+        { id: 'q3', text: 'الكلمة المكتوبة كتابة صحيحة هي:', options: ['سُئِل', 'سُأل', 'سُءل', 'سؤِل'], answer: 'سُئِل', objective: 1, bloom: 3, topic: 'الهمزة المتوسطة على الياء' },
+        { id: 'q4', text: 'كُتبت الهمزة في كلمة (يقرَؤون) على الواو لأن:', options: ['حركتها الضمة وهي أقوى من الفتحة', 'ما قبلها مكسور', 'حركتها الكسرة', 'هي في أول الكلمة'], answer: 'حركتها الضمة وهي أقوى من الفتحة', objective: 1, bloom: 2, topic: 'قاعدة الهمزة المتوسطة' },
+        { id: 'q5', text: 'الكلمة المكتوبة كتابة صحيحة هي:', options: ['مسؤول', 'مسئول', 'مسأول', 'مسءول'], answer: 'مسؤول', objective: 1, bloom: 3, topic: 'الهمزة المتوسطة على الواو' },
+        { id: 'q6', text: 'المبتدأ في جملة (العلمُ نورٌ) هو:', options: ['العلم', 'نور', 'الجملة كلها', 'لا يوجد مبتدأ'], answer: 'العلم', objective: 2, bloom: 1, topic: 'المبتدأ' },
+        { id: 'q7', text: 'أي الجمل الآتية جملة اسمية؟', options: ['الطالبُ مجتهدٌ', 'نجح الطالب', 'يقرأ محمد الكتاب', 'اكتبْ درسك'], answer: 'الطالبُ مجتهدٌ', objective: 2, bloom: 2, topic: 'الجملة الاسمية' },
+        { id: 'q8', text: 'كوّن جملة اسمية خبرها مفرد من الخيارات:', options: ['السماءُ صافيةٌ', 'صفت السماء', 'تصفو السماء', 'لتصفُ السماء'], answer: 'السماءُ صافيةٌ', objective: 2, bloom: 6, topic: 'تكوين الجملة الاسمية' },
+      ],
+    },
+  },
+];
+
+const MALE = ['محمد', 'عبدالرحمن', 'فيصل', 'سلطان', 'تركي', 'خالد', 'ناصر', 'بندر', 'ريان', 'يزيد', 'عمر', 'سعود', 'مشعل', 'نواف', 'عبدالعزيز', 'ماجد', 'راكان', 'زياد', 'حمد', 'إبراهيم', 'يوسف', 'أنس', 'مازن', 'هشام', 'عبدالله', 'سامي', 'وليد', 'معاذ', 'طلال', 'فارس', 'أسامة', 'بدر'];
+const FAMILY = ['الغامدي', 'الزهراني', 'الحربي', 'المطيري', 'العنزي', 'الشمري', 'السبيعي', 'العمري', 'القرني', 'البقمي', 'الجهني', 'الرشيدي', 'الحارثي', 'المالكي', 'الشهراني', 'العسيري', 'الدوسري', 'العتيبي', 'اليامي', 'الخالدي'];
+
+export interface SaGroupDef { key: string; name: string; grade: string; gradeNumber: number; size: number; subjects: SubjectDef['key'][] }
+export const SA_GROUPS: SaGroupDef[] = [
+  { key: '7A', name: 'الأول المتوسط (أ)', grade: 'الصف الأول المتوسط', gradeNumber: 7, size: 12, subjects: ['MATH', 'SCI', 'ARB'] },
+  { key: '7B', name: 'الأول المتوسط (ب)', grade: 'الصف الأول المتوسط', gradeNumber: 7, size: 12, subjects: ['MATH', 'SCI', 'ARB'] },
+  { key: '2P', name: 'الثاني الابتدائي (أ)', grade: 'الصف الثاني الابتدائي', gradeNumber: 2, size: 8, subjects: ['ARB'] },
+];
+const STAFF = [
+  { key: 'admin', first: 'عبدالله', last: 'القحطاني', email: SAUDI_ADMIN_EMAIL, role: 'admin', state: 'مدير المدرسة (مشرف حساب المدرسة)' },
+  { key: 'math', first: 'نورة', last: 'العتيبي', email: `noura.alotaibi@${SAUDI_EMAIL_DOMAIN}`, role: 'teacher', state: 'معلمة الرياضيات' },
+  { key: 'science', first: 'فهد', last: 'الشهري', email: `fahad.alshehri@${SAUDI_EMAIL_DOMAIN}`, role: 'teacher', state: 'معلم العلوم' },
+  { key: 'arabic', first: 'سارة', last: 'الدوسري', email: `sara.aldosari@${SAUDI_EMAIL_DOMAIN}`, role: 'teacher', state: 'معلمة لغتي' },
+] as const;
+
+export function buildSaudiPlan(now: Date): FullSeedPlan {
+  const R = rng(20261130);
+  const DAY = 86_400_000;
+  const ago = (days: number, hour = 9) => { const d = new Date(now.getTime() - days * DAY); d.setUTCHours(hour, 0, 0, 0); return d.getTime() > now.getTime() - 20 * 60_000 ? new Date(now.getTime() - 20 * 60_000) : d; };
+  const docs: PlannedDoc[] = []; const users: SeedUser[] = [];
+  const add = (model: ModelName, key: string, doc: Record<string, unknown>) => { docs.push({ model, key, doc: { _id: saOid(`${model}:${key}`), ...doc } }); };
+  const uid = (key: string) => saOid(`User:${key}`);
+  const school = SAUDI_SCHOOL_ID; const created = ago(40);
+  const user = (key: string, name: string, email: string, role: string, state: string, extra: Record<string, unknown> = {}, at = created) => {
+    add('User', key, { email, role, name, status: 'active', origin: 'live', tokenVersion: 0, institutionId: school, createdAt: at, updatedAt: at, ...extra });
+    users.push({ key, role, name, email, schoolId: school, school: SAUDI_SCHOOL_NAME, state, userId: uid(key) });
+  };
+
+  for (const s of STAFF) user(`sa.${s.key}`, `${s.first} ${s.last}`, s.email, s.role, s.state);
+  const admin = uid('sa.admin');
+  const config = { ...defaultSaConfig(), updatedAt: created, updatedBy: admin };
+  add('Institution', school, {
+    id: school, name: SAUDI_SCHOOL_NAME, status: 'active', createdBy: admin, contactName: 'عبدالله القحطاني', contactEmail: SAUDI_ADMIN_EMAIL, timeZone: 'Asia/Riyadh', country: 'SA', emailLanguage: 'ar',
+    parentPortal: { access: 'free', showResults: 'after_release', codeTtlDays: 14, teachersMayIssueCodes: true, updatedAt: created, updatedBy: SAUDI_ADMIN_EMAIL },
+    learningSettings: { pathwayMode: 'teacher_controlled' }, saPack: config, createdAt: created, updatedAt: created,
+  });
+
+  // Subjects: a curriculum each, with lessons and objectives (Arabic), and the end-of-term test.
+  const curId = (k: string) => `CUR-SA-${k}`;
+  for (const sub of SA_SUBJECTS) {
+    add('Curriculum', curId(sub.key), {
+      id: curId(sub.key), name: sub.course, institutionId: school, courseName: sub.course, type: 'National', level: 'الصف الأول المتوسط', languages: ['Arabic'], summary: `${sub.course} للصف الأول المتوسط`, description: `دروس ${sub.course}`,
+      lastUpdated: created.toISOString().slice(0, 10), subjectsCount: sub.lessons.length, status: 'deployed', origin: 'live', createdBy: uid(`sa.${sub.teacher}`),
+      chapters: sub.lessons.map((t, i) => ({ id: `${curId(sub.key)}-L${i + 1}`, title: t, description: t, uploads: [] })), createdAt: created, updatedAt: created,
+    });
+    sub.objectives.forEach((t, i) => add('LearningObjective', `${curId(sub.key)}-O${i + 1}`, {
+      id: `${curId(sub.key)}-O${i + 1}`, institutionId: school, curriculumId: curId(sub.key), courseId: sub.key, lessonIds: [`${curId(sub.key)}-L${Math.min(i + 2, sub.lessons.length)}`], code: `SA-${sub.key}-${i + 1}`, title: t, description: t,
+      language: 'ar', difficultyLevel: 2 + (i % 3), status: 'approved', version: 1, origin: 'teacher', approvedBy: admin, approvedAt: created, createdBy: uid(`sa.${sub.teacher}`), createdAt: created, updatedAt: created,
+    }));
+    const asId = `AS-SA-${sub.key}-1`; const at = ago(21);
+    const questions = sub.test.questions.map((q) => ({ id: q.id, type: 'multiple-choice', text: q.text, options: q.options, correctAnswer: q.answer, explanation: '', points: 1, source: 'manual', topic: q.topic, objectiveIds: [`${curId(sub.key)}-O${q.objective + 1}`], cognitiveLevel: q.bloom, difficulty: 2 + (q.bloom > 3 ? 1 : 0) }));
+    add('Assessment', asId, { id: asId, title: sub.test.title, subject: sub.name, institutionId: school, curriculumId: curId(sub.key), duration: 40, status: 'completed', difficulty: 'Medium', assessmentKind: 'unit_test', lifecycle: 'published', publishedVersion: 1,
+      hasUnpublishedChanges: false, maxAttempts: 1, answerReveal: 'after-close', questions, createdBy: uid(`sa.${sub.teacher}`), language: 'ar', origin: 'live', dueDate: ago(14).toISOString().slice(0, 10), createdAt: at, updatedAt: at });
+    add('AssessmentVersion', asId, { assessmentId: asId, institutionId: school, version: 1, title: sub.test.title, subject: sub.name, duration: 40, questions, totalPoints: questions.length, publishedBy: uid(`sa.${sub.teacher}`), publishedAt: at });
+  }
+
+  // Classes, students (with a school number) and their results.
+  let n = 0; const used = new Set<string>();
+  for (const g of SA_GROUPS) {
+    const gid = `GRP-SA-${g.key}`;
+    const members: { id: string; key: string; ability: number; name: string }[] = [];
+    for (let i = 0; i < g.size; i++) {
+      n += 1;
+      let name = '';
+      for (let tries = 0; !name || used.has(name); tries++) name = `${MALE[Math.floor(R() * MALE.length)]} ${FAMILY[Math.floor(R() * FAMILY.length)]}`;
+      used.add(name);
+      // Abilities spread over the whole range, so every classification level has learners.
+      const ability = Math.min(0.98, Math.max(0.2, 0.98 - (i / (g.size - 1)) * 0.72 + (R() - 0.5) * 0.08));
+      const id = `STU-SA-${String(n).padStart(3, '0')}`; const key = `sa.s${n}`; const email = `student${String(n).padStart(2, '0')}@${SAUDI_EMAIL_DOMAIN}`;
+      add('Student', id, { id, name, email, grade: g.grade, avatar: name.split(' ').map((p) => p[0]).join(''), institutionId: school, batchId: gid, academicYear: YEAR, learnerAgeBand: g.gradeNumber < 7 ? 'child' : 'teen',
+        schoolStudentNumber: `44${g.gradeNumber}${String(n).padStart(4, '0')}`, uiMode: 'standard', uiLanguage: 'ar', learningGoal: 'school', status: ability > 0.85 ? 'excelling' : ability < 0.5 ? 'at risk' : 'on track',
+        progress: Math.round(ability * 80), avgScore: Math.round(ability * 100), origin: 'live', createdAt: created, updatedAt: created });
+      user(key, name, email, 'student', `${g.name}، رقم الطالب ${44}${g.gradeNumber}${String(n).padStart(4, '0')}`, { studentId: id });
+      add('ClassEnrollment', `${id}:${gid}`, { id: `enr-${id.toLowerCase()}-${gid.toLowerCase()}`, institutionId: school, studentId: id, scope: 'group', targetId: gid, role: 'learner', status: 'active', source: 'manual', startedAt: created, createdBy: admin, createdAt: created, updatedAt: created });
+      members.push({ id, key, ability, name });
+    }
+    add('Batch', gid, { id: gid, name: g.name, institutionId: school, academicYear: YEAR, studentCount: g.size, origin: 'live', learnerAgeBand: g.gradeNumber < 7 ? 'child' : 'teen', createdAt: created, updatedAt: created });
+    for (const k of g.subjects) {
+      const sub = SA_SUBJECTS.find((s) => s.key === k)!; const cid = `CLS-SA-${g.key}-${k}`; const teacher = uid(`sa.${sub.teacher}`);
+      add('CourseInstance', cid, { id: cid, courseId: k, courseName: `${sub.course} – ${g.name}`, institutionId: school, visibility: 'student', isDemo: false, academicYear: YEAR, batchId: gid, curriculumId: curId(k), studentIds: [], instructorIds: [teacher], origin: 'live', createdAt: created, updatedAt: created });
+      if (g.gradeNumber < 7) continue; // grades 1-2: skills only (mastered / not mastered), no numeric test here
+      const asId = `AS-SA-${k}-1`; const asg = `ASG-${cid}-1`; const opens = ago(16, 7); const due = ago(14, 20);
+      add('Assignment', asg, { id: asg, institutionId: school, assessmentId: asId, assessmentVersion: 1, title: sub.test.title, classId: cid, state: 'closed', opensAt: opens, dueAt: due, timeZone: 'Asia/Riyadh', latePolicy: 'not_accepted', maxAttempts: 1,
+        releasePolicy: 'manual', answerReveal: 'after-close', tutorPolicy: 'hints_only', assessmentKind: 'unit_test', format: 'written', extensions: [], createdBy: teacher,
+        history: [{ at: ago(17), by: teacher, action: 'published' }, { at: due, by: 'system', action: 'closed' }], origin: 'live', createdAt: ago(17), updatedAt: due });
+      for (const m of members) {
+        // Each question: right with the learner's ability, harder for higher Bloom levels.
+        const answers = sub.test.questions.map((q) => {
+          const right = R() < Math.min(0.99, Math.max(0.03, m.ability - (q.bloom - 2) * 0.06));
+          const wrong = q.options.find((o) => o !== q.answer)!;
+          return { questionId: q.id, questionText: q.text, topic: q.topic, studentAnswer: right ? q.answer : wrong, correctAnswer: q.answer, isCorrect: right, explanation: '', points: right ? 1 : 0, maxPoints: 1, method: 'rule' };
+        });
+        const pts = answers.reduce((s, a) => s + a.points, 0); const score = Math.round((pts / answers.length) * 100);
+        const sub0 = new Date(opens.getTime() + DAY + Math.floor(R() * 6) * 3_600_000); const rel = ago(12, 11); const attId = `ATT-${cid}-1-${m.id}`;
+        add('AssessmentAttempt', attId, { id: attId, assessmentId: asId, assessmentTitle: sub.test.title, subject: sub.name, studentId: m.id, institutionId: school, status: 'submitted', answers, score, startedAt: new Date(sub0.getTime() - 30 * 60_000), submittedAt: sub0,
+          timeSpentSec: 1500 + Math.floor(R() * 900), assignmentId: asg, assessmentVersion: 1, gradingStatus: 'released', totalPoints: pts, maxPoints: answers.length, finalizedAt: sub0, releasedAt: rel,
+          history: [{ at: sub0, by: uid(m.key), action: 'submitted' }], origin: 'live', createdAt: sub0, updatedAt: rel });
+        add('GradeLedgerEntry', `${attId}:submitted`, { id: `gl-${saOid(`gl:${attId}:s`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'submitted', actor: 'student', from: null, to: { points: pts, maxPoints: answers.length, percent: score, status: 'submitted' }, at: sub0, createdAt: sub0 });
+        add('GradeLedgerEntry', `${attId}:released`, { id: `gl-${saOid(`gl:${attId}:r`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'released', actor: teacher, from: { points: pts, maxPoints: answers.length, percent: score, status: 'finalized' }, to: { points: pts, maxPoints: answers.length, percent: score, status: 'released' }, at: rel, createdAt: rel });
+      }
+    }
+  }
+  return { docs, users, codes: [] };
+}

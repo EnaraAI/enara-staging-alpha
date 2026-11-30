@@ -99,6 +99,9 @@ export interface IStudent extends Document {
   learningGoalSetBy?: 'student' | 'parent' | 'school';
   // The onboarding question was shown and skipped: not asked again automatically.
   learningGoalSkippedAt?: Date;
+  // Saudi pack (docs/saudi/SAUDI_PACK.md): the school's own student number (e.g. from Noor), used to match imported grades.
+  // Never a national ID (رقم الهوية / السجل المدني): those are never stored.
+  schoolStudentNumber?: string;
 }
 
 export interface StudentArchiveRecord {
@@ -132,6 +135,7 @@ const studentSchema = new Schema<IStudent>(
     learningGoalSetAt: { type: Date },
     learningGoalSetBy: { type: String, enum: ['student', 'parent', 'school'] },
     learningGoalSkippedAt: { type: Date },
+    schoolStudentNumber: { type: String, maxlength: 32 },
     progress: { type: Number, default: 0 },
     avgScore: { type: Number, default: 0 },
     studyTime: { type: String, default: '0h/week' },
@@ -158,6 +162,7 @@ const studentSchema = new Schema<IStudent>(
 );
 
 studentSchema.index({ institutionId: 1, email: 1 });
+studentSchema.index({ institutionId: 1, schoolStudentNumber: 1 });
 // lms-speed-5: resolveUploads finds profile photos by path (sparse: most students have none).
 studentSchema.index({ photoUrl: 1 }, { sparse: true });
 studentSchema.index({ pendingPhotoUrl: 1 }, { sparse: true });
