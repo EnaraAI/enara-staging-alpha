@@ -43,6 +43,9 @@ export interface KtTuning {
   /** Learning method 2: with KT on, KT's review list is the one the tutor sees; spaced error reviews (workOn) on a skill KT
    * reviews this session are dropped from the prompt (they keep recording). Off by default. */
   ktReviewSource: boolean;
+  /** Learning method 3: for procedural skills the plan picks the worked-example stage from P(L) (full, last step left, first
+   * step given, independent). Off by default. */
+  fadeByMastery: boolean;
 }
 
 export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
@@ -63,6 +66,7 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   retrievalFirst: false,
   reviewFloor: false,
   ktReviewSource: false,
+  fadeByMastery: false,
 });
 
 let cached: { raw: string; value: KtTuning } | null = null;
@@ -93,6 +97,7 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
     retrievalFirst: o.retrievalFirst === true,
     reviewFloor: o.reviewFloor === true,
     ktReviewSource: o.ktReviewSource === true,
+    fadeByMastery: o.fadeByMastery === true,
     defaultH: typeof o.defaultH === 'number' && o.defaultH >= 1 && o.defaultH <= 180 ? o.defaultH : KT_TUNING_DEFAULTS.defaultH,
     sessionTurns: Number.isInteger(turns) && turns >= 1 && turns <= 200 ? turns : typeof o.sessionTurns === 'number' && o.sessionTurns >= 1 ? Math.floor(o.sessionTurns) : KT_TUNING_DEFAULTS.sessionTurns,
   };

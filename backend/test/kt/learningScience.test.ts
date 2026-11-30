@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, type SkillState } from '../../src/services/kt/engine';
-import { RECALL_MIN, planSession, type PlanSkill } from '../../src/services/kt/plan';
+import { RECALL_MIN, fadeStageFor, planSession, type PlanSkill } from '../../src/services/kt/plan';
+import { teachingTypeOf } from '../../src/services/teachingType';
 import { resolveParams } from '../../src/services/kt/params';
 import { ktTuning } from '../../src/services/kt/config';
-import { KT_RECALL_LINE, ktLines } from '../../src/services/learningContext';
+import { KT_FADE_LINES, KT_RECALL_LINE, ktLines } from '../../src/services/learningContext';
 import { itemIndexFor, moveFor } from '../../src/scripts/ktSim';
 import { withoutObjectives } from '../../src/services/errorsToWorkOn';
 
@@ -65,5 +66,33 @@ describe('method 2: review on KT due times', () => {
     expect(out.lines.join(' ')).not.toBe('old');
     expect(withoutObjectives(w, ['d', 'n'])).toBeNull();
     expect(withoutObjectives(null, ['d'])).toBeNull();
+  });
+});
+
+describe('method 3: worked example -> partly solved -> independent', () => {
+  it('teaching type: the teacher wins, then the subject; unknown means no fading', () => {
+    expect(teachingTypeOf({ subjectId: 'math' })).toBe('procedural');
+    expect(teachingTypeOf({ subjectId: 'sci-physics' })).toBe('procedural');
+    expect(teachingTypeOf({ subjectId: 'en-efl' })).toBeNull();
+    expect(teachingTypeOf({ subjectId: 'math', teachingType: 'conceptual' })).toBe('conceptual');
+    expect(teachingTypeOf({ subjectId: 'en-efl', code: 'EN-VO-3' })).toBe('vocabulary');
+  });
+  it('the stage follows P(L), only for procedural skills, only with the switch on', () => {
+    expect([0.1, 0.29, 0.3, 0.59, 0.6, 0.79, 0.8, 0.99].map(fadeStageFor)).toEqual(['full', 'full', 'late', 'late', 'early', 'early', 'independent', 'independent']);
+    const skills = [sk('p1', st(0.1), { teachingType: 'procedural' }), sk('p2', st(0.9), { teachingType: 'procedural' }), sk('c', st(0.1), { teachingType: 'conceptual' })];
+    expect(planSession({ now: t0, skills }).fadeStage).toEqual({});
+    expect(ktTuning({}).fadeByMastery).toBe(false);
+    const fs = planSession({ now: t0, skills, options: { fadeByMastery: true } }).fadeStage;
+    expect(fs.p1).toBe('full'); expect(fs.p2).toBe('independent'); expect(fs.c).toBeUndefined();
+  });
+  it('the tutor line: the stage on the target; the recall question comes first when both apply', () => {
+    const skills = [sk('p', st(0.5), { teachingType: 'procedural' })];
+    const mk = (o: object) => ({ ...planSession({ now: t0, skills, options: o }), subjectId: 's', learnerId: 'l', at: t0.toISOString(), skillCodes: {} });
+    expect(ktLines(mk({ fadeByMastery: true }), 'p', 0)).toContain(KT_FADE_LINES.late);
+    const both = ktLines(mk({ fadeByMastery: true, retrievalFirst: true }), 'p', 0);
+    expect(both).toContain(KT_RECALL_LINE); expect(both).not.toContain(KT_FADE_LINES.late);
+    expect(ktLines(mk({ fadeByMastery: true, retrievalFirst: true }), 'p', 1)).toContain(KT_FADE_LINES.late);
+    expect(moveFor({ loadSensitive: false, draw: 1, stage: 'independent' }).kind).toBe('independent');
+    expect(moveFor({ loadSensitive: false, draw: 1, stage: 'full', recall: true }).kind).toBe('recall');
   });
 });

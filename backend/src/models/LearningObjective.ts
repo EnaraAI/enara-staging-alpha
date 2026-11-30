@@ -58,6 +58,8 @@ export interface ILearningObjective extends Document {
   // the engine uses the spec defaults. Bounds are checked on save (services/kt/params.ts). An objective with `kt` needs a subjectId.
   kt?: { L0?: number; T?: number; G?: number; S?: number; H?: number; paramVersion?: string; youngest?: boolean };
   skillType?: 'recognition' | 'production';
+  /** Learning method 3: what kind of knowledge it teaches (worked-example fading for procedural). Unset: a default from the subject. */
+  teachingType?: 'procedural' | 'conceptual' | 'vocabulary';
   curriculumCodes?: { framework: string; code: string }[];
   /** Weighted prerequisites. Kept in sync with prerequisiteObjectiveIds on save, so existing callers keep working. */
   prerequisites?: { objectiveId: string; strength: number }[];
@@ -110,6 +112,7 @@ const objectiveSchema = new Schema<ILearningObjective>(
       default: undefined,
     },
     skillType: { type: String, enum: ['recognition', 'production'], default: 'recognition' },
+    teachingType: { type: String, enum: ['procedural', 'conceptual', 'vocabulary'], default: undefined },
     curriculumCodes: {
       type: [{ framework: { type: String, required: true, match: /^[A-Za-z0-9_-]{1,20}$/ }, code: { type: String, required: true, maxlength: 80 }, _id: false }],
       default: undefined,

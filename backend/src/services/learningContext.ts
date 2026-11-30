@@ -371,6 +371,13 @@ export async function buildObjectiveContext(params: {
 // Knowledge tracing lines for the tutor (plan §3). Numbers stay out of what the learner hears; codes and titles name the skills.
 /** Learning-science method 1: the line for a recall opener (ENARA's own wording). */
 export const KT_RECALL_LINE = '- Begin with recall: before you explain anything on the target, ask one question they answer from memory, with no hint and no example. If they get it right, move on to the next step. If not, teach it again briefly. If they ask you to explain, explain.';
+/** Learning method 3: one line per worked-example stage (ENARA's own wording). */
+export const KT_FADE_LINES: Record<'full' | 'late' | 'early' | 'independent', string> = {
+  full: '- Worked example: solve one problem of this kind fully yourself, saying at each step what you do and why. Then ask them why one key step was needed. Do not ask them to solve one yet.',
+  late: '- Partly solved problem: give a problem of this kind with every step done except the last one, and ask them to do the last step.',
+  early: '- Partly solved problem: give a problem of this kind with only the first step done, and ask them to finish it.',
+  independent: '- Independent problem: give a problem of this kind with no steps shown. Give a hint only if they ask or get stuck. If they get it wrong, show the step they missed.',
+};
 export function ktLines(kt: KtSessionPlan, objectiveId: string, assistantTurns: number, opts: { otherOpener?: boolean } = {}): string[] {
   const name = (id: string) => (kt.skillCodes[id] ? `${kt.skillCodes[id].code} "${kt.skillCodes[id].title}"` : id);
   const me = kt.skills.find((x) => x.skillId === objectiveId);
@@ -379,7 +386,11 @@ export function ktLines(kt: KtSessionPlan, objectiveId: string, assistantTurns: 
     out.push(`- Review first, for about ${kt.reviewTurns} turn(s) of this session, then go to the target: ${kt.review.slice(0, 3).map((r) => `${name(r.skillId)} (${r.reason === 'due' ? 'due for review' : 'missed on a recent assessment'})`).join('; ')}. One short retrieval question each.`);
   }
   // The first turn on the target (after the review turns): recall before any explanation, when the plan says so.
-  if (kt.firstMove?.[objectiveId] === 'recall' && !opts.otherOpener && assistantTurns === (kt.review.length ? kt.reviewTurns : 0)) out.push(KT_RECALL_LINE);
+  const recallNow = kt.firstMove?.[objectiveId] === 'recall' && !opts.otherOpener && assistantTurns === (kt.review.length ? kt.reviewTurns : 0);
+  if (recallNow) out.push(KT_RECALL_LINE);
+  // Learning method 3: the worked-example stage for a procedural target (after review turns; the plan steps back after misses).
+  const stage = kt.fadeStage?.[objectiveId];
+  if (stage && !recallNow && assistantTurns >= (kt.review.length ? kt.reviewTurns : 0)) out.push(KT_FADE_LINES[stage]);
   const stuck = kt.stuck.find((x) => x.skillId === objectiveId);
   if (stuck) out.push(`- Stuck: ${stuck.opportunities} tries without mastery. Use a different teaching method from before${stuck.stepBackTo ? `, and step back to the prerequisite ${name(stuck.stepBackTo)} first` : ''}.`);
   if (kt.needsConfirmation.includes(objectiveId)) out.push('- Almost mastered: before moving on, ask for one answer in their own words with no hints, and check it.');

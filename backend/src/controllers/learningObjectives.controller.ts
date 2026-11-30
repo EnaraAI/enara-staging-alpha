@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { TEACHING_TYPES } from '../services/teachingType';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
@@ -32,6 +33,7 @@ const CONTENT_FIELDS = [
   'estimatedLearningMinutes',
   'courseId',
   'subjectId',
+  'teachingType',
 ] as const;
 
 function toResponse(o: ILearningObjective | Record<string, any>) {
@@ -87,6 +89,11 @@ function parseFields(body: Record<string, unknown>, curriculum: Curriculum) {
   }
   if (body.courseId !== undefined) out.courseId = getOptionalString(body, 'courseId', { max: 128 });
   if (body.subjectId !== undefined) out.subjectId = getOptionalString(body, 'subjectId', { max: 128 });
+  // Learning method 3: the teacher's choice of teaching type ('' or null clears it: back to the subject's default).
+  if (body.teachingType !== undefined) {
+    if (body.teachingType !== null && body.teachingType !== '' && !(TEACHING_TYPES as readonly unknown[]).includes(body.teachingType)) throw new AppError('teachingType must be procedural, conceptual or vocabulary', 400, 'VALIDATION_ERROR');
+    out.teachingType = body.teachingType || undefined;
+  }
   return out;
 }
 
