@@ -58,6 +58,16 @@
 .sa-plan-edit { border-top: 1px dashed var(--sa-line); margin-top: 10px; padding-top: 10px; }
 .sa-plan-edit textarea { width: 100%; }
 .sa-group h2 { font-size: 17px; }
+.sa-num { width: 64px; display: block; margin: 4px auto 0; text-align: center; }
+.sa-small { font-size: 12px; }
+.sa-spec-table th, .sa-spec-table td { text-align: center; }
+.sa-spec-table td:first-child, .sa-spec-table th:first-child { text-align: right; }
+.sa-cell--short { background: #fff4e0; color: var(--sa-warn); font-weight: 700; }
+.sa-warn-box { margin-top: 10px; padding: 10px 14px; border-radius: 10px; background: var(--sa-warn-soft); color: #6b4100; }
+.sa-warn-box ul { margin: 4px 0 0; padding-inline-start: 20px; }
+.sa-questions { padding-inline-start: 22px; }
+.sa-questions > li { margin-bottom: 10px; }
+.sa-options { list-style: arabic-indic; padding-inline-start: 22px; color: var(--sa-ink); }
 @media print {
   .sa-no-print { display: none !important; }
   .sa-app { background: #fff; }

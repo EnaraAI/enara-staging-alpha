@@ -58,6 +58,22 @@ export const saDraftPlan = (id: string, classId: string, kind: PlanKind) => apiR
 export const saSavePlan = (planId: string, content: PlanContent) => apiRequest<GroupPlan>('PUT', `/api/sa/plans/${encodeURIComponent(planId)}`, { content });
 export const saApprovePlan = (planId: string) => apiRequest<GroupPlan>('POST', `/api/sa/plans/${encodeURIComponent(planId)}/approve`, {});
 
+// PR 3: table of specifications.
+export interface SpecInput { title: string; curriculumId: string; totalItems: number; topics: { objectiveId: string; weight: number }[]; levels: { level: number; weight: number }[] }
+export interface SpecPreview {
+  title: string; subject: string; curriculumId: string; totalItems: number; topics: { objectiveId: string; title: string; weight: number }[]; levels: { level: number; weight: number }[];
+  labels: { level: number; label: string }[]; available: number[][]; warnings: string[];
+  table: { cells: { objectiveId: string; level: number; items: number; exact: number }[][]; rowTotals: number[]; colTotals: number[]; total: number; topicPct: number[]; levelPct: number[] };
+}
+export interface SpecSummary { id: string; title: string; subject: string; curriculumId: string; totalItems: number; topics: { objectiveId: string; title: string; weight: number }[]; levels: { level: number; weight: number }[]; assessmentId: string | null; build: { at: string; filled: number; total: number; aiAdded: number; coveragePct: number; warnings: string[] } | null }
+export interface SpecDetail extends SpecPreview { spec: SpecSummary; test: { id: string; title: string; lifecycle: string; questions: { id: string; text: string; type: string; options: string[]; objectiveId: string | null; level: number | null; source: string | null }[] } | null }
+export const saSpecOptions = () => apiRequest<{ levels: { level: number; label: string; weight: number }[]; subjects: { curriculumId: string; name: string; topics: { objectiveId: string; title: string; weight: number }[] }[]; note: string }>('GET', '/api/sa/spec/options');
+export const saSpecPreview = (s: SpecInput) => apiRequest<SpecPreview>('POST', '/api/sa/spec/preview', s);
+export const saSpecs = () => apiRequest<{ specs: SpecSummary[] }>('GET', '/api/sa/spec');
+export const saSpec = (id: string) => apiRequest<SpecDetail>('GET', `/api/sa/spec/${encodeURIComponent(id)}`);
+export const saSaveSpec = (s: SpecInput, id?: string) => apiRequest<SpecSummary>(id ? 'PUT' : 'POST', id ? `/api/sa/spec/${encodeURIComponent(id)}` : '/api/sa/spec', s);
+export const saBuildSpec = (id: string, useAi: boolean) => apiRequest<{ assessmentId: string; filled: number; total: number; aiAdded: number; coveragePct: number; warnings: string[] }>('POST', `/api/sa/spec/${encodeURIComponent(id)}/build`, { useAi });
+
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {
   const m = (e as { message?: string })?.message;
