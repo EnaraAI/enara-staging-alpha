@@ -78,7 +78,7 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
   skills.sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
   skills.forEach((s, i) => { s.order = i; });
   const tuning = ktTuning();
-  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack, reviewLine: tuning.reviewLine, displayLine: tuning.displayLine, checkupDays: tuning.checkupDays, retrievalFirst: tuning.retrievalFirst, reviewFloor: tuning.reviewFloor, fadeByMastery: tuning.fadeByMastery } });
+  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack, reviewLine: tuning.reviewLine, displayLine: tuning.displayLine, checkupDays: tuning.checkupDays, retrievalFirst: tuning.retrievalFirst, reviewFloor: tuning.reviewFloor, fadeByMastery: tuning.fadeByMastery, interleaveReview: tuning.interleaveReview } });
   const out: KtSessionPlan = { ...plan, subjectId: params.subjectId, learnerId: params.learnerId, at: now.toISOString(), skillCodes: Object.fromEntries(objectives.map((o) => [o.id, { code: o.code, title: o.title }])) };
   if (params.cacheKey) {
     if (cache.size > 2000) cache.clear();

@@ -307,6 +307,9 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
         const rev = t < plan.reviewTurns && plan.review.length ? plan.review[t % plan.review.length].skillId : null;
         isReview = Boolean(rev);
         target = skillOf(rev ?? plan.current ?? plan.next[0]?.skillId ?? oid('B', s.skills[s.skills.length - 1].id));
+        // Method 4 (interleaveReview): every other practice turn on a learned target goes to its similar learned skill.
+        const mixWith = !rev ? plan.mixWith?.[oid('B', target)] : undefined;
+        if (mixWith && (t - plan.reviewTurns) % 2 === 1) target = skillOf(mixWith);
         recallFirst = plan.firstMove?.[oid('B', target)] === 'recall' && !seenThisSession.has(target);
         stage = plan.fadeStage?.[oid('B', target)];
       } else if (c === 'A1') {
