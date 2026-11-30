@@ -1032,6 +1032,8 @@ export interface LearningObjectiveRecord {
   lessonIds: string[];
   prerequisiteObjectiveIds: string[];
   difficultyLevel?: number;
+  /** What kind of knowledge it teaches (worked-example fading for procedural); unset: the subject's default. */
+  teachingType?: 'procedural' | 'conceptual' | 'vocabulary' | null;
   estimatedLearningMinutes?: number;
   status: 'draft' | 'approved' | 'archived';
   version: number;

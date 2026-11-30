@@ -86,6 +86,7 @@ export const LearningObjectives: React.FC = () => {
       prerequisiteObjectiveIds: editing.prerequisiteObjectiveIds || [],
       ...(editing.difficultyLevel ? { difficultyLevel: Number(editing.difficultyLevel) } : {}),
       ...(editing.estimatedLearningMinutes ? { estimatedLearningMinutes: Number(editing.estimatedLearningMinutes) } : {}),
+      teachingType: editing.teachingType || null,
       translations: { ar: { title: editing.arTitle || undefined, description: editing.arDescription || undefined } },
     };
     try {
@@ -284,6 +285,15 @@ export const LearningObjectives: React.FC = () => {
               <label className="text-xs font-semibold text-slate-700 flex flex-col gap-1">
                 Estimated learning minutes
                 <input type="number" min={1} value={editing.estimatedLearningMinutes ?? ''} onChange={(e) => setEditing({ ...editing, estimatedLearningMinutes: e.target.value ? Number(e.target.value) : undefined })} className={field} />
+              </label>
+              <label className="text-xs font-semibold text-slate-700 flex flex-col gap-1">
+                Teaching type
+                <select value={editing.teachingType ?? ''} onChange={(e) => setEditing({ ...editing, teachingType: (e.target.value || null) as LearningObjectiveRecord['teachingType'] })} className={field}>
+                  <option value="">Default for the subject</option>
+                  <option value="procedural">Procedural (step by step)</option>
+                  <option value="conceptual">Conceptual</option>
+                  <option value="vocabulary">Vocabulary</option>
+                </select>
               </label>
               <fieldset className="sm:col-span-2">
                 <legend className="text-xs font-semibold text-slate-700">Lessons that teach it</legend>

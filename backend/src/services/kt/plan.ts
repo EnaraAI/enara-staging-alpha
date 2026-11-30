@@ -15,6 +15,10 @@
 //      ask for something not yet learned (Karpicke & Roediger 2008; Roediger & Butler 2011; Rowland 2014).
 //   6. Review floor (learning method 2, switch reviewFloor, off by default): when a skill is due, a session of 2 or more turns
 //      gives review at least 1 turn; short real sessions (median 2 turns) otherwise never review (Cepeda et al. 2006).
+//   7. Fading (learning method 3, switch fadeByMastery, off by default): for a procedural skill the stage comes from P(L): below
+//      0.3 a full worked example, below 0.6 a problem with only the last step left, below 0.8 only the first step given, then an
+//      independent problem. A known skill goes straight to independent (expertise reversal); a wrong answer lowers P, so the next
+//      plan steps back one stage. Other skills: no stage (Sweller & Cooper 1985; Renkl 2014; Kalyuga et al. 2003).
 import { weakPrerequisites } from '../objectiveGraph';
 import { KT_THRESHOLDS, MASTERY_RULES, masteryNow, skillStatus, trendOf, type MasteryRule, type SkillState, type SkillStatus } from './engine';
 
@@ -24,6 +28,8 @@ export interface PlanSkill {
   order?: number;
   prerequisites: string[];
   skillType: 'recognition' | 'production';
+  /** Learning method 3: what kind of knowledge it teaches (only procedural skills are faded). */
+  teachingType?: 'procedural' | 'conceptual' | 'vocabulary' | null;
   /** null: no evidence yet. l0 is the starting level used when there is no state. */
   state: SkillState | null;
   l0: number;
@@ -41,6 +47,8 @@ export interface SessionPlan {
   /** At the line with today's unaided right answer, waiting for another day's to be confirmed (not taught again today). */
   waitingForDay: string[];
   stuck: { skillId: string; opportunities: number; weakPrerequisites: string[]; stepBackTo: string | null }[];
+  /** Learning method 3: the worked-example stage of each procedural skill (fadeByMastery on); absent for other skills. */
+  fadeStage: Record<string, FadeStage>;
   /** The session's first move on each skill: recall (retrievalFirst on, seen before, P >= RECALL_MIN) or teach. */
   firstMove: Record<string, 'recall' | 'teach'>;
   skills: { skillId: string; status: SkillStatus; p: number; trend: ReturnType<typeof trendOf> }[];
@@ -48,6 +56,12 @@ export interface SessionPlan {
 
 /** Turns in a session when the caller does not say (the live default; config ktTuning().sessionTurns overrides it). */
 export const DEFAULT_TURN_BUDGET = 10;
+export type FadeStage = 'full' | 'late' | 'early' | 'independent';
+/** P(L) lines between the fading stages: full below the first, last step left below the second, first step given below the third. */
+export const FADE_LINES = [0.3, 0.6, 0.8] as const;
+export function fadeStageFor(p: number): FadeStage {
+  return p < FADE_LINES[0] ? 'full' : p < FADE_LINES[1] ? 'late' : p < FADE_LINES[2] ? 'early' : 'independent';
+}
 /** Below this P(L) the first move teaches: recall would ask for something not yet learned. */
 export const RECALL_MIN = 0.3;
 
@@ -69,6 +83,8 @@ export interface PlanOptions {
   retrievalFirst?: boolean;
   /** Learning method 2: at least 1 review turn when a skill is due and the session has 2 or more turns (default false). */
   reviewFloor?: boolean;
+  /** Learning method 3: worked-example stage by P(L) for procedural skills (default false). */
+  fadeByMastery?: boolean;
 }
 
 export function planSession(input: { skills: PlanSkill[]; now: Date; recentErrorSkillIds?: string[]; goalSkillId?: string | null; turnBudget?: number; options?: PlanOptions }): SessionPlan {
@@ -128,8 +144,11 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
   const goalStuck = stuck.find((x) => x.skillId === goal);
   const current = goalStuck?.stepBackTo ?? (goal && next.some((n) => n.skillId === goal) ? goal : next[0]?.skillId ?? null);
   const firstMove = Object.fromEntries(ordered.map((s) => [s.id, input.options?.retrievalFirst === true && (s.state?.evidenceCount ?? 0) > 0 && p(s.id) >= RECALL_MIN ? 'recall' : 'teach'])) as SessionPlan['firstMove'];
+  const fadeStage = input.options?.fadeByMastery === true
+    ? Object.fromEntries(ordered.filter((s) => s.teachingType === 'procedural').map((s) => [s.id, fadeStageFor(p(s.id))])) as SessionPlan['fadeStage']
+    : {};
   return {
-    review, reviewTurns, next, current, mastered, needsConfirmation, waitingForDay, stuck, firstMove,
+    review, reviewTurns, next, current, mastered, needsConfirmation, waitingForDay, stuck, firstMove, fadeStage,
     skills: ordered.map((s) => ({ skillId: s.id, status: status.get(s.id)!, p: p(s.id), trend: trendOf(s.state) })),
   };
 }

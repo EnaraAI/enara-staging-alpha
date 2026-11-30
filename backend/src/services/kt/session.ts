@@ -2,6 +2,7 @@
 // sessionPlan is called at the start of a tutor session and cached for the session; buildObjectiveContext reads it when the
 // school's KT_ENGINE mode is 'on'. The state report backs GET /api/kt/state.
 import { ErrorToWorkOn } from '../../models/ErrorToWorkOn';
+import { teachingTypeOf } from '../teachingType';
 import { LearningObjective } from '../../models/LearningObjective';
 import { KtLearnerProfile, KtLedgerRow, KtMasteryState, type IKtMasteryState } from '../../models/KtLedger';
 import { masteryNow, type SkillState } from './engine';
@@ -31,7 +32,7 @@ async function subjectSkills(institutionId: string | null | undefined, subjectId
     ? { $and: [{ $or: [{ subjectId: { $in: [null, ''] } }, { subjectId: { $exists: false } }] }, { $or: [{ subjectKey: { $in: [null, ''] } }, { subjectKey: { $exists: false } }] }] }
     : { $or: [{ subjectId }, { subjectId: { $in: [null, ''] }, subjectKey: subjectId }] };
   return LearningObjective.find({ ...(institutionId ? { institutionId } : {}), status: 'approved', ...subjectFilter })
-    .select('id code title kt prerequisites prerequisiteObjectiveIds skillType difficultyLevel').limit(300).lean();
+    .select('id code title kt prerequisites prerequisiteObjectiveIds skillType teachingType subjectId subjectKey difficultyLevel').limit(300).lean();
 }
 
 /** The learner's forgetting factor when per-learner forgetting is on (else 1). */
@@ -67,7 +68,7 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
   const skills: PlanSkill[] = objectives.map((o, i) => {
     const s = stateOf.get(o.id);
     return {
-      id: o.id, code: o.code, order: i, skillType: (o.skillType as PlanSkill['skillType']) ?? 'recognition',
+      id: o.id, code: o.code, order: i, skillType: (o.skillType as PlanSkill['skillType']) ?? 'recognition', teachingType: teachingTypeOf(o),
       prerequisites: o.prerequisites?.length ? o.prerequisites.map((p) => p.objectiveId) : o.prerequisiteObjectiveIds ?? [],
       state: s && s.evidence_count > 0 ? toEngine(s, hFactor) : null,
       l0: s ? s.l0 : resolveParams(o.kt, { defaultH: ktTuning().defaultH }).L0,
@@ -77,7 +78,7 @@ export async function sessionPlan(params: { learnerId: string; institutionId?: s
   skills.sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
   skills.forEach((s, i) => { s.order = i; });
   const tuning = ktTuning();
-  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack, reviewLine: tuning.reviewLine, displayLine: tuning.displayLine, checkupDays: tuning.checkupDays, retrievalFirst: tuning.retrievalFirst, reviewFloor: tuning.reviewFloor } });
+  const plan = planSession({ skills, now, recentErrorSkillIds: recent, goalSkillId: params.goalSkillId, turnBudget: params.turnBudget ?? tuning.sessionTurns ?? DEFAULT_TURN_BUDGET, options: { sticky: tuning.sticky, dueOnlyReview: tuning.dueOnlyReview, rules: tuning.rules, stepAsideAt: tuning.stepAsideAt, fastTrack: tuning.fastTrack, reviewLine: tuning.reviewLine, displayLine: tuning.displayLine, checkupDays: tuning.checkupDays, retrievalFirst: tuning.retrievalFirst, reviewFloor: tuning.reviewFloor, fadeByMastery: tuning.fadeByMastery } });
   const out: KtSessionPlan = { ...plan, subjectId: params.subjectId, learnerId: params.learnerId, at: now.toISOString(), skillCodes: Object.fromEntries(objectives.map((o) => [o.id, { code: o.code, title: o.title }])) };
   if (params.cacheKey) {
     if (cache.size > 2000) cache.clear();
