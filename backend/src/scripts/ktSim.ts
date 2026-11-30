@@ -21,11 +21,13 @@
 // Gate 2 options: [--days 30 --per-week 3] (a schedule: sessions every 7/per-week days over `days`, instead of --sessions)
 //        [--variant v4-twoday] (the session-plan rules, see VARIANTS) [--h 7|14|30] (default half-life) [--spacing on|off].
 // The seed keys the learners: a new seed is new learners (tune on seeds 1-2, gate on a fresh seed 3).
+// Learning-science options (docs/specs/tutor-learning-science-plan.md): [--effects none|half|research] (teaching-move effects in the
+//        hidden learner, ktSim/hidden.ts; default none) [--conditions B] (run only some conditions; compare runs with ktSimCompare.ts).
 import http from 'http';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
-import { HiddenLearner, Oracle, T_EXPLAIN_SHARE, makeLearner, rng, seedOf, type LearnerProfile, type SimSkill } from './ktSim/hidden';
+import { HiddenLearner, Oracle, T_EXPLAIN_SHARE, makeLearner, rng, seedOf, type EffectMode, type LearnerProfile, type Move, type SimSkill } from './ktSim/hidden';
 import { CONDITIONS, METRICS, TARGETS, gate, table, type AnswerPoint, type Condition, type LearnerRun, type Table } from './ktSim/metrics';
 
 const arg = (k: string, d?: string) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -63,6 +65,20 @@ export const VARIANTS: Record<string, Record<string, unknown>> = {
   'v3-lines': { sticky: true, tScaling: true, dueOnlyReview: true, rules: { recognition: { line: 0.9, needFreeResponse: false, needDays: 0 }, production: { line: 0.95, needFreeResponse: true, needDays: 0 } } },
   'v4-twoday': { sticky: true, tScaling: true, dueOnlyReview: true, rules: { recognition: { line: 0.9, needFreeResponse: false, needDays: 2 }, production: { line: 0.95, needFreeResponse: true, needDays: 2 } } },
 };
+const EFFECTS = (['none', 'half', 'research'].includes(arg('effects', 'none')!) ? arg('effects', 'none') : (() => { throw new Error('--effects must be none, half or research'); })()) as EffectMode;
+const RUN_CONDITIONS = (arg('conditions')?.split(',').map((x) => x.trim()).filter(Boolean) ?? [...CONDITIONS]) as Condition[];
+if (!RUN_CONDITIONS.length || RUN_CONDITIONS.some((c) => !CONDITIONS.includes(c))) throw new Error(`--conditions must list some of ${CONDITIONS.join(', ')}`);
+/**
+ * Today's tutor turn for a child or an EAL learner goes over the load caps (more than one new term, more than two example steps or
+ * more than one instruction) with this chance. A SIMULATION ASSUMPTION; it matters only with --effects half or research.
+ */
+export const BASE_OVERLOAD = 0.5;
+/** EAL in the simulation: a learner in a bilingual subject whose weaker-language gap is at least this. */
+export const EAL_GAP = 0.1;
+/** The tutor's move on the target, decided by code (today: an explanation; later PRs add the methods' moves behind their switches). */
+export function moveFor(input: { loadSensitive: boolean; draw: number }): Move {
+  return { kind: 'explain', overload: input.loadSensitive && input.draw < BASE_OVERLOAD };
+}
 const VARIANT = arg('variant', 'v4-twoday')!;
 if (!VARIANTS[VARIANT]) throw new Error(`unknown --variant ${VARIANT} (one of ${Object.keys(VARIANTS).join(', ')})`);
 const DEFAULT_H = Number(arg('h', '7'));
@@ -233,7 +249,11 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
   const skills: SimSkill[] = s.skills.map((k) => ({ id: k.id, prerequisites: k.prerequisites }));
   const start = new Date('2026-12-01T08:00:00Z');
   // Same seeds in every condition: the hidden learner and the voice start from the same point.
-  const hidden = new HiddenLearner(profile, skills, seedOf(SEED, profile.key, 'hidden'), start, SPACING, FORGETTING);
+  const hidden = new HiddenLearner(profile, skills, seedOf(SEED, profile.key, 'hidden'), start, SPACING, FORGETTING, EFFECTS);
+  // Teaching moves draw from their own stream, so with --effects none every learner's sequence is exactly as before.
+  const rMove = rng(seedOf(SEED, profile.key, 'moves'));
+  const loadSensitive = profile.ageBand === 'child' || (s.languageOfInstruction === 'bilingual' && profile.gap >= EAL_GAP);
+  const moveCounts: Record<string, number> = {};
   const oracle = profile.kind === 'bkt' ? new Oracle(profile, skills, (id) => hidden.H(id)) : null;
   const r = rng(seedOf(SEED, profile.key, 'voice'));
   const startMastered = new Set(s.skills.filter((k) => hidden.mastered(k.id)).map((k) => k.id));
@@ -261,6 +281,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
     let sessId: string | null = null;
     if (c !== 'A0') { const sess = await api('/api/me/tutor/sessions', token, { courseId: ids.course, lessonId: ids.lesson }); sessId = sess.id ?? sess.session?.id; }
     const convo: { role: 'user' | 'assistant'; content: string }[] = [];
+    hidden.newSession();
     let learnerMsg = s.languageOfInstruction === 'ar' ? 'مرحبًا، أنا مستعد للتدريب.' : 'Hello, I am ready to practise.';
     for (let t = 0; t < TURNS; t += 1) {
       at = new Date(at.getTime() + 3 * 60_000);
@@ -300,7 +321,12 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
         if (t === 0 && si === 0) throw e;
       }
       // The explanation teaches the target (tagged by code, never judged by the tutor): T_explain for the hidden learner and the oracle.
-      if (reply) { hidden.opportunity(target, at, T_EXPLAIN_SHARE); oracle?.explanation(target, at); }
+      // Teaching moves (ls-1): the move is decided by code from the plan; with no method switch on it is today's explanation.
+      const move = moveFor({ loadSensitive, draw: rMove() });
+      if (reply) {
+        const key = `${move.kind}${move.overload ? '+overload' : ''}`; moveCounts[key] = (moveCounts[key] ?? 0) + 1;
+        const share = hidden.tutorTurn(target, at, move); oracle?.explanation(target, at, share);
+      }
       // 3. A practice item on the target: correctness from the hidden learner, words from the voice, grade as live.
       const k = itemCursor.get(target) ?? 0;
       itemCursor.set(target, k + 1);
@@ -309,9 +335,10 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       const guess = guessFor(ITEM_FORMAT_SEED.find((f) => f.id === item.format), item.options?.length);
       const v1Before = await v1Of(oid(c, target));
       const weaker = s.languageOfInstruction === 'bilingual' && item.language === 'en';
+      const mixed = hidden.isMixed(target);
       const right = hidden.answer(target, at, guess, weaker);
-      const mixed = s.languageOfInstruction === 'bilingual' && r() < 0.2;
-      const said = await voiceAnswer(profile, item, right, mixed, r);
+      const mixedLanguage = s.languageOfInstruction === 'bilingual' && r() < 0.2;
+      const said = await voiceAnswer(profile, item, right, mixedLanguage, r);
       let score = right ? 1 : 0;
       let gradedBy: 'rule' | 'ai' = 'rule';
       if (item.format === 'free_response') {
@@ -332,7 +359,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       const oracleP = oracle ? oracle.evidence(target, at, graded, guess, weaker) : null;
       hidden.opportunity(target, at, 1);
       const v1After = await v1Of(oid(c, target));
-      if (row) answers.push({ pBefore: row.p_before, pAfter: row.p_after, predicted: row.p_before * (1 - row.params.S) + (1 - row.p_before) * row.params.G, correct: graded, oracle: oracleP, hidden: hidden.state(target), skill: target, review: isReview, onKnown, v1Before, v1After });
+      if (row) answers.push({ pBefore: row.p_before, pAfter: row.p_after, predicted: row.p_before * (1 - row.params.S) + (1 - row.p_before) * row.params.G, correct: graded, oracle: oracleP, hidden: hidden.state(target), skill: target, review: isReview, onKnown, v1Before, v1After, move: move.kind, mixed });
       learnerMsg = `${item.prompt}\n${said}`;
       turnsDone += 1;
     }
@@ -364,6 +391,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
     statusFalseSkills: status.filter((st) => isFalse(st.skill_id)).map((st) => skillOf(st.skill_id)),
     statusAllMastered: statusAll.length, statusAllFalse: statusAll.filter((st) => isFalse(st.skill_id)).length, forgetFactor: hFactor, trueH: profile.H,
     v1Mastered: v1.length, v1False: v1.filter((m) => isFalse(m.objectiveId)).length,
+    moves: moveCounts, effects: EFFECTS,
   };
 }
 
@@ -383,6 +411,12 @@ function falseList(runs: LearnerRun[], k: 'statusFalseSkills' | 'falseSkills'): 
   const rows = [...n].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([key, c]) => `${key} ×${c}`);
   return rows.length ? rows.join(', ') : 'none';
 }
+function moveLine(runs: LearnerRun[]): string {
+  const n: Record<string, number> = {};
+  for (const r of runs) if (r.condition === 'B') for (const [k, v] of Object.entries(r.moves ?? {})) n[k] = (n[k] ?? 0) + v;
+  const total = Object.values(n).reduce((a, x) => a + x, 0);
+  return total ? Object.entries(n).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${pct(v / total)}`).join(', ') : 'n/a';
+}
 const f3 = (x: number | null | undefined) => (x === null || x === undefined ? 'n/a' : x.toFixed(3));
 const est = (e: { value: number | null; lo: number | null; hi: number | null }) => (e.value === null ? 'n/a' : `${f3(e.value)} [${f3(e.lo)}, ${f3(e.hi)}]`);
 function mdTable(t: Table): string {
@@ -401,9 +435,9 @@ async function main() {
     ...Array.from({ length: N_BKT }, (_, i) => ({ s, key: `${s.subjectId}-bkt-${String(i + 1).padStart(2, '0')}`, kind: 'bkt' as const })),
     ...Array.from({ length: N_CONT }, (_, i) => ({ s, key: `${s.subjectId}-cont-${String(i + 1).padStart(2, '0')}`, kind: 'continuous' as const })),
   ]);
-  const turnsTotal = jobs.length * CONDITIONS.length * SESSION_DAYS.length * TURNS;
+  const turnsTotal = jobs.length * RUN_CONDITIONS.length * SESSION_DAYS.length * TURNS;
   const openShare = subjects.reduce((a, s) => a + s.skills.flatMap((k) => k.items).filter((i) => i.format === 'free_response').length / Math.max(1, s.skills.flatMap((k) => k.items).length), 0) / subjects.length;
-  const plan = { learners: jobs.length, conditions: CONDITIONS.length, turns: turnsTotal, tutorCalls: turnsTotal, graderCalls: Math.round(turnsTotal * openShare), voiceCalls: turnsTotal, voiceUsdEstimate: Math.round(((turnsTotal * 450 * VOICE_PRICE.in + turnsTotal * 120 * VOICE_PRICE.out) / 1e6) * 100) / 100 };
+  const plan = { learners: jobs.length, conditions: RUN_CONDITIONS.length, turns: turnsTotal, tutorCalls: turnsTotal, graderCalls: Math.round(turnsTotal * openShare), voiceCalls: turnsTotal, voiceUsdEstimate: Math.round(((turnsTotal * 450 * VOICE_PRICE.in + turnsTotal * 120 * VOICE_PRICE.out) / 1e6) * 100) / 100 };
   console.log('plan', JSON.stringify(plan));
   if (ESTIMATE_ONLY) return;
   mkdirSync(OUT, { recursive: true });
@@ -455,7 +489,7 @@ async function main() {
   const ctx: Ctx = { M, api };
   const runs: LearnerRun[] = [];
   const errors: { learner: string; condition: string; error: string }[] = [];
-  const work = jobs.flatMap((j) => CONDITIONS.map((c) => ({ ...j, c })));
+  const work = jobs.flatMap((j) => RUN_CONDITIONS.map((c) => ({ ...j, c })));
   let next = 0; let done = 0;
   const t0 = Date.now();
   const worker = async () => {
@@ -489,7 +523,7 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
   }
   const g = res.bkt.overall ? gate(res.bkt.overall) : { pass: false, checks: [] };
   const date = new Date().toISOString().slice(0, 10);
-  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, defaultH: DEFAULT_H, spacing: SPACING, forgetting: FORGETTING, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
+  const config = { date, fake: FAKE, seed: SEED, variant: VARIANT, tuning: TUNING, defaultH: DEFAULT_H, spacing: SPACING, forgetting: FORGETTING, effects: EFFECTS, conditionsRun: RUN_CONDITIONS, baseOverload: BASE_OVERLOAD, subjects: subjects.map((s) => s.subjectId), learnersPerSubject: { bkt: N_BKT, continuous: N_CONT }, sessionDays: SESSION_DAYS, turnsPerSession: TURNS, tExplainShare: T_EXPLAIN_SHARE, tutorModel: flag('TUTOR_LLM_MODEL'), voice: voiceLine, switches: BASE_V2.join(','), conditions: { A0: 'plain tutor, same model, course materials only', A1: 'ENARA today (real route, KT off, adaptive mastery context off; next skill by mastery-v1)', B: 'ENARA with KT on (session plan)' } };
   const cost = { ...u, voiceUsd: Math.round(((u.voiceIn * VOICE_PRICE.in + u.voiceOut * VOICE_PRICE.out) / 1e6) * 100) / 100, minutes };
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ config, cost, gate: g, tables: res, errors, runs: runs.map(({ answers, ...rest }) => ({ ...rest, answers: answers.length })) }, null, 1));
   writeFileSync(path.join(OUT, 'answers.json'), JSON.stringify(runs.map((x) => ({ learner: x.learner, condition: x.condition, answers: x.answers }))));
@@ -502,6 +536,7 @@ function writeReport(subjectIds: string[], runs: LearnerRun[], errors: { learner
     `- Per-learner forgetting factor in B (BKT learners; 1 = off or no reviews yet): ${forgetLine(runs)}.`,
     `- Skills wrongly called mastered (lasting status, all learners): ${falseList(runs, 'statusFalseSkills')}. By P ≥ 0.95 now: ${falseList(runs, 'falseSkills')}.`,
     `- Learners: ${new Set(runs.filter((x) => x.kind === 'bkt').map((x) => x.learner)).size} BKT + ${new Set(runs.filter((x) => x.kind === 'continuous').map((x) => x.learner)).size} non-BKT in all (settings: ${N_BKT} + ${N_CONT} per subject); subjects ${subjects.map((s) => s.subjectId).join(', ')}; ${SESSION_DAYS.length} sessions (days ${SESSION_DAYS.join(', ')}) × ${TURNS} turns; seed ${SEED}.`,
+    `- Teaching-move effects: ${EFFECTS} (simulation assumptions, ktSim/hidden.ts). Conditions run: ${RUN_CONDITIONS.join(', ')}. Moves in B: ${moveLine(runs)}.`,
     `- Tutor model: ${flag('TUTOR_LLM_MODEL')} in every condition. Learner voice: ${voiceLine}. Hidden learning from explanations: T_explain = ${T_EXPLAIN_SHARE} × T.`,
     `- Calls: tutor/grader model ${u.tutorCalls} (open-answer grades ${u.graderCalls}), voice ${u.voiceCalls} (≈ $${cost.voiceUsd}); failures ${u.failures}; errors ${errors.length}; ${minutes} min. Model calls whose tutor context carried the knowledge-tracing plan (B only): ${u.ktContextTurns}.`,
     '',
