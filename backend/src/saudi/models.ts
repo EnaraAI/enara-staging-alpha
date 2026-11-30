@@ -92,3 +92,39 @@ const planSchema = new Schema<ISaPlan>({
 planSchema.index({ institutionId: 1, assessmentId: 1, classId: 1, kind: 1 }, { unique: true });
 
 export const SaPlan = model<ISaPlan>('SaPlan', planSchema);
+
+// sa_specs (PR 3): a table of specifications: topics (objectives) x Bloom levels with weights, the number of items, and the draft
+// test built to it (assessmentId) with its last build's coverage.
+export interface ISaSpec extends Document {
+  id: string;
+  institutionId: string;
+  title: string;
+  subject: string;
+  curriculumId: string;
+  totalItems: number;
+  topics: { objectiveId: string; title: string; weight: number }[];
+  levels: { level: number; weight: number }[];
+  assessmentId?: string;
+  build?: { at: Date; filled: number; total: number; aiAdded: number; coveragePct: number; warnings: string[] };
+  createdBy: string;
+  updatedBy?: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+const specSchema = new Schema<ISaSpec>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  title: { type: String, required: true, maxlength: 120 },
+  subject: { type: String, required: true, maxlength: 120 },
+  curriculumId: { type: String, required: true },
+  totalItems: { type: Number, required: true, min: 1, max: 100 },
+  topics: { type: [new Schema({ objectiveId: String, title: { type: String, maxlength: 300 }, weight: Number }, { _id: false })], default: [] },
+  levels: { type: [new Schema({ level: Number, weight: Number }, { _id: false })], default: [] },
+  assessmentId: String,
+  build: { type: Schema.Types.Mixed },
+  createdBy: { type: String, required: true },
+  updatedBy: String,
+}, { collection: 'sa_specs', timestamps: true, versionKey: false });
+specSchema.index({ institutionId: 1, updatedAt: -1 });
+
+export const SaSpec = model<ISaSpec>('SaSpec', specSchema);

@@ -89,6 +89,16 @@ saRoutes.post('/analysis/:assessmentId/plans', requireSa('analysis'), writers, h
 saRoutes.put('/plans/:id', requireSa('analysis'), writers, h(async (req, res) => { res.json(await (await plans()).updatePlan(actorOf(req), schoolOf(req), String(req.params.id), body(req).content)); }));
 saRoutes.post('/plans/:id/approve', requireSa('analysis'), writers, h(async (req, res) => { res.json(await (await plans()).approvePlan(actorOf(req), schoolOf(req), String(req.params.id))); }));
 
+// PR 3: table of specifications (LMS_SA_SPEC_SCHOOLS). Teachers (their subjects) and school admins build; academic managers read.
+const spec = () => import('./spec/spec');
+saRoutes.get('/spec/options', requireSa('spec'), h(async (req, res) => { res.json(await (await spec()).specOptions(actorOf(req), schoolOf(req))); }));
+saRoutes.post('/spec/preview', requireSa('spec'), h(async (req, res) => { res.json(await (await spec()).previewSpec(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.get('/spec', requireSa('spec'), h(async (req, res) => { res.json(await (await spec()).listSpecs(actorOf(req), schoolOf(req))); }));
+saRoutes.post('/spec', requireSa('spec'), writers, h(async (req, res) => { res.status(201).json(await (await spec()).saveSpec(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.get('/spec/:id', requireSa('spec'), h(async (req, res) => { res.json(await (await spec()).getSpec(actorOf(req), schoolOf(req), String(req.params.id))); }));
+saRoutes.put('/spec/:id', requireSa('spec'), writers, h(async (req, res) => { res.json(await (await spec()).saveSpec(actorOf(req), schoolOf(req), body(req), String(req.params.id))); }));
+saRoutes.post('/spec/:id/build', requireSa('spec'), writers, h(async (req, res) => { res.json(await (await spec()).buildFromSpec(actorOf(req), schoolOf(req), String(req.params.id), { useAi: body(req).useAi === true })); }));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {

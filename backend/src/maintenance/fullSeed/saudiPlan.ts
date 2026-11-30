@@ -8,7 +8,7 @@ import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v2'; // v2: four-part names (as in Noor)
+export const SAUDI_BATCH = 'saudi-v3'; // v2: four-part names (as in Noor); v3: the maths question bank (table of specifications)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -85,6 +85,27 @@ export const SA_SUBJECTS: SubjectDef[] = [
   },
 ];
 
+// The maths department's question bank (a draft, never given to learners): more questions per objective and Bloom level, so a
+// table of specifications can be filled from the school's own questions (PR 3).
+export const SA_MATH_BANK: Q[] = [
+  { id: 'b1', text: 'أي العددين أكبر: -3 أم -9؟', options: ['-3', '-9', 'متساويان', 'لا يمكن المقارنة'], answer: '-3', objective: 0, bloom: 1, topic: 'مقارنة الأعداد الصحيحة' },
+  { id: 'b2', text: 'القيمة المطلقة للعدد -12 هي:', options: ['12', '-12', '0', '1'], answer: '12', objective: 0, bloom: 1, topic: 'القيمة المطلقة' },
+  { id: 'b3', text: 'لماذا يكون -1 أكبر من -10؟', options: ['لأنه أقرب إلى الصفر على خط الأعداد', 'لأن 1 أصغر من 10', 'لأن الإشارة موجبة', 'لأنهما متساويان'], answer: 'لأنه أقرب إلى الصفر على خط الأعداد', objective: 0, bloom: 2, topic: 'خط الأعداد' },
+  { id: 'b4', text: 'سُجلت درجات حرارة: -4، 2، -1. أي ترتيب تنازلي صحيح؟', options: ['2، -1، -4', '-4، -1، 2', '-1، 2، -4', '2، -4، -1'], answer: '2، -1، -4', objective: 0, bloom: 3, topic: 'ترتيب الأعداد الصحيحة' },
+  { id: 'b5', text: 'ناتج (-7) + (-5) يساوي:', options: ['-12', '12', '-2', '2'], answer: '-12', objective: 1, bloom: 1, topic: 'جمع عددين سالبين' },
+  { id: 'b6', text: 'ما معنى طرح عدد سالب؟', options: ['جمع معكوسه الجمعي', 'طرح قيمته المطلقة', 'ضربه في -1 ثم الطرح', 'لا يجوز طرح عدد سالب'], answer: 'جمع معكوسه الجمعي', objective: 1, bloom: 2, topic: 'طرح الأعداد الصحيحة' },
+  { id: 'b7', text: 'ناتج 3 - 11 يساوي:', options: ['-8', '8', '14', '-14'], answer: '-8', objective: 1, bloom: 3, topic: 'طرح الأعداد الصحيحة' },
+  { id: 'b8', text: 'في حساب بنكي 200 ريال، سُحب منه 350 ريالاً. ما الرصيد؟', options: ['-150', '150', '550', '-550'], answer: '-150', objective: 1, bloom: 4, topic: 'مسائل حياتية' },
+  { id: 'b9', text: 'حلّ طالب: -6 - 4 = -2. ما تقويمك لحلّه؟', options: ['خطأ، والصواب -10', 'صحيح', 'خطأ، والصواب 10', 'خطأ، والصواب 2'], answer: 'خطأ، والصواب -10', objective: 1, bloom: 5, topic: 'تقويم الحلول' },
+  { id: 'b10', text: 'ناتج (-4) × 5 يساوي:', options: ['-20', '20', '1', '-9'], answer: '-20', objective: 2, bloom: 1, topic: 'ضرب الأعداد الصحيحة' },
+  { id: 'b11', text: 'لماذا ناتج (-2) × (-3) موجب؟', options: ['لأن ضرب عددين لهما الإشارة نفسها موجب', 'لأن 2 × 3 = 6', 'لأن الإشارة السالبة تختفي دائماً', 'لأن العددين صغيران'], answer: 'لأن ضرب عددين لهما الإشارة نفسها موجب', objective: 2, bloom: 2, topic: 'قواعد الإشارات' },
+  { id: 'b12', text: 'غطس غوّاص 3 أمتار كل دقيقة لمدة 4 دقائق. كم أصبح موقعه بالنسبة لسطح الماء؟', options: ['-12', '12', '-7', '7'], answer: '-12', objective: 2, bloom: 4, topic: 'مسائل على الضرب' },
+  { id: 'b13', text: 'حل المعادلة: 3س = -15', options: ['-5', '5', '-45', '45'], answer: '-5', objective: 3, bloom: 3, topic: 'معادلات الضرب' },
+  { id: 'b14', text: 'اكتب معادلة تمثّل: عدد إذا طُرح منه 4 كان الناتج -9.', options: ['س - 4 = -9', 'س + 4 = -9', '4 - س = -9', 'س = -9 - 4 - 4'], answer: 'س - 4 = -9', objective: 3, bloom: 6, topic: 'كتابة المعادلات' },
+  { id: 'b15', text: 'ما الخطوة الأولى لحل المعادلة س + 7 = 2؟', options: ['طرح 7 من الطرفين', 'جمع 7 للطرفين', 'قسمة الطرفين على 7', 'ضرب الطرفين في 7'], answer: 'طرح 7 من الطرفين', objective: 3, bloom: 2, topic: 'خطوات حل المعادلة' },
+  { id: 'b16', text: 'حل المعادلة: س ÷ (-2) = 6', options: ['-12', '12', '-3', '3'], answer: '-12', objective: 3, bloom: 3, topic: 'معادلات القسمة' },
+];
+
 const MALE = ['محمد', 'عبدالرحمن', 'فيصل', 'سلطان', 'تركي', 'خالد', 'ناصر', 'بندر', 'ريان', 'يزيد', 'عمر', 'سعود', 'مشعل', 'نواف', 'عبدالعزيز', 'ماجد', 'راكان', 'زياد', 'حمد', 'إبراهيم', 'يوسف', 'أنس', 'مازن', 'هشام', 'عبدالله', 'سامي', 'وليد', 'معاذ', 'طلال', 'فارس', 'أسامة', 'بدر'];
 const FAMILY = ['الغامدي', 'الزهراني', 'الحربي', 'المطيري', 'العنزي', 'الشمري', 'السبيعي', 'العمري', 'القرني', 'البقمي', 'الجهني', 'الرشيدي', 'الحارثي', 'المالكي', 'الشهراني', 'العسيري', 'الدوسري', 'العتيبي', 'اليامي', 'الخالدي'];
 
@@ -140,6 +161,13 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
     add('Assessment', asId, { id: asId, title: sub.test.title, subject: sub.name, institutionId: school, curriculumId: curId(sub.key), duration: 40, status: 'completed', difficulty: 'Medium', assessmentKind: 'unit_test', lifecycle: 'published', publishedVersion: 1,
       hasUnpublishedChanges: false, maxAttempts: 1, answerReveal: 'after-close', questions, createdBy: uid(`sa.${sub.teacher}`), language: 'ar', origin: 'live', dueDate: ago(14).toISOString().slice(0, 10), createdAt: at, updatedAt: at });
     add('AssessmentVersion', asId, { assessmentId: asId, institutionId: school, version: 1, title: sub.test.title, subject: sub.name, duration: 40, questions, totalPoints: questions.length, publishedBy: uid(`sa.${sub.teacher}`), publishedAt: at });
+  }
+
+  {
+    const id = 'AS-SA-MATH-BANK'; const at = ago(25);
+    const questions = SA_MATH_BANK.map((q) => ({ id: q.id, type: 'multiple-choice', text: q.text, options: q.options, correctAnswer: q.answer, explanation: '', points: 1, source: 'manual', topic: q.topic, objectiveIds: [`${curId('MATH')}-O${q.objective + 1}`], cognitiveLevel: q.bloom, difficulty: 2 + (q.bloom > 3 ? 1 : 0) }));
+    add('Assessment', id, { id, title: 'بنك أسئلة الرياضيات: الأعداد الصحيحة والمعادلات', subject: 'الرياضيات', institutionId: school, curriculumId: curId('MATH'), duration: 40, status: 'upcoming', difficulty: 'Medium', assessmentKind: 'practice', lifecycle: 'draft', publishedVersion: 0,
+      hasUnpublishedChanges: true, maxAttempts: 1, answerReveal: 'never', questions, createdBy: uid('sa.math'), language: 'ar', origin: 'live', createdAt: at, updatedAt: at });
   }
 
   // Classes, students (with a school number) and their results.

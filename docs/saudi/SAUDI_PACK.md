@@ -35,10 +35,10 @@ The screen marks every default "قابلة للتعديل من المدرسة" a
 
 ## The Saudi school on lms-test
 
-"مدارس الرياض الأهلية (تجريبية)" (`SA-RIYADH-DEMO`), `backend/src/maintenance/fullSeed/saudiPlan.ts`: an admin, 3 teachers (Maths, Science, لغتي), 3 classes (two of الأول المتوسط, one of الثاني الابتدائي), 32 students with school student numbers, and a released end-of-term test per subject with results across all five levels. Made-up names; no national id anywhere.
+"مدارس الرياض الأهلية (تجريبية)" (`SA-RIYADH-DEMO`), `backend/src/maintenance/fullSeed/saudiPlan.ts`: an admin, 3 teachers (Maths, Science, لغتي), 3 classes (two of الأول المتوسط, one of الثاني الابتدائي), 32 students with school student numbers, a released end-of-term test per subject with results across all five levels, and a maths question bank (a draft test) for tables of specifications. Made-up names; no national id anywhere.
 
-- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v2`); it never fails or rolls back a deploy.
-- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v2`, so `remove-saudi` deletes exactly them.
+- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v3`); it never fails or rolls back a deploy.
+- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v3`, so `remove-saudi` deletes exactly them.
 - **Sign-in:** every account uses the password in Vercel as `SEED_USER_PASSWORD` (not in the repo). Admin `admin@riyadh.school.enara.app`; teachers `noura.alotaibi@`, `fahad.alshehri@`, `sara.aldosari@riyadh.school.enara.app`; students `student01@` … `student32@riyadh.school.enara.app`.
 - **Open:** sign in at https://lms-test.enara.app/sa (or https://saudi.enara.app/sa once the domain is live), or use "أدوات المدارس السعودية" in the staff menu.
 
@@ -62,6 +62,14 @@ At `/sa/analysis` a teacher (the tests of the classes they teach) or the school 
 - **Plans:** one per group (ضعيف/مقبول → علاجية, جيد → تعزيزية, جيد جداً/ممتاز → إثرائية, as the school's levels say). "Draft" makes one model call through the AI gateway (`askForJson`, feature `sa_group_plan`: metered and tracked), in formal Arabic, with the subject, the group's levels and missed objectives, never a learner's name. With no model (paused, unconfigured, failed) the draft comes from a template. The teacher edits and approves; an approved plan is not changed.
 - **Tutor focus:** approving a remedial or reinforcement plan adds each learner's missed objectives to their "errors to work on" (`errorCode` `teacher_plan`, usable at once), the list the tutor works from (`workOn`).
 - **Print:** "طباعة / حفظ PDF" prints the report (A4, right to left) with the school's logo and name; the browser saves it as PDF. No server-side PDF library.
+
+## Table of specifications (PR 3)
+
+At `/sa/spec` a teacher (their subjects) or the school admin makes the standard two-way table for a test: the subject's learning objectives down the side, the Bloom levels تذكر، فهم، تطبيق، تحليل، تركيب، تقويم across the top (stored as the revised taxonomy: تركيب = create, تقويم = evaluate), weights on both (relative: lessons, pages or percentages; the level weights 20/25/25/15/5/10 are an editable default, not an official one).
+
+- **Cells:** items = topic weight × level weight × number of items, rounded so that every row, column and the total add up exactly.
+- **Build:** the test is filled cell by cell from the school's own questions with that objective and Bloom level (tests built from tables and unreviewed AI drafts excluded). When the teacher ticks it, the cells still short are drafted through the AI gateway (`generateAssessmentDraft`, one call per topic, formal Arabic) for the teacher to review. Whatever is still missing is a coverage warning (per cell), with the coverage percentage. The result is a draft test in the assessment builder.
+- **Print:** the table and the built test print (A4, right to left) with the school's name.
 
 ## Privacy
 
