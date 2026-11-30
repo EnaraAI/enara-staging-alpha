@@ -5,6 +5,7 @@ import { Institution } from '../models/Institution';
 import { ensurePlainObject, rejectMongoOperators } from '../utils/validation';
 import { defaultSaConfig, loadSaConfig, saveSaConfig, SA_SOURCES, PLAN_LABELS } from './config';
 import { saFeatureOn, saFeatures, saPackOnAnywhere, type SaFeature } from './flags';
+import * as importer from './import/importer';
 
 // Saudi pack routes (/api/sa; docs/saudi/SAUDI_PACK.md). Every route 404s unless the pack (and the route's feature) is on for the
 // caller's school (LMS_SA_*_SCHOOLS). Staff only: teachers and academic managers read, the school admin edits; an ENARA admin
@@ -62,7 +63,8 @@ saRoutes.put('/config', requireSa('pack'), requireRole('admin', 'enara-admin'), 
 
 // PR 1: Noor / Madrasati import (LMS_SA_IMPORT_SCHOOLS). Teachers and school admins import; academic managers read and export.
 const writers = requireRole('teacher', 'admin', 'enara-admin');
-const imp = () => import('./import/importer');
+// A static import (PR 1b): Vercel's file tracing then bundles the Excel libraries (read-excel-file, write-excel-file) on its own.
+const imp = async () => importer;
 saRoutes.post('/import/preview', requireSa('import'), writers, h(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json(await (await imp()).previewImport(actorOf(req), schoolOf(req), body(req)));

@@ -118,6 +118,14 @@ test('rollback: promotes the recorded deployment and waits until lms-test serves
   assert.match(r.stdout, /confirmed_by_vercel/);
 });
 
+test('rollback: when the failed deploy never replaced production (still the previous one), it succeeds without a promote', () => {
+  const r = run(['rollback', PREV.id, PREV.url], baseScenario()); // production is PREV and lms-test serves it
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.calls.some((c) => c.method === 'POST' && c.url.includes('/promote/')));
+  assert.match(r.stdout, /still production/);
+  assert.match(r.stdout, /confirmed/);
+});
+
 test('maintenance: migrate, setup and a failing health run (exit 1, reason = the failed step)', () => {
   const ok = run(['maintenance', 'migrate'], { ...baseScenario(), migrate: { applied: ['2026-11-19-x'], pending: [] } });
   assert.equal(ok.status, 0);

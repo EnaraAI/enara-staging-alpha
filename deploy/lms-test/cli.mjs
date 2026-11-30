@@ -357,7 +357,16 @@ try {
       const [prevId, prevUrl] = args;
       if (!prevId || !prevUrl) throw new Error('rollback <previous deployment id> <previous deployment host>');
       await guard();
-      await promote(prevId);
+      // A deploy that failed before it replaced production (e.g. `vercel deploy` refused the build) leaves the previous
+      // deployment in place: Vercel then refuses a promote (409) and `vercel rollback` (422). Nothing to roll back: confirm
+      // the site still serves it, and succeed.
+      const current = (await vercel(`/v9/projects/${PROJECT_ID}`)).targets?.production?.id;
+      if (current === prevId) {
+        console.log('the previous deployment is still production (nothing was replaced); nothing to roll back');
+        summary('> Rollback: the previous deployment never stopped being production; nothing to roll back.');
+      } else {
+        await promote(prevId);
+      }
       console.log(await waitServing(prevUrl, { timeoutS: 300, olderOk: true, prevId }));
       break;
     }
