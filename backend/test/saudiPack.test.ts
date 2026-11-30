@@ -132,6 +132,12 @@ describe('seed and routes (in-memory database)', () => {
     expect(removed.deleted.students).toBe(count);
     expect((await fullSeedStatus(SAUDI_BATCH)).total).toBe(0);
     expect(await ensureSaudiSeed(NOW, { SEED_USER_PASSWORD: PW })).toMatchObject({ ran: true });
+    // A row an earlier batch wrote keeps that batch: status and remove cover every Saudi batch.
+    const { saudiBatches } = await import('../src/maintenance/fullSeed/run');
+    await mongoose.connection.collection('seed_registry').insertOne({ _id: 'students:old-row' as any, collection: 'students', ref: 'old-row', batch: 'saudi-v1', createdAt: new Date() });
+    expect(await saudiBatches()).toEqual(['saudi-v1', SAUDI_BATCH].sort());
+    expect((await ensureSaudiSeed(NOW, {})).total).toBe((await fullSeedStatus(SAUDI_BATCH)).total + 1);
+    await mongoose.connection.collection('seed_registry').deleteOne({ _id: 'students:old-row' as any });
   });
 
   it('routes 404 while the pack is off; on for the school: staff read, the admin edits, checked', async () => {
