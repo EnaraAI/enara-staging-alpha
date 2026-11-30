@@ -101,9 +101,9 @@ test('the flags manifest accepts exactly ENARA_ENGINE_V2 (tutor engine, comma li
 test('the flags manifest: the current lms-test set, switches only', () => {
   const flags = manifestFlags(manifest());
   for (const k of ['LMS_LTI_ENABLED', 'LMS_GRADE_PASSBACK_ENABLED', 'LMS_ROSTER_SYNC_ENABLED', 'LMS_DEEP_LINKING_ENABLED', 'GRADE_LEDGER_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED']) assert.equal(flags[k], 'true', k);
-  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE)
+  // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE, KT_METHODS)
   // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
-  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || v === 'true'));
+  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || v === 'true'));
   // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
   assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO');
   assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);
@@ -168,4 +168,6 @@ test('knowledge tracing: KT_ENGINE takes off | shadow | on and KT_ENGINE_ON_SCHO
   for (const bad of ['ON', 'true', 'shadow,on', '']) assert.throws(() => manifestFlags(m({ KT_ENGINE: bad })), /short plain string/);
   for (const bad of ['a b', 'a;b', 'x'.repeat(65), 'a,,b']) assert.throws(() => manifestFlags(m({ KT_ENGINE_ON_SCHOOLS: bad })), /short plain string/);
   assert.throws(() => manifestFlags(m({ KT_ENGINE_KEY: 'on' })), /not a feature switch/);
+  assert.equal(manifestFlags(m({ KT_METHODS: 'retrievalFirst,fadeByMastery' })).KT_METHODS, 'retrievalFirst,fadeByMastery');
+  for (const bad of ['retrievalfirst', 'retrievalFirst,', 'retrievalFirst,loadCaps', 'true', '']) assert.throws(() => manifestFlags(m({ KT_METHODS: bad })), /short plain string/);
 });

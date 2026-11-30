@@ -27,6 +27,12 @@ describe('method 1: retrieval first', () => {
     const m = planSession({ now: t0, skills, options: { retrievalFirst: true } }).firstMove;
     expect(m).toEqual({ seen: 'recall', low: 'teach', new: 'teach', justAbove: 'recall' });
   });
+  it('KT_METHODS (deploy switch) turns listed methods on; KT_TUNING wins; unknown names are ignored', () => {
+    const t = ktTuning({ KT_METHODS: 'retrievalFirst, fadeByMastery,loadCaps' });
+    expect([t.retrievalFirst, t.fadeByMastery, t.reviewFloor, t.ktReviewSource, t.interleaveReview]).toEqual([true, true, false, false, false]);
+    expect(ktTuning({ KT_METHODS: 'retrievalFirst', KT_TUNING: '{"retrievalFirst":false}' }).retrievalFirst).toBe(false);
+    expect(ktTuning({ KT_METHODS: 'nothing' }).retrievalFirst).toBe(false);
+  });
   it('the tutor line: on the first turn on the target only, after review, and never with another opener', () => {
     const plan = { ...planSession({ now: t0, skills, options: { retrievalFirst: true } }), subjectId: 's', learnerId: 'l', at: t0.toISOString(), skillCodes: {} };
     expect(ktLines(plan, 'seen', 0)).toContain(KT_RECALL_LINE);

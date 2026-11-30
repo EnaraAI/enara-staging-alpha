@@ -73,15 +73,29 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   interleaveReview: false,
 });
 
+/** The learning methods (the learning methods plan in docs/specs) that the deploy switch KT_METHODS may turn on. */
+export const KT_METHOD_NAMES = ['retrievalFirst', 'reviewFloor', 'ktReviewSource', 'fadeByMastery', 'interleaveReview'] as const;
+export type KtMethodName = (typeof KT_METHOD_NAMES)[number];
+
+/** KT_METHODS: a comma list of learning methods to switch on (deploy/lms-test.flags.json). They act only where KT is 'on'
+ * (KT_ENGINE_ON_SCHOOLS), because only those schools get a KT session plan; shadow and off schools are unchanged. Unknown
+ * names are ignored. KT_TUNING (simulation) wins over it when it names a method. */
+export function ktMethodsOn(env: NodeJS.ProcessEnv = process.env): Set<KtMethodName> {
+  const names = String(env.KT_METHODS ?? '').split(',').map((x) => x.trim());
+  return new Set(KT_METHOD_NAMES.filter((m) => names.includes(m)));
+}
+
 let cached: { raw: string; value: KtTuning } | null = null;
 
-/** The rules in force: the defaults, with KT_TUNING's fields (JSON) on top, and KT_SESSION_TURNS for the session length. */
+/** The rules in force: the defaults, with KT_METHODS and then KT_TUNING's fields (JSON) on top, and KT_SESSION_TURNS for the session length. */
 export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
-  const raw = `${env.KT_TUNING ?? ''}|${env.KT_SESSION_TURNS ?? ''}`;
+  const raw = `${env.KT_TUNING ?? ''}|${env.KT_SESSION_TURNS ?? ''}|${env.KT_METHODS ?? ''}`;
   if (cached && cached.raw === raw) return cached.value;
   let o: Partial<KtTuning> & { rules?: Partial<Record<'recognition' | 'production', Partial<MasteryRule>>> } = {};
   try { o = env.KT_TUNING ? JSON.parse(env.KT_TUNING) : {}; } catch { o = {}; }
   const turns = Number(env.KT_SESSION_TURNS);
+  const methods = ktMethodsOn(env);
+  const method = (m: KtMethodName) => (typeof o[m] === 'boolean' ? (o[m] as boolean) : methods.has(m));
   const value: KtTuning = {
     sticky: typeof o.sticky === 'boolean' ? o.sticky : KT_TUNING_DEFAULTS.sticky,
     tScaling: typeof o.tScaling === 'boolean' ? o.tScaling : KT_TUNING_DEFAULTS.tScaling,
@@ -98,11 +112,11 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
       recognition: { ...KT_TUNING_DEFAULTS.rules.recognition, ...(o.rules?.recognition ?? {}) },
       production: { ...KT_TUNING_DEFAULTS.rules.production, ...(o.rules?.production ?? {}) },
     },
-    retrievalFirst: o.retrievalFirst === true,
-    reviewFloor: o.reviewFloor === true,
-    ktReviewSource: o.ktReviewSource === true,
-    fadeByMastery: o.fadeByMastery === true,
-    interleaveReview: o.interleaveReview === true,
+    retrievalFirst: method('retrievalFirst'),
+    reviewFloor: method('reviewFloor'),
+    ktReviewSource: method('ktReviewSource'),
+    fadeByMastery: method('fadeByMastery'),
+    interleaveReview: method('interleaveReview'),
     defaultH: typeof o.defaultH === 'number' && o.defaultH >= 1 && o.defaultH <= 180 ? o.defaultH : KT_TUNING_DEFAULTS.defaultH,
     sessionTurns: Number.isInteger(turns) && turns >= 1 && turns <= 200 ? turns : typeof o.sessionTurns === 'number' && o.sessionTurns >= 1 ? Math.floor(o.sessionTurns) : KT_TUNING_DEFAULTS.sessionTurns,
   };
