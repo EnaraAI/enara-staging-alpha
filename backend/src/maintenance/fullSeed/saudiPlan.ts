@@ -8,7 +8,7 @@ import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v3'; // v2: four-part names (as in Noor); v3: the maths question bank (table of specifications)
+export const SAUDI_BATCH = 'saudi-v4'; // v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -124,6 +124,7 @@ const STAFF = [
 
 export function buildSaudiPlan(now: Date): FullSeedPlan {
   const R = rng(20261130);
+  const RA = rng(20261201); // attendance (v4) has its own stream, so the names and results of v1-v3 stay the same
   const DAY = 86_400_000;
   const ago = (days: number, hour = 9) => { const d = new Date(now.getTime() - days * DAY); d.setUTCHours(hour, 0, 0, 0); return d.getTime() > now.getTime() - 20 * 60_000 ? new Date(now.getTime() - 20 * 60_000) : d; };
   const docs: PlannedDoc[] = []; const users: SeedUser[] = [];
@@ -190,6 +191,14 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
       user(key, name, email, 'student', `${g.name}، رقم الطالب ${44}${g.gradeNumber}${String(n).padStart(4, '0')}`, { studentId: id });
       add('ClassEnrollment', `${id}:${gid}`, { id: `enr-${id.toLowerCase()}-${gid.toLowerCase()}`, institutionId: school, studentId: id, scope: 'group', targetId: gid, role: 'learner', status: 'active', source: 'manual', startedAt: created, createdBy: admin, createdAt: created, updatedAt: created });
       members.push({ id, key, ability, name });
+      // Daily attendance for the last six school weeks (Sunday to Thursday): mostly present, a few absences and late arrivals.
+      for (let d = 1; d <= 42; d++) {
+        const day = new Date(now.getTime() - d * DAY); const wd = day.getUTCDay();
+        if (wd === 5 || wd === 6) continue;
+        const date = day.toISOString().slice(0, 10); const r = RA();
+        const status = r < 0.05 + (1 - ability) * 0.06 ? 'absent' : r < 0.1 + (1 - ability) * 0.08 ? 'late' : r < 0.12 ? 'excused' : 'present';
+        add('SchoolDailyAttendance', `${id}:${date}`, { id: `att-${saOid(`att:${id}:${date}`).slice(0, 16)}`, institutionId: school, studentId: id, date, status, source: { kind: 'import', ref: 'noor', at: new Date(day.getTime() + 9 * 3_600_000) }, createdAt: day, updatedAt: day });
+      }
     }
     add('Batch', gid, { id: gid, name: g.name, institutionId: school, academicYear: YEAR, studentCount: g.size, origin: 'live', learnerAgeBand: g.gradeNumber < 7 ? 'child' : 'teen', createdAt: created, updatedAt: created });
     for (const k of g.subjects) {

@@ -1,7 +1,7 @@
 import { apiRequest } from '../services/apiService';
 
 // Saudi pack API (/api/sa; backend/src/saudi). Every call 404s while the pack is off for the school.
-export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons';
+export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents';
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
@@ -84,6 +84,17 @@ export const saCreateLesson = (b: { curriculumId: string; title: string; lessonI
 export const saLesson = (id: string) => apiRequest<{ lesson: LessonView; subject: string; lessonTitle: string | null; objectives: { id: string; code: string; title: string }[]; note: string }>('GET', `/api/sa/lessons/${encodeURIComponent(id)}`);
 export const saUpdateLesson = (id: string, b: { title?: string; className?: string; durationMinutes?: number; sections?: { key: string; content: string }[] }) => apiRequest<LessonView>('PUT', `/api/sa/lessons/${encodeURIComponent(id)}`, b);
 export const saSaveLesson = (id: string) => apiRequest<LessonView>('POST', `/api/sa/lessons/${encodeURIComponent(id)}/save`, {});
+
+// PR 5: the parent report.
+export interface ParentReportData {
+  school: { name: string; logoDataUrl: string | null }; student: { firstName: string; name: string; grade: string; className: string }; period: { from: string; to: string };
+  strengths: { objectiveId: string; title: string; pct: number }[]; support: { objectiveId: string; title: string; pct: number | null; fromPlan: boolean }[];
+  recommendations: { do: string; why: string; say: string }[]; results: { title: string; subject: string; score: number | null; level: string | null }[];
+  attendance: { days: number; present: number; absent: number; late: number; excused: number } | null; behaviour: Record<string, unknown> | null;
+}
+export const saParentStudents = () => apiRequest<{ students: { id: string; name: string; grade: string; className: string }[] }>('GET', '/api/sa/parent-report');
+export const saParentReport = (id: string) => apiRequest<{ report: ParentReportData; share: { message: string; hasPhone: boolean; days: number } }>('GET', `/api/sa/parent-report/${encodeURIComponent(id)}`);
+export const saShareReport = (id: string, message: string) => apiRequest<{ url: string; whatsapp: string; whatsappApp: string; hasPhone: boolean; expiresAt: string }>('POST', `/api/sa/parent-report/${encodeURIComponent(id)}/share`, { message });
 
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {

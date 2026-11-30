@@ -128,3 +128,31 @@ const specSchema = new Schema<ISaSpec>({
 specSchema.index({ institutionId: 1, updatedAt: -1 });
 
 export const SaSpec = model<ISaSpec>('SaSpec', specSchema);
+
+// sa_report_shares (PR 5): one row each time a teacher shares a learner's parent report (WhatsApp link). The link carries a signed,
+// expiring token naming this row; revoking the row ends the link. No phone number and no message text are kept.
+export interface ISaReportShare extends Document {
+  id: string;
+  institutionId: string;
+  studentId: string;
+  createdBy: string;
+  channel: 'whatsapp' | 'link';
+  expiresAt: Date;
+  revokedAt?: Date;
+  opened?: number;
+  createdAt?: Date;
+}
+const shareSchema = new Schema<ISaReportShare>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  studentId: { type: String, required: true },
+  createdBy: { type: String, required: true },
+  channel: { type: String, enum: ['whatsapp', 'link'], default: 'whatsapp' },
+  expiresAt: { type: Date, required: true },
+  revokedAt: Date,
+  opened: { type: Number, default: 0 },
+}, { collection: 'sa_report_shares', timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
+shareSchema.index({ institutionId: 1, createdBy: 1, createdAt: -1 });
+shareSchema.index({ studentId: 1 });
+
+export const SaReportShare = model<ISaReportShare>('SaReportShare', shareSchema);

@@ -1,6 +1,7 @@
 import { Router, type NextFunction, type Response } from 'express';
 import { authMiddleware, requireRole, type AuthRequest } from '../middleware/auth.middleware';
 import { AppError, asyncHandler } from '../middleware/errorHandler';
+import { getConfig } from '../config/env';
 import { Institution } from '../models/Institution';
 import { ensurePlainObject, rejectMongoOperators } from '../utils/validation';
 import { defaultSaConfig, loadSaConfig, saveSaConfig, SA_SOURCES, PLAN_LABELS } from './config';
@@ -108,6 +109,20 @@ saRoutes.get('/lessons/:id', requireSa('lessons'), h(async (req, res) => { res.j
 saRoutes.put('/lessons/:id', requireSa('lessons'), writers, h(async (req, res) => { res.json(await (await les()).updateLesson(actorOf(req), schoolOf(req), String(req.params.id), body(req))); }));
 saRoutes.post('/lessons/:id/save', requireSa('lessons'), writers, h(async (req, res) => { res.json(await (await les()).saveLessonVersion(actorOf(req), schoolOf(req), String(req.params.id))); }));
 
+// PR 5: the parent report and its WhatsApp share (LMS_SA_PARENTS_SCHOOLS). Teachers (their classes) and school admins.
+const rep = () => import('./parentReport/report');
+/** The site the link points to: the host the teacher is on when it is this site (lms-test or saudi.enara.app), else APP_URL. */
+export function linkOrigin(req: AuthRequest): string {
+  const app = new URL(getConfig().appUrl);
+  const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim().toLowerCase();
+  return host && (host === app.host || /^(lms-test|saudi)\.enara\.app$/.test(host)) ? `https://${host}` : app.origin;
+}
+saRoutes.get('/parent-report', requireSa('parents'), h(async (req, res) => { res.json({ students: await (await rep()).studentsInScope(actorOf(req), schoolOf(req)) }); }));
+saRoutes.get('/parent-report/:studentId', requireSa('parents'), h(async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await (await rep()).reportForStaff(actorOf(req), schoolOf(req), String(req.params.studentId).slice(0, 80))); }));
+saRoutes.get('/parent-report/:studentId/shares', requireSa('parents'), h(async (req, res) => { res.json(await (await rep()).listShares(actorOf(req), schoolOf(req), String(req.params.studentId).slice(0, 80))); }));
+saRoutes.post('/parent-report/:studentId/share', requireSa('parents'), writers, h(async (req, res) => { res.status(201).json(await (await rep()).shareReport(actorOf(req), schoolOf(req), String(req.params.studentId).slice(0, 80), body(req), linkOrigin(req))); }));
+saRoutes.post('/parent-report/shares/:shareId/revoke', requireSa('parents'), writers, h(async (req, res) => { res.json(await (await rep()).revokeShare(actorOf(req), schoolOf(req), String(req.params.shareId))); }));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {
@@ -117,4 +132,13 @@ saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.send(f.body);
+}));
+
+// PR 5: the parent's view of a shared report, by its signed, expiring link (no sign-in). 404 for anything not valid.
+export const saPublicRoutes = Router();
+saPublicRoutes.use((_req, _res, next) => next(saPackOnAnywhere() ? undefined : notFound()));
+saPublicRoutes.get('/report/:token', h(async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Robots-Tag', 'noindex');
+  res.json(await (await rep()).reportByToken(String(req.params.token).slice(0, 200)));
 }));

@@ -1,4 +1,5 @@
 import type { Model } from 'mongoose';
+import { SaImport, SaPlan, SaReportShare } from '../saudi/models';
 import { Invitation, PasswordReset } from '../models/AccountToken';
 import { AiCall } from '../models/AiCall';
 import { Assessment } from '../models/Assessment';
@@ -77,6 +78,7 @@ import { deleteUpload } from './uploadStorage';
 
 // Collections whose rows are the student's personal records, keyed by studentId.
 const DELETE_BY_STUDENT_ID: [string, Model<any>][] = [ // eslint-disable-line @typescript-eslint/no-explicit-any
+  ['sa_report_shares', SaReportShare], // Saudi pack PR 5: parent report links
   ['class_enrollments', ClassEnrollment],
   ['errors_to_work_on', ErrorToWorkOn], // learner memory phase 1
   ['errors_to_work_on_sync', ErrorToWorkOnSync],
@@ -264,6 +266,9 @@ export async function permanentlyDeleteStudent(s: StudentDoc, actor: Actor): Pro
   // Parents school app (b3): the school's receipt files for this child, deleted with the files below.
   const receiptKeys = (await SchoolInstalment.find({ studentId: sid, receiptKey: { $exists: true } }).select('receiptKey').lean()).map((r) => r.receiptKey!).filter(Boolean);
   for (const [name, model] of DELETE_BY_STUDENT_ID) removed[name] = (await model.deleteMany({ studentId: sid })).deletedCount;
+  // Saudi pack: the learner leaves group plans and import records (the rows keep no name).
+  removed.sa_plan_memberships = (await SaPlan.updateMany({ studentIds: sid }, { $pull: { studentIds: sid } })).modifiedCount;
+  removed.sa_import_rows = (await SaImport.updateMany({ 'rows.studentId': sid }, { $pull: { rows: { studentId: sid } } })).modifiedCount;
   removed.school_announcements_for_this_student_only = (await SchoolAnnouncement.deleteMany({ audience: 'student', audienceValue: sid })).deletedCount;
   // P2: safety alerts are kept for safeguarding (admins only, retention purge).
   const keptAlerts = (await SafetyAlert.updateMany({ studentId: sid }, { $set: { subjectDeleted: true }, $unset: { sessionId: 1 } })).matchedCount;

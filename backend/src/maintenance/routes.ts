@@ -140,9 +140,13 @@ router.post('/full-seed', async (req, res, next) => {
     // The Saudi school (docs/saudi/SAUDI_PACK.md): run-saudi (password in the body, else SEED_USER_PASSWORD; never logged),
     // ensure-saudi (the deploy step: writes it only when its batch is not there yet), remove-saudi, saudi-status.
     if (action === 'saudi-status' || action === 'remove-saudi') {
-      const { SAUDI_BATCH } = await import('./fullSeed/saudiPlan');
-      if (action === 'saudi-status') { res.json(await fullSeedStatus(SAUDI_BATCH)); return; }
-      const out = await removeFullSeed(SAUDI_BATCH); logger.info('maintenance_saudi_seed_remove', { registryRowsDeleted: out.registryRowsDeleted }); res.json(out); return;
+      // Every Saudi batch: a row written by an earlier batch keeps that batch in the registry when a later one rewrites it.
+      const { saudiBatches } = await import('./fullSeed/run');
+      const batches = await saudiBatches();
+      if (action === 'saudi-status') { const all = await Promise.all(batches.map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
+      const outs = []; for (const b of batches) outs.push(await removeFullSeed(b));
+      const registryRowsDeleted = outs.reduce((n, o) => n + o.registryRowsDeleted, 0);
+      logger.info('maintenance_saudi_seed_remove', { registryRowsDeleted }); res.json({ batches: outs, registryRowsDeleted }); return;
     }
     if (action === 'run-saudi' || action === 'ensure-saudi') {
       const { runSaudiSeed, ensureSaudiSeed } = await import('./fullSeed/run');
