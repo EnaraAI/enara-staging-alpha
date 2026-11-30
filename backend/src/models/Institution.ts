@@ -58,6 +58,8 @@ export interface IInstitution extends Document {
     // teaching methods open, no game-style motivation), whatever the
     // grade on their profile.
     adultLearners?: boolean;
+    // Learning method 5: the school's learners are learning in English as an additional language (load caps apply with loadCaps).
+    ealLearners?: boolean;
   };
 }
 
@@ -84,6 +86,7 @@ const institutionSchema = new Schema<IInstitution>(
       pathwayMode: { type: String, enum: ['strict_sequence', 'teacher_controlled', 'adaptive'] },
       shadowMode: Boolean,
       adultLearners: Boolean,
+      ealLearners: Boolean,
     },
   },
   { timestamps: true }

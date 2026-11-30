@@ -320,3 +320,41 @@ export function checkLessonData(outcomeId: string, spec: { successCriteria?: str
   else if (items.length && !items.some((i) => i.criteria?.includes(c))) out.push({ outcomeId, problem: 'no_item_tests_outcome' });
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------------------------- load caps
+/**
+ * Learning method 5 (engineV2 loadCaps; docs/specs/tutor-learning-science-plan.md): how much one reply asks a young child or an EAL
+ * learner to hold at once (Sweller 1988, 1994; Paas & van Merrienboer 1994; Sweller et al. 2019). Pure and deterministic:
+ *   new terms   distinct **bold** terms (the tutor bolds a term it introduces);
+ *   steps       lines that start a numbered step ("1.", "2)", "Step 3", "الخطوة ...");
+ *   instructions  the larger of: sentences that start with an instruction verb, and question marks (? or ؟).
+ */
+export const LOAD_CAPS = { newTerms: 1, steps: 2, instructions: 1 } as const;
+export interface LoadCheck { newTerms: number; steps: number; instructions: number; flags: string[]; within: boolean }
+const STEP_LINE = /^\s*(?:\d+\s*[.)]|step\s*\d+|الخطوة\s+\S+)/i;
+export function loadCheck(text: string): LoadCheck {
+  const clean = text.replace(/\[\[[^\]]*\]\]/g, ' ');
+  const steps = clean.split('\n').filter((l) => STEP_LINE.test(l)).length;
+  const newTerms = new Set((clean.match(/\*\*([^*\n]{1,40})\*\*/g) ?? []).map((t) => t.toLowerCase())).size;
+  const imperatives = splitSentences(clean).filter((x) => IMPERATIVE.test(x)).length;
+  const questions = (clean.match(/[?؟]/g) ?? []).length;
+  const instructions = Math.max(imperatives, questions);
+  const flags: string[] = [];
+  if (newTerms > LOAD_CAPS.newTerms) flags.push('too_many_new_terms');
+  if (steps > LOAD_CAPS.steps) flags.push('too_many_steps');
+  if (instructions > LOAD_CAPS.instructions) flags.push('too_many_instructions');
+  return { newTerms, steps, instructions, flags, within: flags.length === 0 };
+}
+/** The regeneration note when a draft is over the caps (ENARA's own wording). */
+export const LOAD_REGEN_NOTE = 'Rewrite your reply for a young or beginning learner, with the same teaching point: introduce at most one new word or term, show at most two steps (keep the rest for the next turn), and ask for only one thing.';
+/** Last resort: drop numbered steps after the cap (each with its following lines, up to a blank line); everything else stays. */
+export function trimSteps(text: string, max: number = LOAD_CAPS.steps): string {
+  let n = 0; let skipping = false;
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    if (STEP_LINE.test(line)) { n += 1; skipping = n > max; }
+    else if (!line.trim()) skipping = false;
+    if (!skipping) out.push(line);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}

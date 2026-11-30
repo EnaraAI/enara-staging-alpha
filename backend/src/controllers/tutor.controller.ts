@@ -1,4 +1,5 @@
 import { guardSpokenMarker, spokenLines } from '../services/spokenInput';
+import { LOAD_REGEN_NOTE, loadCheck, trimSteps } from '../services/teachingQuality';
 import { publicVersion } from '../utils/vendorNeutral';
 import { resolveSessionClassId } from '../services/sessionClass';
 import { assignmentTutorPolicy, policyRule } from '../services/tutorHandoff';
@@ -213,6 +214,8 @@ interface TutorTurn {
   // TRACK 2 (exampleGuard): hits on the model's first draft, and whether one regeneration was made.
   guardHits?: number;
   guardRegenerated?: boolean;
+  // loadCaps: one regeneration was made because the draft was over the load caps.
+  loadRegenerated?: boolean;
 }
 
 async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
@@ -587,6 +590,18 @@ export const sendTutorMessage = asyncHandler(async (req: AuthRequest, res: Respo
         const stripped2 = stripAssessmentMarkers(again.answer);
         if (stripped2.text && rolePlayDraftUsable(sceneHolder, stripped2.text)) { turn.languageMarker = turn.spoken && turn.language ? guardSpokenMarker(stripped2, turn.text) : stripped2; reply = { ...again, answer: stripped2.text }; }
       }
+    }
+    // loadCaps (learning method 5): a reply over the load caps for a child or EAL learner gets ONE regeneration with the reason; the new draft is
+    // used only if it is within the caps (and, on a language turn, passes the example guard); otherwise extra numbered steps are cut.
+    if (reply && turn.plan?.loadCaps && engineV2('loadCaps') && !loadCheck(reply.answer).within) {
+      turn.loadRegenerated = true;
+      const again = await queryDirectTutorModel({ ...params, pedagogy: [params.pedagogy, LOAD_REGEN_NOTE].filter(Boolean).join('\n\n') });
+      const graded = Boolean(turn.language || turn.subjectGrading);
+      const stripped2 = again ? (graded ? stripAssessmentMarkers(again.answer) : null) : null;
+      const text2 = again ? (stripped2 ? stripped2.text : again.answer) : '';
+      const ok = Boolean(text2) && loadCheck(text2).within && (!turn.language || !exampleGuardCheck(turn.language, text2, turn.text).length) && (!graded || (stripped2 !== null && hasTrustedMarker(stripped2)));
+      if (again && ok) { if (stripped2) turn.languageMarker = turn.spoken && turn.language ? guardSpokenMarker(stripped2, turn.text) : stripped2; reply = { ...again, answer: text2 }; }
+      else reply = { ...reply, answer: trimSteps(reply.answer) || reply.answer };
     }
     // repairOnce: a graded turn whose reply has no trusted hidden line gets ONE regeneration with the reason; otherwise the first draft stays.
     if (reply && needsRepair({ gradedTurn: Boolean(turn.language || turn.subjectGrading), marker: turn.languageMarker, alreadyRegenerated: Boolean(turn.guardRegenerated), text: reply.answer })) {
