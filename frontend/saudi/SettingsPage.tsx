@@ -182,6 +182,21 @@ export const SettingsPage: React.FC = () => {
         )}
       </section>
 
+      <section className="sa-card" data-testid="sa-portfolio-settings">
+        <h2 className="sa-h2">عناصر ملف الإنجاز وأوزانها</h2>
+        <Source s={data.sources.portfolioElements} editable={data.sources.editable} />
+        <table className="sa-table">
+          <thead><tr><th>العنصر</th><th>الوزن</th></tr></thead>
+          <tbody>{c.portfolioElements.map((e, i) => (
+            <tr key={e.key}>
+              <td><input value={e.label} disabled={ro} onChange={(ev) => set((x) => { x.portfolioElements[i].label = ev.target.value; })} /></td>
+              <td><input type="number" min={0} max={100} value={Number.isNaN(e.weight) ? '' : e.weight} disabled={ro} onChange={(ev) => set((x) => { x.portfolioElements[i].weight = num(ev.target.value); })} /></td>
+            </tr>
+          ))}</tbody>
+          <tfoot><tr><td>المجموع</td><td>{c.portfolioElements.reduce((n, e) => n + (Number.isFinite(e.weight) ? e.weight : 0), 0)}</td></tr></tfoot>
+        </table>
+      </section>
+
       <section className="sa-card">
         <h2 className="sa-h2">شعار المدرسة للتقارير المطبوعة</h2>
         {c.logoDataUrl ? <img className="sa-logo sa-logo--big" src={c.logoDataUrl} alt="شعار المدرسة" /> : <p className="sa-muted">لا يوجد شعار؛ يظهر الحرف الأول من اسم المدرسة.</p>}

@@ -28,6 +28,7 @@ export interface SaLevel { key: string; label: string; min: number; plan: PlanKi
 export interface SaMasteryLevel { key: string; label: string; min: number; mastered: boolean }
 export interface SaSubject { name: string; category: SubjectCategory }
 export interface SaLessonField { key: string; label: string; hidden: boolean; custom?: boolean }
+export interface SaPortfolioElement { key: string; label: string; weight: number }
 export interface SaBehaviourSettings { baseLabel: string; baseMax: number; distinguishedLabel: string; distinguishedMax: number; followUpPoints: number; positivePoints: number; counsellorIds: string[] }
 export interface SaPackConfig {
   country: 'SA';
@@ -46,6 +47,8 @@ export interface SaPackConfig {
   lessonTemplate: SaLessonField[];
   /** PR 6: behaviour marks (UNVERIFIED secondary source: إيجابي 80 + متميز 20; editable) and the school's student counsellors. */
   behaviour: SaBehaviourSettings;
+  /** PR 7: the elements of the teacher performance file (ملف الإنجاز) and their weights (UNVERIFIED secondary source; editable). */
+  portfolioElements: SaPortfolioElement[];
   updatedAt?: Date;
   updatedBy?: string;
 }
@@ -58,8 +61,24 @@ export const SA_SOURCES = {
   classificationLevels: { verified: false, note: 'لا توجد حدود رسمية لتصنيف الطلاب في تحليل الاختبارات؛ هذه قيم افتراضية من إنارة.' },
   lessonTemplate: { verified: false, note: 'لا يوجد نموذج رسمي منشور لتحضير الدروس؛ هذه الحقول هي الشائعة في المدارس، وليست نموذجاً رسمياً.' },
   behaviour: { verified: false, note: 'درجة السلوك الافتراضية (إيجابي 80 + متميز 20) من مصدر ثانوي، وطريقة الاحتساب من الملاحظات افتراض من إنارة.' },
+  portfolioElements: { verified: false, note: 'عناصر ملف الإنجاز وأوزانها من مصدر ثانوي، وقابلة للتعديل من المدرسة.' },
   editable: 'قابلة للتعديل من المدرسة',
 } as const;
+
+/** PR 7: the 11 elements of the teacher performance file and their weights (secondary source; editable). e1 ... e11 in this order. */
+export const DEFAULT_PORTFOLIO: SaPortfolioElement[] = [
+  { key: 'e1', label: 'أداء الواجبات الوظيفية', weight: 10 },
+  { key: 'e2', label: 'التفاعل مع المجتمع المهني', weight: 10 },
+  { key: 'e3', label: 'التفاعل مع أولياء الأمور', weight: 10 },
+  { key: 'e4', label: 'التنويع في استراتيجيات التدريس', weight: 10 },
+  { key: 'e5', label: 'تحسين نتائج المتعلمين', weight: 10 },
+  { key: 'e6', label: 'إعداد وتنفيذ خطة التعلم', weight: 10 },
+  { key: 'e7', label: 'توظيف تقنيات ووسائل التعلم المناسبة', weight: 10 },
+  { key: 'e8', label: 'تهيئة البيئة التعليمية', weight: 5 },
+  { key: 'e9', label: 'الإدارة الصفية', weight: 5 },
+  { key: 'e10', label: 'تحليل نتائج المتعلمين وتشخيص مستوياتهم', weight: 10 },
+  { key: 'e11', label: 'تنوع أساليب التقويم', weight: 10 },
+];
 
 export const DEFAULT_BEHAVIOUR: SaBehaviourSettings = { baseLabel: 'السلوك الإيجابي', baseMax: 80, distinguishedLabel: 'السلوك المتميز', distinguishedMax: 20, followUpPoints: 2, positivePoints: 2, counsellorIds: [] };
 
@@ -115,6 +134,7 @@ export function defaultSaConfig(): SaPackConfig {
     ],
     lessonTemplate: DEFAULT_LESSON_FIELDS.map((f) => ({ ...f })),
     behaviour: { ...DEFAULT_BEHAVIOUR, counsellorIds: [] },
+    portfolioElements: DEFAULT_PORTFOLIO.map((e) => ({ ...e })),
   };
 }
 
@@ -217,6 +237,19 @@ export function validateSaConfig(input: unknown): SaPackConfig {
     behaviour = { baseLabel: text(o.baseLabel, 'اسم درجة السلوك', 40), baseMax: num(o.baseMax, 'درجة السلوك الإيجابي', 0, 100), distinguishedLabel: text(o.distinguishedLabel, 'اسم درجة التميز', 40), distinguishedMax: num(o.distinguishedMax, 'درجة السلوك المتميز', 0, 100), followUpPoints: num(o.followUpPoints, 'نقاط الملاحظة التي تحتاج متابعة', 0, 20), positivePoints: num(o.positivePoints, 'نقاط الملاحظة الإيجابية', 0, 20), counsellorIds: ids };
     if (behaviour.baseMax + behaviour.distinguishedMax <= 0) throw bad('درجة السلوك: يجب أن يكون المجموع أكبر من صفر');
   }
+  // PR 7: the performance-file elements: the 11 keys, each once; labels and weights editable; the weights add up to 100.
+  let portfolioElements = DEFAULT_PORTFOLIO.map((e) => ({ ...e }));
+  if (b.portfolioElements !== undefined && b.portfolioElements !== null) {
+    portfolioElements = arr(b.portfolioElements, 'عناصر ملف الإنجاز', 11, 11).map((e, i) => {
+      const o = obj(e, `العنصر ${i + 1}`);
+      if (!DEFAULT_PORTFOLIO.some((d) => d.key === o.key)) throw bad(`العنصر ${i + 1}: مفتاح غير معروف`);
+      return { key: String(o.key), label: text(o.label, `اسم العنصر ${i + 1}`, 80), weight: num(o.weight, `وزن العنصر ${i + 1}`, 0, 100) };
+    });
+    unique(portfolioElements.map((e) => e.key), 'عناصر ملف الإنجاز');
+    const sum = portfolioElements.reduce((n, e) => n + e.weight, 0);
+    if (Math.abs(sum - 100) > 0.001) throw bad(`عناصر ملف الإنجاز: مجموع الأوزان ${sum} ويجب أن يساوي 100`);
+    portfolioElements.sort((x, y) => Number(x.key.slice(1)) - Number(y.key.slice(1)));
+  }
   let logoDataUrl: string | undefined;
   if (b.logoDataUrl !== undefined && b.logoDataUrl !== null && b.logoDataUrl !== '') {
     if (typeof b.logoDataUrl !== 'string' || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.logoDataUrl) || b.logoDataUrl.length > 200_000) throw bad('الشعار: صورة PNG أو JPEG حتى 150 كيلوبايت تقريباً');
@@ -228,6 +261,7 @@ export function validateSaConfig(input: unknown): SaPackConfig {
     primaryMasteryLevels: [...masteryIn].sort((x, y) => y.min - x.min), classificationLevels: [...levelsIn].sort((x, y) => y.min - x.min), ...(logoDataUrl ? { logoDataUrl } : {}),
     lessonTemplate,
     behaviour,
+    portfolioElements,
   };
 }
 

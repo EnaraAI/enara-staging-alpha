@@ -15,6 +15,7 @@ Same pattern as `KT_ENGINE_ON_SCHOOLS`: each switch is a comma list of school id
 | `LMS_SA_LESSONS_SCHOOLS` | Lesson plans on the school's template at `/sa/lessons` | PR 4 |
 | `LMS_SA_PARENTS_SCHOOLS` | Parent report and WhatsApp share at `/sa/parents` | PR 5 |
 | `LMS_SA_BEHAVIOUR_SCHOOLS` | Behaviour notes and the periodic report at `/sa/behaviour` | PR 6 |
+| `LMS_SA_PORTFOLIO_SCHOOLS` | Teacher performance file at `/sa/portfolio` | PR 7 |
 
 On lms-test each is set to `SA-RIYADH-DEMO` only (`deploy/lms-test.flags.json`). Off: every `/api/sa` route answers 404 and the link is hidden.
 
@@ -102,6 +103,41 @@ Switch `LMS_SA_BEHAVIOUR_SCHOOLS`. At `/sa/behaviour`:
 - **Periodic report:** academic (released results: count, average, the school's level) and behaviour, per learner and period, printable. It is for the principal (the school admin) and the student counsellors the admin names in the settings (الموجّه الطلابي). A teacher sees only the learners of their classes; others see nothing.
 - **Parent report (PR 5):** shows the period's behaviour (counts, mark, the most frequent positive notes) when the switch is on.
 - The Saudi school has a few notes per learner (seed v5). Notes are deleted with the learner.
+
+## Teacher performance file (PR 7)
+
+Switch `LMS_SA_PORTFOLIO_SCHOOLS`. At `/sa/portfolio`, ملف الإنجاز organised by the school's elements.
+
+- **Elements and weights:** the 11 elements with their weights, from a secondary source, editable in the settings and labelled unverified. The weights must add up to 100.
+
+  | # | Element | Weight |
+  |---|---|---|
+  | 1 | أداء الواجبات الوظيفية | 10 |
+  | 2 | التفاعل مع المجتمع المهني | 10 |
+  | 3 | التفاعل مع أولياء الأمور | 10 |
+  | 4 | التنويع في استراتيجيات التدريس | 10 |
+  | 5 | تحسين نتائج المتعلمين | 10 |
+  | 6 | إعداد وتنفيذ خطة التعلم | 10 |
+  | 7 | توظيف تقنيات ووسائل التعلم المناسبة | 10 |
+  | 8 | تهيئة البيئة التعليمية | 5 |
+  | 9 | الإدارة الصفية | 5 |
+  | 10 | تحليل نتائج المتعلمين وتشخيص مستوياتهم | 10 |
+  | 11 | تنوع أساليب التقويم | 10 |
+
+- **Evidence gathered from ENARA** (the teacher's own work in the period):
+
+  | Element | Evidence |
+  |---|---|
+  | 6 | saved lesson plans (PR 4) |
+  | 4 | the strategies written in them |
+  | 10 | tests with released results in the teacher's classes, and the group plans drafted from them (PR 2) |
+  | 5 | approved plans |
+  | 3 | parent reports shared (PR 5) |
+  | 11 | tests built from tables of specifications (PR 3) |
+  | 9 | behaviour notes (PR 6) |
+
+- **Added by the teacher:** an item per element (PLC records, initiatives, model lessons), with an optional PDF, PNG or JPEG of up to 600 KB. The file type is checked against its bytes, and the file is kept in the database. Only the teacher and the school admin can open it.
+- **Print:** one file, A4, right to left, organised by element; images print inline and PDFs are listed by name. The school admin reads any teacher's file, read-only.
 
 ## Privacy
 

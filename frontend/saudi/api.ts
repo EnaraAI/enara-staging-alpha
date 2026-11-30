@@ -1,7 +1,7 @@
 import { apiRequest } from '../services/apiService';
 
 // Saudi pack API (/api/sa; backend/src/saudi). Every call 404s while the pack is off for the school.
-export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour';
+export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio';
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
@@ -13,11 +13,12 @@ export interface SaConfig {
   subjects: { name: string; category: SaDistribution['category'] }[]; earlyGrades: { grades: number[]; masteredLabel: string; notMasteredLabel: string };
   primaryMasteryLevels: SaMasteryLevel[]; classificationLevels: SaLevel[]; logoDataUrl?: string; updatedAt?: string; updatedBy?: string;
   lessonTemplate: { key: string; label: string; hidden: boolean; custom?: boolean }[];
+  portfolioElements: { key: string; label: string; weight: number }[];
   behaviour: { baseLabel: string; baseMax: number; distinguishedLabel: string; distinguishedMax: number; followUpPoints: number; positivePoints: number; counsellorIds: string[] };
 }
 export interface SaConfigResponse {
   config: SaConfig; saved: boolean; canEdit: boolean; defaults: SaConfig; planLabels: Record<PlanKind, string>;
-  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; behaviour: { verified: boolean; note: string }; editable: string };
+  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; behaviour: { verified: boolean; note: string }; portfolioElements: { verified: boolean; note: string }; editable: string };
 }
 
 export const saStatus = () => apiRequest<SaStatus>('GET', '/api/sa/status');
@@ -108,6 +109,16 @@ export const saStudentBehaviour = (id: string) => apiRequest<{ mark: BehaviourMa
 export const saBehaviourReport = (q: { from?: string; to?: string; classId?: string }) => apiRequest<BehaviourReport>('GET', `/api/sa/behaviour/report?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString()}`);
 export const saBehaviourStudents = () => apiRequest<{ students: { id: string; name: string; grade: string; className: string }[] }>('GET', '/api/sa/behaviour/students');
 export const saStaff = () => apiRequest<{ staff: { id: string; name: string; role: string }[] }>('GET', '/api/sa/staff');
+
+// PR 7: the teacher performance file.
+export interface Portfolio {
+  teacher: { id: string; name: string }; period: { from: string; to: string }; note: string; readOnly: boolean;
+  elements: { key: string; number: number; label: string; weight: number; auto: { source: string; title: string; date: string; detail?: string }[]; items: { id: string; title: string; note: string; date: string; file: { name: string; mime: string; size: number } | null }[] }[];
+}
+export const saPortfolio = (teacherId?: string) => apiRequest<Portfolio>('GET', `/api/sa/portfolio${teacherId ? `?teacherId=${encodeURIComponent(teacherId)}` : ''}`);
+export const saPortfolioTeachers = () => apiRequest<{ teachers: { id: string; name: string }[] }>('GET', '/api/sa/portfolio/teachers');
+export const saAddPortfolioItem = (b: { element: string; title: string; note?: string; date?: string; file?: { name: string; mime: string; data: string } }) => apiRequest<{ id: string }>('POST', '/api/sa/portfolio/items', b);
+export const saDeletePortfolioItem = (id: string) => apiRequest('DELETE', `/api/sa/portfolio/items/${encodeURIComponent(id)}`);
 
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {
