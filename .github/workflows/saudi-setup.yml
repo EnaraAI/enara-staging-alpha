@@ -1,0 +1,29 @@
+# One-off setup of the saudi.enara.app test environment (owner-approved): creates the Vercel project enara-saudi from
+# enara-lms-test's settings, copies its readable env vars (lms-test.enara.app -> saudi.enara.app, Mongo db -> enara_saudi)
+# and adds the domain. Runs on a push to its own ops branch only. Idempotent. Prints names only, never values.
+# test.enara.app is frozen and never touched.
+name: saudi setup
+on:
+  push:
+    branches: ['claude/lms-sa-setup']
+permissions:
+  contents: read
+concurrency:
+  group: saudi-setup
+  cancel-in-progress: false
+jobs:
+  setup:
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.ref == 'refs/heads/claude/lms-sa-setup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create enara-saudi (Vercel project, env vars, domain)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_NEW }}
+        run: node deploy/saudi/setup.mjs
