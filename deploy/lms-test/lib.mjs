@@ -91,10 +91,12 @@ const TUTOR_LLM_VALUES = {
   TUTOR_LLM_WARM_MIN: /^([1-9]|[12]\d|30)$/,
 };
 // Knowledge tracing switch (docs/specs/knowledge-tracing-phase1-plan.md §2): exact values only. KT_ENGINE is off | shadow | on;
-// KT_ENGINE_ON_SCHOOLS lists the school ids that are 'on' while the others follow KT_ENGINE.
+// KT_ENGINE_ON_SCHOOLS lists the school ids that are 'on' while the others follow KT_ENGINE; KT_METHODS lists learning methods.
 const KT_VALUES = {
   KT_ENGINE: /^(off|shadow|on)$/,
   KT_ENGINE_ON_SCHOOLS: /^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,19}$/,
+  // Learning methods switched on where KT is 'on' (backend/src/services/kt/config.ts KT_METHOD_NAMES): these names only.
+  KT_METHODS: /^(retrievalFirst|reviewFloor|ktReviewSource|fadeByMastery|interleaveReview)(,(retrievalFirst|reviewFloor|ktReviewSource|fadeByMastery|interleaveReview)){0,4}$/,
 };
 const FORBIDDEN_IN_NAME = /(KEY|KEK|SECRET|TOKEN|PASSWORD|URI|URL|DSN|CREDENTIAL|PRIVATE)/;
 const FLAG_VALUE = /^[A-Za-z0-9_,.:-]{0,200}$/;
