@@ -57,6 +57,14 @@ jobs:
         run: |
           test -s kt-sim/report.md
           node -e "const r=require('./kt-sim/results.json'); const c=new Set(r.runs.map(x=>x.condition)); if(c.size!==3||r.errors.length) { console.error(JSON.stringify(r.errors).slice(0,2000)); process.exit(1); }"
+      - name: Teaching-move model (learning-science ls-1), research effects, condition B only, and the paired comparison
+        working-directory: backend
+        env:
+          MONGODB_URI: mongodb://localhost:27017/kt_sim_fake_moves
+          KT_SIM_OUT: ${{ github.workspace }}/kt-sim/moves
+        run: |
+          npx tsx src/scripts/ktSim.ts --fake --learners 1 --continuous 1 --days 7 --per-week 3 --turns 3 --concurrency 4 --spacing on --effects research --conditions B
+          npx tsx src/scripts/ktSimCompare.ts --base ${{ github.workspace }}/kt-sim --method ${{ github.workspace }}/kt-sim/moves --label wiring --out ${{ github.workspace }}/kt-sim/moves
       - uses: actions/upload-artifact@v4
         if: always()
         with:

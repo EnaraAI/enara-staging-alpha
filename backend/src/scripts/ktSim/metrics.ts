@@ -26,6 +26,9 @@ export interface AnswerPoint {
   /** mastery-v1's estimate for the skill before and after this answer (null: none yet), scored next to BKT. */
   v1Before?: number | null;
   v1After?: number | null;
+  /** Learning-science moves (ls-1): the tutor's move on this turn (code-tagged) and whether the item was mixed (after a sibling). */
+  move?: string;
+  mixed?: boolean;
 }
 
 /** Everything one (learner, condition) run contributes. */
@@ -56,6 +59,9 @@ export interface LearnerRun {
   trueH?: number;
   v1Mastered?: number;
   v1False?: number;
+  /** Learning-science moves: counts of the tutor's moves, and the effect setting of the run. */
+  moves?: Record<string, number>;
+  effects?: string;
 }
 
 export function auc(points: { score: number; label: boolean }[]): number | null {
