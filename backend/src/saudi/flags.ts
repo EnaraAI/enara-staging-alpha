@@ -9,7 +9,7 @@
 //   LMS_SA_LESSONS_SCHOOLS   PR 4: lesson plans on the school's template
 //
 // test.enara.app never has these switches.
-export const SA_FEATURES = ['pack', 'import', 'analysis', 'spec', 'lessons'] as const;
+export const SA_FEATURES = ['pack', 'import', 'analysis', 'spec', 'lessons', 'parents'] as const;
 export type SaFeature = (typeof SA_FEATURES)[number];
 
 export const SA_FLAG_NAMES: Record<SaFeature, string> = {
@@ -18,6 +18,7 @@ export const SA_FLAG_NAMES: Record<SaFeature, string> = {
   analysis: 'LMS_SA_ANALYSIS_SCHOOLS',
   spec: 'LMS_SA_SPEC_SCHOOLS',
   lessons: 'LMS_SA_LESSONS_SCHOOLS',
+  parents: 'LMS_SA_PARENTS_SCHOOLS',
 };
 
 const listOf = (v: unknown) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);

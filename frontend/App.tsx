@@ -17,6 +17,9 @@ const BusApp = React.lazy(() => import('./bus/BusApp'));
 // Saudi pack (docs/saudi/SAUDI_PACK.md): the school's Saudi tools at /sa, Arabic and right to left. Loaded on demand.
 const SaudiApp = React.lazy(() => import('./saudi/SaudiApp'));
 const onSaudiPath = () => /^\/sa(\/|$)/.test(window.location.pathname);
+// Saudi pack PR 5: a parent's report by its signed link (/sa/r/<token>): no sign-in.
+const SaudiPublicReport = React.lazy(() => import('./saudi/ParentReport'));
+const saudiReportToken = () => /^\/sa\/r\/([A-Za-z0-9_.-]{20,200})\/?$/.exec(window.location.pathname)?.[1] ?? null;
 const onParentsPath = () => /^\/parents(\/|$)/.test(window.location.pathname);
 // P0 item 6: a student whose ENARA account came from an LMS (the server says
 // so at sign-in), or any LMS session (a staff "preview as student" included).
@@ -386,6 +389,7 @@ const App: React.FC = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Live bus map: the bus supervisor's phone. Its own sign-in (a code from the school), never an ENARA session.
   if (/^\/bus\/?$/.test(window.location.pathname)) return <React.Suspense fallback={null}><BusApp /></React.Suspense>;
+  if (saudiReportToken()) return <React.Suspense fallback={null}><SaudiPublicReport token={saudiReportToken()!} /></React.Suspense>;
   if (onLmsLaunchPath()) return <LmsLaunch onReady={handleLogin} />;
   // LMS Phase 2: the activity picker (a teacher's "Select content" in the LMS).
   if (onLmsPickerPath()) return <LmsPicker />;

@@ -13,6 +13,7 @@ Same pattern as `KT_ENGINE_ON_SCHOOLS`: each switch is a comma list of school id
 | `LMS_SA_ANALYSIS_SCHOOLS` | Test analysis and remedial plans at `/sa/analysis` | PR 2 |
 | `LMS_SA_SPEC_SCHOOLS` | Table of specifications at `/sa/spec` | PR 3 |
 | `LMS_SA_LESSONS_SCHOOLS` | Lesson plans on the school's template at `/sa/lessons` | PR 4 |
+| `LMS_SA_PARENTS_SCHOOLS` | Parent report and WhatsApp share at `/sa/parents` | PR 5 |
 
 On lms-test each is set to `SA-RIYADH-DEMO` only (`deploy/lms-test.flags.json`). Off: every `/api/sa` route answers 404 and the link is hidden.
 
@@ -38,8 +39,8 @@ The screen marks every default "قابلة للتعديل من المدرسة" a
 
 "مدارس الرياض الأهلية (تجريبية)" (`SA-RIYADH-DEMO`), `backend/src/maintenance/fullSeed/saudiPlan.ts`: an admin, 3 teachers (Maths, Science, لغتي), 3 classes (two of الأول المتوسط, one of الثاني الابتدائي), 32 students with school student numbers, a released end-of-term test per subject with results across all five levels, and a maths question bank (a draft test) for tables of specifications. Made-up names; no national id anywhere.
 
-- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v3`); it never fails or rolls back a deploy.
-- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v3`, so `remove-saudi` deletes exactly them.
+- **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v4`); it never fails or rolls back a deploy.
+- **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v4`, so `remove-saudi` deletes exactly them.
 - **Sign-in:** every account uses the password in Vercel as `SEED_USER_PASSWORD` (not in the repo). Admin `admin@riyadh.school.enara.app`; teachers `noura.alotaibi@`, `fahad.alshehri@`, `sara.aldosari@riyadh.school.enara.app`; students `student01@` … `student32@riyadh.school.enara.app`.
 - **Open:** sign in at https://lms-test.enara.app/sa (or https://saudi.enara.app/sa once the domain is live), or use "أدوات المدارس السعودية" in the staff menu.
 
@@ -80,6 +81,16 @@ Switch `LMS_SA_LESSONS_SCHOOLS`. At `/sa/lessons` a teacher prepares a lesson on
 - **Objectives:** from the chosen lesson of the subject, or from a table of specifications (PR 3), written as behavioural objectives («أن يتمكّن الطالب من …»).
 - **Storage:** an ordinary lesson plan of the existing lesson planner (`lesson_plans`; one section per field, kind `sa:<field>`); saving keeps a version. Plans are private to their author; the school admin may read them.
 - **Print:** A4, right to left, with the school's name and logo and signature lines.
+
+## Parent report and WhatsApp (PR 5)
+
+Switch `LMS_SA_PARENTS_SCHOOLS`. At `/sa/parents` a teacher (their classes) or the school admin opens a learner's report:
+
+- **Content:** strengths (objectives at 80% or more in released results, or the mastery model), skills that need support (the objectives of the teacher's approved plans first, then objectives under 65%), home suggestions in Arabic (the parents app's own code-written suggestions, `parents/recommendations`), released results with the school's levels, attendance, and behaviour once PR 6 is on for the school (hidden before).
+- **Print:** A4, right to left, school name and logo.
+- **WhatsApp:** "إرسال عبر واتساب" opens `https://wa.me/<number>?text=…` (or without a number) with a short formal message the teacher reviews and edits first, and a link to the report. ENARA sends nothing; no WhatsApp Business API.
+- **The guardian's number** comes only from the parent's own profile (`ParentProfile.whatsappNumber`, active link, owner first). Missing: WhatsApp opens with no number.
+- **The link** `/sa/r/<token>` needs no sign-in. It is HMAC-signed, expires after 14 days, can be revoked, and stops working when the school's switch is off. A share row (`sa_report_shares`) records who shared and when; no phone number or message text is stored. Deleted with the learner.
 
 ## Privacy
 
