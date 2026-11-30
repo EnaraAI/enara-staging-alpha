@@ -86,13 +86,13 @@ function transform(key, value) {
   }
   for (const f of FROZEN) {
     // a frozen host as a whole host name (not as the tail of lms-test.enara.app)
-    if (new RegExp(`(^|[^A-Za-z0-9.-])${f.replace(/\./g, '\\.')}`, 'i').test(out)) throw new Error(`${key}: value references the frozen ${f}`);
+    if (new RegExp(`(^|[^A-Za-z0-9.-])${f.replace(/\./g, '\\.')}`, 'i').test(out)) throw Object.assign(new Error(`${key}: value references the frozen ${f}`), { frozen: true });
   }
   return { value: out, changed: out !== value };
 }
 
 // ------------------------------------------------------------------- main
-const summary = { projectId: '', projectCreated: false, settingsPatched: [], copied: [], rewritten: [], alreadyPresent: [], sensitive: [], skipped: [], domain: {} };
+const summary = { projectId: '', projectCreated: false, settingsPatched: [], copied: [], rewritten: [], alreadyPresent: [], sensitive: [], frozenRef: [], skipped: [], domain: {} };
 
 // a. source project
 const { json: source } = await vercel(`/v9/projects/${SOURCE_PROJECT_ID}`);
@@ -154,7 +154,15 @@ for (const e of srcEnvs) {
   }
   if (typeof value !== 'string') { summary.skipped.push(`${key} (value unreadable)`); continue; }
 
-  const t = transform(key, value);
+  let t;
+  try {
+    t = transform(key, value);
+  } catch (err) {
+    if (!err.frozen) throw err;
+    // Never carry a test.enara.app value into enara-saudi: name recorded, set by hand.
+    summary.frozenRef.push(key);
+    continue;
+  }
   const type = e.type === 'plain' ? 'plain' : 'encrypted';
   await vercel(`/v10/projects/${target.id}/env`, { method: 'POST', body: { key, value: t.value, type, target: missing, ...(e.comment ? { comment: e.comment } : {}) } });
   summary.copied.push(missing.length === wanted.length ? key : `${key} (${missing.join(',')})`);
@@ -199,6 +207,7 @@ const md = [
   '', `### Values rewritten (lms-test.enara.app -> saudi.enara.app, Mongo db -> ${TARGET_DB})`, list(summary.rewritten),
   '', '### Already on enara-saudi (left alone)', list(summary.alreadyPresent),
   '', '### Sensitive, NOT copied (set by hand)', list(summary.sensitive),
+  '', '### References test.enara.app (frozen), NOT copied (set by hand)', list(summary.frozenRef),
   '', '### Skipped', list(summary.skipped),
   '', `### Domain ${dom}`,
   `added now: ${summary.domain.added}; verified: ${summary.domain.verified}; misconfigured: ${summary.domain.misconfigured ?? 'unknown'}`,
