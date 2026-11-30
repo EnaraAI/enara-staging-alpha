@@ -197,6 +197,20 @@ export const SettingsPage: React.FC = () => {
         </table>
       </section>
 
+      <section className="sa-card" data-testid="sa-time-settings">
+        <h2 className="sa-h2">الوقت اليدوي لكل مهمة (لحساب الوقت الموفّر)</h2>
+        <p className="sa-source sa-source--unverified"><span className="sa-badge">{data.sources.editable}</span><span className="sa-badge sa-badge--warn">تقديرات</span>{data.sources.timeBaselines.note}</p>
+        <table className="sa-table">
+          <thead><tr><th>المهمة</th><th>الدقائق يدوياً</th></tr></thead>
+          <tbody>{c.timeBaselines.map((b, i) => (
+            <tr key={b.task}>
+              <td><input value={b.label} disabled={ro} onChange={(e) => set((x) => { x.timeBaselines[i].label = e.target.value; })} /></td>
+              <td><input type="number" min={1} max={600} value={Number.isNaN(b.minutes) ? '' : b.minutes} disabled={ro} onChange={(e) => set((x) => { x.timeBaselines[i].minutes = num(e.target.value); })} data-testid={`sa-baseline-${b.task}`} /></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </section>
+
       <section className="sa-card">
         <h2 className="sa-h2">شعار المدرسة للتقارير المطبوعة</h2>
         {c.logoDataUrl ? <img className="sa-logo sa-logo--big" src={c.logoDataUrl} alt="شعار المدرسة" /> : <p className="sa-muted">لا يوجد شعار؛ يظهر الحرف الأول من اسم المدرسة.</p>}

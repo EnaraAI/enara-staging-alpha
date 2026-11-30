@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { downloadFile } from '../services/apiService';
 import { errorText, saConfig, saImportConfirm, saImportPreview, saImports, type ImportPreview, type ImportRequest, type ImportSource, type ImportSummary, type SaConfig } from './api';
+import { useTaskTimer } from './timer';
 
 // Noor / Madrasati import: choose the file -> check each column -> dry run (matched / not matched / why) -> import -> export back.
 // The export headers of Noor and Madrasati could not be verified, so every column is shown with the field we guessed, and the
@@ -23,6 +24,7 @@ export const ImportPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ importId: string; counts: ImportSummary['counts'] } | null>(null);
   const [history, setHistory] = useState<ImportSummary[]>([]);
+  const finishTime = useTaskTimer('import');
 
   const loadHistory = () => saImports().then((r) => setHistory(r.imports), () => undefined);
   useEffect(() => {
@@ -47,7 +49,7 @@ export const ImportPage: React.FC = () => {
   const confirm = async () => {
     const r = request(); if (!r) return;
     setBusy(true); setError(null);
-    try { setDone(await saImportConfirm(r)); setPreview(null); setFile(null); loadHistory(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try { setDone(await saImportConfirm(r)); void finishTime(); setPreview(null); setFile(null); loadHistory(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const label = (key: string) => preview?.fields.find((f) => f.key === key)?.label ?? key;
 

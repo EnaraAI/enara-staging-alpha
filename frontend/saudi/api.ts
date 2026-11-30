@@ -1,7 +1,7 @@
 import { apiRequest } from '../services/apiService';
 
 // Saudi pack API (/api/sa; backend/src/saudi). Every call 404s while the pack is off for the school.
-export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio';
+export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio' | 'timesaved';
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
@@ -14,11 +14,12 @@ export interface SaConfig {
   primaryMasteryLevels: SaMasteryLevel[]; classificationLevels: SaLevel[]; logoDataUrl?: string; updatedAt?: string; updatedBy?: string;
   lessonTemplate: { key: string; label: string; hidden: boolean; custom?: boolean }[];
   portfolioElements: { key: string; label: string; weight: number }[];
+  timeBaselines: { task: string; label: string; minutes: number }[];
   behaviour: { baseLabel: string; baseMax: number; distinguishedLabel: string; distinguishedMax: number; followUpPoints: number; positivePoints: number; counsellorIds: string[] };
 }
 export interface SaConfigResponse {
   config: SaConfig; saved: boolean; canEdit: boolean; defaults: SaConfig; planLabels: Record<PlanKind, string>;
-  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; behaviour: { verified: boolean; note: string }; portfolioElements: { verified: boolean; note: string }; editable: string };
+  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; behaviour: { verified: boolean; note: string }; portfolioElements: { verified: boolean; note: string }; timeBaselines: { verified: boolean; note: string }; editable: string };
 }
 
 export const saStatus = () => apiRequest<SaStatus>('GET', '/api/sa/status');
@@ -119,6 +120,17 @@ export const saPortfolio = (teacherId?: string) => apiRequest<Portfolio>('GET', 
 export const saPortfolioTeachers = () => apiRequest<{ teachers: { id: string; name: string }[] }>('GET', '/api/sa/portfolio/teachers');
 export const saAddPortfolioItem = (b: { element: string; title: string; note?: string; date?: string; file?: { name: string; mime: string; data: string } }) => apiRequest<{ id: string }>('POST', '/api/sa/portfolio/items', b);
 export const saDeletePortfolioItem = (id: string) => apiRequest('DELETE', `/api/sa/portfolio/items/${encodeURIComponent(id)}`);
+
+// PR 8: time saved.
+export interface TimeDashboard {
+  month: string; wholeSchool: boolean; note: string; cap: number; totals: { done: number; minutesInEnara: number; savedMinutes: number };
+  tasks: { task: string; label: string; baseline: number; done: number; averageMinutes: number | null; savedMinutes: number }[];
+  teachers: { id: string; name: string; done: number; minutesInEnara: number; savedMinutes: number }[];
+  survey: { question: string; answers: number; averageHoursPerWeek: number | null; byOption: { key: string; label: string; count: number }[] };
+}
+export const saTimeDashboard = (month: string) => apiRequest<TimeDashboard>('GET', `/api/sa/time/dashboard?month=${encodeURIComponent(month)}`);
+export const saTimeSurvey = () => apiRequest<{ due: boolean; month: string; question: string; options: { key: string; label: string; hours: number }[]; answered: string | null }>('GET', '/api/sa/time/survey');
+export const saAnswerSurvey = (answer: string) => apiRequest('POST', '/api/sa/time/survey', { answer });
 
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {

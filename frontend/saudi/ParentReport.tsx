@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../services/apiService';
 import { errorText, saParentReport, saParentStudents, saShareReport, type ParentReportData } from './api';
+import { useTaskTimer } from './timer';
 import './saudi.css';
 
 // A learner's report for their parents (Saudi pack PR 5). The teacher's screen (/sa/parents/<learner>) and the parent's link
@@ -79,6 +80,7 @@ export const ParentReportStaff: React.FC<{ studentId: string; onBack: () => void
   const [sent, setSent] = useState<{ url: string; whatsapp: string; hasPhone: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const finishTime = useTaskTimer('parent_report', studentId);
   useEffect(() => { saParentReport(studentId).then((r) => { setD(r); setMessage(r.share.message); }, (e) => setError(errorText(e))); }, [studentId]);
   if (!d) return error ? <div className="sa-card sa-error">{error}</div> : <div className="sa-muted">جارٍ التحميل…</div>;
   const share = async () => {
@@ -87,7 +89,7 @@ export const ParentReportStaff: React.FC<{ studentId: string; onBack: () => void
     const w = window.open('', '_blank');
     try {
       const s = await saShareReport(studentId, message);
-      setSent(s);
+      setSent(s); void finishTime();
       if (w) w.location.href = s.whatsapp; else window.location.href = s.whatsapp;
     } catch (e) { w?.close(); setError(errorText(e)); } finally { setBusy(false); }
   };

@@ -28,6 +28,8 @@ export interface SaLevel { key: string; label: string; min: number; plan: PlanKi
 export interface SaMasteryLevel { key: string; label: string; min: number; mastered: boolean }
 export interface SaSubject { name: string; category: SubjectCategory }
 export interface SaLessonField { key: string; label: string; hidden: boolean; custom?: boolean }
+export type TimeTask = 'lesson_plan' | 'test_analysis' | 'group_plan' | 'parent_report' | 'spec_table' | 'import';
+export interface SaTimeBaseline { task: TimeTask; label: string; minutes: number }
 export interface SaPortfolioElement { key: string; label: string; weight: number }
 export interface SaBehaviourSettings { baseLabel: string; baseMax: number; distinguishedLabel: string; distinguishedMax: number; followUpPoints: number; positivePoints: number; counsellorIds: string[] }
 export interface SaPackConfig {
@@ -49,6 +51,8 @@ export interface SaPackConfig {
   behaviour: SaBehaviourSettings;
   /** PR 7: the elements of the teacher performance file (ملف الإنجاز) and their weights (UNVERIFIED secondary source; editable). */
   portfolioElements: SaPortfolioElement[];
+  /** PR 8: minutes each task takes by hand (ESTIMATES; the school edits them). */
+  timeBaselines: SaTimeBaseline[];
   updatedAt?: Date;
   updatedBy?: string;
 }
@@ -62,8 +66,20 @@ export const SA_SOURCES = {
   lessonTemplate: { verified: false, note: 'لا يوجد نموذج رسمي منشور لتحضير الدروس؛ هذه الحقول هي الشائعة في المدارس، وليست نموذجاً رسمياً.' },
   behaviour: { verified: false, note: 'درجة السلوك الافتراضية (إيجابي 80 + متميز 20) من مصدر ثانوي، وطريقة الاحتساب من الملاحظات افتراض من إنارة.' },
   portfolioElements: { verified: false, note: 'عناصر ملف الإنجاز وأوزانها من مصدر ثانوي، وقابلة للتعديل من المدرسة.' },
+  timeBaselines: { verified: false, note: 'الأوقات اليدوية تقديرات افتراضية من إنارة لا تستند إلى قياس؛ عدّلها المدرسة حسب واقعها.' },
   editable: 'قابلة للتعديل من المدرسة',
 } as const;
+
+/** PR 8: the default manual times (ESTIMATES, clearly labelled; the school edits them). */
+export const DEFAULT_TIME_BASELINES: SaTimeBaseline[] = [
+  { task: 'lesson_plan', label: 'تحضير درس', minutes: 45 },
+  { task: 'test_analysis', label: 'تحليل نتائج اختبار', minutes: 120 },
+  { task: 'group_plan', label: 'خطة علاجية أو تعزيزية أو إثرائية', minutes: 60 },
+  { task: 'parent_report', label: 'تقرير لولي الأمر', minutes: 20 },
+  { task: 'spec_table', label: 'جدول مواصفات وبناء اختبار', minutes: 90 },
+  { task: 'import', label: 'نقل درجات من نور أو مدرستي', minutes: 60 },
+];
+export const TIME_TASKS = DEFAULT_TIME_BASELINES.map((b) => b.task);
 
 /** PR 7: the 11 elements of the teacher performance file and their weights (secondary source; editable). e1 ... e11 in this order. */
 export const DEFAULT_PORTFOLIO: SaPortfolioElement[] = [
@@ -135,6 +151,7 @@ export function defaultSaConfig(): SaPackConfig {
     lessonTemplate: DEFAULT_LESSON_FIELDS.map((f) => ({ ...f })),
     behaviour: { ...DEFAULT_BEHAVIOUR, counsellorIds: [] },
     portfolioElements: DEFAULT_PORTFOLIO.map((e) => ({ ...e })),
+    timeBaselines: DEFAULT_TIME_BASELINES.map((b) => ({ ...b })),
   };
 }
 
@@ -250,6 +267,16 @@ export function validateSaConfig(input: unknown): SaPackConfig {
     if (Math.abs(sum - 100) > 0.001) throw bad(`عناصر ملف الإنجاز: مجموع الأوزان ${sum} ويجب أن يساوي 100`);
     portfolioElements.sort((x, y) => Number(x.key.slice(1)) - Number(y.key.slice(1)));
   }
+  // PR 8: manual-time baselines: every task once, 1 to 600 minutes.
+  let timeBaselines = DEFAULT_TIME_BASELINES.map((x) => ({ ...x }));
+  if (b.timeBaselines !== undefined && b.timeBaselines !== null) {
+    timeBaselines = arr(b.timeBaselines, 'الأوقات اليدوية', TIME_TASKS.length, TIME_TASKS.length).map((x, i) => {
+      const o = obj(x, `الوقت ${i + 1}`);
+      if (!TIME_TASKS.includes(o.task as TimeTask)) throw bad(`الوقت ${i + 1}: مهمة غير معروفة`);
+      return { task: o.task as TimeTask, label: text(o.label, `اسم المهمة ${i + 1}`, 60), minutes: num(o.minutes, `دقائق المهمة ${i + 1}`, 1, 600) };
+    });
+    unique(timeBaselines.map((x) => x.task), 'الأوقات اليدوية');
+  }
   let logoDataUrl: string | undefined;
   if (b.logoDataUrl !== undefined && b.logoDataUrl !== null && b.logoDataUrl !== '') {
     if (typeof b.logoDataUrl !== 'string' || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(b.logoDataUrl) || b.logoDataUrl.length > 200_000) throw bad('الشعار: صورة PNG أو JPEG حتى 150 كيلوبايت تقريباً');
@@ -262,6 +289,7 @@ export function validateSaConfig(input: unknown): SaPackConfig {
     lessonTemplate,
     behaviour,
     portfolioElements,
+    timeBaselines,
   };
 }
 
