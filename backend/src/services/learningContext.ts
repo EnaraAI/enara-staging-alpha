@@ -327,7 +327,8 @@ export async function buildObjectiveContext(params: {
       ...weak.map((w) => `- Prerequisite not secure yet: ${w.code} "${w.title}".`),
       ...misconceptions.map((m) => `- Possible misconception (${m.status === 'confirmed' ? 'confirmed by a teacher' : 'not confirmed'}): ${m.description}`),
       ...(engineV2('sessionMemory') ? learnerBrief([workOn?.lines ?? [], memory.lines]) : [...(workOn?.lines ?? []), ...memory.lines]),
-      ...(kt ? ktLines(kt, objective.id, (params.history ?? []).filter((t) => t.role === 'assistant').length) : []),
+      // Another opener already runs this session (planner2's lesson shape, or a review opener): the KT recall opener stays silent.
+      ...(kt ? ktLines(kt, objective.id, (params.history ?? []).filter((t) => t.role === 'assistant').length, { otherOpener: Boolean(lesson) || Boolean(input.reviewOpening) }) : []),
       ...(quickCheckActive(lesson) ? [QUICK_CHECK_PLAN_LINE] : planLines(plan, target && target.id !== objective.id ? `${target.code} "${target.title}"` : undefined, status, params.compact)),
       ...(lesson ? shapeLines(lesson, progress ? stageNow(lesson, progress) : undefined) : []),
       // kidsPack: the listen-and-do content for this stage (code picks it; the model says it).
@@ -365,13 +366,17 @@ export async function buildObjectiveContext(params: {
 }
 
 // Knowledge tracing lines for the tutor (plan §3). Numbers stay out of what the learner hears; codes and titles name the skills.
-export function ktLines(kt: KtSessionPlan, objectiveId: string, assistantTurns: number): string[] {
+/** Learning-science method 1: the line for a recall opener (ENARA's own wording). */
+export const KT_RECALL_LINE = '- Begin with recall: before you explain anything on the target, ask one question they answer from memory, with no hint and no example. If they get it right, move on to the next step. If not, teach it again briefly. If they ask you to explain, explain.';
+export function ktLines(kt: KtSessionPlan, objectiveId: string, assistantTurns: number, opts: { otherOpener?: boolean } = {}): string[] {
   const name = (id: string) => (kt.skillCodes[id] ? `${kt.skillCodes[id].code} "${kt.skillCodes[id].title}"` : id);
   const me = kt.skills.find((x) => x.skillId === objectiveId);
   const out = [`- Knowledge tracing (from quiz and assessment answers): the target is ${me ? me.status.replace('_', ' ') : 'not started'}${me && me.status !== 'not_started' ? ` (estimated ${Math.round(me.p * 100)}% likely mastered)` : ''}.`];
   if (kt.review.length && assistantTurns < kt.reviewTurns) {
     out.push(`- Review first, for about ${kt.reviewTurns} turn(s) of this session, then go to the target: ${kt.review.slice(0, 3).map((r) => `${name(r.skillId)} (${r.reason === 'due' ? 'due for review' : 'missed on a recent assessment'})`).join('; ')}. One short retrieval question each.`);
   }
+  // The first turn on the target (after the review turns): recall before any explanation, when the plan says so.
+  if (kt.firstMove?.[objectiveId] === 'recall' && !opts.otherOpener && assistantTurns === (kt.review.length ? kt.reviewTurns : 0)) out.push(KT_RECALL_LINE);
   const stuck = kt.stuck.find((x) => x.skillId === objectiveId);
   if (stuck) out.push(`- Stuck: ${stuck.opportunities} tries without mastery. Use a different teaching method from before${stuck.stepBackTo ? `, and step back to the prerequisite ${name(stuck.stepBackTo)} first` : ''}.`);
   if (kt.needsConfirmation.includes(objectiveId)) out.push('- Almost mastered: before moving on, ask for one answer in their own words with no hints, and check it.');

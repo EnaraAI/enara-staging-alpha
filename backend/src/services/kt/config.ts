@@ -34,6 +34,9 @@ export interface KtTuning {
   defaultH: number;
   /** Turns in a live tutor session when the caller does not know (plan change 3; median of real sessions when known). */
   sessionTurns: number;
+  /** Learning method 1 (the learning methods plan in docs/specs): on a skill seen before with P(L) >= 0.3, the first move
+   * is one unaided recall question before any explanation. Off by default. */
+  retrievalFirst: boolean;
 }
 
 export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
@@ -51,6 +54,7 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   rules: { recognition: { ...MASTERY_RULES.recognition }, production: { ...MASTERY_RULES.production } },
   defaultH: KT_DEFAULTS.H,
   sessionTurns: 10,
+  retrievalFirst: false,
 });
 
 let cached: { raw: string; value: KtTuning } | null = null;
@@ -78,6 +82,7 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
       recognition: { ...KT_TUNING_DEFAULTS.rules.recognition, ...(o.rules?.recognition ?? {}) },
       production: { ...KT_TUNING_DEFAULTS.rules.production, ...(o.rules?.production ?? {}) },
     },
+    retrievalFirst: o.retrievalFirst === true,
     defaultH: typeof o.defaultH === 'number' && o.defaultH >= 1 && o.defaultH <= 180 ? o.defaultH : KT_TUNING_DEFAULTS.defaultH,
     sessionTurns: Number.isInteger(turns) && turns >= 1 && turns <= 200 ? turns : typeof o.sessionTurns === 'number' && o.sessionTurns >= 1 ? Math.floor(o.sessionTurns) : KT_TUNING_DEFAULTS.sessionTurns,
   };

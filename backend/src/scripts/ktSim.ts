@@ -76,8 +76,15 @@ export const BASE_OVERLOAD = 0.5;
 /** EAL in the simulation: a learner in a bilingual subject whose weaker-language gap is at least this. */
 export const EAL_GAP = 0.1;
 /** The tutor's move on the target, decided by code (today: an explanation; later PRs add the methods' moves behind their switches). */
-export function moveFor(input: { loadSensitive: boolean; draw: number }): Move {
-  return { kind: 'explain', overload: input.loadSensitive && input.draw < BASE_OVERLOAD };
+export function moveFor(input: { loadSensitive: boolean; draw: number; recall?: boolean }): Move {
+  // Method 1 (retrievalFirst): the plan says recall and this is the session's first turn on the skill.
+  return { kind: input.recall ? 'recall' : 'explain', overload: input.loadSensitive && input.draw < BASE_OVERLOAD };
+}
+/** A recall question is graded by code (never the canned grader, which marks every open answer right): the next closed item. */
+export function itemIndexFor<T extends { format: string }>(items: T[], cursor: number, closedOnly: boolean): number {
+  if (!closedOnly) return cursor % items.length;
+  for (let i = 0; i < items.length; i += 1) { const j = (cursor + i) % items.length; if (items[j].format !== 'free_response') return j; }
+  return cursor % items.length;
 }
 const VARIANT = arg('variant', 'v4-twoday')!;
 if (!VARIANTS[VARIANT]) throw new Error(`unknown --variant ${VARIANT} (one of ${Object.keys(VARIANTS).join(', ')})`);
@@ -282,18 +289,21 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
     if (c !== 'A0') { const sess = await api('/api/me/tutor/sessions', token, { courseId: ids.course, lessonId: ids.lesson }); sessId = sess.id ?? sess.session?.id; }
     const convo: { role: 'user' | 'assistant'; content: string }[] = [];
     hidden.newSession();
+    const seenThisSession = new Set<string>();
     let learnerMsg = s.languageOfInstruction === 'ar' ? 'مرحبًا، أنا مستعد للتدريب.' : 'Hello, I am ready to practise.';
     for (let t = 0; t < TURNS; t += 1) {
       at = new Date(at.getTime() + 3 * 60_000);
       // 1. What to practise (the condition's rule).
       let target: string;
       let isReview = false;
+      let recallFirst = false;
       if (c === 'B') {
         // The real session length (gate 2 change 3): review takes floor(20%) of these turns.
         const plan = await sessionPlan({ learnerId: ids.student, institutionId: SCHOOL.B, subjectId: s.subjectId, now: at, turnBudget: TURNS });
         const rev = t < plan.reviewTurns && plan.review.length ? plan.review[t % plan.review.length].skillId : null;
         isReview = Boolean(rev);
         target = skillOf(rev ?? plan.current ?? plan.next[0]?.skillId ?? oid('B', s.skills[s.skills.length - 1].id));
+        recallFirst = plan.firstMove?.[oid('B', target)] === 'recall' && !seenThisSession.has(target);
       } else if (c === 'A1') {
         const res = await resolveTeachingObjective({ institutionId: SCHOOL.A1, studentId: ids.student, lessonId: ids.lesson });
         target = skillOf(res.objectiveId ?? oid('A1', s.skills[0].id));
@@ -322,7 +332,8 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       }
       // The explanation teaches the target (tagged by code, never judged by the tutor): T_explain for the hidden learner and the oracle.
       // Teaching moves (ls-1): the move is decided by code from the plan; with no method switch on it is today's explanation.
-      const move = moveFor({ loadSensitive, draw: rMove() });
+      const move = moveFor({ loadSensitive, draw: rMove(), recall: recallFirst });
+      seenThisSession.add(target);
       if (reply) {
         const key = `${move.kind}${move.overload ? '+overload' : ''}`; moveCounts[key] = (moveCounts[key] ?? 0) + 1;
         const share = hidden.tutorTurn(target, at, move); oracle?.explanation(target, at, share);
@@ -330,7 +341,7 @@ async function runLearner(ctx: Ctx, s: Subject, profile: LearnerProfile, c: Cond
       // 3. A practice item on the target: correctness from the hidden learner, words from the voice, grade as live.
       const k = itemCursor.get(target) ?? 0;
       itemCursor.set(target, k + 1);
-      const item = skill.items[k % skill.items.length];
+      const item = skill.items[itemIndexFor(skill.items, k, move.kind === 'recall')];
       at = new Date(at.getTime() + 60_000);
       const guess = guessFor(ITEM_FORMAT_SEED.find((f) => f.id === item.format), item.options?.length);
       const v1Before = await v1Of(oid(c, target));
