@@ -134,6 +134,22 @@ saRoutes.post('/behaviour/notes', requireSa('behaviour'), requireRole('teacher',
 saRoutes.delete('/behaviour/notes/:id', requireSa('behaviour'), requireRole('teacher', 'admin', 'enara-admin'), h(async (req, res) => { res.json(await (await beh()).deleteNote(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/staff', requireSa('behaviour'), requireRole('admin', 'enara-admin'), h(async (req, res) => { res.json(await (await beh()).staffList(schoolOf(req))); }));
 
+// PR 7: the teacher performance file (LMS_SA_PORTFOLIO_SCHOOLS). A teacher's own file; the school admin reads any teacher's.
+const pf = () => import('./portfolio/portfolio');
+saRoutes.get('/portfolio', requireSa('portfolio'), requireRole('teacher', 'admin', 'enara-admin'), h(async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await (await pf()).portfolio(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
+saRoutes.get('/portfolio/teachers', requireSa('portfolio'), requireRole('admin', 'enara-admin'), h(async (req, res) => { res.json(await (await pf()).teachers(schoolOf(req))); }));
+saRoutes.post('/portfolio/items', requireSa('portfolio'), requireRole('teacher', 'admin'), h(async (req, res) => { res.status(201).json(await (await pf()).addItem(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.delete('/portfolio/items/:id', requireSa('portfolio'), requireRole('teacher', 'admin'), h(async (req, res) => { res.json(await (await pf()).deleteItem(actorOf(req), schoolOf(req), String(req.params.id))); }));
+saRoutes.get('/portfolio/items/:id/file', requireSa('portfolio'), requireRole('teacher', 'admin', 'enara-admin'), h(async (req, res) => {
+  const f = await (await pf()).itemFile(actorOf(req), schoolOf(req), String(req.params.id));
+  const ext = f.mime === 'application/pdf' ? 'pdf' : f.mime === 'image/png' ? 'png' : 'jpg';
+  res.setHeader('Content-Type', f.mime);
+  res.setHeader('Content-Disposition', `inline; filename="evidence.${ext}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(f.body);
+}));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {

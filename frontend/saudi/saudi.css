@@ -80,7 +80,9 @@
 .sa-chip:disabled { opacity: .5; cursor: default; }
 .sa-chip--pos { border-color: #9fd5bf; color: var(--sa-brand); }
 .sa-chip--fol { border-color: #f0c78a; color: var(--sa-warn); }
+.sa-evidence-img { display: block; max-width: 280px; max-height: 200px; margin: 6px 0; border: 1px solid var(--sa-line); border-radius: 6px; }
 @media print {
+  .sa-pf-element { break-inside: auto; }
   .sa-print-only { display: block; }
   .sa-no-print { display: none !important; }
   .sa-app { background: #fff; }

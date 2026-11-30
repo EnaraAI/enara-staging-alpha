@@ -184,3 +184,30 @@ noteSchema.index({ institutionId: 1, studentId: 1, date: -1 });
 noteSchema.index({ institutionId: 1, teacherId: 1, createdAt: -1 });
 
 export const SaBehaviourNote = model<ISaBehaviourNote>('SaBehaviourNote', noteSchema);
+
+// sa_portfolio_items (PR 7): what a teacher adds to their performance file by hand (PLC records, initiatives, model lessons ...),
+// per element, with an optional small file (PDF or image, kept in the database: at most 600 KB).
+export interface ISaPortfolioItem extends Document {
+  id: string;
+  institutionId: string;
+  teacherId: string;
+  element: string;
+  title: string;
+  note?: string;
+  date: string;
+  file?: { name: string; mime: string; size: number; data: Buffer };
+  createdAt?: Date;
+}
+const itemSchema = new Schema<ISaPortfolioItem>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  teacherId: { type: String, required: true },
+  element: { type: String, required: true, maxlength: 8 },
+  title: { type: String, required: true, maxlength: 160 },
+  note: { type: String, maxlength: 1000 },
+  date: { type: String, required: true },
+  file: { type: new Schema({ name: { type: String, maxlength: 160 }, mime: String, size: Number, data: Buffer }, { _id: false }), default: undefined },
+}, { collection: 'sa_portfolio_items', timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
+itemSchema.index({ institutionId: 1, teacherId: 1, element: 1 });
+
+export const SaPortfolioItem = model<ISaPortfolioItem>('SaPortfolioItem', itemSchema);
