@@ -54,6 +54,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (url.pathname === '/api/maintenance/migrate') return json(200, state.migrate);
     if (url.pathname === '/api/maintenance/health-check/setup') return json(200, { ok: true, platformId: 'lmsp_1', deploymentId: 'lmsd_1', assessmentId: 'LT-AS-HEALTH-CHECK' });
     if (url.pathname === '/api/maintenance/health-check/run') return json(200, state.run);
+    if (url.pathname === '/api/maintenance/full-seed') return s.saudi ? json(s.saudi.status ?? 200, s.saudi.body) : json(404, { error: 'not found' });
   }
   throw new Error(`fake fetch: unexpected host ${url.host}`);
 };

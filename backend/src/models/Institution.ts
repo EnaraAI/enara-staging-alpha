@@ -61,6 +61,9 @@ export interface IInstitution extends Document {
     // Learning method 5: the school's learners are learning in English as an additional language (load caps apply with loadCaps).
     ealLearners?: boolean;
   };
+  // Saudi pack (docs/saudi/SAUDI_PACK.md; LMS_SA_PACK_SCHOOLS): the school's Saudi settings (semesters, mark distribution,
+  // classification levels), edited by the school admin. Unset = the defaults in saudi/config.ts. Read through saudi/config.ts only.
+  saPack?: Record<string, unknown>;
 }
 
 const institutionSchema = new Schema<IInstitution>(
@@ -88,6 +91,7 @@ const institutionSchema = new Schema<IInstitution>(
       adultLearners: Boolean,
       ealLearners: Boolean,
     },
+    saPack: { type: Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true }
 );

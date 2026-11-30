@@ -212,6 +212,12 @@ jobs:
       - name: Env check (every variable, read-only; fails only on a required one)
         id: envcheck
         run: node deploy/lms-test/cli.mjs env-check
+      # Saudi pack (docs/saudi/SAUDI_PACK.md): the Saudi school on lms-test, written once per seed batch (a school's own edits
+      # stay). Never fails or rolls back the deploy: a refusal is a warning in the log and the step summary.
+      - name: Saudi school (ensure once per seed batch; never fails the deploy)
+        id: saudi
+        continue-on-error: true
+        run: node deploy/lms-test/cli.mjs saudi-seed
       - name: Passed
         id: passed
         run: echo "ok=true" >> "$GITHUB_OUTPUT"

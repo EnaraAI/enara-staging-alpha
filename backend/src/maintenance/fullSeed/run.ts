@@ -182,3 +182,36 @@ export async function runFamilySeed(password: string, now = new Date()): Promise
   const kids = built.docs.filter((d) => d.model === 'Student' && String(d.doc.name).endsWith(' Hassan') && ['Youssef', 'Laila', 'Omar'].includes(String(d.doc.name).split(' ')[0])).map((d) => `${d.doc.name} (${d.doc.grade})`);
   return { batch: FAMILY_BATCH, counts, total: built.docs.length, parentEmail: FAMILY_PARENT_EMAIL, children: kids };
 }
+
+/** The Saudi school (saudiPlan.ts): its own batch, removed on its own. The password is the one in the body (at least 8 characters)
+ *  or, without one, the server's SEED_USER_PASSWORD; it is never returned, logged or stored (only its bcrypt hash). */
+export async function runSaudiSeed(password?: string, now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; school: string; counts: Record<string, number>; total: number; users: Omit<SeedUser, 'key' | 'userId'>[] }> {
+  const pw = typeof password === 'string' && password.length ? password : seedPassword(env);
+  if (pw.length < 8) throw new SeedRefused('password (at least 8 characters) is required; nothing was created');
+  const { buildSaudiPlan, SAUDI_BATCH, SAUDI_SCHOOL_ID } = await import('./saudiPlan');
+  const hash = await bcrypt.hash(pw, 10);
+  const built = buildSaudiPlan(now);
+  const { byCollection, problems } = preparePlan(now, hash, undefined, built);
+  if (problems.length) throw new SeedRefused(`The plan has ${problems.length} invalid documents; nothing was written. First: ${problems.slice(0, 5).join(' | ')}`);
+  const registry = mongoose.connection.collection(REGISTRY);
+  const counts: Record<string, number> = {};
+  for (const [coll, { model, rows }] of byCollection) {
+    for (let i = 0; i < rows.length; i += 500) {
+      const chunk = rows.slice(i, i + 500);
+      await registry.bulkWrite(chunk.map((r) => ({ updateOne: { filter: { _id: `${coll}:${String(r._id)}` as any }, update: { $setOnInsert: { collection: coll, ref: r._id, batch: SAUDI_BATCH, createdAt: new Date() } }, upsert: true } })), { ordered: false });
+      await model.collection.bulkWrite(chunk.map((r) => ({ replaceOne: { filter: { _id: r._id }, replacement: r, upsert: true } })), { ordered: false });
+    }
+    counts[coll] = rows.length;
+  }
+  forgetFeatureFlags(SAUDI_SCHOOL_ID);
+  return { batch: SAUDI_BATCH, school: SAUDI_SCHOOL_ID, counts, total: built.docs.length, users: built.users.map(({ key: _k, userId: _u, ...u }) => u) };
+}
+
+/** The deploy step: writes the Saudi school only when this batch is not in the database yet (so a school's own edits stay). */
+export async function ensureSaudiSeed(now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; ran: boolean; total: number }> {
+  const { SAUDI_BATCH } = await import('./saudiPlan');
+  const st = await fullSeedStatus(SAUDI_BATCH);
+  if (st.total > 0) return { batch: SAUDI_BATCH, ran: false, total: st.total };
+  const out = await runSaudiSeed(undefined, now, env);
+  return { batch: SAUDI_BATCH, ran: true, total: out.total };
+}

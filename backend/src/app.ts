@@ -56,6 +56,7 @@ import usageRoutes from './routes/usage.routes';
 import parentsRoutes from './parents/routes';
 import parentsAdminRoutes from './parents/adminRoutes';
 import { busSupervisorRoutes, parentSchoolRoutes, schoolAppAdminRoutes } from './schoolApp/routes';
+import { saRoutes } from './saudi/routes';
 import multiClassRoutes from './routes/multiClass.routes';
 import { ltiRouter, wellKnownRouter } from './integrations/lms/routes';
 import { lmsAdminRouter, lmsConfigProblemRouter } from './integrations/lms/admin/routes';
@@ -381,6 +382,7 @@ export function createApp() {
   app.use('/api/parents-admin', parentsAdminRoutes);
   app.use('/api/parents/school', parentSchoolRoutes); // Parents school app (SCHOOL_APP_*_ENABLED; 404 when all off)
   app.use('/api/school-app', schoolAppAdminRoutes);
+  app.use('/api/sa', saRoutes); // Saudi pack (LMS_SA_*_SCHOOLS, per school; 404 while off)
   app.use('/api/bus', busSupervisorRoutes); // Live bus map: the supervisor's phone (SCHOOL_APP_BUS_LIVE_ENABLED; 404 while off)
   app.use('/api/parents', parentsRoutes);
   app.use('/api/multi-class', multiClassRoutes);

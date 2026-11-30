@@ -137,12 +137,29 @@ router.post('/full-seed', async (req, res, next) => {
       catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
       return;
     }
+    // The Saudi school (docs/saudi/SAUDI_PACK.md): run-saudi (password in the body, else SEED_USER_PASSWORD; never logged),
+    // ensure-saudi (the deploy step: writes it only when its batch is not there yet), remove-saudi, saudi-status.
+    if (action === 'saudi-status' || action === 'remove-saudi') {
+      const { SAUDI_BATCH } = await import('./fullSeed/saudiPlan');
+      if (action === 'saudi-status') { res.json(await fullSeedStatus(SAUDI_BATCH)); return; }
+      const out = await removeFullSeed(SAUDI_BATCH); logger.info('maintenance_saudi_seed_remove', { registryRowsDeleted: out.registryRowsDeleted }); res.json(out); return;
+    }
+    if (action === 'run-saudi' || action === 'ensure-saudi') {
+      const { runSaudiSeed, ensureSaudiSeed } = await import('./fullSeed/run');
+      try {
+        const pw = (req.body as { password?: unknown })?.password;
+        const out = action === 'run-saudi' ? await runSaudiSeed(typeof pw === 'string' ? pw : undefined) : await ensureSaudiSeed();
+        logger.info('maintenance_saudi_seed', { action, total: out.total });
+        res.json(out);
+      } catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
+      return;
+    }
     if (action === 'run-school-app') {
       try { const out = await runSchoolAppSeed(); logger.info('maintenance_full_seed_school_app', { counts: out.counts }); res.json(out); }
       catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
       return;
     }
-    if (action !== 'run') { res.status(400).json({ error: "action must be 'run', 'run-school-app', 'remove', 'status', 'run-family', 'remove-family' or 'family-status'" }); return; }
+    if (action !== 'run') { res.status(400).json({ error: "action must be 'run', 'run-school-app', 'remove', 'status', 'run-family', 'remove-family', 'family-status', 'run-saudi', 'ensure-saudi', 'remove-saudi' or 'saudi-status'" }); return; }
     try {
       const out = await runFullSeed();
       logger.info('maintenance_full_seed_run', { total: out.total });
