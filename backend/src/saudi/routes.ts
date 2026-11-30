@@ -150,6 +150,22 @@ saRoutes.get('/portfolio/items/:id/file', requireSa('portfolio'), requireRole('t
   res.send(f.body);
 }));
 
+// PR 8: time saved (LMS_SA_TIMESAVED_SCHOOLS). Teachers record their task times and answer the monthly question; the school
+// admin sees the school's dashboard and exports it.
+const tm = () => import('./time/time');
+saRoutes.post('/time/start', requireSa('timesaved'), requireRole('teacher', 'admin'), h(async (req, res) => { res.status(201).json(await (await tm()).startTask(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.post('/time/:id/done', requireSa('timesaved'), requireRole('teacher', 'admin'), h(async (req, res) => { res.json(await (await tm()).finishTask(actorOf(req), schoolOf(req), String(req.params.id))); }));
+saRoutes.get('/time/survey', requireSa('timesaved'), h(async (req, res) => { res.json(await (await tm()).surveyState(actorOf(req), schoolOf(req))); }));
+saRoutes.post('/time/survey', requireSa('timesaved'), requireRole('teacher'), h(async (req, res) => { res.json(await (await tm()).answerSurvey(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.get('/time/dashboard', requireSa('timesaved'), requireRole('teacher', 'admin', 'enara-admin'), h(async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await (await tm()).dashboard(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
+saRoutes.get('/time/export.csv', requireSa('timesaved'), requireRole('admin', 'enara-admin'), h(async (req, res) => {
+  const f = await (await tm()).exportCsv(actorOf(req), schoolOf(req), req.query as Record<string, unknown>);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(f.body);
+}));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {

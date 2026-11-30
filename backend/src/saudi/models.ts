@@ -211,3 +211,45 @@ const itemSchema = new Schema<ISaPortfolioItem>({
 itemSchema.index({ institutionId: 1, teacherId: 1, element: 1 });
 
 export const SaPortfolioItem = model<ISaPortfolioItem>('SaPortfolioItem', itemSchema);
+
+// sa_time_sessions (PR 8): the time a teacher spent on one task in ENARA: opened a screen -> saved / approved / shared / built.
+// Only finished tasks count; the minutes are capped (time/time.ts).
+export interface ISaTimeSession extends Document {
+  id: string;
+  institutionId: string;
+  teacherId: string;
+  task: string;
+  ref?: string;
+  startedAt: Date;
+  endedAt?: Date;
+  minutes?: number;
+  baseline?: number;
+}
+const timeSchema = new Schema<ISaTimeSession>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  teacherId: { type: String, required: true },
+  task: { type: String, required: true, maxlength: 30 },
+  ref: { type: String, maxlength: 80 },
+  startedAt: { type: Date, required: true },
+  endedAt: Date,
+  minutes: Number,
+  baseline: Number,
+}, { collection: 'sa_time_sessions', versionKey: false });
+timeSchema.index({ institutionId: 1, endedAt: -1 });
+timeSchema.index({ institutionId: 1, teacherId: 1, startedAt: -1 });
+
+export const SaTimeSession = model<ISaTimeSession>('SaTimeSession', timeSchema);
+
+// sa_time_surveys (PR 8): a teacher's monthly answer to "كم وفّرت من الوقت هذا الأسبوع؟" (one per month).
+export interface ISaTimeSurvey extends Document { institutionId: string; teacherId: string; month: string; answer: string; hours: number; createdAt?: Date }
+const surveySchema = new Schema<ISaTimeSurvey>({
+  institutionId: { type: String, required: true },
+  teacherId: { type: String, required: true },
+  month: { type: String, required: true },
+  answer: { type: String, required: true, maxlength: 20 },
+  hours: { type: Number, required: true },
+}, { collection: 'sa_time_surveys', timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
+surveySchema.index({ institutionId: 1, teacherId: 1, month: 1 }, { unique: true });
+
+export const SaTimeSurvey = model<ISaTimeSurvey>('SaTimeSurvey', surveySchema);

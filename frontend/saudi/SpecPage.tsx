@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { errorText, saBuildSpec, saSaveSpec, saSpec, saSpecOptions, saSpecPreview, saSpecs, type SpecDetail, type SpecInput, type SpecPreview, type SpecSummary } from './api';
+import { useTaskTimer } from './timer';
 
 // Table of specifications (جدول المواصفات): topics (the subject's objectives) down the side, Bloom levels across the top, weights on
 // both; items per cell = topic weight x level weight x number of items. The test is then built to the table from the school's own
@@ -68,6 +69,7 @@ export const SpecEditor: React.FC<{ id?: string; schoolName: string; onSaved: (i
   const [useAi, setUseAi] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const finishTime = useTaskTimer('spec_table', id);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -92,7 +94,7 @@ export const SpecEditor: React.FC<{ id?: string; schoolName: string; onSaved: (i
   const build = async () => {
     if (!id) return;
     setBusy(true); setError(null);
-    try { await saSaveSpec(input, id); await saBuildSpec(id, useAi); setDetail(await saSpec(id)); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try { await saSaveSpec(input, id); await saBuildSpec(id, useAi); void finishTime(); setDetail(await saSpec(id)); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const levelLabel = (lv: number | null) => options.levels.find((l) => l.level === lv)?.label ?? '';
 

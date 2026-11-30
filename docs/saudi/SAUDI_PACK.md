@@ -16,6 +16,7 @@ Same pattern as `KT_ENGINE_ON_SCHOOLS`: each switch is a comma list of school id
 | `LMS_SA_PARENTS_SCHOOLS` | Parent report and WhatsApp share at `/sa/parents` | PR 5 |
 | `LMS_SA_BEHAVIOUR_SCHOOLS` | Behaviour notes and the periodic report at `/sa/behaviour` | PR 6 |
 | `LMS_SA_PORTFOLIO_SCHOOLS` | Teacher performance file at `/sa/portfolio` | PR 7 |
+| `LMS_SA_TIMESAVED_SCHOOLS` | Time saved dashboard at `/sa/time` | PR 8 |
 
 On lms-test each is set to `SA-RIYADH-DEMO` only (`deploy/lms-test.flags.json`). Off: every `/api/sa` route answers 404 and the link is hidden.
 
@@ -138,6 +139,27 @@ Switch `LMS_SA_PORTFOLIO_SCHOOLS`. At `/sa/portfolio`, ملف الإنجاز org
 
 - **Added by the teacher:** an item per element (PLC records, initiatives, model lessons), with an optional PDF, PNG or JPEG of up to 600 KB. The file type is checked against its bytes, and the file is kept in the database. Only the teacher and the school admin can open it.
 - **Print:** one file, A4, right to left, organised by element; images print inline and PDFs are listed by name. The school admin reads any teacher's file, read-only.
+
+## Time saved (PR 8)
+
+Switch `LMS_SA_TIMESAVED_SCHOOLS`. This is the evidence for the government route.
+
+- **Baselines:** the manual minutes per task, editable in the settings and labelled as estimates: تحضير درس 45، تحليل نتائج اختبار 120، خطة علاجية/تعزيزية/إثرائية 60، تقرير لولي الأمر 20، جدول مواصفات وبناء اختبار 90، نقل درجات من نور أو مدرستي 60. ENARA chose these defaults; they are not measured.
+- **Time in ENARA:** recorded from opening a task's screen to finishing it. Each task ends with:
+
+  | Task | Ends when |
+  |---|---|
+  | Lesson | saved |
+  | Test analysis | printed, or a plan approved |
+  | Group plan | approved |
+  | Parent report | shared |
+  | Spec table | the test is built |
+  | Import | confirmed |
+
+  Each task counts once, and only when finished. It counts at least 1 and at most 120 minutes. Time saved = baseline − time in ENARA (never below 0).
+- **Monthly question:** «كم وفّرت من الوقت هذا الأسبوع؟», once a month per teacher, with five fixed answers.
+- **Dashboard** (`/sa/time`): the school admin sees the school by task and by teacher, plus the survey. A teacher sees their own figures.
+- **Export:** a CSV case study (UTF-8 with BOM, opens in Excel) and a printable case-study page.
 
 ## Privacy
 

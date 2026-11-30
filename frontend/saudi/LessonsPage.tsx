@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { errorText, saCreateLesson, saLesson, saLessonOptions, saLessons, saSaveLesson, saUpdateLesson, type LessonView } from './api';
+import { useTaskTimer } from './timer';
 
 // Lesson plans on the school's template (تحضير الدروس). The fields are the commonly used ones, renamed / added / hidden by the school
 // in its settings; this is not an official form, and the page says so. A plan can take its objectives from a table of
@@ -61,6 +62,7 @@ export const LessonEditor: React.FC<{ id?: string; school: { name: string; logoD
   const [lesson, setLesson] = useState<LessonView | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const finishTime = useTaskTimer('lesson_plan', id);
   useEffect(() => {
     if (id) saLesson(id).then((r) => { setD(r); setLesson(r.lesson); }, (e) => setMsg({ ok: false, text: errorText(e) }));
     else saLessonOptions().then(setOptions, (e) => setMsg({ ok: false, text: errorText(e) }));
@@ -77,7 +79,7 @@ export const LessonEditor: React.FC<{ id?: string; school: { name: string; logoD
     setBusy(true); setMsg(null);
     try {
       let v = await saUpdateLesson(lesson.id, { title: lesson.title, className: lesson.learnerLevel, durationMinutes: lesson.durationMinutes, sections: lesson.sections.map((s) => ({ key: s.key, content: s.content })) });
-      if (andSave) v = await saSaveLesson(lesson.id);
+      if (andSave) { v = await saSaveLesson(lesson.id); void finishTime(); }
       setLesson(v); setMsg({ ok: true, text: andSave ? `حُفظ التحضير (النسخة ${v.version}).` : 'حُفظت التعديلات.' });
     } catch (e) { setMsg({ ok: false, text: errorText(e) }); } finally { setBusy(false); }
   };

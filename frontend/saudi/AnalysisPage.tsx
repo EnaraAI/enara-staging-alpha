@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { errorText, saAnalysis, saApprovePlan, saDraftPlan, saSavePlan, saTests, type Analysis, type PlanContent, type PlanKind } from './api';
+import { useTaskTimer } from './timer';
 
 // Test analysis and group plans (Saudi pack PR 2): mastery per objective, missed skills, the five levels, and a plan per group
 // (علاجية / تعزيزية / إثرائية) drafted by the AI, edited and approved by the teacher. The report prints (A4, right to left) with
@@ -79,6 +80,8 @@ export const AnalysisReport: React.FC<{ id: string; onBack: () => void }> = ({ i
   const [a, setA] = useState<Analysis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<PlanKind | null>(null);
+  const finishAnalysis = useTaskTimer('test_analysis', id);
+  const finishPlan = useTaskTimer('group_plan', id);
   const load = () => saAnalysis(id, classId).then((r) => { setA(r); setError(null); }, (e) => setError(errorText(e)));
   useEffect(() => { void load(); }, [id, classId]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (kind: PlanKind, f: () => Promise<unknown>) => { setBusy(kind); setError(null); try { await f(); await load(); } catch (e) { setError(errorText(e)); } finally { setBusy(null); } };
@@ -95,7 +98,7 @@ export const AnalysisReport: React.FC<{ id: string; onBack: () => void }> = ({ i
             {a.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <button className="sa-btn" onClick={() => window.print()} data-testid="sa-print">طباعة / حفظ PDF</button>
+        <button className="sa-btn" onClick={() => { void finishAnalysis(); window.print(); }} data-testid="sa-print">طباعة / حفظ PDF</button>
       </div>
 
       <header className="sa-print-head" data-testid="sa-print-head">
@@ -160,7 +163,7 @@ export const AnalysisReport: React.FC<{ id: string; onBack: () => void }> = ({ i
                       <>
                         <PlanEditor content={g.plan.content} busy={busy === kind} onSave={(c) => act(kind, () => saSavePlan(g.plan!.id, c))} />
                         <div className="sa-row sa-no-print">
-                          <button className="sa-btn" disabled={busy === kind} onClick={() => act(kind, () => saApprovePlan(g.plan!.id))} data-testid={`sa-plan-approve-${kind}`}>اعتماد الخطة</button>
+                          <button className="sa-btn" disabled={busy === kind} onClick={() => act(kind, async () => { await saApprovePlan(g.plan!.id); void finishPlan(); void finishAnalysis(); })} data-testid={`sa-plan-approve-${kind}`}>اعتماد الخطة</button>
                           <button className="sa-btn sa-btn--ghost" disabled={busy === kind} onClick={() => act(kind, () => saDraftPlan(id, classId, kind))}>إعادة الصياغة</button>
                         </div>
                       </>
