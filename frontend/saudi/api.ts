@@ -22,6 +22,20 @@ export const saStatus = () => apiRequest<SaStatus>('GET', '/api/sa/status');
 export const saConfig = () => apiRequest<SaConfigResponse>('GET', '/api/sa/config');
 export const saSaveConfig = (config: SaConfig) => apiRequest<{ config: SaConfig }>('PUT', '/api/sa/config', { config });
 
+// PR 1: Noor / Madrasati import.
+export type ImportSource = 'noor' | 'madrasati';
+export interface ImportRequest { source: ImportSource; subject: string; semester: string; file: string; fileName: string; sheet?: string; mapping?: Record<number, string> }
+export interface ImportPreviewRow { row: number; status: 'imported' | 'unmatched' | 'skipped' | 'unchanged'; reason: string | null; fileName: string | null; studentId: string | null; studentName: string | null; className: string | null; matchedBy: string | null; values: Record<string, number> }
+export interface ImportPreview {
+  source: ImportSource; subject: string; semester: string; sheet: string; sheets: string[]; headerRows: string[][];
+  columns: { index: number; header: string; field: string; auto: string }[]; fields: { key: string; label: string; transient: boolean }[];
+  mappingProblems: string[]; counts: { rows: number; matched: number; unmatched: number; skipped: number }; ledgerOn: boolean; rows: ImportPreviewRow[];
+}
+export interface ImportSummary { id: string; source: ImportSource; subject: string; semester: string; fileName: string; counts: { rows: number; matched: number; unmatched: number; ledgerEntries: number; unchanged: number }; createdAt: string }
+export const saImportPreview = (r: ImportRequest) => apiRequest<ImportPreview>('POST', '/api/sa/import/preview', r);
+export const saImportConfirm = (r: ImportRequest) => apiRequest<{ importId: string; counts: ImportSummary['counts'] }>('POST', '/api/sa/import/confirm', r);
+export const saImports = () => apiRequest<{ imports: ImportSummary[] }>('GET', '/api/sa/import');
+
 /** The message of a failed call (the server's Arabic validation message when there is one). */
 export function errorText(e: unknown): string {
   const m = (e as { message?: string })?.message;

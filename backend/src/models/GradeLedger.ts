@@ -40,6 +40,9 @@ export const LEDGER_REASONS = [
   'lms_change_reverted',
   'kept_lms_value',
   'kept_enara_value',
+  // Saudi pack PR 1 (docs/saudi/SAUDI_PACK.md): a grade imported from a school system (Noor / Madrasati). attemptId is then
+  // 'ext:<source>:<subject>:<semester>:<studentId>' (no ENARA attempt) and questionId the component key or 'total'.
+  'external_import',
 ] as const;
 export type LedgerReason = (typeof LEDGER_REASONS)[number];
 
@@ -81,6 +84,9 @@ export interface IGradeLedgerEntry {
   lms?: ILedgerLms;
   backfilled?: boolean;
   anonymised?: boolean;
+  /** external_import only: where the grade came from, and what it is. Never KT evidence. */
+  source?: 'noor' | 'madrasati';
+  external?: { importId: string; subject: string; semester: string; component: string; label?: string };
   at: Date;
   createdAt?: Date;
 }
@@ -172,6 +178,8 @@ const entrySchema = new Schema<IGradeLedgerEntry>(
     lms: { type: new Schema<ILedgerLms>({ platformId: String, contextId: String, resourceLinkId: String, lmsUserId: String, jobId: String }, { _id: false }), default: undefined },
     backfilled: { type: Boolean, default: undefined },
     anonymised: { type: Boolean, default: undefined },
+    source: { type: String, enum: ['noor', 'madrasati'], default: undefined },
+    external: { type: new Schema({ importId: String, subject: { type: String, maxlength: 80 }, semester: { type: String, maxlength: 40 }, component: { type: String, maxlength: 40 }, label: { type: String, maxlength: 80 } }, { _id: false }), default: undefined },
     at: { type: Date, required: true, default: () => new Date() },
   },
   { collection: 'grade_ledger', versionKey: false, timestamps: { createdAt: true, updatedAt: false } },

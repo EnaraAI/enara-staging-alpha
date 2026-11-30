@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { saStatus, type SaFeature, type SaStatus } from './api';
 import { SettingsPage } from './SettingsPage';
+import { ImportPage } from './ImportPage';
 import './saudi.css';
 
 // Saudi pack (docs/saudi/SAUDI_PACK.md): the school's Saudi tools at /sa, in Arabic, right to left. Staff of a school with the pack
 // on (LMS_SA_PACK_SCHOOLS) see the tabs of the features switched on for their school; everyone else sees that it is not available.
-// Paths: /sa/settings (the pack settings), and later /sa/import, /sa/analysis, /sa/spec.
+// Paths: /sa/settings (the pack settings), /sa/import (Noor / Madrasati files), and later /sa/analysis, /sa/spec.
 export type SaRoute = { tab: 'settings' | 'import' | 'analysis' | 'spec'; id?: string };
 const TABS: { tab: SaRoute['tab']; label: string; feature: SaFeature }[] = [
+  { tab: 'import', label: 'استيراد نور ومدرستي', feature: 'import' },
   { tab: 'settings', label: 'إعدادات المدرسة', feature: 'pack' },
 ];
 
@@ -64,6 +66,7 @@ export const SaudiApp: React.FC<{ userName: string; onSignOut: () => void }> = (
         {failed && <div className="sa-card" data-testid="sa-off">هذه الأدوات غير مفعّلة لمدرستك.</div>}
         {!status && !failed && <div className="sa-muted" aria-busy="true">جارٍ التحميل…</div>}
         {status && route.tab === 'settings' && <SettingsPage />}
+        {status && route.tab === 'import' && (status.features.import ? <ImportPage /> : <div className="sa-card" data-testid="sa-off">الاستيراد غير مفعّل لمدرستك.</div>)}
       </main>
     </div>
   );
