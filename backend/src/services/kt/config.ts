@@ -46,6 +46,9 @@ export interface KtTuning {
   /** Learning method 3: for procedural skills the plan picks the worked-example stage from P(L) (full, last step left, first
    * step given, independent). Off by default. */
   fadeByMastery: boolean;
+  /** Learning method 4: similar skills (graph siblings, P(L) >= 0.6) alternate in review, and practice on a learned target mixes
+   * in a similar learned skill; the learner names the kind of problem first. Grade 4 and up. Off by default. */
+  interleaveReview: boolean;
 }
 
 export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
@@ -67,6 +70,7 @@ export const KT_TUNING_DEFAULTS: Readonly<KtTuning> = Object.freeze({
   reviewFloor: false,
   ktReviewSource: false,
   fadeByMastery: false,
+  interleaveReview: false,
 });
 
 let cached: { raw: string; value: KtTuning } | null = null;
@@ -98,6 +102,7 @@ export function ktTuning(env: NodeJS.ProcessEnv = process.env): KtTuning {
     reviewFloor: o.reviewFloor === true,
     ktReviewSource: o.ktReviewSource === true,
     fadeByMastery: o.fadeByMastery === true,
+    interleaveReview: o.interleaveReview === true,
     defaultH: typeof o.defaultH === 'number' && o.defaultH >= 1 && o.defaultH <= 180 ? o.defaultH : KT_TUNING_DEFAULTS.defaultH,
     sessionTurns: Number.isInteger(turns) && turns >= 1 && turns <= 200 ? turns : typeof o.sessionTurns === 'number' && o.sessionTurns >= 1 ? Math.floor(o.sessionTurns) : KT_TUNING_DEFAULTS.sessionTurns,
   };

@@ -19,6 +19,10 @@
 //      0.3 a full worked example, below 0.6 a problem with only the last step left, below 0.8 only the first step given, then an
 //      independent problem. A known skill goes straight to independent (expertise reversal); a wrong answer lowers P, so the next
 //      plan steps back one stage. Other skills: no stage (Sweller & Cooper 1985; Renkl 2014; Kalyuga et al. 2003).
+//   8. Interleaving (learning method 4, switch interleaveReview, off by default): similar skills (graph siblings: they share a
+//      prerequisite) at P(L) >= 0.6 come next to each other in review, so one follows the other; practice on a learned target
+//      (P >= 0.6) mixes in a similar learned skill (mixWith). Never during first learning (Kornell & Bjork 2008; Taylor & Rohrer
+//      2010; Rohrer et al. 2015).
 import { weakPrerequisites } from '../objectiveGraph';
 import { KT_THRESHOLDS, MASTERY_RULES, masteryNow, skillStatus, trendOf, type MasteryRule, type SkillState, type SkillStatus } from './engine';
 
@@ -49,6 +53,10 @@ export interface SessionPlan {
   stuck: { skillId: string; opportunities: number; weakPrerequisites: string[]; stepBackTo: string | null }[];
   /** Learning method 3: the worked-example stage of each procedural skill (fadeByMastery on); absent for other skills. */
   fadeStage: Record<string, FadeStage>;
+  /** Learning method 4: a similar learned skill to mix into practice on each learned skill (interleaveReview on). */
+  mixWith: Record<string, string>;
+  /** Learning method 4: review skills that have a similar skill next to them in the review order. */
+  similarInReview: string[];
   /** The session's first move on each skill: recall (retrievalFirst on, seen before, P >= RECALL_MIN) or teach. */
   firstMove: Record<string, 'recall' | 'teach'>;
   skills: { skillId: string; status: SkillStatus; p: number; trend: ReturnType<typeof trendOf> }[];
@@ -64,6 +72,14 @@ export function fadeStageFor(p: number): FadeStage {
 }
 /** Below this P(L) the first move teaches: recall would ask for something not yet learned. */
 export const RECALL_MIN = 0.3;
+/** Learning method 4: interleave only skills at or above this P(L) (never during first learning). */
+export const MIX_MIN = 0.6;
+/** Similar skills: graph siblings (they share a prerequisite). */
+export function siblings(skills: { id: string; prerequisites: string[] }[], id: string): string[] {
+  const me = skills.find((s) => s.id === id);
+  if (!me?.prerequisites.length) return [];
+  return skills.filter((s) => s.id !== id && s.prerequisites.some((q) => me.prerequisites.includes(q))).map((s) => s.id);
+}
 
 export interface PlanOptions {
   /** The lasting status (default true). false: the old rule, mastered = P >= line now. */
@@ -85,6 +101,8 @@ export interface PlanOptions {
   reviewFloor?: boolean;
   /** Learning method 3: worked-example stage by P(L) for procedural skills (default false). */
   fadeByMastery?: boolean;
+  /** Learning method 4: interleave similar learned skills (default false). */
+  interleaveReview?: boolean;
 }
 
 export function planSession(input: { skills: PlanSkill[]; now: Date; recentErrorSkillIds?: string[]; goalSkillId?: string | null; turnBudget?: number; options?: PlanOptions }): SessionPlan {
@@ -104,6 +122,20 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
   for (const s of ordered) if (status.get(s.id) === 'due') review.push({ skillId: s.id, reason: 'due', p: p(s.id) });
   if (input.options?.dueOnlyReview === false) {
     for (const id of input.recentErrorSkillIds ?? []) if (byId.has(id) && !review.some((r) => r.skillId === id)) review.push({ skillId: id, reason: 'assessment_error', p: p(id) });
+  }
+  // Learning method 4: similar learned skills next to each other in review (greedy: after each skill, its sibling if one is waiting).
+  const mix = input.options?.interleaveReview === true;
+  const similarInReview: string[] = [];
+  if (mix && review.length > 1) {
+    const rest = [...review];
+    const out: typeof review = [rest.shift()!];
+    while (rest.length) {
+      const last = out[out.length - 1];
+      const sib = last.p >= MIX_MIN ? siblings(skills, last.skillId) : [];
+      const i = rest.findIndex((r) => sib.includes(r.skillId) && r.p >= MIX_MIN);
+      if (i >= 0) { similarInReview.push(last.skillId, rest[i].skillId); out.push(rest.splice(i, 1)[0]); } else out.push(rest.shift()!);
+    }
+    review.splice(0, review.length, ...out);
   }
   const budget = Math.max(1, Math.floor(input.turnBudget ?? DEFAULT_TURN_BUDGET));
   const share = Math.min(review.length, Math.floor(budget * KT_THRESHOLDS.reviewShare));
@@ -144,11 +176,14 @@ export function planSession(input: { skills: PlanSkill[]; now: Date; recentError
   const goalStuck = stuck.find((x) => x.skillId === goal);
   const current = goalStuck?.stepBackTo ?? (goal && next.some((n) => n.skillId === goal) ? goal : next[0]?.skillId ?? null);
   const firstMove = Object.fromEntries(ordered.map((s) => [s.id, input.options?.retrievalFirst === true && (s.state?.evidenceCount ?? 0) > 0 && p(s.id) >= RECALL_MIN ? 'recall' : 'teach'])) as SessionPlan['firstMove'];
+  const learned = (id: string) => p(id) >= MIX_MIN || byId.get(id)?.state?.mastered === true;
+  const mixWith: Record<string, string> = {};
+  if (mix) for (const s of ordered) if ((s.state?.evidenceCount ?? 0) > 0 && learned(s.id)) { const sib = siblings(skills, s.id).find((x) => (byId.get(x)?.state?.evidenceCount ?? 0) > 0 && learned(x)); if (sib) mixWith[s.id] = sib; }
   const fadeStage = input.options?.fadeByMastery === true
     ? Object.fromEntries(ordered.filter((s) => s.teachingType === 'procedural').map((s) => [s.id, fadeStageFor(p(s.id))])) as SessionPlan['fadeStage']
     : {};
   return {
-    review, reviewTurns, next, current, mastered, needsConfirmation, waitingForDay, stuck, firstMove, fadeStage,
+    review, reviewTurns, next, current, mastered, needsConfirmation, waitingForDay, stuck, firstMove, fadeStage, mixWith, similarInReview: [...new Set(similarInReview)],
     skills: ordered.map((s) => ({ skillId: s.id, status: status.get(s.id)!, p: p(s.id), trend: trendOf(s.state) })),
   };
 }
