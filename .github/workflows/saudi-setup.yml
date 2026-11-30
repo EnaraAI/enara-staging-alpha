@@ -1,7 +1,7 @@
-# One-off setup of the saudi.enara.app test environment (owner-approved): creates the Vercel project enara-saudi from
-# enara-lms-test's settings, copies its readable env vars (lms-test.enara.app -> saudi.enara.app, Mongo db -> enara_saudi)
-# and adds the domain. Runs on a push to its own ops branch only. Idempotent. Prints names only, never values.
-# test.enara.app is frozen and never touched.
+# saudi.enara.app as a second domain of enara-lms-test (parent decision, 30 Nov 2026; owner-approved): removes the domain
+# from the unused project enara-saudi, deletes that project (exact id, name checked, no deployments) and adds the domain to
+# enara-lms-test, printing the DNS records Vercel wants. Runs on a push to its own ops branch only. Idempotent.
+# No env values are read or printed. test.enara.app is frozen and never touched.
 name: saudi setup
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Create enara-saudi (Vercel project, env vars, domain)
+      - name: Move saudi.enara.app to enara-lms-test, delete enara-saudi
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_NEW }}
         run: node deploy/saudi/setup.mjs
