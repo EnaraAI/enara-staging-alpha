@@ -13,7 +13,7 @@ jobs:
   train:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 120
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -30,11 +30,16 @@ jobs:
         env: { MK_EVAL_DATA: '${{ github.workspace }}/mk/data/mishkat-dev', MK_EVAL_V3B: '${{ github.workspace }}/v3b-human.json' }
         run: |
           pip install -q modal
-          CFG=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c['sha']=sys.argv[2]; print(json.dumps(c))" deploy/lms-test/mishkat/constructed/train-cfg.json "$GITHUB_SHA")
-          modal run deploy/lms-test/mishkat/gpu/mishkat_gpu.py --cfg "$CFG" --out-dir out
+          N=$(python3 -c "import json; c=json.load(open('deploy/lms-test/mishkat/constructed/train-cfg.json')); print(len(c) if isinstance(c, list) else 1)")
+          for i in $(seq 0 $((N-1))); do
+            CFG=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c=c[int(sys.argv[3])] if isinstance(c, list) else c; c['sha']=sys.argv[2]; print(json.dumps(c))" deploy/lms-test/mishkat/constructed/train-cfg.json "$GITHUB_SHA" "$i")
+            T=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get('tag') or 'run')" "$CFG")
+            modal run deploy/lms-test/mishkat/gpu/mishkat_gpu.py --cfg "$CFG" --out-dir "out/$T" || echo "config $T failed"
+          done
       - name: Publish (numbers only)
         if: always()
         run: |
-          P="$RUNNER_TEMP/pub"; mkdir -p "$P"; cp out/results/report.json out/train.log out/gpu-run.json "$P/" 2>/dev/null || true
+          P="$RUNNER_TEMP/pub"; mkdir -p "$P"
+          for d in out/*/; do T=$(basename "$d"); mkdir -p "$P/$T"; cp "$d/results/report.json" "$d/train.log" "$d/gpu-run.json" "$P/$T/" 2>/dev/null || true; done
           cd "$P" && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat retrain ${GITHUB_SHA::8}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-results

@@ -37,6 +37,7 @@ def train(cfg: dict) -> dict:
            'MK_EXPORT': '1' if cfg.get('export') else '0', 'MK_EXPORT_LANGS': lang, 'GITHUB_SHA': sha,
            'MK_CONSTRUCTED': '/root/data/constructed/constructed-ar.json' if cfg.get('constructed') else '',
            'MK_HOLDOUT': '/root/data/constructed/holdout-all.json' if cfg.get('constructed') else '', 'MK_HUMAN_DUMP': '/tmp/mk-human.json',
+           'MK_OVER_W': str(cfg.get('overW', 1)), 'MK_CONS_FRAC': str(cfg.get('consFrac', 1)), 'MK_TAG': str(cfg.get('tag', '')),
            'MK_CACHE': f'/vol/cache/{lang}-{enc}', **({} if enc == 'base' else {'MK_ENCODER_DIR': f'/vol/en/{enc}', 'MK_FT_RUN': enc})}
     os.makedirs(env['MK_CACHE'], exist_ok=True)
     stop = threading.Event()

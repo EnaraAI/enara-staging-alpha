@@ -141,7 +141,8 @@ def fit(model, X, Y, epochs, lr, Xv=None, Yv=None):
         model.train(); perm = torch.randperm(len(Xt))
         for i in range(0, len(Xt), 64):
             j = perm[i:i + 64]; y = Yt[j]; m = ~torch.isnan(y); p = model(Xt[j])
-            loss = ((p - torch.nan_to_num(y)) ** 2 * m).sum() / m.sum().clamp(min=1); opt.zero_grad(); loss.backward(); opt.step()
+            w = torch.where(p > torch.nan_to_num(y), OVER_W, 1.0)  # retrain: scoring above the label costs more (MK_OVER_W)
+            loss = ((p - torch.nan_to_num(y)) ** 2 * m * w).sum() / m.sum().clamp(min=1); opt.zero_grad(); loss.backward(); opt.step()
         if Xv is not None:
             model.eval()
             with torch.no_grad(): yv = torch.tensor(Yv); m = ~torch.isnan(yv); e = float((((model(torch.tensor(Xv)) - torch.nan_to_num(yv)) ** 2) * m).sum() / m.sum())
@@ -152,6 +153,8 @@ def fit(model, X, Y, epochs, lr, Xv=None, Yv=None):
     if Xv is not None: model.load_state_dict(best[1])
     return model
 NCRIT = [None]
+OVER_W = float(os.environ.get('MK_OVER_W', '1'))
+CONS_FRAC = float(os.environ.get('MK_CONS_FRAC', '1'))
 def predict(model, X):
     model.eval()
     with torch.no_grad(): out = model(torch.tensor(X)).numpy()
@@ -247,7 +250,7 @@ if CONS: Xcons = Z(Xcons)
 if HOLD: Xhold = Z(Xhold)
 def cons_of(typ, crit):
     """Constructed rows of this type: X and Y (grammar/mechanics only; short answers use the finer target)."""
-    idx = [i for i, r in enumerate(CONS) if r['type'] == typ]
+    idx = [i for i, r in enumerate(CONS) if r['type'] == typ and (CONS_FRAC >= 1 or int(hash_t(r['cleanId']), 16) % 1000 < CONS_FRAC * 1000)]
     Y = np.full((len(idx), len(crit)), np.nan, dtype=np.float32)
     for m_, i in enumerate(idx):
         src = CONS[i]['target'] if typ == 'short_answer' and CONS[i].get('target') else CONS[i]['label']
@@ -263,7 +266,7 @@ if os.environ.get('MK_HUMAN_DUMP'): json.dump({'texts': h_texts, 'labels': {c: [
 V3B = json.load(open(os.environ['MK_V3B']))['results']['ellipse' if LANG == 'en' else 'laila']['perCriterion']
 log(f'stage 1 after removing re-check essays: {len(Xpre)}; human re-check essays: {len(h_texts)}')
 
-report = {'label': 'MODEL-MARKED: development only, not for claims, never for a real school', 'lang': LANG, 'encoder': ENC_LABEL, 'maxTokens': MAXLEN,
+report = {'retrain': {'overW': OVER_W, 'consFrac': CONS_FRAC, 'constructed': len(CONS), 'tag': os.environ.get('MK_TAG')}, 'label': 'MODEL-MARKED: development only, not for claims, never for a real school', 'lang': LANG, 'encoder': ENC_LABEL, 'maxTokens': MAXLEN,
           'stage1Essays': int(len(Xpre)), 'enaraLabelled': len(rows), 'ownerCorrections': n_corr, 'evaluation': '5-fold cross-validation by question (every answer tested once, never trained on in its fold)', 'types': {}}
 RECIPE = os.environ.get('MK_RECIPE', 'two_stage')  # owner, 24 Nov 2:10 PM: Arabic adopts the AR-AES two-stage recipe (both languages two-stage)
 CMP = None
@@ -412,7 +415,7 @@ for typ in ['essay', 'short_answer']:
 EXPORT_LANGS = [x.strip() for x in os.environ.get('MK_EXPORT_LANGS', 'en').split(',') if x.strip()]
 if os.environ.get('MK_EXPORT') == '1' and LANG in EXPORT_LANGS:
     sha = os.environ.get('GITHUB_SHA') or subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() or 'nogit'
-    version = f"mishkat-{LANG}-{time.strftime('%Y%m%d', time.gmtime())}-{sha[:8]}"
+    version = f"mishkat-{LANG}-{time.strftime('%Y%m%d', time.gmtime())}-{sha[:8]}" + (f"-{os.environ['MK_TAG']}" if os.environ.get('MK_TAG') else '')
     enc_ref = ENC
     if os.environ.get('MK_ENCODER_DIR'):  # a fine-tuned encoder travels inside the bundle ("encoder/"), so the service loads exactly it
         import shutil
