@@ -13,34 +13,39 @@ MECH_KINDS = {'hamza', 'taa', 'alif', 'punct'}
 GRAM_KINDS = {'irab', 'gender', 'colloquial'}
 SHORT_THRESHOLD = 1 / 6  # short answers: errors per word at which the answer becomes "hard to read / understand" (rubric 0/1)
 
+# Mapping v2 (owner, 1 Dec 2026 evening: "toward the rubric wording", calibrated on LAILA; see data/mishkat-constructed/laila-calibration.json):
+# essays, both criteria, by the share s of sentences with an error of that kind: s < 0.5 -> 2 (most sentences correct), s < 0.9 -> 1
+# (many errors), s >= 0.9 -> 0 (errors in most sentences). Short answers: any error of that kind -> 0 (owner, 1 Dec 2026; this replaces
+# the 23 Nov colloquial exception for short answers).
+ESSAY_T1, ESSAY_T2 = 0.5, 0.9
+
 def essay_label(n_sent, errs):
-    """errs: list of (kind, sentence index). Essay mechanics/grammar on 0-2, by the share of sentences with an error
-    (rubric: 'most / several / only a few sentences')."""
+    """errs: list of (kind, sentence index). Essay mechanics/grammar on 0-2 by the share of sentences with an error of that kind."""
     out = {}
     for crit, kinds in (('mechanics', MECH_KINDS), ('grammar_accuracy', GRAM_KINDS)):
-        e = [s for k, s in errs if k in kinds]
-        share = len(set(e)) / max(1, n_sent); per = len(e) / max(1, n_sent)
-        if crit == 'mechanics':
-            out[crit] = 2 if share <= 0.25 else 1 if (share <= 0.60 and per < 2) else 0
-        else:
-            colloq = sum(1 for k, _ in errs if k == 'colloquial')
-            mostly_colloq = colloq >= max(3, n_sent)  # never reached by the injector's limits; kept for the written rule
-            out[crit] = 0 if mostly_colloq else 2 if share <= 0.25 else 1
+        share = len({s for k, s in errs if k in kinds}) / max(1, n_sent)
+        out[crit] = 2 if share < ESSAY_T1 else 1 if share < ESSAY_T2 else 0
     return out
 
 def short_label(n_words, errs):
-    """Short answers 0/1 (1 unless the errors make it hard to read / understand) + the finer internal target in [0,1]."""
+    """Short answers 0/1: any error of that kind -> 0. The finer internal target: 1 clean; 0.45 for one error, 0.1 less per extra error."""
     lab, tgt = {}, {}
     for crit, kinds in (('mechanics', MECH_KINDS), ('grammar_accuracy', GRAM_KINDS)):
         n = sum(1 for k, _ in errs if k in kinds)
-        dens = n / max(1, n_words)
-        lab[crit] = 0 if dens >= SHORT_THRESHOLD else 1
-        r = dens / SHORT_THRESHOLD  # 1 at the threshold. Label 1: 1.0 down to 0.55; label 0: 0.45 down to 0 at twice the threshold
-        tgt[crit] = round(1 - 0.45 * r if r < 1 else max(0.0, 0.45 * (2 - r)), 4)
-    # Owner rule (23 Nov 2026): one or two colloquial words alone do not lower a short answer's grammar.
-    colloq = sum(1 for k, _ in errs if k == 'colloquial'); other = sum(1 for k, _ in errs if k in GRAM_KINDS and k != 'colloquial')
-    if other == 0 and 0 < colloq <= 2: lab['grammar_accuracy'] = 1; tgt['grammar_accuracy'] = max(tgt['grammar_accuracy'], 0.55)
+        lab[crit] = 0 if n else 1
+        tgt[crit] = 1.0 if n == 0 else round(max(0.0, 0.45 - 0.1 * (n - 1)), 4)
     return lab, tgt
+
+def relabel(rows):
+    """Labels from each row's recorded errors under the current mapping (the injected text is unchanged)."""
+    clean = {r['cleanId']: r for r in rows if r.get('plan') == 'clean'}
+    for r in rows:
+        if not isinstance(r.get('errors'), list): continue
+        errs = [(e['kind'], e['sentence']) for e in r['errors']]
+        if r['type'] == 'essay': r['label'] = essay_label(len(sentences(clean[r['cleanId']]['answer'])), errs); r['target'] = None
+        else: r['label'], r['target'] = short_label(len(clean[r['cleanId']]['answer'].split()), errs)
+        r['mapping'] = 'v2'
+    return rows
 
 # ------------------------------------------------------------------ injectors (each changes one token of one sentence)
 def core(tok):
@@ -135,16 +140,17 @@ INJ = {'hamza': inj_hamza, 'taa': inj_taa, 'alif': inj_alif, 'irab': inj_irab}
 # answers: errors per word. Chosen so that the labels cover every level.
 PLANS_ESSAY = [('mech', 0.2), ('mech', 0.5), ('gram', 0.4), ('mixed', 0.5), ('mech_heavy', 1.0), ('gram', 0.8), ('mixed', 1.0)]
 PLANS_SHORT = [('mech', 0.07), ('gram', 0.07), ('mech', 0.2), ('gram', 0.2), ('mixed', 0.25), ('mech_heavy', 0.3), ('gram_heavy', 0.3), ('colloq', 0.05)]
-KINDS = {'mech': ['hamza', 'taa', 'alif', 'punct'], 'mech_heavy': ['hamza', 'taa', 'alif', 'punct'], 'gram': ['irab', 'gender', 'colloquial'], 'gram_heavy': ['irab', 'gender', 'colloquial'],
+KINDS = {'gram_all': ['irab', 'gender', 'colloquial'], 'mech': ['hamza', 'taa', 'alif', 'punct'], 'mech_heavy': ['hamza', 'taa', 'alif', 'punct'], 'gram': ['irab', 'gender', 'colloquial'], 'gram_heavy': ['irab', 'gender', 'colloquial'],
          'mixed': ['hamza', 'taa', 'alif', 'punct', 'irab', 'gender', 'colloquial'], 'colloq': ['colloquial']}
 
 def variant(rec, plan, rng):
     ss = sentences(rec['answer']); typ = rec['type']; name, amount = plan; nw = len(rec['answer'].split())
-    n_target = max(1, round(amount * len(ss))) * (2 if name == 'mech_heavy' else 1) if typ == 'essay' else max(1, round(amount * nw))
+    n_target = max(1, round(amount * len(ss))) * (2 if name in ('mech_heavy', 'gram_all') else 1) if typ == 'essay' else max(1, round(amount * nw))
     used, errs, tries = set(), [], 0
-    while len(errs) < n_target and tries < n_target * 12:
+    while len(errs) < n_target and tries < n_target * (40 if name == 'gram_all' else 12):
         tries += 1; kind = rng.choice(KINDS[name])
         busy = set() if name == 'mech_heavy' else {s for _, s in errs}
+        if name == 'gram_all' and len({s for _, s in errs}) >= len(ss): busy = set()
         si = apply(ss, kind, rng, used, busy)
         if si is not None: errs.append((kind, si))
     if not errs: return None

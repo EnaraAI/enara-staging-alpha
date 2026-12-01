@@ -41,3 +41,26 @@ Labels come from the injected errors through the written mapping in `inject.py` 
 | Essay grammar | — | 357 | 988 |
 | Short mechanics | 402 | 838 | — |
 | Short grammar | 22 | 1218 | — |
+
+## Round 3: mapping v2 (owner, 1 Dec 2026 evening)
+All rows are relabelled from their recorded errors (`inject.relabel`); the injected texts did not change.
+
+**Essays, both criteria**, by the share s of sentences with an error of that kind:
+- s < 0.5 → 2 (most sentences correct);
+- s < 0.9 → 1 (many errors);
+- s ≥ 0.9 → 0 (errors in most sentences).
+
+**Calibration against LAILA** (`laila-calibration.json`):
+- 1,500 LAILA essays, not the 200 re-check essays, with mechanics errors estimated per sentence by hunspell.
+- The best thresholds were 0.60 / 0.95, with QWK 0.301 against the human levels. The rubric-worded 0.50 / 0.90 got 0.297.
+- Spelling errors hardly separate the human levels 0 and 1 (both average 85% of sentences with a miss), so a 0 is kept for nearly every sentence.
+
+**Short answers:** any error of that kind → 0 (owner, 1 Dec 2026). This replaces the 23 Nov colloquial exception for short answers. The internal target is 1.0 when clean, 0.45 for one error, and 0.1 lower for each extra error.
+
+**Extra training data:** one heavy-grammar variant (`-v5`) per training essay (269 rows), so that essay grammar 0 exists in training. The held-out set is unchanged and still unseen.
+
+**Today's check answers:**
+- ar3 → grammar 0 (errors in 9 of 9 sentences).
+- ar8 → grammar 0 and mechanics 0.
+- ar4 → mechanics 0.
+- ar5 → grammar 0.

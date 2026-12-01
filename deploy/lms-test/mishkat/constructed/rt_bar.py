@@ -60,7 +60,7 @@ res['bar']['3_beatsV3b']['pass'] = all((res['exact']['new'][c] or 0) > (res['exa
 rep = json.load(open(sys.argv[2]))
 hn = rep['types']['essay'].get('humanRecheck', {}).get('final_export', {}); ho = (gpu.get('oldBundle') or {}).get('humanRecheck', {})
 res['bar']['4_lailaNoDrop'] = {c: {'new': (hn.get(c) or {}).get('qwk'), 'old': (ho.get(c) or {}).get('qwk')} for c in ('grammar_accuracy', 'vocabulary_range', 'mechanics')}
-res['bar']['4_lailaNoDrop']['pass'] = all((v['new'] or 0) >= (v['old'] or 0) - 0.02 for k, v in res['bar']['4_lailaNoDrop'].items() if isinstance(v, dict))
+res['bar']['4_lailaNoDrop']['pass'] = all((v['new'] or 0) >= (v['old'] or 0) for k, v in res['bar']['4_lailaNoDrop'].items() if isinstance(v, dict))  # round 3: no tolerance
 res['pass'] = all(b['pass'] for b in res['bar'].values())
 json.dump(res, open(sys.argv[6], 'w'), indent=1, ensure_ascii=False)
 print(json.dumps({k: v for k, v in res.items() if k != 'items'}, indent=1, ensure_ascii=False))

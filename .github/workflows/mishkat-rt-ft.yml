@@ -1,0 +1,50 @@
+# Mishkat retrain round 3 (owner go, 1 Dec 2026 evening): fine-tune the Arabic encoder (CAMeLBERT-MSA) on stage 1 + stage 2 data on a
+# Modal A10G (cap 40 min), then train candidate bundles on it (train-cfg.json; "encoder":"FT" = this run's encoder). Candidates only
+# (mishkat-bundles:/candidates/<version>); the serving bundle is not touched. Round cap $3 of Modal. Numbers only to
+# claude/tutor-mishkat-rt-results. lms-test only.
+name: Mishkat retrain encoder fine-tune
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/ft/finetune_ar.py', '.github/workflows/mishkat-rt-ft.yml']
+permissions:
+  contents: write
+jobs:
+  ft:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Data
+        run: |
+          git fetch -q --depth 1 origin claude/tutor-lms-mishkat && git worktree add -q mk FETCH_HEAD
+          git fetch -q --depth 1 origin claude/tutor-lms-recal-results && git show FETCH_HEAD:summary.json > v3b-human.json
+          mkdir -p mk/data/mishkat-dev/constructed && cp data/mishkat-constructed/constructed-ar.json data/mishkat-constructed/holdout-all.json mk/data/mishkat-dev/constructed/
+      - name: Fine-tune the Arabic encoder
+        env: { MK_FT_DATA: '${{ github.workspace }}/mk/data/mishkat-dev', MK_FT_V3B: '${{ github.workspace }}/v3b-human.json' }
+        run: |
+          pip install -q modal
+          RUN="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"; echo "RUN=$RUN" >> "$GITHUB_ENV"
+          mkdir -p out/ft && modal run deploy/lms-test/mishkat/ft/finetune_ar.py --run-id "$RUN" --out out/ft/ft-cost.json
+      - name: Candidate bundles on it
+        env: { MK_EVAL_DATA: '${{ github.workspace }}/mk/data/mishkat-dev', MK_EVAL_V3B: '${{ github.workspace }}/v3b-human.json' }
+        run: |
+          N=$(python3 -c "import json; print(len(json.load(open('deploy/lms-test/mishkat/constructed/train-cfg-r3.json'))))")
+          for i in $(seq 0 $((N-1))); do
+            CFG=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1]))[int(sys.argv[3])]; c['sha']=sys.argv[2]; c['encoder']=sys.argv[4] if c['encoder']=='FT' else c['encoder']; print(json.dumps(c))" deploy/lms-test/mishkat/constructed/train-cfg-r3.json "$GITHUB_SHA" "$i" "$RUN")
+            T=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get('tag') or 'run')" "$CFG")
+            modal run deploy/lms-test/mishkat/gpu/mishkat_gpu.py --cfg "$CFG" --out-dir "out/$T" || echo "config $T failed"
+          done
+      - name: Publish (numbers only)
+        if: always()
+        run: |
+          P="$RUNNER_TEMP/pub"; mkdir -p "$P"; cp -r out/ft "$P/" 2>/dev/null || true
+          for d in out/*/; do T=$(basename "$d"); [ "$T" = ft ] && continue; mkdir -p "$P/$T"; cp "$d/results/report.json" "$d/train.log" "$d/gpu-run.json" "$P/$T/" 2>/dev/null || true; done
+          cd "$P" && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat retrain round 3 ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-results-r3

@@ -1,0 +1,32 @@
+# Mishkat retrain step 4 (owner go, 1 Dec 2026): run only after the bar passed. Promotes the bundle named in promote.json to /<lang>
+# (the bundle serving now is archived first), then redeploys the Mishkat service so new containers load it. The service URL does not
+# change; only lms-test points at it (test.enara.app never uses Mishkat). Rollback: push promote.json with the archived version.
+name: Mishkat retrain promote
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/constructed/promote.json']
+permissions:
+  contents: read
+jobs:
+  promote:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Promote the bundle
+        run: |
+          pip install -q modal
+          L=$(python3 -c "import json; print(json.load(open('deploy/lms-test/mishkat/constructed/promote.json'))['lang'])")
+          V=$(python3 -c "import json; print(json.load(open('deploy/lms-test/mishkat/constructed/promote.json'))['version'])")
+          modal run deploy/lms-test/mishkat/constructed/rt_promote.py --lang "$L" --version "$V"
+      - name: Redeploy the Mishkat service (new containers load the bundle)
+        run: |
+          modal deploy deploy/modal/mishkat/app.py 2>&1 | grep -vE "token|secret" | tail -5
+          for L in en ar; do echo "$L:"; modal volume get mishkat-bundles "/$L/manifest.json" - 2>/dev/null | python3 -c "import json,sys; print(' ', json.load(sys.stdin)['version'])" || echo "  no bundle"; done

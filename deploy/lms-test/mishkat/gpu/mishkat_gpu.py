@@ -29,7 +29,7 @@ app = modal.App('mishkat-gpu-train', image=image)
 @app.function(gpu='A10G', timeout=TIMEOUT_MIN * 60, volumes={'/vol': ft, '/bundles': bundles}, retries=0, cpu=4.0, memory=24576)
 def train(cfg: dict) -> dict:
     t0 = time.time(); lang, enc = cfg['lang'], cfg['encoder']
-    assert lang in ('en', 'ar') and ENC_RE.match(enc) and not (lang == 'ar' and enc != 'base')
+    assert lang in ('en', 'ar') and ENC_RE.match(enc)  # retrain round 3: Arabic may use a fine-tuned encoder (mishkat-ft:/ar/<run>)
     sha = cfg.get('sha', 'nogit')
     env = {**os.environ, 'MK_LANG': lang, 'MK_STAGE1': cfg['stage1'], 'MK_PRE_MAX': str(cfg['preMax']), 'MK_RECIPE': cfg['recipe'],
            'MK_AUG': '1' if cfg.get('aug') else '0', 'MK_EGYPT': '1' if cfg.get('egypt') else '0', 'MK_DATA': '/root/data',
@@ -38,7 +38,7 @@ def train(cfg: dict) -> dict:
            'MK_CONSTRUCTED': '/root/data/constructed/constructed-ar.json' if cfg.get('constructed') else '',
            'MK_HOLDOUT': '/root/data/constructed/holdout-all.json' if cfg.get('constructed') else '', 'MK_HUMAN_DUMP': '/tmp/mk-human.json',
            'MK_OVER_W': str(cfg.get('overW', 1)), 'MK_CONS_FRAC': str(cfg.get('consFrac', 1)), 'MK_TAG': str(cfg.get('tag', '')),
-           'MK_CACHE': f'/vol/cache/{lang}-{enc}', **({} if enc == 'base' else {'MK_ENCODER_DIR': f'/vol/en/{enc}', 'MK_FT_RUN': enc})}
+           'MK_CACHE': f'/vol/cache/{lang}-{enc}', **({} if enc == 'base' else {'MK_ENCODER_DIR': f'/vol/{lang}/{enc}', 'MK_FT_RUN': enc})}
     os.makedirs(env['MK_CACHE'], exist_ok=True)
     stop = threading.Event()
     def committer():
