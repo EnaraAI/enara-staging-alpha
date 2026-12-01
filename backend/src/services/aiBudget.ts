@@ -442,14 +442,32 @@ export async function reserveAiBudget(input: ReserveInput): Promise<BudgetTicket
   }
 }
 
+/** AI_UNPAUSED_SCHOOLS (Saudi pack PR 9; lms-test only, deploy/lms-test.flags.json): school codes for which AI runs even while AI is
+ *  paused for the site (AI_PAUSED / the global control), each with its own daily cap in USD (`CODE:5`; default 5). The school's own
+ *  pause still applies, the test-spend cap stays the hard stop, and every call is metered as usual. Unlisted schools are unchanged. */
+export const UNPAUSED_DEFAULT_DAILY_USD = 5;
+export function unpausedSchool(institutionId: string | undefined, env: NodeJS.ProcessEnv = process.env): { dailyCapUsd: number } | null {
+  if (!institutionId) return null;
+  for (const part of String(env.AI_UNPAUSED_SCHOOLS ?? '').split(',')) {
+    const [code, cap] = part.trim().split(':');
+    if (code && code === institutionId) {
+      const n = cap === undefined ? UNPAUSED_DEFAULT_DAILY_USD : Number(cap);
+      return { dailyCapUsd: Number.isFinite(n) && n > 0 ? n : UNPAUSED_DEFAULT_DAILY_USD };
+    }
+  }
+  return null;
+}
+
 async function reserveSchoolBudget(input: ReserveInput): Promise<BudgetTicket> {
   const grading = GRADING_FEATURES.has(input.feature);
   const none: BudgetTicket = { key: input.key, state: 'unmetered' };
   const inst = input.institutionId;
   const school = inst ? await schoolConfig(inst) : { value: null, available: true };
+  const unpaused = unpausedSchool(inst);
   if (!grading) {
     const global = await globalPaused();
-    if (global.value || school.value?.aiPaused) {
+    // A listed school runs while the site is paused (its own pause still stops it).
+    if ((global.value && !unpaused) || school.value?.aiPaused) {
       logger.warn('ai_paused_refused', { institutionId: inst, feature: input.feature });
       throw new AiBudgetError('AI_PAUSED');
     }
@@ -460,8 +478,12 @@ async function reserveSchoolBudget(input: ReserveInput): Promise<BudgetTicket> {
   } else if (inst && !school.available) {
     return recordGradingEmergency(input, inst, input.upperBoundUsd, 'policy_unavailable');
   }
-  if (!inst || !school.value?.enforcementEnabled) return none;
-  const cfg = school.value;
+  // A listed school is always held to its daily cap (the lower of that and its own budget's daily cap).
+  const own = school.value?.enforcementEnabled ? school.value : null;
+  const cfg: BudgetConfig | null = unpaused
+    ? { ...(own ?? { aiPaused: false, maxReservationUsdPerCall: school.value?.maxReservationUsdPerCall ?? {} }), enforcementEnabled: true, dailyCapUsd: Math.min(unpaused.dailyCapUsd, own?.dailyCapUsd ?? Infinity) }
+    : school.value;
+  if (!inst || !cfg?.enforcementEnabled) return none;
 
   const bound = typeof input.upperBoundUsd === 'number' && Number.isFinite(input.upperBoundUsd) ? input.upperBoundUsd : cfg.maxReservationUsdPerCall[`${input.provider}:${input.feature}`];
   if (bound === undefined) {

@@ -1,0 +1,38 @@
+# Saudi pack PR 9 (docs/saudi/SAUDI_PACK.md): the one real AI check after AI was switched on for SA-RIYADH-DEMO. One remedial-plan
+# draft through lms-test's maintenance route with the pipeline's token (never printed), then the draft and the usage-ledger cost.
+# Runs on a push to its own branch only. lms-test.enara.app only; test.enara.app is frozen and never called.
+name: sa lms-test ai check
+on:
+  push:
+    branches: ['claude/lms-sa-ai-check']
+permissions:
+  contents: read
+concurrency:
+  group: sa-ai-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: One remedial-plan draft for the demo school, and its cost
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          SA_OUT: ${{ github.workspace }}/sa-ai-check
+        run: npx tsx src/scripts/saAiCheck.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa-ai-check-${{ github.run_id }}
+          path: ${{ github.workspace }}/sa-ai-check
+          retention-days: 30

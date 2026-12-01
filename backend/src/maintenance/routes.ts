@@ -461,6 +461,27 @@ router.post('/kt-backfill', async (req, res, next) => {
     res.json(await ktBackfill({ dryRun: b.dryRun !== false, institutionId: id(b.institutionId), after: id(b.after), limit: typeof b.limit === 'number' ? b.limit : undefined, report: b.report === true }));
   } catch (e) { next(e); }
 });
+// Saudi pack PR 9: the one real AI check after AI was switched on for the demo school. Drafts ONE remedial plan for the demo
+// school's maths test (7A) as its maths teacher, through the normal path (askForJson -> the tutor model, the school's daily cap,
+// the test-spend cap, the usage ledger), and returns the draft and the ledger rows of that call (cost, tokens). Run only by
+// .github/workflows/sa-ai-check.yml on a push to its own branch. No learner names in the output.
+router.post('/saudi-ai-check', async (_req, res, next) => {
+  try {
+    const { SAUDI_SCHOOL_ID, SAUDI_EMAIL_DOMAIN } = await import('./fullSeed/saudiPlan');
+    const teacher = await mongoose.connection.collection('users').findOne({ email: `noura.alotaibi@${SAUDI_EMAIL_DOMAIN}` }, { projection: { _id: 1, role: 1 } });
+    if (!teacher) { res.status(409).json({ error: 'the Saudi demo school is not seeded' }); return; }
+    const { draftPlan } = await import('../saudi/analysis/plans');
+    const { runWithCallContext } = await import('../utils/callContext');
+    const started = new Date();
+    const actor = { id: String(teacher._id), role: 'teacher' };
+    const plan = await runWithCallContext({ requestId: `saudi-ai-check-${started.getTime()}`, institutionId: SAUDI_SCHOOL_ID, userId: actor.id, role: 'teacher' }, () =>
+      draftPlan(actor, SAUDI_SCHOOL_ID, 'AS-SA-MATH-1', 'CLS-SA-7A-MATH', 'remedial'));
+    const rows = await mongoose.connection.collection('usage_ledger').find({ feature: 'sa_group_plan', institutionId: SAUDI_SCHOOL_ID, createdAt: { $gte: started } })
+      .project({ _id: 0, provider: 1, modelName: 1, attempt: 1, status: 1, errorCode: 1, costInternal: 1, costStatus: 1, units: 1, createdAt: 1 }).toArray();
+    logger.info('maintenance_saudi_ai_check', { draftedBy: plan.draftedBy, ledgerRows: rows.length });
+    res.json({ draftedBy: plan.draftedBy, notice: plan.notice, status: plan.status, groupSize: plan.studentIds.length, content: plan.content, ledger: rows, costUsd: rows.reduce((n, r) => n + (typeof r.costInternal === 'number' ? r.costInternal : 0), 0) });
+  } catch (e) { next(e); }
+});
 // Knowledge tracing gate 2: the shape of real tutor sessions (read-only; medians and counts only).
 router.post('/kt-session-stats', async (req, res, next) => {
   try {

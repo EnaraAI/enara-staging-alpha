@@ -60,6 +60,14 @@ export function templatePlan(kind: PlanKind, subject: string, missed: { title: s
   };
 }
 
+/** The Arabic notice shown with a template draft when the model was not asked because a spending limit was reached. */
+export function aiNotice(error: unknown): string | null {
+  const code = (error as { code?: string })?.code;
+  if (code === 'AI_BUDGET_EXCEEDED') return 'بلغت المدرسة الحدّ اليومي المخصّص للذكاء الاصطناعي، فكُتبت هذه المسودة من قالب جاهز. يمكنك تعديلها الآن، أو إعادة الصياغة غداً.';
+  if (code === 'AI_TEST_SPEND_CAP') return 'بلغت بيئة الاختبار حدّ الإنفاق على الذكاء الاصطناعي، فكُتبت هذه المسودة من قالب جاهز يمكنك تعديله.';
+  return null;
+}
+
 const SYSTEM = [
   'أنت مشرف تربوي في مدرسة سعودية. تكتب خطة تربوية لمجموعة من الطلاب بناءً على نتائج اختبار.',
   'اكتب بالعربية الفصحى فقط، بأسلوب رسمي واضح ومختصر، ولا تذكر أسماء الطلاب.',
@@ -68,17 +76,17 @@ const SYSTEM = [
   'من هدفين إلى خمسة أهداف، ومن ثلاثة إلى خمسة أنشطة، كل نشاط مرتبط بمهارة محددة.',
 ].join('\n');
 
-async function draftContent(institutionId: string, kind: PlanKind, subject: string, className: string, levels: string[], count: number, missed: { title: string; mastery: number }[]): Promise<{ content: ISaPlanContent; draftedBy: 'ai' | 'template'; model?: string }> {
+async function draftContent(institutionId: string, kind: PlanKind, subject: string, className: string, levels: string[], count: number, missed: { title: string; mastery: number }[]): Promise<{ content: ISaPlanContent; draftedBy: 'ai' | 'template'; model?: string; notice?: string }> {
   const user = [
     `المادة: ${subject}`, `الفصل: ${className}`, `نوع الخطة: ${PLAN_LABELS[kind]} (${KIND_AIM[kind]})`, `مستويات المجموعة: ${levels.join('، ')}`, `عدد الطلاب: ${count}`,
     'المهارات (الأهداف) ونسبة إتقان المجموعة لها:', ...(missed.length ? missed.slice(0, 8).map((m) => `- ${m.title}: ${m.mastery}%`) : ['- أتقنت المجموعة الأهداف كلها؛ اقترح أنشطة تتجاوز مستوى الاختبار.']),
   ].join('\n').replace(/[<>]/g, ' ');
   try {
-    const { value, model } = await askForJson({ feature: PLAN_FEATURE, system: SYSTEM, user, maxTokens: 1400, institutionId, validate: validatePlanContent, validationAttempts: 2 });
+    const { value, model } = await askForJson({ feature: PLAN_FEATURE, system: SYSTEM, user, maxTokens: 1400, institutionId, validate: validatePlanContent, validationAttempts: 2, allowFallback: false });
     return { content: value, draftedBy: 'ai', model };
   } catch (error) {
     logger.info('sa_plan_template_fallback', { institutionId, kind, reason: (error as { code?: string }).code ?? String((serializeError(error) as { message?: unknown }).message ?? 'error').slice(0, 80) });
-    return { content: templatePlan(kind, subject, missed), draftedBy: 'template' };
+    return { content: templatePlan(kind, subject, missed), draftedBy: 'template', ...(aiNotice(error) ? { notice: aiNotice(error)! } : {}) };
   }
 }
 
@@ -99,7 +107,7 @@ export async function draftPlan(actor: Actor, institutionId: string, assessmentI
   const plan = existing
     ? await SaPlan.findOneAndUpdate({ id: existing.id, status: 'draft' }, { $set: set }, { new: true }).lean()
     : (await SaPlan.create({ id: `sap_${randomUUID().replace(/-/g, '')}`, institutionId, assessmentId, classId, kind: k, createdBy: actor.id, ...set })).toObject();
-  return planOut(plan as ISaPlan);
+  return { ...planOut(plan as ISaPlan), notice: d.notice ?? null };
 }
 
 async function myPlan(actor: Actor, institutionId: string, id: string) {

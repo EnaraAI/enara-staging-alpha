@@ -6,12 +6,12 @@ import { classify, defaultSaConfig } from '../src/saudi/config';
 import { SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
 
 // Saudi pack PR 2: test analysis and group plans. The model is never called: askForJson (the AI gateway) is mocked.
-const ai = vi.hoisted(() => ({ calls: [] as { feature: string; system: string; user: string }[], fail: false }));
+const ai = vi.hoisted(() => ({ calls: [] as { feature: string; system: string; user: string }[], fail: false, code: 'AI_UNAVAILABLE' }));
 vi.mock('../src/services/aiJson', async (orig) => ({
   ...(await orig<typeof import('../src/services/aiJson')>()),
   askForJson: vi.fn(async (p: { feature: string; system: string; user: string; validate: (v: unknown) => unknown }) => {
     ai.calls.push({ feature: p.feature, system: p.system, user: p.user });
-    if (ai.fail) throw Object.assign(new Error('AI is not configured'), { code: 'AI_UNAVAILABLE' });
+    if (ai.fail) throw Object.assign(new Error('AI is not configured'), { code: ai.code });
     return { model: 'mock-model', value: p.validate({
       title: 'خطة علاجية في الرياضيات', goals: ['أن يجمع الطالب الأعداد الصحيحة جمعاً صحيحاً'],
       activities: [{ title: 'نمذجة على خط الأعداد', description: 'يعرض المعلم الجمع على خط الأعداد ثم يتدرّب الطلاب.', duration: '20 دقيقة' }],
@@ -45,7 +45,7 @@ describe('test analysis and plans (in-memory database)', () => {
     app = (await import('../src/app')).createApp();
   }, 120_000);
   afterAll(async () => { delete process.env.LMS_SA_PACK_SCHOOLS; delete process.env.LMS_SA_ANALYSIS_SCHOOLS; await mongoose.disconnect(); await mongo.stop(); });
-  beforeEach(() => { ai.calls.length = 0; ai.fail = false; });
+  beforeEach(() => { ai.calls.length = 0; ai.fail = false; ai.code = 'AI_UNAVAILABLE'; });
 
   it('lists the tests with released results in the classes a person may see', async () => {
     expect((await A.listAnalysable(admin, SAUDI_SCHOOL_ID)).tests.map((t) => [t.id, t.results]).sort()).toEqual([['AS-SA-ARB-1', 24], ['AS-SA-MATH-1', 24], ['AS-SA-SCI-1', 24]]);
@@ -86,6 +86,17 @@ describe('test analysis and plans (in-memory database)', () => {
     for (const s of r.students) expect(ai.calls[0].user).not.toContain(s.name);
     expect(plan).toMatchObject({ kind: 'remedial', status: 'draft', draftedBy: 'ai', content: { title: 'خطة علاجية في الرياضيات' } });
     expect(plan.studentIds.length).toBe(r.groups[0].count);
+  });
+
+  it('the school daily AI cap reached (PR 9): a template draft with a clear Arabic notice; no notice when the model ran', async () => {
+    const withAi = await P.draftPlan(math, SAUDI_SCHOOL_ID, TEST, 'CLS-SA-7A-MATH', 'remedial');
+    expect(withAi).toMatchObject({ draftedBy: 'ai', notice: null });
+    ai.fail = true; ai.code = 'AI_BUDGET_EXCEEDED';
+    const plan = await P.draftPlan(math, SAUDI_SCHOOL_ID, TEST, 'CLS-SA-7A-MATH', 'remedial');
+    expect(plan).toMatchObject({ draftedBy: 'template', status: 'draft' });
+    expect(plan.notice).toMatch(/بلغت المدرسة الحدّ اليومي المخصّص للذكاء الاصطناعي/);
+    ai.code = 'AI_UNAVAILABLE';
+    expect((await P.draftPlan(math, SAUDI_SCHOOL_ID, TEST, 'CLS-SA-7A-MATH', 'remedial')).notice).toBeNull();
   });
 
   it('no model available: a template draft in Arabic; the teacher edits it; bad content is refused', async () => {

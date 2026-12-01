@@ -81,7 +81,7 @@ export function deploymentProblems(dep) {
 const FLAG_NAME = /^(LMS|ENROLLMENT|GRADE_LEDGER|MAINTENANCE_ENDPOINTS|MOODLE_TEST_WS|PARENT|SCHOOL_APP)_[A-Z0-9_]{1,60}$/;
 // Tutor engine (owner-approved): exactly this one name, not an ENARA_ prefix. Its value is a
 // comma list of engine switches (backend/src/services/engineV2.ts); FLAG_VALUE still applies.
-const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_WARM_MIN'];
+const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS'];
 // Tutor provider switch (owner, 21 Nov 2026): exact values only. The endpoint is the one approved Modal address (not a secret; the key
 // TUTOR_LLM_API_KEY is Sensitive and set by hand, never here). TUTOR_LLM_ENDPOINT is allowed despite 'URL'-like content, by name only.
 const TUTOR_LLM_VALUES = {
@@ -108,7 +108,10 @@ const ENGINE_FLAG_VALUE = /^[A-Za-z0-9]+(,[A-Za-z0-9]+){0,79}$/; // up to 80 nam
 // Saudi pack (docs/saudi/SAUDI_PACK.md): LMS_SA_<FEATURE>_SCHOOLS lists the school ids the feature is on for (per school, like
 // KT_ENGINE_ON_SCHOOLS); exactly a list of school ids, nothing else.
 const SA_SCHOOLS_FLAG = /^LMS_SA_[A-Z]{2,20}_SCHOOLS$/;
-const flagValueOk = (key, value) => (key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
+// AI_UNPAUSED_SCHOOLS (Saudi pack PR 9): school ids for which AI runs while the site is paused, each with an optional daily cap in USD
+// (`SA-RIYADH-DEMO:5`, at most 999.99); backend/src/services/aiBudget.ts unpausedSchool. Nothing else.
+const UNPAUSED_VALUE = /^[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?(,[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?){0,19}$/;
+const flagValueOk = (key, value) => (key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
 
 /**
  * Reads deploy/lms-test.flags.json: every feature's flags, merged. Refuses a

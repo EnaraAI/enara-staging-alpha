@@ -161,6 +161,16 @@ Switch `LMS_SA_TIMESAVED_SCHOOLS`. This is the evidence for the government route
 - **Dashboard** (`/sa/time`): the school admin sees the school by task and by teacher, plus the survey. A teacher sees their own figures.
 - **Export:** a CSV case study (UTF-8 with BOM, opens in Excel) and a printable case-study page.
 
+## AI for the demo school (PR 9)
+
+AI is paused on lms-test for every school (`AI_PAUSED`). `AI_UNPAUSED_SCHOOLS` in `deploy/lms-test.flags.json` lists the schools for which it runs anyway: `SA-RIYADH-DEMO:5` means the demo school, with a daily cap of $5 (edit the number after the colon; no number means $5).
+
+- **Model:** the lms-test tutor model (`TUTOR_LLM_*`, DeepSeek on Modal). No Anthropic fallback for these drafts.
+- **Limits:** the school's daily cap (the lower of that number and the school's own AI budget, if it has one), then the global `AI_TEST_SPEND_CAP_USD` as the hard stop. The school's own pause still stops it.
+- **Metering:** every call is recorded in the usage ledger like any other.
+- **When a limit is reached:** the remedial plan is drafted from the template with the notice «بلغت المدرسة الحدّ اليومي المخصّص للذكاء الاصطناعي…»; the spec table shows the same notice in its warnings.
+- Other schools are unchanged: still paused.
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.

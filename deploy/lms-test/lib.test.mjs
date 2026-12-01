@@ -112,7 +112,7 @@ test('the flags manifest: the current lms-test set, switches only', () => {
   for (const k of ['LMS_LTI_ENABLED', 'LMS_GRADE_PASSBACK_ENABLED', 'LMS_ROSTER_SYNC_ENABLED', 'LMS_DEEP_LINKING_ENABLED', 'GRADE_LEDGER_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED']) assert.equal(flags[k], 'true', k);
   // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE, KT_METHODS)
   // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
-  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || v === 'true'));
+  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || k === 'AI_UNPAUSED_SCHOOLS' || v === 'true'));
   // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
   assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO');
   assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);
@@ -168,6 +168,12 @@ test('tutor provider switch: exact names and values only; the API key can never 
   assert.throws(() => manifestFlags(m({ TUTOR_LLM_PROVIDER: 'openai' })), /short plain string/);
   assert.throws(() => manifestFlags(m({ TUTOR_LLM_ENDPOINT: 'https://evil.example.com/v1' })), /short plain string/);
   assert.throws(() => manifestFlags(m({ TUTOR_LLM_API_KEY: 'x' })), /not a feature switch/);
+});
+
+test('AI_UNPAUSED_SCHOOLS takes school ids, each with an optional daily cap in USD, nothing else', () => {
+  const m = (flags) => ({ project: { name: 'enara-lms-test', id: 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', target: 'production' }, features: [{ name: 'sa', flags }] });
+  for (const v of ['SA-RIYADH-DEMO', 'SA-RIYADH-DEMO:5', 'SA-RIYADH-DEMO:2.5,LT-SCHOOL-A']) assert.equal(manifestFlags(m({ AI_UNPAUSED_SCHOOLS: v })).AI_UNPAUSED_SCHOOLS, v);
+  for (const bad of ['', 'a b', 'SA:5:6', 'SA:-1', 'SA:1000', 'SA:5.123', 'a,,b', 'SA:x']) assert.throws(() => manifestFlags(m({ AI_UNPAUSED_SCHOOLS: bad })), /short plain string/);
 });
 
 test('knowledge tracing: KT_ENGINE takes off | shadow | on and KT_ENGINE_ON_SCHOOLS a list of school ids, nothing else', () => {
