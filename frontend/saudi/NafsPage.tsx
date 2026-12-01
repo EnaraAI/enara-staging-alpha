@@ -6,7 +6,7 @@ import { errorText, saNafsBalance, saNafsGenerate, saNafsItems, saNafsOfficial, 
 // tests balanced by the DERIVED share of outcomes (never an official weight), readiness by branch, sub-branch and outcome, and links to
 // ETEC's own practice forms (links only). ENARA supports the teacher; the teacher decides. Never presented as official items.
 const LETTERS = ['أ', 'ب', 'ج', 'د'];
-const LEVEL_CLASS: Record<string, string> = { ready: 'sa-badge--ok', near: 'sa-badge--warn', support: 'sa-badge--bad' };
+const LEVEL_CLASS: Record<string, string> = { ready: 'sa-badge--ok', near: 'sa-badge--near', support: 'sa-badge--bad' };
 
 export const NafsPage: React.FC = () => {
   const [o, setO] = useState<NafsOptions | null>(null);
@@ -22,8 +22,6 @@ export const NafsPage: React.FC = () => {
         <button className={`sa-tab ${tab === 'catalogue' ? 'sa-tab--on' : ''}`} onClick={() => setTab('catalogue')} data-testid="sa-nafs-tab-catalogue">نواتج التعلم الرسمية</button>
         <button className={`sa-tab ${tab === 'readiness' ? 'sa-tab--on' : ''}`} onClick={() => setTab('readiness')} data-testid="sa-nafs-tab-readiness">تقرير الاستعداد</button>
       </div>
-      <p className="sa-warn-box" data-testid="sa-nafs-disclaimer">{o.disclaimer}</p>
-      <p className="sa-muted">{o.teacherNote}</p>
       <p className="sa-muted" data-testid="sa-nafs-source">
         <span className="sa-badge sa-badge--ok">مصدر رسمي</span> <a href={o.source.url} target="_blank" rel="noreferrer">{o.source.title}</a> — {o.source.issuer} — {o.source.edition} — {o.source.date}. {o.counts.outcomes} ناتجاً و{o.counts.indicators} مؤشراً. {o.formatNote}
       </p>
@@ -199,18 +197,17 @@ const Catalogue: React.FC<{ o: NafsOptions }> = ({ o }) => {
     <section className="sa-card" data-testid="sa-nafs-catalogue">
       <div className="sa-row"><h2 className="sa-h2">نواتج التعلم الرسمية</h2>
         <select value={grade} onChange={(e) => setGrade(Number(e.target.value))} aria-label="الصف">{o.grades.map((g) => <option key={g.grade} value={g.grade}>الصف {g.grade}</option>)}</select></div>
-      <div className="sa-warn-box" data-testid="sa-nafs-quirks"><strong>كما نُشرت في الوثيقة:</strong><ul>{o.quirks.map((q, i) => <li key={i}>{q}</li>)}</ul></div>
       {subjects.map((s) => (
         <div key={s.key} data-testid={`sa-nafs-cat-${s.key}`}>
           <h3 className="sa-h3">{s.label} (المجال {s.domainCode}) — {s.outcomeCount} ناتجاً، {s.indicatorCount} مؤشراً؛ {s.questions} سؤالاً في الاختبار الرسمي</h3>
           <table className="sa-table">
-            <thead><tr><th>المجال</th><th>النواتج</th><th>النسبة: {o.shareLabel}</th><th>{s.formDistribution.label} ({s.formDistribution.items} سؤالاً، تصنيف تقديري)</th></tr></thead>
+            <thead><tr><th>المجال</th><th>النواتج</th><th className="sa-th-muted">مشتق من عدد النواتج</th><th className="sa-th-muted">مستنتج من النماذج ({s.formDistribution.items} سؤالاً)</th></tr></thead>
             <tbody>{s.branches.map((b) => {
               const f = s.formDistribution.branches.find((x) => x.code === b.code);
-              return <tr key={b.code}><td>{b.code}. {b.name}</td><td>{b.share.outcomes}</td><td data-testid="sa-nafs-share">{b.share.share}٪ <span className="sa-muted">({o.shareLabel})</span></td><td data-testid="sa-nafs-form-share">{f ? `${f.share}٪ (${f.n})` : '0٪'}</td></tr>;
+              return <tr key={b.code}><td>{b.code}. {b.name}</td><td>{b.share.outcomes}</td><td data-testid="sa-nafs-share">{b.share.share}٪</td><td data-testid="sa-nafs-form-share">{f ? `${f.share}٪ (${f.n})` : '0٪'}</td></tr>;
             })}</tbody>
           </table>
-          <p className="sa-muted" data-testid="sa-nafs-form-note">{s.formDistribution.label}: {s.formDistribution.items} سؤالاً من {s.formDistribution.forms.map((f) => `${f.title} (${f.items})`).join('، ')}. {s.formDistribution.note ?? 'يُستخدم في الموازنة لأنه يستند إلى نموذج كامل الطول.'} {s.formDistribution.cognitiveLevels}</p>
+          <p className="sa-muted" data-testid="sa-nafs-form-note">مستنتج من النماذج: {s.formDistribution.items} سؤالاً من {s.formDistribution.forms.length} نماذج{s.formDistribution.fullLength ? '' : '؛ لا يُستخدم في الموازنة لأن النماذج أقصر من الاختبار'}.</p>
           {s.branches.map((b) => b.subBranches.map((sb) => (
             <details key={`${b.code}:${sb.code}`} className="sa-nafs-sb">
               <summary>{b.code}. {b.name} ← {sb.code} {sb.name}{sb.named ? '' : ' *'}</summary>

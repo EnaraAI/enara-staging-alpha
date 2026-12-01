@@ -28,7 +28,7 @@ const Source: React.FC<{ s: SaSource; editable: string; id?: string }> = ({ s, e
         ))}
       </ul>
     )}
-    {s.contradiction && <p className="sa-warn-box" data-testid={id ? `sa-contradiction-${id}` : undefined}>{s.contradiction}</p>}
+    {s.contradiction && <p className="sa-muted" data-testid={id ? `sa-contradiction-${id}` : undefined}>{s.contradiction.replace(/^تنبيه:\s*/, '')}</p>}
   </div>
 );
 
