@@ -1,0 +1,39 @@
+# Mishkat books (owner "start now", 1 Dec 2026): from the OCR artifacts of the run named in books/ocr-run.txt, extract prompts, passages
+# and vocabulary lines (extract_books.py), then restore OCR misreadings with DeepSeek on lms-test (restore_books.mjs). Book text goes ONLY
+# to a private Actions artifact (7 days); never committed, published or used in the product. lms-test only; no Modal.
+name: Mishkat books restore
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/books/ocr-run.txt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  restore:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: run
+        run: echo "id=$(tr -d '[:space:]' < deploy/lms-test/mishkat/books/ocr-run.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ocr-*
+          path: ocr
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+      - name: Extract
+        run: python3 deploy/lms-test/mishkat/books/extract_books.py ocr candidates.json
+      - name: Restore (DeepSeek on lms-test)
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node deploy/lms-test/mishkat/books/restore_books.mjs candidates.json books-restored.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: books-restored
+          path: books-restored.json
+          retention-days: 7
