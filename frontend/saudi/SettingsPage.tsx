@@ -173,9 +173,10 @@ export const SettingsPage: React.FC = () => {
         <h2 className="sa-h2">تقديرات المرحلة الثانوية</h2>
         <Source s={data.sources.secondaryBands} editable={data.sources.editable} id="secondaryBands" />
         <table className="sa-table">
-          <thead><tr><th>التقدير</th><th>الرمز</th><th>من (٪)</th></tr></thead>
+          <thead><tr><th>التقدير الرسمي</th><th>اسم التقدير في المدرسة</th><th>الرمز</th><th>من (٪)</th></tr></thead>
           <tbody>{c.secondaryBands.map((l, i) => (
             <tr key={l.key}>
+              <td>{data.defaults.secondaryBands.find((d) => d.key === l.key)?.label ?? '—'}</td>
               <td><input value={l.label} disabled={ro} onChange={(e) => set((x) => { x.secondaryBands[i].label = e.target.value; })} /></td>
               <td>{l.symbol}</td>
               <td><input type="number" min={0} max={100} value={Number.isNaN(l.min) ? '' : l.min} disabled={ro} onChange={(e) => set((x) => { x.secondaryBands[i].min = num(e.target.value); })} /></td>
