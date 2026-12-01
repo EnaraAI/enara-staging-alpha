@@ -175,6 +175,18 @@ saRoutes.post('/curriculum', requireSa('curriculum'), writers, h(async (req, res
 saRoutes.get('/curriculum/:id', requireSa('curriculum'), h(async (req, res) => { res.json(await (await cur()).getBook(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.post('/curriculum/:id/confirm', requireSa('curriculum'), writers, h(async (req, res) => { res.json(await (await cur()).confirmBook(actorOf(req), schoolOf(req), String(req.params.id))); }));
 
+// PR 12: NAFS-style practice (LMS_SA_NAFS_SCHOOLS). Teachers and the school admin draft (AI), write, check, approve items and build a
+// practice test from approved ones; academic managers read. «تدريب على نمط نافس — ليست أسئلة رسمية».
+const nafs = () => import('./nafs/nafs');
+saRoutes.get('/nafs/options', requireSa('nafs'), h(async (req, res) => { res.json(await (await nafs()).nafsOptions(actorOf(req), schoolOf(req))); }));
+saRoutes.get('/nafs/items', requireSa('nafs'), h(async (req, res) => { res.json(await (await nafs()).listItems(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
+saRoutes.post('/nafs/items/generate', requireSa('nafs'), writers, h(async (req, res) => { res.status(201).json(await (await nafs()).generateItems(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.post('/nafs/items', requireSa('nafs'), writers, h(async (req, res) => { res.status(201).json(await (await nafs()).saveItem(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.put('/nafs/items/:id', requireSa('nafs'), writers, h(async (req, res) => { res.json(await (await nafs()).saveItem(actorOf(req), schoolOf(req), body(req), String(req.params.id))); }));
+saRoutes.post('/nafs/items/:id/review', requireSa('nafs'), writers, h(async (req, res) => { res.json(await (await nafs()).reviewItem(actorOf(req), schoolOf(req), String(req.params.id), body(req).decision)); }));
+saRoutes.post('/nafs/practice', requireSa('nafs'), writers, h(async (req, res) => { res.status(201).json(await (await nafs()).buildPractice(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.get('/nafs/readiness', requireSa('nafs'), h(async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await (await nafs()).readiness(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {

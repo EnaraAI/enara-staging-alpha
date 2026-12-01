@@ -8,9 +8,10 @@
 //   LMS_SA_SPEC_SCHOOLS      PR 3: table of specifications
 //   LMS_SA_LESSONS_SCHOOLS   PR 4: lesson plans on the school's template
 //   LMS_SA_CURRICULUM_SCHOOLS PR 11: the school's textbook structure (grade, semester, subject, unit, lesson, pages)
+//   LMS_SA_NAFS_SCHOOLS      PR 12: NAFS-style practice items (teacher-approved) and the readiness report
 //
 // test.enara.app never has these switches.
-export const SA_FEATURES = ['pack', 'import', 'analysis', 'spec', 'lessons', 'parents', 'behaviour', 'portfolio', 'timesaved', 'curriculum'] as const;
+export const SA_FEATURES = ['pack', 'import', 'analysis', 'spec', 'lessons', 'parents', 'behaviour', 'portfolio', 'timesaved', 'curriculum', 'nafs'] as const;
 export type SaFeature = (typeof SA_FEATURES)[number];
 
 export const SA_FLAG_NAMES: Record<SaFeature, string> = {
@@ -24,6 +25,7 @@ export const SA_FLAG_NAMES: Record<SaFeature, string> = {
   portfolio: 'LMS_SA_PORTFOLIO_SCHOOLS',
   timesaved: 'LMS_SA_TIMESAVED_SCHOOLS',
   curriculum: 'LMS_SA_CURRICULUM_SCHOOLS',
+  nafs: 'LMS_SA_NAFS_SCHOOLS',
 };
 
 const listOf = (v: unknown) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);

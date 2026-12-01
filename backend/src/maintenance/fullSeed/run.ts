@@ -36,7 +36,7 @@ import { ParentNotification, SchoolAnnouncement, SchoolBusAssignment, SchoolBusN
 import { ReminderLog } from '../../models/ReminderLog';
 import { BusHome } from '../../schoolApp/busHomes';
 import { BusLiveSettings } from '../../schoolApp/busLive';
-import { SaBehaviourNote, SaBook } from '../../saudi/models';
+import { SaBehaviourNote, SaBook, SaNafsItem } from '../../saudi/models';
 import { ALL_FLAGS, forgetFeatureFlags } from '../../services/featureFlags';
 import { CURRENT_PRICE_VERSION } from '../../services/priceCatalog';
 import { buildPlan, PRICE_VERSION_SLOT, SEED_BATCH, type ModelName, type SeedUser } from './plan';
@@ -49,7 +49,7 @@ const MODELS: Record<ModelName, Model<any>> = {
   Invitation, LmsOnboarding, Assessment, AssessmentVersion, Assignment, AssessmentAttempt, GradeLedgerEntry, LessonProgress, ErrorToWorkOn, SessionSummary,
   LearnerProfile, StudyHabitDaily, ReviewItem, StudentObjectiveMastery, TutorSession, TutorMessage, AvatarSession, LearningEvent, UsageLedger, ParentEmailSend, ReminderLog,
   SchoolTimetableEntry, SchoolDailyAttendance, SchoolAnnouncement, SchoolImport, ParentNotification, SchoolInstalment, SchoolBusRoute, SchoolBusAssignment, SchoolBusNotice, SchoolRequest, SchoolConsentForm, SchoolConsent,
-  BusHome, BusLiveSettings, SaBehaviourNote, SaBook,
+  BusHome, BusLiveSettings, SaBehaviourNote, SaBook, SaNafsItem,
 };
 
 export class SeedRefused extends Error {}

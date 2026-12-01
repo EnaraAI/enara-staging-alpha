@@ -48,8 +48,8 @@ describe('test analysis and plans (in-memory database)', () => {
   beforeEach(() => { ai.calls.length = 0; ai.fail = false; ai.code = 'AI_UNAVAILABLE'; });
 
   it('lists the tests with released results in the classes a person may see', async () => {
-    expect((await A.listAnalysable(admin, SAUDI_SCHOOL_ID)).tests.map((t) => [t.id, t.results]).sort()).toEqual([['AS-SA-ARB-1', 24], ['AS-SA-MATH-1', 24], ['AS-SA-SCI-1', 24]]);
-    expect((await A.listAnalysable(math, SAUDI_SCHOOL_ID)).tests.map((t) => t.id)).toEqual(['AS-SA-MATH-1']);
+    expect((await A.listAnalysable(admin, SAUDI_SCHOOL_ID)).tests.map((t) => [t.id, t.results]).sort()).toEqual([['AS-NAFS-DEMO-1', 12], ['AS-SA-ARB-1', 24], ['AS-SA-MATH-1', 24], ['AS-SA-SCI-1', 24]]); // PR 12: the NAFS-style practice of 7A
+    expect((await A.listAnalysable(math, SAUDI_SCHOOL_ID)).tests.map((t) => t.id).sort()).toEqual(['AS-NAFS-DEMO-1', 'AS-SA-MATH-1']);
   });
 
   it('per objective, per Bloom level, the five levels with counts and percentages, and the three groups', async () => {

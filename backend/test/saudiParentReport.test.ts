@@ -34,7 +34,7 @@ describe('parent report (in-memory database)', () => {
     const before = await R.buildReport(SAUDI_SCHOOL_ID, S1);
     expect(before.school.name).toBe('مدارس الرياض الأهلية (تجريبية)');
     expect(before.student.className).toBe('الأول المتوسط (أ)');
-    expect(before.results.length).toBe(3);
+    expect(before.results.length).toBe(4); // 3 end-of-term tests + the NAFS-style practice (PR 12)
     expect(before.attendance!.days).toBeGreaterThan(20);
     expect(before.attendance!.present + before.attendance!.absent + before.attendance!.late + before.attendance!.excused).toBe(before.attendance!.days);
     expect(before.behaviour).toBeNull();

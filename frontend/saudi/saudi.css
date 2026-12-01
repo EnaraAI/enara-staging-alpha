@@ -98,6 +98,13 @@
 /* PR 11: the textbook structure */
 .sa-app textarea.sa-input { width: 100%; box-sizing: border-box; }
 .sa-table .sa-input--num { width: 5em; }
+
+.sa-badge--bad { background: #fdecea; color: #a3261b; }
+/* PR 12: NAFS-style practice */
+.sa-nafs-item { border-top: 1px solid var(--sa-line); padding: 10px 0; }
+.sa-nafs-passage { background: #f7f8fa; padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+.sa-nafs-options { list-style: none; padding: 0; margin: 4px 0; }
+.sa-nafs-answer { font-weight: 700; }
 /* PR 10: sources */
 .sa-badge--ok { background: #e7f6ec; color: #1d6b3a; }
 .sa-refs { margin: 4px 0 8px; padding-inline-start: 18px; font-size: 0.9em; opacity: 0.85; }
