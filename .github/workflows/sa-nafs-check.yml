@@ -1,0 +1,38 @@
+# Saudi pack PR 15 (docs/saudi/SAUDI_PACK.md): a handful of real NAFS generator + judge calls on lms-test, to measure the cost per item
+# from the usage ledger (the demo school's daily cap applies). Maintenance route with the pipeline's token (never printed). Runs on a push
+# to its own branch only. lms-test.enara.app only; test.enara.app is frozen and never called.
+name: sa lms-test nafs check
+on:
+  push:
+    branches: ['claude/lms-sa-15-nafs-check']
+permissions:
+  contents: read
+concurrency:
+  group: sa-nafs-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Real NAFS generator + judge calls, and their cost
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          SA_OUT: ${{ github.workspace }}/sa-nafs-check
+        run: npx tsx src/scripts/saNafsCheck.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa-nafs-check-${{ github.run_id }}
+          path: ${{ github.workspace }}/sa-nafs-check
+          retention-days: 30

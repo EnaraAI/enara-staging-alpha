@@ -7,7 +7,7 @@ import { Assignment } from '../../models/Assignment';
 import { CourseInstance } from '../../models/CourseInstance';
 import { Curriculum } from '../../models/Curriculum';
 import { Student } from '../../models/Student';
-import { askForJson } from '../../services/aiJson';
+import { askModel } from './nafsModel';
 import { logger } from '../../utils/logging';
 import { aiNotice } from '../analysis/plans';
 import { BLOOM } from '../analysis/analysis';
@@ -18,6 +18,8 @@ import {
   NAFS_SHARE_LABEL, NAFS_SOURCE, nafsLevelOf, placeOf, subBranchName, type NafsGrade,
 } from './framework';
 import { NAFS_CATALOGUE } from './outcomes2026';
+import { fewShot, fewShotBrief, judgeItem, JUDGE_FEATURE, type JudgeResult } from './judge';
+import { rubricBrief, rubricFor, RUBRIC_LABEL, RUBRIC_SOURCE } from './rubric2026';
 import { balanceShares, formDistribution, isOfficialId, listOfficial, officialItem, officialView, OFFICIAL_SOURCE_LABEL } from './officialForms';
 
 // NAFS-style practice (Saudi pack PR 12; outcome level since PR 13; docs/saudi/SAUDI_PACK.md). Items target one OFFICIAL outcome of the
@@ -44,6 +46,7 @@ const view = (i: ISaNafsItem) => {
     bloom: i.bloom, bloomLabel: BLOOM.find((b) => b.level === i.bloom)?.label ?? '', nafsLevel: nafsLevelOf(i.bloom, i.subject).label,
     stem: i.stem, passage: i.passage ?? '', image: i.image ? { url: i.image.url, alt: i.image.alt } : null, options: i.options, answerIndex: i.answerIndex, explanation: i.explanation ?? '', status: i.status, checks: i.checks, draftedBy: i.draftedBy,
     label: i.status === 'draft' && i.draftedBy === 'ai' ? NAFS_AI_DRAFT_LABEL : null, updatedAt: i.updatedAt ?? null,
+    judge: i.judge ?? null,
   };
 };
 
@@ -95,41 +98,72 @@ const SYSTEM = [
   'أعد JSON فقط بالشكل: {"items":[{"passage":"(اختياري)","stem":"...","options":["...","...","...","..."],"answerIndex":0,"explanation":"..."}]}',
 ].join('\n');
 
-/** Drafts practice items for one official outcome with the school's AI (metered; caps apply): checked, saved as drafts for the teacher. */
+/** Drafts practice items for one official outcome with the school's AI (metered; caps apply), briefed with the rubric derived from the
+ *  official forms and 2-3 official items as examples. Each draft is judged (rubric, outcome and indicators, exactly one correct key); a
+ *  failed one is regenerated once, and if it fails again it still goes to the teacher, flagged, with the judge's reasons. All of them are
+ *  «مسودة للمعلم»: the teacher approves or rejects every item. */
 export async function generateItems(actor: Actor, institutionId: string, raw: Record<string, unknown>) {
   if (!writer(actor)) throw new AppError('Forbidden', 403, 'FORBIDDEN');
   const t = target(raw);
   const count = Math.min(5, Math.max(1, Number(raw.count) || 3));
   const bloomLabel = BLOOM.find((b) => b.level === t.bloom)!.label;
-  const user = [
+  const r = rubricFor(t.subject, t.grade);
+  const examples = fewShot(t.subject, t.grade, t.domain);
+  const brief = (n: number, avoid?: string[]) => [
     `الصف (مستوى نافس): ${t.grade}. المادة: ${t.f.subject.label}. المجال: ${t.f.branch.name}. المجال الفرعي: ${subBranchName(t.f.subBranch)}.`,
     `ناتج التعلم (${t.outcome}): ${t.f.outcome.text}`,
     `مؤشراته:\n${t.f.outcome.indicators.map((x, i) => `${i + 1}. ${x}`).join('\n')}`,
-    `مستوى بلوم: ${bloomLabel} (${nafsLevelOf(t.bloom, t.subject).label}). عدد الأسئلة: ${count}.`,
-  ].join('\n');
-  let drafted: (DraftItem & { explanation?: string })[];
-  let model: string | undefined;
-  try {
-    const r = await askForJson({
-      feature: FEATURE, system: SYSTEM, user, maxTokens: 2500, institutionId, validationAttempts: 2, allowFallback: false,
-      validate: (v) => { const items = (v as { items?: unknown })?.items; if (!Array.isArray(items) || !items.length) throw new Error('items must be a non-empty list'); return items.slice(0, count).map(parseItem); },
+    `مستوى بلوم: ${bloomLabel} (${nafsLevelOf(t.bloom, t.subject).label}). عدد الأسئلة: ${n}.`,
+    r ? rubricBrief(r) : '',
+    fewShotBrief(examples),
+    avoid?.length ? `ملاحظات المحكّم على محاولة سابقة (تجنّبها):\n${avoid.map((x) => `- ${x}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n');
+  const draft = async (n: number, avoid?: string[]) => {
+    const res = await askModel({
+      feature: FEATURE, system: SYSTEM, user: brief(n, avoid), maxTokens: 2500, institutionId, validationAttempts: 2, allowFallback: false,
+      validate: (v) => { const items = (v as { items?: unknown })?.items; if (!Array.isArray(items) || !items.length) throw new Error('items must be a non-empty list'); return items.slice(0, n).map(parseItem); },
     });
-    drafted = r.value; model = r.model;
-  } catch (error) {
+    return { items: res.value, model: res.model };
+  };
+  let first: Awaited<ReturnType<typeof draft>>;
+  try { first = await draft(count); } catch (error) {
     logger.info('sa_nafs_ai_unavailable', { institutionId, code: (error as { code?: string }).code ?? 'error' });
     return { items: [], notice: aiNotice(error) ?? 'تعذّرت صياغة الأسئلة بالذكاء الاصطناعي الآن. يمكنك كتابة سؤال بنفسك.' };
   }
   const bank = await bankStems(institutionId, t.grade, t.subject);
+  const tgt = { outcome: t.outcome, grade: t.grade, subject: t.subject };
+  const fix = (d: DraftItem & { explanation?: string }) => ({ ...d, answerIndex: Number.isInteger(d.answerIndex) && d.answerIndex >= 0 && d.answerIndex <= 3 ? d.answerIndex : 0 });
+  // Judge every draft; regenerate the failed ones once (one call for all of them), then judge again.
+  const judged: { d: ReturnType<typeof fix>; j: Omit<JudgeResult, 'attempts' | 'flagged'>; attempts: number }[] = [];
+  for (const d0 of first.items) { const d = fix(d0); judged.push({ d, j: await judgeItem(d, tgt, institutionId, bank), attempts: 1 }); bank.push(d.stem); }
+  const failed = judged.filter((x) => !x.j.pass && x.j.judged);
+  let notice: string | null = null;
+  if (failed.length) {
+    try {
+      const again = await draft(failed.length, [...new Set(failed.flatMap((x) => x.j.reasons))].slice(0, 8));
+      for (const [k, f] of failed.entries()) {
+        const d0 = again.items[k]; if (!d0) continue;
+        const d = fix(d0); const j2 = await judgeItem(d, tgt, institutionId, bank);
+        bank.push(d.stem);
+        // Keep the better of the two; the retry counts as the second attempt either way.
+        if (j2.pass || (j2.score ?? -1) >= (f.j.score ?? -1)) { f.d = d; f.j = j2; }
+        f.attempts = 2;
+      }
+    } catch (error) {
+      notice = aiNotice(error);
+      for (const f of failed) f.attempts = 2;
+    }
+  }
   const out = [];
-  for (const d of drafted) {
-    const checks = checkItem(d, t.grade, bank);
-    bank.push(d.stem);
+  for (const x of judged) {
+    const checks = checkItem(x.d, t.grade, bank.filter((b) => b !== x.d.stem));
+    const judge = { ...x.j, attempts: x.attempts, flagged: !x.j.pass };
     const doc = await SaNafsItem.create({ id: `nafs_${randomUUID().replace(/-/g, '').slice(0, 20)}`, institutionId, grade: t.grade, subject: t.subject, domain: t.domain, subdomain: t.subdomain, outcome: t.outcome, bloom: t.bloom,
-      stem: d.stem || '—', passage: d.passage, options: d.options.length ? d.options : ['—'], answerIndex: Number.isInteger(d.answerIndex) && d.answerIndex >= 0 && d.answerIndex <= 3 ? d.answerIndex : 0, explanation: d.explanation,
-      status: 'draft', checks, draftedBy: 'ai', aiModel: model, createdBy: actor.id });
+      stem: x.d.stem || '—', passage: x.d.passage, options: x.d.options.length ? x.d.options : ['—'], answerIndex: x.d.answerIndex, explanation: x.d.explanation,
+      status: 'draft', checks, judge, draftedBy: 'ai', aiModel: first.model, createdBy: actor.id });
     out.push(view(doc.toObject() as ISaNafsItem));
   }
-  return { items: out, notice: null };
+  return { items: out, notice, rubric: r ? { label: RUBRIC_LABEL, source: RUBRIC_SOURCE } : null, examples: examples.map((e) => e.id), judgeFeature: JUDGE_FEATURE };
 }
 
 /** A teacher writes an item, or edits one: checked again, and back to draft (it needs approval again). */

@@ -99,7 +99,7 @@ const Bank: React.FC<{ o: NafsOptions }> = ({ o }) => {
             )))}
           </select></label>
           <label className="sa-field">مستوى بلوم<select value={bloom} onChange={(e) => setBloom(Number(e.target.value))} data-testid="sa-nafs-bloom">{o.blooms.map((b) => <option key={b.level} value={b.level}>{b.label} ({t.subj.levels[b.level <= 2 ? 0 : b.level === 3 ? 1 : 2]})</option>)}</select></label>
-          <label className="sa-field">العدد<select value={count} onChange={(e) => setCount(Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label className="sa-field">العدد<select value={count} onChange={(e) => setCount(Number(e.target.value))} data-testid="sa-nafs-count">{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
         </div>
         <div className="sa-nafs-outcome" data-testid="sa-nafs-outcome-text">
           <strong>{t.outcome.code}</strong> {t.outcome.text}
@@ -132,6 +132,15 @@ const Bank: React.FC<{ o: NafsOptions }> = ({ o }) => {
             <p><strong>{it.stem}</strong></p>
             {it.image && <img className="sa-nafs-img" src={it.image.url} alt={it.image.alt} loading="lazy" data-testid="sa-nafs-item-image" />}
             <ol className="sa-nafs-options">{it.options.map((x, i) => <li key={i} className={i === it.answerIndex ? 'sa-nafs-answer' : ''}>{LETTERS[i]}) {x}{i === it.answerIndex ? ' ✔' : ''}</li>)}</ol>
+            {it.judge && (
+              <div className="sa-nafs-judge" data-testid="sa-nafs-judge" data-flagged={it.judge.flagged ? 'true' : 'false'}>
+                <span className="sa-badge" data-testid="sa-nafs-judge-score">تقويم المحكّم الآلي: {it.judge.score === null ? 'لم يُقوَّم' : `${it.judge.score} من 100`}</span>
+                {it.judge.flagged && <span className="sa-badge sa-badge--bad" data-testid="sa-nafs-judge-flag">مُعلَّم للمراجعة</span>}
+                <span className="sa-muted"> المحاولات: {it.judge.attempts}{it.judge.outcomeScore !== null ? ` · المطابقة للناتج ${it.judge.outcomeScore}/5 · للمعايير ${it.judge.rubricScore}/5` : ''}{it.judge.keyAgrees === false ? ' · لم يوافق المحكّم على المفتاح' : ''}</span>
+                {!!it.judge.reasons.length && <ul className="sa-muted" data-testid="sa-nafs-judge-reasons">{it.judge.reasons.map((x, k) => <li key={k}>{x}</li>)}</ul>}
+                <span className="sa-muted sa-th-muted">{it.judge.label}</span>
+              </div>
+            )}
             {!!it.checks.problems.length && <ul className="sa-error" data-testid="sa-nafs-problems">{it.checks.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>}
             {!!it.checks.warnings.length && <ul className="sa-muted">{it.checks.warnings.map((p, i) => <li key={i}>تنبيه: {p}</li>)}</ul>}
             {o.canWrite && (

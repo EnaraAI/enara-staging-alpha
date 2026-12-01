@@ -239,6 +239,25 @@ ENARA supports the teacher; it never replaces the teacher. No item reaches a lea
   - **What happens:** the item goes back to draft, and the teacher approves it again.
   - **Storage:** the image is kept in the database (`sa_question_images`), like the portfolio files. It is served like the official crops: a public, unguessable address, `/api/sa-public/question-image/<id>`. This lets the `<img>` load in the player and the LMS iframe without a sign-in header. These are question illustrations, not personal data.
 
+## Exam-generator rubric and judge (PR 15; no fine-tuning)
+
+- **Rubric:** one per subject and grade band (maths 3/6/9, science 6/9, reading 3/6/9), derived from the 12 official practice forms and stored as data with its source (`backend/src/saudi/nafs/rubric2026.ts`). It is labelled «مستنتج من نماذج التهيئة — ليس معياراً رسمياً».
+  - **Format:** multiple choice with four options, أ–د.
+  - **Lengths:** stem and passage word ranges, maximum sentence length, option length and balance.
+  - **Distractors:** how they are written. In maths, each comes from a named common error. In science, they are close concepts or misconceptions. In reading, they are parallel options drawn from the text.
+  - **Language and task:** the language level, and what the item asks the student to do (the forms' openers, such as «حسب النص، …»).
+- **Brief:** a request for one outcome sends the model:
+  - the outcome and its indicators;
+  - the rubric;
+  - 2–3 official text items of the same subject and grade as examples, the same branch first.
+- **Judge:** every draft is judged by a second metered call (feature `sa_nafs_judge`), which solves the item without being given the key. It scores fit to the outcome (0–5) and to the rubric (0–5), and the free checks also run.
+  - **Score (0–100):** 40% outcome fit, 30% rubric fit, 30% exactly one correct key that matches the item's, minus 10 for each rubric issue.
+  - **Pass:** exactly one correct key, the free checks pass, and a score of at least 70.
+  - **On failure:** the item is regenerated once, with the judge's reasons. If it fails again, it still goes to the teacher, flagged («مُعلَّم للمراجعة»), with the reasons.
+  - **What the teacher sees:** the score, the attempts and the reasons on every draft. Every AI draft is «مسودة للمعلم», and the teacher approves or rejects it; the judge approves nothing.
+- **Cost:** every call (generation and judge) is metered against the demo school's daily cap and recorded in the usage ledger. `sa-nafs-check.yml` (a push to `claude/lms-sa-15-nafs-check`) runs three real items and reports the ledger cost per item.
+- **E2E:** a deterministic stand-in replaces the model in the E2E stack only (`LMS_E2E_MOCK_AI` and a `*.local` database). The deploy refuses any switch whose name contains MOCK.
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.

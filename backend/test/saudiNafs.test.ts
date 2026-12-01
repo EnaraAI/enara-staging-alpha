@@ -11,13 +11,15 @@ import path from 'path';
 import { SA_NAFS_EXTRA, SA_NAFS_ITEMS, SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
 
 // Saudi pack PR 12: NAFS-style practice. The model is never called: askForJson is mocked.
-const ai = vi.hoisted(() => ({ calls: [] as { feature: string; user: string }[], fail: false as false | string, reply: null as unknown }));
+const ai = vi.hoisted(() => ({ calls: [] as { feature: string; user: string }[], fail: false as false | string, reply: null as unknown, replies: [] as unknown[], judge: [] as unknown[], judgeDefault: { answer: 0, correctCount: 1, outcome: 5, rubric: 5, reasons: [] } as unknown }));
 vi.mock('../src/services/aiJson', async (orig) => ({
   ...(await orig<typeof import('../src/services/aiJson')>()),
   askForJson: vi.fn(async (p: { feature: string; user: string; validate: (v: unknown) => unknown }) => {
     ai.calls.push({ feature: p.feature, user: p.user });
     if (ai.fail) throw Object.assign(new Error('refused'), { code: ai.fail });
-    return { model: 'mock', value: p.validate(ai.reply) };
+    // PR 15: the judge answers from its own queue (default: agrees with option 0, full marks); a queued generator reply comes first.
+    if (p.feature === 'sa_nafs_judge') return { model: 'mock-judge', value: p.validate(ai.judge.length ? ai.judge.shift() : ai.judgeDefault) };
+    return { model: 'mock', value: p.validate(ai.replies.length ? ai.replies.shift() : ai.reply) };
   }),
 }));
 const good = { stem: 'إذا كانت ص = 3، فما قيمة العبارة 2ص + 4؟', options: ['10', '9', '7', '14'], answerIndex: 0 };
@@ -91,6 +93,27 @@ describe('the framework (official domains, 2026) and the free checks', () => {
   });
 });
 
+describe('PR 15: rubric, few-shot and the E2E stand-in guard', () => {
+  it('a rubric per subject and grade, derived from the forms and labelled; few-shot examples are official text items of the same subject and grade', async () => {
+    const { NAFS_RUBRICS, RUBRIC_LABEL, rubricBrief } = await import('../src/saudi/nafs/rubric2026');
+    const { fewShot } = await import('../src/saudi/nafs/judge');
+    expect(NAFS_RUBRICS.map((r) => `${r.subject}:${r.grade}`).sort()).toEqual(['math:3', 'math:6', 'math:9', 'reading:3', 'reading:6', 'reading:9', 'science:6', 'science:9']);
+    expect(RUBRIC_LABEL).toBe('مستنتج من نماذج التهيئة — ليس معياراً رسمياً');
+    expect(rubricBrief(NAFS_RUBRICS[0])).toContain('أ، ب، ج، د');
+    const ex = fewShot('math', 9, '1');
+    expect(ex.length).toBeGreaterThanOrEqual(2);
+    expect(ex.length).toBeLessThanOrEqual(3);
+    for (const e of ex) { const o = OFFICIAL_FORMS.flatMap((f) => f.items).find((i) => i.id === e.id)!; expect(o.textStatus).toBe('clean'); expect(o.subject).toBe('math'); }
+    expect(ex[0].branch).toBe('1'); // the same branch first
+  });
+  it('the stand-in model runs only with its switch AND a local test database', async () => {
+    const { mockAiOn } = await import('../src/saudi/nafs/nafsModel');
+    expect(mockAiOn({ LMS_E2E_MOCK_AI: 'true' } as NodeJS.ProcessEnv, 'mongodb://enara-lms-test.local:27017/enara_staging_alpha')).toBe(true);
+    expect(mockAiOn({ LMS_E2E_MOCK_AI: 'true' } as NodeJS.ProcessEnv, 'mongodb+srv://u:p@cluster0.abcde.mongodb.net/enara_staging_alpha')).toBe(false);
+    expect(mockAiOn({} as NodeJS.ProcessEnv, 'mongodb://enara-lms-test.local:27017/x')).toBe(false);
+  });
+});
+
 describe('the official practice forms (copied, read-only source)', () => {
   it('12 forms, 260 items, every item with a key, its source (title, year, URL) and its printed crop', () => {
     expect(OFFICIAL_FORMS).toHaveLength(12);
@@ -143,10 +166,11 @@ describe('items, approval, practice test and readiness (in-memory database)', ()
     N = await import('../src/saudi/nafs/nafs');
   }, 120_000);
   afterAll(async () => { await mongoose.disconnect(); await mongo.stop(); });
-  beforeEach(() => { ai.calls.length = 0; ai.fail = false; ai.reply = null; });
+  beforeEach(() => { ai.calls.length = 0; ai.fail = false; ai.reply = null; ai.replies.length = 0; ai.judge.length = 0; });
 
   it('AI drafts (mocked) target one outcome and its indicators: «مسودة للمعلم», checked, never approved by themselves', async () => {
-    ai.reply = { items: [good, { stem: 'ما ناتج 5 × (-2)؟', options: ['-10', '10', '-10', '3'], answerIndex: 0 }] };
+    const dup = { stem: 'ما ناتج 5 × (-2)؟', options: ['-10', '10', '-10', '3'], answerIndex: 0 };
+    ai.replies.push({ items: [good, dup] }, { items: [dup] }); // the retry (PR 15) returns the same faulty item
     const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3, count: 2 });
     expect(ai.calls[0].feature).toBe('sa_nafs_items');
     expect(ai.calls[0].user).toContain('9-4-2-2-1');
@@ -170,6 +194,41 @@ describe('items, approval, practice test and readiness (in-memory database)', ()
     expect(sc.items[0]).toMatchObject({ subject: 'science', grade: 6, branch: '1', outcome: '6-5-1-1-1' });
     const rd = await N.saveItem(math, SAUDI_SCHOOL_ID, { outcome: '3-2-1-1-2', bloom: 2, passage: 'ذهبت سارة إلى السوق مع أمها، واشترت تفاحاً أحمر وخبزاً طازجاً، ثم عادتا إلى البيت.', stem: 'ماذا اشترت سارة من السوق؟', options: ['تفاحاً وخبزاً', 'حليباً وجبناً', 'لحماً وأرزاً', 'ماءً وعصيراً'], answerIndex: 0 });
     expect(rd).toMatchObject({ subject: 'reading', grade: 3, branch: '2', subBranch: '2-1', subBranchLabel: 'الفهم القرائي', draftedBy: 'teacher', label: null });
+  });
+
+  it('PR 15: the brief carries the rubric (derived from the forms) and 2-3 official items of the same subject and grade; each draft is judged and shows its score', async () => {
+    ai.reply = { items: [{ stem: 'إذا كانت قيمة س = 6، فما قيمة العبارة 2س + 5؟', options: ['17', '11', '13', '22'], answerIndex: 0 }] };
+    const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3, count: 1 });
+    const gen = ai.calls.filter((c) => c.feature === 'sa_nafs_items');
+    expect(gen).toHaveLength(1);
+    expect(gen[0].user).toContain('مستنتج من نماذج التهيئة — ليس معياراً رسمياً');
+    expect(gen[0].user).toContain('أمثلة من نماذج التهيئة الرسمية');
+    expect(r.examples.length).toBeGreaterThanOrEqual(2);
+    expect(r.examples.every((id: string) => id.startsWith('etec-'))).toBe(true);
+    expect(ai.calls.filter((c) => c.feature === 'sa_nafs_judge')).toHaveLength(1);
+    expect(r.items[0]).toMatchObject({ status: 'draft', label: 'مسودة للمعلم', judge: { score: 100, pass: true, flagged: false, attempts: 1, keyAgrees: true } });
+  });
+
+  it('PR 15: a failed item is regenerated once; failing again, it still reaches the teacher, flagged with the reasons; the teacher approves it', async () => {
+    ai.replies.push({ items: [{ stem: 'إذا كانت قيمة س = 3، فما قيمة العبارة 4س − 2؟', options: ['10', '12', '14', '8'], answerIndex: 0 }] });
+    ai.replies.push({ items: [{ stem: 'إذا كانت قيمة س = 2، فما قيمة العبارة 5س + 1؟', options: ['11', '10', '12', '9'], answerIndex: 0 }] });
+    ai.judge.push({ answer: 2, correctCount: 1, outcome: 3, rubric: 4, reasons: ['المفتاح المقصود غير صحيح'] }, { answer: 0, correctCount: 2, outcome: 3, rubric: 3, reasons: ['بديلان صحيحان'] });
+    const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3, count: 1 });
+    expect(ai.calls.map((c) => c.feature)).toEqual(['sa_nafs_items', 'sa_nafs_judge', 'sa_nafs_items', 'sa_nafs_judge']);
+    expect(ai.calls[2].user).toContain('ملاحظات المحكّم على محاولة سابقة');
+    const it = r.items[0];
+    expect(it.judge).toMatchObject({ pass: false, flagged: true, attempts: 2 });
+    expect(it.judge!.reasons.join(' ')).toMatch(/حلّ المحكّم السؤال|المفتاح المقصود غير صحيح/); // the better of the two attempts is kept, with its reasons
+    const ok = await N.reviewItem(math, SAUDI_SCHOOL_ID, it.id, 'approve'); // the teacher decides
+    expect(ok.status).toBe('approved');
+  });
+
+  it('PR 15: a failed item that passes on the retry is kept, not flagged', async () => {
+    ai.replies.push({ items: [{ stem: 'إذا كانت قيمة س = 4، فما قيمة العبارة 3س + 1؟', options: ['13', '12', '15', '7'], answerIndex: 1 }] });
+    ai.replies.push({ items: [{ stem: 'إذا كانت قيمة س = 5، فما قيمة العبارة 2س − 3؟', options: ['7', '13', '10', '5'], answerIndex: 0 }] });
+    ai.judge.push({ answer: 0, correctCount: 1, outcome: 4, rubric: 4, reasons: [] });
+    const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3, count: 1 });
+    expect(r.items[0]).toMatchObject({ stem: 'إذا كانت قيمة س = 5، فما قيمة العبارة 2س − 3؟', judge: { pass: true, flagged: false, attempts: 2 } });
   });
 
   it('a cap reached: no items and the Arabic notice', async () => {

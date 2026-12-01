@@ -482,6 +482,34 @@ router.post('/saudi-ai-check', async (_req, res, next) => {
     res.json({ draftedBy: plan.draftedBy, notice: plan.notice, status: plan.status, groupSize: plan.studentIds.length, content: plan.content, ledger: rows, costUsd: rows.reduce((n, r) => n + (typeof r.costInternal === 'number' ? r.costInternal : 0), 0) });
   } catch (e) { next(e); }
 });
+// Saudi pack PR 15: a handful of real NAFS generator + judge calls, to measure the cost per item from the usage ledger. One item per
+// request (the function's time limit), for an official outcome the script names, as the demo school's maths teacher; drafts land in her bank as
+// «مسودة للمعلم» like any other. Run only by .github/workflows/sa-nafs-check.yml on a push to its own branch. No learner data.
+router.post('/saudi-nafs-check', async (req, res, next) => {
+  try {
+    const { SAUDI_SCHOOL_ID, SAUDI_EMAIL_DOMAIN } = await import('./fullSeed/saudiPlan');
+    const teacher = await mongoose.connection.collection('users').findOne({ email: `noura.alotaibi@${SAUDI_EMAIL_DOMAIN}` }, { projection: { _id: 1 } });
+    if (!teacher) { res.status(409).json({ error: 'the Saudi demo school is not seeded' }); return; }
+    const { generateItems } = await import('../saudi/nafs/nafs');
+    const { runWithCallContext } = await import('../utils/callContext');
+    const actor = { id: String(teacher._id), role: 'teacher' };
+    const started = new Date();
+    const runs = [];
+    const b = (req.body ?? {}) as { outcome?: unknown; bloom?: unknown };
+    const outcome = typeof b.outcome === 'string' && /^\d-\d-\d-\d-\d{1,2}$/.test(b.outcome) ? b.outcome : '9-4-2-2-3';
+    for (const t of [{ outcome, bloom: Number(b.bloom) >= 1 && Number(b.bloom) <= 6 ? Number(b.bloom) : 3, count: 1 }]) {
+      const r = await runWithCallContext({ requestId: `saudi-nafs-check-${Date.now()}`, institutionId: SAUDI_SCHOOL_ID, userId: actor.id, role: 'teacher' }, () => generateItems(actor, SAUDI_SCHOOL_ID, t));
+      runs.push({ target: t, notice: r.notice, items: r.items.map((i) => ({ id: i.id, outcome: i.outcome, stem: i.stem, options: i.options, answerIndex: i.answerIndex, judge: i.judge, checks: i.checks })) });
+    }
+    const rows = await mongoose.connection.collection('usage_ledger').find({ feature: { $in: ['sa_nafs_items', 'sa_nafs_judge'] }, institutionId: SAUDI_SCHOOL_ID, createdAt: { $gte: started } })
+      .project({ _id: 0, feature: 1, modelName: 1, attempt: 1, status: 1, costInternal: 1, costStatus: 1, units: 1, createdAt: 1 }).toArray();
+    const cost = (f?: string) => rows.filter((r) => !f || r.feature === f).reduce((n, r) => n + (typeof r.costInternal === 'number' ? r.costInternal : 0), 0);
+    const items = runs.reduce((n, r) => n + r.items.length, 0);
+    logger.info('maintenance_saudi_nafs_check', { items, ledgerRows: rows.length });
+    res.json({ runs, ledger: rows, items, calls: { generate: rows.filter((r) => r.feature === 'sa_nafs_items').length, judge: rows.filter((r) => r.feature === 'sa_nafs_judge').length },
+      costUsd: { total: cost(), generate: cost('sa_nafs_items'), judge: cost('sa_nafs_judge'), perItem: items ? cost() / items : null } });
+  } catch (e) { next(e); }
+});
 // Knowledge tracing gate 2: the shape of real tutor sessions (read-only; medians and counts only).
 router.post('/kt-session-stats', async (req, res, next) => {
   try {
