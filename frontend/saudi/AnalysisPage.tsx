@@ -80,6 +80,9 @@ export const AnalysisReport: React.FC<{ id: string; onBack: () => void }> = ({ i
   const [a, setA] = useState<Analysis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<PlanKind | null>(null);
+  // Shown when a draft came from the template because the school's daily AI limit (or the test-spend cap) was reached.
+  const [notice, setNotice] = useState<string | null>(null);
+  const draft = (kind: PlanKind) => act(kind, async () => { setNotice(null); const r = await saDraftPlan(id, classId, kind); if (r.notice) setNotice(r.notice); });
   const finishAnalysis = useTaskTimer('test_analysis', id);
   const finishPlan = useTaskTimer('group_plan', id);
   const load = () => saAnalysis(id, classId).then((r) => { setA(r); setError(null); }, (e) => setError(errorText(e)));
@@ -142,6 +145,8 @@ export const AnalysisReport: React.FC<{ id: string; onBack: () => void }> = ({ i
           <tbody>{a.bloom.filter((b) => b.questions).map((b) => <tr key={b.level}><td>{b.label}</td><td>{b.questions}</td><td>{b.correctPct}٪</td></tr>)}</tbody></table>
       </section>
 
+      {notice && <p className="sa-error sa-no-print" role="status" data-testid="sa-ai-notice">{notice}</p>}
+
       {PLAN_ORDER.map((kind) => {
         const g = a.groups.find((x) => x.kind === kind)!;
         return (
@@ -164,13 +169,13 @@ export const AnalysisReport: React.FC<{ id: string; onBack: () => void }> = ({ i
                         <PlanEditor content={g.plan.content} busy={busy === kind} onSave={(c) => act(kind, () => saSavePlan(g.plan!.id, c))} />
                         <div className="sa-row sa-no-print">
                           <button className="sa-btn" disabled={busy === kind} onClick={() => act(kind, async () => { await saApprovePlan(g.plan!.id); void finishPlan(); void finishAnalysis(); })} data-testid={`sa-plan-approve-${kind}`}>اعتماد الخطة</button>
-                          <button className="sa-btn sa-btn--ghost" disabled={busy === kind} onClick={() => act(kind, () => saDraftPlan(id, classId, kind))}>إعادة الصياغة</button>
+                          <button className="sa-btn sa-btn--ghost" disabled={busy === kind} onClick={() => draft(kind)}>إعادة الصياغة</button>
                         </div>
                       </>
                     )}
                   </>
                 ) : (
-                  <button className="sa-btn sa-no-print" disabled={busy === kind} onClick={() => act(kind, () => saDraftPlan(id, classId, kind))} data-testid={`sa-plan-draft-${kind}`}>{busy === kind ? 'جارٍ الصياغة…' : `صياغة مسودة ${g.label}`}</button>
+                  <button className="sa-btn sa-no-print" disabled={busy === kind} onClick={() => draft(kind)} data-testid={`sa-plan-draft-${kind}`}>{busy === kind ? 'جارٍ الصياغة…' : `صياغة مسودة ${g.label}`}</button>
                 )}
               </>
             )}

@@ -86,6 +86,11 @@
       "flags": { "LMS_SA_TIMESAVED_SCHOOLS": "SA-RIYADH-DEMO" }
     },
     {
+      "name": "Saudi pack, PR 9: AI on for SA-RIYADH-DEMO only while AI stays paused for every other school on lms-test; the lms-test tutor model (DeepSeek on Modal), a daily cap of $5 for the school (edit the number after the colon), the global test-spend cap stays the hard stop, every call metered in the usage ledger",
+      "docs": "docs/saudi/SAUDI_PACK.md",
+      "flags": { "AI_UNPAUSED_SCHOOLS": "SA-RIYADH-DEMO:5" }
+    },
+    {
       "name": "Learning methods where KT is on (LT-SCHOOL-A only): retrieval first (one recall question before explaining a skill seen before) and fading worked examples by mastery (procedural skills); spacing, interleaving and load caps stay off; other schools stay in shadow, unchanged (owner, 30 Nov 2026, after the simulation report)",
       "docs": "docs/specs/tutor-learning-science-plan.md",
       "flags": { "KT_METHODS": "retrievalFirst,fadeByMastery" }

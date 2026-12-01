@@ -58,7 +58,7 @@ export interface Analysis {
 }
 export const saTests = () => apiRequest<{ tests: { id: string; title: string; subject: string; results: number; classes: { id: string; name: string }[] }[] }>('GET', '/api/sa/analysis');
 export const saAnalysis = (id: string, classId = 'all') => apiRequest<Analysis>('GET', `/api/sa/analysis/${encodeURIComponent(id)}?classId=${encodeURIComponent(classId)}`);
-export const saDraftPlan = (id: string, classId: string, kind: PlanKind) => apiRequest<GroupPlan>('POST', `/api/sa/analysis/${encodeURIComponent(id)}/plans`, { classId, kind });
+export const saDraftPlan = (id: string, classId: string, kind: PlanKind) => apiRequest<GroupPlan & { notice?: string | null }>('POST', `/api/sa/analysis/${encodeURIComponent(id)}/plans`, { classId, kind });
 export const saSavePlan = (planId: string, content: PlanContent) => apiRequest<GroupPlan>('PUT', `/api/sa/plans/${encodeURIComponent(planId)}`, { content });
 export const saApprovePlan = (planId: string) => apiRequest<GroupPlan>('POST', `/api/sa/plans/${encodeURIComponent(planId)}/approve`, {});
 

@@ -209,7 +209,8 @@ export async function buildFromSpec(actor: Actor, institutionId: string, id: str
           filled[i][j] += 1; aiAdded += 1;
         });
       } catch (e) {
-        aiProblems.push(`تعذّرت صياغة أسئلة «${t.title}» بالذكاء الاصطناعي`);
+        const { aiNotice } = await import('../analysis/plans');
+        aiProblems.push(aiNotice(e) ?? `تعذّرت صياغة أسئلة «${t.title}» بالذكاء الاصطناعي`);
         logger.info('sa_spec_ai_unavailable', { institutionId, code: (e as { code?: string }).code ?? 'error' });
       }
     }
