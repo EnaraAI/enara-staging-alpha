@@ -1,0 +1,115 @@
+# Mishkat books round (owner "start now", 1 Dec 2026; Modal cap $2): build the book data from the restored candidates of the run named in
+# books/restore-run.txt (held out by whole book), train candidate bundles on Modal (candidates only; the serving bundle is not touched),
+# and measure DeepSeek grading Option A offline (v3b with anchored examples; no live prompt change). Book text stays in private
+# artifacts; only numbers (and answer ids) are published. lms-test only.
+name: Mishkat books train
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/books/restore-run.txt']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  build:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        run: echo "id=$(tr -d '[:space:]' < deploy/lms-test/mishkat/books/restore-run.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with: { name: books-restored, path: restored, run-id: '${{ steps.run.outputs.id }}', github-token: '${{ github.token }}' }
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y hunspell hunspell-ar >/dev/null
+      - name: Build book data and anchors
+        run: |
+          mkdir -p books && python3 deploy/lms-test/mishkat/books/build_books.py restored/books-restored.json books
+          python3 deploy/lms-test/mishkat/books/make_anchors.py data/mishkat-constructed/constructed-ar.json books/books-train.json books/anchors.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: books-data, path: books, retention-days: 7 }
+      - name: Publish counts (numbers only)
+        run: |
+          P="$RUNNER_TEMP/pub"; mkdir -p "$P"; cp books/books-stats.json "$P/"
+          cd "$P" && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat books counts ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-books-stats
+  train:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/download-artifact@v4
+        with: { name: books-data, path: books }
+      - name: Data (pool + constructed + training books; held-out = old fixed set + held-out books)
+        run: |
+          git fetch -q --depth 1 origin claude/tutor-lms-mishkat && git worktree add -q mk FETCH_HEAD
+          git fetch -q --depth 1 origin claude/tutor-lms-recal-results && git show FETCH_HEAD:summary.json > v3b-human.json
+          mkdir -p mk/data/mishkat-dev/constructed
+          python3 -c "import json; a=json.load(open('data/mishkat-constructed/constructed-ar.json')); b=json.load(open('books/books-train.json')); json.dump(a+b, open('mk/data/mishkat-dev/constructed/constructed-ar.json','w'), ensure_ascii=False); print('train rows', len(a), '+', len(b))"
+          python3 -c "import json; a=json.load(open('data/mishkat-constructed/holdout-all.json')); b=json.load(open('books/books-holdout.json')); json.dump(a+b, open('mk/data/mishkat-dev/constructed/holdout-all.json','w'), ensure_ascii=False); print('held-out rows', len(a), '+', len(b))"
+      - name: Encoder fine-tune with the books (A10G, cap 40 min)
+        env: { MK_FT_DATA: '${{ github.workspace }}/mk/data/mishkat-dev', MK_FT_V3B: '${{ github.workspace }}/v3b-human.json' }
+        run: |
+          pip install -q modal
+          RUN="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"; echo "RUN=$RUN" >> "$GITHUB_ENV"
+          mkdir -p out/ft && modal run deploy/lms-test/mishkat/ft/finetune_ar.py --run-id "$RUN" --out out/ft/ft-cost.json || echo "fine-tune failed"
+      - name: Candidate bundles
+        env: { MK_EVAL_DATA: '${{ github.workspace }}/mk/data/mishkat-dev', MK_EVAL_V3B: '${{ github.workspace }}/v3b-human.json' }
+        run: |
+          N=$(python3 -c "import json; print(len(json.load(open('deploy/lms-test/mishkat/books/train-cfg-books.json'))))")
+          for i in $(seq 0 $((N-1))); do
+            CFG=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1]))[int(sys.argv[3])]; c['sha']=sys.argv[2]; c['encoder']=sys.argv[4] if c['encoder']=='FT' else c['encoder']; print(json.dumps(c))" deploy/lms-test/mishkat/books/train-cfg-books.json "$GITHUB_SHA" "$i" "$RUN")
+            T=$(python3 -c "import json,sys; print(json.loads(sys.argv[1]).get('tag') or 'run')" "$CFG")
+            modal run deploy/lms-test/mishkat/gpu/mishkat_gpu.py --cfg "$CFG" --out-dir "out/$T" || echo "config $T failed"
+          done
+      - name: Publish (numbers only)
+        if: always()
+        run: |
+          P="$RUNNER_TEMP/pub"; mkdir -p "$P"; cp -r out/ft "$P/" 2>/dev/null || true
+          for d in out/*/; do T=$(basename "$d"); [ "$T" = ft ] && continue; mkdir -p "$P/$T"; cp "$d/results/report.json" "$d/train.log" "$d/gpu-run.json" "$P/$T/" 2>/dev/null || true; done
+          cd "$P" && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat books round ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-results-books
+  v3b:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: books-data, path: books }
+      - name: Today's grader (lms-test-live) and the held-out answers
+        run: |
+          git fetch -q origin lms-test-live && git worktree add -q live FETCH_HEAD
+          cd live/backend && npm ci --silent && mkdir -p ../data/mishkat-dev
+          python3 -c "
+          import json
+          pick = lambda rows: [{'id': x['id'], 'stem': x.get('stem') or '', 'type': x['type'], 'answer': x['answer'], 'lang': 'ar'} for x in rows]
+          json.dump(pick(json.load(open('${{ github.workspace }}/books/books-holdout.json'))), open('../data/mishkat-dev/pool-rtbooks.json', 'w'), ensure_ascii=False)
+          json.dump(pick(json.load(open('${{ github.workspace }}/data/mishkat-constructed/holdout-all.json'))), open('../data/mishkat-dev/pool-rtholdout.json', 'w'), ensure_ascii=False)"
+      - name: v3b now on the held-out books
+        working-directory: deploy/lms-test/ellipse
+        env: { LMSTEST_MAINTENANCE_TOKEN: '${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}', LIVE_BACKEND: '${{ github.workspace }}/live/backend', BASELINE_CONFIG: '{"datasets":["mishkat-rtbooks"],"concurrency":4}' }
+        run: |
+          export TUTOR_LLM_MODEL="$(node -e "const f=require('${{ github.workspace }}/live/deploy/lms-test.flags.json');console.log(f.features.find(x=>x.flags.TUTOR_LLM_MODEL).flags.TUTOR_LLM_MODEL)")"
+          ${{ github.workspace }}/live/backend/node_modules/.bin/tsx baseline.mts 2>&1 | tail -5; mkdir -p ../../../v3bout && cp out/summary.json ../../../v3bout/v3b-books.json
+      - name: Option A (anchored prompt) on both held-out sets
+        working-directory: deploy/lms-test/ellipse
+        env: { LMSTEST_MAINTENANCE_TOKEN: '${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}', LIVE_BACKEND: '${{ github.workspace }}/live/backend', BASELINE_CONFIG: '{"datasets":["mishkat-rtholdout","mishkat-rtbooks"],"concurrency":4}', BASELINE_ANCHORS: '${{ github.workspace }}/books/anchors.txt' }
+        run: |
+          export TUTOR_LLM_MODEL="$(node -e "const f=require('${{ github.workspace }}/live/deploy/lms-test.flags.json');console.log(f.features.find(x=>x.flags.TUTOR_LLM_MODEL).flags.TUTOR_LLM_MODEL)")"
+          ${{ github.workspace }}/live/backend/node_modules/.bin/tsx baseline.mts 2>&1 | tail -5; cp out/summary.json ../../../v3bout/v3b-anchored.json
+          wc -w ${{ github.workspace }}/books/anchors.txt
+      - name: Publish (marks by answer id; numbers only)
+        if: always()
+        run: |
+          cd v3bout 2>/dev/null || exit 0
+          git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat books v3b ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-v3b-books

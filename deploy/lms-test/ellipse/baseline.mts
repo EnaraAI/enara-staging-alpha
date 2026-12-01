@@ -16,11 +16,13 @@ if (process.env.BASELINE_CONFIG) Object.assign(cfg, JSON.parse(process.env.BASEL
 
 // ---- relay: OpenAI chat completions -> lms-test llm-compare ----
 let relayCalls = 0; let relayErrors = 0;
+const ANCHORS = process.env.BASELINE_ANCHORS ? readFileSync(process.env.BASELINE_ANCHORS, 'utf8') : '';
 const server = createServer(async (req, res) => {
   let raw = ''; for await (const c of req) raw += c;
   try {
     const body = JSON.parse(raw) as { messages: { role: string; content: string }[]; max_tokens?: number };
-    const system = body.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+    // Mishkat retrain, DeepSeek Option A (offline only, owner 1 Dec 2026): BASELINE_ANCHORS appends anchored examples to the grading prompt.
+    const system = body.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n') + (ANCHORS ? `\n\n${ANCHORS}` : '');
     const messages = body.messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
     let j: { ok?: boolean; text?: string; usage?: { input_tokens?: number; output_tokens?: number }; stop?: string; reason?: string } = {};
     for (let i = 0; i < 4; i++) {
