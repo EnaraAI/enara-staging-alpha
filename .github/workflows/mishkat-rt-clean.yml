@@ -1,0 +1,31 @@
+# Mishkat retrain step 1 (owner go, 1 Dec 2026; docs/tutor/MISHKAT_RETRAIN_PLAN.md): clean Arabic base answers written and proofread by
+# DeepSeek on lms-test. Constructed data only; published to claude/tutor-mishkat-rt-data. lms-test.enara.app only.
+name: Mishkat retrain clean base
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/constructed/gen_clean.mjs', '.github/workflows/mishkat-rt-clean.yml']
+permissions:
+  contents: write
+jobs:
+  gen:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Write and proofread clean answers
+        working-directory: deploy/lms-test/mishkat/constructed
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node gen_clean.mjs 2>&1 | tee gen.log
+      - name: Publish
+        if: always()
+        working-directory: deploy/lms-test/mishkat/constructed
+        run: |
+          mkdir -p out && cp gen.log out/ 2>/dev/null || true
+          cd out && git init -q && git checkout -q -b r
+          git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat clean base ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-data
