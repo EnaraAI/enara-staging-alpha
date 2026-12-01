@@ -18,7 +18,8 @@ test.describe.serial('50 · Saudi pack: the Saudi school and its settings', () =
   test('the seed writes the school; only it has the pack', async () => {
     test.setTimeout(120_000);
     const out = await maintenance('POST', '/full-seed', { action: 'run-saudi', password: secrets.enaraPassword });
-    expect(out).toMatchObject({ batch: 'saudi-v5', school: 'SA-RIYADH-DEMO' });
+    expect(out).toMatchObject({ school: 'SA-RIYADH-DEMO' });
+    expect(out.batch).toMatch(/^saudi-v\d+$/); // the current Saudi batch (bumped when the demo data changes)
     expect(out.counts.students).toBe(32);
     expect(JSON.stringify(out)).not.toContain(secrets.enaraPassword);
     expect(await maintenance('POST', '/full-seed', { action: 'ensure-saudi' })).toMatchObject({ ran: false });
@@ -55,14 +56,24 @@ test.describe.serial('50 · Saudi pack: the Saudi school and its settings', () =
     await expect(page.getByTestId('sa-sum-math_science')).toHaveText('100');
     const levels = page.getByTestId('sa-levels');
     await expect(levels).toContainText('قابلة للتعديل من المدرسة');
-    for (const [key, min] of [['excellent', '90'], ['very_good', '80'], ['good', '65'], ['acceptable', '50'], ['weak', '0']]) await expect(page.getByTestId(`sa-level-min-${key}`)).toHaveValue(min);
+    for (const [key, min] of [['excellent', '90'], ['very_good', '80'], ['good', '70'], ['acceptable', '50'], ['weak', '0']]) await expect(page.getByTestId(`sa-level-min-${key}`)).toHaveValue(min);
+    // PR 10: the source and edition beside each value; «غير موثّق رسمياً» only where not official; the two contradictions quoted.
+    await expect(page.getByTestId('sa-source-markDistribution')).toHaveAttribute('data-status', 'official');
+    await expect(page.getByTestId('sa-source-markDistribution')).toContainText('دليل توزيع درجات المواد الدراسية');
+    await expect(page.getByTestId('sa-source-markDistribution')).not.toContainText('غير موثّق رسمياً');
+    await expect(page.getByTestId('sa-source-portfolioElements')).toContainText('الإصدار الثاني 2026م');
+    await expect(page.getByTestId('sa-source-noorColumns')).toContainText('غير موثّق رسمياً');
+    await expect(page.getByTestId('sa-source-portfolioEvidence')).toContainText('غير موثّق رسمياً');
+    await expect(page.getByTestId('sa-contradiction-primaryMasteryLevels')).toContainText('2-2-12');
+    await expect(page.getByTestId('sa-contradiction-behaviour')).toContainText('يُحرم طالب المرحلة الثانوية من الانتقال إلى الفصل التالي');
+    await expect(page.getByTestId('sa-secondary-bands')).toContainText('ممتاز مرتفع');
     await shot(page, 'saudi-50-01-settings');
 
-    await page.getByTestId('sa-level-min-good').fill('70');
+    await page.getByTestId('sa-level-min-good').fill('75');
     await page.getByTestId('sa-settings-save').click();
     await expect(page.getByTestId('sa-settings-msg')).toHaveText('تم حفظ الإعدادات.');
     const saved = await enaraApi.get('/api/sa/config', admin.token);
-    expect(saved.config.classificationLevels.map((l: { min: number }) => l.min)).toEqual([90, 80, 70, 50, 0]);
+    expect(saved.config.classificationLevels.map((l: { min: number }) => l.min)).toEqual([90, 80, 75, 50, 0]);
 
     // A distribution that does not add up to 100 is refused with an Arabic message.
     const bad = JSON.parse(JSON.stringify(saved.config)); bad.markDistribution[0].components[0].weight = 10;

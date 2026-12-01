@@ -82,7 +82,7 @@ const ReportPanel: React.FC<{ cat: BehaviourCatalog; school: { name: string; log
         {school.logoDataUrl ? <img className="sa-logo sa-logo--big" src={school.logoDataUrl} alt="شعار المدرسة" /> : <span className="sa-logo sa-logo--mark sa-logo--big" aria-hidden="true">{school.name.trim()[0]}</span>}
         <div><div className="sa-school-name">{school.name}</div><h2 className="sa-h1">التقرير الدوري: المستوى الدراسي والسلوك</h2><div className="sa-muted">من {r.period.from} إلى {r.period.to}{r.wholeSchool ? ' · لقائد المدرسة والموجّه الطلابي' : ' · فصولي'}</div></div>
       </header>
-      <p className="sa-source"><span className="sa-badge">قابلة للتعديل من المدرسة</span><span className="sa-badge sa-badge--warn">غير موثّق رسمياً</span>{cat.note} الدرجة = {r.settings.baseLabel} ({r.settings.baseMax}) + {r.settings.distinguishedLabel} ({r.settings.distinguishedMax}).</p>
+      <p className="sa-source"><span className="sa-badge">قابلة للتعديل من المدرسة</span><span className="sa-badge sa-badge--warn">رسمي جزئياً</span>{cat.note} الدرجة = {r.settings.baseLabel} ({r.settings.baseMax}) + {r.settings.distinguishedLabel} ({r.settings.distinguishedMax}).</p>
       <table className="sa-table" data-testid="sa-beh-table">
         <thead><tr><th>الطالب</th><th>الفصل</th><th>الاختبارات</th><th>المتوسط</th><th>المستوى</th><th>إيجابية</th><th>تحتاج متابعة</th><th>درجة السلوك</th></tr></thead>
         <tbody>{r.rows.map((x) => <tr key={x.id}><td>{x.name}</td><td>{x.className}</td><td>{x.academic.tests}</td><td>{x.academic.average ?? '—'}</td><td>{x.academic.level ?? '—'}</td><td>{x.behaviour.positive}</td><td>{x.behaviour.followUp}</td><td>{x.behaviour.mark} / {x.behaviour.max}</td></tr>)}</tbody>

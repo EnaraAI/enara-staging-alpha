@@ -5,13 +5,16 @@ export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'p
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
-export interface SaDistribution { category: 'math_science' | 'arabic_languages' | 'formative'; label: string; components: SaComponent[] }
-export interface SaLevel { key: string; label: string; min: number; plan: PlanKind }
+export interface SaDistribution { category: 'math_science' | 'arabic_languages' | 'islamic' | 'social' | 'arts_life' | 'digital' | 'secondary_science' | 'formative'; label: string; components: SaComponent[] }
+export interface SaLevel { key: string; label: string; min: number; plan: PlanKind; symbol?: string }
+export interface SaBand { key: string; label: string; symbol: string; min: number }
+// PR 10: where each default comes from.
+export interface SaSource { status: 'official' | 'mixed' | 'enara' | 'unverified'; verified: boolean; note: string; refs: { title: string; edition: string; part?: string; url?: string }[]; contradiction?: string }
 export interface SaMasteryLevel { key: string; label: string; min: number; mastered: boolean }
 export interface SaConfig {
-  country: 'SA'; academicYear: string; semesters: { key: string; name: string }[]; passMark: number; markDistribution: SaDistribution[];
+  country: 'SA'; academicYear: string; semesters: { key: string; name: string }[]; passMark: number; conditionalPercent: number; markDistribution: SaDistribution[];
   subjects: { name: string; category: SaDistribution['category'] }[]; earlyGrades: { grades: number[]; masteredLabel: string; notMasteredLabel: string };
-  primaryMasteryLevels: SaMasteryLevel[]; classificationLevels: SaLevel[]; logoDataUrl?: string; updatedAt?: string; updatedBy?: string;
+  primaryMasteryLevels: SaMasteryLevel[]; classificationLevels: SaLevel[]; secondaryBands: SaBand[]; logoDataUrl?: string; updatedAt?: string; updatedBy?: string;
   lessonTemplate: { key: string; label: string; hidden: boolean; custom?: boolean }[];
   portfolioElements: { key: string; label: string; weight: number }[];
   timeBaselines: { task: string; label: string; minutes: number }[];
@@ -19,7 +22,8 @@ export interface SaConfig {
 }
 export interface SaConfigResponse {
   config: SaConfig; saved: boolean; canEdit: boolean; defaults: SaConfig; planLabels: Record<PlanKind, string>;
-  sources: { semesters: { verified: boolean; note: string }; markDistribution: { verified: boolean; note: string }; primaryMasteryLevels: { verified: boolean; note: string }; classificationLevels: { verified: boolean; note: string }; lessonTemplate: { verified: boolean; note: string }; behaviour: { verified: boolean; note: string }; portfolioElements: { verified: boolean; note: string }; timeBaselines: { verified: boolean; note: string }; editable: string };
+  sources: Record<'semesters' | 'markDistribution' | 'passRules' | 'primaryMasteryLevels' | 'classificationLevels' | 'secondaryBands' | 'lessonTemplate' | 'behaviour' | 'portfolioElements' | 'portfolioEvidence' | 'noorColumns' | 'timeBaselines', SaSource> & { editable: string };
+  madrasatiLessonKeys: string[];
 }
 
 export const saStatus = () => apiRequest<SaStatus>('GET', '/api/sa/status');
@@ -113,7 +117,7 @@ export const saStaff = () => apiRequest<{ staff: { id: string; name: string; rol
 
 // PR 7: the teacher performance file.
 export interface Portfolio {
-  teacher: { id: string; name: string }; period: { from: string; to: string }; note: string; readOnly: boolean;
+  teacher: { id: string; name: string }; period: { from: string; to: string }; note: string; evidenceNote: string; readOnly: boolean;
   elements: { key: string; number: number; label: string; weight: number; auto: { source: string; title: string; date: string; detail?: string }[]; items: { id: string; title: string; note: string; date: string; file: { name: string; mime: string; size: number } | null }[] }[];
 }
 export const saPortfolio = (teacherId?: string) => apiRequest<Portfolio>('GET', `/api/sa/portfolio${teacherId ? `?teacherId=${encodeURIComponent(teacherId)}` : ''}`);

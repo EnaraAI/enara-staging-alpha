@@ -59,7 +59,7 @@ describe('test analysis and plans (in-memory database)', () => {
     expect(r.objectives).toHaveLength(4);
     for (const o of r.objectives) { expect(o.mastery).toBeGreaterThanOrEqual(0); expect(o.mastery).toBeLessThanOrEqual(100); expect(o.title).toMatch(/[؀-ۿ]/); }
     expect(r.bloom.map((b) => b.label)).toEqual(['تذكر', 'فهم', 'تطبيق', 'تحليل', 'تركيب', 'تقويم']);
-    expect(r.levels.map((l) => l.label)).toEqual(['ممتاز', 'جيد جداً', 'جيد', 'مقبول', 'ضعيف']);
+    expect(r.levels.map((l) => l.label)).toEqual(['ممتاز', 'جيد جداً', 'جيد', 'مقبول', 'راسب']);
     expect(r.levels.reduce((s, l) => s + l.count, 0)).toBe(24);
     expect(Math.round(r.levels.reduce((s, l) => s + l.pct, 0))).toBe(100);
     const attempts = await mongoose.connection.collection('assessmentattempts').find({ assessmentId: TEST }).toArray();
