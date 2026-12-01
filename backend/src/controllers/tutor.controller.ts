@@ -286,9 +286,14 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
   const languageHistory = languageHistoryFrom(earlier as { role: string; text: string; meta?: unknown }[]);
   const prevLt = [...languageHistory].reverse().find((t) => t.role === 'assistant')?.languageTurn as { workOnErrorId?: string; hintLevel?: number } | null | undefined;
 
+  // Saudi pack PR 11: a lesson linked to the school's confirmed textbook structure -> the tutor cites its unit, lesson and pages.
+  const textbook = session.lessonId
+    ? await import('../saudi/curriculum/curriculum').then(async (m) => { const ref = await m.textbookRef(session.institutionId, session.lessonId); return ref ? m.textbookLine(ref) : ''; }).catch(() => '')
+    : '';
   const enrichedQuery = [
     curriculumSummary ? `Curriculum context: ${curriculumSummary}` : '',
     lessonTitle ? `Current lesson: ${lessonTitle}` : '',
+    textbook,
     context?.subject ? `Subject: ${context.subject}` : '',
     `Student question: ${text.trim()}`,
   ]

@@ -253,3 +253,54 @@ const surveySchema = new Schema<ISaTimeSurvey>({
 surveySchema.index({ institutionId: 1, teacherId: 1, month: 1 }, { unique: true });
 
 export const SaTimeSurvey = model<ISaTimeSurvey>('SaTimeSurvey', surveySchema);
+
+// sa_books (PR 11): the structure of one school textbook as the school entered it: grade -> semester -> subject -> unit -> lesson
+// -> page range. Titles and page numbers only: never the textbook's text (MOE textbooks are not bundled or redistributed). Codes
+// are stable ENARA codes (no official MOE learning-outcome codes were found); see curriculum/curriculum.ts.
+export interface ISaBookLesson { n: number; title: string; code: string; pageFrom?: number; pageTo?: number; lessonIds: string[] }
+export interface ISaBookUnit { n: number; title: string; code: string; lessons: ISaBookLesson[] }
+export interface ISaBook extends Document {
+  id: string;
+  institutionId: string;
+  grade: number;
+  semester: number;
+  subject: string;
+  subjectName: string;
+  edition?: string;
+  curriculumId?: string;
+  units: ISaBookUnit[];
+  status: 'draft' | 'confirmed';
+  source: 'manual' | 'toc_ai' | 'toc_parsed' | 'table' | 'seed';
+  createdBy: string;
+  confirmedBy?: string;
+  confirmedAt?: Date;
+  updatedAt?: Date;
+}
+const bookLessonSchema = new Schema<ISaBookLesson>({
+  n: { type: Number, required: true }, title: { type: String, required: true, maxlength: 160 }, code: { type: String, required: true, maxlength: 80 },
+  pageFrom: Number, pageTo: Number, lessonIds: { type: [String], default: [] },
+}, { _id: false });
+const bookUnitSchema = new Schema<ISaBookUnit>({
+  n: { type: Number, required: true }, title: { type: String, required: true, maxlength: 160 }, code: { type: String, required: true, maxlength: 80 },
+  lessons: { type: [bookLessonSchema], default: [] },
+}, { _id: false });
+const bookSchema = new Schema<ISaBook>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  grade: { type: Number, required: true, min: 1, max: 12 },
+  semester: { type: Number, required: true, min: 1, max: 3 },
+  subject: { type: String, required: true, maxlength: 20 },
+  subjectName: { type: String, required: true, maxlength: 80 },
+  edition: { type: String, maxlength: 80 },
+  curriculumId: { type: String, maxlength: 80 },
+  units: { type: [bookUnitSchema], default: [] },
+  status: { type: String, enum: ['draft', 'confirmed'], default: 'draft' },
+  source: { type: String, enum: ['manual', 'toc_ai', 'toc_parsed', 'table', 'seed'], default: 'manual' },
+  createdBy: { type: String, required: true },
+  confirmedBy: String,
+  confirmedAt: Date,
+}, { collection: 'sa_books', timestamps: true, versionKey: false });
+bookSchema.index({ institutionId: 1, grade: 1, semester: 1, subject: 1 }, { unique: true });
+bookSchema.index({ institutionId: 1, 'units.lessons.lessonIds': 1 });
+
+export const SaBook = model<ISaBook>('SaBook', bookSchema);

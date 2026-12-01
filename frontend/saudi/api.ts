@@ -1,7 +1,7 @@
 import { apiRequest } from '../services/apiService';
 
 // Saudi pack API (/api/sa; backend/src/saudi). Every call 404s while the pack is off for the school.
-export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio' | 'timesaved';
+export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio' | 'timesaved' | 'curriculum';
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
@@ -141,3 +141,14 @@ export function errorText(e: unknown): string {
   const m = (e as { message?: string })?.message;
   return m && m.length < 300 ? m : 'تعذّر إكمال الطلب. حاول مرة أخرى.';
 }
+
+// PR 11: the school's textbook structure.
+export type BookLesson = { n?: number; title: string; code?: string; pageFrom?: number; pageTo?: number; lessonIds?: string[] };
+export type BookUnit = { n?: number; title: string; code?: string; lessons: BookLesson[] };
+export type Book = { id: string; grade: number; semester: number; subject: string; subjectName: string; edition: string; curriculumId: string | null; status: 'draft' | 'confirmed'; source: string; units: BookUnit[]; lessons: number; unitCount?: number };
+export type BookList = { books: Book[]; curricula: { id: string; name: string; lessons: { id: string; title: string }[] }[]; codeNote: string; contentNote: string; framework: string };
+export const saBooks = () => apiRequest<BookList>('GET', '/api/sa/curriculum');
+export const saBook = (id: string) => apiRequest<Book>('GET', `/api/sa/curriculum/${encodeURIComponent(id)}`);
+export const saSaveBook = (b: Record<string, unknown>) => apiRequest<Book>('POST', '/api/sa/curriculum', b);
+export const saConfirmBook = (id: string) => apiRequest<Book & { objectivesTagged: number }>('POST', `/api/sa/curriculum/${encodeURIComponent(id)}/confirm`, {});
+export const saDraftToc = (text: string, useAi: boolean) => apiRequest<{ units: BookUnit[]; draftedBy: 'ai' | 'parser'; notice: string | null }>('POST', '/api/sa/curriculum/toc', { text, useAi });

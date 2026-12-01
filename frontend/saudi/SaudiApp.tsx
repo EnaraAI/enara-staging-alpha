@@ -9,6 +9,7 @@ import { ParentReportStaff, ParentStudentList } from './ParentReport';
 import { BehaviourPage } from './BehaviourPage';
 import { PortfolioPage } from './PortfolioPage';
 import { TimePage } from './TimePage';
+import { CurriculumPage } from './CurriculumPage';
 import { setTimeTracking } from './timer';
 import './saudi.css';
 
@@ -16,7 +17,7 @@ import './saudi.css';
 // on (LMS_SA_PACK_SCHOOLS) see the tabs of the features switched on for their school; everyone else sees that it is not available.
 // Paths: /sa/settings (the pack settings), /sa/import (Noor / Madrasati files), /sa/analysis[/<test id>] (analysis and plans),
 // /sa/spec[/new | /<spec id>] (tables of specifications).
-export type SaRoute = { tab: 'settings' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio' | 'time'; id?: string };
+export type SaRoute = { tab: 'settings' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio' | 'time' | 'curriculum'; id?: string };
 const TABS: { tab: SaRoute['tab']; label: string; feature: SaFeature }[] = [
   { tab: 'analysis', label: 'تحليل الاختبارات والخطط', feature: 'analysis' },
   { tab: 'spec', label: 'جدول المواصفات', feature: 'spec' },
@@ -24,6 +25,7 @@ const TABS: { tab: SaRoute['tab']; label: string; feature: SaFeature }[] = [
   { tab: 'parents', label: 'تقارير أولياء الأمور', feature: 'parents' },
   { tab: 'behaviour', label: 'السلوك والمواظبة', feature: 'behaviour' },
   { tab: 'portfolio', label: 'ملف الإنجاز', feature: 'portfolio' },
+  { tab: 'curriculum', label: 'بنية المنهج', feature: 'curriculum' },
   { tab: 'time', label: 'الوقت الموفّر', feature: 'timesaved' },
   { tab: 'import', label: 'استيراد نور ومدرستي', feature: 'import' },
   { tab: 'settings', label: 'إعدادات المدرسة', feature: 'pack' },
@@ -31,7 +33,7 @@ const TABS: { tab: SaRoute['tab']; label: string; feature: SaFeature }[] = [
 
 export function parseSaPath(pathname: string): SaRoute {
   const [, , tab, id] = pathname.replace(/\/+$/, '').split('/');
-  const known = ['settings', 'import', 'analysis', 'spec', 'lessons', 'parents', 'behaviour', 'portfolio', 'time'];
+  const known = ['settings', 'import', 'analysis', 'spec', 'lessons', 'parents', 'behaviour', 'portfolio', 'time', 'curriculum'];
   return { tab: (known.includes(tab) ? tab : 'settings') as SaRoute['tab'], ...(id ? { id: decodeURIComponent(id) } : {}) };
 }
 export const onSaudiPath = () => /^\/sa(\/|$)/.test(window.location.pathname);
@@ -84,6 +86,7 @@ export const SaudiApp: React.FC<{ userName: string; onSignOut: () => void }> = (
         {status && route.tab === 'settings' && <SettingsPage />}
         {status && route.tab === 'analysis' && !status.features.analysis && <div className="sa-card" data-testid="sa-off">تحليل الاختبارات غير مفعّل لمدرستك.</div>}
         {status && route.tab === 'analysis' && status.features.analysis && (route.id ? <AnalysisReport id={route.id} onBack={() => go({ tab: 'analysis' })} /> : <AnalysisList onOpen={(id) => go({ tab: 'analysis', id })} />)}
+        {status && route.tab === 'curriculum' && (status.features.curriculum ? <CurriculumPage canWrite={status.role !== 'academic_manager'} /> : <div className="sa-card" data-testid="sa-off">بنية المنهج غير مفعّلة لمدرستك.</div>)}
         {status && route.tab === 'time' && (status.features.timesaved ? <TimePage school={status.school} /> : <div className="sa-card" data-testid="sa-off">قياس الوقت غير مفعّل لمدرستك.</div>)}
         {status && route.tab === 'portfolio' && (status.features.portfolio && (status.role === 'teacher' || status.role === 'admin' || status.role === 'enara-admin') ? <PortfolioPage school={status.school} isAdmin={status.role === 'admin' || status.role === 'enara-admin'} /> : <div className="sa-card" data-testid="sa-off">ملف الإنجاز غير مفعّل لك.</div>)}
         {status && route.tab === 'behaviour' && (status.features.behaviour ? <BehaviourPage school={status.school} /> : <div className="sa-card" data-testid="sa-off">السلوك غير مفعّل لمدرستك.</div>)}

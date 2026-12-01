@@ -109,8 +109,10 @@ describe('kt_ledger is append-only', () => {
 });
 
 describe('migration 2026-12-11-kt-phase1-schema', () => {
-  it('is registered last, after every earlier migration', () => {
-    expect(MIGRATIONS.at(-1)!.id).toBe('2026-12-11-kt-phase1-schema');
+  it('is registered after every earlier migration (followed only by the SA-MOE framework, Saudi pack PR 11)', () => {
+    const ids = MIGRATIONS.map((m) => m.id);
+    expect(ids.indexOf('2026-12-11-kt-phase1-schema')).toBe(ids.length - 2);
+    expect(ids.at(-1)).toBe('2026-12-12-kt-sa-moe-framework');
   });
   it('the dry run reports and writes nothing; the real run seeds, fills prerequisites and is safe twice', async () => {
     await ItemFormat.deleteMany({});
