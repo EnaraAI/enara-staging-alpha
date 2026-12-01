@@ -18,7 +18,8 @@ test.describe.serial('50 · Saudi pack: the Saudi school and its settings', () =
   test('the seed writes the school; only it has the pack', async () => {
     test.setTimeout(120_000);
     const out = await maintenance('POST', '/full-seed', { action: 'run-saudi', password: secrets.enaraPassword });
-    expect(out).toMatchObject({ batch: 'saudi-v5', school: 'SA-RIYADH-DEMO' });
+    expect(out).toMatchObject({ school: 'SA-RIYADH-DEMO' });
+    expect(out.batch).toMatch(/^saudi-v\d+$/); // the current Saudi batch (bumped when the demo data changes)
     expect(out.counts.students).toBe(32);
     expect(JSON.stringify(out)).not.toContain(secrets.enaraPassword);
     expect(await maintenance('POST', '/full-seed', { action: 'ensure-saudi' })).toMatchObject({ ran: false });
