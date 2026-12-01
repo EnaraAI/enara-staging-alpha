@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { AppError } from '../../middleware/errorHandler';
+import { validateImageUpload } from '../../utils/uploadSecurity';
 import { Assessment } from '../../models/Assessment';
 import { AssessmentAttempt } from '../../models/AssessmentAttempt';
 import { Assignment } from '../../models/Assignment';
@@ -10,7 +11,7 @@ import { askForJson } from '../../services/aiJson';
 import { logger } from '../../utils/logging';
 import { aiNotice } from '../analysis/plans';
 import { BLOOM } from '../analysis/analysis';
-import { SaNafsItem, type ISaNafsItem } from '../models';
+import { SaNafsItem, SaQuestionImage, type ISaNafsItem } from '../models';
 import { checkItem, cleanText, type DraftItem } from './checks';
 import {
   findOutcome, frameworkFor, NAFS_AI_DRAFT_LABEL, NAFS_COUNTS, NAFS_COUNTS_SOURCE, NAFS_DISCLAIMER, NAFS_FORMAT_NOTE, NAFS_OFFICIAL_FORMS, NAFS_QUIRKS,
@@ -41,7 +42,7 @@ const view = (i: ISaNafsItem) => {
     branch: p.branch?.code ?? i.domain, branchLabel: p.branch?.name ?? i.domain, subBranch: p.subBranch?.code ?? i.subdomain, subBranchLabel: p.subBranch ? subBranchName(p.subBranch) : i.subdomain,
     outcome: p.outcome?.code ?? null, outcomeText: p.outcome?.text ?? null,
     bloom: i.bloom, bloomLabel: BLOOM.find((b) => b.level === i.bloom)?.label ?? '', nafsLevel: nafsLevelOf(i.bloom, i.subject).label,
-    stem: i.stem, passage: i.passage ?? '', options: i.options, answerIndex: i.answerIndex, explanation: i.explanation ?? '', status: i.status, checks: i.checks, draftedBy: i.draftedBy,
+    stem: i.stem, passage: i.passage ?? '', image: i.image ? { url: i.image.url, alt: i.image.alt } : null, options: i.options, answerIndex: i.answerIndex, explanation: i.explanation ?? '', status: i.status, checks: i.checks, draftedBy: i.draftedBy,
     label: i.status === 'draft' && i.draftedBy === 'ai' ? NAFS_AI_DRAFT_LABEL : null, updatedAt: i.updatedAt ?? null,
   };
 };
@@ -219,7 +220,7 @@ export async function buildPractice(actor: Actor, institutionId: string, raw: Re
   const items = ownIds.length ? await SaNafsItem.find({ institutionId, id: { $in: ownIds } }).lean() : [];
   if (items.length !== ownIds.length || items.some((i) => i.status !== 'approved')) throw bad('لا يدخل الاختبار التدريبي إلا الأسئلة المعتمدة من المعلم');
   const official = officialIds.map((id) => { const o = officialItem(id)!; return officialView(o.form, o.item); });
-  if (official.some((o) => !o.usable)) throw bad('أسئلة النماذج الرسمية التي تعتمد على شكل أو جدول لا تدخل الاختبار التدريبي؛ تُعرض في البنك صورةً فقط');
+  if (official.some((o) => !o.usable)) throw bad('سؤال من النماذج الرسمية بلا مفتاح إجابة لا يدخل الاختبار التدريبي');
   const cur = (await curriculaOf(actor, institutionId)).find((c) => c.id === raw.curriculumId);
   if (!cur) throw bad('اختر مادة من موادك');
   const subjects = [...new Set([...items.map((i) => i.subject), ...official.map((o) => o.subject)].map((k) => NAFS_CATALOGUE.find((s) => s.key === k)!.label))];
@@ -231,16 +232,70 @@ export async function buildPractice(actor: Actor, institutionId: string, raw: Re
   const own = items.map((i) => {
     const p = placeOf(i);
     return { id: i.id, type: 'multiple-choice', text: i.passage ? `${i.passage}\n\n${i.stem}` : i.stem, options: i.options, correctAnswer: i.options[i.answerIndex], explanation: i.explanation ?? '', points: 1,
-      topic: [p.outcome?.code, p.subBranch ? subBranchName(p.subBranch) : i.subdomain].filter(Boolean).join(' '), objectiveIds: [], cognitiveLevel: i.bloom, source: 'manual' as const };
+      topic: [p.outcome?.code, p.subBranch ? subBranchName(p.subBranch) : i.subdomain].filter(Boolean).join(' '), objectiveIds: [], cognitiveLevel: i.bloom, source: 'manual' as const,
+      ...(i.image ? { image: { url: i.image.url, alt: i.image.alt } } : {}) };
   });
-  const off = official.map((o) => ({ id: o.id, type: 'multiple-choice', text: `${o.passage?.text ? `${o.passage.text}\n\n` : ''}${o.stem}\n\n(${OFFICIAL_SOURCE_LABEL}: ${o.source.title}، ${o.source.year})`,
-    options: o.options, correctAnswer: o.options[o.answerIndex!], explanation: '', points: 1, topic: [o.outcome, o.subBranchLabel ?? o.branchLabel].filter(Boolean).join(' '), objectiveIds: [], source: 'manual' as const }));
+  const off = official.map((o) => {
+    const src = `(${OFFICIAL_SOURCE_LABEL}: ${o.source.title}، ${o.source.year})`;
+    // An image-only item: the learner reads the printed item and picks its letter (the key stays the form's own).
+    const letters = o.lang === 'ar' ? ['أ', 'ب', 'ج', 'د'] : ['A', 'B', 'C', 'D'];
+    const options = o.imageOnly ? letters : o.options;
+    const text = o.imageOnly ? `${o.lang === 'ar' ? 'اقرأ السؤال في الصورة، ثم اختر حرف الإجابة الصحيحة.' : 'Read the question in the picture, then choose the letter of the correct answer.'}\n\n${src}`
+      : `${o.passage?.text ? `${o.passage.text}\n\n` : ''}${o.stem}\n\n${src}`;
+    return { id: o.id, type: 'multiple-choice', text, options, correctAnswer: options[o.answerIndex!], explanation: '', points: 1, topic: [o.outcome, o.subBranchLabel ?? o.branchLabel].filter(Boolean).join(' '), objectiveIds: [], source: 'manual' as const,
+      ...(o.imageOnly ? { image: { url: o.image, alt: `السؤال ${o.n} كما طُبع في ${o.source.title} (${o.source.year})` } } : {}),
+      ...(o.imageOnly && o.passage ? { passageImage: { url: o.passage.image, alt: `النص المقروء كما طُبع في ${o.source.title}` } } : {}) };
+  });
   const questions = [...own, ...off].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const id = `${NAFS_TEST_PREFIX}${randomUUID().slice(0, 8)}`;
   const description = [items.length ? `${NAFS_DISCLAIMER} (أسئلة من إعداد المدرسة، اعتمدها المعلم).` : '', official.length ? `أسئلة منقولة من ${OFFICIAL_SOURCE_LABEL} كما نُشرت، اختارها المعلم.` : ''].filter(Boolean).join(' ');
   await Assessment.create({ id, title, subject: cur.courseName || cur.name, description, institutionId, curriculumId: cur.id, questions,
     lifecycle: 'draft', publishedVersion: 0, hasUnpublishedChanges: true, status: 'upcoming', assessmentKind: 'practice', language: 'ar', duration: Math.max(10, Math.round(questions.length * 1.8)), createdBy: actor.id, updatedBy: actor.id });
   return { assessmentId: id, title, questions: questions.length, official: official.length };
+}
+
+/** PR 14: a teacher's image for one of the school's items (png, jpg or webp, up to 2 MB), with alt text in فصحى. The item goes back to
+ *  draft: the teacher approves it again with its image. Kept in the database (sa_question_images) and served at an unguessable public
+ *  address, like the official-form crops (no new storage service). */
+export const QUESTION_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+export const questionImageUrl = (id: string) => `/api/sa-public/question-image/${id}`;
+
+/** The bytes of a question image, by its unguessable id (null when unknown). */
+export async function questionImage(id: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return null;
+  const img = await SaQuestionImage.findOne({ id }).select('mime data').lean();
+  if (!img) return null;
+  const d = img.data as unknown as Buffer | { buffer: Buffer };
+  return { mime: img.mime, body: Buffer.isBuffer(d) ? d : Buffer.from(d.buffer) };
+}
+export async function setItemImage(actor: Actor, institutionId: string, id: string, file: { originalname: string; mimetype: string; size: number; buffer: Buffer } | undefined, altRaw: unknown) {
+  if (!writer(actor)) throw new AppError('Forbidden', 403, 'FORBIDDEN');
+  const doc = await SaNafsItem.findOne({ institutionId, id: String(id).slice(0, 80) });
+  if (!doc) throw notFound();
+  const alt = cleanText(altRaw, 300);
+  if (!alt) throw bad('اكتب وصفاً نصياً للصورة (النص البديل) بالعربية');
+  if (!file) throw bad('اختر صورة');
+  if (file.size > QUESTION_IMAGE_MAX_BYTES) throw new AppError('حجم الصورة أكبر من 2 ميغابايت', 413, 'UPLOAD_SIZE_NOT_ALLOWED');
+  if (!/\.(png|jpe?g|webp)$/i.test(file.originalname)) throw new AppError('الصورة: PNG أو JPG أو WebP فقط', 415, 'UPLOAD_TYPE_NOT_ALLOWED');
+  let info: { safeFileName: string; contentType: string };
+  try { info = validateImageUpload(file); } catch { throw new AppError('الملف ليس صورة صالحة من النوع المذكور', 415, 'UPLOAD_TYPE_NOT_ALLOWED'); }
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(info.contentType)) throw new AppError('الصورة: PNG أو JPG أو WebP فقط', 415, 'UPLOAD_TYPE_NOT_ALLOWED');
+  const imageId = randomUUID();
+  await SaQuestionImage.create({ id: imageId, institutionId, mime: info.contentType, size: file.size, data: file.buffer, createdBy: actor.id });
+  doc.image = { url: questionImageUrl(imageId), alt, imageId };
+  doc.status = 'draft'; doc.approvedBy = undefined; doc.approvedAt = undefined;
+  await doc.save();
+  // The previous image stays: a test built earlier may still show it.
+  return view(doc.toObject() as ISaNafsItem);
+}
+
+export async function removeItemImage(actor: Actor, institutionId: string, id: string) {
+  if (!writer(actor)) throw new AppError('Forbidden', 403, 'FORBIDDEN');
+  const doc = await SaNafsItem.findOne({ institutionId, id: String(id).slice(0, 80) });
+  if (!doc) throw notFound();
+  doc.image = undefined; doc.status = 'draft'; doc.approvedBy = undefined; doc.approvedAt = undefined;
+  await doc.save();
+  return view(doc.toObject() as ISaNafsItem);
 }
 
 export const officialItems = (_actor: Actor, q: Record<string, unknown>) => listOfficial({ grade: [3, 6, 9].includes(Number(q.grade)) ? Number(q.grade) : undefined, subject: typeof q.subject === 'string' ? q.subject : undefined, lang: q.lang === 'en' ? 'en' : q.lang === 'all' ? undefined : 'ar' });

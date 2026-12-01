@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Response } from 'express';
+import multer from 'multer';
 import { authMiddleware, requireRole, type AuthRequest } from '../middleware/auth.middleware';
 import { AppError, asyncHandler } from '../middleware/errorHandler';
 import { getConfig } from '../config/env';
@@ -183,6 +184,11 @@ saRoutes.get('/nafs/items', requireSa('nafs'), h(async (req, res) => { res.json(
 saRoutes.post('/nafs/items/generate', requireSa('nafs'), writers, h(async (req, res) => { res.status(201).json(await (await nafs()).generateItems(actorOf(req), schoolOf(req), body(req))); }));
 saRoutes.post('/nafs/items', requireSa('nafs'), writers, h(async (req, res) => { res.status(201).json(await (await nafs()).saveItem(actorOf(req), schoolOf(req), body(req))); }));
 saRoutes.put('/nafs/items/:id', requireSa('nafs'), writers, h(async (req, res) => { res.json(await (await nafs()).saveItem(actorOf(req), schoolOf(req), body(req), String(req.params.id))); }));
+// PR 14: a teacher's image for an item (multipart "image" + "alt"; png/jpg/webp up to 2 MB).
+const itemImageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 3 } });
+saRoutes.post('/nafs/items/:id/image', requireSa('nafs'), writers, (req, res, next) => itemImageUpload.single('image')(req, res, (e: unknown) => next(e && (e as { code?: string }).code === 'LIMIT_FILE_SIZE' ? new AppError('حجم الصورة أكبر من 2 ميغابايت', 413, 'UPLOAD_SIZE_NOT_ALLOWED') : e)),
+  h(async (req, res) => { res.json(await (await nafs()).setItemImage(actorOf(req), schoolOf(req), String(req.params.id), (req as AuthRequest & { file?: Express.Multer.File }).file, (req.body as { alt?: unknown })?.alt)); }));
+saRoutes.delete('/nafs/items/:id/image', requireSa('nafs'), writers, h(async (req, res) => { res.json(await (await nafs()).removeItemImage(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.post('/nafs/items/:id/review', requireSa('nafs'), writers, h(async (req, res) => { res.json(await (await nafs()).reviewItem(actorOf(req), schoolOf(req), String(req.params.id), body(req).decision)); }));
 saRoutes.get('/nafs/official', requireSa('nafs'), h(async (req, res) => { res.json((await nafs()).officialItems(actorOf(req), req.query as Record<string, unknown>)); }));
 saRoutes.get('/nafs/balance', requireSa('nafs'), h(async (req, res) => { res.json(await (await nafs()).suggestBalance(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
@@ -203,6 +209,15 @@ saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {
 // PR 5: the parent's view of a shared report, by its signed, expiring link (no sign-in). 404 for anything not valid.
 export const saPublicRoutes = Router();
 saPublicRoutes.use((_req, _res, next) => next(saPackOnAnywhere() ? undefined : notFound()));
+// PR 14: a question image (unguessable id; public like the official-form crops, so <img> loads it in the player and the LMS iframe).
+saPublicRoutes.get('/question-image/:id', h(async (req, res) => {
+  const img = await (await nafs()).questionImage(String(req.params.id));
+  if (!img) throw notFound();
+  res.setHeader('Content-Type', img.mime);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.send(img.body);
+}));
 saPublicRoutes.get('/report/:token', h(async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Robots-Tag', 'noindex');

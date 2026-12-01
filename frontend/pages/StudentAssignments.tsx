@@ -16,6 +16,7 @@ import {
 import { toast } from '../services/toastService';
 import { SpeakingExam } from '../components/SpeakingExam';
 import { EngineQuestion, engineShowsStem, type UiLang } from '../components/EngineQuestion';
+import { QuestionImage } from '../components/QuestionImage';
 
 // Student assignments (Phase 3): work set by teachers with due dates. Enara
 // grades submissions and shows results as soon as they pass its checks;
@@ -373,6 +374,8 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
               <p className="font-semibold text-slate-900" dir="auto">{i + 1}. {q.type === 'engine' && !engineShowsStem(q) ? '' : q.text}</p>
               <span className="text-xs text-slate-500 shrink-0">{q.points} pt{q.points === 1 ? '' : 's'}</span>
             </div>
+            {q.passageImage?.url && <QuestionImage image={q.passageImage} testId={`q-passage-image-${i + 1}`} />}
+            {q.image?.url && <QuestionImage image={q.image} testId={`q-image-${i + 1}`} />}
             {q.type === 'engine' && q.engine ? (
               <EngineQuestion q={q} index={i} lang={uiLang} value={answers[q.id] ?? ''} onChange={(v) => { setAnswers({ ...answers, [q.id]: v }); dirty.current = true; }} />
             ) : q.type === 'multiple-choice' || q.type === 'true-false' ? (

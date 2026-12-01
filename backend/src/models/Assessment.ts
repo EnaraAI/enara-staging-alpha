@@ -57,7 +57,12 @@ export interface IQuestion {
   itemVersion?: number;
   // type 'engine' (assessment engine P1b): a closed item in the engine schema (src/assessment/questionBridge.ts). answer_key never reaches a learner.
   engine?: { type: string; options?: unknown; answer_key: unknown; flags?: Record<string, boolean>; language: string; error_codes?: string[] } | null;
+  // Saudi pack PR 14: an optional image of the question (shown above the options) and of its reading passage, each with alt text.
+  // url: an official-form crop (/nafs-forms/...) or a school upload (/uploads/..., signed per response like other uploads).
+  image?: IQuestionImage;
+  passageImage?: IQuestionImage;
 }
+export interface IQuestionImage { url: string; alt: string }
 
 export interface IAssessment extends Document {
   id: string;
@@ -138,6 +143,8 @@ const questionSchema = new Schema<IQuestion>(
     cognitiveLevel: { type: Number, min: 1, max: 6 },
     distractors: { type: [{ option: String, category: String, description: String, _id: false }], default: undefined },
     itemId: String,
+    image: { type: new Schema({ url: { type: String, required: true, maxlength: 400 }, alt: { type: String, required: true, maxlength: 300 } }, { _id: false }), default: undefined },
+    passageImage: { type: new Schema({ url: { type: String, required: true, maxlength: 400 }, alt: { type: String, required: true, maxlength: 300 } }, { _id: false }), default: undefined },
     itemVersion: Number,
     engine: { type: Schema.Types.Mixed, default: undefined },
   },

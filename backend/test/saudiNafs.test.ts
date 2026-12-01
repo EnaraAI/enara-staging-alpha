@@ -134,6 +134,7 @@ describe('items, approval, practice test and readiness (in-memory database)', ()
       JWT_ISSUER: 'enara-backend', JWT_AUDIENCE: 'enara-platform', INGEST_HMAC_SECRET: 'test-hmac-secret-32-characters-minimum',
       CORS_ALLOWED_ORIGINS: 'http://localhost:5173', ENARA_ORCHESTRATOR_URL: 'http://127.0.0.1:9999', ENARA_API_KEY: 'test-orchestrator-key',
       AI_ENGINE_URL: 'http://127.0.0.1:9998', AWS_S3_BUCKET: 'test-bucket', TRUST_PROXY: 'false', SERVE_LOCAL_UPLOADS: 'false',
+      UPLOAD_DIR: fs.mkdtempSync(path.join(require('os').tmpdir(), 'sa-nafs-')),
     });
     (await import('../src/config/env')).resetConfigForTests();
     await mongoose.connect(mongo.getUri());
@@ -200,17 +201,45 @@ describe('items, approval, practice test and readiness (in-memory database)', ()
     expect(N.balancedPick([{ id: 'a', branch: '1', outcome: 'x' }, { id: 'b', branch: '1', outcome: 'x' }, { id: 'c', branch: '1', outcome: 'y' }], 'math', 9, 10).ids.slice(0, 2).sort()).toEqual(['a', 'c']); // spread over outcomes
   });
 
-  it('a practice test may take official items the teacher picks (text with a key), labelled with their source; never figure items', async () => {
-    const usable = listOfficial({ grade: 9, subject: 'math', lang: 'ar' }).items.filter((i) => i.usable).slice(0, 2);
-    const fig = listOfficial({ grade: 9, subject: 'math', lang: 'ar' }).items.find((i) => !i.usable)!;
-    await expect(N.buildPractice(math, SAUDI_SCHOOL_ID, { itemIds: [fig.id], curriculumId: 'CUR-SA-MATH' })).rejects.toThrow(/صورة/);
-    const t = await N.buildPractice(math, SAUDI_SCHOOL_ID, { itemIds: usable.map((i) => i.id), curriculumId: 'CUR-SA-MATH' });
-    expect(t).toMatchObject({ questions: 2, official: 2 });
+  it('a practice test may take official items the teacher picks, labelled with their source; an image-only one goes in as its printed crop (PR 14)', async () => {
+    const all = listOfficial({ grade: 9, subject: 'math', lang: 'ar' }).items;
+    const text = all.filter((i) => i.usable && !i.imageOnly).slice(0, 2);
+    const fig = all.find((i) => i.imageOnly)!;
+    expect(all.every((i) => i.usable)).toBe(true); // every official item has a key
+    const t = await N.buildPractice(math, SAUDI_SCHOOL_ID, { itemIds: [...text.map((i) => i.id), fig.id], curriculumId: 'CUR-SA-MATH' });
+    expect(t).toMatchObject({ questions: 3, official: 3 });
     expect(t.title).toContain('نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب');
     expect(t.title).not.toContain('ليست أسئلة رسمية');
     const a = await mongoose.connection.collection('assessments').findOne({ id: t.assessmentId });
     expect(a!.questions[0].text).toContain('(نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب:');
+    const q = a!.questions.find((x: { id: string }) => x.id === fig.id);
+    expect(q).toMatchObject({ options: ['أ', 'ب', 'ج', 'د'], correctAnswer: ['أ', 'ب', 'ج', 'د'][fig.answerIndex!], image: { url: fig.image } });
+    expect(q.image.alt).toContain('كما طُبع');
+    const { gradeAnswers } = await import('../src/services/grading');
+    const g = gradeAnswers([q], { [fig.id]: q.correctAnswer }) as unknown as { isCorrect?: boolean; points?: number }[] | Record<string, unknown>;
+    expect(JSON.stringify(g)).toMatch(/"isCorrect":true/); // scoring unchanged: the letter is the key
     expect(await mongoose.connection.collection('sa_nafs_items').countDocuments({ id: /^etec-/ })).toBe(0); // never copied into the school bank
+  });
+
+  it('a teacher uploads an image for her item (png/jpg/webp, up to 2 MB, alt text); it is served as media and carried into the test (PR 14)', async () => {
+    const it = await N.saveItem(math, SAUDI_SCHOOL_ID, { outcome: '9-4-3-1-3', bloom: 3, stem: 'في المثلث القائم المرسوم، ما طول الوتر بالسنتيمتر؟', options: ['5', '7', '6', '4'], answerIndex: 0 });
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const file = (name: string, buf: Buffer, mimetype = 'image/png') => ({ originalname: name, mimetype, size: buf.length, buffer: buf });
+    await expect(N.setItemImage(math, SAUDI_SCHOOL_ID, it.id, file('a.png', png), '')).rejects.toThrow(/النص البديل/);
+    await expect(N.setItemImage(math, SAUDI_SCHOOL_ID, it.id, file('a.gif', png, 'image/gif'), 'مثلث')).rejects.toMatchObject({ statusCode: 415 });
+    await expect(N.setItemImage(math, SAUDI_SCHOOL_ID, it.id, file('a.png', Buffer.alloc(3 * 1024 * 1024)), 'مثلث')).rejects.toMatchObject({ statusCode: 413 });
+    await expect(N.setItemImage(math, SAUDI_SCHOOL_ID, it.id, file('a.png', Buffer.from('not a png at all')), 'مثلث')).rejects.toMatchObject({ statusCode: 415 });
+    const withImg = await N.setItemImage(math, SAUDI_SCHOOL_ID, it.id, file('triangle.png', png), 'مثلث قائم ضلعاه 3 سم و4 سم');
+    expect(withImg.image).toMatchObject({ alt: 'مثلث قائم ضلعاه 3 سم و4 سم', url: expect.stringMatching(/^\/api\/sa-public\/question-image\/[0-9a-f-]{36}$/) });
+    expect(withImg.status).toBe('draft');
+    const served = await N.questionImage(withImg.image!.url.split('/').pop()!);
+    expect(served).toMatchObject({ mime: 'image/png' });
+    expect(served!.body.equals(png)).toBe(true);
+    expect(await N.questionImage('not-an-id')).toBeNull();
+    await N.reviewItem(math, SAUDI_SCHOOL_ID, it.id, 'approve');
+    const t = await N.buildPractice(math, SAUDI_SCHOOL_ID, { itemIds: [it.id], curriculumId: 'CUR-SA-MATH' });
+    const a = await mongoose.connection.collection('assessments').findOne({ id: t.assessmentId });
+    expect(a!.questions[0].image).toEqual({ url: withImg.image!.url, alt: 'مثلث قائم ضلعاه 3 سم و4 سم' });
   });
 
   it('readiness per class and per student by branch, sub-branch and outcome (seeded released practice test of 7A)', async () => {

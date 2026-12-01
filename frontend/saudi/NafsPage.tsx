@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { errorText, saNafsBalance, saNafsGenerate, saNafsItems, saNafsOfficial, saNafsOptions, saNafsPractice, saNafsReadiness, saNafsReview, saNafsSave, type NafsBalance, type NafsItem, type NafsOfficialItem, type NafsOptions, type NafsReadiness, type NafsSubjectDef } from './api';
+import { errorText, saNafsBalance, saNafsItemImage, saNafsItemImageRemove, saNafsGenerate, saNafsItems, saNafsOfficial, saNafsOptions, saNafsPractice, saNafsReadiness, saNafsReview, saNafsSave, type NafsBalance, type NafsItem, type NafsOfficialItem, type NafsOptions, type NafsReadiness, type NafsSubjectDef } from './api';
 
 // NAFS-style practice (Saudi pack PR 12; outcome level since PR 13): the official 2026 outcomes and indicators (ETEC), items that target one
 // outcome (drafted by AI as «مسودة للمعلم», or written by a teacher), free checks, teacher approval before any learner sees an item, practice
@@ -130,6 +130,7 @@ const Bank: React.FC<{ o: NafsOptions }> = ({ o }) => {
             </div>
             {it.passage && <p className="sa-nafs-passage">{it.passage}</p>}
             <p><strong>{it.stem}</strong></p>
+            {it.image && <img className="sa-nafs-img" src={it.image.url} alt={it.image.alt} loading="lazy" data-testid="sa-nafs-item-image" />}
             <ol className="sa-nafs-options">{it.options.map((x, i) => <li key={i} className={i === it.answerIndex ? 'sa-nafs-answer' : ''}>{LETTERS[i]}) {x}{i === it.answerIndex ? ' ✔' : ''}</li>)}</ol>
             {!!it.checks.problems.length && <ul className="sa-error" data-testid="sa-nafs-problems">{it.checks.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>}
             {!!it.checks.warnings.length && <ul className="sa-muted">{it.checks.warnings.map((p, i) => <li key={i}>تنبيه: {p}</li>)}</ul>}
@@ -137,7 +138,7 @@ const Bank: React.FC<{ o: NafsOptions }> = ({ o }) => {
               <div className="sa-row sa-no-print">
                 {it.status !== 'approved' && <button className="sa-btn" disabled={busy || !it.checks.ok} onClick={() => review(it.id, 'approve')} data-testid="sa-nafs-approve">اعتماد</button>}
                 {it.status !== 'rejected' && <button className="sa-btn sa-btn--ghost" disabled={busy} onClick={() => review(it.id, 'reject')}>رفض</button>}
-                <button className="sa-link" onClick={() => setEditing(it)}>تعديل</button>
+                <button className="sa-link" onClick={() => setEditing(it)} data-testid="sa-nafs-edit">تعديل</button>
               </div>
             )}
           </article>
@@ -184,6 +185,7 @@ const Editor: React.FC<{ item: NafsItem | null; outcome: string; subject: string
       {options.map((x, i) => (
         <label key={i} className="sa-row"><input type="radio" name="nafs-answer" checked={answerIndex === i} onChange={() => setAnswer(i)} aria-label={`الإجابة الصحيحة ${LETTERS[i]}`} /> {LETTERS[i]}) <input value={x} onChange={(e) => setOptions(options.map((y, k) => (k === i ? e.target.value : y)))} data-testid={`sa-nafs-option-${i}`} /></label>
       ))}
+      {item && <ItemImage item={item} onChanged={onDone} />}
       {error && <p className="sa-error">{error}</p>}
       <div className="sa-row"><button className="sa-btn" onClick={save} data-testid="sa-nafs-save">حفظ وفحص</button><button className="sa-btn sa-btn--ghost" onClick={onDone}>إلغاء</button></div>
     </section>
@@ -284,7 +286,7 @@ const OfficialBank: React.FC<{ o: NafsOptions; grade: number; subject: string; p
           <div className="sa-row sa-muted">
             <span>{it.branch ? `${it.branch}. ${it.branchLabel}` : 'المجال غير محدد'}{it.subBranchLabel ? ` ← ${it.subBranch} ${it.subBranchLabel}` : ''}{it.outcome ? ` ← ${it.outcome}` : ''}</span>
             <span className={`sa-badge ${it.mapping === 'واضح' ? 'sa-badge--ok' : 'sa-badge--warn'}`} title={it.mappingNote}>الربط: {it.mapping}</span>
-            {!it.usable && <span className="sa-badge sa-badge--warn">يُعرض صورةً (شكل أو جدول أو رموز)</span>}
+            {it.imageOnly && <span className="sa-badge sa-badge--warn" data-testid="sa-nafs-official-image-only">يُعرض للطالب صورةً كما طُبع</span>}
           </div>
           {it.passage && <details><summary>النص المقروء</summary><img className="sa-nafs-img" src={it.passage.image} alt="النص المقروء كما طُبع في النموذج" loading="lazy" /></details>}
           <img className="sa-nafs-img" src={it.image} alt={`السؤال ${it.n} كما طُبع في النموذج`} loading="lazy" />
@@ -292,5 +294,36 @@ const OfficialBank: React.FC<{ o: NafsOptions; grade: number; subject: string; p
         </article>
       ))}
     </section>
+  );
+};
+
+// PR 14: a teacher's image for one of the school's items (png, jpg or webp, up to 2 MB) with its alt text. The item goes back to draft.
+const ItemImage: React.FC<{ item: NafsItem; onChanged: () => void }> = ({ item, onChanged }) => {
+  const [file, setFile] = useState<File | null>(null);
+  const [alt, setAlt] = useState(item.image?.alt ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const upload = async () => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { setError('حجم الصورة أكبر من 2 ميغابايت'); return; }
+    setBusy(true); setError(null);
+    try { await saNafsItemImage(item.id, file, alt); onChanged(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+  const remove = async () => { setBusy(true); try { await saNafsItemImageRemove(item.id); onChanged(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
+  return (
+    <div className="sa-card" data-testid="sa-nafs-image-box">
+      <strong>صورة السؤال</strong>
+      {item.image && <img className="sa-nafs-img" src={item.image.url} alt={item.image.alt} />}
+      <div className="sa-grid">
+        <label className="sa-field">الصورة (PNG أو JPG أو WebP، حتى 2 ميغابايت)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} data-testid="sa-nafs-image-file" /></label>
+        <label className="sa-field">وصف الصورة (النص البديل)<input value={alt} onChange={(e) => setAlt(e.target.value)} placeholder="مثل: مستطيل طوله 6 سم وعرضه 4 سم" data-testid="sa-nafs-image-alt" /></label>
+      </div>
+      <p className="sa-muted">بعد رفع الصورة يعود السؤال مسودةً ليعتمده المعلم من جديد.</p>
+      <div className="sa-row">
+        <button className="sa-btn" disabled={busy || !file || !alt.trim()} onClick={upload} data-testid="sa-nafs-image-upload">رفع الصورة</button>
+        {item.image && <button className="sa-btn sa-btn--ghost" disabled={busy} onClick={remove}>إزالة الصورة</button>}
+      </div>
+      {error && <p className="sa-error">{error}</p>}
+    </div>
   );
 };
