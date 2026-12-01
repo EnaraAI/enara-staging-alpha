@@ -265,6 +265,10 @@ ENARA supports the teacher; it never replaces the teacher. No item reaches a lea
   - turns the school's AI grading on, and puts it back at the end;
   - uses held, closed assignments, labelled as a check;
   - uses demo 7B accounts with no parent linked.
+- **Safety guard (1 Dec 2026, until Mishkat is retrained):** the first check showed Mishkat raising weak answers. So now:
+  - Mishkat never raises a criterion above v3b's score. When it is higher, v3b's score stays and the reason is `mishkat_higher_kept_v3b`.
+  - It may still lower a score, or confirm it.
+  - Any disagreement of 1 level or more flags `graders_disagree`, and the answer goes to the teacher.
 - **Output:** per answer, each criterion's score and who scored it (code, v3b or Mishkat), v3b's points where Mishkat replaced them, the flags, the engine id and Mishkat's time; and the v3b ledger rows and their cost. Mishkat itself is not on the ledger.
 
 ## Privacy

@@ -54,7 +54,7 @@ async function main() {
   console.log('\nSummary');
   for (const lang of ['ar', 'en']) {
     for (const x of (results.reports[lang]?.answers ?? []) as Json[]) {
-      const crit = (x.criteria ?? []).map((c: Json) => `${c.code} ${c.points}/${c.max} ${c.scoredBy}${c.modelPoints !== undefined ? ` (v3b ${c.modelPoints})` : ''}${c.reason === 'mishkat_boundary' ? ' [boundary]' : ''}`).join('; ');
+      const crit = (x.criteria ?? []).map((c: Json) => `${c.code} ${c.points}/${c.max} ${c.scoredBy}${c.modelPoints !== undefined ? ` (v3b ${c.modelPoints})` : ''}${c.reason === 'mishkat_boundary' ? ' [boundary]' : c.reason === 'mishkat_higher_kept_v3b' ? ' [Mishkat higher, v3b kept]' : ''}`).join('; ');
       console.log(`${x.key} | ${x.type} | ${x.quality} | ${x.points}/${x.maxPoints} | ${crit} | flags ${(x.flagReasons ?? []).join(',') || '-'} | engine ${x.engine ?? '-'} | mishkat ${x.mishkat?.status ?? '-'}${x.mishkat?.reason ? `/${x.mishkat.reason}` : ''} ${x.mishkat?.ms ?? '-'} ms | ${x.gradingStatus}`);
     }
     const r = results.reports[lang];
