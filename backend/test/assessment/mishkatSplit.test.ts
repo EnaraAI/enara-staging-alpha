@@ -222,18 +222,25 @@ describe('in the engine (gradeOpenAnswer)', () => {
     expect(g.points).toBe(2 + 2 + 2 + 1 + 1);
     expect(g.feedback).toBe('Good. Add one linking word.');
     expect(g.engine).toBe('en-1+v3b');
+    expect(g.mishkat).toEqual({ status: 'used', ms: expect.any(Number), version: 'en-1' });
   });
   it('switch on but Mishkat down or not configured: today\'s v3b result', async () => {
     process.env.ENARA_ENGINE_V2 = 'assessGrading';
     replies = [reply(), reply()];
     const off = await grade();
     process.env.ENARA_ENGINE_V2 = 'assessGrading,mishkatSplit';
+    expect(off.mishkat).toBeUndefined();
     fetchMock.mockRejectedValue(new Error('down'));
     replies = [reply(), reply()];
-    expect(JSON.stringify(await grade())).toBe(JSON.stringify(off));
+    // The grade itself is exactly v3b's; only the ops diagnostics (status, reason, time of the Mishkat call) are added.
+    const { mishkat: down, ...downGrade } = await grade();
+    expect(JSON.stringify(downGrade)).toBe(JSON.stringify(off));
+    expect(down).toEqual({ status: 'unavailable', reason: 'network_error', ms: expect.any(Number) });
     delete process.env.MISHKAT_TOKEN;
     replies = [reply(), reply()];
-    expect(JSON.stringify(await grade())).toBe(JSON.stringify(off));
+    const { mishkat: unset, ...unsetGrade } = await grade();
+    expect(JSON.stringify(unsetGrade)).toBe(JSON.stringify(off));
+    expect(unset).toEqual({ status: 'unavailable', reason: 'not_configured', ms: expect.any(Number) });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it('switch on: spoken answers never call Mishkat', async () => {

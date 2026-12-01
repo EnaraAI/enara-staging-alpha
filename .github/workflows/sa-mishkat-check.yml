@@ -1,0 +1,39 @@
+# Saudi pack PR 16 (docs/saudi/SAUDI_PACK.md): the one real Mishkat check on lms-test. 8 Arabic answers (فصحى) and 2 English ones go
+# through the real grading path (v3b and Mishkat in parallel, then the merge) in the demo school, with its own accounts; the school's
+# AI-grading switches are put back at the end. Maintenance route with the pipeline's token (never printed). Runs on a push to its own
+# branch only. lms-test.enara.app only; test.enara.app is frozen and never called.
+name: sa lms-test mishkat check
+on:
+  push:
+    branches: ['claude/lms-sa-16-mishkat-check']
+permissions:
+  contents: read
+concurrency:
+  group: sa-mishkat-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Real answers through v3b and Mishkat, and their cost
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          SA_OUT: ${{ github.workspace }}/sa-mishkat-check
+        run: npx tsx src/scripts/saMishkatCheck.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa-mishkat-check-${{ github.run_id }}
+          path: ${{ github.workspace }}/sa-mishkat-check
+          retention-days: 30

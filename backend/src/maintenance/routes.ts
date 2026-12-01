@@ -510,6 +510,52 @@ router.post('/saudi-nafs-check', async (req, res, next) => {
       costUsd: { total: cost(), generate: cost('sa_nafs_items'), judge: cost('sa_nafs_judge'), perItem: items ? cost() / items : null } });
   } catch (e) { next(e); }
 });
+// Saudi pack PR 16: the one real Mishkat check (mishkatCheck.ts). Steps, one per request (the function's time limit):
+//   setup   {langs}               the school's AI grading on (previous values returned), the held check assessments and one attempt per answer;
+//   grade   {attemptId}           the real grading path (autoGrading.processAttempt) on one check attempt;
+//   report  {lang, run, since}    per answer: criteria, who scored them, flags, engine id, Mishkat's time; the ledger rows and cost;
+//   cleanup {previous}            the two switches back as they were.
+// Run only by .github/workflows/sa-mishkat-check.yml on a push to its own branch. Demo accounts only; no learner names in the output.
+router.post('/saudi-mishkat-check', async (req, res, next) => {
+  try {
+    const { SAUDI_SCHOOL_ID, SAUDI_EMAIL_DOMAIN } = await import('./fullSeed/saudiPlan');
+    const check = await import('./mishkatCheck');
+    const b = (req.body ?? {}) as { action?: unknown; langs?: unknown; lang?: unknown; attemptId?: unknown; run?: unknown; since?: unknown; previous?: unknown };
+    const lang = (v: unknown): v is 'ar' | 'en' => v === 'ar' || v === 'en';
+    if (b.action === 'setup') {
+      const teacher = await mongoose.connection.collection('users').findOne({ email: `sara.aldosari@${SAUDI_EMAIL_DOMAIN}` }, { projection: { _id: 1 } });
+      if (!teacher) { res.status(409).json({ error: 'the Saudi demo school is not seeded' }); return; }
+      const langs = Array.isArray(b.langs) ? b.langs.filter(lang) : [];
+      if (!langs.length) { res.status(400).json({ error: 'langs: ["ar"] and/or ["en"]' }); return; }
+      const out = await check.setupCheck(SAUDI_SCHOOL_ID, String(teacher._id), [...new Set(langs)]);
+      logger.info('maintenance_saudi_mishkat_setup', { attempts: 'attempts' in out ? out.attempts?.length : 0 });
+      res.status('error' in out ? 409 : 200).json(out);
+      return;
+    }
+    if (b.action === 'grade') {
+      const id = typeof b.attemptId === 'string' && /^ATT-MISHKAT-CHECK-\d{14}-(AR|EN)\d$/.test(b.attemptId) ? b.attemptId : null;
+      if (!id) { res.status(400).json({ error: 'attemptId: a check attempt id' }); return; }
+      const { processAttempt } = await import('../services/autoGrading');
+      const started = Date.now();
+      const outcome = await processAttempt(id);
+      res.json({ attemptId: id, outcome, ms: Date.now() - started });
+      return;
+    }
+    if (b.action === 'report') {
+      const since = typeof b.since === 'string' ? new Date(b.since) : null;
+      if (!lang(b.lang) || typeof b.run !== 'string' || !/^\d{14}$/.test(b.run) || !since || Number.isNaN(since.getTime())) { res.status(400).json({ error: 'lang, run and since are needed' }); return; }
+      res.json(await check.reportCheck(SAUDI_SCHOOL_ID, b.lang, b.run, since));
+      return;
+    }
+    if (b.action === 'cleanup') {
+      const previous = b.previous && typeof b.previous === 'object' ? (b.previous as Record<string, unknown>) : null;
+      if (!previous) { res.status(400).json({ error: 'previous: the values setup returned' }); return; }
+      res.json(await check.cleanupCheck(SAUDI_SCHOOL_ID, previous));
+      return;
+    }
+    res.status(400).json({ error: 'action: setup, grade, report or cleanup' });
+  } catch (e) { next(e); }
+});
 // Knowledge tracing gate 2: the shape of real tutor sessions (read-only; medians and counts only).
 router.post('/kt-session-stats', async (req, res, next) => {
   try {
