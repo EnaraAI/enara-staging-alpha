@@ -11,11 +11,12 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 describe('the lesson template (school settings)', () => {
   it('the common fields by default; a config saved before PR 4 gets them; rename, add and hide are checked', () => {
-    expect(DEFAULT_LESSON_FIELDS.map((f) => f.label)).toEqual(['الأهداف السلوكية', 'التمهيد', 'مفردات الدرس', 'الاستراتيجيات (التعلّم النشط)', 'الوسائل والمصادر', 'مهارات التفكير', 'التقويم المرحلي', 'التقويم الختامي', 'غلق الدرس', 'الواجب', 'الربط بالواقع']);
+    expect(DEFAULT_LESSON_FIELDS.slice(0, 4).map((f) => f.key)).toEqual(['lessonPath', 'lessonType', 'learningMode', 'learningItem']); // Madrasati (official)
+    expect(DEFAULT_LESSON_FIELDS.slice(4).map((f) => f.label)).toEqual(['الأهداف السلوكية', 'التمهيد', 'مفردات الدرس', 'الاستراتيجيات (التعلّم النشط)', 'الوسائل والمصادر', 'مهارات التفكير', 'التقويم المرحلي', 'التقويم الختامي', 'غلق الدرس', 'الواجب', 'الربط بالواقع']);
     const old = clone(defaultSaConfig()) as any; delete old.lessonTemplate;
-    expect(validateSaConfig(old).lessonTemplate).toHaveLength(11);
+    expect(validateSaConfig(old).lessonTemplate).toHaveLength(15);
     const c = clone(defaultSaConfig()) as any;
-    c.lessonTemplate[1].label = 'التهيئة'; c.lessonTemplate[2].hidden = true; c.lessonTemplate.push({ key: 'custom_values', label: 'القيم المستفادة', hidden: false });
+    c.lessonTemplate[5].label = 'التهيئة'; c.lessonTemplate[6].hidden = true; c.lessonTemplate.push({ key: 'custom_values', label: 'القيم المستفادة', hidden: false });
     const v = validateSaConfig(c);
     expect(v.lessonTemplate.find((f) => f.key === 'warmup')!.label).toBe('التهيئة');
     expect(v.lessonTemplate.find((f) => f.key === 'custom_values')).toMatchObject({ custom: true });
@@ -62,8 +63,8 @@ describe('lesson plans (in-memory database)', () => {
     const p = await L.createLesson(math, SAUDI_SCHOOL_ID, { curriculumId: 'CUR-SA-MATH', title: 'جمع الأعداد الصحيحة', specId: spec.id, className: 'الأول المتوسط (أ)' });
     expect(p.objectiveIds).toEqual(['CUR-SA-MATH-O2', 'CUR-SA-MATH-O4']);
     expect(p.specId).toBe(spec.id);
-    expect(p.sections).toHaveLength(11);
-    expect(p.sections[0].content).toBe('أن يتمكّن الطالب من جمع الأعداد الصحيحة وطرحها\nأن يتمكّن الطالب من حل معادلات ذات خطوة واحدة');
+    expect(p.sections).toHaveLength(15);
+    expect(p.sections.find((x) => x.key === 'objectives')!.content).toBe('أن يتمكّن الطالب من جمع الأعداد الصحيحة وطرحها\nأن يتمكّن الطالب من حل معادلات ذات خطوة واحدة');
     await expect(L.createLesson(science, SAUDI_SCHOOL_ID, { curriculumId: 'CUR-SA-MATH', title: 'x' })).rejects.toThrow(/اختر مادة/);
   });
 

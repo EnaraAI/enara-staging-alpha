@@ -4,7 +4,7 @@ import { AppError, asyncHandler } from '../middleware/errorHandler';
 import { getConfig } from '../config/env';
 import { Institution } from '../models/Institution';
 import { ensurePlainObject, rejectMongoOperators } from '../utils/validation';
-import { defaultSaConfig, loadSaConfig, saveSaConfig, SA_SOURCES, PLAN_LABELS } from './config';
+import { defaultSaConfig, loadSaConfig, MADRASATI_LESSON_KEYS, saveSaConfig, SA_SOURCES, PLAN_LABELS } from './config';
 import { saFeatureOn, saFeatures, saPackOnAnywhere, type SaFeature } from './flags';
 import * as importer from './import/importer';
 
@@ -53,7 +53,7 @@ saRoutes.get('/status', requireSa('pack'), h(async (req, res) => {
 saRoutes.get('/config', requireSa('pack'), h(async (req, res) => {
   const { config, saved } = await loadSaConfig(schoolOf(req));
   const canEdit = req.user!.role === 'admin' || req.user!.role === 'enara-admin';
-  res.json({ config, saved, canEdit, defaults: defaultSaConfig(), sources: SA_SOURCES, planLabels: PLAN_LABELS });
+  res.json({ config, saved, canEdit, defaults: defaultSaConfig(), sources: SA_SOURCES, planLabels: PLAN_LABELS, madrasatiLessonKeys: MADRASATI_LESSON_KEYS });
 }));
 
 saRoutes.put('/config', requireSa('pack'), requireRole('admin', 'enara-admin'), h(async (req, res) => {

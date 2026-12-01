@@ -9,7 +9,7 @@ import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 import { lessonCode, SA_MOE_FRAMEWORK, subjectCode } from '../../saudi/curriculum/codes';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v6'; // v6: the textbook structure of grade 7, semester 1 (maths, science, لغتي الخالدة); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v8'; // v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';

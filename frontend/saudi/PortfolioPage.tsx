@@ -65,7 +65,8 @@ export const PortfolioPage: React.FC<{ school: { name: string; logoDataUrl: stri
         {school.logoDataUrl ? <img className="sa-logo sa-logo--big" src={school.logoDataUrl} alt="شعار المدرسة" /> : <span className="sa-logo sa-logo--mark sa-logo--big" aria-hidden="true">{school.name.trim()[0]}</span>}
         <div><div className="sa-school-name">{school.name}</div><h1 className="sa-h1">ملف الإنجاز: {p.teacher.name}</h1><div className="sa-muted">الفترة من {p.period.from} إلى {p.period.to} · {total} شاهداً</div></div>
       </header>
-      <p className="sa-source"><span className="sa-badge">قابلة للتعديل من المدرسة</span><span className="sa-badge sa-badge--warn">غير موثّق رسمياً</span>{p.note}</p>
+      <p className="sa-source"><span className="sa-badge">قابلة للتعديل من المدرسة</span><span className="sa-badge sa-badge--ok">مصدر رسمي: الدليل الإرشادي لإدارة الأداء الوظيفي، الإصدار الثاني 2026م</span>{p.note}</p>
+      <p className="sa-source sa-source--unverified"><span className="sa-badge sa-badge--warn">الشواهد: غير موثّقة رسمياً</span>{p.evidenceNote}</p>
       <section className="sa-card sa-no-print">
         <table className="sa-table"><thead><tr><th>#</th><th>العنصر</th><th>الوزن</th><th>الشواهد</th></tr></thead>
           <tbody>{p.elements.map((e) => <tr key={e.key}><td>{e.number}</td><td>{e.label}</td><td>{e.weight}</td><td data-testid={`sa-pf-count-${e.key}`}>{e.auto.length + e.items.length}</td></tr>)}</tbody></table>

@@ -24,19 +24,24 @@ On lms-test each is set to `SA-RIYADH-DEMO` only (`deploy/lms-test.flags.json`).
 
 Kept on the school (`Institution.saPack`), edited by the school admin; teachers and academic managers read them. `backend/src/saudi/config.ts`.
 
+PR 10 checked every default against the official documents (research of 1 Dec 2026). The settings page shows the source, the edition and the part beside each value. "غير موثّق رسمياً" appears only where the source is not official.
+
 | Setting | Default | Source |
 |---|---|---|
-| Semesters | 2 (from 1447 AH) | official (MOE news, 5 Aug 2025) |
-| Maths and science | performance tasks and participation 40, written assessments 20, end-of-term test 40 | unverified (secondary source) |
-| Arabic and languages | 40, oral and written assessments 20, 40 | unverified |
-| Formative subjects | 40 + 60 | unverified |
-| Pass mark | 50 | unverified |
-| Grades 1-2 | skills as متقن / غير متقن, no numbers | unverified |
-| Primary mastery | 100, 90 to <100, 80 to <90, <80 غير متقن | unverified (older executive rules) |
-| Classification | ممتاز ≥90, جيد جداً 80 to <90, جيد 65 to <80, مقبول 50 to <65, ضعيف <50 | no official thresholds: ENARA default |
-| Plans | ضعيف, مقبول → علاجية; جيد → تعزيزية; جيد جداً, ممتاز → إثرائية | ENARA default |
+| Semesters | 2 (from 1447 AH) | OFFICIAL: MOE news, 5 Aug 2025 |
+| Mark models | نموذج 2 maths/science: 40 + written 20 + final 40. نموذج 3 Arabic/English: 40 + oral and written 20 + final 40. نموذج 1 Islamic studies: 40 + 60. نموذج 4 social studies and critical thinking: 40 + written 60. نموذج 5 art, PE, life skills: 40 + 60. نموذج 6 digital skills: 40 + 60. نموذج 7 secondary sciences: 40 + 20 + 40. The 40 is «المهام الأدائية والمشاركة والتفاعل» | OFFICIAL: دليل توزيع درجات المواد الدراسية 2025م |
+| Pass rules | 50, plus the conditional 20% of the written final in subjects with a final | OFFICIAL: الإجراءات التنفيذية 2025م, 3-11 / 4-11 |
+| Grade bands, grades 3–9 | ممتاز (أ) 90, جيد جداً (ب) 80, جيد (ج) 70, مقبول (د) 50, راسب (ر) <50 | OFFICIAL: الإجراءات التنفيذية 2025م, 5-3 |
+| Grade bands, secondary | ten bands from ممتاز مرتفع (أ+) 95 to راسب (ر) <50 | OFFICIAL: same, 5-5 |
+| Plans per band | راسب, مقبول → علاجية; جيد → تعزيزية; جيد جداً, ممتاز → إثرائية | ENARA default (no official rule) |
+| Grades 1–2 | levels متفوق 95, متقدم 85, متمكن 75, غير مجتاز; Arabic and maths are marked out of 100 | OFFICIAL: الإجراءات التنفيذية 2025م, 2-2-1 and 2-3. The settings quote the contradiction with 2-2-12 |
+| Behaviour | 80 positive + 20 distinguished; deductions 1/2/3/10/15 by degree; attendance 100, 1 per unexcused day | OFFICIAL: الإجراءات 3-21 / 3-23, دليل التوزيع نماذج 10–11, قواعد السلوك والمواظبة (5th ed.). The settings quote the contradiction on secondary absence over 10%. ENARA's points per note are ENARA's |
+| Performance file | 11 elements and weights (10% each, 5% for تهيئة بيئة تعليمية and الإدارة الصفية); rating 1–5 | OFFICIAL: الدليل الإرشادي لإدارة الأداء الوظيفي, 2nd ed. 2026, p. 14 |
+| Evidence per element (شواهد) | what ENARA gathered, plus the teacher's own items | UNVERIFIED: the official guide has no list |
+| Lesson template | first four fields from Madrasati's «إعداد الدروس»: lesson path, lesson type, learning mode, required learning item | OFFICIAL: Madrasati teacher guide, 7 Jan 2026, p. 55. The other fields are common ones, not an official form |
+| Noor export columns | detected by synonyms (including the official 2025 component names); the teacher confirms | UNVERIFIED: no current official Noor guide; the 2012 guide is obsolete |
 
-The screen marks every default "قابلة للتعديل من المدرسة" and the unverified ones "غير موثّق رسمياً".
+The demo school's settings are rewritten by the seed (batch saudi-v7) so lms-test shows the official defaults.
 
 ## The Saudi school on lms-test
 
@@ -63,7 +68,7 @@ Fixtures (made up): `backend/test/fixtures/saudi` (`generate.ts` writes them).
 
 At `/sa/analysis` a teacher (the tests of the classes they teach) or the school admin opens a test with released results:
 
-- **Report:** learners, average, pass rate (the school's pass mark); mastery per objective (and how many learners reached the school's mastered level, 80 by default); missed skills (objectives below it); correct answers per Bloom level; the five classification levels with counts and percentages (marked editable and unverified). One class or all classes.
+- **Report:** learners, average, pass rate (the school's pass mark); mastery per objective (and how many learners reached the school's mastered level, 80 by default); missed skills (objectives below it); correct answers per Bloom level; the five grade bands with counts and percentages (official bands; the plan per band is ENARA's). One class or all classes.
 - **Plans:** one per group (ضعيف/مقبول → علاجية, جيد → تعزيزية, جيد جداً/ممتاز → إثرائية, as the school's levels say). "Draft" makes one model call through the AI gateway (`askForJson`, feature `sa_group_plan`: metered and tracked), in formal Arabic, with the subject, the group's levels and missed objectives, never a learner's name. With no model (paused, unconfigured, failed) the draft comes from a template. The teacher edits and approves; an approved plan is not changed.
 - **Tutor focus:** approving a remedial or reinforcement plan adds each learner's missed objectives to their "errors to work on" (`errorCode` `teacher_plan`, usable at once), the list the tutor works from (`workOn`).
 - **Print:** "طباعة / حفظ PDF" prints the report (A4, right to left) with the school's logo and name; the browser saves it as PDF. No server-side PDF library.
@@ -100,7 +105,7 @@ Switch `LMS_SA_PARENTS_SCHOOLS`. At `/sa/parents` a teacher (their classes) or t
 Switch `LMS_SA_BEHAVIOUR_SCHOOLS`. At `/sa/behaviour`:
 
 - **Notes:** a teacher notes a learner of their classes from a fixed list: positive (مشاركة، انضباط، تعاون، واجبات، مبادرة، احترام) or needs follow-up (ضعف المشاركة، عدم الانضباط، التأخر، ضعف التعاون، عدم إنجاز الواجبات، استخدام غير مناسب للأجهزة). An optional comment of at most 140 characters is refused when it mentions health, family or personal circumstances, a phone number, an email or a link. The author may delete a note within 24 hours; the principal at any time.
-- **Mark:** default إيجابي 80 + متميز 20 (secondary source, unverified; editable in the settings). The base starts at 80, and each follow-up note takes off 2. Each positive note adds 2 to the distinguished part, up to 20. ENARA chose this way of counting; the screen says so.
+- **Mark:** default إيجابي 80 + متميز 20 (official, 2025; editable in the settings). The base starts at 80, and each follow-up note takes off 2. Each positive note adds 2 to the distinguished part, up to 20. ENARA chose this way of counting; the screen says so.
 - **Periodic report:** academic (released results: count, average, the school's level) and behaviour, per learner and period, printable. It is for the principal (the school admin) and the student counsellors the admin names in the settings (الموجّه الطلابي). A teacher sees only the learners of their classes; others see nothing.
 - **Parent report (PR 5):** shows the period's behaviour (counts, mark, the most frequent positive notes) when the switch is on.
 - The Saudi school has a few notes per learner (seed v5). Notes are deleted with the learner.
@@ -109,7 +114,7 @@ Switch `LMS_SA_BEHAVIOUR_SCHOOLS`. At `/sa/behaviour`:
 
 Switch `LMS_SA_PORTFOLIO_SCHOOLS`. At `/sa/portfolio`, ملف الإنجاز organised by the school's elements.
 
-- **Elements and weights:** the 11 elements with their weights, from a secondary source, editable in the settings and labelled unverified. The weights must add up to 100.
+- **Elements and weights:** the 11 official elements with their weights (performance guide, 2nd ed. 2026), editable in the settings. The evidence per element stays labelled unverified. The weights must add up to 100.
 
   | # | Element | Weight |
   |---|---|---|

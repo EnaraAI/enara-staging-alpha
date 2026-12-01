@@ -7,10 +7,10 @@ import { SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
 
 // Saudi pack PR 7: the teacher performance file (ملف الإنجاز). No model is called (plans come from the template here).
 describe('the elements (school settings)', () => {
-  it('11 elements, weights adding up to 100 (secondary source; editable)', () => {
+  it('11 elements, weights adding up to 100 (official, 2nd ed. 2026; editable)', () => {
     expect(DEFAULT_PORTFOLIO).toHaveLength(11);
     expect(DEFAULT_PORTFOLIO.reduce((n, e) => n + e.weight, 0)).toBe(100);
-    expect(DEFAULT_PORTFOLIO.find((e) => e.key === 'e8')).toMatchObject({ label: 'تهيئة البيئة التعليمية', weight: 5 });
+    expect(DEFAULT_PORTFOLIO.find((e) => e.key === 'e8')).toMatchObject({ label: 'تهيئة بيئة تعليمية', weight: 5 });
     const c = JSON.parse(JSON.stringify(defaultSaConfig()));
     c.portfolioElements[0].weight = 15; c.portfolioElements[1].weight = 5;
     expect(validateSaConfig(c).portfolioElements[0].weight).toBe(15);

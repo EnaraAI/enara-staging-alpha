@@ -78,7 +78,7 @@ export async function portfolio(actor: Actor, institutionId: string, raw: { teac
   const auto = await gatherEvidence(institutionId, t.id, from);
   const items = await SaPortfolioItem.find({ institutionId, teacherId: t.id }).select('-file.data').sort({ date: -1 }).lean();
   return {
-    teacher: t, period: { from: day(from), to: day(new Date()) }, note: SA_SOURCES.portfolioElements.note, readOnly: t.id !== actor.id,
+    teacher: t, period: { from: day(from), to: day(new Date()) }, note: SA_SOURCES.portfolioElements.note, evidenceNote: SA_SOURCES.portfolioEvidence.note, readOnly: t.id !== actor.id,
     elements: config.portfolioElements.map((e, i) => ({
       key: e.key, number: i + 1, label: e.label, weight: e.weight, auto: auto[e.key] ?? [],
       items: items.filter((x) => x.element === e.key).map((x) => ({ id: x.id, title: x.title, note: x.note ?? '', date: x.date, file: x.file ? { name: x.file.name, mime: x.file.mime, size: x.file.size } : null })),

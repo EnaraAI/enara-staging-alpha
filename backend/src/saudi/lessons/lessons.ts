@@ -76,7 +76,7 @@ export async function createLesson(actor: Actor, institutionId: string, raw: Rec
   const { config } = await labelsOf(institutionId);
   const sections: ILessonPlanSection[] = config.lessonTemplate.filter((f) => !f.hidden).map((f) => ({
     id: `s${randomUUID().slice(0, 8)}`, kind: `sa:${f.key}`, title: f.label, origin: 'teacher',
-    content: f.key === 'objectives' ? objectives.map((o) => behavioural(o.title)).join('\n') : '',
+    content: f.key === 'objectives' ? objectives.map((o) => behavioural(o.title)).join('\n') : f.key === 'lessonPath' ? [cur.courseName || cur.name, cur.chapters?.find((c) => c.id === lessonId)?.title].filter(Boolean).join(' ← ') : '',
   }));
   const plan = await LessonPlan.create({
     id: `lp_${randomUUID().replace(/-/g, '')}`, institutionId, curriculumId: cur.id, lessonId, objectiveIds: objectives.map((o) => o.id), title, durationMinutes: minutes,
