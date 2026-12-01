@@ -1,0 +1,45 @@
+# Mishkat books (owner "start now", 1 Dec 2026): OCR the 18 Saudi MOE Arabic books (official MOE PDFs from mirror sites; page 1 is an
+# advert and is skipped). One job per book. The OCR text goes ONLY to private Actions artifacts (kept 7 days): never committed, never
+# published, never in the product. No secrets. No Modal.
+name: Mishkat books OCR
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/books/ocr_book.py', '.github/workflows/mishkat-books-ocr.yml']
+permissions:
+  contents: read
+jobs:
+  list:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    outputs:
+      books: ${{ steps.l.outputs.books }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: echo "books=$(awk '{print $1}' deploy/lms-test/mishkat/books/books.txt | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')" >> "$GITHUB_OUTPUT"
+  ocr:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        book: ${{ fromJson(needs.list.outputs.books) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get -qq update && sudo apt-get -qq install -y tesseract-ocr tesseract-ocr-ara >/dev/null && pip install -q pymupdf pillow
+      - name: Download (browser User-Agent; must start with %PDF)
+        run: |
+          U=$(awk -v b="${{ matrix.book }}" '$1==b{print $2}' deploy/lms-test/mishkat/books/books.txt)
+          curl -sSfL --retry 3 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' -o book.pdf "$U"
+          [ "$(head -c 4 book.pdf)" = "%PDF" ] || { echo "not a PDF"; exit 1; }
+      - name: OCR
+        run: python3 deploy/lms-test/mishkat/books/ocr_book.py book.pdf "${{ matrix.book }}" "ocr-${{ matrix.book }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocr-${{ matrix.book }}
+          path: ocr-${{ matrix.book }}.json
+          retention-days: 7
