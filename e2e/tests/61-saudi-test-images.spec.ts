@@ -34,9 +34,12 @@ test.describe.serial('61 · Saudi pack: images in tests', () => {
     await page.getByTestId('sa-nafs-write').click();
     await page.getByTestId('sa-nafs-stem').fill(stem);
     for (const [i, v] of ['20', '24', '12', '48'].entries()) await page.getByTestId(`sa-nafs-option-${i}`).fill(v);
+    // The key: 2 × (8 + 4) = 24, option ب (the editor starts on أ; the teacher sets the key herself).
+    await page.getByRole('radio', { name: 'الإجابة الصحيحة ب' }).check();
     await page.getByTestId('sa-nafs-save').click();
     const mine = page.getByTestId('sa-nafs-item').filter({ hasText: stem }).first();
     await expect(mine).toHaveAttribute('data-status', 'draft', { timeout: 30_000 });
+    await expect(mine).toContainText('24 ✔'); // the key she set
     await mine.getByTestId('sa-nafs-edit').click();
     await page.getByTestId('sa-nafs-image-file').setInputFiles(FIXTURE);
     await page.getByTestId('sa-nafs-image-alt').fill('مستطيل طوله 8 سم وعرضه 4 سم');
