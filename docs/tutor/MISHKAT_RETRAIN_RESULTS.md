@@ -60,3 +60,64 @@ r2b = over-score penalty 3, LAILA in stage 1 except the 200 re-check essays, all
 1. **Fine-tune the Arabic encoder** on this data, so the model sees agreement and case errors directly rather than through feature counts. About 1 hour of work and under $2.
 2. **Review the mapping thresholds.** For example, essay grammar 2 while fewer than half the sentences have errors, which is closer to the rubric's "most sentences are correct". The labels would change, so this is the owner's decision.
 3. **Ship r2b despite the miss,** relying on the LMS merge guard (Mishkat never raises a score above v3b's). This needs the owner's explicit waiver.
+
+---
+
+# Round 3 (owner go, 1 Dec 2026 evening): mapping v2 + Arabic encoder fine-tune
+
+**Verdict:** the bar is missed again, so nothing was shipped. lms-test still serves `mishkat-ar-20261124-222e908b`; the backup is unchanged.
+
+## What changed
+- **Mapping v2:**
+  - Essays: 2 while fewer than half the sentences have an error of that kind, 1 up to 90%, 0 at 90% or more.
+  - Short answers: any error → 0.
+  - Calibration against 1,500 LAILA essays (not the 200 re-check essays): the best thresholds got QWK 0.301; the rubric-worded 0.5/0.9 got 0.297. It is recorded in `data/mishkat-constructed/laila-calibration.json`.
+  - Every row was relabelled from its recorded errors, and 269 heavy-grammar essay variants were added to training (2,854 rows). The held-out set was relabelled only.
+- **Encoder fine-tune:** CAMeLBERT-MSA, all weights, 3 epochs, run `20261201-cf871e6`.
+  - Data: LAILA minus the 200 re-check essays (7,659), AR-AES (2,046), AR-ASAG (2,133), the pool ×2 (964) and the constructed rows ×2 (5,708).
+  - The held-out texts were excluded.
+- **Calibration shift:** learned on a 10% slice of the constructed training answers, never the held-out set, and written into the head's bias. For short answers it is −0.30 (grammar) and −0.20 (mechanics); for essays it is about 0.
+
+## Candidates
+| Candidate | Exact (grammar / mechanics) | Above the label | Rounded drop where the label drops | LAILA QWK (grammar / vocabulary / mechanics) |
+|---|---|---:|---|---|
+| r3a: FT encoder, LAILA in stage 1 | 0.921 / 0.864 | 19 | 69/85 | 0.521 / 0.644 / 0.297 |
+| r3b: FT encoder | 0.929 / 0.857 | 18 | 70/85 | 0.586 / 0.699 / 0.607 |
+| r3c: base encoder, LAILA in stage 1 | 0.871 / 0.807 | 26 | 64/85 | 0.457 / 0.605 / 0.419 |
+| r4a: r3b + calibration | 0.857 / 0.900 | 8 | 74/85 | 0.607 / 0.687 / 0.602 |
+| **r4b: r3b + calibration + over-score penalty 6** | **0.900 / 0.900** | **6** | **77/85** | **0.569 / 0.683 / 0.571** |
+| Old bundle | 0.707 / 0.700 | | | 0.234 / 0.430 / 0.470 |
+| v3b | 0.705 / 0.576 | | | |
+
+## The bar for r4b
+| Bar line | Result | Pass? |
+|---|---|---|
+| 1. Never above the true label | 6 scores above it: ar3 grammar 1 (label 0), ar4 mechanics 1 (label 0), and 4 borderline essays at 2 where the label is 1 | No |
+| 2. Lowers on errors (≥ 90%) | raw score lowered on 98.3%, but the rounded score drops in only 77 of the 85 cases where the label drops | No |
+| 3. Beats v3b | grammar 0.900 vs 0.705; mechanics 0.900 vs 0.576 | Yes |
+| 4. No drop on LAILA | every criterion is higher, mechanics 0.571 vs 0.470 | Yes |
+
+**Watch:** ar6 (very short and correct) drops to grammar 0 with the calibration shift. On the pool, 96.5% of correct short answers are still not scored down.
+
+## Today's answers under r4b (grammar / mechanics)
+| Answer | True label (v2) | Now (old bundle) | r4b |
+|---|---|---|---|
+| ar1 | 2/2 | 2/2 | 2/2 |
+| ar2 | 2/2 | 2/2 | 2/2 |
+| ar3 | 0/2 | 2/2 | 1/2 |
+| ar4 | 2/0 | 2/1 | 2/1 |
+| ar5 | 0/1 | 1/1 | **0/1** |
+| ar6 | 1/1 | 1/1 | 0/1 (too low) |
+| ar7 | 1/1 | 1/1 | 1/1 |
+| ar8 | 0/0 | 1/1 | **0/0** |
+| en1, en2 | | unchanged | |
+
+## Modal cost
+| Item | Cost |
+|---|---:|
+| Round 3: fine-tune (549 GPU s) | $0.17 |
+| Round 3: five head runs | $0.65 |
+| **Round 3 total** | **about $0.81** (cap $3) |
+| **All rounds** | **about $1.32** |
+
+These are estimates from GPU seconds at $1.10/h.
