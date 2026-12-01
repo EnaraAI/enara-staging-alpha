@@ -2,7 +2,8 @@ import { normaliseArabic } from './normalize';
 import type { SaPackConfig } from '../config';
 
 // Header detection for Noor / Madrasati exports (Saudi pack PR 1). The exact column headers of these exports could NOT be verified
-// (research, 30 Nov 2026), so detection is by synonyms, the teacher confirms or changes every column on the mapping screen, and
+// (research, 30 Nov and 1 Dec 2026: no current official Noor guide; the only official one is from 2012, with an obsolete grade model),
+// so they stay UNVERIFIED. PR 10 adds the official 2025 component names (دليل توزيع درجات المواد 2025). Detection is by synonyms, the teacher confirms or changes every column on the mapping screen, and
 // the school's last mapping is offered again next time. Grade components come from the school's mark distribution.
 export type FieldKey = 'studentName' | 'schoolNumber' | 'nationalId' | 'grade' | 'section' | 'subject' | 'semester' | 'total' | 'absence' | `component:${string}`;
 export interface FieldDef { key: FieldKey; label: string; synonyms: string[]; numeric?: boolean; max?: number; transient?: boolean }
@@ -22,19 +23,31 @@ export const BASE_FIELDS: FieldDef[] = [
 
 // Extra Arabic names for the default mark-distribution components (by component key).
 const COMPONENT_SYNONYMS: Record<string, string[]> = {
-  performance: ['المهام الأدائية والمشاركة', 'المهام الأدائية', 'المشاركة', 'الأداء والمشاركة', 'المهام الادائية والمشاركة والتفاعل', 'المشاركة والتفاعل الصفي'],
+  performance: ['المهام الأدائية والمشاركة والتفاعل', 'المهام الأدائية والمشاركة', 'المهام الأدائية', 'المشاركة', 'الأداء والمشاركة', 'المشاركة والتفاعل', 'المشاركة والتفاعل الصفي'],
   written: ['تقويمات تحريرية', 'التقويمات التحريرية', 'الاختبارات التحريرية', 'الاختبار التحريري', 'التحريري', 'الاختبارات القصيرة'],
   oral_written: ['تقويمات شفهية وتحريرية', 'التقويمات الشفهية والتحريرية', 'الشفهي والتحريري', 'الشفهي', 'الاختبارات الشفهية والتحريرية'],
   final: ['اختبار نهاية الفترة', 'الاختبار النهائي', 'اختبار نهاية الفصل', 'نهاية الفترة', 'الاختبار النهائي للفترة', 'اختبار نهاية الفصل الدراسي'],
   assessments: ['التقويمات', 'التقويم', 'التقويمات المستمرة'],
+  // PR 10: the formative models of دليل توزيع درجات المواد 2025 (60 marks) and model 7 (secondary sciences).
+  oral_written_f: ['تقويمات شفهية وتحريرية', 'التقويمات الشفهية والتحريرية', 'الشفهي والتحريري'],
+  written_f: ['تقويمات تحريرية', 'التقويمات التحريرية', 'الاختبارات التحريرية'],
+  varied: ['تقويمات تحريرية وأدوات تقويم متنوعة', 'أدوات تقويم متنوعة', 'أدوات التقويم المتنوعة', 'أدوات تقييم متنوعة'],
+  practical: ['تقويمات تحريرية وتطبيقات عملية', 'التطبيقات العملية', 'تطبيقات عملية'],
+  written_practical: ['تقويمات تحريرية وتطبيقات عملية', 'التطبيقات العملية', 'تطبيقات عملية'],
 };
 
 /** Every field the mapping screen offers: the base fields plus one per mark-distribution component of the school. */
 export function fieldsFor(config: SaPackConfig): FieldDef[] {
   const comps = new Map<string, FieldDef>();
-  for (const d of config.markDistribution) for (const c of d.components) {
+  // One column per component name: models that share a name (e.g. «تقويمات تحريرية», 20 in model 2 and 60 in model 4) share a field
+  // with the larger maximum, so a header is never split between two fields.
+  const byLabel = new Map<string, string>();
+  for (const d of config.markDistribution) for (const c0 of d.components) {
+    const k = byLabel.get(normaliseArabic(c0.label)) ?? c0.key;
+    byLabel.set(normaliseArabic(c0.label), k);
+    const c = { ...c0, key: k };
     const prev = comps.get(c.key);
-    comps.set(c.key, { key: `component:${c.key}`, label: c.label, numeric: true, max: Math.max(prev?.max ?? 0, c.weight), synonyms: [...new Set([...(prev?.synonyms ?? []), c.label, ...(COMPONENT_SYNONYMS[c.key] ?? [])])] });
+    comps.set(c.key, { key: `component:${c.key}`, label: c.label, numeric: true, max: Math.max(prev?.max ?? 0, c.weight), synonyms: [...new Set([...(prev?.synonyms ?? []), c.label, ...(COMPONENT_SYNONYMS[c.key] ?? []), ...(COMPONENT_SYNONYMS[c0.key] ?? [])])] });
   }
   return [...BASE_FIELDS, ...comps.values()];
 }

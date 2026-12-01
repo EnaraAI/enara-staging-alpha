@@ -26,26 +26,31 @@ describe('switches (per school, off by default)', () => {
 
 describe('the editable defaults', () => {
   const d = defaultSaConfig();
-  it('two semesters, pass mark 50, every mark distribution adds up to 100', () => {
+  it('two semesters, pass mark 50 and the conditional 20%, the official mark models (2025) each adding up to 100', () => {
     expect(d.semesters).toHaveLength(2);
     expect(d.passMark).toBe(50);
+    expect(d.conditionalPercent).toBe(20);
     expect(d.markDistribution.map((x) => [x.category, x.components.map((c) => c.weight)])).toEqual([
-      ['math_science', [40, 20, 40]], ['arabic_languages', [40, 20, 40]], ['formative', [40, 60]],
+      ['math_science', [40, 20, 40]], ['arabic_languages', [40, 20, 40]], ['islamic', [40, 60]], ['social', [40, 60]], ['arts_life', [40, 60]], ['digital', [40, 60]], ['secondary_science', [40, 20, 40]],
     ]);
+    expect(d.markDistribution[0].components[0].label).toBe('المهام الأدائية والمشاركة والتفاعل');
     expect(d.markDistribution[1].components[1].label).toBe('تقويمات شفهية وتحريرية');
-    expect(d.earlyGrades).toMatchObject({ grades: [1, 2], masteredLabel: 'متقن', notMasteredLabel: 'غير متقن' });
+    expect(d.earlyGrades).toMatchObject({ grades: [1, 2], masteredLabel: 'مجتاز', notMasteredLabel: 'غير مجتاز' });
+    expect(d.secondaryBands.map((b) => `${b.symbol}${b.min}`)).toEqual(['أ+95', 'أ90', 'ب+85', 'ب80', 'ج+75', 'ج70', 'د+65', 'د60', 'ض50', 'ر0']);
     expect(validateSaConfig(clone(d))).toEqual(d); // the defaults pass the admin's own validation unchanged
   });
 
-  it('five classification levels at 90 / 80 / 65 / 50 / 0, mapped to the three plans', () => {
+  it('the official grade bands (grades 3-9) at 90 / 80 / 70 / 50 / 0, mapped to the three plans (ENARA); the early-grade levels', () => {
     const at = (p: number) => { const l = classify(p, d.classificationLevels); return `${l.label}:${l.plan}`; };
-    expect([100, 90, 89.9, 80, 79, 65, 64.9, 50, 49.9, 0].map(at)).toEqual([
-      'ممتاز:enrichment', 'ممتاز:enrichment', 'جيد جداً:enrichment', 'جيد جداً:enrichment', 'جيد:reinforcement', 'جيد:reinforcement', 'مقبول:remedial', 'مقبول:remedial', 'ضعيف:remedial', 'ضعيف:remedial',
+    expect([100, 90, 89.9, 80, 79, 70, 69.9, 50, 49.9, 0].map(at)).toEqual([
+      'ممتاز:enrichment', 'ممتاز:enrichment', 'جيد جداً:enrichment', 'جيد جداً:enrichment', 'جيد:reinforcement', 'جيد:reinforcement', 'مقبول:remedial', 'مقبول:remedial', 'راسب:remedial', 'راسب:remedial',
     ]);
-    expect([100, 95, 85, 79].map((p) => masteryLevel(p, d.primaryMasteryLevels).label)).toEqual(['متقن للمعيار', 'متقدم', 'متمكن', 'غير متقن']);
+    expect(d.classificationLevels.map((l) => l.symbol)).toEqual(['أ', 'ب', 'ج', 'د', 'ر']);
+    expect([100, 95, 94, 85, 75, 74.9].map((p) => masteryLevel(p, d.primaryMasteryLevels).label)).toEqual(['متفوق', 'متفوق', 'متقدم', 'متقدم', 'متمكن', 'غير مجتاز']);
     expect(distributionFor(d, 'العلوم').category).toBe('math_science');
     expect(distributionFor(d, 'لغتي').category).toBe('arabic_languages');
-    expect(distributionFor(d, 'مادة غير مدرجة').category).toBe('formative');
+    expect(distributionFor(d, 'التربية الفنية').category).toBe('arts_life');
+    expect(distributionFor(d, 'مادة غير مدرجة').category).toBe('social');
   });
 
   it('refuses a distribution that does not add up, levels without a floor, duplicates and a bad logo', () => {
