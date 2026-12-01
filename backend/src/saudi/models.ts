@@ -323,6 +323,8 @@ export interface ISaNafsItem extends Document {
   options: string[];
   answerIndex: number;
   explanation?: string;
+  /** PR 14: an image the teacher uploaded for the item (shown above the options), with alt text in فصحى. */
+  image?: { url: string; alt: string; imageId?: string };
   status: 'draft' | 'approved' | 'rejected';
   checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } };
   draftedBy: 'ai' | 'teacher' | 'seed';
@@ -346,6 +348,7 @@ const nafsSchema = new Schema<ISaNafsItem>({
   options: { type: [String], required: true },
   answerIndex: { type: Number, required: true, min: 0, max: 3 },
   explanation: { type: String, maxlength: 1000 },
+  image: { type: new Schema({ url: { type: String, required: true, maxlength: 400 }, alt: { type: String, required: true, maxlength: 300 }, imageId: { type: String, maxlength: 80 } }, { _id: false }), default: undefined },
   status: { type: String, enum: ['draft', 'approved', 'rejected'], default: 'draft' },
   checks: { type: new Schema({ ok: Boolean, problems: [String], warnings: [String], similarity: { official: Number, bank: Number } }, { _id: false }), required: true },
   draftedBy: { type: String, enum: ['ai', 'teacher', 'seed'], required: true },
@@ -357,3 +360,19 @@ const nafsSchema = new Schema<ISaNafsItem>({
 nafsSchema.index({ institutionId: 1, grade: 1, subject: 1, status: 1 });
 
 export const SaNafsItem = model<ISaNafsItem>('SaNafsItem', nafsSchema);
+
+// sa_question_images (PR 14): a teacher's image for a question (png, jpg or webp, up to 2 MB), kept in the database like the portfolio
+// files, and served like the official-form crops: a public, unguessable address (/api/sa-public/question-image/<id>), so that an
+// <img> in the test player (and inside the LMS iframe) loads it without a sign-in header. Question illustrations only, no personal data.
+export interface ISaQuestionImage extends Document { id: string; institutionId: string; mime: string; size: number; data: Buffer; createdBy: string; createdAt?: Date }
+const questionImageSchema = new Schema<ISaQuestionImage>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  mime: { type: String, required: true, enum: ['image/png', 'image/jpeg', 'image/webp'] },
+  size: { type: Number, required: true, max: 2 * 1024 * 1024 },
+  data: { type: Buffer, required: true },
+  createdBy: { type: String, required: true },
+}, { collection: 'sa_question_images', timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
+questionImageSchema.index({ institutionId: 1 });
+
+export const SaQuestionImage = model<ISaQuestionImage>('SaQuestionImage', questionImageSchema);

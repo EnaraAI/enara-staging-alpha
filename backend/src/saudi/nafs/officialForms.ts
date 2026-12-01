@@ -5,7 +5,7 @@ import { OFFICIAL_FORMS, OFFICIAL_FORMS_SOURCE, type OfficialForm, type Official
 // The 12 official practice forms (نماذج تهيئة 2026, ETEC), copied on the owner's instruction as a separate, READ-ONLY source
 // («نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب»). They are never mixed with the school's bank or with AI drafts: an official item
 // keeps its form's title, year and URL, and its printed crop. The teacher decides which ones go into a practice test (text items with a
-// key only; items that need their figure stay in the bank as images). Their mapping to the catalogue is «واضح» (vocabulary: the
+// key; since PR 14 an item that needs its figure goes in as its printed image). Their mapping to the catalogue is «واضح» (vocabulary: the
 // sub-branch has one outcome) or «تقديري» (keywords; the teacher checks).
 export const OFFICIAL_SOURCE_LABEL = OFFICIAL_FORMS_SOURCE;
 export const FORM_DIST_LABEL = 'توزيع مستنتج من نماذج التهيئة الرسمية — ليس وزناً رسمياً';
@@ -30,7 +30,9 @@ export function officialView(form: OfficialForm, it: OfficialFormItem) {
     passage: passage ? { text: passage.text, image: passage.image } : null,
     branch: it.branch, branchLabel: branch?.name ?? null, subBranch: it.subBranch, subBranchLabel: sb ? subBranchName(sb) : null,
     outcome: it.outcome, outcomeText: it.outcome ? findOutcome(it.outcome)?.outcome.text ?? null : null, mapping: it.branch ? it.mapping : 'تقديري', mappingNote: it.branch ? it.mappingNote : 'لم يُحدَّد المجال؛ يحدده المعلم',
-    usable: it.textStatus === 'clean' && it.key !== null && (it.subject !== 'reading' || !it.passage || !!passage?.text),
+    // PR 14: every item with a key can go into a practice test; an image-only one is shown to the learner as its printed crop.
+    imageOnly: it.textStatus !== 'clean' || (it.subject === 'reading' && !!it.passage && !passage?.text),
+    usable: it.key !== null,
   };
 }
 

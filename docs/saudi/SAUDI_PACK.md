@@ -228,6 +228,17 @@ ENARA supports the teacher; it never replaces the teacher. No item reaches a lea
   - Three reading and three science items (grade-9 level).
   - A released practice test for 7A (seed saudi-v10).
 
+## Images in tests (PR 14)
+
+- **Question images:** a test question may carry an optional image of the question and an optional image of its passage, each with alt text in فصحى (`image`, `passageImage` on the question). The player shows them above the options at card width (phone width included). Tapping one opens a larger view, which closes with Escape, the × button or a tap outside. It works in RTL and inside the LMS (Moodle) iframe. Scoring does not change.
+- **Official items:** every item has its form's answer key, so every official item can go into a practice test.
+  - An image-only item (figure, table or formula) goes in as its printed crop, served from `/nafs-forms/...` like the bank, with the passage crop when it has one. The learner picks the letter (أ–د or A–D), and the form's key is that letter.
+  - The teacher picks the items. Official items stay read-only and apart from the school bank.
+- **Teacher images:** a teacher can add an image to one of the school's items: PNG, JPG or WebP, up to 2 MB, with alt text required.
+  - **Why 2 MB:** the existing photo upload allows 50 MB, which is above the 4.5 MB request limit of the hosting.
+  - **What happens:** the item goes back to draft, and the teacher approves it again.
+  - **Storage:** the image is kept in the database (`sa_question_images`), like the portfolio files. It is served like the official crops: a public, unguessable address, `/api/sa-public/question-image/<id>`. This lets the `<img>` load in the player and the LMS iframe without a sign-in header. These are question illustrations, not personal data.
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.

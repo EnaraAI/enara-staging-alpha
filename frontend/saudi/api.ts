@@ -155,7 +155,7 @@ export const saDraftToc = (text: string, useAi: boolean) => apiRequest<{ units: 
 
 // PR 12 / PR 13: NAFS-style practice («تدريب على نمط نافس — ليست أسئلة رسمية»), on the official 2026 outcomes.
 export type NafsItem = { id: string; grade: number; subject: string; subjectLabel: string; branch: string; branchLabel: string; subBranch: string; subBranchLabel: string; outcome: string | null; outcomeText: string | null;
-  bloom: number; bloomLabel: string; nafsLevel: string; stem: string; passage: string; options: string[]; answerIndex: number; explanation: string; status: 'draft' | 'approved' | 'rejected';
+  bloom: number; bloomLabel: string; nafsLevel: string; stem: string; passage: string; image: { url: string; alt: string } | null; options: string[]; answerIndex: number; explanation: string; status: 'draft' | 'approved' | 'rejected';
   checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } }; draftedBy: string; label: string | null };
 export type NafsOutcomeDef = { code: string; text: string; indicators: string[] };
 export type NafsFormDist = { items: number; officialQuestions: number; fullLength: boolean; label: string; note: string | null; mapping: string; forms: { id: string; title: string; items: number }[]; branches: { code: string; n: number; share: number }[]; subBranches: { code: string; n: number; share: number }[]; outcomes: { code: string; n: number; share: number }[]; cognitiveLevels: string };
@@ -173,12 +173,14 @@ export type NafsReadiness = { disclaimer: string; note: string; classId: string;
 export type NafsBalance = { n: number; officialQuestions: number; ids: string[]; plan: { branch: string; name: string; share: number; want: number; got: number }[]; label: string; basis: 'forms' | 'outcomes' };
 export type NafsOfficialItem = { id: string; n: number; grade: number; subject: string; subjectLabel: string; lang: 'ar' | 'en'; source: { label: string; title: string; year: number; url: string; page: number };
   stem: string; options: string[]; answerIndex: number | null; image: string; figure: boolean; textStatus: 'clean' | 'image'; passage: { text: string; image: string } | null;
-  branch: string | null; branchLabel: string | null; subBranch: string | null; subBranchLabel: string | null; outcome: string | null; outcomeText: string | null; mapping: string; mappingNote: string; usable: boolean };
+  branch: string | null; branchLabel: string | null; subBranch: string | null; subBranchLabel: string | null; outcome: string | null; outcomeText: string | null; mapping: string; mappingNote: string; usable: boolean; imageOnly: boolean };
 export const saNafsOfficial = (grade: number, subject: string, lang: string) => apiRequest<{ label: string; forms: { id: string; title: string; year: number; url: string; grade: number; form: string; lang: string; items: number }[]; items: NafsOfficialItem[] }>('GET', `/api/sa/nafs/official?grade=${grade}&subject=${encodeURIComponent(subject)}&lang=${lang}`);
 export const saNafsOptions = () => apiRequest<NafsOptions>('GET', '/api/sa/nafs/options');
 export const saNafsItems = (q: { grade?: number; subject?: string; status?: string; outcome?: string }) => apiRequest<{ items: NafsItem[]; disclaimer: string }>('GET', `/api/sa/nafs/items?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`);
 export const saNafsGenerate = (b: { outcome: string; bloom: number; count: number }) => apiRequest<{ items: NafsItem[]; notice: string | null }>('POST', '/api/sa/nafs/items/generate', b);
 export const saNafsSave = (b: Record<string, unknown>, id?: string) => apiRequest<NafsItem>(id ? 'PUT' : 'POST', id ? `/api/sa/nafs/items/${encodeURIComponent(id)}` : '/api/sa/nafs/items', b);
+export const saNafsItemImage = (id: string, file: File, alt: string) => { const f = new FormData(); f.append('alt', alt); f.append('image', file); return apiRequest<NafsItem>('POST', `/api/sa/nafs/items/${encodeURIComponent(id)}/image`, f); };
+export const saNafsItemImageRemove = (id: string) => apiRequest<NafsItem>('DELETE', `/api/sa/nafs/items/${encodeURIComponent(id)}/image`);
 export const saNafsReview = (id: string, decision: 'approve' | 'reject') => apiRequest<NafsItem>('POST', `/api/sa/nafs/items/${encodeURIComponent(id)}/review`, { decision });
 export const saNafsBalance = (grade: number, subject: string, n: number, official = false) => apiRequest<NafsBalance>('GET', `/api/sa/nafs/balance?grade=${grade}&subject=${encodeURIComponent(subject)}&n=${n}&official=${official}`);
 export const saNafsPractice = (b: { itemIds: string[]; curriculumId: string }) => apiRequest<{ assessmentId: string; title: string; questions: number; official: number }>('POST', '/api/sa/nafs/practice', b);
