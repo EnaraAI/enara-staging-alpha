@@ -121,3 +121,59 @@ r2b = over-score penalty 3, LAILA in stage 1 except the 200 re-check essays, all
 | **All rounds** | **about $1.32** |
 
 These are estimates from GPU seconds at $1.10/h.
+
+---
+
+# Round 4 (owner go, 1 Dec 2026 night; cap $1)
+
+**Verdict:** the bar is missed, so nothing was shipped. lms-test still serves `mishkat-ar-20261124-222e908b`; the backup is unchanged.
+
+## What changed
+- **More essay level 0 (training only):**
+  - mechanics 0: +265 essays;
+  - grammar 0: +36 essays, each repeated 3 times. The grammar injectors find too few places in most essays to reach 90% of sentences.
+- **Short-answer calibration shift:** capped so that no clean short answer drops below 0.5.
+- **Bar line 5:** every clean short answer in the held-out set keeps 1/1.
+
+## Candidates
+| Candidate | Exact (grammar / mechanics) | Above the label | Rounded drop where the label drops | LAILA QWK (grammar / vocabulary / mechanics) | Clean short answers keep 1/1 |
+|---|---|---:|---|---|---|
+| **r5a: shift capped by clean constructed answers (short answers −0.12 / −0.20)** | **0.950 / 0.850** | **8** | **79/85** | **0.578 / 0.701 / 0.520** | **17 of 17** |
+| r5b: shift also capped by the pool (short answers 0 / 0) | 0.936 / 0.807 | 17 | 70/85 | 0.578 / 0.701 / 0.520 | 17 of 17 |
+
+## The bar for r5a
+| Bar line | Result | Pass? |
+|---|---|---|
+| 1. Never above the true label | 8 scores above it: ar3 grammar 1 (label 0), ar4 mechanics 1 (label 0), ar8 grammar 1 (label 0), and 5 borderline essays at 2 where the label is 1 | No |
+| 2. Lowers on errors | raw score lowered on 95.9%, but the rounded score drops in only 79 of the 85 cases where the label drops | No |
+| 3. Beats v3b | grammar 0.950 vs 0.705; mechanics 0.850 vs 0.576 | Yes |
+| 4. No drop on LAILA | grammar 0.578, vocabulary 0.701, mechanics 0.520 (old: 0.234 / 0.430 / 0.470) | Yes |
+| 5. Clean short answers keep 1/1 | 17 of 17, ar6 included | Yes |
+
+## Today's answers under r5a (grammar / mechanics)
+| Answer | True label (v2) | Now (old bundle) | r5a |
+|---|---|---|---|
+| ar1 | 2/2 | 2/2 | 2/2 |
+| ar2 | 2/2 | 2/2 | 2/2 |
+| ar3 | 0/2 | 2/2 | 1/2 |
+| ar4 | 2/0 | 2/1 | 2/1 |
+| ar5 | 0/1 | 1/1 | **0/1** |
+| ar6 | 1/1 | 1/1 | 1/1 |
+| ar7 | 1/1 | 1/1 | 1/1 |
+| ar8 | 0/0 | 1/1 | 1/**0** |
+| en1, en2 | | unchanged | |
+
+## Modal cost
+| Item | Cost |
+|---|---:|
+| Round 4 | about $0.12 (cap $1) |
+| All rounds | about $1.44 |
+
+These are estimates from GPU seconds at $1.10/h.
+
+## Why it stops here
+The rest of line 1 comes from two places:
+- **Essay level 0** (ar3 grammar, ar4 mechanics): very few examples, because injection by code reaches 90% of sentences in only a few essays.
+- **A handful of essays on the 50% line.**
+
+More rounds of the same kind give diminishing returns. A real fix needs real learner essays marked at level 0, or a broader grammar injector.
