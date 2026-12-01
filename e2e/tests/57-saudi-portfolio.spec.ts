@@ -32,7 +32,8 @@ test.describe.serial('57 · Saudi pack: teacher performance file', () => {
     await expect(t.page.getByTestId('sa-pf-e6')).toContainText('تحضير درس: قسمة الأعداد الصحيحة');
     await expect(t.page.getByTestId('sa-pf-e4')).toContainText('التعلّم بالأقران');
     await expect(t.page.getByTestId('sa-pf-e9')).toContainText('ملاحظات سلوك مسجّلة'); // the school's behaviour notes (seed)
-    await expect(t.page.getByTestId('sa-portfolio')).toContainText('غير موثّق رسمياً');
+    await expect(t.page.getByTestId('sa-portfolio')).toContainText('الإصدار الثاني 2026م'); // elements official (PR 10)
+    await expect(t.page.getByTestId('sa-portfolio')).toContainText('الشواهد: غير موثّقة رسمياً');
 
     await t.page.getByTestId('sa-pf-add-e2').click();
     await t.page.getByTestId('sa-pf-title-e2').fill('مجتمع تعلّم مهني: التعلّم النشط في الرياضيات');

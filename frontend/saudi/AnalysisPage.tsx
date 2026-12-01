@@ -122,7 +122,7 @@ export const AnalysisReport: React.FC<{ id: string; onBack: () => void }> = ({ i
 
       <section className="sa-card" data-testid="sa-levels-table">
         <h2 className="sa-h2">تصنيف الطلاب حسب المستوى</h2>
-        <p className="sa-source"><span className="sa-badge">قابلة للتعديل من المدرسة</span><span className="sa-badge sa-badge--warn">غير موثّق رسمياً</span>{a.levelsNote}</p>
+        <p className="sa-source"><span className="sa-badge">قابلة للتعديل من المدرسة</span><span className="sa-badge sa-badge--warn">رسمي جزئياً</span>{a.levelsNote}</p>
         <table className="sa-table">
           <thead><tr><th>المستوى</th><th>الحد الأدنى</th><th>العدد</th><th>النسبة</th><th></th></tr></thead>
           <tbody>{a.levels.map((l) => <tr key={l.key} data-testid={`sa-level-row-${l.key}`}><td>{l.label}</td><td>{l.min}٪</td><td>{l.count}</td><td>{l.pct}٪</td><td><Bar value={l.pct} /></td></tr>)}</tbody>

@@ -117,6 +117,6 @@ export async function analyseTest(actor: Actor, institutionId: string, assessmen
     summary: { students: n, average: n ? Math.round((perStudent.reduce((s, x) => s + x.score, 0) / n) * 10) / 10 : null, passMark: config.passMark, passed: perStudent.filter((s) => s.score >= config.passMark).length, passPct: pct(perStudent.filter((s) => s.score >= config.passMark).length, n), masteredMin: minMastered },
     objectives: objectiveRows, missedSkills: missedOf(perStudent), questions: questionRows, bloom: bloomRows, levels, groups,
     students: perStudent.sort((a, b) => b.score - a.score),
-    levelsNote: 'حدود المستويات قابلة للتعديل من المدرسة، وهي قيم افتراضية غير موثّقة رسمياً.',
+    levelsNote: 'التقديرات وحدودها رسمية (الإجراءات التنفيذية للائحة تقويم الطالب 2025م، القاعدة الخامسة)، وربط كل تقدير بخطة قيمة افتراضية من إنارة. كلها قابلة للتعديل من المدرسة.',
   };
 }
