@@ -153,18 +153,33 @@ export const saSaveBook = (b: Record<string, unknown>) => apiRequest<Book>('POST
 export const saConfirmBook = (id: string) => apiRequest<Book & { objectivesTagged: number }>('POST', `/api/sa/curriculum/${encodeURIComponent(id)}/confirm`, {});
 export const saDraftToc = (text: string, useAi: boolean) => apiRequest<{ units: BookUnit[]; draftedBy: 'ai' | 'parser'; notice: string | null }>('POST', '/api/sa/curriculum/toc', { text, useAi });
 
-// PR 12: NAFS-style practice («تدريب على نمط نافس — ليست أسئلة رسمية»).
-export type NafsItem = { id: string; grade: number; subject: string; subjectLabel: string; domain: string; domainLabel: string; subdomain: string; subdomainLabel: string; code: string | null; bloom: number; bloomLabel: string; nafsLevel: string;
-  stem: string; passage: string; options: string[]; answerIndex: number; explanation: string; status: 'draft' | 'approved' | 'rejected'; checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } }; draftedBy: string };
-export type NafsOptions = { disclaimer: string; source: { title: string; edition: string; url: string }; formatNote: string; readinessNote: string; gradeNote: string;
-  grades: { grade: number; subjects: { key: string; label: string; domainCode: string | null; questions: number; domains: { key: string; label: string; code: string | null; subdomains: { key: string; label: string; code: string | null }[] }[] }[] }[];
-  blooms: { level: number; label: string; nafsLevel: string }[]; curricula: { id: string; name: string }[]; classes: { id: string; name: string }[]; canWrite: boolean };
-export type NafsReadinessCell = { domain: string; pct: number | null; answered: number; level: string | null; label: string };
-export type NafsReadiness = { disclaimer: string; note: string; classId: string; classes: { id: string; name: string }[]; domains: { key: string; subject: string; label: string }[]; classReadiness: NafsReadinessCell[]; students: { id: string; name: string; classId: string | null; domains: NafsReadinessCell[] }[] };
+// PR 12 / PR 13: NAFS-style practice («تدريب على نمط نافس — ليست أسئلة رسمية»), on the official 2026 outcomes.
+export type NafsItem = { id: string; grade: number; subject: string; subjectLabel: string; branch: string; branchLabel: string; subBranch: string; subBranchLabel: string; outcome: string | null; outcomeText: string | null;
+  bloom: number; bloomLabel: string; nafsLevel: string; stem: string; passage: string; options: string[]; answerIndex: number; explanation: string; status: 'draft' | 'approved' | 'rejected';
+  checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } }; draftedBy: string; label: string | null };
+export type NafsOutcomeDef = { code: string; text: string; indicators: string[] };
+export type NafsFormDist = { items: number; officialQuestions: number; fullLength: boolean; label: string; note: string | null; mapping: string; forms: { id: string; title: string; items: number }[]; branches: { code: string; n: number; share: number }[]; subBranches: { code: string; n: number; share: number }[]; outcomes: { code: string; n: number; share: number }[]; cognitiveLevels: string };
+export type NafsSubjectDef = { key: string; label: string; domainCode: number; questions: number; outcomeCount: number; indicatorCount: number; levels: string[]; formDistribution: NafsFormDist;
+  branches: { code: string; name: string; printedHeading: string | null; share: { outcomes: number; share: number; notionalItems: number }; subBranches: { code: string; name: string; named: boolean; printedHeading: string | null; note: string | null; outcomes: NafsOutcomeDef[] }[] }[] };
+export type NafsOptions = { disclaimer: string; aiDraftLabel: string; source: { title: string; issuer: string; edition: string; date: string; url: string }; counts: { outcomes: number; indicators: number };
+  countsSource: { title: string; edition: string; url: string }; formatNote: string; shareLabel: string; quirks: string[]; readinessNote: string; teacherNote: string; gradeNote: string;
+  officialForms: { title: string; note: string; page: string; forms: { grade: number; form: string; lang: string; url: string }[]; guide: { title: string; edition: string; url: string } };
+  officialSource: string; grades: { grade: number; subjects: NafsSubjectDef[] }[]; blooms: { level: number; label: string }[]; curricula: { id: string; name: string }[]; classes: { id: string; name: string }[]; canWrite: boolean };
+export type NafsReadinessCell = { pct: number | null; answered: number; level: string | null; label: string };
+export type NafsReadiness = { disclaimer: string; note: string; classId: string; classes: { id: string; name: string }[];
+  rows: (NafsReadinessCell & { key: string; kind: 'branch' | 'subBranch' | 'outcome'; subject: string; grade: number; code: string; name: string; parent: string | null })[];
+  domains: { key: string; subject: string; label: string; code: string }[];
+  students: { id: string; name: string; classId: string | null; domains: (NafsReadinessCell & { domain: string })[]; detail: (NafsReadinessCell & { key: string })[] }[] };
+export type NafsBalance = { n: number; officialQuestions: number; ids: string[]; plan: { branch: string; name: string; share: number; want: number; got: number }[]; label: string; basis: 'forms' | 'outcomes' };
+export type NafsOfficialItem = { id: string; n: number; grade: number; subject: string; subjectLabel: string; lang: 'ar' | 'en'; source: { label: string; title: string; year: number; url: string; page: number };
+  stem: string; options: string[]; answerIndex: number | null; image: string; figure: boolean; textStatus: 'clean' | 'image'; passage: { text: string; image: string } | null;
+  branch: string | null; branchLabel: string | null; subBranch: string | null; subBranchLabel: string | null; outcome: string | null; outcomeText: string | null; mapping: string; mappingNote: string; usable: boolean };
+export const saNafsOfficial = (grade: number, subject: string, lang: string) => apiRequest<{ label: string; forms: { id: string; title: string; year: number; url: string; grade: number; form: string; lang: string; items: number }[]; items: NafsOfficialItem[] }>('GET', `/api/sa/nafs/official?grade=${grade}&subject=${encodeURIComponent(subject)}&lang=${lang}`);
 export const saNafsOptions = () => apiRequest<NafsOptions>('GET', '/api/sa/nafs/options');
-export const saNafsItems = (q: { grade?: number; subject?: string; status?: string }) => apiRequest<{ items: NafsItem[]; disclaimer: string }>('GET', `/api/sa/nafs/items?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`);
-export const saNafsGenerate = (b: { grade: number; subject: string; subdomain: string; bloom: number; count: number }) => apiRequest<{ items: NafsItem[]; notice: string | null }>('POST', '/api/sa/nafs/items/generate', b);
+export const saNafsItems = (q: { grade?: number; subject?: string; status?: string; outcome?: string }) => apiRequest<{ items: NafsItem[]; disclaimer: string }>('GET', `/api/sa/nafs/items?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`);
+export const saNafsGenerate = (b: { outcome: string; bloom: number; count: number }) => apiRequest<{ items: NafsItem[]; notice: string | null }>('POST', '/api/sa/nafs/items/generate', b);
 export const saNafsSave = (b: Record<string, unknown>, id?: string) => apiRequest<NafsItem>(id ? 'PUT' : 'POST', id ? `/api/sa/nafs/items/${encodeURIComponent(id)}` : '/api/sa/nafs/items', b);
 export const saNafsReview = (id: string, decision: 'approve' | 'reject') => apiRequest<NafsItem>('POST', `/api/sa/nafs/items/${encodeURIComponent(id)}/review`, { decision });
-export const saNafsPractice = (b: { itemIds: string[]; curriculumId: string }) => apiRequest<{ assessmentId: string; title: string; questions: number }>('POST', '/api/sa/nafs/practice', b);
+export const saNafsBalance = (grade: number, subject: string, n: number, official = false) => apiRequest<NafsBalance>('GET', `/api/sa/nafs/balance?grade=${grade}&subject=${encodeURIComponent(subject)}&n=${n}&official=${official}`);
+export const saNafsPractice = (b: { itemIds: string[]; curriculumId: string }) => apiRequest<{ assessmentId: string; title: string; questions: number; official: number }>('POST', '/api/sa/nafs/practice', b);
 export const saNafsReadiness = (classId: string) => apiRequest<NafsReadiness>('GET', `/api/sa/nafs/readiness?classId=${encodeURIComponent(classId)}`);

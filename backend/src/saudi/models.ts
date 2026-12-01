@@ -315,6 +315,8 @@ export interface ISaNafsItem extends Document {
   subject: string;
   domain: string;
   subdomain: string;
+  /** PR 13: the official outcome code (G-D-B-S-n) the item targets. */
+  outcome?: string;
   bloom: number;
   stem: string;
   passage?: string;
@@ -337,6 +339,7 @@ const nafsSchema = new Schema<ISaNafsItem>({
   subject: { type: String, required: true, enum: ['reading', 'math', 'science'] },
   domain: { type: String, required: true, maxlength: 40 },
   subdomain: { type: String, required: true, maxlength: 40 },
+  outcome: { type: String, maxlength: 20, match: /^\d-\d-\d-\d-\d{1,2}$/ },
   bloom: { type: Number, required: true, min: 1, max: 6 },
   stem: { type: String, required: true, maxlength: 1000 },
   passage: { type: String, maxlength: 4000 },

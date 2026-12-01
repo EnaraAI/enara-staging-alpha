@@ -8,10 +8,10 @@ import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 import { lessonCode, SA_MOE_FRAMEWORK, subjectCode } from '../../saudi/curriculum/codes';
 import { checkItem } from '../../saudi/nafs/checks';
-import { NAFS_DISCLAIMER } from '../../saudi/nafs/framework';
+import { findOutcome, NAFS_DISCLAIMER } from '../../saudi/nafs/framework';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v9'; // v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v10'; // v10: NAFS items tagged to official outcomes, plus approved reading and science items (PR 13); v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -129,16 +129,28 @@ export const SA_BOOKS: Record<string, BookDef> = {
 
 // PR 12: NAFS-style practice items of the maths department (written by ENARA for the demo; not official items), on the grade-9
 // framework (the content of grades 7-9), approved by the maths teacher, and a released practice test for 7A built from them.
-export const SA_NAFS_ITEMS: { key: string; domain: string; subdomain: string; bloom: number; stem: string; options: string[]; answer: number }[] = [
-  { key: 'n1', domain: 'numbers', subdomain: 'operations', bloom: 3, stem: 'اشترى خالد ثلاثة دفاتر سعر الواحد 12 ريالاً، ودفع 50 ريالاً. كم ريالاً يتبقى له؟', options: ['14', '36', '24', '38'], answer: 0 },
-  { key: 'n2', domain: 'numbers', subdomain: 'numbers_sets', bloom: 2, stem: 'أي الأعداد الآتية عدد نسبي وليس عدداً صحيحاً؟', options: ['0.75', '-4', '9', '0'], answer: 0 },
-  { key: 'n3', domain: 'numbers', subdomain: 'operations', bloom: 4, stem: 'قارن بين ناتج (-3) × (-4) وناتج (-3) + (-4). أي العبارات الآتية صحيحة؟', options: ['الأول أكبر لأن ناتجه 12', 'الثاني أكبر لأن ناتجه 7', 'الناتجان متساويان', 'الأول أصغر لأن ناتجه -12'], answer: 0 },
-  { key: 'n4', domain: 'algebra', subdomain: 'expressions', bloom: 3, stem: 'إذا كانت س = 4، فما قيمة العبارة 3س − 5؟', options: ['7', '17', '2', '12'], answer: 0 },
-  { key: 'n5', domain: 'algebra', subdomain: 'patterns', bloom: 4, stem: 'تأمل النمط: 5، 9، 13، 17، ... ما الحد العاشر في هذا النمط؟', options: ['41', '45', '37', '49'], answer: 0 },
-  { key: 'n6', domain: 'data', subdomain: 'statistics', bloom: 3, stem: 'درجات خمسة طلاب في اختبار قصير: 6، 8، 7، 9، 10. ما المتوسط الحسابي لهذه الدرجات؟', options: ['8', '7', '9', '40'], answer: 0 },
-  { key: 'n7', domain: 'data', subdomain: 'analysis', bloom: 4, stem: 'مبيعات متجر في أربعة أيام: السبت 20، الأحد 35، الاثنين 10، الثلاثاء 30. في أي يومين كان مجموع المبيعات 50؟', options: ['السبت والثلاثاء', 'الأحد والاثنين', 'الأحد والثلاثاء', 'السبت والأحد'], answer: 0 },
-  { key: 'n8', domain: 'geometry', subdomain: 'shapes', bloom: 2, stem: 'مجموع قياسات الزوايا الداخلية لأي مثلث يساوي:', options: ['180 درجة', '360 درجة', '90 درجة', '270 درجة'], answer: 0 },
-  { key: 'n9', domain: 'data', subdomain: 'probability', bloom: 3, stem: 'في كيس ثلاث كرات حمراء وخمس كرات زرقاء، سُحبت كرة واحدة عشوائياً. ما احتمال أن تكون حمراء؟', options: ['3/8', '5/8', '3/5', '1/3'], answer: 0 },
+// PR 13: each item targets one official outcome (ETEC 2026); its branch and sub-branch come from the catalogue.
+export const SA_NAFS_ITEMS: { key: string; outcome: string; bloom: number; stem: string; options: string[]; answer: number }[] = [
+  { key: 'n1', outcome: '9-4-1-2-2', bloom: 3, stem: 'اشترى خالد ثلاثة دفاتر سعر الواحد 12 ريالاً، ودفع 50 ريالاً. كم ريالاً يتبقى له؟', options: ['14', '36', '24', '38'], answer: 0 },
+  { key: 'n2', outcome: '9-4-1-1-1', bloom: 2, stem: 'أي الأعداد الآتية عدد نسبي وليس عدداً صحيحاً؟', options: ['0.75', '-4', '9', '0'], answer: 0 },
+  { key: 'n3', outcome: '9-4-1-2-2', bloom: 4, stem: 'قارن بين ناتج (-3) × (-4) وناتج (-3) + (-4). أي العبارات الآتية صحيحة؟', options: ['الأول أكبر لأن ناتجه 12', 'الثاني أكبر لأن ناتجه 7', 'الناتجان متساويان', 'الأول أصغر لأن ناتجه -12'], answer: 0 },
+  { key: 'n4', outcome: '9-4-2-2-1', bloom: 3, stem: 'إذا كانت س = 4، فما قيمة العبارة 3س − 5؟', options: ['7', '17', '2', '12'], answer: 0 },
+  { key: 'n5', outcome: '9-4-2-1-1', bloom: 4, stem: 'تأمل النمط: 5، 9، 13، 17، ... ما الحد العاشر في هذا النمط؟', options: ['41', '45', '37', '49'], answer: 0 },
+  { key: 'n6', outcome: '9-4-4-2-1', bloom: 3, stem: 'درجات خمسة طلاب في اختبار قصير: 6، 8، 7، 9، 10. ما المتوسط الحسابي لهذه الدرجات؟', options: ['8', '7', '9', '40'], answer: 0 },
+  { key: 'n7', outcome: '9-4-4-1-1', bloom: 4, stem: 'مبيعات متجر في أربعة أيام: السبت 20، الأحد 35، الاثنين 10، الثلاثاء 30. في أي يومين كان مجموع المبيعات 50؟', options: ['السبت والثلاثاء', 'الأحد والاثنين', 'الأحد والثلاثاء', 'السبت والأحد'], answer: 0 },
+  { key: 'n8', outcome: '9-4-3-1-1', bloom: 2, stem: 'مجموع قياسات الزوايا الداخلية لأي مثلث يساوي:', options: ['180 درجة', '360 درجة', '90 درجة', '270 درجة'], answer: 0 },
+  { key: 'n9', outcome: '9-4-4-3-1', bloom: 3, stem: 'في كيس ثلاث كرات حمراء وخمس كرات زرقاء، سُحبت كرة واحدة عشوائياً. ما احتمال أن تكون حمراء؟', options: ['3/8', '5/8', '3/5', '1/3'], answer: 0 },
+];
+
+// PR 13: approved reading and science items (grade-9 framework; written by ENARA for the demo, not official items). Not in 7A's test.
+export const SA_NAFS_READING_PASSAGE = 'في صباح يوم مشمس، قررت مدرسة الحي إطلاق حملة لتشجير الساحة الخلفية. اجتمع الطلاب مع معلميهم، ووزعوا المهام بينهم: فريق يحفر، وفريق يجلب الشتلات، وفريق يسقيها. وبعد أسابيع قليلة، صارت الساحة الجرداء حديقة صغيرة يستظل بها الطلاب في الفسحة، وأدرك الجميع أن العمل المشترك يصنع ما يعجز عنه الفرد.';
+export const SA_NAFS_EXTRA: { key: string; subject: 'reading' | 'science'; outcome: string; bloom: number; stem: string; passage?: string; options: string[]; answer: number }[] = [
+  { key: 'r1', subject: 'reading', outcome: '9-2-1-1-1', bloom: 2, passage: SA_NAFS_READING_PASSAGE, stem: 'ما معنى كلمة (الجرداء) كما وردت في النص؟', options: ['الخالية من النبات', 'المزدحمة بالناس', 'الواسعة جداً', 'المرتفعة عن الأرض'], answer: 0 },
+  { key: 'r2', subject: 'reading', outcome: '9-2-1-1-2', bloom: 2, passage: SA_NAFS_READING_PASSAGE, stem: 'ما الفكرة الرئيسة للنص؟', options: ['قيمة العمل الجماعي', 'أهمية وقت الفسحة', 'طريقة سقي الشتلات', 'صعوبة حفر الأرض'], answer: 0 },
+  { key: 'r3', subject: 'reading', outcome: '9-2-1-1-3', bloom: 5, passage: SA_NAFS_READING_PASSAGE, stem: 'أي العبارات الآتية أدق في تقويم قرار توزيع المهام على فرق؟', options: ['نظّم العمل وأشرك الجميع', 'أخّر إنجاز الحملة كثيراً', 'لم يكن له أثر في النتيجة', 'جعل العمل للمعلمين وحدهم'], answer: 0 },
+  { key: 's1', subject: 'science', outcome: '9-5-1-1-1', bloom: 1, stem: 'ما الوحدة الأساسية لبناء المخلوقات الحية؟', options: ['الخلية', 'النسيج', 'العضو', 'الجهاز'], answer: 0 },
+  { key: 's2', subject: 'science', outcome: '9-5-2-2-4', bloom: 3, stem: 'عندما تتوقف الحافلة فجأة يندفع الركاب إلى الأمام. ما الذي يفسر ذلك؟', options: ['القصور الذاتي', 'قوة الاحتكاك', 'الجاذبية الأرضية', 'قوة الطفو'], answer: 0 },
+  { key: 's3', subject: 'science', outcome: '9-5-3-2-1', bloom: 2, stem: 'أي مما يأتي من أسباب التغير المناخي؟', options: ['زيادة غازات الدفيئة', 'دوران القمر حول الأرض', 'تعاقب الليل والنهار', 'حركة المد والجزر'], answer: 0 },
 ];
 
 const MALE = ['محمد', 'عبدالرحمن', 'فيصل', 'سلطان', 'تركي', 'خالد', 'ناصر', 'بندر', 'ريان', 'يزيد', 'عمر', 'سعود', 'مشعل', 'نواف', 'عبدالعزيز', 'ماجد', 'راكان', 'زياد', 'حمد', 'إبراهيم', 'يوسف', 'أنس', 'مازن', 'هشام', 'عبدالله', 'سامي', 'وليد', 'معاذ', 'طلال', 'فارس', 'أسامة', 'بدر'];
@@ -300,11 +312,17 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
         const rot = k % 4; const options = it.options.map((_, i) => it.options[(i + rot) % 4]); const answerIndex = (it.answer - rot + 4) % 4;
         const id = `nafs_seed_${it.key}`;
         const checks = checkItem({ stem: it.stem, options, answerIndex }, 9);
-        add('SaNafsItem', id, { id, institutionId: school, grade: 9, subject: 'math', domain: it.domain, subdomain: it.subdomain, bloom: it.bloom, stem: it.stem, options, answerIndex, status: 'approved', checks, draftedBy: 'seed', createdBy: teacher, approvedBy: teacher, approvedAt: ago(10), createdAt: ago(11), updatedAt: ago(10) });
+        const at = findOutcome(it.outcome)!;
+        add('SaNafsItem', id, { id, institutionId: school, grade: 9, subject: 'math', domain: at.branch.code, subdomain: at.subBranch.code, outcome: it.outcome, bloom: it.bloom, stem: it.stem, options, answerIndex, status: 'approved', checks, draftedBy: 'seed', createdBy: teacher, approvedBy: teacher, approvedAt: ago(10), createdAt: ago(11), updatedAt: ago(10) });
         return { id, it, options, answerIndex };
       });
+      for (const it of SA_NAFS_EXTRA) {
+        const id = `nafs_seed_${it.key}`; const at = findOutcome(it.outcome)!; const by = uid(it.subject === 'science' ? 'sa.science' : 'sa.arabic');
+        add('SaNafsItem', id, { id, institutionId: school, grade: 9, subject: it.subject, domain: at.branch.code, subdomain: at.subBranch.code, outcome: it.outcome, bloom: it.bloom, stem: it.stem, ...(it.passage ? { passage: it.passage } : {}), options: it.options, answerIndex: it.answer,
+          status: 'approved', checks: checkItem({ stem: it.stem, passage: it.passage, options: it.options, answerIndex: it.answer }, 9), draftedBy: 'seed', createdBy: by, approvedBy: by, approvedAt: ago(10), createdAt: ago(11), updatedAt: ago(10) });
+      }
       const title = `${NAFS_DISCLAIMER}: الرياضيات (${items.length} سؤالاً)`;
-      const questions = items.map(({ id, it, options, answerIndex }) => ({ id, type: 'multiple-choice', text: it.stem, options, correctAnswer: options[answerIndex], explanation: '', points: 1, source: 'manual', topic: it.domain, objectiveIds: [], cognitiveLevel: it.bloom, difficulty: 2 }));
+      const questions = items.map(({ id, it, options, answerIndex }) => ({ id, type: 'multiple-choice', text: it.stem, options, correctAnswer: options[answerIndex], explanation: '', points: 1, source: 'manual', topic: it.outcome, objectiveIds: [], cognitiveLevel: it.bloom, difficulty: 2 }));
       add('Assessment', asId, { id: asId, title, subject: 'الرياضيات', description: `${NAFS_DISCLAIMER}. أسئلة من تأليف المدرسة على نمط الاختبارات الوطنية، اعتمدها المعلم.`, institutionId: school, curriculumId: curId('MATH'), duration: 20, status: 'completed', difficulty: 'Medium', assessmentKind: 'practice', lifecycle: 'published', publishedVersion: 1,
         hasUnpublishedChanges: false, maxAttempts: 1, answerReveal: 'after-close', questions, createdBy: teacher, language: 'ar', origin: 'live', createdAt: ago(10), updatedAt: ago(10) });
       add('AssessmentVersion', asId, { assessmentId: asId, institutionId: school, version: 1, title, subject: 'الرياضيات', duration: 20, questions, totalPoints: questions.length, publishedBy: teacher, publishedAt: ago(10) });
@@ -314,7 +332,7 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
       for (const m of members) {
         const answers = items.map(({ id, it, options, answerIndex }) => {
           const right = RN() < Math.min(0.97, Math.max(0.05, m.ability - (it.bloom - 2) * 0.08));
-          return { questionId: id, questionText: it.stem, topic: it.domain, studentAnswer: right ? options[answerIndex] : options[(answerIndex + 1) % 4], correctAnswer: options[answerIndex], isCorrect: right, explanation: '', points: right ? 1 : 0, maxPoints: 1, method: 'rule' };
+          return { questionId: id, questionText: it.stem, topic: it.outcome, studentAnswer: right ? options[answerIndex] : options[(answerIndex + 1) % 4], correctAnswer: options[answerIndex], isCorrect: right, explanation: '', points: right ? 1 : 0, maxPoints: 1, method: 'rule' };
         });
         const pts = answers.reduce((x, a) => x + a.points, 0); const score = Math.round((pts / answers.length) * 100);
         const sub0 = new Date(opens.getTime() + DAY + Math.floor(RN() * 6) * 3_600_000); const attId = `ATT-${cid}-NAFS-1-${m.id}`;

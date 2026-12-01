@@ -2,8 +2,13 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkItem, similarity } from '../src/saudi/nafs/checks';
-import { findSubdomain, frameworkFor, NAFS_DISCLAIMER, nafsGradeFor, nafsLevelOf } from '../src/saudi/nafs/framework';
-import { SA_NAFS_ITEMS, SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
+import { derivedShares, findOutcome, frameworkFor, NAFS_AI_DRAFT_LABEL, NAFS_COUNTS, NAFS_DISCLAIMER, NAFS_OFFICIAL_FORMS, NAFS_QUESTION_COUNTS, NAFS_SHARE_LABEL, nafsGradeFor, nafsLevelOf, placeOf } from '../src/saudi/nafs/framework';
+import { NAFS_CATALOGUE } from '../src/saudi/nafs/outcomes2026';
+import { OFFICIAL_FORMS } from '../src/saudi/nafs/officialForms2026';
+import { balanceShares, formDistribution, listOfficial, FORM_DIST_LABEL } from '../src/saudi/nafs/officialForms';
+import fs from 'fs';
+import path from 'path';
+import { SA_NAFS_EXTRA, SA_NAFS_ITEMS, SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
 
 // Saudi pack PR 12: NAFS-style practice. The model is never called: askForJson is mocked.
 const ai = vi.hoisted(() => ({ calls: [] as { feature: string; user: string }[], fail: false as false | string, reply: null as unknown }));
@@ -18,15 +23,46 @@ vi.mock('../src/services/aiJson', async (orig) => ({
 const good = { stem: 'إذا كانت ص = 3، فما قيمة العبارة 2ص + 4؟', options: ['10', '9', '7', '14'], answerIndex: 0 };
 
 describe('the framework (official domains, 2026) and the free checks', () => {
-  it('grades 3, 6 and 9; maths sub-domain codes as published; science only from grade 6; MC with four options', () => {
+  it('the official 2026 catalogue: 149 outcomes and 533 indicators, per subject and grade as published', () => {
+    expect(NAFS_COUNTS).toEqual({ outcomes: 149, indicators: 533 });
+    const count = (k: string, g: number) => NAFS_CATALOGUE.find((s) => s.key === k)!.grades.find((x) => x.grade === g)!.branches.flatMap((b) => b.subBranches.flatMap((sb) => sb.outcomes));
+    expect([[3, 6, 9].map((g) => count('reading', g).length), [3, 6, 9].map((g) => count('math', g).length), [6, 9].map((g) => count('science', g).length)]).toEqual([[3, 3, 3], [13, 21, 25], [33, 48]]);
+    for (const s of NAFS_CATALOGUE) for (const g of s.grades) for (const o of g.branches.flatMap((b) => b.subBranches.flatMap((sb) => sb.outcomes))) {
+      expect(o.code).toMatch(new RegExp(`^${g.grade}-${s.domainCode}-\\d-\\d-\\d+$`));
+      expect(o.indicators.length).toBeGreaterThan(0);
+    }
     expect(frameworkFor(3).map((s) => [s.key, s.questions])).toEqual([['reading', 20], ['math', 20]]);
     expect(frameworkFor(9).map((s) => [s.key, s.questions])).toEqual([['reading', 20], ['math', 25], ['science', 25]]);
-    expect(findSubdomain('math', 9, 'measurement_g9')!.subdomain.code).toBe('4-3-3');
-    expect(findSubdomain('math', 3, 'probability')).toBeNull();
-    expect(findSubdomain('science', 6, 'human_activity')).toBeNull();
+    expect(NAFS_QUESTION_COUNTS[6]).toEqual({ reading: 20, math: 25, science: 25 });
     expect([1, 3, 4, 7, 9, 10].map(nafsGradeFor)).toEqual([3, 3, 6, 9, 9, null]);
-    expect([1, 2, 3, 4, 6].map((b) => nafsLevelOf(b).label)).toEqual(['المعرفة والفهم', 'المعرفة والفهم', 'التطبيق', 'الاستدلال', 'الاستدلال']);
+    expect([1, 3, 6].map((b) => nafsLevelOf(b, 'reading').label)).toEqual(['المعرفة والفهم', 'التطبيق', 'الاستدلال']);
+    expect(nafsLevelOf(2, 'math').label).toBe('المعرفة');
     expect(NAFS_DISCLAIMER).toBe('تدريب على نمط نافس — ليست أسئلة رسمية');
+  });
+
+  it('quirks as published: reading codes under الفهم القرائي, the unnamed G6 sub-branch 3-3, «الإحصاء والاحتمالات»', () => {
+    const r = findOutcome('9-2-1-1-2')!;
+    expect([r.branch.code, r.subBranch.code, r.subBranch.name]).toEqual(['2', '2-1', 'الفهم القرائي']);
+    expect(findOutcome('6-4-3-3-1')!.subBranch.name).toBeNull();
+    expect(frameworkFor(6).find((s) => s.key === 'math')!.branches[2].subBranches.find((sb) => sb.code === '3-3')).toMatchObject({ named: false, name: 'مجال فرعي بلا اسم في الوثيقة الرسمية' });
+    for (const g of [3, 6, 9] as const) expect(frameworkFor(g).find((s) => s.key === 'math')!.branches[3].name).toBe('الإحصاء والاحتمالات');
+    expect(JSON.stringify(NAFS_CATALOGUE)).not.toContain('البيانات والاحتمالات');
+    expect(findOutcome('9-5-2-1-9')).toBeNull(); // English-only outcome: the Arabic edition is followed
+  });
+
+  it('derived shares (not official weights) from the number of outcomes; the official forms are links only', () => {
+    expect(NAFS_SHARE_LABEL).toBe('مشتق من عدد النواتج — ليس وزناً رسمياً');
+    expect(derivedShares('math', 9).map((x) => [x.branch, x.outcomes, x.share])).toEqual([['1', 5, 20], ['2', 7, 28], ['3', 10, 40], ['4', 3, 12]]);
+    expect(derivedShares('science', 6).map((x) => x.outcomes)).toEqual([11, 13, 9]);
+    expect(derivedShares('math', 9).reduce((n, x) => n + x.notionalItems, 0)).toBeCloseTo(25, 0);
+    expect(NAFS_OFFICIAL_FORMS.forms).toHaveLength(12);
+    expect(NAFS_OFFICIAL_FORMS.forms.every((f) => f.url.startsWith('https://media.etec.gov.sa/media/'))).toBe(true);
+    expect(NAFS_OFFICIAL_FORMS.guide.url).toContain('t01bnlik');
+  });
+
+  it('items written before PR 13 (ENARA keys) still find their branch and sub-branch', () => {
+    const p = placeOf({ subject: 'math', grade: 9, domain: 'algebra', subdomain: 'expressions' });
+    expect([p.branch?.code, p.subBranch?.code, p.outcome]).toEqual(['2', '2-2', null]);
   });
 
   it('one correct answer: four distinct options and an answer', () => {
@@ -49,8 +85,41 @@ describe('the framework (official domains, 2026) and the free checks', () => {
     expect(similarity('القراءة غذاء العقل', 'قراءة غذاء العقل')).toBe(1);
   });
 
-  it('the seeded demo items pass the checks', () => {
-    for (const it of SA_NAFS_ITEMS) expect(checkItem({ stem: it.stem, options: it.options, answerIndex: it.answer }, 9), it.key).toMatchObject({ ok: true });
+  it('the seeded demo items pass the checks and target official outcomes (maths, reading, science)', () => {
+    for (const it of SA_NAFS_ITEMS) { expect(checkItem({ stem: it.stem, options: it.options, answerIndex: it.answer }, 9), it.key).toMatchObject({ ok: true }); expect(findOutcome(it.outcome)!.subject.key).toBe('math'); }
+    for (const it of SA_NAFS_EXTRA) { expect(checkItem({ stem: it.stem, passage: it.passage, options: it.options, answerIndex: it.answer }, 9), it.key).toMatchObject({ ok: true }); expect(findOutcome(it.outcome)!.subject.key).toBe(it.subject); }
+  });
+});
+
+describe('the official practice forms (copied, read-only source)', () => {
+  it('12 forms, 260 items, every item with a key, its source (title, year, URL) and its printed crop', () => {
+    expect(OFFICIAL_FORMS).toHaveLength(12);
+    expect(OFFICIAL_FORMS.map((f) => f.items.length).reduce((a, b) => a + b, 0)).toBe(260);
+    expect(OFFICIAL_FORMS.filter((f) => f.lang === 'ar').map((f) => [f.grade, f.form, f.items.length])).toEqual(expect.arrayContaining([[3, 'A', 13], [3, 'B', 13], [6, 'A', 28], [6, 'B', 27], [9, 'A', 26], [9, 'B', 27]]));
+    for (const f of OFFICIAL_FORMS) {
+      expect(f.url).toMatch(/^https:\/\/media\.etec\.gov\.sa\/media\//); expect(f.year).toBe(2026); expect(f.title).toBeTruthy();
+      for (const i of f.items) {
+        expect(i.key, i.id).not.toBeNull();
+        expect(fs.existsSync(path.join(__dirname, '../../frontend/public', i.image)), i.image).toBe(true);
+        if (i.outcome) expect(findOutcome(i.outcome)!.subject.key).toBe(i.subject);
+      }
+    }
+    const v = listOfficial({ grade: 9, subject: 'math', lang: 'ar' });
+    expect(v.label).toBe('نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب');
+    expect(v.items.every((i) => i.source.url && i.source.year === 2026 && i.source.title)).toBe(true);
+    // the verified sample (rendered pages): G9 form A, item 1 (ratio) and item 21 (synonym)
+    const a1 = listOfficial({ grade: 9, subject: 'math', lang: 'ar' }).items.find((i) => i.id === 'etec-zhpbzrhn-01')!;
+    expect(a1).toMatchObject({ options: ['٣٥', '٢٨', '٢٥', '٢٤'], answerIndex: 0, usable: true });
+    const r21 = listOfficial({ grade: 9, subject: 'reading', lang: 'ar' }).items.find((i) => i.id === 'etec-zhpbzrhn-21')!;
+    expect(r21).toMatchObject({ options: ['نافعة', 'جاهزة', 'باعثة', 'ساعية'], answerIndex: 2, outcome: '9-2-1-1-1', mapping: 'واضح' });
+  });
+
+  it('the forms distribution: by branch, with its basis; the forms are short, so balancing keeps the outcome shares', () => {
+    const d = formDistribution('math', 9);
+    expect(d).toMatchObject({ items: 20, officialQuestions: 25, fullLength: false, label: FORM_DIST_LABEL, mapping: 'تقديري' });
+    expect(d.branches.reduce((n, b) => n + b.n, 0)).toBe(20);
+    expect(d.note).toMatch(/قصيرة/);
+    expect(balanceShares('math', 9)).toMatchObject({ basis: 'outcomes' });
   });
 });
 
@@ -75,26 +144,36 @@ describe('items, approval, practice test and readiness (in-memory database)', ()
   afterAll(async () => { await mongoose.disconnect(); await mongo.stop(); });
   beforeEach(() => { ai.calls.length = 0; ai.fail = false; ai.reply = null; });
 
-  it('AI drafts (mocked): tagged to the domain and Bloom level, checked, saved as drafts; never approved by themselves', async () => {
+  it('AI drafts (mocked) target one outcome and its indicators: «مسودة للمعلم», checked, never approved by themselves', async () => {
     ai.reply = { items: [good, { stem: 'ما ناتج 5 × (-2)؟', options: ['-10', '10', '-10', '3'], answerIndex: 0 }] };
-    const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { grade: 9, subject: 'math', subdomain: 'expressions', bloom: 3, count: 2 });
+    const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3, count: 2 });
     expect(ai.calls[0].feature).toBe('sa_nafs_items');
-    expect(ai.calls[0].user).toContain('البنى الجبرية والعبارات الرياضية');
+    expect(ai.calls[0].user).toContain('9-4-2-2-1');
+    for (const ind of findOutcome('9-4-2-2-1')!.outcome.indicators) expect(ai.calls[0].user).toContain(ind);
     expect(r.items).toHaveLength(2);
-    expect(r.items.every((i) => i.status === 'draft' && i.domain === 'algebra' && i.subdomain === 'expressions' && i.bloom === 3 && i.code === '9-4-2-2')).toBe(true);
+    expect(r.items.every((i) => i.status === 'draft' && i.outcome === '9-4-2-2-1' && i.branch === '2' && i.subBranch === '2-2' && i.bloom === 3 && i.label === NAFS_AI_DRAFT_LABEL)).toBe(true);
     expect(r.items[0].checks.ok).toBe(true);
     expect(r.items[1].checks.ok).toBe(false); // duplicate options
     await expect(N.reviewItem(math, SAUDI_SCHOOL_ID, r.items[1].id, 'approve')).rejects.toThrow(/لا يمكن اعتماد/);
     const ok = await N.reviewItem(math, SAUDI_SCHOOL_ID, r.items[0].id, 'approve');
-    expect(ok.status).toBe('approved');
-    const edited = await N.saveItem(math, SAUDI_SCHOOL_ID, { grade: 9, subject: 'math', subdomain: 'expressions', bloom: 3, ...good, stem: 'إذا كانت ص = 5، فما قيمة العبارة 2ص + 4؟', options: ['14', '9', '7', '10'] }, ok.id);
+    expect(ok).toMatchObject({ status: 'approved', label: null });
+    const edited = await N.saveItem(math, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3, ...good, stem: 'إذا كانت ص = 5، فما قيمة العبارة 2ص + 4؟', options: ['14', '9', '7', '10'] }, ok.id);
     expect(edited.status).toBe('draft'); // an edit needs approval again
-    await expect(N.generateItems(manager, SAUDI_SCHOOL_ID, { grade: 9, subject: 'math', subdomain: 'expressions', bloom: 3 })).rejects.toMatchObject({ statusCode: 403 });
+    await expect(N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '9-9-9-9-9', bloom: 3 })).rejects.toThrow(/ناتج تعلم/);
+    await expect(N.generateItems(manager, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3 })).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('science and reading: outcome-level items (G6 science, G3 reading)', async () => {
+    ai.reply = { items: [{ stem: 'أي أجزاء النبات يمتص الماء من التربة؟', options: ['الجذر', 'الورقة', 'الزهرة', 'الثمرة'], answerIndex: 0 }] };
+    const sc = await N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '6-5-1-1-1', bloom: 2, count: 1 });
+    expect(sc.items[0]).toMatchObject({ subject: 'science', grade: 6, branch: '1', outcome: '6-5-1-1-1' });
+    const rd = await N.saveItem(math, SAUDI_SCHOOL_ID, { outcome: '3-2-1-1-2', bloom: 2, passage: 'ذهبت سارة إلى السوق مع أمها، واشترت تفاحاً أحمر وخبزاً طازجاً، ثم عادتا إلى البيت.', stem: 'ماذا اشترت سارة من السوق؟', options: ['تفاحاً وخبزاً', 'حليباً وجبناً', 'لحماً وأرزاً', 'ماءً وعصيراً'], answerIndex: 0 });
+    expect(rd).toMatchObject({ subject: 'reading', grade: 3, branch: '2', subBranch: '2-1', subBranchLabel: 'الفهم القرائي', draftedBy: 'teacher', label: null });
   });
 
   it('a cap reached: no items and the Arabic notice', async () => {
     ai.fail = 'AI_BUDGET_EXCEEDED';
-    const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { grade: 9, subject: 'math', subdomain: 'expressions', bloom: 3 });
+    const r = await N.generateItems(math, SAUDI_SCHOOL_ID, { outcome: '9-4-2-2-1', bloom: 3 });
     expect(r.items).toEqual([]);
     expect(r.notice).toMatch(/الحدّ اليومي/);
   });
@@ -111,19 +190,44 @@ describe('items, approval, practice test and readiness (in-memory database)', ()
     await expect(N.buildPractice(math, SAUDI_SCHOOL_ID, { itemIds: [approved[0].id], curriculumId: 'CUR-SA-SCI' })).rejects.toThrow(/موادك/);
   });
 
-  it('readiness per class and per student, by domain (seeded released practice test of 7A)', async () => {
+  it('balanced choice for a practice test by the derived shares (labelled), from approved items only', async () => {
+    const b = await N.suggestBalance(math, SAUDI_SCHOOL_ID, { grade: 9, subject: 'math', n: 25 });
+    expect(b.label).toBe(NAFS_SHARE_LABEL);
+    expect(b.plan.map((p) => [p.branch, p.want])).toEqual([['1', 5], ['2', 7], ['3', 10], ['4', 3]]);
+    expect(b.plan.reduce((n, p) => n + p.got, 0)).toBe(b.ids.length);
+    const approved = new Set((await N.listItems(math, SAUDI_SCHOOL_ID, { status: 'approved' })).items.map((i) => i.id));
+    expect(b.ids.every((id) => approved.has(id))).toBe(true);
+    expect(N.balancedPick([{ id: 'a', branch: '1', outcome: 'x' }, { id: 'b', branch: '1', outcome: 'x' }, { id: 'c', branch: '1', outcome: 'y' }], 'math', 9, 10).ids.slice(0, 2).sort()).toEqual(['a', 'c']); // spread over outcomes
+  });
+
+  it('a practice test may take official items the teacher picks (text with a key), labelled with their source; never figure items', async () => {
+    const usable = listOfficial({ grade: 9, subject: 'math', lang: 'ar' }).items.filter((i) => i.usable).slice(0, 2);
+    const fig = listOfficial({ grade: 9, subject: 'math', lang: 'ar' }).items.find((i) => !i.usable)!;
+    await expect(N.buildPractice(math, SAUDI_SCHOOL_ID, { itemIds: [fig.id], curriculumId: 'CUR-SA-MATH' })).rejects.toThrow(/صورة/);
+    const t = await N.buildPractice(math, SAUDI_SCHOOL_ID, { itemIds: usable.map((i) => i.id), curriculumId: 'CUR-SA-MATH' });
+    expect(t).toMatchObject({ questions: 2, official: 2 });
+    expect(t.title).toContain('نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب');
+    expect(t.title).not.toContain('ليست أسئلة رسمية');
+    const a = await mongoose.connection.collection('assessments').findOne({ id: t.assessmentId });
+    expect(a!.questions[0].text).toContain('(نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب:');
+    expect(await mongoose.connection.collection('sa_nafs_items').countDocuments({ id: /^etec-/ })).toBe(0); // never copied into the school bank
+  });
+
+  it('readiness per class and per student by branch, sub-branch and outcome (seeded released practice test of 7A)', async () => {
     const r = await N.readiness(math, SAUDI_SCHOOL_ID, { classId: 'CLS-SA-7A-MATH' });
     expect(r.disclaimer).toBe(NAFS_DISCLAIMER);
     expect(r.note).toMatch(/قيم افتراضية من إنارة/);
-    expect(r.domains.map((d) => d.label).sort()).toEqual(['الأعداد والعمليات عليها', 'الجبر والتحليل', 'الهندسة والقياس', 'البيانات والاحتمالات'].sort());
+    expect(r.domains.map((d) => d.label).sort()).toEqual(['الأعداد والعمليات عليها', 'الجبر والتحليل', 'الهندسة والقياس', 'الإحصاء والاحتمالات'].sort());
+    expect(new Set(r.rows.map((x) => x.kind))).toEqual(new Set(['branch', 'subBranch', 'outcome']));
+    expect(r.rows.filter((x) => x.kind === 'outcome').length).toBe(8); // nine items, two share 9-4-1-2-2
+    const numbers = r.rows.find((x) => x.kind === 'branch' && x.code === '1')!;
+    expect(numbers.answered).toBe(36); // 12 learners x 3 items
+    expect(r.rows.find((x) => x.code === '9-4-1-2-2')!.answered).toBe(24);
     expect(r.students).toHaveLength(12);
-    const numbers = r.domains.find((d) => d.key === 'math:numbers')!.key;
-    const cls = r.classReadiness.find((c) => c.domain === numbers)!;
-    expect(cls.answered).toBe(36); // 12 learners x 3 items
-    expect(['ready', 'near', 'support']).toContain(cls.level);
-    const geo = r.students[0].domains.find((d) => d.domain === 'math:geometry')!;
+    const geo = r.students[0].domains.find((d) => d.domain === r.domains.find((x) => x.code === '3')!.key)!;
     expect(geo).toMatchObject({ answered: 1, level: null, label: 'بيانات غير كافية' }); // one item: not rated
+    expect(r.students[0].detail.length).toBeGreaterThan(4);
     const other = await N.readiness({ id: String((await mongoose.connection.collection('users').findOne({ email: 'fahad.alshehri@riyadh.school.enara.app' }))!._id), role: 'teacher' }, SAUDI_SCHOOL_ID, {});
-    expect(other.students).toHaveLength(0); // the science teacher has no NAFS practice
+    expect(other.students).toHaveLength(0);
   });
 });

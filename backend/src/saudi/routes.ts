@@ -184,6 +184,8 @@ saRoutes.post('/nafs/items/generate', requireSa('nafs'), writers, h(async (req, 
 saRoutes.post('/nafs/items', requireSa('nafs'), writers, h(async (req, res) => { res.status(201).json(await (await nafs()).saveItem(actorOf(req), schoolOf(req), body(req))); }));
 saRoutes.put('/nafs/items/:id', requireSa('nafs'), writers, h(async (req, res) => { res.json(await (await nafs()).saveItem(actorOf(req), schoolOf(req), body(req), String(req.params.id))); }));
 saRoutes.post('/nafs/items/:id/review', requireSa('nafs'), writers, h(async (req, res) => { res.json(await (await nafs()).reviewItem(actorOf(req), schoolOf(req), String(req.params.id), body(req).decision)); }));
+saRoutes.get('/nafs/official', requireSa('nafs'), h(async (req, res) => { res.json((await nafs()).officialItems(actorOf(req), req.query as Record<string, unknown>)); }));
+saRoutes.get('/nafs/balance', requireSa('nafs'), h(async (req, res) => { res.json(await (await nafs()).suggestBalance(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
 saRoutes.post('/nafs/practice', requireSa('nafs'), writers, h(async (req, res) => { res.status(201).json(await (await nafs()).buildPractice(actorOf(req), schoolOf(req), body(req))); }));
 saRoutes.get('/nafs/readiness', requireSa('nafs'), h(async (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(await (await nafs()).readiness(actorOf(req), schoolOf(req), req.query as Record<string, unknown>)); }));
 
