@@ -188,17 +188,45 @@ Switch: `LMS_SA_CURRICULUM_SCHOOLS`. Page: `/sa/curriculum` («بنية المن
 - **Tutor:** when a chat's lesson is linked in a confirmed book, the tutor gets the book, unit, lesson and pages, and cites them («الوحدة 1: …، الدرس 3: …، الصفحات 19–23»). It never quotes the book.
 - **Demo school:** grade 7 (الأول المتوسط), semester 1, for الرياضيات, العلوم and لغتي الخالدة, confirmed and linked. It is a demonstration table of contents (generic titles, illustrative pages), labelled «فهرس تجريبي للعرض (ليس فهرس الكتاب الرسمي)».
 
-## NAFS-style practice (PR 12)
+## NAFS-style practice (PR 12; official outcomes and forms since PR 13)
 
-Switch: `LMS_SA_NAFS_SCHOOLS`. Page: `/sa/nafs` («التدريب على نمط نافس»). Every screen and every practice test carries «تدريب على نمط نافس — ليست أسئلة رسمية». ENARA never presents the items as official.
+Switch: `LMS_SA_NAFS_SCHOOLS`. Page: `/sa/nafs` («التدريب على نمط نافس»).
 
-- **Framework (OFFICIAL):** the domains and sub-domains are from ETEC's 2026 learning-outcomes document (3rd edition): reading (vocabulary, comprehension), maths (numbers, algebra, geometry and measurement, data and probability) and science (life, physical, earth and space). The tested grades are 3, 6 and 9. Grades 1–3 practise at grade-3 level, 4–6 at grade 6, and 7–9 at grade 9. The cognitive levels are المعرفة والفهم / التطبيق / الاستدلال, and Bloom 1–6 maps onto them. The maths sub-domain codes are shown as published (e.g. 9-4-2-2). Reading and science sub-domains carry no code, because their numbers were not in the research notes; none is invented. Per-domain weights were not found and are not used.
-- **Format:** multiple choice only, four options (أ–د), as NAFS 2025–2026.
-- **Items:** «صياغة بالذكاء الاصطناعي» drafts 1–5 items for one sub-domain and Bloom level with the school's metered AI (feature `sa_nafs_items`; the daily cap and the test-spend cap apply). If a cap is reached, no items are drafted and the Arabic notice is shown. A teacher can also write an item. Every item is tagged to its domain, sub-domain and Bloom level.
-- **Free checks (no paid judge):** exactly four distinct options and one answer (after Arabic normalisation); no «كل ما سبق» / «لا شيء مما سبق»; an answer much longer than the others is flagged; answer words that appear in the stem are flagged; stem, passage, option and sentence length for the grade; mostly Arabic text; similarity to the official sample items of the NAFS guides (blocked at Jaccard ≥ 0.5) and to the school's own bank (warning). A problem blocks approval; a warning is shown.
-- **Teacher approval:** an item is a draft until a teacher approves it, and an edit sends it back to draft. Only approved items go into a practice test. The test is created as a draft ENARA test, which the teacher publishes and assigns as usual, so learners see nothing before that.
-- **Readiness:** per class and per student, by domain, from released practice tests. The levels are مستعد ≥ 80%, يقترب 60–79% and يحتاج إلى دعم < 60%. These are ENARA defaults, labelled as such, and a domain is rated only after three answers.
-- **Demo school:** nine approved maths items written by ENARA (grade-9 framework) and a released practice test for 7A (seed saudi-v9).
+ENARA supports the teacher; it never replaces the teacher. No item reaches a learner until a teacher has approved it or chosen it.
+
+- **Catalogue (OFFICIAL):** every outcome and indicator of ETEC's «وثيقة نواتج التعلم للاختبارات الوطنية … 2026م» (3rd edition, PDF of 28 Jan 2026), loaded verbatim in `backend/src/saudi/nafs/outcomes2026.ts`.
+  - **Counts:** 149 outcomes and 533 indicators. Reading (domain 2) covers grades 3, 6 and 9 (3 outcomes each); maths (4) covers grades 3, 6 and 9 (13 / 21 / 25 outcomes); science (5) covers grades 6 and 9 (33 / 48).
+  - **Codes:** grade-domain-branch-subbranch-serial.
+  - **Quirks, shown as published:**
+    - Reading codes are all G-2-1-1-n, even for the outcomes printed under «الفهم القرائي».
+    - Grade 6 maths sub-branch 3-3 has no printed name.
+    - Maths branch 4 is «الإحصاء والاحتمالات».
+  - **Not followed:** the English edition's extra outcome 9-5-2-1-9. The Arabic edition is followed.
+- **Question counts (OFFICIAL, school guide 2026):** grade 3: reading 20, maths 20. Grades 6 and 9: reading 20, maths 25, science 25. Multiple choice only, four options.
+- **Shares (DERIVED, not official):**
+  - **By outcome count:** each branch's share of the outcomes, labelled «مشتق من عدد النواتج — ليس وزناً رسمياً».
+  - **By the official forms:** items per branch, sub-branch and outcome in the official practice forms, labelled «توزيع مستنتج من نماذج التهيئة الرسمية — ليس وزناً رسمياً», with the number of items it rests on.
+  - **Balancing:** both distributions are used only to balance practice tests. The forms' distribution is preferred only where at least one form is full length for that subject and grade. No form is full length today (they have 8–10 items per section), so balancing uses the outcome shares.
+  - **No official weights:** ETEC publishes no weights and no cognitive-level distribution, and the forms state no level for any item.
+- **School items:** every school item targets one official outcome and its indicators, plus a Bloom level, which is mapped to the subject's official levels.
+  - **AI drafts:** the school's metered AI drafts them (feature `sa_nafs_items`; the daily cap and the test-spend cap apply). They are labelled «مسودة للمعلم».
+  - **Teacher items:** a teacher can also write items.
+  - **Free checks:** one correct answer, distractor rules, readability and length, Arabic, and similarity to the official sample items. A teacher must approve every item, and an edit sends it back to draft.
+  - **Older items:** items written before PR 13 keep their branch and sub-branch through their old keys.
+- **Official practice forms (نماذج تهيئة 2026, 12 PDFs):**
+  - **What was copied:** on the owner's instruction, the forms are copied as a separate, read-only source, «نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب», generated in `backend/src/saudi/nafs/officialForms2026.ts`. Every item shows its form's title, the year and the URL.
+  - **Counts:** 260 items. The Arabic forms have 13, 13, 28, 27, 26 and 27 items; the English forms have 13, 13, 25, 25, 25 and 25.
+  - **Content:** each item has its printed crop (`frontend/public/nafs-forms/<form>/<n>.png`; reading passages too), the extracted text and the answer key from the form's own key page.
+  - **Arabic text fix:** the Arabic PDFs encode the final/isolated ج and ب as a TAB. These are restored by their glyph width.
+  - **Kept apart:** official items are never copied into the school's bank and never mixed with AI items.
+  - **Mapping:** vocabulary items map to the sub-branch's only outcome («واضح»). Everything else maps by keywords to a branch or sub-branch («تقديري»), and a few are left for the teacher.
+  - **Use in tests:** the teacher picks which official items go into a practice test. Only text items with a key can be picked; items with figures, tables or formulas are shown as their printed image.
+  - **Links:** the links to the 12 forms and to «دليل التطبيق - نافس 2026» stay on the page.
+- **Readiness:** per class and per student, by branch, sub-branch and outcome, from released practice tests. This includes official items, through their mapping. The levels are ENARA's and labelled as such.
+- **Demo school:**
+  - Nine approved maths items tagged to official outcomes.
+  - Three reading and three science items (grade-9 level).
+  - A released practice test for 7A (seed saudi-v10).
 
 ## Privacy
 

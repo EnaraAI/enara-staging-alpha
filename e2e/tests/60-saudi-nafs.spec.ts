@@ -25,7 +25,10 @@ test.describe.serial('60 · Saudi pack: NAFS-style practice', () => {
     await expect(page.getByTestId('sa-nafs-disclaimer')).toHaveText(DISCLAIMER);
 
     // AI drafting: no model here, so a clear Arabic message and no items.
-    await page.getByTestId('sa-nafs-subdomain').selectOption('expressions');
+    // PR 13: the official 2026 outcomes; an item targets one outcome.
+    await page.getByTestId('sa-nafs-outcome').selectOption('9-4-2-2-1');
+    await expect(page.getByTestId('sa-nafs-outcome-text')).toContainText('9-4-2-2-1');
+    await expect(page.getByTestId('sa-nafs-source')).toContainText('149');
     await page.getByTestId('sa-nafs-generate').click();
     await expect(page.getByTestId('sa-nafs-msg')).toContainText('تعذّرت', { timeout: 60_000 });
 
@@ -48,6 +51,19 @@ test.describe.serial('60 · Saudi pack: NAFS-style practice', () => {
     expect(t.title.startsWith(DISCLAIMER)).toBe(true);
     await shot(page, 'saudi-60-01-bank');
 
+    // PR 13: the official practice forms, copied as a separate read-only source with title, year and URL; and the links.
+    const official = page.getByTestId('sa-nafs-official-bank');
+    await expect(official).toContainText('نماذج تهيئة رسمية — هيئة تقويم التعليم والتدريب');
+    expect(await page.getByTestId('sa-nafs-official-item').count()).toBeGreaterThan(5);
+    await expect(page.getByTestId('sa-nafs-official-item').first()).toContainText('2026');
+    await expect(page.getByTestId('sa-nafs-official-forms').locator('a')).toHaveCount(13);
+    await page.getByTestId('sa-nafs-tab-catalogue').click();
+    await expect(page.getByTestId('sa-nafs-quirks')).toContainText('الفهم القرائي');
+    await expect(page.getByTestId('sa-nafs-catalogue')).toContainText('الإحصاء والاحتمالات');
+    await expect(page.getByTestId('sa-nafs-share').first()).toContainText('مشتق من عدد النواتج — ليس وزناً رسمياً');
+    await expect(page.getByTestId('sa-nafs-form-note').first()).toContainText('توزيع مستنتج من نماذج التهيئة الرسمية — ليس وزناً رسمياً');
+    await shot(page, 'saudi-60-03-catalogue');
+
     // Readiness by domain (the seeded practice test of 7A).
     await page.getByTestId('sa-nafs-tab-readiness').click();
     await expect(page.getByTestId('sa-nafs-class')).toContainText('الأعداد والعمليات عليها', { timeout: 30_000 });
@@ -58,5 +74,6 @@ test.describe.serial('60 · Saudi pack: NAFS-style practice', () => {
     const r = await enaraApi.get('/api/sa/nafs/readiness?classId=CLS-SA-7A-MATH', teacher.token);
     expect(r.disclaimer).toBe(DISCLAIMER);
     expect(r.domains.length).toBe(4);
+    expect(new Set(r.rows.map((x: { kind: string }) => x.kind))).toEqual(new Set(['branch', 'subBranch', 'outcome']));
   });
 });

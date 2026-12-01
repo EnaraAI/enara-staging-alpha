@@ -12,12 +12,18 @@ import { aiNotice } from '../analysis/plans';
 import { BLOOM } from '../analysis/analysis';
 import { SaNafsItem, type ISaNafsItem } from '../models';
 import { checkItem, cleanText, type DraftItem } from './checks';
-import { findSubdomain, frameworkFor, NAFS_DISCLAIMER, NAFS_FORMAT_NOTE, NAFS_FRAMEWORK, NAFS_LEVELS, NAFS_SOURCE, nafsLevelOf, type NafsGrade } from './framework';
+import {
+  findOutcome, frameworkFor, NAFS_AI_DRAFT_LABEL, NAFS_COUNTS, NAFS_COUNTS_SOURCE, NAFS_DISCLAIMER, NAFS_FORMAT_NOTE, NAFS_OFFICIAL_FORMS, NAFS_QUIRKS,
+  NAFS_SHARE_LABEL, NAFS_SOURCE, nafsLevelOf, placeOf, subBranchName, type NafsGrade,
+} from './framework';
+import { NAFS_CATALOGUE } from './outcomes2026';
+import { balanceShares, formDistribution, isOfficialId, listOfficial, officialItem, officialView, OFFICIAL_SOURCE_LABEL } from './officialForms';
 
-// NAFS-style practice (Saudi pack PR 12, docs/saudi/SAUDI_PACK.md): practice items on the NAFS framework (official domains, 2026),
-// each tagged to a domain and a Bloom level, drafted by the school's metered AI (or written by a teacher), checked by free rules,
-// approved by a teacher; only approved items go into a practice test (a draft ENARA test the teacher publishes and assigns as usual).
-// A readiness report per student and per class, by domain. Every screen and test says «تدريب على نمط نافس — ليست أسئلة رسمية».
+// NAFS-style practice (Saudi pack PR 12; outcome level since PR 13; docs/saudi/SAUDI_PACK.md). Items target one OFFICIAL outcome of the
+// ETEC 2026 document (and its indicators), are tagged to it and to a Bloom level, are drafted by the school's metered AI («مسودة للمعلم»)
+// or written by a teacher, checked by free rules and approved by a teacher: only approved items go into a practice test (a draft ENARA
+// test the teacher publishes and assigns as usual). ENARA supports the teacher; it never replaces the teacher's decision. Readiness per
+// student and class by branch, sub-branch and outcome. Every screen and test says «تدريب على نمط نافس — ليست أسئلة رسمية».
 export type Actor = { id: string; role: string };
 export const NAFS_TEST_PREFIX = 'AS-NAFS-';
 const FEATURE = 'sa_nafs_items';
@@ -25,14 +31,18 @@ const bad = (m: string) => new AppError(m, 400, 'VALIDATION_ERROR');
 const notFound = () => new AppError('Item not found', 404, 'NOT_FOUND');
 const writer = (a: Actor) => ['teacher', 'admin', 'enara-admin'].includes(a.role);
 const READY = [{ key: 'ready', label: 'مستعد', min: 80 }, { key: 'near', label: 'يقترب', min: 60 }, { key: 'support', label: 'يحتاج إلى دعم', min: 0 }];
-export const READINESS_NOTE = 'مستويات الاستعداد (مستعد 80% فأكثر، يقترب 60% إلى أقل من 80%، يحتاج إلى دعم أقل من 60%) قيم افتراضية من إنارة، وليست تصنيفاً رسمياً من هيئة تقويم التعليم والتدريب. يُقدَّر المجال بعد ثلاث إجابات على الأقل.';
+export const READINESS_NOTE = 'مستويات الاستعداد (مستعد 80% فأكثر، يقترب 60% إلى أقل من 80%، يحتاج إلى دعم أقل من 60%) قيم افتراضية من إنارة، وليست تصنيفاً رسمياً من هيئة تقويم التعليم والتدريب. يُقدَّر المستوى بعد ثلاث إجابات على الأقل.';
 
 const view = (i: ISaNafsItem) => {
-  const f = findSubdomain(i.subject, i.grade, i.subdomain);
+  const p = placeOf(i);
+  const subj = NAFS_CATALOGUE.find((s) => s.key === i.subject);
   return {
-    id: i.id, grade: i.grade, subject: i.subject, subjectLabel: f?.subject.label ?? i.subject, domain: i.domain, domainLabel: f?.domain.label ?? i.domain, subdomain: i.subdomain, subdomainLabel: f?.subdomain.label ?? i.subdomain,
-    code: f?.subdomain.code ? `${i.grade}-${f.subdomain.code}` : null, bloom: i.bloom, bloomLabel: BLOOM.find((b) => b.level === i.bloom)?.label ?? '', nafsLevel: nafsLevelOf(i.bloom).label,
-    stem: i.stem, passage: i.passage ?? '', options: i.options, answerIndex: i.answerIndex, explanation: i.explanation ?? '', status: i.status, checks: i.checks, draftedBy: i.draftedBy, updatedAt: i.updatedAt ?? null,
+    id: i.id, grade: i.grade, subject: i.subject, subjectLabel: subj?.label ?? i.subject,
+    branch: p.branch?.code ?? i.domain, branchLabel: p.branch?.name ?? i.domain, subBranch: p.subBranch?.code ?? i.subdomain, subBranchLabel: p.subBranch ? subBranchName(p.subBranch) : i.subdomain,
+    outcome: p.outcome?.code ?? null, outcomeText: p.outcome?.text ?? null,
+    bloom: i.bloom, bloomLabel: BLOOM.find((b) => b.level === i.bloom)?.label ?? '', nafsLevel: nafsLevelOf(i.bloom, i.subject).label,
+    stem: i.stem, passage: i.passage ?? '', options: i.options, answerIndex: i.answerIndex, explanation: i.explanation ?? '', status: i.status, checks: i.checks, draftedBy: i.draftedBy,
+    label: i.status === 'draft' && i.draftedBy === 'ai' ? NAFS_AI_DRAFT_LABEL : null, updatedAt: i.updatedAt ?? null,
   };
 };
 
@@ -47,10 +57,13 @@ async function classesOf(actor: Actor, institutionId: string) {
 
 export async function nafsOptions(actor: Actor, institutionId: string) {
   return {
-    disclaimer: NAFS_DISCLAIMER, source: NAFS_SOURCE, formatNote: NAFS_FORMAT_NOTE, readinessNote: READINESS_NOTE,
+    disclaimer: NAFS_DISCLAIMER, aiDraftLabel: NAFS_AI_DRAFT_LABEL, source: NAFS_SOURCE, counts: NAFS_COUNTS, countsSource: NAFS_COUNTS_SOURCE, formatNote: NAFS_FORMAT_NOTE,
+    shareLabel: NAFS_SHARE_LABEL, quirks: NAFS_QUIRKS, officialForms: NAFS_OFFICIAL_FORMS, readinessNote: READINESS_NOTE,
+    teacherNote: 'إنارة تساعد المعلم ولا تحل محله: لا يصل أي سؤال إلى الطلاب قبل أن يعتمده المعلم.',
     gradeNote: 'يتدرّب طلاب الصفوف 1-3 على مستوى الصف الثالث، و4-6 على مستوى الصف السادس، و7-9 على مستوى الصف التاسع (المحتوى الذي يغطيه كل اختبار).',
-    grades: ([3, 6, 9] as NafsGrade[]).map((g) => ({ grade: g, subjects: frameworkFor(g) })),
-    blooms: BLOOM.map((b) => ({ ...b, nafsLevel: nafsLevelOf(b.level).label })), levels: NAFS_LEVELS.map((l) => ({ key: l.key, label: l.label })),
+    grades: ([3, 6, 9] as NafsGrade[]).map((g) => ({ grade: g, subjects: frameworkFor(g).map((s) => ({ ...s, formDistribution: formDistribution(s.key, g) })) })),
+    officialSource: OFFICIAL_SOURCE_LABEL,
+    blooms: BLOOM.map((b) => ({ ...b })),
     curricula: (await curriculaOf(actor, institutionId)).map((c) => ({ id: c.id, name: c.courseName || c.name })),
     classes: (await classesOf(actor, institutionId)).map((c) => ({ id: c.id, name: c.courseName })),
     canWrite: writer(actor),
@@ -58,11 +71,11 @@ export async function nafsOptions(actor: Actor, institutionId: string) {
 }
 
 function target(raw: Record<string, unknown>) {
-  const grade = Number(raw.grade); const subject = String(raw.subject ?? ''); const subdomain = String(raw.subdomain ?? ''); const bloom = Number(raw.bloom);
-  const f = findSubdomain(subject, grade, subdomain);
-  if (!f) throw bad('اختر الصف والمادة والمجال الفرعي من إطار نافس');
+  const f = findOutcome(String(raw.outcome ?? ''));
+  if (!f) throw bad('اختر ناتج تعلم من وثيقة نواتج التعلم الرسمية');
+  const bloom = Number(raw.bloom);
   if (!Number.isInteger(bloom) || bloom < 1 || bloom > 6) throw bad('اختر مستوى بلوم');
-  return { grade: grade as NafsGrade, subject, domain: f.domain.key, subdomain, bloom, f };
+  return { grade: f.grade, subject: f.subject.key, domain: f.branch.code, subdomain: f.subBranch.code, outcome: f.outcome.code, bloom, f };
 }
 const bankStems = async (institutionId: string, grade: number, subject: string, except?: string) =>
   (await SaNafsItem.find({ institutionId, grade, subject, status: { $ne: 'rejected' }, ...(except ? { id: { $ne: except } } : {}) }).select('stem').limit(500).lean()).map((x) => x.stem);
@@ -74,20 +87,25 @@ function parseItem(raw: unknown): DraftItem & { explanation?: string } {
 }
 
 const SYSTEM = [
-  'أنت معلم سعودي خبير في بناء أسئلة تدريبية على نمط الاختبارات الوطنية (نافس) بالعربية الفصحى.',
+  'أنت تساعد معلماً سعودياً في إعداد مسودات أسئلة تدريبية على نمط الاختبارات الوطنية (نافس) بالعربية الفصحى؛ المعلم يراجعها ويقرر.',
   'اكتب أسئلة اختيار من متعدد فقط، لكل سؤال أربعة بدائل بالضبط، وإجابة صحيحة واحدة لا لبس فيها، وثلاثة مشتتات معقولة خاطئة بوضوح.',
-  'لا تستخدم «كل ما سبق» ولا «لا شيء مما سبق». اجعل البدائل متقاربة الطول. لا تنسخ أي سؤال رسمي من أدلة نافس؛ اكتب أسئلة جديدة من تأليفك.',
+  'استهدف ناتج التعلم المحدد ومؤشراته. لا تستخدم «كل ما سبق» ولا «لا شيء مما سبق». اجعل البدائل متقاربة الطول. لا تنسخ أي سؤال رسمي من أدلة نافس أو نماذج التهيئة؛ اكتب أسئلة جديدة من تأليفك.',
   'اجعل اللغة مناسبة لعمر الطالب وجملها قصيرة واضحة. في القراءة اكتب نصاً قصيراً جديداً من تأليفك في حقل passage.',
   'أعد JSON فقط بالشكل: {"items":[{"passage":"(اختياري)","stem":"...","options":["...","...","...","..."],"answerIndex":0,"explanation":"..."}]}',
 ].join('\n');
 
-/** Drafts practice items with the school's AI (metered; the daily cap and the test-spend cap apply); each is checked and saved as a draft. */
+/** Drafts practice items for one official outcome with the school's AI (metered; caps apply): checked, saved as drafts for the teacher. */
 export async function generateItems(actor: Actor, institutionId: string, raw: Record<string, unknown>) {
   if (!writer(actor)) throw new AppError('Forbidden', 403, 'FORBIDDEN');
   const t = target(raw);
   const count = Math.min(5, Math.max(1, Number(raw.count) || 3));
   const bloomLabel = BLOOM.find((b) => b.level === t.bloom)!.label;
-  const user = `الصف (مستوى نافس): ${t.grade}. المادة: ${t.f.subject.label}. المجال: ${t.f.domain.label}. المجال الفرعي: ${t.f.subdomain.label}. مستوى بلوم: ${bloomLabel} (${nafsLevelOf(t.bloom).label}). عدد الأسئلة: ${count}.`;
+  const user = [
+    `الصف (مستوى نافس): ${t.grade}. المادة: ${t.f.subject.label}. المجال: ${t.f.branch.name}. المجال الفرعي: ${subBranchName(t.f.subBranch)}.`,
+    `ناتج التعلم (${t.outcome}): ${t.f.outcome.text}`,
+    `مؤشراته:\n${t.f.outcome.indicators.map((x, i) => `${i + 1}. ${x}`).join('\n')}`,
+    `مستوى بلوم: ${bloomLabel} (${nafsLevelOf(t.bloom, t.subject).label}). عدد الأسئلة: ${count}.`,
+  ].join('\n');
   let drafted: (DraftItem & { explanation?: string })[];
   let model: string | undefined;
   try {
@@ -105,7 +123,7 @@ export async function generateItems(actor: Actor, institutionId: string, raw: Re
   for (const d of drafted) {
     const checks = checkItem(d, t.grade, bank);
     bank.push(d.stem);
-    const doc = await SaNafsItem.create({ id: `nafs_${randomUUID().replace(/-/g, '').slice(0, 20)}`, institutionId, grade: t.grade, subject: t.subject, domain: t.domain, subdomain: t.subdomain, bloom: t.bloom,
+    const doc = await SaNafsItem.create({ id: `nafs_${randomUUID().replace(/-/g, '').slice(0, 20)}`, institutionId, grade: t.grade, subject: t.subject, domain: t.domain, subdomain: t.subdomain, outcome: t.outcome, bloom: t.bloom,
       stem: d.stem || '—', passage: d.passage, options: d.options.length ? d.options : ['—'], answerIndex: Number.isInteger(d.answerIndex) && d.answerIndex >= 0 && d.answerIndex <= 3 ? d.answerIndex : 0, explanation: d.explanation,
       status: 'draft', checks, draftedBy: 'ai', aiModel: model, createdBy: actor.id });
     out.push(view(doc.toObject() as ISaNafsItem));
@@ -122,7 +140,7 @@ export async function saveItem(actor: Actor, institutionId: string, raw: Record<
   if (!Number.isInteger(d.answerIndex) || d.answerIndex < 0 || d.answerIndex > 3) throw bad('حدّد الإجابة الصحيحة');
   if (!d.stem) throw bad('اكتب نص السؤال');
   const checks = checkItem(d, t.grade, await bankStems(institutionId, t.grade, t.subject, id));
-  const set = { grade: t.grade, subject: t.subject, domain: t.domain, subdomain: t.subdomain, bloom: t.bloom, stem: d.stem, passage: d.passage, options: d.options, answerIndex: d.answerIndex, explanation: d.explanation, status: 'draft' as const, checks };
+  const set = { grade: t.grade, subject: t.subject, domain: t.domain, subdomain: t.subdomain, outcome: t.outcome, bloom: t.bloom, stem: d.stem, passage: d.passage, options: d.options, answerIndex: d.answerIndex, explanation: d.explanation, status: 'draft' as const, checks };
   if (id) {
     const doc = await SaNafsItem.findOne({ institutionId, id: String(id).slice(0, 80) });
     if (!doc) throw notFound();
@@ -134,13 +152,14 @@ export async function saveItem(actor: Actor, institutionId: string, raw: Record<
   return view(doc.toObject() as ISaNafsItem);
 }
 
-/** A teacher approves (only an item that passes the checks) or rejects an item. */
+/** A teacher approves (only an item that passes the checks and targets an official outcome) or rejects an item. */
 export async function reviewItem(actor: Actor, institutionId: string, id: string, decision: unknown) {
   if (!writer(actor)) throw new AppError('Forbidden', 403, 'FORBIDDEN');
   const doc = await SaNafsItem.findOne({ institutionId, id: String(id).slice(0, 80) });
   if (!doc) throw notFound();
   if (decision === 'approve') {
     if (!doc.checks?.ok) throw bad(`لا يمكن اعتماد السؤال قبل معالجة: ${(doc.checks?.problems ?? []).join('؛ ')}`);
+    if (!doc.outcome || !findOutcome(doc.outcome)) throw bad('اربط السؤال بناتج تعلم رسمي قبل اعتماده');
     doc.status = 'approved'; doc.approvedBy = actor.id; doc.approvedAt = new Date();
   } else if (decision === 'reject') {
     doc.status = 'rejected'; doc.approvedBy = undefined; doc.approvedAt = undefined;
@@ -152,10 +171,43 @@ export async function reviewItem(actor: Actor, institutionId: string, id: string
 export async function listItems(_actor: Actor, institutionId: string, q: Record<string, unknown>) {
   const filter: Record<string, unknown> = { institutionId };
   if ([3, 6, 9].includes(Number(q.grade))) filter.grade = Number(q.grade);
-  if (NAFS_FRAMEWORK.some((s) => s.key === q.subject)) filter.subject = q.subject;
+  if (NAFS_CATALOGUE.some((s) => s.key === q.subject)) filter.subject = q.subject;
   if (['draft', 'approved', 'rejected'].includes(String(q.status))) filter.status = q.status;
+  if (typeof q.outcome === 'string' && findOutcome(q.outcome)) filter.outcome = q.outcome;
   const rows = await SaNafsItem.find(filter).sort({ updatedAt: -1 }).limit(300).lean();
   return { items: rows.map((r) => view(r as unknown as ISaNafsItem)), disclaimer: NAFS_DISCLAIMER };
+}
+
+/** A balanced choice of approved items for a practice test of n questions: per branch, the DERIVED share of outcomes × n
+ *  (largest remainders), spread over outcomes; never an official weight. Returns the chosen ids and the plan per branch. */
+export function balancedPick(items: { id: string; branch: string | null; outcome: string | null }[], subject: string, grade: number, n: number) {
+  const b = balanceShares(subject, grade);
+  const raw = b.shares.map((s) => ({ ...s, exact: (s.share / 100) * n }));
+  const plan = raw.map((s) => ({ branch: s.branch, name: s.name, share: s.share, want: Math.floor(s.exact), frac: s.exact - Math.floor(s.exact), got: 0 }));
+  let left = n - plan.reduce((a, p) => a + p.want, 0);
+  for (const p of [...plan].sort((a, c) => c.frac - a.frac)) { if (left <= 0) break; p.want += 1; left -= 1; }
+  const chosen: string[] = [];
+  for (const p of plan) {
+    // Round-robin over outcomes, so one outcome does not take the whole branch.
+    const byOutcome = new Map<string, string[]>();
+    for (const i of items.filter((x) => x.branch === p.branch)) { const k = i.outcome ?? '-'; byOutcome.set(k, [...(byOutcome.get(k) ?? []), i.id]); }
+    const queues = [...byOutcome.values()];
+    while (p.got < p.want && queues.some((q) => q.length)) for (const q of queues) { if (p.got >= p.want) break; const x = q.shift(); if (x) { chosen.push(x); p.got += 1; } }
+  }
+  return { ids: chosen, plan: plan.map((p) => ({ branch: p.branch, name: p.name, share: p.share, want: p.want, got: p.got })), label: b.label, basis: b.basis };
+}
+
+/** The balanced choice for one grade and subject from the school's approved items (the teacher still decides). */
+export async function suggestBalance(_actor: Actor, institutionId: string, q: Record<string, unknown>) {
+  const grade = Number(q.grade); const subject = String(q.subject ?? '');
+  const official = ([3, 6, 9] as number[]).includes(grade) ? (({ 3: { reading: 20, math: 20 }, 6: { reading: 20, math: 25, science: 25 }, 9: { reading: 20, math: 25, science: 25 } } as Record<number, Record<string, number>>)[grade][subject]) : undefined;
+  if (!official) throw bad('اختر الصف والمادة');
+  const n = Math.min(official, Math.max(1, Number(q.n) || official));
+  const rows = (await SaNafsItem.find({ institutionId, grade, subject, status: 'approved' }).select('id domain subdomain outcome subject grade').lean());
+  const items = rows.map((r) => ({ id: r.id, branch: placeOf(r).branch?.code ?? r.domain, outcome: r.outcome ?? null }));
+  // The official forms' usable items (Arabic, text with a key) may be suggested too; the teacher still decides.
+  if (q.official === 'true') for (const o of listOfficial({ grade, subject, lang: 'ar' }).items.filter((x) => x.usable)) items.push({ id: o.id, branch: o.branch ?? '', outcome: o.outcome });
+  return { n, officialQuestions: official, ...balancedPick(items, subject, grade, n) };
 }
 
 /** A practice test from approved items: a draft ENARA test (the teacher publishes and assigns it as usual). Approved items only. */
@@ -163,27 +215,45 @@ export async function buildPractice(actor: Actor, institutionId: string, raw: Re
   if (!writer(actor)) throw new AppError('Forbidden', 403, 'FORBIDDEN');
   const ids = Array.isArray(raw.itemIds) ? [...new Set(raw.itemIds.filter((x): x is string => typeof x === 'string'))].slice(0, 60) : [];
   if (!ids.length) throw bad('اختر أسئلة معتمدة');
-  const items = await SaNafsItem.find({ institutionId, id: { $in: ids } }).lean();
-  if (items.length !== ids.length || items.some((i) => i.status !== 'approved')) throw bad('لا يدخل الاختبار التدريبي إلا الأسئلة المعتمدة من المعلم');
+  const officialIds = ids.filter(isOfficialId); const ownIds = ids.filter((x) => !isOfficialId(x));
+  const items = ownIds.length ? await SaNafsItem.find({ institutionId, id: { $in: ownIds } }).lean() : [];
+  if (items.length !== ownIds.length || items.some((i) => i.status !== 'approved')) throw bad('لا يدخل الاختبار التدريبي إلا الأسئلة المعتمدة من المعلم');
+  const official = officialIds.map((id) => { const o = officialItem(id)!; return officialView(o.form, o.item); });
+  if (official.some((o) => !o.usable)) throw bad('أسئلة النماذج الرسمية التي تعتمد على شكل أو جدول لا تدخل الاختبار التدريبي؛ تُعرض في البنك صورةً فقط');
   const cur = (await curriculaOf(actor, institutionId)).find((c) => c.id === raw.curriculumId);
   if (!cur) throw bad('اختر مادة من موادك');
-  const subjects = [...new Set(items.map((i) => NAFS_FRAMEWORK.find((s) => s.key === i.subject)!.label))];
-  const title = `${NAFS_DISCLAIMER}: ${subjects.join(' و')} (${items.length} سؤالاً)`;
+  const subjects = [...new Set([...items.map((i) => i.subject), ...official.map((o) => o.subject)].map((k) => NAFS_CATALOGUE.find((s) => s.key === k)!.label))];
+  const n = ids.length;
+  const title = official.length
+    ? `تدريب على نمط نافس: ${subjects.join(' و')} (${n} سؤالاً)${items.length ? '، منها أسئلة من إعداد المدرسة' : ''} ومن ${OFFICIAL_SOURCE_LABEL}`
+    : `${NAFS_DISCLAIMER}: ${subjects.join(' و')} (${n} سؤالاً)`;
   const order = new Map(ids.map((x, k) => [x, k]));
-  const questions = [...items].sort((a, b) => order.get(a.id)! - order.get(b.id)!).map((i) => {
-    const f = findSubdomain(i.subject, i.grade, i.subdomain);
+  const own = items.map((i) => {
+    const p = placeOf(i);
     return { id: i.id, type: 'multiple-choice', text: i.passage ? `${i.passage}\n\n${i.stem}` : i.stem, options: i.options, correctAnswer: i.options[i.answerIndex], explanation: i.explanation ?? '', points: 1,
-      topic: f ? `${f.domain.label}: ${f.subdomain.label}` : i.subdomain, objectiveIds: [], cognitiveLevel: i.bloom, source: 'manual' as const };
+      topic: [p.outcome?.code, p.subBranch ? subBranchName(p.subBranch) : i.subdomain].filter(Boolean).join(' '), objectiveIds: [], cognitiveLevel: i.bloom, source: 'manual' as const };
   });
+  const off = official.map((o) => ({ id: o.id, type: 'multiple-choice', text: `${o.passage?.text ? `${o.passage.text}\n\n` : ''}${o.stem}\n\n(${OFFICIAL_SOURCE_LABEL}: ${o.source.title}، ${o.source.year})`,
+    options: o.options, correctAnswer: o.options[o.answerIndex!], explanation: '', points: 1, topic: [o.outcome, o.subBranchLabel ?? o.branchLabel].filter(Boolean).join(' '), objectiveIds: [], source: 'manual' as const }));
+  const questions = [...own, ...off].sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const id = `${NAFS_TEST_PREFIX}${randomUUID().slice(0, 8)}`;
-  await Assessment.create({ id, title, subject: cur.courseName || cur.name, description: `${NAFS_DISCLAIMER}. أسئلة من تأليف المدرسة على نمط الاختبارات الوطنية، اعتمدها المعلم.`, institutionId, curriculumId: cur.id, questions,
+  const description = [items.length ? `${NAFS_DISCLAIMER} (أسئلة من إعداد المدرسة، اعتمدها المعلم).` : '', official.length ? `أسئلة منقولة من ${OFFICIAL_SOURCE_LABEL} كما نُشرت، اختارها المعلم.` : ''].filter(Boolean).join(' ');
+  await Assessment.create({ id, title, subject: cur.courseName || cur.name, description, institutionId, curriculumId: cur.id, questions,
     lifecycle: 'draft', publishedVersion: 0, hasUnpublishedChanges: true, status: 'upcoming', assessmentKind: 'practice', language: 'ar', duration: Math.max(10, Math.round(questions.length * 1.8)), createdBy: actor.id, updatedBy: actor.id });
-  return { assessmentId: id, title, questions: questions.length };
+  return { assessmentId: id, title, questions: questions.length, official: official.length };
 }
 
-type Ans = { questionId: string; isCorrect?: boolean };
+export const officialItems = (_actor: Actor, q: Record<string, unknown>) => listOfficial({ grade: [3, 6, 9].includes(Number(q.grade)) ? Number(q.grade) : undefined, subject: typeof q.subject === 'string' ? q.subject : undefined, lang: q.lang === 'en' ? 'en' : q.lang === 'all' ? undefined : 'ar' });
 
-/** Readiness by domain, per student and per class: answers to approved NAFS-style items in released practice tests. */
+type Ans = { questionId: string; isCorrect?: boolean };
+type Counts = { right: number; n: number };
+const level = (c?: Counts) => {
+  if (!c || c.n < 3) return { pct: c?.n ? Math.round((c.right / c.n) * 100) : null, answered: c?.n ?? 0, level: null, label: 'بيانات غير كافية' };
+  const pct = Math.round((c.right / c.n) * 100); const l = READY.find((r) => pct >= r.min)!;
+  return { pct, answered: c.n, level: l.key, label: l.label };
+};
+
+/** Readiness per class and per student, by branch, sub-branch and outcome: answers to approved items in released practice tests. */
 export async function readiness(actor: Actor, institutionId: string, q: Record<string, unknown>) {
   const classes = await classesOf(actor, institutionId);
   const classId = typeof q.classId === 'string' && classes.some((c) => c.id === q.classId) ? q.classId : 'all';
@@ -192,33 +262,42 @@ export async function readiness(actor: Actor, institutionId: string, q: Record<s
   const classOf = new Map(asgs.map((a) => [a.id, a.classId]));
   const attempts = await AssessmentAttempt.find({ institutionId, assignmentId: { $in: asgs.map((a) => a.id) }, status: 'submitted', gradingStatus: { $in: ['released', 'finalized'] } }).select('studentId assignmentId answers').lean();
   const itemIds = [...new Set(attempts.flatMap((a) => ((a.answers ?? []) as Ans[]).map((x) => x.questionId)))];
-  const items = new Map((await SaNafsItem.find({ institutionId, id: { $in: itemIds } }).select('id subject grade domain subdomain').lean()).map((i) => [i.id, i]));
-  const domains: { key: string; subject: string; label: string }[] = [];
-  const key = (i: { subject: string; domain: string }) => `${i.subject}:${i.domain}`;
-  const per = new Map<string, Map<string, { right: number; n: number }>>(); // student -> domain -> counts
-  const classTotals = new Map<string, { right: number; n: number }>();
+  const items = new Map<string, { subject: string; grade: number; domain: string; subdomain: string; outcome?: string | null }>((await SaNafsItem.find({ institutionId, id: { $in: itemIds } }).select('id subject grade domain subdomain outcome').lean()).map((i) => [i.id, i]));
+  for (const id of itemIds) { const o = officialItem(id); if (o && o.item.branch) items.set(id, { subject: o.item.subject, grade: o.form.grade, domain: o.item.branch, subdomain: o.item.subBranch ?? '', outcome: o.item.outcome }); }
+  // The three levels, keyed by subject:grade:code.
+  type Row = { key: string; level: 'branch' | 'subBranch' | 'outcome'; subject: string; grade: number; code: string; label: string; parent: string | null };
+  const rows = new Map<string, Row>();
+  const per = new Map<string, Map<string, Counts>>();
+  const totals = new Map<string, Counts>();
   const studentClass = new Map<string, string>();
+  const bump = (m: Map<string, Counts>, k: string, ok: boolean) => { const c = m.get(k) ?? { right: 0, n: 0 }; c.n += 1; if (ok) c.right += 1; m.set(k, c); };
   for (const a of attempts) {
     studentClass.set(a.studentId, classOf.get(a.assignmentId ?? '') ?? '');
     for (const x of (a.answers ?? []) as Ans[]) {
       const it = items.get(x.questionId); if (!it) continue;
-      const k = key(it);
-      if (!domains.some((d) => d.key === k)) { const s = NAFS_FRAMEWORK.find((y) => y.key === it.subject)!; domains.push({ key: k, subject: s.label, label: s.domains.find((d) => d.key === it.domain)?.label ?? it.domain }); }
-      const m = per.get(a.studentId) ?? new Map(); per.set(a.studentId, m);
-      const c = m.get(k) ?? { right: 0, n: 0 }; c.n += 1; if (x.isCorrect) c.right += 1; m.set(k, c);
-      const t = classTotals.get(k) ?? { right: 0, n: 0 }; t.n += 1; if (x.isCorrect) t.right += 1; classTotals.set(k, t);
+      const p = placeOf(it); if (!p.branch) continue;
+      const subj = NAFS_CATALOGUE.find((s) => s.key === it.subject)!;
+      const base = `${it.subject}:${it.grade}`;
+      const keys: Row[] = [{ key: `${base}:b${p.branch.code}`, level: 'branch', subject: subj.label, grade: it.grade, code: p.branch.code, label: p.branch.name, parent: null }];
+      if (p.subBranch) keys.push({ key: `${base}:s${p.subBranch.code}`, level: 'subBranch', subject: subj.label, grade: it.grade, code: p.subBranch.code, label: subBranchName(p.subBranch), parent: keys[0].key });
+      if (p.outcome) keys.push({ key: `${base}:o${p.outcome.code}`, level: 'outcome', subject: subj.label, grade: it.grade, code: p.outcome.code, label: p.outcome.text, parent: keys[keys.length - 1].key });
+      const m = per.get(a.studentId) ?? new Map<string, Counts>(); per.set(a.studentId, m);
+      for (const r of keys) { rows.set(r.key, r); bump(m, r.key, !!x.isCorrect); bump(totals, r.key, !!x.isCorrect); }
     }
   }
-  const level = (c?: { right: number; n: number }) => {
-    if (!c || c.n < 3) return { pct: c?.n ? Math.round((c.right / c.n) * 100) : null, answered: c?.n ?? 0, level: null, label: 'بيانات غير كافية' };
-    const pct = Math.round((c.right / c.n) * 100); const l = READY.find((r) => pct >= r.min)!;
-    return { pct, answered: c.n, level: l.key, label: l.label };
-  };
+  const order = (r: Row) => `${r.subject}|${r.grade}|${r.level === 'outcome' ? r.code : r.code.padEnd(5, '~')}`;
+  const all = [...rows.values()].sort((a, b) => order(a).localeCompare(order(b)));
+  const branches = all.filter((r) => r.level === 'branch');
   const students = await Student.find({ institutionId, id: { $in: [...per.keys()] } }).select('id name').lean();
   return {
     disclaimer: NAFS_DISCLAIMER, note: READINESS_NOTE, classId, classes: classes.map((c) => ({ id: c.id, name: c.courseName })),
-    domains,
-    classReadiness: domains.map((d) => ({ domain: d.key, ...level(classTotals.get(d.key)) })),
-    students: students.sort((a, b) => a.name.localeCompare(b.name, 'ar')).map((s) => ({ id: s.id, name: s.name, classId: studentClass.get(s.id) ?? null, domains: domains.map((d) => ({ domain: d.key, ...level(per.get(s.id)?.get(d.key)) })) })),
+    rows: all.map((r) => ({ key: r.key, kind: r.level, subject: r.subject, grade: r.grade, code: r.code, name: r.label, parent: r.parent, ...level(totals.get(r.key)) })),
+    // Kept from PR 12: the branch columns (the student table shows branches; the class table shows every level).
+    domains: branches.map((b) => ({ key: b.key, subject: b.subject, label: b.label, code: b.code })),
+    students: students.sort((a, b) => a.name.localeCompare(b.name, 'ar')).map((s) => ({
+      id: s.id, name: s.name, classId: studentClass.get(s.id) ?? null,
+      domains: branches.map((b) => ({ domain: b.key, ...level(per.get(s.id)?.get(b.key)) })),
+      detail: all.map((r) => ({ key: r.key, ...level(per.get(s.id)?.get(r.key)) })).filter((d) => d.answered),
+    })),
   };
 }
