@@ -372,15 +372,43 @@ for typ in ['essay', 'short_answer']:
     Xc_, Yc_ = cons_of(typ, crit)
     if Xc_ is not None: Xtr, Ytr = np.vstack([Xtr, Xc_]), np.vstack([Ytr, Yc_])
     torch.manual_seed(SEED); final = fit(copy.deepcopy(s1) if RECIPE == 'two_stage' else Head(d, len(crit) + 1), Xtr, Ytr, 80, 3e-4 if RECIPE == 'two_stage' else 1e-3, Xen[va], Y_of(va))
+    # Calibration (retrain round 3, MK_CALIB=1): a downward shift per criterion (grammar, mechanics), learned on a 10% slice of the
+    # CONSTRUCTED training answers (by clean answer) left out of a copy of the final model; never on the held-out set. The shift goes into
+    # the exported head's bias, so the service and the merge are unchanged.
+    DELTA = {}
+    if os.environ.get('MK_CALIB') == '1' and CONS:
+        ci_all = [i for i, r in enumerate(CONS) if r['type'] == typ]
+        cal = [i for i in ci_all if int(hash_t(CONS[i]['cleanId'] + '#cal'), 16) % 10 == 0]; calset = set(cal)
+        Xb, Yb = Xen[tr], Y_of(tr)
+        if AUG:
+            sel_a = [n for n, i in enumerate(aug_src) if i in set(tr)]
+            Ya = np.full((len(sel_a), len(crit)), np.nan, dtype=np.float32)
+            for m_, n in enumerate(sel_a):
+                for j, c in enumerate(crit):
+                    if c in ('grammar_accuracy', 'mechanics'): Ya[m_, j] = rows[aug_src[n]]['label'][c]
+            Xb, Yb = np.vstack([Xb, Xaug[sel_a]]), np.vstack([Yb, Ya])
+        Xc_, Yc_ = cons_of(typ, crit); keep_ = [n for n, i in enumerate([i for i in range(len(CONS)) if CONS[i]['type'] == typ and (CONS_FRAC >= 1 or int(hash_t(CONS[i]['cleanId']), 16) % 1000 < CONS_FRAC * 1000)]) if i not in calset]
+        torch.manual_seed(SEED); fcal = fit(copy.deepcopy(s1) if RECIPE == 'two_stage' else Head(d, len(crit) + 1), np.vstack([Xb, Xc_[keep_]]), np.vstack([Yb, Yc_[keep_]]), 80, 3e-4 if RECIPE == 'two_stage' else 1e-3, Xen[va], Y_of(va))
+        Pc = predict(fcal, Xcons[cal])
+        for c in ('grammar_accuracy', 'mechanics'):
+            j = crit.index(c); lab = np.array([CONS[i]['label'][c] for i in cal]); best_ = (1e9, 0.0)
+            for dl in np.arange(0, 0.62, 0.02):
+                pr = np.clip(np.rint(Pc[:, j] - dl), 0, mx[c]); sc = 3 * (pr > lab).sum() + (pr < lab).sum()
+                if sc < best_[0] - 1e-9: best_ = (sc, round(float(dl), 2))
+            DELTA[c] = best_[1]
+        report.setdefault('calibration', {})[typ] = {'n': len(cal), 'delta': DELTA}
+        log(f'{typ} calibration on {len(cal)} constructed answers: {DELTA}')
     _fin = copy.deepcopy(final); _last = [m for m in _fin.modules() if isinstance(m, torch.nn.Linear)][-1]
     with torch.no_grad():
         _new = torch.nn.Linear(_last.in_features, len(crit)); _new.weight.copy_(_last.weight[:len(crit)]); _new.bias.copy_(_last.bias[:len(crit)])
+        for c, dl in DELTA.items(): _new.bias[crit.index(c)] -= dl
     _fin.net[-1] = _new
     EXPORT_TYPES[typ] = {'model': _fin, 'criteria': crit, 'max': mx, 'passesBar': bar}
     if HOLD:
         hi = [n for n, r in enumerate(HOLD) if r['type'] == typ]
         if hi:
-            Ph_ = predict(final, Xhold[hi])
+            Ph_ = predict(final, Xhold[hi]).copy()
+            for c, dl in DELTA.items(): Ph_[:, crit.index(c)] -= dl
             for m_, n in enumerate(hi): report.setdefault('holdoutRaw', {})[HOLD[n]['id']] = {c: round(float(Ph_[m_, j]), 4) for j, c in enumerate(crit)}
     if EGY is not None and typ == 'short_answer':
         Praw = predict(final, Xegy); Pe = rnd_of(Praw, crit, mx); h = EGY.degree.values.astype(float)
@@ -403,7 +431,7 @@ for typ in ['essay', 'short_answer']:
         trg = groups; val_g = set(trg[:max(1, len(trg) // 8)])
         va = [i for i in T if rows[i]['group'] in val_g]; tr = [i for i in T if rows[i]['group'] not in val_g]
         s2f = fit(copy.deepcopy(s1), Xen[tr], Y_of(tr), 80, 3e-4, Xen[va], Y_of(va))
-        for name, mdl in [('two_stage', s2f), ('stage1_only', s1), ('final_export', final)]:
+        for name, mdl in [('two_stage', s2f), ('stage1_only', s1), ('final_export', _fin)]:  # _fin: the exported head (calibration shift included)
             Ph = rnd_of(predict(mdl, Xh), crit, mx)
             entry.setdefault('humanRecheck', {})[name] = {c: stats(Ph[:, j], np.asarray(h_Y[c], int), 3) for j, c in enumerate(crit) if c in h_Y}
         entry['humanRecheck']['v3b_deepseek'] = {c: {'n': 200, 'exact': V3B[c]['exact'], 'within1': V3B[c]['within1'], 'qwk': V3B[c]['qwk']} for c in crit if c in h_Y and c in V3B}
