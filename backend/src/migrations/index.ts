@@ -645,6 +645,14 @@ export const MIGRATIONS: Migration[] = [
       await ktPhase1Schema({ dryRun: false });
     },
   },
+  {
+    id: '2026-12-12-kt-sa-moe-framework',
+    description: 'Saudi pack PR 11: the Saudi curriculum framework SA-MOE added to the knowledge-tracing subjects ar-l1, math and sci-physics (kt_subjects.frameworks, $addToSet). Additive; nothing is removed.',
+    up: async () => {
+      const { KtSubject } = await import('../models/KtSubject');
+      await KtSubject.collection.updateMany({ id: { $in: ['ar-l1', 'math', 'sci-physics'] } }, { $addToSet: { frameworks: 'SA-MOE' } });
+    },
+  },
 ];
 
 type TtlCollection = { collectionName: string; indexes(): Promise<{ key: Record<string, unknown>; expireAfterSeconds?: number }[]>; createIndex(key: Record<string, 1>, opts: { expireAfterSeconds: number }): Promise<unknown> };

@@ -166,6 +166,15 @@ saRoutes.get('/time/export.csv', requireSa('timesaved'), requireRole('admin', 'e
   res.send(f.body);
 }));
 
+// PR 11: the school's textbook structure (LMS_SA_CURRICULUM_SCHOOLS). Teachers and the school admin enter, draft (from a table of
+// contents) and confirm it; academic managers read it.
+const cur = () => import('./curriculum/curriculum');
+saRoutes.get('/curriculum', requireSa('curriculum'), h(async (req, res) => { res.json(await (await cur()).listBooks(actorOf(req), schoolOf(req))); }));
+saRoutes.post('/curriculum/toc', requireSa('curriculum'), writers, h(async (req, res) => { res.json(await (await cur()).draftFromToc(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.post('/curriculum', requireSa('curriculum'), writers, h(async (req, res) => { res.status(201).json(await (await cur()).saveBook(actorOf(req), schoolOf(req), body(req))); }));
+saRoutes.get('/curriculum/:id', requireSa('curriculum'), h(async (req, res) => { res.json(await (await cur()).getBook(actorOf(req), schoolOf(req), String(req.params.id))); }));
+saRoutes.post('/curriculum/:id/confirm', requireSa('curriculum'), writers, h(async (req, res) => { res.json(await (await cur()).confirmBook(actorOf(req), schoolOf(req), String(req.params.id))); }));
+
 saRoutes.get('/import', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).listImports(actorOf(req), schoolOf(req))); }));
 saRoutes.get('/import/:id', requireSa('import'), h(async (req, res) => { res.json(await (await imp()).importDetail(actorOf(req), schoolOf(req), String(req.params.id))); }));
 saRoutes.get('/import/:id/export', requireSa('import'), h(async (req, res) => {

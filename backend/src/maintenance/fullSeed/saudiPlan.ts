@@ -6,9 +6,10 @@
 import { createHash } from 'crypto';
 import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
+import { lessonCode, SA_MOE_FRAMEWORK, subjectCode } from '../../saudi/curriculum/codes';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v5'; // v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v6'; // v6: the textbook structure of grade 7, semester 1 (maths, science, لغتي الخالدة); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -106,6 +107,24 @@ export const SA_MATH_BANK: Q[] = [
   { id: 'b16', text: 'حل المعادلة: س ÷ (-2) = 6', options: ['-12', '12', '-3', '3'], answer: '-12', objective: 3, bloom: 3, topic: 'معادلات القسمة' },
 ];
 
+// PR 11: a demonstration table of contents for grade 7, semester 1 (generic topic titles and illustrative page counts; not the
+// MOE textbook's own contents). `lesson` links a book lesson to the subject's ENARA lesson (index into SA_SUBJECTS[].lessons).
+type BookDef = { title: string; lessons: { title: string; pages: number; lesson?: number }[] }[];
+export const SA_BOOKS: Record<string, BookDef> = {
+  MATH: [
+    { title: 'الأعداد الصحيحة', lessons: [{ title: 'الأعداد الصحيحة وتمثيلها على خط الأعداد', pages: 5, lesson: 0 }, { title: 'مقارنة الأعداد الصحيحة وترتيبها', pages: 4, lesson: 1 }, { title: 'جمع الأعداد الصحيحة', pages: 5, lesson: 2 }, { title: 'طرح الأعداد الصحيحة', pages: 4, lesson: 2 }, { title: 'ضرب الأعداد الصحيحة وقسمتها', pages: 6, lesson: 3 }] },
+    { title: 'المعادلات', lessons: [{ title: 'كتابة العبارات الجبرية', pages: 4 }, { title: 'حل المعادلات ذات الخطوة الواحدة', pages: 6, lesson: 4 }] },
+  ],
+  SCI: [
+    { title: 'المادة', lessons: [{ title: 'المادة وخصائصها', pages: 6, lesson: 0 }, { title: 'حالات المادة', pages: 5, lesson: 1 }, { title: 'التغيرات الفيزيائية والكيميائية', pages: 7, lesson: 2 }] },
+    { title: 'الخلايا', lessons: [{ title: 'الخلية وتركيبها', pages: 6, lesson: 3 }, { title: 'الخلية النباتية والخلية الحيوانية', pages: 5, lesson: 3 }] },
+  ],
+  ARB: [
+    { title: 'الوحدة الأولى', lessons: [{ title: 'نص الفهم القرائي', pages: 6, lesson: 0 }, { title: 'الرسم الإملائي: الهمزة المتوسطة', pages: 4, lesson: 1 }, { title: 'الصنف اللغوي: الجملة الاسمية', pages: 5, lesson: 2 }, { title: 'التواصل الكتابي', pages: 4, lesson: 3 }] },
+    { title: 'الوحدة الثانية', lessons: [{ title: 'نص الاستماع', pages: 3 }, { title: 'الأسلوب اللغوي', pages: 4 }] },
+  ],
+};
+
 const MALE = ['محمد', 'عبدالرحمن', 'فيصل', 'سلطان', 'تركي', 'خالد', 'ناصر', 'بندر', 'ريان', 'يزيد', 'عمر', 'سعود', 'مشعل', 'نواف', 'عبدالعزيز', 'ماجد', 'راكان', 'زياد', 'حمد', 'إبراهيم', 'يوسف', 'أنس', 'مازن', 'هشام', 'عبدالله', 'سامي', 'وليد', 'معاذ', 'طلال', 'فارس', 'أسامة', 'بدر'];
 const FAMILY = ['الغامدي', 'الزهراني', 'الحربي', 'المطيري', 'العنزي', 'الشمري', 'السبيعي', 'العمري', 'القرني', 'البقمي', 'الجهني', 'الرشيدي', 'الحارثي', 'المالكي', 'الشهراني', 'العسيري', 'الدوسري', 'العتيبي', 'اليامي', 'الخالدي'];
 
@@ -170,6 +189,30 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
     const questions = SA_MATH_BANK.map((q) => ({ id: q.id, type: 'multiple-choice', text: q.text, options: q.options, correctAnswer: q.answer, explanation: '', points: 1, source: 'manual', topic: q.topic, objectiveIds: [`${curId('MATH')}-O${q.objective + 1}`], cognitiveLevel: q.bloom, difficulty: 2 + (q.bloom > 3 ? 1 : 0) }));
     add('Assessment', id, { id, title: 'بنك أسئلة الرياضيات: الأعداد الصحيحة والمعادلات', subject: 'الرياضيات', institutionId: school, curriculumId: curId('MATH'), duration: 40, status: 'upcoming', difficulty: 'Medium', assessmentKind: 'practice', lifecycle: 'draft', publishedVersion: 0,
       hasUnpublishedChanges: true, maxAttempts: 1, answerReveal: 'never', questions, createdBy: uid('sa.math'), language: 'ar', origin: 'live', createdAt: at, updatedAt: at });
+  }
+
+  // PR 11: the textbook structure of grade 7, semester 1, for maths, science and لغتي الخالدة: a demonstration table of contents
+  // (generic titles and illustrative pages, not the MOE book's own), linked to the subject's ENARA lessons and confirmed by its
+  // teacher. The school replaces it with its own book's contents. No textbook text.
+  {
+    for (const sub of SA_SUBJECTS) {
+      const code = subjectCode(sub.name);
+      const book = SA_BOOKS[sub.key];
+      let page = 10;
+      const units = book.map((u, ui) => ({ n: ui + 1, title: u.title, code: lessonCode(code, 7, 1, ui + 1), lessons: u.lessons.map((l, li) => {
+        const from = page; page += l.pages;
+        return { n: li + 1, title: l.title, code: lessonCode(code, 7, 1, ui + 1, li + 1), pageFrom: from, pageTo: page - 1, lessonIds: l.lesson !== undefined ? [`${curId(sub.key)}-L${l.lesson + 1}`] : [] };
+      }) }));
+      add('SaBook', `${sub.key}-G7-S1`, { id: `sabk_seed_${sub.key.toLowerCase()}_g7s1`, institutionId: school, grade: 7, semester: 1, subject: code, subjectName: sub.key === 'ARB' ? 'لغتي الخالدة' : sub.name,
+        edition: 'فهرس تجريبي للعرض (ليس فهرس الكتاب الرسمي)', curriculumId: curId(sub.key), units, status: 'confirmed', source: 'seed', createdBy: uid(`sa.${sub.teacher}`), confirmedBy: uid(`sa.${sub.teacher}`), confirmedAt: created, createdAt: created, updatedAt: created });
+      // The objectives on a linked lesson carry its code under the SA-MOE framework (as confirming the book does).
+      sub.objectives.forEach((_t, i) => {
+        const lessonIdx = Math.min(i + 2, sub.lessons.length) - 1;
+        const at = units.flatMap((u) => u.lessons).find((l) => l.lessonIds.includes(`${curId(sub.key)}-L${lessonIdx + 1}`));
+        const obj = docs.find((d) => d.model === 'LearningObjective' && d.key === `${curId(sub.key)}-O${i + 1}`);
+        if (at && obj) obj.doc.curriculumCodes = [{ framework: SA_MOE_FRAMEWORK, code: at.code }];
+      });
+    }
   }
 
   // Classes, students (with a school number) and their results.

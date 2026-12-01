@@ -171,6 +171,18 @@ AI is paused on lms-test for every school (`AI_PAUSED`). `AI_UNPAUSED_SCHOOLS` i
 - **When a limit is reached:** the remedial plan is drafted from the template with the notice «بلغت المدرسة الحدّ اليومي المخصّص للذكاء الاصطناعي…»; the spec table shows the same notice in its warnings.
 - Other schools are unchanged: still paused.
 
+## Curriculum structure (PR 11)
+
+Switch: `LMS_SA_CURRICULUM_SCHOOLS`. Page: `/sa/curriculum` («بنية المنهج»).
+
+- **Structure:** grade → semester → subject → unit → lesson → page range. This is the order of «المسار التعليمي للحصة» in Madrasati (المرحلة ← الصف ← الفصل الدراسي ← المادة ← الوحدة ← الدرس; Madrasati teacher guide, 7 Jan 2026, p. 55; OFFICIAL).
+- **Filled by the school from its own books:** paste the table-of-contents page as text, upload a `.txt` or `.csv` file (unit, lesson, first page, last page), or type it in. «صياغة بالذكاء الاصطناعي» drafts it with the school's metered model (feature `sa_curriculum_toc`); «استخراج دون ذكاء اصطناعي» uses rules only, and is also the fallback. The draft is never saved until the teacher saves it, and it is used only after the teacher confirms it («اعتماد البنية»).
+- **No textbook content:** only titles and page numbers are stored. MOE textbooks are never bundled or redistributed. Photos of TOC pages are not read: the tutor model is text-only.
+- **Codes:** each unit and lesson gets a stable ENARA code, `ENR-SA.<subject>.G<grade>.S<semester>.U<unit>.L<lesson>`, and every screen says it is not an official code. We found no official per-lesson outcome codes. The only official coded outcomes are NAFS's, for grades 3, 6 and 9 (ETEC 2026, used in PR 12).
+- **Knowledge tracing:** `SA-MOE` is a curriculum framework on the KT subjects ar-l1, math and sci-physics (migration `2026-12-12-kt-sa-moe-framework`), like EG-NC, CAM and CEFR. On confirm, the school's objectives on a linked lesson get `{ framework: 'SA-MOE', code: <lesson code> }`.
+- **Tutor:** when a chat's lesson is linked in a confirmed book, the tutor gets the book, unit, lesson and pages, and cites them («الوحدة 1: …، الدرس 3: …، الصفحات 19–23»). It never quotes the book.
+- **Demo school:** grade 7 (الأول المتوسط), semester 1, for الرياضيات, العلوم and لغتي الخالدة, confirmed and linked. It is a demonstration table of contents (generic titles, illustrative pages), labelled «فهرس تجريبي للعرض (ليس فهرس الكتاب الرسمي)».
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.
