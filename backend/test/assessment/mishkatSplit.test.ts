@@ -67,16 +67,18 @@ describe('manifest: what Mishkat may score', () => {
 });
 
 describe('merge (pure)', () => {
-  it('replaces v3b on Mishkat criteria, keeps v3b elsewhere, recomputes the total, keeps feedback/codes/confidence', () => {
-    const before = v3b();
+  it('equal case: Mishkat scores take the v3b place on its criteria, v3b elsewhere, total recomputed, feedback/codes/confidence kept, no flag', () => {
+    const high = { ...v3bPoints, grammar_accuracy: 2, mechanics: 2 };
+    const before = v3b(high);
     const { grade, log } = mergeMishkat(before, ok({ grammar_accuracy: 1.9, mechanics: 2.2, vocabulary_range: 0.8, task_completion: 0, organisation: 0 }), { item: essay, maxByCriterion: max });
-    expect(log).toMatchObject({ status: 'used', version: 'en-2026.11.1', used: ['grammar_accuracy', 'mechanics', 'vocabulary_range'], boundary: [], disagree: [] });
+    expect(log).toMatchObject({ status: 'used', version: 'en-2026.11.1', used: ['grammar_accuracy', 'mechanics', 'vocabulary_range'], boundary: [], higher: [], disagree: [] });
     const g = Object.fromEntries(grade.criteria.map((c) => [c.code, c]));
-    expect(g.grammar_accuracy).toEqual({ code: 'grammar_accuracy', points: 2, max: 2, reasonCode: 'met', scoredBy: 'mishkat', rule: 'mishkat@en-2026.11.1', reason: 'scored by Mishkat (trained scorer)', modelPoints: 1 });
-    expect(g.mechanics).toMatchObject({ points: 2, scoredBy: 'mishkat', modelPoints: 1 }); // 2.2 -> 2 (clamped to max)
+    expect(g.grammar_accuracy).toEqual({ code: 'grammar_accuracy', points: 2, max: 2, reasonCode: 'met', scoredBy: 'mishkat', rule: 'mishkat@en-2026.11.1', reason: 'scored by Mishkat (trained scorer)', modelPoints: 2 });
+    expect(g.mechanics).toMatchObject({ points: 2, scoredBy: 'mishkat', modelPoints: 2 }); // 2.2 -> 2 (clamped to max)
     expect(g.vocabulary_range).toMatchObject({ points: 1, scoredBy: 'mishkat', modelPoints: 1 });
     expect(g.task_completion).toEqual({ code: 'task_completion', points: 2, max: 2, reasonCode: 'met', scoredBy: 'model' }); // never Mishkat
     expect(g.organisation).toMatchObject({ points: 1, scoredBy: 'model' });
+    expect(grade.points).toBe(before.points);
     expect(grade.points).toBe(2 + 2 + 1 + 1 + 2);
     expect(grade.criterionScores.find((s) => s.criterionId === 'grammar_accuracy')).toMatchObject({ levelId: 'p2', points: 2, scoredBy: 'mishkat' });
     expect({ ...grade, criteria: undefined, criterionScores: undefined, points: undefined, engine: undefined }).toEqual({ ...before, criteria: undefined, criterionScores: undefined, points: undefined });
@@ -93,19 +95,37 @@ describe('merge (pure)', () => {
   it('boundary: within 0.15 of x.5 keeps v3b for that criterion, logged as mishkat_boundary', () => {
     expect([1.36, 1.5, 1.64, 0.4].map(nearBoundary)).toEqual([true, true, true, true]);
     expect([1.34, 1.66, 2.0].map(nearBoundary)).toEqual([false, false, false]);
-    const { grade, log } = mergeMishkat(v3b(), ok({ grammar_accuracy: 1.55, mechanics: 2 }), { item: essay, maxByCriterion: max });
+    const { grade, log } = mergeMishkat(v3b(), ok({ grammar_accuracy: 1.55, mechanics: 1 }), { item: essay, maxByCriterion: max });
     expect(log.boundary).toEqual(['grammar_accuracy']);
     expect(log.used).toEqual(['mechanics']);
     expect(grade.criteria.find((c) => c.code === 'grammar_accuracy')).toMatchObject({ points: 1, scoredBy: 'model', reason: 'mishkat_boundary' });
     expect(grade.engine).toBe('en-2026.11.1+v3b');
   });
-  it('2 or more levels apart: flagged graders_disagree for the teacher', () => {
-    const { grade, log } = mergeMishkat(v3b({ ...v3bPoints, grammar_accuracy: 0 }), ok({ grammar_accuracy: 2.0 }), { item: essay, maxByCriterion: max });
-    expect(log.disagree).toEqual(['grammar_accuracy']);
+  it('safety guard, the ar3 case (v3b 1, Mishkat 2): never raised; the v3b 1 stays, logged, and flagged graders_disagree', () => {
+    const before = v3b();
+    const { grade, log } = mergeMishkat(before, ok({ grammar_accuracy: 2.0, mechanics: 1.9 }), { item: essay, maxByCriterion: max });
+    expect(log).toMatchObject({ status: 'unchanged', used: [], higher: ['grammar_accuracy', 'mechanics'], disagree: ['grammar_accuracy', 'mechanics'] });
+    expect(grade.criteria.find((c) => c.code === 'grammar_accuracy')).toEqual({ code: 'grammar_accuracy', points: 1, max: 2, reasonCode: 'partly_met', scoredBy: 'model', reason: 'mishkat_higher_kept_v3b' });
+    expect(grade.criteria.find((c) => c.code === 'mechanics')).toMatchObject({ points: 1, scoredBy: 'model', reason: 'mishkat_higher_kept_v3b' });
+    expect(grade.points).toBe(before.points);
+    expect(grade).toMatchObject({ flagged: true, flagReasons: ['graders_disagree'], engine: 'en-2026.11.1+v3b' });
+    // 2 levels higher: kept too.
+    const two = mergeMishkat(v3b({ ...v3bPoints, grammar_accuracy: 0 }), ok({ grammar_accuracy: 2.0 }), { item: essay, maxByCriterion: max });
+    expect(two.grade.criteria.find((c) => c.code === 'grammar_accuracy')).toMatchObject({ points: 0, reason: 'mishkat_higher_kept_v3b' });
+    expect(two.grade).toMatchObject({ flagged: true, flagReasons: ['graders_disagree'] });
+  });
+  it('lowering case: Mishkat\'s lower score is used (v3b kept as modelPoints) and 1 level apart is flagged graders_disagree', () => {
+    const before = v3b({ ...v3bPoints, grammar_accuracy: 2 });
+    const { grade, log } = mergeMishkat(before, ok({ grammar_accuracy: 0.9 }), { item: essay, maxByCriterion: max });
+    expect(log).toMatchObject({ status: 'used', used: ['grammar_accuracy'], higher: [], disagree: ['grammar_accuracy'] });
+    expect(grade.criteria.find((c) => c.code === 'grammar_accuracy')).toMatchObject({ points: 1, scoredBy: 'mishkat', modelPoints: 2 });
+    expect(grade.points).toBe(before.points - 1);
     expect(grade).toMatchObject({ flagged: true, flagReasons: ['graders_disagree'] });
-    // 1 level apart: no flag
-    const one = mergeMishkat(v3b(), ok({ grammar_accuracy: 2.0 }), { item: essay, maxByCriterion: max });
-    expect(one.grade.flagged).toBe(false);
+  });
+  it('the guard constants: 1 level is a disagreement', async () => {
+    const { DISAGREE_LEVELS, HIGHER_REASON } = await import('../../src/assessment/grading-engine/mishkat/merge');
+    expect(DISAGREE_LEVELS).toBe(1);
+    expect(HIGHER_REASON).toBe('mishkat_higher_kept_v3b');
   });
   it('unavailable: v3b grade unchanged (same object), logged', () => {
     const before = v3b();
@@ -131,7 +151,7 @@ describe('merge (pure)', () => {
     const r = run();
     r.criterionScores = r.criterionScores.map((s) => (s.criterionId === 'mechanics' ? { ...s, points: 0, levelId: 'p0', scoredBy: 'code' as const, rule: 'wrong_script', reason: 'not in English' } : { ...s, scoredBy: 'model' as const }));
     const before = combineRuns([r, r], max);
-    const { grade, log } = mergeMishkat(before, ok({ grammar_accuracy: 2, mechanics: 2 }), { item: essay, maxByCriterion: max });
+    const { grade, log } = mergeMishkat(before, ok({ grammar_accuracy: 1, mechanics: 2 }), { item: essay, maxByCriterion: max });
     expect(log.used).toEqual(['grammar_accuracy']);
     expect(grade.criteria.find((c) => c.code === 'mechanics')).toEqual({ code: 'mechanics', points: 0, max: 2, reasonCode: 'not_met', scoredBy: 'code', rule: 'wrong_script', reason: 'not in English' });
   });
@@ -212,14 +232,15 @@ describe('in the engine (gradeOpenAnswer)', () => {
     await grade();
     const prompts = calls.splice(0);
     process.env.ENARA_ENGINE_V2 = 'assessGrading,mishkatSplit';
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: 'en-1', scores: { grammar_accuracy: 2.1, mechanics: 1.0, vocabulary_range: 1.9 }, criteria: ['grammar_accuracy', 'mechanics', 'vocabulary_range'] }) });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: 'en-1', scores: { grammar_accuracy: 1.1, mechanics: 1.0, vocabulary_range: 0.9 }, criteria: ['grammar_accuracy', 'mechanics', 'vocabulary_range'] }) });
     replies = [reply(), reply()];
     const g = await grade();
     expect(calls).toEqual(prompts);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ lang: 'en', type: 'essay', text: answer });
     expect(g.criteria.filter((c) => c.scoredBy === 'mishkat').map((c) => c.code)).toEqual(['grammar_accuracy', 'vocabulary_range', 'mechanics']);
-    expect(g.points).toBe(2 + 2 + 2 + 1 + 1);
+    expect(g.points).toBe(2 + 1 + 1 + 1 + 1);
+    expect(g.flagged).toBe(false);
     expect(g.feedback).toBe('Good. Add one linking word.');
     expect(g.engine).toBe('en-1+v3b');
     expect(g.mishkat).toEqual({ status: 'used', ms: expect.any(Number), version: 'en-1' });
