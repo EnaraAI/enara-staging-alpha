@@ -258,6 +258,15 @@ ENARA supports the teacher; it never replaces the teacher. No item reaches a lea
 - **Cost:** every call (generation and judge) is metered against the demo school's daily cap and recorded in the usage ledger. `sa-nafs-check.yml` (a push to `claude/lms-sa-15-nafs-check`) runs three real items and reports the ledger cost per item.
 - **E2E:** a deterministic stand-in replaces the model in the E2E stack only (`LMS_E2E_MOCK_AI` and a `*.local` database). The deploy refuses any switch whose name contains MOCK.
 
+## Mishkat check on lms-test (PR 16)
+
+- **Diagnostics:** every written language answer that Mishkat was asked about now keeps `mishkat` next to its grade: the status (`used`, `unchanged`, `unavailable`), the reason when unavailable (for example `timeout`), the scorer version, and the time of the Mishkat call in ms. It is for teachers and operations only. The grade itself is unchanged: when Mishkat is down, it is exactly v3b's grade.
+- **The check:** `sa-mishkat-check.yml` (a push to `claude/lms-sa-16-mishkat-check`) runs 8 Arabic answers (فصحى) and 2 English ones through the real grading path (`processAttempt`), in the demo school. Its own steps:
+  - turns the school's AI grading on, and puts it back at the end;
+  - uses held, closed assignments, labelled as a check;
+  - uses demo 7B accounts with no parent linked.
+- **Output:** per answer, each criterion's score and who scored it (code, v3b or Mishkat), v3b's points where Mishkat replaced them, the flags, the engine id and Mishkat's time; and the v3b ledger rows and their cost. Mishkat itself is not on the ledger.
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.

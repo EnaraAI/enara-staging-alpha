@@ -30,6 +30,9 @@ export interface OpenGrade {
   criterionScores: CriterionScore[];
   // modelPoints: v3b's own score on a criterion Mishkat scored (the teacher's "v3b's view"; never shown to the learner).
   criteria: { code: string; points: number; max: number; reasonCode: string; scoredBy?: 'code' | 'model' | 'mishkat'; rule?: string; reason?: string; modelPoints?: number }[];
+  // Mishkat split diagnostics (teacher/ops only): what the scorer did for this answer and how long its call took (ms), whether or not
+  // it changed the grade. Absent when Mishkat was not asked.
+  mishkat?: { status: 'used' | 'unchanged' | 'unavailable' | 'not_eligible'; reason?: string; ms?: number; version?: string };
   // The Mishkat engine id (`<scorer version>+v3b`) when v3b and the trained scorer both graded this answer; absent otherwise.
   engine?: string;
   errorCodes: string[];
@@ -108,16 +111,21 @@ export async function gradeOpenAnswer(p: { attempt: { id: string; institutionId?
   if (!p.modelReady) return combineRuns([{ proposalId: '', status: 'failed', criterionScores: [], points: 0, confidence: 0, errorCodes: [], feedback: '', scoreExplanation: '', strengths: [], improvements: [], flags: [], error: 'AI_UNAVAILABLE' }], p.maxByCriterion);
   // Mishkat starts before the v3b runs so the two run in parallel; never with the switch off, never for spoken or non-language items.
   const target = engineV2('mishkatSplit') ? mishkatTarget(p.item) : null;
+  const started = Date.now();
+  let mishkatMs: number | undefined;
   const mishkat: Promise<MishkatResult> | undefined = target
     ? scoreWithMishkat({ ...target, text: String(p.answer ?? '') }).catch(() => ({ status: 'unavailable' as const, reason: 'network_error' as const }))
+      .then((r) => { mishkatMs = Date.now() - started; return r; })
     : undefined;
   const runs = await Promise.all([1, 2].map((run) => gradeOpenRun({ attempt: p.attempt, item: p.item, answer: p.answer, uiLanguage: p.uiLanguage, run, options: p.options, ...(rules ? { rules } : {}) })));
   const combined = combineRuns(runs, p.maxByCriterion);
   if (!mishkat) return combined;
-  const { grade, log } = mergeMishkat(combined, await mishkat, { item: p.item, maxByCriterion: p.maxByCriterion });
+  const m = await mishkat;
+  const { grade, log } = mergeMishkat(combined, m, { item: p.item, maxByCriterion: p.maxByCriterion });
   // Counts and criterion ids only: never the answer text or the token.
-  logger.info('mishkat_split', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log });
-  return grade;
+  logger.info('mishkat_split', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log, ms: mishkatMs });
+  // The grade is exactly today's v3b grade when Mishkat is down or not configured; the diagnostics (status, reason, time) travel with it.
+  return { ...grade, mishkat: { status: log.status, ...(log.reason ? { reason: log.reason } : {}), ...(mishkatMs !== undefined ? { ms: mishkatMs } : {}), ...(log.version ? { version: log.version } : {}) } };
 }
 
 /** The rules on one answer against the item's rubric (criterion → max points). */

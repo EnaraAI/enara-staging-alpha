@@ -38,6 +38,8 @@ export interface IAttemptAnswer {
   grader?: string;
   // The Mishkat engine id (`<scorer version>+v3b`) when the answer was graded by the Mishkat engine (switch mishkatSplit).
   engine?: string;
+  // Mishkat split diagnostics (teacher/ops only): status, reason, the scorer call's time in ms, its version.
+  mishkat?: { status: string; reason?: string; ms?: number; version?: string };
   feedbackText?: string;
   // The learner's answer to an engine question in plain words (option texts, not ids). Their own data: removed with them.
   answerText?: string;
@@ -182,6 +184,7 @@ const attemptAnswerSchema = new Schema<IAttemptAnswer>(
     flagReasons: { type: [String], default: undefined },
     grader: String,
     engine: { type: String, maxlength: 120 },
+    mishkat: { type: new Schema({ status: { type: String, maxlength: 20 }, reason: { type: String, maxlength: 40 }, ms: Number, version: { type: String, maxlength: 100 } }, { _id: false }), default: undefined },
     feedbackText: { type: String, maxlength: 4000 },
     answerText: { type: String, maxlength: 4000 },
     teacherOverride: {
