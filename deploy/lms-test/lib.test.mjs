@@ -176,6 +176,11 @@ test('AI_UNPAUSED_SCHOOLS takes school ids, each with an optional daily cap in U
   for (const bad of ['', 'a b', 'SA:5:6', 'SA:-1', 'SA:1000', 'SA:5.123', 'a,,b', 'SA:x']) assert.throws(() => manifestFlags(m({ AI_UNPAUSED_SCHOOLS: bad })), /short plain string/);
 });
 
+test('a test-only stand-in (a name with MOCK) can never be set on lms-test', () => {
+  const m = (flags) => ({ project: { name: 'enara-lms-test', id: 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', target: 'production' }, features: [{ name: 'x', flags }] });
+  assert.throws(() => manifestFlags(m({ LMS_E2E_MOCK_AI: 'true' })), /not a feature switch/);
+});
+
 test('knowledge tracing: KT_ENGINE takes off | shadow | on and KT_ENGINE_ON_SCHOOLS a list of school ids, nothing else', () => {
   const m = (flags) => ({ project: { name: 'enara-lms-test', id: 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', target: 'production' }, features: [{ name: 'kt', flags }] });
   for (const v of ['off', 'shadow', 'on']) assert.equal(manifestFlags(m({ KT_ENGINE: v })).KT_ENGINE, v);

@@ -101,7 +101,8 @@ const KT_VALUES = {
   // Learning methods switched on where KT is 'on' (backend/src/services/kt/config.ts KT_METHOD_NAMES): these names only.
   KT_METHODS: /^(retrievalFirst|reviewFloor|ktReviewSource|fadeByMastery|interleaveReview)(,(retrievalFirst|reviewFloor|ktReviewSource|fadeByMastery|interleaveReview)){0,4}$/,
 };
-const FORBIDDEN_IN_NAME = /(KEY|KEK|SECRET|TOKEN|PASSWORD|URI|URL|DSN|CREDENTIAL|PRIVATE)/;
+// MOCK: test-only stand-ins (e.g. LMS_E2E_MOCK_AI, Saudi pack PR 15) can never be set on lms-test.
+const FORBIDDEN_IN_NAME = /(KEY|KEK|SECRET|TOKEN|PASSWORD|URI|URL|DSN|CREDENTIAL|PRIVATE|MOCK)/;
 const FLAG_VALUE = /^[A-Za-z0-9_,.:-]{0,200}$/;
 // ENARA_ENGINE_V2 is a comma list of switch names only (no other characters); it may be longer than other flags.
 const ENGINE_FLAG_VALUE = /^[A-Za-z0-9]+(,[A-Za-z0-9]+){0,79}$/; // up to 80 names; the whole value is also capped at 1000 characters

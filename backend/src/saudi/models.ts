@@ -327,6 +327,8 @@ export interface ISaNafsItem extends Document {
   image?: { url: string; alt: string; imageId?: string };
   status: 'draft' | 'approved' | 'rejected';
   checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } };
+  /** PR 15: the judge's verdict on an AI draft (score, reasons, attempts, flagged); the teacher still decides. */
+  judge?: { score: number | null; pass: boolean; reasons: string[]; keyAgrees: boolean | null; correctCount: number | null; outcomeScore: number | null; rubricScore: number | null; rubricIssues: string[]; attempts: number; flagged: boolean; judged: boolean; label: string };
   draftedBy: 'ai' | 'teacher' | 'seed';
   aiModel?: string;
   createdBy: string;
@@ -351,6 +353,7 @@ const nafsSchema = new Schema<ISaNafsItem>({
   image: { type: new Schema({ url: { type: String, required: true, maxlength: 400 }, alt: { type: String, required: true, maxlength: 300 }, imageId: { type: String, maxlength: 80 } }, { _id: false }), default: undefined },
   status: { type: String, enum: ['draft', 'approved', 'rejected'], default: 'draft' },
   checks: { type: new Schema({ ok: Boolean, problems: [String], warnings: [String], similarity: { official: Number, bank: Number } }, { _id: false }), required: true },
+  judge: { type: Schema.Types.Mixed, default: undefined },
   draftedBy: { type: String, enum: ['ai', 'teacher', 'seed'], required: true },
   aiModel: { type: String, maxlength: 120 },
   createdBy: { type: String, required: true },

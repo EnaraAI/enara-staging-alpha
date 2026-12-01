@@ -24,13 +24,13 @@ test.describe.serial('60 · Saudi pack: NAFS-style practice', () => {
     await expect(page.getByTestId('sa-nafs')).toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId('sa-nafs-disclaimer')).toHaveCount(0); // 13b: no notice boxes
 
-    // AI drafting: no model here, so a clear Arabic message and no items.
+    // AI drafting: the E2E stand-in model (PR 15) answers; the message says how many drafts were added (scenario 62 covers the judge).
     // PR 13: the official 2026 outcomes; an item targets one outcome.
     await page.getByTestId('sa-nafs-outcome').selectOption('9-4-2-2-1');
     await expect(page.getByTestId('sa-nafs-outcome-text')).toContainText('9-4-2-2-1');
     await expect(page.getByTestId('sa-nafs-source')).toContainText('149');
     await page.getByTestId('sa-nafs-generate').click();
-    await expect(page.getByTestId('sa-nafs-msg')).toContainText('تعذّرت', { timeout: 60_000 });
+    await expect(page.getByTestId('sa-nafs-msg')).toBeVisible({ timeout: 60_000 });
 
     // A hand-written item: checked, approved.
     await page.getByTestId('sa-nafs-write').click();

@@ -213,6 +213,8 @@ services:
       LMS_SA_NAFS_SCHOOLS: SA-RIYADH-DEMO
       # Saudi pack PR 9: AI runs for the demo school while AI_PAUSED is set (no model in this stack: drafts fall back to the template).
       AI_UNPAUSED_SCHOOLS: "SA-RIYADH-DEMO:5"
+      # Saudi pack PR 15: a deterministic stand-in for the NAFS generator and judge (E2E only: needs this switch AND a *.local database).
+      LMS_E2E_MOCK_AI: "true"
       # The suite signs in from one address many times (UI sign-ins and restarted workers); production keeps 20 per 15 minutes.
       LOGIN_RATE_LIMIT_MAX: "200"
       # One admin account drives many scenarios back to back (lms-speed-3: a faster front end took it over 300 a minute).

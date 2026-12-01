@@ -156,7 +156,8 @@ export const saDraftToc = (text: string, useAi: boolean) => apiRequest<{ units: 
 // PR 12 / PR 13: NAFS-style practice («تدريب على نمط نافس — ليست أسئلة رسمية»), on the official 2026 outcomes.
 export type NafsItem = { id: string; grade: number; subject: string; subjectLabel: string; branch: string; branchLabel: string; subBranch: string; subBranchLabel: string; outcome: string | null; outcomeText: string | null;
   bloom: number; bloomLabel: string; nafsLevel: string; stem: string; passage: string; image: { url: string; alt: string } | null; options: string[]; answerIndex: number; explanation: string; status: 'draft' | 'approved' | 'rejected';
-  checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } }; draftedBy: string; label: string | null };
+  checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } }; draftedBy: string; label: string | null;
+  judge: { score: number | null; pass: boolean; reasons: string[]; keyAgrees: boolean | null; correctCount: number | null; outcomeScore: number | null; rubricScore: number | null; rubricIssues: string[]; attempts: number; flagged: boolean; judged: boolean; label: string } | null };
 export type NafsOutcomeDef = { code: string; text: string; indicators: string[] };
 export type NafsFormDist = { items: number; officialQuestions: number; fullLength: boolean; label: string; note: string | null; mapping: string; forms: { id: string; title: string; items: number }[]; branches: { code: string; n: number; share: number }[]; subBranches: { code: string; n: number; share: number }[]; outcomes: { code: string; n: number; share: number }[]; cognitiveLevels: string };
 export type NafsSubjectDef = { key: string; label: string; domainCode: number; questions: number; outcomeCount: number; indicatorCount: number; levels: string[]; formDistribution: NafsFormDist;
