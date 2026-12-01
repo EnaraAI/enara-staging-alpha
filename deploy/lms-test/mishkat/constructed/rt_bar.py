@@ -61,6 +61,10 @@ rep = json.load(open(sys.argv[2]))
 hn = rep['types']['essay'].get('humanRecheck', {}).get('final_export', {}); ho = (gpu.get('oldBundle') or {}).get('humanRecheck', {})
 res['bar']['4_lailaNoDrop'] = {c: {'new': (hn.get(c) or {}).get('qwk'), 'old': (ho.get(c) or {}).get('qwk')} for c in ('grammar_accuracy', 'vocabulary_range', 'mechanics')}
 res['bar']['4_lailaNoDrop']['pass'] = all((v['new'] or 0) >= (v['old'] or 0) for k, v in res['bar']['4_lailaNoDrop'].items() if isinstance(v, dict))  # round 3: no tolerance
+# Round 4 (owner): every clean short answer in the held-out set keeps 1/1 (hard check)
+cs = [(hid, r['new']) for hid, r in res['items'].items() if r['type'] == 'short_answer' and r['label'] == {'grammar_accuracy': 1, 'mechanics': 1}]
+bad = [(hid, n) for hid, n in cs if n != {'grammar_accuracy': 1, 'mechanics': 1}]
+res['bar']['5_cleanShortKeep11'] = {'n': len(cs), 'scoredDown': bad, 'pass': not bad}
 res['pass'] = all(b['pass'] for b in res['bar'].values())
 json.dump(res, open(sys.argv[6], 'w'), indent=1, ensure_ascii=False)
 print(json.dumps({k: v for k, v in res.items() if k != 'items'}, indent=1, ensure_ascii=False))

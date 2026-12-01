@@ -396,6 +396,11 @@ for typ in ['essay', 'short_answer']:
                 pr = np.clip(np.rint(Pc[:, j] - dl), 0, mx[c]); sc = 3 * (pr > lab).sum() + (pr < lab).sum()
                 if sc < best_[0] - 1e-9: best_ = (sc, round(float(dl), 2))
             DELTA[c] = best_[1]
+            if typ == 'short_answer':  # round 4: a correct short answer must never be scored down -> cap the shift by the clean answers' margin
+                clean_ = np.array([not CONS[i]['errors'] for i in cal]); pool_ok = [n for n, i in enumerate(T) if rows[i]['label'].get(c) == 1]
+                margins = list(Pc[clean_, j] - 0.5) + list(predict(final, Xen[[T[n] for n in pool_ok]])[:, j] - 0.5 if pool_ok and os.environ.get('MK_CALIB_POOL') == '1' else [])
+                cap = max(0.0, round(float(np.min(margins)) - 0.05, 2)) if margins else 0.0
+                DELTA[c] = min(DELTA[c], cap)
         report.setdefault('calibration', {})[typ] = {'n': len(cal), 'delta': DELTA}
         log(f'{typ} calibration on {len(cal)} constructed answers: {DELTA}')
     _fin = copy.deepcopy(final); _last = [m for m in _fin.modules() if isinstance(m, torch.nn.Linear)][-1]

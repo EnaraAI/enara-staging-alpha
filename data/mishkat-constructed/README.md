@@ -64,3 +64,12 @@ All rows are relabelled from their recorded errors (`inject.relabel`); the injec
 - ar8 → grammar 0 and mechanics 0.
 - ar4 → mechanics 0.
 - ar5 → grammar 0.
+
+## Round 4 (owner, 1 Dec 2026 night)
+**More essay level 0 for training** (held-out set unchanged):
+- One variant per training essay that reaches mechanics 0 (`-zm`, 265 rows).
+- One that reaches grammar 0 where the grammar injectors find enough places (`-zg`, 36 rows, each repeated 3 times to weight the rare level).
+
+**Calibration shift for short answers:** capped so that no clean short answer in the calibration slice drops below 0.5.
+
+**New hard check in `rt_bar.py` (bar line 5):** every clean short answer in the held-out set keeps 1/1.
