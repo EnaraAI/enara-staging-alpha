@@ -27,7 +27,9 @@
 .sa-table input { width: 100%; }
 .sa-table tfoot td { font-weight: 700; }
 .sa-badge { display: inline-block; padding: 0 8px; margin-inline-end: 6px; border-radius: 999px; background: var(--sa-brand-soft); color: var(--sa-brand); font-size: 13px; font-weight: 600; }
-.sa-badge--warn { background: var(--sa-warn-soft); color: var(--sa-warn); }
+/* 13b: no yellow notices: a «warn» badge is a small neutral label */
+.sa-badge--warn { background: #eef1f5; color: var(--sa-muted); }
+.sa-badge--near { background: var(--sa-warn-soft); color: var(--sa-warn); }
 .sa-source { font-size: 14px; color: var(--sa-muted); margin: 4px 0 8px; }
 .sa-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .sa-sticky { position: sticky; bottom: 0; background: var(--sa-bg); padding: 12px 0; }
@@ -63,7 +65,7 @@
 .sa-spec-table th, .sa-spec-table td { text-align: center; }
 .sa-spec-table td:first-child, .sa-spec-table th:first-child { text-align: right; }
 .sa-cell--short { background: #fff4e0; color: var(--sa-warn); font-weight: 700; }
-.sa-warn-box { margin-top: 10px; padding: 10px 14px; border-radius: 10px; background: var(--sa-warn-soft); color: #6b4100; }
+.sa-warn-box { margin-top: 10px; padding: 10px 14px; border-radius: 10px; background: #f6f8fb; color: var(--sa-ink); border: 1px solid var(--sa-line); }
 .sa-warn-box ul { margin: 4px 0 0; padding-inline-start: 20px; }
 .sa-questions { padding-inline-start: 22px; }
 .sa-questions > li { margin-bottom: 10px; }
@@ -114,3 +116,4 @@
 .sa-nafs-sb { margin: 4px 0; }
 .sa-nafs-sb summary { cursor: pointer; font-weight: 600; }
 .sa-nafs-img { max-width: 100%; height: auto; border: 1px solid var(--sa-line); border-radius: 6px; margin: 6px 0; display: block; }
+.sa-th-muted { color: var(--sa-muted); font-weight: 500; font-size: 13px; }

@@ -22,7 +22,7 @@ test.describe.serial('60 · Saudi pack: NAFS-style practice', () => {
     page.on('pageerror', (e) => console.log('[pageerror saudi nafs]', String(e).slice(0, 400)));
     await page.goto(`${ENARA}/sa/nafs`);
     await expect(page.getByTestId('sa-nafs')).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByTestId('sa-nafs-disclaimer')).toHaveText(DISCLAIMER);
+    await expect(page.getByTestId('sa-nafs-disclaimer')).toHaveCount(0); // 13b: no notice boxes
 
     // AI drafting: no model here, so a clear Arabic message and no items.
     // PR 13: the official 2026 outcomes; an item targets one outcome.
@@ -58,10 +58,12 @@ test.describe.serial('60 · Saudi pack: NAFS-style practice', () => {
     await expect(page.getByTestId('sa-nafs-official-item').first()).toContainText('2026');
     await expect(page.getByTestId('sa-nafs-official-forms').locator('a')).toHaveCount(13);
     await page.getByTestId('sa-nafs-tab-catalogue').click();
-    await expect(page.getByTestId('sa-nafs-quirks')).toContainText('الفهم القرائي');
+    await expect(page.getByTestId('sa-nafs-quirks')).toHaveCount(0); // 13b: the quirks box is gone; the printed headings stay
+    await expect(page.getByTestId('sa-nafs-catalogue')).toContainText('الفهم القرائي');
     await expect(page.getByTestId('sa-nafs-catalogue')).toContainText('الإحصاء والاحتمالات');
-    await expect(page.getByTestId('sa-nafs-share').first()).toContainText('مشتق من عدد النواتج — ليس وزناً رسمياً');
-    await expect(page.getByTestId('sa-nafs-form-note').first()).toContainText('توزيع مستنتج من نماذج التهيئة الرسمية — ليس وزناً رسمياً');
+    await expect(page.getByTestId('sa-nafs-catalogue')).toContainText('مشتق من عدد النواتج');
+    await expect(page.getByTestId('sa-nafs-share').first()).not.toContainText('ليس وزناً رسمياً');
+    await expect(page.getByTestId('sa-nafs-form-note').first()).toContainText('مستنتج من النماذج');
     await shot(page, 'saudi-60-03-catalogue');
 
     // Readiness by domain (the seeded practice test of 7A).
