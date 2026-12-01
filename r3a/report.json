@@ -1,0 +1,4607 @@
+{
+ "retrain": {
+  "overW": 3.0,
+  "consFrac": 1.0,
+  "constructed": 2854,
+  "tag": "r3a"
+ },
+ "label": "MODEL-MARKED: development only, not for claims, never for a real school",
+ "lang": "ar",
+ "encoder": "bert-base-arabic-camelbert-msa fine-tuned (20261201-cf871e6)",
+ "maxTokens": 256,
+ "stage1Essays": 6610,
+ "enaraLabelled": 482,
+ "ownerCorrections": 0,
+ "evaluation": "5-fold cross-validation by question (every answer tested once, never trained on in its fold)",
+ "types": {
+  "essay": {
+   "answers": 222,
+   "questions": 137,
+   "perCriterion": {
+    "task_completion": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 222,
+       "exact": 0.923,
+       "within1": 1.0,
+       "qwk": 0.804,
+       "bias": -0.0
+      },
+      "stage2_only": {
+       "n": 222,
+       "exact": 0.919,
+       "within1": 1.0,
+       "qwk": 0.766,
+       "bias": 0.01
+      },
+      "stage1_only": {
+       "n": 222,
+       "exact": 0.869,
+       "within1": 1.0,
+       "qwk": 0.714,
+       "bias": 0.0
+      },
+      "v3b_deepseek": {
+       "n": 222,
+       "exact": 0.919,
+       "within1": 1.0,
+       "qwk": 0.762,
+       "bias": 0.04
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 207,
+       "exact": 0.928,
+       "within1": 1.0,
+       "qwk": 0.814,
+       "bias": 0.0
+      },
+      "stage2_only": {
+       "n": 207,
+       "exact": 0.918,
+       "within1": 1.0,
+       "qwk": 0.762,
+       "bias": 0.01
+      },
+      "stage1_only": {
+       "n": 207,
+       "exact": 0.874,
+       "within1": 1.0,
+       "qwk": 0.714,
+       "bias": 0.02
+      },
+      "v3b_deepseek": {
+       "n": 207,
+       "exact": 0.913,
+       "within1": 1.0,
+       "qwk": 0.745,
+       "bias": 0.04
+      }
+     },
+     "labelSpread": {
+      "0": 2,
+      "1": 43,
+      "2": 177
+     }
+    },
+    "grammar_accuracy": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 222,
+       "exact": 0.964,
+       "within1": 1.0,
+       "qwk": 0.963,
+       "bias": -0.01
+      },
+      "stage2_only": {
+       "n": 222,
+       "exact": 0.968,
+       "within1": 1.0,
+       "qwk": 0.968,
+       "bias": -0.0
+      },
+      "stage1_only": {
+       "n": 222,
+       "exact": 0.937,
+       "within1": 1.0,
+       "qwk": 0.94,
+       "bias": -0.05
+      },
+      "v3b_deepseek": {
+       "n": 222,
+       "exact": 0.838,
+       "within1": 1.0,
+       "qwk": 0.808,
+       "bias": -0.04
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 193,
+       "exact": 0.99,
+       "within1": 1.0,
+       "qwk": 0.987,
+       "bias": 0.0
+      },
+      "stage2_only": {
+       "n": 193,
+       "exact": 0.995,
+       "within1": 1.0,
+       "qwk": 0.993,
+       "bias": 0.01
+      },
+      "stage1_only": {
+       "n": 193,
+       "exact": 0.974,
+       "within1": 1.0,
+       "qwk": 0.968,
+       "bias": -0.03
+      },
+      "v3b_deepseek": {
+       "n": 193,
+       "exact": 0.813,
+       "within1": 1.0,
+       "qwk": 0.723,
+       "bias": -0.04
+      }
+     },
+     "labelSpread": {
+      "0": 26,
+      "1": 34,
+      "2": 162
+     }
+    },
+    "vocabulary_range": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 222,
+       "exact": 0.973,
+       "within1": 1.0,
+       "qwk": 0.977,
+       "bias": 0.0
+      },
+      "stage2_only": {
+       "n": 222,
+       "exact": 0.977,
+       "within1": 1.0,
+       "qwk": 0.981,
+       "bias": 0.0
+      },
+      "stage1_only": {
+       "n": 222,
+       "exact": 0.748,
+       "within1": 1.0,
+       "qwk": 0.821,
+       "bias": -0.25
+      },
+      "v3b_deepseek": {
+       "n": 222,
+       "exact": 0.833,
+       "within1": 1.0,
+       "qwk": 0.843,
+       "bias": 0.17
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 210,
+       "exact": 0.976,
+       "within1": 1.0,
+       "qwk": 0.98,
+       "bias": 0.0
+      },
+      "stage2_only": {
+       "n": 210,
+       "exact": 0.976,
+       "within1": 1.0,
+       "qwk": 0.98,
+       "bias": 0.0
+      },
+      "stage1_only": {
+       "n": 210,
+       "exact": 0.752,
+       "within1": 1.0,
+       "qwk": 0.827,
+       "bias": -0.25
+      },
+      "v3b_deepseek": {
+       "n": 210,
+       "exact": 0.824,
+       "within1": 1.0,
+       "qwk": 0.838,
+       "bias": 0.18
+      }
+     },
+     "labelSpread": {
+      "0": 40,
+      "1": 75,
+      "2": 107
+     }
+    },
+    "organisation": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 222,
+       "exact": 0.914,
+       "within1": 1.0,
+       "qwk": 0.917,
+       "bias": -0.05
+      },
+      "stage2_only": {
+       "n": 222,
+       "exact": 0.896,
+       "within1": 1.0,
+       "qwk": 0.899,
+       "bias": -0.03
+      },
+      "stage1_only": {
+       "n": 222,
+       "exact": 0.545,
+       "within1": 1.0,
+       "qwk": 0.654,
+       "bias": -0.45
+      },
+      "v3b_deepseek": {
+       "n": 222,
+       "exact": 0.892,
+       "within1": 1.0,
+       "qwk": 0.883,
+       "bias": -0.03
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 181,
+       "exact": 0.961,
+       "within1": 1.0,
+       "qwk": 0.958,
+       "bias": -0.01
+      },
+      "stage2_only": {
+       "n": 181,
+       "exact": 0.939,
+       "within1": 1.0,
+       "qwk": 0.935,
+       "bias": 0.01
+      },
+      "stage1_only": {
+       "n": 181,
+       "exact": 0.558,
+       "within1": 1.0,
+       "qwk": 0.661,
+       "bias": -0.44
+      },
+      "v3b_deepseek": {
+       "n": 181,
+       "exact": 0.867,
+       "within1": 1.0,
+       "qwk": 0.848,
+       "bias": -0.03
+      }
+     },
+     "labelSpread": {
+      "0": 28,
+      "1": 79,
+      "2": 115
+     }
+    },
+    "mechanics": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 222,
+       "exact": 1.0,
+       "within1": 1.0,
+       "qwk": 1.0,
+       "bias": 0.0
+      },
+      "stage2_only": {
+       "n": 222,
+       "exact": 1.0,
+       "within1": 1.0,
+       "qwk": 1.0,
+       "bias": 0.0
+      },
+      "stage1_only": {
+       "n": 222,
+       "exact": 0.856,
+       "within1": 1.0,
+       "qwk": 0.775,
+       "bias": -0.07
+      },
+      "v3b_deepseek": {
+       "n": 222,
+       "exact": 0.887,
+       "within1": 1.0,
+       "qwk": 0.781,
+       "bias": -0.1
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 201,
+       "exact": 1.0,
+       "within1": 1.0,
+       "qwk": 1.0,
+       "bias": 0.0
+      },
+      "stage2_only": {
+       "n": 201,
+       "exact": 1.0,
+       "within1": 1.0,
+       "qwk": 1.0,
+       "bias": 0.0
+      },
+      "stage1_only": {
+       "n": 201,
+       "exact": 0.866,
+       "within1": 1.0,
+       "qwk": 0.779,
+       "bias": -0.08
+      },
+      "v3b_deepseek": {
+       "n": 201,
+       "exact": 0.876,
+       "within1": 1.0,
+       "qwk": 0.747,
+       "bias": -0.11
+      }
+     },
+     "labelSpread": {
+      "0": 0,
+      "1": 79,
+      "2": 143
+     }
+    }
+   },
+   "lengthTests": {
+    "truncation": {
+     "n": 150,
+     "meanDropGrammarSpelling": 0.023,
+     "pass": true
+    },
+    "padding": {
+     "n": 222,
+     "meanRiseGrammarSpelling": 0.012,
+     "pass": true
+    }
+   },
+   "lengthTests_stage2only": {
+    "truncation": {
+     "n": 150,
+     "meanDropGrammarSpelling": 0.03,
+     "pass": true
+    },
+    "padding": {
+     "n": 222,
+     "meanRiseGrammarSpelling": 0.014,
+     "pass": true
+    }
+   },
+   "lengthAugmentation": true,
+   "passesBar": {
+    "task_completion": true,
+    "grammar_accuracy": true,
+    "vocabulary_range": true,
+    "organisation": true,
+    "mechanics": true
+   },
+   "humanRecheck": {
+    "two_stage": {
+     "task_completion": {
+      "n": 200,
+      "exact": 0.86,
+      "within1": 0.965,
+      "qwk": 0.646,
+      "bias": -0.01
+     },
+     "grammar_accuracy": {
+      "n": 200,
+      "exact": 0.73,
+      "within1": 1.0,
+      "qwk": 0.619,
+      "bias": -0.09
+     },
+     "vocabulary_range": {
+      "n": 200,
+      "exact": 0.745,
+      "within1": 1.0,
+      "qwk": 0.676,
+      "bias": -0.07
+     },
+     "organisation": {
+      "n": 200,
+      "exact": 0.71,
+      "within1": 0.995,
+      "qwk": 0.611,
+      "bias": -0.07
+     },
+     "mechanics": {
+      "n": 200,
+      "exact": 0.74,
+      "within1": 1.0,
+      "qwk": 0.534,
+      "bias": -0.1
+     }
+    },
+    "stage1_only": {
+     "task_completion": {
+      "n": 200,
+      "exact": 0.84,
+      "within1": 0.965,
+      "qwk": 0.623,
+      "bias": -0.04
+     },
+     "grammar_accuracy": {
+      "n": 200,
+      "exact": 0.74,
+      "within1": 1.0,
+      "qwk": 0.643,
+      "bias": -0.09
+     },
+     "vocabulary_range": {
+      "n": 200,
+      "exact": 0.715,
+      "within1": 1.0,
+      "qwk": 0.648,
+      "bias": -0.12
+     },
+     "organisation": {
+      "n": 200,
+      "exact": 0.695,
+      "within1": 0.995,
+      "qwk": 0.581,
+      "bias": -0.1
+     },
+     "mechanics": {
+      "n": 200,
+      "exact": 0.74,
+      "within1": 1.0,
+      "qwk": 0.565,
+      "bias": -0.1
+     }
+    },
+    "final_export": {
+     "task_completion": {
+      "n": 200,
+      "exact": 0.8,
+      "within1": 0.975,
+      "qwk": 0.592,
+      "bias": -0.06
+     },
+     "grammar_accuracy": {
+      "n": 200,
+      "exact": 0.665,
+      "within1": 1.0,
+      "qwk": 0.521,
+      "bias": -0.12
+     },
+     "vocabulary_range": {
+      "n": 200,
+      "exact": 0.715,
+      "within1": 1.0,
+      "qwk": 0.644,
+      "bias": -0.12
+     },
+     "organisation": {
+      "n": 200,
+      "exact": 0.695,
+      "within1": 1.0,
+      "qwk": 0.601,
+      "bias": -0.14
+     },
+     "mechanics": {
+      "n": 200,
+      "exact": 0.67,
+      "within1": 1.0,
+      "qwk": 0.297,
+      "bias": -0.01
+     }
+    },
+    "v3b_deepseek": {
+     "task_completion": {
+      "n": 200,
+      "exact": 0.725,
+      "within1": 1,
+      "qwk": 0.527
+     },
+     "grammar_accuracy": {
+      "n": 200,
+      "exact": 0.595,
+      "within1": 0.985,
+      "qwk": 0.157
+     },
+     "vocabulary_range": {
+      "n": 200,
+      "exact": 0.66,
+      "within1": 0.995,
+      "qwk": 0.458
+     },
+     "organisation": {
+      "n": 200,
+      "exact": 0.7,
+      "within1": 1,
+      "qwk": 0.594
+     },
+     "mechanics": {
+      "n": 200,
+      "exact": 0.68,
+      "within1": 1,
+      "qwk": 0.304
+     }
+    }
+   }
+  },
+  "short_answer": {
+   "answers": 260,
+   "questions": 115,
+   "perCriterion": {
+    "task_completion": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 260,
+       "exact": 0.646,
+       "within1": 0.985,
+       "qwk": 0.474,
+       "bias": -0.07
+      },
+      "stage2_only": {
+       "n": 260,
+       "exact": 0.608,
+       "within1": 0.988,
+       "qwk": 0.383,
+       "bias": -0.02
+      },
+      "stage1_only": {
+       "n": 260,
+       "exact": 0.431,
+       "within1": 0.892,
+       "qwk": 0.329,
+       "bias": -0.57
+      },
+      "v3b_deepseek": {
+       "n": 260,
+       "exact": 0.804,
+       "within1": 1.0,
+       "qwk": 0.727,
+       "bias": 0.14
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 242,
+       "exact": 0.64,
+       "within1": 0.983,
+       "qwk": 0.476,
+       "bias": -0.07
+      },
+      "stage2_only": {
+       "n": 242,
+       "exact": 0.616,
+       "within1": 0.988,
+       "qwk": 0.404,
+       "bias": -0.02
+      },
+      "stage1_only": {
+       "n": 242,
+       "exact": 0.434,
+       "within1": 0.888,
+       "qwk": 0.329,
+       "bias": -0.56
+      },
+      "v3b_deepseek": {
+       "n": 242,
+       "exact": 0.789,
+       "within1": 1.0,
+       "qwk": 0.712,
+       "bias": 0.15
+      }
+     },
+     "labelSpread": {
+      "0": 23,
+      "1": 86,
+      "2": 151
+     }
+    },
+    "grammar_accuracy": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 260,
+       "exact": 0.996,
+       "within1": 1.0,
+       "qwk": 0.986,
+       "bias": -0.0
+      },
+      "stage2_only": {
+       "n": 260,
+       "exact": 0.981,
+       "within1": 1.0,
+       "qwk": 0.931,
+       "bias": -0.02
+      },
+      "stage1_only": {
+       "n": 260,
+       "exact": 0.588,
+       "within1": 1.0,
+       "qwk": 0.218,
+       "bias": -0.38
+      },
+      "v3b_deepseek": {
+       "n": 260,
+       "exact": 0.908,
+       "within1": 1.0,
+       "qwk": 0.587,
+       "bias": 0.06
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 243,
+       "exact": 1.0,
+       "within1": 1.0,
+       "qwk": 1.0,
+       "bias": 0.0
+      },
+      "stage2_only": {
+       "n": 243,
+       "exact": 0.988,
+       "within1": 1.0,
+       "qwk": 0.955,
+       "bias": -0.01
+      },
+      "stage1_only": {
+       "n": 243,
+       "exact": 0.609,
+       "within1": 1.0,
+       "qwk": 0.233,
+       "bias": -0.36
+      },
+      "v3b_deepseek": {
+       "n": 243,
+       "exact": 0.901,
+       "within1": 1.0,
+       "qwk": 0.548,
+       "bias": 0.07
+      }
+     },
+     "labelSpread": {
+      "0": 41,
+      "1": 219
+     }
+    },
+    "mechanics": {
+     "vsMedian": {
+      "two_stage": {
+       "n": 260,
+       "exact": 0.988,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.01
+      },
+      "stage2_only": {
+       "n": 260,
+       "exact": 0.985,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.02
+      },
+      "stage1_only": {
+       "n": 260,
+       "exact": 0.569,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.43
+      },
+      "v3b_deepseek": {
+       "n": 260,
+       "exact": 0.992,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.01
+      }
+     },
+     "vsSonnetOpusAgreed": {
+      "two_stage": {
+       "n": 259,
+       "exact": 0.988,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.01
+      },
+      "stage2_only": {
+       "n": 259,
+       "exact": 0.985,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.02
+      },
+      "stage1_only": {
+       "n": 259,
+       "exact": 0.571,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.43
+      },
+      "v3b_deepseek": {
+       "n": 259,
+       "exact": 0.992,
+       "within1": 1.0,
+       "qwk": 0.0,
+       "bias": -0.01
+      }
+     },
+     "labelSpread": {
+      "0": 0,
+      "1": 260
+     }
+    }
+   },
+   "lengthTests": {
+    "shortCorrectNotScoredDown": {
+     "n": 144,
+     "share": 0.972,
+     "pass": true
+    }
+   },
+   "lengthTests_stage2only": {
+    "shortCorrectNotScoredDown": {
+     "n": 144,
+     "share": 0.972,
+     "pass": true
+    }
+   },
+   "lengthAugmentation": true,
+   "passesBar": {
+    "task_completion": false,
+    "grammar_accuracy": true,
+    "mechanics": true
+   }
+  }
+ },
+ "recipe": "two_stage",
+ "oof": {
+  "essay": {
+   "language-ar-16-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "language-ar-16-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-17-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-17-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "language-ar-17-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-18-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "language-ar-18-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-19-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-19-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "language-ar-19-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-20-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-20-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-20-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-21-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-21-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-22-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-22-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "language-ar-22-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-23-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "language-ar-23-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-24-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-24-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "language-ar-25-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-25-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-25-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-26-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-26-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-27-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-27-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-28-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-28-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-29-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "language-ar-29-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-29-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-30-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "science-ar-16-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-16-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-16-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-17-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-17-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-17-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-18-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-18-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-19-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-19-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-19-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-20-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-20-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-20-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-21-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-21-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-22-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-22-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-22-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-23-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-23-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-24-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-24-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-24-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-25-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-25-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-26-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-26-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-27-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-27-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-28-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-28-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-29-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-29-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "science-ar-30-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "science-ar-30-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-16-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-16-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-17-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-17-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-18-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-18-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-18-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-19-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-19-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-19-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-20-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-20-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-20-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-21-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-21-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-21-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-22-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-22-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-23-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-23-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-23-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-24-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-24-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-25-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-25-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-26-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 2
+   },
+   "humanities-ar-26-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-26-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-27-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-27-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-28-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-28-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-29-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-29-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-29-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "humanities-ar-30-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-30-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-001": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-002": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-003": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-004": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-006": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-007": {
+    "task_completion": 1,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-008": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-009": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-011": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-012": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-013": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-014": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-018": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-019": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-020": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-021": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-022": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-024": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-025": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-026": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-027": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-028": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-029": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-030": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-031": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-032": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-033": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-034": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-035": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-036": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-037": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-038": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-039": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-040": {
+    "task_completion": 2,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-043": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-044": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-045": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-046": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-047": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-048": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-049": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-050": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-052": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-053": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-054": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-055": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-056": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-057": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-058": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-059": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-060": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-061": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-062": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-063": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-064": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-065": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-066": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-068": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-069": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-070": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-073": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-074": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-075": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-076": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-077": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-078": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-080": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-081": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-082": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-085": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-086": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-088": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-089": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-090": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-091": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-092": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-093": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-095": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-096": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-097": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-098": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "humanities-ar-16-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-17-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-25-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-27-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "humanities-ar-28-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-30-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-16-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-18-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-21-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-23-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-26-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-27-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "language-ar-28-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "language-ar-30-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "language-ar-30-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "mk-ar-005": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-015": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-016": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "mk-ar-017": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-023": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-041": {
+    "task_completion": 2,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-051": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-083": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 1,
+    "organisation": 1,
+    "mechanics": 1
+   },
+   "mk-ar-084": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 1,
+    "mechanics": 2
+   },
+   "mk-ar-087": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 2
+   },
+   "mk-ar-099": {
+    "task_completion": 2,
+    "grammar_accuracy": 2,
+    "vocabulary_range": 2,
+    "organisation": 2,
+    "mechanics": 1
+   },
+   "science-ar-21-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-25-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-26-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-27-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-28-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-29-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   },
+   "science-ar-30-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "vocabulary_range": 0,
+    "organisation": 0,
+    "mechanics": 1
+   }
+  },
+  "short_answer": {
+   "language-ar-01-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-01-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-01-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-02-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-02-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-02-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-03-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-03-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-03-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-04-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-04-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-04-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-05-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-05-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-05-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-06-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-06-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-06-strong": {
+    "task_completion": 0,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-07-mid": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-07-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-08-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-08-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-09-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-09-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-09-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-10-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-10-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-10-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-11-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-11-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 0
+   },
+   "language-ar-12-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-12-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-12-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-13-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-13-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-14-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-14-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-15-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "language-ar-15-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-01-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-01-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-02-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-02-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-02-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-03-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-03-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-04-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-05-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-05-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-06-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-06-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-07-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-07-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-08-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-08-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-09-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-09-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-09-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-10-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-10-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-10-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-11-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-11-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-11-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-12-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-12-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-12-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-13-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-13-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-13-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-14-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-14-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-14-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-15-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "science-ar-15-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-01-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-01-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-02-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-02-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-03-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-03-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-04-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-04-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-04-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-05-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-05-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-05-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-06-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-06-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-07-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-07-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-08-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-08-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-08-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-09-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-09-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-09-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-10-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-10-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-10-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-11-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-11-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-11-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-12-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-12-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-13-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-13-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-14-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-14-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-15-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-15-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-15-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-01-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-01-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-02-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "listening-ar-02-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-02-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-03-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-03-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-03-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-04-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-04-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-04-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-05-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-05-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-05-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-06-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-06-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-06-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-07-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-07-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-07-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-08-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-08-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-08-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-09-weak": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-09-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-09-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-10-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-10-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-10-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-11-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-11-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-11-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-12-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-12-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-13-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-13-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-13-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-14-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-14-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-14-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-15-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-15-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-15-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-16-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-16-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-16-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-17-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "listening-ar-17-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-17-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-18-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-18-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-18-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-19-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-19-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-20-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "listening-ar-20-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-20-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-21-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-21-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-21-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-22-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-22-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-22-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-23-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-23-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-23-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-24-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-24-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-24-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-25-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-25-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-25-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-26-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-26-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-26-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-27-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-27-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-27-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-28-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-28-mid": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-28-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-29-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-29-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-29-strong": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-30-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-30-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "listening-ar-30-strong": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-101": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-102": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-103": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-104": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-105": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-106": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-107": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-108": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-109": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-110": {
+    "task_completion": 0,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-111": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "mk-ar-112": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-113": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-114": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-115": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-116": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "mk-ar-117": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-118": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-119": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-120": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-121": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-122": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-123": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-124": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-125": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-126": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 0
+   },
+   "mk-ar-127": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-128": {
+    "task_completion": 2,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "mk-ar-129": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 0
+   },
+   "mk-ar-130": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-131": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "mk-ar-132": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-133": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-134": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-135": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-136": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-137": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-138": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-139": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "mk-ar-140": {
+    "task_completion": 2,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-01-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-02-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-03-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-06-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 1,
+    "mechanics": 1
+   },
+   "humanities-ar-07-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-13-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "humanities-ar-14-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-07-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-08-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-11-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-13-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-14-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "language-ar-15-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "listening-ar-19-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-01-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-03-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-04-mid": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-04-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-06-weak": {
+    "task_completion": 0,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-07-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   },
+   "science-ar-15-weak": {
+    "task_completion": 1,
+    "grammar_accuracy": 0,
+    "mechanics": 1
+   }
+  }
+ },
+ "compareScores": {
+  "phase3:ar-fractions/ar-f-1": {
+   "task_completion": 1,
+   "grammar_accuracy": 2,
+   "vocabulary_range": 0,
+   "organisation": 1,
+   "mechanics": 2
+  },
+  "phase3:ar-fractions/ar-f-2": {
+   "task_completion": 1,
+   "grammar_accuracy": 2,
+   "vocabulary_range": 0,
+   "organisation": 0,
+   "mechanics": 1
+  },
+  "phase3:ar-fractions/ar-f-3": {
+   "task_completion": 1,
+   "grammar_accuracy": 0,
+   "vocabulary_range": 0,
+   "organisation": 0,
+   "mechanics": 1
+  },
+  "phase3:ar-fractions/ar-f-4": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "vocabulary_range": 0,
+   "organisation": 0,
+   "mechanics": 1
+  },
+  "phase3:ar-fractions/ar-f-5": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "vocabulary_range": 0,
+   "organisation": 0,
+   "mechanics": 1
+  },
+  "phase3:ar-fractions/ar-f-6": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "vocabulary_range": 0,
+   "organisation": 0,
+   "mechanics": 1
+  },
+  "phase3:ar-water/ar-w-1": {
+   "task_completion": 1,
+   "grammar_accuracy": 2,
+   "vocabulary_range": 1,
+   "organisation": 1,
+   "mechanics": 2
+  },
+  "phase3:ar-water/ar-w-2": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "vocabulary_range": 0,
+   "organisation": 0,
+   "mechanics": 1
+  },
+  "phase3:ar-water/ar-w-3": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "vocabulary_range": 0,
+   "organisation": 1,
+   "mechanics": 1
+  },
+  "phase3:ar-water/ar-w-4": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "vocabulary_range": 0,
+   "organisation": 0,
+   "mechanics": 1
+  },
+  "phase3:ar-water/ar-w-5": {
+   "task_completion": 2,
+   "grammar_accuracy": 2,
+   "vocabulary_range": 1,
+   "organisation": 1,
+   "mechanics": 2
+  },
+  "phase3:ar-water/ar-w-6": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "vocabulary_range": 0,
+   "organisation": 1,
+   "mechanics": 1
+  },
+  "phase3:sa-7": {
+   "task_completion": 0,
+   "grammar_accuracy": 1,
+   "mechanics": 1
+  },
+  "phase3:sa-8": {
+   "task_completion": 0,
+   "grammar_accuracy": 1,
+   "mechanics": 1
+  },
+  "phase3:sa-9": {
+   "task_completion": 0,
+   "grammar_accuracy": 1,
+   "mechanics": 1
+  },
+  "phase3:sa-10": {
+   "task_completion": 1,
+   "grammar_accuracy": 1,
+   "mechanics": 1
+  }
+ },
+ "stage1": [
+  "araes",
+  "arasag",
+  "laila"
+ ],
+ "holdoutRaw": {
+  "mkc-e-0004-v0": {
+   "task_completion": 1.9123,
+   "grammar_accuracy": 1.9544,
+   "vocabulary_range": 1.834,
+   "organisation": 1.849,
+   "mechanics": 1.9808
+  },
+  "mkc-e-0004-v1": {
+   "task_completion": 1.6125,
+   "grammar_accuracy": 1.9199,
+   "vocabulary_range": 0.8761,
+   "organisation": 0.7932,
+   "mechanics": 0.1685
+  },
+  "mkc-e-0004-v2": {
+   "task_completion": 1.9197,
+   "grammar_accuracy": 1.9752,
+   "vocabulary_range": 1.3967,
+   "organisation": 1.3792,
+   "mechanics": 1.1971
+  },
+  "mkc-e-0004-v3": {
+   "task_completion": 1.586,
+   "grammar_accuracy": 1.1544,
+   "vocabulary_range": 1.0398,
+   "organisation": 1.1434,
+   "mechanics": 1.9649
+  },
+  "mkc-e-0004-v4": {
+   "task_completion": 1.7492,
+   "grammar_accuracy": 1.8794,
+   "vocabulary_range": 1.5473,
+   "organisation": 1.468,
+   "mechanics": 1.0389
+  },
+  "mkc-e-0047-v0": {
+   "task_completion": 1.7992,
+   "grammar_accuracy": 1.9311,
+   "vocabulary_range": 1.9018,
+   "organisation": 1.7455,
+   "mechanics": 1.9663
+  },
+  "mkc-e-0047-v1": {
+   "task_completion": 1.4781,
+   "grammar_accuracy": 1.8227,
+   "vocabulary_range": 1.5518,
+   "organisation": 0.9993,
+   "mechanics": -0.0765
+  },
+  "mkc-e-0047-v2": {
+   "task_completion": 1.6997,
+   "grammar_accuracy": 1.869,
+   "vocabulary_range": 1.702,
+   "organisation": 1.5986,
+   "mechanics": 1.6048
+  },
+  "mkc-e-0047-v3": {
+   "task_completion": 1.8388,
+   "grammar_accuracy": 1.7723,
+   "vocabulary_range": 1.356,
+   "organisation": 1.139,
+   "mechanics": 0.6701
+  },
+  "mkc-e-0047-v4": {
+   "task_completion": 1.7648,
+   "grammar_accuracy": 1.5304,
+   "vocabulary_range": 1.4642,
+   "organisation": 1.3493,
+   "mechanics": 2.0419
+  },
+  "mkc-e-0075-v0": {
+   "task_completion": 1.8626,
+   "grammar_accuracy": 1.9947,
+   "vocabulary_range": 1.8756,
+   "organisation": 1.8525,
+   "mechanics": 1.9998
+  },
+  "mkc-e-0075-v1": {
+   "task_completion": 1.9378,
+   "grammar_accuracy": 1.9304,
+   "vocabulary_range": 1.6145,
+   "organisation": 1.4345,
+   "mechanics": 0.9153
+  },
+  "mkc-e-0075-v2": {
+   "task_completion": 1.8485,
+   "grammar_accuracy": 1.9669,
+   "vocabulary_range": 1.8335,
+   "organisation": 1.8331,
+   "mechanics": 1.9529
+  },
+  "mkc-e-0075-v3": {
+   "task_completion": 1.8578,
+   "grammar_accuracy": 1.9737,
+   "vocabulary_range": 1.861,
+   "organisation": 1.8608,
+   "mechanics": 1.9453
+  },
+  "mkc-e-0075-v4": {
+   "task_completion": 1.8041,
+   "grammar_accuracy": 1.6917,
+   "vocabulary_range": 1.4818,
+   "organisation": 1.702,
+   "mechanics": 1.9005
+  },
+  "mkc-e-0076-v0": {
+   "task_completion": 1.8565,
+   "grammar_accuracy": 1.9779,
+   "vocabulary_range": 2.0411,
+   "organisation": 1.9585,
+   "mechanics": 1.9691
+  },
+  "mkc-e-0076-v1": {
+   "task_completion": 1.8225,
+   "grammar_accuracy": 1.9136,
+   "vocabulary_range": 1.5322,
+   "organisation": 1.3143,
+   "mechanics": 0.8439
+  },
+  "mkc-e-0076-v2": {
+   "task_completion": 1.6582,
+   "grammar_accuracy": 1.4518,
+   "vocabulary_range": 1.5238,
+   "organisation": 1.4012,
+   "mechanics": 1.2628
+  },
+  "mkc-e-0076-v3": {
+   "task_completion": 1.7604,
+   "grammar_accuracy": 1.6943,
+   "vocabulary_range": 1.6437,
+   "organisation": 1.587,
+   "mechanics": 1.9094
+  },
+  "mkc-e-0076-v4": {
+   "task_completion": 1.7573,
+   "grammar_accuracy": 1.8681,
+   "vocabulary_range": 1.9423,
+   "organisation": 1.8703,
+   "mechanics": 1.7969
+  },
+  "mkc-e-0093-v0": {
+   "task_completion": 1.844,
+   "grammar_accuracy": 1.9382,
+   "vocabulary_range": 1.8553,
+   "organisation": 1.8455,
+   "mechanics": 1.9343
+  },
+  "mkc-e-0093-v1": {
+   "task_completion": 1.6053,
+   "grammar_accuracy": 1.8858,
+   "vocabulary_range": 1.1708,
+   "organisation": 0.819,
+   "mechanics": -0.0229
+  },
+  "mkc-e-0093-v2": {
+   "task_completion": 1.847,
+   "grammar_accuracy": 2.042,
+   "vocabulary_range": 1.8394,
+   "organisation": 1.6761,
+   "mechanics": 1.3883
+  },
+  "mkc-e-0093-v3": {
+   "task_completion": 1.7596,
+   "grammar_accuracy": 1.8458,
+   "vocabulary_range": 1.5438,
+   "organisation": 1.6221,
+   "mechanics": 1.3806
+  },
+  "mkc-e-0093-v4": {
+   "task_completion": 1.7066,
+   "grammar_accuracy": 1.5577,
+   "vocabulary_range": 1.2286,
+   "organisation": 1.3981,
+   "mechanics": 1.8588
+  },
+  "mkc-e-0110-v0": {
+   "task_completion": 1.8611,
+   "grammar_accuracy": 1.9833,
+   "vocabulary_range": 1.8707,
+   "organisation": 1.8075,
+   "mechanics": 1.978
+  },
+  "mkc-e-0110-v1": {
+   "task_completion": 1.9029,
+   "grammar_accuracy": 1.8946,
+   "vocabulary_range": 1.3659,
+   "organisation": 1.1254,
+   "mechanics": 0.8355
+  },
+  "mkc-e-0110-v2": {
+   "task_completion": 1.6114,
+   "grammar_accuracy": 1.0179,
+   "vocabulary_range": 1.0461,
+   "organisation": 1.0066,
+   "mechanics": 1.9588
+  },
+  "mkc-e-0110-v3": {
+   "task_completion": 1.8679,
+   "grammar_accuracy": 1.8019,
+   "vocabulary_range": 1.4736,
+   "organisation": 1.5174,
+   "mechanics": 1.8106
+  },
+  "mkc-e-0110-v4": {
+   "task_completion": 1.8072,
+   "grammar_accuracy": 1.8691,
+   "vocabulary_range": 1.7343,
+   "organisation": 1.6135,
+   "mechanics": 1.7407
+  },
+  "mkc-e-0157-v0": {
+   "task_completion": 1.7783,
+   "grammar_accuracy": 1.9064,
+   "vocabulary_range": 1.9468,
+   "organisation": 1.8302,
+   "mechanics": 1.9249
+  },
+  "mkc-e-0157-v1": {
+   "task_completion": 1.8425,
+   "grammar_accuracy": 1.7952,
+   "vocabulary_range": 1.2218,
+   "organisation": 0.9438,
+   "mechanics": -0.064
+  },
+  "mkc-e-0157-v2": {
+   "task_completion": 1.6666,
+   "grammar_accuracy": 1.6366,
+   "vocabulary_range": 1.4067,
+   "organisation": 1.2887,
+   "mechanics": 1.064
+  },
+  "mkc-e-0157-v3": {
+   "task_completion": 1.7011,
+   "grammar_accuracy": 1.8615,
+   "vocabulary_range": 1.8217,
+   "organisation": 1.7836,
+   "mechanics": 1.841
+  },
+  "mkc-e-0157-v4": {
+   "task_completion": 1.7949,
+   "grammar_accuracy": 1.9819,
+   "vocabulary_range": 1.7954,
+   "organisation": 1.54,
+   "mechanics": 1.0832
+  },
+  "mkc-e-0165-v0": {
+   "task_completion": 1.832,
+   "grammar_accuracy": 1.946,
+   "vocabulary_range": 1.8798,
+   "organisation": 1.8071,
+   "mechanics": 1.9714
+  },
+  "mkc-e-0165-v1": {
+   "task_completion": 1.7726,
+   "grammar_accuracy": 1.9575,
+   "vocabulary_range": 1.2817,
+   "organisation": 0.79,
+   "mechanics": -0.0219
+  },
+  "mkc-e-0165-v2": {
+   "task_completion": 1.7873,
+   "grammar_accuracy": 1.9842,
+   "vocabulary_range": 1.7663,
+   "organisation": 1.7449,
+   "mechanics": 1.9637
+  },
+  "mkc-e-0165-v3": {
+   "task_completion": 1.7807,
+   "grammar_accuracy": 1.8836,
+   "vocabulary_range": 1.7703,
+   "organisation": 1.7034,
+   "mechanics": 1.9285
+  },
+  "mkc-e-0165-v4": {
+   "task_completion": 1.6954,
+   "grammar_accuracy": 1.9073,
+   "vocabulary_range": 1.4619,
+   "organisation": 1.43,
+   "mechanics": 1.3158
+  },
+  "mkc-e-0194-v0": {
+   "task_completion": 1.8553,
+   "grammar_accuracy": 1.9396,
+   "vocabulary_range": 2.0302,
+   "organisation": 1.9152,
+   "mechanics": 1.9719
+  },
+  "mkc-e-0194-v1": {
+   "task_completion": 1.801,
+   "grammar_accuracy": 1.8323,
+   "vocabulary_range": 1.3787,
+   "organisation": 1.175,
+   "mechanics": 0.708
+  },
+  "mkc-e-0194-v2": {
+   "task_completion": 1.8189,
+   "grammar_accuracy": 1.8385,
+   "vocabulary_range": 1.8594,
+   "organisation": 1.7717,
+   "mechanics": 1.9427
+  },
+  "mkc-e-0194-v3": {
+   "task_completion": 1.7493,
+   "grammar_accuracy": 1.4237,
+   "vocabulary_range": 1.6015,
+   "organisation": 1.5182,
+   "mechanics": 1.9645
+  },
+  "mkc-e-0194-v4": {
+   "task_completion": 1.7699,
+   "grammar_accuracy": 1.4292,
+   "vocabulary_range": 1.567,
+   "organisation": 1.3582,
+   "mechanics": 1.2686
+  },
+  "mkc-e-0196-v0": {
+   "task_completion": 1.7961,
+   "grammar_accuracy": 1.9468,
+   "vocabulary_range": 1.9329,
+   "organisation": 1.8227,
+   "mechanics": 1.9214
+  },
+  "mkc-e-0196-v1": {
+   "task_completion": 1.7989,
+   "grammar_accuracy": 1.9495,
+   "vocabulary_range": 1.5828,
+   "organisation": 1.4083,
+   "mechanics": 0.7734
+  },
+  "mkc-e-0196-v2": {
+   "task_completion": 1.768,
+   "grammar_accuracy": 1.9248,
+   "vocabulary_range": 1.5502,
+   "organisation": 1.3983,
+   "mechanics": 1.0111
+  },
+  "mkc-e-0196-v3": {
+   "task_completion": 1.5601,
+   "grammar_accuracy": 1.1142,
+   "vocabulary_range": 1.3331,
+   "organisation": 1.2569,
+   "mechanics": 1.9491
+  },
+  "mkc-e-0196-v4": {
+   "task_completion": 1.7236,
+   "grammar_accuracy": 1.7705,
+   "vocabulary_range": 1.7951,
+   "organisation": 1.687,
+   "mechanics": 1.8751
+  },
+  "mkc-e-0212-v0": {
+   "task_completion": 1.8482,
+   "grammar_accuracy": 1.9619,
+   "vocabulary_range": 1.9817,
+   "organisation": 1.8824,
+   "mechanics": 1.9753
+  },
+  "mkc-e-0212-v1": {
+   "task_completion": 1.9551,
+   "grammar_accuracy": 1.914,
+   "vocabulary_range": 1.207,
+   "organisation": 0.8893,
+   "mechanics": 0.2477
+  },
+  "mkc-e-0212-v2": {
+   "task_completion": 1.8015,
+   "grammar_accuracy": 1.9008,
+   "vocabulary_range": 1.8442,
+   "organisation": 1.6793,
+   "mechanics": 1.7867
+  },
+  "mkc-e-0212-v3": {
+   "task_completion": 1.8966,
+   "grammar_accuracy": 1.9388,
+   "vocabulary_range": 1.7929,
+   "organisation": 1.4678,
+   "mechanics": 1.1495
+  },
+  "mkc-e-0212-v4": {
+   "task_completion": 1.8275,
+   "grammar_accuracy": 1.7901,
+   "vocabulary_range": 1.7578,
+   "organisation": 1.6807,
+   "mechanics": 1.9217
+  },
+  "mkc-e-0242-v0": {
+   "task_completion": 1.8242,
+   "grammar_accuracy": 1.9544,
+   "vocabulary_range": 1.9637,
+   "organisation": 1.9371,
+   "mechanics": 2.0004
+  },
+  "mkc-e-0242-v1": {
+   "task_completion": 1.8177,
+   "grammar_accuracy": 1.9255,
+   "vocabulary_range": 1.5707,
+   "organisation": 1.2966,
+   "mechanics": 0.7188
+  },
+  "mkc-e-0242-v2": {
+   "task_completion": 1.6543,
+   "grammar_accuracy": 1.0674,
+   "vocabulary_range": 1.0723,
+   "organisation": 1.111,
+   "mechanics": 2.1057
+  },
+  "mkc-e-0242-v3": {
+   "task_completion": 1.8308,
+   "grammar_accuracy": 1.8777,
+   "vocabulary_range": 1.634,
+   "organisation": 1.6713,
+   "mechanics": 2.0621
+  },
+  "mkc-e-0242-v4": {
+   "task_completion": 1.7836,
+   "grammar_accuracy": 1.8932,
+   "vocabulary_range": 1.8497,
+   "organisation": 1.8948,
+   "mechanics": 1.9457
+  },
+  "mkc-e-0355-v0": {
+   "task_completion": 1.7838,
+   "grammar_accuracy": 1.9329,
+   "vocabulary_range": 1.8971,
+   "organisation": 1.8683,
+   "mechanics": 1.9862
+  },
+  "mkc-e-0355-v1": {
+   "task_completion": 2.2397,
+   "grammar_accuracy": 2.0028,
+   "vocabulary_range": 0.9526,
+   "organisation": 0.8674,
+   "mechanics": -0.4448
+  },
+  "mkc-e-0355-v2": {
+   "task_completion": 1.7592,
+   "grammar_accuracy": 1.9673,
+   "vocabulary_range": 1.7716,
+   "organisation": 1.7362,
+   "mechanics": 1.8462
+  },
+  "mkc-e-0355-v3": {
+   "task_completion": 1.7249,
+   "grammar_accuracy": 1.9928,
+   "vocabulary_range": 1.9534,
+   "organisation": 1.6454,
+   "mechanics": 1.3139
+  },
+  "mkc-e-0355-v4": {
+   "task_completion": 1.5293,
+   "grammar_accuracy": 1.1977,
+   "vocabulary_range": 1.0851,
+   "organisation": 1.2699,
+   "mechanics": 1.8893
+  },
+  "mkc-e-0368-v0": {
+   "task_completion": 1.8345,
+   "grammar_accuracy": 1.9239,
+   "vocabulary_range": 2.009,
+   "organisation": 1.9223,
+   "mechanics": 1.9616
+  },
+  "mkc-e-0368-v1": {
+   "task_completion": 1.9265,
+   "grammar_accuracy": 1.9463,
+   "vocabulary_range": 1.4585,
+   "organisation": 1.3553,
+   "mechanics": 0.8296
+  },
+  "mkc-e-0368-v2": {
+   "task_completion": 1.7809,
+   "grammar_accuracy": 1.7589,
+   "vocabulary_range": 1.785,
+   "organisation": 1.7294,
+   "mechanics": 1.911
+  },
+  "mkc-e-0368-v3": {
+   "task_completion": 1.6768,
+   "grammar_accuracy": 1.5632,
+   "vocabulary_range": 1.5676,
+   "organisation": 1.4586,
+   "mechanics": 1.9475
+  },
+  "mkc-e-0368-v4": {
+   "task_completion": 1.7618,
+   "grammar_accuracy": 1.8045,
+   "vocabulary_range": 1.6917,
+   "organisation": 1.6291,
+   "mechanics": 1.7225
+  },
+  "mkc-e-0379-v0": {
+   "task_completion": 1.8317,
+   "grammar_accuracy": 1.9543,
+   "vocabulary_range": 2.0194,
+   "organisation": 1.9096,
+   "mechanics": 1.9833
+  },
+  "mkc-e-0379-v1": {
+   "task_completion": 1.8617,
+   "grammar_accuracy": 1.8067,
+   "vocabulary_range": 1.2767,
+   "organisation": 1.0902,
+   "mechanics": 0.2336
+  },
+  "mkc-e-0379-v2": {
+   "task_completion": 1.8276,
+   "grammar_accuracy": 1.9472,
+   "vocabulary_range": 1.9996,
+   "organisation": 1.9031,
+   "mechanics": 1.9881
+  },
+  "mkc-e-0379-v3": {
+   "task_completion": 1.7174,
+   "grammar_accuracy": 1.3282,
+   "vocabulary_range": 1.3653,
+   "organisation": 1.3995,
+   "mechanics": 1.9243
+  },
+  "mkc-e-0379-v4": {
+   "task_completion": 1.9004,
+   "grammar_accuracy": 1.9661,
+   "vocabulary_range": 1.6221,
+   "organisation": 1.383,
+   "mechanics": 0.6915
+  },
+  "check-ar1": {
+   "task_completion": 1.8574,
+   "grammar_accuracy": 1.9436,
+   "vocabulary_range": 1.9188,
+   "organisation": 1.813,
+   "mechanics": 1.952
+  },
+  "check-ar2": {
+   "task_completion": 1.8056,
+   "grammar_accuracy": 1.9114,
+   "vocabulary_range": 1.8204,
+   "organisation": 1.7623,
+   "mechanics": 1.9468
+  },
+  "check-ar3": {
+   "task_completion": 1.6986,
+   "grammar_accuracy": 1.3202,
+   "vocabulary_range": 1.2225,
+   "organisation": 1.2253,
+   "mechanics": 1.8358
+  },
+  "check-ar4": {
+   "task_completion": 1.8896,
+   "grammar_accuracy": 1.7986,
+   "vocabulary_range": 1.8222,
+   "organisation": 1.6091,
+   "mechanics": 0.9573
+  },
+  "mkc-s-0020-v0": {
+   "task_completion": 1.4735,
+   "grammar_accuracy": 0.6405,
+   "mechanics": 1.0461
+  },
+  "mkc-s-0020-v2": {
+   "task_completion": 1.1028,
+   "grammar_accuracy": 0.8054,
+   "mechanics": 0.4005
+  },
+  "mkc-s-0020-v4": {
+   "task_completion": 0.6781,
+   "grammar_accuracy": 0.859,
+   "mechanics": 0.1475
+  },
+  "mkc-s-0031-v0": {
+   "task_completion": 1.2524,
+   "grammar_accuracy": 0.6987,
+   "mechanics": 0.8812
+  },
+  "mkc-s-0031-v1": {
+   "task_completion": 0.8814,
+   "grammar_accuracy": 0.2244,
+   "mechanics": 0.9105
+  },
+  "mkc-s-0031-v2": {
+   "task_completion": 0.2748,
+   "grammar_accuracy": 0.3273,
+   "mechanics": 0.4815
+  },
+  "mkc-s-0031-v3": {
+   "task_completion": 0.8814,
+   "grammar_accuracy": 0.2244,
+   "mechanics": 0.9105
+  },
+  "mkc-s-0031-v4": {
+   "task_completion": 0.5417,
+   "grammar_accuracy": 0.7099,
+   "mechanics": 0.0969
+  },
+  "mkc-s-0033-v0": {
+   "task_completion": 1.6319,
+   "grammar_accuracy": 0.9476,
+   "mechanics": 0.9394
+  },
+  "mkc-s-0033-v1": {
+   "task_completion": 1.6528,
+   "grammar_accuracy": 0.344,
+   "mechanics": 0.9617
+  },
+  "mkc-s-0033-v2": {
+   "task_completion": 1.6895,
+   "grammar_accuracy": 0.3656,
+   "mechanics": 1.0251
+  },
+  "mkc-s-0033-v3": {
+   "task_completion": 1.5797,
+   "grammar_accuracy": 0.2697,
+   "mechanics": 0.946
+  },
+  "mkc-s-0033-v4": {
+   "task_completion": 1.1259,
+   "grammar_accuracy": 0.3165,
+   "mechanics": 0.6341
+  },
+  "mkc-s-0054-v0": {
+   "task_completion": 1.8345,
+   "grammar_accuracy": 0.8754,
+   "mechanics": 0.8972
+  },
+  "mkc-s-0054-v2": {
+   "task_completion": 1.6265,
+   "grammar_accuracy": 0.8769,
+   "mechanics": 0.0839
+  },
+  "mkc-s-0054-v3": {
+   "task_completion": 1.5912,
+   "grammar_accuracy": 0.8788,
+   "mechanics": 0.5263
+  },
+  "mkc-s-0054-v4": {
+   "task_completion": 1.6531,
+   "grammar_accuracy": 0.8169,
+   "mechanics": 0.0453
+  },
+  "mkc-s-0143-v0": {
+   "task_completion": 1.4924,
+   "grammar_accuracy": 0.9685,
+   "mechanics": 1.0117
+  },
+  "mkc-s-0143-v3": {
+   "task_completion": 1.3728,
+   "grammar_accuracy": 0.8596,
+   "mechanics": 0.3636
+  },
+  "mkc-s-0156-v0": {
+   "task_completion": 1.8338,
+   "grammar_accuracy": 0.9303,
+   "mechanics": 0.9584
+  },
+  "mkc-s-0156-v3": {
+   "task_completion": 1.7236,
+   "grammar_accuracy": 0.9848,
+   "mechanics": 0.0041
+  },
+  "mkc-s-0156-v4": {
+   "task_completion": 1.7498,
+   "grammar_accuracy": 0.9694,
+   "mechanics": -0.0198
+  },
+  "mkc-s-0184-v0": {
+   "task_completion": 1.8742,
+   "grammar_accuracy": 0.9627,
+   "mechanics": 0.9283
+  },
+  "mkc-s-0184-v1": {
+   "task_completion": 1.857,
+   "grammar_accuracy": 0.1257,
+   "mechanics": 1.134
+  },
+  "mkc-s-0184-v2": {
+   "task_completion": 1.0242,
+   "grammar_accuracy": 0.6808,
+   "mechanics": 0.0225
+  },
+  "mkc-s-0184-v3": {
+   "task_completion": 1.674,
+   "grammar_accuracy": 0.6474,
+   "mechanics": 0.9432
+  },
+  "mkc-s-0184-v4": {
+   "task_completion": 1.7671,
+   "grammar_accuracy": 1.0091,
+   "mechanics": 0.0412
+  },
+  "mkc-s-0205-v0": {
+   "task_completion": 1.7742,
+   "grammar_accuracy": 0.945,
+   "mechanics": 0.9509
+  },
+  "mkc-s-0205-v1": {
+   "task_completion": 1.5413,
+   "grammar_accuracy": 0.6087,
+   "mechanics": 0.9124
+  },
+  "mkc-s-0205-v2": {
+   "task_completion": 1.5413,
+   "grammar_accuracy": 0.6087,
+   "mechanics": 0.9124
+  },
+  "mkc-s-0205-v3": {
+   "task_completion": 1.6323,
+   "grammar_accuracy": 0.8631,
+   "mechanics": 0.278
+  },
+  "mkc-s-0205-v4": {
+   "task_completion": 1.3503,
+   "grammar_accuracy": 0.864,
+   "mechanics": 0.1155
+  },
+  "mkc-s-0247-v0": {
+   "task_completion": 1.3188,
+   "grammar_accuracy": 0.7166,
+   "mechanics": 1.0092
+  },
+  "mkc-s-0247-v3": {
+   "task_completion": 0.7872,
+   "grammar_accuracy": 0.6124,
+   "mechanics": 0.3657
+  },
+  "mkc-s-0247-v4": {
+   "task_completion": 0.9377,
+   "grammar_accuracy": 0.7164,
+   "mechanics": 0.6407
+  },
+  "mkc-s-0256-v0": {
+   "task_completion": 1.5629,
+   "grammar_accuracy": 0.7789,
+   "mechanics": 0.8941
+  },
+  "mkc-s-0256-v4": {
+   "task_completion": 1.3822,
+   "grammar_accuracy": 0.8218,
+   "mechanics": 0.1748
+  },
+  "mkc-s-0321-v0": {
+   "task_completion": 1.7161,
+   "grammar_accuracy": 0.9677,
+   "mechanics": 0.8744
+  },
+  "mkc-s-0321-v1": {
+   "task_completion": 0.9203,
+   "grammar_accuracy": 0.5792,
+   "mechanics": 0.8977
+  },
+  "mkc-s-0321-v2": {
+   "task_completion": 1.5509,
+   "grammar_accuracy": 0.905,
+   "mechanics": 0.2514
+  },
+  "mkc-s-0321-v3": {
+   "task_completion": 1.4161,
+   "grammar_accuracy": 0.7841,
+   "mechanics": 0.3136
+  },
+  "mkc-s-0321-v4": {
+   "task_completion": 1.3766,
+   "grammar_accuracy": 0.8767,
+   "mechanics": 0.2375
+  },
+  "mkc-s-0345-v0": {
+   "task_completion": 1.0709,
+   "grammar_accuracy": 0.8886,
+   "mechanics": 0.8869
+  },
+  "mkc-s-0345-v3": {
+   "task_completion": 0.8702,
+   "grammar_accuracy": 0.8298,
+   "mechanics": 0.4383
+  },
+  "mkc-s-0352-v0": {
+   "task_completion": 1.7987,
+   "grammar_accuracy": 1.0122,
+   "mechanics": 0.9694
+  },
+  "mkc-s-0352-v1": {
+   "task_completion": 1.4605,
+   "grammar_accuracy": 0.3413,
+   "mechanics": 0.9894
+  },
+  "mkc-s-0352-v2": {
+   "task_completion": 1.3432,
+   "grammar_accuracy": 0.8864,
+   "mechanics": 0.1912
+  },
+  "mkc-s-0352-v3": {
+   "task_completion": 1.1774,
+   "grammar_accuracy": 0.8941,
+   "mechanics": 0.4468
+  },
+  "mkc-s-0352-v4": {
+   "task_completion": 1.4605,
+   "grammar_accuracy": 0.3413,
+   "mechanics": 0.9894
+  },
+  "mkc-s-0356-v0": {
+   "task_completion": 1.8474,
+   "grammar_accuracy": 1.0356,
+   "mechanics": 0.9231
+  },
+  "mkc-s-0356-v1": {
+   "task_completion": 0.9808,
+   "grammar_accuracy": 0.3763,
+   "mechanics": 0.9923
+  },
+  "mkc-s-0356-v2": {
+   "task_completion": 0.9808,
+   "grammar_accuracy": 0.3763,
+   "mechanics": 0.9923
+  },
+  "mkc-s-0356-v3": {
+   "task_completion": 0.9808,
+   "grammar_accuracy": 0.3763,
+   "mechanics": 0.9923
+  },
+  "mkc-s-0356-v4": {
+   "task_completion": 1.5535,
+   "grammar_accuracy": 0.956,
+   "mechanics": 0.6483
+  },
+  "mkc-s-0369-v0": {
+   "task_completion": 1.8285,
+   "grammar_accuracy": 0.9038,
+   "mechanics": 0.8951
+  },
+  "mkc-s-0369-v2": {
+   "task_completion": 1.3567,
+   "grammar_accuracy": 0.8565,
+   "mechanics": 0.0067
+  },
+  "mkc-s-0369-v3": {
+   "task_completion": 1.599,
+   "grammar_accuracy": 0.9105,
+   "mechanics": 0.4281
+  },
+  "check-ar5": {
+   "task_completion": 1.1209,
+   "grammar_accuracy": 0.22,
+   "mechanics": 0.9368
+  },
+  "check-ar6": {
+   "task_completion": 1.7471,
+   "grammar_accuracy": 0.6376,
+   "mechanics": 1.0053
+  },
+  "check-ar7": {
+   "task_completion": 1.9343,
+   "grammar_accuracy": 0.9707,
+   "mechanics": 0.9559
+  },
+  "check-ar8": {
+   "task_completion": 1.9974,
+   "grammar_accuracy": 0.7468,
+   "mechanics": 0.6127
+  }
+ },
+ "bundle": {
+  "version": "mishkat-ar-20261201-cf871e66-r3a",
+  "served": {
+   "essay": [
+    "grammar_accuracy",
+    "mechanics",
+    "vocabulary_range"
+   ],
+   "short_answer": [
+    "grammar_accuracy",
+    "mechanics"
+   ]
+  }
+ }
+}

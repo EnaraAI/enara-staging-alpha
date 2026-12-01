@@ -1,0 +1,76 @@
+[19:08:09 +0.1 min] ar: encoder bert-base-arabic-camelbert-msa fine-tuned (20261201-cf871e6) [f9350dfdf32], max 256 tokens, stage-1 sample 2500
+/root/mk/train_mishkat.py:93: Pandas4Warning: Starting with pandas version 4.0 all arguments of mean will be keyword-only.
+  sc = df[fa].astype(float).mean(1)
+[19:08:09 +0.1 min] AR-AES: 2046 essays, text column found, final-score columns [' Final_Score_A', 'Final_Score_B'], range 0.0-10.0
+[19:08:09 +0.1 min] AR-ASAG: 2132 answers, score range 0.0-5.0
+[19:08:13 +0.2 min] stage 1 data: 6678 essays
+[19:08:13 +0.2 min] ENARA model-marked: 482 labelled answers, owner corrections applied: 0
+[19:08:13 +0.2 min] constructed answers: 2854; held-out answers: 140
+[19:08:13 +0.2 min] stage-1 essays: 0 of 6678 from cache, 6678 to read
+[19:08:15 +0.2 min] encoder stage-1 essays (400/6678 new): 400/400, ~0.0 min left
+[19:09:10 +1.1 min] encoder stage-1 essays (800/6678 new): 400/400, ~0.0 min left
+[19:10:03 +2.0 min] encoder stage-1 essays (1200/6678 new): 400/400, ~0.0 min left
+[19:11:01 +3.0 min] encoder stage-1 essays (1600/6678 new): 400/400, ~0.0 min left
+[19:11:48 +3.8 min] encoder stage-1 essays (2000/6678 new): 400/400, ~0.0 min left
+[19:12:37 +4.6 min] encoder stage-1 essays (2400/6678 new): 400/400, ~0.0 min left
+[19:12:51 +4.8 min] encoder stage-1 essays (2800/6678 new): 400/400, ~0.0 min left
+[19:13:01 +5.0 min] encoder stage-1 essays (3200/6678 new): 400/400, ~0.0 min left
+[19:13:10 +5.1 min] encoder stage-1 essays (3600/6678 new): 400/400, ~0.0 min left
+[19:13:19 +5.3 min] encoder stage-1 essays (4000/6678 new): 400/400, ~0.0 min left
+[19:13:30 +5.5 min] encoder stage-1 essays (4400/6678 new): 400/400, ~0.0 min left
+[19:14:48 +6.8 min] encoder stage-1 essays (4800/6678 new): 400/400, ~0.0 min left
+[19:17:11 +9.2 min] encoder stage-1 essays (5200/6678 new): 400/400, ~0.0 min left
+[19:19:27 +11.4 min] encoder stage-1 essays (5600/6678 new): 400/400, ~0.0 min left
+[19:21:42 +13.7 min] encoder stage-1 essays (6000/6678 new): 400/400, ~0.0 min left
+[19:23:54 +15.9 min] encoder stage-1 essays (6400/6678 new): 400/400, ~0.0 min left
+[19:26:04 +18.0 min] encoder stage-1 essays (6678/6678 new): 278/278, ~0.0 min left
+[19:27:30 +19.5 min] ENARA answers: 0 of 482 from cache, 482 to read
+[19:27:31 +19.5 min] encoder ENARA answers (400/482 new): 400/400, ~0.0 min left
+[19:27:44 +19.7 min] encoder ENARA answers (482/482 new): 82/82, ~0.0 min left
+[19:27:49 +19.8 min] constructed answers: 0 of 2854 from cache, 2854 to read
+[19:27:50 +19.8 min] encoder constructed answers (400/2854 new): 400/400, ~0.0 min left
+[19:28:09 +20.1 min] encoder constructed answers (800/2854 new): 400/400, ~0.0 min left
+[19:28:23 +20.3 min] encoder constructed answers (1200/2854 new): 400/400, ~0.0 min left
+[19:28:36 +20.6 min] encoder constructed answers (1600/2854 new): 400/400, ~0.0 min left
+[19:28:43 +20.7 min] encoder constructed answers (2000/2854 new): 400/400, ~0.0 min left
+[19:28:49 +20.8 min] encoder constructed answers (2400/2854 new): 400/400, ~0.0 min left
+[19:28:55 +20.9 min] encoder constructed answers (2800/2854 new): 400/400, ~0.0 min left
+[19:29:01 +21.0 min] encoder constructed answers (2854/2854 new): 54/54, ~0.0 min left
+[19:29:03 +21.0 min] held-out answers: 0 of 140 from cache, 140 to read
+[19:29:03 +21.0 min] encoder held-out answers (140/140 new): 140/140, ~0.0 min left
+[19:29:07 +21.1 min] length-augmented copies: 0 of 1736 from cache, 1736 to read
+[19:29:08 +21.1 min] encoder length-augmented copies (400/1736 new): 400/400, ~0.0 min left
+[19:29:28 +21.4 min] encoder length-augmented copies (800/1736 new): 400/400, ~0.0 min left
+[19:29:47 +21.7 min] encoder length-augmented copies (1200/1736 new): 400/400, ~0.0 min left
+[19:30:04 +22.0 min] encoder length-augmented copies (1600/1736 new): 400/400, ~0.0 min left
+[19:30:37 +22.6 min] encoder length-augmented copies (1736/1736 new): 136/136, ~0.0 min left
+[19:30:49 +22.8 min] length augmentation: 1736 copies
+[19:30:50 +22.8 min] human re-check essays: 69 of 200 from cache, 131 to read
+[19:30:50 +22.8 min] encoder human re-check essays (131/131 new): 131/131, ~0.0 min left
+[19:31:30 +23.5 min] stage 1 after removing re-check essays: 6610; human re-check essays: 200
+[19:31:30 +23.5 min] Claude comparison answers: 0 of 16 from cache, 16 to read
+[19:31:30 +23.5 min] encoder Claude comparison answers (16/16 new): 16/16, ~0.0 min left
+[19:31:34 +23.5 min] encoder truncation test fold 1: 31/31, ~0.0 min left
+[19:31:34 +23.5 min] encoder padding test fold 1: 41/41, ~0.0 min left
+[19:31:37 +23.6 min] essay fold 1/5: train 162, val 19, test 41
+[19:31:38 +23.6 min] encoder truncation test fold 2: 29/29, ~0.0 min left
+[19:31:39 +23.6 min] encoder padding test fold 2: 44/44, ~0.0 min left
+[19:31:43 +23.7 min] essay fold 2/5: train 153, val 25, test 44
+[19:31:45 +23.7 min] encoder truncation test fold 3: 31/31, ~0.0 min left
+[19:31:46 +23.7 min] encoder padding test fold 3: 44/44, ~0.0 min left
+[19:31:51 +23.8 min] essay fold 3/5: train 155, val 23, test 44
+[19:31:53 +23.8 min] encoder truncation test fold 4: 27/27, ~0.0 min left
+[19:31:53 +23.9 min] encoder padding test fold 4: 45/45, ~0.0 min left
+[19:31:57 +23.9 min] essay fold 4/5: train 152, val 25, test 45
+[19:31:58 +23.9 min] encoder truncation test fold 5: 32/32, ~0.0 min left
+[19:31:59 +23.9 min] encoder padding test fold 5: 48/48, ~0.0 min left
+[19:32:02 +24.0 min] essay fold 5/5: train 153, val 21, test 48
+[19:32:04 +24.0 min] essay {"task_completion": [0.804, 0.766, 0.762], "grammar_accuracy": [0.963, 0.968, 0.808], "vocabulary_range": [0.977, 0.981, 0.843], "organisation": [0.917, 0.899, 0.883], "mechanics": [1.0, 1.0, 0.781]} {"truncation": {"n": 150, "meanDropGrammarSpelling": 0.023, "pass": true}, "padding": {"n": 222, "meanRiseGrammarSpelling": 0.012, "pass": true}} {"truncation": {"n": 150, "meanDropGrammarSpelling": 0.03, "pass": true}, "padding": {"n": 222, "meanRiseGrammarSpelling": 0.014, "pass": true}}
+[19:32:07 +24.1 min] short_answer fold 1/5: train 188, val 24, test 48
+[19:32:09 +24.1 min] short_answer fold 2/5: train 190, val 24, test 46
+[19:32:11 +24.1 min] short_answer fold 3/5: train 179, val 27, test 54
+[19:32:13 +24.2 min] short_answer fold 4/5: train 183, val 24, test 53
+[19:32:15 +24.2 min] short_answer fold 5/5: train 179, val 22, test 59
+[19:32:16 +24.2 min] short_answer {"task_completion": [0.474, 0.383, 0.727], "grammar_accuracy": [0.986, 0.931, 0.587], "mechanics": [0.0, 0.0, 0.0]} {"shortCorrectNotScoredDown": {"n": 144, "share": 0.972, "pass": true}} {"shortCorrectNotScoredDown": {"n": 144, "share": 0.972, "pass": true}}
+[19:32:16 +24.2 min] bundle mishkat-ar-20261201-cf871e66-r3a: {"essay": ["grammar_accuracy", "mechanics", "vocabulary_range"], "short_answer": ["grammar_accuracy", "mechanics"]}
+[19:32:16 +24.2 min] done
