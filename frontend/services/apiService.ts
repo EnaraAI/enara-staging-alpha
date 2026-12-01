@@ -321,7 +321,8 @@ export const setSchoolParentAccess = (institutionId: string, access: ParentAcces
 
 // Shared client for the Parents Portal (frontend/parents) and its admin panel.
 export function apiRequest<T = any>(method: string, path: string, body?: unknown): Promise<T> {
-  return request<T>(method, path, body);
+  // A FormData body (a file upload) is sent as multipart, not as JSON.
+  return request<T>(method, path, body, typeof FormData !== 'undefined' && body instanceof FormData);
 }
 
 // School admin: parent link codes for a learner (Parents Portal).
