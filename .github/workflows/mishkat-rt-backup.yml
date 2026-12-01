@@ -1,0 +1,22 @@
+# Mishkat retrain (LMS session requirement, 1 Dec 2026): back up the Arabic bundle serving now to mishkat-bundles:/archive/<version>
+# before any new Arabic bundle is written. Copy only; nothing served changes.
+name: Mishkat retrain backup
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/constructed/rt_backup.py', '.github/workflows/mishkat-rt-backup.yml']
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal && modal run deploy/lms-test/mishkat/constructed/rt_backup.py --lang ar
