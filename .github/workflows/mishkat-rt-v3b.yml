@@ -1,0 +1,39 @@
+# Mishkat retrain step 3 (owner go, 1 Dec 2026): v3b (today's lms-test engine, DeepSeek via llm-compare, one run per answer) marks the
+# held-out constructed answers, for the "beats v3b" line of the bar. Numbers only to claude/tutor-mishkat-rt-v3b. lms-test only.
+name: Mishkat retrain v3b on held-out
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['data/mishkat-constructed/holdout-all.json', '.github/workflows/mishkat-rt-v3b.yml']
+permissions:
+  contents: write
+jobs:
+  v3b:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Today's grader (lms-test-live)
+        run: |
+          git fetch -q origin lms-test-live && git worktree add -q live FETCH_HEAD
+          cd live/backend && npm ci --silent
+          mkdir -p ../data/mishkat-dev && python3 -c "import json; h=json.load(open('${{ github.workspace }}/data/mishkat-constructed/holdout-all.json')); json.dump([{k:x[k] for k in ('id','stem','type','answer','lang') if k in x} | {'stem': x.get('stem') or ''} for x in h if not x['id'].startswith('check-')], open('../data/mishkat-dev/pool-rtholdout.json','w'), ensure_ascii=False)"
+      - name: v3b marks
+        working-directory: deploy/lms-test/ellipse
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          LIVE_BACKEND: ${{ github.workspace }}/live/backend
+          BASELINE_CONFIG: '{"datasets":["mishkat-rtholdout"],"concurrency":4}'
+        run: |
+          export TUTOR_LLM_MODEL="$(node -e "const f=require('${{ github.workspace }}/live/deploy/lms-test.flags.json');console.log(f.features.find(x=>x.flags.TUTOR_LLM_MODEL).flags.TUTOR_LLM_MODEL)")"
+          ${{ github.workspace }}/live/backend/node_modules/.bin/tsx baseline.mts 2>&1 | tee run.log
+      - name: Publish (numbers only)
+        if: always()
+        working-directory: deploy/lms-test/ellipse
+        run: |
+          mkdir -p out && cp run.log out/ 2>/dev/null || true
+          cd out && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat retrain v3b ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-v3b

@@ -170,6 +170,12 @@ def stats(p, g, k):
 log(f'{LANG}: encoder {ENC_LABEL} [{ENC_TAG}], max {MAXLEN} tokens, stage-1 sample {PRE_N}')
 pre_texts, pre_Y, pre_ids = stage1(); log(f'stage 1 data: {len(pre_texts)} essays')
 rows, n_corr = enara(); log(f'ENARA model-marked: {len(rows)} labelled answers, owner corrections applied: {n_corr}')
+# Mishkat retrain (owner go, 1 Dec 2026; docs/tutor/MISHKAT_RETRAIN_PLAN.md): constructed answers with injected errors and labels from
+# the written mapping (short answers: the finer internal target). Added to stage 2 training in every fold and in the final model; they
+# share no question with the model-marked pool. The held-out set (never trained on) is only scored.
+CONS = json.load(open(os.environ['MK_CONSTRUCTED'])) if os.environ.get('MK_CONSTRUCTED') and os.path.exists(os.environ['MK_CONSTRUCTED']) else []
+HOLD = json.load(open(os.environ['MK_HOLDOUT'])) if os.environ.get('MK_HOLDOUT') and os.path.exists(os.environ['MK_HOLDOUT']) else []
+log(f'constructed answers: {len(CONS)}; held-out answers: {len(HOLD)}')
 # Cache of the slow part (encoder + features), keyed by the workflow on the data and this feature version; a later crash or a retrain
 # after owner corrections reuses it. Labels are not cached (corrections must always apply).
 CACHE = os.environ.get('MK_CACHE', 'cache'); os.makedirs(CACHE, exist_ok=True)
@@ -197,6 +203,8 @@ import hashlib, glob
 def hash_t(t): return hashlib.sha1(t.encode('utf-8')).hexdigest()[:16]
 Xpre = cached('stage1', pre_texts, 'stage-1 essays')
 Xen = cached('enara', [r['answer'] for r in rows], 'ENARA answers')
+Xcons = cached('constructed', [r['answer'] for r in CONS], 'constructed answers') if CONS else None
+Xhold = cached('holdout', [r['answer'] for r in HOLD], 'held-out answers') if HOLD else None
 # Length augmentation (owner, 23 Nov 2026, Arabic): shortened and padded copies of every ENARA answer. They keep the answer's grammar and
 # spelling labels (a shorter or longer answer with the same quality of language must get the same marks); the other criteria are left
 # unlabelled for the copies. The padding sentences used here are different from the ones in the padding TEST.
@@ -235,11 +243,23 @@ mu, sd = np.vstack([Xpre, Xen]).mean(0), np.vstack([Xpre, Xen]).std(0) + 1e-6
 Z = lambda X: ((X - mu) / sd).astype(np.float32)
 Xpre, Xen = Z(Xpre), Z(Xen)
 if AUG: Xaug = Z(Xaug)
+if CONS: Xcons = Z(Xcons)
+if HOLD: Xhold = Z(Xhold)
+def cons_of(typ, crit):
+    """Constructed rows of this type: X and Y (grammar/mechanics only; short answers use the finer target)."""
+    idx = [i for i, r in enumerate(CONS) if r['type'] == typ]
+    Y = np.full((len(idx), len(crit)), np.nan, dtype=np.float32)
+    for m_, i in enumerate(idx):
+        src = CONS[i]['target'] if typ == 'short_answer' and CONS[i].get('target') else CONS[i]['label']
+        for j, c in enumerate(crit):
+            if c in src and src[c] is not None: Y[m_, j] = float(src[c])
+    return (Xcons[idx], Y) if idx else (None, None)
 
 # Keep the human re-check essays out of stage 1 (the cached stage-1 sample stays the same; overlapping rows are dropped here).
 h_texts, h_Y, h_ids = human(); hset = set(h_ids)
 keep = np.array([pid not in hset for pid in pre_ids]); Xpre, pre_Y = Xpre[keep], pre_Y[keep]
 Xh = Z(cached('human', h_texts, 'human re-check essays'))
+if os.environ.get('MK_HUMAN_DUMP'): json.dump({'texts': h_texts, 'labels': {c: [int(x) for x in v] for c, v in h_Y.items()}}, open(os.environ['MK_HUMAN_DUMP'], 'w'))
 V3B = json.load(open(os.environ['MK_V3B']))['results']['ellipse' if LANG == 'en' else 'laila']['perCriterion']
 log(f'stage 1 after removing re-check essays: {len(Xpre)}; human re-check essays: {len(h_texts)}')
 
@@ -294,6 +314,8 @@ for typ in ['essay', 'short_answer']:
                 for j, c in enumerate(crit):
                     if c in ('grammar_accuracy', 'mechanics'): Ya[m_, j] = rows[aug_src[n]]['label'][c]
             Xtr, Ytr = np.vstack([Xtr, Xaug[sel_a]]), np.vstack([Ytr, Ya])
+        Xc_, Yc_ = cons_of(typ, crit)
+        if Xc_ is not None: Xtr, Ytr = np.vstack([Xtr, Xc_]), np.vstack([Ytr, Yc_])
         s2 = fit(copy.deepcopy(s1), Xtr, Ytr, 80, 3e-4, Xen[va], Y_of(va))
         torch.manual_seed(SEED + k); s2o = fit(Head(d, len(crit) + 1), Xtr, Ytr, 80, 1e-3, Xen[va], Y_of(va))
         P = predict(s2, Xen[te]); oof['two_stage'][te] = P; oof['stage2_only'][te] = predict(s2o, Xen[te])
@@ -344,12 +366,19 @@ for typ in ['essay', 'short_answer']:
             for j, c in enumerate(crit):
                 if c in ('grammar_accuracy', 'mechanics'): Ya[m_, j] = rows[aug_src[n]]['label'][c]
         Xtr, Ytr = np.vstack([Xtr, Xaug[sel_a]]), np.vstack([Ytr, Ya])
+    Xc_, Yc_ = cons_of(typ, crit)
+    if Xc_ is not None: Xtr, Ytr = np.vstack([Xtr, Xc_]), np.vstack([Ytr, Yc_])
     torch.manual_seed(SEED); final = fit(copy.deepcopy(s1) if RECIPE == 'two_stage' else Head(d, len(crit) + 1), Xtr, Ytr, 80, 3e-4 if RECIPE == 'two_stage' else 1e-3, Xen[va], Y_of(va))
     _fin = copy.deepcopy(final); _last = [m for m in _fin.modules() if isinstance(m, torch.nn.Linear)][-1]
     with torch.no_grad():
         _new = torch.nn.Linear(_last.in_features, len(crit)); _new.weight.copy_(_last.weight[:len(crit)]); _new.bias.copy_(_last.bias[:len(crit)])
     _fin.net[-1] = _new
     EXPORT_TYPES[typ] = {'model': _fin, 'criteria': crit, 'max': mx, 'passesBar': bar}
+    if HOLD:
+        hi = [n for n, r in enumerate(HOLD) if r['type'] == typ]
+        if hi:
+            Ph_ = predict(final, Xhold[hi])
+            for m_, n in enumerate(hi): report.setdefault('holdoutRaw', {})[HOLD[n]['id']] = {c: round(float(Ph_[m_, j]), 4) for j, c in enumerate(crit)}
     if EGY is not None and typ == 'short_answer':
         Praw = predict(final, Xegy); Pe = rnd_of(Praw, crit, mx); h = EGY.degree.values.astype(float)
         hb = np.where(h <= 1, 0, np.where(h <= 3.5, 1, 2))  # 0-5 -> ENARA 0-2 task completion
@@ -371,7 +400,7 @@ for typ in ['essay', 'short_answer']:
         trg = groups; val_g = set(trg[:max(1, len(trg) // 8)])
         va = [i for i in T if rows[i]['group'] in val_g]; tr = [i for i in T if rows[i]['group'] not in val_g]
         s2f = fit(copy.deepcopy(s1), Xen[tr], Y_of(tr), 80, 3e-4, Xen[va], Y_of(va))
-        for name, mdl in [('two_stage', s2f), ('stage1_only', s1)]:
+        for name, mdl in [('two_stage', s2f), ('stage1_only', s1), ('final_export', final)]:
             Ph = rnd_of(predict(mdl, Xh), crit, mx)
             entry.setdefault('humanRecheck', {})[name] = {c: stats(Ph[:, j], np.asarray(h_Y[c], int), 3) for j, c in enumerate(crit) if c in h_Y}
         entry['humanRecheck']['v3b_deepseek'] = {c: {'n': 200, 'exact': V3B[c]['exact'], 'within1': V3B[c]['within1'], 'qwk': V3B[c]['qwk']} for c in crit if c in h_Y and c in V3B}

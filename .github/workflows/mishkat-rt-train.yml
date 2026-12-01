@@ -1,0 +1,40 @@
+# Mishkat retrain step 2 (owner go, 1 Dec 2026; docs/tutor/MISHKAT_RETRAIN_PLAN.md): Arabic bundle on a Modal A10G (cap 50 min) with the
+# constructed injected-error data added to stage 2. Writes a CANDIDATE bundle only (Volume mishkat-bundles:/candidates/<version>); the
+# serving bundle /ar is not touched. The bundle now serving scores the same held-out set (before/after). Numbers only to
+# claude/tutor-mishkat-rt-results. lms-test only; test.enara.app never uses Mishkat.
+name: Mishkat retrain train
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/constructed/train-cfg.json', '.github/workflows/mishkat-rt-train.yml']
+permissions:
+  contents: write
+jobs:
+  train:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Data (model-marked pool + constructed) and v3b's numbers on the human-scored essays
+        run: |
+          git fetch -q --depth 1 origin claude/tutor-lms-mishkat && git worktree add -q mk FETCH_HEAD
+          git fetch -q --depth 1 origin claude/tutor-lms-recal-results && git show FETCH_HEAD:summary.json > v3b-human.json
+          mkdir -p mk/data/mishkat-dev/constructed && cp data/mishkat-constructed/constructed-ar.json data/mishkat-constructed/holdout-all.json mk/data/mishkat-dev/constructed/
+      - name: Train on a Modal GPU (candidate bundle)
+        env: { MK_EVAL_DATA: '${{ github.workspace }}/mk/data/mishkat-dev', MK_EVAL_V3B: '${{ github.workspace }}/v3b-human.json' }
+        run: |
+          pip install -q modal
+          CFG=$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); c['sha']=sys.argv[2]; print(json.dumps(c))" deploy/lms-test/mishkat/constructed/train-cfg.json "$GITHUB_SHA")
+          modal run deploy/lms-test/mishkat/gpu/mishkat_gpu.py --cfg "$CFG" --out-dir out
+      - name: Publish (numbers only)
+        if: always()
+        run: |
+          P="$RUNNER_TEMP/pub"; mkdir -p "$P"; cp out/results/report.json out/train.log out/gpu-run.json "$P/" 2>/dev/null || true
+          cd "$P" && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat retrain ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-rt-results

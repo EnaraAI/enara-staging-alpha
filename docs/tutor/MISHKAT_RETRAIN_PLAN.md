@@ -29,9 +29,9 @@ Each clean answer gets 4 variants with a known number and type of errors, drawn 
 | Hamza | mechanics | أ/إ/آ→ا, ؤ→و, ئ→ي, ء dropped |
 | Taa marbuta | mechanics | final ة→ه |
 | Alif maqsura | mechanics | final ى→ي or final ي→ى (on a closed word list) |
-| Punctuation | mechanics | a full stop or comma removed, or put in the wrong place |
-| I'rab / case endings | grammar | tanween fath dropped (كتابًا→كتاب); sound plural or dual case swapped (المعلمون↔المعلمين, ـان↔ـين) |
-| Gender agreement | grammar | feminine adjective after a feminine noun loses ة (مدرسة كبيرة→مدرسة كبير) |
+| Punctuation | mechanics | a missing full stop (a dropped comma is often not an error in Arabic) |
+| I'rab / case endings | grammar | tanween fath dropped (كتابًا→كتاب); sound masculine plural case swapped (المعلمون↔المعلمين); mood lost after أن/لن/لم (يذهبوا→يذهبون) |
+| Gender agreement | grammar | a feminine ـية or common adjective after a feminine noun loses ة (الدورة الدموية→الدورة الدموي); هذا/هذه and الذي/التي that no longer agree |
 | Colloquial | grammar | فصحى word → colloquial word (لماذا→ليش, هذا→ده, لا يوجد→مافي, أريد→أبغى, …) |
 
 ### Labels: a written mapping from the injected errors to the v3b scale (`labels.py`)
@@ -48,8 +48,10 @@ Each clean answer gets 4 variants with a known number and type of errors, drawn 
   - **Mechanics:** 0 when spelling and punctuation errors reach 1 per 6 words.
   - **Grammar:** 0 when grammar errors reach 1 per 6 words, or the answer is mostly colloquial.
   - One or two colloquial words alone do not lower a short answer's grammar (owner rule, 23 Nov).
-- **Finer internal target for short answers:** `t = clip(1 − 0.5 · density / threshold, 0, 1)`.
-  - A clean answer gets 1, an answer at the threshold gets 0.5 (the rounding boundary), and twice the threshold gets 0.
+- **Finer internal target for short answers**, with r = error density divided by the threshold:
+  - below the threshold: t = 1 − 0.45·r, from 1 down to 0.55;
+  - at or above it: t = 0.45·(2 − r), from 0.45 down to 0.
+  - There is a gap at the rounding boundary.
   - The served output still rounds to 0/1, so the service and `merge.ts` are unchanged.
 
 ### Checks and licensing
@@ -67,7 +69,7 @@ Each clean answer gets 4 variants with a known number and type of errors, drawn 
   - The real cost is reported.
 
 ## 3. Bar to ship (fixed held-out set, never trained on)
-**The held-out set:** today's 10 check answers plus 100 injected answers from 25 clean answers on questions held out of training.
+**The held-out set:** today's 8 Arabic check answers plus 102 injected answers from 30 clean answers held out of training (with their 30 clean sources). The 2 English check answers stay with the English bundle, which is not retrained.
 
 **The bar:**
 1. No answer with errors gets a score above its true label.
