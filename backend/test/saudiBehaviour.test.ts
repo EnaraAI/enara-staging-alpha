@@ -79,7 +79,7 @@ describe('notes and reports (in-memory database)', () => {
     expect(all.rows).toHaveLength(32);
     const r1 = all.rows.find((r) => r.id === 'STU-SA-001')!;
     expect(r1.behaviour.mark).toBe(82);
-    expect(r1.academic.tests).toBe(3);
+    expect(r1.academic.tests).toBe(4); // 3 end-of-term tests + the NAFS-style practice (PR 12)
     expect(r1.academic.level).toBeTruthy();
     expect((await B.periodicReport(math, SAUDI_SCHOOL_ID, {})).rows).toHaveLength(24);
     expect((await B.periodicReport({ id: 'x', role: 'academic_manager' }, SAUDI_SCHOOL_ID, {})).rows).toHaveLength(0);

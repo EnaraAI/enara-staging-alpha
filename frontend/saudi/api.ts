@@ -1,7 +1,7 @@
 import { apiRequest } from '../services/apiService';
 
 // Saudi pack API (/api/sa; backend/src/saudi). Every call 404s while the pack is off for the school.
-export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio' | 'timesaved' | 'curriculum';
+export type SaFeature = 'pack' | 'import' | 'analysis' | 'spec' | 'lessons' | 'parents' | 'behaviour' | 'portfolio' | 'timesaved' | 'curriculum' | 'nafs';
 export type PlanKind = 'remedial' | 'reinforcement' | 'enrichment';
 export interface SaStatus { school: { id: string; name: string; logoDataUrl: string | null }; features: Record<SaFeature, boolean>; role: string }
 export interface SaComponent { key: string; label: string; weight: number }
@@ -148,3 +148,19 @@ export const saBook = (id: string) => apiRequest<Book>('GET', `/api/sa/curriculu
 export const saSaveBook = (b: Record<string, unknown>) => apiRequest<Book>('POST', '/api/sa/curriculum', b);
 export const saConfirmBook = (id: string) => apiRequest<Book & { objectivesTagged: number }>('POST', `/api/sa/curriculum/${encodeURIComponent(id)}/confirm`, {});
 export const saDraftToc = (text: string, useAi: boolean) => apiRequest<{ units: BookUnit[]; draftedBy: 'ai' | 'parser'; notice: string | null }>('POST', '/api/sa/curriculum/toc', { text, useAi });
+
+// PR 12: NAFS-style practice («تدريب على نمط نافس — ليست أسئلة رسمية»).
+export type NafsItem = { id: string; grade: number; subject: string; subjectLabel: string; domain: string; domainLabel: string; subdomain: string; subdomainLabel: string; code: string | null; bloom: number; bloomLabel: string; nafsLevel: string;
+  stem: string; passage: string; options: string[]; answerIndex: number; explanation: string; status: 'draft' | 'approved' | 'rejected'; checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } }; draftedBy: string };
+export type NafsOptions = { disclaimer: string; source: { title: string; edition: string; url: string }; formatNote: string; readinessNote: string; gradeNote: string;
+  grades: { grade: number; subjects: { key: string; label: string; domainCode: string | null; questions: number; domains: { key: string; label: string; code: string | null; subdomains: { key: string; label: string; code: string | null }[] }[] }[] }[];
+  blooms: { level: number; label: string; nafsLevel: string }[]; curricula: { id: string; name: string }[]; classes: { id: string; name: string }[]; canWrite: boolean };
+export type NafsReadinessCell = { domain: string; pct: number | null; answered: number; level: string | null; label: string };
+export type NafsReadiness = { disclaimer: string; note: string; classId: string; classes: { id: string; name: string }[]; domains: { key: string; subject: string; label: string }[]; classReadiness: NafsReadinessCell[]; students: { id: string; name: string; classId: string | null; domains: NafsReadinessCell[] }[] };
+export const saNafsOptions = () => apiRequest<NafsOptions>('GET', '/api/sa/nafs/options');
+export const saNafsItems = (q: { grade?: number; subject?: string; status?: string }) => apiRequest<{ items: NafsItem[]; disclaimer: string }>('GET', `/api/sa/nafs/items?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`);
+export const saNafsGenerate = (b: { grade: number; subject: string; subdomain: string; bloom: number; count: number }) => apiRequest<{ items: NafsItem[]; notice: string | null }>('POST', '/api/sa/nafs/items/generate', b);
+export const saNafsSave = (b: Record<string, unknown>, id?: string) => apiRequest<NafsItem>(id ? 'PUT' : 'POST', id ? `/api/sa/nafs/items/${encodeURIComponent(id)}` : '/api/sa/nafs/items', b);
+export const saNafsReview = (id: string, decision: 'approve' | 'reject') => apiRequest<NafsItem>('POST', `/api/sa/nafs/items/${encodeURIComponent(id)}/review`, { decision });
+export const saNafsPractice = (b: { itemIds: string[]; curriculumId: string }) => apiRequest<{ assessmentId: string; title: string; questions: number }>('POST', '/api/sa/nafs/practice', b);
+export const saNafsReadiness = (classId: string) => apiRequest<NafsReadiness>('GET', `/api/sa/nafs/readiness?classId=${encodeURIComponent(classId)}`);

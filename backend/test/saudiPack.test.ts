@@ -88,12 +88,14 @@ describe('the Saudi school plan', () => {
 
   it('released end-of-term tests whose results reach every classification level', () => {
     const levels = defaultSaConfig().classificationLevels;
-    const attempts = docsOf('AssessmentAttempt');
+    const all = docsOf('AssessmentAttempt');
+    expect(all.filter((a) => a.assessmentId === 'AS-NAFS-DEMO-1')).toHaveLength(12); // PR 12: 7A's NAFS-style practice
+    const attempts = all.filter((a) => a.assessmentId !== 'AS-NAFS-DEMO-1');
     expect(attempts).toHaveLength(24 * 3);
     expect(new Set(attempts.map((a) => a.gradingStatus))).toEqual(new Set(['released']));
     const hit = new Set(attempts.map((a) => classify(a.score, levels).key));
     expect([...hit].sort()).toEqual(['acceptable', 'excellent', 'good', 'very_good', 'weak']);
-    for (const a of docsOf('Assessment')) for (const q of a.questions) { expect(q.cognitiveLevel).toBeGreaterThanOrEqual(1); expect(q.objectiveIds).toHaveLength(1); }
+    for (const a of docsOf('Assessment').filter((x) => x.id !== 'AS-NAFS-DEMO-1')) for (const q of a.questions) { expect(q.cognitiveLevel).toBeGreaterThanOrEqual(1); expect(q.objectiveIds).toHaveLength(1); }
   });
 });
 

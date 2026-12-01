@@ -304,3 +304,53 @@ bookSchema.index({ institutionId: 1, grade: 1, semester: 1, subject: 1 }, { uniq
 bookSchema.index({ institutionId: 1, 'units.lessons.lessonIds': 1 });
 
 export const SaBook = model<ISaBook>('SaBook', bookSchema);
+
+// sa_nafs_items (PR 12): NAFS-style practice items of a school («تدريب على نمط نافس — ليست أسئلة رسمية»), each tagged to a NAFS
+// domain / sub-domain and a Bloom level, drafted by the school's metered AI or written by a teacher, checked by free rules
+// (nafs/checks.ts) and approved by a teacher before any learner sees it (only approved items go into a practice test).
+export interface ISaNafsItem extends Document {
+  id: string;
+  institutionId: string;
+  grade: number;
+  subject: string;
+  domain: string;
+  subdomain: string;
+  bloom: number;
+  stem: string;
+  passage?: string;
+  options: string[];
+  answerIndex: number;
+  explanation?: string;
+  status: 'draft' | 'approved' | 'rejected';
+  checks: { ok: boolean; problems: string[]; warnings: string[]; similarity: { official: number; bank: number } };
+  draftedBy: 'ai' | 'teacher' | 'seed';
+  aiModel?: string;
+  createdBy: string;
+  approvedBy?: string;
+  approvedAt?: Date;
+  updatedAt?: Date;
+}
+const nafsSchema = new Schema<ISaNafsItem>({
+  id: { type: String, required: true, unique: true },
+  institutionId: { type: String, required: true },
+  grade: { type: Number, required: true, enum: [3, 6, 9] },
+  subject: { type: String, required: true, enum: ['reading', 'math', 'science'] },
+  domain: { type: String, required: true, maxlength: 40 },
+  subdomain: { type: String, required: true, maxlength: 40 },
+  bloom: { type: Number, required: true, min: 1, max: 6 },
+  stem: { type: String, required: true, maxlength: 1000 },
+  passage: { type: String, maxlength: 4000 },
+  options: { type: [String], required: true },
+  answerIndex: { type: Number, required: true, min: 0, max: 3 },
+  explanation: { type: String, maxlength: 1000 },
+  status: { type: String, enum: ['draft', 'approved', 'rejected'], default: 'draft' },
+  checks: { type: new Schema({ ok: Boolean, problems: [String], warnings: [String], similarity: { official: Number, bank: Number } }, { _id: false }), required: true },
+  draftedBy: { type: String, enum: ['ai', 'teacher', 'seed'], required: true },
+  aiModel: { type: String, maxlength: 120 },
+  createdBy: { type: String, required: true },
+  approvedBy: String,
+  approvedAt: Date,
+}, { collection: 'sa_nafs_items', timestamps: true, versionKey: false });
+nafsSchema.index({ institutionId: 1, grade: 1, subject: 1, status: 1 });
+
+export const SaNafsItem = model<ISaNafsItem>('SaNafsItem', nafsSchema);

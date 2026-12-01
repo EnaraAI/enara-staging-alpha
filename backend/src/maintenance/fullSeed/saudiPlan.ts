@@ -7,9 +7,11 @@ import { createHash } from 'crypto';
 import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 import { lessonCode, SA_MOE_FRAMEWORK, subjectCode } from '../../saudi/curriculum/codes';
+import { checkItem } from '../../saudi/nafs/checks';
+import { NAFS_DISCLAIMER } from '../../saudi/nafs/framework';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v6'; // v6: the textbook structure of grade 7, semester 1 (maths, science, لغتي الخالدة); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v8'; // v8: NAFS-style practice items and a released practice test for 7A (PR 12); v6: the textbook structure of grade 7, semester 1 (maths, science, لغتي الخالدة); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -124,6 +126,20 @@ export const SA_BOOKS: Record<string, BookDef> = {
     { title: 'الوحدة الثانية', lessons: [{ title: 'نص الاستماع', pages: 3 }, { title: 'الأسلوب اللغوي', pages: 4 }] },
   ],
 };
+
+// PR 12: NAFS-style practice items of the maths department (written by ENARA for the demo; not official items), on the grade-9
+// framework (the content of grades 7-9), approved by the maths teacher, and a released practice test for 7A built from them.
+export const SA_NAFS_ITEMS: { key: string; domain: string; subdomain: string; bloom: number; stem: string; options: string[]; answer: number }[] = [
+  { key: 'n1', domain: 'numbers', subdomain: 'operations', bloom: 3, stem: 'اشترى خالد ثلاثة دفاتر سعر الواحد 12 ريالاً، ودفع 50 ريالاً. كم ريالاً يتبقى له؟', options: ['14', '36', '24', '38'], answer: 0 },
+  { key: 'n2', domain: 'numbers', subdomain: 'numbers_sets', bloom: 2, stem: 'أي الأعداد الآتية عدد نسبي وليس عدداً صحيحاً؟', options: ['0.75', '-4', '9', '0'], answer: 0 },
+  { key: 'n3', domain: 'numbers', subdomain: 'operations', bloom: 4, stem: 'قارن بين ناتج (-3) × (-4) وناتج (-3) + (-4). أي العبارات الآتية صحيحة؟', options: ['الأول أكبر لأن ناتجه 12', 'الثاني أكبر لأن ناتجه 7', 'الناتجان متساويان', 'الأول أصغر لأن ناتجه -12'], answer: 0 },
+  { key: 'n4', domain: 'algebra', subdomain: 'expressions', bloom: 3, stem: 'إذا كانت س = 4، فما قيمة العبارة 3س − 5؟', options: ['7', '17', '2', '12'], answer: 0 },
+  { key: 'n5', domain: 'algebra', subdomain: 'patterns', bloom: 4, stem: 'تأمل النمط: 5، 9، 13، 17، ... ما الحد العاشر في هذا النمط؟', options: ['41', '45', '37', '49'], answer: 0 },
+  { key: 'n6', domain: 'data', subdomain: 'statistics', bloom: 3, stem: 'درجات خمسة طلاب في اختبار قصير: 6، 8، 7، 9، 10. ما المتوسط الحسابي لهذه الدرجات؟', options: ['8', '7', '9', '40'], answer: 0 },
+  { key: 'n7', domain: 'data', subdomain: 'analysis', bloom: 4, stem: 'مبيعات متجر في أربعة أيام: السبت 20، الأحد 35، الاثنين 10، الثلاثاء 30. في أي يومين كان مجموع المبيعات 50؟', options: ['السبت والثلاثاء', 'الأحد والاثنين', 'الأحد والثلاثاء', 'السبت والأحد'], answer: 0 },
+  { key: 'n8', domain: 'geometry', subdomain: 'shapes', bloom: 2, stem: 'مجموع قياسات الزوايا الداخلية لأي مثلث يساوي:', options: ['180 درجة', '360 درجة', '90 درجة', '270 درجة'], answer: 0 },
+  { key: 'n9', domain: 'data', subdomain: 'probability', bloom: 3, stem: 'في كيس ثلاث كرات حمراء وخمس كرات زرقاء، سُحبت كرة واحدة عشوائياً. ما احتمال أن تكون حمراء؟', options: ['3/8', '5/8', '3/5', '1/3'], answer: 0 },
+];
 
 const MALE = ['محمد', 'عبدالرحمن', 'فيصل', 'سلطان', 'تركي', 'خالد', 'ناصر', 'بندر', 'ريان', 'يزيد', 'عمر', 'سعود', 'مشعل', 'نواف', 'عبدالعزيز', 'ماجد', 'راكان', 'زياد', 'حمد', 'إبراهيم', 'يوسف', 'أنس', 'مازن', 'هشام', 'عبدالله', 'سامي', 'وليد', 'معاذ', 'طلال', 'فارس', 'أسامة', 'بدر'];
 const FAMILY = ['الغامدي', 'الزهراني', 'الحربي', 'المطيري', 'العنزي', 'الشمري', 'السبيعي', 'العمري', 'القرني', 'البقمي', 'الجهني', 'الرشيدي', 'الحارثي', 'المالكي', 'الشهراني', 'العسيري', 'الدوسري', 'العتيبي', 'اليامي', 'الخالدي'];
@@ -271,6 +287,39 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
         const sub0 = new Date(opens.getTime() + DAY + Math.floor(R() * 6) * 3_600_000); const rel = ago(12, 11); const attId = `ATT-${cid}-1-${m.id}`;
         add('AssessmentAttempt', attId, { id: attId, assessmentId: asId, assessmentTitle: sub.test.title, subject: sub.name, studentId: m.id, institutionId: school, status: 'submitted', answers, score, startedAt: new Date(sub0.getTime() - 30 * 60_000), submittedAt: sub0,
           timeSpentSec: 1500 + Math.floor(R() * 900), assignmentId: asg, assessmentVersion: 1, gradingStatus: 'released', totalPoints: pts, maxPoints: answers.length, finalizedAt: sub0, releasedAt: rel,
+          history: [{ at: sub0, by: uid(m.key), action: 'submitted' }], origin: 'live', createdAt: sub0, updatedAt: rel });
+        add('GradeLedgerEntry', `${attId}:submitted`, { id: `gl-${saOid(`gl:${attId}:s`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'submitted', actor: 'student', from: null, to: { points: pts, maxPoints: answers.length, percent: score, status: 'submitted' }, at: sub0, createdAt: sub0 });
+        add('GradeLedgerEntry', `${attId}:released`, { id: `gl-${saOid(`gl:${attId}:r`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'released', actor: teacher, from: { points: pts, maxPoints: answers.length, percent: score, status: 'finalized' }, to: { points: pts, maxPoints: answers.length, percent: score, status: 'released' }, at: rel, createdAt: rel });
+      }
+    }
+    // PR 12: the NAFS-style practice test of 7A (maths), released, from the approved demo items (answer order rotated per item).
+    if (g.key === '7A') {
+      const RN = rng(20261203); // own stream: the data of earlier batches stays the same
+      const teacher = uid('sa.math'); const cid = 'CLS-SA-7A-MATH'; const asId = 'AS-NAFS-DEMO-1'; const asg = `ASG-${cid}-NAFS-1`; const opens = ago(9, 7); const due = ago(7, 20); const rel = ago(6, 11);
+      const items = SA_NAFS_ITEMS.map((it, k) => {
+        const rot = k % 4; const options = it.options.map((_, i) => it.options[(i + rot) % 4]); const answerIndex = (it.answer - rot + 4) % 4;
+        const id = `nafs_seed_${it.key}`;
+        const checks = checkItem({ stem: it.stem, options, answerIndex }, 9);
+        add('SaNafsItem', id, { id, institutionId: school, grade: 9, subject: 'math', domain: it.domain, subdomain: it.subdomain, bloom: it.bloom, stem: it.stem, options, answerIndex, status: 'approved', checks, draftedBy: 'seed', createdBy: teacher, approvedBy: teacher, approvedAt: ago(10), createdAt: ago(11), updatedAt: ago(10) });
+        return { id, it, options, answerIndex };
+      });
+      const title = `${NAFS_DISCLAIMER}: الرياضيات (${items.length} سؤالاً)`;
+      const questions = items.map(({ id, it, options, answerIndex }) => ({ id, type: 'multiple-choice', text: it.stem, options, correctAnswer: options[answerIndex], explanation: '', points: 1, source: 'manual', topic: it.domain, objectiveIds: [], cognitiveLevel: it.bloom, difficulty: 2 }));
+      add('Assessment', asId, { id: asId, title, subject: 'الرياضيات', description: `${NAFS_DISCLAIMER}. أسئلة من تأليف المدرسة على نمط الاختبارات الوطنية، اعتمدها المعلم.`, institutionId: school, curriculumId: curId('MATH'), duration: 20, status: 'completed', difficulty: 'Medium', assessmentKind: 'practice', lifecycle: 'published', publishedVersion: 1,
+        hasUnpublishedChanges: false, maxAttempts: 1, answerReveal: 'after-close', questions, createdBy: teacher, language: 'ar', origin: 'live', createdAt: ago(10), updatedAt: ago(10) });
+      add('AssessmentVersion', asId, { assessmentId: asId, institutionId: school, version: 1, title, subject: 'الرياضيات', duration: 20, questions, totalPoints: questions.length, publishedBy: teacher, publishedAt: ago(10) });
+      add('Assignment', asg, { id: asg, institutionId: school, assessmentId: asId, assessmentVersion: 1, title, classId: cid, state: 'closed', opensAt: opens, dueAt: due, timeZone: 'Asia/Riyadh', latePolicy: 'not_accepted', maxAttempts: 1,
+        releasePolicy: 'manual', answerReveal: 'after-close', tutorPolicy: 'hints_only', assessmentKind: 'practice', format: 'written', extensions: [], createdBy: teacher,
+        history: [{ at: ago(10), by: teacher, action: 'published' }, { at: due, by: 'system', action: 'closed' }], origin: 'live', createdAt: ago(10), updatedAt: due });
+      for (const m of members) {
+        const answers = items.map(({ id, it, options, answerIndex }) => {
+          const right = RN() < Math.min(0.97, Math.max(0.05, m.ability - (it.bloom - 2) * 0.08));
+          return { questionId: id, questionText: it.stem, topic: it.domain, studentAnswer: right ? options[answerIndex] : options[(answerIndex + 1) % 4], correctAnswer: options[answerIndex], isCorrect: right, explanation: '', points: right ? 1 : 0, maxPoints: 1, method: 'rule' };
+        });
+        const pts = answers.reduce((x, a) => x + a.points, 0); const score = Math.round((pts / answers.length) * 100);
+        const sub0 = new Date(opens.getTime() + DAY + Math.floor(RN() * 6) * 3_600_000); const attId = `ATT-${cid}-NAFS-1-${m.id}`;
+        add('AssessmentAttempt', attId, { id: attId, assessmentId: asId, assessmentTitle: title, subject: 'الرياضيات', studentId: m.id, institutionId: school, status: 'submitted', answers, score, startedAt: new Date(sub0.getTime() - 20 * 60_000), submittedAt: sub0,
+          timeSpentSec: 900 + Math.floor(RN() * 600), assignmentId: asg, assessmentVersion: 1, gradingStatus: 'released', totalPoints: pts, maxPoints: answers.length, finalizedAt: sub0, releasedAt: rel,
           history: [{ at: sub0, by: uid(m.key), action: 'submitted' }], origin: 'live', createdAt: sub0, updatedAt: rel });
         add('GradeLedgerEntry', `${attId}:submitted`, { id: `gl-${saOid(`gl:${attId}:s`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'submitted', actor: 'student', from: null, to: { points: pts, maxPoints: answers.length, percent: score, status: 'submitted' }, at: sub0, createdAt: sub0 });
         add('GradeLedgerEntry', `${attId}:released`, { id: `gl-${saOid(`gl:${attId}:r`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'released', actor: teacher, from: { points: pts, maxPoints: answers.length, percent: score, status: 'finalized' }, to: { points: pts, maxPoints: answers.length, percent: score, status: 'released' }, at: rel, createdAt: rel });

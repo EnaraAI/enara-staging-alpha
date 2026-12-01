@@ -183,6 +183,18 @@ Switch: `LMS_SA_CURRICULUM_SCHOOLS`. Page: `/sa/curriculum` («بنية المن
 - **Tutor:** when a chat's lesson is linked in a confirmed book, the tutor gets the book, unit, lesson and pages, and cites them («الوحدة 1: …، الدرس 3: …، الصفحات 19–23»). It never quotes the book.
 - **Demo school:** grade 7 (الأول المتوسط), semester 1, for الرياضيات, العلوم and لغتي الخالدة, confirmed and linked. It is a demonstration table of contents (generic titles, illustrative pages), labelled «فهرس تجريبي للعرض (ليس فهرس الكتاب الرسمي)».
 
+## NAFS-style practice (PR 12)
+
+Switch: `LMS_SA_NAFS_SCHOOLS`. Page: `/sa/nafs` («التدريب على نمط نافس»). Every screen and every practice test carries «تدريب على نمط نافس — ليست أسئلة رسمية». ENARA never presents the items as official.
+
+- **Framework (OFFICIAL):** the domains and sub-domains are from ETEC's 2026 learning-outcomes document (3rd edition): reading (vocabulary, comprehension), maths (numbers, algebra, geometry and measurement, data and probability) and science (life, physical, earth and space). The tested grades are 3, 6 and 9. Grades 1–3 practise at grade-3 level, 4–6 at grade 6, and 7–9 at grade 9. The cognitive levels are المعرفة والفهم / التطبيق / الاستدلال, and Bloom 1–6 maps onto them. The maths sub-domain codes are shown as published (e.g. 9-4-2-2). Reading and science sub-domains carry no code, because their numbers were not in the research notes; none is invented. Per-domain weights were not found and are not used.
+- **Format:** multiple choice only, four options (أ–د), as NAFS 2025–2026.
+- **Items:** «صياغة بالذكاء الاصطناعي» drafts 1–5 items for one sub-domain and Bloom level with the school's metered AI (feature `sa_nafs_items`; the daily cap and the test-spend cap apply). If a cap is reached, no items are drafted and the Arabic notice is shown. A teacher can also write an item. Every item is tagged to its domain, sub-domain and Bloom level.
+- **Free checks (no paid judge):** exactly four distinct options and one answer (after Arabic normalisation); no «كل ما سبق» / «لا شيء مما سبق»; an answer much longer than the others is flagged; answer words that appear in the stem are flagged; stem, passage, option and sentence length for the grade; mostly Arabic text; similarity to the official sample items of the NAFS guides (blocked at Jaccard ≥ 0.5) and to the school's own bank (warning). A problem blocks approval; a warning is shown.
+- **Teacher approval:** an item is a draft until a teacher approves it, and an edit sends it back to draft. Only approved items go into a practice test. The test is created as a draft ENARA test, which the teacher publishes and assigns as usual, so learners see nothing before that.
+- **Readiness:** per class and per student, by domain, from released practice tests. The levels are مستعد ≥ 80%, يقترب 60–79% and يحتاج إلى دعم < 60%. These are ENARA defaults, labelled as such, and a domain is rated only after three answers.
+- **Demo school:** nine approved maths items written by ENARA (grade-9 framework) and a released practice test for 7A (seed saudi-v8).
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.
