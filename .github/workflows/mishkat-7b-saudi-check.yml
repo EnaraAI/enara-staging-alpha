@@ -1,0 +1,24 @@
+# Mishkat 7B round 3 (owner go, 2 Dec 2026): DeepSeek check of the extracted Saudi model answers (garbled ones are dropped from training).
+# Through lms-test's llm-compare route (read-only model calls; does not reserve test spend), 4 calls in flight. Only keys and counts leave.
+name: Mishkat 7B Saudi check
+on:
+  push:
+    branches: ['claude/tutor-mishkat-7b']
+    paths: ['deploy/lms-test/mishkat/llm7b/saudi-check.txt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: saudi-gen, path: gen, run-id: '46867398138', github-token: '${{ github.token }}' }
+      - name: Check
+        env: { LMSTEST_MAINTENANCE_TOKEN: '${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}' }
+        run: mkdir -p out && python3 deploy/lms-test/mishkat/llm7b/check_pairs.py gen/pairs.json out/pairs-check.json
+      - uses: actions/upload-artifact@v4
+        with: { name: saudi-check, path: out, retention-days: 7 }

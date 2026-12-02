@@ -29,6 +29,11 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.sg.outputs.id != ''
         with: { name: saudi-gen, path: saudigen, run-id: '${{ steps.sg.outputs.id }}', github-token: '${{ github.token }}' }
+      - id: ck
+        run: echo "id=$(cat deploy/lms-test/mishkat/llm7b/saudi-check-run.txt 2>/dev/null | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.ck.outputs.id != ''
+        with: { name: saudi-check, path: saudicheck, run-id: '${{ steps.ck.outputs.id }}', github-token: '${{ github.token }}' }
       - uses: actions/download-artifact@v4
         with: { name: books-restored, path: restored, run-id: '46789982516', github-token: '${{ github.token }}' }
       - name: Build data (texts stay private)
@@ -38,7 +43,7 @@ jobs:
           mkdir -p pools sim
           git fetch -q --depth 1 origin claude/tutor-lms-mishkat && for f in pool-ar pool-en labels-ar labels-en; do git show FETCH_HEAD:data/mishkat-dev/$f.json > pools/$f.json; done
           git fetch -q --depth 1 origin claude/lms-saudi-data-index && for f in answers questions marks_A marks_B; do git show FETCH_HEAD:docs/saudi/data/mishkat_sim/$f.json > sim/$f.json; done
-          python3 deploy/lms-test/mishkat/llm7b/build_sft.py --out sft --baseline summary.json --pools pools --constructed data/mishkat-constructed/constructed-ar.json --books books/books-train.json --sim sim --saudi saudigen/saudi-answers.json --fusha_ref restored/books-restored.json --laila_araes $(python3 -c "import json; print(int(any(r.get('lailaAraes') for r in json.load(open('deploy/lms-test/mishkat/llm7b/ft-rounds.json')))))") | tail -60
+          python3 deploy/lms-test/mishkat/llm7b/build_sft.py --out sft --baseline summary.json --pools pools --constructed data/mishkat-constructed/constructed-ar.json --books books/books-train.json --sim sim --saudi saudigen/saudi-answers.json --fusha_ref restored/books-restored.json --bad_pairs saudicheck/pairs-check.json --laila_araes $(python3 -c "import json; print(int(any(r.get('lailaAraes') for r in json.load(open('deploy/lms-test/mishkat/llm7b/ft-rounds.json')))))") | tail -60
           modal volume create mishkat-7b-data 2>/dev/null || true
           modal volume put --force mishkat-7b-data sft/ / 2>&1 | grep -vE "token|secret" | tail -2
           mkdir -p out && cp sft/stats.json out/data-stats.json

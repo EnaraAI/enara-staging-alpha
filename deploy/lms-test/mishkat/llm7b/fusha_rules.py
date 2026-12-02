@@ -10,9 +10,11 @@ COLLOQ = set(('عشان علشان مش مو مب ده دي دول دلوقتي 
               'يعني بس هيك هلق شلون شنو چذي كذا_ كذي يمه يبه ترى').split())
 AR = re.compile(r'[ء-ي]+')
 
+AMBIG = {'علي', 'على'}   # Ali / ala: never a cap on its own
+DEF = ('ال', 'وال', 'فال', 'بال', 'كال', 'لل')
 def variants(w):
     out = set()
-    if w.endswith('ه'): out.add(w[:-1] + 'ة')
+    if w.endswith('ه') and w.startswith(DEF): out.add(w[:-1] + 'ة')   # ه/ة only on definite words: without ال the ه may be a pronoun (كتابه)
     if w.endswith('ي'): out.add(w[:-1] + 'ى')
     if w.endswith('اء'): out.add(w[:-2] + 'أ')
     for pre in ('', 'ال', 'و', 'وال', 'ب', 'بال', 'ف', 'فال', 'ل', 'لل', 'ك'):
@@ -24,7 +26,7 @@ def variants(w):
         if ch == 'ا': out.add(w[:i] + 'أ' + w[i + 1:])
     more = set()
     for v in out:   # two edits (e.g. زايده -> زائدة)
-        if v.endswith('ه'): more.add(v[:-1] + 'ة')
+        if v.endswith('ه') and v.startswith(DEF): more.add(v[:-1] + 'ة')
         for i, ch in enumerate(v[1:-1], 1):
             if ch == 'ي': more.add(v[:i] + 'ئ' + v[i + 1:])
     return (out | more) - {w}
@@ -33,6 +35,7 @@ class Checker:
     def __init__(self, texts):
         self.c = collections.Counter(w for t in texts for w in AR.findall(re.sub(r'[ً-ْـ]', '', t)))
     def misspelled(self, w):
+        if w in AMBIG: return False
         if len(w) > 4 and w[0] in 'وفبل' and self._miss(w[1:]) and self.c.get(w, 0) < 2: return True
         return self._miss(w)
     def _miss(self, w):

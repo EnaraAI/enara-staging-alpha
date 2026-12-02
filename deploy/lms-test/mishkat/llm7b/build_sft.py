@@ -12,6 +12,7 @@ import numpy as np, pandas as pd
 
 rng = random.Random(20261202)
 import sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import fusha_rules as FR
+BADP = None
 FUSHA = None   # round 3: a fusha_rules.Checker built from edited MSA text (--fusha_ref), else no cap
 SYS = ('You are Mishkat, ENARA\'s marker. Mark the student\'s answer with the rubric given in the message: for each criterion choose one '
        'level number from that criterion\'s own levels, using only the level descriptions. Reply with JSON only: {"criteria": {"<code>": '
@@ -183,8 +184,11 @@ def saudi(path):
     if os.path.exists(pp):
         for q in json.load(open(pp)): pages[(q['meta']['source_url'], q['question'])] = q.get('page')
     NOT_OPEN = re.compile(r'(صح\s*(أو|او|ام|أم)\s*خط|ضع(ي)?\s*(علامة|كلمة)|اختر|اختاري|اختيار|املأ|املئي|الفراغ|أكمل(ي)?\b|صل(ي)?\s|true or false|choose|circle|fill in|match|tick|underline)', re.I)
+    import hashlib
+    bad = set(json.load(open(BADP))['bad']) if BADP and os.path.exists(BADP) else set()
     for r in json.load(open(path)):
-        if NOT_OPEN.search(r['question']): continue   # round 3: closed items (true/false, choose, fill-in, match) are not open answers
+        if NOT_OPEN.search(r['question']): continue
+        if hashlib.md5((r['meta']['source_url'] + '\n' + r['question']).encode()).hexdigest() in bad: continue   # garbled model answer (DeepSeek check)   # round 3: closed items (true/false, choose, fill-in, match) are not open answers
         y = {c: v for c, v in (r.get('agreed') or {}).items()}
         if FUSHA and not r['meta']['language'].startswith('en'):   # round 3: the owner's fusha rule caps grammar and mechanics
             cp, _ = FR.caps(r['answer'], r['type'], FUSHA)
@@ -237,9 +241,10 @@ def araes():
 def main():
     ap = argparse.ArgumentParser()
     for k in ('out', 'baseline', 'pools', 'constructed', 'books', 'sim', 'saudi'): ap.add_argument(f'--{k}')
-    ap.add_argument('--n_constructed', type=int, default=5000); ap.add_argument('--laila_araes', type=int, default=0); ap.add_argument('--fusha_ref')
+    ap.add_argument('--n_constructed', type=int, default=5000); ap.add_argument('--laila_araes', type=int, default=0); ap.add_argument('--fusha_ref'); ap.add_argument('--bad_pairs')
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    global FUSHA
+    global FUSHA, BADP
+    BADP = a.bad_pairs
     if a.fusha_ref and os.path.exists(a.fusha_ref):
         FUSHA = FR.Checker([c['restored'] for c in json.load(open(a.fusha_ref))['candidates'] if c.get('restored')])
     e_tr, e_ev = ellipse(a.baseline); s_tr, s_ev, held = asap2(); g_tr, g_ev = arasag()
