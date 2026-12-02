@@ -58,6 +58,9 @@ class AudioMouthModel:
         self.vidx = d["mouth_vidx"]
         self.gain = d["z_gain"]
         self.pm = d["z_pm"][ti]
+        self.ti = ti
+        self.use_knn = bool(d["use_knn"]) if "use_knn" in d.files else False
+        self.kd = {k: d[k] for k in ("knn_P", "knn_mu", "knn_F", "knn_Y", "knn_L", "knn_T")} if self.use_knn else {}
 
     def predict_z(self, wav, timed, n_frames):
         M = mel_frames(wav, n_frames)
@@ -67,8 +70,27 @@ class AudioMouthModel:
             x = x @ Wm + b
             if i < len(self.layers) - 1:
                 x = np.where(x > 0, x, 0.01 * x)
+        if self.use_knn:
+            return self._knn(M, lab), lab
         z = (x + self.bias) * self.zs
         return self.pm + (z - self.pm) * self.gain, lab
+
+    def _knn(self, M, lab, k=8, pen=0.15):
+        from scipy.ndimage import gaussian_filter1d
+
+        na = (2 * self.Wa + 1) * N_MELS
+        xa = ((mel_windows(M, self.Wa) - self.mstat[0][:na]) / self.mstat[1][:na])
+        f = (xa - self.kd["knn_mu"]) @ self.kd["knn_P"].T
+        f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-6
+        mine = self.kd["knn_T"] == self.ti
+        Fm, Ym, Lm = self.kd["knn_F"][mine], self.kd["knn_Y"][mine], self.kd["knn_L"][mine]
+        out = np.zeros((len(M), Ym.shape[1]), np.float32)
+        for i0 in range(0, len(M), 512):
+            d = 1 - f[i0:i0 + 512] @ Fm.T + pen * (lab[i0:i0 + 512, None] != Lm[None])
+            nn = np.argsort(d, 1)[:, :k]
+            w = 1 / (np.take_along_axis(d, nn, 1) + 0.05)
+            out[i0:i0 + 512] = (Ym[nn] * w[..., None]).sum(1) / w.sum(1, keepdims=True)
+        return gaussian_filter1d(out, 1.0, axis=0)
 
     def geometry(self, z):
         return (self.mu + z @ self.P).reshape(len(z), -1, 3)
@@ -150,6 +172,35 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=40, hidden=256, log=print
     _, pctr, yctr = r2_within(ptr, Y[tr], C[tr])
     gain = np.clip(yctr.std(0) / np.maximum(pctr.std(0), 1e-9), 1.0, 2.0)
     r2g = float(1 - ((pc * gain - yc) ** 2).sum() / max(1e-12, (yc ** 2).sum()))
+    # example-based alternative (same voice at run time): PCA-64 of the mel window, k nearest training frames of
+    # the same teacher, a penalty when their centre phoneme differs; chosen when it beats the MLP on held-out clips
+    na = (2 * Wa + 1) * N_MELS
+    Xa = X[:, :na]
+    mu_a = Xa[tr].mean(0)
+    _, _, Vt = np.linalg.svd(Xa[tr] - mu_a, full_matrices=False)
+    Pk = Vt[:64].astype(np.float32)
+    F = ((Xa - mu_a) @ Pk.T).astype(np.float32)
+    F /= np.linalg.norm(F, axis=1, keepdims=True) + 1e-6
+
+    def knn(idx, k=8, pen=0.15):
+        out = np.zeros((len(idx), K), np.float32)
+        for i0 in range(0, len(idx), 512):
+            q = idx[i0:i0 + 512]
+            d = 1 - F[q] @ F[tr].T  # cosine distance
+            d = d + pen * (L[q][:, None] != L[tr][None]) + 10 * (T_[q][:, None] != T_[tr][None])
+            nn = np.argsort(d, 1)[:, :k]
+            w = 1 / (np.take_along_axis(d, nn, 1) + 0.05)
+            out[i0:i0 + 512] = (Y[tr][nn] * w[..., None]).sum(1) / w.sum(1, keepdims=True)
+        return out
+
+    from scipy.ndimage import gaussian_filter1d
+
+    pk = knn(te)
+    for c in np.unique(C[te]):
+        m_ = C[te] == c
+        pk[m_] = gaussian_filter1d(pk[m_], 1.0, axis=0)
+    r2k, _, _ = r2_within(pk, Y[te], C[te])
+    use_knn = r2k > r2
     z_rest = np.stack([Y[(T_ == ti) & (L == SIL)].mean(0) if ((T_ == ti) & (L == SIL)).sum() > 10 else
                        Y[T_ == ti].mean(0) for ti in range(len(teachers))])
     z_pm = np.stack([ptr[T_[tr] == ti].mean(0) for ti in range(len(teachers))])
@@ -160,7 +211,9 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=40, hidden=256, log=print
              n_layers=np.int64(len(lin)), teachers=np.array(teachers), bias=bias.detach().numpy() / 1.0,
              z_std=zs.astype(np.float32), P=base["P"], mu=base["mu"], mouth_vidx=base["mouth_vidx"],
              z_rest=z_rest.astype(np.float32), z_gain=gain.astype(np.float32), z_pm=z_pm.astype(np.float32),
-             classes=np.array(CLASSES), **exp)
-    return {"frames_train": int((~H).sum()), "frames_heldout": int(H.sum()), "heldout_R2_within": round(r2, 4),
+             classes=np.array(CLASSES), use_knn=np.bool_(use_knn), knn_P=Pk, knn_mu=mu_a.astype(np.float32),
+             knn_F=F[tr], knn_Y=Y[tr].astype(np.float32), knn_L=L[tr], knn_T=T_[tr], **exp)
+    return {"frames_train": int((~H).sum()), "frames_heldout": int(H.sum()), "heldout_R2_within": round(r2, 4), "heldout_R2_within_knn": round(r2k, 4),
+            "use_knn": bool(use_knn),
             "heldout_R2_within_gain": round(r2g, 4), "heldout_corr_pc1_4": corr, "z_gain": gain.round(2).tolist(),
             "hist": hist, "best_epoch": best[1], "teachers": teachers}

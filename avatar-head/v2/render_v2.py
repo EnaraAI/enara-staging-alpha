@@ -41,40 +41,40 @@ def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w
     Am, Ae = A[rows(mouth_vidx)], A[rows(eye_vidx)]
     rest = np.setdiff1d(np.setdiff1d(face_vidx, mouth_vidx), eye_vidx)
     Ar = A[rows(rest)]
-    S = np.cov((X - X.mean(0)).T)
-    ev, U = np.linalg.eigh(0.5 * (S + S.T))
-    ev = np.maximum(ev, 1e-3 * max(float(ev.max()), 1e-12))  # well conditioned, PSD
-    top = np.argsort(ev)[::-1][:10]
-    e_k = [float(np.sum((Am @ U[:, k]) ** 2) * ev[k]) for k in top]
-    lam_eff = lam * float(np.mean(e_k))
+    # all linear algebra in torch float64: numpy's LAPACK gave corrupted results in this process (torch + CUDA
+    # extensions loaded; seen as NaN / a failed self-check), torch's own is fine
+    tt = lambda a_: torch.as_tensor(np.asarray(a_), dtype=torch.float64)  # noqa: E731
+    Xt, Amt, Aet, Art = tt(X), tt(Am), tt(Ae), tt(Ar)
+    mu_t = Xt.mean(0)
+    D = Xt - mu_t
+    S = D.T @ D / max(1, len(X) - 1)
+    ev, U = torch.linalg.eigh(0.5 * (S + S.T))
+    ev = torch.clamp(ev, min=1e-3 * max(float(ev.max()), 1e-12))
+    top = torch.argsort(ev, descending=True)[:10]
+    lam_eff = lam * float(torch.stack([((Amt @ U[:, k]) ** 2).sum() * ev[k] for k in top]).mean())
     Si = (U / ev) @ U.T
-    H = Am.T @ Am + w_eye * Ae.T @ Ae + w_rest * Ar.T @ Ar + lam_eff * Si
-    Hi = np.linalg.inv(0.5 * (H + H.T))
+    H = Amt.T @ Amt + w_eye * Aet.T @ Aet + w_rest * Art.T @ Art + lam_eff * Si
+    Hi = torch.linalg.inv(0.5 * (H + H.T))
+    xr = tt(x_ref)
+    dm = torch.sqrt(torch.clamp(((D @ Si) * D).sum(1), min=0)).numpy()
     diag = {"X_rows": int(len(X)), "S_cond": float(ev.max() / ev.min()), "A_finite": bool(np.isfinite(A).all()),
-            "Hi_finite": bool(np.isfinite(Hi).all()), "x_ref_finite": bool(np.isfinite(x_ref).all()),
-            "lam_eff": lam_eff}
-    dm0 = np.sqrt(np.maximum(np.einsum("ni,ij,nj->n", X - X.mean(0), Si, X - X.mean(0)), 0))
-    diag["maha_self_p50"] = float(np.median(dm0))  # ~10 (sqrt of 101) when the linear algebra is sane
+            "Hi_finite": bool(torch.isfinite(Hi).all()), "x_ref_finite": bool(np.isfinite(x_ref).all()),
+            "lam_eff": lam_eff, "maha_self_p50": float(np.median(dm))}
     print(json.dumps({"solver": diag}), flush=True)
-    if diag["maha_self_p50"] > 30:
+    if diag["maha_self_p50"] > 30 or not (diag["A_finite"] and diag["Hi_finite"] and diag["x_ref_finite"]):
         raise RuntimeError(f"teacher solver failed its self-check: {diag}")
-    if not (diag["A_finite"] and diag["Hi_finite"] and diag["x_ref_finite"]):
-        raise RuntimeError(f"teacher solver not finite: {diag}")
 
     def solve(d_mouth, d_eye):
         """d_mouth [T, Mm, 3], d_eye [T, Me, 3] -> x [T, 101]"""
-        rhs = d_mouth.reshape(len(d_mouth), -1) @ Am + w_eye * d_eye.reshape(len(d_eye), -1) @ Ae
-        return x_ref[None] + rhs @ Hi.T
-
-    # Mahalanobis of the teacher's own frames (for the in-distribution check)
-    mu = X.mean(0)
-    dm = np.sqrt(np.maximum(np.einsum("ni,ij,nj->n", X - mu, Si, X - mu), 0))
+        rhs = tt(d_mouth.reshape(len(d_mouth), -1)) @ Amt + w_eye * tt(d_eye.reshape(len(d_eye), -1)) @ Aet
+        return (xr[None] + rhs @ Hi.T).numpy()
 
     def maha(x):
-        return np.sqrt(np.maximum(np.einsum("ni,ij,nj->n", x - mu, Si, x - mu), 0))
+        Dx = tt(x) - mu_t
+        return torch.sqrt(torch.clamp(((Dx @ Si) * Dx).sum(1), min=0)).numpy()
 
     def fit_err(x, d_mouth):
-        pred = (x - x_ref[None]) @ Am.T
+        pred = ((tt(x) - xr[None]) @ Amt.T).numpy()
         return np.linalg.norm(pred - d_mouth.reshape(len(x), -1), axis=1) / np.maximum(
             np.linalg.norm(d_mouth.reshape(len(x), -1), axis=1), 1e-9)
 
