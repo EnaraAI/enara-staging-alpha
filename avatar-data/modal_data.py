@@ -442,8 +442,8 @@ def pan_file(seq: str, rel: str, limit: int) -> dict:
 def panoptic(limit: int = 0) -> dict:
     """CMU Panoptic Studio haggling: 10 sequences x 8 HD views (1920x1080, 29.97 fps) + calibration + 3D body,
     face and hand keypoints + face mesh tracks. No VGA, no Kinect. Step j0 (multi-view talking/gesturing bodies)."""
+    import shutil
     import subprocess
-    import tarfile
 
     m = Meter(2, 4)
     seqs = PAN_SEQS[:1] if limit else PAN_SEQS
@@ -466,13 +466,12 @@ def panoptic(limit: int = 0) -> dict:
     vol.reload()
     r = root("panoptic", limit)
     info = {}
-    for s in seqs:  # unpack keypoint tars next to them; read one video's streams (is there audio?)
-        for t in PAN_TARS:
-            tp = r / s / t
-            if tp.exists() and not (r / s / (t + ".x")).exists():
-                with tarfile.open(tp) as tf:
-                    tf.extractall(r / s, filter="data")
-                (r / s / (t + ".x")).write_text("")
+    for s in seqs:  # keypoint tars stay packed: unpacked they are ~one json per frame (volume file-count limit)
+        for d in (r / s).glob("*"):
+            if d.is_dir() and d.name != "videos":
+                shutil.rmtree(d)
+        for x in (r / s).glob("*.tar.x"):
+            x.unlink()
         v = r / s / "videos/hd_shared_crf20" / f"hd_00_{views[0]:02d}.mp4"
         if v.exists() and not info:
             p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,"
@@ -764,6 +763,31 @@ def seamless_slim(limit: int = 0) -> dict:
 
 
 @app.function(**FN, timeout=3600, cpu=2, memory=4096)
+def cleanup(limit: int = 0) -> dict:
+    """Free volume inodes (Modal v1 volumes cap the file count): drop Panoptic's unpacked keypoint folders and its
+    tiny sample, and LRW-AR's unpacked raw clips (the zip and the prepared shards stay)."""
+    import shutil
+
+    m = Meter(2, 4)
+    gone = {}
+    targets = [DS / "panoptic" / "_tiny", DS / "lrwar" / "raw"]
+    targets += [d for s in (DS / "panoptic").glob("1*_haggling_*") for d in s.iterdir()
+                if d.is_dir() and d.name != "videos"]
+    for d in targets:
+        if d.exists():
+            n, b = du(d)
+            shutil.rmtree(d)
+            gone[str(d.relative_to(DS))] = n
+    for x in (DS / "panoptic").glob("*/*.tar.x"):
+        x.unlink()
+    vol.commit()
+    counts = {d.name: du(d)[0] for d in sorted(DS.iterdir()) if d.is_dir()}
+    print("removed files:", sum(gone.values()), gone, flush=True)
+    print("files per dataset now:", counts, "total", sum(counts.values()), flush=True)
+    return {"removed": gone, "files_now": counts, "est_cost_usd": round(m.usd(), 3)}
+
+
+@app.function(**FN, timeout=3600, cpu=2, memory=4096)
 def voldu(limit: int = 0) -> dict:
     """Sizes on the volume per dataset (and per Seamless feature). limit=1 also drops Seamless's per-frame mesh
     vertices (movement_v4/pred_vertices), which can be recomputed and are not needed for listening behaviour."""
@@ -796,7 +820,7 @@ def voldu(limit: int = 0) -> dict:
             "est_cost_usd": round(m.usd(), 3)}
 
 
-STAGES = {"seamless_slim": seamless_slim, "hfseq": hfseq, "voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
+STAGES = {"cleanup": cleanup, "seamless_slim": seamless_slim, "hfseq": hfseq, "voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
           "panoptic": panoptic, "ubcfashion": ubcfashion, "gasample": gasample, "visper_meta": visper_meta,
           "muavic_meta": muavic_meta}
 
