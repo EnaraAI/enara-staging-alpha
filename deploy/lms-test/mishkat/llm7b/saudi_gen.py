@@ -57,7 +57,7 @@ EXTRACT_SYS = ('You read OCR text of pages from Saudi school materials (solution
                'on the page. Skip multiple choice, true/false, fill-one-word, matching, maths calculations, Quran verses to recite, and '
                'anything without a usable answer. Reply with JSON only: a list of {"question": "...", "model_answer": "...", "type": '
                '"short_answer" or "essay"}. Use [] when there is nothing usable. Keep the language of the page.')
-def extract(files, max_pages_per_file=30):
+def extract(files, max_pages_per_file=20):
     jobs = []
     for f in files:
         if f['meta']['type'] not in ('solutions', 'exam', 'teacher guide', 'question bank'): continue
@@ -71,7 +71,7 @@ def extract(files, max_pages_per_file=30):
         meta, pg = j
         r = js(chat(MODEL_A, EXTRACT_SYS, '\n\n'.join(f'--- page {p} ---\n{t[:3500]}' for p, t in pg), 1800, 0.0))
         return [dict(q, meta=meta, page=pg[0][0]) for q in (r or []) if isinstance(q, dict) and q.get('question') and q.get('model_answer')]
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(12) as ex:
         for k, r in enumerate(ex.map(run, jobs)):
             out += r
             if k % 100 == 0: print(f'extract {k}/{len(jobs)} pairs={len(out)} spent=${spent():.2f}', flush=True)
@@ -92,7 +92,7 @@ def generate(pairs):
         r = js(chat(MODEL_A, GEN_SYS, u, 1800, 0.9))
         return [dict(q=q, level=a.get('level'), answer=a['answer'], planted=a.get('errors')) for a in (r or []) if isinstance(a, dict) and a.get('answer')]
     out = []
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(12) as ex:
         for k, r in enumerate(ex.map(run, pairs)):
             out += r
             if k % 100 == 0: print(f'generate {k}/{len(pairs)} answers={len(out)} spent=${spent():.2f}', flush=True)
@@ -131,7 +131,7 @@ def mark(answers, model_b):
     groups = list(by_q.values())
     def run(g):
         return batch(g, MARK_A, MODEL_A, False), batch(g, MARK_B, model_b, True)
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(12) as ex:
         for k, (g, (ma, mb)) in enumerate(zip(groups, ex.map(run, groups))):
             for a in g:
                 A = (ma.get(a['id']) or {}); B = (mb.get(a['id']) or {})
