@@ -37,20 +37,23 @@ class Previewer:
                                                       roughnessFactor=0.75)
         self.pen_mat = pyrender.MetallicRoughnessMaterial(baseColorFactor=(0.1, 0.16, 0.35, 1), metallicFactor=0.1,
                                                           roughnessFactor=0.4)
-        c, bw, bh = board.center, board.width, board.height
-        # static meshes: floor, wall, board frame
-        floor = trimesh.creation.box(extents=(8, 0.02, 7))
-        floor.apply_translation((0, -0.01, 3))
-        wall = trimesh.creation.box(extents=(8, 4, 0.02))
-        wall.apply_translation((0, 2, -0.02))
-        frame = trimesh.creation.box(extents=(bw + 0.08, bh + 0.08, 0.03))
-        frame.apply_translation((c[0], c[1], c[2] - 0.016))
-        self.static = [
-            pyrender.Mesh.from_trimesh(floor, material=pyrender.MetallicRoughnessMaterial(baseColorFactor=(0.80, 0.78, 0.74, 1))),
-            pyrender.Mesh.from_trimesh(wall, material=pyrender.MetallicRoughnessMaterial(baseColorFactor=(0.90, 0.89, 0.86, 1))),
-            pyrender.Mesh.from_trimesh(frame, material=pyrender.MetallicRoughnessMaterial(baseColorFactor=(0.70, 0.72, 0.75, 1))),
-        ]
+        self.static = self._static()     # one set per renderer: pyrender binds a mesh to one GL context
+        self.static_i = self._static()
         self.board_px = (1024, 576)
+
+    def _static(self):
+        pr, tm = self.pr, self.tm
+        c, bw, bh = self.board.center, self.board.width, self.board.height
+        floor = tm.creation.box(extents=(8, 0.02, 7))
+        floor.apply_translation((0, -0.01, 3))
+        wall = tm.creation.box(extents=(8, 4, 0.02))
+        wall.apply_translation((0, 2, -0.02))
+        frame = tm.creation.box(extents=(bw + 0.08, bh + 0.08, 0.03))
+        frame.apply_translation((c[0], c[1], c[2] - 0.016))
+        M = pr.MetallicRoughnessMaterial
+        return [pr.Mesh.from_trimesh(floor, material=M(baseColorFactor=(0.80, 0.78, 0.74, 1))),
+                pr.Mesh.from_trimesh(wall, material=M(baseColorFactor=(0.90, 0.89, 0.86, 1))),
+                pr.Mesh.from_trimesh(frame, material=M(baseColorFactor=(0.70, 0.72, 0.75, 1)))]
 
     def board_mesh(self, ink_img):
         import PIL.Image
@@ -95,10 +98,10 @@ class Previewer:
         # pyrender's texture v runs bottom-up
         return np.asarray(im)[::-1].copy()
 
-    def frame(self, verts, pen=None, ink_img=None, head=None, face_dir=None):
+    def _scene(self, static, verts, pen, ink_img):
         pr, tm = self.pr, self.tm
         sc = pr.Scene(bg_color=(0.86, 0.88, 0.9, 1), ambient_light=(0.35, 0.35, 0.35))
-        for m in self.static:
+        for m in static:
             sc.add(m)
         if ink_img is not None:
             sc.add(self.board_mesh(ink_img))
@@ -107,21 +110,23 @@ class Previewer:
         if pen is not None:
             tip, axis = pen
             cyl = tm.creation.cylinder(radius=0.008, height=0.13, sections=12)
-            Rm = R.to_mat(R.between(np.array([0, 0, 1.0]), -np.asarray(axis)))
+            Rm = R.to_mat(R.between(np.array([0, 0, 1.0]), -np.asarray(axis, float)))
             M = np.eye(4)
             M[:3, :3] = Rm
             M[:3, 3] = np.asarray(tip) - np.asarray(axis) * 0.065
             cyl.apply_transform(M)
             sc.add(pr.Mesh.from_trimesh(cyl, material=self.pen_mat))
-        key = pr.DirectionalLight(color=np.ones(3), intensity=3.2)
-        sc.add(key, pose=_look_at((2.5, 4.5, 4.0), (0, 1, 0)))
-        fill = pr.DirectionalLight(color=np.ones(3), intensity=1.4)
-        sc.add(fill, pose=_look_at((-3, 2.5, 3.0), (0, 1, 0)))
-        cn = sc.add(self.cam, pose=self.cam_pose)
+        sc.add(pr.DirectionalLight(color=np.ones(3), intensity=3.2), pose=_look_at((2.5, 4.5, 4.0), (0, 1, 0)))
+        sc.add(pr.DirectionalLight(color=np.ones(3), intensity=1.4), pose=_look_at((-3, 2.5, 3.0), (0, 1, 0)))
+        return sc
+
+    def frame(self, verts, pen=None, ink_img=None, head=None, face_dir=None):
+        sc = self._scene(self.static, verts, pen, ink_img)
+        sc.add(self.cam, pose=self.cam_pose)
         img, _ = self.r.render(sc)
         img = img.copy()
         if head is not None:
-            sc.remove_node(cn)
+            sc = self._scene(self.static_i, verts, pen, None)
             eye = np.asarray(head) + np.array([0.0, 0.03, 1.1]) if face_dir is None else \
                 np.asarray(head) + np.asarray(face_dir) * 1.1 + np.array([0, 0.03, 0])
             sc.add(self.icam, pose=_look_at(eye, np.asarray(head) + np.array([0, -0.02, 0])))

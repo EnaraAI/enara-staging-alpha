@@ -20,11 +20,11 @@ ZONE = [0.72, 0.45, 0.97, 0.92]
 
 LINES = [
     {"say": "أَهْلًا بِكَ! سَنَحُلُّ الْيَوْمَ مُعَادَلَةً.",
-     "events": [(0, {"type": "look", "target": "student"})]},
-    {"say": "هَذِهِ هِيَ الْمُعَادَلَةُ.",
-     "events": [(0, {"type": "write", "id": "t1", "text": "المعادلة", "at": TITLE_AT, "duration": 1.7}),
-                (1, {"type": "write", "id": "eq1", "math": "x^2+3x=10", "at": EQ_AT, "duration": 2.5})]},
-    {"say": "اُنْظُرْ إِلَى هَذَا الْحَدِّ التَّرْبِيعِيِّ.",
+     "events": [(0, {"type": "look", "target": "student"}),
+                (3, {"type": "write", "id": "t1", "text": "المعادلة", "at": TITLE_AT, "duration": 1.7})]},
+    {"say": "هَذِهِ هِيَ الْمُعَادَلَةُ.",  # spoken while the teacher writes (no wait)
+     "events": [(0, {"type": "write", "id": "eq1", "math": "x^2+3x=10", "at": EQ_AT, "duration": 2.5})]},
+    {"say": "اُنْظُرْ إِلَى هَذَا الْحَدِّ التَّرْبِيعِيِّ.", "wait": True,  # waits until the board is free
      "events": [(0, {"type": "point", "at": "x2", "hold": 1.8})]},
     {"say": "هَلِ الْأَمْرُ وَاضِحٌ؟",
      "events": [(0, {"type": "look", "target": "student"})]},
@@ -167,7 +167,7 @@ def build(teacher, voices_dir, out_dir, compose_fn=None, plan_fn=None, log=print
         wl = word_list(ln["say"], spans, dur, y, sr)
         log(f"line {k}: {dur:.2f}s, {len(wl)} words, speech {wl[0]['t0']:.2f}-{wl[-1]['t1']:.2f}s "
             f"({'piper alignments' if nal else 'energy + letters'})")
-        if k > 0:
+        if ln.get("wait"):
             # wait for the board (writing) to finish, like the prototype's Director
             script = {"teacher": teacher, "events": events, "duration": t + 40, "words": words}
             pl = plan_fn(script, t + 40)
@@ -194,7 +194,7 @@ def build(teacher, voices_dir, out_dir, compose_fn=None, plan_fn=None, log=print
             events.append(e)
         t += dur + GAP
     t_listen = t
-    total = max(TOTAL, t_listen + 4.5)
+    total = max(TOTAL, t_listen + 4.0)
     events.append({"type": "listen", "t": round(t_listen, 3), "dur": round(total - t_listen + 1, 2)})
     n = int(total * sr)
     mix = np.zeros(n, np.float32)

@@ -251,7 +251,10 @@ class Planner:
         to_m = np.array([B.width, B.height])
         L = [float(np.linalg.norm(np.diff(s, axis=0) * to_m, axis=1).sum()) for s in strokes]
         hops = [float(np.linalg.norm((strokes[i + 1][0] - strokes[i][-1]) * to_m)) for i in range(len(strokes) - 1)]
-        hop_t = [0.07 + h / 1.6 for h in hops]
+        hop_t = [0.05 + h / 2.0 for h in hops]
+        if ev.get("duration") and sum(hop_t) > 0.4 * ev["duration"]:  # many small strokes: quicker pen lifts
+            k_ = 0.4 * ev["duration"] / sum(hop_t)
+            hop_t = [max(0.033, h * k_) for h in hop_t]
         if ev.get("duration"):
             v = sum(L) / max(0.3, ev["duration"] - sum(hop_t))
             v = float(np.clip(v, 0.2, 1.4))
@@ -266,7 +269,7 @@ class Planner:
             uv.append(np.stack([np.interp(tt, cs, s[:, 0]), np.interp(tt, cs, s[:, 1])], -1))
             down.append(np.ones(n, bool))
             if i < len(hops):
-                n = max(2, int(round(hop_t[i] * FPS)))
+                n = max(1, int(round(hop_t[i] * FPS)))
                 k = np.linspace(0, 1, n + 2)[1:-1]
                 uv.append(strokes[i][-1] + (strokes[i + 1][0] - strokes[i][-1]) * smoothstep(k)[:, None])
                 down.append(np.zeros(n, bool))
