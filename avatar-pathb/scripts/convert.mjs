@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+/**
+ * FBX (Mixamo) → GLB, with every animation merged onto each character.
+ *
+ *   assets/characters/teacher_m.fbx, teacher_f.fbx   (T-pose, "with skin")
+ *   assets/anims/*.fbx                                ("without skin", same rig)
+ *        ↓  npm run convert
+ *   public/avatars/teacher_m.glb, teacher_f.glb      (clips named after the files)
+ *
+ * 1. Each FBX is converted with FBX2glTF (npm `fbx2gltf`, which ships the
+ *    binary). If that fails, a fallback uses three.js FBXLoader + GLTFExporter
+ *    in Node (no textures).
+ * 2. Clips are copied onto each character by bone name with glTF-Transform.
+ *    Root motion (Hips x/z) is removed except for walk_short (download it
+ *    "in place" anyway: the app moves the teacher itself).
+ * A failed file is logged and skipped; the run never stops for one file.
+ *
+ * Options: --assets <dir> (default assets)  --out <dir> (default public/avatars)
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { NodeIO } from '@gltf-transform/core';
+import { dropCharacterClips, mergeClip } from './lib/merge.mjs';
+
+const require = createRequire(import.meta.url);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const arg = (name, dflt) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? path.resolve(process.argv[i + 1]) : path.join(root, dflt);
+};
+const ASSETS = arg('assets', 'assets');
+const OUT = arg('out', 'public/avatars');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'pathb-convert-'));
+const io = new NodeIO();
+const report = [];
+
+const log = (status, file, detail = '') => {
+  report.push({ status, file: path.relative(root, file) || file, detail });
+  console.log(`${status === 'ok' ? '✔' : status === 'warn' ? '!' : '✖'} ${path.relative(root, file)} ${detail}`);
+};
+
+async function fbx2glb(src) {
+  const dest = path.join(TMP, path.basename(src).replace(/\.fbx$/i, '') + '.glb');
+  try {
+    const convert = require('fbx2gltf');
+    await convert(src, dest, ['--anim-framerate', 'bake30']);
+    return { file: dest, via: 'FBX2glTF' };
+  } catch (e) {
+    const first = String(e.message ?? e).split('\n').slice(0, 3).join(' ');
+    console.warn(`  FBX2glTF failed for ${path.basename(src)} (${first}); trying three.js FBXLoader fallback`);
+    await threeFallback(src, dest);
+    return { file: dest, via: 'three FBXLoader fallback (no textures)' };
+  }
+}
+
+/** Fallback: three.js FBXLoader + GLTFExporter in Node, with tiny DOM stubs. */
+async function threeFallback(src, dest) {
+  globalThis.self ??= globalThis;
+  globalThis.window ??= globalThis;
+  globalThis.document ??= {
+    createElementNS: () => ({ style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {} }),
+    createElement: () => ({ style: {}, getContext: () => null }),
+  };
+  globalThis.FileReader ??= class {
+    readAsArrayBuffer(blob) { blob.arrayBuffer().then((b) => { this.result = b; this.onloadend?.(); this.onload?.(); }); }
+    readAsDataURL(blob) {
+      blob.arrayBuffer().then((b) => {
+        this.result = `data:${blob.type || 'application/octet-stream'};base64,${Buffer.from(b).toString('base64')}`;
+        this.onloadend?.(); this.onload?.();
+      });
+    }
+  };
+  const THREE = await import('three');
+  const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
+  const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
+  const buf = fs.readFileSync(src);
+  const group = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+  group.traverse((o) => {
+    if (o.material) for (const m of [].concat(o.material)) for (const k of Object.keys(m)) if (m[k]?.isTexture) m[k] = null;
+  });
+  const glb = await new GLTFExporter().parseAsync(group, { binary: true, animations: group.animations ?? [] });
+  fs.writeFileSync(dest, Buffer.from(glb));
+  void THREE;
+}
+
+async function main() {
+  const charDir = path.join(ASSETS, 'characters');
+  const animDir = path.join(ASSETS, 'anims');
+  const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.fbx$/i.test(f)).sort().map((f) => path.join(d, f)) : []);
+  const characters = list(charDir).filter((f) => /^teacher_[mf]\.fbx$/i.test(path.basename(f)));
+  const anims = list(animDir);
+  if (!characters.length) {
+    console.log(`No characters found in ${path.relative(root, charDir)}/ (expected teacher_m.fbx and/or teacher_f.fbx).`);
+    console.log('The app keeps using the placeholder teachers. See README → "Mixamo files".');
+    return;
+  }
+  fs.mkdirSync(OUT, { recursive: true });
+
+  // Convert every animation once (shared by both characters).
+  const animDocs = [];
+  for (const a of anims) {
+    const name = path.basename(a).replace(/\.fbx$/i, '').toLowerCase();
+    try {
+      const { file, via } = await fbx2glb(a);
+      animDocs.push({ name, doc: await io.read(file), src: a });
+      log('ok', a, `→ clip "${name}" (${via})`);
+    } catch (e) {
+      log('fail', a, `skipped: ${e.message ?? e}`);
+    }
+  }
+
+  for (const c of characters) {
+    const id = path.basename(c).replace(/\.fbx$/i, '').toLowerCase();
+    let doc;
+    try {
+      const { file, via } = await fbx2glb(c);
+      doc = await io.read(file);
+      const dropped = dropCharacterClips(doc);
+      log('ok', c, `character converted (${via})${dropped.length ? `, dropped its own takes: ${dropped.join(', ')}` : ''}`);
+    } catch (e) {
+      log('fail', c, `skipped: ${e.message ?? e}`);
+      continue;
+    }
+    const clips = [];
+    for (const { name, doc: adoc, src } of animDocs) {
+      try {
+        const r = mergeClip(doc, adoc, name, { inPlace: name !== 'walk_short' });
+        clips.push(name);
+        if (r.skipped.length) log('warn', src, `on ${id}: ${r.skipped.length} channel(s) had no matching bone (${r.skipped.slice(0, 4).join(', ')}…)`);
+      } catch (e) {
+        log('fail', src, `not merged onto ${id}: ${e.message ?? e}`);
+      }
+    }
+    const out = path.join(OUT, `${id}.glb`);
+    try {
+      await io.write(out, doc);
+      log('ok', out, `clips: ${clips.join(', ') || '(none)'}`);
+    } catch (e) {
+      log('fail', out, `write failed: ${e.message ?? e}`);
+    }
+  }
+  const failed = report.filter((r) => r.status === 'fail').length;
+  console.log(`\nDone: ${report.filter((r) => r.status === 'ok').length} ok, ${failed} failed/skipped. Next: npm run snapshot (tier-C PNGs).`);
+}
+
+main()
+  .catch((e) => console.error('convert crashed:', e))
+  .finally(() => fs.rmSync(TMP, { recursive: true, force: true }));

@@ -1,0 +1,94 @@
+/**
+ * Clip merging for scripts/convert.mjs, kept separate so it can be unit-tested
+ * with GLBs generated in memory (tests/merge.test.mjs).
+ *
+ * Mixamo rigs share bone names, so an animation exported "without skin" can be
+ * copied onto the character by matching node names. Names are compared without
+ * the `mixamorig:` / `mixamorig1:` prefix, because Mixamo sometimes numbers it.
+ */
+
+/** "mixamorig:LeftArm", "mixamorig1:LeftArm", "mixamorigLeftArm" → "leftarm" */
+export function boneKey(name) {
+  return String(name ?? '').replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
+}
+
+/**
+ * Copy every animation of `animDoc` onto `charDoc` as ONE clip named `clipName`.
+ * Options:
+ *   inPlace: remove horizontal (x/z) drift of the Hips translation (root motion).
+ * Returns { clip, channels, skipped } — skipped lists target nodes with no match.
+ */
+export function mergeClip(charDoc, animDoc, clipName, { inPlace = true } = {}) {
+  const root = charDoc.getRoot();
+  const byKey = new Map();
+  for (const n of root.listNodes()) {
+    const k = boneKey(n.getName());
+    if (k && !byKey.has(k)) byKey.set(k, n);
+  }
+  const buffer = root.listBuffers()[0] ?? charDoc.createBuffer();
+  const anims = animDoc.getRoot().listAnimations();
+  if (!anims.length) throw new Error('no animation in file');
+  // Replace an existing clip of the same name (re-running convert is idempotent).
+  for (const a of root.listAnimations()) if (a.getName() === clipName) disposeAnimation(a);
+  const clip = charDoc.createAnimation(clipName);
+  let channels = 0;
+  const skipped = new Set();
+  for (const src of anims) {
+    for (const ch of src.listChannels()) {
+      const target = ch.getTargetNode();
+      const path = ch.getTargetPath();
+      const s = ch.getSampler();
+      if (!target || !s) continue;
+      const key = boneKey(target.getName());
+      const node = byKey.get(key);
+      if (!node) {
+        skipped.add(target.getName());
+        continue;
+      }
+      const input = s.getInput(), output = s.getOutput();
+      let out = output.getArray().slice();
+      if (inPlace && path === 'translation' && key === 'hips') out = stripRootMotion(out, output.getElementSize());
+      const inAcc = charDoc.createAccessor().setType(input.getType()).setArray(input.getArray().slice()).setBuffer(buffer);
+      const outAcc = charDoc.createAccessor().setType(output.getType()).setArray(out).setBuffer(buffer);
+      const sampler = charDoc.createAnimationSampler().setInput(inAcc).setOutput(outAcc).setInterpolation(s.getInterpolation());
+      clip.addSampler(sampler);
+      clip.addChannel(charDoc.createAnimationChannel().setTargetNode(node).setTargetPath(path).setSampler(sampler));
+      channels++;
+    }
+  }
+  if (!channels) {
+    clip.dispose();
+    throw new Error('no channel matched a bone of the character (different rig?)');
+  }
+  return { clip, channels, skipped: [...skipped] };
+}
+
+/** Keep x/z at the first frame's value (Mixamo "in place"), keep y (bobbing). */
+export function stripRootMotion(values, stride = 3) {
+  const out = values.slice();
+  const x0 = out[0], z0 = out[2];
+  for (let i = 0; i < out.length; i += stride) {
+    out[i] = x0;
+    out[i + 2] = z0;
+  }
+  return out;
+}
+
+/** Remove the clips that came with the character file itself (T-pose takes etc.). */
+export function dropCharacterClips(charDoc) {
+  const names = [];
+  for (const a of charDoc.getRoot().listAnimations()) disposeAnimation(a, names);
+  return names;
+}
+
+function disposeAnimation(a, names = []) {
+  names.push(a.getName());
+  for (const s of a.listSamplers()) {
+    const accs = [s.getInput(), s.getOutput()];
+    s.dispose();
+    // Only drop accessors nothing else uses any more.
+    for (const acc of accs) if (acc && acc.listParents().every((p) => p.propertyType === 'Root')) acc.dispose();
+  }
+  a.dispose();
+  return names;
+}
