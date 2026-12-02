@@ -1,8 +1,7 @@
 # ENARA avatar datasets (owner: "start with the datasets", 2 Dec 2026). Downloads and prepares public datasets
-# on Modal CPU (ephemeral apps), stores them in the private R2 bucket enara-avatar-assets under datasets/<name>/.
+# on Modal CPU (ephemeral apps) and keeps them on the Modal Volume avatar-data-cache under /datasets/<name>/.
 # run.json lists the stages to run; one job and one Modal app per stage. No data in git or artifacts.
-# Secrets are never printed: R2 S3 keys are derived by r2creds.py and masked; optional owner secrets are passed
-# only when set, and a stage that needs a missing one skips itself.
+# No secret is printed (Modal reads its token from the environment; HF_TOKEN is optional and unset today).
 name: Avatar data
 on:
   push:
@@ -39,25 +38,11 @@ jobs:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      NERSEMBLE_URL: ${{ secrets.NERSEMBLE_URL }}
-      EMBODY3D_LINKS: ${{ secrets.EMBODY3D_LINKS }}
-      DRESS4D_URL: ${{ secrets.DRESS4D_URL }}
-      PEOPLESNAP_URL: ${{ secrets.PEOPLESNAP_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: pip install -q modal boto3
-      - name: R2 credentials (derived, masked)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
-          CF_TOKEN: ${{ secrets.CF_TOKEN }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-        run: python avatar-data/r2creds.py
+      - run: pip install -q modal
       - name: Stage on Modal
         run: |
           set -o pipefail

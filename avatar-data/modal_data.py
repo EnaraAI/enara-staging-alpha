@@ -1,15 +1,12 @@
-"""ENARA avatar datasets: download and prepare public datasets on Modal (CPU), store them in R2.
+"""ENARA avatar datasets: download and prepare public datasets on Modal (CPU), keep them on a Modal Volume.
 
     modal run avatar-data/modal_data.py --stage probe          # listings + checks, no bulk download
     modal run avatar-data/modal_data.py --stage <name> [--limit N]
 
 * Launched from GitHub Actions (.github/workflows/avatar-data.yml): open network there and on Modal.
-* R2 credentials come from the runner's env (R2_KEY_ID / R2_SECRET / R2_ENDPOINT, derived by r2creds.py) and
-  reach Modal as an ephemeral secret. Optional owner secrets (HF_TOKEN, NERSEMBLE_URL, EMBODY3D_LINKS,
-  DRESS4D_URL, PEOPLESNAP_URL) are passed only if set; stages that need a missing one skip cleanly.
-* Nothing here prints a secret value. Data goes to R2 under datasets/<name>/ or to the Modal volume
-  `avatar-data-cache`; never to git or Actions artifacts.
-* Each stage writes datasets/<name>/_manifest.json (files, bytes, hours, timings, est. cost) to R2.
+* Everything lands on the Modal Volume `avatar-data-cache` under /datasets/<name>/ (training runs on Modal
+  too). Nothing goes to git or Actions artifacts. No secret is read or printed except Modal's own token.
+* Each stage writes /datasets/<name>/_manifest.json (files, bytes, hours, timings, est. cost).
 """
 import json
 import os
@@ -21,11 +18,9 @@ import modal
 
 sys.path.insert(0, str(Path(__file__).parent))  # so dsprep is found for add_local_python_source
 APP = os.environ.get("DATA_APP", "avatar-data")
-BUCKET = "enara-avatar-assets"
 CPU_USD_PER_CORE_S = 0.0000131  # Modal list price (physical core), ~$0.047/core-h
 MEM_USD_PER_GIB_S = 0.00000222
-SECRET_NAMES = ["R2_KEY_ID", "R2_SECRET", "R2_ENDPOINT", "HF_TOKEN", "NERSEMBLE_URL", "EMBODY3D_LINKS",
-                "DRESS4D_URL", "PEOPLESNAP_URL", "YT_COOKIES"]
+SECRET_NAMES = ["HF_TOKEN"]  # optional; none is set today
 
 app = modal.App(APP)
 vol = modal.Volume.from_name("avatar-data-cache", create_if_missing=True)
@@ -36,7 +31,7 @@ image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "curl", "unzip", "p7zip-full", "libgl1", "libglib2.0-0", "aria2")
     .pip_install(
-        "huggingface_hub[hf_transfer]==0.34.4", "boto3==1.35.36", "requests==2.32.3", "numpy==1.26.4",
+        "huggingface_hub[hf_transfer]==0.34.4", "requests==2.32.3", "numpy==1.26.4",
         "pandas==2.2.3", "pyarrow==17.0.0", "soundfile==0.12.1", "opencv-python-headless==4.10.0.84",
         "mediapipe==0.10.14", "yt-dlp==2025.11.12", "tqdm", "webdataset==0.2.100",
     )
@@ -46,15 +41,6 @@ image = (
 
 
 # ----------------------------------------------------------------------------------------------- helpers
-def s3():
-    import boto3
-    from botocore.config import Config
-
-    return boto3.client("s3", endpoint_url=os.environ["R2_ENDPOINT"], aws_access_key_id=os.environ["R2_KEY_ID"],
-                        aws_secret_access_key=os.environ["R2_SECRET"], region_name="auto",
-                        config=Config(retries={"max_attempts": 8, "mode": "adaptive"}, max_pool_connections=32))
-
-
 def cost(t0: float, cores: float, mem_gib: float) -> float:
     dt = time.time() - t0
     return round(dt * (cores * CPU_USD_PER_CORE_S + mem_gib * MEM_USD_PER_GIB_S), 3)
@@ -64,9 +50,22 @@ def hf_token():
     return os.environ.get("HF_TOKEN") or None
 
 
+DS = Path("/cache/datasets")  # volume root for prepared data: DS/<name>/...
+
+
+def publish(name: str) -> dict:
+    """Commit the volume and return file count and bytes under DS/<name>."""
+    vol.commit()
+    files = [p for p in (DS / name).rglob("*") if p.is_file()]
+    return {"files": len(files), "bytes": sum(p.stat().st_size for p in files)}
+
+
 # ----------------------------------------------------------------------------------------------- probe
 HF_SETS = ["haiyangliu0/BEAT2", "haiyangliu0/BEAT", "tiiuae/visper", "freddie007/GigaHands",
-           "facebook/seamless-interaction", "H-Liu1997/BEAT2"]
+           "facebook/seamless-interaction"]
+PANOPTIC = "http://domedb.perception.cs.cmu.edu/webdata/dataset"
+GA_SHARE = ("https://hiteducn0-my.sharepoint.com/:f:/g/personal/lx_hu_hit_edu_cn/"
+            "EsGcL5JGKhVGnaAtJ-rb1sQBR4MwkdJ9EWqJBIdd2mpi2w?e=KnloBM")
 
 
 @app.function(image=image, secrets=[secret], volumes={"/cache": vol}, timeout=1800, cpu=2, memory=4096)
@@ -80,11 +79,6 @@ def probe() -> dict:
     t0 = time.time()
     out = {"secrets_present": sorted(k for k in SECRET_NAMES if os.environ.get(k))}
     print("secret names present:", out["secrets_present"], flush=True)
-    # R2 round trip
-    c = s3()
-    c.put_object(Bucket=BUCKET, Key="datasets/_probe.txt", Body=b"probe")
-    c.delete_object(Bucket=BUCKET, Key="datasets/_probe.txt")
-    print("R2: put/delete ok", flush=True)
     api = HfApi(token=hf_token())
     for rid in HF_SETS:
         try:
@@ -137,6 +131,35 @@ def probe() -> dict:
             print(f"HEAD {u}: {r.status_code} len={r.headers.get('content-length')}")
         except Exception as e:
             print(f"HEAD {u}: {type(e).__name__}")
+    # CMU Panoptic (haggling): sizes of one sequence's files, audio candidates
+    seq = "170221_haggling_b1"
+    for rel in ["videos/hd_shared_crf20/hd_00_00.mp4", "videos/hd_shared_crf20/hd_00_15.mp4",
+                f"calibration_{seq}.json", "hdPose3d_stage1_coco19.tar", "hdFace3d.tar", "hdHand3d.tar",
+                "hdMeshTrack_face.tar", "audio.wav", "audio/audio.wav", "audio.zip", "audio.tar", "audio.mp3",
+                "videos/audio.wav", "kinectVideos/kinect_50_01.mp4", "kinect_shared_depth/KINECTNODE1/depthdata.dat"]:
+        try:
+            r = requests.head(f"{PANOPTIC}/{seq}/{rel}", timeout=30, allow_redirects=True)
+            print(f"PANOPTIC {rel}: {r.status_code} {int(r.headers.get('content-length') or 0) / 1e6:.1f} MB")
+        except Exception as e:
+            print(f"PANOPTIC {rel}: {type(e).__name__}")
+    try:
+        r = requests.get(f"{PANOPTIC}/{seq}/", timeout=30)
+        print("PANOPTIC index:", r.status_code, r.text[:1500].replace("\n", " "))
+    except Exception as e:
+        print("PANOPTIC index:", type(e).__name__)
+    # GaussianAvatar SharePoint folder: anonymous listing
+    try:
+        print("GA share:", json.dumps(sharepoint_list(GA_SHARE)[0])[:3000])
+    except Exception as e:
+        print("GA share error:", type(e).__name__, str(e)[:300])
+    # UBC-Fashion page
+    for u in ["https://vision.cs.ubc.ca/datasets/fashion/", "https://vision.cs.ubc.ca/datasets/fashion/resources/fashion_dataset/fashion_train.txt",
+              "https://vision.cs.ubc.ca/datasets/fashion/resources/fashion_dataset/fashion_test.txt"]:
+        try:
+            r = requests.get(u, timeout=30)
+            print(f"UBC {u}: {r.status_code}\n" + r.text[:2500])
+        except Exception as e:
+            print(f"UBC {u}: {type(e).__name__}")
     # YouTube reachability from Modal (one public, short video, metadata only)
     r = subprocess.run(["yt-dlp", "--skip-download", "--print", "%(id)s %(duration)s %(title)s",
                         "https://www.youtube.com/watch?v=jNQXAC9IVRw"], capture_output=True, text=True, timeout=120)
