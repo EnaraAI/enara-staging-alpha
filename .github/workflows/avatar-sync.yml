@@ -1,0 +1,63 @@
+# ENARA plan step r-m (owner said go, 2 Dec 2026): Arabic lip-sync scorer. Wav2Lip expert SyncNet fine-tuned on
+# LRW-AR (Modal Volume avatar-data-cache, read only) with a contrastive loss; LSE-C/LSE-D-style scores per video.
+# Stages from avatar-sync/run.json run in order, each as its own ephemeral Modal app; outputs (json, png) go to one
+# Actions artifact. Our files live on the Modal Volume avatar-sync-work. No secret is printed.
+name: Avatar sync scorer
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/avatar-sync']
+    paths: ['avatar-sync/**', '.github/workflows/avatar-sync.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-sync
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - id: c
+        run: |
+          pip install -q modal
+          for k in tiny steps eval_every; do echo "$k=$(jq -r ".$k" avatar-sync/run.json)" >> "$GITHUB_OUTPUT"; done
+          echo "stages=$(jq -r '.stages | join(" ")' avatar-sync/run.json)" >> "$GITHUB_OUTPUT"
+      - name: fetch
+        if: contains(steps.c.outputs.stages, 'fetch')
+        run: |
+          set -o pipefail; export SYNC_APP=avatar-sync-fetch
+          modal run avatar-sync/modal_sync.py --stage fetch --tiny ${{ steps.c.outputs.tiny }} --out out \
+            2>&1 | grep -viE "token|secret" | tail -200
+      - name: prep
+        if: contains(steps.c.outputs.stages, 'prep')
+        run: |
+          set -o pipefail; export SYNC_APP=avatar-sync-prep
+          modal run avatar-sync/modal_sync.py --stage prep --tiny ${{ steps.c.outputs.tiny }} --out out \
+            2>&1 | grep -viE "token|secret" | tail -300
+      - name: train
+        if: contains(steps.c.outputs.stages, 'train')
+        run: |
+          set -o pipefail; export SYNC_APP=avatar-sync-train
+          modal run avatar-sync/modal_sync.py --stage train --tiny ${{ steps.c.outputs.tiny }} \
+            --steps ${{ steps.c.outputs.steps }} --eval-every ${{ steps.c.outputs.eval_every }} --out out \
+            2>&1 | grep -viE "token|secret" | tail -400
+      - name: score
+        if: contains(steps.c.outputs.stages, 'score')
+        run: |
+          set -o pipefail; export SYNC_APP=avatar-sync-score
+          modal run avatar-sync/modal_sync.py --stage score --tiny ${{ steps.c.outputs.tiny }} --out out \
+            2>&1 | grep -viE "token|secret" | tail -200
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'sync-out', path: out, retention-days: 14, if-no-files-found: ignore }
+      - name: Stop the apps (no warm containers)
+        if: always()
+        run: for s in fetch prep train score; do modal app stop "avatar-sync-$s" 2>/dev/null || true; done
