@@ -47,6 +47,12 @@
   - The model was trained on varied rubrics (subsets, orders, Arabic or English titles, 2- and 3-level scales, "content" and "overall" criteria), so it reads the rubric it is given.
 - **`model_answer`:** optional. It is appended to the question, as in training, and helps content criteria.
 - **`subject`, `grade_level`:** accepted and logged by the caller; not used by the model.
+- **`source`** (optional; added 2 Dec 2026, backward compatible): `{"kind": "passage" | "transcript", "text": "..."}`, for humanities questions on a passage and listening questions on a recording's transcript.
+  - It goes into the prompt as `Source (passage|transcript):` just before the answer, in the same format the model was trained on.
+  - **Size cap:** ALLaM's whole context is 4,096 tokens (rubric, question, answer and the reply all have to fit). So the source gets whatever room is left, at most 2,000 tokens, about 1,500 English words or 1,000–1,300 Arabic words. A longer source is cut and ends with a note («…النص مقطوع» / "[… source truncated]"). The response then says `"sourceTruncated": true`.
+  - A 6k-token source cannot fit this model. For long passages, send only the part the question is about.
+  - **Until the round 4 adapter is live,** the field is accepted but left out of the prompt (`"sourceUsed": false`), because r3 was never trained with a source. Keep sending source-based items to v3b until `sourceUsed` is `true`.
+  - **Source-based rubrics:** the humanities and listening rubrics are the checklist `point_1..point_n` (0–1 each, titled with the point), `accuracy_vs_source` (0–2) and `structure` (essay 0–2, short answer 0–1).
 
 **Response:**
 ```json
@@ -55,6 +61,8 @@
   "criteria": [
     {"id": "grammar_accuracy", "level": 1, "reason": "...", "confidence": 0.93}
   ],
+  "sourceUsed": false,
+  "sourceTruncated": false,
   "latency_ms": 2400
 }
 ```
@@ -63,10 +71,10 @@
 - **`confidence`** (0–1): the probability of the chosen level digit, renormalised over that criterion's valid levels, from the token logprobs (top 5) at that position. It is 0.0 when the level is `null`.
 
 **Batch:** `{"items": [request, …]}` with 1–64 requests. The answers are graded together on the GPU.
-- Response: `{"version", "results": [{"criteria": […]}, …], "latency_ms"}`, in the same order as the items.
+- Response: `{"version", "results": [{"criteria": […], "sourceUsed", "sourceTruncated"}, …], "latency_ms"}`, in the same order as the items.
 
 **Errors:**
-- `400`: bad JSON, missing `answer` or `rubric`, or a criterion with fewer than 2 levels.
+- `400`: bad JSON, missing `answer` or `rubric`, a criterion with fewer than 2 levels, or a malformed `source` (kind must be `passage` or `transcript`, text a string).
 - `401`: no token or wrong token.
 
 ### `GET /health`

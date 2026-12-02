@@ -8,6 +8,8 @@ import modal
 
 MODEL, REV, ADAPTER = 'humain-ai/ALLaM-7B-Instruct-preview', 'a28dd1e67420cde72d3629c8633a974cf7d9c366', 'r3'
 VERSION = 'mishkat-allam-r3-a28dd1e'
+SOURCE_ADAPTERS = {'r4'}   # adapters trained with a source section; r3 accepts `source` but leaves it out of the prompt
+SRC_MAX = 2000           # source cap in tokens (ALLaM's whole context is 4,096: rubric + task + answer + reply must fit)
 image = (modal.Image.debian_slim(python_version='3.11')
          .pip_install('vllm==0.8.5', 'transformers==4.51.3', 'sentencepiece==0.2.0', 'fastapi[standard]==0.115.6')
          .env({'HF_HOME': '/hf/ft', 'HF_HUB_OFFLINE': '1', 'VLLM_LOGGING_LEVEL': 'WARNING'}))
@@ -29,7 +31,12 @@ def build_prompt(req):
         crit.append({'code': c['id'], 'title': c.get('title', c['id']), 'levels': [{'level': i, 'description': x.get('descriptor', '')} for i, x in enumerate(lv)]})
     task = str(req.get('question') or '')
     if req.get('model_answer'): task += ('\nالإجابة النموذجية: ' if lang == 'ar' else '\nModel answer: ') + str(req['model_answer'])
-    user = 'Rubric (JSON):\n' + json.dumps({'criteria': crit}, ensure_ascii=False) + (f'\n\nTask:\n{task}' if task else '') + f"\n\nStudent answer:\n{req['answer']}"
+    src = req.get('source') if ADAPTER in SOURCE_ADAPTERS and isinstance(req.get('source'), dict) and str(req['source'].get('text') or '').strip() else None
+    src_block = ''
+    if src:
+        kind = 'transcript' if src.get('kind') == 'transcript' else 'passage'
+        src_block = f"\n\nSource ({kind}):\n{src['text']}"   # the training format (build_sft.py); truncated by the caller (grade_one)
+    user = 'Rubric (JSON):\n' + json.dumps({'criteria': crit}, ensure_ascii=False) + (f'\n\nTask:\n{task}' if task else '') + src_block + f"\n\nStudent answer:\n{req['answer']}"
     return [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': user}], maps
 
 def read_output(out, maps):
@@ -84,12 +91,22 @@ class Mishkat:
 
     async def grade_one(self, req):
         from vllm import SamplingParams
+        truncated = False
+        src = req.get('source') if isinstance(req.get('source'), dict) else None
+        if src and ADAPTER in SOURCE_ADAPTERS:
+            base = self.tok.apply_chat_template(build_prompt({**req, 'source': None})[0], tokenize=True, add_generation_prompt=True)
+            budget = min(SRC_MAX, 4096 - 720 - len(base) - 20)
+            ids = self.tok(str(src.get('text') or ''), add_special_tokens=False)['input_ids']
+            if len(ids) > max(0, budget):
+                truncated = True
+                note = ' […النص مقطوع]' if str(req.get('lang', 'ar')).startswith('ar') else ' [… source truncated]'
+                req = {**req, 'source': {**src, 'text': self.tok.decode(ids[:max(0, budget)]) + note}}
         msgs, maps = build_prompt(req)
         prompt = self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
         sp = SamplingParams(temperature=0.0, max_tokens=700, logprobs=5)
         final = None
         async for o in self.engine.generate(prompt, sp, request_id=str(uuid.uuid4()), lora_request=self.lora): final = o
-        return read_output(final.outputs[0], maps)
+        return read_output(final.outputs[0], maps), {'sourceUsed': bool(src) and ADAPTER in SOURCE_ADAPTERS, 'sourceTruncated': truncated}
 
     @modal.asgi_app()
     def web(self):
@@ -99,6 +116,7 @@ class Mishkat:
         api = FastAPI(); TOKEN = os.environ['MISHKAT7B_TOKEN']
         def authed(r): return r.headers.get('authorization', '') == f'Bearer {TOKEN}'
         def valid(x):
+            if isinstance(x, dict) and x.get('source') is not None and not (isinstance(x['source'], dict) and x['source'].get('kind') in ('passage', 'transcript') and isinstance(x['source'].get('text'), str)): return False
             return isinstance(x, dict) and isinstance(x.get('answer'), str) and isinstance(x.get('rubric'), list) and x['rubric'] and \
                 all(isinstance(c, dict) and c.get('id') and isinstance(c.get('levels'), list) and len(c['levels']) >= 2 for c in x['rubric'])
 
@@ -120,7 +138,8 @@ class Mishkat:
             if items is not None:
                 if not isinstance(items, list) or not 1 <= len(items) <= 64 or not all(valid(x) for x in items): return JSONResponse({'error': 'items: 1-64 valid requests'}, 400)
                 outs = await asyncio.gather(*[self.grade_one(x) for x in items])
-                return {'version': VERSION, 'results': [{'criteria': o} for o in outs], 'latency_ms': int((time.time() - t) * 1000)}
+                return {'version': VERSION, 'results': [{'criteria': o, **m} for o, m in outs], 'latency_ms': int((time.time() - t) * 1000)}
             if not valid(body): return JSONResponse({'error': 'need answer, rubric [{id, title, levels: [{points, descriptor}] (2+)}]'}, 400)
-            return {'version': VERSION, 'criteria': await self.grade_one(body), 'latency_ms': int((time.time() - t) * 1000)}
+            o, m = await self.grade_one(body)
+            return {'version': VERSION, 'criteria': o, **m, 'latency_ms': int((time.time() - t) * 1000)}
         return api
