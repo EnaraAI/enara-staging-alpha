@@ -228,6 +228,9 @@ def lrwar_chunk(paths: list, shard: str, limit: int) -> dict:
                 stats["bad"][res["status"]] = stats["bad"].get(res["status"], 0) + 1
                 continue
             meta = {"key": key, "word": word, "split": split, "source": rel, **res}
+            csv = (raw / rel).with_suffix(".csv")
+            if csv.exists():  # LRW-AR's per-clip metadata, kept verbatim
+                meta["lrwar_csv"] = csv.read_text(errors="replace")[:2000]
             (tmp / f"{key}.json").write_text(json.dumps(meta, ensure_ascii=False))
             for ext in ("mp4", "wav", "npz", "json"):
                 tf.add(tmp / f"{key}.{ext}", arcname=f"{key}.{ext}")
@@ -373,6 +376,7 @@ def seamless(limit: int = 0) -> dict:
         print(f"progress: {len(used)} pairs, {done_sec / 3600:.2f} h", flush=True)
         if limit:
             break
+    vol.reload()
     r = root("seamless", limit)
     (r / "pairs.json").write_text(json.dumps(used, indent=0))
     return finish("seamless", limit, m, extra_usd=usd, pairs=len(used), interaction_hours=round(done_sec / 3600, 2),
@@ -516,7 +520,12 @@ def sharepoint_list(share_url: str):
 
     ss = requests.Session()
     ss.headers["User-Agent"] = "Mozilla/5.0"
-    r = ss.get(share_url, timeout=60, allow_redirects=True)
+    try:
+        r = ss.get(share_url, timeout=60, allow_redirects=True)
+    except requests.RequestException as e:
+        raise RuntimeError(f"sharepoint landing failed: {type(e).__name__}: {str(e)[:300]}") from None
+    print("sharepoint: redirects", [h.status_code for h in r.history], "->", r.status_code,
+          urllib.parse.urlparse(r.url).netloc + urllib.parse.urlparse(r.url).path[:80], flush=True)
     q = urllib.parse.parse_qs(urllib.parse.urlparse(r.url).query)
     folder = (q.get("id") or [None])[0]
     if not folder:

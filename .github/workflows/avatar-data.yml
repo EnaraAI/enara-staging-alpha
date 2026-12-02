@@ -17,13 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       stages: ${{ steps.c.outputs.stages }}
-      limit: ${{ steps.c.outputs.limit }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
           echo "stages=$(jq -c .stages avatar-data/run.json)" >> "$GITHUB_OUTPUT"
-          echo "limit=$(jq -r .limit avatar-data/run.json)" >> "$GITHUB_OUTPUT"
   stage:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.stages != '[]'
@@ -34,6 +32,7 @@ jobs:
       matrix:
         stage: ${{ fromJSON(needs.cfg.outputs.stages) }}
     env:
+      # a stage entry is "name" (full run) or "name:N" (tiny test with N items)
       DATA_APP: 'avatar-data-${{ matrix.stage }}'
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -46,7 +45,9 @@ jobs:
       - name: Stage on Modal
         run: |
           set -o pipefail
-          modal run avatar-data/modal_data.py --stage ${{ matrix.stage }} --limit ${{ needs.cfg.outputs.limit }} \
+          s='${{ matrix.stage }}'; name=${s%%:*}; lim=0; [ "$name" != "$s" ] && lim=${s#*:}
+          export DATA_APP="avatar-data-${name}-${lim}"; echo "DATA_APP=$DATA_APP" >> "$GITHUB_ENV"
+          modal run avatar-data/modal_data.py --stage "$name" --limit "$lim" \
             2>&1 | grep -viE "token|secret|password" | tail -3000
       - name: Stop the app (no warm containers)
         if: always()
