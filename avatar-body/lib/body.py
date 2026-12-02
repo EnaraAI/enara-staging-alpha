@@ -127,7 +127,7 @@ def refine_smplx(init: dict, K: np.ndarray, kp2d: np.ndarray, kp3d=None, hand3d=
                 c3 = (k3[:, p_idx, 3] > 0.1).float() * p_w
                 L["k3"] = w["k3"] * (((J[:, p_j] - k3[:, p_idx, :3]).norm(dim=-1) ** 2) * c3).sum() / T
                 if h3 is not None:
-                    ch = (h3[..., 3] > 0.2).float()
+                    ch = (h3[..., 3] > 0.05).float()
                     Jh = J[:, hj.flatten()].view(T, 2, 21, 3)
                     # align hands at the wrist so a body offset does not fight the finger fit
                     rel = (Jh - Jh[:, :, :1]) - (h3[..., :3] - h3[:, :, :1, :3])
@@ -166,16 +166,17 @@ def smplx_to_smpl(X: dict, device="cuda", iters=400, log=print):
         vx = lx1(betas=f(X["betas"][:1])).vertices  # zero pose
     l1 = smpl_layer(device, 1)
     betas = torch.zeros(1, 10, device=device, requires_grad=True)
-    opt = torch.optim.Adam([betas], lr=0.05)
-    for it in range(300):
-        vs = l1(betas=betas).vertices
+    off = (vx.mean(1) - l1().vertices.mean(1)).detach().clone().requires_grad_(True)  # template origins differ
+    opt = torch.optim.Adam([betas, off], lr=0.03)
+    for it in range(600):
+        vs = l1(betas=betas).vertices + off[:, None]
         d1 = knn_points(vs, vx).dists.mean()
         d2 = knn_points(vx, vs).dists.mean()
         loss = d1 + d2 + 1e-5 * (betas ** 2).sum()
         opt.zero_grad()
         loss.backward()
         opt.step()
-    log(f"  smpl shape chamfer {loss.item():.6f}")
+    log(f"  smpl shape chamfer rms {float((d1 + d2) / 2) ** 0.5 * 1000:.1f} mm")
     lx = smplx_layer(device, T)
     P = {k: f(v) for k, v in X.items() if k in ("go", "body", "lh", "rh", "jaw", "expr", "transl")}
     P["betas"] = f(X["betas"][:1])

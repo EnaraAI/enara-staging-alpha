@@ -80,31 +80,39 @@ def pan_choose(seq, cams, bodies, views, dur_s, fps_src=29.97):
                 if (Xc[:, 2] < 0.3).any():
                     continue
                 uv = (K @ (Xc / Xc[:, 2:3]).T).T[:, :2]
-                proj[b["id"]] = (uv, Xc[:, 2].mean(), j[:, 3])
-            for pid, (uv, z, cf) in proj.items():
+                proj[b["id"]] = (uv, Xc[:, 2].mean(), j[:, 3], Xc)
+            for pid, (uv, z, cf, Xc) in proj.items():
                 ok = (cf > 0.1).mean() > 0.9 and (uv[:, 0] > 40).all() and (uv[:, 0] < 1880).all() \
                     and (uv[:, 1] > 20).all() and (uv[:, 1] < 1060).all()
-                facing = uv[3, 0] > uv[9, 0]  # subject's left shoulder appears right of the right shoulder
+                # facing: body forward = (lsho - rsho) x (neck - mid-hip) points to -z when facing the camera
+                fwd = np.cross(Xc[3] - Xc[9], Xc[0] - Xc[2])
+                facing = float(-fwd[2] / (np.linalg.norm(fwd) + 1e-9))
                 h = uv[:, 1].max() - uv[:, 1].min()
                 lo, hi = uv.min(0), uv.max(0)
                 occl = False
-                for q, (uq, zq, _) in proj.items():
+                for q, (uq, zq, _, _) in proj.items():
                     if q != pid and zq < z:
                         l2, h2 = uq.min(0), uq.max(0)
                         ix = max(0, min(hi[0], h2[0]) - max(lo[0], l2[0]))
-                        occl |= ix > 0.15 * (hi[0] - lo[0]) and min(hi[1], h2[1]) > max(lo[1], l2[1])
-                stats.setdefault(pid, []).append((n, ok and facing and not occl, h))
+                        occl |= ix > 0.05 * (hi[0] - lo[0]) and min(hi[1], h2[1]) > max(lo[1], l2[1])
+                wr = np.concatenate([Xc[5] - Xc[0], Xc[11] - Xc[0]])  # wrists relative to the neck
+                stats.setdefault(pid, []).append((n, ok and facing > 0.55 and not occl, h, facing, wr))
         for pid, st in stats.items():
             arr = np.array([s[1] for s in st], float)
             hs = np.array([s[2] for s in st], float)
+            fc = np.array([s[3] for s in st], float)
+            wr = np.array([s[4] for s in st], float)
             win = max(1, int(dur_s * fps_src / 15))
             if len(arr) < win:
                 continue
             cs = np.convolve(arr, np.ones(win), "valid") / win
-            i = int(cs.argmax())
-            score = cs[i] * np.median(hs[i:i + win])
+            gest = np.array([wr[i:i + win].std(0).mean() for i in range(len(cs))])  # gesturing amount (m)
+            sc = cs * (0.5 + np.minimum(1.0, gest / 0.08))
+            i = int(sc.argmax())
+            score = sc[i] * np.median(hs[i:i + win])
             if best is None or score > best[0]:
-                best = (score, v, pid, st[i][0], float(cs[i]), float(np.median(hs[i:i + win])))
+                best = (score, v, pid, st[i][0], float(cs[i]), float(np.median(hs[i:i + win])),
+                        float(fc[i:i + win].mean()), float(gest[i]))
     return best
 
 
@@ -190,11 +198,11 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
         log(f"{seq}: {len(bodies)} body frames, {len(hands)} hand frames, cams {len(cams)}")
         views = [cfg["view"]] if cfg.get("view") is not None else cfg.get("views", [0, 4, 8, 12, 16, 20, 24, 28])
         best = pan_choose(seq, cams, bodies, views, cfg["dur_s"])
-        log("choice (score, view, person, start, good_frac, height_px):", best)
-        _, view, pid, start, frac, hpx = best
+        log("choice (score, view, person, start, good_frac, height_px, facing, gesture_m):", best)
+        _, view, pid, start, frac, hpx, facing, gest = best
         if cfg.get("person") is not None:
             pid = cfg["person"]
-        info.update(view=view, person=pid, start=start, good_frac=frac, height_px=hpx)
+        info.update(view=view, person=pid, start=start, good_frac=frac, height_px=hpx, facing=facing, gesture_m=gest)
         K, R, t, dist = cam_mats(cams[f"00_{view:02d}"])
         step = max(1, round(29.97 / cfg["fps"]))
         idxs = [i for i in range(start, start + int(cfg["dur_s"] * 29.97), step) if i in bodies]
@@ -207,17 +215,25 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
             else:
                 J3.append(np.concatenate([to_cam(j[:, :3], R, t), j[:, 3:]], 1))
             hh = np.zeros((2, 21, 4))
+            if n == idxs[len(idxs) // 2]:
+                ex = next((p for p in hands.get(n, {}).get("people", []) if p.get("id") == pid), None)
+                log("hand json sample:", {k: (v if not isinstance(v, dict) else {kk: (np.asarray(vv).shape if
+                    isinstance(vv, list) else vv) for kk, vv in v.items()}) for k, v in (ex or {}).items()})
             for p in hands.get(n, {}).get("people", []):
                 if p.get("id") != pid:
                     continue
                 for k, side in enumerate(("left_hand", "right_hand")):
                     if side in p and "landmarks" in p[side]:
                         lm = np.array(p[side]["landmarks"], float).reshape(21, 3)
-                        sc = np.array(p[side].get("averageScore", p[side].get("scores", [1.0] * 21)), float).reshape(-1)
-                        sc = np.broadcast_to(sc if sc.size == 21 else np.full(21, sc.mean()), (21,))
+                        sc = np.array(p[side].get("averageScore", 1.0), float).reshape(-1)
+                        sc = sc if sc.size == 21 else np.full(21, float(sc.mean()) if sc.size else 1.0)
+                        if "visible" in p[side] and np.size(p[side]["visible"]) == 21:
+                            sc = sc * (np.array(p[side]["visible"], float) > 0)
                         hh[k] = np.concatenate([to_cam(lm, R, t), sc[:, None]], 1)
             H3.append(hh)
         kp3d, hand3d = np.stack(J3), np.stack(H3)
+        log(f"hands: frames with any hand {float((hand3d[..., 3].max(-1) > 0).any(-1).mean()):.2f}, score "
+            f"pctl 10/50/90 {np.percentile(hand3d[..., 3][hand3d[..., 3] > 0], [10, 50, 90]) if (hand3d[..., 3] > 0).any() else 'none'}")
         # square crop around the person over the window
         uv = np.concatenate([(K @ (j[:, :3] / j[:, 2:3]).T).T[:, :2][j[:, 3] > 0.1] for j in kp3d if j[:, 2].min() > 0])
         lo, hi = np.percentile(uv, 0.5, 0), np.percentile(uv, 99.5, 0)
@@ -278,6 +294,10 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
     # ---- DWPose whole-body keypoints (all people), pick the subject
     from rtmlib import Wholebody
     wb = Wholebody(mode="performance", backend="onnxruntime", device="cuda")
+    try:
+        log("onnxruntime providers:", wb.det_model.session.get_providers(), wb.pose_model.session.get_providers())
+    except Exception as e:
+        log("onnxruntime providers: ?", repr(e)[:120])
     kp2d = np.zeros((T, 133, 3), np.float32)
     others = []
     for i, fr in enumerate(frames):

@@ -70,6 +70,11 @@ SKNN_FIX = "sed -i '1i #include <float.h>' simple_knn.cu"
 
 prep_image = (
     base.pip_install("onnxruntime-gpu==1.17.1", "rtmlib==0.0.13", "segment-anything==1.0")
+    # onnxruntime's CUDA provider needs cuDNN 8: use the copy that ships with the torch cu118 wheel
+    .env({"LD_LIBRARY_PATH": "/usr/local/lib/python3.10/site-packages/nvidia/cudnn/lib:"
+                             "/usr/local/lib/python3.10/site-packages/nvidia/cublas/lib:"
+                             "/usr/local/lib/python3.10/site-packages/nvidia/cufft/lib:"
+                             "/usr/local/lib/python3.10/site-packages/nvidia/curand/lib:/usr/local/cuda/lib64"})
     .run_commands(
         # Multi-HMR as vendored in LHM (engine/pose_estimation): sparse checkout of that folder only
         f"mkdir -p /opt/LHM && cd /opt/LHM && git init -q && git remote add origin https://github.com/aigc3d/LHM.git "
