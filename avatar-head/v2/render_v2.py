@@ -77,6 +77,7 @@ def main():
     for k in ("data", "seq", "model", "mouth", "phonemes", "wav", "out", "variants", "flame_plain", "arkit_bs"):
         ap.add_argument(f"--{k}", default="")
     ap.add_argument("--ref", type=int, default=0)
+    ap.add_argument("--teacher", default="f")
     ap.add_argument("--size", type=int, default=720)
     ap.add_argument("--gate", type=int, default=0)
     ap.add_argument("--no_motion", type=int, default=0)  # the body/motion engine owns the head rotation
@@ -87,12 +88,27 @@ def main():
     sys.path.insert(0, "/opt/enara")
     from head_driver import gentle_blinks, head_motion, IDX  # noqa: F401
 
-    mm = MouthModel(a.mouth)
     fp = np.load(a.flame_plain)
     ph = json.loads(Path(a.phonemes).read_text())
     timed = ph["timed"]
     T = int(np.ceil(ph["audio_s"] * FPS))
-    z, lab = drive_z(mm, timed, T)
+    if "kind" in np.load(a.mouth).files:  # audio + phoneme model learned on the teachers' own S2V clips
+        import soundfile as sf
+        from mouth_model import rest_blend
+        from teacher_audio import AudioMouthModel
+
+        mm = AudioMouthModel(a.mouth, a.teacher)
+        wav, sr_ = sf.read(a.wav, dtype="float32")
+        wav = wav if wav.ndim == 1 else wav.mean(1)
+        if sr_ != 16000:
+            import librosa
+
+            wav = librosa.resample(wav, orig_sr=sr_, target_sr=16000)
+        z, lab = mm.predict_z(wav, timed, T)
+        z = rest_blend(z, mm.z_rest, timed, T)
+    else:
+        mm = MouthModel(a.mouth)
+        z, lab = drive_z(mm, timed, T)
     z_rest = mm.z_rest[None]
     G = mm.geometry(z) - mm.geometry(z_rest)  # [T, Mm, 3] displacement from rest
     js = json.loads((Path(a.data) / "transforms.json").read_text())

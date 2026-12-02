@@ -103,6 +103,12 @@ def drive_z(model, phonemes, n_frames, fps=FPS, rest_pause_s=0.12, smooth=0.7):
 
     lab = frame_labels(phonemes, n_frames, fps)
     z = model.predict_z(np.where(lab == SIL, UNK, lab))
+    return rest_blend(z, model.z_rest, phonemes, n_frames, fps, rest_pause_s, smooth), lab
+
+
+def rest_blend(z, z_rest, phonemes, n_frames, fps=FPS, rest_pause_s=0.12, smooth=0.7):
+    from scipy.ndimage import gaussian_filter1d
+
     rest = np.zeros(n_frames, bool)
     tc = (np.arange(n_frames) + 0.5) / fps
     speech = [p for p in phonemes if phone_class(p[0]) != SIL]
@@ -112,8 +118,8 @@ def drive_z(model, phonemes, n_frames, fps=FPS, rest_pause_s=0.12, smooth=0.7):
         if phone_class(p[0]) == SIL and p[2] - p[1] >= rest_pause_s:
             rest |= (tc >= p[1] + 0.04) & (tc < p[2] - 0.04)
     w = gaussian_filter1d(rest.astype(np.float32), 1.5)
-    z = z * (1 - w[:, None]) + model.z_rest[None] * w[:, None]
-    return gaussian_filter1d(z, smooth, axis=0) if smooth else z, lab
+    z = z * (1 - w[:, None]) + z_rest[None] * w[:, None]
+    return gaussian_filter1d(z, smooth, axis=0) if smooth else z
 
 
 # ---------------------------------------------------------------------------------------------- training

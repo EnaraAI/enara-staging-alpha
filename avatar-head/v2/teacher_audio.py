@@ -1,0 +1,159 @@
+"""Step 4 mouth model, audio + phonemes, learned from the teachers' own Arabic S2V clips.
+
+Targets: per-frame FLAME expression + jaw of the S2V clips (MediaPipe landmarks -> the same batched FLAME fit as
+LRW-AR, lrw_fit.fit_flame), as mouth geometry z in the LRW-AR PCA basis (identity-free). The clips were made from
+the very Piper voice the tutor speaks with, so an audio model trained on them meets the same voice at run time.
+
+Inputs per 25 fps frame: log-mel of the TTS audio in a +-Wa frame window, and the phoneme classes in a +-Wp window
+(our g2p + Piper timing). Model: MLP + a per-teacher bias (each teacher's own resting mouth). The S2V mouth leads or
+lags its audio by a measured offset per clip (s2v_sync); features are taken at the corrected time.
+Inference is numpy only (AudioMouthModel).
+"""
+import numpy as np
+
+from mouth_model import CLASSES, SIL, UNK, frame_labels, onehot, windows
+
+FPS = 25
+SR = 16000
+N_MELS = 80
+
+
+def mel_frames(wav, n_frames, offset_frames=0.0):
+    """wav float32 16 kHz -> [n_frames, 80] log-mel, frame k = audio time (k + offset) / 25 s (40 ms average)."""
+    import librosa
+
+    S = librosa.feature.melspectrogram(y=wav.astype(np.float32), sr=SR, n_fft=512, hop_length=160, win_length=400,
+                                       n_mels=N_MELS, fmin=50, fmax=7600, power=2.0)
+    L = np.log(S + 1e-6).T  # [hops, 80] at 100 Hz
+    out = np.full((n_frames, N_MELS), np.log(1e-6), np.float32)
+    for k in range(n_frames):
+        a = int(round((k + offset_frames) * 4))
+        if 0 <= a and a + 4 <= len(L):
+            out[k] = L[a:a + 4].mean(0)
+    return out
+
+
+def mel_windows(M, Wa):
+    pad = np.concatenate([np.repeat(M[:1], Wa, 0), M, np.repeat(M[-1:], Wa, 0)])
+    return np.stack([pad[i:i + len(M)] for i in range(2 * Wa + 1)], 1).reshape(len(M), -1)
+
+
+def features(M, lab, Wa, Wp, mstat):
+    xa = (mel_windows(M, Wa) - mstat[0]) / mstat[1]
+    xp = onehot(windows(np.where(lab == SIL, UNK, lab), Wp))
+    return np.concatenate([xa, xp], 1).astype(np.float32)
+
+
+class AudioMouthModel:
+    def __init__(self, path, teacher):
+        d = np.load(path)
+        self.Wa, self.Wp = int(d["Wa"]), int(d["Wp"])
+        self.mstat = d["mstat"]
+        self.layers = [(d[f"W{i}"], d[f"b{i}"]) for i in range(int(d["n_layers"]))]
+        ti = list(d["teachers"]).index(teacher)
+        self.bias = d["bias"][ti]
+        self.zs = d["z_std"]
+        self.P, self.mu = d["P"], d["mu"]
+        self.z_rest = d["z_rest"][ti]
+        self.vidx = d["mouth_vidx"]
+        self.gain = d["z_gain"]
+        self.pm = d["z_pm"][ti]
+
+    def predict_z(self, wav, timed, n_frames):
+        M = mel_frames(wav, n_frames)
+        lab = frame_labels(timed, n_frames)
+        x = features(M, lab, self.Wa, self.Wp, self.mstat)
+        for i, (Wm, b) in enumerate(self.layers):
+            x = x @ Wm + b
+            if i < len(self.layers) - 1:
+                x = np.where(x > 0, x, 0.01 * x)
+        z = (x + self.bias) * self.zs
+        return self.pm + (z - self.pm) * self.gain, lab
+
+    def geometry(self, z):
+        return (self.mu + z @ self.P).reshape(len(z), -1, 3)
+
+
+def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=60, hidden=256, log=print, seed=0):
+    """clips: [{teacher, name, z [n,K] (25 fps), lab [n], mel [n,80], hold (bool)}]."""
+    import torch
+
+    torch.manual_seed(seed)
+    rng = np.random.default_rng(seed)
+    base = np.load(base_npz)
+    teachers = sorted({c["teacher"] for c in clips})
+    K = clips[0]["z"].shape[1]
+    allM = np.concatenate([c["mel"] for c in clips if not c["hold"]])
+    mw = mel_windows(allM, Wa)
+    mstat = np.stack([mw.mean(0), mw.std(0) + 1e-3]).astype(np.float32)
+    X, Y, T_, H, C, L = [], [], [], [], [], []
+    for ci, c in enumerate(clips):
+        x = features(c["mel"], c["lab"], Wa, Wp, mstat)
+        ok = c["lab"] != UNK  # speech and pauses inside the clip (pauses are real rest mouths here)
+        X.append(x[ok])
+        Y.append(c["z"][ok])
+        T_.append(np.full(ok.sum(), teachers.index(c["teacher"])))
+        H.append(np.full(ok.sum(), c["hold"]))
+        C.append(np.full(ok.sum(), ci))
+        L.append(c["lab"][ok])
+    X, Y, T_, H, C, L = map(np.concatenate, (X, Y, T_, H, C, L))
+    zs = Y[~H].std(0) + 1e-9
+    net = torch.nn.Sequential(torch.nn.Dropout(0.1), torch.nn.Linear(X.shape[1], hidden), torch.nn.LeakyReLU(0.01),
+                              torch.nn.Dropout(0.2), torch.nn.Linear(hidden, hidden), torch.nn.LeakyReLU(0.01),
+                              torch.nn.Linear(hidden, K))
+    bias = torch.nn.Parameter(torch.zeros(len(teachers), K))
+    opt = torch.optim.AdamW(list(net.parameters()) + [bias], lr=1e-3, weight_decay=1e-3)
+    tr = np.nonzero(~H)[0]
+    Xt, Yt, Tt = torch.from_numpy(X), torch.from_numpy((Y / zs).astype(np.float32)), torch.from_numpy(T_)
+    bs = 256
+    hist = []
+
+    def predict(idx):
+        net.eval()
+        with torch.no_grad():
+            p = (net(Xt[idx]) + bias[Tt[idx]]).numpy() * zs
+        net.train()
+        return p
+
+    def r2_within(p, y, cids):
+        p, y = p.copy(), y.copy()
+        for c in np.unique(cids):
+            m = cids == c
+            p[m] -= p[m].mean(0)
+            y[m] -= y[m].mean(0)
+        return float(1 - ((p - y) ** 2).sum() / max(1e-12, (y ** 2).sum())), p, y
+
+    for ep in range(epochs):
+        perm = rng.permutation(tr)
+        for i in range(0, len(perm), bs):
+            b = torch.from_numpy(perm[i:i + bs])
+            loss = ((net(Xt[b]) + bias[Tt[b]] - Yt[b]) ** 2).mean()
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        if ep % 10 == 9 or ep == epochs - 1:
+            te = np.nonzero(H)[0]
+            r2, _, _ = r2_within(predict(te), Y[te], C[te])
+            hist.append([ep, round(float(loss), 4), round(r2, 4)])
+            log(f"audio model epoch {ep} loss {float(loss):.4f} held-out within-clip R2 {r2:.4f}")
+    te = np.nonzero(H)[0]
+    r2, pc, yc = r2_within(predict(te), Y[te], C[te])
+    corr = [round(float(np.corrcoef(pc[:, k], yc[:, k])[0, 1]), 3) for k in range(4)]
+    ptr = predict(tr)
+    _, pctr, yctr = r2_within(ptr, Y[tr], C[tr])
+    gain = np.clip(yctr.std(0) / np.maximum(pctr.std(0), 1e-9), 1.0, 2.0)
+    r2g = float(1 - ((pc * gain - yc) ** 2).sum() / max(1e-12, (yc ** 2).sum()))
+    z_rest = np.stack([Y[(T_ == ti) & (L == SIL)].mean(0) if ((T_ == ti) & (L == SIL)).sum() > 10 else
+                       Y[T_ == ti].mean(0) for ti in range(len(teachers))])
+    z_pm = np.stack([ptr[T_[tr] == ti].mean(0) for ti in range(len(teachers))])
+    lin = [m for m in net if isinstance(m, torch.nn.Linear)]
+    exp = {f"W{i}": l_.weight.detach().numpy().T.astype(np.float32) for i, l_ in enumerate(lin)}
+    exp.update({f"b{i}": l_.bias.detach().numpy().astype(np.float32) for i, l_ in enumerate(lin)})
+    np.savez(out_npz, kind=np.array("audio"), Wa=np.int64(Wa), Wp=np.int64(Wp), mstat=mstat,
+             n_layers=np.int64(len(lin)), teachers=np.array(teachers), bias=bias.detach().numpy() / 1.0,
+             z_std=zs.astype(np.float32), P=base["P"], mu=base["mu"], mouth_vidx=base["mouth_vidx"],
+             z_rest=z_rest.astype(np.float32), z_gain=gain.astype(np.float32), z_pm=z_pm.astype(np.float32),
+             classes=np.array(CLASSES), **exp)
+    return {"frames_train": int((~H).sum()), "frames_heldout": int(H.sum()), "heldout_R2_within": round(r2, 4),
+            "heldout_R2_within_gain": round(r2g, 4), "heldout_corr_pc1_4": corr, "z_gain": gain.round(2).tolist(),
+            "hist": hist, "teachers": teachers}

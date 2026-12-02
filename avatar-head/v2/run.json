@@ -2,7 +2,8 @@
  "_comment": "What the avatar-head-v2 workflow runs on the next push, in order. tiny: N = dry run on N items. See modal_v2.py for the stages.",
  "stages": [
   "tts",
-  "s2v"
+  "audio_model",
+  "drive"
  ],
  "tiny": 0,
  "lrw": {
@@ -44,7 +45,7 @@
   "m2"
  ],
  "drive": {
-  "tag": "v4",
+  "tag": "v5a_dry",
   "variants": [
    {
     "name": "g10",
@@ -55,13 +56,9 @@
     "name": "g15",
     "gain": 1.5,
     "lam": 0.05
-   },
-   {
-    "name": "g20",
-    "gain": 2.0,
-    "lam": 0.03
    }
-  ]
+  ],
+  "mouth": "/work/mouth/audio_model.npz"
  },
  "s2v": {
   "steps": 18,
