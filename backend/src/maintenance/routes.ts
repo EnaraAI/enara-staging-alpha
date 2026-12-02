@@ -563,6 +563,31 @@ router.post('/saudi-mishkat-check', async (req, res, next) => {
 //   sim-errors {run}                     read only: the run's failed model calls by model, attempt and error code (codes and counts);
 //   cleanup   {previous}                 the two switches back as they were (the check's own step).
 // Run only by .github/workflows/sa-mishkat-sim.yml on a push to its own branch. Synthetic data only; no answer text in the output.
+// One-off (Saudi pack PR 18, owner-approved): give back the unknown-cost exposure of provider attempts rejected before any work (429,
+// 408, no connection), on the named counters only (src/maintenance/releaseExposure.ts). Run only by
+// .github/workflows/sa-release-exposure.yml on a push to its own branch.
+//   scan    {counters, since}                                   read only: what would be released, and the counters now;
+//   release {counters, since, expectReservations, approvedBy}   settles those at $0; counters before and after; one audit event.
+router.post('/release-exposure', async (req, res, next) => {
+  try {
+    const x = await import('./releaseExposure');
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const counters = x.checkCounters(b.counters);
+    const since = typeof b.since === 'string' ? new Date(b.since) : null;
+    if (!counters || !since || Number.isNaN(since.getTime())) { res.status(400).json({ error: 'counters (1 to 10 ids) and since (a date) are needed' }); return; }
+    if (b.action === 'scan') { res.json(await x.scanExposure(counters, since)); return; }
+    if (b.action === 'release') {
+      const expect = Number(b.expectReservations);
+      if (!Number.isInteger(expect) || expect < 0 || typeof b.approvedBy !== 'string' || !b.approvedBy.trim() || b.approvedBy.length > 80) { res.status(400).json({ error: 'expectReservations (from a scan) and approvedBy are needed' }); return; }
+      const out = await x.releaseExposure(counters, since, expect, b.approvedBy.trim());
+      logger.info('maintenance_release_exposure', { ok: !('error' in out) });
+      res.status('error' in out ? 409 : 200).json(out);
+      return;
+    }
+    res.status(400).json({ error: 'action: scan or release' });
+  } catch (e) { next(e); }
+});
+
 router.post('/saudi-mishkat-sim', async (req, res, next) => {
   try {
     const { SAUDI_SCHOOL_ID, SAUDI_EMAIL_DOMAIN } = await import('./fullSeed/saudiPlan');
