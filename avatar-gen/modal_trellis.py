@@ -58,7 +58,14 @@ image = (
     # its sources): open3d (text pipeline, imported by trellis.pipelines), plyfile (Gaussian model),
     # matplotlib (utils). transformers pinned to a release that still supports torch 2.4.
     .pip_install("open3d", "plyfile", "matplotlib", "transformers==4.46.3", "numpy<2")
-    .apt_install("libegl1", "libgomp1", "libopengl0", "libglu1-mesa")  # open3d's shared libraries
+    .apt_install("libegl1", "libgomp1", "libopengl0", "libglu1-mesa", "libusb-1.0-0", "libx11-6", "libxi6",
+                 "libxrandr2", "libxinerama1", "libxcursor1", "libxkbcommon0", "libudev1")  # open3d's shared libraries
+    # open3d is only used by TRELLIS's text-to-3D pipeline (imported at package load, never called here).
+    # If it still cannot load, put a stub first on the path so that import cannot block the run.
+    .run_commands(
+        "python -c 'import open3d' && echo 'open3d imports' || "
+        "(mkdir -p /stub/open3d && echo '# stub: text-to-3D only' > /stub/open3d/__init__.py && echo 'open3d stubbed')"
+    )
 )
 
 MODEL = "microsoft/TRELLIS-image-large"
