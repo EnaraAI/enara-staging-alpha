@@ -78,11 +78,13 @@ Headless Chromium here renders WebGL on the CPU (SwiftShader), so these numbers 
 a real GPU does. They show relative cost only. 1280×720 viewport, during the demo, placeholder
 teacher:
 
-| Tier | fps (headless, CPU GL) |
-|---|---|
-| A | FPS_A |
-| B | FPS_B |
-| C | FPS_C (no 3D: the loop only drives the board, capped by the 60 Hz frame clock) |
+| Tier | Placeholder mannequin | Real Mixamo characters (5.9 MB GLB, ~36k vertices) |
+|---|---|---|
+| A (shadows, env light, pixel ratio ≤ 2) | ≈ 9.8 fps | ≈ 3.6–6 fps |
+| B (no shadows, pixel ratio ≤ 1.25, waist-up) | ≈ 18–21 fps | ≈ 6–11 fps |
+| C (static PNG, no 3D) | 60 fps (the loop only drives the board) | 60 fps |
+
+These numbers vary ±30 % between runs on this shared machine.
 
 Auto-detection in this environment: SwiftShader is reported as a software renderer and the 2 s
 probe measured about 8 fps, so **Auto picks C here**. That is the right call for a device this slow,
@@ -96,7 +98,7 @@ tier.
 (`src/clock.ts`: word clock, board writing, mixer, IK, camera, the fake server's pauses) by exactly
 `ms` and renders one frame. `scripts/record-demo.mjs` steps at 1000/30 ms, screenshots each frame at
 1280×720 (board, teacher, captions, event log) and encodes H.264 with ffmpeg. **The demo lasts about
-DEMO_S s of lesson time** (7 short sentences at 2.5 words/s, plus the board reveals, one hand-mode
+30.7 s of lesson time** (video 32.2 s) (7 short sentences at 2.5 words/s, plus the board reveals, one hand-mode
 walk + write and the 1.8 s thinking pause).
 
 ## Not tested here
