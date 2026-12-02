@@ -42,9 +42,16 @@ Node 20.19+ (or 22.12+). Playwright is used from a global install if it is not i
 ## What you see
 
 - **Teacher picker** المدرّس / المدرّسة. Switching keeps the board (it is a separate object).
-- **Play demo**: greet (talking) → writes "المعادلة" then `x^2+3x=10` at [0.3, 0.2], with the arm
-  following the pen tip (IK) → highlights and points at the x² term → looks at the student →
-  thinking pose → dashed hand-over zone on the right → listening.
+- **Play demo** (about 30 s), in this order:
+  1. Greeting (talking).
+  2. "المعادلة" and `x^2+3x=10` at [0.3, 0.2] appear by themselves (**appear** mode) while the
+     teacher presents them.
+  3. A hand-drawn chart of y = x²+3x−10 and a small x/y table.
+  4. Highlight and point at the x² term, then look at the student.
+  5. One step in **hand** mode: the teacher walks to the board and writes `x = 2`, and the arm
+     follows the pen tip (IK).
+  6. Thinking pose.
+  7. Dashed hand-over zone on the right → listening.
 - **Student side**: draw in the zone (mouse, finger or pen) → `student.stroke`; **Submit answer**
   → `student.submit` with the zone's PNG; **Interrupt** → `student.interrupt` → `utt.cancel` →
   listening; **Student done** → "thinking" at once on the device, then the fake server replies.
@@ -55,6 +62,37 @@ Node 20.19+ (or 22.12+). Playwright is used from a global install if it is not i
 - **Numerals**: Western 012 or Arabic-Indic ٠١٢ for board text.
 - **Tests ▾**: a mixed Arabic + equation line, `at:"auto"` placement and pages, rough.js shapes,
   a late event (board jumps to the final state), clear.
+
+## Board modes and content
+
+**Modes.** `board.write` and `board.draw` take an optional `mode` (the only addition to the
+document's event shape; the default is omitted, so a plain `board.write` keeps the exact shape):
+
+- **`"appear"`** (the default): the board writes by itself, letter by letter in reading direction
+  (RTL Arabic, LTR English and maths) with a soft pen edge. No hand, no IK, no walking. The teacher
+  half-turns, extends an arm towards the element and looks at it while it reveals, then turns back
+  to the student. They keep their talking gestures while speaking and idle when silent.
+- **`"hand"`**: the teacher steps or turns into reach and writes it, with the hand on the ink.
+  Use it for key steps (e.g. solving an equation step by step). It is honoured on **tier A only**;
+  B and C fall back to appear.
+- A `board.highlight` makes the teacher point at the named part, from where they stand.
+
+Director markup examples:
+
+```
+[[write id=s1 at=0.33,0.30 math="x=2" mode=hand]]
+[[draw chart id=g1 at=0.04,0.40 size=0.30,0.52 fn="x^2+3x-10" x=-6,3]]
+[[draw table id=tb1 at=auto rows="x,-5,0,2;y,0,-10,0"]]
+[[draw image at=auto src=samples/triangle.svg]]   (or a CORS-enabled URL)
+[[draw math at=0.5,0.6 math="\frac{-b\pm\sqrt{b^2-4ac}}{2a}"]]
+[[draw arrow from=0.30,0.40 to=0.55,0.55]]   circle / rect / underline / ellipse
+```
+
+Shapes, charts and tables are hand-drawn with rough.js and revealed along their stroke. Images
+fade and scale in. Everything uses board coordinates 0..1 (or `at=auto`) and is logged in the
+event panel. Chart `fn` accepts only digits, `x`, `+ - * / ^ ( ) .` (no code). An image that would
+taint the board canvas (no CORS) is refused and logged. Bundled samples:
+`public/samples/parabola.svg`, `triangle.svg`.
 
 ## Mixamo files (you download them; they are not committed)
 

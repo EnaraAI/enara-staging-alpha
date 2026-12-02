@@ -110,6 +110,26 @@ try {
     await page.waitForTimeout(200);
     await shot(page, '03b_graph_and_table_drawn.png');
 
+    // pointing at x² (the part's box is computed BEFORE, so the measurement itself is instant)
+    await page.evaluate(async () => { const b = await window.__pathb.board.partBox('eq1', 'x^2'); window.__x2 = [b.x + b.w / 2, b.y + b.h / 2]; });
+    await waitFor(page, () => window.__pathb.motion.action === 'pointing' && window.__pathb.motion.ikWeight > 0.9);
+    const aim = await page.evaluate(() => {
+      const P = window.__pathb, V = P.THREE.Vector3;
+      const target = P.boardToWorld(window.__x2);
+      const hand = P.avatar.bone('RightHand').getWorldPosition(new V());
+      const tip = P.avatar.bone('RightHandIndex4').getWorldPosition(new V());
+      const d1 = tip.clone().sub(hand).normalize(), d2 = target.clone().sub(tip).normalize();
+      return { deg: (Math.acos(Math.min(1, d1.dot(d2))) * 180) / Math.PI, dist: tip.distanceTo(target), look: P.motion.lookTarget };
+    });
+    check('index finger aims at the x² term', aim.deg < 12, `angle ${aim.deg.toFixed(1)}°, fingertip ${(aim.dist * 100).toFixed(0)} cm from the term`);
+    check('head looks at the pointed term', Array.isArray(aim.look), JSON.stringify(aim.look));
+    await shot(page, '05_pointing_at_x2.png');
+
+    // back to the student, then thinking
+    await waitFor(page, () => window.__pathb.motion.action !== 'pointing' && window.__pathb.motion.lookTarget === 'student');
+    await page.waitForTimeout(300);
+    await shot(page, '06_look_at_student.png');
+
     // HAND mode (tier A): the teacher walks to the board and the hand follows the ink.
     await waitFor(page, () => window.__pathb.board.get('s1')?.state === 'writing' && !window.__pathb.board.get('s1').waiting, null, 120000);
     await page.evaluate(() => {
@@ -129,6 +149,10 @@ try {
     await shot(page, '03c_hand_mode_hand_at_pen_tip.png');
     await waitFor(page, () => window.__pathb.board.get('s1')?.state !== 'writing');
     const samples = await page.evaluate(() => { clearInterval(window.__sampler); return window.__samples; });
+    const maxCm = Math.max(...samples.map((x) => x.m)) * 100;
+    const maxPx = Math.max(...samples.map((x) => x.px));
+    check('hand mode: hand follows the pen tip while writing (IK)', samples.length >= 3 && maxCm < 3, `${samples.length} samples, max fingertip→ink ${maxCm.toFixed(2)} cm, ${maxPx.toFixed(1)} px on screen, max reach ${Math.max(...samples.map((x) => x.reach)).toFixed(2)}`);
+    results.handInk = { samples: samples.length, maxCm, maxPx };
     await waitFor(page, () => window.__pathb.board.get('eq1')?.state === 'done' || window.__pathb.board.get('eq1')?.state === 'selected');
     await page.waitForTimeout(200);
     await shot(page, '04_arabic_text_and_equation.png');
@@ -138,27 +162,9 @@ try {
     const els = await page.evaluate(() => window.__pathb.board.snapshot());
     check('board has "المعادلة" (text) and x^2+3x=10 (math) at [0.3,0.2]', els.some((e) => e.id === 't1' && e.content === 'المعادلة') && els.some((e) => e.id === 'eq1' && e.box.x === 0.3 && e.box.y === 0.2), JSON.stringify(els.map((e) => [e.id, e.kind, e.box.x, e.box.y])));
 
-    // pointing at x²
-    await waitFor(page, () => window.__pathb.motion.action === 'pointing');
-    await page.waitForTimeout(700);
-    await shot(page, '05_pointing_at_x2.png');
-    const aim = await page.evaluate(async () => {
-      const P = window.__pathb, V = P.THREE.Vector3;
-      const box = await P.board.partBox('eq1', 'x^2');
-      const target = P.boardToWorld([box.x + box.w / 2, box.y + box.h / 2]);
-      const hand = P.avatar.bone('RightHand').getWorldPosition(new V());
-      const tip = P.avatar.bone('RightHandIndex4').getWorldPosition(new V());
-      const d1 = tip.clone().sub(hand).normalize(), d2 = target.clone().sub(tip).normalize();
-      return { deg: (Math.acos(Math.min(1, d1.dot(d2))) * 180) / Math.PI, dist: tip.distanceTo(target), look: P.motion.lookTarget };
-    });
-    check('index finger aims at the x² term', aim.deg < 12, `angle ${aim.deg.toFixed(1)}°, fingertip ${(aim.dist * 100).toFixed(0)} cm from the term`);
-    check('head looks at the pointed term', Array.isArray(aim.look), JSON.stringify(aim.look));
-
-    // back to the student, then thinking
-    await waitFor(page, () => window.__pathb.motion.action !== 'pointing' && window.__pathb.motion.lookTarget === 'student');
-    await page.waitForTimeout(300);
-    await shot(page, '06_look_at_student.png');
     await waitFor(page, () => window.__pathb.motion.base === 'thinking');
+    const rootX = await page.evaluate(() => window.__pathb.avatar.root.position.x);
+    check('after the hand-mode step the teacher stands aside (not in front of the board) while thinking', rootX > 0.8, `root x ${rootX.toFixed(2)} m (board right edge 0.70)`);
     await page.waitForTimeout(900);
     await shot(page, '07_thinking_pose.png');
 

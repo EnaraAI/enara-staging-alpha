@@ -6,6 +6,10 @@ Prototype of the student-device side of "ENARA — المدرّس الأفاتا
 
 ## Real (works as the document describes)
 
+- **Board modes**: `appear` (default): the board reveals text and maths by itself, and the teacher
+  presents it (half-turn, arm towards it, eyes on the reveal), with no IK writing and no walking.
+  `hand`: the teacher writes, tier A only. Rich `board.draw` content: rough.js chart (y = fn(x)),
+  table, shapes, images (fade/scale-in), maths blocks.
 - **Board engine**: the single source of truth for writing. Elements carry `id`, `kind`, place and
   state (writing / done / selected / erased). Text and maths are revealed letter by letter in
   reading order: Arabic right-to-left, and an equation inside it left-to-right. The pen tip is
@@ -23,7 +27,8 @@ Prototype of the student-device side of "ENARA — المدرّس الأفاتا
 - **Motion**: state machine with crossfades. Two-bone analytic IK with an elbow pole, applied after
   the mixer (after restoring the animated pose: three's mixer skips unchanged tracks, so layers
   would otherwise accumulate). The ink starts only once the marker touches the board, and the tip
-  then stays on the ink: measured ≤ 1.4 cm, ≤ 2.5 px on screen in the e2e run. Reach check: the teacher turns, walks (walk_short, in place, root moved) and
+  then stays on the ink (hand mode): measured ≤ 2.2 cm, ≤ 4 px on screen in the e2e run with the
+  real male character. Reach check: the teacher turns, walks (walk_short, in place, root moved) and
   turns again before writing out of reach. It glides along long lines. Point aims the hand and
   index finger (and steps back from the wall). Look is smoothed and clamped on neck + head. Merge
   rule: the board action owns the right arm, and the talking clip drives the torso + left arm.
@@ -91,8 +96,8 @@ tier.
 (`src/clock.ts`: word clock, board writing, mixer, IK, camera, the fake server's pauses) by exactly
 `ms` and renders one frame. `scripts/record-demo.mjs` steps at 1000/30 ms, screenshots each frame at
 1280×720 (board, teacher, captions, event log) and encodes H.264 with ffmpeg. **The demo lasts about
-DEMO_S s of lesson time** (5 sentences at 2.5 words/s, plus walking, writing and the 2.2 s thinking
-pause).
+DEMO_S s of lesson time** (7 short sentences at 2.5 words/s, plus the board reveals, one hand-mode
+walk + write and the 1.8 s thinking pause).
 
 ## Not tested here
 

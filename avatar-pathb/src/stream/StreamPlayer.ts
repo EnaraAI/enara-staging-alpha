@@ -222,6 +222,7 @@ export class StreamPlayer {
               },
             });
             m.endWrite();
+            await this.stepAside();
             return el;
           });
         }
@@ -245,6 +246,7 @@ export class StreamPlayer {
               },
             });
             m.endWrite();
+            await this.stepAside();
           });
         }
         return this.appear((before) => b.draw(ev.id as string, ev.shape as ShapeKind, g, { ...opts, before }));
@@ -259,6 +261,7 @@ export class StreamPlayer {
             await m.beginWrite(first);
             await b.highlight(ev.id as string, ev.part as string | undefined, { color: ev.color as InkColor, est_ms: ev.est_ms as number });
             m.endWrite();
+            await this.stepAside();
           });
         }
         // Appear: the mark draws itself while the teacher points at the named part.
@@ -359,9 +362,22 @@ export class StreamPlayer {
     return p;
   }
 
+  /**
+   * After a hand-mode step, go back to the side stand point (never idle in
+   * front of the board's content) unless another hand action is queued.
+   * It runs inside the hand queue, so the Director waits for it before the
+   * next sentence.
+   */
+  private async stepAside(): Promise<void> {
+    if (this.handPending <= 1) await this.motion.goto('home');
+  }
+
+  private handPending = 0;
+
   private withHand<T>(fn: () => Promise<T>): Promise<T | undefined> {
     const epoch = this.handEpoch;
-    const run = this.handQueue.then(() => (epoch === this.handEpoch ? fn() : undefined));
+    this.handPending++;
+    const run = this.handQueue.then(() => (epoch === this.handEpoch ? fn() : undefined)).finally(() => this.handPending--);
     this.handQueue = run.catch(() => undefined);
     return run;
   }
