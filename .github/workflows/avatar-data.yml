@@ -17,20 +17,22 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       stages: ${{ steps.c.outputs.stages }}
+      modal: ${{ steps.c.outputs.modal }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
           echo "stages=$(jq -c .stages avatar-data/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.stages[] | select(. != "ytrunner")]' avatar-data/run.json)" >> "$GITHUB_OUTPUT"
   stage:
     needs: cfg
-    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.stages != '[]'
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.modal != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        stage: ${{ fromJSON(needs.cfg.outputs.stages) }}
+        stage: ${{ fromJSON(needs.cfg.outputs.modal) }}
     env:
       # a stage entry is "name" (full run) or "name:N" (tiny test with N items)
       DATA_APP: 'avatar-data-${{ matrix.stage }}'
@@ -52,3 +54,25 @@ jobs:
       - name: Stop the app (no warm containers)
         if: always()
         run: modal app stop "$DATA_APP" 2>/dev/null || true
+  ytrunner:
+    # One gentle YouTube check from the Actions runner's IP (Modal's IPs get "confirm you're not a bot"):
+    # 3 ViSpeR Arabic TEDx test videos, sequential, sleeps between; prints status only, deletes the files.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.stages, 'ytrunner')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: yt-dlp from the runner
+        run: |
+          pip install -q "yt-dlp[default]==2025.11.12"
+          curl -fsSL https://deno.land/install.sh | DENO_INSTALL=$HOME/.deno sh -s v2.5.6 -y > /dev/null && export PATH=$HOME/.deno/bin:$PATH
+          mkdir -p yt && for v in XhTistk6GaU rwKODZAhn_k 7EiUD8jDAkU; do
+            if yt-dlp -q --no-warnings -f "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b" --merge-output-format mp4 \
+                 -o "yt/%(id)s.%(ext)s" --sleep-requests 1 --retries 2 "https://www.youtube.com/watch?v=$v" 2> err.txt; then
+              echo "$v: ok $(du -h yt/$v.* | cut -f1)"
+            else echo "$v: FAIL $(tail -1 err.txt | cut -c1-200)"; fi
+            sleep 5
+          done
+          rm -rf yt
