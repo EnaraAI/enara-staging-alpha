@@ -7,22 +7,22 @@ import type { LessonEvent } from './types';
  * server would stream them over the WebRTC data channel / WebSocket.
  */
 
-/** The owner's demo script, written the way the LLM would write it (document, protocol §1). */
+/** The owner's demo script, written the way the LLM would write it (document, protocol §1). Product Arabic is formal (fusha). */
 export const DEMO_SCRIPT: string[] = [
   // 1. greet (talking)
-  'أهلاً يا بطل! [[mood happy]] النهارده هنتعلّم مع بعض إزاي نحلّ معادلة من الدرجة التانية. [[mood neutral]]',
+  'أهلًا بك! [[mood happy]] سنتعلّم اليوم معًا كيف نحلّ معادلة من الدرجة الثانية. [[mood neutral]]',
   // 2. write "المعادلة" then x^2+3x=10 at [0.3,0.2] (the arm follows the ink with IK)
-  'تعالوا نكتب المعادلة [[write id=t1 at=0.56,0.20 text="المعادلة"]] على السبورة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] كده بالظبط.',
+  'هيا لنكتب المعادلة [[write id=t1 at=0.56,0.20 text="المعادلة"]] على السبورة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] هكذا.',
   // 3. point at the x² term, then look at the student
-  'ده اسمه الحد التربيعي [[highlight eq1 part="x^2"]] بصّوا على الحد ده [[point eq1 part="x^2"]] كويس. [[look student]] واضح لحد هنا؟',
+  'انظروا إلى هذا الحد، [[highlight eq1 part="x^2"]] إنه الحد التربيعي. [[point eq1 part="x^2"]] [[look student]] هل الأمر واضح حتى الآن؟',
   // 4. thinking pose (blocking: the speech waits for it)
-  '[[gesture thinking est_ms=2200 blocking=true]] [[mood thinking]] طيب، خلّيني أفكّر في أسهل خطوة نبدأ بيها. [[mood neutral]]',
+  '[[gesture thinking est_ms=2200 blocking=true]] [[mood thinking]] حسنًا، دعني أفكّر في أسهل خطوة نبدأ بها. [[mood neutral]]',
   // 5. hand-over: a dashed zone on the right of the board for the student → listening
-  'دلوقتي جرّب إنت [[board.handover zone=right]] واكتب الخطوة الجاية في المساحة دي.',
+  'والآن جرّب أنت: [[board.handover zone=right]] اكتب الخطوة التالية في هذه المساحة.',
 ];
 
-export const REPLY_AFTER_SUBMIT = 'برافو عليك! [[mood happy]] [[highlight z1]] ده بالظبط اللي كنت مستنيه. [[mood neutral]]';
-export const REPLY_AFTER_QUESTION = 'سؤال حلو! [[mood happy]] خلّينا نرجع للمعادلة [[point eq1]] تاني. [[mood neutral]]';
+export const REPLY_AFTER_SUBMIT = 'أحسنت! [[mood happy]] [[highlight z1]] هذا بالضبط ما كنت أنتظره. [[mood neutral]]';
+export const REPLY_AFTER_QUESTION = 'سؤال جيد! [[mood happy]] لنعد إلى المعادلة [[point eq1]] مرة أخرى. [[mood neutral]]';
 
 export class FakeServer {
   readonly director = new Director();

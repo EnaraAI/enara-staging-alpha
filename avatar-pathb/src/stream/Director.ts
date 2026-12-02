@@ -4,9 +4,9 @@ import { makeEvent, type LessonEvent } from './types';
  * A client-side stand-in for the server's Director (document, "Lesson Stream
  * protocol", section 1). The LLM writes its speech with markers inside it:
  *
- *   تعالوا نكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة.
- *   ده اسمه الحد التربيعي [[highlight eq1 part="x^2"]] بصّوا على الحد ده.
- *   واكتب الخطوة الجاية [[board.handover zone=right]] دلوقتي جرّب إنت.
+ *   هيا لنكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة.
+ *   انظروا إلى هذا الحد [[highlight eq1 part="x^2"]] إنه الحد التربيعي.
+ *   والآن جرّب أنت [[board.handover zone=right]] واكتب الخطوة التالية.
  *
  * The Director removes the markers from the spoken text and turns each one into
  * an event anchored to the word just before it (anchor.word = number of words

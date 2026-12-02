@@ -62,6 +62,14 @@ export function rotateBoneWorld(bone: THREE.Object3D, from: THREE.Vector3, to: T
   bone.updateMatrixWorld(true);
 }
 
+/** Apply a world-space rotation `q` to a bone (local' = parent⁻¹ · q · world). */
+export function premultiplyWorld(bone: THREE.Object3D, q: THREE.Quaternion): void {
+  bone.getWorldQuaternion(_wq);
+  bone.parent!.getWorldQuaternion(_pq);
+  bone.quaternion.copy(_pq.invert().multiply(q).multiply(_wq));
+  bone.updateMatrixWorld(true);
+}
+
 export function worldPos(o: THREE.Object3D, out = new THREE.Vector3()): THREE.Vector3 {
   return o.getWorldPosition(out);
 }

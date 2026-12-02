@@ -83,3 +83,4 @@ main { flex: 1; display: flex; min-height: 0; }
 body.snapshot #bar, body.snapshot #side, body.snapshot #hud, body.snapshot #caption { display: none; }
 html:has(body.snapshot), body.snapshot, body.snapshot #stage { background: transparent; }
 body.snapshot #stage { height: 100dvh; flex: 1 1 auto; }
+#flatNote { position: absolute; top: 8px; right: 8px; max-width: 46%; font-size: 12px; background: rgba(255, 255, 255, 0.85); color: #1b2a52; padding: 4px 8px; border-radius: 8px; }

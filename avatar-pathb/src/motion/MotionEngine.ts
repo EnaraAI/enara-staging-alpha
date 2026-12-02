@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AvatarRenderer, BoneName } from '../avatar/AvatarRenderer';
 import { boardToWorld, BOARD, BOARD_NORMAL, type UV } from '../scene/boardMapping';
 import type { PenTip } from '../board/BoardEngine';
-import { aimBone, applyTwoBone, rotateBoneWorld, worldPos } from './ik';
+import { aimBone, applyTwoBone, premultiplyWorld, worldPos } from './ik';
 
 /**
  * The motion engine for the student's device (document, "motion engine").
@@ -29,7 +29,8 @@ export interface MotionEngine {
   mood(m: Mood): boolean;
   /** Walk/turn to the right spot to write a box, if it is out of reach. */
   approachWrite(firstPen: UV): Promise<void>;
-  beginWrite(): void;
+  /** Raise the hand to the first pen point; resolves once the hand is there. */
+  beginWrite(firstPen: UV): Promise<void>;
   endWrite(): void;
   point(at: UV, holdMs?: number): Promise<void>;
   goto(at: UV | 'home'): Promise<void>;
@@ -38,7 +39,7 @@ export interface MotionEngine {
   update(dt: number, pen: PenTip | null): void;
 }
 
-export const HOME = new THREE.Vector3(1.25, 0, 0.62);
+export const HOME = new THREE.Vector3(1.05, 0, 0.55); // just right of the board edge (x = 0.7), facing the student
 const WRITE_YAW = -1.3; // ~75° turned towards the board (facing −x, right shoulder to the wall)
 const STAND_OFFSET = new THREE.Vector3(0.4, 0, 0.34); // root relative to the pen tip (x right of it, z out from the wall)
 const MAX_REACH = 0.95;
@@ -179,12 +180,21 @@ export class MixamoMotion implements MotionEngine {
   }
   private finalYaw = 0;
 
-  beginWrite(): void {
+  beginWrite(firstPen: UV): Promise<void> {
     this.action = 'writing';
     this.ikGoal = 1;
+    this.aim = { kind: 'write', target: boardToWorld(firstPen) };
     this.lookTarget = 'board';
     this.marker.visible = true;
     this.refreshClip();
+    if (!this.enabled) return Promise.resolve();
+    // The ink starts only when the marker touches the board, so the hand is
+    // on the ink from the first letter (afterwards the ink leads).
+    return new Promise((resolve) => {
+      const t0 = this.time;
+      const tick = () => (this.ikWeight > 0.97 || this.time - t0 > 1.2 || this.action !== 'writing' ? resolve() : requestAnimationFrame(tick));
+      requestAnimationFrame(tick);
+    });
   }
 
   endWrite(): void {
@@ -204,9 +214,11 @@ export class MixamoMotion implements MotionEngine {
     this.ikGoal = 1;
     this.lookTarget = at;
     this.marker.visible = false;
-    // Half-turn towards the board, keep the chest open to the student.
+    // Half-turn towards the board, keep the chest open to the student; if we
+    // are standing at the board, step back so the arm can point, not touch.
     if (this.avatar) {
       const p = this.avatar.root.position;
+      if (p.z < 0.7) this.rootGoal.set(p.x + 0.12, 0, 0.78);
       const toT = Math.atan2(target.x - p.x, target.z - p.z);
       this.yawGoal = lerpAngle(this.yawToStudent(p), toT, 0.45);
     }
@@ -404,8 +416,9 @@ export class MixamoMotion implements MotionEngine {
       // Point: aim the arm + index at the target; stop short (or at full stretch).
       handDir = T.clone().sub(S).normalize();
       const armLen = worldPos(lower).distanceTo(S) + worldPos(hand).distanceTo(worldPos(lower));
-      const want = Math.min(S.distanceTo(T) - handLen - 0.12, armLen * 0.97);
-      wristTarget = S.clone().addScaledVector(handDir, Math.max(armLen * 0.6, want));
+      // Never push the finger through the board: stop 12 cm short of the target.
+      const want = THREE.MathUtils.clamp(S.distanceTo(T) - handLen - 0.12, 0.15, armLen * 0.97);
+      wristTarget = S.clone().addScaledVector(handDir, want);
     }
     const sol = applyTwoBone(upper, lower, hand, wristTarget, pole, this.ikWeight, MAX_REACH);
     this.diag.reach = sol.reach;
@@ -447,9 +460,8 @@ export class MixamoMotion implements MotionEngine {
     const apply = (bone: THREE.Object3D | null, f: number) => {
       if (!bone) return;
       const local = new THREE.Quaternion().setFromEuler(new THREE.Euler(-this.lookPitch * f * w, this.lookYaw * f * w, 0, 'YXZ'));
-      const worldDelta = rootQ.clone().multiply(local).multiply(rootQ.clone().invert());
-      const fwd = new THREE.Vector3(0, 0, 1);
-      rotateBoneWorld(bone, fwd, fwd.clone().applyQuaternion(worldDelta), 1);
+      // Yaw/pitch are expressed in the body frame; conjugate into world space.
+      premultiplyWorld(bone, rootQ.clone().multiply(local).multiply(rootQ.clone().invert()));
     };
     apply(neck, 0.4);
     apply(head, 0.6);

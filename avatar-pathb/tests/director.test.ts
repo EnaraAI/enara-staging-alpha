@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { Director, estimateMs, parseMarkerBody, parseMarkup } from '../src/stream/Director';
 import { BOARD_WRITE_KEYS, validateEvent } from '../src/stream/types';
 
+// The document's example, in formal Arabic (ENARA product text is fusha).
 const DOC_EXAMPLE =
-  'تعالوا نكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة. ' +
-  'ده اسمه الحد التربيعي [[highlight eq1 part="x^2"]] بصّوا على الحد ده. ' +
-  'واكتب الخطوة الجاية [[board.handover zone=right]] دلوقتي جرّب إنت.';
+  'هيا لنكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة. ' +
+  'انظروا إلى هذا الحد [[highlight eq1 part="x^2"]] إنه الحد التربيعي. ' +
+  'والآن جرّب أنت [[board.handover zone=right]] واكتب الخطوة التالية.';
 
 describe('Director marker parser', () => {
   it('parses verbs, positionals and quoted args', () => {
@@ -18,12 +19,12 @@ describe('Director marker parser', () => {
   it('strips markers from the speech and anchors each to the word before it', () => {
     const p = parseMarkup(DOC_EXAMPLE);
     expect(p.spoken).not.toContain('[[');
-    expect(p.markers.map((m) => [m.verb, m.word])).toEqual([['write', 3], ['highlight', 9], ['board.handover', 16]]);
+    expect(p.markers.map((m) => [m.verb, m.word])).toEqual([['write', 3], ['highlight', 9], ['board.handover', 15]]);
     expect(p.words[2]).toBe('المعادلة');
-    expect(p.words[8]).toBe('التربيعي');
+    expect(p.words[8]).toBe('الحد');
   });
   it('produces the document’s exact board.write event', () => {
-    const d = new Director(42).direct('تعالوا نكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة.', { utt: 'u7' });
+    const d = new Director(42).direct('هيا لنكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة.', { utt: 'u7' });
     const w = d.events.find((e) => e.type === 'board.write')!;
     expect(Object.keys(w)).toEqual([...BOARD_WRITE_KEYS]);
     expect(JSON.stringify({ ...w, seq: 42 })).toBe(
@@ -45,7 +46,7 @@ describe('Director marker parser', () => {
     for (const e of d.events) expect(validateEvent(e)).toBeNull();
     const h = d.events.find((e) => e.type === 'board.highlight')!;
     expect(h).toMatchObject({ id: 'eq1', part: 'x^2', anchor: { word: 9 } });
-    expect(d.events.find((e) => e.type === 'board.handover')).toMatchObject({ zone: 'right', anchor: { word: 16 } });
+    expect(d.events.find((e) => e.type === 'board.handover')).toMatchObject({ zone: 'right', anchor: { word: 15 } });
   });
   it('handles at=auto, blocking, gesture and unknown markers', () => {
     const d = new Director().direct('أ [[write id=a at=auto text="ب" blocking=true]] [[gesture thinking est_ms=2000 blocking]] [[dance]] ج');

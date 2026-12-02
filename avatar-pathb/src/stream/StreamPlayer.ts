@@ -199,7 +199,7 @@ export class StreamPlayer {
             ...opts,
             before: async (first) => {
               await m.approachWrite(first);
-              m.beginWrite();
+              await m.beginWrite(first);
             },
           });
           m.endWrite();
@@ -212,7 +212,7 @@ export class StreamPlayer {
         return this.withHand(async () => {
           const first = g.from ?? g.at ?? [0.5, 0.5];
           await m.approachWrite(first);
-          m.beginWrite();
+          await m.beginWrite(first);
           await b.draw(ev.id as string, ev.shape as ShapeKind, g, { color: ev.color as InkColor, est_ms: ev.est_ms as number });
           m.endWrite();
         });
@@ -221,8 +221,9 @@ export class StreamPlayer {
         if (late) return b.highlight(ev.id as string, ev.part as string | undefined, { instant: true });
         return this.withHand(async () => {
           const box = await b.partBox(ev.id as string, ev.part as string | undefined);
-          if (box) await m.approachWrite([box.x - 0.01, box.y + box.h / 2]);
-          m.beginWrite();
+          const first: [number, number] = box ? [box.x + box.w + 0.012, box.y + box.h / 2] : [0.5, 0.5];
+          if (box) await m.approachWrite(first);
+          await m.beginWrite(first);
           await b.highlight(ev.id as string, ev.part as string | undefined, { color: ev.color as InkColor, est_ms: ev.est_ms as number });
           m.endWrite();
         });

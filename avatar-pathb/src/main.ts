@@ -4,7 +4,7 @@ import '@fontsource/noto-sans/400.css';
 import './style.css';
 import * as THREE from 'three';
 import { Stage, type FrameBox } from './scene/Stage';
-import { BOARD } from './scene/boardMapping';
+import { BOARD, boardToWorld } from './scene/boardMapping';
 import { BoardEngine } from './board/BoardEngine';
 import { initMath, mathEngineInfo, type MathEngine } from './board/math';
 import { MixamoAvatar } from './avatar/MixamoAvatar';
@@ -140,6 +140,7 @@ async function main() {
     motion.enabled = s.render3d;
     flat.hidden = s.render3d;
     $('#gl').style.visibility = s.render3d ? 'visible' : 'hidden';
+    $('#flatNote').textContent = `Tier C: static teacher image (${why}); the board, captions and events stay fully live.`;
     if (!s.render3d) {
       flatTeacher.src = `./avatars/teacher_${teacherId}.png`;
       flatBoard.appendChild(board.canvas);
@@ -153,7 +154,11 @@ async function main() {
     log.add('note', null, `tier ${t}: ${why}`);
   };
   applyTier(manualTier ?? 'A', manualTier ? 'manual override' : 'probing (2 s fps test at tier A)');
-  const probeStart = performance.now() + 300;
+  // Warm up first (shader compilation can take seconds on software GL and must
+  // not count as "slow"): compile, then start the 2 s probe after 3 frames.
+  stage.renderer.compile(stage.scene, stage.camera);
+  let probeStart = Infinity;
+  let probeFrames = 0;
 
   // ---------------------------------------------------------------- UI
   const setTeacher = async (id: TeacherId) => {
@@ -240,10 +245,10 @@ async function main() {
   const runTest = (t: string) => {
     const d = server.director;
     const sendAll = (markup: string) => d.direct(markup).events.forEach((ev) => player.receive(ev));
-    if (t === 'bidi') sendAll('السطر ده فيه عربي ومعادلة [[write id=mix at=auto text="المعادلة x²+3x=10"]] مع بعض.');
+    if (t === 'bidi') sendAll('في هذا السطر نصّ عربي ومعادلة [[write id=mix at=auto text="المعادلة x²+3x=10"]] معًا.');
     if (t === 'auto') sendAll(['أ', 'ب', 'ج', 'د'].map((x) => `[[write id=a${++autoN} at=auto text="عنصر ${x} رقم ${autoN}"]]`).join(' ') + ' تمام.');
     if (t === 'shapes')
-      sendAll('شوفوا [[draw arrow from=0.30,0.40 to=0.55,0.55]] السهم ده [[draw circle at=0.10,0.45 size=0.10,0.10]] والدايرة [[draw rect at=0.12,0.70 size=0.25,0.18]] والمستطيل [[draw underline from=0.30,0.31 to=0.46,0.31 color=red]] كمان.');
+      sendAll('انظروا إلى [[draw arrow from=0.30,0.40 to=0.55,0.55]] هذا السهم [[draw circle at=0.10,0.45 size=0.10,0.10]] وهذه الدائرة [[draw rect at=0.12,0.70 size=0.25,0.18]] وهذا المستطيل [[draw underline from=0.30,0.31 to=0.46,0.31 color=red]] أيضًا.');
     if (t === 'late') {
       // An event that arrives after its word was spoken: board jumps to the final state, motion skipped.
       const ev = makeEvent(d.nextSeq(), player.currentUtt ?? 'u-late', 'board.write', 0, {
@@ -251,7 +256,7 @@ async function main() {
       });
       player.receive(ev);
     }
-    if (t === 'clear') sendAll('[[clear]] مسحنا السبورة.');
+    if (t === 'clear') sendAll('[[clear]] لقد مسحنا السبورة.');
   };
 
   // ---------------------------------------------------------------- student input on the board
@@ -322,6 +327,10 @@ async function main() {
       stage.render();
     }
     fpsMeter.tick(now);
+    if (probing && ++probeFrames === 3) {
+      probeStart = now;
+      fpsMeter.reset();
+    }
     if (probing && now > probeStart + 2000) {
       probing = false;
       const fps = fpsMeter.fps;
@@ -366,6 +375,24 @@ async function main() {
       math: mathEngineInfo,
       runTest,
       sendStudent,
+      /** Board uv → CSS pixel position in the page (for tests that draw like a student). */
+      boardToScreen: (uv: [number, number]) => {
+        if (!TIERS[tier].render3d) {
+          const r = board.canvas.getBoundingClientRect();
+          return [r.left + uv[0] * r.width, r.top + uv[1] * r.height];
+        }
+        const v = boardToWorld(uv).project(stage.camera);
+        const r = glCanvas.getBoundingClientRect();
+        return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
+      },
+      /** World position → CSS pixels. */
+      worldToScreen: (p: THREE.Vector3) => {
+        const v = p.clone().project(stage.camera);
+        const r = glCanvas.getBoundingClientRect();
+        return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
+      },
+      boardToWorld,
+      THREE,
     },
   });
   if (params.get('autoplay') === '1') playDemo();
