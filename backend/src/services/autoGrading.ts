@@ -327,9 +327,12 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
     const engineTodo = todo.filter((a) => isOpenEngine(byId.get(a.questionId) ?? {}));
     const legacyTodo = todo.filter((a) => !isOpenEngine(byId.get(a.questionId) ?? {}));
     const engineModelReady = engineTodo.length > 0 && engineV2('assessGrading') && isAiConfigured() && (await isFeatureEnabled(attempt.institutionId, 'ai_grading_enabled'));
+    const learner = engineTodo.length ? await (await import('../models/Student')).Student.findOne({ id: attempt.studentId }).select('uiLanguage grade').lean() : null;
     const uiLanguage: 'ar' | 'en' = engineTodo.length
-      ? await (await import('../models/Student')).Student.findOne({ id: attempt.studentId }).select('uiLanguage').lean().then((st) => (st?.uiLanguage === 'ar' ? 'ar' : st?.uiLanguage === 'en' ? 'en' : (/^ar/.test(String((byId.get(engineTodo[0].questionId)?.engine as { language?: string } | undefined)?.language)) ? 'ar' : 'en')))
+      ? (learner?.uiLanguage === 'ar' ? 'ar' : learner?.uiLanguage === 'en' ? 'en' : (/^ar/.test(String((byId.get(engineTodo[0].questionId)?.engine as { language?: string } | undefined)?.language)) ? 'ar' : 'en'))
       : 'en';
+    // Mishkat7B (switch mishkat7b) is told the subject and the learner's grade with each answer.
+    const gradingContext = { subject: String(version.subject ?? attempt.subject ?? ''), gradeLevel: String(learner?.grade ?? '') };
     if (legacyTodo.length) {
       if (!(await isFeatureEnabled(attempt.institutionId, 'ai_grading_enabled'))) throw new GradingError('ai_grading_off', 'AI grading is turned off for this school', false);
       if (!isAiConfigured()) throw new GradingError('ai_unavailable', 'AI is not configured', true);
@@ -364,9 +367,10 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
       }
       if (isOpenEngine(q)) {
         const maxByCriterion = Object.fromEntries((q.rubric?.criteria || []).map((c) => [c.id, c.maxPoints]));
-        const g = await gradeOpenAnswer({ attempt, item: openItemOf(q), answer: a.studentAnswer, uiLanguage, maxByCriterion, modelReady: engineModelReady });
+        const g = await gradeOpenAnswer({ attempt, item: openItemOf(q), answer: a.studentAnswer, uiLanguage, maxByCriterion, modelReady: engineModelReady, rubric: q.rubric?.criteria, context: gradingContext });
         if (g.proposalId) evaluations.set(q.id, { id: g.proposalId, attemptId: attempt.id, questionId: q.id, status: 'proposed', objectiveIds: [] } as unknown as Evaluation);
-        const blank = g.grader === 'none';
+        // No feedback written (no grader, or Mishkat7B scored it while v3b was unavailable): the teacher writes it.
+        const blank = g.grader === 'none' || !g.feedback;
         answers.push({
           ...a, points: g.points, method: g.grader === 'code' ? 'rule' : 'ai', needsReview: g.flagged, proposalId: g.proposalId,
           criterionScores: g.criterionScores,

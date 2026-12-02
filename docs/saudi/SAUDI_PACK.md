@@ -292,6 +292,26 @@ At 30 answers at once, the first simulation run got 822 HTTP 429s from the model
 - **18c:** model calls queue per instance (`AI_PROVIDER_CONCURRENCY`, default 6; `AI_PROVIDER_QUEUE_MS`, default 20 s, then `AI_BUSY`). A 429 is retried once, after Retry-After.
 - **18d:** 25 database connections per instance on lms-test (`MONGO_MAX_POOL_SIZE` in `deploy/lms-test.flags.json`; it was 10). The frontend already retries a GET that gets a 503 with Retry-After; writes are never re-sent.
 
+## Mishkat7B: the ALLaM-7B grader (switch `mishkat7b`, owner-approved)
+
+- **What it grades:** written essays and short answers in any domain with an open rubric.
+  - Not maths steps, spoken answers or closed items.
+  - Not answers judged against a source text (a listening transcript, a humanities passage): the service does not receive the source, so v3b grades those.
+- **Service:** Mishkat7B on Modal (`MISHKAT7B_ENDPOINT`, `MISHKAT7B_TOKEN`; lms-test only). The contract is in `docs/tutor/MISHKAT_ALLAM_SERVING.md`; the code is in `backend/src/assessment/grading-engine/mishkat7b/`.
+- **Flow:** Mishkat7B and v3b run in parallel.
+  - Mishkat7B's level on each criterion is the final score: `scoredBy` is `mishkat` and the engine id is `mishkat-allam@<version>`.
+  - v3b writes the feedback, and its own points stay visible to the teacher as `modelPoints`.
+  - There is no "never above v3b" guard for this engine. The owner approved Mishkat7B's levels as final, with the teacher approving.
+- **Fallback:**
+  - A timeout (10 s; a cold start takes 2–3 minutes), an error or no reply: v3b's grade.
+  - A criterion with confidence below 0.5, or with no readable level (`null`): v3b's level, reason `mishkat_low_conf` or `mishkat_missing`.
+  - 2 or more levels apart: flagged `graders_disagree` (the teacher's queue).
+  - v3b unavailable (rate-limited or paused): Mishkat7B's confident levels stand and the answer stays flagged for the teacher, who writes the feedback.
+- **Pre-warm:** opening an assignment or assessment with such items sends `POST /warm`, fire-and-forget and at most once per 5 minutes per server instance.
+- **Old Mishkat:** while `mishkat7b` is on, the CAMeLBERT split (`mishkatSplit`) does not run. Its code stays.
+- **Teacher review:** unchanged, including the Saudi rule that the teacher approves before release. Changing a Mishkat7B score needs a reason code, as for v3b.
+- **E2E:** scenario 63, with a stand-in service that exists only in the E2E stack (`maintenance/mishkat7bMock.ts`).
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.

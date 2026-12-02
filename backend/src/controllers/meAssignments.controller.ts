@@ -20,6 +20,7 @@ import { evidenceFor, publicSettings } from '../services/speakingExam';
 import { foldForStudent } from '../services/multiClass';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from '../services/gradeLedger';
+import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 
 // Network and clock tolerance around deadlines and time limits.
 export const GRACE_MS = 2 * 60 * 1000;
@@ -160,6 +161,8 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
   kickGrading(submitted.filter((t) => t.gradingStatus !== 'released').map((t) => t.id));
   const reveal = mayRevealKey(a, studentId, submitted.length);
   const w = submissionWindow(a, studentId);
+  // Mishkat7B scales to zero: opening work it grades warms it up (fire-and-forget, throttled; switch mishkat7b).
+  if (w.open) prewarmMishkat7b(version.questions as unknown[]);
   res.json({
     assignment: {
       id: a.id,
@@ -328,6 +331,7 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
     questions: questionsForStudent(version.questions as IQuestion[]),
     dueAt: dueFor(a, studentId),
   });
+  prewarmMishkat7b(version.questions as unknown[]);
 });
 
 // PUT /api/me/assignments/:id/attempts/:attemptId/draft { answers } — save progress.

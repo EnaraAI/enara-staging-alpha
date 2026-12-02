@@ -170,7 +170,7 @@ services:
       PARENT_CODE_TOOLS_ENABLED: "true"
       # Tutor engine switches as on lms-test (deploy/lms-test.flags.json): scenario 15 checks learner memory phase 1
       # (errors to work on). AI stays paused; nothing here calls a model.
-      ENARA_ENGINE_V2: wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,liveMute,liveCaptions,liveTimeUsed
+      ENARA_ENGINE_V2: wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,liveMute,liveCaptions,liveTimeUsed,mishkat7b
       # Knowledge tracing as on lms-test (deploy/lms-test.flags.json): shadow everywhere, on for the test school (scenario 46).
       KT_ENGINE: shadow
       KT_ENGINE_ON_SCHOOLS: LT-SCHOOL-A
@@ -215,6 +215,10 @@ services:
       AI_UNPAUSED_SCHOOLS: "SA-RIYADH-DEMO:5"
       # Saudi pack PR 15: a deterministic stand-in for the NAFS generator and judge (E2E only: needs this switch AND a *.local database).
       LMS_E2E_MOCK_AI: "true"
+      # Mishkat7B (switch mishkat7b, as on lms-test): the E2E stand-in in this same container (maintenance/mishkat7bMock.ts; it grades
+      # only questions marked [mishkat7b-e2e], scenario 63; every other question gets 503 = unavailable, so other scenarios are unchanged).
+      MISHKAT7B_ENDPOINT: http://127.0.0.1:3001/__e2e/mishkat7b
+      MISHKAT7B_TOKEN: e2e-stand-in-not-a-secret
       # The suite signs in from one address many times (UI sign-ins and restarted workers); production keeps 20 per 15 minutes.
       LOGIN_RATE_LIMIT_MAX: "200"
       # One admin account drives many scenarios back to back (lms-speed-3: a faster front end took it over 300 a minute).
