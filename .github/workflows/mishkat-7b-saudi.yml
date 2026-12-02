@@ -1,0 +1,31 @@
+# Mishkat 7B, Saudi data (owner-authorised 2 Dec 2026): fetch the Saudi collection straight from each source_url in the index on
+# claude/lms-saudi-data-index (Arabic subjects first), in 20 parallel shards; text layer where present, else OCR. Book text goes ONLY to
+# private Actions artifacts (7 days): never committed or published. No secrets used. Offline only.
+name: Mishkat 7B Saudi fetch
+on:
+  push:
+    branches: ['claude/tutor-mishkat-7b']
+    paths: ['deploy/lms-test/mishkat/llm7b/saudi-fetch.txt']
+permissions:
+  contents: read
+jobs:
+  fetch:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get -qq update && sudo apt-get -qq install -y tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng >/dev/null && pip install -q pymupdf
+      - name: Fetch and extract
+        run: |
+          git fetch -q --depth 1 origin claude/lms-saudi-data-index && git show FETCH_HEAD:docs/saudi/data/COLLECTION_INDEX.csv > index.csv
+          python3 deploy/lms-test/mishkat/llm7b/saudi_fetch.py index.csv ${{ matrix.shard }} 20 saudi-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'saudi-${{ matrix.shard }}', path: 'saudi-${{ matrix.shard }}.json', retention-days: 7 }
