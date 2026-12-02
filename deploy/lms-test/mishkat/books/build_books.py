@@ -12,6 +12,7 @@ DIAC = re.compile(r'[ً-ْـٰ]')
 NORM = lambda s: re.sub(r'\s+', ' ', re.sub(r'[^ء-ي\s]', ' ', DIAC.sub('', s))).strip()
 COLLOQ = set('عشان علشان مش ده دي دول دلوقتي بتاع كتير اوي ازاي إزاي فين ليه كده عايز عاوز اللي مافيش مفيش بقى احنا إحنا برضو خالص شوية زي ليش ايش وش الحين أبغى نبغى مو وين زين رحنا شفنا وايد'.split())
 PER_BAND_CAP = int(os.environ.get('BOOKS_PER_BAND', '450'))   # weighting by grade band: at most this many clean answers per band
+HOLD_SHORT_CAP = int(os.environ.get('BOOKS_HOLD_SHORT', '60'))  # held-out books: every essay + this many short answers per band (a fixed sample to score)
 SEED = 20261202
 
 def hunspell_unknown(texts):
@@ -55,12 +56,13 @@ def main(inp, out):
         while i < len(ss):
             k = rng.choice([1, 2, 3]); chunk = ' '.join(ss[i:i + k]); i += k
             if 8 <= len(chunk.split()) <= 40: items.append({'type': 'short_answer', 'answer': chunk, 'x': x})
-    # weighting by grade band: cap clean answers per band (training books only; the held-out books are kept whole)
+    # weighting by grade band: cap clean answers per band; nothing from a held-out book is trained on (they are only sampled for scoring)
     by_band = collections.defaultdict(list)
     for it in items: by_band[(it['x']['band'], it['x']['book'] in HOLD_BOOKS)].append(it)
     sel = []
     for (band, hold), its in by_band.items():
-        rng.shuffle(its); sel += its if hold else its[:PER_BAND_CAP]
+        rng.shuffle(its)
+        sel += ([i for i in its if i['type'] == 'essay'] + [i for i in its if i['type'] != 'essay'][:HOLD_SHORT_CAP]) if hold else its[:PER_BAND_CAP]
     train, hold = [], []
     for n, it in enumerate(sel):
         x = it['x']; cid = f"bk-{x['book']}-p{x['page']}-{n}"

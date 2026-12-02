@@ -50,7 +50,7 @@ def relabel(rows):
 # ------------------------------------------------------------------ injectors (each changes one token of one sentence)
 def core(tok):
     """(prefix punct, word, suffix punct)"""
-    m = re.match(r'^([' + PUNCT + r'"«(]*)(.*?)([' + PUNCT + r'"»)]*)$', tok)
+    m = re.match(r'^([' + PUNCT + r'"«(]*)(.*?)([' + PUNCT + r'"»)]*)$', tok, re.S)
     return m.group(1), m.group(2), m.group(3)
 
 HAMZA = [('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ؤ', 'و'), ('ئ', 'ي')]
