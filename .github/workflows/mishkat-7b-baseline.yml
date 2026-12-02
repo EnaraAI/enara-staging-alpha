@@ -1,0 +1,37 @@
+# Mishkat 7B baseline (owner-approved, 2 Dec 2026; step 1 of "big Mishkat"): ALLaM-7B-Instruct (Apache-2.0) zero-shot with the v3b
+# essay rubric, on 100 ELLIPSE test essays and 100 LAILA re-check essays, vs the humans. Separate Modal app (mishkat-7b-baseline), one
+# L40S, scale-to-zero; the mishkat app and its volumes are not touched. Offline only: no lms-test, no test.enara.app. Modal cap $3.
+# Essays are downloaded at run time and never stored; only ids, levels and timings are published.
+name: Mishkat 7B baseline
+on:
+  push:
+    branches: ['claude/tutor-mishkat-7b']
+    paths: ['deploy/lms-test/mishkat/llm7b/**']
+permissions:
+  contents: write
+jobs:
+  baseline:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Baseline run
+        run: |
+          pip install -q modal pandas numpy scikit-learn
+          git fetch -q --depth 1 origin claude/tutor-lms-recal-results && git show FETCH_HEAD:summary.json > summary.json
+          mkdir -p out && modal run deploy/lms-test/mishkat/llm7b/allam_baseline.py --baseline summary.json --out out/allam-baseline.json 2>&1 | grep -vE "token|secret" | tail -40
+      - name: Stop the app (scale to zero)
+        if: always()
+        run: modal app stop mishkat-7b-baseline 2>/dev/null || true
+      - name: Publish (numbers only)
+        if: always()
+        run: |
+          cd out 2>/dev/null && [ -f allam-baseline.json ] || exit 0
+          git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat 7B baseline ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-7b-results
