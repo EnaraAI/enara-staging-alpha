@@ -13,7 +13,7 @@ import wave
 import numpy as np
 
 SEMITONES = {"f": 3.5, "m2": 0.0}
-TITLE_AT = (0.74, 0.20)   # right-anchored: Arabic title right of the equation, same line
+TITLE_AT = (0.80, 0.20)   # right-anchored: Arabic title right of the equation, same line
 EQ_AT = (0.30, 0.20)      # the prototype's [0.3, 0.2]
 X2_AT = (0.318, 0.235)    # the x^2 term (filled in from the strokes)
 ZONE = [0.72, 0.45, 0.97, 0.92]

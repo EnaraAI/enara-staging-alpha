@@ -178,19 +178,32 @@ def text_strokes(text, at, height=0.075, math=False, rtl=None, anchor=None):
         rtl = any("؀" <= ch <= "ۿ" for ch in text)
     anchor = anchor or ("right" if rtl else "left")
     img = _render_mask(text, math, rtl=rtl)
-    sk = thin(img)
-    paths = _merge(_trace(sk))
     H, Wp = img.shape
+    # dots (Arabic i'jam, the dot of i, ...): small blobs become one short dab each instead of a traced skeleton
+    from scipy import ndimage
+    lab, n = ndimage.label(img, structure=np.ones((3, 3)))
+    dots = []
+    keep = img.copy()
+    for k, sl in enumerate(ndimage.find_objects(lab), 1):
+        h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+        if max(h, w) < 0.2 * H:
+            ys, xs = np.nonzero(lab[sl] == k)
+            cy, cx = ys.mean() + sl[0].start, xs.mean() + sl[1].start
+            dots.append(np.array([[cx - max(1.5, w * 0.25), cy], [cx + max(1.5, w * 0.25), cy]]))
+            keep[lab == k] = False
+    sk = thin(keep)
+    paths = _merge(_trace(sk)) + dots
     sc_v = height / H
     sc_u = sc_v * 9 / 16  # same metric scale on the 16:9 board
     width_u = Wp * sc_u
     u0 = at[0] if anchor == "left" else at[0] - width_u
     out = []
     for p in paths:
-        p = _rdp(p, 0.8)
-        p = _resample(p, 3.0)
+        if len(p) > 2:
+            p = _rdp(p, 0.8)
+            p = _resample(p, 3.0)
         uv = np.stack([u0 + p[:, 0] * sc_u, at[1] + p[:, 1] * sc_v], -1)
-        if len(uv) >= 2 and np.linalg.norm(uv[-1] - uv[0]) + np.linalg.norm(np.diff(uv, axis=0), axis=1).sum() > 0.0015:
+        if len(uv) >= 2 and np.linalg.norm(uv[-1] - uv[0]) + np.linalg.norm(np.diff(uv, axis=0), axis=1).sum() > 0.0008:
             out.append(uv)
     # writing order: by horizontal position in reading direction; within a stroke start from the reading side
     key = (lambda s: -s[:, 0].max()) if rtl else (lambda s: s[:, 0].min())
