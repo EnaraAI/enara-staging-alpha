@@ -58,11 +58,13 @@ CLIPS = {
                "the lower lip touching the upper teeth on \"f\" and \"v\" sounds, the teeth clearly visible while "
                "{she} speaks. Calm friendly face, natural blinks."),
     # slow head turns x2
-    "turn": ("{who} slowly turns {her} head about 30 degrees to the left, then slowly back to face the camera, then "
-             "slowly about 30 degrees to the right, then back to face the camera again. Neutral relaxed face, mouth "
-             "closed, shoulders still, only the head rotates."),
-    "turn_ud": ("{who} slowly tilts {her} head up about 15 degrees, then slowly back to face the camera, then slowly "
-                "down about 15 degrees, then back to face the camera again. Neutral relaxed face, mouth closed, "
+    "turn": ("{who} first slowly turns {her} head to look toward the left side of the frame, about 30 degrees, "
+             "then slowly turns {her} head all the way across to look toward the right side of the frame, about 30 "
+             "degrees, then slowly comes back to face the camera. Both sides of the face are seen. Neutral relaxed "
+             "face, mouth closed, shoulders still, only the head rotates."),
+    "turn_ud": ("{who} slowly raises {her} chin and tilts {her} head up to look above the camera, about 15 degrees, "
+                "then slowly lowers {her} chin and tilts {her} head down to look below the camera, about 15 degrees, "
+                "then comes back to look straight into the camera. Eyes open, neutral relaxed face, mouth closed, "
                 "shoulders still, only the head moves."),
     # expressions x2
     "expr": ("{who} looks into the camera with a warm smile that grows into a soft quiet laugh showing the teeth, "
@@ -227,6 +229,7 @@ def main(stage: str = "fetch", teacher: str = "f", out: str = "out/clips", run_i
         print(fetch.remote())
         return
     run = json.loads((HERE / "run.json").read_text())
+    parts = int(run.get("parts", parts))  # run.json decides how many containers per teacher (1 or 2)
     clips = dict(list(run["clips"].get(teacher, {}).items())[part::parts])  # this container's share
     portrait = (HERE / "inputs" / f"teacher_{teacher}_portrait.jpg").read_bytes()
     os.makedirs(out, exist_ok=True)

@@ -44,12 +44,12 @@ jobs:
       fail-fast: false
       matrix:
         teacher: [f, m2]
-        part: [0, 1]  # two H100 containers per teacher in parallel, each takes every other clip
+        part: [0, 1]  # up to two H100 containers per teacher (run.json parts), each takes every other clip
     env: { WAN_APP: 'avatar-wan-gen-${{ matrix.teacher }}-${{ matrix.part }}' }
     steps:
       - uses: actions/checkout@v4
       - id: cfg
-        run: echo "n=$(jq -r '[.clips.${{ matrix.teacher }} | keys_unsorted | to_entries[] | select(.key % 2 == ${{ matrix.part }})] | length' avatar-wan/run.json)" >> "$GITHUB_OUTPUT"
+        run: echo "n=$(jq -r '(.parts // 2) as $n | [.clips.${{ matrix.teacher }} | keys_unsorted | to_entries[] | select(.key % $n == ${{ matrix.part }})] | length' avatar-wan/run.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: steps.cfg.outputs.n != '0'
         with: { python-version: '3.11' }

@@ -1,34 +1,16 @@
 {
-  "_comment": "What the avatar-wan workflow generates on the next push: clips per teacher as {clip: seed} (prompts in modal_wan.py). Two H100 containers per teacher in parallel, each taking every other clip. Outputs: teacher_<id>_<clip>.mp4 + timing_<id>_p<part>.json as the Actions artifacts wan-<id>-p<part>.",
+  "_comment": "What the avatar-wan workflow generates on the next push: clips per teacher as {clip: seed} (prompts in modal_wan.py). `parts` H100 containers per teacher (1 or 2) in parallel, each taking every other clip. Outputs: teacher_<id>_<clip>.mp4 + timing_<id>_p<part>.json as the Actions artifacts wan-<id>-p<part>.",
   "steps": 50,
   "guidance": 5.0,
   "clips": {
     "f": {
-      "talk_b": 1101,
-      "talk_c": 1102,
-      "talk_d": 1103,
-      "turn": 1104,
-      "turn_ud": 1105,
-      "expr": 1106,
-      "expr_b": 1107,
-      "vowels": 1108,
-      "talk2": 1109,
-      "talk2_b": 1110,
-      "idle": 1111
+      "turn": 1204,
+      "turn_ud": 1205
     },
     "m2": {
-      "talk": 2100,
-      "talk_b": 2101,
-      "talk_c": 2102,
-      "talk_d": 2103,
-      "turn": 2104,
-      "turn_ud": 2105,
-      "expr": 2106,
-      "expr_b": 2107,
-      "vowels": 2108,
-      "talk2": 2109,
-      "talk2_b": 2110,
-      "idle": 2111
+      "turn": 2204,
+      "turn_ud": 2205
     }
-  }
+  },
+  "parts": 1
 }
