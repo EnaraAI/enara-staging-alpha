@@ -142,6 +142,8 @@ async function main() {
     stage.setQuality({ shadows: s.shadows, pixelRatio: dpr, env: s.env });
     avatar.setShadows(s.shadows);
     motion.enabled = s.render3d;
+    // "hand" mode (the teacher writes) only where it can be seen well: tier A.
+    player.handAllowed = t === 'A';
     flat.hidden = s.render3d;
     $('#gl').style.visibility = s.render3d ? 'visible' : 'hidden';
     $('#flatNote').textContent = `Tier C: static teacher image (${why}); the board, captions and events stay fully live.`;

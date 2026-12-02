@@ -1,4 +1,4 @@
-import type { BoardEngine, InkColor, ShapeKind } from '../board/BoardEngine';
+import type { BoardEngine, Box, DrawGeom, InkColor, ShapeKind } from '../board/BoardEngine';
 import type { MotionEngine, LookTarget, Mood } from '../motion/MotionEngine';
 import { MS_PER_WORD } from './Director';
 import { validateEvent, type LessonEvent } from './types';
@@ -46,6 +46,8 @@ export class StreamPlayer {
   private handQueue: Promise<unknown> = Promise.resolve();
   private handEpoch = 0;
   msPerWord = MS_PER_WORD;
+  /** "hand" mode is honoured only on tier A (set by the app); otherwise it falls back to "appear". */
+  handAllowed = true;
   readonly received: LessonEvent[] = [];
 
   constructor(
@@ -209,39 +211,63 @@ export class StreamPlayer {
         const at = ev.at as [number, number] | 'auto';
         const opts = { size: ev.size as 's' | 'm' | 'l', color: ev.color as InkColor, est_ms: ev.est_ms as number };
         if (late) return b.write(ev.id as string, ev.content as string, at, ev.kind as 'text' | 'math', { ...opts, instant: true });
-        return this.withHand(async () => {
-          const el = await b.write(ev.id as string, ev.content as string, at, ev.kind as 'text' | 'math', {
-            ...opts,
-            before: async (first) => {
-              await m.approachWrite(first);
-              await m.beginWrite(first);
-            },
+        if (this.handMode(ev)) {
+          // "hand": the teacher walks/turns into reach and writes; the hand follows the ink (IK).
+          return this.withHand(async () => {
+            const el = await b.write(ev.id as string, ev.content as string, at, ev.kind as 'text' | 'math', {
+              ...opts,
+              before: async (first) => {
+                await m.approachWrite(first);
+                await m.beginWrite(first);
+              },
+            });
+            m.endWrite();
+            return el;
           });
-          m.endWrite();
-          return el;
-        });
+        }
+        // "appear" (default): the board reveals the ink by itself; the teacher presents it.
+        return this.appear((before) => b.write(ev.id as string, ev.content as string, at, ev.kind as 'text' | 'math', { ...opts, before }));
       }
       case 'board.draw': {
-        const g = { from: asUV(ev.from), to: asUV(ev.to), at: asUV(ev.at), size: asUV(ev.size) };
-        if (late) return b.draw(ev.id as string, ev.shape as ShapeKind, g, { color: ev.color as InkColor, instant: true });
-        return this.withHand(async () => {
-          const first = g.from ?? g.at ?? [0.5, 0.5];
-          await m.approachWrite(first);
-          await m.beginWrite(first);
-          await b.draw(ev.id as string, ev.shape as ShapeKind, g, { color: ev.color as InkColor, est_ms: ev.est_ms as number });
-          m.endWrite();
-        });
+        const g: DrawGeom = {
+          from: asUV(ev.from), to: asUV(ev.to), at: ev.at === 'auto' ? 'auto' : asUV(ev.at), size: asUV(ev.size),
+          fn: ev.fn as string | undefined, xRange: asUV(ev.x), rows: ev.rows as string | undefined, src: ev.src as string | undefined,
+        };
+        const opts = { color: ev.color as InkColor, est_ms: ev.est_ms as number };
+        if (late) return b.draw(ev.id as string, ev.shape as ShapeKind, g, { ...opts, instant: true });
+        if (this.handMode(ev)) {
+          return this.withHand(async () => {
+            await b.draw(ev.id as string, ev.shape as ShapeKind, g, {
+              ...opts,
+              before: async (first) => {
+                await m.approachWrite(first);
+                await m.beginWrite(first);
+              },
+            });
+            m.endWrite();
+          });
+        }
+        return this.appear((before) => b.draw(ev.id as string, ev.shape as ShapeKind, g, { ...opts, before }));
       }
       case 'board.highlight': {
         if (late) return b.highlight(ev.id as string, ev.part as string | undefined, { instant: true });
-        return this.withHand(async () => {
+        if (this.handMode(ev)) {
+          return this.withHand(async () => {
+            const box = await b.partBox(ev.id as string, ev.part as string | undefined);
+            const first: [number, number] = box ? [box.x + box.w + 0.012, box.y + box.h / 2] : [0.5, 0.5];
+            if (box) await m.approachWrite(first);
+            await m.beginWrite(first);
+            await b.highlight(ev.id as string, ev.part as string | undefined, { color: ev.color as InkColor, est_ms: ev.est_ms as number });
+            m.endWrite();
+          });
+        }
+        // Appear: the mark draws itself while the teacher points at the named part.
+        const hl = b.highlight(ev.id as string, ev.part as string | undefined, { color: ev.color as InkColor, est_ms: ev.est_ms as number });
+        void this.withHand(async () => {
           const box = await b.partBox(ev.id as string, ev.part as string | undefined);
-          const first: [number, number] = box ? [box.x + box.w + 0.012, box.y + box.h / 2] : [0.5, 0.5];
-          if (box) await m.approachWrite(first);
-          await m.beginWrite(first);
-          await b.highlight(ev.id as string, ev.part as string | undefined, { color: ev.color as InkColor, est_ms: ev.est_ms as number });
-          m.endWrite();
+          if (box) await m.point([box.x + box.w / 2, box.y + box.h / 2], 1600);
         });
+        return hl;
       }
       case 'board.erase':
         b.erase(ev.id as string);
@@ -311,6 +337,26 @@ export class StreamPlayer {
       q = this.handQueue;
       await q;
     } while (q !== this.handQueue);
+  }
+
+  /** Hand mode only when the event asks for it AND the tier can show it (A). */
+  private handMode(ev: LessonEvent): boolean {
+    return ev.mode === 'hand' && this.handAllowed;
+  }
+
+  /**
+   * Appear mode: start the board element now (no hand queue, no walking) and
+   * let the teacher "present" it: half-turn, arm towards it, eyes on it while
+   * it reveals, then back to the student.
+   */
+  private appear<T>(start: (before: (first: [number, number], box: Box) => Promise<void>) => Promise<T>): Promise<T> {
+    let finished!: () => void;
+    const done = new Promise<void>((r) => (finished = r));
+    const p = start(async (_first, box) => {
+      this.motion.present([box.x + box.w / 2, box.y + box.h / 2], done);
+    });
+    p.finally(finished);
+    return p;
   }
 
   private withHand<T>(fn: () => Promise<T>): Promise<T | undefined> {

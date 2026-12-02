@@ -48,6 +48,8 @@ export interface BoardWriteEvent extends Envelope {
   color: 'ink' | 'red' | 'blue' | 'green';
   est_ms: number;
   blocking: boolean;
+  /** Prototype extension: "appear" (default, omitted) or "hand" (the teacher writes it; tier A only). */
+  mode?: 'appear' | 'hand';
 }
 
 /** Any event: envelope + type-specific fields. */
@@ -75,8 +77,10 @@ export function validateEvent(e: unknown): string | null {
   const a = o.anchor as { word?: unknown } | undefined;
   if (!a || typeof a.word !== 'number') return 'anchor.word must be a number';
   if (o.type === 'board.write') {
-    const keys = Object.keys(o);
-    if (keys.join(',') !== BOARD_WRITE_KEYS.join(',')) return `board.write keys must be ${BOARD_WRITE_KEYS.join(',')}`;
+    // The document's exact keys; an optional trailing "mode" ("appear" | "hand") is the only addition.
+    const keys = Object.keys(o).filter((k, i, all) => !(k === 'mode' && i === all.length - 1));
+    if (keys.join(',') !== BOARD_WRITE_KEYS.join(',')) return `board.write keys must be ${BOARD_WRITE_KEYS.join(',')}[,mode]`;
   }
+  if ('mode' in o && o.mode !== 'appear' && o.mode !== 'hand') return 'mode must be "appear" or "hand"';
   return null;
 }

@@ -133,23 +133,42 @@ export class Director {
             color: a.color ?? 'ink',
             est_ms: a.est_ms ? Number(a.est_ms) : estimateMs(kind, content),
             blocking: parseBool(a.blocking, p.includes('blocking')),
+            // Default "appear" is omitted so the event keeps the document's exact shape.
+            ...(a.mode === 'hand' ? { mode: 'hand' } : {}),
           });
           break;
         }
         case 'draw':
-        case 'board.draw':
+        case 'board.draw': {
+          const shape = a.shape ?? p[0] ?? 'arrow';
+          if (shape === 'math') {
+            // A maths block is a board.write of kind math.
+            const content = a.math ?? a.tex ?? '';
+            E('board.write', m.word, {
+              id: a.id ?? `m${this.seq + 1}`, kind: 'math', content, at: parseAt(a.at), size: (a.size as 's' | 'm' | 'l') ?? 'm',
+              color: a.color ?? 'ink', est_ms: a.est_ms ? Number(a.est_ms) : estimateMs('math', content),
+              blocking: parseBool(a.blocking, p.includes('blocking')), ...(a.mode === 'hand' ? { mode: 'hand' } : {}),
+            });
+            break;
+          }
           E('board.draw', m.word, {
             id: a.id ?? `d${this.seq + 1}`,
-            shape: a.shape ?? p[0] ?? 'arrow',
+            shape,
             ...(a.from ? { from: parseAt(a.from) } : {}),
             ...(a.to ? { to: parseAt(a.to) } : {}),
-            ...(a.at ? { at: parseAt(a.at) } : {}),
+            at: a.at ? parseAt(a.at) : a.from ? undefined : 'auto',
             ...(a.size ? { size: parseAt(a.size) } : {}),
+            ...(a.fn ? { fn: a.fn } : {}),
+            ...(a.x ? { x: parseAt(a.x) } : {}),
+            ...(a.rows ? { rows: a.rows } : {}),
+            ...(a.src ? { src: a.src } : {}),
             color: a.color ?? 'ink',
-            est_ms: a.est_ms ? Number(a.est_ms) : 900,
+            est_ms: a.est_ms ? Number(a.est_ms) : shape === 'chart' || shape === 'table' ? 1800 : shape === 'image' ? 700 : 900,
             blocking: parseBool(a.blocking, p.includes('blocking')),
+            ...(a.mode === 'hand' ? { mode: 'hand' } : {}),
           });
           break;
+        }
         case 'highlight':
         case 'board.highlight':
           E('board.highlight', m.word, {

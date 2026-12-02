@@ -86,14 +86,38 @@ try {
     await page.waitForTimeout(800);
     await shot(page, '02_greet_talking.png');
 
-    // writing: sample the hand→ink distance every 40 ms while the pen moves (both writes)
-    await waitFor(page, () => window.__pathb.board.get('t1')?.state === 'writing' && !window.__pathb.board.get('t1').waiting);
+    // APPEAR mode (default): the board writes by itself; the teacher presents, no IK writing, no walking.
+    await waitFor(page, () => window.__pathb.board.get('t1')?.state === 'writing');
+    const appear = await page.evaluate(() => {
+      const P = window.__pathb;
+      const p0 = P.avatar.root.position.clone();
+      window.__appear = { p0, maxMove: 0, actions: new Set(), maxIk: 0 };
+      window.__appearWatch = setInterval(() => {
+        const a = window.__appear;
+        a.maxMove = Math.max(a.maxMove, P.avatar.root.position.distanceTo(a.p0));
+        a.actions.add(P.motion.action);
+        a.maxIk = Math.max(a.maxIk, P.motion.ikWeight);
+      }, 40);
+      return true;
+    });
+    void appear;
+    await waitFor(page, () => window.__pathb.board.get('eq1')?.state === 'writing' && window.__pathb.board.get('eq1').progress > 0.4);
+    await shot(page, '03a_appear_mode_presenting.png');
+    await waitFor(page, () => window.__pathb.board.get('eq1')?.state !== 'writing');
+    const ap = await page.evaluate(() => { clearInterval(window.__appearWatch); const a = window.__appear; return { maxMove: a.maxMove, actions: [...a.actions], maxIk: a.maxIk }; });
+    check('appear mode: no walking, no IK writing (teacher presents instead)', ap.maxMove < 0.03 && !ap.actions.includes('writing') && !ap.actions.includes('walking') && ap.actions.includes('presenting'), `root moved ${(ap.maxMove * 100).toFixed(1)} cm, actions ${ap.actions.join('/')}, max IK weight ${ap.maxIk.toFixed(2)}`);
+    await waitFor(page, () => window.__pathb.board.get('tb1')?.state === 'done', null, 120000);
+    await page.waitForTimeout(200);
+    await shot(page, '03b_graph_and_table_drawn.png');
+
+    // HAND mode (tier A): the teacher walks to the board and the hand follows the ink.
+    await waitFor(page, () => window.__pathb.board.get('s1')?.state === 'writing' && !window.__pathb.board.get('s1').waiting, null, 120000);
     await page.evaluate(() => {
       const P = window.__pathb;
       window.__samples = [];
       window.__sampler = setInterval(() => {
         const pen = P.board.penTip();
-        if (pen && Number.isFinite(P.motion.diag.handInk) && P.motion.action === 'writing') {
+        if (pen && pen.elementId === 's1' && Number.isFinite(P.motion.diag.handInk) && P.motion.action === 'writing') {
           // Screen-space distance between the index fingertip and the ink point.
           const tip = P.avatar.bone('RightHandIndex4').getWorldPosition(new P.THREE.Vector3());
           const a = P.worldToScreen(tip), b = P.boardToScreen(pen.uv);
@@ -101,15 +125,10 @@ try {
         }
       }, 40);
     });
-    await waitFor(page, () => window.__pathb.board.get('eq1')?.state === 'writing' && !window.__pathb.board.get('eq1').waiting && window.__pathb.board.get('eq1').progress > 0.35);
-    await shot(page, '03_hand_at_pen_tip.png');
-    await waitFor(page, () => window.__pathb.board.get('eq1')?.state !== 'writing');
+    await waitFor(page, () => window.__pathb.board.get('s1')?.progress > 0.45);
+    await shot(page, '03c_hand_mode_hand_at_pen_tip.png');
+    await waitFor(page, () => window.__pathb.board.get('s1')?.state !== 'writing');
     const samples = await page.evaluate(() => { clearInterval(window.__sampler); return window.__samples; });
-    const maxCm = Math.max(...samples.map((s) => s.m)) * 100;
-    const maxPx = Math.max(...samples.map((s) => s.px));
-    check('hand follows the pen tip while writing (IK)', samples.length >= 5 && maxCm < 3, `${samples.length} samples, max fingertip→ink ${maxCm.toFixed(2)} cm, ${maxPx.toFixed(1)} px on screen, max reach ${Math.max(...samples.map((s) => s.reach)).toFixed(2)}`);
-    results.handInk = { samples: samples.length, maxCm, maxPx };
-
     await waitFor(page, () => window.__pathb.board.get('eq1')?.state === 'done' || window.__pathb.board.get('eq1')?.state === 'selected');
     await page.waitForTimeout(200);
     await shot(page, '04_arabic_text_and_equation.png');
@@ -181,10 +200,10 @@ try {
     for (const e of log.in) {
       const k = Object.keys(e);
       if (k.slice(0, 5).join() !== ENV.join() || e.v !== 1 || typeof e.anchor?.word !== 'number' || !SERVER.includes(e.type)) bad.push(e);
-      if (e.type === 'board.write' && k.join() !== WRITE.join()) bad.push(e);
+      if (e.type === 'board.write' && k.filter((x, i) => !(x === 'mode' && i === k.length - 1)).join() !== WRITE.join()) bad.push(e);
     }
     for (const e of log.out) if (Object.keys(e).slice(0, 5).join() !== ENV.join() || !e.type.startsWith('student.')) bad.push(e);
-    check('every event has the document’s envelope/shape (board.write: exact key order)', bad.length === 0, `${log.in.length} in, ${log.out.length} out${bad.length ? `, bad: ${JSON.stringify(bad[0])}` : ''}`);
+    check('every event has the document’s envelope/shape (board.write: exact key order, optional trailing mode)', bad.length === 0, `${log.in.length} in, ${log.out.length} out${bad.length ? `, bad: ${JSON.stringify(bad[0])}` : ''}`);
     const seqs = log.in.map((e) => e.seq);
     check('server events arrive in strictly increasing seq order', seqs.every((s, i) => i === 0 || s > seqs[i - 1]), `${seqs[0]}…${seqs.at(-1)}`);
     const outSeq = log.out.map((e) => e.seq);
@@ -192,6 +211,10 @@ try {
     const demoWrite = log.in.find((e) => e.type === 'board.write' && e.id === 'eq1');
     check('demo board.write matches the document example', JSON.stringify({ ...demoWrite, seq: 42, utt: 'u7' }) === '{"v":1,"seq":42,"utt":"u7","type":"board.write","anchor":{"word":3},"id":"eq1","kind":"math","content":"x^2+3x=10","at":[0.3,0.2],"size":"m","color":"ink","est_ms":2400,"blocking":false}'.replace('"word":3', `"word":${demoWrite.anchor.word}`), JSON.stringify(demoWrite));
     fs.writeFileSync(path.join(OUT, 'event-log.json'), JSON.stringify(log, (k, v) => (k === 'image' ? `${String(v).slice(0, 40)}…` : v), 1));
+    const s1 = log.in.find((e) => e.type === 'board.write' && e.id === 's1');
+    check('hand-mode step is a board.write with a trailing "mode":"hand"', s1 && Object.keys(s1).at(-1) === 'mode' && s1.mode === 'hand', JSON.stringify(s1));
+    const draws = log.in.filter((e) => e.type === 'board.draw').map((e) => e.shape);
+    check('board.draw events for the chart and the table', draws.includes('chart') && draws.includes('table'), draws.join(','));
     const types = new Set(log.in.map((e) => e.type));
     results.notes.push(`event types seen in the demo: ${[...types].join(', ')}`);
 

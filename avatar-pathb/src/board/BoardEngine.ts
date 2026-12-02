@@ -18,7 +18,31 @@ export type WriteKind = 'text' | 'math';
 export type Size = 's' | 'm' | 'l';
 export type InkColor = 'ink' | 'red' | 'blue' | 'green' | 'student' | 'highlight';
 export type ElementState = 'writing' | 'done' | 'selected' | 'erased';
-export type ShapeKind = 'arrow' | 'line' | 'circle' | 'rect' | 'underline' | 'ellipse';
+export type ShapeKind = 'arrow' | 'line' | 'circle' | 'rect' | 'underline' | 'ellipse' | 'chart' | 'table' | 'image';
+export interface DrawGeom {
+  from?: [number, number];
+  to?: [number, number];
+  at?: [number, number] | 'auto';
+  size?: [number, number];
+  /** chart: y = fn(x), e.g. "x^2+3x-10" (polynomial-style expressions only) */
+  fn?: string;
+  xRange?: [number, number];
+  points?: [number, number][];
+  /** table: "x,-5,0,2;y,0,-10,0" */
+  rows?: string;
+  /** image: a URL (CORS-enabled) or a bundled sample "samples/<name>.svg" */
+  src?: string;
+}
+interface Label {
+  text: string;
+  x: number; // board px
+  y: number;
+  size: number;
+  /** appears once the element's progress passes this fraction */
+  at: number;
+  align?: 'left' | 'center';
+  bold?: boolean;
+}
 export type Box = { x: number; y: number; w: number; h: number };
 export type At = [number, number] | 'auto';
 
@@ -46,7 +70,7 @@ interface Slice {
 
 export interface BoardElement {
   id: string;
-  kind: 'text' | 'math' | 'shape' | 'highlight' | 'zone' | 'stroke';
+  kind: 'text' | 'math' | 'shape' | 'highlight' | 'zone' | 'stroke' | 'image';
   page: number;
   box: Box; // uv
   state: ElementState;
@@ -69,6 +93,8 @@ export interface BoardElement {
   mathPrefix?: (part: string) => Promise<[number, number] | null>;
   /** Reserved, not yet started (the teacher is still walking into reach). */
   waiting?: boolean;
+  labels?: Label[];
+  picture?: HTMLImageElement | HTMLCanvasElement | null;
 }
 
 export interface PenTip {
@@ -139,7 +165,7 @@ export class BoardEngine {
     content: string,
     at: At,
     kind: WriteKind,
-    opts: { size?: Size; color?: InkColor; est_ms?: number; instant?: boolean; before?: (firstPen: [number, number]) => Promise<void> } = {},
+    opts: { size?: Size; color?: InkColor; est_ms?: number; instant?: boolean; before?: (firstPen: [number, number], box: Box) => Promise<void> } = {},
   ): Promise<BoardElement> {
     const size = opts.size ?? 'm';
     const color = opts.color ?? 'ink';
@@ -162,7 +188,7 @@ export class BoardEngine {
       // teacher has turned/stepped into reach. Then the ink leads, the hand follows.
       el.waiting = true;
       try {
-        await opts.before(this.firstPen(el));
+        await opts.before(this.firstPen(el), el.box);
       } finally {
         el.waiting = false;
       }
@@ -262,20 +288,24 @@ export class BoardEngine {
   // ------------------------------------------------------------------ shapes
 
   /** Hand-drawn shapes via rough.js, revealed along their path (the pen follows). */
-  draw(
+  async draw(
     id: string,
     shape: ShapeKind,
-    geom: { from?: [number, number]; to?: [number, number]; at?: [number, number]; size?: [number, number] },
-    opts: { color?: InkColor; est_ms?: number; instant?: boolean } = {},
+    geom: DrawGeom,
+    opts: { color?: InkColor; est_ms?: number; instant?: boolean; before?: (firstPen: [number, number], box: Box) => Promise<void> } = {},
   ): Promise<BoardElement> {
     this.erase(id, true);
     const P = (uv: [number, number]): [number, number] => [uv[0] * BOARD_PX.w, uv[1] * BOARD_PX.h];
     const o = { roughness: 1.1, bowing: 1.2, seed: this.seed++, curveStepCount: 18 };
-    let d: ReturnType<RoughGenerator['line']>[] = [];
+    const d: ReturnType<RoughGenerator['line']>[] = [];
+    const labels: Label[] = [];
     let box: Box;
+    // Boxed shapes can use at:"auto" (space manager).
+    const sz = geom.size ?? (shape === 'chart' ? [0.3, 0.45] : shape === 'table' ? [0.22, 0.16] : shape === 'image' ? [0.22, 0.3] : [0.15, 0.15]);
+    const at: [number, number] = geom.at === 'auto' || (!geom.at && !geom.from) ? this.findSpace(sz[0], sz[1], 'ltr') : ((geom.at as [number, number] | undefined) ?? geom.from ?? [0.4, 0.4]);
     if (shape === 'line' || shape === 'arrow' || shape === 'underline') {
-      const a = P(geom.from ?? geom.at ?? [0.4, 0.5]);
-      const b = P(geom.to ?? [((geom.at ?? [0.4, 0.5])[0] + (geom.size?.[0] ?? 0.2)), (geom.at ?? [0.4, 0.5])[1]]);
+      const a = P(geom.from ?? at);
+      const b = P(geom.to ?? [at[0] + sz[0], at[1]]);
       d.push(this.gen.line(a[0], a[1], b[0], b[1], o));
       if (shape === 'arrow') {
         const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -284,25 +314,90 @@ export class BoardEngine {
       }
       box = boxOfPts([a, b]);
     } else {
-      const at = geom.at ?? [0.4, 0.4];
-      const sz = geom.size ?? [0.15, 0.15];
       const [x, y] = P(at);
       const w = sz[0] * BOARD_PX.w, h = sz[1] * BOARD_PX.h;
-      if (shape === 'rect') d.push(this.gen.rectangle(x, y, w, h, o));
-      else d.push(this.gen.ellipse(x + w / 2, y + h / 2, w, shape === 'circle' ? w : h, o));
       box = boxOfPts([[x, y], [x + w, y + h]]);
+      if (shape === 'rect') d.push(this.gen.rectangle(x, y, w, h, o));
+      else if (shape === 'circle' || shape === 'ellipse') d.push(this.gen.ellipse(x + w / 2, y + h / 2, w, shape === 'circle' ? w : h, o));
+      else if (shape === 'chart') this.buildChart(d, labels, x, y, w, h, geom, o);
+      else if (shape === 'table') this.buildTable(d, labels, x, y, w, h, geom.rows ?? 'x,1,2;y,1,4', o);
     }
     const poly = d.flatMap((drawable) => opsToPolylines(drawable));
     const el: BoardElement = {
-      id, kind: 'shape', page: this.page, box, state: 'writing', color: opts.color ?? 'ink',
-      progress: 0, durationMs: opts.est_ms ?? 900, poly, polyLen: polyLength(poly),
+      id, kind: shape === 'image' ? 'image' : 'shape', page: this.page, box, state: 'writing', color: opts.color ?? 'ink',
+      progress: 0, durationMs: opts.est_ms ?? (shape === 'chart' || shape === 'table' ? 1800 : 900),
+      poly: shape === 'image' ? undefined : poly, polyLen: polyLength(poly), labels,
     };
+    if (shape === 'image') {
+      el.waiting = true; // until the picture is loaded
+      loadBoardImage(geom.src ?? 'samples/parabola.svg').then((img) => {
+        el.picture = img;
+        el.waiting = false;
+        this.dirty = true;
+      });
+    }
     this.add(el);
     if (opts.instant) this.finish(id);
+    else if (opts.before) {
+      const w0 = el.waiting;
+      el.waiting = true;
+      const f = el.poly?.[0]?.[0] ?? [(box.x + box.w / 2) * BOARD_PX.w, (box.y + box.h / 2) * BOARD_PX.h];
+      try {
+        await opts.before([f[0] / BOARD_PX.w, f[1] / BOARD_PX.h], box);
+      } finally {
+        // An image keeps waiting until its picture has loaded.
+        el.waiting = shape === 'image' ? !el.picture && w0 : w0;
+      }
+    }
     return new Promise((resolve) => {
       if (el.state !== 'writing') return resolve(el);
       el.onDone = () => resolve(el);
     });
+  }
+
+  /** A hand-drawn line chart: axes, ticks, the curve y = fn(x) (or given points), root dots. */
+  private buildChart(d: ReturnType<RoughGenerator['line']>[], labels: Label[], x: number, y: number, w: number, h: number, g: DrawGeom, o: object) {
+    const [x0, x1] = g.xRange ?? [-6, 3];
+    const f = g.fn ? compileFn(g.fn) : null;
+    const pts: [number, number][] = g.points ?? (f ? Array.from({ length: 49 }, (_, i) => { const xv = x0 + ((x1 - x0) * i) / 48; return [xv, f(xv)] as [number, number]; }) : []);
+    if (!pts.length) return;
+    const ys = pts.map((p) => p[1]);
+    let y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys);
+    const pad = (y1 - y0) * 0.08 || 1;
+    y0 -= pad; y1 += pad;
+    const X = (v: number) => x + ((v - x0) / (x1 - x0)) * w;
+    const Y = (v: number) => y + h - ((v - y0) / (y1 - y0)) * h;
+    const ax = { ...o, roughness: 0.6 };
+    d.push(this.gen.line(x, Y(0), x + w, Y(0), ax)); // x axis
+    if (x0 <= 0 && x1 >= 0) d.push(this.gen.line(X(0), y + h, X(0), y, ax)); // y axis
+    d.push(this.gen.curve(pts.map(([a, b]) => [X(a), Y(b)] as [number, number]), { ...o, roughness: 0.4 }));
+    labels.push({ text: 'x', x: x + w - 6, y: Y(0) - 14, size: 34, at: 0.2 });
+    if (x0 <= 0 && x1 >= 0) labels.push({ text: 'y', x: X(0) + 12, y: y + 30, size: 34, at: 0.3 });
+    if (g.fn) labels.push({ text: `y = ${g.fn.replace(/\*/g, '').replace(/\^2/g, '²')}`, x: x + 10, y: y + 34, size: 32, at: 0.9 });
+    // Roots: sign changes of the sampled curve.
+    for (let i = 1; i < pts.length; i++) {
+      const [xa, ya] = pts[i - 1], [xb, yb] = pts[i];
+      if (ya === 0 || ya * yb < 0) {
+        const xr = ya === 0 ? xa : xa - (ya * (xb - xa)) / (yb - ya);
+        d.push(this.gen.circle(X(xr), Y(0), 16, { ...o, roughness: 0.5 }));
+        labels.push({ text: String(Math.round(xr * 100) / 100), x: X(xr) - 10, y: Y(0) + 40, size: 30, at: 0.95 });
+      }
+    }
+  }
+
+  /** A small hand-drawn table; rows = "x,-5,0,2;y,0,-10,0". */
+  private buildTable(d: ReturnType<RoughGenerator['line']>[], labels: Label[], x: number, y: number, w: number, h: number, rows: string, o: object) {
+    const cells = rows.split(';').map((r) => r.split(','));
+    const nr = cells.length, nc = Math.max(...cells.map((r) => r.length));
+    const cw = w / nc, ch = h / nr;
+    const t = { ...o, roughness: 0.7 };
+    for (let r = 0; r <= nr; r++) d.push(this.gen.line(x, y + r * ch, x + w, y + r * ch, t));
+    for (let c = 0; c <= nc; c++) d.push(this.gen.line(x + c * cw, y, x + c * cw, y + h, t));
+    let k = 0;
+    const total = nr * nc;
+    cells.forEach((row, r) => row.forEach((txt, c) => {
+      labels.push({ text: txt.trim(), x: x + c * cw + cw / 2, y: y + r * ch + ch * 0.66, size: Math.min(40, ch * 0.55), at: 0.45 + (0.5 * k++) / total, align: 'center', bold: c === 0 });
+    }));
   }
 
   /** Board box (uv) of a part of an element ("x^2" inside "x^2+3x=10"), or the whole element. */
@@ -554,8 +649,10 @@ export class BoardEngine {
       g.save();
       if (el.state === 'erased') g.globalAlpha = Math.max(0, el.fade ?? 0);
       if (el.kind === 'zone') this.drawZone(el);
+      else if (el.kind === 'image') this.drawPicture(el);
       else if (el.slices && el.img) this.drawSlices(el);
       else if (el.poly) this.drawPoly(el);
+      if (el.labels?.length) this.drawLabels(el);
       g.restore();
     }
     if (this.pages > 1) {
@@ -595,6 +692,18 @@ export class BoardEngine {
       b = Math.min(img.width, b + 0.5);
       if (b - a < 0.5) continue;
       g.drawImage(img, a, 0, b - a, H, ox + a, oy, b - a, H);
+      if (i === idx) {
+        // Soft, pen-like leading edge: a short feather beyond the cut.
+        const F = 4, step = 3;
+        for (let f = 1; f <= F; f++) {
+          const fa = s.dir === 'ltr' ? b + (f - 1) * step : a - f * step;
+          if (fa < 0 || fa + step > img.width) break;
+          g.save();
+          g.globalAlpha *= 0.7 * (1 - f / (F + 1));
+          g.drawImage(img, fa, 0, step, H, ox + fa, oy, step, H);
+          g.restore();
+        }
+      }
     }
   }
 
@@ -623,6 +732,37 @@ export class BoardEngine {
       }
       g.stroke();
     }
+  }
+
+  /** Images fade and scale in (no pen). */
+  private drawPicture(el: BoardElement) {
+    const g = this.ctx;
+    const x = el.box.x * BOARD_PX.w, y = el.box.y * BOARD_PX.h, w = el.box.w * BOARD_PX.w, h = el.box.h * BOARD_PX.h;
+    if (!el.picture) {
+      g.strokeStyle = '#c8ccd4';
+      g.setLineDash([12, 10]);
+      g.strokeRect(x, y, w, h);
+      g.setLineDash([]);
+      return;
+    }
+    const p = easeOut(Math.min(1, el.progress));
+    const iw = el.picture.width || w, ih = el.picture.height || h;
+    const k = Math.min(w / iw, h / ih) * (0.9 + 0.1 * p);
+    g.globalAlpha *= p;
+    g.drawImage(el.picture, x + (w - iw * k) / 2, y + (h - ih * k) / 2, iw * k, ih * k);
+  }
+
+  private drawLabels(el: BoardElement) {
+    const g = this.ctx;
+    g.fillStyle = COLORS[el.color];
+    g.direction = 'ltr';
+    for (const l of el.labels!) {
+      if (el.progress < l.at) continue;
+      g.font = `${l.bold ? '700 ' : ''}${Math.round(l.size)}px ${LAT_FONT}, ${AR_FONT}, sans-serif`;
+      g.textAlign = l.align ?? 'left';
+      g.fillText(applyNumerals(l.text, this.numerals), l.x, l.y);
+    }
+    g.textAlign = 'left';
   }
 
   private drawZone(el: BoardElement) {
@@ -723,3 +863,45 @@ function clampAt(at: [number, number], w: number, h: number): [number, number] {
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const roundBox = (b: Box) => ({ x: round3(b.x), y: round3(b.y), w: round3(b.w), h: round3(b.h) });
+
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+
+/** y = f(x) from a whitelisted expression ("x^2+3x-10"): digits, x, + - * / ^ ( ) . only. */
+export function compileFn(expr: string): ((x: number) => number) | null {
+  const e = expr.replace(/\s/g, '');
+  if (!/^[0-9x+\-*/^().]+$/.test(e)) return null;
+  const js = e
+    .replace(/(\d)(x|\()/g, '$1*$2') // 3x → 3*x
+    .replace(/\)(x|\d|\()/g, ')*$1')
+    .replace(/x(\d|\()/g, 'x*$1')
+    .replace(/\^/g, '**');
+  try {
+    const f = new Function('x', `return (${js});`) as (x: number) => number;
+    return Number.isFinite(f(1)) ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Load a board picture. Cross-origin images must allow CORS, or the board texture would be tainted. */
+function loadBoardImage(src: string): Promise<HTMLImageElement | HTMLCanvasElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = c.height = 2;
+        const g = c.getContext('2d')!;
+        g.drawImage(img, 0, 0, 2, 2);
+        g.getImageData(0, 0, 1, 1); // throws if the image would taint the board
+        resolve(img);
+      } catch {
+        console.warn('[board] image would taint the board (no CORS):', src);
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = /^(https?:|data:|\/)/.test(src) ? src : `./${src}`;
+  });
+}

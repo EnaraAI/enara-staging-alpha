@@ -60,6 +60,23 @@ describe('Director marker parser', () => {
     expect(estimateMs('math', 'x^2+3x=10')).toBe(2400);
     expect(estimateMs('text', 'المعادلة')).toBe(300 + 8 * 150);
   });
+  it('supports appear/hand modes and rich board.draw content', () => {
+    const d = new Director().direct(
+      'أ [[write id=s1 at=0.33,0.30 math="x=2" mode=hand]] ب [[draw chart id=g1 at=0.04,0.40 size=0.30,0.52 fn="x^2+3x-10" x=-6,3]] ' +
+        'ج [[draw table id=tb1 rows="x,-5,0,2;y,0,-10,0"]] د [[draw image src=samples/triangle.svg]] هـ [[draw math math="\\frac{1}{2}"]]',
+    );
+    const w = d.events.find((e) => e.id === 's1')!;
+    expect(Object.keys(w).at(-1)).toBe('mode');
+    expect(w.mode).toBe('hand');
+    expect(validateEvent(w)).toBeNull();
+    const plain = d.events.find((e) => e.type === 'board.write' && e.id !== 's1')!;
+    expect('mode' in plain).toBe(false); // appear = default, omitted: the document's exact shape
+    expect(d.events.find((e) => e.id === 'g1')).toMatchObject({ type: 'board.draw', shape: 'chart', fn: 'x^2+3x-10', x: [-6, 3], at: [0.04, 0.4] });
+    expect(d.events.find((e) => e.id === 'tb1')).toMatchObject({ shape: 'table', rows: 'x,-5,0,2;y,0,-10,0', at: 'auto' });
+    expect(d.events.find((e) => e.shape === 'image')).toMatchObject({ src: 'samples/triangle.svg' });
+    expect(d.events.filter((e) => e.type === 'board.write' && e.kind === 'math').length).toBe(2);
+    expect(validateEvent({ ...w, mode: 'fly' })).toMatch(/mode/);
+  });
   it('rejects a wrong protocol version', () => {
     const e = new Director().direct('مرحبا').events[0];
     expect(validateEvent({ ...e, v: 2 })).toMatch(/version/);

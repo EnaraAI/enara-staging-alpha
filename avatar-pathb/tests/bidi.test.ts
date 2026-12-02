@@ -39,3 +39,15 @@ describe('board bidi', () => {
     expect(applyNumerals('٣x=١٠', 'western')).toBe('3x=10');
   });
 });
+
+import { compileFn } from '../src/board/BoardEngine';
+describe('chart function parser (whitelisted)', () => {
+  it('evaluates simple polynomials and rejects code', () => {
+    const f = compileFn('x^2+3x-10')!;
+    expect(f(2)).toBe(0);
+    expect(f(-5)).toBe(0);
+    expect(f(0)).toBe(-10);
+    expect(compileFn('alert(1)')).toBeNull();
+    expect(compileFn('2(x+1)')!(1)).toBe(4);
+  });
+});

@@ -15,7 +15,7 @@ import { aimBone, applyTwoBone, premultiplyWorld, worldPos } from './ik';
  * student's zone during a hand-over.
  */
 export type BaseState = 'idle' | 'listening' | 'thinking' | 'talking';
-export type Action = 'none' | 'walking' | 'turning' | 'writing' | 'pointing';
+export type Action = 'none' | 'walking' | 'turning' | 'writing' | 'pointing' | 'presenting';
 export type LookTarget = 'student' | 'board' | UV;
 export type Mood = 'neutral' | 'happy' | 'thinking';
 
@@ -34,6 +34,8 @@ export interface MotionEngine {
   beginWrite(firstPen: UV): Promise<void>;
   endWrite(): void;
   point(at: UV, holdMs?: number): Promise<void>;
+  /** Appear mode: present a board element while it reveals (no walking), then back to the student. */
+  present(at: UV, done: Promise<unknown>): void;
   goto(at: UV | 'home'): Promise<void>;
   /** Cancel actions (interrupt): drop IK, stop walking. */
   cancel(): void;
@@ -83,7 +85,8 @@ export class MixamoMotion implements MotionEngine {
   private moodWeights = new Map<string, number>();
   private ikWeight = 0;
   private ikGoal = 0;
-  private aim: { kind: 'write' | 'point'; target: THREE.Vector3 } | null = null;
+  private aim: { kind: 'write' | 'point' | 'present'; target: THREE.Vector3 } | null = null;
+  private presentToken = 0;
   private rootGoal = HOME.clone();
   private yawGoal = 0;
   private moveResolve: (() => void) | null = null;
@@ -255,7 +258,8 @@ export class MixamoMotion implements MotionEngine {
     // are standing at the board, step back so the arm can point, not touch.
     if (this.avatar) {
       const p = this.avatar.root.position;
-      if (p.z < 0.7) this.rootGoal.set(p.x + 0.12, 0, 0.78);
+      // Only after hand-writing at the board (appear mode never walks).
+      if (p.z < 0.45) this.rootGoal.set(p.x + 0.12, 0, 0.78);
       const toT = Math.atan2(target.x - p.x, target.z - p.z);
       this.yawGoal = lerpAngle(this.yawToStudent(p), toT, 0.45);
     }
@@ -274,6 +278,33 @@ export class MixamoMotion implements MotionEngine {
         resolve();
       }, holdMs);
     });
+  }
+
+  present(at: UV, done: Promise<unknown>): void {
+    if (!this.enabled || !this.avatar) return;
+    // The writing/pointing arm has priority (merge rule): only present when free.
+    if (this.action !== 'none' && this.action !== 'presenting') return;
+    const target = boardToWorld(at);
+    this.action = 'presenting';
+    this.aim = { kind: 'present', target };
+    this.ikGoal = 0.55; // blend: the clip's gesture + an arm extended towards the element
+    this.lookTarget = 'board'; // follows the reveal (pen tip), else the element
+    const p = this.avatar.root.position;
+    this.yawGoal = lerpAngle(this.yawToStudent(p), Math.atan2(target.x - p.x, target.z - p.z), 0.35);
+    this.marker.visible = false;
+    this.refreshClip();
+    const token = ++this.presentToken;
+    done.finally(() =>
+      clock.setTimeout(() => {
+        if (token !== this.presentToken || this.action !== 'presenting') return;
+        this.action = 'none';
+        this.aim = null;
+        this.ikGoal = 0;
+        this.lookTarget = 'student';
+        if (this.avatar) this.yawGoal = this.yawToStudent(this.avatar.root.position);
+        this.refreshClip();
+      }, 400),
+    );
   }
 
   cancel(): void {
@@ -310,6 +341,8 @@ export class MixamoMotion implements MotionEngine {
       // torso and the free arm, the IK owns the writing arm.
       case 'writing': return this.speaking ? talk : first('writing', 'idle');
       case 'pointing': return this.speaking ? talk : first('pointing', 'idle');
+      // Presenting keeps the talking gestures (or idles when silent); IK adds the reach.
+      case 'presenting': return this.speaking ? talk : first('idle');
     }
     switch (this.base) {
       case 'listening': return first('idle_listening', 'idle');
@@ -470,6 +503,11 @@ export class MixamoMotion implements MotionEngine {
       across.y *= 0.5;
       handDir = BOARD_NORMAL.clone().multiplyScalar(-0.85).addScaledVector(across.normalize(), 0.55).normalize();
       wristTarget = T.clone().addScaledVector(handDir, -(handLen + (this.avatar!.settings?.penReach ?? 0)));
+    } else if (this.aim.kind === 'present') {
+      // Present: arm extended towards the element (open hand, no finger aim).
+      handDir = T.clone().sub(S).normalize();
+      const armLen = worldPos(lower).distanceTo(S) + worldPos(hand).distanceTo(worldPos(lower));
+      wristTarget = S.clone().addScaledVector(handDir, armLen * 0.88);
     } else {
       // Point: aim the arm + index at the target; stop short (or at full stretch).
       handDir = T.clone().sub(S).normalize();
@@ -484,6 +522,7 @@ export class MixamoMotion implements MotionEngine {
     for (let iter = 0; ; iter++) {
       // Hand + index aim along handDir (straightens a curled index: real clips curl it).
       aimBone(hand, tip, handDir, this.ikWeight);
+      if (this.aim.kind === 'present') break; // open palm: fingers keep the clip's pose
       if (i1 && i1 !== tip) aimBone(i1, tip, handDir, this.ikWeight);
       if (i2 && i2 !== tip) aimBone(i2, tip, handDir, this.ikWeight);
       if (this.aim.kind !== 'write') {
@@ -518,7 +557,7 @@ export class MixamoMotion implements MotionEngine {
     let target: THREE.Vector3;
     const t = this.lookTarget;
     if (t === 'student') target = this.studentPos.clone();
-    else if (t === 'board') target = pen ? boardToWorld(pen.uv) : boardToWorld([0.5, 0.4]);
+    else if (t === 'board') target = pen ? boardToWorld(pen.uv) : this.aim ? this.aim.target.clone() : boardToWorld([0.5, 0.4]);
     else target = boardToWorld(t);
     const H = worldPos(head);
     const rootQ = a.root.quaternion;
