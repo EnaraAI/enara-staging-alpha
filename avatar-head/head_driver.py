@@ -27,14 +27,27 @@ def _find(root, pattern):
     return hits[0] if hits else None
 
 
+PROGRESS = ("EPOCH", "Start ", "step ", "Annotate", "Saving", "Writing", "Traceback", "Error", "error", "{")
+
+
 def _run(cmd, cwd=None, env=None, tail=4000, log=None):
+    """Run a step, streaming its progress lines (so the Modal logs show where it is) and keeping all output."""
     t = time.time()
-    r = subprocess.run(cmd, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True)
-    out = (r.stdout or "") + "\n" + (r.stderr or "")
+    p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, **(env or {})}, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, bufsize=1)
+    lines = []
+    last = 0.0
+    for line in p.stdout:
+        lines.append(line)
+        if any(k in line for k in PROGRESS) and time.time() - last > 5:
+            print(f"[{time.time() - t:6.0f}s] {line.rstrip()[:200]}", flush=True)
+            last = time.time()
+    rc = p.wait()
+    out = "".join(lines)
     if log is not None:
-        log.append({"cmd": " ".join(map(str, cmd[:3])), "s": round(time.time() - t, 1), "rc": r.returncode})
-    if r.returncode != 0:
-        raise RuntimeError(f"{' '.join(map(str, cmd[:4]))} failed rc={r.returncode}\n{out[-tail:]}")
+        log.append({"cmd": " ".join(map(str, cmd[:3])), "s": round(time.time() - t, 1), "rc": rc})
+    if rc != 0:
+        raise RuntimeError(f"{' '.join(map(str, cmd[:4]))} failed rc={rc}\n{out[-tail:]}")
     return out
 
 
