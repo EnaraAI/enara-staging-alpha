@@ -468,9 +468,9 @@ def cmd_drive(a):
     info = {}
     if a.arkit_bs and a.map_mode in ("data", "knn"):
         x_ref = np.concatenate([base["expr"][0], base["jaw_pose"][0, :1]])
-        R, Wt, Xt, info = data_map(fm, a.data, a.arkit_bs, x_ref)
+        Rmap, Wt, Xt, info = data_map(fm, a.data, a.arkit_bs, x_ref)
         if a.map_mode == "data":  # one fixed linear 52 -> 101 map learned from the teacher's tracking
-            x = x_ref[None] + (w * a.expr_gain) @ R
+            x = x_ref[None] + (w * a.expr_gain) @ Rmap
         else:
             x = knn_drive(w * a.expr_gain, Wt, Xt)
         expr = x[:, :100].astype(np.float32)
