@@ -97,6 +97,33 @@ def probe(arg: str = "") -> dict:
     R = {}
     if arg == "gh":
         return probe_gh(m)
+    if arg == "gh2":
+        import re
+        g = DS / "gigahands" / "hand_poses_extracted"
+        s0 = sorted(g.glob("*"))[0]
+        for sub in ("params", "keypoints_3d_mano", "keypoints_3d_mano_align"):
+            f = sorted(s0.rglob(f"{sub}/*.json"))[0]
+            t = f.read_text()
+            print("FILE", f.relative_to(g), len(t), t[:1500], flush=True)
+            try:
+                d = json.loads(t)
+                def sh(x, dep=0):
+                    if isinstance(x, dict):
+                        return {k: sh(v, dep + 1) for k, v in list(x.items())[:12]}
+                    if isinstance(x, list):
+                        return f"list[{len(x)}] of " + str(sh(x[0], dep + 1) if x else None)
+                    return type(x).__name__
+                print("STRUCT", sh(d), flush=True)
+            except Exception as e:
+                print("json err", e, flush=True)
+        print("optim", (s0 / "optim_params.txt").read_text()[:300] if (s0 / "optim_params.txt").exists() else None)
+        ann = (DS / "gigahands" / "annotations_v2.jsonl").read_text().splitlines()
+        hits = [json.loads(l) for l in ann if re.search(r"\b(pen|marker|pencil)\b", l, re.I)
+                and re.search(r"\b(writ\w*|draw\w*|sign\w*)\b", l, re.I)]
+        print("pen-writing annotations", len(hits), flush=True)
+        for a in hits[:25]:
+            print({k: a[k] for k in ("scene", "sequence", "start_frame_id", "end_frame_id", "description")}, flush=True)
+        return {"est_cost_usd": m.usd()}
     print("\n".join(["== body models"] + _tree(Path(HMF), 2, 30)), flush=True)
     for sub in ("smplx", "mano"):
         for f in sorted(Path(HMF, sub).glob("*"))[:20]:
