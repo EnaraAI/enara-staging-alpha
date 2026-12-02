@@ -74,7 +74,7 @@ class AudioMouthModel:
         return (self.mu + z @ self.P).reshape(len(z), -1, 3)
 
 
-def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=60, hidden=256, log=print, seed=0):
+def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=40, hidden=256, log=print, seed=0):
     """clips: [{teacher, name, z [n,K] (25 fps), lab [n], mel [n,80], hold (bool)}]."""
     import torch
 
@@ -107,6 +107,7 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=60, hidden=256, log=print
     Xt, Yt, Tt = torch.from_numpy(X), torch.from_numpy((Y / zs).astype(np.float32)), torch.from_numpy(T_)
     bs = 256
     hist = []
+    best = (-1e9, -1, [p_.detach().clone() for p_ in net.parameters()], bias.detach().clone())
 
     def predict(idx):
         net.eval()
@@ -131,11 +132,17 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=60, hidden=256, log=print
             opt.zero_grad()
             loss.backward()
             opt.step()
-        if ep % 10 == 9 or ep == epochs - 1:
+        if ep % 2 == 1 or ep == epochs - 1:
             te = np.nonzero(H)[0]
             r2, _, _ = r2_within(predict(te), Y[te], C[te])
             hist.append([ep, round(float(loss), 4), round(r2, 4)])
             log(f"audio model epoch {ep} loss {float(loss):.4f} held-out within-clip R2 {r2:.4f}")
+            if r2 > best[0]:  # early stopping on the held-out clips (small data: it overfits after ~10 epochs)
+                best = (r2, ep, [p_.detach().clone() for p_ in net.parameters()], bias.detach().clone())
+    with torch.no_grad():
+        for p_, q_ in zip(net.parameters(), best[2]):
+            p_.copy_(q_)
+        bias.copy_(best[3])
     te = np.nonzero(H)[0]
     r2, pc, yc = r2_within(predict(te), Y[te], C[te])
     corr = [round(float(np.corrcoef(pc[:, k], yc[:, k])[0, 1]), 3) for k in range(4)]
@@ -156,4 +163,4 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=60, hidden=256, log=print
              classes=np.array(CLASSES), **exp)
     return {"frames_train": int((~H).sum()), "frames_heldout": int(H.sum()), "heldout_R2_within": round(r2, 4),
             "heldout_R2_within_gain": round(r2g, 4), "heldout_corr_pc1_4": corr, "z_gain": gain.round(2).tolist(),
-            "hist": hist, "teachers": teachers}
+            "hist": hist, "best_epoch": best[1], "teachers": teachers}

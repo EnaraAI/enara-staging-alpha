@@ -53,7 +53,11 @@ def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w
     diag = {"X_rows": int(len(X)), "S_cond": float(ev.max() / ev.min()), "A_finite": bool(np.isfinite(A).all()),
             "Hi_finite": bool(np.isfinite(Hi).all()), "x_ref_finite": bool(np.isfinite(x_ref).all()),
             "lam_eff": lam_eff}
+    dm0 = np.sqrt(np.maximum(np.einsum("ni,ij,nj->n", X - X.mean(0), Si, X - X.mean(0)), 0))
+    diag["maha_self_p50"] = float(np.median(dm0))  # ~10 (sqrt of 101) when the linear algebra is sane
     print(json.dumps({"solver": diag}), flush=True)
+    if diag["maha_self_p50"] > 30:
+        raise RuntimeError(f"teacher solver failed its self-check: {diag}")
     if not (diag["A_finite"] and diag["Hi_finite"] and diag["x_ref_finite"]):
         raise RuntimeError(f"teacher solver not finite: {diag}")
 
@@ -80,7 +84,7 @@ def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w
 
 def main():
     ap = argparse.ArgumentParser()
-    for k in ("data", "seq", "model", "mouth", "phonemes", "wav", "out", "variants", "flame_plain", "arkit_bs"):
+    for k in ("data", "seq", "model", "mouth", "phonemes", "wav", "out", "variants", "flame_plain", "arkit_bs", "z_npz"):
         ap.add_argument(f"--{k}", default="")
     ap.add_argument("--ref", type=int, default=0)
     ap.add_argument("--teacher", default="f")
@@ -99,19 +103,13 @@ def main():
     timed = ph["timed"]
     T = int(np.ceil(ph["audio_s"] * FPS))
     if "kind" in np.load(a.mouth).files:  # audio + phoneme model learned on the teachers' own S2V clips
-        import soundfile as sf
-        from mouth_model import rest_blend
+        # z comes precomputed from the CPU image (librosa/numba in this process corrupted the LAPACK results)
         from teacher_audio import AudioMouthModel
 
         mm = AudioMouthModel(a.mouth, a.teacher)
-        wav, sr_ = sf.read(a.wav, dtype="float32")
-        wav = wav if wav.ndim == 1 else wav.mean(1)
-        if sr_ != 16000:
-            import librosa
-
-            wav = librosa.resample(wav, orig_sr=sr_, target_sr=16000)
-        z, lab = mm.predict_z(wav, timed, T)
-        z = rest_blend(z, mm.z_rest, timed, T)
+        zf = np.load(a.z_npz)
+        z, lab = zf["z"].astype(np.float64), zf["lab"]
+        assert len(z) == T, (len(z), T)
     else:
         mm = MouthModel(a.mouth)
         z, lab = drive_z(mm, timed, T)

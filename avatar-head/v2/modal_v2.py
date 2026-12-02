@@ -392,6 +392,9 @@ def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mou
            "--teacher", t]
     if v2:
         cmd += ["--size", "0"]
+    zf = Path(f"/tmp/teacher_{t}_{stem_in}_z.npz")
+    if zf.exists():
+        cmd += ["--z_npz", str(zf)]
     cmd += extra or []
     r = subprocess.run(cmd, cwd="/opt/RGBAvatar", capture_output=True, text=True)
     if r.returncode != 0:
@@ -954,6 +957,41 @@ def final_fn(t: str, hold_out: str) -> dict:
                    "list": [f for f in files if not f.startswith("code/")]})
 
 
+@app.function(image=light, volumes=LV, cpu=4, memory=8192, timeout=1200)
+def audio_z_fn(t: str, wav: bytes, phonemes: dict, mouth: str) -> bytes:
+    """Mouth trajectory z from the audio + phoneme model (CPU image), as an npz for the renderer."""
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
+    _paths()
+    from mouth_model import rest_blend
+    from teacher_audio import AudioMouthModel
+
+    mm = AudioMouthModel(mouth, t)
+    w, sr = sf.read(io.BytesIO(wav), dtype="float32")
+    w = w if w.ndim == 1 else w.mean(1)
+    if sr != 16000:
+        import librosa
+
+        w = librosa.resample(w, orig_sr=sr, target_sr=16000)
+    T = int(np.ceil(phonemes["audio_s"] * 25))
+    z, lab = mm.predict_z(w, phonemes["timed"], T)
+    z = rest_blend(z, mm.z_rest, phonemes["timed"], T)
+    buf = io.BytesIO()
+    np.savez(buf, z=z.astype(np.float32), lab=lab)
+    return buf.getvalue()
+
+
+def _with_z(t, files, stem, mouth):
+    """For the audio model: compute z on the CPU image and add it to the renderer's inputs."""
+    if "audio_model" in mouth:
+        ph = json.loads(files[f"teacher_{t}_{stem}_phonemes.json"])
+        files[f"teacher_{t}_{stem}_z.npz"] = audio_z_fn.remote(t, files[f"teacher_{t}_{stem}.wav"], ph, mouth)
+    return files
+
+
 # ================================================================================================ entry
 @app.local_entrypoint()
 def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.json", out: str = "out/v2",
@@ -985,6 +1023,7 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
         for t in conf["teachers"]:
             files = {p.name: p.read_bytes() for p in ins.glob(f"teacher_{t}_arv*") if p.is_file()}
             mouth = "/work/mouth/mouth_model_tiny.npz" if tiny else conf["drive"].get("mouth", "/work/mouth/mouth_model.npz")
+            files = _with_z(t, files, "arv", mouth)
             calls.append(drive_fn.spawn(t, files, variants[:1] if tiny else variants, mouth=mouth,
                                         tag=conf["drive"].get("tag", "v4") + ("_tiny" if tiny else "")))
         res = {"teachers": {}}
@@ -1083,6 +1122,7 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
             files = {p.name: p.read_bytes() for p in ins.glob(f"teacher_{t}_arv*") if p.is_file()}
             for mv in conf["drive2"]["mouths"]:
                 mouth = mv.replace("{t}", t)
+                files = _with_z(t, dict(files), "arv", mouth)
                 tag = "v5_" + Path(mv).stem.replace("_model", "").replace("_{t}", "_own")
                 calls.append((t, drive_fn.spawn(t, files, conf["drive2"]["variants"], mouth=mouth, tag=tag, v2=True)))
         res = {"teachers": {}}
@@ -1107,6 +1147,7 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
             files = {f"teacher_{t}_demo.wav": wav,
                      f"teacher_{t}_demo_phonemes.json": json.dumps(ph, ensure_ascii=False).encode()}
             dm = conf["demo"]
+            files = _with_z(t, files, "demo", dm["mouth"].replace("{t}", t))
             calls.append((t, drive_fn.spawn(t, files, dm["variants"], mouth=dm["mouth"].replace("{t}", t),
                                             tag="demo", v2=dm.get("v2", False), stem_in="demo",
                                             extra=["--no_motion", "1", "--fps_out", "30"])))
