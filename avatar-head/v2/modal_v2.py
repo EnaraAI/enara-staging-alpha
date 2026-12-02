@@ -347,7 +347,9 @@ def mouth_model_fn(tiny: int = 0) -> dict:
     png = "/tmp/mouth_per_phoneme.png"
     info["per_phoneme_mm"] = MM.charts(fl, per, png)
     work.commit()
-    files = {"mouth_per_phoneme.png": Path(png).read_bytes(), "mouth_model.npz": Path(out).read_bytes()}
+    files = {"mouth_model.npz": Path(out).read_bytes()}
+    if Path(png).exists():
+        files["mouth_per_phoneme.png"] = Path(png).read_bytes()
     return {"files": files, **m.done(info)}
 
 
@@ -489,6 +491,220 @@ def s2v_gen(t: str, portrait: bytes, crop: list, jobs: list, steps: int = 20, ar
         print(name, json.dumps(log["clips"][name]), flush=True)
         del video
     return {"files": files, **m.done(log)}
+
+
+# ================================================================================================ step 4
+WAN_PORTRAIT_MAP = (134, 30, 704 / 580, 1280 / 1055)  # avatar-wan crop of the portrait, scaled to 704x1280
+
+
+def _decode(path):
+    import subprocess
+
+    import numpy as np
+
+    pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                         "-of", "json", str(path)], capture_output=True, text=True, check=True)
+    st = json.loads(pr.stdout)["streams"][0]
+    w, h = int(st["width"]), int(st["height"])
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+
+
+def _wan_to_canvas(fr, crop, size):
+    """Wan frame (704x1280) -> the portrait box `crop` (same framing as the S2V clips), resized to size (w, h)."""
+    import numpy as np
+    from PIL import Image
+
+    x0p, y0p, sx, sy = WAN_PORTRAIT_MAP
+    x0, y0 = (crop[0] - x0p) * sx, (crop[1] - y0p) * sy
+    x1, y1 = (crop[2] - x0p) * sx, (crop[3] - y0p) * sy
+    H, W = fr.shape[:2]
+    pad = 200
+    big = np.pad(fr, ((pad, pad), (pad, pad), (0, 0)), mode="edge")
+    box = (int(round(x0 + pad)), int(round(y0 + pad)), int(round(x1 + pad)), int(round(y1 + pad)))
+    return np.asarray(Image.fromarray(big).crop(box).resize(size, Image.LANCZOS))
+
+
+@app.function(image=heavy, gpu="L40S", volumes=HV, cpu=8, memory=65536, timeout=5 * 3600, scaledown_window=2)
+def track2(t: str, s2v: list, wan: dict, hold_out: str, crop: list, vcfg: dict, run: str = "v2") -> dict:
+    """Matte + VHAP on the filtered S2V clips (+ Wan coverage clips) at the S2V resolution, export, frame filter.
+    Data stays on local disk while VHAP runs; the result is packed into one tar on /work."""
+    import multiprocessing as mp_
+    import subprocess
+
+    import numpy as np
+    from PIL import Image
+
+    _paths()
+    import head_driver
+    import matte
+
+    m = Meter(f"track2 {t}", 8, 64, "L40S")
+    head_driver.link_assets()
+    root = Path(f"/tmp/{run}/{t}")
+    seq = root / "seq"
+    (seq / "images").mkdir(parents=True, exist_ok=True)
+    (seq / "alpha_maps").mkdir(exist_ok=True)
+    clips, i, size = {}, 0, None
+    order = [(n, "s2v") for n in s2v] + [(n, "wan") for n in wan]
+    for n, kind in order:
+        if kind == "s2v":
+            fr = _decode(f"/work/s2v/{t}/{n}.mp4")
+            size = size or (fr.shape[2], fr.shape[1])
+            if (fr.shape[2], fr.shape[1]) != size:
+                fr = np.stack([np.asarray(Image.fromarray(x).resize(size, Image.LANCZOS)) for x in fr])
+        else:
+            p = Path(f"/tmp/wan_{n}.mp4")
+            p.write_bytes(wan[n])
+            fr = _decode(p)
+            fr = np.stack([_wan_to_canvas(x, crop, size) for x in fr])
+        bg = matte.fit_background(fr[::10])
+        for k in range(len(fr)):
+            a = matte.matte(fr[k], bg)
+            Image.fromarray(fr[k]).save(seq / "images" / f"{i + k:06d}.jpg", quality=96)
+            Image.fromarray((a * 255).round().astype(np.uint8)).save(seq / "alpha_maps" / f"{i + k:06d}.jpg", quality=98)
+        clips[n] = [i, i + len(fr)]
+        i += len(fr)
+        if kind == "s2v" and "bg" not in clips:
+            np.save(seq / "bg.npy", np.clip(bg, 0, 255).astype(np.uint8))
+            clips["bg"] = [0, 0]
+    clips.pop("bg", None)
+    # whole batches only (v1's last partial batch was mis-tracked): trim the tail of the last clip
+    bsz = int(vcfg.get("batch_size", 16))
+    keep_n = (i // bsz) * bsz
+    for k in range(keep_n, i):
+        (seq / "images" / f"{k:06d}.jpg").unlink()
+        (seq / "alpha_maps" / f"{k:06d}.jpg").unlink()
+    last = list(clips)[-1]
+    clips[last][1] = min(clips[last][1], keep_n)
+    meta = {"clips": clips, "frames": keep_n, "size": list(size), "fps": {n: (16 if n in s2v else 24) for n in clips}}
+    (root / "meta.json").write_text(json.dumps(meta))
+    log = {"prep_s": round(m.done()["s"], 1), "frames": keep_n, "size": list(size), "clips": len(clips)}
+    print(json.dumps(log), flush=True)
+    out_dir = root / "track"
+    cmd = [sys.executable, "vhap/track.py", "--data.root_folder", str(root), "--data.sequence", "seq",
+           "--exp.output_folder", str(out_dir), "--data.landmark_source", "face-alignment",
+           "--data.landmark_detector_njobs", str(vcfg.get("lmk_jobs", 4)),
+           "--pipeline.lmk_global_tracking.num_epochs", str(vcfg.get("lmk_epochs", 20)),
+           "--pipeline.rgb_global_tracking.num_epochs", str(vcfg.get("rgb_epochs", 20)),
+           "--batch_size", str(bsz)]
+    tt = time.time()
+    head_driver._run(cmd, cwd="/opt/VHAP", tail=6000)
+    log["vhap_s"] = round(time.time() - tt, 1)
+    export = root / "export"
+    head_driver._run([sys.executable, "vhap/export_as_nerf_dataset.py", "--src_folder", str(out_dir), "--tgt_folder",
+                      str(export), "--background-color", "white"], cwd="/opt/VHAP")
+    log["split"] = head_driver.split(export, meta, hold_out)
+    r = subprocess.run([sys.executable, "/opt/enara/v2/train_v2.py", "filter", "--data", str(export), "--meta",
+                        str(root / "meta.json"), "--flame_plain", "/work/assets/flame_plain.npz"],
+                       cwd="/opt/RGBAvatar", capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stdout[-2000:] + r.stderr[-4000:])
+    log["filter"] = json.loads(r.stdout.strip().splitlines()[-1])
+    files = {}
+    picks = []
+    for n, (a_, b_) in clips.items():
+        picks += [a_ + (b_ - a_) // 3]
+    picks = picks[:8]
+    for k in range(0, len(picks), 4):
+        pth = f"/tmp/overlay2_{t}_{k // 4}.png"
+        head_driver._run([sys.executable, "/opt/enara/rgba_tool.py", "overlay", "--data", str(export), "--seq",
+                          str(seq), "--frames", ",".join(map(str, picks[k:k + 4])), "--out", pth], cwd="/opt/RGBAvatar")
+        files[f"tracking2_overlay_{t}_{k // 4}.png"] = Path(pth).read_bytes()
+    dst = Path(f"/work/v2data/{t}")
+    dst.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "cf", str(dst / "data.tar"), "-C", str(root), "export", "seq", "meta.json"], check=True)
+    (dst / "meta.json").write_text(json.dumps(meta))
+    work.commit()
+    return {"files": files, **m.done(log)}
+
+
+def _untar(t):
+    import subprocess
+
+    root = Path(f"/tmp/v2/{t}")
+    if not (root / "export").exists():
+        root.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "xf", f"/work/v2data/{t}/data.tar", "-C", str(root)], check=True)
+    return root
+
+
+@app.function(image=heavy, gpu="L40S", volumes=HV, cpu=8, memory=65536, timeout=4 * 3600, scaledown_window=2)
+def train2(t: str, rcfg: dict, hold_out: str, run: str = "v2") -> dict:
+    import subprocess
+
+    _paths()
+    import head_driver
+
+    m = Meter(f"train2 {t}", 8, 64, "L40S")
+    head_driver.link_assets()
+    root = _untar(t)
+    mdir = Path(f"/work/models/{run}/{t}/rgbavatar")
+    mdir.mkdir(parents=True, exist_ok=True)
+    Path("/tmp/cfg2.json").write_text(json.dumps(rcfg))
+    out = head_driver._run([sys.executable, "/opt/enara/v2/train_v2.py", "train", "--data", str(root / "export"),
+                            "--cfg", "/tmp/cfg2.json", "--out", str(mdir), "--flame_plain",
+                            "/work/assets/flame_plain.npz"], cwd="/opt/RGBAvatar", tail=6000)
+    log = {"train": head_driver._last_json(out)}
+    work.commit()
+    stem = f"/tmp/{t}_heldout2_{hold_out}"
+    r = subprocess.run([sys.executable, "/opt/enara/v2/train_v2.py", "test", "--data", str(root / "export"), "--seq",
+                        str(root / "seq"), "--models", str(mdir), "--labels", "RGBAvatar v2", "--out", stem,
+                        "--fps", "16", "--flame_plain", "/work/assets/flame_plain.npz"], cwd="/opt/RGBAvatar",
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stdout[-2000:] + r.stderr[-4000:])
+    log["heldout"] = json.loads(r.stdout.strip().splitlines()[-1])
+    files = {f"heldout2_{t}.mp4": Path(stem + ".mp4").read_bytes(),
+             f"heldout2_{t}_sheet.png": Path(stem + "_sheet.png").read_bytes()}
+    return {"files": files, **m.done(log)}
+
+
+@app.function(image=light, volumes=LV, cpu=8, memory=16384, timeout=3600)
+def teacher_mouth(t: str, timed: dict, hold_out: str) -> dict:
+    """Each teacher's own phoneme -> mouth model: the LRW-AR MLP fine-tuned on the teacher's phoneme-timed tracked
+    S2V frames (timed: clip name -> phoneme list from the TTS)."""
+    import subprocess
+
+    import numpy as np
+
+    _paths()
+    import mouth_model as MM
+    from flame_lite import FlameLite
+
+    m = Meter(f"teacher_mouth {t}", 8, 16)
+    root = Path(f"/tmp/v2/{t}")
+    root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "xf", f"/work/v2data/{t}/data.tar", "-C", str(root), "export/flame_param", "meta.json"],
+                   check=True)
+    meta = json.loads((root / "meta.json").read_text())
+    fl = FlameLite("/work/assets/flame_plain.npz")
+    base = np.load("/work/mouth/mouth_model.npz")
+    clips = []
+    names = [n for n in meta["clips"] if n in timed]
+    fdir = root / "export" / "flame_param"
+    files = sorted(fdir.glob("*.npz"))
+    for n in names:
+        a, b = meta["clips"][n]
+        ex, jw = [], []
+        for k in range(a, b):
+            f = fdir / f"{k:05d}.npz"
+            if not f.exists():
+                break
+            d = np.load(f)
+            ex.append(d["expr"].reshape(-1)[:100])
+            jw.append(d["jaw_pose"].reshape(-1)[:3])
+        if len(ex) > 20:
+            clips.append({"name": n, "expr": np.stack(ex), "jaw": np.stack(jw), "timed": timed[n]})
+    Z, L, C = MM.teacher_targets(fl, base["P"], base["mu"], clips, 16, base["mouth_vidx"])
+    hold = next((k for k, c in enumerate(clips) if c["name"] == hold_out), len(clips) - 1)
+    out = f"/work/mouth/mouth_model_{t}.npz"
+    info = MM.finetune("/work/mouth/mouth_model.npz", out, Z, L, C, hold)
+    info["clips"] = len(clips)
+    info["flame_param_files"] = len(files)
+    work.commit()
+    return m.done(info)
 
 
 # ================================================================================================ entry

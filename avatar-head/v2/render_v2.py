@@ -75,6 +75,7 @@ def main():
         ap.add_argument(f"--{k}", default="")
     ap.add_argument("--ref", type=int, default=0)
     ap.add_argument("--size", type=int, default=720)
+    ap.add_argument("--gate", type=int, default=0)
     a = ap.parse_args()
     from scipy.spatial.transform import Rotation as Rot
 
@@ -107,6 +108,14 @@ def main():
     neck = np.stack([(Rot.from_euler("yx", [yaw[i], pitch[i]]) * r0).as_rotvec() for i in range(T)]).astype(np.float32)
     cam = RT.cams_from_json(js)
     gm = RT.load_model(a.model, fm)
+    render_fn = RT.render
+    if a.gate:  # v2 heads: teeth only where their triangles are visible
+        import nvdiffrast.torch as dr
+        from train_v2 import _faces_sets, gated_render
+
+        glctx = dr.RasterizeCudaContext()
+        teeth_f, _ = _faces_sets(gm.template_faces.cuda(), fp["lips_vidx"])
+        render_fn = lambda g_, c_, v_, e_: gated_render(g_, c_, v_, e_, glctx, teeth_f)  # noqa: E731
     plate, pa, pf = RT._plate(a.seq, a.data, a.ref)
     bg = RT._bg(a.seq)
     W, H = cam["w"], cam["h"]
@@ -148,7 +157,7 @@ def main():
             idx = list(range(i0, min(T, i0 + 10)))
             sub = {k: (vv[idx] if k not in ("shape", "static_offset") else vv) for k, vv in p.items()}
             verts = RT.flame_verts(fm, sub)
-            rgb, al = RT.render(gm, cam, verts, sub["expr"])
+            rgb, al = render_fn(gm, cam, verts, sub["expr"])
             for j, i in enumerate(idx):
                 c = RT.composite(rgb[j], al[j], plate, pa, pf, bg)
                 ff.stdin.write(c.tobytes())

@@ -248,7 +248,7 @@ def train(fit_dir, flame_npz, out_npz, K=16, W=7, epochs=25, hidden=256, log=pri
     per = {}
     for c in range(nC):
         m = keep & (lab == c) & (D["split"] != "test")
-        if m.sum() >= 20:
+        if m.sum() >= (20 if len(lab) > 5000 else 2):
             per[CLASSES[c]] = {"n": int(m.sum()), "expr": D["expr"][m].mean(0), "jaw": D["jaw"][m].mean(0),
                                "z": z[m].mean(0), "z_sd": z[m].std(0)}
     np.savez(out_npz, P=P, mu=mu.astype(np.float32), z_std=zs.astype(np.float32), z_rest=z_rest.astype(np.float32),
@@ -295,6 +295,8 @@ def charts(fl, per, out_png):
     import matplotlib.pyplot as plt
 
     names = [c for c in CLASSES if c in per and c not in ("unk", "sil")]
+    if len(names) < 3:
+        return {}
     ex = np.stack([per[c]["expr"] for c in names])
     jw = np.stack([per[c]["jaw"] for c in names])
     o, w, p, outer, inner = lip_metrics(fl, ex, jw)
@@ -329,3 +331,93 @@ def charts(fl, per, out_png):
     fig.savefig(out_png, dpi=90)
     return {c: {"open_mm": round(float(o[i]), 2), "width_mm": round(float(w[i]), 2),
                 "protr_mm": round(float(p[i]), 2)} for i, c in enumerate(names)}
+
+
+# ---------------------------------------------------------------------------------------------- per teacher
+def teacher_targets(fl, P, mu, clips, fps_in, vidx):
+    """clips: [{"expr": [n,100], "jaw": [n,3], "timed": [[sym,t0,t1],...], "name": str}] at fps_in ->
+    (z [N,K] at 25 fps, labels [N], clip id [N], name list)."""
+    Z, L, C = [], [], []
+    for ci, c in enumerate(clips):
+        n = len(c["expr"])
+        dur = n / fps_in
+        m = int(np.floor(dur * FPS))
+        tq = (np.arange(m) + 0.5) / FPS
+        ts = (np.arange(n) + 0.5) / fps_in
+        ex = np.stack([np.interp(tq, ts, c["expr"][:, k]) for k in range(100)], 1).astype(np.float32)
+        jw = np.stack([np.interp(tq, ts, c["jaw"][:, k]) for k in range(3)], 1).astype(np.float32)
+        G = mouth_geometry(fl, ex, jw, vidx)
+        Z.append((G - mu) @ P.T)
+        L.append(frame_labels(c["timed"], m))
+        C.append(np.full(m, ci))
+    return np.concatenate(Z), np.concatenate(L), np.concatenate(C)
+
+
+def finetune(base_npz, out_npz, Z, L, C, hold_clip, epochs=30, lr=5e-4, anchor=1e-3, log=print, seed=0):
+    """Fine-tune the LRW-AR MLP on one teacher's phoneme-timed tracked frames (z targets in the same PCA basis),
+    with an L2 pull towards the LRW-AR weights (the blend). Returns R2 on the held-out clip for both models."""
+    import torch
+
+    torch.manual_seed(seed)
+    rng = np.random.default_rng(seed)
+    d = dict(np.load(base_npz))
+    W = int(d["W"])
+    nl = int(d["n_layers"])
+    zs = d["z_std"]
+    net = []
+    for i in range(nl):
+        lin = torch.nn.Linear(*d[f"W{i}"].shape)
+        lin.weight.data = torch.from_numpy(d[f"W{i}"].T.copy())
+        lin.bias.data = torch.from_numpy(d[f"b{i}"].copy())
+        net += [lin] + ([torch.nn.LeakyReLU(0.01)] if i < nl - 1 else [])
+    net = torch.nn.Sequential(*net)
+    base = [p.detach().clone() for p in net.parameters()]
+    win = np.concatenate([windows(L[C == c], W) for c in np.unique(C)])
+    Lc = np.concatenate([L[C == c] for c in np.unique(C)])
+    Cc = np.concatenate([C[C == c] for c in np.unique(C)])
+    Zc = np.concatenate([Z[C == c] for c in np.unique(C)])
+    tr = (Lc != UNK) & (Lc != SIL) & (Cc != hold_clip)
+    te = (Lc != UNK) & (Lc != SIL) & (Cc == hold_clip)
+
+    def r2(pred, y):
+        return float(1 - ((pred - y) ** 2).sum() / max(1e-9, ((y - y.mean(0)) ** 2).sum()))
+
+    with torch.no_grad():
+        p0 = net(torch.from_numpy(onehot(win[te]))).numpy() * zs
+    r2_base = r2(p0, Zc[te])
+    opt = torch.optim.Adam(net.parameters(), lr=lr)
+    X, Y = win[tr], (Zc[tr] / zs).astype(np.float32)
+    n = len(Y)
+    bs = int(min(256, max(16, n // 8)))
+    hist = []
+    for ep in range(epochs):
+        perm = rng.permutation(n)
+        for i in range(max(1, n // bs)):
+            b = perm[i * bs:(i + 1) * bs]
+            w = X[b].copy()
+            hide = rng.random(w.shape) < 0.12
+            hide[:, W] = False
+            w[hide] = UNK
+            loss = ((net(torch.from_numpy(onehot(w))) - torch.from_numpy(Y[b])) ** 2).mean()
+            loss = loss + anchor * sum(((p - q) ** 2).sum() for p, q in zip(net.parameters(), base))
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        with torch.no_grad():
+            p1 = net(torch.from_numpy(onehot(win[te]))).numpy() * zs
+        hist.append([ep, round(r2(p1, Zc[te]), 4)])
+    r2_ft = hist[-1][1]
+    log(f"teacher fine-tune: held-out R2 LRW-AR model {r2_base:.3f} -> fine-tuned {r2_ft:.3f}")
+    lin = [m for m in net if isinstance(m, torch.nn.Linear)]
+    for i, l_ in enumerate(lin):
+        d[f"W{i}"] = l_.weight.detach().numpy().T.astype(np.float32)
+        d[f"b{i}"] = l_.bias.detach().numpy().astype(np.float32)
+    rest = np.isin(Lc, [CIDX["m"], CIDX["b"]])
+    if rest.sum() > 10:
+        d["z_rest"] = Zc[rest].mean(0).astype(np.float32)
+    d["z_lo"] = np.minimum(d["z_lo"], np.percentile(Zc, 0.5, 0)).astype(np.float32)
+    d["z_hi"] = np.maximum(d["z_hi"], np.percentile(Zc, 99.5, 0)).astype(np.float32)
+    np.savez(out_npz, **d)
+    amp = float(np.linalg.norm(Zc[tr], axis=1).mean() / max(1e-9, np.linalg.norm(p0, axis=1).mean()))
+    return {"heldout_R2_lrw": round(r2_base, 4), "heldout_R2_finetuned": r2_ft, "train_frames": int(tr.sum()),
+            "test_frames": int(te.sum()), "hist": hist, "teacher_vs_lrw_amplitude": round(amp, 3)}

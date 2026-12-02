@@ -234,10 +234,23 @@ def cmd_train(a):
     print(json.dumps(info), flush=True)
 
 
+def cmd_test(a):
+    """rgba_tool's held-out render (Wan/S2V original | model), with teeth gating."""
+    import nvdiffrast.torch as dr
+
+    fp = np.load(a.flame_plain)
+    glctx = dr.RasterizeCudaContext()
+    fm = RT.flame_model()
+    teeth_f, _ = _faces_sets(fm.faces.cuda(), fp["lips_vidx"])
+    RT.render = lambda gm, cam, verts, expr, size=None, bg=0.0: gated_render(gm, cam, verts, expr, glctx, teeth_f, bg)
+    RT.cmd_test(a)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd")
-    for k in ("data", "cfg", "out", "meta", "flame_plain"):
+    for k in ("data", "cfg", "out", "meta", "flame_plain", "seq", "models", "labels"):
         ap.add_argument(f"--{k}", default="")
+    ap.add_argument("--fps", type=int, default=16)
     a = ap.parse_args()
-    {"filter": cmd_filter, "train": cmd_train}[a.cmd](a)
+    {"filter": cmd_filter, "train": cmd_train, "test": cmd_test}[a.cmd](a)
