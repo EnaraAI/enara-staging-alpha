@@ -283,6 +283,15 @@ ENARA supports the teacher; it never replaces the teacher. No item reaches a lea
   - The school's AI-grading switches are put back at the end.
 - **Output:** one record per grading in `mishkat-sim-results.json` (the run's artifact), plus a summary.
 
+## Load fixes after the simulation (PR 18, owner-approved)
+
+At 30 answers at once, the first simulation run got 822 HTTP 429s from the model provider. Each rejected attempt kept its whole budget reservation as "unknown cost", and together they filled lms-test's $25 test-spend cap with no real spend behind it. Four fixes:
+
+- **18a, one-off:** `sa-release-exposure.yml` (route `release-exposure`) settles at $0 the unknown-cost reservations of attempts rejected before any work. It touches four named counters only, writes an audit event, and records the counters before and after. Real spend and the caps are untouched.
+- **18b:** from now on, an attempt rejected before any work (`http_429`, `http_408`, `APIConnectionError`) settles at $0 (`aiGateway.settleCost`). Other unknown costs are unchanged.
+- **18c:** model calls queue per instance (`AI_PROVIDER_CONCURRENCY`, default 6; `AI_PROVIDER_QUEUE_MS`, default 20 s, then `AI_BUSY`). A 429 is retried once, after Retry-After.
+- **18d:** 25 database connections per instance on lms-test (`MONGO_MAX_POOL_SIZE` in `deploy/lms-test.flags.json`; it was 10). The frontend already retries a GET that gets a 503 with Retry-After; writes are never re-sent.
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.
