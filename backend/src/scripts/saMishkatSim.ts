@@ -77,6 +77,20 @@ export function summarise(records: Json[]) {
   };
 }
 
+/** One row per grading: the final points and v3b's own points (its score wherever Mishkat replaced a criterion), for comparison with
+ *  independent marks. No answer text. */
+export function perAnswerCsv(records: Json[]): string {
+  const head = 'answerId,pass,classKey,questionId,type,http,outcome,finalPoints,v3bPoints,maxPoints,mishkat,flags,criteria';
+  const rows = records.map((r) => {
+    const crit = (r.criteria ?? []) as Json[];
+    const v3b = crit.length ? crit.reduce((n, c) => n + Number(c.modelPoints ?? c.points ?? 0), 0) : '';
+    const detail = crit.map((c) => `${c.code}=${c.points}${c.modelPoints !== undefined ? `(v3b ${c.modelPoints})` : ''}/${c.max}@${c.scoredBy}`).join(' ');
+    return [r.answerId, r.pass, r.classKey, r.questionId ?? '', r.type ?? '', r.http, r.outcome ?? '', r.points ?? '', v3b, r.maxPoints ?? '', r.mishkat?.status ?? '', (r.flagReasons ?? []).join(' '), detail]
+      .map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',');
+  });
+  return [head, ...rows].join('\n') + '\n';
+}
+
 async function main() {
   const token = process.env.LMSTEST_MAINTENANCE_TOKEN;
   if (!token) throw new Error('LMSTEST_MAINTENANCE_TOKEN is not set');
@@ -129,6 +143,16 @@ async function main() {
     const spend = await call({ action: 'sim-spend', run });
     results.spend = spend.body;
     results.summary = summarise(results.records);
+    // Gradings where every v3b call succeeded and a grader answered (no model_error), summarised on their own.
+    results.cleanSummary = summarise(results.records.filter((r: Json) => !r.error && r.grader !== 'none' && !(r.flagReasons ?? []).includes('model_error')));
+    // Why model calls failed (codes and counts), for this run and for any earlier run named in SA_PREV_RUNS.
+    results.errors = {} as Json;
+    for (const r of [run, ...(process.env.SA_PREV_RUNS ?? '').split(',').map((x) => x.trim()).filter((x) => /^\d{14}$/.test(x))]) {
+      const e = await call({ action: 'sim-errors', run: r });
+      results.errors[r] = e.status === 200 ? e.body : { http: e.status, error: e.body.error };
+      console.log(`errors for run ${r}: ${JSON.stringify(results.errors[r])}`);
+    }
+    fs.writeFileSync(path.join(out, 'mishkat-sim-answers.csv'), perAnswerCsv(results.records));
     fs.writeFileSync(path.join(out, 'mishkat-sim-results.json'), JSON.stringify(results, null, 2));
     console.log(`\nSummary ${JSON.stringify(results.summary, null, 2)}`);
     console.log(`Ledger spend for the run: ${JSON.stringify(spend.body)}${stopped ? `; stopped: ${stopped}` : ''}`);
