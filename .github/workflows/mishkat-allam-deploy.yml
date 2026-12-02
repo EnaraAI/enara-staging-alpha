@@ -1,0 +1,55 @@
+# Mishkat (ALLaM-7B + LoRA r3) serving on Modal (owner-approved 2 Dec 2026): app "mishkat-allam", vLLM on one L40S, scale-to-zero. The old
+# "mishkat" app is left running. Token: generated once into the Modal secret "mishkat-allam-auth" (MISHKAT7B_TOKEN) and the lms-test Vercel
+# project (MISHKAT7B_TOKEN, Sensitive, production); never printed. MISHKAT7B_ENDPOINT (plain) = the deployed URL. lms-test only; the Vercel
+# helper refuses any project that serves test.enara.app.
+name: Mishkat ALLaM deploy
+on:
+  push:
+    branches: ['claude/tutor-mishkat-7b']
+    paths: ['deploy/modal/mishkat-allam/**', '.github/workflows/mishkat-allam-deploy.yml']
+permissions:
+  contents: write
+jobs:
+  deploy:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      VERCEL_TOKEN_NEW: ${{ secrets.VERCEL_TOKEN_NEW }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Token (first deploy only; masked, never printed)
+        id: tok
+        run: |
+          set -euo pipefail
+          pip install -q modal
+          if modal secret list 2>/dev/null | grep -q "mishkat-allam-auth"; then echo "secret exists: token unchanged"; echo "new=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          T=$(openssl rand -hex 32); echo "::add-mask::$T"
+          modal secret create mishkat-allam-auth "MISHKAT7B_TOKEN=$T" > /dev/null && echo "Modal secret mishkat-allam-auth: set"
+          VAL="$T" node deploy/modal/mishkat-secrets/set_vercel_env.mjs MISHKAT7B_TOKEN sensitive
+          echo "$T" > "$RUNNER_TEMP/t"; echo "new=1" >> "$GITHUB_OUTPUT"
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          modal deploy deploy/modal/mishkat-allam/app.py 2>&1 | grep -vE "MODAL_TOKEN" | tail -8
+      - name: URL, probe (cold start, warm latency, batch) and lms-test endpoint
+        run: |
+          set -euo pipefail
+          URL=$(python3 -c "import modal; print(modal.Cls.from_name('mishkat-allam', 'Mishkat')().web.get_web_url())")
+          echo "host: ${URL#https://}"
+          S=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/grade" -H 'Content-Type: application/json' -d '{}' --max-time 600); echo "grade without token: HTTP $S"
+          if [ -f "$RUNNER_TEMP/t" ]; then URL="$URL" TOKEN="$(cat $RUNNER_TEMP/t)" python3 deploy/modal/mishkat-allam/probe.py probe.json; fi
+          VAL="$URL" node deploy/modal/mishkat-secrets/set_vercel_env.mjs MISHKAT7B_ENDPOINT plain
+          mkdir -p pub && echo "{\"host\": \"${URL#https://}\"}" > pub/host.json && cp probe.json pub/ 2>/dev/null || true
+      - name: Publish probe numbers (no token)
+        if: always()
+        run: |
+          cd pub 2>/dev/null || exit 0
+          git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat ALLaM deploy ${GITHUB_SHA::8}" || exit 0
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-allam-deploy

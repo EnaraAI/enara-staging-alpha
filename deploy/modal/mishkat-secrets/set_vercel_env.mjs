@@ -2,7 +2,7 @@
 // never printed. Refuses any other project. Usage: VAL=... node set_vercel_env.mjs <KEY> <plain|sensitive>
 const TEAM = 'team_fHEDYVPWJ218PaXEBwnBMFvk', PROJECT = 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', NAME = 'enara-lms-test';
 const [key, type] = process.argv.slice(2); const value = process.env.VAL; const tok = process.env.VERCEL_TOKEN_NEW;
-if (!/^MISHKAT_(TOKEN|ENDPOINT)$/.test(key ?? '') || !['plain', 'sensitive'].includes(type) || !value || !tok) { console.log('usage/inputs missing'); process.exit(1); }
+if (!/^MISHKAT(7B)?_(TOKEN|ENDPOINT)$/.test(key ?? '') || !['plain', 'sensitive'].includes(type) || !value || !tok) { console.log('usage/inputs missing'); process.exit(1); }
 const api = async (p, o = {}) => { const r = await fetch(`https://api.vercel.com${p}${p.includes('?') ? '&' : '?'}teamId=${TEAM}`, { ...o, headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' } }); return { s: r.status, j: await r.json().catch(() => ({})) }; };
 const p = await api(`/v9/projects/${PROJECT}`);
 if (p.s !== 200 || p.j.name !== NAME) { console.log(`refusing: project is not ${NAME}`); process.exit(1); }
