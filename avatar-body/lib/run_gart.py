@@ -47,6 +47,13 @@ def main(sid: str, steps: int):
     for d in (f"{GART}/lib_gart/smplx", f"{GART}/lib_data/smplx"):
         if not os.path.exists(f"{d}/__init__.py"):
             open(f"{d}/__init__.py", "w").write("from .smplx import *  # noqa\nfrom . import smplx  # noqa\n")
+    # the dog (SMAL) template needs data we do not have and is not used for humans: stub it out
+    import types
+    smal = types.ModuleType("smal")
+    smal_tpg = types.ModuleType("smal.smal_tpg")
+    smal_tpg.SMAL = type("SMAL", (), {})
+    smal.smal_tpg = smal_tpg
+    sys.modules["smal"], sys.modules["smal.smal_tpg"] = smal, smal_tpg
     sys.path.insert(0, f"{GART}/lib_gart")
     sys.path.insert(0, GART)
     from omegaconf import OmegaConf
