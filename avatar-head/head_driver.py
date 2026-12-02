@@ -374,6 +374,12 @@ def drive(teacher, cfg, inputs, vol) -> dict:
         Path("/tmp", name).write_bytes(data)
     stems = sorted({n[:-len("_visemes.npz")] for n in inputs if n.endswith("_visemes.npz")})
     variants = cfg.get("drive_models", ["rgbavatar"])
+    map_args = []
+    if cfg.get("map_mode", "subspace") == "subspace":
+        ark = _find(LAM / "model_zoo", "flame_arkit_bs.npy") or _find(LAM, "flame_arkit_bs.npy")
+        map_args = ["--arkit_bs", str(ark), "--pca_k", str(cfg.get("pca_k", 16)), "--reg", str(cfg.get("map_reg", 0.02)),
+                    "--clip_sigma", str(cfg.get("clip_sigma", 2.5))]
+    log["map_mode"] = cfg.get("map_mode", "subspace")
     for stem in stems:
         wav = f"/tmp/{stem}.wav"
         vis = np.load(f"/tmp/{stem}_visemes.npz")["arkit"].astype(np.float32)
@@ -396,8 +402,8 @@ def drive(teacher, cfg, inputs, vol) -> dict:
                         "--model", str(HEAD / "models" / mrun / teacher / v), "--arkit", f"/tmp/{stem}_drive.npz",
                         "--map", str(HEAD / "assets/arkit2flame.npz"), "--wav", wav, "--out", out_stem,
                         "--ref", str(ref), "--stills", json.dumps(stills),
-                        "--expr_gain", str(cfg.get("expr_gain", 1.0)), "--jaw_gain", str(cfg.get("jaw_gain", 1.0))],
-                       cwd=RGBA)
+                        "--expr_gain", str(cfg.get("expr_gain", 1.0)), "--jaw_gain", str(cfg.get("jaw_gain", 1.0))]
+                       + map_args, cwd=RGBA)
             log[stem][v] = _last_json(out)
             files[f"{teacher}/{stem}_{v}.mp4"] = Path(out_stem + ".mp4").read_bytes()
             for lab in stills:

@@ -2,12 +2,13 @@
   "_comment": "What the avatar-head workflow runs on the next push. run = folder name for data and models in the Modal volume avatar-head-cache. stages: fetch (CPU checks + ARKit->FLAME map), track (matte + VHAP), train (RGBAvatar + held-out render), drive (Arabic video). Clips come from the avatar-wan Actions runs listed in wan_runs. wan_runs are applied in order: a later run's clip replaces an earlier one with the same name (46921162463 = the redone turn clips).",
   "run": "full1",
   "teachers": [
+    "f",
     "m2"
   ],
   "stages": {
     "fetch": false,
-    "track": true,
-    "train": true,
+    "track": false,
+    "train": false,
     "drive": true
   },
   "wan_runs": [
@@ -108,5 +109,9 @@
   "drive_text": "arv",
   "expr_gain": 1.0,
   "jaw_gain": 1.0,
-  "mouth_from_a2e": 0.0
+  "mouth_from_a2e": 0.0,
+  "map_mode": "subspace",
+  "pca_k": 16,
+  "map_reg": 0.02,
+  "clip_sigma": 2.5
 }

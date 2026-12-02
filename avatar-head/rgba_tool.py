@@ -161,26 +161,38 @@ def _read_gray(path):
 
 
 # ------------------------------------------------------------------------------------------------------------
-def cmd_arkit_map(a):
-    """Fixed linear map ARKit-52 -> FLAME expression (100) + jaw pitch, by least squares on the template."""
+def geometry_basis(fm):
+    """[3V, 101] vertex displacement per unit FLAME expression (100) and per radian of jaw pitch (linearised)."""
     from roma import rotvec_to_rotmat
 
-    fm = flame_model().cpu()
+    dev = fm.v_template.device
     V = 5023
-    E = fm.shapedirs[:V, :, 300:400].reshape(V * 3, 100).double()  # expression basis (after 300 shape dirs)
-    z = lambda n: torch.zeros(1, n)  # noqa: E731
-    I3 = torch.eye(3)[None]
+    E = fm.shapedirs[:V, :, 300:400].reshape(V * 3, 100).double().cpu()  # expression basis (after 300 shape dirs)
+    z = lambda n: torch.zeros(1, n, device=dev)  # noqa: E731
+    I3 = torch.eye(3, device=dev)[None]
 
     def verts(jaw):
-        return fm(shape_params=z(300), expression_params=z(100), neck_pose_params=I3,
-                  jaw_pose_params=rotvec_to_rotmat(torch.tensor([[jaw, 0.0, 0.0]])),
-                  eye_pose_params=torch.eye(3)[None, None].expand(1, 2, 3, 3), root_pose_params=I3)[0, :V]
+        with torch.no_grad():
+            return fm(shape_params=z(300), expression_params=z(100), neck_pose_params=I3,
+                      jaw_pose_params=rotvec_to_rotmat(torch.tensor([[jaw, 0.0, 0.0]], device=dev)),
+                      eye_pose_params=torch.eye(3, device=dev)[None, None].expand(1, 2, 3, 3),
+                      root_pose_params=I3)[0, :V]
 
     eps = 0.02
-    J = ((verts(eps) - verts(0.0)) / eps).reshape(V * 3, 1).double()
-    bs = np.load(a.arkit).astype(np.float64)[:, :V]  # [52, V(+teeth), 3]
-    B = torch.from_numpy(bs.reshape(52, V * 3).T)  # [3V, 52]
-    A = torch.cat([E, J], 1)  # [3V, 101]
+    J = ((verts(eps) - verts(0.0)) / eps).reshape(V * 3, 1).double().cpu()
+    return torch.cat([E, J], 1), V
+
+
+def arkit_basis(path, V):
+    bs = np.load(path).astype(np.float64)[:, :V]  # [52, V(+teeth), 3] (LAM's ARKit-on-FLAME shapes)
+    return torch.from_numpy(bs.reshape(52, V * 3).T)  # [3V, 52]
+
+
+def cmd_arkit_map(a):
+    """Fixed linear map ARKit-52 -> FLAME expression (100) + jaw pitch, by least squares on the template."""
+    fm = flame_model().cpu()
+    A, V = geometry_basis(fm)
+    B = arkit_basis(a.arkit, V)
     lam = 1e-6 * float((A * A).sum()) / A.shape[1]
     X = torch.linalg.solve(A.T @ A + lam * torch.eye(101, dtype=torch.float64), A.T @ B)  # [101, 52]
     res = (A @ X - B).norm(dim=0) / B.norm(dim=0).clamp_min(1e-9)
@@ -355,6 +367,32 @@ def cmd_test(a):
                       "head_l1_0_255": {lab: round(float(np.mean(v)), 2) for lab, v in zip(labels[1:], l1)}}))
 
 
+def subspace_map(fm, data, arkit_bs, k=16, reg=0.02, clip=2.5):
+    """ARKit-52 -> FLAME (expr 100 + jaw pitch), restricted to the top-k principal directions of this teacher's
+    tracked training expressions and regularised in units of their standard deviation, so the head is only driven
+    with expressions like the ones it was trained on. Still one fixed linear map: x = x_ref + D^T clip(U w)."""
+    js = json.loads((Path(data) / "transforms_train.json").read_text())
+    p = load_params(data, js["frames"])
+    X = np.concatenate([p["expr"], p["jaw_pose"][:, :1]], 1).astype(np.float64)  # [N, 101]
+    mu = X.mean(0)
+    _, S, Vt = np.linalg.svd(X - mu, full_matrices=False)
+    sig = S[:k] / np.sqrt(len(X))
+    D = Vt[:k] * sig[:, None]  # [k, 101]: one sigma along each principal direction
+    A, V = geometry_basis(fm)
+    B = arkit_basis(arkit_bs, V).numpy()  # [3V, 52]
+    G = A.numpy() @ D.T  # [3V, k]
+    GtG = G.T @ G
+    lam = reg * np.trace(GtG) / k
+    U = np.linalg.solve(GtG + lam * np.eye(k), G.T @ B)  # [k, 52]
+    res = np.linalg.norm(G @ U - B, axis=0) / np.maximum(np.linalg.norm(B, axis=0), 1e-9)
+    names = ("jawOpen", "mouthFunnel", "mouthPucker", "mouthClose", "mouthStretchLeft", "mouthRollLower",
+             "eyeBlinkLeft", "browInnerUp")
+    info = {"pca_k": k, "pca_var_kept": round(float((S[:k] ** 2).sum() / (S ** 2).sum()), 3),
+            "rel_res": {n: round(float(res[ARKIT.index(n)]), 2) for n in names},
+            "u_per_unit": {n: round(float(np.abs(U[:, ARKIT.index(n)]).max()), 2) for n in names[:4]}}
+    return {"U": U, "D": D}, info
+
+
 def cmd_drive(a):
     """ARKit-52 per frame (+ head yaw/pitch) -> FLAME -> RGBAvatar -> head-and-shoulders MP4 with audio."""
     from PIL import Image
@@ -371,9 +409,20 @@ def cmd_drive(a):
     w = drv["arkit"].astype(np.float32)  # [T, 52]
     yaw, pitch = drv["yaw"], drv["pitch"]
     T = len(w)
-    expr = base["expr"] + w @ mp["M"] * a.expr_gain
     jaw = np.repeat(base["jaw_pose"], T, 0)
-    jaw[:, 0] = np.maximum(0.0, jaw[:, 0] + w @ mp["jaw"] * a.jaw_gain)
+    info = {}
+    if a.arkit_bs:  # fixed 52 -> (100 expr + jaw) map inside the teacher's own tracked-expression subspace
+        Mx, info = subspace_map(fm, a.data, a.arkit_bs, k=a.pca_k, reg=a.reg, clip=a.clip_sigma)
+        x_ref = np.concatenate([base["expr"][0], base["jaw_pose"][0, :1]])
+        u = np.clip((w * a.expr_gain) @ Mx["U"].T, -a.clip_sigma, a.clip_sigma)  # [T, K] in units of sigma
+        x = x_ref[None] + u @ Mx["D"]  # [T, 101]
+        expr = x[:, :100].astype(np.float32)
+        jaw[:, 0] = np.maximum(0.0, x[:, 100])
+        info["u_abs_max"] = round(float(np.abs(u).max()), 2)
+        info["u_clipped_frac"] = round(float((np.abs(u) >= a.clip_sigma - 1e-6).mean()), 3)
+    else:  # direct least-squares map (v1; can leave the training distribution)
+        expr = base["expr"] + w @ mp["M"] * a.expr_gain
+        jaw[:, 0] = np.maximum(0.0, jaw[:, 0] + w @ mp["jaw"] * a.jaw_gain)
     r0 = R.from_rotvec(base["neck_pose"][0])
     neck = np.stack([(R.from_euler("yx", [yaw[i], pitch[i]]) * r0).as_rotvec() for i in range(T)]).astype(np.float32)
     p = {"translation": np.repeat(base["translation"], T, 0), "rotation": np.repeat(base["rotation"], T, 0),
@@ -402,14 +451,14 @@ def cmd_drive(a):
     for lab, c in keep.items():
         Image.fromarray(c).resize((a.size, a.size), Image.LANCZOS).save(f"{a.out}_still_{lab}.png")
     print(json.dumps({"frames": T, "seconds": round(T / a.fps, 2), "jaw_max_rad": round(float(jaw[:, 0].max()), 3),
-                      "expr_abs_max": round(float(np.abs(expr).max()), 2)}))
+                      "expr_abs_max": round(float(np.abs(expr).max()), 2)} | info))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd")
     for k in ("flame", "arkit", "out", "data", "seq", "cfg", "models", "labels", "model", "map", "wav", "frames",
-              "stills"):
+              "stills", "arkit_bs"):
         ap.add_argument(f"--{k}", default="")
     ap.add_argument("--json", default="transforms.json")
     ap.add_argument("--ref", type=int, default=0)
@@ -417,6 +466,9 @@ if __name__ == "__main__":
     ap.add_argument("--size", type=int, default=720)
     ap.add_argument("--expr_gain", type=float, default=1.0)
     ap.add_argument("--jaw_gain", type=float, default=1.0)
+    ap.add_argument("--pca_k", type=int, default=16)
+    ap.add_argument("--reg", type=float, default=0.02)
+    ap.add_argument("--clip_sigma", type=float, default=2.5)
     args = ap.parse_args()
     {"arkit_map": cmd_arkit_map, "overlay": cmd_overlay, "train": cmd_train, "test": cmd_test,
      "drive": cmd_drive}[args.cmd](args)
