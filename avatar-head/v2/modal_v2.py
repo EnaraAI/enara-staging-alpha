@@ -904,7 +904,7 @@ def audio_model_fn(tts: dict, teachers: list) -> dict:
             wav, sr = sf.read(io.BytesIO(tts[f"{n}.wav"]), dtype="float32")
             mel = TA.mel_frames(wav, len(Z), offset_frames=off)
             clips.append({"teacher": t, "name": n, "z": Z.astype(np.float32), "lab": L, "mel": mel,
-                          "hold": n == names[-1]})
+                          "hold": n == names[-1], "timed": [[p[0], p[1] - off / 25, p[2] - off / 25] for p in timed]})
     out = "/work/mouth/audio_model.npz"
     info["model"] = TA.train(clips, "/work/mouth/mouth_model.npz", out)
     work.commit()

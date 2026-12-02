@@ -59,6 +59,9 @@ class AudioMouthModel:
         self.gain = d["z_gain"]
         self.pm = d["z_pm"][ti]
         self.ti = ti
+        self.use_units = bool(d["use_units"]) if "use_units" in d.files else False
+        if self.use_units:
+            self.utab, self.useg = d[f"units_tab_{teacher}"], d[f"units_seg_{teacher}"]
         self.use_knn = bool(d["use_knn"]) if "use_knn" in d.files else False
         self.kd = {k: d[k] for k in ("knn_P", "knn_mu", "knn_F", "knn_Y", "knn_L", "knn_T")} if self.use_knn else {}
 
@@ -70,6 +73,10 @@ class AudioMouthModel:
             x = x @ Wm + b
             if i < len(self.layers) - 1:
                 x = np.where(x > 0, x, 0.01 * x)
+        if self.use_units:
+            import units as U_
+
+            return U_.synth(self.utab, self.useg, timed, n_frames, self.z_rest), lab
         if self.use_knn:
             return self._knn(M, lab), lab
         z = (x + self.bias) * self.zs
@@ -201,6 +208,26 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=40, hidden=256, log=print
         pk[m_] = gaussian_filter1d(pk[m_], 1.0, axis=0)
     r2k, _, _ = r2_within(pk, Y[te], C[te])
     use_knn = r2k > r2
+    # unit selection from the teacher's own clips (units.py), evaluated on the held-out clips
+    import units as U_
+
+    unit_tabs, r2u_parts = {}, []
+    for ti, tname in enumerate(teachers):
+        src = [u for ci, c in enumerate(clips) if c["teacher"] == tname and not c["hold"]
+               for u in U_.units_from(c["z"], c["timed"], ci)]
+        tab, seg = U_.pack(src)
+        unit_tabs[tname] = (tab, seg)
+        zr = Y[(T_ == ti) & (L == SIL)].mean(0) if ((T_ == ti) & (L == SIL)).sum() > 10 else Y[T_ == ti].mean(0)
+        for ci, c in enumerate(clips):
+            if c["teacher"] == tname and c["hold"]:
+                zs_ = U_.synth(tab, seg, c["timed"], len(c["z"]), zr)
+                ok = c["lab"] != UNK
+                r2u_parts.append((zs_[ok], c["z"][ok]))
+    pu = np.concatenate([a_ - a_.mean(0) for a_, _ in r2u_parts])
+    yu = np.concatenate([b_ - b_.mean(0) for _, b_ in r2u_parts])
+    r2u = float(1 - ((pu - yu) ** 2).sum() / max(1e-12, (yu ** 2).sum()))
+    log(f"held-out within-clip R2: MLP {r2:.3f}, kNN {r2k:.3f}, unit selection {r2u:.3f}")
+    use_units = r2u > max(r2, r2k)
     z_rest = np.stack([Y[(T_ == ti) & (L == SIL)].mean(0) if ((T_ == ti) & (L == SIL)).sum() > 10 else
                        Y[T_ == ti].mean(0) for ti in range(len(teachers))])
     z_pm = np.stack([ptr[T_[tr] == ti].mean(0) for ti in range(len(teachers))])
@@ -212,8 +239,11 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=40, hidden=256, log=print
              z_std=zs.astype(np.float32), P=base["P"], mu=base["mu"], mouth_vidx=base["mouth_vidx"],
              z_rest=z_rest.astype(np.float32), z_gain=gain.astype(np.float32), z_pm=z_pm.astype(np.float32),
              classes=np.array(CLASSES), use_knn=np.bool_(use_knn), knn_P=Pk, knn_mu=mu_a.astype(np.float32),
-             knn_F=F[tr], knn_Y=Y[tr].astype(np.float32), knn_L=L[tr], knn_T=T_[tr], **exp)
-    return {"frames_train": int((~H).sum()), "frames_heldout": int(H.sum()), "heldout_R2_within": round(r2, 4), "heldout_R2_within_knn": round(r2k, 4),
+             knn_F=F[tr], knn_Y=Y[tr].astype(np.float32), knn_L=L[tr], knn_T=T_[tr], use_units=np.bool_(use_units),
+             **{f"units_tab_{tn}": unit_tabs[tn][0] for tn in teachers},
+             **{f"units_seg_{tn}": unit_tabs[tn][1] for tn in teachers}, **exp)
+    return {"frames_train": int((~H).sum()), "frames_heldout": int(H.sum()), "heldout_R2_within": round(r2, 4), "heldout_R2_within_knn": round(r2k, 4), "heldout_R2_within_units": round(r2u, 4),
+            "use_units": bool(use_units),
             "use_knn": bool(use_knn),
             "heldout_R2_within_gain": round(r2g, 4), "heldout_corr_pc1_4": corr, "z_gain": gain.round(2).tolist(),
             "hist": hist, "best_epoch": best[1], "teachers": teachers}
