@@ -98,7 +98,8 @@ base = (
 )
 image = base.add_local_file(Path(__file__).parent / "lhm_driver.py", "/opt/enara/lhm_driver.py")
 lam_image = (
-    base.pip_install(
+    base.pip_install("torchaudio==2.3.0", index_url="https://download.pytorch.org/whl/cu121")  # Audio2Expression
+    .pip_install(
         "tyro==0.9.17", "pymcubes==0.1.6", "moviepy==1.0.3", "pandas==2.2.3", "scikit-image==0.20.0", "Cython",
         "seaborn", "tensorboard", "addict==2.4.0", "yapf==0.40.1", "librosa==0.11.0", "termcolor", "patool",
         "boxx", "tensorboardX",
@@ -305,7 +306,9 @@ def lam_fetch() -> dict:
     print("import check: LAM imports fine on CPU", flush=True)
     r = subprocess.run("cd /opt/A2E && python -c 'import engines.infer, models'", shell=True, capture_output=True,
                        text=True)
-    log["a2e_import"] = "ok" if r.returncode == 0 else r.stderr[-1500:]
+    if r.returncode != 0:  # fail on CPU, before any GPU time
+        raise RuntimeError(f"Audio2Expression import check failed: {r.stderr[-1500:]}")
+    log["a2e_import"] = "ok"
     log["model_zoo"] = _tree(f"{LAM_ROOT}/model_zoo")
     log["a2e"] = _tree(f"{LAM_ROOT}/a2e", min_size=1e4)
     log["sample_motions"] = sorted(p.name for p in Path(f"{LAM_ROOT}/assets/sample_motion/export").glob("*")
