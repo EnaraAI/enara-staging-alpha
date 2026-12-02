@@ -45,7 +45,7 @@
   "m2"
  ],
  "drive": {
-  "tag": "v5a_dry",
+  "tag": "v5a",
   "variants": [
    {
     "name": "g10",
@@ -56,6 +56,12 @@
     "name": "g15",
     "gain": 1.5,
     "lam": 0.05
+   },
+   {
+    "name": "g15_sh8",
+    "gain": 1.5,
+    "lam": 0.05,
+    "shift": 0.08
    }
   ],
   "mouth": "/work/mouth/audio_model.npz"
@@ -102,5 +108,76 @@
   "rgb_epochs": 20,
   "batch_size": 16,
   "lmk_jobs": 4
+ },
+ "rgba2": {
+  "model": {
+   "tex_size": 480,
+   "num_basis_in": 100,
+   "num_basis_blend": 20
+  },
+  "train": {
+   "batch_size": 10,
+   "iteration": 120000,
+   "recon": {
+    "blend_start_iter": 6000,
+    "use_fast_forward": true,
+    "random_bg_color": true,
+    "bg_color": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scene_extent": 1.0,
+    "position_lr": 0.0008,
+    "position_lr_final": 8e-06,
+    "position_lr_delay_mult": 0.01,
+    "position_lr_max_steps": 120000,
+    "opacity_lr": 0.25,
+    "scaling_lr": 0.025,
+    "rotation_lr": 0.005,
+    "feature_lr": 0.0125,
+    "position_b_lr_scale": 0.05,
+    "rotaion_b_lr_scale": 0.5,
+    "feature_b_lr_scale": 0.5,
+    "weight_module_lr": 0.001,
+    "lambda_l1": 0.8,
+    "lambda_ssim": 0.2,
+    "lambda_lpips": 0.1,
+    "lambda_alpha": 0.0,
+    "lambda_sparsity": 0.0,
+    "lambda_orth": 0.0,
+    "lambda_mouth": 0.5,
+    "teeth_gate": true
+   }
+  }
+ },
+ "drive2": {
+  "mouths": [
+   "/work/mouth/audio_model.npz",
+   "/work/mouth/mouth_model.npz"
+  ],
+  "variants": [
+   {
+    "name": "g10",
+    "gain": 1.0,
+    "lam": 0.05
+   },
+   {
+    "name": "g15",
+    "gain": 1.5,
+    "lam": 0.05
+   }
+  ]
+ },
+ "demo": {
+  "variants": [
+   {
+    "name": "main",
+    "gain": 1.0,
+    "lam": 0.05
+   }
+  ],
+  "mouth": "/work/mouth/audio_model.npz",
+  "v2": true
  }
 }

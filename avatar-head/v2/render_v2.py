@@ -157,7 +157,10 @@ def main():
         if key not in solvers:
             solvers[key] = teacher_solver(fm, a.data, x_ref, mm.vidx, eye_v, fp["face_vidx"], lam=key)
         solve, info = solvers[key]
-        d_m = v.get("gain", 1.0) * G
+        k_sh = int(round(v.get("shift", 0.0) * FPS))  # + = mouth later (the scorer's offset convention)
+        Gv = G if k_sh == 0 else (np.concatenate([np.repeat(G[:1], k_sh, 0), G[:-k_sh]]) if k_sh > 0 else
+                                  np.concatenate([G[-k_sh:], np.repeat(G[-1:], -k_sh, 0)]))
+        d_m = v.get("gain", 1.0) * Gv
         x = solve(d_m, d_eye)
         expr = x[:, :100].astype(np.float32)
         jaw = np.repeat(base["jaw_pose"], T, 0).astype(np.float32)

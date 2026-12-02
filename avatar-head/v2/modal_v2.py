@@ -876,6 +876,9 @@ def audio_model_fn(tts: dict, teachers: list) -> dict:
                 (json.loads(syn.read_text()).items() if syn.exists() else [])}
         names = sorted(p.stem for p in Path(f"/work/s2v/{t}").glob(f"teacher_{t}_s2v_*.mp4"))
         names = [n for n in names if f"{n}.wav" in tts]
+        if not names:
+            info["fit"][t] = "no S2V clips"
+            continue
         with mp_.get_context("fork").Pool(8) as pool:
             lms = pool.map(lrw_fit._lmk_worker, [(n, Path(f"/work/s2v/{t}/{n}.mp4").read_bytes()) for n in names])
         lms = dict(lms)
@@ -903,6 +906,52 @@ def audio_model_fn(tts: dict, teachers: list) -> dict:
     info["model"] = TA.train(clips, "/work/mouth/mouth_model.npz", out)
     work.commit()
     return m.done(info)
+
+
+@app.function(image=heavy, volumes=HV, cpu=4, memory=16384, timeout=1800)
+def final_fn(t: str, hold_out: str) -> dict:
+    """One folder per teacher for the assembly step: model, tracked space, rest frame, camera, mouth models, code."""
+    import shutil
+    import subprocess
+
+    import numpy as np
+
+    _paths()
+    import rgba_tool as RT
+
+    m = Meter(f"final {t}", 4, 16)
+    root = _untar(t)
+    meta = json.loads((root / "meta.json").read_text())
+    dst = Path(f"/work/final/{t}")
+    if dst.exists():
+        shutil.rmtree(dst)
+    (dst / "code").mkdir(parents=True)
+    shutil.copytree(f"/work/models/v2/{t}/rgbavatar", dst / "rgbavatar")
+    js = json.loads((root / "export" / "transforms_train.json").read_text())
+    p = RT.load_params(root / "export", js["frames"])
+    np.savez(dst / "tracked.npz", **{k: v for k, v in p.items() if v is not None})
+    ref = meta["clips"]["idle"][0] + 6 if "idle" in meta["clips"] else 2
+    full = json.loads((root / "export" / "transforms.json").read_text())
+    fr = [f for f in full["frames"] if f["timestep_index"] == ref][0]
+    rp = RT.load_params(root / "export", [fr])
+    np.savez(dst / "ref.npz", ref_index=np.int64(ref), **{k: v for k, v in rp.items() if v is not None})
+    (dst / "camera.json").write_text(json.dumps({k: v for k, v in full.items() if k != "frames"} |
+                                                {"frame0": full["frames"][0]}, indent=1))
+    for f in ("/work/mouth/audio_model.npz", "/work/mouth/mouth_model.npz", "/work/assets/flame_plain.npz"):
+        if Path(f).exists():
+            shutil.copy(f, dst / Path(f).name)
+    for f in ("/opt/enara/rgba_tool.py", "/opt/enara/head_driver.py", "/opt/enara/matte.py"):
+        shutil.copy(f, dst / "code")
+    shutil.copytree("/opt/enara/v2", dst / "code" / "v2", ignore=shutil.ignore_patterns("inputs", "__pycache__"))
+    shutil.copytree("/opt/enara/visemes", dst / "code" / "visemes", ignore=shutil.ignore_patterns("__pycache__"))
+    # plate + background for compositing previews
+    subprocess.run(["tar", "cf", str(dst / "plate.tar"), "-C", str(root), f"seq/images/{ref:06d}.jpg",
+                    f"seq/alpha_maps/{ref:06d}.jpg", "seq/bg.npy", f"export/fg_masks/{ref:05d}_00.png"], check=False)
+    subprocess.run(["tar", "cf", f"/work/final/{t}.tar", "-C", "/work/final", t], check=True)
+    work.commit()
+    files = sorted(str(q.relative_to(dst)) for q in dst.rglob("*") if q.is_file())
+    return m.done({"folder": str(dst), "files": len(files), "tar_mb": round(Path(f"/work/final/{t}.tar").stat().st_size / 1e6, 1),
+                   "list": [f for f in files if not f.startswith("code/")]})
 
 
 # ================================================================================================ entry
@@ -988,6 +1037,8 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
     elif stage == "audio_model":
         tts = {p.name: p.read_bytes() for p in Path(inputs).glob("teacher_*_s2v_*") if p.is_file()}
         res = audio_model_fn.remote(tts, conf["teachers"])
+    elif stage == "final":
+        res = {t: final_fn.remote(t, conf["hold_out"][t]) for t in conf["teachers"]}
     elif stage == "s2v_sync":
         res = {t: s2v_sync.remote(t) for t in conf["teachers"]}
     elif stage == "track2":
@@ -1013,7 +1064,8 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
         res = {"teachers": {}}
         calls = []
         for t in conf["teachers"]:
-            hold = conf["hold_out"][t]
+            hold = conf.get("hold_out", {}).get(t) or s2v_select.remote(
+                t, conf["s2v"]["min_conf_at0_seg"], conf["s2v"]["max_abs_offset"])["keep"][-1]
             calls.append(train2.spawn(t, conf["rgba2"], hold))
         for t, c in zip(conf["teachers"], calls):
             res["teachers"][t] = c.get()
@@ -1031,7 +1083,7 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
             files = {p.name: p.read_bytes() for p in ins.glob(f"teacher_{t}_arv*") if p.is_file()}
             for mv in conf["drive2"]["mouths"]:
                 mouth = mv.replace("{t}", t)
-                tag = "v5_" + ("own" if "{t}" in mv else "lrw")
+                tag = "v5_" + Path(mv).stem.replace("_model", "").replace("_{t}", "_own")
                 calls.append((t, drive_fn.spawn(t, files, conf["drive2"]["variants"], mouth=mouth, tag=tag, v2=True)))
         res = {"teachers": {}}
         vids = {}
