@@ -129,3 +129,34 @@ The labels are the dataset's final (combined) scores. The fair comparison is the
 4. **No real Saudi student answers with teacher marks yet.**
    - Every Saudi number here is against model-marked or simulated data.
    - 100–200 real answers marked by teachers is the next decisive test.
+
+## Round 4 (2 Dec 2026, evening): source-grounded items. Not shipped; r3 stays live
+**Setup**
+- Warm start from r3, 1 epoch, lr 1e-4, 31,653 examples.
+- Added to the r3 data:
+  - ELLIPSE ×2;
+  - source-grounded items: 60 bench training items with their 180 gold answers, plus 528 DeepSeek answers, agreed marks only, to the bench training half and to 28 Saudi passages.
+- Held out: the 60 even-numbered bench items (180 answers).
+- Cost: training 73 min on an H100 plus evaluation, $5.13. DeepSeek source generation: about $0.82.
+
+**Bar** (set by the owner through the LMS session). All lines must pass; round 4 failed, so nothing was promoted.
+
+| Bar line | r4 | Compared with | Pass? |
+|---|---|---|---|
+| Source: accuracy_vs_source (exact / QWK) | 0.828 / 0.878 | v3b 0.844 / 0.895 | No (just below) |
+| Source: points, pooled (exact / QWK) | 0.929 / 0.856 | v3b 0.957 / 0.913 | No |
+| Source: structure (exact / QWK) | 0.928 / 0.763 | v3b 0.933 / 0.778 | about level |
+| LAILA vs r3 (QWK) | grammar 0.740 (0.750), mechanics 0.706 (0.722), organisation 0.800 (0.787), task completion 0.859 (0.857), vocabulary 0.777 (0.762) | r3 in brackets | No (grammar and mechanics a little lower) |
+| Saudi held-out vs r3 (QWK) | content 0.905, grammar 0.778, mechanics 0.688, organisation 0.900, task completion 0.855, vocabulary 0.758 | r3 0.904 / 0.746 / 0.689 / 0.857 / 0.856 / 0.758 | about level (organisation and grammar up) |
+| Saudi simulation vs r3 (QWK) | grammar 0.638, mechanics 0.762, organisation 0.728, task completion 0.474, vocabulary 0.818 | r3 0.631 / 0.776 / 0.651 / 0.568 / 0.728 | mixed |
+| ELLIPSE back to r1 (exact / QWK) | grammar 0.685 / 0.551, mechanics 0.660 / 0.484, organisation 0.605 / 0.428, vocabulary 0.695 / 0.437 | r1 0.70 / 0.56, 0.67 / 0.51, 0.64 / 0.45, 0.73 / 0.48 | No (better than r3, not yet r1) |
+
+- ASAP held-out: 0.82 / 0.71. AR-ASAG: 0.74 / 0.77. Within-1 is 0.995–1.00 everywhere. JSON validity 97–100%.
+
+**Why it falls short on source items**
+- Only about 700 source-grounded training answers, against a v3b prompt tuned on this same bench with the bench author's gold.
+- The Saudi books gave only 28 clean passages out of 300 pages.
+
+**What would close it**
+- More source-grounded items: about 2–3k answers on new passages, from the Saudi reading units and generated passages.
+- A dedicated epoch on them.
