@@ -1,0 +1,74 @@
+# ENARA Path B, Phase 0 (owner-approved, 2 Dec 2026): one Gemini photo of a fictional teacher -> LHM
+# (Alibaba Tongyi, Apache-2.0) animatable 3D Gaussian body on one Modal L40S -> gate-1 renders.
+# Renders (MP4/PNG) and the timing log go to a short-lived workflow artifact; the avatars themselves
+# (SMPL-X-derived) and the licensed SMPL-X/FLAME files stay in the Modal volume, never in git or artifacts.
+# No secrets are printed: Modal reads its token from the environment. Ephemeral apps, stopped after each run.
+name: Avatar LHM (Phase 0)
+on:
+  push:
+    branches: ['claude/avatar-lhm']
+    paths: ['avatar-lhm/**', '.github/workflows/avatar-lhm.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-lhm
+  cancel-in-progress: false
+jobs:
+  receive:
+    # One-off: a write-only Modal endpoint that takes the owner's licensed files (exact SHA-256 allow-list).
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cfg
+        run: echo "receive=$(jq -r .receive avatar-lhm/run.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.receive == 'true'
+        with: { python-version: '3.11' }
+      - name: Receive licensed files into the Modal volume
+        if: steps.cfg.outputs.receive == 'true'
+        run: |
+          pip install -q modal
+          set -o pipefail
+          modal run avatar-lhm/modal_recv.py 2>&1 | grep -viE "token|secret" | tail -80
+      - name: Stop the receiver
+        if: always() && steps.cfg.outputs.receive == 'true'
+        run: modal app stop avatar-lhm-recv 2>/dev/null || true
+  lhm:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cfg
+        run: |
+          for k in lhm gpu model motion seconds teachers; do echo "$k=$(jq -r .$k avatar-lhm/run.json)" >> "$GITHUB_OUTPUT"; done
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.lhm == 'true'
+        with: { python-version: '3.11' }
+      - name: LHM on Modal (CPU fetch + import check, then one GPU call if gpu=true)
+        if: steps.cfg.outputs.lhm == 'true'
+        run: |
+          pip install -q modal
+          set -o pipefail
+          modal run avatar-lhm/modal_lhm.py --inputs avatar-gen/inputs --out out/lhm \
+            --model "${{ steps.cfg.outputs.model }}" --motion "${{ steps.cfg.outputs.motion }}" \
+            --seconds "${{ steps.cfg.outputs.seconds }}" --teachers "${{ steps.cfg.outputs.teachers }}" \
+            --run-id "run-${GITHUB_RUN_ID}" $([ "${{ steps.cfg.outputs.gpu }}" = "true" ] && echo --gpu-go || echo --no-gpu-go) \
+            2>&1 | grep -viE "token|secret" | tail -400
+      - name: Stop the app (no warm containers)
+        if: always() && steps.cfg.outputs.lhm == 'true'
+        run: modal app stop avatar-lhm 2>/dev/null || true
+      - name: Keep renders only
+        if: always() && steps.cfg.outputs.lhm == 'true'
+        run: find out/lhm -type f ! \( -name '*.mp4' -o -name '*.png' -o -name 'timing.json' \) -delete 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.cfg.outputs.lhm == 'true'
+        with: { name: lhm-renders, path: out/lhm, retention-days: 7, if-no-files-found: ignore }
