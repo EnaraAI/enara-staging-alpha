@@ -24,10 +24,12 @@ def usable(line):
     return letters >= 0.78 * len(chars) and latin == 0 and junk <= len(toks) * 0.2
 
 def main(src, out):
-    cands, stats = [], collections.defaultdict(lambda: collections.Counter())
+    cands, stats, seen = [], collections.defaultdict(lambda: collections.Counter()), set()
     for f in sorted(glob.glob(f'{src}/**/ocr-*.json', recursive=True)):
         d = json.load(open(f)); book = d['book']; band = BAND(book)
         for p, text in d['text'].items():
+            if (book, p) in seen: continue   # a page can come from both OCR runs
+            seen.add((book, p))
             lines = [l.strip() for l in text.splitlines() if l.strip()]
             stats[band]['pages'] += 1
             if SKIP_PAGE.search(DIAC.sub('', text)): stats[band]['pagesSkipped'] += 1; continue

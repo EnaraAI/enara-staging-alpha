@@ -1,0 +1,45 @@
+# Mishkat books OCR, part 2 (2 Dec 2026): all 18 books again with one Tesseract thread per process (part 1 ran ~20x slower from
+# thread contention); each job saves the pages it finished by its deadline. Same rules as part 1: OCR text goes ONLY to private Actions
+# artifacts (7 days), never committed, published or used in the product. No secrets. No Modal.
+name: Mishkat books OCR part 2
+on:
+  push:
+    branches: ['claude/tutor-mishkat-rt']
+    paths: ['deploy/lms-test/mishkat/books/ocr-shards.txt']
+permissions:
+  contents: read
+jobs:
+  list:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.l.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: echo "shards=$(python3 -c 'import json; print(json.dumps([dict(zip(("book","a","b"),l.split())) for l in open("deploy/lms-test/mishkat/books/ocr-shards.txt") if l.strip()]))')" >> "$GITHUB_OUTPUT"
+  ocr:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 60
+      matrix:
+        s: ${{ fromJson(needs.list.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get -qq update && sudo apt-get -qq install -y tesseract-ocr tesseract-ocr-ara >/dev/null && pip install -q pymupdf pillow
+      - name: Download (browser User-Agent; must start with %PDF)
+        run: |
+          U=$(awk -v b="${{ matrix.s.book }}" '$1==b{print $2}' deploy/lms-test/mishkat/books/books.txt)
+          curl -sSfL --retry 3 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' -o book.pdf "$U"
+          [ "$(head -c 4 book.pdf)" = "%PDF" ] || { echo "not a PDF"; exit 1; }
+      - name: OCR (deadline 70 min, partial pages kept)
+        run: python3 deploy/lms-test/mishkat/books/ocr_shard.py book.pdf "${{ matrix.s.book }}" "ocr-${{ matrix.s.book }}-${{ matrix.s.a }}.json" ${{ matrix.s.a }} ${{ matrix.s.b }} 70
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocr-${{ matrix.s.book }}-${{ matrix.s.a }}
+          path: ocr-${{ matrix.s.book }}-${{ matrix.s.a }}.json
+          retention-days: 7

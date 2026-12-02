@@ -18,14 +18,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - id: run
-        run: echo "id=$(tr -d '[:space:]' < deploy/lms-test/mishkat/books/ocr-run.txt)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: ocr-*
-          path: ocr
-          run-id: ${{ steps.run.outputs.id }}
-          github-token: ${{ github.token }}
+      - name: Download OCR artifacts (every run id in books/ocr-run.txt)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p ocr
+          for R in $(cat deploy/lms-test/mishkat/books/ocr-run.txt); do
+            gh api "repos/${{ github.repository }}/actions/runs/$R/artifacts?per_page=100" --jq '.artifacts[]|select(.name|startswith("ocr-"))|select(.expired|not)|.id' | while read A; do
+              gh api "repos/${{ github.repository }}/actions/artifacts/$A/zip" > a.zip && unzip -qo a.zip -d "ocr/$R-$A" && rm a.zip
+            done
+          done
+          ls ocr | wc -l
       - name: Extract
         run: python3 deploy/lms-test/mishkat/books/extract_books.py ocr candidates.json
       - name: Restore (DeepSeek on lms-test)
