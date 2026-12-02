@@ -1,0 +1,507 @@
+import * as THREE from 'three';
+import type { AvatarRenderer, BoneName } from '../avatar/AvatarRenderer';
+import { boardToWorld, BOARD, BOARD_NORMAL, type UV } from '../scene/boardMapping';
+import type { PenTip } from '../board/BoardEngine';
+import { aimBone, applyTwoBone, rotateBoneWorld, worldPos } from './ik';
+
+/**
+ * The motion engine for the student's device (document, "motion engine").
+ * Three sources merged with a fixed priority:
+ *   1. board actions (write/point) own the WRITING ARM (right arm, IK);
+ *   2. gestures (the talking clips) use the other arm and the torso;
+ *   3. the face (mood morphs, lip placeholder) is independent.
+ * Look rule: the student while talking, the board while writing, and the
+ * student's zone during a hand-over.
+ */
+export type BaseState = 'idle' | 'listening' | 'thinking' | 'talking';
+export type Action = 'none' | 'walking' | 'turning' | 'writing' | 'pointing';
+export type LookTarget = 'student' | 'board' | UV;
+export type Mood = 'neutral' | 'happy' | 'thinking';
+
+export interface MotionEngine {
+  readonly base: BaseState;
+  readonly action: Action;
+  enabled: boolean;
+  attach(avatar: AvatarRenderer): void;
+  setBase(s: BaseState): void;
+  setSpeaking(on: boolean): void;
+  look(t: LookTarget): void;
+  mood(m: Mood): boolean;
+  /** Walk/turn to the right spot to write a box, if it is out of reach. */
+  approachWrite(firstPen: UV): Promise<void>;
+  beginWrite(): void;
+  endWrite(): void;
+  point(at: UV, holdMs?: number): Promise<void>;
+  goto(at: UV | 'home'): Promise<void>;
+  /** Cancel actions (interrupt): drop IK, stop walking. */
+  cancel(): void;
+  update(dt: number, pen: PenTip | null): void;
+}
+
+export const HOME = new THREE.Vector3(1.25, 0, 0.62);
+const WRITE_YAW = -1.3; // ~75° turned towards the board (facing −x, right shoulder to the wall)
+const STAND_OFFSET = new THREE.Vector3(0.4, 0, 0.34); // root relative to the pen tip (x right of it, z out from the wall)
+const MAX_REACH = 0.95;
+const FADE = 0.35;
+const DEG = Math.PI / 180;
+
+export class MixamoMotion implements MotionEngine {
+  base: BaseState = 'idle';
+  action: Action = 'none';
+  /** false in tier C (no 3D): locomotion/pointing resolve at once, nothing is posed. */
+  enabled = true;
+  private avatar: AvatarRenderer | null = null;
+  private current: THREE.AnimationAction | null = null;
+  private currentName = '';
+  private speaking = false;
+  private talkFlip = false;
+  private lookTarget: LookTarget = 'student';
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private moodGoal: Mood = 'neutral';
+  private moodWeights = new Map<string, number>();
+  private ikWeight = 0;
+  private ikGoal = 0;
+  private aim: { kind: 'write' | 'point'; target: THREE.Vector3 } | null = null;
+  private rootGoal = HOME.clone();
+  private yawGoal = 0;
+  private moveResolve: (() => void) | null = null;
+  private pointTimer: number | null = null;
+  private time = 0;
+  /** Diagnostics for tests/HUD. */
+  readonly diag = { reach: 0, reachable: true, handInk: NaN, sliding: false };
+  readonly marker: THREE.Mesh;
+  private studentPos = new THREE.Vector3(0, 1.2, 5);
+  log: (msg: string) => void = () => {};
+
+  constructor(scene: THREE.Scene, private camera: THREE.Camera) {
+    // A whiteboard marker held in the writing hand (most Mixamo hands cannot do a real pen grip).
+    const g = new THREE.CylinderGeometry(0.009, 0.011, 0.13, 10);
+    g.translate(0, -0.065, 0); // origin at the tip end → tip at y=0 after rotation below
+    this.marker = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x1b2a52, roughness: 0.4 }));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0112, 0.0112, 0.03, 10), new THREE.MeshStandardMaterial({ color: 0xf2f2f2 }));
+    cap.position.y = -0.11;
+    this.marker.add(cap);
+    this.marker.visible = false;
+    scene.add(this.marker);
+  }
+
+  attach(avatar: AvatarRenderer): void {
+    const prev = this.avatar;
+    this.avatar = avatar;
+    this.current = null;
+    this.currentName = '';
+    if (prev) {
+      avatar.root.position.copy(prev.root.position);
+      avatar.root.rotation.y = prev.root.rotation.y;
+    } else {
+      avatar.root.position.copy(HOME);
+      this.rootGoal.copy(HOME);
+      avatar.root.rotation.y = this.yawToStudent(HOME);
+      this.yawGoal = avatar.root.rotation.y;
+    }
+    avatar.mixer.addEventListener('loop', (e: { action: THREE.AnimationAction }) => {
+      if (e.action === this.current && this.currentName.startsWith('talking')) {
+        this.talkFlip = !this.talkFlip;
+        this.refreshClip();
+      }
+    });
+    this.moodWeights.clear();
+    this.refreshClip(true);
+  }
+
+  setBase(s: BaseState): void {
+    if (this.base === s) return;
+    this.base = s;
+    this.log(`state → ${s}`);
+    if (s === 'talking') this.speaking = true;
+    this.refreshClip();
+  }
+
+  setSpeaking(on: boolean): void {
+    this.speaking = on;
+    this.refreshClip();
+  }
+
+  look(t: LookTarget): void {
+    this.lookTarget = t;
+  }
+
+  mood(m: Mood): boolean {
+    this.moodGoal = m;
+    const has = this.moodMorphs(m === 'neutral' ? 'happy' : m).length > 0;
+    if (!has) this.log(`mood ${m}: no face morph targets on this model, skipped`);
+    return has;
+  }
+
+  // ---------------------------------------------------------------- locomotion
+
+  private standFor(pen: UV): THREE.Vector3 {
+    const w = boardToWorld(pen);
+    return new THREE.Vector3(w.x + STAND_OFFSET.x, 0, BOARD.center.z + STAND_OFFSET.z);
+  }
+
+  async approachWrite(firstPen: UV): Promise<void> {
+    const spot = this.standFor(firstPen);
+    await this.moveTo(spot, WRITE_YAW);
+  }
+
+  goto(at: UV | 'home'): Promise<void> {
+    if (at === 'home') return this.moveTo(HOME.clone(), this.yawToStudent(HOME));
+    return this.moveTo(this.standFor(at), WRITE_YAW);
+  }
+
+  /** turn → walk_short (in place, we move the root) → turn. Resolves on arrival. */
+  private moveTo(pos: THREE.Vector3, finalYaw: number): Promise<void> {
+    const a = this.avatar;
+    if (!a) return Promise.resolve();
+    if (!this.enabled) {
+      a.root.position.copy(pos);
+      a.root.rotation.y = this.yawGoal = finalYaw;
+      this.rootGoal.copy(pos);
+      return Promise.resolve();
+    }
+    this.moveResolve?.();
+    this.rootGoal.copy(pos);
+    const dist = Math.hypot(pos.x - a.root.position.x, pos.z - a.root.position.z);
+    this.finalYaw = finalYaw;
+    if (dist < 0.06) {
+      this.yawGoal = finalYaw;
+      this.action = Math.abs(angDiff(finalYaw, a.root.rotation.y)) > 25 * DEG ? 'turning' : this.action === 'walking' ? 'none' : this.action;
+      this.refreshClip();
+      return new Promise((r) => (this.moveResolve = r));
+    }
+    this.yawGoal = Math.atan2(pos.x - a.root.position.x, pos.z - a.root.position.z);
+    this.action = 'turning';
+    this.log(`goto (${pos.x.toFixed(2)}, ${pos.z.toFixed(2)}): turn → walk_short → turn`);
+    this.refreshClip();
+    return new Promise((r) => (this.moveResolve = r));
+  }
+  private finalYaw = 0;
+
+  beginWrite(): void {
+    this.action = 'writing';
+    this.ikGoal = 1;
+    this.lookTarget = 'board';
+    this.marker.visible = true;
+    this.refreshClip();
+  }
+
+  endWrite(): void {
+    if (this.action === 'writing') this.action = 'none';
+    this.aim = null;
+    this.ikGoal = 0;
+    this.marker.visible = false;
+    if (this.lookTarget === 'board') this.lookTarget = 'student';
+    this.refreshClip();
+  }
+
+  point(at: UV, holdMs = 1600): Promise<void> {
+    if (!this.enabled) return Promise.resolve();
+    const target = boardToWorld(at);
+    this.action = 'pointing';
+    this.aim = { kind: 'point', target };
+    this.ikGoal = 1;
+    this.lookTarget = at;
+    this.marker.visible = false;
+    // Half-turn towards the board, keep the chest open to the student.
+    if (this.avatar) {
+      const p = this.avatar.root.position;
+      const toT = Math.atan2(target.x - p.x, target.z - p.z);
+      this.yawGoal = lerpAngle(this.yawToStudent(p), toT, 0.45);
+    }
+    this.refreshClip();
+    if (this.pointTimer) clearTimeout(this.pointTimer);
+    return new Promise((resolve) => {
+      this.pointTimer = window.setTimeout(() => {
+        this.pointTimer = null;
+        if (this.action === 'pointing') this.action = 'none';
+        this.aim = null;
+        this.ikGoal = 0;
+        this.lookTarget = 'student';
+        if (this.avatar) this.yawGoal = this.yawToStudent(this.avatar.root.position);
+        this.refreshClip();
+        resolve();
+      }, holdMs);
+    });
+  }
+
+  cancel(): void {
+    if (this.pointTimer) clearTimeout(this.pointTimer);
+    this.pointTimer = null;
+    this.aim = null;
+    this.ikGoal = 0;
+    this.marker.visible = false;
+    if (this.avatar) {
+      this.rootGoal.copy(this.avatar.root.position);
+      this.yawGoal = this.yawToStudent(this.avatar.root.position);
+    }
+    this.action = 'none';
+    this.moveResolve?.();
+    this.moveResolve = null;
+    this.lookTarget = 'student';
+    this.refreshClip();
+  }
+
+  // ---------------------------------------------------------------- clips
+
+  private pickClip(): string {
+    const a = this.avatar!;
+    const has = (n: string) => a.clips.has(n);
+    const first = (...ns: string[]) => ns.find(has) ?? [...a.clips.keys()][0] ?? '';
+    const talk = this.talkFlip ? first('talking_2', 'talking_1', 'idle') : first('talking_1', 'talking_2', 'idle');
+    switch (this.action) {
+      case 'walking': return first('walk_short', 'idle');
+      case 'turning': {
+        const d = angDiff(this.yawGoal, a.root.rotation.y);
+        return d > 0 ? first('turn_left', 'walk_short', 'idle') : first('turn_right', 'walk_short', 'idle');
+      }
+      // Merge rule: while writing/pointing AND talking, the talking clip drives the
+      // torso and the free arm, the IK owns the writing arm.
+      case 'writing': return this.speaking ? talk : first('writing', 'idle');
+      case 'pointing': return this.speaking ? talk : first('pointing', 'idle');
+    }
+    switch (this.base) {
+      case 'listening': return first('idle_listening', 'idle');
+      case 'thinking': return first('thinking', 'idle_listening', 'idle');
+      case 'talking': return talk;
+      default: return first('idle');
+    }
+  }
+
+  private refreshClip(snap = false): void {
+    const a = this.avatar;
+    if (!a) return;
+    const name = this.pickClip();
+    if (!name || name === this.currentName) return;
+    const clip = a.clips.get(name)!;
+    const next = a.mixer.clipAction(clip);
+    next.reset();
+    next.setLoop(THREE.LoopRepeat, Infinity);
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.play();
+    if (this.current && !snap) next.crossFadeFrom(this.current, FADE, false);
+    else if (this.current) this.current.stop();
+    this.current = next;
+    this.currentName = name;
+  }
+
+  get clipName(): string {
+    return this.currentName;
+  }
+
+  // ---------------------------------------------------------------- per frame
+
+  update(dt: number, pen: PenTip | null): void {
+    const a = this.avatar;
+    if (!a || !this.enabled) return;
+    this.time += dt;
+    this.camera.getWorldPosition(this.studentPos);
+    this.updateLocomotion(dt, pen);
+    a.update(dt);
+    a.root.updateMatrixWorld(true);
+    this.ikWeight += (this.ikGoal - this.ikWeight) * (1 - Math.exp(-dt * 9));
+    if (this.ikGoal === 0 && this.ikWeight < 0.01) this.ikWeight = 0;
+    this.applyArm(pen);
+    this.applyLook(dt, pen);
+    this.applyFace(dt);
+  }
+
+  private updateLocomotion(dt: number, pen: PenTip | null): void {
+    const a = this.avatar!;
+    const p = a.root.position;
+    // While writing, keep the pen within reach: glide along the board with the ink.
+    this.diag.sliding = false;
+    if (this.action === 'writing' && pen) {
+      const spot = this.standFor(pen.uv);
+      if (this.diag.reach > 0.88 || Math.abs(spot.x - p.x) > 0.3) {
+        this.rootGoal.copy(spot);
+        this.diag.sliding = true;
+      }
+    }
+    const dx = this.rootGoal.x - p.x, dz = this.rootGoal.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    const yawErr = angDiff(this.yawGoal, a.root.rotation.y);
+    if (this.action === 'turning') {
+      a.root.rotation.y += clampAbs(yawErr, dt * 3.2);
+      if (Math.abs(yawErr) < 0.04) {
+        if (dist > 0.06) {
+          this.action = 'walking';
+          this.refreshClip();
+        } else {
+          this.action = 'none';
+          this.arrive();
+        }
+      }
+      return;
+    }
+    if (this.action === 'walking') {
+      const step = Math.min(dist, dt * 1.0);
+      p.x += (dx / dist) * step;
+      p.z += (dz / dist) * step;
+      this.yawGoal = Math.atan2(dx, dz);
+      a.root.rotation.y += clampAbs(angDiff(this.yawGoal, a.root.rotation.y), dt * 4);
+      if (dist - step < 0.02) {
+        p.x = this.rootGoal.x;
+        p.z = this.rootGoal.z;
+        this.yawGoal = this.finalYaw;
+        this.action = Math.abs(angDiff(this.finalYaw, a.root.rotation.y)) > 0.04 ? 'turning' : 'none';
+        if (this.action === 'none') this.arrive();
+        this.refreshClip();
+      }
+      return;
+    }
+    // Small adjustments (writing glide, yaw corrections) without a clip change.
+    if (dist > 0.002) {
+      const step = Math.min(dist, dt * 0.7);
+      p.x += (dx / dist) * step;
+      p.z += (dz / dist) * step;
+    }
+    // Face the student when nothing else asks otherwise.
+    if (this.action === 'none' && !this.moveResolve && this.lookTarget === 'student') this.yawGoal = this.yawToStudent(p);
+    a.root.rotation.y += clampAbs(angDiff(this.yawGoal, a.root.rotation.y), dt * 2.5);
+  }
+
+  private arrive(): void {
+    this.refreshClip();
+    const r = this.moveResolve;
+    this.moveResolve = null;
+    r?.();
+  }
+
+  private bone(n: BoneName) {
+    return this.avatar!.bone(n);
+  }
+
+  private applyArm(pen: PenTip | null): void {
+    const upper = this.bone('RightArm'), lower = this.bone('RightForeArm'), hand = this.bone('RightHand');
+    const tip = this.bone('RightHandIndex4') ?? this.bone('RightHandIndex3') ?? this.bone('RightHandIndex1');
+    this.diag.handInk = NaN;
+    if (!upper || !lower || !hand || !tip) return;
+    if (this.action === 'writing' && pen) this.aim = { kind: 'write', target: boardToWorld(pen.uv) };
+    if (!this.aim || this.ikWeight <= 0.001) {
+      this.diag.reach = 0;
+      return;
+    }
+    const S = worldPos(upper);
+    const T = this.aim.target.clone();
+    const handLen = worldPos(tip).distanceTo(worldPos(hand));
+    const root = this.avatar!.root;
+    const right = new THREE.Vector3(-1, 0, 0).applyQuaternion(root.quaternion); // character's right
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
+    // Elbow pole: down, out to the side and a little back.
+    const pole = new THREE.Vector3(0, -1, 0).addScaledVector(right, 0.7).addScaledVector(forward, -0.3);
+    let handDir: THREE.Vector3;
+    let wristTarget: THREE.Vector3;
+    if (this.aim.kind === 'write') {
+      // The finger/marker goes INTO the board at the pen tip, coming from the shoulder side.
+      const across = T.clone().sub(S).setZ(0);
+      across.y *= 0.5;
+      handDir = BOARD_NORMAL.clone().multiplyScalar(-0.85).addScaledVector(across.normalize(), 0.55).normalize();
+      wristTarget = T.clone().addScaledVector(handDir, -handLen);
+    } else {
+      // Point: aim the arm + index at the target; stop short (or at full stretch).
+      handDir = T.clone().sub(S).normalize();
+      const armLen = worldPos(lower).distanceTo(S) + worldPos(hand).distanceTo(worldPos(lower));
+      const want = Math.min(S.distanceTo(T) - handLen - 0.12, armLen * 0.97);
+      wristTarget = S.clone().addScaledVector(handDir, Math.max(armLen * 0.6, want));
+    }
+    const sol = applyTwoBone(upper, lower, hand, wristTarget, pole, this.ikWeight, MAX_REACH);
+    this.diag.reach = sol.reach;
+    this.diag.reachable = sol.reachable;
+    // Hand + index aim along handDir.
+    aimBone(hand, tip, handDir, this.ikWeight);
+    const i1 = this.bone('RightHandIndex1');
+    if (i1 && i1 !== tip) aimBone(i1, tip, handDir, this.ikWeight);
+    const tipPos = worldPos(tip);
+    if (this.aim.kind === 'write') {
+      this.diag.handInk = tipPos.distanceTo(T);
+      // The marker sits along the finger, its tip on the ink.
+      this.marker.visible = this.ikWeight > 0.5;
+      this.marker.position.copy(T).addScaledVector(handDir, -0.004);
+      this.marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), handDir);
+    }
+  }
+
+  private applyLook(dt: number, pen: PenTip | null): void {
+    const a = this.avatar!;
+    const neck = this.bone('Neck'), head = this.bone('Head');
+    if (!head) return;
+    let target: THREE.Vector3;
+    const t = this.lookTarget;
+    if (t === 'student') target = this.studentPos.clone();
+    else if (t === 'board') target = pen ? boardToWorld(pen.uv) : boardToWorld([0.5, 0.4]);
+    else target = boardToWorld(t);
+    const H = worldPos(head);
+    const rootQ = a.root.quaternion;
+    const d = target.sub(H).applyQuaternion(rootQ.clone().invert());
+    let yaw = Math.atan2(d.x, d.z);
+    let pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    yaw = THREE.MathUtils.clamp(yaw, -75 * DEG, 75 * DEG);
+    pitch = THREE.MathUtils.clamp(pitch, -40 * DEG, 35 * DEG);
+    const k = 1 - Math.exp(-dt * 5);
+    this.lookYaw += (yaw - this.lookYaw) * k;
+    this.lookPitch += (pitch - this.lookPitch) * k;
+    const w = this.base === 'thinking' && this.action === 'none' ? 0.25 : 1;
+    const apply = (bone: THREE.Object3D | null, f: number) => {
+      if (!bone) return;
+      const local = new THREE.Quaternion().setFromEuler(new THREE.Euler(-this.lookPitch * f * w, this.lookYaw * f * w, 0, 'YXZ'));
+      const worldDelta = rootQ.clone().multiply(local).multiply(rootQ.clone().invert());
+      const fwd = new THREE.Vector3(0, 0, 1);
+      rotateBoneWorld(bone, fwd, fwd.clone().applyQuaternion(worldDelta), 1);
+    };
+    apply(neck, 0.4);
+    apply(head, 0.6);
+  }
+
+  private moodMorphs(m: Mood): string[] {
+    const names = this.avatar?.morphNames() ?? [];
+    const pat = m === 'happy' ? /smile|happy|joy|browInnerUp/i : m === 'thinking' ? /browDown|frown|think|mouthPress/i : /$^/;
+    return names.filter((n) => pat.test(n));
+  }
+
+  private applyFace(dt: number): void {
+    const a = this.avatar!;
+    const names = a.morphNames();
+    if (!names.length) return;
+    const goal = new Map<string, number>();
+    for (const n of this.moodMorphs('happy')) goal.set(n, this.moodGoal === 'happy' ? (/brow/i.test(n) ? 0.4 : 0.85) : 0);
+    for (const n of this.moodMorphs('thinking')) goal.set(n, this.moodGoal === 'thinking' ? 0.8 : 0);
+    const k = 1 - Math.exp(-dt * 6);
+    for (const [n, g] of goal) {
+      const v = (this.moodWeights.get(n) ?? 0) + (g - (this.moodWeights.get(n) ?? 0)) * k;
+      this.moodWeights.set(n, v);
+      a.setMorph(n, v);
+    }
+    // Lip placeholder: a sine wave on the jaw/mouth-open morph while talking.
+    const jaw = names.find((n) => /jawOpen|mouthOpen|viseme_aa/i.test(n));
+    if (jaw) {
+      const t = this.time;
+      const open = this.speaking ? Math.max(0, 0.12 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2 * Math.PI * 4.7)) * (0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 1.3))) : 0;
+      const prev = this.moodWeights.get(jaw) ?? 0;
+      const v = prev + (open - prev) * (1 - Math.exp(-dt * 25));
+      this.moodWeights.set(jaw, v);
+      a.setMorph(jaw, v);
+    }
+  }
+
+  private yawToStudent(p: THREE.Vector3): number {
+    const s = this.studentPos;
+    // Face the class (camera), but never turn the back to the board entirely.
+    return THREE.MathUtils.clamp(Math.atan2(s.x - p.x, s.z - p.z), -0.6, 0.35);
+  }
+}
+
+function angDiff(a: number, b: number): number {
+  let d = a - b;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return d;
+}
+function clampAbs(v: number, m: number): number {
+  return Math.max(-m, Math.min(m, v));
+}
+function lerpAngle(a: number, b: number, t: number): number {
+  return a + angDiff(b, a) * t;
+}
