@@ -1,0 +1,6394 @@
+{
+ "gpuSeconds": 907.0,
+ "estimatedUsd": 0.277,
+ "bundle": {
+  "version": "mishkat-ar-20261202-34f603f5-r6b",
+  "encoder": "bert-base-arabic-camelbert-msa fine-tuned (20261202-34f603f)",
+  "recipe": "two_stage",
+  "served": {
+   "essay": [
+    "grammar_accuracy",
+    "mechanics",
+    "vocabulary_range"
+   ],
+   "short_answer": [
+    "grammar_accuracy",
+    "mechanics"
+   ]
+  }
+ },
+ "oldBundle": {
+  "version": "mishkat-ar-20261124-222e908b",
+  "holdoutRaw": {
+   "mkc-e-0004-v0": {
+    "task_completion": 2.1932,
+    "grammar_accuracy": 2.3299,
+    "vocabulary_range": 2.3808,
+    "organisation": 2.4381,
+    "mechanics": 2.2174
+   },
+   "mkc-e-0004-v1": {
+    "task_completion": 1.8849,
+    "grammar_accuracy": 1.9475,
+    "vocabulary_range": 2.0995,
+    "organisation": 2.1541,
+    "mechanics": 1.8065
+   },
+   "mkc-e-0004-v2": {
+    "task_completion": 2.1254,
+    "grammar_accuracy": 2.2563,
+    "vocabulary_range": 2.3131,
+    "organisation": 2.3602,
+    "mechanics": 2.0439
+   },
+   "mkc-e-0004-v3": {
+    "task_completion": 2.1098,
+    "grammar_accuracy": 2.2339,
+    "vocabulary_range": 2.2108,
+    "organisation": 2.2881,
+    "mechanics": 2.1605
+   },
+   "mkc-e-0004-v4": {
+    "task_completion": 2.0151,
+    "grammar_accuracy": 2.0674,
+    "vocabulary_range": 2.1693,
+    "organisation": 2.2207,
+    "mechanics": 1.8752
+   },
+   "mkc-e-0047-v0": {
+    "task_completion": 1.9851,
+    "grammar_accuracy": 1.9085,
+    "vocabulary_range": 2.1878,
+    "organisation": 2.1819,
+    "mechanics": 1.8415
+   },
+   "mkc-e-0047-v1": {
+    "task_completion": 1.7302,
+    "grammar_accuracy": 1.5777,
+    "vocabulary_range": 1.9657,
+    "organisation": 1.919,
+    "mechanics": 1.4058
+   },
+   "mkc-e-0047-v2": {
+    "task_completion": 1.9127,
+    "grammar_accuracy": 1.8229,
+    "vocabulary_range": 2.1075,
+    "organisation": 2.1026,
+    "mechanics": 1.7159
+   },
+   "mkc-e-0047-v3": {
+    "task_completion": 1.9255,
+    "grammar_accuracy": 1.8276,
+    "vocabulary_range": 2.0888,
+    "organisation": 2.0736,
+    "mechanics": 1.6202
+   },
+   "mkc-e-0047-v4": {
+    "task_completion": 1.9779,
+    "grammar_accuracy": 1.909,
+    "vocabulary_range": 2.1497,
+    "organisation": 2.1505,
+    "mechanics": 1.851
+   },
+   "mkc-e-0075-v0": {
+    "task_completion": 2.0055,
+    "grammar_accuracy": 1.9622,
+    "vocabulary_range": 1.9638,
+    "organisation": 1.9977,
+    "mechanics": 1.7994
+   },
+   "mkc-e-0075-v1": {
+    "task_completion": 1.8472,
+    "grammar_accuracy": 1.6691,
+    "vocabulary_range": 1.7758,
+    "organisation": 1.757,
+    "mechanics": 1.2408
+   },
+   "mkc-e-0075-v2": {
+    "task_completion": 1.9751,
+    "grammar_accuracy": 1.9256,
+    "vocabulary_range": 1.9407,
+    "organisation": 1.9731,
+    "mechanics": 1.7633
+   },
+   "mkc-e-0075-v3": {
+    "task_completion": 1.8736,
+    "grammar_accuracy": 1.7932,
+    "vocabulary_range": 1.8415,
+    "organisation": 1.8578,
+    "mechanics": 1.5962
+   },
+   "mkc-e-0075-v4": {
+    "task_completion": 1.9125,
+    "grammar_accuracy": 1.8846,
+    "vocabulary_range": 1.8102,
+    "organisation": 1.849,
+    "mechanics": 1.6998
+   },
+   "mkc-e-0076-v0": {
+    "task_completion": 2.1082,
+    "grammar_accuracy": 2.1117,
+    "vocabulary_range": 2.3622,
+    "organisation": 2.3873,
+    "mechanics": 2.0642
+   },
+   "mkc-e-0076-v1": {
+    "task_completion": 1.9073,
+    "grammar_accuracy": 1.8521,
+    "vocabulary_range": 2.159,
+    "organisation": 2.1614,
+    "mechanics": 1.6065
+   },
+   "mkc-e-0076-v2": {
+    "task_completion": 2.0065,
+    "grammar_accuracy": 1.9928,
+    "vocabulary_range": 2.2622,
+    "organisation": 2.263,
+    "mechanics": 1.8205
+   },
+   "mkc-e-0076-v3": {
+    "task_completion": 2.0565,
+    "grammar_accuracy": 2.0599,
+    "vocabulary_range": 2.2561,
+    "organisation": 2.2962,
+    "mechanics": 2.0479
+   },
+   "mkc-e-0076-v4": {
+    "task_completion": 2.0382,
+    "grammar_accuracy": 2.035,
+    "vocabulary_range": 2.2868,
+    "organisation": 2.3071,
+    "mechanics": 1.8994
+   },
+   "mkc-e-0093-v0": {
+    "task_completion": 1.9098,
+    "grammar_accuracy": 1.9887,
+    "vocabulary_range": 2.0239,
+    "organisation": 2.0365,
+    "mechanics": 1.7899
+   },
+   "mkc-e-0093-v1": {
+    "task_completion": 1.6125,
+    "grammar_accuracy": 1.5979,
+    "vocabulary_range": 1.7089,
+    "organisation": 1.6619,
+    "mechanics": 0.9834
+   },
+   "mkc-e-0093-v2": {
+    "task_completion": 1.8408,
+    "grammar_accuracy": 1.9026,
+    "vocabulary_range": 1.9452,
+    "organisation": 1.9482,
+    "mechanics": 1.6281
+   },
+   "mkc-e-0093-v3": {
+    "task_completion": 1.7556,
+    "grammar_accuracy": 1.8249,
+    "vocabulary_range": 1.8982,
+    "organisation": 1.8997,
+    "mechanics": 1.5979
+   },
+   "mkc-e-0093-v4": {
+    "task_completion": 1.8169,
+    "grammar_accuracy": 1.8628,
+    "vocabulary_range": 1.8826,
+    "organisation": 1.9058,
+    "mechanics": 1.7179
+   },
+   "mkc-e-0110-v0": {
+    "task_completion": 1.9992,
+    "grammar_accuracy": 1.9257,
+    "vocabulary_range": 1.8382,
+    "organisation": 1.9071,
+    "mechanics": 1.8411
+   },
+   "mkc-e-0110-v1": {
+    "task_completion": 1.7785,
+    "grammar_accuracy": 1.6709,
+    "vocabulary_range": 1.5371,
+    "organisation": 1.6207,
+    "mechanics": 1.4003
+   },
+   "mkc-e-0110-v2": {
+    "task_completion": 1.8996,
+    "grammar_accuracy": 1.8447,
+    "vocabulary_range": 1.8088,
+    "organisation": 1.8618,
+    "mechanics": 1.7908
+   },
+   "mkc-e-0110-v3": {
+    "task_completion": 1.9058,
+    "grammar_accuracy": 1.8143,
+    "vocabulary_range": 1.7412,
+    "organisation": 1.8085,
+    "mechanics": 1.6708
+   },
+   "mkc-e-0110-v4": {
+    "task_completion": 1.9815,
+    "grammar_accuracy": 1.9154,
+    "vocabulary_range": 1.8162,
+    "organisation": 1.8879,
+    "mechanics": 1.8325
+   },
+   "mkc-e-0157-v0": {
+    "task_completion": 1.7824,
+    "grammar_accuracy": 1.8509,
+    "vocabulary_range": 1.8645,
+    "organisation": 1.9481,
+    "mechanics": 1.938
+   },
+   "mkc-e-0157-v1": {
+    "task_completion": 1.4375,
+    "grammar_accuracy": 1.3931,
+    "vocabulary_range": 1.534,
+    "organisation": 1.573,
+    "mechanics": 1.3317
+   },
+   "mkc-e-0157-v2": {
+    "task_completion": 1.5907,
+    "grammar_accuracy": 1.5833,
+    "vocabulary_range": 1.6113,
+    "organisation": 1.6712,
+    "mechanics": 1.5665
+   },
+   "mkc-e-0157-v3": {
+    "task_completion": 1.7483,
+    "grammar_accuracy": 1.8077,
+    "vocabulary_range": 1.824,
+    "organisation": 1.9105,
+    "mechanics": 1.8702
+   },
+   "mkc-e-0157-v4": {
+    "task_completion": 1.6388,
+    "grammar_accuracy": 1.6822,
+    "vocabulary_range": 1.7341,
+    "organisation": 1.8048,
+    "mechanics": 1.7145
+   },
+   "mkc-e-0165-v0": {
+    "task_completion": 1.7171,
+    "grammar_accuracy": 1.8596,
+    "vocabulary_range": 2.0672,
+    "organisation": 2.0084,
+    "mechanics": 1.6386
+   },
+   "mkc-e-0165-v1": {
+    "task_completion": 1.5126,
+    "grammar_accuracy": 1.6165,
+    "vocabulary_range": 1.9482,
+    "organisation": 1.8428,
+    "mechanics": 1.2428
+   },
+   "mkc-e-0165-v2": {
+    "task_completion": 1.6332,
+    "grammar_accuracy": 1.781,
+    "vocabulary_range": 2.0123,
+    "organisation": 1.9389,
+    "mechanics": 1.5481
+   },
+   "mkc-e-0165-v3": {
+    "task_completion": 1.6826,
+    "grammar_accuracy": 1.8527,
+    "vocabulary_range": 1.9707,
+    "organisation": 1.9169,
+    "mechanics": 1.6232
+   },
+   "mkc-e-0165-v4": {
+    "task_completion": 1.571,
+    "grammar_accuracy": 1.7388,
+    "vocabulary_range": 1.9108,
+    "organisation": 1.8493,
+    "mechanics": 1.499
+   },
+   "mkc-e-0194-v0": {
+    "task_completion": 1.9226,
+    "grammar_accuracy": 1.9415,
+    "vocabulary_range": 1.9271,
+    "organisation": 1.9523,
+    "mechanics": 1.8537
+   },
+   "mkc-e-0194-v1": {
+    "task_completion": 1.6677,
+    "grammar_accuracy": 1.6129,
+    "vocabulary_range": 1.7311,
+    "organisation": 1.7115,
+    "mechanics": 1.3331
+   },
+   "mkc-e-0194-v2": {
+    "task_completion": 1.9005,
+    "grammar_accuracy": 1.9141,
+    "vocabulary_range": 1.8967,
+    "organisation": 1.9237,
+    "mechanics": 1.8424
+   },
+   "mkc-e-0194-v3": {
+    "task_completion": 1.8811,
+    "grammar_accuracy": 1.8947,
+    "vocabulary_range": 1.8927,
+    "organisation": 1.9142,
+    "mechanics": 1.8232
+   },
+   "mkc-e-0194-v4": {
+    "task_completion": 1.775,
+    "grammar_accuracy": 1.8013,
+    "vocabulary_range": 1.7639,
+    "organisation": 1.7882,
+    "mechanics": 1.6771
+   },
+   "mkc-e-0196-v0": {
+    "task_completion": 1.9931,
+    "grammar_accuracy": 2.1114,
+    "vocabulary_range": 2.3303,
+    "organisation": 2.3739,
+    "mechanics": 1.9088
+   },
+   "mkc-e-0196-v1": {
+    "task_completion": 1.7405,
+    "grammar_accuracy": 1.7553,
+    "vocabulary_range": 2.0294,
+    "organisation": 2.0608,
+    "mechanics": 1.4641
+   },
+   "mkc-e-0196-v2": {
+    "task_completion": 1.9794,
+    "grammar_accuracy": 2.0943,
+    "vocabulary_range": 2.3329,
+    "organisation": 2.3596,
+    "mechanics": 1.8108
+   },
+   "mkc-e-0196-v3": {
+    "task_completion": 1.9885,
+    "grammar_accuracy": 2.0906,
+    "vocabulary_range": 2.2944,
+    "organisation": 2.3433,
+    "mechanics": 1.8894
+   },
+   "mkc-e-0196-v4": {
+    "task_completion": 1.9735,
+    "grammar_accuracy": 2.0974,
+    "vocabulary_range": 2.2788,
+    "organisation": 2.3264,
+    "mechanics": 1.901
+   },
+   "mkc-e-0212-v0": {
+    "task_completion": 1.8628,
+    "grammar_accuracy": 1.8948,
+    "vocabulary_range": 1.9907,
+    "organisation": 2.0054,
+    "mechanics": 1.8711
+   },
+   "mkc-e-0212-v1": {
+    "task_completion": 1.6882,
+    "grammar_accuracy": 1.6799,
+    "vocabulary_range": 1.8004,
+    "organisation": 1.7948,
+    "mechanics": 1.4568
+   },
+   "mkc-e-0212-v2": {
+    "task_completion": 1.8415,
+    "grammar_accuracy": 1.87,
+    "vocabulary_range": 1.9567,
+    "organisation": 1.9637,
+    "mechanics": 1.7838
+   },
+   "mkc-e-0212-v3": {
+    "task_completion": 1.8033,
+    "grammar_accuracy": 1.8225,
+    "vocabulary_range": 1.9002,
+    "organisation": 1.9082,
+    "mechanics": 1.6956
+   },
+   "mkc-e-0212-v4": {
+    "task_completion": 1.8565,
+    "grammar_accuracy": 1.8919,
+    "vocabulary_range": 1.9747,
+    "organisation": 1.9904,
+    "mechanics": 1.8767
+   },
+   "mkc-e-0242-v0": {
+    "task_completion": 1.8743,
+    "grammar_accuracy": 1.8855,
+    "vocabulary_range": 1.9591,
+    "organisation": 1.984,
+    "mechanics": 1.8275
+   },
+   "mkc-e-0242-v1": {
+    "task_completion": 1.5681,
+    "grammar_accuracy": 1.4988,
+    "vocabulary_range": 1.5953,
+    "organisation": 1.5893,
+    "mechanics": 1.1378
+   },
+   "mkc-e-0242-v2": {
+    "task_completion": 1.7772,
+    "grammar_accuracy": 1.8164,
+    "vocabulary_range": 1.8663,
+    "organisation": 1.8877,
+    "mechanics": 1.7449
+   },
+   "mkc-e-0242-v3": {
+    "task_completion": 1.741,
+    "grammar_accuracy": 1.7299,
+    "vocabulary_range": 1.7532,
+    "organisation": 1.8017,
+    "mechanics": 1.7006
+   },
+   "mkc-e-0242-v4": {
+    "task_completion": 1.8217,
+    "grammar_accuracy": 1.8255,
+    "vocabulary_range": 1.9009,
+    "organisation": 1.9327,
+    "mechanics": 1.7263
+   },
+   "mkc-e-0355-v0": {
+    "task_completion": 1.7069,
+    "grammar_accuracy": 1.8119,
+    "vocabulary_range": 1.849,
+    "organisation": 1.9039,
+    "mechanics": 1.9505
+   },
+   "mkc-e-0355-v1": {
+    "task_completion": 1.4505,
+    "grammar_accuracy": 1.4899,
+    "vocabulary_range": 1.5918,
+    "organisation": 1.6045,
+    "mechanics": 1.3474
+   },
+   "mkc-e-0355-v2": {
+    "task_completion": 1.6151,
+    "grammar_accuracy": 1.7054,
+    "vocabulary_range": 1.7103,
+    "organisation": 1.7663,
+    "mechanics": 1.817
+   },
+   "mkc-e-0355-v3": {
+    "task_completion": 1.7165,
+    "grammar_accuracy": 1.8312,
+    "vocabulary_range": 1.8368,
+    "organisation": 1.8925,
+    "mechanics": 1.9635
+   },
+   "mkc-e-0355-v4": {
+    "task_completion": 1.652,
+    "grammar_accuracy": 1.7434,
+    "vocabulary_range": 1.7521,
+    "organisation": 1.8143,
+    "mechanics": 1.9102
+   },
+   "mkc-e-0368-v0": {
+    "task_completion": 1.8831,
+    "grammar_accuracy": 1.9814,
+    "vocabulary_range": 1.9859,
+    "organisation": 2.0038,
+    "mechanics": 1.9248
+   },
+   "mkc-e-0368-v1": {
+    "task_completion": 1.6517,
+    "grammar_accuracy": 1.6853,
+    "vocabulary_range": 1.7831,
+    "organisation": 1.7784,
+    "mechanics": 1.4504
+   },
+   "mkc-e-0368-v2": {
+    "task_completion": 1.8484,
+    "grammar_accuracy": 1.9316,
+    "vocabulary_range": 1.9333,
+    "organisation": 1.9576,
+    "mechanics": 1.9019
+   },
+   "mkc-e-0368-v3": {
+    "task_completion": 1.8128,
+    "grammar_accuracy": 1.9254,
+    "vocabulary_range": 1.9247,
+    "organisation": 1.9367,
+    "mechanics": 1.8728
+   },
+   "mkc-e-0368-v4": {
+    "task_completion": 1.7671,
+    "grammar_accuracy": 1.856,
+    "vocabulary_range": 1.8711,
+    "organisation": 1.8912,
+    "mechanics": 1.7501
+   },
+   "mkc-e-0379-v0": {
+    "task_completion": 1.7233,
+    "grammar_accuracy": 1.8467,
+    "vocabulary_range": 1.9244,
+    "organisation": 1.9805,
+    "mechanics": 1.839
+   },
+   "mkc-e-0379-v1": {
+    "task_completion": 1.4643,
+    "grammar_accuracy": 1.4599,
+    "vocabulary_range": 1.6627,
+    "organisation": 1.674,
+    "mechanics": 1.1793
+   },
+   "mkc-e-0379-v2": {
+    "task_completion": 1.6931,
+    "grammar_accuracy": 1.8138,
+    "vocabulary_range": 1.9099,
+    "organisation": 1.9591,
+    "mechanics": 1.8016
+   },
+   "mkc-e-0379-v3": {
+    "task_completion": 1.7071,
+    "grammar_accuracy": 1.8292,
+    "vocabulary_range": 1.8762,
+    "organisation": 1.931,
+    "mechanics": 1.8493
+   },
+   "mkc-e-0379-v4": {
+    "task_completion": 1.7211,
+    "grammar_accuracy": 1.8351,
+    "vocabulary_range": 1.892,
+    "organisation": 1.9411,
+    "mechanics": 1.7287
+   },
+   "check-ar1": {
+    "task_completion": 1.9399,
+    "grammar_accuracy": 1.9398,
+    "vocabulary_range": 2.0658,
+    "organisation": 2.1165,
+    "mechanics": 1.9084
+   },
+   "check-ar2": {
+    "task_completion": 1.7881,
+    "grammar_accuracy": 1.8362,
+    "vocabulary_range": 1.5436,
+    "organisation": 1.6795,
+    "mechanics": 1.8871
+   },
+   "check-ar3": {
+    "task_completion": 1.8756,
+    "grammar_accuracy": 1.8234,
+    "vocabulary_range": 1.1918,
+    "organisation": 1.4744,
+    "mechanics": 1.7678
+   },
+   "check-ar4": {
+    "task_completion": 1.9282,
+    "grammar_accuracy": 1.612,
+    "vocabulary_range": 1.7383,
+    "organisation": 1.6474,
+    "mechanics": 0.9027
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p16-1824-v0": {
+    "task_completion": 1.4447,
+    "grammar_accuracy": 1.5348,
+    "vocabulary_range": 1.3897,
+    "organisation": 1.4079,
+    "mechanics": 1.6662
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p16-1824-v1": {
+    "task_completion": 1.2763,
+    "grammar_accuracy": 1.2527,
+    "vocabulary_range": 1.2432,
+    "organisation": 1.23,
+    "mechanics": 1.1763
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p16-1824-v2": {
+    "task_completion": 1.3866,
+    "grammar_accuracy": 1.4183,
+    "vocabulary_range": 1.2416,
+    "organisation": 1.2902,
+    "mechanics": 1.6441
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p16-1824-v3": {
+    "task_completion": 1.3873,
+    "grammar_accuracy": 1.4117,
+    "vocabulary_range": 1.228,
+    "organisation": 1.2777,
+    "mechanics": 1.6454
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p16-1824-v4": {
+    "task_completion": 1.4209,
+    "grammar_accuracy": 1.4941,
+    "vocabulary_range": 1.3842,
+    "organisation": 1.3991,
+    "mechanics": 1.6238
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1825-v0": {
+    "task_completion": 1.5809,
+    "grammar_accuracy": 1.6264,
+    "vocabulary_range": 1.8421,
+    "organisation": 1.7621,
+    "mechanics": 1.6559
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1825-v1": {
+    "task_completion": 1.3256,
+    "grammar_accuracy": 1.286,
+    "vocabulary_range": 1.4926,
+    "organisation": 1.4232,
+    "mechanics": 0.9605
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1825-v2": {
+    "task_completion": 1.5576,
+    "grammar_accuracy": 1.616,
+    "vocabulary_range": 1.7874,
+    "organisation": 1.7112,
+    "mechanics": 1.6592
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1825-v3": {
+    "task_completion": 1.5655,
+    "grammar_accuracy": 1.6205,
+    "vocabulary_range": 1.8129,
+    "organisation": 1.7359,
+    "mechanics": 1.6543
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1825-v4": {
+    "task_completion": 1.526,
+    "grammar_accuracy": 1.5631,
+    "vocabulary_range": 1.7541,
+    "organisation": 1.6769,
+    "mechanics": 1.4244
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1826-v0": {
+    "task_completion": 1.3725,
+    "grammar_accuracy": 1.6242,
+    "vocabulary_range": 1.474,
+    "organisation": 1.4861,
+    "mechanics": 1.6199
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1826-v1": {
+    "task_completion": 1.1635,
+    "grammar_accuracy": 1.3211,
+    "vocabulary_range": 1.3237,
+    "organisation": 1.3068,
+    "mechanics": 1.2039
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1826-v2": {
+    "task_completion": 1.3766,
+    "grammar_accuracy": 1.6175,
+    "vocabulary_range": 1.4955,
+    "organisation": 1.5007,
+    "mechanics": 1.6145
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1826-v3": {
+    "task_completion": 1.3679,
+    "grammar_accuracy": 1.6212,
+    "vocabulary_range": 1.4674,
+    "organisation": 1.4788,
+    "mechanics": 1.6204
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1826-v4": {
+    "task_completion": 1.3417,
+    "grammar_accuracy": 1.5422,
+    "vocabulary_range": 1.3521,
+    "organisation": 1.391,
+    "mechanics": 1.6151
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1827-v0": {
+    "task_completion": 0.9488,
+    "grammar_accuracy": 1.2158,
+    "vocabulary_range": 1.2993,
+    "organisation": 1.3138,
+    "mechanics": 1.1765
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1827-v1": {
+    "task_completion": 0.7218,
+    "grammar_accuracy": 0.772,
+    "vocabulary_range": 0.9875,
+    "organisation": 0.9597,
+    "mechanics": 0.4338
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1827-v2": {
+    "task_completion": 0.9795,
+    "grammar_accuracy": 1.262,
+    "vocabulary_range": 1.3267,
+    "organisation": 1.3362,
+    "mechanics": 1.2071
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1827-v3": {
+    "task_completion": 0.8071,
+    "grammar_accuracy": 1.0233,
+    "vocabulary_range": 1.1464,
+    "organisation": 1.1614,
+    "mechanics": 0.9071
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1827-v4": {
+    "task_completion": 0.9551,
+    "grammar_accuracy": 1.2462,
+    "vocabulary_range": 1.3019,
+    "organisation": 1.3168,
+    "mechanics": 1.1823
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1828-v0": {
+    "task_completion": 1.7839,
+    "grammar_accuracy": 1.7891,
+    "vocabulary_range": 1.8431,
+    "organisation": 1.8361,
+    "mechanics": 1.6782
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1828-v1": {
+    "task_completion": 1.7287,
+    "grammar_accuracy": 1.6365,
+    "vocabulary_range": 1.7251,
+    "organisation": 1.6838,
+    "mechanics": 1.2434
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1828-v2": {
+    "task_completion": 1.7958,
+    "grammar_accuracy": 1.8154,
+    "vocabulary_range": 1.8653,
+    "organisation": 1.8559,
+    "mechanics": 1.6965
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1828-v3": {
+    "task_completion": 1.766,
+    "grammar_accuracy": 1.7531,
+    "vocabulary_range": 1.8024,
+    "organisation": 1.7871,
+    "mechanics": 1.5464
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1828-v4": {
+    "task_completion": 1.7703,
+    "grammar_accuracy": 1.7764,
+    "vocabulary_range": 1.8346,
+    "organisation": 1.824,
+    "mechanics": 1.6629
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p225-1829-v0": {
+    "task_completion": 1.3813,
+    "grammar_accuracy": 1.4432,
+    "vocabulary_range": 1.3541,
+    "organisation": 1.361,
+    "mechanics": 1.4862
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p225-1829-v1": {
+    "task_completion": 1.2759,
+    "grammar_accuracy": 1.2113,
+    "vocabulary_range": 1.2696,
+    "organisation": 1.2204,
+    "mechanics": 0.9749
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p225-1829-v2": {
+    "task_completion": 1.3342,
+    "grammar_accuracy": 1.3809,
+    "vocabulary_range": 1.2674,
+    "organisation": 1.2833,
+    "mechanics": 1.4304
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p225-1829-v3": {
+    "task_completion": 1.2558,
+    "grammar_accuracy": 1.2645,
+    "vocabulary_range": 1.2234,
+    "organisation": 1.2042,
+    "mechanics": 1.1538
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p225-1829-v4": {
+    "task_completion": 1.3335,
+    "grammar_accuracy": 1.3731,
+    "vocabulary_range": 1.3175,
+    "organisation": 1.3091,
+    "mechanics": 1.3562
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p222-1830-v0": {
+    "task_completion": 1.4883,
+    "grammar_accuracy": 1.6079,
+    "vocabulary_range": 1.8041,
+    "organisation": 1.7501,
+    "mechanics": 1.5638
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p222-1830-v1": {
+    "task_completion": 1.3094,
+    "grammar_accuracy": 1.3373,
+    "vocabulary_range": 1.6416,
+    "organisation": 1.5561,
+    "mechanics": 1.1605
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p222-1830-v2": {
+    "task_completion": 1.4759,
+    "grammar_accuracy": 1.5847,
+    "vocabulary_range": 1.7608,
+    "organisation": 1.7139,
+    "mechanics": 1.5613
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p222-1830-v3": {
+    "task_completion": 1.4691,
+    "grammar_accuracy": 1.5824,
+    "vocabulary_range": 1.767,
+    "organisation": 1.7172,
+    "mechanics": 1.5224
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p222-1830-v4": {
+    "task_completion": 1.4628,
+    "grammar_accuracy": 1.5674,
+    "vocabulary_range": 1.809,
+    "organisation": 1.7445,
+    "mechanics": 1.5066
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1831-v0": {
+    "task_completion": 1.07,
+    "grammar_accuracy": 1.1603,
+    "vocabulary_range": 1.4491,
+    "organisation": 1.4539,
+    "mechanics": 1.2924
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1831-v1": {
+    "task_completion": 0.8719,
+    "grammar_accuracy": 0.9662,
+    "vocabulary_range": 1.2291,
+    "organisation": 1.2322,
+    "mechanics": 1.0725
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1831-v2": {
+    "task_completion": 1.0149,
+    "grammar_accuracy": 1.102,
+    "vocabulary_range": 1.4138,
+    "organisation": 1.4082,
+    "mechanics": 1.2338
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1831-v3": {
+    "task_completion": 0.9479,
+    "grammar_accuracy": 1.0016,
+    "vocabulary_range": 1.3231,
+    "organisation": 1.3197,
+    "mechanics": 1.0763
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1831-v4": {
+    "task_completion": 1.0164,
+    "grammar_accuracy": 0.9817,
+    "vocabulary_range": 1.3008,
+    "organisation": 1.3357,
+    "mechanics": 1.244
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1832-v0": {
+    "task_completion": 1.3887,
+    "grammar_accuracy": 1.4743,
+    "vocabulary_range": 1.5012,
+    "organisation": 1.4881,
+    "mechanics": 1.54
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1832-v1": {
+    "task_completion": 1.1763,
+    "grammar_accuracy": 1.0512,
+    "vocabulary_range": 1.316,
+    "organisation": 1.1931,
+    "mechanics": 0.6768
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1832-v2": {
+    "task_completion": 1.2686,
+    "grammar_accuracy": 1.2576,
+    "vocabulary_range": 1.3155,
+    "organisation": 1.3026,
+    "mechanics": 1.2855
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1832-v3": {
+    "task_completion": 1.3711,
+    "grammar_accuracy": 1.4641,
+    "vocabulary_range": 1.4805,
+    "organisation": 1.4679,
+    "mechanics": 1.5398
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1832-v4": {
+    "task_completion": 1.3058,
+    "grammar_accuracy": 1.3598,
+    "vocabulary_range": 1.4348,
+    "organisation": 1.3925,
+    "mechanics": 1.2889
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p41-1833-v0": {
+    "task_completion": 1.6636,
+    "grammar_accuracy": 1.7841,
+    "vocabulary_range": 2.1447,
+    "organisation": 2.0708,
+    "mechanics": 1.7221
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p41-1833-v1": {
+    "task_completion": 1.464,
+    "grammar_accuracy": 1.4915,
+    "vocabulary_range": 1.9576,
+    "organisation": 1.865,
+    "mechanics": 1.3358
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p41-1833-v2": {
+    "task_completion": 1.6384,
+    "grammar_accuracy": 1.7563,
+    "vocabulary_range": 2.0992,
+    "organisation": 2.0335,
+    "mechanics": 1.7206
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p41-1833-v3": {
+    "task_completion": 1.5461,
+    "grammar_accuracy": 1.6194,
+    "vocabulary_range": 1.9617,
+    "organisation": 1.8941,
+    "mechanics": 1.559
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p41-1833-v4": {
+    "task_completion": 1.6436,
+    "grammar_accuracy": 1.7378,
+    "vocabulary_range": 2.1142,
+    "organisation": 2.0386,
+    "mechanics": 1.6425
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1834-v0": {
+    "task_completion": 1.4887,
+    "grammar_accuracy": 1.5776,
+    "vocabulary_range": 1.3319,
+    "organisation": 1.4126,
+    "mechanics": 1.6707
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1834-v1": {
+    "task_completion": 1.3033,
+    "grammar_accuracy": 1.2496,
+    "vocabulary_range": 1.2104,
+    "organisation": 1.2086,
+    "mechanics": 1.0804
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1834-v3": {
+    "task_completion": 1.3748,
+    "grammar_accuracy": 1.4426,
+    "vocabulary_range": 1.1835,
+    "organisation": 1.2696,
+    "mechanics": 1.5371
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1835-v0": {
+    "task_completion": 1.5994,
+    "grammar_accuracy": 1.6791,
+    "vocabulary_range": 1.6688,
+    "organisation": 1.6709,
+    "mechanics": 1.5814
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1835-v1": {
+    "task_completion": 1.3956,
+    "grammar_accuracy": 1.3268,
+    "vocabulary_range": 1.556,
+    "organisation": 1.4955,
+    "mechanics": 0.9865
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1835-v2": {
+    "task_completion": 1.5344,
+    "grammar_accuracy": 1.5383,
+    "vocabulary_range": 1.5153,
+    "organisation": 1.5474,
+    "mechanics": 1.5458
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1835-v3": {
+    "task_completion": 1.554,
+    "grammar_accuracy": 1.5942,
+    "vocabulary_range": 1.5775,
+    "organisation": 1.5977,
+    "mechanics": 1.5661
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1835-v4": {
+    "task_completion": 1.5853,
+    "grammar_accuracy": 1.6722,
+    "vocabulary_range": 1.6624,
+    "organisation": 1.661,
+    "mechanics": 1.5626
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p158-1896-v0": {
+    "task_completion": 1.187,
+    "grammar_accuracy": 1.3421,
+    "vocabulary_range": 1.5439,
+    "organisation": 1.5594,
+    "mechanics": 1.283
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p158-1896-v1": {
+    "task_completion": 1.0204,
+    "grammar_accuracy": 1.1602,
+    "vocabulary_range": 1.384,
+    "organisation": 1.386,
+    "mechanics": 1.0173
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p158-1896-v3": {
+    "task_completion": 1.1481,
+    "grammar_accuracy": 1.3012,
+    "vocabulary_range": 1.4837,
+    "organisation": 1.5033,
+    "mechanics": 1.2159
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1897-v0": {
+    "task_completion": 1.0773,
+    "grammar_accuracy": 1.219,
+    "vocabulary_range": 1.2981,
+    "organisation": 1.3041,
+    "mechanics": 1.3981
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1897-v1": {
+    "task_completion": 0.7995,
+    "grammar_accuracy": 0.8617,
+    "vocabulary_range": 1.071,
+    "organisation": 1.0409,
+    "mechanics": 0.8843
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1897-v2": {
+    "task_completion": 1.0559,
+    "grammar_accuracy": 1.2088,
+    "vocabulary_range": 1.2657,
+    "organisation": 1.275,
+    "mechanics": 1.3751
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1897-v3": {
+    "task_completion": 0.9033,
+    "grammar_accuracy": 0.9941,
+    "vocabulary_range": 1.1326,
+    "organisation": 1.1234,
+    "mechanics": 1.0718
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1897-v4": {
+    "task_completion": 0.998,
+    "grammar_accuracy": 1.1285,
+    "vocabulary_range": 1.1734,
+    "organisation": 1.196,
+    "mechanics": 1.3155
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p127-1898-v0": {
+    "task_completion": 1.385,
+    "grammar_accuracy": 1.5347,
+    "vocabulary_range": 1.8076,
+    "organisation": 1.7687,
+    "mechanics": 1.3847
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p127-1898-v1": {
+    "task_completion": 1.2643,
+    "grammar_accuracy": 1.4316,
+    "vocabulary_range": 1.7049,
+    "organisation": 1.6464,
+    "mechanics": 1.1027
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p127-1898-v2": {
+    "task_completion": 1.3659,
+    "grammar_accuracy": 1.5088,
+    "vocabulary_range": 1.7848,
+    "organisation": 1.7456,
+    "mechanics": 1.3768
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p127-1898-v3": {
+    "task_completion": 1.3378,
+    "grammar_accuracy": 1.4743,
+    "vocabulary_range": 1.7663,
+    "organisation": 1.7194,
+    "mechanics": 1.2855
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p127-1898-v4": {
+    "task_completion": 1.3658,
+    "grammar_accuracy": 1.5035,
+    "vocabulary_range": 1.7505,
+    "organisation": 1.7227,
+    "mechanics": 1.3895
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1899-v0": {
+    "task_completion": 1.3826,
+    "grammar_accuracy": 1.3967,
+    "vocabulary_range": 1.4906,
+    "organisation": 1.5425,
+    "mechanics": 1.4863
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1899-v1": {
+    "task_completion": 1.1893,
+    "grammar_accuracy": 1.1531,
+    "vocabulary_range": 1.3449,
+    "organisation": 1.3524,
+    "mechanics": 1.0735
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1899-v2": {
+    "task_completion": 1.3767,
+    "grammar_accuracy": 1.387,
+    "vocabulary_range": 1.4843,
+    "organisation": 1.5361,
+    "mechanics": 1.4859
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1899-v3": {
+    "task_completion": 1.274,
+    "grammar_accuracy": 1.2789,
+    "vocabulary_range": 1.4186,
+    "organisation": 1.4442,
+    "mechanics": 1.2761
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1899-v4": {
+    "task_completion": 1.3368,
+    "grammar_accuracy": 1.3491,
+    "vocabulary_range": 1.4577,
+    "organisation": 1.4912,
+    "mechanics": 1.3344
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1900-v0": {
+    "task_completion": 1.5678,
+    "grammar_accuracy": 1.7041,
+    "vocabulary_range": 1.7744,
+    "organisation": 1.8085,
+    "mechanics": 1.682
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1900-v1": {
+    "task_completion": 1.4279,
+    "grammar_accuracy": 1.4619,
+    "vocabulary_range": 1.5772,
+    "organisation": 1.5951,
+    "mechanics": 1.2319
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1900-v2": {
+    "task_completion": 1.5585,
+    "grammar_accuracy": 1.6826,
+    "vocabulary_range": 1.7225,
+    "organisation": 1.7681,
+    "mechanics": 1.6866
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1900-v3": {
+    "task_completion": 1.4856,
+    "grammar_accuracy": 1.6327,
+    "vocabulary_range": 1.6521,
+    "organisation": 1.6943,
+    "mechanics": 1.6258
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1900-v4": {
+    "task_completion": 1.4291,
+    "grammar_accuracy": 1.5315,
+    "vocabulary_range": 1.589,
+    "organisation": 1.6272,
+    "mechanics": 1.5005
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1901-v0": {
+    "task_completion": 1.2446,
+    "grammar_accuracy": 1.3453,
+    "vocabulary_range": 1.4238,
+    "organisation": 1.4316,
+    "mechanics": 1.5239
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1901-v1": {
+    "task_completion": 0.9717,
+    "grammar_accuracy": 1.0372,
+    "vocabulary_range": 1.1801,
+    "organisation": 1.1742,
+    "mechanics": 1.1282
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1901-v2": {
+    "task_completion": 1.1703,
+    "grammar_accuracy": 1.1615,
+    "vocabulary_range": 1.2657,
+    "organisation": 1.3054,
+    "mechanics": 1.439
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1901-v3": {
+    "task_completion": 1.2068,
+    "grammar_accuracy": 1.3036,
+    "vocabulary_range": 1.4084,
+    "organisation": 1.4119,
+    "mechanics": 1.4964
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1901-v4": {
+    "task_completion": 1.2231,
+    "grammar_accuracy": 1.2931,
+    "vocabulary_range": 1.3616,
+    "organisation": 1.3791,
+    "mechanics": 1.5039
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p114-1902-v0": {
+    "task_completion": 1.2988,
+    "grammar_accuracy": 1.3261,
+    "vocabulary_range": 1.7776,
+    "organisation": 1.736,
+    "mechanics": 1.428
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p114-1902-v1": {
+    "task_completion": 1.1581,
+    "grammar_accuracy": 1.1605,
+    "vocabulary_range": 1.6636,
+    "organisation": 1.6014,
+    "mechanics": 1.2015
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p114-1902-v2": {
+    "task_completion": 1.2558,
+    "grammar_accuracy": 1.2792,
+    "vocabulary_range": 1.7287,
+    "organisation": 1.6834,
+    "mechanics": 1.4058
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p114-1902-v3": {
+    "task_completion": 1.2817,
+    "grammar_accuracy": 1.31,
+    "vocabulary_range": 1.7624,
+    "organisation": 1.7178,
+    "mechanics": 1.4218
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p114-1902-v4": {
+    "task_completion": 1.2427,
+    "grammar_accuracy": 1.2569,
+    "vocabulary_range": 1.7345,
+    "organisation": 1.6821,
+    "mechanics": 1.3341
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1903-v0": {
+    "task_completion": 0.8391,
+    "grammar_accuracy": 0.9829,
+    "vocabulary_range": 1.0795,
+    "organisation": 1.105,
+    "mechanics": 1.0559
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1903-v1": {
+    "task_completion": 0.6339,
+    "grammar_accuracy": 0.6819,
+    "vocabulary_range": 0.8921,
+    "organisation": 0.8787,
+    "mechanics": 0.5543
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1903-v2": {
+    "task_completion": 0.7981,
+    "grammar_accuracy": 0.9278,
+    "vocabulary_range": 1.0233,
+    "organisation": 1.0547,
+    "mechanics": 0.9934
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1903-v3": {
+    "task_completion": 0.7758,
+    "grammar_accuracy": 0.9095,
+    "vocabulary_range": 0.9865,
+    "organisation": 1.0171,
+    "mechanics": 0.9691
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1903-v4": {
+    "task_completion": 0.69,
+    "grammar_accuracy": 0.7919,
+    "vocabulary_range": 0.9378,
+    "organisation": 0.957,
+    "mechanics": 0.799
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1904-v0": {
+    "task_completion": 1.3578,
+    "grammar_accuracy": 1.4507,
+    "vocabulary_range": 1.3246,
+    "organisation": 1.3999,
+    "mechanics": 1.5085
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1904-v1": {
+    "task_completion": 1.1973,
+    "grammar_accuracy": 1.2623,
+    "vocabulary_range": 1.2019,
+    "organisation": 1.2507,
+    "mechanics": 1.255
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1904-v2": {
+    "task_completion": 1.3399,
+    "grammar_accuracy": 1.4307,
+    "vocabulary_range": 1.3052,
+    "organisation": 1.3807,
+    "mechanics": 1.5082
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1904-v3": {
+    "task_completion": 1.1783,
+    "grammar_accuracy": 1.2128,
+    "vocabulary_range": 1.149,
+    "organisation": 1.2025,
+    "mechanics": 1.1617
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1905-v0": {
+    "task_completion": 1.3804,
+    "grammar_accuracy": 1.5638,
+    "vocabulary_range": 1.3705,
+    "organisation": 1.4905,
+    "mechanics": 1.5278
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1905-v1": {
+    "task_completion": 1.0864,
+    "grammar_accuracy": 1.1657,
+    "vocabulary_range": 1.0125,
+    "organisation": 1.104,
+    "mechanics": 0.8931
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1905-v2": {
+    "task_completion": 1.3568,
+    "grammar_accuracy": 1.548,
+    "vocabulary_range": 1.3165,
+    "organisation": 1.4347,
+    "mechanics": 1.3503
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1905-v3": {
+    "task_completion": 1.1983,
+    "grammar_accuracy": 1.398,
+    "vocabulary_range": 1.1538,
+    "organisation": 1.2714,
+    "mechanics": 1.2822
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1905-v4": {
+    "task_completion": 1.3508,
+    "grammar_accuracy": 1.5568,
+    "vocabulary_range": 1.371,
+    "organisation": 1.4848,
+    "mechanics": 1.5297
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1906-v0": {
+    "task_completion": 1.4445,
+    "grammar_accuracy": 1.5222,
+    "vocabulary_range": 1.7016,
+    "organisation": 1.7402,
+    "mechanics": 1.4988
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1906-v1": {
+    "task_completion": 1.2929,
+    "grammar_accuracy": 1.2625,
+    "vocabulary_range": 1.5506,
+    "organisation": 1.5477,
+    "mechanics": 1.0217
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1906-v2": {
+    "task_completion": 1.3547,
+    "grammar_accuracy": 1.409,
+    "vocabulary_range": 1.6033,
+    "organisation": 1.6407,
+    "mechanics": 1.3716
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1906-v3": {
+    "task_completion": 1.2729,
+    "grammar_accuracy": 1.2991,
+    "vocabulary_range": 1.5331,
+    "organisation": 1.5516,
+    "mechanics": 1.1779
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1906-v4": {
+    "task_completion": 1.297,
+    "grammar_accuracy": 1.3176,
+    "vocabulary_range": 1.5503,
+    "organisation": 1.5771,
+    "mechanics": 1.2025
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1907-v0": {
+    "task_completion": 1.595,
+    "grammar_accuracy": 1.7595,
+    "vocabulary_range": 1.7026,
+    "organisation": 1.6861,
+    "mechanics": 1.751
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1907-v1": {
+    "task_completion": 1.5056,
+    "grammar_accuracy": 1.6241,
+    "vocabulary_range": 1.698,
+    "organisation": 1.6165,
+    "mechanics": 1.4358
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1907-v2": {
+    "task_completion": 1.577,
+    "grammar_accuracy": 1.7508,
+    "vocabulary_range": 1.6664,
+    "organisation": 1.6546,
+    "mechanics": 1.7388
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1907-v3": {
+    "task_completion": 1.555,
+    "grammar_accuracy": 1.7184,
+    "vocabulary_range": 1.6686,
+    "organisation": 1.6458,
+    "mechanics": 1.6443
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1907-v4": {
+    "task_completion": 1.5786,
+    "grammar_accuracy": 1.7419,
+    "vocabulary_range": 1.6624,
+    "organisation": 1.6535,
+    "mechanics": 1.754
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1908-v0": {
+    "task_completion": 1.498,
+    "grammar_accuracy": 1.5933,
+    "vocabulary_range": 1.5841,
+    "organisation": 1.5788,
+    "mechanics": 1.5281
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1908-v1": {
+    "task_completion": 1.3257,
+    "grammar_accuracy": 1.3859,
+    "vocabulary_range": 1.3582,
+    "organisation": 1.3545,
+    "mechanics": 1.2429
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1908-v2": {
+    "task_completion": 1.3383,
+    "grammar_accuracy": 1.4375,
+    "vocabulary_range": 1.3409,
+    "organisation": 1.3568,
+    "mechanics": 1.4168
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1908-v3": {
+    "task_completion": 1.4723,
+    "grammar_accuracy": 1.5726,
+    "vocabulary_range": 1.5161,
+    "organisation": 1.5228,
+    "mechanics": 1.5414
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1908-v4": {
+    "task_completion": 1.5186,
+    "grammar_accuracy": 1.6041,
+    "vocabulary_range": 1.5991,
+    "organisation": 1.5945,
+    "mechanics": 1.5678
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p107-1909-v0": {
+    "task_completion": 1.5539,
+    "grammar_accuracy": 1.7384,
+    "vocabulary_range": 1.8432,
+    "organisation": 1.8277,
+    "mechanics": 1.5586
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p107-1909-v1": {
+    "task_completion": 1.4437,
+    "grammar_accuracy": 1.6319,
+    "vocabulary_range": 1.7116,
+    "organisation": 1.6971,
+    "mechanics": 1.375
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p107-1909-v2": {
+    "task_completion": 1.5414,
+    "grammar_accuracy": 1.7246,
+    "vocabulary_range": 1.8003,
+    "organisation": 1.7919,
+    "mechanics": 1.575
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p107-1909-v3": {
+    "task_completion": 1.5136,
+    "grammar_accuracy": 1.6797,
+    "vocabulary_range": 1.8241,
+    "organisation": 1.7979,
+    "mechanics": 1.4634
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p107-1909-v4": {
+    "task_completion": 1.3821,
+    "grammar_accuracy": 1.5263,
+    "vocabulary_range": 1.7137,
+    "organisation": 1.6762,
+    "mechanics": 1.247
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1910-v0": {
+    "task_completion": 0.717,
+    "grammar_accuracy": 0.8857,
+    "vocabulary_range": 1.139,
+    "organisation": 1.0962,
+    "mechanics": 0.9208
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1910-v1": {
+    "task_completion": 0.5091,
+    "grammar_accuracy": 0.5548,
+    "vocabulary_range": 0.8502,
+    "organisation": 0.7866,
+    "mechanics": 0.4516
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1910-v2": {
+    "task_completion": 0.5957,
+    "grammar_accuracy": 0.7184,
+    "vocabulary_range": 0.9982,
+    "organisation": 0.9409,
+    "mechanics": 0.6562
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1910-v3": {
+    "task_completion": 0.5425,
+    "grammar_accuracy": 0.6547,
+    "vocabulary_range": 0.9176,
+    "organisation": 0.8721,
+    "mechanics": 0.6427
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1910-v4": {
+    "task_completion": 0.7224,
+    "grammar_accuracy": 0.8806,
+    "vocabulary_range": 1.1354,
+    "organisation": 1.0934,
+    "mechanics": 0.9212
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p95-1911-v0": {
+    "task_completion": 1.2627,
+    "grammar_accuracy": 1.4235,
+    "vocabulary_range": 1.4554,
+    "organisation": 1.521,
+    "mechanics": 1.5432
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p95-1911-v1": {
+    "task_completion": 1.1478,
+    "grammar_accuracy": 1.2692,
+    "vocabulary_range": 1.3442,
+    "organisation": 1.4015,
+    "mechanics": 1.3145
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p95-1911-v2": {
+    "task_completion": 1.198,
+    "grammar_accuracy": 1.3387,
+    "vocabulary_range": 1.4104,
+    "organisation": 1.4613,
+    "mechanics": 1.4118
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p95-1911-v3": {
+    "task_completion": 1.1824,
+    "grammar_accuracy": 1.3127,
+    "vocabulary_range": 1.3493,
+    "organisation": 1.4185,
+    "mechanics": 1.3681
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p95-1911-v4": {
+    "task_completion": 1.1984,
+    "grammar_accuracy": 1.3688,
+    "vocabulary_range": 1.3699,
+    "organisation": 1.4412,
+    "mechanics": 1.4801
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1912-v0": {
+    "task_completion": 1.5164,
+    "grammar_accuracy": 1.6246,
+    "vocabulary_range": 1.668,
+    "organisation": 1.7466,
+    "mechanics": 1.5774
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1912-v1": {
+    "task_completion": 1.4242,
+    "grammar_accuracy": 1.4445,
+    "vocabulary_range": 1.5698,
+    "organisation": 1.5961,
+    "mechanics": 1.1219
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1912-v2": {
+    "task_completion": 1.3957,
+    "grammar_accuracy": 1.4383,
+    "vocabulary_range": 1.5511,
+    "organisation": 1.6114,
+    "mechanics": 1.3331
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1912-v3": {
+    "task_completion": 1.4829,
+    "grammar_accuracy": 1.5897,
+    "vocabulary_range": 1.6083,
+    "organisation": 1.693,
+    "mechanics": 1.5515
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1912-v4": {
+    "task_completion": 1.4217,
+    "grammar_accuracy": 1.484,
+    "vocabulary_range": 1.5682,
+    "organisation": 1.6309,
+    "mechanics": 1.3663
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1913-v0": {
+    "task_completion": 1.5742,
+    "grammar_accuracy": 1.6918,
+    "vocabulary_range": 1.5593,
+    "organisation": 1.5767,
+    "mechanics": 1.8361
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1913-v1": {
+    "task_completion": 1.4025,
+    "grammar_accuracy": 1.4422,
+    "vocabulary_range": 1.4459,
+    "organisation": 1.4191,
+    "mechanics": 1.3805
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1913-v2": {
+    "task_completion": 1.387,
+    "grammar_accuracy": 1.4734,
+    "vocabulary_range": 1.3894,
+    "organisation": 1.3871,
+    "mechanics": 1.5144
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1913-v3": {
+    "task_completion": 1.5717,
+    "grammar_accuracy": 1.6908,
+    "vocabulary_range": 1.5362,
+    "organisation": 1.5547,
+    "mechanics": 1.8068
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1914-v0": {
+    "task_completion": 1.248,
+    "grammar_accuracy": 1.4792,
+    "vocabulary_range": 1.5793,
+    "organisation": 1.5281,
+    "mechanics": 1.552
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1914-v1": {
+    "task_completion": 1.0362,
+    "grammar_accuracy": 1.2117,
+    "vocabulary_range": 1.3444,
+    "organisation": 1.3004,
+    "mechanics": 1.2153
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1914-v2": {
+    "task_completion": 1.2274,
+    "grammar_accuracy": 1.4509,
+    "vocabulary_range": 1.5377,
+    "organisation": 1.4906,
+    "mechanics": 1.5421
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1914-v3": {
+    "task_completion": 1.1677,
+    "grammar_accuracy": 1.3899,
+    "vocabulary_range": 1.4895,
+    "organisation": 1.4402,
+    "mechanics": 1.4452
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1914-v4": {
+    "task_completion": 1.2155,
+    "grammar_accuracy": 1.4425,
+    "vocabulary_range": 1.5209,
+    "organisation": 1.474,
+    "mechanics": 1.5372
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1915-v0": {
+    "task_completion": 1.281,
+    "grammar_accuracy": 1.4672,
+    "vocabulary_range": 1.1589,
+    "organisation": 1.2844,
+    "mechanics": 1.5169
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1915-v1": {
+    "task_completion": 1.0643,
+    "grammar_accuracy": 1.1645,
+    "vocabulary_range": 0.9791,
+    "organisation": 1.1004,
+    "mechanics": 1.094
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1915-v2": {
+    "task_completion": 1.2067,
+    "grammar_accuracy": 1.3308,
+    "vocabulary_range": 1.0229,
+    "organisation": 1.1752,
+    "mechanics": 1.3608
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1915-v3": {
+    "task_completion": 1.2251,
+    "grammar_accuracy": 1.3891,
+    "vocabulary_range": 1.1063,
+    "organisation": 1.2236,
+    "mechanics": 1.3238
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1915-v4": {
+    "task_completion": 1.2536,
+    "grammar_accuracy": 1.4015,
+    "vocabulary_range": 1.0498,
+    "organisation": 1.2035,
+    "mechanics": 1.4909
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p6-1916-v0": {
+    "task_completion": 1.3085,
+    "grammar_accuracy": 1.5151,
+    "vocabulary_range": 1.5856,
+    "organisation": 1.6151,
+    "mechanics": 1.528
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p6-1916-v1": {
+    "task_completion": 1.0405,
+    "grammar_accuracy": 1.1663,
+    "vocabulary_range": 1.3456,
+    "organisation": 1.3214,
+    "mechanics": 0.9654
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p6-1916-v2": {
+    "task_completion": 1.2994,
+    "grammar_accuracy": 1.5033,
+    "vocabulary_range": 1.5737,
+    "organisation": 1.6038,
+    "mechanics": 1.5217
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p6-1916-v3": {
+    "task_completion": 1.2994,
+    "grammar_accuracy": 1.5033,
+    "vocabulary_range": 1.5737,
+    "organisation": 1.6038,
+    "mechanics": 1.5217
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p6-1916-v4": {
+    "task_completion": 1.2204,
+    "grammar_accuracy": 1.429,
+    "vocabulary_range": 1.481,
+    "organisation": 1.5146,
+    "mechanics": 1.4298
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1917-v0": {
+    "task_completion": 1.8231,
+    "grammar_accuracy": 1.9422,
+    "vocabulary_range": 1.8043,
+    "organisation": 1.8101,
+    "mechanics": 1.9189
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1917-v1": {
+    "task_completion": 1.6578,
+    "grammar_accuracy": 1.7054,
+    "vocabulary_range": 1.5385,
+    "organisation": 1.5468,
+    "mechanics": 1.4266
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1917-v2": {
+    "task_completion": 1.73,
+    "grammar_accuracy": 1.8237,
+    "vocabulary_range": 1.6892,
+    "organisation": 1.689,
+    "mechanics": 1.6818
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1917-v3": {
+    "task_completion": 1.7229,
+    "grammar_accuracy": 1.8144,
+    "vocabulary_range": 1.7015,
+    "organisation": 1.7008,
+    "mechanics": 1.7627
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1917-v4": {
+    "task_completion": 1.745,
+    "grammar_accuracy": 1.8551,
+    "vocabulary_range": 1.6984,
+    "organisation": 1.7134,
+    "mechanics": 1.8487
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1918-v0": {
+    "task_completion": 1.5664,
+    "grammar_accuracy": 1.734,
+    "vocabulary_range": 1.3852,
+    "organisation": 1.4691,
+    "mechanics": 1.8602
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1918-v1": {
+    "task_completion": 1.0034,
+    "grammar_accuracy": 0.9149,
+    "vocabulary_range": 0.844,
+    "organisation": 0.891,
+    "mechanics": 0.7988
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1918-v2": {
+    "task_completion": 1.4845,
+    "grammar_accuracy": 1.661,
+    "vocabulary_range": 1.2787,
+    "organisation": 1.373,
+    "mechanics": 1.7999
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1918-v3": {
+    "task_completion": 1.5074,
+    "grammar_accuracy": 1.6837,
+    "vocabulary_range": 1.2946,
+    "organisation": 1.3865,
+    "mechanics": 1.812
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1918-v4": {
+    "task_completion": 1.4256,
+    "grammar_accuracy": 1.5219,
+    "vocabulary_range": 1.2358,
+    "organisation": 1.2955,
+    "mechanics": 1.3595
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1919-v0": {
+    "task_completion": 1.1921,
+    "grammar_accuracy": 1.3277,
+    "vocabulary_range": 1.6135,
+    "organisation": 1.5782,
+    "mechanics": 1.3263
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1919-v1": {
+    "task_completion": 0.9713,
+    "grammar_accuracy": 1.0363,
+    "vocabulary_range": 1.3871,
+    "organisation": 1.3378,
+    "mechanics": 0.8674
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1919-v2": {
+    "task_completion": 1.1765,
+    "grammar_accuracy": 1.3203,
+    "vocabulary_range": 1.5943,
+    "organisation": 1.5564,
+    "mechanics": 1.322
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1919-v3": {
+    "task_completion": 1.168,
+    "grammar_accuracy": 1.3081,
+    "vocabulary_range": 1.5525,
+    "organisation": 1.5197,
+    "mechanics": 1.3316
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p103-1919-v4": {
+    "task_completion": 1.159,
+    "grammar_accuracy": 1.2835,
+    "vocabulary_range": 1.5738,
+    "organisation": 1.5368,
+    "mechanics": 1.2406
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1920-v0": {
+    "task_completion": 1.094,
+    "grammar_accuracy": 1.2747,
+    "vocabulary_range": 1.2081,
+    "organisation": 1.2706,
+    "mechanics": 1.4054
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1920-v1": {
+    "task_completion": 0.9165,
+    "grammar_accuracy": 1.0459,
+    "vocabulary_range": 1.0155,
+    "organisation": 1.0741,
+    "mechanics": 1.0582
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1920-v2": {
+    "task_completion": 0.9699,
+    "grammar_accuracy": 1.1465,
+    "vocabulary_range": 1.0642,
+    "organisation": 1.1316,
+    "mechanics": 1.2041
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1920-v3": {
+    "task_completion": 1.0656,
+    "grammar_accuracy": 1.2458,
+    "vocabulary_range": 1.1773,
+    "organisation": 1.2387,
+    "mechanics": 1.3313
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1920-v4": {
+    "task_completion": 0.9969,
+    "grammar_accuracy": 1.161,
+    "vocabulary_range": 1.1181,
+    "organisation": 1.1706,
+    "mechanics": 1.2082
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p168-1921-v0": {
+    "task_completion": 1.2941,
+    "grammar_accuracy": 1.3983,
+    "vocabulary_range": 1.5965,
+    "organisation": 1.5929,
+    "mechanics": 1.3095
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p168-1921-v1": {
+    "task_completion": 1.0352,
+    "grammar_accuracy": 1.0225,
+    "vocabulary_range": 1.4043,
+    "organisation": 1.3307,
+    "mechanics": 0.6718
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p168-1921-v2": {
+    "task_completion": 1.2386,
+    "grammar_accuracy": 1.3448,
+    "vocabulary_range": 1.5522,
+    "organisation": 1.5404,
+    "mechanics": 1.2526
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p168-1921-v3": {
+    "task_completion": 1.0294,
+    "grammar_accuracy": 1.0133,
+    "vocabulary_range": 1.3396,
+    "organisation": 1.2963,
+    "mechanics": 0.7278
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p168-1921-v4": {
+    "task_completion": 1.2682,
+    "grammar_accuracy": 1.3383,
+    "vocabulary_range": 1.5313,
+    "organisation": 1.5397,
+    "mechanics": 1.3055
+   },
+   "mkc-s-0020-v0": {
+    "task_completion": 1.8325,
+    "grammar_accuracy": 0.9978,
+    "mechanics": 0.9805
+   },
+   "mkc-s-0020-v2": {
+    "task_completion": 1.711,
+    "grammar_accuracy": 0.8807,
+    "mechanics": 0.8824
+   },
+   "mkc-s-0020-v4": {
+    "task_completion": 1.2942,
+    "grammar_accuracy": 0.7292,
+    "mechanics": 0.7777
+   },
+   "mkc-s-0031-v0": {
+    "task_completion": 2.1256,
+    "grammar_accuracy": 1.0768,
+    "mechanics": 1.0656
+   },
+   "mkc-s-0031-v1": {
+    "task_completion": 1.8907,
+    "grammar_accuracy": 0.9943,
+    "mechanics": 1.0562
+   },
+   "mkc-s-0031-v2": {
+    "task_completion": 1.6123,
+    "grammar_accuracy": 0.8896,
+    "mechanics": 0.9768
+   },
+   "mkc-s-0031-v3": {
+    "task_completion": 1.8907,
+    "grammar_accuracy": 0.9943,
+    "mechanics": 1.0562
+   },
+   "mkc-s-0031-v4": {
+    "task_completion": 2.1077,
+    "grammar_accuracy": 1.1026,
+    "mechanics": 1.0748
+   },
+   "mkc-s-0033-v0": {
+    "task_completion": 0.9613,
+    "grammar_accuracy": 0.8867,
+    "mechanics": 0.7523
+   },
+   "mkc-s-0033-v1": {
+    "task_completion": 0.9896,
+    "grammar_accuracy": 0.8651,
+    "mechanics": 0.7513
+   },
+   "mkc-s-0033-v2": {
+    "task_completion": 0.9803,
+    "grammar_accuracy": 0.8538,
+    "mechanics": 0.7406
+   },
+   "mkc-s-0033-v3": {
+    "task_completion": 0.9601,
+    "grammar_accuracy": 0.8681,
+    "mechanics": 0.745
+   },
+   "mkc-s-0033-v4": {
+    "task_completion": 0.8367,
+    "grammar_accuracy": 0.828,
+    "mechanics": 0.6991
+   },
+   "mkc-s-0054-v0": {
+    "task_completion": 1.067,
+    "grammar_accuracy": 0.4043,
+    "mechanics": 0.3605
+   },
+   "mkc-s-0054-v2": {
+    "task_completion": 0.6062,
+    "grammar_accuracy": 0.2377,
+    "mechanics": 0.2091
+   },
+   "mkc-s-0054-v3": {
+    "task_completion": 1.1122,
+    "grammar_accuracy": 0.4181,
+    "mechanics": 0.3656
+   },
+   "mkc-s-0054-v4": {
+    "task_completion": 0.7109,
+    "grammar_accuracy": 0.2393,
+    "mechanics": 0.2247
+   },
+   "mkc-s-0143-v0": {
+    "task_completion": 1.1797,
+    "grammar_accuracy": 0.8364,
+    "mechanics": 0.8706
+   },
+   "mkc-s-0143-v3": {
+    "task_completion": 0.9382,
+    "grammar_accuracy": 0.7458,
+    "mechanics": 0.7522
+   },
+   "mkc-s-0156-v0": {
+    "task_completion": 1.0534,
+    "grammar_accuracy": 0.4627,
+    "mechanics": 0.4106
+   },
+   "mkc-s-0156-v3": {
+    "task_completion": 0.8117,
+    "grammar_accuracy": 0.3663,
+    "mechanics": 0.3066
+   },
+   "mkc-s-0156-v4": {
+    "task_completion": 0.7432,
+    "grammar_accuracy": 0.3176,
+    "mechanics": 0.274
+   },
+   "mkc-s-0184-v0": {
+    "task_completion": 1.8827,
+    "grammar_accuracy": 0.9011,
+    "mechanics": 0.9486
+   },
+   "mkc-s-0184-v1": {
+    "task_completion": 1.5885,
+    "grammar_accuracy": 0.8328,
+    "mechanics": 0.9134
+   },
+   "mkc-s-0184-v2": {
+    "task_completion": 1.6683,
+    "grammar_accuracy": 0.7715,
+    "mechanics": 0.8082
+   },
+   "mkc-s-0184-v3": {
+    "task_completion": 1.7536,
+    "grammar_accuracy": 0.8637,
+    "mechanics": 0.9355
+   },
+   "mkc-s-0184-v4": {
+    "task_completion": 1.7644,
+    "grammar_accuracy": 0.8177,
+    "mechanics": 0.8431
+   },
+   "mkc-s-0205-v0": {
+    "task_completion": 1.8354,
+    "grammar_accuracy": 1.0186,
+    "mechanics": 0.9215
+   },
+   "mkc-s-0205-v1": {
+    "task_completion": 1.8547,
+    "grammar_accuracy": 1.0221,
+    "mechanics": 0.928
+   },
+   "mkc-s-0205-v2": {
+    "task_completion": 1.8547,
+    "grammar_accuracy": 1.0221,
+    "mechanics": 0.928
+   },
+   "mkc-s-0205-v3": {
+    "task_completion": 1.9362,
+    "grammar_accuracy": 1.0545,
+    "mechanics": 0.9432
+   },
+   "mkc-s-0205-v4": {
+    "task_completion": 1.9448,
+    "grammar_accuracy": 0.9934,
+    "mechanics": 0.8642
+   },
+   "mkc-s-0247-v0": {
+    "task_completion": 1.3066,
+    "grammar_accuracy": 0.8797,
+    "mechanics": 0.9237
+   },
+   "mkc-s-0247-v3": {
+    "task_completion": 1.2444,
+    "grammar_accuracy": 0.8849,
+    "mechanics": 0.9637
+   },
+   "mkc-s-0247-v4": {
+    "task_completion": 1.2791,
+    "grammar_accuracy": 0.806,
+    "mechanics": 0.8297
+   },
+   "mkc-s-0256-v0": {
+    "task_completion": 1.7466,
+    "grammar_accuracy": 0.9736,
+    "mechanics": 1.0751
+   },
+   "mkc-s-0256-v4": {
+    "task_completion": 1.387,
+    "grammar_accuracy": 0.8864,
+    "mechanics": 0.9562
+   },
+   "mkc-s-0321-v0": {
+    "task_completion": 1.599,
+    "grammar_accuracy": 0.8475,
+    "mechanics": 0.7749
+   },
+   "mkc-s-0321-v1": {
+    "task_completion": 1.2891,
+    "grammar_accuracy": 0.6823,
+    "mechanics": 0.7718
+   },
+   "mkc-s-0321-v2": {
+    "task_completion": 1.5397,
+    "grammar_accuracy": 0.7116,
+    "mechanics": 0.6393
+   },
+   "mkc-s-0321-v3": {
+    "task_completion": 1.4438,
+    "grammar_accuracy": 0.7672,
+    "mechanics": 0.6936
+   },
+   "mkc-s-0321-v4": {
+    "task_completion": 1.4885,
+    "grammar_accuracy": 0.6932,
+    "mechanics": 0.6556
+   },
+   "mkc-s-0345-v0": {
+    "task_completion": 0.9205,
+    "grammar_accuracy": 0.7602,
+    "mechanics": 0.8082
+   },
+   "mkc-s-0345-v3": {
+    "task_completion": 0.36,
+    "grammar_accuracy": 0.6711,
+    "mechanics": 0.6654
+   },
+   "mkc-s-0352-v0": {
+    "task_completion": 1.4149,
+    "grammar_accuracy": 0.7548,
+    "mechanics": 0.6934
+   },
+   "mkc-s-0352-v1": {
+    "task_completion": 1.3072,
+    "grammar_accuracy": 0.707,
+    "mechanics": 0.6646
+   },
+   "mkc-s-0352-v2": {
+    "task_completion": 1.1676,
+    "grammar_accuracy": 0.5348,
+    "mechanics": 0.4509
+   },
+   "mkc-s-0352-v3": {
+    "task_completion": 0.9976,
+    "grammar_accuracy": 0.6267,
+    "mechanics": 0.5609
+   },
+   "mkc-s-0352-v4": {
+    "task_completion": 1.3072,
+    "grammar_accuracy": 0.707,
+    "mechanics": 0.6646
+   },
+   "mkc-s-0356-v0": {
+    "task_completion": 1.3739,
+    "grammar_accuracy": 0.8964,
+    "mechanics": 0.8725
+   },
+   "mkc-s-0356-v1": {
+    "task_completion": 1.4318,
+    "grammar_accuracy": 0.9028,
+    "mechanics": 0.8784
+   },
+   "mkc-s-0356-v2": {
+    "task_completion": 1.4318,
+    "grammar_accuracy": 0.9028,
+    "mechanics": 0.8784
+   },
+   "mkc-s-0356-v3": {
+    "task_completion": 1.4318,
+    "grammar_accuracy": 0.9028,
+    "mechanics": 0.8784
+   },
+   "mkc-s-0356-v4": {
+    "task_completion": 1.1858,
+    "grammar_accuracy": 0.7653,
+    "mechanics": 0.7641
+   },
+   "mkc-s-0369-v0": {
+    "task_completion": 1.6663,
+    "grammar_accuracy": 0.7699,
+    "mechanics": 0.7773
+   },
+   "mkc-s-0369-v2": {
+    "task_completion": 1.6022,
+    "grammar_accuracy": 0.7119,
+    "mechanics": 0.7235
+   },
+   "mkc-s-0369-v3": {
+    "task_completion": 1.4498,
+    "grammar_accuracy": 0.7375,
+    "mechanics": 0.7279
+   },
+   "check-ar5": {
+    "task_completion": 1.6483,
+    "grammar_accuracy": 0.8171,
+    "mechanics": 1.0314
+   },
+   "check-ar6": {
+    "task_completion": 1.2912,
+    "grammar_accuracy": 0.8355,
+    "mechanics": 0.7953
+   },
+   "check-ar7": {
+    "task_completion": 2.0315,
+    "grammar_accuracy": 0.9176,
+    "mechanics": 0.8571
+   },
+   "check-ar8": {
+    "task_completion": 1.6254,
+    "grammar_accuracy": 0.8403,
+    "mechanics": 0.797
+   },
+   "bk-grade02_arabic_lughti_S2-p159-450-v0": {
+    "task_completion": 1.0306,
+    "grammar_accuracy": 0.7765,
+    "mechanics": 0.8347
+   },
+   "bk-grade02_arabic_lughti_S2-p159-450-v3": {
+    "task_completion": 1.2094,
+    "grammar_accuracy": 0.7894,
+    "mechanics": 0.8646
+   },
+   "bk-grade02_arabic_lughti_S2-p159-450-v4": {
+    "task_completion": 1.137,
+    "grammar_accuracy": 0.7862,
+    "mechanics": 0.8544
+   },
+   "bk-grade02_arabic_lughti_S2-p120-451-v0": {
+    "task_completion": 1.1026,
+    "grammar_accuracy": 0.8766,
+    "mechanics": 0.9044
+   },
+   "bk-grade02_arabic_lughti_S2-p120-451-v2": {
+    "task_completion": 1.092,
+    "grammar_accuracy": 0.9148,
+    "mechanics": 0.936
+   },
+   "bk-grade02_arabic_lughti_S2-p120-451-v3": {
+    "task_completion": 0.9762,
+    "grammar_accuracy": 0.8172,
+    "mechanics": 0.8512
+   },
+   "bk-grade02_arabic_lughti_S2-p120-451-v4": {
+    "task_completion": 0.8681,
+    "grammar_accuracy": 0.6721,
+    "mechanics": 0.82
+   },
+   "bk-grade02_arabic_lughti_S2-p30-452-v0": {
+    "task_completion": 0.7139,
+    "grammar_accuracy": 0.8584,
+    "mechanics": 0.8868
+   },
+   "bk-grade02_arabic_lughti_S2-p30-452-v2": {
+    "task_completion": 0.7953,
+    "grammar_accuracy": 0.8288,
+    "mechanics": 0.7956
+   },
+   "bk-grade02_arabic_lughti_S2-p30-452-v3": {
+    "task_completion": 0.6722,
+    "grammar_accuracy": 0.8317,
+    "mechanics": 0.8405
+   },
+   "bk-grade02_arabic_lughti_S2-p30-452-v4": {
+    "task_completion": 0.7067,
+    "grammar_accuracy": 0.7974,
+    "mechanics": 0.764
+   },
+   "bk-grade02_arabic_lughti_S2-p86-453-v0": {
+    "task_completion": 1.4803,
+    "grammar_accuracy": 0.9923,
+    "mechanics": 0.9717
+   },
+   "bk-grade02_arabic_lughti_S2-p86-453-v2": {
+    "task_completion": 1.0232,
+    "grammar_accuracy": 0.844,
+    "mechanics": 0.8625
+   },
+   "bk-grade02_arabic_lughti_S2-p86-453-v3": {
+    "task_completion": 1.1513,
+    "grammar_accuracy": 0.8142,
+    "mechanics": 0.8268
+   },
+   "bk-grade02_arabic_lughti_S2-p43-454-v0": {
+    "task_completion": 1.4741,
+    "grammar_accuracy": 0.9332,
+    "mechanics": 0.8946
+   },
+   "bk-grade02_arabic_lughti_S2-p43-454-v4": {
+    "task_completion": 1.3533,
+    "grammar_accuracy": 0.8882,
+    "mechanics": 0.8455
+   },
+   "bk-grade02_arabic_lughti_S2-p153-455-v0": {
+    "task_completion": 0.7146,
+    "grammar_accuracy": 0.7144,
+    "mechanics": 0.7214
+   },
+   "bk-grade02_arabic_lughti_S2-p153-455-v2": {
+    "task_completion": 0.6045,
+    "grammar_accuracy": 0.6191,
+    "mechanics": 0.6102
+   },
+   "bk-grade02_arabic_lughti_S2-p153-455-v4": {
+    "task_completion": 0.6811,
+    "grammar_accuracy": 0.6709,
+    "mechanics": 0.6776
+   },
+   "bk-grade02_arabic_lughti_S2-p164-456-v0": {
+    "task_completion": 0.6687,
+    "grammar_accuracy": 1.0108,
+    "mechanics": 0.9864
+   },
+   "bk-grade02_arabic_lughti_S2-p164-456-v1": {
+    "task_completion": 0.5749,
+    "grammar_accuracy": 0.9715,
+    "mechanics": 0.9643
+   },
+   "bk-grade02_arabic_lughti_S2-p164-456-v2": {
+    "task_completion": 0.6831,
+    "grammar_accuracy": 1.0735,
+    "mechanics": 1.0411
+   },
+   "bk-grade02_arabic_lughti_S2-p164-456-v3": {
+    "task_completion": 0.8096,
+    "grammar_accuracy": 1.13,
+    "mechanics": 1.0386
+   },
+   "bk-grade02_arabic_lughti_S2-p164-456-v4": {
+    "task_completion": 0.7524,
+    "grammar_accuracy": 1.1085,
+    "mechanics": 1.0604
+   },
+   "bk-grade02_arabic_lughti_S2-p43-457-v0": {
+    "task_completion": 0.8918,
+    "grammar_accuracy": 0.9817,
+    "mechanics": 0.9113
+   },
+   "bk-grade02_arabic_lughti_S2-p43-457-v2": {
+    "task_completion": 0.8799,
+    "grammar_accuracy": 0.8103,
+    "mechanics": 0.8757
+   },
+   "bk-grade02_arabic_lughti_S2-p43-457-v3": {
+    "task_completion": 0.6815,
+    "grammar_accuracy": 0.7465,
+    "mechanics": 0.8131
+   },
+   "bk-grade02_arabic_lughti_S2-p43-457-v4": {
+    "task_completion": 0.4939,
+    "grammar_accuracy": 0.7753,
+    "mechanics": 0.8513
+   },
+   "bk-grade02_arabic_lughti_S2-p142-458-v0": {
+    "task_completion": 1.0227,
+    "grammar_accuracy": 0.8731,
+    "mechanics": 0.827
+   },
+   "bk-grade02_arabic_lughti_S2-p142-458-v1": {
+    "task_completion": 1.0218,
+    "grammar_accuracy": 0.9124,
+    "mechanics": 0.8551
+   },
+   "bk-grade02_arabic_lughti_S2-p142-458-v2": {
+    "task_completion": 0.9355,
+    "grammar_accuracy": 0.7742,
+    "mechanics": 0.6904
+   },
+   "bk-grade02_arabic_lughti_S2-p142-458-v3": {
+    "task_completion": 1.0218,
+    "grammar_accuracy": 0.9124,
+    "mechanics": 0.8551
+   },
+   "bk-grade02_arabic_lughti_S2-p142-458-v4": {
+    "task_completion": 0.8194,
+    "grammar_accuracy": 0.7187,
+    "mechanics": 0.6792
+   },
+   "bk-grade02_arabic_lughti_S2-p142-459-v0": {
+    "task_completion": 1.0528,
+    "grammar_accuracy": 0.9136,
+    "mechanics": 0.8635
+   },
+   "bk-grade02_arabic_lughti_S2-p142-459-v1": {
+    "task_completion": 0.9866,
+    "grammar_accuracy": 0.9169,
+    "mechanics": 0.855
+   },
+   "bk-grade02_arabic_lughti_S2-p142-459-v2": {
+    "task_completion": 1.0101,
+    "grammar_accuracy": 0.8903,
+    "mechanics": 0.8973
+   },
+   "bk-grade02_arabic_lughti_S2-p142-459-v4": {
+    "task_completion": 0.9866,
+    "grammar_accuracy": 0.9169,
+    "mechanics": 0.855
+   },
+   "bk-grade02_arabic_lughti_S2-p165-460-v0": {
+    "task_completion": 1.1104,
+    "grammar_accuracy": 1.0407,
+    "mechanics": 0.9586
+   },
+   "bk-grade02_arabic_lughti_S2-p165-460-v1": {
+    "task_completion": 0.651,
+    "grammar_accuracy": 0.7454,
+    "mechanics": 0.9321
+   },
+   "bk-grade02_arabic_lughti_S2-p165-460-v2": {
+    "task_completion": 1.2669,
+    "grammar_accuracy": 1.0739,
+    "mechanics": 0.9916
+   },
+   "bk-grade02_arabic_lughti_S2-p165-460-v3": {
+    "task_completion": 1.1631,
+    "grammar_accuracy": 1.0624,
+    "mechanics": 0.985
+   },
+   "bk-grade02_arabic_lughti_S2-p165-460-v4": {
+    "task_completion": 1.0226,
+    "grammar_accuracy": 1.0125,
+    "mechanics": 0.9178
+   },
+   "bk-grade02_arabic_lughti_S2-p28-461-v0": {
+    "task_completion": 1.6294,
+    "grammar_accuracy": 0.9318,
+    "mechanics": 0.8798
+   },
+   "bk-grade02_arabic_lughti_S2-p28-461-v2": {
+    "task_completion": 1.5543,
+    "grammar_accuracy": 0.9252,
+    "mechanics": 0.8804
+   },
+   "bk-grade02_arabic_lughti_S2-p28-461-v3": {
+    "task_completion": 1.0734,
+    "grammar_accuracy": 0.7923,
+    "mechanics": 0.7585
+   },
+   "bk-grade02_arabic_lughti_S2-p158-462-v0": {
+    "task_completion": 1.1325,
+    "grammar_accuracy": 0.9902,
+    "mechanics": 0.9387
+   },
+   "bk-grade02_arabic_lughti_S2-p158-462-v1": {
+    "task_completion": 1.2626,
+    "grammar_accuracy": 0.7349,
+    "mechanics": 1.0417
+   },
+   "bk-grade02_arabic_lughti_S2-p158-462-v2": {
+    "task_completion": 1.258,
+    "grammar_accuracy": 1.0272,
+    "mechanics": 0.9501
+   },
+   "bk-grade02_arabic_lughti_S2-p158-462-v3": {
+    "task_completion": 1.376,
+    "grammar_accuracy": 1.0309,
+    "mechanics": 0.9311
+   },
+   "bk-grade02_arabic_lughti_S2-p158-462-v4": {
+    "task_completion": 1.5945,
+    "grammar_accuracy": 1.1068,
+    "mechanics": 0.9989
+   },
+   "bk-grade02_arabic_lughti_S2-p115-463-v0": {
+    "task_completion": 1.3039,
+    "grammar_accuracy": 0.7908,
+    "mechanics": 0.8286
+   },
+   "bk-grade02_arabic_lughti_S2-p115-463-v4": {
+    "task_completion": 1.3638,
+    "grammar_accuracy": 0.7031,
+    "mechanics": 0.7633
+   },
+   "bk-grade02_arabic_lughti_S2-p145-464-v0": {
+    "task_completion": 1.4388,
+    "grammar_accuracy": 0.8636,
+    "mechanics": 0.915
+   },
+   "bk-grade02_arabic_lughti_S2-p145-464-v2": {
+    "task_completion": 1.0589,
+    "grammar_accuracy": 0.8745,
+    "mechanics": 0.8771
+   },
+   "bk-grade02_arabic_lughti_S2-p145-464-v4": {
+    "task_completion": 1.2278,
+    "grammar_accuracy": 0.8079,
+    "mechanics": 0.846
+   },
+   "bk-grade02_arabic_lughti_S2-p153-465-v0": {
+    "task_completion": 1.426,
+    "grammar_accuracy": 0.9889,
+    "mechanics": 0.9307
+   },
+   "bk-grade02_arabic_lughti_S2-p153-465-v2": {
+    "task_completion": 1.2771,
+    "grammar_accuracy": 0.8967,
+    "mechanics": 0.8742
+   },
+   "bk-grade02_arabic_lughti_S2-p153-465-v3": {
+    "task_completion": 1.1178,
+    "grammar_accuracy": 0.8533,
+    "mechanics": 0.7941
+   },
+   "bk-grade02_arabic_lughti_S2-p124-466-v0": {
+    "task_completion": 1.305,
+    "grammar_accuracy": 0.582,
+    "mechanics": 0.5971
+   },
+   "bk-grade02_arabic_lughti_S2-p124-466-v2": {
+    "task_completion": 1.2534,
+    "grammar_accuracy": 0.5199,
+    "mechanics": 0.5222
+   },
+   "bk-grade02_arabic_lughti_S2-p124-466-v3": {
+    "task_completion": 1.2636,
+    "grammar_accuracy": 0.53,
+    "mechanics": 0.5519
+   },
+   "bk-grade02_arabic_lughti_S2-p91-467-v0": {
+    "task_completion": 0.8915,
+    "grammar_accuracy": 0.9085,
+    "mechanics": 0.8053
+   },
+   "bk-grade02_arabic_lughti_S2-p91-467-v2": {
+    "task_completion": 1.0374,
+    "grammar_accuracy": 0.8881,
+    "mechanics": 0.8261
+   },
+   "bk-grade02_arabic_lughti_S2-p104-468-v0": {
+    "task_completion": 0.6481,
+    "grammar_accuracy": 0.9895,
+    "mechanics": 0.9628
+   },
+   "bk-grade02_arabic_lughti_S2-p104-468-v4": {
+    "task_completion": 0.6587,
+    "grammar_accuracy": 1.0101,
+    "mechanics": 0.9849
+   },
+   "bk-grade02_arabic_lughti_S2-p146-469-v0": {
+    "task_completion": 1.5506,
+    "grammar_accuracy": 0.9799,
+    "mechanics": 0.9168
+   },
+   "bk-grade02_arabic_lughti_S2-p146-469-v3": {
+    "task_completion": 1.4698,
+    "grammar_accuracy": 0.915,
+    "mechanics": 0.8444
+   },
+   "bk-grade02_arabic_lughti_S2-p146-469-v4": {
+    "task_completion": 1.4859,
+    "grammar_accuracy": 0.9157,
+    "mechanics": 0.8811
+   },
+   "bk-grade02_arabic_lughti_S2-p138-470-v0": {
+    "task_completion": 1.023,
+    "grammar_accuracy": 0.9311,
+    "mechanics": 0.8823
+   },
+   "bk-grade02_arabic_lughti_S2-p138-470-v1": {
+    "task_completion": 0.9111,
+    "grammar_accuracy": 0.9234,
+    "mechanics": 0.8689
+   },
+   "bk-grade02_arabic_lughti_S2-p138-470-v2": {
+    "task_completion": 0.9111,
+    "grammar_accuracy": 0.9234,
+    "mechanics": 0.8689
+   },
+   "bk-grade02_arabic_lughti_S2-p138-470-v3": {
+    "task_completion": 0.9266,
+    "grammar_accuracy": 0.889,
+    "mechanics": 0.829
+   },
+   "bk-grade02_arabic_lughti_S2-p138-470-v4": {
+    "task_completion": 0.892,
+    "grammar_accuracy": 0.9045,
+    "mechanics": 0.8619
+   },
+   "bk-grade02_arabic_lughti_S2-p162-471-v0": {
+    "task_completion": 1.6103,
+    "grammar_accuracy": 0.7167,
+    "mechanics": 0.7442
+   },
+   "bk-grade02_arabic_lughti_S2-p162-471-v2": {
+    "task_completion": 1.5433,
+    "grammar_accuracy": 0.6769,
+    "mechanics": 0.6763
+   },
+   "bk-grade02_arabic_lughti_S2-p162-471-v3": {
+    "task_completion": 1.4309,
+    "grammar_accuracy": 0.6569,
+    "mechanics": 0.6703
+   },
+   "bk-grade02_arabic_lughti_S2-p124-472-v0": {
+    "task_completion": 1.8757,
+    "grammar_accuracy": 1.1241,
+    "mechanics": 0.9829
+   },
+   "bk-grade02_arabic_lughti_S2-p124-472-v1": {
+    "task_completion": 1.6977,
+    "grammar_accuracy": 1.0364,
+    "mechanics": 0.9807
+   },
+   "bk-grade02_arabic_lughti_S2-p124-472-v2": {
+    "task_completion": 1.7967,
+    "grammar_accuracy": 1.0686,
+    "mechanics": 0.9276
+   },
+   "bk-grade02_arabic_lughti_S2-p124-472-v3": {
+    "task_completion": 1.6314,
+    "grammar_accuracy": 0.9894,
+    "mechanics": 0.8237
+   },
+   "bk-grade02_arabic_lughti_S2-p124-472-v4": {
+    "task_completion": 1.5853,
+    "grammar_accuracy": 0.9769,
+    "mechanics": 0.8411
+   },
+   "bk-grade02_arabic_lughti_S2-p165-473-v0": {
+    "task_completion": 0.8857,
+    "grammar_accuracy": 0.8979,
+    "mechanics": 0.9365
+   },
+   "bk-grade02_arabic_lughti_S2-p165-473-v2": {
+    "task_completion": 0.7566,
+    "grammar_accuracy": 0.7088,
+    "mechanics": 0.7068
+   },
+   "bk-grade02_arabic_lughti_S2-p165-473-v3": {
+    "task_completion": 0.7566,
+    "grammar_accuracy": 0.7088,
+    "mechanics": 0.7068
+   },
+   "bk-grade02_arabic_lughti_S2-p17-474-v0": {
+    "task_completion": 0.6141,
+    "grammar_accuracy": 0.7334,
+    "mechanics": 0.7963
+   },
+   "bk-grade02_arabic_lughti_S2-p17-474-v2": {
+    "task_completion": 0.7145,
+    "grammar_accuracy": 0.7501,
+    "mechanics": 0.7173
+   },
+   "bk-grade02_arabic_lughti_S2-p17-474-v3": {
+    "task_completion": 0.7145,
+    "grammar_accuracy": 0.7501,
+    "mechanics": 0.7173
+   },
+   "bk-grade02_arabic_lughti_S2-p154-475-v0": {
+    "task_completion": 0.9923,
+    "grammar_accuracy": 0.9491,
+    "mechanics": 0.8931
+   },
+   "bk-grade02_arabic_lughti_S2-p154-475-v1": {
+    "task_completion": 0.8571,
+    "grammar_accuracy": 0.7795,
+    "mechanics": 0.7881
+   },
+   "bk-grade02_arabic_lughti_S2-p154-475-v2": {
+    "task_completion": 0.7285,
+    "grammar_accuracy": 0.8803,
+    "mechanics": 0.8099
+   },
+   "bk-grade02_arabic_lughti_S2-p154-475-v3": {
+    "task_completion": 1.1576,
+    "grammar_accuracy": 0.9979,
+    "mechanics": 0.9108
+   },
+   "bk-grade02_arabic_lughti_S2-p154-475-v4": {
+    "task_completion": 0.6261,
+    "grammar_accuracy": 0.7067,
+    "mechanics": 0.7107
+   },
+   "bk-grade02_arabic_lughti_S2-p16-476-v0": {
+    "task_completion": 1.0789,
+    "grammar_accuracy": 0.779,
+    "mechanics": 0.7072
+   },
+   "bk-grade02_arabic_lughti_S2-p16-476-v3": {
+    "task_completion": 0.6923,
+    "grammar_accuracy": 0.6305,
+    "mechanics": 0.5588
+   },
+   "bk-grade02_arabic_lughti_S2-p10-477-v0": {
+    "task_completion": 1.0043,
+    "grammar_accuracy": 0.7683,
+    "mechanics": 0.8113
+   },
+   "bk-grade02_arabic_lughti_S2-p10-477-v1": {
+    "task_completion": 1.0206,
+    "grammar_accuracy": 0.7733,
+    "mechanics": 0.8222
+   },
+   "bk-grade02_arabic_lughti_S2-p10-477-v2": {
+    "task_completion": 1.0381,
+    "grammar_accuracy": 0.7442,
+    "mechanics": 0.7924
+   },
+   "bk-grade02_arabic_lughti_S2-p10-477-v3": {
+    "task_completion": 1.0206,
+    "grammar_accuracy": 0.7733,
+    "mechanics": 0.8222
+   },
+   "bk-grade02_arabic_lughti_S2-p124-478-v0": {
+    "task_completion": 1.1033,
+    "grammar_accuracy": 0.7498,
+    "mechanics": 0.7661
+   },
+   "bk-grade02_arabic_lughti_S2-p124-478-v1": {
+    "task_completion": 1.1359,
+    "grammar_accuracy": 0.7384,
+    "mechanics": 0.7593
+   },
+   "bk-grade02_arabic_lughti_S2-p124-478-v2": {
+    "task_completion": 0.9971,
+    "grammar_accuracy": 0.7359,
+    "mechanics": 0.7582
+   },
+   "bk-grade02_arabic_lughti_S2-p124-478-v3": {
+    "task_completion": 1.3094,
+    "grammar_accuracy": 0.6684,
+    "mechanics": 0.7634
+   },
+   "bk-grade02_arabic_lughti_S2-p124-478-v4": {
+    "task_completion": 1.4042,
+    "grammar_accuracy": 0.7085,
+    "mechanics": 0.817
+   },
+   "bk-grade02_arabic_lughti_S2-p151-479-v0": {
+    "task_completion": 1.4072,
+    "grammar_accuracy": 0.9045,
+    "mechanics": 0.9674
+   },
+   "bk-grade02_arabic_lughti_S2-p151-479-v2": {
+    "task_completion": 1.4004,
+    "grammar_accuracy": 0.9367,
+    "mechanics": 0.974
+   },
+   "bk-grade02_arabic_lughti_S2-p151-479-v3": {
+    "task_completion": 1.3998,
+    "grammar_accuracy": 0.9102,
+    "mechanics": 0.904
+   },
+   "bk-grade02_arabic_lughti_S2-p151-479-v4": {
+    "task_completion": 1.2909,
+    "grammar_accuracy": 0.8541,
+    "mechanics": 0.8543
+   },
+   "bk-grade02_arabic_lughti_S2-p25-480-v0": {
+    "task_completion": 0.9445,
+    "grammar_accuracy": 0.8958,
+    "mechanics": 0.9927
+   },
+   "bk-grade02_arabic_lughti_S2-p25-480-v2": {
+    "task_completion": 0.8558,
+    "grammar_accuracy": 0.7531,
+    "mechanics": 0.8193
+   },
+   "bk-grade02_arabic_lughti_S2-p25-480-v3": {
+    "task_completion": 0.8388,
+    "grammar_accuracy": 0.7673,
+    "mechanics": 0.8446
+   },
+   "bk-grade02_arabic_lughti_S2-p25-480-v4": {
+    "task_completion": 0.5859,
+    "grammar_accuracy": 0.8414,
+    "mechanics": 0.8999
+   },
+   "bk-grade02_arabic_lughti_S2-p138-481-v0": {
+    "task_completion": 0.9486,
+    "grammar_accuracy": 0.9081,
+    "mechanics": 0.8796
+   },
+   "bk-grade02_arabic_lughti_S2-p138-481-v1": {
+    "task_completion": 0.8781,
+    "grammar_accuracy": 0.9196,
+    "mechanics": 0.8797
+   },
+   "bk-grade02_arabic_lughti_S2-p138-481-v2": {
+    "task_completion": 0.7257,
+    "grammar_accuracy": 0.8459,
+    "mechanics": 0.758
+   },
+   "bk-grade02_arabic_lughti_S2-p138-481-v3": {
+    "task_completion": 0.8781,
+    "grammar_accuracy": 0.9196,
+    "mechanics": 0.8797
+   },
+   "bk-grade02_arabic_lughti_S2-p138-481-v4": {
+    "task_completion": 0.8781,
+    "grammar_accuracy": 0.9196,
+    "mechanics": 0.8797
+   },
+   "bk-grade02_arabic_lughti_S2-p34-482-v0": {
+    "task_completion": 1.3192,
+    "grammar_accuracy": 0.9138,
+    "mechanics": 0.8257
+   },
+   "bk-grade02_arabic_lughti_S2-p34-482-v2": {
+    "task_completion": 1.0332,
+    "grammar_accuracy": 0.8357,
+    "mechanics": 0.7423
+   },
+   "bk-grade02_arabic_lughti_S2-p52-483-v0": {
+    "task_completion": 1.1079,
+    "grammar_accuracy": 1.0639,
+    "mechanics": 0.9769
+   },
+   "bk-grade02_arabic_lughti_S2-p52-483-v3": {
+    "task_completion": 1.0375,
+    "grammar_accuracy": 1.0626,
+    "mechanics": 0.9465
+   },
+   "bk-grade02_arabic_lughti_S2-p52-483-v4": {
+    "task_completion": 0.8347,
+    "grammar_accuracy": 1.0346,
+    "mechanics": 0.978
+   },
+   "bk-grade02_arabic_lughti_S2-p93-484-v0": {
+    "task_completion": 1.1806,
+    "grammar_accuracy": 1.0496,
+    "mechanics": 0.9101
+   },
+   "bk-grade02_arabic_lughti_S2-p93-484-v2": {
+    "task_completion": 0.9163,
+    "grammar_accuracy": 1.0333,
+    "mechanics": 0.8856
+   },
+   "bk-grade02_arabic_lughti_S2-p124-485-v0": {
+    "task_completion": 0.6757,
+    "grammar_accuracy": 0.4155,
+    "mechanics": 0.5288
+   },
+   "bk-grade02_arabic_lughti_S2-p124-485-v3": {
+    "task_completion": 0.4066,
+    "grammar_accuracy": 0.3378,
+    "mechanics": 0.4501
+   },
+   "bk-grade02_arabic_lughti_S2-p124-485-v4": {
+    "task_completion": 0.4686,
+    "grammar_accuracy": 0.3035,
+    "mechanics": 0.4387
+   },
+   "bk-grade02_arabic_lughti_S2-p124-486-v0": {
+    "task_completion": 1.3873,
+    "grammar_accuracy": 0.6441,
+    "mechanics": 0.761
+   },
+   "bk-grade02_arabic_lughti_S2-p124-486-v2": {
+    "task_completion": 1.1785,
+    "grammar_accuracy": 0.5874,
+    "mechanics": 0.6691
+   },
+   "bk-grade02_arabic_lughti_S2-p124-486-v3": {
+    "task_completion": 1.3842,
+    "grammar_accuracy": 0.6386,
+    "mechanics": 0.7719
+   },
+   "bk-grade02_arabic_lughti_S2-p124-486-v4": {
+    "task_completion": 1.4326,
+    "grammar_accuracy": 0.5174,
+    "mechanics": 0.6696
+   },
+   "bk-grade02_arabic_lughti_S2-p103-487-v0": {
+    "task_completion": 1.2596,
+    "grammar_accuracy": 0.8903,
+    "mechanics": 0.8603
+   },
+   "bk-grade02_arabic_lughti_S2-p103-487-v3": {
+    "task_completion": 1.2436,
+    "grammar_accuracy": 0.8406,
+    "mechanics": 0.8026
+   },
+   "bk-grade02_arabic_lughti_S2-p103-487-v4": {
+    "task_completion": 1.1816,
+    "grammar_accuracy": 0.8784,
+    "mechanics": 0.8457
+   },
+   "bk-grade02_arabic_lughti_S2-p123-488-v0": {
+    "task_completion": 1.3331,
+    "grammar_accuracy": 0.8398,
+    "mechanics": 0.8822
+   },
+   "bk-grade02_arabic_lughti_S2-p123-488-v3": {
+    "task_completion": 1.3201,
+    "grammar_accuracy": 0.7432,
+    "mechanics": 0.8082
+   },
+   "bk-grade02_arabic_lughti_S2-p107-489-v0": {
+    "task_completion": 0.8749,
+    "grammar_accuracy": 0.6858,
+    "mechanics": 0.7002
+   },
+   "bk-grade02_arabic_lughti_S2-p107-489-v2": {
+    "task_completion": 0.8645,
+    "grammar_accuracy": 0.6589,
+    "mechanics": 0.6794
+   },
+   "bk-grade02_arabic_lughti_S2-p107-489-v4": {
+    "task_completion": 1.0088,
+    "grammar_accuracy": 0.6423,
+    "mechanics": 0.6395
+   },
+   "bk-grade02_arabic_lughti_S2-p19-490-v0": {
+    "task_completion": 1.6225,
+    "grammar_accuracy": 0.9912,
+    "mechanics": 0.9404
+   },
+   "bk-grade02_arabic_lughti_S2-p19-490-v1": {
+    "task_completion": 1.1994,
+    "grammar_accuracy": 0.855,
+    "mechanics": 0.9354
+   },
+   "bk-grade02_arabic_lughti_S2-p19-490-v2": {
+    "task_completion": 1.4912,
+    "grammar_accuracy": 0.8304,
+    "mechanics": 0.8093
+   },
+   "bk-grade02_arabic_lughti_S2-p19-490-v3": {
+    "task_completion": 1.3282,
+    "grammar_accuracy": 0.9432,
+    "mechanics": 0.9554
+   },
+   "bk-grade02_arabic_lughti_S2-p19-490-v4": {
+    "task_completion": 1.4188,
+    "grammar_accuracy": 0.9476,
+    "mechanics": 0.9428
+   },
+   "bk-grade02_arabic_lughti_S2-p41-491-v0": {
+    "task_completion": 1.2805,
+    "grammar_accuracy": 0.811,
+    "mechanics": 0.79
+   },
+   "bk-grade02_arabic_lughti_S2-p41-491-v3": {
+    "task_completion": 1.2724,
+    "grammar_accuracy": 0.8405,
+    "mechanics": 0.8197
+   },
+   "bk-grade02_arabic_lughti_S2-p41-491-v4": {
+    "task_completion": 1.1734,
+    "grammar_accuracy": 0.7722,
+    "mechanics": 0.7564
+   },
+   "bk-grade02_arabic_lughti_S2-p97-492-v0": {
+    "task_completion": 1.1046,
+    "grammar_accuracy": 0.8783,
+    "mechanics": 0.8411
+   },
+   "bk-grade02_arabic_lughti_S2-p97-492-v2": {
+    "task_completion": 1.1281,
+    "grammar_accuracy": 0.8246,
+    "mechanics": 0.7942
+   },
+   "bk-grade02_arabic_lughti_S2-p97-492-v4": {
+    "task_completion": 1.101,
+    "grammar_accuracy": 0.8226,
+    "mechanics": 0.7503
+   },
+   "bk-grade02_arabic_lughti_S2-p150-493-v0": {
+    "task_completion": 1.2637,
+    "grammar_accuracy": 0.8513,
+    "mechanics": 0.87
+   },
+   "bk-grade02_arabic_lughti_S2-p150-493-v2": {
+    "task_completion": 1.3415,
+    "grammar_accuracy": 0.8654,
+    "mechanics": 0.8915
+   },
+   "bk-grade02_arabic_lughti_S2-p150-493-v3": {
+    "task_completion": 1.109,
+    "grammar_accuracy": 0.7695,
+    "mechanics": 0.8015
+   },
+   "bk-grade02_arabic_lughti_S2-p127-494-v0": {
+    "task_completion": 0.8933,
+    "grammar_accuracy": 0.6927,
+    "mechanics": 0.7536
+   },
+   "bk-grade02_arabic_lughti_S2-p127-494-v3": {
+    "task_completion": 0.4784,
+    "grammar_accuracy": 0.4541,
+    "mechanics": 0.5251
+   },
+   "bk-grade02_arabic_lughti_S2-p124-495-v0": {
+    "task_completion": 1.3464,
+    "grammar_accuracy": 0.6351,
+    "mechanics": 0.5836
+   },
+   "bk-grade02_arabic_lughti_S2-p124-495-v1": {
+    "task_completion": 1.1904,
+    "grammar_accuracy": 0.541,
+    "mechanics": 0.5465
+   },
+   "bk-grade02_arabic_lughti_S2-p124-495-v2": {
+    "task_completion": 1.0984,
+    "grammar_accuracy": 0.5449,
+    "mechanics": 0.5019
+   },
+   "bk-grade02_arabic_lughti_S2-p124-495-v3": {
+    "task_completion": 1.2743,
+    "grammar_accuracy": 0.6002,
+    "mechanics": 0.5338
+   },
+   "bk-grade02_arabic_lughti_S2-p124-495-v4": {
+    "task_completion": 1.2867,
+    "grammar_accuracy": 0.6231,
+    "mechanics": 0.5738
+   },
+   "bk-grade02_arabic_lughti_S2-p162-496-v0": {
+    "task_completion": 0.715,
+    "grammar_accuracy": 0.6334,
+    "mechanics": 0.5334
+   },
+   "bk-grade02_arabic_lughti_S2-p162-496-v4": {
+    "task_completion": 0.5394,
+    "grammar_accuracy": 0.576,
+    "mechanics": 0.4732
+   },
+   "bk-grade02_arabic_lughti_S2-p84-497-v0": {
+    "task_completion": 1.1928,
+    "grammar_accuracy": 0.9774,
+    "mechanics": 0.9342
+   },
+   "bk-grade02_arabic_lughti_S2-p84-497-v1": {
+    "task_completion": 1.1718,
+    "grammar_accuracy": 0.8704,
+    "mechanics": 0.982
+   },
+   "bk-grade02_arabic_lughti_S2-p84-497-v2": {
+    "task_completion": 1.3296,
+    "grammar_accuracy": 1.0243,
+    "mechanics": 0.9371
+   },
+   "bk-grade02_arabic_lughti_S2-p84-497-v3": {
+    "task_completion": 1.387,
+    "grammar_accuracy": 1.0089,
+    "mechanics": 0.9457
+   },
+   "bk-grade02_arabic_lughti_S2-p84-497-v4": {
+    "task_completion": 1.1863,
+    "grammar_accuracy": 0.9382,
+    "mechanics": 0.905
+   },
+   "bk-grade02_arabic_lughti_S2-p56-498-v0": {
+    "task_completion": 1.8862,
+    "grammar_accuracy": 1.0739,
+    "mechanics": 0.9637
+   },
+   "bk-grade02_arabic_lughti_S2-p56-498-v1": {
+    "task_completion": 1.832,
+    "grammar_accuracy": 1.0436,
+    "mechanics": 0.9306
+   },
+   "bk-grade02_arabic_lughti_S2-p56-498-v2": {
+    "task_completion": 1.832,
+    "grammar_accuracy": 1.0436,
+    "mechanics": 0.9306
+   },
+   "bk-grade02_arabic_lughti_S2-p56-498-v3": {
+    "task_completion": 1.725,
+    "grammar_accuracy": 0.9052,
+    "mechanics": 0.817
+   },
+   "bk-grade02_arabic_lughti_S2-p56-498-v4": {
+    "task_completion": 1.6762,
+    "grammar_accuracy": 0.9413,
+    "mechanics": 0.8353
+   },
+   "bk-grade02_arabic_lughti_S2-p131-499-v0": {
+    "task_completion": 1.0108,
+    "grammar_accuracy": 0.9998,
+    "mechanics": 1.0112
+   },
+   "bk-grade02_arabic_lughti_S2-p131-499-v2": {
+    "task_completion": 1.1607,
+    "grammar_accuracy": 0.9758,
+    "mechanics": 0.9351
+   },
+   "bk-grade02_arabic_lughti_S2-p131-499-v3": {
+    "task_completion": 1.0918,
+    "grammar_accuracy": 1.0084,
+    "mechanics": 0.9562
+   },
+   "bk-grade02_arabic_lughti_S2-p159-500-v0": {
+    "task_completion": 1.0658,
+    "grammar_accuracy": 0.8976,
+    "mechanics": 0.8671
+   },
+   "bk-grade02_arabic_lughti_S2-p159-500-v1": {
+    "task_completion": 1.0285,
+    "grammar_accuracy": 0.8637,
+    "mechanics": 0.8535
+   },
+   "bk-grade02_arabic_lughti_S2-p159-500-v2": {
+    "task_completion": 1.0285,
+    "grammar_accuracy": 0.8637,
+    "mechanics": 0.8535
+   },
+   "bk-grade02_arabic_lughti_S2-p159-500-v3": {
+    "task_completion": 1.0285,
+    "grammar_accuracy": 0.8637,
+    "mechanics": 0.8535
+   },
+   "bk-grade02_arabic_lughti_S2-p159-500-v4": {
+    "task_completion": 1.0285,
+    "grammar_accuracy": 0.8637,
+    "mechanics": 0.8535
+   },
+   "bk-grade02_arabic_lughti_S2-p166-501-v0": {
+    "task_completion": 1.4065,
+    "grammar_accuracy": 0.9154,
+    "mechanics": 0.8871
+   },
+   "bk-grade02_arabic_lughti_S2-p166-501-v3": {
+    "task_completion": 1.3616,
+    "grammar_accuracy": 0.8947,
+    "mechanics": 0.8442
+   },
+   "bk-grade02_arabic_lughti_S2-p149-502-v0": {
+    "task_completion": 1.3709,
+    "grammar_accuracy": 0.9504,
+    "mechanics": 0.976
+   },
+   "bk-grade02_arabic_lughti_S2-p149-502-v4": {
+    "task_completion": 1.3141,
+    "grammar_accuracy": 0.8403,
+    "mechanics": 0.8892
+   },
+   "bk-grade02_arabic_lughti_S2-p43-503-v0": {
+    "task_completion": 1.5416,
+    "grammar_accuracy": 1.0428,
+    "mechanics": 1.0181
+   },
+   "bk-grade02_arabic_lughti_S2-p43-503-v3": {
+    "task_completion": 1.183,
+    "grammar_accuracy": 0.9219,
+    "mechanics": 0.936
+   },
+   "bk-grade02_arabic_lughti_S2-p71-504-v0": {
+    "task_completion": 1.4758,
+    "grammar_accuracy": 0.9213,
+    "mechanics": 0.888
+   },
+   "bk-grade02_arabic_lughti_S2-p71-504-v1": {
+    "task_completion": 1.2951,
+    "grammar_accuracy": 0.7716,
+    "mechanics": 0.9178
+   },
+   "bk-grade02_arabic_lughti_S2-p71-504-v2": {
+    "task_completion": 1.5234,
+    "grammar_accuracy": 0.7873,
+    "mechanics": 0.9409
+   },
+   "bk-grade02_arabic_lughti_S2-p71-504-v3": {
+    "task_completion": 1.2951,
+    "grammar_accuracy": 0.7716,
+    "mechanics": 0.9178
+   },
+   "bk-grade02_arabic_lughti_S2-p71-504-v4": {
+    "task_completion": 1.516,
+    "grammar_accuracy": 0.9232,
+    "mechanics": 0.8523
+   },
+   "bk-grade02_arabic_lughti_S2-p162-505-v0": {
+    "task_completion": 1.3326,
+    "grammar_accuracy": 0.9215,
+    "mechanics": 0.8801
+   },
+   "bk-grade02_arabic_lughti_S2-p162-505-v1": {
+    "task_completion": 1.3973,
+    "grammar_accuracy": 0.9376,
+    "mechanics": 0.9235
+   },
+   "bk-grade02_arabic_lughti_S2-p162-505-v2": {
+    "task_completion": 1.1276,
+    "grammar_accuracy": 0.8648,
+    "mechanics": 0.8453
+   },
+   "bk-grade02_arabic_lughti_S2-p162-505-v3": {
+    "task_completion": 1.3973,
+    "grammar_accuracy": 0.9376,
+    "mechanics": 0.9235
+   },
+   "bk-grade02_arabic_lughti_S2-p162-505-v4": {
+    "task_completion": 1.3392,
+    "grammar_accuracy": 0.8597,
+    "mechanics": 0.7791
+   },
+   "bk-grade02_arabic_lughti_S2-p115-506-v0": {
+    "task_completion": 0.9937,
+    "grammar_accuracy": 0.5515,
+    "mechanics": 0.5512
+   },
+   "bk-grade02_arabic_lughti_S2-p115-506-v1": {
+    "task_completion": 0.7152,
+    "grammar_accuracy": 0.3205,
+    "mechanics": 0.571
+   },
+   "bk-grade02_arabic_lughti_S2-p115-506-v2": {
+    "task_completion": 1.0218,
+    "grammar_accuracy": 0.5474,
+    "mechanics": 0.4978
+   },
+   "bk-grade02_arabic_lughti_S2-p115-506-v3": {
+    "task_completion": 0.9109,
+    "grammar_accuracy": 0.5073,
+    "mechanics": 0.4781
+   },
+   "bk-grade02_arabic_lughti_S2-p115-506-v4": {
+    "task_completion": 0.7152,
+    "grammar_accuracy": 0.3205,
+    "mechanics": 0.571
+   },
+   "bk-grade02_arabic_lughti_S2-p59-507-v0": {
+    "task_completion": 1.2887,
+    "grammar_accuracy": 0.8614,
+    "mechanics": 0.8279
+   },
+   "bk-grade02_arabic_lughti_S2-p59-507-v2": {
+    "task_completion": 1.3189,
+    "grammar_accuracy": 0.9797,
+    "mechanics": 0.92
+   },
+   "bk-grade02_arabic_lughti_S2-p59-507-v3": {
+    "task_completion": 1.2791,
+    "grammar_accuracy": 0.756,
+    "mechanics": 0.7765
+   },
+   "bk-grade02_arabic_lughti_S2-p59-507-v4": {
+    "task_completion": 1.2283,
+    "grammar_accuracy": 0.8302,
+    "mechanics": 0.8167
+   },
+   "bk-grade02_arabic_lughti_S2-p124-508-v0": {
+    "task_completion": 1.1116,
+    "grammar_accuracy": 0.5558,
+    "mechanics": 0.4368
+   },
+   "bk-grade02_arabic_lughti_S2-p124-508-v2": {
+    "task_completion": 0.8973,
+    "grammar_accuracy": 0.5227,
+    "mechanics": 0.3728
+   },
+   "bk-grade02_arabic_lughti_S2-p124-508-v4": {
+    "task_completion": 1.0512,
+    "grammar_accuracy": 0.4942,
+    "mechanics": 0.3881
+   },
+   "bk-grade02_arabic_lughti_S2-p103-509-v0": {
+    "task_completion": 1.349,
+    "grammar_accuracy": 0.95,
+    "mechanics": 0.9274
+   },
+   "bk-grade02_arabic_lughti_S2-p103-509-v2": {
+    "task_completion": 1.1742,
+    "grammar_accuracy": 0.898,
+    "mechanics": 0.8832
+   },
+   "bk-grade02_arabic_lughti_S2-p103-509-v3": {
+    "task_completion": 1.1193,
+    "grammar_accuracy": 0.8858,
+    "mechanics": 0.8407
+   },
+   "bk-grade05_arabic_lughti_S2-p47-510-v0": {
+    "task_completion": 0.9728,
+    "grammar_accuracy": 0.6529,
+    "mechanics": 0.6625
+   },
+   "bk-grade05_arabic_lughti_S2-p47-510-v2": {
+    "task_completion": 0.8356,
+    "grammar_accuracy": 0.5858,
+    "mechanics": 0.5785
+   },
+   "bk-grade05_arabic_lughti_S2-p47-510-v4": {
+    "task_completion": 0.8592,
+    "grammar_accuracy": 0.6878,
+    "mechanics": 0.6787
+   },
+   "bk-grade05_arabic_lughti_S2-p118-511-v0": {
+    "task_completion": 0.4577,
+    "grammar_accuracy": 0.6216,
+    "mechanics": 0.7162
+   },
+   "bk-grade05_arabic_lughti_S2-p118-511-v1": {
+    "task_completion": 0.4657,
+    "grammar_accuracy": 0.6031,
+    "mechanics": 0.7112
+   },
+   "bk-grade05_arabic_lughti_S2-p118-511-v2": {
+    "task_completion": 0.6242,
+    "grammar_accuracy": 0.5678,
+    "mechanics": 0.7247
+   },
+   "bk-grade05_arabic_lughti_S2-p118-511-v3": {
+    "task_completion": 0.4657,
+    "grammar_accuracy": 0.6031,
+    "mechanics": 0.7112
+   },
+   "bk-grade05_arabic_lughti_S2-p118-511-v4": {
+    "task_completion": 0.4657,
+    "grammar_accuracy": 0.6031,
+    "mechanics": 0.7112
+   },
+   "bk-grade05_arabic_lughti_S2-p143-512-v0": {
+    "task_completion": 0.9369,
+    "grammar_accuracy": 1.1035,
+    "mechanics": 1.1669
+   },
+   "bk-grade05_arabic_lughti_S2-p143-512-v2": {
+    "task_completion": 0.9931,
+    "grammar_accuracy": 1.0377,
+    "mechanics": 1.0848
+   },
+   "bk-grade05_arabic_lughti_S2-p143-512-v4": {
+    "task_completion": 1.2663,
+    "grammar_accuracy": 1.0329,
+    "mechanics": 1.072
+   },
+   "bk-grade05_arabic_lughti_S2-p76-513-v0": {
+    "task_completion": 1.3442,
+    "grammar_accuracy": 0.853,
+    "mechanics": 0.944
+   },
+   "bk-grade05_arabic_lughti_S2-p76-513-v2": {
+    "task_completion": 1.4499,
+    "grammar_accuracy": 0.8816,
+    "mechanics": 0.9636
+   },
+   "bk-grade05_arabic_lughti_S2-p76-513-v4": {
+    "task_completion": 1.3698,
+    "grammar_accuracy": 0.7741,
+    "mechanics": 0.8652
+   },
+   "bk-grade05_arabic_lughti_S2-p15-514-v0": {
+    "task_completion": 1.7239,
+    "grammar_accuracy": 1.079,
+    "mechanics": 0.9651
+   },
+   "bk-grade05_arabic_lughti_S2-p15-514-v2": {
+    "task_completion": 1.5239,
+    "grammar_accuracy": 0.9488,
+    "mechanics": 0.8276
+   },
+   "bk-grade05_arabic_lughti_S2-p15-514-v3": {
+    "task_completion": 1.5239,
+    "grammar_accuracy": 0.9488,
+    "mechanics": 0.8276
+   },
+   "bk-grade05_arabic_lughti_S2-p134-515-v0": {
+    "task_completion": 1.2123,
+    "grammar_accuracy": 0.6466,
+    "mechanics": 0.5928
+   },
+   "bk-grade05_arabic_lughti_S2-p134-515-v1": {
+    "task_completion": 1.2006,
+    "grammar_accuracy": 0.6338,
+    "mechanics": 0.5807
+   },
+   "bk-grade05_arabic_lughti_S2-p134-515-v2": {
+    "task_completion": 1.2006,
+    "grammar_accuracy": 0.6338,
+    "mechanics": 0.5807
+   },
+   "bk-grade05_arabic_lughti_S2-p134-515-v4": {
+    "task_completion": 1.1714,
+    "grammar_accuracy": 0.6057,
+    "mechanics": 0.5668
+   },
+   "bk-grade05_arabic_lughti_S2-p30-516-v0": {
+    "task_completion": 1.6491,
+    "grammar_accuracy": 0.7484,
+    "mechanics": 0.7445
+   },
+   "bk-grade05_arabic_lughti_S2-p30-516-v2": {
+    "task_completion": 1.4706,
+    "grammar_accuracy": 0.6847,
+    "mechanics": 0.705
+   },
+   "bk-grade05_arabic_lughti_S2-p12-517-v0": {
+    "task_completion": 1.0947,
+    "grammar_accuracy": 0.8066,
+    "mechanics": 0.7839
+   },
+   "bk-grade05_arabic_lughti_S2-p12-517-v2": {
+    "task_completion": 1.0102,
+    "grammar_accuracy": 0.6403,
+    "mechanics": 0.6521
+   },
+   "bk-grade05_arabic_lughti_S2-p12-517-v3": {
+    "task_completion": 1.2653,
+    "grammar_accuracy": 0.7735,
+    "mechanics": 0.7207
+   },
+   "bk-grade05_arabic_lughti_S2-p135-518-v0": {
+    "task_completion": 1.8091,
+    "grammar_accuracy": 0.6815,
+    "mechanics": 0.746
+   },
+   "bk-grade05_arabic_lughti_S2-p135-518-v2": {
+    "task_completion": 1.6794,
+    "grammar_accuracy": 0.6384,
+    "mechanics": 0.7177
+   },
+   "bk-grade05_arabic_lughti_S2-p135-518-v3": {
+    "task_completion": 1.9055,
+    "grammar_accuracy": 0.5284,
+    "mechanics": 0.7665
+   },
+   "bk-grade05_arabic_lughti_S2-p109-519-v0": {
+    "task_completion": 1.9019,
+    "grammar_accuracy": 0.858,
+    "mechanics": 0.8813
+   },
+   "bk-grade05_arabic_lughti_S2-p109-519-v1": {
+    "task_completion": 1.8852,
+    "grammar_accuracy": 0.8374,
+    "mechanics": 0.8741
+   },
+   "bk-grade05_arabic_lughti_S2-p109-519-v2": {
+    "task_completion": 2.0482,
+    "grammar_accuracy": 0.8328,
+    "mechanics": 0.8521
+   },
+   "bk-grade05_arabic_lughti_S2-p109-519-v3": {
+    "task_completion": 1.8852,
+    "grammar_accuracy": 0.8374,
+    "mechanics": 0.8741
+   },
+   "bk-grade05_arabic_lughti_S2-p109-519-v4": {
+    "task_completion": 1.8852,
+    "grammar_accuracy": 0.8374,
+    "mechanics": 0.8741
+   },
+   "bk-grade05_arabic_lughti_S2-p69-520-v0": {
+    "task_completion": 1.486,
+    "grammar_accuracy": 1.2068,
+    "mechanics": 1.0804
+   },
+   "bk-grade05_arabic_lughti_S2-p69-520-v2": {
+    "task_completion": 1.3353,
+    "grammar_accuracy": 1.0619,
+    "mechanics": 0.9578
+   },
+   "bk-grade05_arabic_lughti_S2-p69-520-v4": {
+    "task_completion": 1.2078,
+    "grammar_accuracy": 1.1267,
+    "mechanics": 1.0133
+   },
+   "bk-grade05_arabic_lughti_S2-p87-521-v0": {
+    "task_completion": 2.0846,
+    "grammar_accuracy": 0.9846,
+    "mechanics": 0.9403
+   },
+   "bk-grade05_arabic_lughti_S2-p87-521-v2": {
+    "task_completion": 1.8043,
+    "grammar_accuracy": 0.8762,
+    "mechanics": 0.8246
+   },
+   "bk-grade05_arabic_lughti_S2-p87-521-v3": {
+    "task_completion": 1.8155,
+    "grammar_accuracy": 0.8899,
+    "mechanics": 0.8298
+   },
+   "bk-grade05_arabic_lughti_S2-p52-522-v0": {
+    "task_completion": 1.6838,
+    "grammar_accuracy": 0.9215,
+    "mechanics": 0.9679
+   },
+   "bk-grade05_arabic_lughti_S2-p52-522-v1": {
+    "task_completion": 1.743,
+    "grammar_accuracy": 0.9488,
+    "mechanics": 1.0034
+   },
+   "bk-grade05_arabic_lughti_S2-p52-522-v2": {
+    "task_completion": 1.743,
+    "grammar_accuracy": 0.9488,
+    "mechanics": 1.0034
+   },
+   "bk-grade05_arabic_lughti_S2-p52-522-v3": {
+    "task_completion": 1.743,
+    "grammar_accuracy": 0.9488,
+    "mechanics": 1.0034
+   },
+   "bk-grade05_arabic_lughti_S2-p52-522-v4": {
+    "task_completion": 1.586,
+    "grammar_accuracy": 0.8511,
+    "mechanics": 0.901
+   },
+   "bk-grade05_arabic_lughti_S2-p69-523-v0": {
+    "task_completion": 1.3495,
+    "grammar_accuracy": 0.893,
+    "mechanics": 0.8914
+   },
+   "bk-grade05_arabic_lughti_S2-p69-523-v2": {
+    "task_completion": 1.3016,
+    "grammar_accuracy": 0.826,
+    "mechanics": 0.8229
+   },
+   "bk-grade05_arabic_lughti_S2-p69-523-v3": {
+    "task_completion": 1.4535,
+    "grammar_accuracy": 0.7924,
+    "mechanics": 0.8359
+   },
+   "bk-grade05_arabic_lughti_S2-p69-523-v4": {
+    "task_completion": 1.2972,
+    "grammar_accuracy": 0.7935,
+    "mechanics": 0.7957
+   },
+   "bk-grade05_arabic_lughti_S2-p13-524-v0": {
+    "task_completion": 1.9848,
+    "grammar_accuracy": 1.1585,
+    "mechanics": 1.1059
+   },
+   "bk-grade05_arabic_lughti_S2-p13-524-v1": {
+    "task_completion": 1.8301,
+    "grammar_accuracy": 1.1532,
+    "mechanics": 1.1406
+   },
+   "bk-grade05_arabic_lughti_S2-p13-524-v2": {
+    "task_completion": 1.9335,
+    "grammar_accuracy": 1.0023,
+    "mechanics": 0.9877
+   },
+   "bk-grade05_arabic_lughti_S2-p13-524-v3": {
+    "task_completion": 1.8301,
+    "grammar_accuracy": 1.1532,
+    "mechanics": 1.1406
+   },
+   "bk-grade05_arabic_lughti_S2-p13-524-v4": {
+    "task_completion": 1.8301,
+    "grammar_accuracy": 1.1532,
+    "mechanics": 1.1406
+   },
+   "bk-grade05_arabic_lughti_S2-p47-525-v0": {
+    "task_completion": 0.6347,
+    "grammar_accuracy": 0.6143,
+    "mechanics": 0.6172
+   },
+   "bk-grade05_arabic_lughti_S2-p47-525-v2": {
+    "task_completion": 0.5925,
+    "grammar_accuracy": 0.5289,
+    "mechanics": 0.5816
+   },
+   "bk-grade05_arabic_lughti_S2-p47-525-v4": {
+    "task_completion": 0.7494,
+    "grammar_accuracy": 0.4898,
+    "mechanics": 0.5147
+   },
+   "bk-grade05_arabic_lughti_S2-p80-526-v0": {
+    "task_completion": 2.0882,
+    "grammar_accuracy": 1.0738,
+    "mechanics": 1.0552
+   },
+   "bk-grade05_arabic_lughti_S2-p80-526-v3": {
+    "task_completion": 1.7753,
+    "grammar_accuracy": 0.9696,
+    "mechanics": 0.9398
+   },
+   "bk-grade05_arabic_lughti_S2-p80-526-v4": {
+    "task_completion": 1.8641,
+    "grammar_accuracy": 0.9964,
+    "mechanics": 0.9844
+   },
+   "bk-grade05_arabic_lughti_S2-p104-527-v0": {
+    "task_completion": 1.5886,
+    "grammar_accuracy": 1.0998,
+    "mechanics": 1.0174
+   },
+   "bk-grade05_arabic_lughti_S2-p104-527-v1": {
+    "task_completion": 1.0317,
+    "grammar_accuracy": 0.8526,
+    "mechanics": 1.0158
+   },
+   "bk-grade05_arabic_lughti_S2-p104-527-v2": {
+    "task_completion": 1.1552,
+    "grammar_accuracy": 0.9427,
+    "mechanics": 0.9639
+   },
+   "bk-grade05_arabic_lughti_S2-p104-527-v3": {
+    "task_completion": 1.4259,
+    "grammar_accuracy": 1.0207,
+    "mechanics": 0.9664
+   },
+   "bk-grade05_arabic_lughti_S2-p104-527-v4": {
+    "task_completion": 1.0317,
+    "grammar_accuracy": 0.8526,
+    "mechanics": 1.0158
+   },
+   "bk-grade05_arabic_lughti_S2-p34-528-v0": {
+    "task_completion": 1.5992,
+    "grammar_accuracy": 0.9973,
+    "mechanics": 0.9444
+   },
+   "bk-grade05_arabic_lughti_S2-p34-528-v1": {
+    "task_completion": 1.3845,
+    "grammar_accuracy": 0.9037,
+    "mechanics": 0.9796
+   },
+   "bk-grade05_arabic_lughti_S2-p34-528-v2": {
+    "task_completion": 1.3845,
+    "grammar_accuracy": 0.9037,
+    "mechanics": 0.9796
+   },
+   "bk-grade05_arabic_lughti_S2-p34-528-v3": {
+    "task_completion": 1.3677,
+    "grammar_accuracy": 0.9015,
+    "mechanics": 0.8591
+   },
+   "bk-grade05_arabic_lughti_S2-p34-528-v4": {
+    "task_completion": 1.4238,
+    "grammar_accuracy": 0.9078,
+    "mechanics": 0.9517
+   },
+   "bk-grade05_arabic_lughti_S2-p136-529-v0": {
+    "task_completion": 1.4264,
+    "grammar_accuracy": 0.8652,
+    "mechanics": 0.9129
+   },
+   "bk-grade05_arabic_lughti_S2-p136-529-v3": {
+    "task_completion": 1.6333,
+    "grammar_accuracy": 0.9376,
+    "mechanics": 0.9863
+   },
+   "bk-grade05_arabic_lughti_S2-p136-529-v4": {
+    "task_completion": 1.5089,
+    "grammar_accuracy": 0.902,
+    "mechanics": 0.9847
+   },
+   "bk-grade05_arabic_lughti_S2-p32-530-v0": {
+    "task_completion": 1.2294,
+    "grammar_accuracy": 0.7189,
+    "mechanics": 0.8332
+   },
+   "bk-grade05_arabic_lughti_S2-p32-530-v2": {
+    "task_completion": 1.2304,
+    "grammar_accuracy": 0.7133,
+    "mechanics": 0.7561
+   },
+   "bk-grade05_arabic_lughti_S2-p32-530-v3": {
+    "task_completion": 1.0877,
+    "grammar_accuracy": 0.745,
+    "mechanics": 0.8152
+   },
+   "bk-grade05_arabic_lughti_S2-p32-530-v4": {
+    "task_completion": 1.2304,
+    "grammar_accuracy": 0.7133,
+    "mechanics": 0.7561
+   },
+   "bk-grade05_arabic_lughti_S2-p14-531-v0": {
+    "task_completion": 0.886,
+    "grammar_accuracy": 0.8317,
+    "mechanics": 0.8521
+   },
+   "bk-grade05_arabic_lughti_S2-p14-531-v2": {
+    "task_completion": 1.1871,
+    "grammar_accuracy": 0.6866,
+    "mechanics": 0.8485
+   },
+   "bk-grade05_arabic_lughti_S2-p14-531-v3": {
+    "task_completion": 1.1871,
+    "grammar_accuracy": 0.6866,
+    "mechanics": 0.8485
+   },
+   "bk-grade05_arabic_lughti_S2-p14-531-v4": {
+    "task_completion": 0.8097,
+    "grammar_accuracy": 0.7415,
+    "mechanics": 0.8024
+   },
+   "bk-grade05_arabic_lughti_S2-p61-532-v0": {
+    "task_completion": 1.8626,
+    "grammar_accuracy": 0.9738,
+    "mechanics": 0.9464
+   },
+   "bk-grade05_arabic_lughti_S2-p61-532-v1": {
+    "task_completion": 1.8304,
+    "grammar_accuracy": 0.9491,
+    "mechanics": 0.9406
+   },
+   "bk-grade05_arabic_lughti_S2-p61-532-v2": {
+    "task_completion": 1.895,
+    "grammar_accuracy": 0.9011,
+    "mechanics": 0.8641
+   },
+   "bk-grade05_arabic_lughti_S2-p61-532-v3": {
+    "task_completion": 1.5942,
+    "grammar_accuracy": 0.834,
+    "mechanics": 0.9847
+   },
+   "bk-grade05_arabic_lughti_S2-p61-532-v4": {
+    "task_completion": 1.6163,
+    "grammar_accuracy": 0.7403,
+    "mechanics": 0.8909
+   },
+   "bk-grade05_arabic_lughti_S2-p66-533-v0": {
+    "task_completion": 1.319,
+    "grammar_accuracy": 0.7811,
+    "mechanics": 0.8306
+   },
+   "bk-grade05_arabic_lughti_S2-p66-533-v1": {
+    "task_completion": 1.1963,
+    "grammar_accuracy": 0.7719,
+    "mechanics": 0.8395
+   },
+   "bk-grade05_arabic_lughti_S2-p66-533-v2": {
+    "task_completion": 1.1074,
+    "grammar_accuracy": 0.4955,
+    "mechanics": 0.5802
+   },
+   "bk-grade05_arabic_lughti_S2-p66-533-v3": {
+    "task_completion": 1.1471,
+    "grammar_accuracy": 0.6684,
+    "mechanics": 0.7117
+   },
+   "bk-grade05_arabic_lughti_S2-p66-533-v4": {
+    "task_completion": 1.1131,
+    "grammar_accuracy": 0.5598,
+    "mechanics": 0.6443
+   },
+   "bk-grade05_arabic_lughti_S2-p16-534-v0": {
+    "task_completion": 1.4047,
+    "grammar_accuracy": 0.7374,
+    "mechanics": 0.7744
+   },
+   "bk-grade05_arabic_lughti_S2-p16-534-v2": {
+    "task_completion": 1.4496,
+    "grammar_accuracy": 0.729,
+    "mechanics": 0.7428
+   },
+   "bk-grade05_arabic_lughti_S2-p16-534-v4": {
+    "task_completion": 1.4943,
+    "grammar_accuracy": 0.7471,
+    "mechanics": 0.7593
+   },
+   "bk-grade05_arabic_lughti_S2-p103-535-v0": {
+    "task_completion": 1.3487,
+    "grammar_accuracy": 0.8497,
+    "mechanics": 0.9241
+   },
+   "bk-grade05_arabic_lughti_S2-p103-535-v3": {
+    "task_completion": 1.5659,
+    "grammar_accuracy": 0.8449,
+    "mechanics": 0.938
+   },
+   "bk-grade05_arabic_lughti_S2-p103-535-v4": {
+    "task_completion": 1.5597,
+    "grammar_accuracy": 0.9488,
+    "mechanics": 1.0046
+   },
+   "bk-grade05_arabic_lughti_S2-p44-536-v0": {
+    "task_completion": 1.1119,
+    "grammar_accuracy": 0.8512,
+    "mechanics": 0.8738
+   },
+   "bk-grade05_arabic_lughti_S2-p44-536-v3": {
+    "task_completion": 1.0417,
+    "grammar_accuracy": 0.8069,
+    "mechanics": 0.8139
+   },
+   "bk-grade05_arabic_lughti_S2-p44-536-v4": {
+    "task_completion": 1.0568,
+    "grammar_accuracy": 0.7211,
+    "mechanics": 0.7351
+   },
+   "bk-grade05_arabic_lughti_S2-p38-537-v0": {
+    "task_completion": 1.397,
+    "grammar_accuracy": 0.7969,
+    "mechanics": 0.763
+   },
+   "bk-grade05_arabic_lughti_S2-p38-537-v4": {
+    "task_completion": 1.3932,
+    "grammar_accuracy": 0.7823,
+    "mechanics": 0.6844
+   },
+   "bk-grade05_arabic_lughti_S2-p43-538-v0": {
+    "task_completion": 0.3949,
+    "grammar_accuracy": 0.7433,
+    "mechanics": 0.685
+   },
+   "bk-grade05_arabic_lughti_S2-p43-538-v1": {
+    "task_completion": 0.3906,
+    "grammar_accuracy": 0.73,
+    "mechanics": 0.6778
+   },
+   "bk-grade05_arabic_lughti_S2-p43-538-v2": {
+    "task_completion": 0.3194,
+    "grammar_accuracy": 0.748,
+    "mechanics": 0.6457
+   },
+   "bk-grade05_arabic_lughti_S2-p43-538-v4": {
+    "task_completion": 0.3066,
+    "grammar_accuracy": 0.7326,
+    "mechanics": 0.6363
+   },
+   "bk-grade05_arabic_lughti_S2-p60-539-v0": {
+    "task_completion": 1.5893,
+    "grammar_accuracy": 0.9351,
+    "mechanics": 0.9601
+   },
+   "bk-grade05_arabic_lughti_S2-p60-539-v2": {
+    "task_completion": 1.455,
+    "grammar_accuracy": 0.843,
+    "mechanics": 0.8965
+   },
+   "bk-grade05_arabic_lughti_S2-p142-540-v0": {
+    "task_completion": 1.4214,
+    "grammar_accuracy": 1.0693,
+    "mechanics": 0.955
+   },
+   "bk-grade05_arabic_lughti_S2-p142-540-v2": {
+    "task_completion": 1.1217,
+    "grammar_accuracy": 0.9712,
+    "mechanics": 0.8827
+   },
+   "bk-grade05_arabic_lughti_S2-p142-540-v4": {
+    "task_completion": 1.323,
+    "grammar_accuracy": 1.0587,
+    "mechanics": 0.9284
+   },
+   "bk-grade05_arabic_lughti_S2-p20-541-v0": {
+    "task_completion": 1.8435,
+    "grammar_accuracy": 1.1295,
+    "mechanics": 1.0412
+   },
+   "bk-grade05_arabic_lughti_S2-p20-541-v1": {
+    "task_completion": 1.8201,
+    "grammar_accuracy": 1.0395,
+    "mechanics": 0.9989
+   },
+   "bk-grade05_arabic_lughti_S2-p20-541-v2": {
+    "task_completion": 1.9074,
+    "grammar_accuracy": 1.1348,
+    "mechanics": 1.0416
+   },
+   "bk-grade05_arabic_lughti_S2-p20-541-v3": {
+    "task_completion": 1.8151,
+    "grammar_accuracy": 1.0697,
+    "mechanics": 1.0273
+   },
+   "bk-grade05_arabic_lughti_S2-p20-541-v4": {
+    "task_completion": 1.8466,
+    "grammar_accuracy": 1.0841,
+    "mechanics": 1.0384
+   },
+   "bk-grade05_arabic_lughti_S2-p43-542-v0": {
+    "task_completion": 1.2158,
+    "grammar_accuracy": 0.8245,
+    "mechanics": 0.7954
+   },
+   "bk-grade05_arabic_lughti_S2-p43-542-v1": {
+    "task_completion": 1.226,
+    "grammar_accuracy": 0.7932,
+    "mechanics": 0.7868
+   },
+   "bk-grade05_arabic_lughti_S2-p43-542-v2": {
+    "task_completion": 1.0385,
+    "grammar_accuracy": 0.6822,
+    "mechanics": 0.6804
+   },
+   "bk-grade05_arabic_lughti_S2-p43-542-v3": {
+    "task_completion": 1.226,
+    "grammar_accuracy": 0.7932,
+    "mechanics": 0.7868
+   },
+   "bk-grade05_arabic_lughti_S2-p35-543-v0": {
+    "task_completion": 1.1372,
+    "grammar_accuracy": 0.7132,
+    "mechanics": 0.6807
+   },
+   "bk-grade05_arabic_lughti_S2-p35-543-v2": {
+    "task_completion": 1.1749,
+    "grammar_accuracy": 0.6596,
+    "mechanics": 0.6192
+   },
+   "bk-grade05_arabic_lughti_S2-p35-543-v4": {
+    "task_completion": 1.1498,
+    "grammar_accuracy": 0.6445,
+    "mechanics": 0.6702
+   },
+   "bk-grade05_arabic_lughti_S2-p54-544-v0": {
+    "task_completion": 1.3123,
+    "grammar_accuracy": 1.0941,
+    "mechanics": 0.9768
+   },
+   "bk-grade05_arabic_lughti_S2-p54-544-v1": {
+    "task_completion": 1.4069,
+    "grammar_accuracy": 1.1179,
+    "mechanics": 1.0108
+   },
+   "bk-grade05_arabic_lughti_S2-p54-544-v2": {
+    "task_completion": 1.4069,
+    "grammar_accuracy": 1.1179,
+    "mechanics": 1.0108
+   },
+   "bk-grade05_arabic_lughti_S2-p54-544-v3": {
+    "task_completion": 1.4069,
+    "grammar_accuracy": 1.1179,
+    "mechanics": 1.0108
+   },
+   "bk-grade05_arabic_lughti_S2-p54-544-v4": {
+    "task_completion": 1.2427,
+    "grammar_accuracy": 1.1051,
+    "mechanics": 0.9582
+   },
+   "bk-grade05_arabic_lughti_S2-p17-545-v0": {
+    "task_completion": 1.0746,
+    "grammar_accuracy": 0.938,
+    "mechanics": 0.917
+   },
+   "bk-grade05_arabic_lughti_S2-p17-545-v1": {
+    "task_completion": 1.0798,
+    "grammar_accuracy": 0.9507,
+    "mechanics": 0.9082
+   },
+   "bk-grade05_arabic_lughti_S2-p17-545-v2": {
+    "task_completion": 1.3444,
+    "grammar_accuracy": 0.8721,
+    "mechanics": 0.8589
+   },
+   "bk-grade05_arabic_lughti_S2-p17-545-v3": {
+    "task_completion": 1.034,
+    "grammar_accuracy": 0.9517,
+    "mechanics": 0.8998
+   },
+   "bk-grade05_arabic_lughti_S2-p17-545-v4": {
+    "task_completion": 1.0825,
+    "grammar_accuracy": 0.9076,
+    "mechanics": 0.8458
+   },
+   "bk-grade05_arabic_lughti_S2-p23-546-v0": {
+    "task_completion": 1.3313,
+    "grammar_accuracy": 0.9421,
+    "mechanics": 0.8364
+   },
+   "bk-grade05_arabic_lughti_S2-p23-546-v4": {
+    "task_completion": 1.4158,
+    "grammar_accuracy": 0.8688,
+    "mechanics": 0.7603
+   },
+   "bk-grade05_arabic_lughti_S2-p128-547-v0": {
+    "task_completion": 1.5666,
+    "grammar_accuracy": 0.9613,
+    "mechanics": 0.872
+   },
+   "bk-grade05_arabic_lughti_S2-p128-547-v1": {
+    "task_completion": 1.2363,
+    "grammar_accuracy": 0.7523,
+    "mechanics": 0.8584
+   },
+   "bk-grade05_arabic_lughti_S2-p128-547-v2": {
+    "task_completion": 1.4724,
+    "grammar_accuracy": 0.9616,
+    "mechanics": 0.894
+   },
+   "bk-grade05_arabic_lughti_S2-p128-547-v3": {
+    "task_completion": 1.3692,
+    "grammar_accuracy": 0.8913,
+    "mechanics": 0.8327
+   },
+   "bk-grade05_arabic_lughti_S2-p128-547-v4": {
+    "task_completion": 1.3922,
+    "grammar_accuracy": 0.7642,
+    "mechanics": 0.7693
+   },
+   "bk-grade05_arabic_lughti_S2-p140-548-v0": {
+    "task_completion": 1.0568,
+    "grammar_accuracy": 0.7404,
+    "mechanics": 0.718
+   },
+   "bk-grade05_arabic_lughti_S2-p140-548-v1": {
+    "task_completion": 0.7185,
+    "grammar_accuracy": 0.5924,
+    "mechanics": 0.7482
+   },
+   "bk-grade05_arabic_lughti_S2-p140-548-v2": {
+    "task_completion": 0.7185,
+    "grammar_accuracy": 0.5924,
+    "mechanics": 0.7482
+   },
+   "bk-grade05_arabic_lughti_S2-p140-548-v3": {
+    "task_completion": 0.9125,
+    "grammar_accuracy": 0.6703,
+    "mechanics": 0.7085
+   },
+   "bk-grade05_arabic_lughti_S2-p140-548-v4": {
+    "task_completion": 0.959,
+    "grammar_accuracy": 0.6159,
+    "mechanics": 0.6005
+   },
+   "bk-grade05_arabic_lughti_S2-p97-549-v0": {
+    "task_completion": 1.007,
+    "grammar_accuracy": 0.851,
+    "mechanics": 0.8469
+   },
+   "bk-grade05_arabic_lughti_S2-p97-549-v2": {
+    "task_completion": 0.9414,
+    "grammar_accuracy": 0.8055,
+    "mechanics": 0.8456
+   },
+   "bk-grade05_arabic_lughti_S2-p97-549-v3": {
+    "task_completion": 0.9923,
+    "grammar_accuracy": 0.846,
+    "mechanics": 0.861
+   },
+   "bk-grade05_arabic_lughti_S2-p6-550-v0": {
+    "task_completion": 1.2768,
+    "grammar_accuracy": 0.6271,
+    "mechanics": 0.6302
+   },
+   "bk-grade05_arabic_lughti_S2-p6-550-v4": {
+    "task_completion": 1.2147,
+    "grammar_accuracy": 0.5921,
+    "mechanics": 0.6016
+   },
+   "bk-grade05_arabic_lughti_S2-p103-551-v0": {
+    "task_completion": 1.3991,
+    "grammar_accuracy": 0.815,
+    "mechanics": 0.8343
+   },
+   "bk-grade05_arabic_lughti_S2-p103-551-v2": {
+    "task_completion": 1.4594,
+    "grammar_accuracy": 0.6932,
+    "mechanics": 0.7065
+   },
+   "bk-grade05_arabic_lughti_S2-p103-551-v4": {
+    "task_completion": 1.3374,
+    "grammar_accuracy": 0.7561,
+    "mechanics": 0.7929
+   },
+   "bk-grade05_arabic_lughti_S2-p78-552-v0": {
+    "task_completion": 0.6987,
+    "grammar_accuracy": 0.5733,
+    "mechanics": 0.6757
+   },
+   "bk-grade05_arabic_lughti_S2-p78-552-v2": {
+    "task_completion": 0.6283,
+    "grammar_accuracy": 0.5049,
+    "mechanics": 0.6047
+   },
+   "bk-grade05_arabic_lughti_S2-p78-552-v4": {
+    "task_completion": 0.6054,
+    "grammar_accuracy": 0.6813,
+    "mechanics": 0.8133
+   },
+   "bk-grade05_arabic_lughti_S2-p135-553-v0": {
+    "task_completion": 0.9686,
+    "grammar_accuracy": 0.5829,
+    "mechanics": 0.6871
+   },
+   "bk-grade05_arabic_lughti_S2-p96-554-v0": {
+    "task_completion": 1.706,
+    "grammar_accuracy": 0.7718,
+    "mechanics": 0.8563
+   },
+   "bk-grade05_arabic_lughti_S2-p96-554-v1": {
+    "task_completion": 1.7033,
+    "grammar_accuracy": 0.7574,
+    "mechanics": 0.8364
+   },
+   "bk-grade05_arabic_lughti_S2-p96-554-v2": {
+    "task_completion": 1.5922,
+    "grammar_accuracy": 0.7112,
+    "mechanics": 0.8097
+   },
+   "bk-grade05_arabic_lughti_S2-p96-554-v3": {
+    "task_completion": 1.7033,
+    "grammar_accuracy": 0.7574,
+    "mechanics": 0.8364
+   },
+   "bk-grade05_arabic_lughti_S2-p37-555-v0": {
+    "task_completion": 0.9007,
+    "grammar_accuracy": 0.6183,
+    "mechanics": 0.6185
+   },
+   "bk-grade05_arabic_lughti_S2-p37-555-v2": {
+    "task_completion": 0.832,
+    "grammar_accuracy": 0.543,
+    "mechanics": 0.5612
+   },
+   "bk-grade05_arabic_lughti_S2-p37-555-v3": {
+    "task_completion": 0.8245,
+    "grammar_accuracy": 0.5544,
+    "mechanics": 0.5563
+   },
+   "bk-grade05_arabic_lughti_S2-p37-555-v4": {
+    "task_completion": 0.9224,
+    "grammar_accuracy": 0.4941,
+    "mechanics": 0.5521
+   },
+   "bk-grade05_arabic_lughti_S2-p30-556-v0": {
+    "task_completion": 1.3142,
+    "grammar_accuracy": 0.7788,
+    "mechanics": 0.7774
+   },
+   "bk-grade05_arabic_lughti_S2-p30-556-v2": {
+    "task_completion": 1.3273,
+    "grammar_accuracy": 0.7712,
+    "mechanics": 0.7533
+   },
+   "bk-grade05_arabic_lughti_S2-p30-556-v3": {
+    "task_completion": 1.2412,
+    "grammar_accuracy": 0.6658,
+    "mechanics": 0.6876
+   },
+   "bk-grade05_arabic_lughti_S2-p6-557-v0": {
+    "task_completion": 1.1696,
+    "grammar_accuracy": 0.5854,
+    "mechanics": 0.5058
+   },
+   "bk-grade05_arabic_lughti_S2-p6-557-v2": {
+    "task_completion": 1.2264,
+    "grammar_accuracy": 0.5994,
+    "mechanics": 0.5109
+   },
+   "bk-grade05_arabic_lughti_S2-p6-557-v3": {
+    "task_completion": 1.1034,
+    "grammar_accuracy": 0.4991,
+    "mechanics": 0.4522
+   },
+   "bk-grade05_arabic_lughti_S2-p31-558-v0": {
+    "task_completion": 1.2505,
+    "grammar_accuracy": 0.6377,
+    "mechanics": 0.7211
+   },
+   "bk-grade05_arabic_lughti_S2-p31-558-v1": {
+    "task_completion": 1.2163,
+    "grammar_accuracy": 0.6312,
+    "mechanics": 0.7132
+   },
+   "bk-grade05_arabic_lughti_S2-p31-558-v2": {
+    "task_completion": 0.9647,
+    "grammar_accuracy": 0.5649,
+    "mechanics": 0.5819
+   },
+   "bk-grade05_arabic_lughti_S2-p31-558-v3": {
+    "task_completion": 0.8737,
+    "grammar_accuracy": 0.605,
+    "mechanics": 0.5884
+   },
+   "bk-grade05_arabic_lughti_S2-p31-558-v4": {
+    "task_completion": 1.2163,
+    "grammar_accuracy": 0.6312,
+    "mechanics": 0.7132
+   },
+   "bk-grade05_arabic_lughti_S2-p143-559-v0": {
+    "task_completion": 0.9471,
+    "grammar_accuracy": 0.7707,
+    "mechanics": 0.7877
+   },
+   "bk-grade05_arabic_lughti_S2-p143-559-v2": {
+    "task_completion": 0.8746,
+    "grammar_accuracy": 0.6747,
+    "mechanics": 0.7167
+   },
+   "bk-grade05_arabic_lughti_S2-p143-559-v3": {
+    "task_completion": 0.8419,
+    "grammar_accuracy": 0.6627,
+    "mechanics": 0.6911
+   },
+   "bk-grade05_arabic_lughti_S2-p118-560-v0": {
+    "task_completion": 0.8644,
+    "grammar_accuracy": 0.8031,
+    "mechanics": 0.771
+   },
+   "bk-grade05_arabic_lughti_S2-p118-560-v2": {
+    "task_completion": 1.0973,
+    "grammar_accuracy": 0.7537,
+    "mechanics": 0.7425
+   },
+   "bk-grade05_arabic_lughti_S2-p118-560-v4": {
+    "task_completion": 0.8096,
+    "grammar_accuracy": 0.7485,
+    "mechanics": 0.7324
+   },
+   "bk-grade05_arabic_lughti_S2-p132-561-v0": {
+    "task_completion": 1.6086,
+    "grammar_accuracy": 0.8721,
+    "mechanics": 0.9603
+   },
+   "bk-grade05_arabic_lughti_S2-p132-561-v1": {
+    "task_completion": 1.2298,
+    "grammar_accuracy": 0.6173,
+    "mechanics": 1.0292
+   },
+   "bk-grade05_arabic_lughti_S2-p132-561-v2": {
+    "task_completion": 1.4711,
+    "grammar_accuracy": 0.8405,
+    "mechanics": 0.9441
+   },
+   "bk-grade05_arabic_lughti_S2-p132-561-v3": {
+    "task_completion": 1.7256,
+    "grammar_accuracy": 0.8407,
+    "mechanics": 0.908
+   },
+   "bk-grade05_arabic_lughti_S2-p132-561-v4": {
+    "task_completion": 1.2298,
+    "grammar_accuracy": 0.6173,
+    "mechanics": 1.0292
+   },
+   "bk-grade05_arabic_lughti_S2-p104-562-v0": {
+    "task_completion": 1.536,
+    "grammar_accuracy": 0.8477,
+    "mechanics": 0.8233
+   },
+   "bk-grade05_arabic_lughti_S2-p104-562-v2": {
+    "task_completion": 1.6379,
+    "grammar_accuracy": 0.6983,
+    "mechanics": 0.723
+   },
+   "bk-grade05_arabic_lughti_S2-p104-562-v4": {
+    "task_completion": 1.6672,
+    "grammar_accuracy": 0.7599,
+    "mechanics": 0.7516
+   },
+   "bk-grade05_arabic_lughti_S2-p12-563-v0": {
+    "task_completion": 1.372,
+    "grammar_accuracy": 0.8777,
+    "mechanics": 0.9081
+   },
+   "bk-grade05_arabic_lughti_S2-p12-563-v3": {
+    "task_completion": 1.2272,
+    "grammar_accuracy": 0.7953,
+    "mechanics": 0.8464
+   },
+   "bk-grade05_arabic_lughti_S2-p72-564-v0": {
+    "task_completion": 1.3294,
+    "grammar_accuracy": 1.0209,
+    "mechanics": 0.9099
+   },
+   "bk-grade05_arabic_lughti_S2-p72-564-v1": {
+    "task_completion": 1.3561,
+    "grammar_accuracy": 1.01,
+    "mechanics": 0.9099
+   },
+   "bk-grade05_arabic_lughti_S2-p72-564-v2": {
+    "task_completion": 1.2811,
+    "grammar_accuracy": 0.9863,
+    "mechanics": 0.8746
+   },
+   "bk-grade05_arabic_lughti_S2-p72-564-v3": {
+    "task_completion": 1.1455,
+    "grammar_accuracy": 0.9331,
+    "mechanics": 0.9326
+   },
+   "bk-grade05_arabic_lughti_S2-p72-564-v4": {
+    "task_completion": 1.3125,
+    "grammar_accuracy": 0.9227,
+    "mechanics": 0.8133
+   },
+   "bk-grade05_arabic_lughti_S2-p136-565-v0": {
+    "task_completion": 1.4302,
+    "grammar_accuracy": 0.7655,
+    "mechanics": 0.7533
+   },
+   "bk-grade05_arabic_lughti_S2-p136-565-v2": {
+    "task_completion": 1.5121,
+    "grammar_accuracy": 0.7482,
+    "mechanics": 0.7312
+   },
+   "bk-grade05_arabic_lughti_S2-p135-566-v0": {
+    "task_completion": 1.406,
+    "grammar_accuracy": 0.5838,
+    "mechanics": 0.5959
+   },
+   "bk-grade05_arabic_lughti_S2-p135-566-v2": {
+    "task_completion": 1.4078,
+    "grammar_accuracy": 0.5559,
+    "mechanics": 0.5677
+   },
+   "bk-grade05_arabic_lughti_S2-p135-566-v4": {
+    "task_completion": 1.498,
+    "grammar_accuracy": 0.5452,
+    "mechanics": 0.6072
+   },
+   "bk-grade05_arabic_lughti_S2-p137-567-v0": {
+    "task_completion": 0.3832,
+    "grammar_accuracy": 0.8425,
+    "mechanics": 0.7182
+   },
+   "bk-grade05_arabic_lughti_S2-p137-567-v1": {
+    "task_completion": 0.4405,
+    "grammar_accuracy": 0.8321,
+    "mechanics": 0.7158
+   },
+   "bk-grade05_arabic_lughti_S2-p137-567-v2": {
+    "task_completion": 0.1954,
+    "grammar_accuracy": 0.7444,
+    "mechanics": 0.5943
+   },
+   "bk-grade05_arabic_lughti_S2-p137-567-v3": {
+    "task_completion": 0.6863,
+    "grammar_accuracy": 0.8421,
+    "mechanics": 0.8088
+   },
+   "bk-grade05_arabic_lughti_S2-p62-568-v0": {
+    "task_completion": 1.3103,
+    "grammar_accuracy": 0.819,
+    "mechanics": 0.7502
+   },
+   "bk-grade05_arabic_lughti_S2-p62-568-v1": {
+    "task_completion": 1.2978,
+    "grammar_accuracy": 0.7993,
+    "mechanics": 0.7483
+   },
+   "bk-grade05_arabic_lughti_S2-p62-568-v2": {
+    "task_completion": 1.4263,
+    "grammar_accuracy": 0.7457,
+    "mechanics": 0.6851
+   },
+   "bk-grade05_arabic_lughti_S2-p62-568-v3": {
+    "task_completion": 1.4038,
+    "grammar_accuracy": 0.7145,
+    "mechanics": 0.6848
+   },
+   "bk-grade05_arabic_lughti_S2-p57-569-v0": {
+    "task_completion": 1.7679,
+    "grammar_accuracy": 0.9928,
+    "mechanics": 0.9689
+   },
+   "bk-grade05_arabic_lughti_S2-p57-569-v1": {
+    "task_completion": 1.7048,
+    "grammar_accuracy": 0.9783,
+    "mechanics": 0.9553
+   },
+   "bk-grade05_arabic_lughti_S2-p57-569-v2": {
+    "task_completion": 1.4216,
+    "grammar_accuracy": 0.852,
+    "mechanics": 0.8067
+   },
+   "bk-grade05_arabic_lughti_S2-p57-569-v3": {
+    "task_completion": 1.4084,
+    "grammar_accuracy": 0.8724,
+    "mechanics": 0.8486
+   },
+   "bk-grade05_arabic_lughti_S2-p57-569-v4": {
+    "task_completion": 1.7048,
+    "grammar_accuracy": 0.9783,
+    "mechanics": 0.9553
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p221-1836-v0": {
+    "task_completion": 1.3814,
+    "grammar_accuracy": 0.7882,
+    "mechanics": 0.8034
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p221-1836-v2": {
+    "task_completion": 1.3041,
+    "grammar_accuracy": 0.6828,
+    "mechanics": 0.7297
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p221-1836-v3": {
+    "task_completion": 1.5855,
+    "grammar_accuracy": 0.75,
+    "mechanics": 0.7593
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p255-1837-v0": {
+    "task_completion": 1.4005,
+    "grammar_accuracy": 1.0529,
+    "mechanics": 0.996
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p255-1837-v4": {
+    "task_completion": 1.3556,
+    "grammar_accuracy": 1.0795,
+    "mechanics": 0.9859
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p241-1838-v0": {
+    "task_completion": 1.2097,
+    "grammar_accuracy": 0.6795,
+    "mechanics": 0.6729
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p241-1838-v3": {
+    "task_completion": 1.2742,
+    "grammar_accuracy": 0.6576,
+    "mechanics": 0.6632
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p241-1838-v4": {
+    "task_completion": 1.1436,
+    "grammar_accuracy": 0.5945,
+    "mechanics": 0.5949
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p31-1839-v0": {
+    "task_completion": 1.2642,
+    "grammar_accuracy": 1.108,
+    "mechanics": 1.0352
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p31-1839-v1": {
+    "task_completion": 1.1366,
+    "grammar_accuracy": 1.0462,
+    "mechanics": 0.9872
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p31-1839-v2": {
+    "task_completion": 1.1366,
+    "grammar_accuracy": 1.0462,
+    "mechanics": 0.9872
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p31-1839-v3": {
+    "task_completion": 1.1893,
+    "grammar_accuracy": 0.9459,
+    "mechanics": 0.8997
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p31-1839-v4": {
+    "task_completion": 1.0976,
+    "grammar_accuracy": 0.8842,
+    "mechanics": 0.8662
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1840-v0": {
+    "task_completion": 1.4899,
+    "grammar_accuracy": 0.8759,
+    "mechanics": 1.0176
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1840-v1": {
+    "task_completion": 1.5039,
+    "grammar_accuracy": 0.8656,
+    "mechanics": 1.0062
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1840-v2": {
+    "task_completion": 1.5039,
+    "grammar_accuracy": 0.8656,
+    "mechanics": 1.0062
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p37-1840-v4": {
+    "task_completion": 1.5168,
+    "grammar_accuracy": 0.8719,
+    "mechanics": 0.9608
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p203-1841-v0": {
+    "task_completion": 0.7254,
+    "grammar_accuracy": 0.7716,
+    "mechanics": 0.8439
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p203-1841-v4": {
+    "task_completion": 0.5468,
+    "grammar_accuracy": 0.6558,
+    "mechanics": 0.7191
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p155-1842-v0": {
+    "task_completion": 0.7001,
+    "grammar_accuracy": 0.5453,
+    "mechanics": 0.5737
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p155-1842-v3": {
+    "task_completion": 0.7064,
+    "grammar_accuracy": 0.505,
+    "mechanics": 0.5443
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p125-1843-v0": {
+    "task_completion": 1.3857,
+    "grammar_accuracy": 0.8718,
+    "mechanics": 0.8011
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p125-1843-v2": {
+    "task_completion": 1.2036,
+    "grammar_accuracy": 0.7248,
+    "mechanics": 0.7527
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p125-1843-v3": {
+    "task_completion": 1.0307,
+    "grammar_accuracy": 0.7183,
+    "mechanics": 0.7029
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p125-1843-v4": {
+    "task_completion": 1.2846,
+    "grammar_accuracy": 0.7873,
+    "mechanics": 0.7469
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1844-v0": {
+    "task_completion": 1.3504,
+    "grammar_accuracy": 0.5772,
+    "mechanics": 0.5121
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1844-v1": {
+    "task_completion": 1.3688,
+    "grammar_accuracy": 0.567,
+    "mechanics": 0.5019
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1844-v2": {
+    "task_completion": 0.9672,
+    "grammar_accuracy": 0.3948,
+    "mechanics": 0.3433
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p110-1844-v4": {
+    "task_completion": 1.3541,
+    "grammar_accuracy": 0.5726,
+    "mechanics": 0.5129
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p157-1845-v0": {
+    "task_completion": 1.3235,
+    "grammar_accuracy": 0.8608,
+    "mechanics": 0.8425
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p157-1845-v1": {
+    "task_completion": 1.3628,
+    "grammar_accuracy": 0.8664,
+    "mechanics": 0.8431
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p157-1845-v2": {
+    "task_completion": 1.2147,
+    "grammar_accuracy": 0.7069,
+    "mechanics": 0.7305
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p157-1845-v3": {
+    "task_completion": 1.4259,
+    "grammar_accuracy": 0.8196,
+    "mechanics": 0.8283
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p157-1845-v4": {
+    "task_completion": 1.3628,
+    "grammar_accuracy": 0.8664,
+    "mechanics": 0.8431
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p96-1846-v0": {
+    "task_completion": 1.0149,
+    "grammar_accuracy": 0.8595,
+    "mechanics": 0.8085
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p96-1846-v2": {
+    "task_completion": 0.9272,
+    "grammar_accuracy": 0.8198,
+    "mechanics": 0.7549
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p96-1846-v4": {
+    "task_completion": 0.8179,
+    "grammar_accuracy": 0.7275,
+    "mechanics": 0.6982
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p118-1847-v0": {
+    "task_completion": 1.1287,
+    "grammar_accuracy": 0.8577,
+    "mechanics": 0.8543
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p118-1847-v2": {
+    "task_completion": 0.8918,
+    "grammar_accuracy": 0.7325,
+    "mechanics": 0.7318
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p118-1847-v4": {
+    "task_completion": 1.0224,
+    "grammar_accuracy": 0.7103,
+    "mechanics": 0.7578
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p153-1848-v0": {
+    "task_completion": 1.1914,
+    "grammar_accuracy": 1.0399,
+    "mechanics": 1.0245
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p153-1848-v3": {
+    "task_completion": 1.0457,
+    "grammar_accuracy": 0.9213,
+    "mechanics": 0.9264
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1849-v0": {
+    "task_completion": 1.0846,
+    "grammar_accuracy": 0.5489,
+    "mechanics": 0.4794
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1849-v1": {
+    "task_completion": 1.1305,
+    "grammar_accuracy": 0.5488,
+    "mechanics": 0.4696
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1849-v3": {
+    "task_completion": 0.606,
+    "grammar_accuracy": 0.3878,
+    "mechanics": 0.3357
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1849-v4": {
+    "task_completion": 0.9646,
+    "grammar_accuracy": 0.5007,
+    "mechanics": 0.4269
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p234-1850-v0": {
+    "task_completion": 2.0686,
+    "grammar_accuracy": 1.0178,
+    "mechanics": 0.9732
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p234-1850-v4": {
+    "task_completion": 1.9117,
+    "grammar_accuracy": 0.945,
+    "mechanics": 0.868
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1851-v0": {
+    "task_completion": 2.1755,
+    "grammar_accuracy": 1.1511,
+    "mechanics": 1.1408
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1851-v3": {
+    "task_completion": 1.9407,
+    "grammar_accuracy": 1.0544,
+    "mechanics": 1.0071
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1851-v4": {
+    "task_completion": 2.0895,
+    "grammar_accuracy": 1.1159,
+    "mechanics": 1.0967
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p117-1852-v0": {
+    "task_completion": 1.9214,
+    "grammar_accuracy": 0.9848,
+    "mechanics": 1.0035
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p117-1852-v2": {
+    "task_completion": 1.6007,
+    "grammar_accuracy": 0.8244,
+    "mechanics": 0.86
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p117-1852-v3": {
+    "task_completion": 1.8216,
+    "grammar_accuracy": 0.8992,
+    "mechanics": 0.8941
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p247-1853-v0": {
+    "task_completion": 1.2106,
+    "grammar_accuracy": 0.764,
+    "mechanics": 0.7919
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p247-1853-v1": {
+    "task_completion": 1.0259,
+    "grammar_accuracy": 0.6895,
+    "mechanics": 0.7326
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p247-1853-v2": {
+    "task_completion": 1.0929,
+    "grammar_accuracy": 0.7115,
+    "mechanics": 0.7447
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p247-1853-v3": {
+    "task_completion": 1.0316,
+    "grammar_accuracy": 0.7088,
+    "mechanics": 0.7657
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p247-1853-v4": {
+    "task_completion": 1.18,
+    "grammar_accuracy": 0.7284,
+    "mechanics": 0.7528
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1854-v0": {
+    "task_completion": 1.055,
+    "grammar_accuracy": 0.6835,
+    "mechanics": 0.6457
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1854-v3": {
+    "task_completion": 1.0896,
+    "grammar_accuracy": 0.7158,
+    "mechanics": 0.6825
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1854-v4": {
+    "task_completion": 1.1474,
+    "grammar_accuracy": 0.6272,
+    "mechanics": 0.6092
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p127-1855-v0": {
+    "task_completion": 1.3977,
+    "grammar_accuracy": 1.0569,
+    "mechanics": 0.9828
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p127-1855-v3": {
+    "task_completion": 1.6004,
+    "grammar_accuracy": 1.01,
+    "mechanics": 0.8805
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p127-1855-v4": {
+    "task_completion": 1.6279,
+    "grammar_accuracy": 1.061,
+    "mechanics": 0.9694
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p168-1856-v0": {
+    "task_completion": 1.4347,
+    "grammar_accuracy": 0.9236,
+    "mechanics": 0.9637
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p168-1856-v2": {
+    "task_completion": 1.2553,
+    "grammar_accuracy": 0.7812,
+    "mechanics": 0.8294
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p168-1856-v3": {
+    "task_completion": 1.2971,
+    "grammar_accuracy": 0.9143,
+    "mechanics": 0.9057
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p168-1856-v4": {
+    "task_completion": 1.4928,
+    "grammar_accuracy": 0.8435,
+    "mechanics": 0.9084
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p24-1857-v0": {
+    "task_completion": 0.897,
+    "grammar_accuracy": 0.7762,
+    "mechanics": 0.8096
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p24-1857-v4": {
+    "task_completion": 0.5861,
+    "grammar_accuracy": 0.7244,
+    "mechanics": 0.7167
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p232-1858-v0": {
+    "task_completion": 1.6184,
+    "grammar_accuracy": 0.9142,
+    "mechanics": 0.9223
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p232-1858-v1": {
+    "task_completion": 1.1296,
+    "grammar_accuracy": 0.5079,
+    "mechanics": 1.0295
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p232-1858-v2": {
+    "task_completion": 1.5363,
+    "grammar_accuracy": 0.9091,
+    "mechanics": 0.8852
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p232-1858-v3": {
+    "task_completion": 1.2991,
+    "grammar_accuracy": 0.7387,
+    "mechanics": 0.9788
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p232-1858-v4": {
+    "task_completion": 1.3166,
+    "grammar_accuracy": 0.7423,
+    "mechanics": 0.9969
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p231-1859-v0": {
+    "task_completion": 0.7487,
+    "grammar_accuracy": 0.7019,
+    "mechanics": 0.797
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p231-1859-v2": {
+    "task_completion": 0.9253,
+    "grammar_accuracy": 0.7562,
+    "mechanics": 0.7913
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p231-1859-v4": {
+    "task_completion": 0.7012,
+    "grammar_accuracy": 0.687,
+    "mechanics": 0.7454
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p74-1860-v0": {
+    "task_completion": 1.3439,
+    "grammar_accuracy": 0.986,
+    "mechanics": 0.9807
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p74-1860-v1": {
+    "task_completion": 1.2919,
+    "grammar_accuracy": 0.9398,
+    "mechanics": 0.9368
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p74-1860-v2": {
+    "task_completion": 1.0441,
+    "grammar_accuracy": 0.9427,
+    "mechanics": 0.88
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p74-1860-v3": {
+    "task_completion": 1.1416,
+    "grammar_accuracy": 0.9732,
+    "mechanics": 0.9553
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p204-1861-v0": {
+    "task_completion": 1.1672,
+    "grammar_accuracy": 0.8094,
+    "mechanics": 0.8337
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p204-1861-v3": {
+    "task_completion": 1.0845,
+    "grammar_accuracy": 0.7637,
+    "mechanics": 0.7967
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1862-v0": {
+    "task_completion": 0.9441,
+    "grammar_accuracy": 0.9578,
+    "mechanics": 0.8837
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1862-v1": {
+    "task_completion": 0.9144,
+    "grammar_accuracy": 0.9543,
+    "mechanics": 0.884
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1862-v2": {
+    "task_completion": 0.7182,
+    "grammar_accuracy": 0.8372,
+    "mechanics": 0.8234
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1862-v3": {
+    "task_completion": 0.915,
+    "grammar_accuracy": 0.98,
+    "mechanics": 0.8773
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1862-v4": {
+    "task_completion": 0.7565,
+    "grammar_accuracy": 0.8367,
+    "mechanics": 0.8194
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p183-1863-v0": {
+    "task_completion": 1.3521,
+    "grammar_accuracy": 0.7587,
+    "mechanics": 0.639
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p183-1863-v3": {
+    "task_completion": 1.1547,
+    "grammar_accuracy": 0.6594,
+    "mechanics": 0.5484
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p183-1863-v4": {
+    "task_completion": 0.9145,
+    "grammar_accuracy": 0.6484,
+    "mechanics": 0.5441
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p136-1864-v0": {
+    "task_completion": 1.2066,
+    "grammar_accuracy": 1.0122,
+    "mechanics": 0.9378
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p136-1864-v2": {
+    "task_completion": 1.2823,
+    "grammar_accuracy": 0.9599,
+    "mechanics": 0.8733
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p136-1864-v3": {
+    "task_completion": 1.3063,
+    "grammar_accuracy": 0.9427,
+    "mechanics": 0.923
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p136-1864-v4": {
+    "task_completion": 0.9193,
+    "grammar_accuracy": 0.8792,
+    "mechanics": 0.8515
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1865-v0": {
+    "task_completion": 0.912,
+    "grammar_accuracy": 0.5556,
+    "mechanics": 0.496
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p115-1865-v4": {
+    "task_completion": 0.8228,
+    "grammar_accuracy": 0.5332,
+    "mechanics": 0.4762
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p189-1866-v0": {
+    "task_completion": 1.3444,
+    "grammar_accuracy": 0.7808,
+    "mechanics": 0.751
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p189-1866-v2": {
+    "task_completion": 1.2478,
+    "grammar_accuracy": 0.7694,
+    "mechanics": 0.7249
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p189-1866-v4": {
+    "task_completion": 0.9197,
+    "grammar_accuracy": 0.5244,
+    "mechanics": 0.5053
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p205-1867-v0": {
+    "task_completion": 0.385,
+    "grammar_accuracy": 0.3349,
+    "mechanics": 0.2932
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p205-1867-v1": {
+    "task_completion": 0.2346,
+    "grammar_accuracy": 0.1339,
+    "mechanics": 0.3899
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p205-1867-v2": {
+    "task_completion": 0.2906,
+    "grammar_accuracy": 0.2489,
+    "mechanics": 0.2301
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p205-1867-v3": {
+    "task_completion": 0.297,
+    "grammar_accuracy": 0.2596,
+    "mechanics": 0.2245
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p205-1867-v4": {
+    "task_completion": 0.2346,
+    "grammar_accuracy": 0.1339,
+    "mechanics": 0.3899
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p193-1868-v0": {
+    "task_completion": 1.9144,
+    "grammar_accuracy": 0.9259,
+    "mechanics": 0.9358
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p193-1868-v3": {
+    "task_completion": 1.8686,
+    "grammar_accuracy": 0.8672,
+    "mechanics": 0.8697
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p193-1868-v4": {
+    "task_completion": 2.0163,
+    "grammar_accuracy": 0.9318,
+    "mechanics": 0.9317
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1869-v0": {
+    "task_completion": 1.1427,
+    "grammar_accuracy": 0.81,
+    "mechanics": 0.7218
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1869-v1": {
+    "task_completion": 1.1566,
+    "grammar_accuracy": 0.7756,
+    "mechanics": 0.7039
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1869-v2": {
+    "task_completion": 1.0484,
+    "grammar_accuracy": 0.7803,
+    "mechanics": 0.6604
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1869-v3": {
+    "task_completion": 1.1133,
+    "grammar_accuracy": 0.7357,
+    "mechanics": 0.6292
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p102-1869-v4": {
+    "task_completion": 1.152,
+    "grammar_accuracy": 0.742,
+    "mechanics": 0.6972
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p205-1870-v0": {
+    "task_completion": 1.3794,
+    "grammar_accuracy": 0.8153,
+    "mechanics": 0.7696
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p205-1870-v3": {
+    "task_completion": 1.3032,
+    "grammar_accuracy": 0.7021,
+    "mechanics": 0.654
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p47-1871-v0": {
+    "task_completion": 0.6521,
+    "grammar_accuracy": 0.7923,
+    "mechanics": 0.8379
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p47-1871-v2": {
+    "task_completion": 0.6504,
+    "grammar_accuracy": 0.7455,
+    "mechanics": 0.7422
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p47-1871-v3": {
+    "task_completion": 0.5929,
+    "grammar_accuracy": 0.799,
+    "mechanics": 0.8032
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p47-1871-v4": {
+    "task_completion": 0.4276,
+    "grammar_accuracy": 0.7581,
+    "mechanics": 0.7362
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1872-v0": {
+    "task_completion": 0.9242,
+    "grammar_accuracy": 0.9891,
+    "mechanics": 0.9884
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1872-v2": {
+    "task_completion": 0.9137,
+    "grammar_accuracy": 1.0187,
+    "mechanics": 0.9781
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1872-v4": {
+    "task_completion": 0.9612,
+    "grammar_accuracy": 1.0036,
+    "mechanics": 0.9559
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p7-1873-v0": {
+    "task_completion": 1.3599,
+    "grammar_accuracy": 0.7814,
+    "mechanics": 0.8047
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p7-1873-v1": {
+    "task_completion": 1.2913,
+    "grammar_accuracy": 0.7666,
+    "mechanics": 0.8282
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p7-1873-v2": {
+    "task_completion": 1.2648,
+    "grammar_accuracy": 0.7585,
+    "mechanics": 0.823
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p7-1873-v3": {
+    "task_completion": 1.4536,
+    "grammar_accuracy": 0.7582,
+    "mechanics": 0.7486
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p7-1873-v4": {
+    "task_completion": 1.2913,
+    "grammar_accuracy": 0.7666,
+    "mechanics": 0.8282
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p26-1874-v0": {
+    "task_completion": 1.0747,
+    "grammar_accuracy": 0.8487,
+    "mechanics": 0.8482
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p26-1874-v2": {
+    "task_completion": 1.0802,
+    "grammar_accuracy": 0.8331,
+    "mechanics": 0.7726
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p26-1874-v3": {
+    "task_completion": 1.0802,
+    "grammar_accuracy": 0.8331,
+    "mechanics": 0.7726
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1875-v0": {
+    "task_completion": 0.6989,
+    "grammar_accuracy": 1.0092,
+    "mechanics": 1.0177
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1875-v2": {
+    "task_completion": 0.654,
+    "grammar_accuracy": 0.8517,
+    "mechanics": 0.8293
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1875-v3": {
+    "task_completion": 0.8036,
+    "grammar_accuracy": 0.8842,
+    "mechanics": 0.8888
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1875-v4": {
+    "task_completion": 0.7107,
+    "grammar_accuracy": 0.9892,
+    "mechanics": 1.0003
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1876-v0": {
+    "task_completion": 0.6339,
+    "grammar_accuracy": 0.6571,
+    "mechanics": 0.7061
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1876-v2": {
+    "task_completion": 0.5665,
+    "grammar_accuracy": 0.6193,
+    "mechanics": 0.695
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1876-v4": {
+    "task_completion": 0.8684,
+    "grammar_accuracy": 0.5829,
+    "mechanics": 0.6042
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p272-1877-v0": {
+    "task_completion": 0.9456,
+    "grammar_accuracy": 0.8407,
+    "mechanics": 0.9163
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p272-1877-v3": {
+    "task_completion": 0.8928,
+    "grammar_accuracy": 0.8635,
+    "mechanics": 0.9496
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p272-1877-v4": {
+    "task_completion": 0.9424,
+    "grammar_accuracy": 0.778,
+    "mechanics": 0.8429
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1878-v0": {
+    "task_completion": 1.1106,
+    "grammar_accuracy": 0.7728,
+    "mechanics": 0.6663
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1878-v1": {
+    "task_completion": 1.0001,
+    "grammar_accuracy": 0.7021,
+    "mechanics": 0.6311
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1878-v2": {
+    "task_completion": 0.9574,
+    "grammar_accuracy": 0.656,
+    "mechanics": 0.6934
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1878-v3": {
+    "task_completion": 1.0351,
+    "grammar_accuracy": 0.7344,
+    "mechanics": 0.6679
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p135-1878-v4": {
+    "task_completion": 0.8989,
+    "grammar_accuracy": 0.7477,
+    "mechanics": 0.6775
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p272-1879-v0": {
+    "task_completion": 0.6497,
+    "grammar_accuracy": 0.8058,
+    "mechanics": 0.8158
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p272-1879-v3": {
+    "task_completion": 0.708,
+    "grammar_accuracy": 0.8005,
+    "mechanics": 0.7645
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p272-1879-v4": {
+    "task_completion": 0.7402,
+    "grammar_accuracy": 0.8348,
+    "mechanics": 0.8328
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1880-v0": {
+    "task_completion": 1.2559,
+    "grammar_accuracy": 0.8471,
+    "mechanics": 0.8353
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1880-v1": {
+    "task_completion": 1.1554,
+    "grammar_accuracy": 0.8228,
+    "mechanics": 0.8407
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1880-v2": {
+    "task_completion": 1.0625,
+    "grammar_accuracy": 0.6603,
+    "mechanics": 0.6791
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1880-v3": {
+    "task_completion": 1.1554,
+    "grammar_accuracy": 0.8228,
+    "mechanics": 0.8407
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p262-1880-v4": {
+    "task_completion": 1.1554,
+    "grammar_accuracy": 0.8228,
+    "mechanics": 0.8407
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1881-v0": {
+    "task_completion": 0.6482,
+    "grammar_accuracy": 0.7033,
+    "mechanics": 0.6343
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1881-v2": {
+    "task_completion": 0.563,
+    "grammar_accuracy": 0.6002,
+    "mechanics": 0.5626
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p194-1881-v4": {
+    "task_completion": 0.6848,
+    "grammar_accuracy": 0.6138,
+    "mechanics": 0.5674
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p154-1882-v0": {
+    "task_completion": 1.0467,
+    "grammar_accuracy": 0.89,
+    "mechanics": 0.9734
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p154-1882-v2": {
+    "task_completion": 1.0402,
+    "grammar_accuracy": 0.9008,
+    "mechanics": 0.9608
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p154-1882-v3": {
+    "task_completion": 0.7831,
+    "grammar_accuracy": 0.7254,
+    "mechanics": 0.9153
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p175-1883-v0": {
+    "task_completion": 1.0788,
+    "grammar_accuracy": 0.7903,
+    "mechanics": 0.8093
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p175-1883-v2": {
+    "task_completion": 1.1256,
+    "grammar_accuracy": 0.8303,
+    "mechanics": 0.8212
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1884-v0": {
+    "task_completion": 0.6604,
+    "grammar_accuracy": 0.7049,
+    "mechanics": 0.7721
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1884-v3": {
+    "task_completion": 0.9073,
+    "grammar_accuracy": 0.6664,
+    "mechanics": 0.7291
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p261-1884-v4": {
+    "task_completion": 0.8492,
+    "grammar_accuracy": 0.6651,
+    "mechanics": 0.7135
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p160-1885-v0": {
+    "task_completion": 1.6128,
+    "grammar_accuracy": 0.9666,
+    "mechanics": 0.8678
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p160-1885-v2": {
+    "task_completion": 1.7351,
+    "grammar_accuracy": 0.9252,
+    "mechanics": 0.8397
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p224-1886-v0": {
+    "task_completion": 1.333,
+    "grammar_accuracy": 0.9066,
+    "mechanics": 0.9234
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p224-1886-v3": {
+    "task_completion": 1.1431,
+    "grammar_accuracy": 0.7676,
+    "mechanics": 0.7739
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1887-v0": {
+    "task_completion": 1.6914,
+    "grammar_accuracy": 0.9505,
+    "mechanics": 1.0182
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1887-v1": {
+    "task_completion": 1.6134,
+    "grammar_accuracy": 0.9154,
+    "mechanics": 1.0389
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1887-v2": {
+    "task_completion": 1.5181,
+    "grammar_accuracy": 0.7823,
+    "mechanics": 0.8648
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1887-v3": {
+    "task_completion": 1.5634,
+    "grammar_accuracy": 0.891,
+    "mechanics": 0.9527
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1887-v4": {
+    "task_completion": 1.3143,
+    "grammar_accuracy": 0.7536,
+    "mechanics": 0.906
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p247-1888-v0": {
+    "task_completion": 1.7924,
+    "grammar_accuracy": 0.9367,
+    "mechanics": 0.8742
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p247-1888-v2": {
+    "task_completion": 1.5734,
+    "grammar_accuracy": 0.7995,
+    "mechanics": 0.7798
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1889-v0": {
+    "task_completion": 1.0208,
+    "grammar_accuracy": 0.6236,
+    "mechanics": 0.5953
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1889-v1": {
+    "task_completion": 0.8414,
+    "grammar_accuracy": 0.4156,
+    "mechanics": 0.6697
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1889-v2": {
+    "task_completion": 0.8414,
+    "grammar_accuracy": 0.4156,
+    "mechanics": 0.6697
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1889-v3": {
+    "task_completion": 0.9896,
+    "grammar_accuracy": 0.652,
+    "mechanics": 0.6271
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p46-1889-v4": {
+    "task_completion": 0.8414,
+    "grammar_accuracy": 0.4156,
+    "mechanics": 0.6697
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1890-v0": {
+    "task_completion": 2.1399,
+    "grammar_accuracy": 0.9864,
+    "mechanics": 0.986
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1890-v1": {
+    "task_completion": 2.0634,
+    "grammar_accuracy": 0.9253,
+    "mechanics": 0.9731
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1890-v2": {
+    "task_completion": 1.9985,
+    "grammar_accuracy": 0.8952,
+    "mechanics": 0.874
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1890-v3": {
+    "task_completion": 1.9089,
+    "grammar_accuracy": 0.7903,
+    "mechanics": 0.7937
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p109-1890-v4": {
+    "task_completion": 1.9077,
+    "grammar_accuracy": 0.8591,
+    "mechanics": 0.802
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p24-1891-v0": {
+    "task_completion": 1.4881,
+    "grammar_accuracy": 0.9013,
+    "mechanics": 0.8974
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p24-1891-v1": {
+    "task_completion": 1.4792,
+    "grammar_accuracy": 0.9197,
+    "mechanics": 0.9196
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p24-1891-v3": {
+    "task_completion": 1.2422,
+    "grammar_accuracy": 0.7677,
+    "mechanics": 0.7461
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p24-1891-v4": {
+    "task_completion": 1.4792,
+    "grammar_accuracy": 0.9197,
+    "mechanics": 0.9196
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1892-v0": {
+    "task_completion": 1.2081,
+    "grammar_accuracy": 1.0213,
+    "mechanics": 0.9771
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1892-v1": {
+    "task_completion": 1.1663,
+    "grammar_accuracy": 0.9572,
+    "mechanics": 0.9848
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1892-v2": {
+    "task_completion": 1.1776,
+    "grammar_accuracy": 0.9661,
+    "mechanics": 0.9279
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1892-v3": {
+    "task_completion": 1.1829,
+    "grammar_accuracy": 0.9571,
+    "mechanics": 0.9223
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p42-1892-v4": {
+    "task_completion": 1.2422,
+    "grammar_accuracy": 0.895,
+    "mechanics": 0.8492
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p86-1893-v0": {
+    "task_completion": 0.5513,
+    "grammar_accuracy": 0.4066,
+    "mechanics": 0.3131
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p86-1893-v2": {
+    "task_completion": 0.5159,
+    "grammar_accuracy": 0.3442,
+    "mechanics": 0.2421
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p86-1893-v3": {
+    "task_completion": 0.4967,
+    "grammar_accuracy": 0.3838,
+    "mechanics": 0.3348
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p111-1894-v0": {
+    "task_completion": 1.0461,
+    "grammar_accuracy": 0.7569,
+    "mechanics": 0.7762
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p111-1894-v2": {
+    "task_completion": 0.7211,
+    "grammar_accuracy": 0.7731,
+    "mechanics": 0.7447
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p111-1894-v3": {
+    "task_completion": 0.7651,
+    "grammar_accuracy": 0.7534,
+    "mechanics": 0.7331
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p111-1894-v4": {
+    "task_completion": 0.8853,
+    "grammar_accuracy": 0.8144,
+    "mechanics": 0.7605
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p60-1895-v0": {
+    "task_completion": 0.4716,
+    "grammar_accuracy": 0.6053,
+    "mechanics": 0.5913
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p60-1895-v2": {
+    "task_completion": 0.5528,
+    "grammar_accuracy": 0.4611,
+    "mechanics": 0.5267
+   },
+   "bk-grade08_int2_arabic_lughti_S1-p60-1895-v4": {
+    "task_completion": 0.4126,
+    "grammar_accuracy": 0.5463,
+    "mechanics": 0.5674
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1922-v0": {
+    "task_completion": 0.869,
+    "grammar_accuracy": 0.4371,
+    "mechanics": 0.4118
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1922-v3": {
+    "task_completion": 0.6784,
+    "grammar_accuracy": 0.395,
+    "mechanics": 0.3647
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1922-v4": {
+    "task_completion": 0.7142,
+    "grammar_accuracy": 0.3996,
+    "mechanics": 0.3569
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p108-1923-v0": {
+    "task_completion": 1.1118,
+    "grammar_accuracy": 1.0391,
+    "mechanics": 0.9737
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p108-1923-v1": {
+    "task_completion": 1.1907,
+    "grammar_accuracy": 1.0558,
+    "mechanics": 0.9799
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p108-1923-v2": {
+    "task_completion": 1.1064,
+    "grammar_accuracy": 1.0131,
+    "mechanics": 0.902
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p108-1923-v3": {
+    "task_completion": 1.1907,
+    "grammar_accuracy": 1.0558,
+    "mechanics": 0.9799
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1924-v0": {
+    "task_completion": 1.5257,
+    "grammar_accuracy": 0.9012,
+    "mechanics": 0.8352
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1924-v1": {
+    "task_completion": 1.4376,
+    "grammar_accuracy": 0.8592,
+    "mechanics": 0.8134
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1924-v2": {
+    "task_completion": 1.5079,
+    "grammar_accuracy": 0.894,
+    "mechanics": 0.8304
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1924-v3": {
+    "task_completion": 1.4478,
+    "grammar_accuracy": 0.8548,
+    "mechanics": 0.7912
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p109-1924-v4": {
+    "task_completion": 1.3918,
+    "grammar_accuracy": 0.7484,
+    "mechanics": 0.733
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1925-v0": {
+    "task_completion": 1.4849,
+    "grammar_accuracy": 0.7895,
+    "mechanics": 0.782
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1925-v1": {
+    "task_completion": 1.2424,
+    "grammar_accuracy": 0.6994,
+    "mechanics": 0.7543
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1925-v2": {
+    "task_completion": 1.2424,
+    "grammar_accuracy": 0.6994,
+    "mechanics": 0.7543
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1925-v3": {
+    "task_completion": 1.4303,
+    "grammar_accuracy": 0.7011,
+    "mechanics": 0.6906
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p131-1925-v4": {
+    "task_completion": 1.2424,
+    "grammar_accuracy": 0.6994,
+    "mechanics": 0.7543
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1926-v0": {
+    "task_completion": 1.3167,
+    "grammar_accuracy": 0.8315,
+    "mechanics": 0.8478
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1926-v2": {
+    "task_completion": 1.1892,
+    "grammar_accuracy": 0.741,
+    "mechanics": 0.7676
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1926-v4": {
+    "task_completion": 1.3314,
+    "grammar_accuracy": 0.8472,
+    "mechanics": 0.8672
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p57-1927-v0": {
+    "task_completion": 0.5394,
+    "grammar_accuracy": 0.4164,
+    "mechanics": 0.4648
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p138-1928-v0": {
+    "task_completion": 1.2439,
+    "grammar_accuracy": 0.7469,
+    "mechanics": 0.7222
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p138-1928-v1": {
+    "task_completion": 1.2078,
+    "grammar_accuracy": 0.7389,
+    "mechanics": 0.711
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p138-1928-v2": {
+    "task_completion": 1.1522,
+    "grammar_accuracy": 0.6995,
+    "mechanics": 0.6519
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p138-1928-v3": {
+    "task_completion": 1.1493,
+    "grammar_accuracy": 0.6385,
+    "mechanics": 0.6377
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p175-1929-v0": {
+    "task_completion": 0.6418,
+    "grammar_accuracy": 0.6098,
+    "mechanics": 0.4932
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p175-1929-v2": {
+    "task_completion": 0.5057,
+    "grammar_accuracy": 0.5274,
+    "mechanics": 0.3857
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p57-1930-v0": {
+    "task_completion": 1.3343,
+    "grammar_accuracy": 1.1235,
+    "mechanics": 1.1163
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p57-1930-v1": {
+    "task_completion": 1.3662,
+    "grammar_accuracy": 1.1427,
+    "mechanics": 1.1281
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p57-1930-v2": {
+    "task_completion": 1.4001,
+    "grammar_accuracy": 1.1018,
+    "mechanics": 1.149
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p57-1930-v3": {
+    "task_completion": 1.2989,
+    "grammar_accuracy": 1.1035,
+    "mechanics": 1.0797
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p57-1930-v4": {
+    "task_completion": 1.4529,
+    "grammar_accuracy": 1.0954,
+    "mechanics": 1.0349
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p72-1931-v0": {
+    "task_completion": 1.5549,
+    "grammar_accuracy": 0.9255,
+    "mechanics": 0.9725
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p72-1931-v1": {
+    "task_completion": 1.6315,
+    "grammar_accuracy": 0.9404,
+    "mechanics": 0.9982
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p72-1931-v2": {
+    "task_completion": 1.3353,
+    "grammar_accuracy": 0.8532,
+    "mechanics": 0.8966
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p72-1931-v3": {
+    "task_completion": 1.359,
+    "grammar_accuracy": 0.8204,
+    "mechanics": 0.8858
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p72-1931-v4": {
+    "task_completion": 1.6315,
+    "grammar_accuracy": 0.9404,
+    "mechanics": 0.9982
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p153-1932-v0": {
+    "task_completion": 1.258,
+    "grammar_accuracy": 0.682,
+    "mechanics": 0.5876
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p153-1932-v2": {
+    "task_completion": 1.1961,
+    "grammar_accuracy": 0.616,
+    "mechanics": 0.5225
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p153-1932-v3": {
+    "task_completion": 1.197,
+    "grammar_accuracy": 0.6318,
+    "mechanics": 0.5134
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p6-1933-v0": {
+    "task_completion": 1.7461,
+    "grammar_accuracy": 0.8804,
+    "mechanics": 0.8792
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p6-1933-v3": {
+    "task_completion": 1.5107,
+    "grammar_accuracy": 0.7897,
+    "mechanics": 0.7787
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1934-v0": {
+    "task_completion": 1.4076,
+    "grammar_accuracy": 0.6517,
+    "mechanics": 0.6082
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1934-v1": {
+    "task_completion": 1.2886,
+    "grammar_accuracy": 0.5795,
+    "mechanics": 0.6118
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1934-v2": {
+    "task_completion": 1.4317,
+    "grammar_accuracy": 0.6483,
+    "mechanics": 0.5985
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1934-v3": {
+    "task_completion": 1.3402,
+    "grammar_accuracy": 0.6026,
+    "mechanics": 0.546
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1934-v4": {
+    "task_completion": 1.375,
+    "grammar_accuracy": 0.631,
+    "mechanics": 0.6102
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1935-v0": {
+    "task_completion": 1.9105,
+    "grammar_accuracy": 0.8161,
+    "mechanics": 0.7801
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1935-v1": {
+    "task_completion": 1.9195,
+    "grammar_accuracy": 0.808,
+    "mechanics": 0.7768
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1935-v2": {
+    "task_completion": 1.6919,
+    "grammar_accuracy": 0.7519,
+    "mechanics": 0.6973
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1935-v3": {
+    "task_completion": 1.7135,
+    "grammar_accuracy": 0.7214,
+    "mechanics": 0.6671
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1935-v4": {
+    "task_completion": 1.9195,
+    "grammar_accuracy": 0.808,
+    "mechanics": 0.7768
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1936-v0": {
+    "task_completion": 1.1658,
+    "grammar_accuracy": 0.6181,
+    "mechanics": 0.6232
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1936-v4": {
+    "task_completion": 0.8335,
+    "grammar_accuracy": 0.4986,
+    "mechanics": 0.4948
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p110-1937-v0": {
+    "task_completion": 0.7183,
+    "grammar_accuracy": 0.5775,
+    "mechanics": 0.5743
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p110-1937-v1": {
+    "task_completion": 0.5755,
+    "grammar_accuracy": 0.4778,
+    "mechanics": 0.6092
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p110-1937-v2": {
+    "task_completion": 0.7101,
+    "grammar_accuracy": 0.517,
+    "mechanics": 0.5289
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p110-1937-v3": {
+    "task_completion": 0.5755,
+    "grammar_accuracy": 0.4778,
+    "mechanics": 0.6092
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p110-1937-v4": {
+    "task_completion": 0.7024,
+    "grammar_accuracy": 0.5052,
+    "mechanics": 0.4741
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p157-1938-v0": {
+    "task_completion": 1.0593,
+    "grammar_accuracy": 0.8429,
+    "mechanics": 0.7923
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p157-1938-v1": {
+    "task_completion": 0.783,
+    "grammar_accuracy": 0.6087,
+    "mechanics": 0.8052
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p157-1938-v2": {
+    "task_completion": 0.783,
+    "grammar_accuracy": 0.6087,
+    "mechanics": 0.8052
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p157-1938-v3": {
+    "task_completion": 0.896,
+    "grammar_accuracy": 0.7093,
+    "mechanics": 0.6708
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p157-1938-v4": {
+    "task_completion": 0.914,
+    "grammar_accuracy": 0.7679,
+    "mechanics": 0.6966
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p56-1939-v0": {
+    "task_completion": 1.3134,
+    "grammar_accuracy": 0.6702,
+    "mechanics": 0.6233
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p56-1939-v1": {
+    "task_completion": 1.0634,
+    "grammar_accuracy": 0.5711,
+    "mechanics": 0.6301
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p56-1939-v2": {
+    "task_completion": 1.1394,
+    "grammar_accuracy": 0.604,
+    "mechanics": 0.566
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p56-1939-v3": {
+    "task_completion": 1.4585,
+    "grammar_accuracy": 0.6448,
+    "mechanics": 0.605
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p56-1939-v4": {
+    "task_completion": 1.2752,
+    "grammar_accuracy": 0.6047,
+    "mechanics": 0.5767
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p135-1940-v0": {
+    "task_completion": 1.3601,
+    "grammar_accuracy": 1.0348,
+    "mechanics": 0.8993
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p135-1940-v2": {
+    "task_completion": 1.1805,
+    "grammar_accuracy": 0.9739,
+    "mechanics": 0.7963
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p150-1941-v0": {
+    "task_completion": 1.095,
+    "grammar_accuracy": 0.5051,
+    "mechanics": 0.4364
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p150-1941-v2": {
+    "task_completion": 1.1607,
+    "grammar_accuracy": 0.4814,
+    "mechanics": 0.374
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p84-1942-v0": {
+    "task_completion": 1.573,
+    "grammar_accuracy": 0.7711,
+    "mechanics": 0.7593
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p84-1942-v3": {
+    "task_completion": 1.4833,
+    "grammar_accuracy": 0.7015,
+    "mechanics": 0.7012
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p138-1943-v0": {
+    "task_completion": 1.0296,
+    "grammar_accuracy": 0.6722,
+    "mechanics": 0.5438
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p138-1943-v2": {
+    "task_completion": 0.6793,
+    "grammar_accuracy": 0.5407,
+    "mechanics": 0.4169
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p138-1943-v3": {
+    "task_completion": 0.9704,
+    "grammar_accuracy": 0.6036,
+    "mechanics": 0.48
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1944-v0": {
+    "task_completion": 0.5339,
+    "grammar_accuracy": 0.3366,
+    "mechanics": 0.2899
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1944-v3": {
+    "task_completion": 0.3308,
+    "grammar_accuracy": 0.2446,
+    "mechanics": 0.2305
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1944-v4": {
+    "task_completion": 0.303,
+    "grammar_accuracy": 0.2673,
+    "mechanics": 0.22
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p105-1945-v0": {
+    "task_completion": 1.069,
+    "grammar_accuracy": 0.5644,
+    "mechanics": 0.4382
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p105-1945-v2": {
+    "task_completion": 1.0161,
+    "grammar_accuracy": 0.5601,
+    "mechanics": 0.4202
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p118-1946-v0": {
+    "task_completion": 1.3439,
+    "grammar_accuracy": 0.8136,
+    "mechanics": 0.8144
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p118-1946-v2": {
+    "task_completion": 1.1264,
+    "grammar_accuracy": 0.6431,
+    "mechanics": 0.6504
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p118-1946-v4": {
+    "task_completion": 0.9664,
+    "grammar_accuracy": 0.6066,
+    "mechanics": 0.6697
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p22-1947-v0": {
+    "task_completion": 1.6397,
+    "grammar_accuracy": 0.6837,
+    "mechanics": 0.9152
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p22-1947-v2": {
+    "task_completion": 1.6523,
+    "grammar_accuracy": 0.5489,
+    "mechanics": 0.8134
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p22-1947-v4": {
+    "task_completion": 1.3225,
+    "grammar_accuracy": 0.5444,
+    "mechanics": 0.768
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1948-v0": {
+    "task_completion": 1.0015,
+    "grammar_accuracy": 0.6791,
+    "mechanics": 0.7464
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1948-v2": {
+    "task_completion": 1.178,
+    "grammar_accuracy": 0.6783,
+    "mechanics": 0.6713
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p97-1949-v0": {
+    "task_completion": 1.6807,
+    "grammar_accuracy": 0.8312,
+    "mechanics": 0.8571
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1950-v0": {
+    "task_completion": 0.6763,
+    "grammar_accuracy": 0.6939,
+    "mechanics": 0.6395
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1950-v1": {
+    "task_completion": 0.6983,
+    "grammar_accuracy": 0.5285,
+    "mechanics": 0.6561
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1950-v2": {
+    "task_completion": 0.6983,
+    "grammar_accuracy": 0.5285,
+    "mechanics": 0.6561
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1950-v3": {
+    "task_completion": 0.6291,
+    "grammar_accuracy": 0.7111,
+    "mechanics": 0.6452
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1950-v4": {
+    "task_completion": 0.6291,
+    "grammar_accuracy": 0.7111,
+    "mechanics": 0.6452
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p84-1951-v0": {
+    "task_completion": 1.5297,
+    "grammar_accuracy": 0.9034,
+    "mechanics": 0.8907
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p84-1951-v2": {
+    "task_completion": 1.3927,
+    "grammar_accuracy": 0.8409,
+    "mechanics": 0.8316
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1952-v0": {
+    "task_completion": 1.2103,
+    "grammar_accuracy": 0.551,
+    "mechanics": 0.5694
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1952-v1": {
+    "task_completion": 1.262,
+    "grammar_accuracy": 0.5435,
+    "mechanics": 0.6079
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1952-v2": {
+    "task_completion": 1.262,
+    "grammar_accuracy": 0.5435,
+    "mechanics": 0.6079
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1952-v3": {
+    "task_completion": 1.1541,
+    "grammar_accuracy": 0.4915,
+    "mechanics": 0.5088
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p89-1952-v4": {
+    "task_completion": 1.2281,
+    "grammar_accuracy": 0.5402,
+    "mechanics": 0.5747
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1953-v0": {
+    "task_completion": 1.3137,
+    "grammar_accuracy": 0.8599,
+    "mechanics": 0.8313
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1953-v1": {
+    "task_completion": 1.3965,
+    "grammar_accuracy": 0.8824,
+    "mechanics": 0.854
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1953-v2": {
+    "task_completion": 1.3465,
+    "grammar_accuracy": 0.8252,
+    "mechanics": 0.7454
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1953-v3": {
+    "task_completion": 1.3511,
+    "grammar_accuracy": 0.7529,
+    "mechanics": 0.7049
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1953-v4": {
+    "task_completion": 1.2303,
+    "grammar_accuracy": 0.8408,
+    "mechanics": 0.8116
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1954-v0": {
+    "task_completion": 1.4873,
+    "grammar_accuracy": 0.7855,
+    "mechanics": 0.8149
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1954-v2": {
+    "task_completion": 1.5181,
+    "grammar_accuracy": 0.7727,
+    "mechanics": 0.8136
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1954-v3": {
+    "task_completion": 1.3788,
+    "grammar_accuracy": 0.701,
+    "mechanics": 0.729
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1955-v0": {
+    "task_completion": 1.7435,
+    "grammar_accuracy": 1.1057,
+    "mechanics": 1.0448
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1955-v1": {
+    "task_completion": 1.5096,
+    "grammar_accuracy": 0.9544,
+    "mechanics": 1.0317
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1955-v2": {
+    "task_completion": 1.5096,
+    "grammar_accuracy": 0.9544,
+    "mechanics": 1.0317
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1955-v3": {
+    "task_completion": 1.5096,
+    "grammar_accuracy": 0.9544,
+    "mechanics": 1.0317
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1955-v4": {
+    "task_completion": 1.5041,
+    "grammar_accuracy": 0.9891,
+    "mechanics": 0.9369
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p100-1956-v0": {
+    "task_completion": 1.0075,
+    "grammar_accuracy": 0.5057,
+    "mechanics": 0.4943
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p100-1956-v1": {
+    "task_completion": 1.0092,
+    "grammar_accuracy": 0.4998,
+    "mechanics": 0.4841
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p100-1956-v2": {
+    "task_completion": 0.9033,
+    "grammar_accuracy": 0.4689,
+    "mechanics": 0.4335
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p100-1956-v3": {
+    "task_completion": 1.1663,
+    "grammar_accuracy": 0.5375,
+    "mechanics": 0.5276
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p156-1957-v0": {
+    "task_completion": 0.8589,
+    "grammar_accuracy": 0.7829,
+    "mechanics": 0.7495
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p156-1957-v1": {
+    "task_completion": 0.6925,
+    "grammar_accuracy": 0.7048,
+    "mechanics": 0.7619
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p156-1957-v2": {
+    "task_completion": 0.7001,
+    "grammar_accuracy": 0.7108,
+    "mechanics": 0.7005
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p156-1957-v3": {
+    "task_completion": 0.8756,
+    "grammar_accuracy": 0.7941,
+    "mechanics": 0.7444
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p156-1957-v4": {
+    "task_completion": 0.7882,
+    "grammar_accuracy": 0.6775,
+    "mechanics": 0.6464
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p94-1958-v0": {
+    "task_completion": 1.7709,
+    "grammar_accuracy": 1.0442,
+    "mechanics": 0.9901
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p94-1958-v1": {
+    "task_completion": 1.7737,
+    "grammar_accuracy": 1.0246,
+    "mechanics": 0.9736
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p94-1958-v2": {
+    "task_completion": 1.6221,
+    "grammar_accuracy": 0.8259,
+    "mechanics": 0.7863
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p94-1958-v3": {
+    "task_completion": 1.5929,
+    "grammar_accuracy": 0.927,
+    "mechanics": 0.9878
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p94-1958-v4": {
+    "task_completion": 1.621,
+    "grammar_accuracy": 0.885,
+    "mechanics": 0.8581
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1959-v0": {
+    "task_completion": 0.6509,
+    "grammar_accuracy": 0.3507,
+    "mechanics": 0.3202
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p132-1959-v3": {
+    "task_completion": 0.7321,
+    "grammar_accuracy": 0.2284,
+    "mechanics": 0.295
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p134-1960-v0": {
+    "task_completion": 1.0254,
+    "grammar_accuracy": 0.7852,
+    "mechanics": 0.7509
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p134-1960-v2": {
+    "task_completion": 0.6676,
+    "grammar_accuracy": 0.7016,
+    "mechanics": 0.6466
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p105-1961-v0": {
+    "task_completion": 1.2017,
+    "grammar_accuracy": 0.6122,
+    "mechanics": 0.5998
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p105-1961-v3": {
+    "task_completion": 1.0194,
+    "grammar_accuracy": 0.3698,
+    "mechanics": 0.4689
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p105-1961-v4": {
+    "task_completion": 0.9136,
+    "grammar_accuracy": 0.3529,
+    "mechanics": 0.4511
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p145-1962-v0": {
+    "task_completion": 1.2602,
+    "grammar_accuracy": 1.142,
+    "mechanics": 1.0607
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p145-1962-v2": {
+    "task_completion": 1.6026,
+    "grammar_accuracy": 1.1417,
+    "mechanics": 1.0111
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p145-1962-v4": {
+    "task_completion": 1.2254,
+    "grammar_accuracy": 1.1874,
+    "mechanics": 1.0708
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1963-v0": {
+    "task_completion": 1.4078,
+    "grammar_accuracy": 0.8999,
+    "mechanics": 0.9447
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1963-v1": {
+    "task_completion": 1.3195,
+    "grammar_accuracy": 0.8847,
+    "mechanics": 0.9455
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1963-v2": {
+    "task_completion": 1.3195,
+    "grammar_accuracy": 0.8847,
+    "mechanics": 0.9455
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1963-v3": {
+    "task_completion": 1.3195,
+    "grammar_accuracy": 0.8847,
+    "mechanics": 0.9455
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p98-1963-v4": {
+    "task_completion": 1.2402,
+    "grammar_accuracy": 0.8031,
+    "mechanics": 0.827
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1964-v0": {
+    "task_completion": 0.8757,
+    "grammar_accuracy": 0.8007,
+    "mechanics": 0.851
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1964-v3": {
+    "task_completion": 0.7567,
+    "grammar_accuracy": 0.731,
+    "mechanics": 0.7826
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p172-1964-v4": {
+    "task_completion": 1.0533,
+    "grammar_accuracy": 0.7446,
+    "mechanics": 0.7747
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p62-1965-v0": {
+    "task_completion": 1.4501,
+    "grammar_accuracy": 0.7221,
+    "mechanics": 0.6528
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p62-1965-v2": {
+    "task_completion": 1.2868,
+    "grammar_accuracy": 0.6002,
+    "mechanics": 0.5382
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p62-1965-v3": {
+    "task_completion": 1.5472,
+    "grammar_accuracy": 0.7585,
+    "mechanics": 0.7303
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1966-v0": {
+    "task_completion": 1.37,
+    "grammar_accuracy": 1.0641,
+    "mechanics": 0.9994
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1966-v2": {
+    "task_completion": 1.2991,
+    "grammar_accuracy": 1.0465,
+    "mechanics": 0.9821
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1966-v3": {
+    "task_completion": 1.1986,
+    "grammar_accuracy": 0.9328,
+    "mechanics": 0.8939
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p81-1966-v4": {
+    "task_completion": 1.448,
+    "grammar_accuracy": 1.0532,
+    "mechanics": 0.9859
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p125-1967-v0": {
+    "task_completion": 0.8699,
+    "grammar_accuracy": 0.9575,
+    "mechanics": 0.9855
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p125-1967-v1": {
+    "task_completion": 0.8915,
+    "grammar_accuracy": 0.9723,
+    "mechanics": 0.9978
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p125-1967-v2": {
+    "task_completion": 0.7743,
+    "grammar_accuracy": 0.8998,
+    "mechanics": 0.9566
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p125-1967-v3": {
+    "task_completion": 0.8915,
+    "grammar_accuracy": 0.9723,
+    "mechanics": 0.9978
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p158-1968-v0": {
+    "task_completion": 1.4266,
+    "grammar_accuracy": 0.6289,
+    "mechanics": 0.6919
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p158-1968-v3": {
+    "task_completion": 0.848,
+    "grammar_accuracy": 0.4889,
+    "mechanics": 0.4897
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p158-1968-v4": {
+    "task_completion": 1.2901,
+    "grammar_accuracy": 0.5465,
+    "mechanics": 0.5774
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p99-1969-v0": {
+    "task_completion": 0.8557,
+    "grammar_accuracy": 0.3226,
+    "mechanics": 0.2559
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p99-1969-v2": {
+    "task_completion": 0.7492,
+    "grammar_accuracy": 0.2843,
+    "mechanics": 0.2274
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p99-1969-v3": {
+    "task_completion": 0.8431,
+    "grammar_accuracy": 0.3162,
+    "mechanics": 0.2426
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p106-1970-v0": {
+    "task_completion": 0.5444,
+    "grammar_accuracy": 0.4775,
+    "mechanics": 0.416
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p106-1970-v3": {
+    "task_completion": 0.4668,
+    "grammar_accuracy": 0.4097,
+    "mechanics": 0.3954
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p168-1971-v0": {
+    "task_completion": 1.2771,
+    "grammar_accuracy": 0.6021,
+    "mechanics": 0.529
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p168-1971-v2": {
+    "task_completion": 1.2966,
+    "grammar_accuracy": 0.5809,
+    "mechanics": 0.5279
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p173-1972-v0": {
+    "task_completion": 0.9822,
+    "grammar_accuracy": 0.6704,
+    "mechanics": 0.6157
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p173-1972-v3": {
+    "task_completion": 0.9164,
+    "grammar_accuracy": 0.6134,
+    "mechanics": 0.5753
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p173-1972-v4": {
+    "task_completion": 0.6834,
+    "grammar_accuracy": 0.5964,
+    "mechanics": 0.5298
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1973-v0": {
+    "task_completion": 0.99,
+    "grammar_accuracy": 0.6895,
+    "mechanics": 0.663
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1973-v1": {
+    "task_completion": 1.0672,
+    "grammar_accuracy": 0.7273,
+    "mechanics": 0.687
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1973-v2": {
+    "task_completion": 1.0672,
+    "grammar_accuracy": 0.7273,
+    "mechanics": 0.687
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1973-v3": {
+    "task_completion": 0.9824,
+    "grammar_accuracy": 0.6616,
+    "mechanics": 0.5813
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p160-1973-v4": {
+    "task_completion": 0.8512,
+    "grammar_accuracy": 0.5658,
+    "mechanics": 0.4991
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p191-1974-v0": {
+    "task_completion": 1.3879,
+    "grammar_accuracy": 0.6495,
+    "mechanics": 0.6293
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p191-1974-v2": {
+    "task_completion": 1.2899,
+    "grammar_accuracy": 0.6259,
+    "mechanics": 0.5999
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p191-1974-v3": {
+    "task_completion": 0.9521,
+    "grammar_accuracy": 0.5104,
+    "mechanics": 0.4956
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p191-1974-v4": {
+    "task_completion": 0.8982,
+    "grammar_accuracy": 0.4487,
+    "mechanics": 0.4433
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1975-v0": {
+    "task_completion": 0.8033,
+    "grammar_accuracy": 0.4044,
+    "mechanics": 0.3293
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1975-v3": {
+    "task_completion": 0.7063,
+    "grammar_accuracy": 0.3623,
+    "mechanics": 0.2824
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p161-1975-v4": {
+    "task_completion": 0.5833,
+    "grammar_accuracy": 0.3301,
+    "mechanics": 0.2479
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1976-v0": {
+    "task_completion": 1.3599,
+    "grammar_accuracy": 0.9066,
+    "mechanics": 0.9113
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1976-v1": {
+    "task_completion": 1.2491,
+    "grammar_accuracy": 0.8576,
+    "mechanics": 0.8654
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1976-v2": {
+    "task_completion": 1.2491,
+    "grammar_accuracy": 0.8576,
+    "mechanics": 0.8654
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1976-v3": {
+    "task_completion": 1.3667,
+    "grammar_accuracy": 0.8934,
+    "mechanics": 0.901
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1976-v4": {
+    "task_completion": 1.1413,
+    "grammar_accuracy": 0.8513,
+    "mechanics": 0.8588
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p134-1977-v0": {
+    "task_completion": 0.5664,
+    "grammar_accuracy": 0.4565,
+    "mechanics": 0.3834
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p134-1977-v2": {
+    "task_completion": 0.4307,
+    "grammar_accuracy": 0.3763,
+    "mechanics": 0.3101
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p134-1977-v4": {
+    "task_completion": 0.6288,
+    "grammar_accuracy": 0.429,
+    "mechanics": 0.3469
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1978-v0": {
+    "task_completion": 0.9912,
+    "grammar_accuracy": 0.4494,
+    "mechanics": 0.3472
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p5-1978-v4": {
+    "task_completion": 0.9474,
+    "grammar_accuracy": 0.378,
+    "mechanics": 0.2965
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p135-1979-v0": {
+    "task_completion": 0.7224,
+    "grammar_accuracy": 0.5062,
+    "mechanics": 0.5735
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p135-1979-v1": {
+    "task_completion": 0.7499,
+    "grammar_accuracy": 0.4956,
+    "mechanics": 0.5715
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p135-1979-v2": {
+    "task_completion": 0.7685,
+    "grammar_accuracy": 0.4931,
+    "mechanics": 0.5645
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p135-1979-v3": {
+    "task_completion": 0.7508,
+    "grammar_accuracy": 0.5475,
+    "mechanics": 0.6336
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p135-1979-v4": {
+    "task_completion": 0.7275,
+    "grammar_accuracy": 0.5257,
+    "mechanics": 0.615
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1980-v0": {
+    "task_completion": 1.1262,
+    "grammar_accuracy": 0.4558,
+    "mechanics": 0.4656
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1980-v1": {
+    "task_completion": 1.1431,
+    "grammar_accuracy": 0.4575,
+    "mechanics": 0.4709
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1980-v2": {
+    "task_completion": 1.1431,
+    "grammar_accuracy": 0.4575,
+    "mechanics": 0.4709
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1980-v3": {
+    "task_completion": 1.1431,
+    "grammar_accuracy": 0.4575,
+    "mechanics": 0.4709
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p93-1980-v4": {
+    "task_completion": 0.8628,
+    "grammar_accuracy": 0.3299,
+    "mechanics": 0.3786
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1981-v0": {
+    "task_completion": 1.3704,
+    "grammar_accuracy": 0.9603,
+    "mechanics": 0.9091
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1981-v2": {
+    "task_completion": 1.219,
+    "grammar_accuracy": 0.8599,
+    "mechanics": 0.8198
+   },
+   "bk-grade11_sec2_arabic_kifayat_S1-p174-1981-v4": {
+    "task_completion": 1.2054,
+    "grammar_accuracy": 0.7824,
+    "mechanics": 0.7449
+   }
+  },
+  "humanRecheck": {
+   "task_completion": {
+    "n": 200,
+    "exact": 0.315,
+    "qwk": 0.108
+   },
+   "grammar_accuracy": {
+    "n": 200,
+    "exact": 0.56,
+    "qwk": 0.234
+   },
+   "vocabulary_range": {
+    "n": 200,
+    "exact": 0.5,
+    "qwk": 0.43
+   },
+   "organisation": {
+    "n": 200,
+    "exact": 0.54,
+    "qwk": 0.417
+   },
+   "mechanics": {
+    "n": 200,
+    "exact": 0.69,
+    "qwk": 0.47
+   }
+  }
+ },
+ "oldBundleError": null
+}

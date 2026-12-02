@@ -1,0 +1,66 @@
+{
+ "runId": "20261202-34f603f",
+ "base": "CAMeL-Lab/bert-base-arabic-camelbert-msa",
+ "gpu": "A10G",
+ "gpuSeconds": 796.4,
+ "estimatedUsd": 0.243,
+ "bestEpoch": 3,
+ "stoppedByBudget": false,
+ "epochs": 3,
+ "lr": 3e-05,
+ "overW": 3.0,
+ "val": [
+  {
+   "epoch": 1,
+   "val": 0.14234,
+   "perTarget": {
+    "e_task": 0.3504,
+    "e_grammar": 0.1565,
+    "e_vocab": 0.2305,
+    "e_org": 0.2406,
+    "e_mech": 0.1703,
+    "s_grammar": 0.0129,
+    "s_mech": 0.0112,
+    "holistic": 0.1391
+   },
+   "partial": false
+  },
+  {
+   "epoch": 2,
+   "val": 0.11587,
+   "perTarget": {
+    "e_task": 0.246,
+    "e_grammar": 0.1452,
+    "e_vocab": 0.2033,
+    "e_org": 0.2029,
+    "e_mech": 0.1522,
+    "s_grammar": 0.0063,
+    "s_mech": 0.0073,
+    "holistic": 0.0971
+   },
+   "partial": false
+  },
+  {
+   "epoch": 3,
+   "val": 0.11393,
+   "perTarget": {
+    "e_task": 0.2444,
+    "e_grammar": 0.1361,
+    "e_vocab": 0.2028,
+    "e_org": 0.203,
+    "e_mech": 0.1517,
+    "s_grammar": 0.0049,
+    "s_mech": 0.0063,
+    "holistic": 0.0969
+   },
+   "partial": false
+  }
+ ],
+ "sources": {
+  "araes": 2046,
+  "arasag": 2133,
+  "constructed": 18496,
+  "laila": 7659,
+  "pool": 964
+ }
+}
