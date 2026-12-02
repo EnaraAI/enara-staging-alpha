@@ -1,14 +1,13 @@
-"""Runs inside the Modal GPU container (cwd /opt/LHM): LHM reconstruction + gate-1 renders.
+"""Runs inside the Modal GPU container (cwd /opt/LHM): LHM reconstruction + gate-1 stills (no video).
 
 For each teacher photo, following LHM's own inference path (runners/infer/human_lrm.py):
   multi-HMR shape estimate -> SAM2 person mask (rembg fallback) -> crop/pad -> face crop (+ face SR)
   -> LHM-1B -> animatable Gaussians in LHM's canonical pose.
-Then renders with LHM's own Gaussian rasteriser and SMPL-X skinning:
-  * <t>_motion.mp4  : 10 s of one of LHM's sample motions (its own camera from the motion file)
-  * <t>_idle.mp4    : 10 s procedural idle/talking (breathing, head nods, an explaining right-arm gesture,
-                      light jaw motion), full body, slow camera arc of +-25 degrees
-  * <t>_front/_34/_side/_back.png : full-body stills in the idle rest pose; <t>_face.png, <t>_face34.png
-  * <t>_input_masked.png : the exact image LHM saw (after mask/crop), for comparison
+Then renders stills with LHM's own Gaussian rasteriser and SMPL-X skinning:
+  * <t>_cano_{front,34,side,back}.png : canonical pose (LHM's A-pose)
+  * <t>_posed_{front,34}.png          : one posed frame (right arm raised as if explaining, head turned)
+  * <t>_face.png, <t>_face34.png      : face crops of the LHM render (canonical pose)
+  * <t>_input_masked.png              : the exact image LHM saw (after mask/crop)
 The avatar itself (Gaussian attributes, query points, SMPL-X skinning weights, neutral-pose transforms and
 the shape) is saved to the Modal volume only (save_root), for the later browser export.
 """
@@ -66,73 +65,41 @@ def orbit_pos(center, dist, yaw_deg, elev=0.0):
     return np.asarray(center) + off
 
 
-def idle_motion(n, fps, hands_l, hands_r, talk=True):
-    """Procedural SMPL-X params: relaxed stance, breathing, head nods/turns, an explaining right-arm gesture."""
-    t = np.arange(n) / fps
-    body = np.zeros((n, 21, 3))
-    root = np.zeros((n, 3))
-    jaw = np.zeros((n, 3))
 
-    def gesture(tt):  # smooth 0..1 envelope: two "explaining" gestures in 10 s
-        g = 0.0
-        for c, w in ((2.6, 1.3), (6.9, 1.6)):
-            g += math.exp(-((tt - c) / w) ** 2 * 2.0)
-        return min(1.0, g)
-
-    for i, tt in enumerate(t):
-        g = gesture(tt)
-        yaw = 0.06 * math.sin(2 * math.pi * tt / 9.0)
-        root[i] = _rotvec(_R([1, 0, 0], math.pi) @ _R([0, 1, 0], yaw))  # flip to camera coords, face the camera
-        breath = math.sin(2 * math.pi * tt / 4.2)
-        for j, k in ((2, 1.0), (5, 0.8), (8, 0.6)):  # spine1..3
-            body[i, j] = [0.015 * k * breath, 0.0, 0.012 * math.sin(2 * math.pi * tt / 6.5)]
-        body[i, 0] = [0.0, 0.0, 0.03 * math.sin(2 * math.pi * tt / 6.5)]  # L hip: gentle weight shift
-        body[i, 1] = [0.0, 0.0, 0.03 * math.sin(2 * math.pi * tt / 6.5)]
-        nod = 0.05 * math.sin(2 * math.pi * tt / 2.3) * (0.4 + 0.6 * g)
-        turn = 0.16 * math.sin(2 * math.pi * tt / 7.3)
-        body[i, 11] = [0.03 + 0.4 * nod, 0.4 * turn, 0.02 * math.sin(2 * math.pi * tt / 5.1)]  # neck
-        body[i, 14] = [0.6 * nod, 0.6 * turn, 0.0]  # head
-        # Arms down from T-pose (z), raised forward a little (x); left arm relaxed, right arm gestures.
-        l_down, r_down = -1.15, 1.15 - 0.25 * g
-        l_fwd, r_fwd = 0.12, 0.12 + 0.45 * g
-        body[i, 15] = _rotvec(_R([1, 0, 0], -l_fwd) @ _R([0, 0, 1], l_down))
-        body[i, 16] = _rotvec(_R([1, 0, 0], -r_fwd) @ _R([0, 0, 1], r_down))
-        body[i, 17] = [0.0, -0.30, 0.0]  # L elbow, slight bend forward
-        body[i, 18] = [0.0, 0.30 + 1.05 * g + 0.08 * g * math.sin(2 * math.pi * tt / 0.9), 0.0]  # R elbow
-        body[i, 20] = [0.0, 0.0, -0.25 * g]  # R wrist: open the palm a little during the gesture
-        if talk:
-            speak = abs(math.sin(2 * math.pi * tt * 2.1)) * (0.5 + 0.5 * abs(math.sin(2 * math.pi * tt * 0.37)))
-            jaw[i] = [0.10 * speak, 0.0, 0.0]
+def pose_params(kind, hands_l, hands_r):
+    """SMPL-X params for one frame, [1, 1, ...]. 'cano' = LHM's A-pose; 'raised' = right arm up, explaining."""
+    body = np.zeros((21, 3))
+    if kind == "cano":
+        body[15] = [0, 0, -math.pi / 6]
+        body[16] = [0, 0, math.pi / 6]
+        hl = hr = np.zeros(45)
+    else:
+        body[15] = _rotvec(_R([1, 0, 0], -0.12) @ _R([0, 0, 1], -1.15))  # left arm relaxed down
+        body[17] = [0.0, -0.30, 0.0]
+        # right arm: raised ~20 deg above horizontal (z), swung ~35 deg forward (y), forearm bent upwards (elbow z)
+        body[16] = _rotvec(_R([0, 1, 0], 0.6) @ _R([0, 0, 1], -0.35))
+        body[18] = [0.0, 0.0, -1.3]
+        body[20] = [0.0, 0.0, -0.25]
+        body[11] = [0.05, -0.12, 0.0]  # neck / head turned a little towards the raised hand
+        body[14] = [0.03, -0.18, 0.0]
+        body[2] = [0.02, 0.0, 0.0]
+        hl, hr = hands_l * 0.6, hands_r * 0.6
+    root = _rotvec(_R([1, 0, 0], math.pi))  # flip to camera coordinates, facing the camera
     p = {
-        "root_pose": root, "body_pose": body, "jaw_pose": jaw,
-        "leye_pose": np.zeros((n, 3)), "reye_pose": np.zeros((n, 3)),
-        "lhand_pose": np.repeat(hands_l.reshape(1, 15, 3) * 0.6, n, 0),
-        "rhand_pose": np.repeat(hands_r.reshape(1, 15, 3) * 0.6, n, 0),
-        "trans": np.zeros((n, 3)), "expr": np.zeros((n, 100)),
+        "root_pose": root[None], "body_pose": body[None], "jaw_pose": np.zeros((1, 3)),
+        "leye_pose": np.zeros((1, 3)), "reye_pose": np.zeros((1, 3)),
+        "lhand_pose": hl.reshape(1, 15, 3), "rhand_pose": hr.reshape(1, 15, 3),
+        "trans": np.zeros((1, 3)), "expr": np.zeros((1, 100)),
     }
-    return {k: torch.from_numpy(v).float().unsqueeze(0) for k, v in p.items()}  # [1, F, ...]
+    return {k: torch.from_numpy(np.asarray(v)).float().unsqueeze(0) for k, v in p.items()}
 
 
-def motion_energy(dirpath, n=300):
-    files = sorted(Path(dirpath).glob("*.json"))[:n]
-    poses = []
-    for f in files:
-        try:
-            d = json.loads(f.read_text())
-            poses.append(np.asarray(d["body_pose"], np.float32).reshape(-1))
-        except Exception:  # noqa: BLE001
-            return len(files), 1e9
-    if len(poses) < 2:
-        return len(files), 1e9
-    poses = np.stack(poses)
-    return len(files), float(np.abs(np.diff(poses, axis=0)).mean() * 30)
+def _png(im):
+    from PIL import Image
 
-
-def to_video(frames, path, fps=30):
-    import imageio.v3 as iio
-
-    iio.imwrite(path, frames, fps=fps, codec="libx264", pixelformat="yuv420p", macro_block_size=16,
-                output_params=["-crf", "17", "-preset", "slow"])
+    b = io.BytesIO()
+    Image.fromarray(im).save(b, format="PNG")
+    return b.getvalue()
 
 
 def run(images: dict, cfg: dict, save_root: str) -> dict:
@@ -142,7 +109,6 @@ def run(images: dict, cfg: dict, save_root: str) -> dict:
     t0 = time.time()
     sys.argv = ["lhm", f"model_name={cfg['model']}"]
     from LHM.runners.infer.human_lrm import HumanLRMInferrer, infer_preprocess_image
-    from LHM.runners.infer.utils import prepare_motion_seqs
 
     inf = HumanLRMInferrer()
     model = inf.model.eval()
@@ -153,22 +119,8 @@ def run(images: dict, cfg: dict, save_root: str) -> dict:
 
     neutral = sorted(Path("pretrained_models/human_model_files/smplx").glob("SMPLX_NEUTRAL*.npz"))
     hm = np.load(neutral[0], allow_pickle=True) if neutral else None
-    log["hand_mean_from"] = neutral[0].name if neutral else None
     hands_l = hm["hands_meanl"] if hm is not None and "hands_meanl" in hm.files else np.zeros(45)
     hands_r = hm["hands_meanr"] if hm is not None and "hands_meanr" in hm.files else np.zeros(45)
-
-    # sample motion
-    mroot = Path("train_data/motion_video")
-    cands = {p.parent.name: motion_energy(p) for p in sorted(mroot.glob("*/smplx_params"))}
-    log["motions"] = {k: {"frames": v[0], "energy": round(v[1], 3)} for k, v in cands.items()}
-    if cfg.get("motion", "auto") == "auto":
-        ok = {k: v for k, v in cands.items() if v[0] >= 120}
-        motion = min(ok, key=lambda k: ok[k][1]) if ok else None
-    else:
-        motion = cfg["motion"]
-    log["motion"] = motion
-    fps = 30
-    nF = int(round(cfg.get("seconds", 10.0) * fps))
 
     files = {}
     os.makedirs(save_root, exist_ok=True)
@@ -177,7 +129,7 @@ def run(images: dict, cfg: dict, save_root: str) -> dict:
 
     for name, data in images.items():
         ti = time.time()
-        tid = name.replace("_front", "")
+        tid = name
         img_path = str(tmp / f"{name}.png")
         Image.open(io.BytesIO(data)).convert("RGB").save(img_path)
 
@@ -204,10 +156,7 @@ def run(images: dict, cfg: dict, save_root: str) -> dict:
             item["face_crop"] = None
         head = cv2.resize(head, (inf.cfg.src_head_size, inf.cfg.src_head_size), interpolation=cv2.INTER_AREA)
         head = torch.from_numpy(head / 255.0).float().permute(2, 0, 1).unsqueeze(0)
-        vis = (image[0].permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
-        buf = io.BytesIO()
-        Image.fromarray(vis).save(buf, format="PNG")
-        files[f"{tid}/{tid}_input_masked.png"] = buf.getvalue()
+        files[f"{tid}/{tid}_input_masked.png"] = _png((image[0].permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8))
 
         betas = torch.tensor(shape_pose.beta, dtype=torch.float32).unsqueeze(0).to(dev)
         cano = {
@@ -234,112 +183,61 @@ def run(images: dict, cfg: dict, save_root: str) -> dict:
             "betas": betas.cpu(), "skinning_weight": sm.skinning_weight.detach().cpu(),
             "is_constrain_body": sm.is_constrain_body.detach().cpu(),
             "parents": sm.smplx_layer.parents.detach().cpu(),
-        }, f"{save_root}/{tid}.pt")
+        }, f"{save_root}/{tid}_lhm.pt")
 
-        def render(params, c2ws, intrs, bs=16):
-            out = []
+        def render(params, c2ws, intrs):
+            sp = {"betas": betas, "transform_mat_neutral_pose": tmnp}
             F = c2ws.shape[0]
-            for b in range(0, F, bs):
-                sp = {"betas": betas, "transform_mat_neutral_pose": tmnp}
-                for k, v in params.items():
-                    sp[k] = v[:, b:b + bs].to(dev)
-                res = model.animation_infer(
-                    gs_list, qp, sp,
-                    render_c2ws=torch.from_numpy(c2ws[b:b + bs]).float().unsqueeze(0).to(dev),
-                    render_intrs=torch.from_numpy(intrs[b:b + bs]).float().unsqueeze(0).to(dev),
-                    render_bg_colors=torch.full((1, min(bs, F - b), 3), BG, device=dev),
-                )
-                out.append((res["comp_rgb"].clamp(0, 1) * 255).to(torch.uint8).cpu().numpy())
-                del res
-                torch.cuda.empty_cache()
-            return np.concatenate(out, 0)
+            for k, v in params.items():
+                sp[k] = v.repeat(1, F, *([1] * (v.dim() - 2))).to(dev)
+            res = model.animation_infer(
+                gs_list, qp, sp,
+                render_c2ws=torch.from_numpy(c2ws).float().unsqueeze(0).to(dev),
+                render_intrs=torch.from_numpy(intrs).float().unsqueeze(0).to(dev),
+                render_bg_colors=torch.full((1, F, 3), BG, device=dev),
+            )
+            out = (res["comp_rgb"].clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
+            del res
+            torch.cuda.empty_cache()
+            return out
 
-        def posed_points(params, f=0):
+        def posed_points(params):
             sp = {"betas": betas, "transform_mat_neutral_pose": tmnp}
             for k, v in params.items():
-                sp[k] = v[:, f:f + 1].to(dev)
+                sp[k] = v.to(dev)
             g = model.animation_infer_gs(gs_list, qp, sp)
             keep = g.opacity.reshape(-1) > 0.2
             return g.xyz[keep].detach().cpu().numpy()
 
-        # ---- idle / talking: stills (frame 0 = rest pose) + 10 s video with a slow camera arc
-        idle = idle_motion(nF, fps, hands_l, hands_r)
-        rest = {k: v[:, :1] for k, v in idle_motion(1, fps, hands_l, hands_r, talk=False).items()}
-        pts = posed_points(rest)
-        lo, hi = pts.min(0), pts.max(0)
-        height = float(hi[1] - lo[1])
-        center = (lo + hi) / 2.0
-        top = pts[pts[:, 1] < lo[1] + 0.13 * height]
-        head_c = top.mean(0)
-        head_c[1] = lo[1] + 0.085 * height
-        item["height_units"] = round(height, 3)
-
         W, H, d = 1024, 1536, 3.2
-        f_body = 0.90 * H * d / height
-        stills = {"front": 0, "34": 40, "side": 90, "back": 180}
-        c2ws = np.stack([look_at(orbit_pos(center, d, a), center) for a in stills.values()])
-        intrs = np.stack([intr(f_body, W, H)] * len(stills))
-        rest4 = {k: v.repeat(1, len(stills), *([1] * (v.dim() - 2))) for k, v in rest.items()}
-        imgs = render(rest4, c2ws, intrs)
-        for (lab, _), im in zip(stills.items(), imgs):
-            b = io.BytesIO()
-            Image.fromarray(im).save(b, format="PNG")
-            files[f"{tid}/{tid}_{lab}.png"] = b.getvalue()
-
-        Wf = Hf = 1024
-        df = 0.85
-        f_face = Hf * df / (0.19 * height)  # ~33 cm tall field of view at the face
-        c2ws = np.stack([look_at(orbit_pos(head_c, df, a), head_c) for a in (0, 35)])
-        intrs = np.stack([intr(f_face, Wf, Hf)] * 2)
-        rest2 = {k: v.repeat(1, 2, *([1] * (v.dim() - 2))) for k, v in rest.items()}
-        for lab, im in zip(("face", "face34"), render(rest2, c2ws, intrs)):
-            b = io.BytesIO()
-            Image.fromarray(im).save(b, format="PNG")
-            files[f"{tid}/{tid}_{lab}.png"] = b.getvalue()
-
-        Wv, Hv = 720, 1280
-        f_v = 0.86 * Hv * d / height
-        yaws = 25.0 * np.sin(2 * math.pi * np.arange(nF) / nF)
-        c2ws = np.stack([look_at(orbit_pos(center, d, a), center) for a in yaws])
-        intrs = np.stack([intr(f_v, Wv, Hv)] * nF)
-        tv = time.time()
-        frames = render(idle, c2ws, intrs)
-        p = f"/tmp/{tid}_idle.mp4"
-        to_video(frames, p, fps)
-        files[f"{tid}/{tid}_idle.mp4"] = Path(p).read_bytes()
-        item["idle_render_s"] = round(time.time() - tv, 1)
-
-        # ---- one of LHM's sample motions, with the motion's own camera
-        if motion:
-            tv = time.time()
-            seq = prepare_motion_seqs(
-                str(mroot / motion / "smplx_params"), None, save_root="/tmp/lhm_motion", fps=fps, bg_color=1.0,
-                aspect_standard=5.0 / 3, enlarge_ratio=[1.0, 1, 0], render_image_res=512, multiply=16,
-                need_mask=False, vis_motion=False, motion_size=nF,
-            )
-            n_avail = seq["render_c2ws"].shape[1]
-            idx = np.arange(nF) % (2 * n_avail - 2 if n_avail > 1 else 1)
-            idx = np.where(idx < n_avail, idx, 2 * n_avail - 2 - idx)  # ping-pong if the clip is short
-            keys = ["root_pose", "body_pose", "jaw_pose", "leye_pose", "reye_pose", "lhand_pose", "rhand_pose",
-                    "trans", "expr"]
-            mp = {k: seq["smplx_params"][k][:, idx] for k in keys}
-            K = seq["render_intrs"][0, idx].numpy().copy()
-            w0, h0 = K[0, 0, 2] * 2, K[0, 1, 2] * 2
-            s = 1280.0 / max(w0, h0)  # render at up to 1280 px on the long side
-            K[:, :2, :3] *= s
-            frames = render(mp, seq["render_c2ws"][0, idx].numpy(), K)
-            p = f"/tmp/{tid}_motion.mp4"
-            to_video(frames, p, fps)
-            files[f"{tid}/{tid}_motion_{motion}.mp4"] = Path(p).read_bytes()
-            item["motion_render_s"] = round(time.time() - tv, 1)
-            item["motion_frames_available"] = int(n_avail)
-            item["motion_size"] = [int(round(w0 * s)), int(round(h0 * s))]
+        for kind, views in (("cano", {"front": 0, "34": 40, "side": 90, "back": 180}),
+                            ("posed", {"front": 0, "34": -35})):
+            params = pose_params("cano" if kind == "cano" else "raised", hands_l, hands_r)
+            pts = posed_points(params)
+            lo, hi = pts.min(0), pts.max(0)
+            height = float(hi[1] - lo[1])
+            center = (lo + hi) / 2.0
+            f_body = 0.90 * H * d / height
+            c2ws = np.stack([look_at(orbit_pos(center, d, a), center) for a in views.values()])
+            intrs = np.stack([intr(f_body, W, H)] * len(views))
+            for lab, im in zip(views, render(params, c2ws, intrs)):
+                files[f"{tid}/{tid}_{kind}_{lab}.png"] = _png(im)
+            if kind == "cano":
+                item["height_units"] = round(height, 3)
+                top = pts[pts[:, 1] < lo[1] + 0.13 * height]
+                head_c = top.mean(0)
+                head_c[1] = lo[1] + 0.085 * height
+                df = 0.85
+                f_face = 1024 * df / (0.19 * height)
+                c2ws = np.stack([look_at(orbit_pos(head_c, df, a), head_c) for a in (0, 35)])
+                intrs = np.stack([intr(f_face, 1024, 1024)] * 2)
+                for lab, im in zip(("face", "face34"), render(params, c2ws, intrs)):
+                    files[f"{tid}/{tid}_{lab}.png"] = _png(im)
 
         item["total_s"] = round(time.time() - ti, 1)
         item["peak_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 1)
         log["items"].append(item)
         print(json.dumps(item), flush=True)
-        torch.cuda.empty_cache()
 
     log["function_s"] = round(time.time() - t0, 1)
     return {"files": files, "log": log}

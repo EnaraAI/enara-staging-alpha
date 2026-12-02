@@ -1,10 +1,6 @@
 {
-  "_comment": "What the avatar-lhm workflow runs on the next push. receive = one-off receiver for the licensed files (needs the operator to push them). lhm = CPU fetch + import check on Modal; gpu = then reconstruct + render on one L40S (costs money). model = LHM-1B-HF | LHM-500M-HF; motion = auto (calmest sample) or a sample motion folder name; teachers = photo stems in avatar-gen/inputs.",
-  "receive": false,
+  "_comment": "What the avatar-lhm workflow runs on the next push (gate 1 = stills only). lhm = LHM body stills per teacher (inputs/teacher_<id>_front.jpg); lam = LAM head + Audio2Expression stills per teacher (inputs/teacher_<id>_portrait.jpg). Each is one L40S call per teacher, in parallel. The licensed-file receiver (modal_recv.py) was a one-off and is not run here.",
   "lhm": true,
-  "gpu": true,
-  "model": "LHM-1B-HF",
-  "motion": "auto",
-  "seconds": 10,
-  "teachers": "teacher_f_front,teacher_m_front"
+  "lam": true,
+  "model": "LHM-1B-HF"
 }

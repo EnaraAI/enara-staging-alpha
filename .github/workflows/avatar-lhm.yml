@@ -1,8 +1,9 @@
-# ENARA Path B, Phase 0 (owner-approved, 2 Dec 2026): one Gemini photo of a fictional teacher -> LHM
-# (Alibaba Tongyi, Apache-2.0) animatable 3D Gaussian body on one Modal L40S -> gate-1 renders.
-# Renders (MP4/PNG) and the timing log go to a short-lived workflow artifact; the avatars themselves
-# (SMPL-X-derived) and the licensed SMPL-X/FLAME files stay in the Modal volume, never in git or artifacts.
-# No secrets are printed: Modal reads its token from the environment. Ephemeral apps, stopped after each run.
+# ENARA Path B, Phase 0 (owner-approved, 2 Dec 2026): LHM body (Alibaba Tongyi, Apache-2.0) from a full-body
+# Gemini photo + LAM head from a portrait, driven by Audio2Expression on free Piper TTS, on Modal L40S GPUs.
+# Gate 1 = stills only. One job per teacher and stage, in parallel; each uploads its own artifact as soon as
+# it is done. Avatars (SMPL-X/FLAME-derived) and the licensed files stay in the Modal volume, never in git or
+# artifacts. No secrets are printed: Modal reads its token from the environment. Ephemeral apps, each stopped
+# by its own name after its run.
 name: Avatar LHM (Phase 0)
 on:
   push:
@@ -13,62 +14,73 @@ permissions:
 concurrency:
   group: avatar-lhm
   cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
 jobs:
-  receive:
-    # One-off: a write-only Modal endpoint that takes the owner's licensed files (exact SHA-256 allow-list).
+  fetch:
+    # CPU only: weights, prior bundles and an import check for both stacks, before any GPU time.
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    timeout-minutes: 90
+    env: { LHM_APP: avatar-lhm-fetch }
     steps:
       - uses: actions/checkout@v4
-      - id: cfg
-        run: echo "receive=$(jq -r .receive avatar-lhm/run.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
-        if: steps.cfg.outputs.receive == 'true'
         with: { python-version: '3.11' }
-      - name: Receive licensed files into the Modal volume
-        if: steps.cfg.outputs.receive == 'true'
+      - name: Fetch + import checks on Modal (CPU)
         run: |
           pip install -q modal
           set -o pipefail
-          modal run avatar-lhm/modal_recv.py 2>&1 | grep -viE "token|secret" | tail -80
-      - name: Stop the receiver
-        if: always() && steps.cfg.outputs.receive == 'true'
-        run: modal app stop avatar-lhm-recv 2>/dev/null || true
-  lhm:
+          modal run avatar-lhm/modal_lhm.py --stage fetch 2>&1 | grep -viE "token|secret" | tail -250
+      - name: Stop the app
+        if: always()
+        run: modal app stop "$LHM_APP" 2>/dev/null || true
+  gpu:
+    needs: fetch
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        teacher: [f, m2]
+        stage: [lhm, lam]
+    env: { LHM_APP: 'avatar-lhm-${{ matrix.stage }}-${{ matrix.teacher }}' }
     steps:
       - uses: actions/checkout@v4
       - id: cfg
-        run: |
-          for k in lhm gpu model motion seconds teachers; do echo "$k=$(jq -r .$k avatar-lhm/run.json)" >> "$GITHUB_OUTPUT"; done
+        run: echo "on=$(jq -r '.${{ matrix.stage }}' avatar-lhm/run.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
-        if: steps.cfg.outputs.lhm == 'true'
+        if: steps.cfg.outputs.on == 'true'
         with: { python-version: '3.11' }
-      - name: LHM on Modal (CPU fetch + import check, then one GPU call if gpu=true)
-        if: steps.cfg.outputs.lhm == 'true'
+      - name: Piper TTS (Arabic Fusha + English), LAM only
+        if: steps.cfg.outputs.on == 'true' && matrix.stage == 'lam'
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          pip install -q piper-tts==1.8.0
+          mkdir -p voices
+          for m in ar/ar_JO/kareem/medium/ar_JO-kareem-medium en/en_US/amy/medium/en_US-amy-medium en/en_US/ryan/medium/en_US-ryan-medium; do
+            b=$(basename "$m")
+            curl -sfL -o "voices/$b.onnx" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx"
+            curl -sfL -o "voices/$b.onnx.json" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx.json"
+          done
+          python avatar-lhm/tts.py voices out/tts
+      - name: GPU stills on Modal
+        if: steps.cfg.outputs.on == 'true'
         run: |
           pip install -q modal
           set -o pipefail
-          modal run avatar-lhm/modal_lhm.py --inputs avatar-gen/inputs --out out/lhm \
-            --model "${{ steps.cfg.outputs.model }}" --motion "${{ steps.cfg.outputs.motion }}" \
-            --seconds "${{ steps.cfg.outputs.seconds }}" --teachers "${{ steps.cfg.outputs.teachers }}" \
-            --run-id "run-${GITHUB_RUN_ID}" $([ "${{ steps.cfg.outputs.gpu }}" = "true" ] && echo --gpu-go || echo --no-gpu-go) \
-            2>&1 | grep -viE "token|secret" | tail -400
+          if [ "${{ matrix.stage }}" = lhm ]; then img=avatar-lhm/inputs/teacher_${{ matrix.teacher }}_front.jpg; else img=avatar-lhm/inputs/teacher_${{ matrix.teacher }}_portrait.jpg; fi
+          modal run avatar-lhm/modal_lhm.py --stage ${{ matrix.stage }} --teacher ${{ matrix.teacher }} \
+            --image-path "$img" --tts out/tts --out out/shots --model "$(jq -r .model avatar-lhm/run.json)" \
+            --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -300
       - name: Stop the app (no warm containers)
-        if: always() && steps.cfg.outputs.lhm == 'true'
-        run: modal app stop avatar-lhm 2>/dev/null || true
-      - name: Keep renders only
-        if: always() && steps.cfg.outputs.lhm == 'true'
-        run: find out/lhm -type f ! \( -name '*.mp4' -o -name '*.png' -o -name 'timing.json' \) -delete 2>/dev/null || true
+        if: always() && steps.cfg.outputs.on == 'true'
+        run: modal app stop "$LHM_APP" 2>/dev/null || true
+      - name: Keep stills only
+        if: always() && steps.cfg.outputs.on == 'true'
+        run: find out/shots -type f ! \( -name '*.png' -o -name '*.wav' -o -name 'timing*.json' \) -delete 2>/dev/null || true
       - uses: actions/upload-artifact@v4
-        if: always() && steps.cfg.outputs.lhm == 'true'
-        with: { name: lhm-renders, path: out/lhm, retention-days: 7, if-no-files-found: ignore }
+        if: always() && steps.cfg.outputs.on == 'true'
+        with: { name: 'shots-${{ matrix.stage }}-${{ matrix.teacher }}', path: out/shots, retention-days: 7, if-no-files-found: ignore }

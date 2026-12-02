@@ -1,6 +1,12 @@
-"""ENARA Path B, Phase 0: one photo -> animatable 3D Gaussian body with LHM (Alibaba Tongyi, Apache-2.0).
+"""ENARA Path B, Phase 0: LHM body (one full-body photo) + LAM head (one portrait) driven by Audio2Expression.
 
-    modal run avatar-lhm/modal_lhm.py --inputs DIR --out DIR --run-id ID   # CPU fetch + check, then one GPU
+    modal run avatar-lhm/modal_lhm.py --stage fetch                                 # CPU only: weights + checks
+    modal run avatar-lhm/modal_lhm.py --stage lhm --teacher f --image P --out DIR    # one GPU call, stills
+    modal run avatar-lhm/modal_lhm.py --stage lam --teacher f --image P --tts DIR --out DIR
+
+* LAM (github.com/aigc3d/LAM) + LAM_Audio2Expression (ARKit-52 from audio) at pinned commits, weights from HF
+  3DAIGC/LAM-20K, 3DAIGC/LAM-assets, 3DAIGC/LAM_audio2exp. The app name comes from $LHM_APP so the workflow
+  can run one ephemeral app per teacher and stage in parallel and stop each by name.
 
 * Code: github.com/aigc3d/LHM at a pinned commit. Model: LHM-1B-HF (HF 3DAIGC/LHM-1B-HF) by default.
 * Weights, LHM's prior bundle and the sample motions are cached in the Modal volume `avatar-lhm-cache`;
@@ -20,13 +26,17 @@ from pathlib import Path
 
 import modal
 
-APP = "avatar-lhm"
+APP = os.environ.get("LHM_APP", "avatar-lhm")
 GPU = "L40S"
 GPU_USD_PER_S = 0.000542  # Modal L40S list price, ~$1.95/h
 LHM_COMMIT = "4f88aaeb3629249fbbddb4d0784a06962d9e1338"
 PRIOR_URL = "https://huggingface.co/3DAIGC/LHM/resolve/main/LHM_prior_model.tar"
 MOTION_URL = "https://virutalbuy-public.oss-cn-hangzhou.aliyuncs.com/share/aigc3d/data/LHM/motion_video.tar"
 ROOT = "/cache/lhm"  # pretrained_models/, train_data/motion_video/ and gfpgan weights live here
+LAM_ROOT = "/cache/lam"  # model_zoo/, assets/ (LAM), a2e/ (Audio2Expression)
+LAM_COMMIT = "339573649dd93df4cba8093a964e85a80d1b61f3"
+A2E_COMMIT = "02a703c3ea7d8e360eb43098eca85ee98a083529"
+NVDIFFRAST_FORK = "22718580f24a313c429ba2c304794c264351f108"  # ShenhanQian/nvdiffrast@backface-culling (VHAP)
 
 # Owner-registered SMPL-X v1.1 NPZ / FLAME 2023 Open (received by modal_recv.py), by SHA-256: used only to
 # report whether LHM's own bundle carries the same SMPL-X files.
@@ -39,7 +49,7 @@ LICENSED = {
 app = modal.App(APP)
 cache = modal.Volume.from_name("avatar-lhm-cache", create_if_missing=True)
 
-image = (
+base = (
     modal.Image.from_registry("nvidia/cuda:12.1.1-devel-ubuntu22.04", add_python="3.11")
     .apt_install(
         "git", "build-essential", "wget", "curl", "ffmpeg", "libgl1", "libglib2.0-0", "libxrender1", "libxext6",
@@ -85,7 +95,22 @@ image = (
         "U2NET_HOME": "/cache/u2net",
         "PYOPENGL_PLATFORM": "egl",
     })
-    .add_local_file(Path(__file__).parent / "lhm_driver.py", "/opt/enara/lhm_driver.py")
+)
+image = base.add_local_file(Path(__file__).parent / "lhm_driver.py", "/opt/enara/lhm_driver.py")
+lam_image = (
+    base.pip_install(
+        "tyro==0.9.17", "pymcubes==0.1.6", "moviepy==1.0.3", "pandas==2.2.3", "scikit-image==0.20.0", "Cython",
+        "seaborn", "tensorboard", "addict==2.4.0", "yapf==0.40.1", "librosa==0.11.0", "termcolor", "patool",
+        "boxx", "tensorboardX",
+    )
+    .run_commands(
+        f"pip install --no-build-isolation 'git+https://github.com/ShenhanQian/nvdiffrast@{NVDIFFRAST_FORK}'",
+        f"git clone https://github.com/aigc3d/LAM.git /opt/LAM && cd /opt/LAM && git checkout {LAM_COMMIT} && "
+        "cd external/landmark_detection/FaceBoxesV2/utils && python3 build.py build_ext --inplace",
+        f"git clone https://github.com/aigc3d/LAM_Audio2Expression.git /opt/A2E && cd /opt/A2E && git checkout {A2E_COMMIT}",
+    )
+    .env({"PYTHONPATH": "/opt/LAM", "NUMBA_THREADING_LAYER": "omp"})
+    .add_local_file(Path(__file__).parent / "lam_driver.py", "/opt/enara/lam_driver.py")
 )
 
 
@@ -198,45 +223,155 @@ def fetch(model: str) -> dict:
     return log
 
 
+def _link_lam_paths():
+    """LAM / A2E use relative paths (model_zoo/, assets/, pretrained_models/): point them into the volume."""
+    for src, dst in {
+        "/opt/LAM/model_zoo": f"{LAM_ROOT}/model_zoo",
+        "/opt/LAM/assets/sample_motion": f"{LAM_ROOT}/assets/sample_motion",
+        "/opt/LAM/pretrained_models": f"{LAM_ROOT}/pretrained_models",
+        "/opt/A2E/pretrained_models": f"{LAM_ROOT}/a2e/pretrained_models",
+    }.items():
+        os.makedirs(dst, exist_ok=True)
+        if os.path.islink(src):
+            continue
+        if os.path.isdir(src):
+            import shutil
+
+            shutil.rmtree(src)
+        os.makedirs(os.path.dirname(src), exist_ok=True)
+        os.symlink(dst, src)
+    os.chdir("/opt/LAM")
+
+
+def _tree(root, min_size=1e5, limit=80):
+    root = Path(root)
+    return sorted(f"{p.relative_to(root)} ({p.stat().st_size})" for p in root.rglob("*")
+                  if p.is_file() and p.stat().st_size > min_size)[:limit]
+
+
+@app.function(image=lam_image, volumes={"/cache": cache}, timeout=3600, cpu=4, memory=16384)
+def lam_fetch() -> dict:
+    import subprocess
+
+    t = time.time()
+    _link_lam_paths()
+    log = {}
+    hf = "https://huggingface.co"
+
+    def stream(url, dest, gz=False, marker=None):
+        if marker and Path(marker).exists():
+            return
+        os.makedirs(dest, exist_ok=True)
+        subprocess.run(f"set -o pipefail; curl -sSfL '{url}' | tar x{'z' if gz else ''} -C {dest}",
+                       shell=True, check=True, executable="/bin/bash")
+        if marker:
+            Path(marker).write_text(time.strftime("%F %T"))
+        cache.commit()
+
+    for tarname in ("thirdparty_models", "LAM_assets", "LAM_human_model"):
+        stream(f"{hf}/3DAIGC/LAM-assets/resolve/main/{tarname}.tar", LAM_ROOT, marker=f"{LAM_ROOT}/.{tarname}_ok")
+    for tarname in ("LAM_audio2exp_streaming", "LAM_audio2exp_assets"):
+        url = f"{hf}/3DAIGC/LAM_audio2exp/resolve/main/{tarname}.tar"
+        marker = f"{LAM_ROOT}/.{tarname}_ok"
+        if not Path(marker).exists():  # the README extracts these with -z; accept either
+            try:
+                stream(url, f"{LAM_ROOT}/a2e", gz=True, marker=marker)
+            except subprocess.CalledProcessError:
+                stream(url, f"{LAM_ROOT}/a2e", gz=False, marker=marker)
+    wdir = Path(f"{LAM_ROOT}/model_zoo/lam_models/releases/lam/lam-20k/step_045500")
+    if not (wdir / "model.safetensors").exists():
+        from huggingface_hub import hf_hub_download
+
+        for f in ("config.json", "model.safetensors"):
+            hf_hub_download("3DAIGC/LAM-20K", f, local_dir=str(wdir))
+        cache.commit()
+    # FLAME assets: LAM expects model_zoo/human_parametric_models/{flame_assets,flame_vhap}; fill gaps from
+    # LAM_human_model.tar (pretrained_models/human_model_files/flame_assets) if the thirdparty tar lacks them.
+    hpm = Path(f"{LAM_ROOT}/model_zoo/human_parametric_models")
+    alt = Path(f"{LAM_ROOT}/pretrained_models/human_model_files/flame_assets")
+    if not (hpm / "flame_assets").exists() and alt.exists():
+        hpm.mkdir(parents=True, exist_ok=True)
+        os.symlink(alt, hpm / "flame_assets")
+    cache.commit()
+    try:
+        import lam.models  # noqa: F401
+        import lam.runners.infer.head_utils  # noqa: F401
+        import tools.flame_tracking_single_image  # noqa: F401
+        import nvdiffrast.torch  # noqa: F401
+    except (ImportError, OSError):
+        raise
+    except Exception as e:  # noqa: BLE001
+        print(f"import check: non-import error on CPU (ok if CUDA-related): {e!r}")
+    print("import check: LAM imports fine on CPU", flush=True)
+    r = subprocess.run("cd /opt/A2E && python -c 'import engines.infer, models'", shell=True, capture_output=True,
+                       text=True)
+    log["a2e_import"] = "ok" if r.returncode == 0 else r.stderr[-1500:]
+    log["model_zoo"] = _tree(f"{LAM_ROOT}/model_zoo")
+    log["a2e"] = _tree(f"{LAM_ROOT}/a2e", min_size=1e4)
+    log["sample_motions"] = sorted(p.name for p in Path(f"{LAM_ROOT}/assets/sample_motion/export").glob("*")
+                                   if p.is_dir()) if Path(f"{LAM_ROOT}/assets/sample_motion/export").exists() else []
+    log["flame_pkls"] = sorted(f"{p.relative_to(LAM_ROOT)} ({p.stat().st_size})" for p in Path(LAM_ROOT).rglob("*.pkl")
+                               if "flame" in str(p).lower())
+    log["lam_fetch_s"] = round(time.time() - t, 1)
+    return log
+
+
 # ---------------------------------------------------------------------------------------------------------
-# GPU: reconstruct + render (renders only are returned).
+# GPU: one teacher per call (the workflow runs teachers and stages in parallel). Stills only.
 # ---------------------------------------------------------------------------------------------------------
-@app.function(image=image, gpu=GPU, volumes={"/cache": cache}, timeout=3600, scaledown_window=2, memory=32768)
-def generate(images: dict, cfg: dict) -> dict:
+@app.function(image=image, gpu=GPU, volumes={"/cache": cache}, timeout=1800, scaledown_window=2, memory=32768)
+def generate_lhm(name: str, data: bytes, cfg: dict) -> dict:
     import sys
 
     _link_runtime_paths()
     sys.path.insert(0, "/opt/enara")
     import lhm_driver
 
-    res = lhm_driver.run(images, cfg, save_root=f"/cache/avatars/{cfg['run_id']}")
+    res = lhm_driver.run({name: data}, cfg, save_root=f"/cache/avatars/{cfg['run_id']}")
+    cache.commit()
+    return res
+
+
+@app.function(image=lam_image, gpu=GPU, volumes={"/cache": cache}, timeout=1800, scaledown_window=2, memory=32768)
+def generate_lam(name: str, data: bytes, wavs: dict, cfg: dict) -> dict:
+    import sys
+
+    _link_lam_paths()
+    sys.path.insert(0, "/opt/enara")
+    import lam_driver
+
+    res = lam_driver.run(name, data, wavs, cfg, save_root=f"/cache/avatars/{cfg['run_id']}")
     cache.commit()
     return res
 
 
 @app.local_entrypoint()
-def main(inputs: str = "avatar-gen/inputs", out: str = "out/lhm", model: str = "LHM-1B-HF",
-         teachers: str = "teacher_f_front,teacher_m_front", motion: str = "auto", seconds: float = 10.0,
-         run_id: str = "local", gpu_go: bool = True):
-    src, dst = Path(inputs), Path(out)
+def main(stage: str = "fetch", teacher: str = "f", image_path: str = "", tts: str = "", out: str = "out/lhm",
+         model: str = "LHM-1B-HF", run_id: str = "local"):
+    dst = Path(out)
     dst.mkdir(parents=True, exist_ok=True)
-    print(json.dumps(fetch.remote(model), indent=1), flush=True)
-    if not gpu_go:
-        print("gpu_go=false: stopping after the CPU fetch/import check")
+    if stage == "fetch":
+        print(json.dumps(fetch.remote(model), indent=1), flush=True)
+        print(json.dumps(lam_fetch.remote(), indent=1), flush=True)
         return
-    imgs = {n: next(src.glob(f"{n}.*")).read_bytes() for n in teachers.split(",") if n}
-    cfg = {"model": model, "motion": motion, "seconds": seconds, "run_id": run_id}
+    cfg = {"model": model, "run_id": run_id, "teacher": teacher}
     t = time.time()
-    res = generate.remote(imgs, cfg)
+    if stage == "lhm":
+        res = generate_lhm.remote(f"teacher_{teacher}", Path(image_path).read_bytes(), cfg)
+    elif stage == "lam":
+        wavs = {p.stem: p.read_bytes() for p in sorted(Path(tts).glob(f"teacher_{teacher}_*.wav"))}
+        res = generate_lam.remote(f"teacher_{teacher}", Path(image_path).read_bytes(), wavs, cfg)
+    else:
+        raise SystemExit(f"unknown stage {stage}")
     wall = time.time() - t
     for k, v in res["files"].items():
         (dst / k).parent.mkdir(parents=True, exist_ok=True)
         (dst / k).write_bytes(v)
     log = res["log"] | {
-        "gpu_type": GPU,
+        "stage": stage, "teacher": teacher, "gpu_type": GPU,
         "gpu_call_wall_s": round(wall, 1),
         "est_cost_usd": round(wall * GPU_USD_PER_S, 3),
         "note": "wall clock of the GPU call incl. cold start; Modal bills container time; image builds are CPU",
     }
-    (dst / "timing.json").write_text(json.dumps(log, indent=2))
+    (dst / f"timing_{stage}_{teacher}.json").write_text(json.dumps(log, indent=2))
     print(json.dumps(log, indent=2))
