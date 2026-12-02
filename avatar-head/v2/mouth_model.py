@@ -113,7 +113,7 @@ def drive_z(model, phonemes, n_frames, fps=FPS, rest_pause_s=0.12, smooth=0.7):
 
 
 # ---------------------------------------------------------------------------------------------- training
-def load_fits(fit_dir, max_lip_res=3.0, min_align=0.3):
+def load_fits(fit_dir, max_lip_res=3.0, min_align=0.05):
     rows, E, J, keep, clip_ids, splits, labs = [], [], [], [], [], [], []
     files = sorted(Path(fit_dir).glob("lrwar-*.npz"))
     cbase = 0
@@ -195,7 +195,7 @@ def train(fit_dir, flame_npz, out_npz, K=16, W=7, epochs=25, hidden=256, log=pri
     torch.nn.init.zeros_(bias.weight)
     opt = torch.optim.Adam(list(net.parameters()) + list(bias.parameters()), lr=2e-3, weight_decay=1e-6)
     n = len(Ytr)
-    bs = 1024
+    bs = int(min(1024, max(16, n // 8)))
     steps = epochs * (n // bs)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps)
     hist = []

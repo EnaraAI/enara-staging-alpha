@@ -52,7 +52,7 @@ S2V_SENTENCES = [
 ]
 SEMITONES = {"f": 3.5, "m2": 0.0}
 GAP_S = 0.35
-GROUP_MAX_S = 10.5
+GROUP_MAX_S = 14.6  # S2V makes 5 s chunks (80 frames at 16 fps): ~3 full chunks per clip
 
 
 def synth(v, text):
