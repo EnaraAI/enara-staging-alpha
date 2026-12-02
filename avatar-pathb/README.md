@@ -26,7 +26,7 @@ Mixamo bone names, so the IK, pointing and the demo all run.
 | `npm run build` | Type check + production build into `dist/` (static files, any host). |
 | `npm test` | Unit tests (Vitest): board↔world mapping, IK reach, Director markers, bidi, tiers, clip merge. |
 | `npm run e2e` | Playwright + headless Chromium: demo, screenshots per step, both teachers, tiers A/B/C, event-log check, fps. Output in `e2e/out/`. `-- --quick` skips the fps runs. |
-| `npm run convert` | Mixamo FBX → `public/avatars/teacher_m.glb`, `teacher_f.glb` (see below). |
+| `npm run convert` | Mixamo FBX → `public/avatars/teacher_m.glb`, `teacher_f.glb` and `anims.glb` (see below). |
 | `npm run snapshot` | Renders the tier-C PNGs `public/avatars/teacher_m.png`, `teacher_f.png` with headless Chromium. |
 | `npm run record -- m` (or `f`) | Records the demo as a smooth 30 fps video (`e2e/out/demo-m.mp4`, 1280×720, H.264) in capture mode, whatever the machine's real fps. Needs `ffmpeg`. |
 
@@ -113,10 +113,18 @@ npm run snapshot    # → refresh the tier-C PNGs from the real characters
 npm run dev
 ```
 
+**Animations before characters.** `convert.mjs` also writes `public/avatars/anims.glb`: every clip
+on one bare Mixamo skeleton. It does this even when no character exists yet. While
+`teacher_<id>.glb` is missing, the app bakes these real clips onto the placeholder skeleton
+(`src/avatar/retarget.ts`: same bone names, rotations transferred relative to each rig's T-pose)
+and keeps the procedural clip only for names the library lacks. `?clips=placeholder` turns this
+off.
+
 `scripts/convert.mjs` converts each FBX with **FBX2glTF** (the npm `fbx2gltf` package ships the
 binary), then copies every clip onto each character **by bone name** with **glTF-Transform**. It
-normalises `mixamorig:`/`mixamorig1:` prefixes, removes root motion (Hips x/z) except in
-`walk_short`, and drops the character's own takes. If FBX2glTF fails on a file, it tries three.js
+normalises `mixamorig:`/`mixamorig11:` prefixes and drops the character's own takes. It removes
+root motion (Hips x/z) from every clip, and from `walk_short` too when that clip was not downloaded
+"In Place" (hips travel > 5 cm; logged), because the app moves the teacher itself. If FBX2glTF fails on a file, it tries three.js
 `FBXLoader` + `GLTFExporter` in Node (no textures). **A failed file is logged and skipped**; the
 run continues. The app detects the GLB by its `glTF` header; if the file is missing or broken, the
 app uses the placeholder.

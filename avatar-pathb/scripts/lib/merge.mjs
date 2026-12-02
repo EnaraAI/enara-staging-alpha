@@ -105,3 +105,29 @@ export function hipsDrift(animDoc) {
   }
   return max;
 }
+
+/**
+ * Mixamo "nonPBR" materials arrive from FBX2glTF as metallic = 1 with a
+ * glossiness-derived metal/rough texture (renders almost black), body set to
+ * BLEND and hair with base alpha 0 (invisible). Make them sane PBR:
+ * non-metallic, opaque body, alpha-tested hair/eyelashes, and drop the
+ * metal/rough texture (unused for a stylised teacher, saves megabytes).
+ * Returns a list of changes for the log.
+ */
+export function fixMixamoMaterials(doc) {
+  const changes = [];
+  for (const m of doc.getRoot().listMaterials()) {
+    const name = m.getName();
+    const cut = /hair|lash|brow/i.test(name);
+    const mr = m.getMetallicRoughnessTexture();
+    if (mr) m.setMetallicRoughnessTexture(null);
+    m.setMetallicFactor(0).setRoughnessFactor(cut ? 0.6 : 0.8);
+    const f = m.getBaseColorFactor();
+    m.setBaseColorFactor([1, 1, 1, 1]);
+    if (cut) m.setAlphaMode('MASK').setAlphaCutoff(0.5).setDoubleSided(true);
+    else m.setAlphaMode('OPAQUE');
+    changes.push(`${name}: metallic→0${mr ? ', metal/rough texture dropped' : ''}, alpha ${cut ? 'MASK' : 'OPAQUE'} (was factor ${f.map((x) => +x.toFixed(2)).join(',')})`);
+  }
+  for (const t of doc.getRoot().listTextures()) if (t.listParents().every((p) => p.propertyType === 'Root')) t.dispose();
+  return changes;
+}

@@ -26,7 +26,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
-import { dropCharacterClips, hipsDrift, mergeClip } from './lib/merge.mjs';
+import { execFileSync } from 'node:child_process';
+import { dropCharacterClips, fixMixamoMaterials, hipsDrift, mergeClip } from './lib/merge.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,6 +39,40 @@ const ASSETS = arg('assets', 'assets');
 const OUT = arg('out', 'public/avatars');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'pathb-convert-'));
 const io = new NodeIO();
+const MAX_TEX = Number(process.env.PATHB_MAX_TEX ?? 1024);
+const FFMPEG = ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find((f) => fs.existsSync(f)) ?? 'ffmpeg';
+
+/**
+ * Phones: textures down to MAX_TEX px. Colour maps without alpha and normal
+ * maps → JPEG; colour maps used by alpha-tested materials stay PNG (alpha).
+ * Uses ffmpeg (free) to decode/resize; if it is missing, textures are kept.
+ */
+function shrinkTextures(doc) {
+  const notes = [];
+  for (const t of doc.getRoot().listTextures()) {
+    const img = t.getImage();
+    const [w, h] = t.getSize() ?? [0, 0];
+    if (!img) continue;
+    const mats = t.listParents().filter((p) => p.propertyType === 'Material');
+    const isNormal = mats.some((m) => m.getNormalTexture() === t);
+    const needsAlpha = mats.some((m) => m.getBaseColorTexture() === t && m.getAlphaMode() !== 'OPAQUE');
+    const ext = needsAlpha ? 'png' : 'jpg';
+    const src = path.join(TMP, `tex_in_${Math.random().toString(36).slice(2)}${t.getMimeType() === 'image/png' ? '.png' : '.jpg'}`);
+    const dst = src.replace(/tex_in_/, 'tex_out_').replace(/\.(png|jpg)$/, `.${ext}`);
+    fs.writeFileSync(src, img);
+    const scale = `scale='min(${MAX_TEX},iw)':'min(${MAX_TEX},ih)':force_original_aspect_ratio=decrease`;
+    try {
+      execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', src, '-vf', scale, ...(needsAlpha ? ['-pix_fmt', 'rgba', '-compression_level', '9'] : ['-q:v', isNormal ? '2' : '3']), dst]);
+      const out = fs.readFileSync(dst);
+      t.setImage(new Uint8Array(out)).setMimeType(needsAlpha ? 'image/png' : 'image/jpeg');
+      t.setURI(t.getURI().replace(/\.(png|jpe?g)$/i, `.${ext}`));
+      notes.push(`${t.getName()} ${w}px ${(img.byteLength / 1e6).toFixed(1)} MB → ≤${MAX_TEX}px ${ext} ${(out.byteLength / 1e6).toFixed(2)} MB`);
+    } catch (e) {
+      notes.push(`${t.getName()}: kept (ffmpeg failed: ${String(e.message).split('\n')[0]})`);
+    }
+  }
+  return notes;
+}
 const report = [];
 
 const log = (status, file, detail = '') => {
@@ -146,6 +181,8 @@ async function main() {
       doc = await io.read(file);
       const dropped = dropCharacterClips(doc);
       log('ok', c, `character converted (${via})${dropped.length ? `, dropped its own takes: ${dropped.join(', ')}` : ''}`);
+      for (const ch of fixMixamoMaterials(doc)) console.log(`    material ${ch}`);
+      for (const n of shrinkTextures(doc)) console.log(`    texture ${n}`);
     } catch (e) {
       log('fail', c, `skipped: ${e.message ?? e}`);
       continue;
@@ -163,7 +200,7 @@ async function main() {
     const out = path.join(OUT, `${id}.glb`);
     try {
       await io.write(out, doc);
-      log('ok', out, `clips: ${clips.join(', ') || '(none)'}`);
+      log('ok', out, `${(fs.statSync(out).size / 1e6).toFixed(1)} MB, clips: ${clips.join(', ') || '(none)'}`);
     } catch (e) {
       log('fail', out, `write failed: ${e.message ?? e}`);
     }

@@ -466,13 +466,22 @@ export class MixamoMotion implements MotionEngine {
       const want = THREE.MathUtils.clamp(S.distanceTo(T) - handLen - 0.12, 0.15, armLen * 0.97);
       wristTarget = S.clone().addScaledVector(handDir, want);
     }
-    const sol = applyTwoBone(upper, lower, hand, wristTarget, pole, this.ikWeight, MAX_REACH);
+    const i1 = this.bone('RightHandIndex1');
+    let sol = applyTwoBone(upper, lower, hand, wristTarget, pole, this.ikWeight, MAX_REACH);
+    for (let iter = 0; ; iter++) {
+      // Hand + index aim along handDir.
+      aimBone(hand, tip, handDir, this.ikWeight);
+      if (i1 && i1 !== tip) aimBone(i1, tip, handDir, this.ikWeight);
+      if (this.aim.kind !== 'write' || iter >= 2 || this.ikWeight < 0.99) break;
+      // Real clips curl the fingers, so the tip is not exactly handLen along
+      // handDir: move the wrist goal by the residual and solve again.
+      const err = T.clone().sub(worldPos(tip));
+      if (err.lengthSq() < 1e-6) break;
+      wristTarget.add(err);
+      sol = applyTwoBone(upper, lower, hand, wristTarget, pole, 1, MAX_REACH);
+    }
     this.diag.reach = sol.reach;
     this.diag.reachable = sol.reachable;
-    // Hand + index aim along handDir.
-    aimBone(hand, tip, handDir, this.ikWeight);
-    const i1 = this.bone('RightHandIndex1');
-    if (i1 && i1 !== tip) aimBone(i1, tip, handDir, this.ikWeight);
     const tipPos = worldPos(tip);
     if (this.aim.kind === 'write') {
       this.diag.handInk = tipPos.distanceTo(T);
@@ -512,6 +521,16 @@ export class MixamoMotion implements MotionEngine {
     };
     apply(neck, 0.4);
     apply(head, 0.6);
+    // Keep the head upright whatever the clip does: clamp the final pitch of
+    // the face direction (body frame) to ±30°.
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(rootQ.clone().invert());
+    const pitchNow = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
+    const lim = 30 * DEG;
+    if (Math.abs(pitchNow) > lim) {
+      const fix = pitchNow - Math.sign(pitchNow) * lim; // positive = looking too far up
+      const right = new THREE.Vector3(-f.z, 0, f.x).normalize().applyQuaternion(rootQ); // body-frame horizontal axis ⟂ face
+      premultiplyWorld(head, new THREE.Quaternion().setFromAxisAngle(right, -fix));
+    }
   }
 
   private moodMorphs(m: Mood): string[] {
