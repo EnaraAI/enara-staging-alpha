@@ -1,0 +1,95 @@
+# ENARA avatar plan, body step j4 (owner said go, 2 Dec 2026): the full-body SMPL-X motion engine.
+# run.json lists the jobs ("stage" or "stage:arg"); one Actions job and one ephemeral Modal app per entry (CPU).
+# Only small outputs (sequences, previews) come back as artifacts; data stays on the Modal volumes. No secret is printed.
+name: Avatar motion
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/avatar-motion']
+    paths: ['avatar-motion/**', '.github/workflows/avatar-motion.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-motion-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.c.outputs.jobs }}
+      modal: ${{ steps.c.outputs.modal }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          echo "jobs=$(jq -c .jobs avatar-motion/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing")]' avatar-motion/run.json)" >> "$GITHUB_OUTPUT"
+  run:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.modal != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.cfg.outputs.modal) }}
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: Run on Modal
+        run: |
+          set -o pipefail
+          j='${{ matrix.job }}'; stage=${j%%:*}; arg=""; [ "$stage" != "$j" ] && arg=${j#*:}
+          app="avatar-motion-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-' | cut -c1-50)"
+          echo "MOTION_APP=$app" >> "$GITHUB_ENV"; export MOTION_APP=$app
+          echo "ART=out-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-')" >> "$GITHUB_ENV"
+          mkdir -p out
+          modal run avatar-motion/modal_motion.py --stage "$stage" --arg "$arg" \
+            2>&1 | grep -viE "token|secret|password" | tail -3000
+      - name: Stop the app (no warm containers)
+        if: always()
+        run: modal app stop "$MOTION_APP" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: '${{ env.ART }}', path: out, retention-days: 7, if-no-files-found: ignore }
+  billing:
+    # Modal's own billing numbers for today's avatar-motion apps (prints costs only).
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'billing')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Modal billing report
+        run: |
+          pip install -q -U modal
+          modal billing report --for today --json > bill.json 2> bill.err || true
+          sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -20
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no json:", type(e).__name__, open("bill.json").read()[:500]); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          tot, per = 0.0, collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              c = float(r.get("cost") or 0)
+              per[name] += c
+              if "avatar-motion" in name:
+                  tot += c
+          for k, v in per.most_common(60):
+              if "avatar-motion" in k:
+                  print(f"{v:8.3f}  {k}")
+          print(f"TOTAL avatar-motion today: ${tot:.2f}")
+          PY
