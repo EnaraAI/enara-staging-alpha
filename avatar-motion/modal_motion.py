@@ -43,6 +43,7 @@ image = (
         "PyOpenGL==3.1.0", "imageio==2.35.1", "imageio-ffmpeg==0.5.1", "piper-tts==1.8.0",
         "arabic-reshaper==3.0.0", "python-bidi==0.6.0",
     )
+    .run_commands("pip install --no-deps PyOpenGL==3.1.7")  # pyrender pins 3.1.0, which lacks OSMesaCreateContextAttribs
     .run_commands(
         "mkdir -p /voices && cd /voices && for e in onnx onnx.json; do "
         "curl -sfL -o ar_JO-kareem-medium.$e "
@@ -417,8 +418,9 @@ def listendb(arg: str = "") -> dict:
         print("nod delay after partner pause: median %.2f s, p25 %.2f, p75 %.2f, n %d" %
               (np.median(delays), np.percentile(delays, 25), np.percentile(delays, 75), len(delays)), flush=True)
     # score: clear nods, natural amount of motion, smooth
-    def score(w):
-        return min(w["n_nod"], 4) + 0.4 * min(w["pitch_std"], 4) - 2.0 * w["jerk"]
+    def score(w):  # 1-3 clear nods per 6 s (natural), some head motion, smooth; not constant bobbing
+        n = w["n_nod"]
+        return min(n, 2) - 0.6 * max(0, n - 3) + 0.4 * min(w["pitch_std"], 3) - 2.0 * w["jerk"]
     wins.sort(key=score, reverse=True)
     keep = wins[:400]
     G = np.concatenate([w["gaze"] for w in wins]) if wins else np.zeros((1, 2))
