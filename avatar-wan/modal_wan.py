@@ -91,7 +91,7 @@ LOADED = f"/cache/.wan_{MODEL_REV[:12]}_cpu_load_ok"
 # CPU: weights + checks before any GPU time.
 # ---------------------------------------------------------------------------------------------------------
 @app.function(image=image, volumes={"/cache": cache}, timeout=3600, cpu=4, memory=49152)
-def fetch() -> dict:
+def fetch() -> str:
     import subprocess
 
     t = time.time()
@@ -100,7 +100,7 @@ def fetch() -> dict:
     from diffusers import AutoencoderKLWan, WanImageToVideoPipeline  # noqa: F401
     from huggingface_hub import snapshot_download
 
-    log = {"diffusers": diffusers.__version__, "torch": torch.__version__}
+    log = {"diffusers": str(diffusers.__version__), "torch": str(torch.__version__)}
     enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
     assert "libx264" in enc, "ffmpeg without libx264"
     print("import check ok:", log, flush=True)
@@ -125,12 +125,12 @@ def fetch() -> dict:
         ids = pipe.tokenizer(["a teacher"], return_tensors="pt").input_ids
         log["tokens"] = ids.shape[-1]
         log["cpu_load_s"] = round(time.time() - t2, 1)
-        Path(LOADED).write_text(json.dumps(log))
+        Path(LOADED).write_text(json.dumps(log, default=str))
         cache.commit()
     else:
         log["cpu_load"] = "ok (cached marker)"
     log["fetch_s"] = round(time.time() - t, 1)
-    return log
+    return json.dumps(log, default=str)  # plain JSON: the runner has no torch to unpickle torch types
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -188,7 +188,7 @@ class Wan:
 @app.local_entrypoint()
 def main(stage: str = "fetch", teacher: str = "f", out: str = "out/clips", run_id: str = "local"):
     if stage == "fetch":
-        print(json.dumps(fetch.remote(), indent=1))
+        print(fetch.remote())
         return
     run = json.loads((HERE / "run.json").read_text())
     clips = run["clips"].get(teacher, {})
