@@ -51,8 +51,9 @@ def read_textgrid_words(path):
     return out
 
 
-def build_clip(npz_path, wav_path, tg_path, hands_mean_l, hands_mean_r, hand_relative=True):
-    """One BEAT2 clip -> dict with rv (T,55,3) float32 (flat-hand convention), feats, speak."""
+def build_clip(npz_path, wav_path, tg_path, hands_mean_l, hands_mean_r, hand_relative=False):
+    """One BEAT2 clip -> dict with rv (T,55,3) float32 (flat-hand convention), feats, speak.
+    BEAT2 hand poses are already absolute (their mean correlates 0.92 with SMPL-X hands_mean), so nothing is added."""
     import soundfile as sf
 
     from .audio import prosody, speech_mask_from_words
