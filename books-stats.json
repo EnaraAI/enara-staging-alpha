@@ -1,0 +1,152 @@
+{
+ "extract": {
+  "4-6": {
+   "pages": 934,
+   "prompts": 617,
+   "passages": 1378,
+   "pagesSkipped": 154,
+   "writingPrompts": 91,
+   "vocabLines": 15
+  },
+  "1-3": {
+   "pages": 1204,
+   "passages": 1111,
+   "prompts": 618,
+   "pagesSkipped": 105,
+   "writingPrompts": 126
+  },
+  "10-11": {
+   "pages": 408,
+   "passages": 646,
+   "prompts": 472,
+   "writingPrompts": 107,
+   "pagesSkipped": 96,
+   "vocabLines": 5
+  },
+  "7-9": {
+   "pages": 1100,
+   "passages": 1921,
+   "prompts": 1019,
+   "writingPrompts": 108,
+   "pagesSkipped": 180,
+   "vocabLines": 1
+  }
+ },
+ "restore": {
+  "calls": 1369,
+  "failed": 0,
+  "input": 761866,
+  "output": 437735
+ },
+ "filter": {
+  "4-6": {
+   "prompt_tooFar": 19,
+   "passage_noRestore": 178,
+   "prompt_noRestore": 22,
+   "passage_tooFar": 28,
+   "vocab_noRestore": 0,
+   "writing_prompt_noRestore": 2,
+   "passage_kept": 1134,
+   "prompt_kept": 574,
+   "writing_prompt_kept": 86,
+   "passage_spelling": 38,
+   "writing_prompt_spelling": 3,
+   "prompt_spelling": 2
+  },
+  "1-3": {
+   "passage_noRestore": 270,
+   "prompt_noRestore": 25,
+   "prompt_tooFar": 24,
+   "passage_tooFar": 28,
+   "writing_prompt_tooFar": 3,
+   "passage_colloquial": 3,
+   "writing_prompt_noRestore": 3,
+   "passage_kept": 789,
+   "prompt_kept": 557,
+   "writing_prompt_kept": 120,
+   "prompt_spelling": 12,
+   "passage_spelling": 21
+  },
+  "10-11": {
+   "passage_noRestore": 81,
+   "passage_tooFar": 13,
+   "writing_prompt_noRestore": 3,
+   "prompt_noRestore": 9,
+   "prompt_tooFar": 2,
+   "prompt_colloquial": 1,
+   "vocab_noRestore": 0,
+   "prompt_kept": 451,
+   "passage_kept": 534,
+   "writing_prompt_kept": 104,
+   "passage_spelling": 18,
+   "prompt_spelling": 9
+  },
+  "7-9": {
+   "passage_noRestore": 428,
+   "prompt_noRestore": 79,
+   "passage_tooFar": 60,
+   "prompt_tooFar": 17,
+   "writing_prompt_noRestore": 8,
+   "writing_prompt_tooFar": 5,
+   "passage_colloquial": 5,
+   "vocab_noRestore": 0,
+   "prompt_colloquial": 1,
+   "passage_kept": 1339,
+   "prompt_kept": 903,
+   "writing_prompt_kept": 94,
+   "passage_spelling": 89,
+   "prompt_spelling": 19,
+   "writing_prompt_spelling": 1
+  }
+ },
+ "cleanAnswersTrain": {
+  "1-3/essay": 5,
+  "1-3/short_answer": 445,
+  "10-11/essay": 23,
+  "10-11/short_answer": 331,
+  "4-6/essay": 7,
+  "4-6/short_answer": 443,
+  "7-9/essay": 25,
+  "7-9/short_answer": 425
+ },
+ "cleanAnswersHoldout": {
+  "1-3/short_answer": 60,
+  "10-11/essay": 26,
+  "10-11/short_answer": 60,
+  "4-6/short_answer": 60,
+  "7-9/essay": 12,
+  "7-9/short_answer": 60
+ },
+ "rowsTrain": 6021,
+ "rowsHoldout": 1023,
+ "holdoutInjected": 745,
+ "vocabWordsPerBand": {
+  "1-3": 1012,
+  "4-6": 1585,
+  "7-9": 2468,
+  "10-11": 1455
+ },
+ "promptsKept": {
+  "1-3": 677,
+  "4-6": 660,
+  "7-9": 997,
+  "10-11": 555
+ },
+ "writingPromptsKept": {
+  "1-3": 120,
+  "4-6": 86,
+  "7-9": 94,
+  "10-11": 104
+ },
+ "labelSpreadTrain": {
+  "essay/grammar_accuracy=1": 31,
+  "essay/grammar_accuracy=2": 266,
+  "essay/mechanics=0": 34,
+  "essay/mechanics=1": 88,
+  "essay/mechanics=2": 175,
+  "short_answer/grammar_accuracy=0": 1439,
+  "short_answer/grammar_accuracy=1": 4285,
+  "short_answer/mechanics=0": 2797,
+  "short_answer/mechanics=1": 2927
+ }
+}
