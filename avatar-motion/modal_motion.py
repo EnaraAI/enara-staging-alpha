@@ -95,6 +95,8 @@ def probe(arg: str = "") -> dict:
 
     m = Meter(2, 4)
     R = {}
+    if arg == "gh":
+        return probe_gh(m)
     print("\n".join(["== body models"] + _tree(Path(HMF), 2, 30)), flush=True)
     for sub in ("smplx", "mano"):
         for f in sorted(Path(HMF, sub).glob("*"))[:20]:
@@ -168,6 +170,48 @@ def probe(arg: str = "") -> dict:
     W.mkdir(parents=True, exist_ok=True)
     print("work:", _tree(W, 2, 20), flush=True)
     return {"beat2_npz": R, "est_cost_usd": m.usd()}
+
+
+def probe_gh(m):
+    import numpy as np
+    from collections import Counter
+    g = DS / "gigahands"
+    print((g / "README.md").read_text()[:6000], flush=True)
+    sess = sorted((g / "hand_poses_extracted").glob("*"))
+    print("sessions", len(sess), [s.name for s in sess[:5]], flush=True)
+    s0 = sess[0]
+    c = Counter(str(f.relative_to(s0).parent.parent) + "/*/" + f.name.split(".")[0][:12] + "." + f.suffix
+                for f in s0.rglob("*") if f.is_file())
+    print("layout", c.most_common(40), flush=True)
+    for f in sorted(s0.rglob("*")):
+        if f.is_file() and "keypoints_3d/" not in str(f) and "/000" in str(f.parent) + "/":
+            t = f.read_bytes()[:700]
+            print("FILE", f.relative_to(s0), f.stat().st_size, t[:700], flush=True)
+    for f in sorted(s0.rglob("*"))[:0]:
+        pass
+    ann = (g / "annotations_v2.jsonl").read_text().splitlines()
+    pen = [json.loads(l) for l in ann if "pen" in l.lower() and ("writ" in l.lower() or "draw" in l.lower())]
+    print("pen+write", len(pen), flush=True)
+    for a in pen[:8]:
+        print(json.dumps({k: (v if k != "rewritten_annotation" else v[:1]) for k, v in a.items()})[:600], flush=True)
+    print("scenes", Counter(json.loads(l)["scene"] for l in ann).most_common(60), flush=True)
+    # seamless head signals: neck/head rotation stats on one listener file
+    s = DS / "seamless"
+    pairs = json.loads((s / "pairs.json").read_text())
+    p = pairs[0]
+    base = s / p["label"] / "train"
+    fid = p["file_ids"][0]
+    bp = np.load(base / "smplh/body_pose" / f"{fid}.npy")
+    he = np.load(base / "movement_v4/head_encodings" / f"{fid}.npy")
+    ah = np.load(base / "movement_v4/alignment_head_rotation" / f"{fid}.npy")
+    ge = np.load(base / "movement_v4/gaze_encodings" / f"{fid}.npy")
+    for nm, a in (("neck", bp[:, 11]), ("head", bp[:, 14]), ("head_enc", he), ("align_head", ah), ("gaze", ge)):
+        print(nm, "mean", a.mean(0).round(3), "std", a.std(0).round(3), "dstd", np.diff(a, axis=0).std(0).round(4),
+              flush=True)
+    print("movement_v4 feats", sorted(x.name for x in (base / "movement_v4").iterdir()), flush=True)
+    print("annotations", sorted(x.name for x in (base / "annotations").iterdir()),
+          [ (f.name, f.read_text()[:300]) for f in sorted((base / "annotations").rglob(f"{fid}*"))[:3]], flush=True)
+    return {"est_cost_usd": m.usd()}
 
 
 STAGES = {"probe": probe}
