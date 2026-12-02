@@ -1,0 +1,41 @@
+# Saudi pack PR 17 (docs/saudi/SAUDI_PACK.md): the Mishkat simulation on lms-test. A synthetic dataset (committed to the run branch at
+# mishkat-sim/dataset.json) is graded through the real path (v3b, Mishkat, the merge guard) in the demo school, in batches of 30 at
+# once; repeats are graded a second time. The school's AI-grading switches are put back at the end. Maintenance route with the
+# pipeline's token (never printed). Runs on a push to its own branch only. lms-test.enara.app only; test.enara.app is frozen and never
+# called.
+name: sa lms-test mishkat sim
+on:
+  push:
+    branches: ['claude/lms-sa-17-mishkat-sim']
+permissions:
+  contents: read
+concurrency:
+  group: sa-mishkat-sim
+  cancel-in-progress: false
+jobs:
+  sim:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Grade the simulated answers through v3b, Mishkat and the guard
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          SA_DATA: ${{ github.workspace }}/mishkat-sim/dataset.json
+          SA_OUT: ${{ github.workspace }}/sa-mishkat-sim
+        run: npx tsx src/scripts/saMishkatSim.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa-mishkat-sim-${{ github.run_id }}
+          path: ${{ github.workspace }}/sa-mishkat-sim
+          retention-days: 30

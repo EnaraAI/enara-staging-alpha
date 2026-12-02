@@ -556,6 +556,48 @@ router.post('/saudi-mishkat-check', async (req, res, next) => {
     res.status(400).json({ error: 'action: setup, grade, report or cleanup' });
   } catch (e) { next(e); }
 });
+// Saudi pack PR 17: the Mishkat simulation (mishkatSim.ts). Steps, one per request:
+//   sim-setup {run, classes, students}   the school's AI grading on (previous values returned), simulated learners, held assessments;
+//   sim-grade {run, classKey, answerId, questionId, studentId, text, pass}   one answer through the real grading path, its record;
+//   sim-spend {run}                      the run's v3b spend from the ledger;
+//   cleanup   {previous}                 the two switches back as they were (the check's own step).
+// Run only by .github/workflows/sa-mishkat-sim.yml on a push to its own branch. Synthetic data only; no answer text in the output.
+router.post('/saudi-mishkat-sim', async (req, res, next) => {
+  try {
+    const { SAUDI_SCHOOL_ID, SAUDI_EMAIL_DOMAIN } = await import('./fullSeed/saudiPlan');
+    const sim = await import('./mishkatSim');
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const run = typeof b.run === 'string' && sim.SIM_RUN.test(b.run) ? b.run : null;
+    if (b.action === 'cleanup') {
+      const previous = b.previous && typeof b.previous === 'object' ? (b.previous as Record<string, unknown>) : null;
+      if (!previous) { res.status(400).json({ error: 'previous: the values setup returned' }); return; }
+      res.json(await (await import('./mishkatCheck')).cleanupCheck(SAUDI_SCHOOL_ID, previous));
+      return;
+    }
+    if (!run) { res.status(400).json({ error: 'run: 14 digits' }); return; }
+    if (b.action === 'sim-setup') {
+      const teacher = await mongoose.connection.collection('users').findOne({ email: `sara.aldosari@${SAUDI_EMAIL_DOMAIN}` }, { projection: { _id: 1 } });
+      if (!teacher) { res.status(409).json({ error: 'the Saudi demo school is not seeded' }); return; }
+      const out = await sim.simSetup(SAUDI_SCHOOL_ID, String(teacher._id), run, Array.isArray(b.classes) ? b.classes : [], Array.isArray(b.students) ? b.students : []);
+      logger.info('maintenance_saudi_mishkat_sim_setup', { ok: !('error' in out) });
+      res.status('error' in out ? 400 : 200).json(out);
+      return;
+    }
+    if (b.action === 'sim-grade') {
+      const ok = (v: unknown) => typeof v === 'string' && sim.SIM_ID.test(v);
+      const pass = Number(b.pass);
+      if (!ok(b.classKey) || !ok(b.answerId) || !ok(b.questionId) || !ok(b.studentId) || typeof b.text !== 'string' || b.text.length > 8000 || !(pass === 1 || pass === 2)) {
+        res.status(400).json({ error: 'classKey, answerId, questionId, studentId, text and pass (1 or 2) are needed' }); return;
+      }
+      const started = Date.now();
+      const out = await sim.simGrade(SAUDI_SCHOOL_ID, { run, classKey: b.classKey as string, answerId: b.answerId as string, questionId: b.questionId as string, studentId: b.studentId as string, text: b.text, pass });
+      res.status('error' in out ? 400 : 200).json({ ...out, requestMs: Date.now() - started });
+      return;
+    }
+    if (b.action === 'sim-spend') { res.json(await sim.simSpend(SAUDI_SCHOOL_ID, run)); return; }
+    res.status(400).json({ error: 'action: sim-setup, sim-grade, sim-spend or cleanup' });
+  } catch (e) { next(e); }
+});
 // Knowledge tracing gate 2: the shape of real tutor sessions (read-only; medians and counts only).
 router.post('/kt-session-stats', async (req, res, next) => {
   try {

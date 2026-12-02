@@ -271,6 +271,18 @@ ENARA supports the teacher; it never replaces the teacher. No item reaches a lea
   - Any disagreement of 1 level or more flags `graders_disagree`, and the answer goes to the teacher.
 - **Output:** per answer, each criterion's score and who scored it (code, v3b or Mishkat), v3b's points where Mishkat replaced them, the flags, the engine id and Mishkat's time; and the v3b ledger rows and their cost. Mishkat itself is not on the ledger.
 
+## Mishkat simulation on lms-test (PR 17)
+
+- `sa-mishkat-sim.yml` runs on a push to `claude/lms-sa-17-mishkat-sim`. It grades a synthetic dataset (`mishkat-sim/dataset.json` on that branch) through the real path: v3b, then Mishkat, then the merge guard. It runs in the demo school, with route `saudi-mishkat-sim`.
+- **Load:** batches of 30 answers at once, with a pause between batches.
+- **Stability:** every answer marked `repeat: true` is graded a second time, in a later batch.
+- **Budget:** the run stops if the v3b spend passes the budget.
+- **Isolation:**
+  - The simulated learners are their own records (`STU-SA-SIM-*`, a reserved `.invalid` email, no account, no parent).
+  - Each class (grade) has one held, closed assessment, plus one unanswered padding question. Without it, a single answer could get the attempt-level near-pass-mark flag.
+  - The school's AI-grading switches are put back at the end.
+- **Output:** one record per grading in `mishkat-sim-results.json` (the run's artifact), plus a summary.
+
 ## Privacy
 
 A Saudi national id (رقم الهوية / السجل المدني) is never stored, not even hashed. An import file that has one may use it only in memory during that request.
