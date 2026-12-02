@@ -1,0 +1,60 @@
+{
+ "via": "llm-compare",
+ "envCounterStart": 12.062832,
+ "envCounterEnd": 12.062832,
+ "guardTripped": false,
+ "models": [
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+ ],
+ "markerA": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+ "markerB": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+ "sameModelBothMarkers": true,
+ "rate": {
+  "in": 0.5,
+  "out": 2.0
+ },
+ "usage": {
+  "in": 3206976,
+  "out": 1450019,
+  "calls": 5881,
+  "failed": 0
+ },
+ "usdEstimate": 4.5,
+ "budget": 30.0,
+ "stoppedByBudget": false,
+ "filesRead": 423,
+ "pairs": 1294,
+ "answers": 3808,
+ "answersHeldOut": 552,
+ "agreementAB": {
+  "task_completion": 0.877,
+  "grammar_accuracy": 0.955,
+  "mechanics": 0.874,
+  "content": 0.871,
+  "vocabulary_range": 0.798,
+  "organisation": 0.737
+ },
+ "bySubject": {
+  "english": 429,
+  "social_studies": 861,
+  "biology": 184,
+  "islamic_hadith": 48,
+  "science": 1170,
+  "islamic": 129,
+  "islamic_islamic_studies": 51,
+  "arabic": 162,
+  "islamic_fiqh": 81,
+  "chemistry": 189,
+  "arabic_lughti": 267,
+  "islamic_tawhid": 96,
+  "islamic_tafsir": 51,
+  "arabic_kifayat": 45,
+  "critical_thinking": 21,
+  "geography": 6,
+  "physics": 18
+ },
+ "byLang": {
+  "en": 429,
+  "ar": 3379
+ }
+}
