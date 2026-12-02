@@ -283,7 +283,22 @@ def process_shard(shard_path, out_path, flame_npz, words_json, limit=0, procs=8,
 
         wav, sr = sf.read(io.BytesIO(clips[k]["wav"]), dtype="float32")
         wav = wav if wav.ndim == 1 else wav.mean(1)
-        spans, info = al.align(wav, phs)
+        # LRW-AR's own word times (csv) narrow the search window; the wildcard takes the rest
+        w0, w1 = 0.0, len(wav) / SR
+        try:
+            for line in meta.get("lrwar_csv", "").strip().splitlines()[1:]:
+                c, e_, s_, wd_ = line.split(",", 3)
+                if wd_.strip() == word:
+                    w0, w1 = max(0.0, float(s_) - 0.12), min(len(wav) / SR, float(e_) + 0.12)
+        except ValueError:
+            pass
+        seg = wav[int(w0 * SR):int(w1 * SR)]
+        spans, info = al.align(seg, phs) if len(seg) > 0.15 * SR else (None, {"err": "window"})
+        if spans is None:
+            w0 = 0.0
+            spans, info = al.align(wav, phs)
+        if spans is not None:
+            spans = [[s[0] + w0, s[1] + w0, s[2]] for s in spans]
         if spans is None:
             stats["align_fail"] += 1
             continue

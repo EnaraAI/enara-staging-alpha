@@ -1,0 +1,173 @@
+"""Drive v4: timed Arabic phonemes -> LRW-AR mouth model (FLAME space) -> this teacher's own expression space ->
+RGBAvatar frames. Runs as a subprocess with cwd /opt/RGBAvatar (uses rgba_tool's FLAME, renderer, compositing).
+
+    python render_v2.py --data EXPORT --seq SEQ --model MODEL_DIR --mouth mouth_model.npz --phonemes P.json
+                        --wav W.wav --out STEM --ref IDX --variants '[{"name":"g10","gain":1.0,"lam":0.05}]'
+
+Teacher mapping (one linear solve per frame, closed form):
+  x = expression (100) + jaw pitch, A = FLAME geometry per unit x (rgba_tool.geometry_basis),
+  min  |A_mouth (x - x_ref) - d_mouth|^2 + |A_eyes (x - x_ref) - d_blink|^2 + w_r |A_rest (x - x_ref)|^2
+       + lam_eff (x - x_ref)^T S^-1 (x - x_ref)
+  d_mouth = gain * (G(z_t) - G(z_rest)) from the mouth model; S = covariance of this teacher's tracked frames, so the
+  solution stays inside the space the head was trained on. d_blink from LAM's ARKit eyeBlink shapes.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+sys.path.insert(0, "/opt/enara")
+sys.path.insert(0, "/opt/enara/v2")
+sys.path.insert(0, "/opt/RGBAvatar")
+import rgba_tool as RT  # noqa: E402
+from mouth_model import CIDX, MouthModel, drive_z  # noqa: E402
+
+FPS = 25
+
+
+def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w_rest=0.3, w_eye=1.0):
+    A, V = RT.geometry_basis(fm)
+    A = A.numpy()  # [3V, 101]
+    js = json.loads((Path(data) / "transforms_train.json").read_text())
+    p = RT.load_params(data, js["frames"])
+    X = np.concatenate([p["expr"], p["jaw_pose"][:, :1]], 1).astype(np.float64)
+    rows = lambda v: (np.asarray(v)[:, None] * 3 + np.arange(3)[None]).reshape(-1)  # noqa: E731
+    Am, Ae = A[rows(mouth_vidx)], A[rows(eye_vidx)]
+    rest = np.setdiff1d(np.setdiff1d(face_vidx, mouth_vidx), eye_vidx)
+    Ar = A[rows(rest)]
+    S = np.cov((X - X.mean(0)).T)
+    S += 1e-3 * np.trace(S) / S.shape[0] * np.eye(S.shape[0])
+    ev, U = np.linalg.eigh(S)
+    top = np.argsort(ev)[::-1][:10]
+    e_k = [float(np.sum((Am @ U[:, k]) ** 2) * ev[k]) for k in top]
+    lam_eff = lam * float(np.mean(e_k))
+    Si = np.linalg.inv(S)
+    H = Am.T @ Am + w_eye * Ae.T @ Ae + w_rest * Ar.T @ Ar + lam_eff * Si
+    Hi = np.linalg.inv(H)
+
+    def solve(d_mouth, d_eye):
+        """d_mouth [T, Mm, 3], d_eye [T, Me, 3] -> x [T, 101]"""
+        rhs = d_mouth.reshape(len(d_mouth), -1) @ Am + w_eye * d_eye.reshape(len(d_eye), -1) @ Ae
+        return x_ref[None] + rhs @ Hi.T
+
+    # Mahalanobis of the teacher's own frames (for the in-distribution check)
+    mu = X.mean(0)
+    dm = np.sqrt(np.einsum("ni,ij,nj->n", X - mu, Si, X - mu))
+
+    def maha(x):
+        return np.sqrt(np.einsum("ni,ij,nj->n", x - mu, Si, x - mu))
+
+    def fit_err(x, d_mouth):
+        pred = (x - x_ref[None]) @ Am.T
+        return np.linalg.norm(pred - d_mouth.reshape(len(x), -1), axis=1) / np.maximum(
+            np.linalg.norm(d_mouth.reshape(len(x), -1), axis=1), 1e-9)
+
+    return solve, {"maha_teacher_p50_p99": [round(float(np.percentile(dm, q)), 2) for q in (50, 99)],
+                   "lam_eff": lam_eff, "maha": maha, "fit_err": fit_err, "X": X}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for k in ("data", "seq", "model", "mouth", "phonemes", "wav", "out", "variants", "flame_plain", "arkit_bs"):
+        ap.add_argument(f"--{k}", default="")
+    ap.add_argument("--ref", type=int, default=0)
+    ap.add_argument("--size", type=int, default=720)
+    a = ap.parse_args()
+    from scipy.spatial.transform import Rotation as Rot
+
+    sys.path.insert(0, "/opt/enara")
+    from head_driver import gentle_blinks, head_motion, IDX  # noqa: F401
+
+    mm = MouthModel(a.mouth)
+    fp = np.load(a.flame_plain)
+    ph = json.loads(Path(a.phonemes).read_text())
+    timed = ph["timed"]
+    T = int(np.ceil(ph["audio_s"] * FPS))
+    z, lab = drive_z(mm, timed, T)
+    z_rest = mm.z_rest[None]
+    G = mm.geometry(z) - mm.geometry(z_rest)  # [T, Mm, 3] displacement from rest
+    js = json.loads((Path(a.data) / "transforms.json").read_text())
+    ref = [f for f in js["frames"] if f["timestep_index"] == a.ref][0]
+    base = RT.load_params(a.data, [ref])
+    x_ref = np.concatenate([base["expr"][0], base["jaw_pose"][0, :1]]).astype(np.float64)
+    fm = RT.flame_model()
+    eye_v = fp["eye_vidx"]
+    ark = np.load(a.arkit_bs).astype(np.float64)[:, :5023]  # [52, V, 3]
+    blink_shape = ark[8][eye_v] + ark[9][eye_v]
+    blink = gentle_blinks(T, fps=FPS)
+    d_eye = blink[:, None, None] * blink_shape[None]
+    # head motion as in v1 (yaw/pitch sinusoids, pitch nods with the jaw envelope)
+    jaw_proxy = np.zeros((T, 52), np.float32)
+    jaw_proxy[:, IDX["jawOpen"]] = np.clip(np.linalg.norm(G.reshape(T, -1), axis=1) / 0.02, 0, 1)
+    yaw, pitch = head_motion(jaw_proxy, fps=FPS)
+    r0 = Rot.from_rotvec(base["neck_pose"][0])
+    neck = np.stack([(Rot.from_euler("yx", [yaw[i], pitch[i]]) * r0).as_rotvec() for i in range(T)]).astype(np.float32)
+    cam = RT.cams_from_json(js)
+    gm = RT.load_model(a.model, fm)
+    plate, pa, pf = RT._plate(a.seq, a.data, a.ref)
+    bg = RT._bg(a.seq)
+    W, H = cam["w"], cam["h"]
+    variants = json.loads(a.variants)
+    results = {"frames": T, "seconds": round(T / FPS, 2)}
+    solvers = {}
+    # stills: frames at the centre of chosen phonemes
+    picks = {}
+    for name, cls in (("open", ["aː", "a", "aːˤ"]), ("round", ["uː", "u", "w"]), ("spread", ["iː", "i"]),
+                      ("closed", ["m", "b"]), ("labiodental", ["f"])):
+        idx = [i for i in range(T) if lab[i] in [CIDX[c] for c in cls]]
+        if idx:
+            picks[name] = idx[len(idx) // 2]
+    for v in variants:
+        key = v.get("lam", 0.05)
+        if key not in solvers:
+            solvers[key] = teacher_solver(fm, a.data, x_ref, mm.vidx, eye_v, fp["face_vidx"], lam=key)
+        solve, info = solvers[key]
+        d_m = v.get("gain", 1.0) * G
+        x = solve(d_m, d_eye)
+        expr = x[:, :100].astype(np.float32)
+        jaw = np.repeat(base["jaw_pose"], T, 0).astype(np.float32)
+        jaw[:, 0] = np.maximum(0.0, x[:, 100])
+        mh = info["maha"](x)
+        fe = info["fit_err"](x, d_m)
+        speech = np.linalg.norm(d_m.reshape(T, -1), axis=1) > 1e-4
+        res = {"jaw_max_rad": round(float(jaw[:, 0].max()), 3), "expr_abs_max": round(float(np.abs(expr).max()), 2),
+               "maha_p50_p99_max": [round(float(np.percentile(mh, q)), 2) for q in (50, 99, 100)],
+               "teacher_maha_p50_p99": info["maha_teacher_p50_p99"],
+               "mouth_fit_rel_err_median": round(float(np.median(fe[speech])), 3) if speech.any() else None,
+               "mouth_disp_mm_p95": round(float(np.percentile(np.linalg.norm(d_m, axis=2).max(1), 95) * 1000), 2)}
+        p = {"translation": np.repeat(base["translation"], T, 0), "rotation": np.repeat(base["rotation"], T, 0),
+             "neck_pose": neck, "jaw_pose": jaw, "eyes_pose": np.repeat(base["eyes_pose"], T, 0), "expr": expr,
+             "shape": base["shape"], "static_offset": base["static_offset"]}
+        stem = f"{a.out}_{v['name']}"
+        ff = RT._ffmpeg(stem + ".mp4", FPS, (W, H), wav=a.wav, scale=f"{a.size}:{a.size}")
+        keep = {}
+        for i0 in range(0, T, 10):
+            idx = list(range(i0, min(T, i0 + 10)))
+            sub = {k: (vv[idx] if k not in ("shape", "static_offset") else vv) for k, vv in p.items()}
+            verts = RT.flame_verts(fm, sub)
+            rgb, al = RT.render(gm, cam, verts, sub["expr"])
+            for j, i in enumerate(idx):
+                c = RT.composite(rgb[j], al[j], plate, pa, pf, bg)
+                ff.stdin.write(c.tobytes())
+                for lab_, fi in picks.items():
+                    if fi == i:
+                        keep[lab_] = c
+        ff.stdin.close()
+        if ff.wait() != 0:
+            raise RuntimeError("ffmpeg failed")
+        from PIL import Image
+
+        for lab_, c in keep.items():
+            Image.fromarray(c).resize((a.size, a.size), Image.LANCZOS).save(f"{stem}_still_{lab_}.png")
+        np.savez(f"{stem}_params.npz", expr=expr, jaw=jaw, neck=neck, z=z.astype(np.float32), lab=lab)
+        results[v["name"]] = res
+        print(json.dumps({v["name"]: res}), flush=True)
+    results["stills"] = picks
+    print(json.dumps(results))
+
+
+if __name__ == "__main__":
+    main()

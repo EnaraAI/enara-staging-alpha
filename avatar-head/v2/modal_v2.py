@@ -333,6 +333,164 @@ def s2v_fetch() -> dict:
     return m.done(info)
 
 
+# ================================================================================================ model
+@app.function(image=light, volumes=LV, cpu=8, memory=32768, timeout=3600)
+def mouth_model_fn(tiny: int = 0) -> dict:
+    _paths()
+    import mouth_model as MM
+
+    m = Meter("model", 8, 32)
+    fit_dir = "/work/lrw/fit_tiny" if tiny else "/work/lrw/fit"
+    Path("/work/mouth").mkdir(parents=True, exist_ok=True)
+    out = "/work/mouth/mouth_model_tiny.npz" if tiny else "/work/mouth/mouth_model.npz"
+    info, per, fl = MM.train(fit_dir, "/work/assets/flame_plain.npz", out, epochs=3 if tiny else 25)
+    png = "/tmp/mouth_per_phoneme.png"
+    info["per_phoneme_mm"] = MM.charts(fl, per, png)
+    work.commit()
+    files = {"mouth_per_phoneme.png": Path(png).read_bytes(), "mouth_model.npz": Path(out).read_bytes()}
+    return {"files": files, **m.done(info)}
+
+
+# ================================================================================================ drive
+def _teacher_paths(t, run="full1"):
+    root = Path(f"/head/data/{run}/{t}")
+    meta = json.loads((root / "meta.json").read_text())
+    a, _ = meta["clips"]["idle"]
+    return {"data": str(root / "export"), "seq": str(root / "seq"), "model": f"/head/models/{run}/{t}/rgbavatar",
+            "ref": a + 6}
+
+
+@app.function(image=heavy, gpu="L40S", volumes=HV, cpu=8, memory=32768, timeout=3600, scaledown_window=2)
+def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mouth_model.npz",
+             paths: dict = None, tag: str = "v4") -> dict:
+    import subprocess
+
+    _paths()
+    import head_driver
+
+    m = Meter(f"drive {t}", 8, 32, "L40S")
+    head_driver.link_assets()
+    tp = paths or _teacher_paths(t)
+    for k, b in inputs.items():
+        Path("/tmp", k).write_bytes(b)
+    ark = head_driver._find(Path("/cache/lam/model_zoo"), "flame_arkit_bs.npy")
+    stem = f"/tmp/student_view_{t}_{tag}"
+    cmd = [sys.executable, "/opt/enara/v2/render_v2.py", "--data", tp["data"], "--seq", tp["seq"], "--model",
+           tp["model"], "--mouth", mouth, "--phonemes", f"/tmp/teacher_{t}_arv_phonemes.json", "--wav",
+           f"/tmp/teacher_{t}_arv.wav", "--out", stem, "--ref", str(tp["ref"]), "--variants", json.dumps(variants),
+           "--flame_plain", "/work/assets/flame_plain.npz", "--arkit_bs", str(ark)]
+    r = subprocess.run(cmd, cwd="/opt/RGBAvatar", capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stdout[-3000:] + r.stderr[-6000:])
+    log = json.loads(r.stdout.strip().splitlines()[-1])
+    files = {}
+    for f in Path("/tmp").glob(f"student_view_{t}_{tag}_*"):
+        if f.suffix in (".mp4", ".png"):
+            files[f.name] = f.read_bytes()
+    return {"files": files, **m.done(log)}
+
+
+@app.function(image=light, volumes=LV, cpu=8, memory=16384, timeout=3600)
+def score_fn(videos: dict) -> dict:
+    """Arabic lip-sync scorer (avatar-sync, fine-tuned SyncNet) on name -> mp4 bytes."""
+    import tempfile
+
+    _paths()
+    import syncscore
+
+    m = Meter("score", 8, 16)
+    out = {}
+    with tempfile.TemporaryDirectory() as td:
+        for name, b in videos.items():
+            p = Path(td) / name
+            p.write_bytes(b)
+            try:
+                r = syncscore.score(str(p), "/sync/syncscore/ckpt/syncnet_ar.pt")
+            except Exception as e:  # noqa: BLE001
+                r = {"error": repr(e)[:300]}
+            out[name] = {k: r.get(k) for k in ("conf_at0_seg", "conf_seg", "conf_at0", "confidence", "offset",
+                                                "seg_offset_ok", "segments", "frames", "face_frac", "error")}
+            print(name, json.dumps(out[name]), flush=True)
+    return {"scores": out, **m.done()}
+
+
+# ================================================================================================ S2V gen
+S2V_PEOPLE = {
+    "f": ("A woman with dark brown hair pulled back into a low bun, wearing a navy blazer over a cream top", "She",
+          "her"),
+    "m2": ("A man with short black hair, wearing a navy blazer over a cream T-shirt", "He", "his"),
+}
+
+
+def s2v_prompt(t):
+    who, she, her = S2V_PEOPLE[t]
+    return (f"{who}, is a teacher speaking Arabic to the camera, calm, clear and friendly. {she} articulates each "
+            f"word clearly, lips and teeth clearly visible, natural blinks, small natural head movements, looking into "
+            f"the lens. Close-up of the face, head and top of the shoulders, plain light grey background, soft even "
+            f"studio lighting, fixed camera, sharp focus, natural detailed skin texture, photorealistic.")
+
+
+@app.function(image=s2v_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=98304, timeout=6 * 3600,
+              scaledown_window=2)
+def s2v_gen(t: str, portrait: bytes, crop: list, jobs: list, steps: int = 20, area: int = 704 * 1024,
+            infer_frames: int = 80, guide: float = 4.5, max_repeat: int = 0) -> dict:
+    """One teacher per container: model loaded once, then one call per audio clip. Writes each mp4 (with its
+    audio) to /work/s2v/<t>/ as soon as it is done and returns them."""
+    import io
+    import subprocess
+
+    import torch
+    from PIL import Image
+
+    sys.path.insert(0, "/opt/Wan2.2")
+    import wan
+    from wan.configs import WAN_CONFIGS
+    from wan.utils.utils import save_video
+
+    m = Meter(f"s2v {t}", 8, 96, "H100")
+    t0 = time.time()
+    im = Image.open(io.BytesIO(portrait)).convert("RGB").crop(tuple(crop))
+    ref = f"/tmp/ref_{t}.png"
+    im.save(ref)
+    cfg = WAN_CONFIGS["s2v-14B"]
+    pipe = wan.WanS2V(config=cfg, checkpoint_dir="/work/wan/Wan2.2-S2V-14B", device_id=0, rank=0,
+                      convert_model_dtype=True)
+    load_s = time.time() - t0
+    print(f"loaded in {load_s:.0f}s; gpu mem {torch.cuda.memory_allocated() / 1e9:.1f} GB", flush=True)
+    odir = Path(f"/work/s2v/{t}")
+    odir.mkdir(parents=True, exist_ok=True)
+    files, log = {}, {"load_s": round(load_s, 1), "crop": crop, "steps": steps, "area": area, "clips": {}}
+    for j in jobs:
+        name = j["name"]
+        wav = f"/tmp/{name}.wav"
+        Path(wav).write_bytes(j["wav"])
+        tc = time.time()
+        torch.cuda.reset_peak_memory_stats()
+        video = pipe.generate(input_prompt=s2v_prompt(t), ref_image_path=ref, audio_path=wav, enable_tts=False,
+                              tts_prompt_audio=None, tts_prompt_text=None, tts_text=None,
+                              num_repeat=(max_repeat or None), pose_video=None, max_area=area,
+                              infer_frames=infer_frames, shift=cfg.sample_shift, sample_solver="unipc",
+                              sampling_steps=steps, guide_scale=guide, seed=int(j.get("seed", 1234)),
+                              offload_model=False, init_first_frame=False)
+        gen_s = time.time() - tc
+        raw = f"/tmp/{name}_raw.mp4"
+        save_video(tensor=video[None], save_file=raw, fps=cfg.sample_fps, nrow=1, normalize=True, value_range=(-1, 1))
+        dst = odir / f"{name}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-i", wav, "-c:v", "libx264", "-crf", "14",
+                        "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest",
+                        str(dst)], check=True)
+        work.commit()
+        files[f"{name}.mp4"] = dst.read_bytes()
+        nfr, h, w = int(video.shape[1]), int(video.shape[2]), int(video.shape[3])
+        log["clips"][name] = {"gen_s": round(gen_s, 1), "frames": nfr, "size": [w, h],
+                              "video_s": round(nfr / cfg.sample_fps, 2),
+                              "s_per_video_s": round(gen_s / max(1e-3, nfr / cfg.sample_fps), 1),
+                              "peak_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1)}
+        print(name, json.dumps(log["clips"][name]), flush=True)
+        del video
+    return {"files": files, **m.done(log)}
+
+
 # ================================================================================================ entry
 @app.local_entrypoint()
 def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.json", out: str = "out/v2",
@@ -346,8 +504,8 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
     elif stage == "assets":
         res = {"assets": assets.remote(), "prefetch": prefetch_light.remote()}
     elif stage == "lrw":
-        n = conf["lrw"]["shards"] if not tiny else 1
-        shards = [f"lrwar-{i:04d}" for i in range(n)]
+        ids = conf["lrw"]["shards"] if not tiny else [0, 10]
+        shards = [f"lrwar-{i:04d}" for i in ids]
         lim = tiny or 0
         tag = "fit_tiny" if tiny else "fit"
         rows = list(lrw_shard.map(shards, kwargs={"limit": lim, "tag": tag}, return_exceptions=True))
@@ -355,8 +513,67 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
         res["usd"] = round(sum(r.get("usd", 0) for r in res["shards"]), 3)
     elif stage == "s2v_fetch":
         res = s2v_fetch.remote()
+    elif stage == "model":
+        res = mouth_model_fn.remote(tiny)
+    elif stage == "drive":
+        ins = Path(inputs)
+        variants = conf["drive"]["variants"]
+        calls = []
+        for t in conf["teachers"]:
+            files = {p.name: p.read_bytes() for p in ins.glob(f"teacher_{t}_arv*") if p.is_file()}
+            mouth = "/work/mouth/mouth_model_tiny.npz" if tiny else "/work/mouth/mouth_model.npz"
+            calls.append(drive_fn.spawn(t, files, variants[:1] if tiny else variants, mouth=mouth,
+                                        tag=conf["drive"].get("tag", "v4") + ("_tiny" if tiny else "")))
+        res = {"teachers": {}}
+        vids = {}
+        for t, c in zip(conf["teachers"], calls):
+            r = c.get()
+            vids.update({k: v for k, v in r["files"].items() if k.endswith(".mp4")})
+            res["teachers"][t] = r
+        sc = score_fn.remote(vids)
+        res["scores"] = sc["scores"]
+        res["score_spend"] = {"usd": sc["usd"], "s": sc["s"]}
+    elif stage == "score":
+        vids = {p.name: p.read_bytes() for p in Path(inputs).glob("*.mp4")}
+        res = score_fn.remote(vids)
+    elif stage in ("s2v_bench", "s2v"):
+        sc = conf["s2v"]
+        ins = Path(inputs)
+        calls = []
+        for t in conf["teachers"]:
+            stems = sorted(p.stem for p in ins.glob(f"teacher_{t}_s2v_*.wav"))
+            if stage == "s2v_bench":
+                stems = stems[:1]
+            else:
+                stems = [x for x in stems if x not in sc.get("skip", [])][: sc.get("max_clips", 99)]
+            jobs = [{"name": x, "wav": (ins / f"{x}.wav").read_bytes(), "seed": 100 + k} for k, x in enumerate(stems)]
+            portrait = (HERE / "inputs" / f"teacher_{t}_portrait.jpg").read_bytes()
+            calls.append(s2v_gen.spawn(t, portrait, sc["crop"][t], jobs, steps=sc["steps"], area=sc["area"],
+                                       max_repeat=(1 if stage == "s2v_bench" else 0)))
+            if stage == "s2v_bench" and sc.get("bench_one_teacher", True):
+                break
+        res = {"teachers": {}}
+        vids = {}
+        for c in calls:
+            r = c.get()
+            vids.update(r["files"])
+            res["teachers"][r["stage"]] = r
+        sc_ = score_fn.remote(vids)
+        res["scores"] = sc_["scores"]
+        res["score_spend"] = {"usd": sc_["usd"], "s": sc_["s"]}
     else:
         raise SystemExit(f"unknown stage {stage}")
     res = {"stage": stage, "wall_s": round(time.time() - t0, 1), **(res if isinstance(res, dict) else {"res": res})}
+
+    def pull(r):  # files returned by the functions go next to the json (images and videos for the artifact)
+        if isinstance(r, dict):
+            for k, v in list(r.items()):
+                if k == "files" and isinstance(v, dict):
+                    for n, b in v.items():
+                        (dst / n).write_bytes(b)
+                    r[k] = sorted(v)
+                else:
+                    pull(v)
+    pull(res)
     (dst / f"{stage}.json").write_text(json.dumps(res, indent=1, ensure_ascii=False))
     print(json.dumps(res, indent=1, ensure_ascii=False)[:20000])
