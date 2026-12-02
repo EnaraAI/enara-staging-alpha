@@ -365,14 +365,14 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
     info["smpl_joint_err_mm"] = S_.pop("joint_err_mm")
     novel = body.novel_poses(X, train)
 
-    # ---- mattes (SAM ViT-H, box + point prompts from the fit, other people as negatives)
+    # ---- mattes (SAM ViT-L, box + point prompts from the fit, other people as negatives)
     from segment_anything import SamPredictor, sam_model_registry
-    ck = CACHE / "sam_vit_h_4b8939.pth"
+    ck = CACHE / "sam_vit_l_0b3195.pth"
     if not ck.exists():
         import urllib.request
         ck.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve("https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth", ck)
-    sam = sam_model_registry["vit_h"](checkpoint=str(ck)).to(device)
+        urllib.request.urlretrieve("https://dl.fbaipublicfiles.com/segment_anything/sam_vit_l_0b3195.pth", ck)
+    sam = sam_model_registry["vit_l"](checkpoint=str(ck)).to(device)
     pred = SamPredictor(sam)
     with torch.no_grad():
         lay = body.smplx_layer(device, T)

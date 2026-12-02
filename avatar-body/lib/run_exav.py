@@ -145,7 +145,7 @@ def main(sid: str, target_iters: int):
     t0 = time.time()
     d, z, info = load_subject(sid)
     model_files()
-    trs, te, names = export(sid, d, z, target_iters or 15000)
+    trs, te, names = export(sid, d, z, target_iters or 6000)  # budget: ~6k iterations (0.5 s each on A10G)
     log(f"export: {len(trs)} train frames in the list, {len(te)} test ({time.time() - t0:.0f}s)")
     cfgp = REPO / "main/config.py"
     s = cfgp.read_text()

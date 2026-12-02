@@ -236,7 +236,7 @@ def novel_poses(X: dict, train_mask: np.ndarray) -> dict:
     from scipy.spatial.transform import Rotation as R
 
     idx = np.where(train_mask)[0]
-    tr = X["transl"][idx].mean(0)
+    tr = X["transl"][idx].mean(0) * np.array([1.0, 1.0, 1.1])  # 10 % further away: raised hands stay in frame
     # most frontal training frame: root facing the camera (camera looks along +z; body forward = R @ [0,0,1])
     fwd = R.from_rotvec(X["go"][idx]).apply([0, 0, 1])
     best = idx[np.argmin(fwd[:, 2])]
@@ -260,7 +260,7 @@ def novel_poses(X: dict, train_mask: np.ndarray) -> dict:
 
     down_l, down_r = [0.25, -1, 0.05], [-0.25, -1, 0.05]
     # 1) right arm raised high to point at the top of the board (index finger out)
-    make("point_up", arm_r=[-0.45, 0.85, 0.35], arm_l=down_l, rh=_fingers(70, keep_index=True),
+    make("point_up", arm_r=[-0.75, 0.6, 0.3], arm_l=down_l, rh=_fingers(70, keep_index=True),
          head=_aa([0, 1, 0], -15))
     # 2) writing at shoulder height: upper arm forward-right, forearm up, pen grip, torso turned to the board
     make("write", arm_r=[-0.45, -0.35, 0.8], fore_r=[-0.2, 0.75, 0.6], arm_l=down_l, rh=_fingers(45), yaw=-35,

@@ -111,7 +111,7 @@ opt:
 """
     (Path(REPO) / f"configs/dataset/bench_{sid}.yaml").write_text(cfg)
     exp = f"/tmp/g3da_exp/{sid}"
-    opt = "iter30k"
+    opt = "iter15k"  # budget: 15k iterations (the repo default option)
     ov = [f"dataset=bench_{sid}", f"option=[{opt}]", "pose_correction=none", "wandb_disable=true",
           f"+exp_dir={exp}"]
     if iters:
