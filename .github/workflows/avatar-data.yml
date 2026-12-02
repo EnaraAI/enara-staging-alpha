@@ -93,5 +93,24 @@ jobs:
         run: |
           pip install -q -U modal
           modal --version
-          modal billing report --help 2>&1 | head -40 || true
-          (modal billing report --start "$(date -u +%F)" --json 2>&1 || modal billing report 2>&1) | grep -viE "token|secret" | head -200 || true
+          modal billing report --for today --json > bill.json 2> bill.err || true
+          sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -20
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no json:", type(e).__name__, open("bill.json").read()[:500]); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          print("rows:", len(rows), "keys:", list(rows[0]) if rows else None)
+          tot, per = 0.0, collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              c = float(r.get("cost") or 0)
+              per[name] += c
+              if "avatar-data" in name:
+                  tot += c
+          for k, v in per.most_common(40):
+              print(f"{v:8.3f}  {k}")
+          print(f"TOTAL avatar-data today: ${tot:.2f}")
+          PY
