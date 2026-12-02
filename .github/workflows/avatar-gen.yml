@@ -78,17 +78,16 @@ jobs:
       - name: Raw models from avatar-gen-results
         if: steps.cfg.outputs.rig == 'true'
         run: |
-          run=$(jq -r .raw_run avatar-gen/run.json)
           git fetch -q --depth 1 origin avatar-gen-results
-          mkdir -p raw && git archive FETCH_HEAD "raw/run-$run" | tar x -C raw --strip-components 2
-          ls -la raw
+          git archive FETCH_HEAD raw | tar x
+          ls -R raw | head -40
       - name: Cleanup + joints + rig
         if: steps.cfg.outputs.rig == 'true'
         run: |
           for id in $(jq -r '.teachers | keys[]' avatar-gen/run.json); do
             t() { jq -r ".teachers.$id.$1" avatar-gen/run.json; }
             echo "::group::teacher $id"
-            PY=python bash avatar-gen/rig/pipeline.sh "raw/teacher_${id}_s$(t seed).glb" "$id" "$(t height)" out/rig "$(t yaw)" "$(t fingers)"
+            PY=python bash avatar-gen/rig/pipeline.sh "$(t body)" "$id" "$(t height)" out/rig "$(t yaw)" "$(t fingers)" "$(t head)"
             echo "::endgroup::"
           done
       - name: Publish rigged models
