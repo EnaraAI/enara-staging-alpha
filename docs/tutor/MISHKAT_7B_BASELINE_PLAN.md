@@ -7,7 +7,7 @@ This is step 1 of "big Mishkat". Approved by Mohamed through the LMS session.
 - lms-test and test.enara.app are untouched.
 
 ## Model
-- **ALLaM-7B-Instruct-preview** (humain-ai/ALLaM-7B-Instruct-preview), revision v2.
+- **ALLaM-7B-Instruct-preview** (humain-ai/ALLaM-7B-Instruct-preview), commit a28dd1e on main (internal version 7b-alpha-v2.33.0.30, the card's "v2").
 - **Licence** on the Hugging Face model card: `license: apache-2.0`.
   - The model is not gated.
   - Commercial use is allowed.

@@ -6,7 +6,7 @@
 import glob, io, json, os, re, subprocess, time, zipfile
 import modal
 
-MODEL, REV = 'humain-ai/ALLaM-7B-Instruct-preview', 'v2'
+MODEL, REV = 'humain-ai/ALLaM-7B-Instruct-preview', 'a28dd1e67420cde72d3629c8633a974cf7d9c366'   # main = internal_version 7b-alpha-v2.33.0.30 (the card's "v2"; the repo has no v2 branch)
 GPU, USD_PER_H = 'L40S', 1.95            # Modal list price for an L40S (assumed; the report states it)
 hf = modal.Volume.from_name('mishkat-7b-hf', create_if_missing=True)
 image = (modal.Image.debian_slim(python_version='3.11')
