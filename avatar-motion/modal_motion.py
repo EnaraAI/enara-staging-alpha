@@ -36,7 +36,7 @@ W = Path("/work/motion")
 
 image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg", "curl", "libosmesa6", "libgl1", "libglib2.0-0", "fonts-dejavu-core", "fonts-noto-core")
+    .apt_install("ffmpeg", "curl", "libosmesa6", "libosmesa6-dev", "libgl1", "libglib2.0-0", "fonts-dejavu-core", "fonts-noto-core")
     .pip_install(
         "numpy==1.26.4", "scipy==1.13.1", "soundfile==0.12.1", "librosa==0.10.2.post1", "textgrid==1.6.1",
         "matplotlib==3.9.2", "scikit-image==0.24.0", "Pillow==10.4.0", "trimesh==4.4.9", "pyrender==0.1.45",
@@ -473,7 +473,220 @@ def hands(arg: str = "") -> dict:
             "relative_source": res["relative_source"], "est_cost_usd": m.usd()}
 
 
-STAGES = {"probe": probe, "gesturedb": gesturedb, "listendb": listendb, "hands": hands}
+# ------------------------------------------------------------------------------------------ demo sequences
+@app.function(**FN, timeout=3600, cpu=4, memory=16384)
+def demo(arg: str = "") -> dict:
+    """The prototype demo in fusha -> SMPL-X sequences for teachers f and m2 (/work/motion/demo + ./out)."""
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion.compose import Assets, compose, plan_only
+    from motion.demo import build, save_sequence
+
+    m = Meter(4, 16)
+    tiny = arg == "tiny"
+    assets = Assets(HMF, W, tiny=tiny)
+    out = W / ("demo_tiny" if tiny else "demo")
+    out.mkdir(parents=True, exist_ok=True)
+    files = {}
+    info = {}
+    for teacher in ("f", "m2"):
+        t0 = time.time()
+        script = build(teacher, "/voices", str(out), plan_fn=lambda sc, d: plan_only(sc, d),
+                       log=lambda x: print(f"[{teacher}] {x}", flush=True))
+        res = compose(script, assets, log=lambda x: print(f"[{teacher}] {x}", flush=True))
+        npz, js = out / f"motion_{teacher}.npz", out / f"motion_{teacher}.json"
+        save_sequence(res, npz, js, script)
+        (out / f"script_{teacher}.json").write_text(json.dumps(
+            {k: v for k, v in script.items() if k != "events"} | {"events": script["events"]}, ensure_ascii=False))
+        st, cn = np.unique(res["state"], return_counts=True)
+        info[teacher] = {"frames": res["n_frames"], "s": round(res["n_frames"] / 30, 2),
+                         "states_s": {a: round(b / 30, 1) for a, b in zip(st, cn)}, "height_m": res["meta"]["height_m"],
+                         "events": [(e["type"], e["t_start"], e["t_end"]) for e in res["events_out"]],
+                         "compose_s": round(time.time() - t0, 1)}
+        print(teacher, json.dumps(info[teacher], ensure_ascii=False), flush=True)
+        for f in (npz, js, out / f"demo_{teacher}.wav", out / f"script_{teacher}.json"):
+            files[f"demo/{f.name}"] = f.read_bytes()
+    work.commit()
+    return {"_files": files, "info": info, "est_cost_usd": m.usd()}
+
+
+@app.function(**FN, timeout=3600, cpu=2, memory=8192)
+def render_chunk(teacher: str, a: int, b: int, keep: list, demo_dir: str) -> dict:
+    import subprocess
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion import rot as R
+    from motion.body import Body, J, find_model
+    from motion.config import Board
+    from motion.render import Previewer, label, sequence_quats
+
+    d = Path(demo_dir)
+    z = dict(np.load(d / f"motion_{teacher}.npz", allow_pickle=True))
+    side = json.loads((d / f"motion_{teacher}.json").read_text())
+    body = Body(find_model(HMF), z["betas"])
+    board = Board(**{k: tuple(v) if isinstance(v, list) else v for k, v in side["meta"]["board"].items() if k != "uv"})
+    pv = Previewer(body, board)
+    q = sequence_quats(z)
+    zone = next((e.get("zone") for e in side["events"] if e["type"] == "handover"), None)
+    t_zone = next((e["t_start"] for e in side["events"] if e["type"] == "handover"), 1e9)
+    hl = next(((e["at"], e["t_start"], e["t_end"]) for e in side["events"] if e["type"] == "point"), None)
+    tmp = Path(f"/tmp/r_{teacher}_{a}")
+    tmp.mkdir(parents=True, exist_ok=True)
+    keep_png = {}
+    for i in range(a, b):
+        t = i / 30
+        V = body.verts(q[i:i + 1], z["transl"][i:i + 1])[0]
+        hi = (hl[0][0], hl[0][1], 0.05) if hl and hl[1] - 0.2 <= t <= hl[2] + 3 else None
+        ink = pv.draw_ink(side["ink"], t, zone=zone if t >= t_zone else None, highlight=hi)
+        pen = (z["pen_tip"][i], z["pen_axis"][i]) if z["pen_visible"][i] else None
+        g0 = R.from_rotvec(z["global_orient"][i])
+        fwd = R.qrot(g0, np.array([0, 0, 1.0]))
+        fwd[1] = 0
+        fwd /= np.linalg.norm(fwd) + 1e-9
+        fwd = fwd * 0.75 + np.array([0, 0, 1.0]) * 0.25
+        fwd /= np.linalg.norm(fwd)
+        img = pv.frame(V, pen=pen, ink_img=ink, head=z["joints"][i, J["head"]] + np.array([0, 0.05, 0]), face_dir=fwd)
+        img = label(img, f"teacher {teacher} | {z['state'][i]}", f"t = {t:5.2f} s  frame {i}")
+        from PIL import Image
+        Image.fromarray(img).save(tmp / f"{i:05d}.jpg", quality=93)
+        if i in keep:
+            import io
+            bio = io.BytesIO()
+            Image.fromarray(img).save(bio, format="PNG")
+            keep_png[i] = bio.getvalue()
+    mp4 = tmp / "seg.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-framerate", "30", "-start_number", str(a),
+                    "-i", str(tmp / "%05d.jpg"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", str(mp4)],
+                   check=True)
+    return {"mp4": mp4.read_bytes(), "keep": keep_png}
+
+
+@app.function(**FN, timeout=3600, cpu=2, memory=4096)
+def render(arg: str = "") -> dict:
+    """Preview video (grey SMPL-X, board, ink, head inset) + contact sheet per teacher."""
+    import io
+    import subprocess
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    m = Meter(2, 4)
+    if arg == "hands":
+        return hand_sheet(m)
+    teachers = [x for x in (arg or "f,m2").split(",") if x and x != "tiny"]
+    demo_dir = str(W / ("demo_tiny" if "tiny" in arg else "demo"))
+    work.reload()
+    files, calls = {}, []
+    for teacher in teachers:
+        side = json.loads((Path(demo_dir) / f"motion_{teacher}.json").read_text())
+        st = np.load(Path(demo_dir) / f"motion_{teacher}.npz", allow_pickle=True)["state"]
+        N = side["n_frames"]
+        ev = {e["type"]: e for e in side["events"]}
+        writes = [e for e in side["events"] if e["type"] == "write"]
+        picks = [("greeting: talking gestures", 1.6), ("walking to the board", writes[0]["t_start"] - 0.6),
+                 ("writing المعادلة (pen on the ink, IK)", (writes[0]["t_start"] + writes[0]["t_end"]) / 2),
+                 ("writing x^2+3x=10", writes[1]["t_start"] + 1.4 if len(writes) > 1 else 9),
+                 ("writing x^2+3x=10 (end)", writes[1]["t_end"] - 0.6 if len(writes) > 1 else 10),
+                 ("pointing at x^2", ev["point"]["t_start"] + 1.2),
+                 ("look at the student: is it clear?", ev["point"]["t_end"] + 0.5),
+                 ("thinking", ev["think"]["t_start"] + ev["think"]["dur"] * 0.55),
+                 ("hand-over: present the zone", ev["handover"]["t_start"] + 0.9),
+                 ("listening", ev["listen"]["t_start"] + 1.5), ("listening (nod)", ev["listen"]["t_start"] + 3.0),
+                 ("listening", min(N / 30 - 0.5, ev["listen"]["t_start"] + 4.5))]
+        keep = sorted({min(N - 1, max(0, int(round(t * 30)))) for _, t in picks})
+        if "tiny" in arg:
+            N = min(N, 60)
+        n_chunks = 10
+        bounds = np.linspace(0, N, n_chunks + 1).astype(int)
+        calls.append((teacher, picks, keep, side, [(teacher, int(bounds[k]), int(bounds[k + 1]), keep, demo_dir)
+                                                   for k in range(n_chunks) if bounds[k + 1] > bounds[k]]))
+    for teacher, picks, keep, side, args in calls:
+        segs, kept = [], {}
+        for r in render_chunk.starmap(args):
+            segs.append(r["mp4"])
+            kept.update(r["keep"])
+        tmp = Path(f"/tmp/out_{teacher}")
+        tmp.mkdir(exist_ok=True)
+        lst = []
+        for k, sgm in enumerate(segs):
+            (tmp / f"s{k}.mp4").write_bytes(sgm)
+            lst.append(f"file 's{k}.mp4'")
+        (tmp / "list.txt").write_text("\n".join(lst))
+        wav = Path(demo_dir) / f"demo_{teacher}.wav"
+        outv = tmp / f"motion_preview_{teacher}.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i",
+                        str(tmp / "list.txt"), "-i", str(wav), "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                        "-shortest", str(outv)], check=True, cwd=tmp)
+        files[f"motion_preview_{teacher}.mp4"] = outv.read_bytes()
+        # contact sheet 4x3
+        tw, th = 640, 360
+        sheet = Image.new("RGB", (tw * 4, th * 3 + 60), (24, 24, 28))
+        dr = ImageDraw.Draw(sheet)
+        try:
+            f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 30)
+            fs = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20)
+        except Exception:
+            f = fs = ImageFont.load_default()
+        dr.text((16, 12), f"ENARA motion engine (SMPL-X, 30 fps): board demo, teacher {teacher}, fusha speech", fill=(240, 240, 240), font=f)
+        for k, (name, t) in enumerate(picks):
+            i = min(side["n_frames"] - 1, max(0, int(round(t * 30))))
+            if i not in kept:
+                continue
+            im = Image.open(io.BytesIO(kept[i])).convert("RGB").resize((tw, th), Image.LANCZOS)
+            x, y = (k % 4) * tw, 60 + (k // 4) * th
+            sheet.paste(im, (x, y))
+            dr.rectangle([x, y, x + tw, y + 30], fill=(0, 0, 0))
+            dr.text((x + 8, y + 4), f"{name}  ({t:.1f} s)", fill=(255, 230, 120), font=fs)
+        bio = io.BytesIO()
+        sheet.save(bio, format="PNG")
+        files[f"motion_sheet_{teacher}.png"] = bio.getvalue()
+    return {"_files": files, "est_cost_usd": m.usd()}
+
+
+def hand_sheet(m):
+    """Close-ups of the hand library, as stored and with SMPL-X hands_mean subtracted (convention check)."""
+    import io
+    import numpy as np
+    import pyrender
+    import trimesh
+    from PIL import Image, ImageDraw
+    sys.path.insert(0, "/root")
+    from motion import rot as R
+    from motion.body import Body, J, find_model
+    from motion.render import _look_at
+
+    b = Body(find_model(HMF))
+    hp = dict(np.load(W / "hand_poses.npz"))
+    names = ["r_pen", "r_relaxed", "r_point", "r_fist", "r_open"]
+    r = pyrender.OffscreenRenderer(360, 360)
+    tiles = []
+    for conv in ("stored", "minus_mean"):
+        for n in names:
+            q = np.tile(R.IDENT, (1, 55, 1))
+            q[0, J["r_shoulder"]] = R.rz(1.2)
+            pose = hp[n] - (b.hands_mean["r"] if conv == "minus_mean" else 0)
+            q[0, 40:55] = R.from_rotvec(pose.reshape(15, 3))
+            V = b.verts(q, np.zeros((1, 3)))[0]
+            G, P = b.fk(q)
+            c = P[0, J["r_middle1"]]
+            sc = pyrender.Scene(bg_color=(0.9, 0.9, 0.92, 1), ambient_light=(0.4, 0.4, 0.4))
+            sc.add(pyrender.Mesh.from_trimesh(trimesh.Trimesh(V, b.faces, process=False), smooth=True,
+                                              material=pyrender.MetallicRoughnessMaterial(baseColorFactor=(0.62, 0.62, 0.64, 1))))
+            sc.add(pyrender.DirectionalLight(intensity=3.0), pose=_look_at(c + [0.3, 0.5, 0.6], c))
+            sc.add(pyrender.PerspectiveCamera(yfov=np.radians(30)), pose=_look_at(c + np.array([-0.05, 0.12, 0.38]), c))
+            img, _ = r.render(sc)
+            im = Image.fromarray(img.copy())
+            ImageDraw.Draw(im).text((8, 8), f"{n} ({conv})", fill=(0, 0, 0))
+            tiles.append(im)
+    sheet = Image.new("RGB", (360 * 5, 360 * 2))
+    for k, im in enumerate(tiles):
+        sheet.paste(im, ((k % 5) * 360, (k // 5) * 360))
+    bio = io.BytesIO()
+    sheet.save(bio, format="PNG")
+    return {"_files": {"hands_check.png": bio.getvalue()}, "est_cost_usd": m.usd()}
+
+
+STAGES = {"probe": probe, "gesturedb": gesturedb, "listendb": listendb, "hands": hands, "demo": demo,
+          "render": render}
 
 
 @app.local_entrypoint()
