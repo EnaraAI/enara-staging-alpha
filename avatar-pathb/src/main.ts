@@ -423,15 +423,22 @@ function runSnapshot(stage: Stage, avatar: AvatarRenderer, motion: MixamoMotion)
   stage.room.visible = false;
   stage.boardMesh.visible = false;
   stage.setQuality({ shadows: false, pixelRatio: 1, env: true });
+  motion.enabled = false; // first: disabling snaps the root to its goal
   avatar.root.position.set(0, 0, 0);
   avatar.root.rotation.y = -0.25;
-  motion.enabled = false;
   const h = avatar.height;
   stage.frame({ minX: -0.5, maxX: 0.5, minY: -0.02, maxY: h + 0.04, z: 0 }, true);
   avatar.update(0.6);
   stage.updateCamera(1);
-  stage.render();
-  Object.assign(window, { __snapshotReady: true });
+  Object.assign(window, { __snap: { stage, avatar, THREE } });
+  // Render a few frames so textures are decoded/uploaded before the capture.
+  let n = 0;
+  const tick = () => {
+    stage.render();
+    if (++n < 20) requestAnimationFrame(tick);
+    else Object.assign(window, { __snapshotReady: true });
+  };
+  requestAnimationFrame(tick);
 }
 
 function escapeHtml(s: string): string {

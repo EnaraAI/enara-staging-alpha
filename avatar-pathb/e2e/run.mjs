@@ -63,7 +63,9 @@ try {
   // ------------------------------------------------------------------ 1. demo, male teacher, tier A
   {
     const { page, ctx, errors } = await openApp('tier=A&teacher=m');
-    check('app loads with the placeholder teacher', await page.evaluate(() => window.__pathb.avatar.isPlaceholder));
+    const src = await page.evaluate(() => window.__pathb.avatar.source);
+    results.teacherSource = src;
+    check('app loads the teacher (real Mixamo GLB if converted, else the placeholder)', !!src, src);
     const math = await page.evaluate(() => window.__pathb.math());
     check('maths engine chosen at start-up', !!math.engine, `${math.engine}: ${math.reason}`);
     results.math = math;
