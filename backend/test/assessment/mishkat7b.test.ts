@@ -28,7 +28,7 @@ const attempt = { id: 'att-1', institutionId: 'sch-1', assignmentId: 'asg-1' };
 const essay = { questionId: 'q1', stem: 'اكتب عن أسرتك.', type: 'essay' as const, domain: 'language' as const, language: 'ar' };
 const rub = rubricFor('language', 'essay', 'ar')!.criteria;
 const max = Object.fromEntries(rub.map((c) => [c.id, c.maxPoints]));
-const levels = Object.fromEntries(rub.map((c) => [c.id, c.levels.map((l) => l.points)]));
+const levels = Object.fromEntries(rub.map((c) => [c.id, Object.fromEntries(c.levels.map((l) => [l.points, l.id]))]));
 const IDS = rub.map((c) => c.id); // task_completion 0-2, grammar_accuracy 0-2, vocabulary_range 0-2, organisation 0-2, mechanics 0-2
 const answer = 'أسرتي كبيرة. لي أخوان وأخت واحدة. نأكل العشاء معًا كل مساء.';
 const v3bPts: Record<string, number> = { task_completion: 2, grammar_accuracy: 1, vocabulary_range: 1, organisation: 1, mechanics: 1 };
@@ -116,6 +116,15 @@ describe('the merge', () => {
     expect(log.status).toBe('unchanged');
     expect(grade.engine).toBeUndefined();
     expect(grade.points).toBe(v3b().points);
+  });
+  it('level ids come from the question\'s own rubric (a teacher\'s rubric need not use p<points>), also for the no-v3b zero', () => {
+    const custom = Object.fromEntries(IDS.map((c) => [c, { 0: `${c}-none`, 1: `${c}-some`, 2: `${c}-full` }]));
+    const { grade } = M.mergeMishkat7b(v3b(), ok({ task_completion: 2, grammar_accuracy: 1, vocabulary_range: 1, organisation: 1, mechanics: 0 }), { maxByCriterion: max, levelsByCriterion: custom });
+    expect(grade.criterionScores.find((s) => s.criterionId === 'task_completion')!.levelId).toBe('task_completion-full');
+    expect(grade.criterionScores.find((s) => s.criterionId === 'mechanics')!.levelId).toBe('mechanics-none');
+    const blank = combineRuns([{ proposalId: '', status: 'failed', criterionScores: [], points: 0, confidence: 0, errorCodes: [], feedback: '', scoreExplanation: '', strengths: [], improvements: [], flags: [], error: 'AI_UNAVAILABLE' }], max);
+    const low = M.mergeMishkat7b(blank, ok({ task_completion: 2, grammar_accuracy: 1, vocabulary_range: 1, organisation: 1, mechanics: 2 }, { mechanics: 0.2 }), { maxByCriterion: max, levelsByCriterion: custom }).grade;
+    expect(low.criterionScores.find((s) => s.criterionId === 'mechanics')).toMatchObject({ levelId: 'mechanics-none', points: 0 });
   });
   it('a criterion decided by code rules is never touched', () => {
     const g = v3b();
@@ -262,5 +271,20 @@ describe('in the engine (gradeOpenAnswer)', () => {
     await grade();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe('https://camelbert.test/score');
+  });
+});
+
+describe('the attempt check (validateGrading) for an answer Mishkat7B scored while v3b was unavailable', () => {
+  it('passes when flagged and the criterion scores fit the rubric and add up; refused when not flagged or off the rubric', async () => {
+    const { validateGrading } = await import('../../src/services/autoGrading');
+    const { questionPoints } = await import('../../src/services/assessmentVersions');
+    const q = { id: 'q1', type: 'engine', text: essay.stem, points: 10, engine: { type: 'essay', domain: 'language', language: 'ar' }, rubric: { criteria: rub } } as never;
+    const scores = rub.map((c) => ({ criterionId: c.id, levelId: c.id === 'mechanics' ? 'p0' : 'p2', points: c.id === 'mechanics' ? 0 : 2 }));
+    const a = { questionId: 'q1', studentAnswer: answer, points: 8, maxPoints: questionPoints(q), method: 'ai', flagged: true, needsReview: true, grader: 'mishkat:mishkat-allam@r3', criterionScores: scores, feedback: 'Your teacher will check this answer.', scoreExplanation: 'Waiting for your teacher.' };
+    const base = { attempt: { id: 'att-1', assignmentId: 'asg-1', assessmentId: 'as-1', assessmentVersion: 1 } as never, assignment: { id: 'asg-1' }, version: { assessmentId: 'as-1', version: 1 }, questions: [q], evaluations: new Map() };
+    expect(() => validateGrading({ ...base, answers: [a as never] })).not.toThrow();
+    expect(() => validateGrading({ ...base, answers: [{ ...a, flagged: false } as never] })).toThrow(/without going to the teacher/);
+    expect(() => validateGrading({ ...base, answers: [{ ...a, points: 9 } as never] })).toThrow(/add up/);
+    expect(() => validateGrading({ ...base, answers: [{ ...a, criterionScores: scores.map((s) => (s.criterionId === 'mechanics' ? { ...s, levelId: 'p7', points: 7 } : s)) } as never] })).toThrow(/out of range/);
   });
 });

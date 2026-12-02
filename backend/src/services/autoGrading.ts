@@ -225,6 +225,23 @@ export function validateGrading(params: { attempt: AttemptDoc; assignment: Pick<
     }
     // A flagged engine answer with no model grade (model unavailable): 0 points until the teacher scores it.
     if (isOpenEngine(q) && a.flagged && a.grader === 'none') { if (a.points !== 0) fail('bad_points', `Question ${q.id} has points without a grade`); continue; }
+    // Mishkat7B (switch mishkat7b) scored it while v3b was unavailable: there is no v3b evaluation or feedback (the teacher writes it,
+    // and the answer is flagged for the teacher), but the criterion scores must still fit the rubric and add up.
+    if (isOpenEngine(q) && typeof a.grader === 'string' && a.grader.startsWith('mishkat:')) {
+      if (!a.flagged || a.method !== 'ai') fail('bad_method', `Question ${q.id} was scored by Mishkat alone without going to the teacher`);
+      const crit = q.rubric?.criteria || [];
+      const scores = a.criterionScores || [];
+      if (scores.length !== crit.length) fail('bad_criteria', `Question ${q.id} is missing criterion scores`);
+      let total = 0;
+      for (const c of crit) {
+        const s = scores.filter((x) => x.criterionId === c.id);
+        const level = c.levels.find((l) => l.id === s[0]?.levelId);
+        if (s.length !== 1 || !level || level.points !== s[0].points || s[0].points > c.maxPoints) fail('bad_criteria', `Criterion ${c.id} on question ${q.id} is out of range`);
+        total += s[0].points;
+      }
+      if (total !== a.points) fail('bad_total', `Question ${q.id} points don't add up`);
+      continue;
+    }
 
     if (a.method !== 'ai') fail('bad_method', `Question ${q.id} was not graded by the grader`);
     const e = evaluations.get(q.id);

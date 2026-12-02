@@ -108,7 +108,7 @@ export function combineRuns(runs: RunResult[], maxByCriterion: Record<string, nu
 }
 
 /** The question's rubric as Mishkat7B needs it (criterion id, title, levels with points and descriptor). */
-export type RubricCriteria = { id: string; title?: string; levels?: { points: number; description?: string }[] }[];
+export type RubricCriteria = { id: string; title?: string; levels?: { id?: string; points: number; description?: string }[] }[];
 
 /** Grades one open answer: two runs, combined, flagged when needed. A model that is not available gives a flagged blank grade.
  *  With mishkat7b on (and the question's rubric given), Mishkat7B grades in parallel and its levels are final (mishkat7b/merge.ts). */
@@ -152,7 +152,8 @@ function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0]): ((v3b: OpenGr
   if (!target) return null;
   const rubric = rubricForMishkat7b(p.rubric ?? []);
   if (!rubric.length) return null;
-  const levelsByCriterion = Object.fromEntries(rubric.map((c) => [c.id, c.levels.map((l) => l.points)]));
+  // Each criterion's level id by points, from the question's own rubric (the attempt's check requires those ids).
+  const levelsByCriterion = Object.fromEntries((p.rubric ?? []).filter((c) => rubric.some((r) => r.id === c.id)).map((c) => [c.id, Object.fromEntries((c.levels ?? []).map((l) => [l.points, l.id ?? `p${l.points}`]))]));
   const lang = String(p.item.language ?? '').toLowerCase().slice(0, 2) || 'ar';
   const started = Date.now();
   let ms: number | undefined;

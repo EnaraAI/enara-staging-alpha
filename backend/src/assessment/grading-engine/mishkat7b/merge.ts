@@ -59,7 +59,9 @@ const reasonFor = (points: number, max: number) => (points >= max ? 'met' : poin
 export function mergeMishkat7b(
   grade: OpenGrade,
   m: Mishkat7bResult,
-  ctx: { maxByCriterion: Record<string, number>; levelsByCriterion: Record<string, number[]> },
+  // levelsByCriterion: each criterion's level id by points, from the question's own rubric (template rubrics use `p<points>`;
+  // a teacher's rubric may not, and the attempt's check requires the rubric's ids).
+  ctx: { maxByCriterion: Record<string, number>; levelsByCriterion: Record<string, Record<number, string>> },
 ): { grade: OpenGrade; log: Mishkat7bLog } {
   const log: Mishkat7bLog = { status: 'unchanged', used: [], lowConf: [], missing: [], disagree: [], raised: [], lowered: [] };
   if (grade.grader === 'code') return { grade, log: { ...log, status: 'not_eligible' } }; // decided entirely by code rules
@@ -75,16 +77,19 @@ export function mergeMishkat7b(
     const v = v3b.get(id);
     if (v?.scoredBy === 'code') { scores.push(v); continue; } // code-decided criteria win
     const c = mm.get(id);
-    const valid = !!c && c.level !== null && (ctx.levelsByCriterion[id] ?? []).includes(c.level);
+    const ids = ctx.levelsByCriterion[id] ?? {};
+    const lowest = Object.keys(ids).map(Number).sort((x, y) => x - y)[0];
+    const zero = { levelId: ids[lowest] ?? 'p0', points: lowest ?? 0 };
+    const valid = !!c && c.level !== null && ids[c.level] !== undefined;
     if (v && c && valid && Math.abs(c.level! - v.points) >= DISAGREE_LEVELS) log.disagree.push(id);
     if (!c || !valid) {
       log.missing.push(id);
-      scores.push(v ? { ...v, scoredBy: 'model', reason: MISSING_REASON } : { criterionId: id, levelId: 'p0', points: 0, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: MISSING_REASON });
+      scores.push(v ? { ...v, scoredBy: 'model', reason: MISSING_REASON } : { criterionId: id, ...zero, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: MISSING_REASON });
       continue;
     }
     if (c.confidence < LOW_CONFIDENCE) {
       log.lowConf.push(id);
-      scores.push(v ? { ...v, scoredBy: 'model', reason: LOW_CONF_REASON } : { criterionId: id, levelId: 'p0', points: 0, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: LOW_CONF_NO_V3B_REASON });
+      scores.push(v ? { ...v, scoredBy: 'model', reason: LOW_CONF_REASON } : { criterionId: id, ...zero, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: LOW_CONF_NO_V3B_REASON });
       continue;
     }
     if (v) {
@@ -93,7 +98,7 @@ export function mergeMishkat7b(
       if (c.level! < v.points) log.lowered.push(id);
     }
     log.used.push(id);
-    scores.push({ criterionId: id, levelId: `p${c.level}`, points: c.level!, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: (c.reason || 'scored by Mishkat (ALLaM)').slice(0, 300) });
+    scores.push({ criterionId: id, levelId: ids[c.level!], points: c.level!, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: (c.reason || 'scored by Mishkat (ALLaM)').slice(0, 300) });
   }
   if (!log.used.length) {
     log.status = 'unchanged';
