@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { findBone, type AvatarRenderer, type BoneName, type TeacherId } from './AvatarRenderer';
 import { buildPlaceholder } from './placeholder';
+import { loadAnimLibrary, retargetClips, type AnimLibrary } from './retarget';
+
+let libPromise: Promise<AnimLibrary | null> | null = null;
 
 /** Target body heights after normalisation (metres). */
 const HEIGHTS: Record<TeacherId, number> = { m: 1.78, f: 1.66 };
@@ -54,7 +57,19 @@ export class MixamoAvatar implements AvatarRenderer {
     } catch (err) {
       console.info(`[avatar] ${url} not usable (${(err as Error).message}); using the placeholder teacher.`);
       const p = buildPlaceholder(id);
-      return new MixamoAvatar(id, p.root, p.clips, true, 'placeholder', p.height);
+      // Real Mixamo clips (anims.glb, made by convert.mjs) replace the procedural
+      // ones of the same name; the rest keep their placeholder version.
+      let clips = p.clips;
+      let source = 'placeholder';
+      const lib = new URLSearchParams(location.search).get('clips') === 'placeholder' ? null : await (libPromise ??= loadAnimLibrary());
+      if (lib) {
+        const real = retargetClips(lib, p.root);
+        const names = new Set(real.map((c) => c.name));
+        clips = [...real, ...p.clips.filter((c) => !names.has(c.name))];
+        source = `placeholder + Mixamo clips (${[...names].sort().join(', ')})`;
+        console.info(`[avatar] ${source}`);
+      }
+      return new MixamoAvatar(id, p.root, clips, true, source, p.height);
     }
   }
 

@@ -351,7 +351,7 @@ async function main() {
       const mi = mathEngineInfo();
       hud.textContent =
         `tier ${tier}${manualTier ? ' (manual)' : probing ? ' (probing)' : ' (auto)'}  fps ${fpsMeter.fps.toFixed(1)}\n` +
-        `teacher ${teacherId}: ${avatar.isPlaceholder ? 'placeholder' : avatar.source}\n` +
+        `teacher ${teacherId}: ${avatar.source.length > 40 ? avatar.source.slice(0, 40) + '…' : avatar.source}\n` +
         `state ${motion.base}/${motion.action}  clip ${motion.clipName}\n` +
         `math ${mi.engine}` + (Number.isFinite(motion.diag.handInk) ? `  hand→ink ${(motion.diag.handInk * 100).toFixed(1)} cm` : '');
     }
