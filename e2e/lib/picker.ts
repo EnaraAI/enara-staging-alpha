@@ -35,12 +35,20 @@ export async function addThroughPicker(page: Page, opts: { course: number; cours
     await expect(page.locator('#id_submitbutton2')).toBeVisible({ timeout: 60_000 });
     await page.locator('#id_submitbutton2').click();
   } else {
-    // One item: Moodle fills the form from it (name, custom parameters) and closes its dialog.
+    // One item: Moodle fills the form from it and closes its dialog. It sets the name first and the rest (the custom parameters
+    // that bind the activity to ENARA work: enara_assessment, enara_assignment or enara_target) only once the description editor
+    // (TinyMCE) has loaded. Saving on the name alone could store the activity without its binding: its launch then opens ENARA's
+    // home instead of the work (07-mic failed this way twice on 2 Dec 2026). Wait for the binding itself.
     await expect(page.locator('#id_name')).toHaveValue(opts.picks[0].title, { timeout: 60_000 });
+    await expect(page.locator('#id_instructorcustomparameters')).toHaveValue(/(^|\n)enara_(assessment|assignment|target)=\S/, { timeout: 60_000 });
     await page.locator('#id_submitbutton2').click();
   }
   await page.waitForURL(/course\/view\.php/, { timeout: 60_000 });
   await expect.poll(() => moodleCli('activities', { course: opts.courseShort }).activities.filter((a: any) => !before.has(a.id)).length, { timeout: 30_000 }).toBe(n);
+  // Every activity the picker made must be stored with its ENARA binding; otherwise fail here, at the step that lost it, not later
+  // in whatever launches it.
+  const added = moodleCli('activities', { course: opts.courseShort }).activities.filter((a: any) => !before.has(a.id));
+  for (const a of added) expect(String(a.instructorcustomparameters ?? ''), `activity "${a.name}" was saved without its ENARA binding`).toMatch(/(^|\n)enara_(assessment|assignment|target)=\S/);
   return { badges };
 }
 
