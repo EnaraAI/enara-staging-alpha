@@ -47,7 +47,7 @@ jobs:
             CFG=$(python3 -c "import json,sys; print(json.dumps(json.load(open('deploy/lms-test/mishkat/llm7b/ft-rounds.json'))[int(sys.argv[1])]))" "$i")
             R=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['round'])" "$CFG")
             EO=""; [ "$R" = r0 ] && EO="--eval-only"
-            modal run deploy/lms-test/mishkat/llm7b/finetune_allam.py --cfg "$CFG" --out "out/$R.json" $EO 2>&1 | grep -vE "token|secret" | tail -80 || echo "round $R failed"
+            modal run deploy/lms-test/mishkat/llm7b/finetune_allam.py --cfg "$CFG" --out "out/$R.json" $EO 2>&1 | grep -vE "MODAL_TOKEN" | tail -120 || echo "round $R failed"
           done
       - name: Stop the app (scale to zero)
         if: always()

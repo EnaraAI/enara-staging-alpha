@@ -13,7 +13,7 @@ ft = modal.Volume.from_name('mishkat-7b-ft', create_if_missing=True)
 train_img = (modal.Image.debian_slim(python_version='3.11')
              .pip_install('torch==2.5.1', 'transformers==4.46.3', 'peft==0.13.2', 'accelerate==1.1.1', 'hf_transfer==0.1.9', 'huggingface_hub==0.26.5', 'sentencepiece==0.2.0', 'protobuf==5.28.3')
              .env({'HF_HOME': '/hf/ft', 'HF_HUB_ENABLE_HF_TRANSFER': '1'}))   # own cache dir (the baseline app uses /hf)
-vllm_img = modal.Image.debian_slim(python_version='3.11').pip_install('vllm==0.8.5', 'hf_transfer==0.1.9', 'sentencepiece==0.2.0').env({'HF_HOME': '/hf/ft', 'HF_HUB_ENABLE_HF_TRANSFER': '1'})
+vllm_img = modal.Image.debian_slim(python_version='3.11').pip_install('vllm==0.8.5', 'transformers==4.51.3', 'hf_transfer==0.1.9', 'sentencepiece==0.2.0').env({'HF_HOME': '/hf/ft', 'HF_HUB_ENABLE_HF_TRANSFER': '1'})
 app = modal.App('mishkat-7b-ft')
 
 @app.function(image=train_img, volumes={'/hf': hf}, timeout=1800, cpu=2)
