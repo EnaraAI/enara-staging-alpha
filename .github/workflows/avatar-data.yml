@@ -4,6 +4,7 @@
 # No secret is printed (Modal reads its token from the environment; HF_TOKEN is optional and unset today).
 name: Avatar data
 on:
+  workflow_dispatch:
   push:
     branches: ['claude/avatar-data']
     paths: ['avatar-data/**', '.github/workflows/avatar-data.yml']
