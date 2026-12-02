@@ -477,6 +477,9 @@ def s2v_gen(t: str, portrait: bytes, crop: list, jobs: list, steps: int = 20, ar
     m = Meter(f"s2v {t}", 8, 96, "H100")
     t0 = time.time()
     im = Image.open(io.BytesIO(portrait)).convert("RGB").crop(tuple(crop))
+    sc = (area / (im.width * im.height)) ** 0.5  # S2V never upsamples the reference: do it here (Lanczos)
+    if sc > 1:
+        im = im.resize((int(im.width * sc), int(im.height * sc)), Image.LANCZOS)
     ref = f"/tmp/ref_{t}.png"
     im.save(ref)
     cfg = WAN_CONFIGS["s2v-14B"]
@@ -706,6 +709,12 @@ def teacher_mouth(t: str, timed: dict, hold_out: str) -> dict:
     meta = json.loads((root / "meta.json").read_text())
     fl = FlameLite("/work/assets/flame_plain.npz")
     base = np.load("/work/mouth/mouth_model.npz")
+    syn = Path(f"/work/s2v/{t}/sync.json")
+    offs = {k.replace(".mp4", ""): v.get("offset_applied", 0) for k, v in
+            (json.loads(syn.read_text()).items() if syn.exists() else [])}
+    # the S2V mouth leads/lags its audio by the measured offset: move the labels onto the video's clock
+    timed = {n: [[p[0], p[1] - offs.get(n, 0) / 25.0, p[2] - offs.get(n, 0) / 25.0] for p in ph]
+             for n, ph in timed.items()}
     clips = []
     names = [n for n in meta["clips"] if n in timed]
     fdir = root / "export" / "flame_param"
@@ -735,6 +744,9 @@ def teacher_mouth(t: str, timed: dict, hold_out: str) -> dict:
 @app.function(image=light, volumes=LV, cpu=1, memory=2048, timeout=600)
 def s2v_select(t: str, min_conf: float, max_off: int) -> dict:
     sc = json.loads(Path(f"/work/s2v/{t}/scores.json").read_text())
+    syn = Path(f"/work/s2v/{t}/sync.json")
+    if syn.exists():  # after the per-clip offset correction
+        sc = json.loads(syn.read_text())
     rows = {k.replace(".mp4", ""): v for k, v in sc.items() if k.startswith(f"teacher_{t}_s2v_")}
     keep = sorted(k for k, v in rows.items() if v.get("conf_at0_seg") is not None and v["conf_at0_seg"] >= min_conf
                   and v.get("offset") is not None and abs(v["offset"]) <= max_off)
@@ -792,6 +804,48 @@ def demo_align(t: str, wav: bytes, script: dict) -> dict:
     return m.done({"phonemes": out})
 
 
+@app.function(image=light, volumes=LV, cpu=8, memory=16384, timeout=3600)
+def s2v_sync(t: str, max_shift: int = 8) -> dict:
+    """S2V clips lead or lag their audio by a few frames (the bench clip: +5 = the audio 200 ms after the mouth).
+    Per clip: the scorer's best offset; a copy with the audio moved by it is scored again (conf at offset 0 then
+    measures the sync itself). The offset is stored so that the phoneme labels of the tracked frames get the same
+    correction."""
+    import subprocess
+    import tempfile
+
+    _paths()
+    import syncscore
+
+    m = Meter(f"s2v_sync {t}", 8, 16)
+    sc = json.loads(Path(f"/work/s2v/{t}/scores.json").read_text())
+    out = {}
+    with tempfile.TemporaryDirectory() as td:
+        for name, r in sorted(sc.items()):
+            if r.get("offset") is None:
+                continue
+            off = int(r["offset"])
+            src = Path(f"/work/s2v/{t}/{name}")
+            if off == 0 or abs(off) > max_shift:
+                out[name] = {"offset_applied": 0, **{k: r.get(k) for k in ("conf_at0_seg", "conf_seg", "offset")}}
+                continue
+            dst = Path(td) / name
+            sh = f"{abs(off) / 25.0:.3f}"
+            if off > 0:  # audio later than the mouth: take the audio from `sh` s in (advance it)
+                cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-ss", sh, "-i", str(src), "-map", "0:v",
+                       "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-shortest", str(dst)]
+            else:  # audio earlier than the mouth: delay it
+                cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-itsoffset", sh, "-i", str(src), "-map", "0:v",
+                       "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-shortest", str(dst)]
+            subprocess.run(cmd, check=True)
+            r2 = syncscore.score(str(dst), "/sync/syncscore/ckpt/syncnet_ar.pt")
+            out[name] = {"offset_applied": off, "before": {k: r.get(k) for k in ("conf_at0_seg", "offset")},
+                         **{k: r2.get(k) for k in ("conf_at0_seg", "conf_seg", "conf_at0", "offset", "seg_offset_ok")}}
+            print(name, json.dumps(out[name]), flush=True)
+    Path(f"/work/s2v/{t}/sync.json").write_text(json.dumps(out, indent=1))
+    work.commit()
+    return m.done({"sync": out})
+
+
 # ================================================================================================ entry
 @app.local_entrypoint()
 def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.json", out: str = "out/v2",
@@ -846,22 +900,34 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
             if stage == "s2v_bench":
                 stems = stems[:1]
             else:
-                stems = [x for x in stems if x not in sc.get("skip", [])][: sc.get("max_clips", 99)]
+                stems = [x for x in stems if not any(x.endswith(k) for k in sc.get("skip", []))][: sc.get("max_clips", 99)]
             jobs = [{"name": x, "wav": (ins / f"{x}.wav").read_bytes(), "seed": 100 + k} for k, x in enumerate(stems)]
             portrait = (HERE / "inputs" / f"teacher_{t}_portrait.jpg").read_bytes()
-            calls.append(s2v_gen.spawn(t, portrait, sc["crop"][t], jobs, steps=sc["steps"], area=sc["area"],
-                                       max_repeat=(1 if stage == "s2v_bench" else 0)))
+            parts = 1 if stage == "s2v_bench" else sc.get("parts", 1)
+            for pi in range(parts):
+                calls.append(s2v_gen.spawn(t, portrait, sc["crop"][t], jobs[pi::parts], steps=sc["steps"],
+                                           area=sc["area"], max_repeat=(1 if stage == "s2v_bench" else 0)))
             if stage == "s2v_bench" and sc.get("bench_one_teacher", True):
                 break
         res = {"teachers": {}}
         vids = {}
-        for c in calls:
-            r = c.get()
+        for k, c in enumerate(calls):
+            try:
+                r = c.get()
+            except Exception as e:  # noqa: BLE001  (keep the other containers' clips)
+                res["teachers"][f"call{k}"] = {"error": repr(e)[:1500]}
+                continue
             vids.update(r["files"])
-            res["teachers"][r["stage"]] = r
-        sc_ = score_fn.remote(vids)
-        res["scores"] = sc_["scores"]
-        res["score_spend"] = {"usd": sc_["usd"], "s": sc_["s"]}
+            res["teachers"][f'{r["stage"]} #{k}'] = r
+        res["scores"] = {}
+        for t in conf["teachers"]:
+            mine = {k: v for k, v in vids.items() if k.startswith(f"teacher_{t}_")}
+            if mine:
+                sc_ = score_fn.remote(mine, save=f"/work/s2v/{t}/scores.json")
+                res["scores"].update(sc_["scores"])
+                res.setdefault("sync", {})[t] = s2v_sync.remote(t)["sync"]
+    elif stage == "s2v_sync":
+        res = {t: s2v_sync.remote(t) for t in conf["teachers"]}
     elif stage == "track2":
         sc = conf["s2v"]
         res = {"select": {}, "teachers": {}}

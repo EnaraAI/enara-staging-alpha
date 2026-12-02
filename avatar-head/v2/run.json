@@ -2,8 +2,7 @@
  "_comment": "What the avatar-head-v2 workflow runs on the next push, in order. tiny: N = dry run on N items. See modal_v2.py for the stages.",
  "stages": [
   "tts",
-  "model",
-  "drive"
+  "s2v"
  ],
  "tiny": 0,
  "lrw": {
@@ -65,26 +64,33 @@
   ]
  },
  "s2v": {
-  "steps": 20,
-  "area": 720896,
+  "steps": 18,
+  "area": 457216,
   "crop": {
    "f": [
-    175,
-    90,
-    695,
-    700
+    215,
+    100,
+    640,
+    640
    ],
    "m2": [
-    150,
+    200,
     95,
-    700,
-    740
+    650,
+    667
    ]
   },
   "bench_one_teacher": true,
   "max_clips": 99,
   "min_conf_at0_seg": 0.147,
-  "max_abs_offset": 1
+  "max_abs_offset": 1,
+  "parts": 2,
+  "skip": [
+   "s2v_04",
+   "s2v_06",
+   "s2v_08",
+   "s2v_10"
+  ]
  },
  "wan_coverage": [
   "idle",
