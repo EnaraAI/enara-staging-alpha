@@ -1,0 +1,7 @@
+{
+  "_comment": "Which stages the avatar-gen workflow runs on the next push. trellis = rembg + TRELLIS on Modal (GPU, costs money); rig = Blender cleanup + MediaPipe joints + rig (CPU), reading the raw models from the avatar-gen-results branch when trellis is off.",
+  "trellis": true,
+  "seeds": "1,42",
+  "only": "",
+  "rig": false
+}

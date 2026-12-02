@@ -1,0 +1,55 @@
+# ENARA Path B avatar generation (owner-approved plan, 2 Dec 2026): Gemini photo of a fictional teacher ->
+# rembg -> TRELLIS (MIT) on one Modal A10G -> Blender cleanup + MediaPipe joints + Mixamo-named rig.
+# Generated models go to the orphan branch avatar-gen-results and to workflow artifacts, never to main.
+# No secrets are printed: Modal reads its token from the environment. Ephemeral app, stopped after each run.
+name: Avatar gen (TRELLIS + rig)
+on:
+  push:
+    branches: ['claude/avatar-gen']
+    paths: ['avatar-gen/**', '.github/workflows/avatar-gen.yml']
+permissions:
+  contents: write
+concurrency:
+  group: avatar-gen
+  cancel-in-progress: false
+jobs:
+  trellis:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cfg
+        run: |
+          echo "trellis=$(jq -r .trellis avatar-gen/run.json)" >> "$GITHUB_OUTPUT"
+          echo "seeds=$(jq -r .seeds avatar-gen/run.json)" >> "$GITHUB_OUTPUT"
+          echo "only=$(jq -r .only avatar-gen/run.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.trellis == 'true'
+        with: { python-version: '3.11' }
+      - name: Step 1, background removal (rembg)
+        if: steps.cfg.outputs.trellis == 'true'
+        run: |
+          pip install -q "rembg[cpu]" pillow numpy
+          python avatar-gen/prep.py avatar-gen/inputs out/prep
+      - name: Step 2, TRELLIS on Modal
+        if: steps.cfg.outputs.trellis == 'true'
+        run: |
+          pip install -q modal
+          set -o pipefail
+          modal run avatar-gen/modal_trellis.py --inputs out/prep --out out/raw --seeds "${{ steps.cfg.outputs.seeds }}" --only "${{ steps.cfg.outputs.only }}" 2>&1 | grep -viE "token|secret" | tail -150
+      - name: Stop the app (no warm containers)
+        if: always() && steps.cfg.outputs.trellis == 'true'
+        run: modal app stop avatar-gen-trellis 2>/dev/null || true
+      - name: Publish raw models
+        if: steps.cfg.outputs.trellis == 'true'
+        run: |
+          mkdir -p out/raw && cp out/prep/*.png out/raw/ 2>/dev/null || true
+          bash avatar-gen/publish.sh out/raw "raw/run-${GITHUB_RUN_ID}" "TRELLIS raw models, run ${GITHUB_RUN_ID} (${GITHUB_SHA::8})"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.cfg.outputs.trellis == 'true'
+        with: { name: trellis-raw, path: out/raw, retention-days: 14, if-no-files-found: ignore }
