@@ -701,6 +701,68 @@ def hfseq(limit: int = 0) -> dict:
     return {"beat2": a, "beat": b, "est_cost_usd": round(a["est_cost_usd"] + b["est_cost_usd"], 3)}
 
 
+@app.function(**FN, timeout=3600, cpu=2, memory=2048)
+def si_flac(paths: list) -> dict:
+    """WAV -> 16 kHz mono FLAC (verified by duration), then delete the WAV."""
+    import subprocess
+
+    import soundfile as sf
+
+    m = Meter(2, 2)
+    done, saved = 0, 0
+    for p in map(Path, paths):
+        f = p.with_suffix(".flac")
+        if not p.exists():
+            continue
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(p), "-ac", "1", "-ar", "16000", "-c:a", "flac",
+                        str(f)], check=True)
+        if abs(sf.info(str(f)).duration - sf.info(str(p)).duration) < 0.1:
+            saved += p.stat().st_size - f.stat().st_size
+            p.unlink()
+            done += 1
+    vol.commit()
+    return {"done": done, "saved": saved, "usd": m.usd()}
+
+
+@app.function(**FN, timeout=3 * 3600, cpu=2, memory=4096)
+def seamless_slim(limit: int = 0) -> dict:
+    """Shrink the Seamless subset: audio to 16 kHz mono FLAC; drop movement_v4/hypernet_features (inputs for
+    Meta's own renderer, not needed for listening behaviour; head/gaze/expression/FAU codes are kept)."""
+    import shutil
+
+    m = Meter(2, 4)
+    sroot = DS / "seamless"
+    before = du(sroot)[1]
+    hn = 0
+    for d in sroot.glob("*/train/movement_v4/hypernet_features"):
+        hn += du(d)[1]
+        shutil.rmtree(d)
+    vol.commit()
+    wavs = sorted(str(p) for p in sroot.glob("*/train/audio/*.wav"))
+    if limit:
+        wavs = wavs[:limit]
+    usd = 0.0
+    for r in si_flac.map([wavs[i:i + 25] for i in range(0, len(wavs), 25)], return_exceptions=True):
+        if isinstance(r, Exception):
+            print("flac chunk failed:", repr(r)[:200], flush=True)
+            continue
+        usd += r["usd"]
+    vol.reload()
+    after = du(sroot)[1]
+    left = len(list(sroot.glob("*/train/audio/*.wav")))
+    res = {"before_gb": round(before / 1e9, 1), "after_gb": round(after / 1e9, 1),
+           "hypernet_removed_gb": round(hn / 1e9, 1), "wav_left": left, "est_cost_usd": round(m.usd() + usd, 3)}
+    print("SLIM", res, flush=True)
+    man = sroot / "_manifest.json"
+    if man.exists():
+        d = json.loads(man.read_text())
+        d.update({"gb": res["after_gb"], "bytes": after, "slimmed": res,
+                  "est_cost_usd": round(d.get("est_cost_usd", 0) + res["est_cost_usd"], 3)})
+        man.write_text(json.dumps(d, indent=1))
+        vol.commit()
+    return res
+
+
 @app.function(**FN, timeout=3600, cpu=2, memory=4096)
 def voldu(limit: int = 0) -> dict:
     """Sizes on the volume per dataset (and per Seamless feature). limit=1 also drops Seamless's per-frame mesh
@@ -734,7 +796,7 @@ def voldu(limit: int = 0) -> dict:
             "est_cost_usd": round(m.usd(), 3)}
 
 
-STAGES = {"hfseq": hfseq, "voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
+STAGES = {"seamless_slim": seamless_slim, "hfseq": hfseq, "voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
           "panoptic": panoptic, "ubcfashion": ubcfashion, "gasample": gasample, "visper_meta": visper_meta,
           "muavic_meta": muavic_meta}
 
