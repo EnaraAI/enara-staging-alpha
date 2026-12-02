@@ -57,7 +57,7 @@ jobs:
       - name: Piper TTS (Arabic Fusha + English), LAM only
         if: steps.cfg.outputs.on == 'true' && matrix.stage == 'lam'
         run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
+          command -v ffmpeg || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
           pip install -q piper-tts==1.8.0
           mkdir -p voices
           for m in ar/ar_JO/kareem/medium/ar_JO-kareem-medium en/en_US/amy/medium/en_US-amy-medium en/en_US/ryan/medium/en_US-ryan-medium; do

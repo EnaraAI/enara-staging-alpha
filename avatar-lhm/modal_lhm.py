@@ -77,6 +77,9 @@ base = (
         # its basicsr pin; chumpy (needed to unpickle FLAME 2019 in LHM's bundle) needs no build isolation.
         "pip install --no-build-isolation 'git+https://github.com/XPixelGroup/BasicSR@8d56e3a045f9fb3e1d8872f92ee4a4f07f886b0a'",
         "pip install --no-deps gfpgan==1.3.8 && pip install --no-build-isolation chumpy==0.70",
+        # chumpy 0.70 calls inspect.getargspec, which Python 3.11 removed (same semantics for its use)
+        "sed -i 's/inspect.getargspec(/inspect.getfullargspec(/' /usr/local/lib/python3.11/site-packages/chumpy/ch.py "
+        "&& python -c 'import chumpy'",
         "SAM2_BUILD_CUDA=0 pip install --no-build-isolation --no-deps "
         "'git+https://github.com/hitsz-zuoqi/sam2@8d52c01a6a7a1efe5a01c193fb5a13366654cdaf'",
         "git clone --recursive https://github.com/ashawkey/diff-gaussian-rasterization /ext/dgr && "
@@ -159,6 +162,7 @@ def fetch(model: str) -> dict:
         import diff_gaussian_rasterization  # noqa: F401
         import pytorch3d.ops  # noqa: F401
         import sam2.build_sam  # noqa: F401
+        import chumpy  # noqa: F401  (unpickling SMPL-X/FLAME .pkl files)
     except (ImportError, OSError):
         raise
     except Exception as e:  # e.g. something that needs a GPU to initialise

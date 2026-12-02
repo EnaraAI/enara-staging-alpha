@@ -1,6 +1,6 @@
 {
   "_comment": "What the avatar-lhm workflow runs on the next push (gate 1 = stills only). lhm = LHM body stills per teacher (inputs/teacher_<id>_front.jpg); lam = LAM head + Audio2Expression stills per teacher (inputs/teacher_<id>_portrait.jpg). Each is one L40S call per teacher, in parallel. The licensed-file receiver (modal_recv.py) was a one-off and is not run here.",
-  "lhm": false,
+  "lhm": true,
   "lam": true,
   "model": "LHM-1B-HF"
 }
