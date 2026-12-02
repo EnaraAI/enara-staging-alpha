@@ -19,14 +19,14 @@ export async function addThroughPicker(page: Page, opts: { course: number; cours
   // tinyMCE.get('id_introeditor').setContent(...): if TinyMCE has loaded but this editor is not initialised yet, that throws, the
   // loop stops after the name, and the activity is saved without its binding (its launch opens ENARA's home instead of the work:
   // 07-mic failed this way on 2 Dec 2026, and 08-onboarding's School C course link lost its enara_target the same way). So the
-  // description editor must be ready before the picker can return. (Atto: its editable div; no editor: nothing to wait for.)
+  // description editor must be ready before the picker can return: TinyMCE's instance for it initialised, or Atto's editable div.
+  // (Not the textarea's data-fieldtype="editor": Moodle adds it only while setting the editor up, so it is absent, not "no editor",
+  // on a form still loading; School C's onboarding form showed exactly that.)
   await page.waitForFunction(() => {
-    const ta = document.getElementById('id_introeditor');
-    if (!ta || ta.getAttribute('data-fieldtype') !== 'editor') return true;
     if (document.getElementById('id_introeditoreditable')) return true;
     const tiny = (window as unknown as { tinyMCE?: { get?: (id: string) => { initialized?: boolean } | null } }).tinyMCE;
     return !!tiny?.get?.('id_introeditor')?.initialized;
-  }, undefined, { timeout: 60_000 });
+  }, undefined, { timeout: 60_000 }).catch(() => { throw new Error('the activity form\'s description editor (TinyMCE or Atto) never became ready'); });
   await page.locator('#id_selectcontent').click();
   const picker = await enaraFrameAt(page, /^\/lms\/picker/);
   await expect(picker.getByRole('heading', { name: 'Add ENARA activities' })).toBeVisible({ timeout: 60_000 });
