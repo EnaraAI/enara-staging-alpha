@@ -1,0 +1,68 @@
+# ENARA avatar datasets (owner: "start with the datasets", 2 Dec 2026). Downloads and prepares public datasets
+# on Modal CPU (ephemeral apps), stores them in the private R2 bucket enara-avatar-assets under datasets/<name>/.
+# run.json lists the stages to run; one job and one Modal app per stage. No data in git or artifacts.
+# Secrets are never printed: R2 S3 keys are derived by r2creds.py and masked; optional owner secrets are passed
+# only when set, and a stage that needs a missing one skips itself.
+name: Avatar data
+on:
+  push:
+    branches: ['claude/avatar-data']
+    paths: ['avatar-data/**', '.github/workflows/avatar-data.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-data-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      stages: ${{ steps.c.outputs.stages }}
+      limit: ${{ steps.c.outputs.limit }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          echo "stages=$(jq -c .stages avatar-data/run.json)" >> "$GITHUB_OUTPUT"
+          echo "limit=$(jq -r .limit avatar-data/run.json)" >> "$GITHUB_OUTPUT"
+  stage:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.stages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: ${{ fromJSON(needs.cfg.outputs.stages) }}
+    env:
+      DATA_APP: 'avatar-data-${{ matrix.stage }}'
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      NERSEMBLE_URL: ${{ secrets.NERSEMBLE_URL }}
+      EMBODY3D_LINKS: ${{ secrets.EMBODY3D_LINKS }}
+      DRESS4D_URL: ${{ secrets.DRESS4D_URL }}
+      PEOPLESNAP_URL: ${{ secrets.PEOPLESNAP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal boto3
+      - name: R2 credentials (derived, masked)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+          CF_TOKEN: ${{ secrets.CF_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: python avatar-data/r2creds.py
+      - name: Stage on Modal
+        run: |
+          set -o pipefail
+          modal run avatar-data/modal_data.py --stage ${{ matrix.stage }} --limit ${{ needs.cfg.outputs.limit }} \
+            2>&1 | grep -viE "token|secret|password" | tail -3000
+      - name: Stop the app (no warm containers)
+        if: always()
+        run: modal app stop "$DATA_APP" 2>/dev/null || true
