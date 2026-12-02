@@ -1,7 +1,7 @@
 # Saudi curricula and questions: coverage (ENARA internal reference)
 
 Collected 2026-12-02. **Internal reference only. Nothing here may go into the product or any repo.**
-Full row-level index: `saudi_data/COLLECTION_INDEX.csv` (488 rows; copy on R2 at `INDEX/COLLECTION_INDEX.csv`).
+Full row-level index: `saudi_data/COLLECTION_INDEX.csv` (894 rows after the second round; copy on R2 at `INDEX/COLLECTION_INDEX.csv`).
 R2 bucket: `enara-saudi-books`.
 
 ## Totals
@@ -9,7 +9,7 @@ R2 bucket: `enara-saudi-books`.
 | Category | Files on R2 (new this round) | Size | Notes |
 |---|---|---|---|
 | A1/A2 textbooks, 1447 edition | 133 new (123 `books/` + 10 `english-books/`) + 161 earlier (bucket root) = 294 | 4.33 GB new; 4.45 GB earlier | official MOE PDFs via wajibati.net mirror (1 advert page prepended). All 133 new files are iText-produced like iEN exports; edition 1447 is inferred from mirror upload dates (Aug 2025 to Feb 2026) because the cover year is not in the text layer and covers were not visually checked one by one |
-| Teacher guides | 0 new | – | only PE: the 10 earlier PE files are MOE's دليل المعلم (PE has no student book) |
+| Teacher guides | 0 new (first round); 20 in second round, see below | – | only PE: the 10 earlier PE files are MOE's دليل المعلم (PE has no student book) |
 | A3 curriculum docs | 69 | 0.19 GB | ETEC framework + evaluation standards, ETEC teacher-licence subject standards and test guides (45), MOE study-plan guides ed. 1443-1447 + curriculum-development overview, IEA encyclopedia chapters, OECD review |
 | B1 official questions | 30 | 0.16 GB | ETEC Qudurat/GAT (AR+EN), Tahsili/SAAT (AR+EN) trial tests + guides (16); IEA TIMSS 2011 G4/G8 maths+science and PIRLS/prePIRLS 2011 released items with scoring guides (6 zips, EN); PISA released items (7) + PISA 2025 framework (EN) |
 | B2 third-party exams (sample) | 78 | 0.41 GB | madty.net (64), wajibati.net (14); 49 with answer model found in text, 8 confirmed visually, 14 unverified image PDFs, 7 questions-only |
@@ -72,6 +72,49 @@ Official items with keys (not in the matrix): Qudurat GAT 2 AR trial tests + EN 
 - **Teacher guides (دليل المعلم) for all subjects except PE: none.** Not on any mirror checked (wajibati, wajibi, madty, almualm, mhtwyat). The official host `iencontent.ien.edu.sa` is reachable but its **TLS certificate has expired**; the iEN portal returns 502. TLS checks were not bypassed.
 - **Activity books / workbooks:** none confirmed. English `nshat` (workbook) files on wajibati are image-only and appear to be answer/solution files, so they were not stored.
 - **English editions of Saudi maths/science:** none found.
+
+
+## Teacher guides and answer keys (added 2026-12-02, second round)
+
+Goal: answer keys for the textbook exercises. Official 1447 teacher guides (دليل المعلم) for the core subjects were **not obtainable**: no mirror hosts them, and the official host `iencontent.ien.edu.sa` has an expired TLS certificate (not bypassed); `www.ien.edu.sa/teacher` returns 502 through our proxy. So the answer keys collected are mainly **complete solution files (حلول)** from madty.net ("موقع مادتي"): the MOE student-book pages with every exercise answered, split by unit/chapter. They are third-party work, not MOE answer keys.
+
+| Category | Files | Size | Where on R2 |
+|---|---|---|---|
+| Solutions, priority-1 subjects g1-9 (Arabic, maths, science, English SB+AB, social) | 296 | 3.45 GB | `solutions/<stage>/<grade>/<subject>/...` |
+| Solutions, secondary (1446 3-term madty files + 1447 chemistry 1 + Mega Goal solved workbooks 1447/1448 from wajibati) | 39 | 0.55 GB | `solutions/secondary/...` (+1 g03 1448 workbook) |
+| Solutions, Islamic studies g1-9 (توحيد/حديث/فقه/تفسير, دراسات إسلامية) | 41 | 0.51 GB | `solutions/<stage>/<grade>/islamic/...` |
+| Teacher guides (real دليل المعلم) | 20 | 0.25 GB | `teacher-guides/...` |
+| Link-only official teacher guides (expired cert) | 10 rows | - | index only |
+
+Total new storage this round: **about 4.7 GB** (budget 6 GB). Every stored file passed: %PDF header, pdfinfo, page count >= 3, sha256 recorded, and a low-resolution render of page 2 and a middle page checked by eye (contact sheets).
+
+Editions: madty uploads Jul 2025 - May 2026 are recorded as **1447**; uploads from Jun 2026 as **1448** (inferred from upload date; the mirror re-posted most books in June 2026, file sizes are close to the 1447 ones, so 1448 copies were only taken where the 1447 set was missing or where the book is new in 1448, e.g. Top Goal 3, grade 6). Where a 1447 set lacked chapters, the missing chapters come from the 1448 posting, so a few books mix editions (edition is per file in the index).
+
+Legend: Sol = complete solutions of the student book; AB = solved activity book/workbook; TG = official teacher guide; number = edition (47 = 1447, 48 = 1448, 46 = 1446, 45 = 1445). T2/T3 = term of the older 3-term system.
+
+| Grade | Arabic | Maths | Science | English | Social | Islamic | PE | Digital |
+|---|---|---|---|---|---|---|---|---|
+| g01 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: AB47+Sol47<br>S2: AB47+Sol47 | ✗ | S1: Sol47<br>S2: Sol47 | S1: TG47<br>S2: TG46 | ✗ |
+| g02 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: AB47+Sol47<br>S2: AB47+Sol47 | ✗ | S1: Sol47<br>S2: Sol47 | S1: TG47<br>S2: TG46 | ✗ |
+| g03 | S1: Sol47+TG(1430 trial)<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: AB47+AB48+Sol47<br>S2: AB47+Sol47 | ✗ | S1: Sol47<br>S2: Sol47 | S1: TG47<br>S2: TG46 | ✗ |
+| g04 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: Sol47+Sol48<br>S2: Sol47 | S1: AB47+Sol47<br>S2: AB47+Sol47 | S1: Sol47+Sol48<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: TG47<br>S2: TG46 | all: TG45 |
+| g05 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: AB47+Sol47<br>S2: AB47+Sol47 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: TG47<br>S2: TG46 | all: TG45 |
+| g06 | S1: Sol47<br>S2: Sol47 | S1: Sol47+Sol48<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: AB48+Sol48 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: TG47<br>S2: TG46 | ✗ |
+| g07 | S1: Sol47<br>S2: Sol47 | S1: Sol47+Sol48<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: AB47+Sol47<br>S2: AB47+Sol47 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol48 | S1: TG47<br>S2: TG46 | ✗ |
+| g08 | S1: Sol47<br>S2: Sol47 | S1: Sol48+TG?(ch5 excerpt, grade unverified)<br>S2: Sol47 | S1: Sol47<br>S2: Sol47+TG(old Obeikan ed.) | S1: AB48+Sol47<br>S2: AB48+Sol48 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol48 | S1: TG47<br>S2: TG46 | ✗ |
+| g09 | S1: Sol47<br>S2: Sol47 | S1: Sol48<br>S2: Sol47 | S1: Sol47<br>S2: Sol47 | S1: AB47+Sol47<br>S2: AB48+Sol48 | S1: Sol47<br>S2: Sol47 | S1: Sol47<br>S2: Sol48 | S1: TG47<br>S2: TG46 | ✗ |
+| g10 | ✗ | T3: Sol46 | S1: Sol47<br>T2: Sol46 | S1: AB47+AB48+TG44(Mega Goal x.1)<br>S2: AB47 | ✗ | ✗ | S1: TG47 | ✗ |
+| g11 | T2: Sol46 | ✗ | T2: Sol46 | S1: AB47+AB48+TG44(Mega Goal x.1)<br>S2: AB47<br>T2: AB46+Sol46 | ✗ | ✗ | S1: TG47 | ✗ |
+| g12 | ✗ | T3: Sol46 | ✗ | S1: AB47+AB48<br>S2: AB47<br>T2: AB46+Sol46 | ✗ | ✗ | S1: TG47 | ✗ |
+
+Also held, not in the grid: We Can! Teacher's Guides 1, 2 and 5 (McGraw-Hill adaptation 2023; grade mapping unverified), law applications teacher guide (grade 12, 1445, unverified), PE teacher guides S2 1446 for g1-9 (g01/g03 semester unverified).
+
+### Still missing (answer keys)
+
+- **Official 1447/1448 teacher guides for Arabic, maths, science, English, social studies, Islamic studies: none.** Only obtainable from iEN in a normal browser on a valid connection. The only official teacher-guide URLs seen on any reachable page are the 1448 PE ones (listed in the index as `link only (expired cert)`): `https://iencontent.ien.edu.sa/Storage/PdfFiles/GE-PE-K01-SM1-Tspr-TG1.pdf` ... `GE-PE-K06-...`, `GE-ME-K07..K09-SM1-Tspr-TG1.pdf`. Teacher guides sit under the same `Storage/PdfFiles/GE-<PE|ME|SE>-K<grade>-SM<sem>-<code>-TG<n>.pdf` scheme; the subject codes for other subjects were not seen, so no URLs were guessed.
+- **Official activity books as blank MOE PDFs:** not collected (English activity books exist only as solved copies on the mirrors).
+- **Social studies g1-3:** no such subject. **Secondary (g10-12), 1447 2-semester:** solutions only for chemistry 1 (g10 S1) and English workbooks; maths, physics, biology, Arabic (الكفايات اللغوية) are 1446 3-term solutions for some terms only; social studies, Islamic studies and most track courses: none.
+- **Grade 6 English S2, grade 8-9 English S2 1447:** only 1448 postings exist.
 
 ## Curriculum documents still missing
 
