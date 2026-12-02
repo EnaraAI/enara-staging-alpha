@@ -1,0 +1,7 @@
+{
+  // Path B avatar prototype: static site on Cloudflare Workers (assets only). No server code.
+  "name": "enara-avatar-pathb",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "avatar.enara.app", "custom_domain": true }]
+}
