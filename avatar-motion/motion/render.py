@@ -95,8 +95,7 @@ class Previewer:
                     d.line(pts, fill=(20, 30, 70), width=5, joint="curve")
                 elif len(pts) == 1:
                     d.ellipse([pts[0][0] - 2, pts[0][1] - 2, pts[0][0] + 2, pts[0][1] + 2], fill=(20, 30, 70))
-        # pyrender's texture v runs bottom-up
-        return np.asarray(im)[::-1].copy()
+        return np.asarray(im).copy()  # image row 0 = top of the board (checked on the first preview)
 
     def _scene(self, static, verts, pen, ink_img):
         pr, tm = self.pr, self.tm

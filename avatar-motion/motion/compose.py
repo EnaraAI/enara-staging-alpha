@@ -658,7 +658,7 @@ def compose(script, assets: Assets, scene: Scene = None, log=print):
         Hq = Gs[:, J["head"]]
         chin = Ps[:, J["head"]] + R.qrot(Hq, np.broadcast_to([0.0, -0.13, 0.11], (len(idx), 3)))
         up = np.array([0, 1.0, 0])
-        Wt = chin + np.array([0, -0.07, 0]) + fw[idx] * 0.02
+        Wt = chin + np.array([0, -0.04, 0]) + fw[idx] * 0.03
         pole = -up * 1.0 - rt[idx] * 0.6 - fw[idx] * 0.1
         Ht = R.frame_from(np.broadcast_to([1.0, 0, 0], Wt.shape), np.broadcast_to([0, 1.0, 0], Wt.shape),
                           up * 0.9 - rt[idx] * 0.4, fw[idx])
@@ -699,7 +699,7 @@ def compose(script, assets: Assets, scene: Scene = None, log=print):
     look_pt = look_pt * (1 - th) + think_pt * th
     yaw_l, pitch_l = look_angles(G1[:, J["spine3"]], head_pos, look_pt)
     yaw_l = np.clip(yaw_l, -70 * DEG, 70 * DEG)
-    pitch_l = np.clip(pitch_l, -25 * DEG, 25 * DEG)
+    pitch_l = np.clip(pitch_l, -25 * DEG, 15 * DEG)  # looking up: the head stops at 15 deg, the eyes do the rest
     yaw_h = damp(np.unwrap(yaw_l), 0.13)
     pitch_h = damp(pitch_l, 0.13)
     lq_neck = yaw_pitch_q(0.4 * yaw_h, 0.4 * pitch_h)
