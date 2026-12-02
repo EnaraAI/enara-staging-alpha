@@ -150,6 +150,7 @@ def main(sid: str, target_iters: int):
     cfgp = REPO / "main/config.py"
     s = cfgp.read_text()
     s = s.replace("dataset = 'NeuMan'", "dataset = 'Custom'")
+    s = s.replace("smplx_gender = 'male'", "smplx_gender = 'neutral'")  # our fits use the neutral SMPL-X
     if target_iters and target_iters < 2000:  # dry run: one short epoch
         s = s.replace("end_epoch = 5", "end_epoch = 1")
     cfgp.write_text(s)
