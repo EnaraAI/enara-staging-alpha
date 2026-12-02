@@ -66,6 +66,7 @@ import { piggybackDrain } from './integrations/lms/core/drain';
 // LMS emails: listens to the LMS audit log (inert unless LMS emails are on).
 import './integrations/lms/core/lmsEmailEvents';
 import maintenanceRoutes from './maintenance/routes';
+import mishkat7bMock from './maintenance/mishkat7bMock';
 import { getPostgresPool } from './config/postgres';
 import mongoose from 'mongoose';
 
@@ -389,6 +390,8 @@ export function createApp() {
   app.use('/api/multi-class', multiClassRoutes);
   // Test-deployment maintenance: 404 unless switched on AND pointed at the test cluster (maintenance/routes.ts).
   app.use('/api/maintenance', maintenanceRoutes);
+  // E2E only: the Mishkat7B stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/mishkat7bMock.ts).
+  app.use('/__e2e/mishkat7b', mishkat7bMock);
   // LMS (docs/lms): inert unless LMS_LTI_ENABLED is on and the LMS config is valid.
   app.use('/lti', ltiRouter);
   app.use('/.well-known', wellKnownRouter);

@@ -19,6 +19,8 @@ import { logger } from '../../utils/logging';
 import { scoreWithMishkat, type MishkatResult } from './mishkat/client';
 import { mishkatTarget } from './mishkat/manifest';
 import { mergeMishkat } from './mishkat/merge';
+import { gradeWithMishkat7b, type Mishkat7bResult } from './mishkat7b/client';
+import { engineId7b, mergeMishkat7b, mishkat7bTarget, rubricForMishkat7b } from './mishkat7b/merge';
 
 export const CONFIDENCE_FLAG = 0.7;
 export const FLAG_REASONS = ['model_unavailable', 'model_error', 'low_confidence', 'runs_disagree', 'integrity', 'near_pass_mark', 'graders_disagree'] as const;
@@ -33,7 +35,8 @@ export interface OpenGrade {
   // Mishkat split diagnostics (teacher/ops only): what the scorer did for this answer and how long its call took (ms), whether or not
   // it changed the grade. Absent when Mishkat was not asked.
   mishkat?: { status: 'used' | 'unchanged' | 'unavailable' | 'not_eligible'; reason?: string; ms?: number; version?: string };
-  // The Mishkat engine id (`<scorer version>+v3b`) when v3b and the trained scorer both graded this answer; absent otherwise.
+  // The engine id when a trained scorer graded at least one criterion: `<scorer version>+v3b` (mishkatSplit) or
+  // `mishkat-allam@<version>` (mishkat7b); absent otherwise.
   engine?: string;
   errorCodes: string[];
   confidence: number;
@@ -104,13 +107,25 @@ export function combineRuns(runs: RunResult[], maxByCriterion: Record<string, nu
   };
 }
 
-/** Grades one open answer: two runs, combined, flagged when needed. A model that is not available gives a flagged blank grade. */
-export async function gradeOpenAnswer(p: { attempt: { id: string; institutionId?: string; assignmentId?: string }; item: OpenItem; answer: unknown; uiLanguage: 'ar' | 'en'; maxByCriterion: Record<string, number>; modelReady: boolean; options?: RunOptions }): Promise<OpenGrade> {
+/** The question's rubric as Mishkat7B needs it (criterion id, title, levels with points and descriptor). */
+export type RubricCriteria = { id: string; title?: string; levels?: { id?: string; points: number; description?: string }[] }[];
+
+/** Grades one open answer: two runs, combined, flagged when needed. A model that is not available gives a flagged blank grade.
+ *  With mishkat7b on (and the question's rubric given), Mishkat7B grades in parallel and its levels are final (mishkat7b/merge.ts). */
+export async function gradeOpenAnswer(p: { attempt: { id: string; institutionId?: string; assignmentId?: string }; item: OpenItem; answer: unknown; uiLanguage: 'ar' | 'en'; maxByCriterion: Record<string, number>; modelReady: boolean; options?: RunOptions; rubric?: RubricCriteria; context?: { subject?: string; gradeLevel?: string } }): Promise<OpenGrade> {
   const rules = engineV2('rulesFirst') ? rulesFor(p.item, p.answer, p.maxByCriterion) : undefined;
   if (rules?.allDecided) return codeGrade(rules, p.maxByCriterion, p.uiLanguage);
-  if (!p.modelReady) return combineRuns([{ proposalId: '', status: 'failed', criterionScores: [], points: 0, confidence: 0, errorCodes: [], feedback: '', scoreExplanation: '', strengths: [], improvements: [], flags: [], error: 'AI_UNAVAILABLE' }], p.maxByCriterion);
-  // Mishkat starts before the v3b runs so the two run in parallel; never with the switch off, never for spoken or non-language items.
-  const target = engineV2('mishkatSplit') ? mishkatTarget(p.item) : null;
+  // Mishkat7B (switch mishkat7b) starts first so it runs in parallel with v3b, and also when v3b is not available.
+  const m7 = engineV2('mishkat7b') && p.rubric?.length ? startMishkat7b(p) : null;
+  const blank = () => combineRuns([{ proposalId: '', status: 'failed', criterionScores: [], points: 0, confidence: 0, errorCodes: [], feedback: '', scoreExplanation: '', strengths: [], improvements: [], flags: [], error: 'AI_UNAVAILABLE' }], p.maxByCriterion);
+  if (!p.modelReady) return m7 ? m7(blank()) : blank();
+  if (m7) {
+    const runs = await Promise.all([1, 2].map((run) => gradeOpenRun({ attempt: p.attempt, item: p.item, answer: p.answer, uiLanguage: p.uiLanguage, run, options: p.options, ...(rules ? { rules } : {}) })));
+    return m7(combineRuns(runs, p.maxByCriterion));
+  }
+  // The old Mishkat split (CAMeLBERT) never runs while mishkat7b is on. It starts before the v3b runs so the two run in parallel;
+  // never with the switch off, never for spoken or non-language items.
+  const target = !engineV2('mishkat7b') && engineV2('mishkatSplit') ? mishkatTarget(p.item) : null;
   const started = Date.now();
   let mishkatMs: number | undefined;
   const mishkat: Promise<MishkatResult> | undefined = target
@@ -126,6 +141,33 @@ export async function gradeOpenAnswer(p: { attempt: { id: string; institutionId?
   logger.info('mishkat_split', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log, ms: mishkatMs });
   // The grade is exactly today's v3b grade when Mishkat is down or not configured; the diagnostics (status, reason, time) travel with it.
   return { ...grade, mishkat: { status: log.status, ...(log.reason ? { reason: log.reason } : {}), ...(mishkatMs !== undefined ? { ms: mishkatMs } : {}), ...(log.version ? { version: log.version } : {}) } };
+}
+
+/** The learner's grade as the contract shows it: a number when it is one ("6" -> 6), else the text as given. */
+const gradeLevelOf = (g: string | undefined): string | number => { const s = (g ?? '').trim().slice(0, 40); return /^\d{1,2}$/.test(s) ? Number(s) : s; };
+
+/** Starts the Mishkat7B call for an eligible item and returns the step that merges its reply into v3b's grade; null when not eligible. */
+function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0]): ((v3b: OpenGrade) => Promise<OpenGrade>) | null {
+  const target = mishkat7bTarget(p.item);
+  if (!target) return null;
+  const rubric = rubricForMishkat7b(p.rubric ?? []);
+  if (!rubric.length) return null;
+  // Each criterion's level id by points, from the question's own rubric (the attempt's check requires those ids).
+  const levelsByCriterion = Object.fromEntries((p.rubric ?? []).filter((c) => rubric.some((r) => r.id === c.id)).map((c) => [c.id, Object.fromEntries((c.levels ?? []).map((l) => [l.points, l.id ?? `p${l.points}`]))]));
+  const lang = String(p.item.language ?? '').toLowerCase().slice(0, 2) || 'ar';
+  const started = Date.now();
+  let ms: number | undefined;
+  const call: Promise<Mishkat7bResult> = gradeWithMishkat7b({
+    lang, type: target.type, subject: (p.context?.subject ?? '').slice(0, 100), grade_level: gradeLevelOf(p.context?.gradeLevel),
+    question: p.item.stem ?? '', ...(p.item.solution ? { model_answer: p.item.solution } : {}), rubric, answer: String(p.answer ?? ''),
+  }).catch(() => ({ status: 'unavailable' as const, reason: 'network_error' as const })).then((r) => { ms = Date.now() - started; return r; });
+  return async (v3b) => {
+    const m = await call;
+    const { grade, log } = mergeMishkat7b(v3b, m, { maxByCriterion: p.maxByCriterion, levelsByCriterion });
+    // Counts and criterion ids only: never the answer, the question or the token.
+    logger.info('mishkat7b', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log, ms, ...(m.status === 'ok' && m.serverMs !== undefined ? { serverMs: m.serverMs } : {}) });
+    return { ...grade, mishkat: { status: log.status, ...(log.reason ? { reason: log.reason } : {}), ...(ms !== undefined ? { ms } : {}), ...(log.version ? { version: engineId7b(log.version) } : {}) } };
+  };
 }
 
 /** The rules on one answer against the item's rubric (criterion → max points). */

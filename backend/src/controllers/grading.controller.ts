@@ -201,7 +201,8 @@ export const scoreAnswer = asyncHandler(async (req: AuthRequest, res: Response) 
   if (!q || !answer) throw new AppError('Question not found', 404);
   const score = await resolveScore(q, answer, body);
   // Assessment engine: changing a model's score on an engine question needs one of the fixed reason codes (fed to the bench).
-  const modelScored = isOpenEngine(q) && typeof answer.grader === 'string' && answer.grader.startsWith('model:');
+  // A score Mishkat7B made alone (grader 'mishkat:...', switch mishkat7b) counts as a model's score too.
+  const modelScored = isOpenEngine(q) && typeof answer.grader === 'string' && (answer.grader.startsWith('model:') || answer.grader.startsWith('mishkat:'));
   const reasonCode = body.reasonCode === undefined ? undefined : String(body.reasonCode);
   if (reasonCode !== undefined && !(OVERRIDE_REASONS as readonly string[]).includes(reasonCode)) throw new AppError(`reasonCode must be one of ${OVERRIDE_REASONS.join(', ')}`, 400, 'VALIDATION_ERROR');
   const engineOverride = modelScored && score.method === 'teacher' && score.points !== answer.points;

@@ -22,6 +22,7 @@ import {
   stripAnswersForStudent,
 } from '../services/assessmentSecurity';
 import { ensurePlainObject, getOptionalNumber, rejectMongoOperators } from '../utils/validation';
+import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 
 async function getAssignedAssessments(studentId: string) {
   const student = await getStudentOrThrow(studentId);
@@ -168,6 +169,7 @@ export const startAssessmentAttempt = asyncHandler(async (req: AuthRequest, res:
   if (!assessment) throw new AppError('Assessment not found', 404);
   assertAssessmentCanBeStarted(assessment);
   const content = await studentFacingContent(assessment);
+  prewarmMishkat7b(content.questions as unknown[]); // Mishkat7B warm-up (switch mishkat7b; fire-and-forget, throttled)
   assertAutoGradable(content.questions);
 
   let attempt = await AssessmentAttempt.findOne({
