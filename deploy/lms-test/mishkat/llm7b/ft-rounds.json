@@ -1,16 +1,4 @@
 [
- {
-  "round": "r0",
-  "note": "zero-shot ALLaM on every held-out set (no adapter); replaces the separate baseline run (same 200 ELLIPSE + 200 LAILA essays)"
- },
- {
-  "round": "r1",
-  "epochs": 1,
-  "lr": 0.0002,
-  "rank": 16,
-  "maxLen": 3072,
-  "tokensPerBatch": 16384,
-  "maxMin": 80,
-  "note": "human-scored + pools + constructed/books (no Saudi generated answers yet)"
- }
+ {"round": "r0", "note": "zero-shot ALLaM on every held-out set (no adapter); replaces the separate baseline run (same 200 ELLIPSE + 200 LAILA essays)"},
+ {"round": "r1", "evalOnly": true, "epochs": 1, "lr": 0.0002, "rank": 16, "maxLen": 3072, "tokensPerBatch": 16384, "maxMin": 80, "note": "evaluate the r1 adapter trained in run 46863810493 (its evaluation failed on the tokenizer); human-scored + pools + constructed/books"}
 ]

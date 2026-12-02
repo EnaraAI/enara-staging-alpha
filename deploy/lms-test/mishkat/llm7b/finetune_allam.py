@@ -23,6 +23,17 @@ def download():
     hf.commit()   # so the GPU containers see the weights
     return p
 
+@app.function(image=train_img, volumes={'/hf': hf, '/ft': ft}, timeout=900, cpu=2)
+def fast_tokenizer() -> str:
+    """vLLM fails on ALLaM's slow SentencePiece tokenizer; convert it once to a fast tokenizer (tokenizer.json) and keep it on the volume."""
+    from huggingface_hub import snapshot_download
+    from transformers import LlamaTokenizerFast
+    d = '/ft/tokenizer-fast'
+    if os.path.exists(f'{d}/tokenizer.json'): return d
+    hf.reload(); p = snapshot_download(MODEL, revision=REV, local_files_only=True)
+    LlamaTokenizerFast.from_pretrained(p, from_slow=True).save_pretrained(d); ft.commit()
+    return d
+
 @app.function(image=train_img, gpu='H100', volumes={'/hf': hf, '/data': data, '/ft': ft}, timeout=3 * 3600)
 def train(cfg: dict) -> dict:
     import torch, random
@@ -69,7 +80,7 @@ def train(cfg: dict) -> dict:
             if step % 50 == 0: log.append({'step': step, 'loss': round(out.loss.item(), 4), 'min': round((time.time() - t0) / 60, 1)}); print(log[-1], flush=True)
             if time.time() > deadline: stopped = True; break
         if stopped: break
-    d = f"/ft/{cfg['round']}"; model.save_pretrained(d); tok.save_pretrained(d); ft.commit()
+    d = f"/ft/{cfg['round']}"; model.save_pretrained(d); ft.commit()
     sec = time.time() - t0
     return {'round': cfg['round'], 'examples': len(ex), 'skippedTooLong': skipped, 'steps': step, 'stepsPlanned': steps, 'stoppedByBudget': stopped,
             'log': log, 'gpu': 'H100', 'gpuSec': round(sec), 'usd': round(sec * USD['H100'] / 3600, 3)}
@@ -81,8 +92,13 @@ def evaluate(rnd: str | None) -> dict:
     from vllm.lora.request import LoRARequest
     t0 = time.time()
     hf.reload(); ft.reload(); p = snapshot_download(MODEL, revision=REV, local_files_only=True)
-    llm = LLM(model=p, dtype='bfloat16', max_model_len=4096, gpu_memory_utilization=0.9, enable_lora=bool(rnd), max_lora_rank=64)
+    llm = LLM(model=p, tokenizer='/ft/tokenizer-fast', dtype='bfloat16', max_model_len=4096, gpu_memory_utilization=0.9, enable_lora=bool(rnd), max_lora_rank=64)
     load = time.time() - t0
+    if rnd and not os.path.exists(f'/ft/{rnd}/adapter_config.json'): raise SystemExit(f'no adapter saved for {rnd}')
+    if rnd:   # the adapter's own (slow) tokenizer files would make vLLM load the slow tokenizer again; the base fast one is used
+        for fn in ('tokenizer.model', 'tokenizer_config.json', 'special_tokens_map.json', 'tokenizer.json', 'added_tokens.json'):
+            if os.path.exists(f'/ft/{rnd}/{fn}'): os.remove(f'/ft/{rnd}/{fn}')
+        ft.commit()
     lora = LoRARequest(rnd, 1, f'/ft/{rnd}') if rnd else None
     sp = SamplingParams(temperature=0.0, max_tokens=600)
     out = {'loadSec': round(load, 1), 'sets': {}}
@@ -137,8 +153,10 @@ def metrics(ev):
 def main(cfg: str, out: str, eval_only: bool = False):
     c = json.loads(cfg); print('weights:', download.remote())
     res = {'cfg': c, 'usdRates': USD}
-    if not eval_only:
+    print('tokenizer:', fast_tokenizer.remote())
+    if not (eval_only or c.get('evalOnly')):
         res['train'] = train.remote(c); print('train:', json.dumps({k: v for k, v in res['train'].items() if k != 'log'}))
+        json.dump(res, open(out, 'w'), ensure_ascii=False, indent=1)   # keep the training numbers even if the evaluation fails
     ev = evaluate.remote(None if c['round'] == 'r0' else c['round'])
     res['eval'] = {'loadSec': ev['loadSec'], 'gpuSec': ev['gpuSec'], 'usd': ev['usd'], 'metrics': metrics(ev)}
     res['marks'] = {k: {it['id']: it['pred'] for it in s['items']} for k, s in ev['sets'].items()}
