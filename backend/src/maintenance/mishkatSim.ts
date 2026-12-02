@@ -118,8 +118,30 @@ export async function simGrade(school: string, p: { run: string; classKey: strin
     flagged: x?.flagged ?? false, flagReasons: x?.flagReasons ?? [],
     mishkat: m ? { status: m.status === 'used' || m.status === 'unchanged' ? 'ok' : m.reason === 'timeout' ? 'timeout' : 'unavailable', detail: m.status, ...(m.reason ? { reason: m.reason } : {}), ms: m.ms ?? null, version: m.version ?? null } : { status: 'not_asked' },
     criteria: (x?.criteria ?? []).map((c: Record<string, unknown>) => ({ code: c.code, points: c.points, max: c.max, scoredBy: c.scoredBy ?? 'model', ...(c.modelPoints !== undefined ? { modelPoints: c.modelPoints } : {}), ...(c.reason && c.scoredBy !== 'mishkat' ? { reason: c.reason } : {}) })),
-    ledger: { calls: ledger.length, costUsd: ledger.reduce((n, r) => n + (typeof r.costInternal === 'number' ? r.costInternal : 0), 0), statuses: ledger.map((r) => r.status) },
+    ledger: { calls: ledger.length, costUsd: ledger.reduce((n, r) => n + (typeof r.costInternal === 'number' ? r.costInternal : 0), 0), statuses: ledger.map((r) => r.status),
+      errors: ledger.filter((r) => r.status !== 'ok').map((r) => `${r.modelName}#${r.attempt}:${r.errorCode ?? r.status}`) },
   };
+}
+
+const pctl = (xs: number[], p: number) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
+
+/** Why the run's model calls failed (read only): ledger rows by model, attempt, status and error code, the same from ai_calls over the
+ *  run's time span (with latency), and failures per minute. Codes and counts only; no text. */
+export async function simErrors(school: string, run: string) {
+  const rows = await mongoose.connection.collection('usage_ledger').find({ institutionId: school, 'refs.attemptId': { $regex: `^ATT-MSIM-${run}-` } })
+    .project({ _id: 0, feature: 1, modelName: 1, attempt: 1, status: 1, errorCode: 1, createdAt: 1 }).toArray();
+  const count = (xs: string[]) => Object.entries(xs.reduce<Record<string, number>>((m, k) => { m[k] = (m[k] ?? 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
+  const ledger = count(rows.map((r) => `${r.feature}|${r.modelName}|attempt ${r.attempt}|${r.status}|${r.errorCode ?? '-'}`));
+  const times = rows.map((r) => new Date(r.createdAt as Date).getTime()).filter(Number.isFinite);
+  if (!times.length) return { rows: 0, ledger: [], aiCalls: [], perMinute: [] };
+  const from = new Date(Math.min(...times) - 60_000), to = new Date(Math.max(...times) + 60_000);
+  const calls = await mongoose.connection.collection('ai_calls').find({ institutionId: school, createdAt: { $gte: from, $lte: to } })
+    .project({ _id: 0, feature: 1, modelName: 1, status: 1, errorCode: 1, latencyMs: 1 }).toArray();
+  const groups = new Map<string, number[]>();
+  for (const c of calls) { const k = `${c.feature}|${c.modelName}|${c.status}|${c.errorCode ?? '-'}`; groups.set(k, [...(groups.get(k) ?? []), typeof c.latencyMs === 'number' ? c.latencyMs : 0]); }
+  const aiCalls = [...groups.entries()].map(([k, ms]) => ({ key: k, n: ms.length, msP50: pctl(ms, 50), msP95: pctl(ms, 95), msMax: Math.max(...ms) })).sort((a, b) => b.n - a.n);
+  const perMinute = count(rows.filter((r) => r.status !== 'ok').map((r) => new Date(r.createdAt as Date).toISOString().slice(11, 16))).sort((a, b) => a[0].localeCompare(b[0]));
+  return { rows: rows.length, from, to, ledger, aiCalls, perMinute };
 }
 
 /** The run's whole v3b spend so far, from the ledger (attempt ids of this run). */
