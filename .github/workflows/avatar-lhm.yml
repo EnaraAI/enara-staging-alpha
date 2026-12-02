@@ -75,7 +75,7 @@ jobs:
           if [ "${{ matrix.stage }}" = lhm ]; then img=avatar-lhm/inputs/teacher_${{ matrix.teacher }}_front.jpg; else img=avatar-lhm/inputs/teacher_${{ matrix.teacher }}_portrait.jpg; fi
           modal run avatar-lhm/modal_lhm.py --stage ${{ matrix.stage }} --teacher ${{ matrix.teacher }} \
             --image-path "$img" --tts out/tts --out out/shots --model "$(jq -r .model avatar-lhm/run.json)" \
-            --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -300
+            --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -1500
       - name: Stop the app (no warm containers)
         if: always() && steps.cfg.outputs.on == 'true'
         run: modal app stop "$LHM_APP" 2>/dev/null || true

@@ -190,7 +190,7 @@ def run(name: str, data: bytes, wavs: dict, cfg: dict, save_root: str) -> dict:
     tr = time.time()
     img = image.to(dev)
     with torch.no_grad():
-        qp, fp = model.renderer.get_query_points(fp, device=dev)
+        qp, fp = model.renderer.get_query_points(fp, device=torch.device(dev))  # needs a torch.device (.type)
         latent, feats = model.forward_latent_points(img, camera=None, query_points=qp)
         feats_bchw = rearrange(feats, "b (h w) c -> b c h w", h=int(math.sqrt(feats.shape[1])))
         gs_list, qp, fp, _ = model.renderer.forward_gs(
