@@ -38,7 +38,12 @@ def main(sid: str, steps: int):
     d, z, info = load_subject(sid)
     tr_idx = export(sid, d, z)
     log(f"export {len(tr_idx)} train frames ({time.time() - t0:.0f}s)")
+    names, npose, ntr = novel_smpl(z)  # uses pip smplx: do it before GART's own 'smplx' package takes over
     os.chdir(GART)
+    for k in list(sys.modules):  # GART imports 'smplx.smplx' from lib_gart/smplx, not the pip package
+        if k == "smplx" or k.startswith("smplx."):
+            del sys.modules[k]
+    sys.path.insert(0, f"{GART}/lib_gart")
     sys.path.insert(0, GART)
     from omegaconf import OmegaConf
     from solver import TGFitter
@@ -88,7 +93,6 @@ def main(sid: str, steps: int):
         save_rgb(out / f"test/{i:05d}.png", render(pose[i], tr[i]))
     for i in tr_idx[:: max(1, len(tr_idx) // 6)]:
         save_rgb(out / f"train/{i:05d}.png", render(pose[i], tr[i]))
-    names, npose, ntr = novel_smpl(z)
     for n, p, t in zip(names, npose, ntr):
         save_rgb(out / f"novel/{n}.png", render(p, t))
     # desktop-GPU render speed (A10G) for reference

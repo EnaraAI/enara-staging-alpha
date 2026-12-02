@@ -317,10 +317,10 @@ def check_exav():
 # ------------------------------------------------------------------------------------------- subjects
 PAN_VIEWS = [0, 8, 16, 20, 24, 28]  # eye-level HD cameras (4 and 12 look down from above)
 SUBJECTS = {
-    "pan1": dict(kind="pan", seq="170221_haggling_m2", views=PAN_VIEWS, dur_s=90, fps=6,
-                 label="Panoptic 170221_haggling_m2, one HD camera, 90 s talking/gesturing"),
-    "pan2": dict(kind="pan", seq="170224_haggling_b2", views=PAN_VIEWS, dur_s=90, fps=6,
-                 label="Panoptic 170224_haggling_b2, one HD camera, 90 s talking/gesturing"),
+    "pan1": dict(kind="pan", seq="170221_haggling_m2", views=PAN_VIEWS, dur_s=60, fps=8,
+                 label="Panoptic 170221_haggling_m2, one HD camera, 60 s talking/gesturing"),
+    "pan2": dict(kind="pan", seq="170224_haggling_b2", views=PAN_VIEWS, dur_s=60, fps=8,
+                 label="Panoptic 170224_haggling_b2, one HD camera, 60 s talking/gesturing"),
     "ubc1": dict(kind="ubc", video="train/91Ile3zLhMS.mp4", fps=30,
                  label="UBC-Fashion: jacket over a long loose skirt, 360 turn"),
     "ubc2": dict(kind="ubc", video="test/91ODIc-gMDS.mp4", fps=30,

@@ -197,7 +197,12 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
         cams, bodies, hands = pan_load(seq)
         log(f"{seq}: {len(bodies)} body frames, {len(hands)} hand frames, cams {len(cams)}")
         views = [cfg["view"]] if cfg.get("view") is not None else cfg.get("views", [0, 4, 8, 12, 16, 20, 24, 28])
-        best = pan_choose(seq, cams, bodies, views, cfg["dur_s"])
+        best = None
+        for dur in (cfg["dur_s"], 50, 40, 30):  # each haggling group (person ids) lasts only ~1-1.5 min
+            best = pan_choose(seq, cams, bodies, views, dur)
+            if best is not None:
+                cfg["dur_s"] = dur
+                break
         log("choice (score, view, person, start, good_frac, height_px, facing, gesture_m):", best)
         _, view, pid, start, frac, hpx, facing, gest = best
         if cfg.get("person") is not None:
