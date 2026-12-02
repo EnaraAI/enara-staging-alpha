@@ -159,8 +159,12 @@ def sim(d):
     for a in A:
         if a.get('repeat'): continue
         base = ESSAY if a['type'] == 'essay' else SHORT; codes = [c for c in MA[a['id']] if c in base]
-        ev.append(example('ar', rubric(base, codes, 'ar', shuffle=False), Q[a['question']]['text'], a['text'], {c: MA[a['id']][c] for c in codes}, {c: '' for c in codes},
-                          {'src': 'mishkat_sim', 'split': 'eval', 'id': a['id'], 'human2': {c: [MA[a['id']][c], MB[a['id']].get(c)] for c in codes}}))
+        agree = [c for c in codes if MA[a['id']][c] == MB[a['id']].get(c)]   # reference = the criteria where markers A (Sonnet) and B (Opus) agree
+        if not agree: continue
+        ex_ = example('ar', rubric(base, codes, 'ar', shuffle=False), Q[a['question']]['text'], a['text'], {c: MA[a['id']][c] for c in codes}, {c: '' for c in codes},
+                          {'src': 'mishkat_sim', 'split': 'eval', 'id': a['id'], 'human2': {c: [MA[a['id']][c], MB[a['id']].get(c)] for c in codes}})
+        ex_['meta']['labels'] = {c: MA[a['id']][c] for c in agree}   # the model is asked every criterion; it is scored on the agreed ones
+        ev.append(ex_)
     return ev
 
 def main():
