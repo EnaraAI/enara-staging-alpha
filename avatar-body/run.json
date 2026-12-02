@@ -1,8 +1,9 @@
 {
  "_comment": "Jobs the avatar-body workflow runs on the next push. Each entry is 'stage' or 'stage:arg'; one Actions job and one ephemeral Modal app per entry, in parallel. prep:<sid>:1 / train:<m>:<sid>:<n> = dry runs.",
  "jobs": [
-  "train:gart:pan1",
-  "train:gart:pan2",
-  "train:g3da:pan1_dry:2500"
+  "train:g3da:pan1",
+  "train:exav:pan1",
+  "train:g3da:pan2",
+  "train:exav:pan2"
  ]
 }
