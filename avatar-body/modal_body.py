@@ -1,0 +1,269 @@
+"""ENARA avatar plan, body step j0: choose the full-body Gaussian avatar method by testing it.
+
+    modal run avatar-body/modal_body.py --stage probe                 # CPU: data layout + body-model files
+    modal run avatar-body/modal_body.py --stage check                 # CPU: build every image + import checks
+    modal run avatar-body/modal_body.py --stage prep  --arg pan1      # GPU: frames, mattes, SMPL-X/SMPL fits
+    modal run avatar-body/modal_body.py --stage train --arg gart:pan1 # GPU: train one method on one subject
+    modal run avatar-body/modal_body.py --stage sheet                 # CPU: comparison sheets + metrics table
+
+* Methods (pinned commits): GART (JiahuiLei/GART), 3DGS-Avatar (mikeqzy/3dgs-avatar-release),
+  ExAvatar (mks0601/ExAvatar_RELEASE). Pose estimator: Multi-HMR (code from LHM's copy, weights from the LHM
+  bundle) + DWPose whole-body keypoints (rtmlib) + our own temporal refinement; mattes: SAM ViT-H.
+* Data: Modal volume `avatar-data-cache` (read-only, /data/datasets/{panoptic,ubcfashion}). Body-model files
+  (SMPL, SMPL-X, MANO, FLAME) and Multi-HMR weights: volume `avatar-lhm-cache` (read-only, LHM's bundle).
+  Outputs: volume `avatar-bodybench` under /work/bodybench/. Only PNG/JSON/MP4 previews leave Modal.
+* Ephemeral apps, scaledown_window=2, the workflow stops each app by name. No secrets are read or printed.
+"""
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import modal
+
+APP = os.environ.get("BODY_APP", "avatar-body")
+GART_COMMIT = "16c11f8a5bb3ae249a9d04dc9d98c316e10f1126"
+G3DA_COMMIT = "fc39bc5ec622d1de33f38b4b9c6d39b8485bdecd"
+EXAV_COMMIT = "518f5647c8fa75cb648315c1677fdc105101fe11"
+LHM_COMMIT = "4f88aaeb3629249fbbddb4d0784a06962d9e1338"
+DGRD_COMMIT = "main"  # leo-frank/diff-gaussian-rasterization-depth (ExAvatar's rasterizer), resolved in the log
+TCNN_TAG = "v1.7"
+
+# Modal list prices (USD per second) used for the cost ledger
+USD_S = {"A10G": 1.10 / 3600, "L4": 0.80 / 3600, "L40S": 1.95 / 3600, "T4": 0.59 / 3600}
+CPU_USD_S, MEM_USD_S = 0.0000131, 0.00000222  # per core-s, per GiB-s
+
+app = modal.App(APP)
+data_vol = modal.Volume.from_name("avatar-data-cache").read_only()
+lhm_vol = modal.Volume.from_name("avatar-lhm-cache").read_only()
+work = modal.Volume.from_name("avatar-bodybench", create_if_missing=True)
+VOLS = {"/data": data_vol, "/lhm": lhm_vol, "/work": work}
+HMF = "/lhm/lhm/pretrained_models/human_model_files"  # smpl/, smplx/, mano/, flame/, pose_estimate/
+W = Path("/work/bodybench")
+HERE = Path(__file__).parent
+
+base = (
+    modal.Image.from_registry("nvidia/cuda:11.8.0-devel-ubuntu22.04", add_python="3.10")
+    .apt_install("git", "build-essential", "wget", "curl", "ffmpeg", "libgl1", "libglib2.0-0", "libegl1",
+                 "libgomp1", "libsm6", "libxext6", "libxrender1", "ninja-build", "libosmesa6", "freeglut3-dev")
+    .run_commands("printf 'torch==2.1.0\\ntorchvision==0.16.0\\nnumpy==1.23.5\\n' > /constraints.txt")
+    .env({"PIP_CONSTRAINT": "/constraints.txt"})
+    .pip_install("torch==2.1.0", "torchvision==0.16.0", index_url="https://download.pytorch.org/whl/cu118")
+    .pip_install(
+        "numpy==1.23.5", "wheel", "setuptools==69.5.1", "ninja", "scipy==1.11.4", "opencv-python-headless==4.8.1.78",
+        "imageio==2.31.6", "imageio-ffmpeg==0.4.9", "tqdm", "trimesh==4.0.5", "plyfile==1.0.2", "omegaconf==2.3.0",
+        "lpips==0.1.4", "scikit-image==0.21.0", "torchmetrics==1.2.1", "matplotlib==3.7.5", "smplx==0.1.28",
+        "fvcore", "iopath", "Pillow==10.1.0", "einops==0.7.0", "roma==1.4.1", "loguru==0.7.2", "PyYAML",
+    )
+    .run_commands(
+        "pip install --no-index --no-cache-dir pytorch3d "
+        "-f https://dl.fbaipublicfiles.com/pytorch3d/packaging/wheels/py310_cu118_pyt210/download.html",
+        "pip install --no-build-isolation chumpy==0.70 && python -c 'import chumpy'",
+    )
+    .env({"TORCH_CUDA_ARCH_LIST": "8.6;8.9", "FORCE_CUDA": "1", "MAX_JOBS": "8", "PYTHONUNBUFFERED": "1",
+          "TORCH_HOME": "/work/cache/torch", "HF_HOME": "/work/cache/hf", "WANDB_MODE": "disabled",
+          "PYOPENGL_PLATFORM": "osmesa", "MPLBACKEND": "Agg"})
+)
+
+SKNN_FIX = "sed -i '1i #include <float.h>' simple_knn.cu"
+
+prep_image = (
+    base.pip_install("onnxruntime-gpu==1.17.1", "rtmlib==0.0.13", "segment-anything==1.0")
+    .run_commands(
+        # Multi-HMR as vendored in LHM (engine/pose_estimation): sparse checkout of that folder only
+        f"mkdir -p /opt/LHM && cd /opt/LHM && git init -q && git remote add origin https://github.com/aigc3d/LHM.git "
+        f"&& git sparse-checkout set engine/pose_estimation && git fetch -q --depth 1 origin {LHM_COMMIT} "
+        f"&& git checkout -q FETCH_HEAD && rm -rf engine/pose_estimation/third-party",
+    )
+    .add_local_dir(HERE / "lib", "/opt/enara/lib")
+)
+
+gart_image = (
+    base.pip_install("transforms3d==0.4.1", "kornia==0.7.0", "munch", "rich==13.5.3", "h5py", "pycocotools",
+                     "termcolor", "pandas", "PyMCubes==0.1.4", "scikit-learn", "open3d==0.17.0", "pyrender==0.1.45",
+                     "hydra-core==1.3.2", "numba", "rawpy", "gdown")
+    .run_commands(
+        f"git clone -q https://github.com/JiahuiLei/GART /opt/GART && cd /opt/GART && git checkout -q {GART_COMMIT} "
+        "&& rm -rf novel_poses .git",
+        f"cd /opt/GART/lib_render/simple-knn && {SKNN_FIX} && pip install --no-build-isolation .",
+        "cd /opt/GART/lib_render/diff_gaussian_rasterization-alphadep && pip install --no-build-isolation .",
+    )
+    .add_local_dir(HERE / "lib", "/opt/enara/lib")
+)
+
+g3da_image = (
+    base.pip_install("hydra-core==1.3.2", "libigl==2.5.1", "wandb==0.15.11", "gdown")
+    .run_commands(
+        f"pip install --no-build-isolation "
+        f"'git+https://github.com/NVlabs/tiny-cuda-nn/@{TCNN_TAG}#subdirectory=bindings/torch'",
+    )
+    .env({"TCNN_CUDA_ARCHITECTURES": "86;89"})
+    .run_commands(
+        f"git clone -q https://github.com/mikeqzy/3dgs-avatar-release /opt/3dgsavatar && cd /opt/3dgsavatar && "
+        f"git checkout -q {G3DA_COMMIT} && git submodule update -q --init --recursive",
+        f"cd /opt/3dgsavatar/submodules/simple-knn && {SKNN_FIX} && pip install --no-build-isolation .",
+        "cd /opt/3dgsavatar/submodules/diff-gaussian-rasterization && pip install --no-build-isolation .",
+    )
+    .add_local_dir(HERE / "lib", "/opt/enara/lib")
+)
+
+exav_image = (
+    base.pip_install("open3d==0.17.0", "pyrender==0.1.45", "timm==0.9.12", "gdown")
+    .run_commands(
+        f"git clone -q https://github.com/mks0601/ExAvatar_RELEASE /opt/ExAvatar && cd /opt/ExAvatar && "
+        f"git checkout -q {EXAV_COMMIT} && rm -rf .git",
+        f"git clone -q --recursive https://github.com/leo-frank/diff-gaussian-rasterization-depth /ext/dgrd && "
+        f"cd /ext/dgrd && git log -1 --format=%H && pip install --no-build-isolation .",
+    )
+    .add_local_dir(HERE / "lib", "/opt/enara/lib")
+)
+
+IMAGES = {"prep": prep_image, "gart": gart_image, "g3da": g3da_image, "exav": exav_image}
+
+
+def ledger(entry: dict):
+    W.mkdir(parents=True, exist_ok=True)
+    with open(W / "ledger.jsonl", "a") as f:
+        f.write(json.dumps(entry) + "\n")
+    work.commit()
+
+
+# ------------------------------------------------------------------------------------------------------ probe
+@app.function(image=base, volumes=VOLS, timeout=1800, cpu=2, memory=4096)
+def probe() -> dict:
+    t0 = time.time()
+    out = {}
+    pan = Path("/data/datasets/panoptic")
+    out["panoptic_top"] = sorted(p.name for p in pan.iterdir()) if pan.exists() else "missing"
+    seqs = {}
+    for s in sorted(pan.glob("17*")):
+        d = {"files": sorted(p.name for p in s.iterdir())}
+        vids = sorted((s / "videos/hd_shared_crf20").glob("*.mp4"))
+        d["videos"] = {v.name: round(v.stat().st_size / 1e6, 1) for v in vids}
+        # keypoints stay packed in their tars (volume file-count limit): read members straight from the tar
+        import tarfile
+        for tname, key in (("hdPose3d_stage1_coco19.tar", "body"), ("hdHand3d.tar", "hand")):
+            tp = s / tname
+            if not tp.exists():
+                continue
+            try:
+                with tarfile.open(tp) as tf:
+                    mem = sorted((m for m in tf.getmembers() if m.name.endswith(".json")), key=lambda m: m.name)
+                    d[f"n_{key}_json"] = len(mem)
+                    if mem:
+                        d[f"{key}_json_first_last"] = [mem[0].name, mem[-1].name]
+                        ids, keys = {}, None
+                        for m in mem[:: max(1, len(mem) // 20)]:
+                            b = json.loads(tf.extractfile(m).read())
+                            for p in b.get("bodies", b.get("people", [])):
+                                ids[p["id"]] = ids.get(p["id"], 0) + 1
+                                keys = keys or sorted(p.keys())
+                        d[f"{key}_ids_sampled"] = ids
+                        d[f"{key}_person_keys"] = keys
+            except Exception as e:
+                d[f"{key}_err"] = repr(e)[:200]
+        if vids:
+            p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                "stream=width,height,r_frame_rate,nb_frames,duration", "-of", "json", str(vids[0])],
+                               capture_output=True, text=True)
+            d["video0"] = json.loads(p.stdout or "{}").get("streams")
+        seqs[s.name] = d
+    out["panoptic"] = seqs
+    ubc = Path("/data/datasets/ubcfashion")
+    for split in ("train", "test"):
+        vs = sorted((ubc / split).glob("*.mp4"))
+        out[f"ubc_{split}"] = len(vs)
+        if vs and split == "test":
+            info = []
+            for v in vs[:20]:
+                p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=width,height,nb_frames,duration", "-of", "csv=p=0", str(v)],
+                                   capture_output=True, text=True)
+                info.append(f"{v.name} {p.stdout.strip()} {round(v.stat().st_size / 1e6, 1)}MB")
+            out["ubc_test_info"] = info
+    hm = Path(HMF)
+    out["human_model_files"] = sorted(f"{p.relative_to(hm)} ({p.stat().st_size})" for p in hm.rglob("*")
+                                      if p.is_file()) if hm.exists() else "missing"
+    out["lhm_top"] = sorted(p.name for p in Path("/lhm").iterdir())
+    out["work"] = sorted(str(p.relative_to("/work")) for p in Path("/work").glob("*/*"))[:50]
+    out["probe_s"] = round(time.time() - t0, 1)
+    out["usd"] = round((time.time() - t0) * (2 * CPU_USD_S + 4 * MEM_USD_S), 4)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------ check
+def _imports(name: str):
+    import importlib
+    import sys
+
+    mods = {
+        "prep": ["torch", "smplx", "roma", "rtmlib", "onnxruntime", "segment_anything", "pytorch3d.ops", "chumpy"],
+        "gart": ["torch", "pytorch3d.ops", "diff_gaussian_rasterization", "simple_knn._C", "open3d", "kornia"],
+        "g3da": ["torch", "pytorch3d.ops", "diff_gaussian_rasterization", "simple_knn._C", "tinycudann", "igl", "hydra"],
+        "exav": ["torch", "pytorch3d.ops", "diff_gaussian_rasterization_depth", "smplx", "open3d"],
+    }[name]
+    res = {}
+    for m in mods:
+        try:
+            importlib.import_module(m)
+            res[m] = "ok"
+        except Exception as e:  # CUDA extensions may need the driver library on CPU-only hosts
+            res[m] = f"ERR {type(e).__name__}: {str(e)[:160]}"
+    if name == "prep":
+        sys.path.insert(0, "/opt/LHM/engine/pose_estimation")
+        try:
+            import model  # noqa: F401  (Multi-HMR)
+            res["multihmr"] = "ok"
+        except Exception as e:
+            res["multihmr"] = f"ERR {type(e).__name__}: {str(e)[:200]}"
+    return res
+
+
+@app.function(image=prep_image, timeout=900, cpu=2, memory=4096)
+def check_prep():
+    return _imports("prep")
+
+
+@app.function(image=gart_image, timeout=900, cpu=2, memory=4096)
+def check_gart():
+    r = _imports("gart")
+    r["gart_solver"] = subprocess.run("cd /opt/GART && python -c 'import solver' 2>&1 | tail -3", shell=True,
+                                      capture_output=True, text=True).stdout.strip()[-300:] or "ok"
+    return r
+
+
+@app.function(image=g3da_image, timeout=900, cpu=2, memory=4096)
+def check_g3da():
+    r = _imports("g3da")
+    r["g3da_train"] = subprocess.run("cd /opt/3dgsavatar && python -c 'import models, dataset, utils' 2>&1 | tail -3",
+                                     shell=True, capture_output=True, text=True).stdout.strip()[-300:] or "ok"
+    return r
+
+
+@app.function(image=exav_image, timeout=900, cpu=2, memory=4096)
+def check_exav():
+    r = _imports("exav")
+    r["exav_files"] = subprocess.run("ls /opt/ExAvatar/avatar/main /opt/ExAvatar/avatar/common/utils | head -40",
+                                     shell=True, capture_output=True, text=True).stdout.replace("\n", " ")
+    return r
+
+
+# --------------------------------------------------------------------------------------------- entrypoint
+@app.local_entrypoint()
+def main(stage: str = "probe", arg: str = ""):
+    t0 = time.time()
+    if stage == "probe":
+        print(json.dumps(probe.remote(), indent=1))
+    elif stage == "check":
+        fns = {"prep": check_prep, "gart": check_gart, "g3da": check_g3da, "exav": check_exav}
+        names = [n for n in (arg.split(",") if arg else fns)]
+        calls = {n: fns[n].spawn() for n in names}
+        for n, c in calls.items():
+            try:
+                print(n, json.dumps(c.get(), indent=1), flush=True)
+            except Exception as e:
+                print(n, "FAILED", repr(e)[:400], flush=True)
+    else:
+        raise SystemExit(f"unknown stage {stage}")
+    print(f"stage {stage} {arg} done in {time.time() - t0:.0f}s")

@@ -1,0 +1,59 @@
+# ENARA avatar plan, body step j0 (owner said go, 2 Dec 2026): benchmark full-body Gaussian avatar methods
+# (GART, 3DGS-Avatar, ExAvatar) on CMU Panoptic + UBC-Fashion subjects, on Modal (ephemeral apps).
+# run.json lists the jobs; one Actions job and one Modal app per entry. Only previews (PNG/JSON/MP4) come back
+# as artifacts; data, fits and trained avatars stay on the Modal volume avatar-bodybench. No secret is printed.
+name: Avatar body
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/avatar-body']
+    paths: ['avatar-body/**', '.github/workflows/avatar-body.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-body-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.c.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: echo "jobs=$(jq -c .jobs avatar-body/run.json)" >> "$GITHUB_OUTPUT"
+  run:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.jobs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.cfg.outputs.jobs) }}
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: Run on Modal
+        run: |
+          set -o pipefail
+          j='${{ matrix.job }}'; stage=${j%%:*}; arg=""; [ "$stage" != "$j" ] && arg=${j#*:}
+          app="avatar-body-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-' | cut -c1-50)"
+          echo "BODY_APP=$app" >> "$GITHUB_ENV"; export BODY_APP=$app
+          mkdir -p out
+          modal run avatar-body/modal_body.py --stage "$stage" --arg "$arg" \
+            2>&1 | grep -viE "token|secret|password" | tail -4000
+      - name: Stop the app (no warm containers)
+        if: always()
+        run: modal app stop "$BODY_APP" 2>/dev/null || true
+      - name: Artifact name
+        if: always()
+        run: echo "ART=out-$(echo '${{ matrix.job }}' | tr ':,' '--' | tr -cd 'a-zA-Z0-9-')" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: '${{ env.ART }}', path: out, retention-days: 7, if-no-files-found: ignore }
