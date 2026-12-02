@@ -39,7 +39,6 @@ LICENSED = {
 app = modal.App(APP)
 cache = modal.Volume.from_name("avatar-lhm-cache", create_if_missing=True)
 
-CONSTRAINTS = "torch==2.3.0\ntorchvision==0.18.0\nnumpy==1.23.5\n"
 image = (
     modal.Image.from_registry("nvidia/cuda:12.1.1-devel-ubuntu22.04", add_python="3.11")
     .apt_install(
@@ -47,7 +46,7 @@ image = (
         "libsm6", "libegl1", "libgomp1", "libopengl0", "libglu1-mesa", "libusb-1.0-0", "libx11-6", "libxi6",
         "libxrandr2", "libxinerama1", "libxcursor1", "libxkbcommon0", "libudev1",
     )
-    .run_commands(f"printf '{CONSTRAINTS}' > /constraints.txt")
+    .run_commands("printf 'torch==2.3.0\\ntorchvision==0.18.0\\nnumpy==1.23.5\\n' > /constraints.txt")
     .env({"PIP_CONSTRAINT": "/constraints.txt"})
     .pip_install("torch==2.3.0", "torchvision==0.18.0", index_url="https://download.pytorch.org/whl/cu121")
     .pip_install("xformers==0.0.26.post1", index_url="https://download.pytorch.org/whl/cu121")

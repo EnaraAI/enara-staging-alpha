@@ -1,6 +1,6 @@
 {
   "_comment": "What the avatar-lhm workflow runs on the next push. receive = one-off receiver for the licensed files (needs the operator to push them). lhm = CPU fetch + import check on Modal; gpu = then reconstruct + render on one L40S (costs money). model = LHM-1B-HF | LHM-500M-HF; motion = auto (calmest sample) or a sample motion folder name; teachers = photo stems in avatar-gen/inputs.",
-  "receive": true,
+  "receive": false,
   "lhm": true,
   "gpu": false,
   "model": "LHM-1B-HF",
