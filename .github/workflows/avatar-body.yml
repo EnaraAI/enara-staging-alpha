@@ -51,8 +51,12 @@ jobs:
           esac
           export BODY_IMAGES=$imgs
           mkdir -p out
-          modal run avatar-body/modal_body.py --stage "$stage" --arg "$arg" \
-            2>&1 | grep -viE "token|secret|password" | tail -4000
+          if [ "$stage" = wan ]; then
+            modal run avatar-body/wan_body.py --teacher "$arg" --out out 2>&1 | grep -viE "token|secret|password" | tail -400
+          else
+            modal run avatar-body/modal_body.py --stage "$stage" --arg "$arg" \
+              2>&1 | grep -viE "token|secret|password" | tail -4000
+          fi
       - name: Stop the app (no warm containers)
         if: always()
         run: modal app stop "$BODY_APP" 2>/dev/null || true
