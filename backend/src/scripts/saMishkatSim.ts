@@ -80,12 +80,12 @@ export function summarise(records: Json[]) {
 /** One row per grading: the final points and v3b's own points (its score wherever Mishkat replaced a criterion), for comparison with
  *  independent marks. No answer text. */
 export function perAnswerCsv(records: Json[]): string {
-  const head = 'answerId,pass,classKey,questionId,type,http,outcome,finalPoints,v3bPoints,maxPoints,mishkat,flags,criteria';
+  const head = 'answerId,pass,classKey,questionId,type,http,outcome,grader,engine,finalPoints,v3bPoints,maxPoints,mishkat,mishkatReason,mishkatMs,flags,criteria';
   const rows = records.map((r) => {
     const crit = (r.criteria ?? []) as Json[];
     const v3b = crit.length ? crit.reduce((n, c) => n + Number(c.modelPoints ?? c.points ?? 0), 0) : '';
     const detail = crit.map((c) => `${c.code}=${c.points}${c.modelPoints !== undefined ? `(v3b ${c.modelPoints})` : ''}/${c.max}@${c.scoredBy}`).join(' ');
-    return [r.answerId, r.pass, r.classKey, r.questionId ?? '', r.type ?? '', r.http, r.outcome ?? '', r.points ?? '', v3b, r.maxPoints ?? '', r.mishkat?.status ?? '', (r.flagReasons ?? []).join(' '), detail]
+    return [r.answerId, r.pass, r.classKey, r.questionId ?? '', r.type ?? '', r.http, r.outcome ?? '', r.grader ?? '', r.engine ?? '', r.points ?? '', v3b, r.maxPoints ?? '', r.mishkat?.status ?? '', r.mishkat?.reason ?? '', r.mishkat?.ms ?? '', (r.flagReasons ?? []).join(' '), detail]
       .map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',');
   });
   return [head, ...rows].join('\n') + '\n';
@@ -127,6 +127,18 @@ async function main() {
   let stopped: string | null = null;
   try {
     await new Promise((r) => setTimeout(r, 35_000)); // other server instances keep the school's switches for up to 30 s
+    // Mishkat7B scales to zero and a cold start takes 2.5-3 minutes: GET /health (no token; it starts a container) until it answers.
+    const warmUrl = process.env.SA_WARM_URL;
+    if (warmUrl) {
+      const t0 = Date.now();
+      let up = false;
+      while (!up && Date.now() - t0 < 6 * 60_000) {
+        up = await fetch(warmUrl, { signal: AbortSignal.timeout(60_000) }).then((r) => r.ok, () => false);
+        if (!up) await new Promise((r) => setTimeout(r, 10_000));
+      }
+      results.warm = { up, ms: Date.now() - t0 };
+      console.log(`Mishkat7B warm-up: ${up ? 'up' : 'NOT up'} after ${Math.round((Date.now() - t0) / 1000)} s`);
+    }
     // Pass 1: every answer, class by class (each batch is the end of one lesson); pass 2: the repeats, in later batches.
     const order = [...data.classes.map((c) => c.key)];
     const pass1 = order.flatMap((k) => data.answers.filter((a) => a.classKey === k)).map((a) => ({ a, pass: 1 }));
