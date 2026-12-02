@@ -231,8 +231,9 @@ export class MixamoMotion implements MotionEngine {
         this.aim = null;
         this.ikGoal = 0;
         this.lookTarget = 'student';
-        if (this.avatar) this.yawGoal = this.yawToStudent(this.avatar.root.position);
         this.refreshClip();
+        // Step aside so the class can see the board again, facing the student.
+        void this.goto('home');
         resolve();
       }, holdMs);
     });

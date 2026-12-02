@@ -62,7 +62,7 @@ const waitFor = (page, fn, arg, timeout = 90000) => page.waitForFunction(fn, arg
 try {
   // ------------------------------------------------------------------ 1. demo, male teacher, tier A
   {
-    const { page, errors } = await openApp('tier=A&teacher=m');
+    const { page, ctx, errors } = await openApp('tier=A&teacher=m');
     check('app loads with the placeholder teacher', await page.evaluate(() => window.__pathb.avatar.isPlaceholder));
     const math = await page.evaluate(() => window.__pathb.math());
     check('maths engine chosen at start-up', !!math.engine, `${math.engine}: ${math.reason}`);
@@ -190,11 +190,12 @@ try {
     check('switching to المدرّسة keeps the board state', after.t === 'f' && after.n === before, `${before} → ${after.n} elements`);
     await shot(page, '10_switched_to_female_board_kept.png');
     check('no page errors (male run)', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await ctx.close(); // headless pages keep rendering: close them so fps runs are not slowed down
   }
 
   // ------------------------------------------------------------------ 2. interrupt
   {
-    const { page, errors } = await openApp('tier=B&teacher=m');
+    const { page, ctx, errors } = await openApp('tier=B&teacher=m');
     await page.evaluate(() => { window.__pathb.playDemo(); });
     await waitFor(page, () => window.__pathb.player.speaking && window.__pathb.player.currentWord >= 3);
     await page.click('#interrupt');
@@ -206,11 +207,12 @@ try {
     await page.click('#doneTalking');
     check('"student done" → thinking instantly', await page.evaluate(() => window.__pathb.motion.base === 'thinking'));
     check('no page errors (interrupt run)', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await ctx.close();
   }
 
   // ------------------------------------------------------------------ 3. female teacher demo + tiers
   for (const t of ['A', 'B', 'C']) {
-    const { page, errors } = await openApp(`tier=${t}&teacher=f`);
+    const { page, ctx, errors } = await openApp(`tier=${t}&teacher=f`);
     await page.evaluate(() => { window.__pathb.playDemo(); });
     await waitFor(page, () => window.__pathb.board.get('eq1')?.progress > 0.5 && !window.__pathb.board.get('eq1').waiting, null, 120000);
     await page.waitForTimeout(100);
@@ -222,12 +224,13 @@ try {
     await shot(page, `13_tier_${t}_female_handover.png`);
     check(`tier ${t}: demo completes, board + zone work`, await page.evaluate(() => !!window.__pathb.board.zoneActive() && window.__pathb.board.list().length >= 4));
     check(`no page errors (tier ${t})`, errors.length === 0, errors.slice(0, 3).join(' | '));
+    await ctx.close();
   }
 
   // ------------------------------------------------------------------ 4. auto tier + Android emulation (KaTeX)
   {
-    const { page, errors } = await openApp('teacher=m', { ...devices['Pixel 7'] });
-    await waitFor(page, () => !/probing/.test(document.querySelector('#hud').textContent), null, 30000);
+    const { page, ctx, errors } = await openApp('teacher=m', { ...devices['Pixel 7'] });
+    await waitFor(page, () => /^auto/.test(window.__pathb.tierWhy), null, 60000);
     const r = await page.evaluate(() => ({ tier: window.__pathb.tier, why: window.__pathb.tierWhy, gpu: window.__pathb.gpu, math: window.__pathb.math() }));
     results.autoTier = r;
     check('auto tier detection runs (GPU string + 2 s probe)', ['A', 'B', 'C'].includes(r.tier), `${r.tier}: ${r.why}`);
@@ -236,6 +239,7 @@ try {
     await waitFor(page, () => window.__pathb.board.get('mix')?.state === 'done', null, 60000);
     await shot(page, '14_android_emulation_mixed_line.png');
     check('no page errors (Android emulation)', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await ctx.close();
   }
 
   // ------------------------------------------------------------------ 5. fps per tier (headless, CPU WebGL)
