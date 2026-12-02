@@ -88,6 +88,17 @@ def fit_h(img, h):
     return cv2.resize(img, (max(1, int(img.shape[1] * h / img.shape[0])), h), interpolation=cv2.INTER_AREA)
 
 
+def fit_box(img, bw, bh):
+    """Scale img to fit inside bw x bh (keep aspect), centred on white."""
+    h, w = img.shape[:2]
+    s = min(bw / max(w, 1), bh / max(h, 1))
+    r = cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+    out = np.full((bh, bw, 3), 255, np.uint8)
+    oy, ox = (bh - r.shape[0]) // 2, (bw - r.shape[1]) // 2
+    out[oy:oy + r.shape[0], ox:ox + r.shape[1]] = r
+    return out
+
+
 def pad_w(img, w):
     if img.shape[1] >= w:
         return img[:, :w]
@@ -119,7 +130,9 @@ def make_sheet(sid, met, stats, device="cuda"):
     proj = lambda p: np.array([p[0] / p[2] * K[0, 0] + K[0, 2], p[1] / p[2] * K[1, 1] + K[1, 2]])
     cols = [("gt", "Ground truth / pose")] + [(m, n) for m, n in METHODS if (W / "results" / m / sid).exists()]
     rows = []
-    RH = 420
+    RH, GAP = 420, 10
+    BW, HW = int(RH * 0.95), RH // 3
+    TW = BW + HW
     for kind, key in [("test", i) for i in pick] + [("novel", n) for n in names]:
         tiles = []
         if kind == "test":
@@ -147,38 +160,36 @@ def make_sheet(sid, met, stats, device="cuda"):
         hs = int(0.12 * max(y1 - y0, 1))
         hx0, hy0 = int(np.clip(wr[0] - hs, 0, Wd - 2 * hs)), int(np.clip(wr[1] - hs, 0, H - 2 * hs))
         for c, _ in cols:
-            body_t = fit_h(imgs[c][y0:y1, x0:x1], RH)
-            hand_t = cv2.resize(imgs[c][hy0:hy0 + 2 * hs, hx0:hx0 + 2 * hs], (RH // 3, RH // 3))
+            body_t = fit_box(imgs[c][y0:y1, x0:x1], BW, RH)
+            hand_t = cv2.resize(imgs[c][hy0:hy0 + 2 * hs, hx0:hx0 + 2 * hs], (HW, HW))
             col = np.concatenate([body_t, np.concatenate(
-                [hand_t, np.full((RH - RH // 3, RH // 3, 3), 255, np.uint8)], 0)], 1)
+                [hand_t, np.full((RH - HW, HW, 3), 255, np.uint8)], 0)], 1)
             tiles.append(col)
-        w = max(t.shape[1] for t in tiles)
-        tiles = [pad_w(t, w) for t in tiles]
-        rowimg = np.concatenate([np.full((RH, 8, 3), 255, np.uint8)] + sum([[t, np.full((RH, 8, 3), 255, np.uint8)] for t in tiles], []), 1)
+        sep = np.full((RH, GAP, 3), 255, np.uint8)
+        rowimg = np.concatenate([sep] + sum([[t, sep] for t in tiles], []), 1)
         title = f"held-out frame {key}" if kind == "test" else f"novel pose: {key} (reference = SMPL-X pose, no photo)"
         rows.append(label(rowimg, title, 30))
     # header with method names + metrics
     w = max(r.shape[1] for r in rows)
     rows = [pad_w(r, w) for r in rows]
-    colw = (w - 8) // len(cols)
     head = np.full((70, w, 3), 255, np.uint8)
     for k, (m, n) in enumerate(cols):
-        x = 8 + k * colw
-        cv2.putText(head, n, (x, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 2, cv2.LINE_AA)
+        x = GAP + k * (TW + GAP)
+        cv2.putText(head, n, (x, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 0, 0), 2, cv2.LINE_AA)
         if m in met:
             s = met[m]
             st = stats.get(m, {})
-            t = f"PSNR {s['psnr']:.2f}  SSIM {s['ssim']:.3f}  LPIPS {s['lpips']:.3f}"
-            cv2.putText(head, t, (x, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (40, 40, 40), 1, cv2.LINE_AA)
+            t = f"PSNR {s['psnr']:.2f} SSIM {s['ssim']:.3f} LPIPS {s['lpips']:.3f}"
+            cv2.putText(head, t, (x, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (40, 40, 40), 1, cv2.LINE_AA)
             if st.get("n_gauss"):
-                cv2.putText(head, f"{st['n_gauss'] / 1000:.0f}k Gaussians", (x, 66), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                cv2.putText(head, f"{st['n_gauss'] / 1000:.0f}k Gaussians, train {st.get('train_s', 0) / 60:.0f} min", (x, 65), cv2.FONT_HERSHEY_SIMPLEX, 0.42,
                             (90, 90, 90), 1, cv2.LINE_AA)
     title = np.full((44, w, 3), 255, np.uint8)
     cv2.putText(title, f"ENARA body bench j0 - subject {sid} ({info['cfg'].get('label', '')}) - right: right-hand zoom",
                 (8, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 2, cv2.LINE_AA)
     sheet = np.concatenate([title, head] + rows, 0)
-    if sheet.shape[1] > 2600:
-        sheet = cv2.resize(sheet, (2600, int(sheet.shape[0] * 2600 / sheet.shape[1])), interpolation=cv2.INTER_AREA)
+    if sheet.shape[1] > 3000:
+        sheet = cv2.resize(sheet, (3000, int(sheet.shape[0] * 3000 / sheet.shape[1])), interpolation=cv2.INTER_AREA)
     return sheet
 
 
