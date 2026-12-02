@@ -45,8 +45,9 @@ def reason(base, c, lvl, lang, extra=None):
     k = 0 if lang == 'ar' else 1
     return extra or base[c][1][lvl][k]
 
-def example(lang, rub, task, answer, labels, reasons, meta):
-    user = 'Rubric (JSON):\n' + json.dumps({'criteria': rub}, ensure_ascii=False) + (f'\n\nTask:\n{task}' if task else '') + f'\n\nStudent answer:\n{answer}'
+def example(lang, rub, task, answer, labels, reasons, meta, source=None):
+    src = f"\n\nSource ({source[0]}):\n{source[1]}" if source else ''   # round 4: the serving app's format (deploy/modal/mishkat-allam/app.py)
+    user = 'Rubric (JSON):\n' + json.dumps({'criteria': rub}, ensure_ascii=False) + (f'\n\nTask:\n{task}' if task else '') + src + f'\n\nStudent answer:\n{answer}'
     out = {'criteria': {r['code']: {'level': int(labels[r['code']]), 'reason': reasons[r['code']]} for r in rub}}
     return {'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': user}, {'role': 'assistant', 'content': json.dumps(out, ensure_ascii=False)}],
             'meta': {**meta, 'lang': lang, 'labels': {r['code']: int(labels[r['code']]) for r in rub}}}
@@ -238,23 +239,68 @@ def araes():
                            {'src': 'araes', 'split': 'train', 'id': str(r.Essay_ID) + '-' + str(r.Question_ID), 'human2': [m(float(r.Final_Score_A)), m(float(r.Final_Score_B))]}))
     return out
 
+HUM = {  # templates.ts humanities / listening (v3b): accuracy_vs_source and structure; the checklist points come per item
+    'accuracy_vs_source': (L('الدقة مقارنة بالنص', 'Accuracy against the source'), [L('ادعاءات تخالف النص أو ليست فيه', 'Claims contradict the source or are not in it'), L('يوافق النص في الغالب مع خطأ بسيط أو ادعاء غير مدعوم', 'Mostly matches the source, with a minor inaccuracy or an unsupported claim'), L('كل ما ذُكر يوافق النص', 'Everything stated matches the source')]),
+    'structure_essay': (L('البناء', 'Structure'), [L('لا ترتيب واضح', 'No clear order'), L('بعض الترتيب', 'Some order'), L('مقدمة واضحة ونقاط مرتبة وخاتمة', 'Clear opening, points in order, conclusion')]),
+    'structure_short': (L('الوضوح', 'Structure'), [L('غير واضح', 'Unclear'), L('واضح ومباشر', 'Clear and direct')]),
+}
+POINT_LV = [L('ناقصة أو خاطئة', 'Missing or wrong'), L('مذكورة بشكل صحيح', 'Stated correctly')]
+def source_rubric(seed, lang, codes, shuffle=True):
+    base = {f'point_{i + 1}': (L(p, p), POINT_LV) for i, p in enumerate(seed['points'])}
+    base['accuracy_vs_source'] = HUM['accuracy_vs_source']; base['structure'] = HUM['structure_essay' if seed['type'] == 'essay' else 'structure_short']
+    return base, rubric(base, [c for c in codes if c in base], lang, shuffle)
+
+def source_items(path, bench_dir):
+    """Round 4: source-grounded items. Train: DeepSeek answers to the bench TRAIN half and to Saudi passages (agreed marks), plus the
+    bench train half's own gold answers. Eval ('source'): the bench HELD-OUT half (even-numbered items) with its gold answers."""
+    tr, ev = [], []
+    d = json.load(open(path)) if path and os.path.exists(path) else {'seeds': [], 'rows': [], 'heldOutBenchItems': []}
+    seeds = {s['id']: s for s in d['seeds']}
+    def ex(seed, ans, y, reasons, meta, shuffle):
+        codes = list(y); base, rub = source_rubric(seed, seed['lang'], codes, shuffle)
+        task = seed['question'] + (('\nالإجابة النموذجية: ' if seed['lang'] == 'ar' else '\nModel answer: ') + seed['model_answer'] if seed.get('model_answer') and rng.random() < 0.5 and shuffle else '')
+        return example(seed['lang'], rub, task, ans, y, {c: (reasons.get(c) if isinstance(reasons.get(c), str) and reasons.get(c) else reason(base, c, y[c], seed['lang'])) for c in codes},
+                       meta, source=(seed['kind'], seed['source'][:6000]))
+    for r in d['rows']:
+        sd = seeds.get(r['seed'])
+        if not sd or not r['agreed']: continue
+        tr.append(ex(sd, r['answer'], r['agreed'], r.get('reasonsA') or {}, {'src': f"source-{sd['origin']}", 'split': 'train', 'id': r['id'], 'domain': sd['domain']}, True))
+    for dom in ('humanities', 'listening'):
+        for lang in ('ar', 'en'):
+            fi, fa = f'{bench_dir}/{dom}/{lang}/items.json', f'{bench_dir}/{dom}/{lang}/answers.json'
+            if not os.path.exists(fi): continue
+            items = json.load(open(fi)); items = items if isinstance(items, list) else items.get('items', [])
+            answers = json.load(open(fa)); answers = answers if isinstance(answers, list) else answers.get('answers', [])
+            byid = {it['id']: it for it in items}
+            for a in answers:
+                it = byid[a['itemId']]; heldout = int(re.search(r'(\d+)$', it['id']).group(1)) % 2 == 0
+                seed = {'id': it['id'], 'lang': lang, 'type': it['type'], 'question': it['stem'], 'source': it['source'], 'kind': 'transcript' if dom == 'listening' else 'passage',
+                        'points': it.get('points') or [], 'model_answer': it.get('model_answer', '')}
+                y = {c: int(v) for c, v in a['gold'].items()}
+                e = ex(seed, a['answer'], y, {}, {'src': f'bench-{dom}', 'split': 'eval' if heldout else 'train', 'id': a['id'], 'domain': dom, 'band': a.get('band')}, not heldout)
+                (ev if heldout else tr).append(e)
+    return tr, ev
+
 def main():
     ap = argparse.ArgumentParser()
-    for k in ('out', 'baseline', 'pools', 'constructed', 'books', 'sim', 'saudi'): ap.add_argument(f'--{k}')
-    ap.add_argument('--n_constructed', type=int, default=5000); ap.add_argument('--laila_araes', type=int, default=0); ap.add_argument('--fusha_ref'); ap.add_argument('--bad_pairs')
+    for k in ('out', 'baseline', 'pools', 'constructed', 'books', 'sim', 'saudi', 'source', 'bench'): ap.add_argument(f'--{k}')
+    ap.add_argument('--n_constructed', type=int, default=5000); ap.add_argument('--laila_araes', type=int, default=0); ap.add_argument('--fusha_ref'); ap.add_argument('--bad_pairs'); ap.add_argument('--ellipse_x', type=int, default=1)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     global FUSHA, BADP
     BADP = a.bad_pairs
     if a.fusha_ref and os.path.exists(a.fusha_ref):
         FUSHA = FR.Checker([c['restored'] for c in json.load(open(a.fusha_ref))['candidates'] if c.get('restored')])
     e_tr, e_ev = ellipse(a.baseline); s_tr, s_ev, held = asap2(); g_tr, g_ev = arasag()
+    for _ in range(a.ellipse_x - 1): e_tr += ellipse(a.baseline)[0]   # round 4: ELLIPSE weighted up (fresh rubric variants each copy)
+    so_tr, so_ev = source_items(a.source, a.bench) if a.bench else ([], [])
     train = e_tr + s_tr + g_tr + pools(a.pools) + constructed([p for p in (a.constructed, a.books) if p and os.path.exists(p)], a.n_constructed)
     if a.laila_araes: train += laila_train(a.baseline) + araes()
+    train += so_tr
     sa_tr, sa_ev = saudi(a.saudi) if a.saudi and os.path.exists(a.saudi) else ([], [])
     train += sa_tr
     MAXC = 9000; n0 = len(train); train = [e for e in train if len(e['messages'][1]['content']) <= MAXC]   # 4,096-token context: drop the very long ones
     rng.shuffle(train)
-    evals = {'ellipse': e_ev, 'asap2': s_ev, 'arasag': g_ev, 'laila': laila(a.baseline), 'mishkat_sim': sim(a.sim), **({'saudi': sa_ev} if sa_ev else {})}
+    evals = {'ellipse': e_ev, 'asap2': s_ev, 'arasag': g_ev, 'laila': laila(a.baseline), 'mishkat_sim': sim(a.sim), **({'saudi': sa_ev} if sa_ev else {}), **({'source': so_ev} if so_ev else {})}
     with open(f'{a.out}/train.jsonl', 'w') as f:
         for e in train: f.write(json.dumps(e, ensure_ascii=False) + '\n')
     for k, v in evals.items():

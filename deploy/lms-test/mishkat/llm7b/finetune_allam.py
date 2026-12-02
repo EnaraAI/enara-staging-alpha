@@ -46,8 +46,12 @@ def train(cfg: dict) -> dict:
     tok.pad_token = tok.pad_token or tok.unk_token or tok.eos_token
     model = AutoModelForCausalLM.from_pretrained(p, torch_dtype=torch.bfloat16, attn_implementation='sdpa').cuda()
     model.gradient_checkpointing_enable(); model.enable_input_require_grads()
-    model = get_peft_model(model, LoraConfig(r=cfg.get('rank', 16), lora_alpha=2 * cfg.get('rank', 16), lora_dropout=0.05, task_type='CAUSAL_LM',
-                                             target_modules=['q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj']))
+    if cfg.get('initAdapter'):   # round 4: continue from an earlier adapter (warm start)
+        from peft import PeftModel
+        ft.reload(); model = PeftModel.from_pretrained(model, f"/ft/{cfg['initAdapter']}", is_trainable=True)
+    else:
+        model = get_peft_model(model, LoraConfig(r=cfg.get('rank', 16), lora_alpha=2 * cfg.get('rank', 16), lora_dropout=0.05, task_type='CAUSAL_LM',
+                                                 target_modules=['q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj']))
     rows = [json.loads(l) for l in open('/data/train.jsonl')]
     MAXLEN = cfg.get('maxLen', 3072); ex = []; skipped = 0
     for r in rows:   # loss on the assistant reply only
@@ -136,7 +140,7 @@ def metrics(ev):
         crit = sorted({c for it in s['items'] for c in it['labels']}); per = {}
         valid = sum(1 for it in s['items'] if it['pred'] and all(c in it['pred'] for c in it['labels'])) / max(1, len(s['items']))
         for c in crit:
-            k = 2 if (name == 'mishkat_sim' and c != 'task_completion' and max(it['labels'][c] for it in s['items'] if c in it['labels']) <= 1) else 3
+            k = max(2, 1 + max(it['labels'][c] for it in s['items'] if c in it['labels']))   # levels seen in the reference (0-1 or 0-2)
             pr = [(min(max(it['pred'][c], 0), k - 1), it['labels'][c]) for it in s['items'] if it['pred'] and c in it['pred'] and c in it['labels']]
             if not pr: continue
             a = np.array([x for x, _ in pr]); h = np.array([y for _, y in pr])
@@ -146,6 +150,11 @@ def metrics(ev):
                 x = np.array([u for u, _ in hh]); y = np.array([v for _, v in hh])
                 d['humanHuman'] = {'exact': round(float((x == y).mean()), 3), 'within1': round(float((abs(x - y) <= 1).mean()), 3), 'qwk': round(qwk(x, y, k), 3)}
             per[c] = d
+        pts = [(min(max(it['pred'][c], 0), 1), it['labels'][c]) for it in s['items'] if it['pred'] for c in it['labels'] if c.startswith('point_') and c in it['pred']]
+        if pts:   # the checklist points pooled (each 0-1)
+            a = np.array([x for x, _ in pts]); h = np.array([y for _, y in pts])
+            per['points (all)'] = {'n': len(pts), 'within1': 1.0, 'exact': round(float((a == h).mean()), 3), 'qwk': round(qwk(a, h, 2), 3)}
+            for c in [c for c in list(per) if c.startswith('point_')]: per.pop(c)
         rep[name] = {'n': s['n'], 'jsonValid': round(valid, 3), 'latency': s['latency'], 'batchSecPerItem': round(s['batchSec'] / max(1, s['n']), 3), 'perCriterion': per}
     return rep
 
