@@ -54,6 +54,10 @@ image = (
         "HF_HOME": "/cache/hf",
         "TORCH_HOME": "/cache/torch",
     })
+    # Every third-party module the trellis package imports at load time (checked in one pass over
+    # its sources): open3d (text pipeline, imported by trellis.pipelines), plyfile (Gaussian model),
+    # matplotlib (utils). transformers pinned to a release that still supports torch 2.4.
+    .pip_install("open3d", "plyfile", "matplotlib", "transformers==4.46.3", "numpy<2")
 )
 
 MODEL = "microsoft/TRELLIS-image-large"
@@ -66,6 +70,14 @@ def fetch_weights() -> str:
     from huggingface_hub import snapshot_download
 
     t = time.time()
+    # Import check on CPU first, so a missing module never costs GPU time.
+    try:
+        import trellis.pipelines  # noqa: F401
+        import trellis.utils.postprocessing_utils  # noqa: F401
+    except ModuleNotFoundError:
+        raise
+    except Exception as e:  # e.g. a CUDA-only library that cannot initialise without a GPU
+        print(f"import check: non-module error on CPU (ok if CUDA-related): {e!r}")
     p = snapshot_download(MODEL)
     torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
     cache.commit()
