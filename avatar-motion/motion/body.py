@@ -22,7 +22,7 @@ PARENTS = np.array([-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16
 LHAND = list(range(25, 40))
 RHAND = list(range(40, 55))
 # finger chains (3 joints each) for fingertip extrapolation
-FINGERS = {s + f: [J[f"{s}_{f}{k}"] for k in (1, 2, 3)] for s in ("l_", "r_") for f in _F}
+FINGERS = {s + f: [J[f"{s}{f}{k}"] for k in (1, 2, 3)] for s in ("l_", "r_") for f in _F}
 
 # Mirror map (left <-> right) for joints, used to mirror poses: swap and negate the y,z rotvec components.
 MIRROR = np.arange(55)
