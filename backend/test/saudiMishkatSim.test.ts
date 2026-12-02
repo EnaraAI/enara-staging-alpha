@@ -71,9 +71,13 @@ describe('Mishkat simulation', () => {
       { id: 'L2', operationKey: 'op2', institutionId: SAUDI_SCHOOL_ID, feature: 'ai_grading', modelName: 'm1', attempt: 2, status: 'ok', refs: { attemptId: `ATT-MSIM-${run}-a1-P1` }, createdAt: at },
     ]);
     await mongoose.connection.collection('ai_calls').insertOne({ institutionId: SAUDI_SCHOOL_ID, feature: 'ai_grading', modelName: 'm1', status: 'error', errorCode: 'http_429', latencyMs: 120, createdAt: at });
+    await mongoose.connection.collection('grading_proposals').insertOne({ id: 'gp-sim-1', institutionId: SAUDI_SCHOOL_ID, attemptId: `ATT-MSIM-${run}-a3-P1`, status: 'failed', error: 'AI_TEST_SPEND_CAP', createdAt: at });
+    await mongoose.connection.collection('budget_counters').insertOne({ _id: 'test_spend:__environment__', institutionId: '__test_spend__', committedMicros: 2_500_000, settledMicros: 1_000_000, unknownMicros: 1_500_000, alerts: [], expiresAt: new Date(Date.now() + 86400_000) } as never);
     const errs = await S.simErrors(SAUDI_SCHOOL_ID, run);
     expect(errs).toMatchObject({ rows: 2, ledger: expect.arrayContaining([['ai_grading|m1|attempt 1|error|http_429', 1]]), aiCalls: [{ key: 'ai_grading|m1|error|http_429', n: 1, msP50: 120 }] });
     expect(errs.perMinute).toHaveLength(1);
+    expect(errs.proposals).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'failed|AI_TEST_SPEND_CAP', n: 1 })]));
+    expect(errs.counters).toEqual(expect.arrayContaining([{ id: 'test_spend:__environment__', committedUsd: 2.5, settledUsd: 1, unknownUsd: 1.5, alerts: [] }]));
 
     const { cleanupCheck } = await import('../src/maintenance/mishkatCheck');
     expect((await cleanupCheck(SAUDI_SCHOOL_ID, out.previous)).restored).toEqual({ teaching_workflow_enabled: null, ai_grading_enabled: null });
