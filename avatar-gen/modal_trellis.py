@@ -27,7 +27,7 @@ app = modal.App(APP)
 cache = modal.Volume.from_name("avatar-gen-cache", create_if_missing=True)
 
 image = (
-    modal.Image.from_registry("nvidia/cuda:12.1.1-devel-ubuntu22.04", add_python="3.10")
+    modal.Image.from_registry("nvidia/cuda:12.1.1-devel-ubuntu22.04", add_python="3.11")
     .apt_install("git", "build-essential", "libgl1", "libglib2.0-0", "libxrender1", "libxext6", "libsm6")
     .pip_install("torch==2.4.0", "torchvision==0.19.0", index_url="https://download.pytorch.org/whl/cu121")
     .pip_install("xformers==0.0.27.post2", index_url="https://download.pytorch.org/whl/cu121")
