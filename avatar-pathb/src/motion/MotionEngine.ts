@@ -468,11 +468,17 @@ export class MixamoMotion implements MotionEngine {
     }
     const i1 = this.bone('RightHandIndex1');
     let sol = applyTwoBone(upper, lower, hand, wristTarget, pole, this.ikWeight, MAX_REACH);
+    const i2 = this.bone('RightHandIndex2');
     for (let iter = 0; ; iter++) {
-      // Hand + index aim along handDir.
+      // Hand + index aim along handDir (straightens a curled index: real clips curl it).
       aimBone(hand, tip, handDir, this.ikWeight);
       if (i1 && i1 !== tip) aimBone(i1, tip, handDir, this.ikWeight);
-      if (this.aim.kind !== 'write' || iter >= 2 || this.ikWeight < 0.99) break;
+      if (i2 && i2 !== tip) aimBone(i2, tip, handDir, this.ikWeight);
+      if (this.aim.kind !== 'write') {
+        if (iter >= 2) break;
+        continue;
+      }
+      if (iter >= 2 || this.ikWeight < 0.99) break;
       // Real clips curl the fingers, so the tip is not exactly handLen along
       // handDir: move the wrist goal by the residual and solve again.
       const err = T.clone().sub(worldPos(tip));
