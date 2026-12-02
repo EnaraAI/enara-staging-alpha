@@ -69,7 +69,8 @@ class Body:
 
     def set_betas(self, betas):
         b = np.zeros(self.shapedirs.shape[2])
-        b[:min(len(betas), len(b))] = np.asarray(betas, dtype=np.float64)[:len(b)]
+        betas = np.asarray(betas, dtype=np.float64).ravel()
+        b[:min(len(betas), len(b))] = betas[:len(b)]
         self.betas = b
         self.v_shaped = self.v_template + self.shapedirs @ b
         self.J = self.Jreg @ self.v_shaped  # (55,3)

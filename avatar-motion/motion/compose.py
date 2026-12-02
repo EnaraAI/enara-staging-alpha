@@ -221,8 +221,32 @@ class Planner:
         B = self.board
         strokes = [np.asarray(s, float) for s in ev["strokes"] if len(s) >= 1]
         first = strokes[0][0]
-        t = self.move(t, self.stand_for(first), self.tc.write_yaw)
-        t_raise = 0.45
+        prev = getattr(self, "last_write", None)
+        chained = prev is not None and t - prev[0] < 0.8
+        if chained:
+            # the next element right after the previous one: keep the marker up and glide along the board
+            t_prev_end, prev_tip = prev
+            p0, y0 = self.pos_at(t)
+            p1 = self.stand_for(first)
+            D = 0.35 + float(np.linalg.norm(p1 - p0)) / 0.9
+            a0, a1 = self.f(t_prev_end), self.f(t + D)
+            s_ = minjerk(np.linspace(0, 1, max(1, a1 - self.f(t))))
+            self.root[self.f(t):a1] = p0 + (p1 - p0) * s_[:, None]
+            self.yaw[self.f(t):a1] = lerp_angle(y0, self.tc.write_yaw, s_)
+            self.moving[self.f(t):a1] = np.maximum(self.moving[self.f(t):a1], 0.7)
+            self._hold_from(t + D, p1, self.tc.write_yaw)
+            pre_ = B.to_world(first) + B.normal * 0.03
+            k = smoothstep(np.linspace(0, 1, max(1, a1 - a0)))[:, None]
+            self.r_target[a0:a1] = prev_tip + (pre_ - prev_tip) * k
+            self.r_mode[a0:a1] = 1
+            self.r_w[a0:a1] = 1.0
+            self.pen_w[a0:a1] = 1.0
+            self.set_look(t_prev_end, t + D, self.r_target[a0:a1])
+            t = t + D - 0.2
+            t_raise = 0.2
+        else:
+            t = self.move(t, self.stand_for(first), self.tc.write_yaw)
+            t_raise = 0.45
         # pen path (board uv + lift), speed fitted to the requested duration
         to_m = np.array([B.width, B.height])
         L = [float(np.linalg.norm(np.diff(s, axis=0) * to_m, axis=1).sum()) for s in strokes]
@@ -299,6 +323,7 @@ class Planner:
         if cur:
             ink_strokes.append({"uv": cur, "t": cur_t})
         self.ink.append({"id": ev.get("id", f"w{len(self.ink) + 1}"), "strokes": ink_strokes})
+        self.last_write = (t_end, tip[n - 1] + B.normal * 0.03)
         self.t_free = t_end + 0.45
         return t, t_end + 0.45
 
@@ -493,7 +518,7 @@ def compose(script, assets: Assets, scene: Scene = None, log=print):
         gq = G_db.retrieve(F, prefer_left=busy_r, seed=tc.seed)
         log(f"gestures: {len(G_db.last_choice)} windows from {len({c[0] for c in G_db.last_choice})} BEAT2 clips")
     else:
-        gq = np.tile(R.IDENT, (T, 55, 1))
+        gq = rest_pose(T)  # no gesture database: the arms stay at rest
     # ---- base pose
     q = rest_pose(T)
     rest = q.copy()

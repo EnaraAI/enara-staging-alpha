@@ -19,18 +19,18 @@ X2_AT = (0.318, 0.235)    # the x^2 term (filled in from the strokes)
 ZONE = [0.72, 0.45, 0.97, 0.92]
 
 LINES = [
-    {"say": "أَهْلًا بِكَ! سَنَحُلُّ الْيَوْمَ مَعًا مُعَادَلَةً مِنَ الدَّرَجَةِ الثَّانِيَةِ.",
+    {"say": "أَهْلًا بِكَ! سَنَحُلُّ الْيَوْمَ مُعَادَلَةً.",
      "events": [(0, {"type": "look", "target": "student"})]},
-    {"say": "هَذِهِ هِيَ الْمُعَادَلَةُ، أَكْتُبُهَا لَكَ عَلَى السَّبُّورَةِ.",
-     "events": [(0, {"type": "write", "id": "t1", "text": "المعادلة", "at": TITLE_AT, "duration": 2.2}),
-                (1, {"type": "write", "id": "eq1", "math": "x^2+3x=10", "at": EQ_AT, "duration": 3.0})]},
-    {"say": "اُنْظُرْ إِلَى هَذَا الْحَدِّ، إِنَّهُ الْحَدُّ التَّرْبِيعِيُّ.",
-     "events": [(0, {"type": "point", "at": "x2", "hold": 2.2})]},
+    {"say": "هَذِهِ هِيَ الْمُعَادَلَةُ.",
+     "events": [(0, {"type": "write", "id": "t1", "text": "المعادلة", "at": TITLE_AT, "duration": 1.7}),
+                (1, {"type": "write", "id": "eq1", "math": "x^2+3x=10", "at": EQ_AT, "duration": 2.5})]},
+    {"say": "اُنْظُرْ إِلَى هَذَا الْحَدِّ التَّرْبِيعِيِّ.",
+     "events": [(0, {"type": "point", "at": "x2", "hold": 1.8})]},
     {"say": "هَلِ الْأَمْرُ وَاضِحٌ؟",
      "events": [(0, {"type": "look", "target": "student"})]},
-    {"say": "حَسَنًا، دَعْنِي أُفَكِّرُ قَلِيلًا.", "pre": 1.0,
+    {"say": "حَسَنًا، دَعْنِي أُفَكِّرُ.", "pre": 0.9,
      "events": [(-1, {"type": "think", "dur": "utt+0.4"})]},
-    {"say": "وَالْآنَ جَرِّبْ أَنْتَ: اُكْتُبِ الْخُطْوَةَ التَّالِيَةَ فِي هَذِهِ الْمِسَاحَةِ.",
+    {"say": "وَالْآنَ جَرِّبْ أَنْتَ فِي هَذِهِ الْمِسَاحَةِ.",
      "events": [(2, {"type": "handover", "zone": ZONE, "dur": 1.8})]},
 ]
 GAP = 0.35
@@ -180,11 +180,11 @@ def build(teacher, voices_dir, out_dir, compose_fn=None, plan_fn=None, log=print
         for wi, e in ln["events"]:
             e = dict(e)
             if wi < 0:
-                e["t"] = round(t + wi, 3)
+                e["t"] = round(t - ln.get("pre", 0.0), 3)
             else:
                 e["t"] = round(t + (wl[min(wi, len(wl) - 1)]["t0"] if wl else 0), 3)
             if e.get("dur") == "utt+0.4":
-                e["dur"] = round(-wi + dur + 0.4 if wi < 0 else dur + 0.4, 2)
+                e["dur"] = round(ln.get("pre", 0.0) + dur + 0.4 if wi < 0 else dur + 0.4, 2)
             if e["type"] == "write":
                 e["strokes"] = strokes[e["id"]]
                 e.pop("text", None)
@@ -194,7 +194,7 @@ def build(teacher, voices_dir, out_dir, compose_fn=None, plan_fn=None, log=print
             events.append(e)
         t += dur + GAP
     t_listen = t
-    total = max(TOTAL, t_listen + 4.0)
+    total = max(TOTAL, t_listen + 4.5)
     events.append({"type": "listen", "t": round(t_listen, 3), "dur": round(total - t_listen + 1, 2)})
     n = int(total * sr)
     mix = np.zeros(n, np.float32)

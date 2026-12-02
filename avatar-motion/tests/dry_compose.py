@@ -37,4 +37,4 @@ for k in ("global_orient", "body_pose", "left_hand_pose", "right_hand_pose", "tr
 st, c = np.unique(res["state"], return_counts=True)
 print(dict(zip(st, c)))
 print("ink strokes", [len(i["strokes"]) for i in res["ink"]])
-np.savez(out / "dry.npz", **{k: res[k] for k in ("global_orient", "body_pose", "transl", "joints", "pen_tip", "state")})
+np.savez(out / "dry.npz", **{k: res[k] for k in ("global_orient", "body_pose", "transl", "joints", "pen_tip", "pen_visible", "state")})
