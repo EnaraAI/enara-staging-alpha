@@ -30,7 +30,8 @@ jobs:
           git fetch -q --depth 1 origin lms-test-live && git show FETCH_HEAD:deploy/lms-test.flags.json > flags.json
           export TUTOR_LLM_ENDPOINT="$(python3 -c "import json; f=json.load(open('flags.json')); print(next(x['flags']['TUTOR_LLM_ENDPOINT'] for x in f['features'] if 'TUTOR_LLM_ENDPOINT' in x.get('flags', {})))")"
           export TUTOR_LLM_MODEL="$(python3 -c "import json; f=json.load(open('flags.json')); print(next(x['flags']['TUTOR_LLM_MODEL'] for x in f['features'] if 'TUTOR_LLM_MODEL' in x.get('flags', {})))")"
-          python3 deploy/lms-test/mishkat/llm7b/saudi_gen.py --in saudi --out gen --budget 30
+          ARGS=$(sed -n 2p deploy/lms-test/mishkat/llm7b/saudi-gen.txt)
+          python3 deploy/lms-test/mishkat/llm7b/saudi_gen.py --in saudi --out gen --budget 30 $ARGS
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: saudi-gen, path: gen, retention-days: 7 }

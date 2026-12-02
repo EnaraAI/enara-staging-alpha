@@ -20,9 +20,10 @@ RATE = {'in': 0.50, 'out': 2.00}   # $ per million tokens: a stated proxy for ou
 use = {'in': 0, 'out': 0, 'calls': 0, 'failed': 0}; lock = threading.Lock(); BUDGET = [30.0]
 spent = lambda: use['in'] / 1e6 * RATE['in'] + use['out'] / 1e6 * RATE['out']
 rng = random.Random(20261202)
+WORKERS = 4   # at most 4 calls in flight, so lms-test's real grading is not throttled
 
 def chat(model, system, user, max_tokens=1500, temperature=0.3):
-    if spent() >= BUDGET[0]: return None
+    if spent() >= BUDGET[0] or GUARD['tripped']: return None
     if VIA == 'llm-compare':
         body = json.dumps({'system': system, 'messages': [{'role': 'user', 'content': user}], 'max_tokens': max_tokens}).encode()
         for i in range(3):
@@ -31,7 +32,8 @@ def chat(model, system, user, max_tokens=1500, temperature=0.3):
                 j = json.loads(urllib.request.urlopen(req, timeout=180).read())
                 if j.get('ok'):
                     u = j.get('usage') or {}
-                    with lock: use['in'] += u.get('input_tokens', 0); use['out'] += u.get('output_tokens', 0); use['calls'] += 1
+                    with lock: use['in'] += u.get('input_tokens', 0); use['out'] += u.get('output_tokens', 0); use['calls'] += 1; n = use['calls']
+                    if n % 200 == 0: guard_check()
                     return j.get('text')
             except Exception:
                 pass
@@ -50,6 +52,23 @@ def chat(model, system, user, max_tokens=1500, temperature=0.3):
             time.sleep(5 * (i + 1))
     with lock: use['failed'] += 1
     return None
+
+GUARD = {'start': None, 'last': None, 'tripped': False}
+def env_counter():
+    """lms-test's environment test-spend counter (read only, release-exposure scan): committed USD, or None if unreadable."""
+    if VIA != 'llm-compare': return None
+    try:
+        body = json.dumps({'action': 'scan', 'counters': ['test_spend:__environment__'], 'since': time.strftime('%Y-%m-%dT00:00:00Z', time.gmtime())}).encode()
+        req = urllib.request.Request('https://lms-test.enara.app/api/maintenance/release-exposure', data=body, headers={'Authorization': f'Bearer {MT}', 'Content-Type': 'application/json'})
+        j = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        return float(j['counters'][0]['committedUsd'])
+    except Exception: return None
+def guard_check():
+    """Stop if lms-test's test-spend counter moves by more than $0.50 during the run (our calls must not count against the $25 cap)."""
+    c = env_counter(); GUARD['last'] = c
+    if GUARD['start'] is None: GUARD['start'] = c
+    if c is not None and GUARD['start'] is not None and c - GUARD['start'] > 0.5:
+        GUARD['tripped'] = True; BUDGET[0] = 0.0; print(f'GUARD: lms-test test-spend counter rose by ${c - GUARD["start"]:.2f}; stopping', flush=True)
 
 def js(t):
     if not t: return None
@@ -76,7 +95,7 @@ EXTRACT_SYS = ('You read OCR text of pages from Saudi school materials (solution
                'on the page. Skip multiple choice, true/false, fill-one-word, matching, maths calculations, Quran verses to recite, and '
                'anything without a usable answer. Reply with JSON only: a list of {"question": "...", "model_answer": "...", "type": '
                '"short_answer" or "essay"}. Use [] when there is nothing usable. Keep the language of the page.')
-def extract(files, max_pages_per_file=8):
+def extract(files, max_pages_per_file=8, max_jobs=10**9):
     jobs = []
     for f in files:
         if f['meta']['type'] not in ('solutions', 'exam', 'teacher guide', 'question bank'): continue
@@ -85,12 +104,13 @@ def extract(files, max_pages_per_file=8):
         if len(pages) > max_pages_per_file: pages = rng.sample(pages, max_pages_per_file)
         for i in range(0, len(pages), 2):   # two pages per call
             jobs.append((f['meta'], pages[i:i + 2]))
+    jobs = jobs[:max_jobs]
     out = []
     def run(j):
         meta, pg = j
         r = js(chat(MODEL_A, EXTRACT_SYS, '\n\n'.join(f'--- page {p} ---\n{t[:3500]}' for p, t in pg), 1800, 0.0))
         return [dict(q, meta=meta, page=pg[0][0]) for q in (r or []) if isinstance(q, dict) and q.get('question') and q.get('model_answer')]
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(WORKERS) as ex:
         for k, r in enumerate(ex.map(run, jobs)):
             out += r
             if k % 100 == 0: print(f'extract {k}/{len(jobs)} pairs={len(out)} spent=${spent():.2f}', flush=True)
@@ -111,7 +131,7 @@ def generate(pairs):
         r = js(chat(MODEL_A, GEN_SYS, u, 1800, 0.9))
         return [dict(q=q, level=a.get('level'), answer=a['answer'], planted=a.get('errors')) for a in (r or []) if isinstance(a, dict) and a.get('answer')]
     out = []
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(WORKERS) as ex:
         for k, r in enumerate(ex.map(run, pairs)):
             out += r
             if k % 100 == 0: print(f'generate {k}/{len(pairs)} answers={len(out)} spent=${spent():.2f}', flush=True)
@@ -150,7 +170,7 @@ def mark(answers, model_b):
     groups = list(by_q.values())
     def run(g):
         return batch(g, MARK_A, MODEL_A, False), batch(g, MARK_B, model_b, True)
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(WORKERS) as ex:
         for k, (g, (ma, mb)) in enumerate(zip(groups, ex.map(run, groups))):
             for a in g:
                 A = (ma.get(a['id']) or {}); B = (mb.get(a['id']) or {})
@@ -160,13 +180,14 @@ def mark(answers, model_b):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--in', dest='inp'); ap.add_argument('--out'); ap.add_argument('--budget', type=float, default=30.0)
-    ap.add_argument('--max_pairs', type=int, default=1500)
+    ap.add_argument('--max_pairs', type=int, default=1500); ap.add_argument('--max_extract', type=int, default=10**9)
     a = ap.parse_args(); BUDGET[0] = a.budget; os.makedirs(a.out, exist_ok=True)
+    guard_check(); print('lms-test test-spend counter at start: $', GUARD['start'], flush=True)
     ms = models(); model_b = next((m for m in ms if m != MODEL_A and 'deepseek' in m.lower()), MODEL_A)
     print('endpoint models:', ms, '| marker A:', MODEL_A, '| marker B:', model_b, flush=True)
     files = [f for p in sorted(glob.glob(f'{a.inp}/**/saudi-*.json', recursive=True)) for f in json.load(open(p))['files']]
     files.sort(key=lambda f: (0 if 'arabic' in f['meta']['subject'] or 'islamic' in f['meta']['subject'] else 1 if f['meta']['language'].startswith('ar') else 2))
-    pairs = extract(files); rng.shuffle(pairs)
+    pairs = extract(files, max_jobs=a.max_extract); rng.shuffle(pairs)
     seen, uniq = set(), []
     for p in pairs:
         k = re.sub(r'\W+', '', p['question'])[:80]
@@ -185,7 +206,8 @@ def main():
     for r in rows:
         for c in set(r['marksA']) & set(r['marksB']):
             crit.setdefault(c, [0, 0]); crit[c][1] += 1; crit[c][0] += c in r['agreed']
-    stats = {'via': VIA, 'models': ms, 'markerA': MODEL_A, 'markerB': model_b, 'sameModelBothMarkers': model_b == MODEL_A, 'rate': RATE, 'usage': use, 'usdEstimate': round(spent(), 2),
+    guard_check()
+    stats = {'via': VIA, 'envCounterStart': GUARD['start'], 'envCounterEnd': GUARD['last'], 'guardTripped': GUARD['tripped'], 'models': ms, 'markerA': MODEL_A, 'markerB': model_b, 'sameModelBothMarkers': model_b == MODEL_A, 'rate': RATE, 'usage': use, 'usdEstimate': round(spent(), 2),
              'budget': a.budget, 'stoppedByBudget': spent() >= a.budget, 'filesRead': len(files), 'pairs': len(pairs), 'answers': len(rows),
              'answersHeldOut': sum(r['heldOut'] for r in rows), 'agreementAB': {c: round(x / max(1, n), 3) for c, (x, n) in crit.items()},
              'bySubject': {}, 'byLang': {}}
