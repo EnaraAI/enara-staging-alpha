@@ -61,7 +61,7 @@ base = (
         "-f https://dl.fbaipublicfiles.com/pytorch3d/packaging/wheels/py310_cu118_pyt210/download.html",
         "pip install --no-build-isolation chumpy==0.70 && python -c 'import chumpy'",
     )
-    .env({"TORCH_CUDA_ARCH_LIST": "8.6;8.9", "FORCE_CUDA": "1", "MAX_JOBS": "8", "PYTHONUNBUFFERED": "1",
+    .env({"TORCH_CUDA_ARCH_LIST": "8.6;8.9", "FORCE_CUDA": "1", "MAX_JOBS": "8", "CC": "gcc", "CXX": "g++", "PYTHONUNBUFFERED": "1",
           "TORCH_HOME": "/work/cache/torch", "HF_HOME": "/work/cache/hf", "WANDB_MODE": "disabled",
           "PYOPENGL_PLATFORM": "osmesa", "MPLBACKEND": "Agg"})
 )
@@ -94,11 +94,11 @@ gart_image = (
 
 g3da_image = (
     base.pip_install("hydra-core==1.3.2", "libigl==2.5.1", "wandb==0.15.11", "gdown")
+    .env({"TCNN_CUDA_ARCHITECTURES": "86;89"})
     .run_commands(
         f"pip install --no-build-isolation "
         f"'git+https://github.com/NVlabs/tiny-cuda-nn/@{TCNN_TAG}#subdirectory=bindings/torch'",
     )
-    .env({"TCNN_CUDA_ARCHITECTURES": "86;89"})
     .run_commands(
         f"git clone -q https://github.com/mikeqzy/3dgs-avatar-release /opt/3dgsavatar && cd /opt/3dgsavatar && "
         f"git checkout -q {G3DA_COMMIT} && git submodule update -q --init --recursive",
@@ -309,6 +309,109 @@ def check_exav():
     return r
 
 
+# ------------------------------------------------------------------------------------------- subjects
+PAN_VIEWS = [0, 8, 16, 20, 24, 28]  # eye-level HD cameras (4 and 12 look down from above)
+SUBJECTS = {
+    "pan1": dict(kind="pan", seq="170221_haggling_m2", views=PAN_VIEWS, dur_s=90, fps=10,
+                 label="Panoptic 170221_haggling_m2, one HD camera, 90 s talking/gesturing"),
+    "pan2": dict(kind="pan", seq="170224_haggling_b2", views=PAN_VIEWS, dur_s=90, fps=10,
+                 label="Panoptic 170224_haggling_b2, one HD camera, 90 s talking/gesturing"),
+    "ubc1": dict(kind="ubc", video="train/91Ile3zLhMS.mp4", fps=30,
+                 label="UBC-Fashion: jacket over a long loose skirt, 360 turn"),
+    "ubc2": dict(kind="ubc", video="test/91ODIc-gMDS.mp4", fps=30,
+                 label="UBC-Fashion: flared knee-length dress, bare arms, 360 turn"),
+}
+GPU = "A10G"
+
+
+def _cost(t0, gpu, cpu, mem_gib):
+    return (time.time() - t0) * (USD_S.get(gpu, 0) + cpu * CPU_USD_S + mem_gib * MEM_USD_S)
+
+
+def _pngs(d: Path, limit=12):
+    out = {}
+    for p in sorted(d.rglob("*.png"))[:limit]:
+        out[str(p.relative_to(d))] = p.read_bytes()
+    return out
+
+
+@fn(prep_image, gpu=GPU, volumes=VOLS, timeout=3 * 3600, cpu=4, memory=24576, scaledown_window=2)
+def prep(sid: str, dry: int = 0) -> dict:
+    import sys
+    sys.path.insert(0, "/opt/enara")
+    from lib.prep import make_subject
+    t0 = time.time()
+    cfg = dict(SUBJECTS[sid])
+    if dry:  # tiny sample: a few seconds of video
+        cfg["dur_s"] = 4
+        if cfg["kind"] == "ubc":
+            cfg["fps"] = 5
+    name = sid + ("_dry" if dry else "")
+    info, png = make_subject(name, cfg)
+    usd = _cost(t0, GPU, 4, 24)
+    ledger({"job": f"prep:{name}", "s": round(time.time() - t0), "usd": round(usd, 3)})
+    return {"info": info, "files": {f"preview_{name}.png": png}, "usd": usd}
+
+
+def _train(method: str, sid: str, n: int) -> dict:
+    import importlib
+    import sys
+    sys.path.insert(0, "/opt/enara")
+    t0 = time.time()
+    mod = importlib.import_module(f"lib.run_{method}")
+    stats = mod.main(sid, n)
+    work.commit()
+    usd = _cost(t0, GPU, 4, 32)
+    stats["usd"] = usd
+    ledger({"job": f"train:{method}:{sid}:{n}", "s": round(time.time() - t0), "usd": round(usd, 3)})
+    files = {}
+    for m in ([method] + (["exav_lbs"] if method == "exav" else [])):
+        d = W / "results" / m / sid
+        for sub in ("novel", "test"):
+            for k, v in _pngs(d / sub, 6 if sub == "novel" else 3).items():
+                files[f"{m}_{sid}_{sub}_{k.replace('/', '_')}"] = v
+    return {"stats": stats, "files": files, "usd": usd}
+
+
+TRAIN_KW = dict(gpu=GPU, volumes=VOLS, timeout=5 * 3600, cpu=4, memory=32768, scaledown_window=2)
+
+
+@fn(gart_image, **TRAIN_KW)
+def train_gart(sid: str, n: int = 0):
+    return _train("gart", sid, n)
+
+
+@fn(g3da_image, **TRAIN_KW)
+def train_g3da(sid: str, n: int = 0):
+    return _train("g3da", sid, n)
+
+
+@fn(exav_image, **TRAIN_KW)
+def train_exav(sid: str, n: int = 0):
+    return _train("exav", sid, n)
+
+
+@fn(prep_image, gpu="T4", volumes=VOLS, timeout=3600, cpu=4, memory=16384, scaledown_window=2)
+def sheet(sids: str) -> dict:
+    import sys
+    sys.path.insert(0, "/opt/enara")
+    from lib import sheet as sh
+    t0 = time.time()
+    files = sh.run(sids.split(","))
+    work.commit()
+    ledger({"job": f"sheet:{sids}", "s": round(time.time() - t0), "usd": round(_cost(t0, "T4", 4, 16), 3)})
+    led = (W / "ledger.jsonl").read_text() if (W / "ledger.jsonl").exists() else ""
+    files["ledger.jsonl"] = led.encode()
+    return files
+
+
+def _save(files: dict):
+    Path("out").mkdir(exist_ok=True)
+    for k, v in files.items():
+        (Path("out") / k).write_bytes(v)
+        print("wrote", k, len(v))
+
+
 # --------------------------------------------------------------------------------------------- entrypoint
 @app.local_entrypoint()
 def main(stage: str = "probe", arg: str = ""):
@@ -329,6 +432,21 @@ def main(stage: str = "probe", arg: str = ""):
                 print(n, json.dumps(c.get(), indent=1), flush=True)
             except Exception as e:
                 print(n, "FAILED", repr(e)[:400], flush=True)
+    elif stage == "prep":  # arg: sid[:dry]
+        sid, _, dry = arg.partition(":")
+        r = prep.remote(sid, int(dry or 0))
+        _save(r["files"])
+        print(json.dumps(r["info"], indent=1, default=float))
+        print(f"cost ${r['usd']:.3f}")
+    elif stage == "train":  # arg: method:sid[:n]  (n = steps/iterations; small n = dry run)
+        method, sid, *rest = arg.split(":")
+        fnm = {"gart": train_gart, "g3da": train_g3da, "exav": train_exav}[method]
+        r = fnm.remote(sid, int(rest[0]) if rest else 0)
+        _save(r["files"])
+        print(json.dumps(r["stats"], indent=1, default=float))
+        print(f"cost ${r['usd']:.3f}")
+    elif stage == "sheet":
+        _save(sheet.remote(arg or "pan1,pan2,ubc1,ubc2"))
     else:
         raise SystemExit(f"unknown stage {stage}")
     print(f"stage {stage} {arg} done in {time.time() - t0:.0f}s")
