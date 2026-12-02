@@ -36,7 +36,7 @@ W = Path("/work/motion")
 
 image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg", "libosmesa6", "libgl1", "libglib2.0-0", "fonts-dejavu-core", "fonts-noto-core")
+    .apt_install("ffmpeg", "curl", "libosmesa6", "libgl1", "libglib2.0-0", "fonts-dejavu-core", "fonts-noto-core")
     .pip_install(
         "numpy==1.26.4", "scipy==1.13.1", "soundfile==0.12.1", "librosa==0.10.2.post1", "textgrid==1.6.1",
         "matplotlib==3.9.2", "scikit-image==0.24.0", "Pillow==10.4.0", "trimesh==4.4.9", "pyrender==0.1.45",
