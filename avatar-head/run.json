@@ -1,0 +1,112 @@
+{
+  "_comment": "What the avatar-head workflow runs on the next push. run = folder name for data and models in the Modal volume avatar-head-cache. stages: fetch (CPU checks + ARKit->FLAME map), track (matte + VHAP), train (RGBAvatar + held-out render), drive (Arabic video). Clips come from the avatar-wan Actions runs listed in wan_runs.",
+  "run": "full1",
+  "teachers": [
+    "f",
+    "m2"
+  ],
+  "stages": {
+    "fetch": true,
+    "track": true,
+    "train": true,
+    "drive": true
+  },
+  "wan_runs": [
+    46916212483,
+    46914972290
+  ],
+  "clips": {
+    "f": [
+      "idle",
+      "talk",
+      "talk_b",
+      "talk_c",
+      "talk_d",
+      "talk2",
+      "turn",
+      "turn_ud",
+      "expr",
+      "expr_b",
+      "vowels",
+      "talk2_b"
+    ],
+    "m2": [
+      "idle",
+      "talk",
+      "talk_b",
+      "talk_c",
+      "talk_d",
+      "talk2",
+      "turn",
+      "turn_ud",
+      "expr",
+      "expr_b",
+      "vowels",
+      "talk2_b"
+    ]
+  },
+  "hold_out": {
+    "f": "talk2_b",
+    "m2": "talk2_b"
+  },
+  "crop_margin_top": 95,
+  "vhap": {
+    "lmk_epochs": 20,
+    "rgb_epochs": 20,
+    "batch_size": 16,
+    "lmk_jobs": 4
+  },
+  "rgba": {
+    "model": {
+      "tex_size": 300,
+      "num_basis_in": 100,
+      "num_basis_blend": 20
+    },
+    "train": {
+      "batch_size": 10,
+      "iteration": 90000,
+      "recon": {
+        "blend_start_iter": 6000,
+        "use_fast_forward": true,
+        "random_bg_color": true,
+        "bg_color": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scene_extent": 1.0,
+        "position_lr": 0.0008,
+        "position_lr_final": 8e-06,
+        "position_lr_delay_mult": 0.01,
+        "position_lr_max_steps": 90000,
+        "opacity_lr": 0.25,
+        "scaling_lr": 0.025,
+        "rotation_lr": 0.005,
+        "feature_lr": 0.0125,
+        "position_b_lr_scale": 0.05,
+        "rotaion_b_lr_scale": 0.5,
+        "feature_b_lr_scale": 0.5,
+        "weight_module_lr": 0.001,
+        "lambda_l1": 0.8,
+        "lambda_ssim": 0.2,
+        "lambda_lpips": 0.0,
+        "lambda_alpha": 0.0,
+        "lambda_sparsity": 0.0,
+        "lambda_orth": 0.0
+      }
+    }
+  },
+  "fallback2": {
+    "iteration": 30000
+  },
+  "ref_clip": "idle",
+  "ref_offset": 6,
+  "drive_models": [
+    "rgbavatar",
+    "static_fallback2"
+  ],
+  "drive_text": "arv",
+  "expr_gain": 1.0,
+  "jaw_gain": 1.0,
+  "mouth_from_a2e": 0.0
+}

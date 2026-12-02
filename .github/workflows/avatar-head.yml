@@ -1,0 +1,121 @@
+# ENARA Plan B, steps 2-4 (owner said go, 2 Dec 2026): per-teacher Gaussian head (VHAP tracking + RGBAvatar) from
+# the Wan training clips, Arabic viseme engine, gate-1 videos. CPU fetch + checks first, then one L40S job per
+# teacher running track -> train -> drive as separate ephemeral Modal calls, each uploading its own artifact as soon
+# as it is done. Training clips come from the avatar-wan runs' artifacts (run ids in avatar-head/run.json).
+# Trained models leave Modal only encrypted to the operator's public key (avatar-head/keys/); FLAME-derived data
+# stays in the Modal volume. No secrets are printed: Modal reads its token from the environment.
+name: Avatar head (Plan B)
+on:
+  push:
+    branches: ['claude/avatar-head']
+    paths: ['avatar-head/**', '.github/workflows/avatar-head.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: avatar-head-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      teachers: ${{ steps.c.outputs.teachers }}
+      fetch: ${{ steps.c.outputs.fetch }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          echo "teachers=$(jq -c .teachers avatar-head/run.json)" >> "$GITHUB_OUTPUT"
+          echo "fetch=$(jq -r .stages.fetch avatar-head/run.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Viseme engine unit tests (CPU)
+        run: pip install -q numpy && cd avatar-head && python -m unittest discover -s visemes/tests -v
+  fetch:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.fetch == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { HEAD_APP: avatar-head-fetch }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Image build + checks + ARKit->FLAME map on Modal (CPU)
+        run: |
+          pip install -q modal
+          set -o pipefail
+          modal run avatar-head/modal_head.py --stage fetch 2>&1 | grep -viE "token|secret" | tail -300
+      - name: Stop the app
+        if: always()
+        run: modal app stop "$HEAD_APP" 2>/dev/null || true
+  gpu:
+    needs: [cfg, fetch]
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.result == 'success' && (needs.fetch.result == 'success' || needs.fetch.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        teacher: ${{ fromJSON(needs.cfg.outputs.teachers) }}
+    env:
+      HEAD_APP: 'avatar-head-${{ matrix.teacher }}'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - id: st
+        run: |
+          for s in track train drive; do echo "$s=$(jq -r .stages.$s avatar-head/run.json)" >> "$GITHUB_OUTPUT"; done
+          pip install -q modal
+      - name: Training clips from the avatar-wan runs
+        if: steps.st.outputs.track == 'true'
+        run: |
+          for r in $(jq -r '.wan_runs[]' avatar-head/run.json); do
+            gh run download "$r" -R "$GITHUB_REPOSITORY" -p "wan-${{ matrix.teacher }}-*" -D "clips/$r" || true
+          done
+          find clips -name '*.mp4' | sort
+      - name: Track (matte + VHAP) on Modal
+        if: steps.st.outputs.track == 'true'
+        run: |
+          set -o pipefail
+          modal run avatar-head/modal_head.py --stage track --teacher ${{ matrix.teacher }} --clips clips \
+            --out out/track --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -800
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.st.outputs.track == 'true'
+        with: { name: 'head-track-${{ matrix.teacher }}', path: out/track, retention-days: 7, if-no-files-found: ignore }
+      - name: Train (RGBAvatar) + held-out render on Modal
+        if: steps.st.outputs.train == 'true'
+        run: |
+          set -o pipefail
+          modal run avatar-head/modal_head.py --stage train --teacher ${{ matrix.teacher }} \
+            --out out/train --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -800
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.st.outputs.train == 'true'
+        with: { name: 'head-train-${{ matrix.teacher }}', path: out/train, retention-days: 3, if-no-files-found: ignore }
+      - name: Piper TTS with phoneme alignments + Arabic viseme engine (CPU, runner)
+        if: steps.st.outputs.drive == 'true'
+        run: |
+          command -v ffmpeg || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
+          pip install -q piper-tts==1.8.0 onnx numpy
+          mkdir -p voices
+          m=ar/ar_JO/kareem/medium/ar_JO-kareem-medium
+          for e in onnx onnx.json; do curl -sfL -o "voices/ar_JO-kareem-medium.$e" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.$e"; done
+          python avatar-head/make_drive_inputs.py voices out/drive_in ${{ matrix.teacher }}
+      - name: Drive (Arabic video) on Modal
+        if: steps.st.outputs.drive == 'true'
+        run: |
+          set -o pipefail
+          modal run avatar-head/modal_head.py --stage drive --teacher ${{ matrix.teacher }} --drive-dir out/drive_in \
+            --out out/drive --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -400
+          cp out/drive_in/* out/drive/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.st.outputs.drive == 'true'
+        with: { name: 'head-drive-${{ matrix.teacher }}', path: out/drive, retention-days: 7, if-no-files-found: ignore }
+      - name: Stop the app (no warm containers)
+        if: always()
+        run: modal app stop "$HEAD_APP" 2>/dev/null || true
