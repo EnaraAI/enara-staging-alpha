@@ -85,4 +85,27 @@
 - **Timeouts:** allow about 5 minutes for a cold call, or warm first. A warm call is a few seconds.
 
 ## Measured numbers
-Filled in from the deploy probe; see the end of the deploy report sent to the LMS session.
+Deploy run 46907194292, 2 Dec 2026, 1× L40S. The probe answers were written for the probe; no student data was used.
+
+**Host:** `enaraai--mishkat-allam-mishkat-web.us-east.modal.run`. lms-test's `MISHKAT7B_ENDPOINT` holds the full URL.
+
+| Measure | Value |
+|---|---|
+| Cold start | model load 148 s, plus container start: about 2.5–3 min in all |
+| Warm `/grade`, one answer | 1.7–2.7 s (6 calls; Arabic essay about 2.2–2.7 s, English short answer about 1.7 s) |
+| Batch `/grade`, 16 answers | 2.4 s in total, about 0.15 s per answer |
+| Without the token | HTTP 401 |
+
+- **Confidence values seen:** 0.56–1.00. The lowest were English content (0.56) and Arabic mechanics (0.59), both borderline cases.
+
+**Cost per call** (Modal L40S list price about $1.95/h, about $0.00054 per GPU-second):
+
+| Case | Cost |
+|---|---|
+| Warm, one answer at a time | about $0.001 |
+| Batched | about $0.0001 per answer |
+| One cold start | about $0.08–0.10 |
+| Idle tail after the last request (5 min) | about $0.16 |
+
+- A school day with occasional bursts costs roughly the GPU minutes it is awake.
+- Keeping one container warm costs about $1.95/h. For school hours (8 am–4 pm, Sunday–Thursday) that is about $15.6 a day; the old app has a scheduled warm-up you can copy if wanted.
