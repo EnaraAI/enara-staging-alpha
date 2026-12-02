@@ -78,7 +78,7 @@ jobs:
           mkdir -p clips_final
           for r in $(jq -r '.wan_runs[]' avatar-head/run.json); do  # in order: later runs replace earlier clips
             gh run download "$r" -R "$GITHUB_REPOSITORY" -p "wan-${{ matrix.teacher }}-*" -D "clips/$r" || true
-            find "clips/$r" -name '*.mp4' -exec cp -f {} clips_final/ \;
+            [ -d "clips/$r" ] && find "clips/$r" -name '*.mp4' -exec cp -f {} clips_final/ \; || true
           done
           ls -l clips_final; md5sum clips_final/*.mp4
       - name: Track (matte + VHAP) on Modal
