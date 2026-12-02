@@ -111,7 +111,8 @@ def run(images: dict, cfg: dict, save_root: str) -> dict:
     from LHM.runners.infer.human_lrm import HumanLRMInferrer, infer_preprocess_image
 
     inf = HumanLRMInferrer()
-    model = inf.model.eval()
+    model = inf.model
+    model.eval()  # LHM overrides train() without returning self, so eval() returns None
     dev = "cuda"
     log = {"gpu": torch.cuda.get_device_name(0), "load_s": round(time.time() - t0, 1),
            "segmenter": "sam2" if inf.parsingnet is not None else "rembg", "items": []}

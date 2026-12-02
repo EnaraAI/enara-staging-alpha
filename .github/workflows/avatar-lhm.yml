@@ -12,7 +12,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: avatar-lhm
+  # one group per commit: run.json decides which stages run, so a fix for one stage can start while another runs
+  group: avatar-lhm-${{ github.sha }}
   cancel-in-progress: false
 env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
