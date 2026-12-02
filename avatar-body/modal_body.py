@@ -54,7 +54,7 @@ base = (
         "numpy==1.23.5", "wheel", "setuptools==69.5.1", "ninja", "scipy==1.11.4", "opencv-python-headless==4.8.1.78",
         "imageio==2.31.6", "imageio-ffmpeg==0.4.9", "tqdm", "trimesh==4.0.5", "plyfile==1.0.2", "omegaconf==2.3.0",
         "lpips==0.1.4", "scikit-image==0.21.0", "torchmetrics==1.2.1", "matplotlib==3.7.5", "smplx==0.1.28",
-        "fvcore", "iopath", "Pillow==10.1.0", "einops==0.7.0", "roma==1.4.1", "loguru==0.7.2", "PyYAML",
+        "fvcore", "iopath", "Pillow==10.0.1", "einops==0.7.0", "roma==1.4.1", "loguru==0.7.2", "PyYAML",
     )
     .run_commands(
         "pip install --no-index --no-cache-dir pytorch3d "
@@ -119,6 +119,9 @@ exav_image = (
     .add_local_dir(HERE / "lib", "/opt/enara/lib")
 )
 
+light = modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg").pip_install(
+    "numpy==1.26.4", "opencv-python-headless==4.10.0.84")
+
 IMAGES = {"prep": prep_image, "gart": gart_image, "g3da": g3da_image, "exav": exav_image}
 
 
@@ -130,7 +133,7 @@ def ledger(entry: dict):
 
 
 # ------------------------------------------------------------------------------------------------------ probe
-@app.function(image=base, volumes=VOLS, timeout=1800, cpu=2, memory=4096)
+@app.function(image=light, volumes=VOLS, timeout=1800, cpu=2, memory=4096)
 def probe() -> dict:
     t0 = time.time()
     out = {}
@@ -190,6 +193,49 @@ def probe() -> dict:
     out["probe_s"] = round(time.time() - t0, 1)
     out["usd"] = round((time.time() - t0) * (2 * CPU_USD_S + 4 * MEM_USD_S), 4)
     return out
+
+
+@app.function(image=light, volumes=VOLS, timeout=1800, cpu=4, memory=8192)
+def thumbs() -> dict:
+    """Contact sheets to pick subjects: UBC-Fashion middle frames; Panoptic frame at 60 s per sequence x view."""
+    import cv2
+    import numpy as np
+
+    def grab(v, t_s, h=240):
+        cap = cv2.VideoCapture(str(v))
+        cap.set(cv2.CAP_PROP_POS_MSEC, t_s * 1000)
+        ok, fr = cap.read()
+        cap.release()
+        if not ok:
+            return np.zeros((h, int(h * 0.75), 3), np.uint8)
+        return cv2.resize(fr, (int(fr.shape[1] * h / fr.shape[0]), h))
+
+    def grid(tiles, labels, cols):
+        h = max(t.shape[0] for t in tiles)
+        w = max(t.shape[1] for t in tiles)
+        rows = (len(tiles) + cols - 1) // cols
+        g = np.zeros((rows * h, cols * w, 3), np.uint8)
+        for k, (t, lab) in enumerate(zip(tiles, labels)):
+            r, c = divmod(k, cols)
+            g[r * h:r * h + t.shape[0], c * w:c * w + t.shape[1]] = t
+            cv2.putText(g, lab, (c * w + 4, r * h + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1)
+        return g
+
+    files = {}
+    for split in ("test", "train"):
+        vs = sorted(Path(f"/data/datasets/ubcfashion/{split}").glob("*.mp4"))[:40]
+        tiles = [grab(v, 4.0, 200) for v in vs]
+        files[f"ubc_{split}.jpg"] = cv2.imencode(".jpg", grid(tiles, [f"{split[:2]}{k}" for k in range(len(vs))], 10),
+                                                 [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+        files[f"ubc_{split}.txt"] = "\n".join(f"{split[:2]}{k} {v.name}" for k, v in enumerate(vs)).encode()
+    tiles, labels = [], []
+    for s in sorted(Path("/data/datasets/panoptic").glob("17*")):
+        for v in sorted((s / "videos/hd_shared_crf20").glob("*.mp4")):
+            tiles.append(grab(v, 60.0, 135))
+            labels.append(f"{s.name[:6]}{s.name[-3:]} {v.stem[-2:]}")
+    if tiles:
+        files["panoptic.jpg"] = cv2.imencode(".jpg", grid(tiles, labels, 8), [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+    return files
 
 
 # ------------------------------------------------------------------------------------------------------ check
@@ -255,6 +301,11 @@ def main(stage: str = "probe", arg: str = ""):
     t0 = time.time()
     if stage == "probe":
         print(json.dumps(probe.remote(), indent=1))
+    elif stage == "thumbs":
+        Path("out").mkdir(exist_ok=True)
+        for k, v in thumbs.remote().items():
+            (Path("out") / k).write_bytes(v)
+            print("wrote", k, len(v))
     elif stage == "check":
         fns = {"prep": check_prep, "gart": check_gart, "g3da": check_g3da, "exav": check_exav}
         names = [n for n in (arg.split(",") if arg else fns)]
