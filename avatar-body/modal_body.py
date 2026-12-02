@@ -94,6 +94,7 @@ gart_image = (
         f"cd /opt/GART/lib_render/simple-knn && {SKNN_FIX} && pip install --no-build-isolation .",
         "cd /opt/GART/lib_render/diff_gaussian_rasterization-alphadep && pip install --no-build-isolation .",
     )
+    .pip_install("tensorboard", "tensorboardX", "moviepy==1.0.3", "shapely", "triangle", "pydot", "openpyxl")
     .add_local_dir(HERE / "lib", "/opt/enara/lib")
 )
 
