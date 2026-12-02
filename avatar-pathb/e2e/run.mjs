@@ -134,8 +134,8 @@ try {
     check('head looks at the pointed term', Array.isArray(aim.look), JSON.stringify(aim.look));
 
     // back to the student, then thinking
-    await waitFor(page, () => window.__pathb.motion.action === 'none' && window.__pathb.motion.lookTarget === 'student');
-    await page.waitForTimeout(500);
+    await waitFor(page, () => window.__pathb.motion.action !== 'pointing' && window.__pathb.motion.lookTarget === 'student');
+    await page.waitForTimeout(300);
     await shot(page, '06_look_at_student.png');
     await waitFor(page, () => window.__pathb.motion.base === 'thinking');
     await page.waitForTimeout(900);
@@ -205,11 +205,19 @@ try {
   }
 
   // ------------------------------------------------------------------ 1b. face visible + tier change keeps the board
+  // Capture mode (?capture=1): time only moves when we step it, so the checks are exact.
   {
-    const { page, ctx, errors } = await openApp('tier=A&teacher=m&camera=face');
+    const { page, ctx, errors } = await openApp('capture=1&tier=A&teacher=m&camera=face');
+    const advanceUntil = (pred, maxFrames = 3000) => page.evaluate(async ({ pred, maxFrames }) => {
+      const f = new Function(`return (${pred})`)();
+      for (let i = 0; i < maxFrames; i++) {
+        if (f()) return i;
+        await window.__advance(1000 / 30);
+      }
+      throw new Error(`condition not met after ${maxFrames} frames: ${pred}`);
+    }, { pred: pred.toString(), maxFrames });
     await page.evaluate(() => { window.__pathb.playDemo(); });
-    await waitFor(page, () => window.__pathb.player.currentUtt === 'u1' && window.__pathb.player.currentWord >= 4);
-    await page.waitForTimeout(300);
+    await advanceUntil(() => window.__pathb.player.currentUtt === 'u1' && window.__pathb.player.currentWord >= 4);
     await shot(page, '02b_face_visible_while_talking.png');
     const face = await page.evaluate(() => {
       const P = window.__pathb, V = P.THREE.Vector3;
@@ -219,20 +227,22 @@ try {
       return { dot: f.dot(toCam), pitchDeg: (Math.asin(f.y) * 180) / Math.PI };
     });
     check('face turned to the camera/student while talking', face.dot > 0.85 && Math.abs(face.pitchDeg) < 25, `cos ${face.dot.toFixed(2)}, pitch ${face.pitchDeg.toFixed(1)}°`);
-    // Tier change mid-lesson: write, then A → C → B → A; board, stream position and caption stay.
-    await waitFor(page, () => window.__pathb.board.get('t1')?.state === 'writing' && !window.__pathb.board.get('t1').waiting, null, 120000);
-    const snap = () => page.evaluate(() => ({ board: JSON.stringify(window.__pathb.board.snapshot().map((e) => [e.id, e.kind, e.box, e.content])), utt: window.__pathb.player.currentUtt, caption: document.querySelector('#caption').textContent }));
+    // Tier change mid-write: A → C → B → A. Board, stream position and caption must not change.
+    await page.evaluate(() => window.__pathb.setTier('A')); // camera back to full body
+    await advanceUntil(() => window.__pathb.board.get('t1')?.state === 'writing' && !window.__pathb.board.get('t1').waiting && window.__pathb.board.get('t1').progress > 0.4);
+    const snap = () => page.evaluate(() => ({
+      board: JSON.stringify(window.__pathb.board.list().map((e) => [e.id, e.kind, e.state, e.box, e.content, +e.progress.toFixed(4)])),
+      utt: window.__pathb.player.currentUtt, word: window.__pathb.player.currentWord, caption: document.querySelector('#caption').innerHTML,
+    }));
     const s0 = await snap();
     for (const t of ['C', 'B', 'A']) {
       await page.evaluate((t) => window.__pathb.setTier(t), t);
-      await page.waitForTimeout(150);
       const s1 = await snap();
-      const kept = JSON.parse(s0.board).every((e) => s1.board.includes(JSON.stringify(e)));
-      check(`tier change → ${t} keeps board, stream position and caption`, kept && s1.utt === s0.utt && s1.caption === s0.caption, `${JSON.parse(s0.board).length} → ${JSON.parse(s1.board).length} elements, utt ${s1.utt}`);
-      if (t === 'C') await shot(page, '02c_tier_changed_to_C_mid_write.png');
+      check(`tier change → ${t} keeps board, stream position and caption`, JSON.stringify(s1) === JSON.stringify(s0), `${JSON.parse(s1.board).length} element(s), utt ${s1.utt} word ${s1.word}`);
+      if (t === 'C') { await page.waitForTimeout(300); await shot(page, '02c_tier_changed_to_C_mid_write.png'); }
     }
-    await waitFor(page, () => window.__pathb.board.get('eq1')?.state === 'done', null, 120000);
-    check('writing completes after tier changes (no stall)', true);
+    const frames = await advanceUntil(() => window.__pathb.board.get('eq1')?.state === 'done');
+    check('writing completes after the tier changes (no stall)', true, `${frames} frames later`);
     check('no page errors (face/tier-change run)', errors.length === 0, errors.slice(0, 3).join(' | '));
     await ctx.close();
   }

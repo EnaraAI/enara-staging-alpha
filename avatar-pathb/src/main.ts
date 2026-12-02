@@ -208,8 +208,7 @@ async function main() {
     const utt = player.currentUtt!;
     sendStudent('student.interrupt', {});
     // The device does not wait for the server to stop the mouth: stop + listen now.
-    motion.setSpeaking(false);
-    motion.setBase('listening');
+    player.interruptLocal();
     if (voiceOn()) speechSynthesis.cancel();
     server.interrupt(utt, player.currentWord);
   };

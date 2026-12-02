@@ -26,6 +26,8 @@ interface Utterance {
   queue: LessonEvent[];
   ended: boolean;
   cancelled: boolean;
+  /** The student interrupted: stop speaking at once, wait for utt.cancel. */
+  muted?: boolean;
 }
 
 export interface PlayerHooks {
@@ -142,10 +144,22 @@ export class StreamPlayer {
     this.hooks.onUttEnd(u.utt, cancelled);
   }
 
+  /**
+   * The student started talking: the device stops the teacher's speech NOW
+   * (it does not wait for the server's utt.cancel) and listens.
+   */
+  interruptLocal(): void {
+    const u = this.current;
+    if (!u || u.ended) return;
+    u.muted = true;
+    this.motion.setSpeaking(false);
+    this.motion.setBase('listening');
+  }
+
   /** Advance the word clock. */
   update(dtMs: number): void {
     const u = this.current;
-    if (!u || u.ended) return;
+    if (!u || u.ended || u.muted) return;
     this.flush(u);
     if (u.holds > 0) return; // blocking write in progress: the speech waits
     if (u.spoken < u.words.length) {

@@ -6,6 +6,9 @@
  *   assets/anims/*.fbx                                ("without skin", same rig)
  *        ↓  npm run convert
  *   public/avatars/teacher_m.glb, teacher_f.glb      (clips named after the files)
+ *   public/avatars/anims.glb                         (all clips on a bare Mixamo skeleton;
+ *                                                     the app retargets them onto the
+ *                                                     placeholder until characters exist)
  *
  * 1. Each FBX is converted with FBX2glTF (npm `fbx2gltf`, which ships the
  *    binary). If that fails, a fallback uses three.js FBXLoader + GLTFExporter
@@ -23,7 +26,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
-import { dropCharacterClips, mergeClip } from './lib/merge.mjs';
+import { dropCharacterClips, hipsDrift, mergeClip } from './lib/merge.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -92,12 +95,10 @@ async function main() {
   const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.fbx$/i.test(f)).sort().map((f) => path.join(d, f)) : []);
   const characters = list(charDir).filter((f) => /^teacher_[mf]\.fbx$/i.test(path.basename(f)));
   const anims = list(animDir);
-  if (!characters.length) {
-    console.log(`No characters found in ${path.relative(root, charDir)}/ (expected teacher_m.fbx and/or teacher_f.fbx).`);
-    console.log('The app keeps using the placeholder teachers. See README → "Mixamo files".');
-    return;
-  }
   fs.mkdirSync(OUT, { recursive: true });
+  if (!characters.length) {
+    console.log(`! No characters in ${path.relative(root, charDir)}/ (expected teacher_m.fbx and/or teacher_f.fbx): converting the animations only.`);
+  }
 
   // Convert every animation once (shared by both characters).
   const animDocs = [];
@@ -105,11 +106,36 @@ async function main() {
     const name = path.basename(a).replace(/\.fbx$/i, '').toLowerCase();
     try {
       const { file, via } = await fbx2glb(a);
-      animDocs.push({ name, doc: await io.read(file), src: a });
-      log('ok', a, `→ clip "${name}" (${via})`);
+      const doc = await io.read(file);
+      // Root motion: the app moves the teacher itself, so every clip must be in place.
+      const drift = hipsDrift(doc);
+      const strip = name !== 'walk_short' || drift > 0.05;
+      animDocs.push({ name, doc, src: a, strip });
+      const rm = name === 'walk_short'
+        ? (drift > 0.05 ? `; NOT in place (hips travel ${(drift * 100).toFixed(0)} cm) → root motion stripped` : `; in place (hips drift ${(drift * 100).toFixed(1)} cm)`)
+        : '';
+      log('ok', a, `→ clip "${name}" (${via})${rm}`);
     } catch (e) {
       log('fail', a, `skipped: ${e.message ?? e}`);
     }
+  }
+
+  // Animation library: every clip on one bare skeleton (the first animation's).
+  if (animDocs.length) {
+    const lib = await io.readBinary(await io.writeBinary(animDocs[0].doc));
+    dropCharacterClips(lib);
+    const names = [];
+    for (const { name, doc: adoc, src, strip } of animDocs) {
+      try {
+        mergeClip(lib, adoc, name, { inPlace: strip });
+        names.push(name);
+      } catch (e) {
+        log('fail', src, `not added to anims.glb: ${e.message ?? e}`);
+      }
+    }
+    const out = path.join(OUT, 'anims.glb');
+    await io.write(out, lib);
+    log('ok', out, `animation library: ${names.join(', ')}`);
   }
 
   for (const c of characters) {
@@ -125,9 +151,9 @@ async function main() {
       continue;
     }
     const clips = [];
-    for (const { name, doc: adoc, src } of animDocs) {
+    for (const { name, doc: adoc, src, strip } of animDocs) {
       try {
-        const r = mergeClip(doc, adoc, name, { inPlace: name !== 'walk_short' });
+        const r = mergeClip(doc, adoc, name, { inPlace: strip });
         clips.push(name);
         if (r.skipped.length) log('warn', src, `on ${id}: ${r.skipped.length} channel(s) had no matching bone (${r.skipped.slice(0, 4).join(', ')}…)`);
       } catch (e) {

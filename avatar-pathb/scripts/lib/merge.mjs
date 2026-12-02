@@ -92,3 +92,16 @@ function disposeAnimation(a, names = []) {
   a.dispose();
   return names;
 }
+
+/** Max horizontal (x/z) distance the Hips travel from their first frame, in file units (m after FBX2glTF). */
+export function hipsDrift(animDoc) {
+  let max = 0;
+  for (const a of animDoc.getRoot().listAnimations()) {
+    for (const ch of a.listChannels()) {
+      if (ch.getTargetPath() !== 'translation' || boneKey(ch.getTargetNode()?.getName()) !== 'hips') continue;
+      const v = ch.getSampler().getOutput().getArray();
+      for (let i = 0; i < v.length; i += 3) max = Math.max(max, Math.hypot(v[i] - v[0], v[i + 2] - v[2]));
+    }
+  }
+  return max;
+}
