@@ -79,3 +79,7 @@ main { flex: 1; display: flex; min-height: 0; }
   #stage { flex: 0 0 auto; height: 62dvh; }
   #side { width: 100%; flex: 1; border-inline-start: 0; border-top: 1px solid var(--line); }
 }
+/* ?snapshot=m|f: only the teacher, transparent (scripts/snapshot.mjs) */
+body.snapshot #bar, body.snapshot #side, body.snapshot #hud, body.snapshot #caption { display: none; }
+html:has(body.snapshot), body.snapshot, body.snapshot #stage { background: transparent; }
+body.snapshot #stage { height: 100dvh; flex: 1 1 auto; }
