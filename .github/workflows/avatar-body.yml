@@ -46,7 +46,7 @@ jobs:
           app="avatar-body-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-' | cut -c1-50)"
           echo "BODY_APP=$app" >> "$GITHUB_ENV"; export BODY_APP=$app
           case "$stage" in
-            probe|thumbs|sheet) imgs=light;; prep) imgs=prep;; check) imgs=${arg:-prep,gart,g3da,exav};;
+            probe|thumbs) imgs=light;; prep|sheet) imgs=prep;; check) imgs=${arg:-prep,gart,g3da,exav};;
             train) imgs=${arg%%:*};; *) imgs=light,prep,gart,g3da,exav;;
           esac
           export BODY_IMAGES=$imgs
