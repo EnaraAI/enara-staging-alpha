@@ -78,9 +78,11 @@ def fetch(vol) -> dict:
         raise
     except Exception as e:  # noqa: BLE001
         print(f"import check: non-import error on CPU (ok if CUDA-related): {e!r}")
-    _run([sys.executable, "-c", "import sys; sys.path.insert(0,'/opt/RGBAvatar'); import fused_ssim, lpips, roma; "
+    # fused_ssim picks its backend at import and needs a GPU (and RGBAvatar's `model` imports it): check files only
+    _run([sys.executable, "-c", "import sys; sys.path.insert(0,'/opt/RGBAvatar'); import lpips, roma; "
+          "import importlib.util as u; assert u.find_spec('fused_ssim_cuda'), 'fused-ssim CUDA ext missing'; "
           "import diff_gaussian_rasterization as d; assert hasattr(d, 'mesh_binding'); "
-          "from model import FLAMEBindingModel, MultiViewReconstruction; from dataset import NeRSembleGADataset"],
+          "from submodules.flame import FLAME; from dataset import NeRSembleGADataset; import diff_renderer"],
          cwd=RGBA)
     _run([sys.executable, "-c", "import engines.infer, models"], cwd="/opt/A2E")
     log["imports"] = "ok (VHAP, face-alignment, RGBAvatar + its rasteriser, fused-ssim, Audio2Expression)"
