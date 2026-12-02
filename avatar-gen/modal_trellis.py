@@ -34,7 +34,7 @@ image = (
     .pip_install(
         "numpy<2", "pillow", "imageio", "imageio-ffmpeg", "tqdm", "easydict", "opencv-python-headless", "scipy",
         "ninja", "rembg", "onnxruntime", "trimesh", "xatlas", "pyvista", "pymeshfix", "igraph", "transformers",
-        "huggingface_hub", "safetensors", "spconv-cu120",
+        "huggingface_hub", "safetensors", "spconv-cu120", "wheel", "setuptools<75",
         "git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8",
     )
     .env({"TORCH_CUDA_ARCH_LIST": ARCH, "FORCE_CUDA": "1"})
