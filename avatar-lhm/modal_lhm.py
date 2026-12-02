@@ -140,19 +140,24 @@ def fetch(model: str) -> dict:
     print("import check: LHM imports fine on CPU", flush=True)
 
     pm = Path(f"{ROOT}/pretrained_models")
-    if not (pm / "human_model_files").exists():
+    # Markers are written only after a complete, error-free extraction (a preempted container can leave
+    # a partial tree behind; the function is then retried and re-extracts over it).
+    if not Path(f"{ROOT}/.prior_complete").exists():
         print("prior bundle: streaming LHM_prior_model.tar from HF ...", flush=True)
-        subprocess.run(f"curl -sSfL '{PRIOR_URL}' | tar x -C {ROOT}", shell=True, check=True)
+        subprocess.run(f"set -o pipefail; curl -sSfL '{PRIOR_URL}' | tar x -C {ROOT}", shell=True, check=True,
+                       executable="/bin/bash")
+        Path(f"{ROOT}/.prior_complete").write_text(time.strftime("%F %T"))
         cache.commit()
     log["prior_s"] = round(time.time() - t, 1)
     mv = Path(f"{ROOT}/train_data/motion_video")
-    if not mv.exists() or not any(mv.glob("*/smplx_params")):
+    if not Path(f"{ROOT}/.motions_complete").exists():
         print("sample motions: streaming motion_video.tar (keeping smplx_params only) ...", flush=True)
         os.makedirs(ROOT, exist_ok=True)
         subprocess.run(
-            f"curl -sSfL '{MOTION_URL}' | tar x -C {ROOT} --wildcards '*smplx_params/*'",
-            shell=True, check=False,
+            f"set -o pipefail; curl -sSfL '{MOTION_URL}' | tar x -C {ROOT} --wildcards '*smplx_params/*'",
+            shell=True, check=True, executable="/bin/bash",
         )
+        Path(f"{ROOT}/.motions_complete").write_text(time.strftime("%F %T"))
         cache.commit()
     log["motions"] = {p.parent.name: len(list(p.glob("*.json"))) for p in sorted(mv.glob("*/smplx_params"))}
 
@@ -186,7 +191,8 @@ def fetch(model: str) -> dict:
             h = hashlib.sha256(p.read_bytes()).hexdigest()
             same[str(p.relative_to(hm))] = next((k for k, v in owner.items() if v == h), "differs from owner copies")
     log["bundle_vs_owner_smplx"] = same
-    log["top_level"] = sorted(p.name for p in pm.iterdir())
+    log["top_level"] = sorted(f"{p.name} ({sum(f.stat().st_size for f in p.rglob('*') if f.is_file()) if p.is_dir() else p.stat().st_size})"
+                              for p in pm.iterdir())
     log["root_level"] = sorted(p.name for p in Path(ROOT).iterdir())
     log["fetch_s"] = round(time.time() - t, 1)
     return log

@@ -117,8 +117,11 @@ def motion_energy(dirpath, n=300):
     files = sorted(Path(dirpath).glob("*.json"))[:n]
     poses = []
     for f in files:
-        d = json.loads(f.read_text())
-        poses.append(np.asarray(d["body_pose"], np.float32).reshape(-1))
+        try:
+            d = json.loads(f.read_text())
+            poses.append(np.asarray(d["body_pose"], np.float32).reshape(-1))
+        except Exception:  # noqa: BLE001
+            return len(files), 1e9
     if len(poses) < 2:
         return len(files), 1e9
     poses = np.stack(poses)
@@ -333,6 +336,7 @@ def run(images: dict, cfg: dict, save_root: str) -> dict:
             item["motion_size"] = [int(round(w0 * s)), int(round(h0 * s))]
 
         item["total_s"] = round(time.time() - ti, 1)
+        item["peak_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 1)
         log["items"].append(item)
         print(json.dumps(item), flush=True)
         torch.cuda.empty_cache()
