@@ -1,4 +1,16 @@
 [
- {"round": "r0", "note": "zero-shot ALLaM on every held-out set (no adapter)"},
- {"round": "r1", "epochs": 1, "lr": 0.0002, "rank": 16, "maxLen": 3072, "tokensPerBatch": 16384, "maxMin": 80, "note": "human-scored + pools + constructed/books (no Saudi generated answers yet)"}
+ {
+  "round": "r0",
+  "note": "zero-shot ALLaM on every held-out set (no adapter) (retry: own HF cache dir)"
+ },
+ {
+  "round": "r1",
+  "epochs": 1,
+  "lr": 0.0002,
+  "rank": 16,
+  "maxLen": 3072,
+  "tokensPerBatch": 16384,
+  "maxMin": 80,
+  "note": "human-scored + pools + constructed/books (no Saudi generated answers yet)"
+ }
 ]

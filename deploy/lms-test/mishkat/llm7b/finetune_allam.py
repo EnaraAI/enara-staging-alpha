@@ -12,14 +12,16 @@ data = modal.Volume.from_name('mishkat-7b-data', create_if_missing=True)
 ft = modal.Volume.from_name('mishkat-7b-ft', create_if_missing=True)
 train_img = (modal.Image.debian_slim(python_version='3.11')
              .pip_install('torch==2.5.1', 'transformers==4.46.3', 'peft==0.13.2', 'accelerate==1.1.1', 'hf_transfer==0.1.9', 'huggingface_hub==0.26.5')
-             .env({'HF_HOME': '/hf', 'HF_HUB_ENABLE_HF_TRANSFER': '1'}))
-vllm_img = modal.Image.debian_slim(python_version='3.11').pip_install('vllm==0.8.5', 'hf_transfer==0.1.9').env({'HF_HOME': '/hf', 'HF_HUB_ENABLE_HF_TRANSFER': '1'})
+             .env({'HF_HOME': '/hf/ft', 'HF_HUB_ENABLE_HF_TRANSFER': '1'}))   # own cache dir (the baseline app uses /hf)
+vllm_img = modal.Image.debian_slim(python_version='3.11').pip_install('vllm==0.8.5', 'hf_transfer==0.1.9').env({'HF_HOME': '/hf/ft', 'HF_HUB_ENABLE_HF_TRANSFER': '1'})
 app = modal.App('mishkat-7b-ft')
 
 @app.function(image=train_img, volumes={'/hf': hf}, timeout=1800, cpu=2)
 def download():
     from huggingface_hub import snapshot_download
-    return snapshot_download(MODEL, revision=REV, allow_patterns=['*.json', '*.safetensors', 'tokenizer.model'])
+    p = snapshot_download(MODEL, revision=REV, allow_patterns=['*.json', '*.safetensors', 'tokenizer.model'])
+    hf.commit()   # so the GPU containers see the weights
+    return p
 
 @app.function(image=train_img, gpu='H100', volumes={'/hf': hf, '/data': data, '/ft': ft}, timeout=3 * 3600)
 def train(cfg: dict) -> dict:
@@ -28,7 +30,7 @@ def train(cfg: dict) -> dict:
     from transformers import AutoTokenizer, AutoModelForCausalLM, get_cosine_schedule_with_warmup
     from peft import LoraConfig, get_peft_model
     t0 = time.time(); random.seed(7); torch.manual_seed(7)
-    p = snapshot_download(MODEL, revision=REV, local_files_only=True)
+    hf.reload(); p = snapshot_download(MODEL, revision=REV, local_files_only=True)
     tok = AutoTokenizer.from_pretrained(p); tok.pad_token = tok.pad_token or tok.unk_token or tok.eos_token
     model = AutoModelForCausalLM.from_pretrained(p, torch_dtype=torch.bfloat16, attn_implementation='sdpa').cuda()
     model.gradient_checkpointing_enable(); model.enable_input_require_grads()
@@ -77,7 +79,7 @@ def evaluate(rnd: str | None) -> dict:
     from vllm import LLM, SamplingParams
     from vllm.lora.request import LoRARequest
     t0 = time.time()
-    p = snapshot_download(MODEL, revision=REV, local_files_only=True)
+    hf.reload(); ft.reload(); p = snapshot_download(MODEL, revision=REV, local_files_only=True)
     llm = LLM(model=p, dtype='bfloat16', max_model_len=4096, gpu_memory_utilization=0.9, enable_lora=bool(rnd), max_lora_rank=64)
     load = time.time() - t0
     lora = LoRARequest(rnd, 1, f'/ft/{rnd}') if rnd else None

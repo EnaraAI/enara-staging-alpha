@@ -26,7 +26,7 @@ jobs:
         with: { name: books-data, path: books, run-id: '46791893803', github-token: '${{ github.token }}' }
       - name: Build data (texts stay private)
         run: |
-          pip install -q modal pandas numpy
+          pip install -q modal pandas numpy huggingface_hub
           git fetch -q --depth 1 origin claude/tutor-lms-recal-results && git show FETCH_HEAD:summary.json > summary.json
           mkdir -p pools sim
           git fetch -q --depth 1 origin claude/tutor-lms-mishkat && for f in pool-ar pool-en labels-ar labels-en; do git show FETCH_HEAD:data/mishkat-dev/$f.json > pools/$f.json; done
