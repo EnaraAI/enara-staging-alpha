@@ -37,7 +37,7 @@ image = (
         "huggingface_hub", "safetensors", "spconv-cu120", "wheel", "setuptools<75",
         "git+https://github.com/EasternJournalist/utils3d.git@9a4eb15e4021b67b12c460c7057d642626897ec8",
     )
-    .env({"TORCH_CUDA_ARCH_LIST": ARCH, "FORCE_CUDA": "1"})
+    .env({"TORCH_CUDA_ARCH_LIST": ARCH, "FORCE_CUDA": "1", "CC": "gcc", "CXX": "g++", "MAX_JOBS": "4"})
     .run_commands(
         "git clone https://github.com/NVlabs/nvdiffrast.git /ext/nvdiffrast && pip install --no-build-isolation /ext/nvdiffrast",
         "git clone https://github.com/autonomousvision/mip-splatting.git /ext/mip-splatting && "
