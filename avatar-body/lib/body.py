@@ -79,7 +79,7 @@ def smplx_forward(layer, P, sl=slice(None)):
 
 
 def refine_smplx(init: dict, K: np.ndarray, kp2d: np.ndarray, kp3d=None, hand3d=None, iters=500, mode="ubc",
-                 device="cuda", log=print):
+                 device="cuda", log=print, seg=None):
     """Temporal SMPL-X refinement of per-frame Multi-HMR estimates.
 
     init: arrays go (T,3), body (T,63), lh (T,45), rh (T,45), jaw (T,3), expr (T,10), betas (T,10), transl (T,3)
@@ -111,6 +111,9 @@ def refine_smplx(init: dict, K: np.ndarray, kp2d: np.ndarray, kp3d=None, hand3d=
         hj = torch.tensor([L_HAND21, R_HAND21], device=device)
     w = dict(ubc=dict(k2=1.0, h2=0.3, prior=3e-3, hprior=3e-2, smooth=30.0, tz=1e-2, k3=0.0),
              pan=dict(k2=0.2, h2=0.05, prior=3e-4, hprior=3e-3, smooth=30.0, tz=0.0, k3=300.0))[mode]
+    if seg is not None and T > 2:
+        sg = np.asarray(seg)
+        same = torch.tensor(((sg[2:] == sg[1:-1]) & (sg[1:-1] == sg[:-2])).astype(np.float32), device=device)
     groups = [(["go", "transl"], iters // 4), (["go", "transl", "body", "lh", "rh", "jaw", "betas"], iters)]
     for names, n in groups:
         opt = torch.optim.Adam([P[k] for k in names], lr=0.01)
@@ -137,6 +140,8 @@ def refine_smplx(init: dict, K: np.ndarray, kp2d: np.ndarray, kp3d=None, hand3d=
             L["hprior"] = w["hprior"] * (((P["lh"] - P0["lh"]) ** 2).sum() + ((P["rh"] - P0["rh"]) ** 2).sum()) / T * 10
             if T > 2:
                 acc = J[2:, :76] - 2 * J[1:-1, :76] + J[:-2, :76]
+                if seg is not None:  # no smoothing across clip boundaries
+                    acc = acc * same[:, None, None]
                 L["smooth"] = w["smooth"] * (acc ** 2).sum() / T
             L["tz"] = w["tz"] * ((P["transl"][:, 2] - P0["transl"][:, 2]) ** 2).sum() / T * 100
             L["betas"] = 1e-3 * (P["betas"] ** 2).sum()

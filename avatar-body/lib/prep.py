@@ -272,26 +272,33 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
         ntest = int(round(T * 0.15))
         train = np.ones(T, bool)
         train[T - ntest:] = False  # hold out the last 15 % (unseen gestures, same camera)
+        seg = np.zeros(T, int)
     else:
-        video = UBC / cfg["video"]
-        cap = cv2.VideoCapture(str(video))
-        frames = []
-        while True:
-            ok, fr = cap.read()
-            if not ok:
-                break
-            frames.append(fr)
-        cap.release()
-        step = max(1, round(30 / cfg["fps"]))
-        idxs = list(range(0, len(frames), step))
-        frames = [frames[i] for i in idxs]
+        videos = [UBC / cfg["video"]] if cfg["kind"] == "ubc" else [Path(v) for v in cfg["clips"]]
+        src_fps = 30 if cfg["kind"] == "ubc" else 24
+        frames, idxs, seg_l = [], [], []
+        step = max(1, round(src_fps / cfg["fps"]))
+        for k, video in enumerate(videos):
+            cap = cv2.VideoCapture(str(video))
+            n = 0
+            while True:
+                ok, fr = cap.read()
+                if not ok:
+                    break
+                if n % step == 0:
+                    frames.append(fr)
+                    idxs.append(k * 100000 + n)
+                    seg_l.append(k)
+                n += 1
+            cap.release()
+        seg = np.array(seg_l)
         H, W = frames[0].shape[:2]
         f = 1.5 * max(H, W)
         K = np.array([[f, 0, W / 2], [0, f, H / 2], [0, 0, 1]], float)
         T = len(frames)
         train = np.ones(T, bool)
         train[3::8] = False  # hold out every 8th frame (a 360 deg turn: held-out views lie between train views)
-        info.update(video=cfg["video"], n_src_frames=len(idxs))
+        info.update(videos=[str(v) for v in videos], n_src_frames=len(idxs))
     H, W = frames[0].shape[:2]
     info.update(T=T, H=H, W=W, n_train=int(train.sum()), n_test=int((~train).sum()))
     log(f"{sid}: {T} frames {W}x{H}, train {train.sum()} test {(~train).sum()} ({time.time() - t0:.0f}s)")
@@ -352,9 +359,10 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
         v3 = torch.tensor(np.stack([e["v3d"] for e in est]), device=device)
         init["transl"] = (v3 - out.vertices).mean(1).cpu().numpy().astype(np.float32)
     # ---- temporal refinement
-    X = body.refine_smplx(init, K, kp2d, kp3d=kp3d, hand3d=hand3d, mode=cfg["kind"], device=device, log=log)
+    mode = "pan" if cfg["kind"] == "pan" else "ubc"
+    X = body.refine_smplx(init, K, kp2d, kp3d=kp3d, hand3d=hand3d, mode=mode, device=device, log=log, seg=seg)
     info["kp2d_err_px_refined"] = X.pop("kp2d_err_px")
-    X0 = body.refine_smplx(init, K, kp2d, iters=0, mode=cfg["kind"], device=device, log=lambda *a: None)
+    X0 = body.refine_smplx(init, K, kp2d, iters=0, mode=mode, device=device, log=lambda *a: None)
     info["kp2d_err_px_multihmr"] = X0.pop("kp2d_err_px")
     if kp3d is not None:
         with torch.no_grad():
@@ -390,7 +398,7 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
     for i, fr in enumerate(frames):
         rgb = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
         lo, hi = V2[i].min(0), V2[i].max(0)
-        wpad = (hi[0] - lo[0]) * (0.25 if cfg["kind"] == "ubc" else 0.12)
+        wpad = (hi[0] - lo[0]) * (0.12 if cfg["kind"] == "pan" else 0.25)
         hpad = (hi[1] - lo[1]) * 0.06
         box = np.array([lo[0] - wpad, lo[1] - hpad, hi[0] + wpad, hi[1] + hpad])
         box = np.clip(box, 0, [W - 1, H - 1, W - 1, H - 1])
@@ -437,7 +445,7 @@ def make_subject(sid: str, cfg: dict, device="cuda") -> dict:
                 ti.size = len(enc)
                 tf.addfile(ti, io.BytesIO(enc.tobytes()))
     np.savez_compressed(
-        outdir / "fits.npz", K=K, H=H, W=W, train=train, src_idx=np.array(idxs), kp2d=kp2d,
+        outdir / "fits.npz", K=K, H=H, W=W, train=train, src_idx=np.array(idxs), seg=seg, kp2d=kp2d,
         **{f"smplx_{k}": v for k, v in X.items()}, **{f"smpl_{k}": v for k, v in S_.items()},
         **({"kp3d": kp3d, "hand3d": hand3d} if kp3d is not None else {}),
         novel_names=np.array(list(novel)),

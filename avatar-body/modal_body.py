@@ -330,6 +330,18 @@ SUBJECTS = {
 GPU = "A10G"
 
 
+def subject_cfg(sid: str) -> dict:
+    """Bench subjects, plus the teachers t<id> made from the Wan clips in wan.json (minus its 'drop' list)."""
+    if sid in SUBJECTS:
+        return SUBJECTS[sid]
+    t = sid[1:]
+    run = json.loads((HERE / "wan.json").read_text())
+    drop = set(run.get("drop", {}).get(t, []))
+    clips = [c for c in run["clips"][t] if c not in drop]
+    return dict(kind="clips", clips=[f"/work/bodybench/wan/{t}/{c}.mp4" for c in clips], fps=8,
+                label=f"teacher {t}: {len(clips)} Wan 2.2 clips ({', '.join(clips)})")
+
+
 def _cost(t0, gpu, cpu, mem_gib):
     return (time.time() - t0) * (USD_S.get(gpu, 0) + cpu * CPU_USD_S + mem_gib * MEM_USD_S)
 
@@ -342,12 +354,12 @@ def _pngs(d: Path, limit=12):
 
 
 @fn(prep_image, gpu=GPU, volumes=VOLS, timeout=3 * 3600, cpu=4, memory=24576, scaledown_window=2)
-def prep(sid: str, dry: int = 0) -> dict:
+def prep(sid: str, dry: int = 0, cfg: dict = None) -> dict:
     import sys
     sys.path.insert(0, "/opt/enara")
     from lib.prep import make_subject
     t0 = time.time()
-    cfg = dict(SUBJECTS[sid])
+    cfg = dict(cfg or SUBJECTS[sid])
     if dry:  # tiny sample: a few seconds of video
         cfg["dur_s"] = 4
         if cfg["kind"] == "ubc":
@@ -440,7 +452,7 @@ def main(stage: str = "probe", arg: str = ""):
                 print(n, "FAILED", repr(e)[:400], flush=True)
     elif stage == "prep":  # arg: sid[:dry]
         sid, _, dry = arg.partition(":")
-        r = prep.remote(sid, int(dry or 0))
+        r = prep.remote(sid, int(dry or 0), subject_cfg(sid))
         _save(r["files"])
         print(json.dumps(r["info"], indent=1, default=float))
         print(f"cost ${r['usd']:.3f}")
