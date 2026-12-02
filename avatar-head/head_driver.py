@@ -111,6 +111,21 @@ def _decode(data: bytes, y0=None):
     return fr
 
 
+_JOB = {}
+
+
+def _matte_one(k):
+    """One frame: matte on the full frame, then crop; frames come from the parent via fork."""
+    from PIL import Image
+
+    j = _JOB
+    f = j["fr"][k]
+    y0, i = j["y0"], j["start"] + k
+    a = matte.matte(f, j["bg"])[y0:y0 + CROP]
+    Image.fromarray(f[y0:y0 + CROP]).save(j["seq"] / "images" / f"{i:06d}.jpg", quality=97)
+    Image.fromarray((a * 255).round().astype(np.uint8)).save(j["seq"] / "alpha_maps" / f"{i:06d}.jpg", quality=98)
+
+
 def prep(teacher, clips, cfg, root):
     """Frames (704x704 crop, same for all clips of a teacher) + chroma-key alpha in VHAP's monocular layout."""
     from PIL import Image
@@ -135,11 +150,12 @@ def prep(teacher, clips, cfg, root):
         if bg_crop is None:
             bg_crop = bg[y0:y0 + CROP]
         start = i
-        for f in fr:
-            a = matte.matte(f, bg)[y0:y0 + CROP]
-            Image.fromarray(f[y0:y0 + CROP]).save(seq / "images" / f"{i:06d}.jpg", quality=97)
-            Image.fromarray((a * 255).round().astype(np.uint8)).save(seq / "alpha_maps" / f"{i:06d}.jpg", quality=98)
-            i += 1
+        _JOB.update(fr=fr, bg=bg, y0=y0, seq=seq, start=start)
+        import multiprocessing as mp
+
+        with mp.get_context("fork").Pool(min(8, os.cpu_count() or 4)) as pool:
+            pool.map(_matte_one, range(len(fr)), chunksize=4)
+        i += len(fr)
         meta["clips"][n] = [start, i]
     np.save(seq / "bg.npy", np.clip(bg_crop, 0, 255).astype(np.uint8))
     meta["frames"] = i
