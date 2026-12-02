@@ -11,6 +11,8 @@ import argparse, io, json, os, random, re, subprocess, zipfile, collections
 import numpy as np, pandas as pd
 
 rng = random.Random(20261202)
+import sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import fusha_rules as FR
+FUSHA = None   # round 3: a fusha_rules.Checker built from edited MSA text (--fusha_ref), else no cap
 SYS = ('You are Mishkat, ENARA\'s marker. Mark the student\'s answer with the rubric given in the message: for each criterion choose one '
        'level number from that criterion\'s own levels, using only the level descriptions. Reply with JSON only: {"criteria": {"<code>": '
        '{"level": <number>, "reason": "<one short line>"}}}, with every rubric code once, in the rubric order. Write the reasons in the '
@@ -118,6 +120,10 @@ def pools(d):
             p = pool[l['id']]; base = ESSAY if l['type'] == 'essay' else SHORT; codes = list(l['label'])
             y = {c: int(v) for c, v in l['label'].items()}
             if any(v >= len(base[c][1]) for c, v in y.items()): continue
+            if FUSHA and lang == 'ar':
+                cp, _ = FR.caps(p['answer'], l['type'], FUSHA)
+                for c in ('grammar_accuracy', 'mechanics'):
+                    if c in y: y[c] = min(y[c], cp[c])
             out.append(example(lang, rubric(base, codes, lang), p.get('stem') or '', p['answer'], y, {c: reason(base, c, y[c], lang) for c in codes}, {'src': f'pool-{lang}', 'split': 'train', 'id': l['id']}))
     return out
 
@@ -172,8 +178,19 @@ def saudi(path):
     """Saudi answers (saudi_gen.py): DeepSeek-written pupil answers to questions from the Saudi books/exams, two DeepSeek marks, agreed
     criteria only. Held-out source files (15%) become the 'saudi' evaluation set."""
     tr, ev = [], []
+    pages = {}
+    pp = os.path.join(os.path.dirname(path), 'pairs.json')
+    if os.path.exists(pp):
+        for q in json.load(open(pp)): pages[(q['meta']['source_url'], q['question'])] = q.get('page')
+    NOT_OPEN = re.compile(r'(صح\s*(أو|او|ام|أم)\s*خط|ضع(ي)?\s*(علامة|كلمة)|اختر|اختاري|اختيار|املأ|املئي|الفراغ|أكمل(ي)?\b|صل(ي)?\s|true or false|choose|circle|fill in|match|tick|underline)', re.I)
     for r in json.load(open(path)):
+        if NOT_OPEN.search(r['question']): continue   # round 3: closed items (true/false, choose, fill-in, match) are not open answers
         y = {c: v for c, v in (r.get('agreed') or {}).items()}
+        if FUSHA and not r['meta']['language'].startswith('en'):   # round 3: the owner's fusha rule caps grammar and mechanics
+            cp, _ = FR.caps(r['answer'], r['type'], FUSHA)
+            for c in ('grammar_accuracy', 'mechanics'):
+                if c in y: y[c] = min(y[c], cp[c])
+        g = re.search(r'(\d{1,2})', r['meta']['grade'] or ''); grade = int(g.group(1)) if g else None
         base = {**(ESSAY if r['type'] == 'essay' else SHORT), **CONTENT}
         y = {c: v for c, v in y.items() if c in base and 0 <= v < len(base[c][1])}
         if not y: continue
@@ -181,7 +198,8 @@ def saudi(path):
         codes = list(y); task = r['question'] + (('\nالإجابة النموذجية: ' if lang == 'ar' else '\nModel answer: ') + r['model_answer'] if 'content' in codes or rng.random() < 0.5 else '')
         ra = r.get('reasonsA') or {}
         e = example(lang, rubric(base, codes, lang, shuffle=not r['heldOut']), task, r['answer'], y, {c: (ra.get(c) if isinstance(ra.get(c), str) and ra.get(c) else reason(base, c, y[c], lang)) for c in codes},
-                    {'src': 'saudi', 'split': 'eval' if r['heldOut'] else 'train', 'id': r['id'], 'subject': r['meta']['subject'], 'grade': r['meta']['grade'],
+                    {'src': 'saudi', 'split': 'eval' if r['heldOut'] else 'train', 'id': r['id'], 'subject': r['meta']['subject'], 'grade': grade,
+                     'source': r['meta']['source_url'].rsplit('/', 1)[-1], 'page': pages.get((r['meta']['source_url'], r['question'])),
                      'human2': {c: [r['marksA'].get(c), r['marksB'].get(c)] for c in codes}})
         (ev if r['heldOut'] else tr).append(e)
     return tr, ev
@@ -219,8 +237,11 @@ def araes():
 def main():
     ap = argparse.ArgumentParser()
     for k in ('out', 'baseline', 'pools', 'constructed', 'books', 'sim', 'saudi'): ap.add_argument(f'--{k}')
-    ap.add_argument('--n_constructed', type=int, default=5000); ap.add_argument('--laila_araes', type=int, default=0)
+    ap.add_argument('--n_constructed', type=int, default=5000); ap.add_argument('--laila_araes', type=int, default=0); ap.add_argument('--fusha_ref')
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    global FUSHA
+    if a.fusha_ref and os.path.exists(a.fusha_ref):
+        FUSHA = FR.Checker([c['restored'] for c in json.load(open(a.fusha_ref))['candidates'] if c.get('restored')])
     e_tr, e_ev = ellipse(a.baseline); s_tr, s_ev, held = asap2(); g_tr, g_ev = arasag()
     train = e_tr + s_tr + g_tr + pools(a.pools) + constructed([p for p in (a.constructed, a.books) if p and os.path.exists(p)], a.n_constructed)
     if a.laila_araes: train += laila_train(a.baseline) + araes()

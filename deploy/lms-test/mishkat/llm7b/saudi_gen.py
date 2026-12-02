@@ -151,11 +151,13 @@ RUB_ESSAY = {'task_completion': ['off the task', 'covers part of the task', 'ans
              'mechanics': ['errors in most sentences; some words hard to recognise', 'errors in several sentences', 'errors in only a few sentences']}
 MARK_A = ('You are an experienced Saudi teacher marking student answers with a rubric. For each answer and each criterion choose one level '
           'number, strictly by the level descriptions; judge content against the model answer and the grade. Reply with JSON only: a list, '
-          'one object per answer in the same order: {"id": "...", "levels": {"<criterion>": <number>, ...}, "reasons": {"<criterion>": "one short line"}}.')
+          'one object per answer in the same order: {"id": "...", "levels": {"<criterion>": <number>, ...}, "reasons": {"<criterion>": "one short line"}}.'
+          ' For Arabic answers, Modern Standard Arabic (fusha) is the standard: any colloquial word (e.g. عشان، مو، يصير، وش، ليش) is a grammar error, and clear hamza, taa marbuta/ha or alif maqsura misspellings (e.g. سنه، بداء، خطاء، زايده) are mechanics errors; for short answers any such error makes that criterion 0.')
 MARK_B = ('Mark each student answer criterion by criterion. Read the answer once for content (compare with the model answer), then once only '
           'for language: count the grammar errors and the spelling/punctuation errors you can see, then map the counts to the level '
           'descriptions. Be strict and consistent; do not reward length. Output JSON only: [{"id": "...", "levels": {"<criterion>": <number>}}] '
-          'for every answer, in any order.')
+          'for every answer, in any order.'
+          ' For Arabic answers, Modern Standard Arabic (fusha) is the standard: any colloquial word (e.g. عشان، مو، يصير، وش، ليش) is a grammar error, and clear hamza, taa marbuta/ha or alif maqsura misspellings (e.g. سنه، بداء، خطاء، زايده) are mechanics errors; for short answers any such error makes that criterion 0.')
 def mark(answers, model_b):
     def batch(items, sysm, model, shuffle):
         it = list(items)
