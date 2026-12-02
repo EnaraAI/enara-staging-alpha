@@ -1,0 +1,67 @@
+# ENARA Path B, step 1 (owner said go, 2 Dec 2026): training clips of the two fictional teachers from their Gemini
+# portraits with Wan 2.2 TI2V-5B (Apache-2.0) on Modal, replacing Veo. CPU fetch + checks first, then one H100
+# container per teacher (clips and seeds from avatar-wan/run.json). Ephemeral apps, each stopped by name after its
+# run. No secrets are printed: Modal reads its token from the environment. Videos go to Actions artifacts only
+# (never git).
+name: Avatar Wan (training clips)
+on:
+  push:
+    branches: ['claude/avatar-wan']
+    paths: ['avatar-wan/**', '.github/workflows/avatar-wan.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-wan-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+jobs:
+  fetch:
+    # CPU only: weights into the volume and a full pipeline load on CPU, before any GPU time.
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { WAN_APP: avatar-wan-fetch }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Fetch + checks on Modal (CPU)
+        run: |
+          pip install -q modal==1.6.4
+          set -o pipefail
+          modal run avatar-wan/modal_wan.py --stage fetch 2>&1 | grep -viE "token|secret" | tail -200
+      - name: Stop the app
+        if: always()
+        run: modal app stop "$WAN_APP" 2>/dev/null || true
+  gpu:
+    needs: fetch
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        teacher: [f, m2]
+    env: { WAN_APP: 'avatar-wan-gen-${{ matrix.teacher }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: cfg
+        run: echo "n=$(jq -r '.clips.${{ matrix.teacher }} | length' avatar-wan/run.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.n != '0'
+        with: { python-version: '3.11' }
+      - name: Clips on Modal (H100)
+        if: steps.cfg.outputs.n != '0'
+        run: |
+          pip install -q modal==1.6.4
+          set -o pipefail
+          modal run avatar-wan/modal_wan.py --stage gen --teacher ${{ matrix.teacher }} --out out/clips \
+            --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -400
+      - name: Stop the app (no warm containers)
+        if: always() && steps.cfg.outputs.n != '0'
+        run: modal app stop "$WAN_APP" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.cfg.outputs.n != '0'
+        with: { name: 'wan-${{ matrix.teacher }}', path: out/clips, retention-days: 5, if-no-files-found: ignore }
