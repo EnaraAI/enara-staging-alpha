@@ -1,0 +1,37 @@
+# Mishkat 7B round 4 (owner go, 2 Dec 2026): v3b (today's lms-test engine, DeepSeek via llm-compare, one run per answer) marks the bench
+# humanities and listening answers (synthetic, in the repo), so round 4 can be compared with v3b on the held-out source-grounded items.
+# Per-answer marks may be published (synthetic answers). lms-test only (read-only model calls).
+name: Mishkat 7B v3b bench
+on:
+  push:
+    branches: ['claude/tutor-mishkat-7b']
+    paths: ['deploy/lms-test/mishkat/llm7b/v3b-bench.txt']
+permissions:
+  contents: write
+jobs:
+  v3b:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Today's grader (lms-test-live)
+        run: git fetch -q origin lms-test-live && git worktree add -q live FETCH_HEAD && cd live/backend && npm ci --silent
+      - name: v3b marks (humanities, listening)
+        working-directory: deploy/lms-test/ellipse
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          LIVE_BACKEND: ${{ github.workspace }}/live/backend
+          BASELINE_CONFIG: '{"datasets":["bench-en","bench-ar"],"concurrency":4}'
+        run: |
+          export TUTOR_LLM_MODEL="$(node -e "const f=require('${{ github.workspace }}/live/deploy/lms-test.flags.json');console.log(f.features.find(x=>x.flags.TUTOR_LLM_MODEL).flags.TUTOR_LLM_MODEL)")"
+          mkdir -p ../../../v3bout
+          for D in humanities listening; do BENCH_DOMAIN=$D ${{ github.workspace }}/live/backend/node_modules/.bin/tsx baseline.mts 2>&1 | grep -E "done|graded 90" | tail -4; cp out/summary.json ../../../v3bout/bench-$D.json; done
+      - name: Publish
+        if: always()
+        run: |
+          cd v3bout 2>/dev/null || exit 0
+          git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat 7B v3b bench ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-7b-v3b-bench

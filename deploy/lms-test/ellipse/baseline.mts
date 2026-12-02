@@ -134,7 +134,7 @@ for (const ds of (cfg.datasets ?? ['ellipse']).filter((d) => !d.startsWith('benc
 for (const ds of (cfg.datasets ?? []).filter((d) => d.startsWith('bench-'))) {
   const lang = ds.slice(6) as 'en' | 'ar';
   const dset = await import(join(LIVE, 'src/assessment/bench/dataset.ts'));
-  const set = dset.loadSet('language', lang, join(LIVE, '..', 'data', 'assessment-bench'));
+  const set = dset.loadSet(process.env.BENCH_DOMAIN || 'language', lang, join(LIVE, '..', 'data', 'assessment-bench'));   // BENCH_DOMAIN: humanities / listening (Mishkat 7B round 4)
   const items = new Map(set.items.map((it: { id: string }) => [it.id, it]));
   const rows: Record<string, unknown>[] = []; let i = 0; const calls0 = relayCalls;
   const worker = async () => {
