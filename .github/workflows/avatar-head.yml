@@ -75,15 +75,17 @@ jobs:
       - name: Training clips from the avatar-wan runs
         if: steps.st.outputs.track == 'true'
         run: |
-          for r in $(jq -r '.wan_runs[]' avatar-head/run.json); do
+          mkdir -p clips_final
+          for r in $(jq -r '.wan_runs[]' avatar-head/run.json); do  # in order: later runs replace earlier clips
             gh run download "$r" -R "$GITHUB_REPOSITORY" -p "wan-${{ matrix.teacher }}-*" -D "clips/$r" || true
+            find "clips/$r" -name '*.mp4' -exec cp -f {} clips_final/ \;
           done
-          find clips -name '*.mp4' | sort
+          ls -l clips_final; md5sum clips_final/*.mp4
       - name: Track (matte + VHAP) on Modal
         if: steps.st.outputs.track == 'true'
         run: |
           set -o pipefail
-          modal run avatar-head/modal_head.py --stage track --teacher ${{ matrix.teacher }} --clips clips \
+          modal run avatar-head/modal_head.py --stage track --teacher ${{ matrix.teacher }} --clips clips_final \
             --out out/track --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -800
       - uses: actions/upload-artifact@v4
         if: always() && steps.st.outputs.track == 'true'
