@@ -132,7 +132,7 @@ export class Director {
             size: (a.size as 's' | 'm' | 'l') ?? 'm',
             color: a.color ?? 'ink',
             est_ms: a.est_ms ? Number(a.est_ms) : estimateMs(kind, content),
-            blocking: parseBool(a.blocking, false),
+            blocking: parseBool(a.blocking, p.includes('blocking')),
           });
           break;
         }
@@ -147,7 +147,7 @@ export class Director {
             ...(a.size ? { size: parseAt(a.size) } : {}),
             color: a.color ?? 'ink',
             est_ms: a.est_ms ? Number(a.est_ms) : 900,
-            blocking: parseBool(a.blocking, false),
+            blocking: parseBool(a.blocking, p.includes('blocking')),
           });
           break;
         case 'highlight':
@@ -157,7 +157,7 @@ export class Director {
             ...(a.part !== undefined ? { part: a.part } : {}),
             color: a.color ?? 'highlight',
             est_ms: a.est_ms ? Number(a.est_ms) : 800,
-            blocking: parseBool(a.blocking, false),
+            blocking: parseBool(a.blocking, p.includes('blocking')),
           });
           break;
         case 'erase':
@@ -198,7 +198,7 @@ export class Director {
           E('body.gesture', m.word, {
             name: a.name ?? p[0] ?? 'beat',
             est_ms: a.est_ms ? Number(a.est_ms) : 0,
-            blocking: parseBool(a.blocking, false),
+            blocking: parseBool(a.blocking, p.includes('blocking')),
           });
           break;
         default:

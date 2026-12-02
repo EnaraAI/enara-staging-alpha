@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { Director, estimateMs, parseMarkerBody, parseMarkup } from '../src/stream/Director';
+import { BOARD_WRITE_KEYS, validateEvent } from '../src/stream/types';
+
+const DOC_EXAMPLE =
+  'تعالوا نكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة. ' +
+  'ده اسمه الحد التربيعي [[highlight eq1 part="x^2"]] بصّوا على الحد ده. ' +
+  'واكتب الخطوة الجاية [[board.handover zone=right]] دلوقتي جرّب إنت.';
+
+describe('Director marker parser', () => {
+  it('parses verbs, positionals and quoted args', () => {
+    expect(parseMarkerBody('write id=eq1 at=0.30,0.20 math="x^2+3x=10"')).toEqual({
+      verb: 'write', positional: [], args: { id: 'eq1', at: '0.30,0.20', math: 'x^2+3x=10' },
+    });
+    expect(parseMarkerBody('highlight eq1 part="x^2"')).toEqual({ verb: 'highlight', positional: ['eq1'], args: { part: 'x^2' } });
+    expect(parseMarkerBody('write id=t1 text="المعادلة x²+3x=10"').args.text).toBe('المعادلة x²+3x=10');
+  });
+  it('strips markers from the speech and anchors each to the word before it', () => {
+    const p = parseMarkup(DOC_EXAMPLE);
+    expect(p.spoken).not.toContain('[[');
+    expect(p.markers.map((m) => [m.verb, m.word])).toEqual([['write', 3], ['highlight', 9], ['board.handover', 16]]);
+    expect(p.words[2]).toBe('المعادلة');
+    expect(p.words[8]).toBe('التربيعي');
+  });
+  it('produces the document’s exact board.write event', () => {
+    const d = new Director(42).direct('تعالوا نكتب المعادلة [[write id=eq1 at=0.30,0.20 math="x^2+3x=10"]] على السبورة.', { utt: 'u7' });
+    const w = d.events.find((e) => e.type === 'board.write')!;
+    expect(Object.keys(w)).toEqual([...BOARD_WRITE_KEYS]);
+    expect(JSON.stringify({ ...w, seq: 42 })).toBe(
+      '{"v":1,"seq":42,"utt":"u7","type":"board.write","anchor":{"word":3},"id":"eq1","kind":"math","content":"x^2+3x=10","at":[0.3,0.2],"size":"m","color":"ink","est_ms":2400,"blocking":false}',
+    );
+  });
+  it('emits utt.start / utt.words / … / utt.end with increasing seq', () => {
+    const d = new Director().direct(DOC_EXAMPLE);
+    const types = d.events.map((e) => e.type);
+    expect(types[0]).toBe('utt.start');
+    expect(types[1]).toBe('utt.words');
+    expect(types.at(-1)).toBe('utt.end');
+    expect(types).toContain('board.highlight');
+    expect(types).toContain('board.handover');
+    const seqs = d.events.map((e) => e.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(d.events.at(-1)!.anchor.word).toBe(d.words.length);
+    for (const e of d.events) expect(validateEvent(e)).toBeNull();
+    const h = d.events.find((e) => e.type === 'board.highlight')!;
+    expect(h).toMatchObject({ id: 'eq1', part: 'x^2', anchor: { word: 9 } });
+    expect(d.events.find((e) => e.type === 'board.handover')).toMatchObject({ zone: 'right', anchor: { word: 16 } });
+  });
+  it('handles at=auto, blocking, gesture and unknown markers', () => {
+    const d = new Director().direct('أ [[write id=a at=auto text="ب" blocking=true]] [[gesture thinking est_ms=2000 blocking]] [[dance]] ج');
+    const w = d.events.find((e) => e.type === 'board.write')!;
+    expect(w.at).toBe('auto');
+    expect(w.blocking).toBe(true);
+    expect(d.events.find((e) => e.type === 'body.gesture')).toMatchObject({ name: 'thinking', est_ms: 2000, blocking: true });
+    expect(d.warnings).toEqual(['unknown marker [[dance]]']);
+  });
+  it('estimates writing time (≈300 ms per maths symbol)', () => {
+    expect(estimateMs('math', 'x^2+3x=10')).toBe(2400);
+    expect(estimateMs('text', 'المعادلة')).toBe(300 + 8 * 150);
+  });
+  it('rejects a wrong protocol version', () => {
+    const e = new Director().direct('مرحبا').events[0];
+    expect(validateEvent({ ...e, v: 2 })).toMatch(/version/);
+  });
+});
