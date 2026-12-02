@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AvatarRenderer, BoneName } from '../avatar/AvatarRenderer';
 import { boardToWorld, BOARD, BOARD_NORMAL, type UV } from '../scene/boardMapping';
 import type { PenTip } from '../board/BoardEngine';
+import { clock } from '../clock';
 import { aimBone, applyTwoBone, premultiplyWorld, worldPos } from './ik';
 
 /**
@@ -49,8 +50,26 @@ const DEG = Math.PI / 180;
 export class MixamoMotion implements MotionEngine {
   base: BaseState = 'idle';
   action: Action = 'none';
-  /** false in tier C (no 3D): locomotion/pointing resolve at once, nothing is posed. */
-  enabled = true;
+  private _enabled = true;
+  /**
+   * false in tier C (no 3D): locomotion/pointing resolve at once, nothing is
+   * posed. Switching off mid-action finishes the action instantly, so a tier
+   * change never stalls the lesson or the board.
+   */
+  get enabled(): boolean {
+    return this._enabled;
+  }
+  set enabled(on: boolean) {
+    this._enabled = on;
+    if (on || !this.avatar) return;
+    this.avatar.root.position.copy(this.rootGoal);
+    if (this.action === 'walking' || this.action === 'turning') this.action = 'none';
+    this.avatar.root.rotation.y = this.yawGoal = this.moveResolve ? this.finalYaw : this.yawGoal;
+    this.ikWeight = this.ikGoal;
+    const r = this.moveResolve;
+    this.moveResolve = null;
+    r?.();
+  }
   private avatar: AvatarRenderer | null = null;
   private current: THREE.AnimationAction | null = null;
   private currentName = '';
@@ -108,6 +127,7 @@ export class MixamoMotion implements MotionEngine {
       }
     });
     this.moodWeights.clear();
+    this.animPose.clear();
     this.refreshClip(true);
   }
 
@@ -168,9 +188,15 @@ export class MixamoMotion implements MotionEngine {
     this.finalYaw = finalYaw;
     if (dist < 0.06) {
       this.yawGoal = finalYaw;
-      this.action = Math.abs(angDiff(finalYaw, a.root.rotation.y)) > 25 * DEG ? 'turning' : this.action === 'walking' ? 'none' : this.action;
+      if (Math.abs(angDiff(finalYaw, a.root.rotation.y)) > 25 * DEG) {
+        this.action = 'turning';
+        this.refreshClip();
+        return new Promise((r) => (this.moveResolve = r));
+      }
+      // Already there (small yaw differences are absorbed by the idle turn).
+      if (this.action === 'walking') this.action = 'none';
       this.refreshClip();
-      return new Promise((r) => (this.moveResolve = r));
+      return Promise.resolve();
     }
     this.yawGoal = Math.atan2(pos.x - a.root.position.x, pos.z - a.root.position.z);
     this.action = 'turning';
@@ -192,8 +218,8 @@ export class MixamoMotion implements MotionEngine {
     // on the ink from the first letter (afterwards the ink leads).
     return new Promise((resolve) => {
       const t0 = this.time;
-      const tick = () => (this.ikWeight > 0.97 || this.time - t0 > 1.2 || this.action !== 'writing' ? resolve() : requestAnimationFrame(tick));
-      requestAnimationFrame(tick);
+      const tick = () => (!this._enabled || this.ikWeight > 0.97 || this.time - t0 > 1.2 || this.action !== 'writing' ? resolve() : clock.setTimeout(tick, 16));
+      clock.setTimeout(tick, 16);
     });
   }
 
@@ -223,9 +249,9 @@ export class MixamoMotion implements MotionEngine {
       this.yawGoal = lerpAngle(this.yawToStudent(p), toT, 0.45);
     }
     this.refreshClip();
-    if (this.pointTimer) clearTimeout(this.pointTimer);
+    clock.clearTimeout(this.pointTimer);
     return new Promise((resolve) => {
-      this.pointTimer = window.setTimeout(() => {
+      this.pointTimer = clock.setTimeout(() => {
         this.pointTimer = null;
         if (this.action === 'pointing') this.action = 'none';
         this.aim = null;
@@ -240,7 +266,7 @@ export class MixamoMotion implements MotionEngine {
   }
 
   cancel(): void {
-    if (this.pointTimer) clearTimeout(this.pointTimer);
+    clock.clearTimeout(this.pointTimer);
     this.pointTimer = null;
     this.aim = null;
     this.ikGoal = 0;
@@ -312,7 +338,13 @@ export class MixamoMotion implements MotionEngine {
     this.time += dt;
     this.camera.getWorldPosition(this.studentPos);
     this.updateLocomotion(dt, pen);
+    // three.js' PropertyMixer only writes a bone when the animated value CHANGED
+    // since the last frame (constant tracks are skipped). Our IK/look layers
+    // modify bones after the mixer, so restore last frame's animated pose first,
+    // otherwise those layers would accumulate frame after frame.
+    for (const [b, q] of this.animPose) b.quaternion.copy(q);
     a.update(dt);
+    this.saveAnimPose();
     a.root.updateMatrixWorld(true);
     this.ikWeight += (this.ikGoal - this.ikWeight) * (1 - Math.exp(-dt * 9));
     if (this.ikGoal === 0 && this.ikWeight < 0.01) this.ikWeight = 0;
@@ -381,6 +413,19 @@ export class MixamoMotion implements MotionEngine {
     const r = this.moveResolve;
     this.moveResolve = null;
     r?.();
+  }
+
+  /** Bones that the procedural layers (IK, point, look) modify after the mixer. */
+  private animPose = new Map<THREE.Object3D, THREE.Quaternion>();
+  private saveAnimPose(): void {
+    const names: BoneName[] = ['RightArm', 'RightForeArm', 'RightHand', 'RightHandIndex1', 'Neck', 'Head'];
+    for (const n of names) {
+      const b = this.bone(n);
+      if (!b) continue;
+      const q = this.animPose.get(b);
+      if (q) q.copy(b.quaternion);
+      else this.animPose.set(b, b.quaternion.clone());
+    }
   }
 
   private bone(n: BoneName) {
@@ -452,8 +497,9 @@ export class MixamoMotion implements MotionEngine {
     const d = target.sub(H).applyQuaternion(rootQ.clone().invert());
     let yaw = Math.atan2(d.x, d.z);
     let pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
-    yaw = THREE.MathUtils.clamp(yaw, -75 * DEG, 75 * DEG);
-    pitch = THREE.MathUtils.clamp(pitch, -40 * DEG, 35 * DEG);
+    // Keep the head upright: yaw ±70°, pitch ±25°.
+    yaw = THREE.MathUtils.clamp(yaw, -70 * DEG, 70 * DEG);
+    pitch = THREE.MathUtils.clamp(pitch, -25 * DEG, 25 * DEG);
     const k = 1 - Math.exp(-dt * 5);
     this.lookYaw += (yaw - this.lookYaw) * k;
     this.lookPitch += (pitch - this.lookPitch) * k;

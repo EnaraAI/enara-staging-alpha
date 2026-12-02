@@ -15,6 +15,7 @@ import { DEMO_SCRIPT, FakeServer, REPLY_AFTER_QUESTION, REPLY_AFTER_SUBMIT } fro
 import { makeEvent, type LessonEvent, type StudentEventType } from './stream/types';
 import { AutoDowngrade, classifyGpu, decideTier, FpsMeter, gpuName, TIERS, type GpuClass, type Tier } from './tiers/tiers';
 import { EventLog } from './ui/log';
+import { clock } from './clock';
 
 const params = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -56,7 +57,7 @@ async function main() {
     onCaption(words, spoken, utt) {
       if (utt) lastUtt = utt;
       caption.innerHTML = words.map((w, i) => `<span class="w${i < spoken ? ' on' : ''}">${escapeHtml(w)}</span>`).join(' ');
-      if (!utt) setTimeout(() => { if (!player.speaking) caption.textContent = ''; }, 1800);
+      if (!utt) clock.setTimeout(() => { if (!player.speaking) caption.textContent = ''; }, 1800);
       flatTeacher.classList.toggle('talking', !!utt && player.speaking);
     },
     onLog(dir, ev, note) {
@@ -106,6 +107,7 @@ async function main() {
   let camMode = (params.get('camera') as 'full' | 'face' | 'auto') ?? 'full';
   ($('#camera') as HTMLSelectElement).value = camMode;
   let tier: Tier = 'A';
+  let firstTier = true;
   const reframe = (snap = false) => {
     const fullBox: FrameBox = { minX: BOARD.center.x - BOARD.width / 2 - 0.15, maxX: HOME.x + 0.55, minY: -0.2, maxY: 2.3, z: 0.3 };
     const upperBox: FrameBox = { ...fullBox, minY: 0.8, maxY: 2.25 };
@@ -149,8 +151,10 @@ async function main() {
     }
     ($('#tier') as HTMLSelectElement).value = manualTier ?? 'auto';
     fpsMeter.reset();
-    downgrade.grace(performance.now());
-    reframe(true);
+    downgrade.grace(performance.now(), 6000);
+    // A tier change never touches the board, the stream position or the caption.
+    reframe(firstTier);
+    firstTier = false;
     log.add('note', null, `tier ${t}: ${why}`);
   };
   applyTier(manualTier ?? 'A', manualTier ? 'manual override' : 'probing (2 s fps test at tier A)');
@@ -184,6 +188,7 @@ async function main() {
   let demoDone = false;
   const playDemo = async () => {
     demoDone = false;
+    downgrade.grace(performance.now(), 6000); // never judge fps while the demo is starting
     server.abort();
     board.clear();
     log.clear();
@@ -213,7 +218,7 @@ async function main() {
     if (!board.submitZone()) return;
     $('#submit').hidden = true;
     studentTurnEnded(REPLY_AFTER_SUBMIT);
-    setTimeout(() => board.endHandover(), 100);
+    clock.setTimeout(() => board.endHandover(), 100);
   };
   ($('#camera') as HTMLSelectElement).onchange = (e) => {
     camMode = (e.target as HTMLSelectElement).value as typeof camMode;
@@ -305,12 +310,14 @@ async function main() {
   let lastBoardUpload = 0;
   let hudT = 0;
   let frames = 0;
+  const capture = params.get('capture') === '1';
   const frame = (now: number) => {
-    requestAnimationFrame(frame);
+    if (!capture) requestAnimationFrame(frame);
     const dtMs = Math.min(100, now - last);
     last = now;
     const dt = dtMs / 1000;
     frames++;
+    clock.advance(dtMs);
     player.update(dtMs);
     const boardChanged = board.update(dtMs);
     const s = TIERS[tier];
@@ -350,7 +357,21 @@ async function main() {
         `math ${mi.engine}` + (Number.isFinite(motion.diag.handInk) ? `  hand→ink ${(motion.diag.handInk * 100).toFixed(1)} cm` : '');
     }
   };
-  requestAnimationFrame(frame);
+  if (!capture) requestAnimationFrame(frame);
+  else {
+    // Deterministic capture: no real-time loop. Each __advance(ms) steps the
+    // clock (word clock, board writing, mixer, IK, camera, timers) by exactly
+    // ms and renders one frame; then lets pending promise chains settle.
+    let virtualNow = (last = 0);
+    probing = false;
+    Object.assign(window, {
+      __advance: async (ms: number) => {
+        virtualNow += ms;
+        frame(virtualNow);
+        for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+      },
+    });
+  }
 
   // ---------------------------------------------------------------- test/debug API
   Object.assign(window, {

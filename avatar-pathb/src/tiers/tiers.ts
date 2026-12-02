@@ -88,7 +88,7 @@ export class AutoDowngrade {
     if (fps > 0 && fps < target * 0.8) {
       this.lowSince ??= nowMs;
       if (nowMs - this.lowSince >= this.holdMs) {
-        this.grace(nowMs);
+        this.grace(nowMs, 6000); // one step at a time
         return tier === 'A' ? 'B' : 'C';
       }
     } else this.lowSince = null;

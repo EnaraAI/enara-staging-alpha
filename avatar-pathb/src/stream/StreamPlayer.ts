@@ -2,6 +2,7 @@ import type { BoardEngine, InkColor, ShapeKind } from '../board/BoardEngine';
 import type { MotionEngine, LookTarget, Mood } from '../motion/MotionEngine';
 import { MS_PER_WORD } from './Director';
 import { validateEvent, type LessonEvent } from './types';
+import { clock } from '../clock';
 
 /**
  * Plays the Lesson Stream on the student's device.
@@ -277,7 +278,7 @@ export class StreamPlayer {
         return this.withHand(async () => {
           m.setSpeaking(false);
           m.setBase('thinking');
-          await new Promise((r) => setTimeout(r, ms));
+          await clock.sleep(ms);
           m.setBase(this.speaking ? 'talking' : 'idle');
           if (this.speaking) m.setSpeaking(true);
         });

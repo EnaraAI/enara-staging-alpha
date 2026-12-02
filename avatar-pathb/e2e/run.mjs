@@ -68,7 +68,16 @@ try {
     check('maths engine chosen at start-up', !!math.engine, `${math.engine}: ${math.reason}`);
     results.math = math;
     await shot(page, '01_loaded_tier_A_male.png');
-    await page.evaluate(() => { window.__demo = window.__pathb.playDemo(); });
+    await page.evaluate(() => {
+      window.__demo = window.__pathb.playDemo();
+      // Head-upright watch for the whole demo: max |pitch| of the head's forward axis.
+      const P = window.__pathb;
+      window.__headMax = 0;
+      window.__headWatch = setInterval(() => {
+        const f = new P.THREE.Vector3(0, 0, 1).applyQuaternion(P.avatar.bone('Head').getWorldQuaternion(new P.THREE.Quaternion()));
+        window.__headMax = Math.max(window.__headMax, Math.abs(Math.asin(Math.max(-1, Math.min(1, f.y)))) * 180 / Math.PI);
+      }, 50);
+    });
 
     // greet
     await waitFor(page, () => window.__pathb.motion.base === 'talking');
@@ -136,6 +145,8 @@ try {
     await waitFor(page, () => window.__pathb.demoDone === true, null, 120000);
     await page.waitForTimeout(600);
     await shot(page, '08_handover_zone_listening.png');
+    const headMax = await page.evaluate(() => { clearInterval(window.__headWatch); return window.__headMax; });
+    check('head stays upright during the whole demo (|pitch| ≤ 35°: look ≤ 25° + clip motion)', headMax <= 35, `max ${headMax.toFixed(1)}°`);
     check('demo ends listening, with the hand-over zone active', await page.evaluate(() => window.__pathb.motion.base === 'listening' && !!window.__pathb.board.zoneActive()));
 
     // student writes in the zone and submits
@@ -191,6 +202,39 @@ try {
     await shot(page, '10_switched_to_female_board_kept.png');
     check('no page errors (male run)', errors.length === 0, errors.slice(0, 3).join(' | '));
     await ctx.close(); // headless pages keep rendering: close them so fps runs are not slowed down
+  }
+
+  // ------------------------------------------------------------------ 1b. face visible + tier change keeps the board
+  {
+    const { page, ctx, errors } = await openApp('tier=A&teacher=m&camera=face');
+    await page.evaluate(() => { window.__pathb.playDemo(); });
+    await waitFor(page, () => window.__pathb.player.currentUtt === 'u1' && window.__pathb.player.currentWord >= 4);
+    await page.waitForTimeout(300);
+    await shot(page, '02b_face_visible_while_talking.png');
+    const face = await page.evaluate(() => {
+      const P = window.__pathb, V = P.THREE.Vector3;
+      const h = P.avatar.bone('Head');
+      const f = new V(0, 0, 1).applyQuaternion(h.getWorldQuaternion(new P.THREE.Quaternion()));
+      const toCam = P.stage.camera.position.clone().sub(h.getWorldPosition(new V())).normalize();
+      return { dot: f.dot(toCam), pitchDeg: (Math.asin(f.y) * 180) / Math.PI };
+    });
+    check('face turned to the camera/student while talking', face.dot > 0.85 && Math.abs(face.pitchDeg) < 25, `cos ${face.dot.toFixed(2)}, pitch ${face.pitchDeg.toFixed(1)}°`);
+    // Tier change mid-lesson: write, then A → C → B → A; board, stream position and caption stay.
+    await waitFor(page, () => window.__pathb.board.get('t1')?.state === 'writing' && !window.__pathb.board.get('t1').waiting, null, 120000);
+    const snap = () => page.evaluate(() => ({ board: JSON.stringify(window.__pathb.board.snapshot().map((e) => [e.id, e.kind, e.box, e.content])), utt: window.__pathb.player.currentUtt, caption: document.querySelector('#caption').textContent }));
+    const s0 = await snap();
+    for (const t of ['C', 'B', 'A']) {
+      await page.evaluate((t) => window.__pathb.setTier(t), t);
+      await page.waitForTimeout(150);
+      const s1 = await snap();
+      const kept = JSON.parse(s0.board).every((e) => s1.board.includes(JSON.stringify(e)));
+      check(`tier change → ${t} keeps board, stream position and caption`, kept && s1.utt === s0.utt && s1.caption === s0.caption, `${JSON.parse(s0.board).length} → ${JSON.parse(s1.board).length} elements, utt ${s1.utt}`);
+      if (t === 'C') await shot(page, '02c_tier_changed_to_C_mid_write.png');
+    }
+    await waitFor(page, () => window.__pathb.board.get('eq1')?.state === 'done', null, 120000);
+    check('writing completes after tier changes (no stall)', true);
+    check('no page errors (face/tier-change run)', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await ctx.close();
   }
 
   // ------------------------------------------------------------------ 2. interrupt

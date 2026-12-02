@@ -1,5 +1,6 @@
 import { Director } from './Director';
 import type { LessonEvent } from './types';
+import { clock } from '../clock';
 
 /**
  * Stands in for the ENARA server + Director + transport in this prototype.
@@ -64,7 +65,7 @@ export class FakeServer {
   /** student.interrupt → the server stops the current utterance with utt.cancel. */
   interrupt(utt: string, word: number): void {
     this.runId++;
-    setTimeout(() => this.send(this.director.cancel(utt, word)), 120);
+    clock.setTimeout(() => this.send(this.director.cancel(utt, word)), 120);
   }
 
   abort(): void {
@@ -72,4 +73,4 @@ export class FakeServer {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => clock.sleep(ms);
