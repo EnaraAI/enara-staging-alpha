@@ -85,7 +85,7 @@ is the same layer setup as the body path's `smplx_layer`. The world is y-up, in 
 **Teacher config:**
 
 - Home spot (1.05, 0.55), right of the board.
-- Stand offset from the pen tip (0.40, 0.34), or (0.36, 0.32) for f.
+- Stand offset from the pen tip (0.40, 0.34), or (0.28, 0.22) for f, so that the f teacher can reach the top line (v = 0.2, 1.83 m).
 - Write yaw −1.3 rad.
 - Elbow pole (1, 0.7, 0.3).
 - `betas`: pass the body path's fitted betas. Without them, β₀ is fitted to the height (f 1.66 m, m2 1.78 m), and IK
@@ -118,8 +118,8 @@ everything else. Frame *i* of both is time *i*/30 s on the same audio clock.
 
 | Asset | Built by | From | Size |
 |---|---|---|---|
-| `/work/motion/gesture_db.npz` | `gesturedb` | BEAT2: English (14 clips/speaker), Chinese, Japanese, Spanish | GESTURE_DB |
-| `/work/motion/listen_db.npz` | `listendb` | Seamless Interaction: all 512 pairs on the data volume, both people | LISTEN_DB |
+| `/work/motion/gesture_db.npz` | `gesturedb` | BEAT2: English (14 clips/speaker), Chinese, Japanese, Spanish | 293 MB (522 clips, 9.9 h, 1.07 M frames) |
+| `/work/motion/listen_db.npz` | `listendb` | Seamless Interaction: all 512 pairs on the data volume, both people | small (400 six-second windows + 548 single nods) |
 | `/work/motion/hand_poses.npz` | `hands` | GigaHands MANO params: 121 pen-writing segments plus sampled frames | tiny |
 
 Volumes:
@@ -130,7 +130,7 @@ Volumes:
 The **conventions were checked on the data**:
 
 - BEAT2 hand poses are already absolute: their mean correlates 0.92 with SMPL-X `hands_mean`, so nothing is added.
-- GigaHands MANO params are relative to the mean hand (correlation 0.16), so `hands_mean` is added.
+- GigaHands MANO params are relative to the mean hand (correlation 0.16), so `hands_mean` is added. This was checked on a close-up sheet (`render:hands`): with the mean added, the hands look natural; without it, they are twisted.
 
 ## Run it
 
@@ -168,4 +168,37 @@ think → hand-over zone → listening.
   - `demo_<t>.wav`;
   - `script_<t>.json`.
 
-DEMO_NOTES
+**Results (2 Dec 2026):**
+
+| | f | m2 |
+|---|---|---|
+| Length | 30.7 s | 30.4 s |
+| Height | 1.66 m | 1.78 m |
+| Pen tip on the ink, pen-down frames | mean 0.0 mm, max 3.1 mm | 0.0 mm |
+
+Over the timeline, the teacher:
+
+| Action | Time |
+|---|---|
+| Writes | 5.1 s |
+| Points | 2.2 s |
+| Thinks | 3.4 s |
+| Hands over | 1.8 s |
+| Listens | 3.6 s |
+| Steps or walks | about 9.5 s |
+| Gestures while talking | the rest |
+
+Previews are made by `render`: a grey mesh, the board with its ink, the pen, and a head close-up inset. The
+contact sheet shows the same moments as the description above.
+
+**Word timing note:** the `ar_JO-kareem-medium` voice gives no phoneme alignments, so word times come from the
+speech energy and letter counts of each line, with the detected pauses put at the punctuation. The assembly step
+must use `demo_<t>.wav` as the clock for the head path too (lips from the same audio), otherwise the two drift.
+
+**Known limits:**
+
+- The gait is procedural and the feet can slide a little.
+- When the arm is high, the pen orientation comes before a natural wrist.
+- The thinking pose is one IK target, not a learned motion.
+- The gestures come from BEAT2 speakers, who mostly stand without a board, so they are matched on prosody only,
+  with no meaning.
