@@ -43,6 +43,10 @@ def main(sid: str, steps: int):
     for k in list(sys.modules):  # GART imports 'smplx.smplx' from lib_gart/smplx, not the pip package
         if k == "smplx" or k.startswith("smplx."):
             del sys.modules[k]
+    # lib_gart/smplx is a namespace dir, which loses to the regular pip package: make it a regular package
+    for d in (f"{GART}/lib_gart/smplx", f"{GART}/lib_data/smplx"):
+        if not os.path.exists(f"{d}/__init__.py"):
+            open(f"{d}/__init__.py", "w").write("from .smplx import *  # noqa\nfrom . import smplx  # noqa\n")
     sys.path.insert(0, f"{GART}/lib_gart")
     sys.path.insert(0, GART)
     from omegaconf import OmegaConf
