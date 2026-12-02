@@ -80,16 +80,57 @@ def tts(text, voices_dir, semis, out_wav):
     return dur, words, len(al)
 
 
-def word_list(text, spans, dur):
+def voiced_span(y, sr):
+    """Start/end (s) of speech in a TTS line and the internal pauses (>= 120 ms), from the RMS energy."""
+    hop = sr // 100
+    n = len(y) // hop
+    e = np.sqrt(np.mean(y[:n * hop].reshape(n, hop) ** 2, axis=1) + 1e-12)
+    db = 20 * np.log10(e)
+    on = db > max(db.max() - 35, np.percentile(db, 20) + 6)
+    idx = np.nonzero(on)[0]
+    if not len(idx):
+        return 0.05, len(y) / sr - 0.05, []
+    a, b = idx[0], idx[-1]
+    pauses, k = [], a
+    while k <= b:
+        if not on[k]:
+            j = k
+            while j <= b and not on[j]:
+                j += 1
+            if j - k >= 12:
+                pauses.append((k / 100, j / 100))
+            k = j
+        else:
+            k += 1
+    return a / 100, (b + 1) / 100, pauses
+
+
+def word_list(text, spans, dur, y=None, sr=16000):
+    """Word times. Piper's alignments when the voice has them; otherwise (ar_JO-kareem has none) the voiced span
+    of the line is split by letter count, with the detected pauses put at the punctuation."""
     toks = [w for w in text.split() if any(c not in PUNCT for c in w)]
     if len(spans) == len(toks):
         return [{"w": w, "t0": round(a, 3), "t1": round(b, 3)} for w, (a, b) in zip(toks, spans)]
-    # fallback: spread by letter count over the voiced span
-    t0 = spans[0][0] if spans else 0.05
-    t1 = spans[-1][1] if spans else dur - 0.05
-    L = np.array([len(w) for w in toks], float)
-    e = np.concatenate([[0], np.cumsum(L)]) / L.sum() * (t1 - t0) + t0
-    return [{"w": w, "t0": round(e[i], 3), "t1": round(e[i + 1] - 0.03, 3)} for i, w in enumerate(toks)]
+    t0, t1, pauses = voiced_span(y, sr) if y is not None else (0.05, dur - 0.05, [])
+    groups, cur = [], []
+    for w in toks:
+        cur.append(w)
+        if w[-1] in PUNCT:
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    # use the longest pauses as group boundaries when their number matches
+    pauses = sorted(sorted(pauses, key=lambda p: p[0] - p[1])[:max(0, len(groups) - 1)])
+    if len(pauses) != len(groups) - 1:
+        groups, pauses = [toks], []
+    bounds = [t0] + [x for p in pauses for x in p] + [t1]
+    out = []
+    for g, (ga, gb) in zip(groups, zip(bounds[0::2], bounds[1::2])):
+        L = np.array([len(w.strip("".join(PUNCT))) for w in g], float) + 1.0
+        e = np.concatenate([[0], np.cumsum(L)]) / L.sum() * (gb - ga) + ga
+        out += [{"w": w, "t0": round(e[i], 3), "t1": round(e[i + 1] - 0.02, 3)} for i, w in enumerate(g)]
+    return out
 
 
 def build(teacher, voices_dir, out_dir, compose_fn=None, plan_fn=None, log=print):
@@ -122,8 +163,10 @@ def build(teacher, voices_dir, out_dir, compose_fn=None, plan_fn=None, log=print
     for k, ln in enumerate(LINES):
         wav = os.path.join(out_dir, f"_l{k}.wav")
         dur, spans, nal = tts(ln["say"], voices_dir, semis, wav)
-        wl = word_list(ln["say"], spans, dur)
-        log(f"line {k}: {dur:.2f}s, {len(spans)} spans / {len(wl)} words ({nal} phonemes)")
+        y, _ = _read(wav)
+        wl = word_list(ln["say"], spans, dur, y, sr)
+        log(f"line {k}: {dur:.2f}s, {len(wl)} words, speech {wl[0]['t0']:.2f}-{wl[-1]['t1']:.2f}s "
+            f"({'piper alignments' if nal else 'energy + letters'})")
         if k > 0:
             # wait for the board (writing) to finish, like the prototype's Director
             script = {"teacher": teacher, "events": events, "duration": t + 40, "words": words}
@@ -131,7 +174,6 @@ def build(teacher, voices_dir, out_dir, compose_fn=None, plan_fn=None, log=print
             board_free = max([e["t_end"] for e in pl.events_out if e["type"] == "write"] + [0])
             t = max(t, board_free + 0.2)
         t += ln.get("pre", 0.0)
-        y, _ = _read(wav)
         pieces.append((t, y))
         for w in wl:
             words.append({"w": w["w"], "t0": round(w["t0"] + t, 3), "t1": round(w["t1"] + t, 3), "line": k})

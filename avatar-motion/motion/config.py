@@ -49,7 +49,7 @@ class Teacher:
 
 
 TEACHERS = {
-    "f": Teacher(name="f", height=1.66, home=(1.05, 0.55), stand_offset=(0.36, 0.32), seed=1),
+    "f": Teacher(name="f", height=1.66, home=(1.05, 0.55), stand_offset=(0.30, 0.26), seed=1),
     "m2": Teacher(name="m2", height=1.78, home=(1.05, 0.55), stand_offset=(0.40, 0.34), seed=2),
 }
 

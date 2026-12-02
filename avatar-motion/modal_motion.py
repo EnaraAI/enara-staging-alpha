@@ -502,13 +502,15 @@ def demo(arg: str = "") -> dict:
             {k: v for k, v in script.items() if k != "events"} | {"events": script["events"]}, ensure_ascii=False))
         st, cn = np.unique(res["state"], return_counts=True)
         info[teacher] = {"frames": res["n_frames"], "s": round(res["n_frames"] / 30, 2),
-                         "states_s": {a: round(b / 30, 1) for a, b in zip(st, cn)}, "height_m": res["meta"]["height_m"],
+                         "states_s": {str(a): round(int(b) / 30, 1) for a, b in zip(st, cn)},
+                         "height_m": res["meta"]["height_m"],
                          "events": [(e["type"], e["t_start"], e["t_end"]) for e in res["events_out"]],
                          "compose_s": round(time.time() - t0, 1)}
         print(teacher, json.dumps(info[teacher], ensure_ascii=False), flush=True)
         for f in (npz, js, out / f"demo_{teacher}.wav", out / f"script_{teacher}.json"):
             files[f"demo/{f.name}"] = f.read_bytes()
     work.commit()
+    info = json.loads(json.dumps(info, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     return {"_files": files, "info": info, "est_cost_usd": m.usd()}
 
 
@@ -687,7 +689,19 @@ def hand_sheet(m):
     return {"_files": {"hands_check.png": bio.getvalue()}, "est_cost_usd": m.usd()}
 
 
-STAGES = {"probe": probe, "gesturedb": gesturedb, "listendb": listendb, "hands": hands, "demo": demo,
+@app.function(**FN, timeout=3 * 3600, cpu=1, memory=2048)
+def pipeline(arg: str = "") -> dict:
+    """demo then render (arg: "tiny" for the tiny databases; teachers after a comma, e.g. "full,f")."""
+    parts = arg.split(",") if arg else ["full"]
+    mode, teachers = parts[0], ",".join(parts[1:]) or "f,m2"
+    a = demo.remote("tiny" if mode == "tiny" else "")
+    work.reload()
+    b = render.remote(teachers + (",tiny" if mode == "tiny" else ""))
+    files = {**a.pop("_files"), **b.pop("_files")}
+    return {"_files": files, "info": a.get("info"), "est_cost_usd": round(a["est_cost_usd"] + b["est_cost_usd"], 4)}
+
+
+STAGES = {"pipeline": pipeline, "probe": probe, "gesturedb": gesturedb, "listendb": listendb, "hands": hands, "demo": demo,
           "render": render}
 
 

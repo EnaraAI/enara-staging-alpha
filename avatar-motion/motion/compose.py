@@ -541,9 +541,13 @@ def compose(script, assets: Assets, scene: Scene = None, log=print):
     transl = np.stack([pl.root[:, 0], np.zeros(T), pl.root[:, 1]], -1) - np.array([body.J[0, 0], 0, body.J[0, 2]])
     transl[:, 1] = -body.floor + bob
     transl += rt * lat[:, None] * -1.0
-    # ---- thinking: head tilt (applied in the look stage) and the left hand to the chin (IK below)
-    # ---- right-arm board actions (IK)
+    # ---- ground contact (legs only, so it can go before the arm IK): lowest foot joint on the floor
     G0, P0 = body.fk(q, transl)
+    feet = [J["l_ankle"], J["r_ankle"], J["l_foot"], J["r_foot"]]
+    rest_low = (body.J[feet, 1] - body.floor).min()
+    low = P0[:, feet, 1].min(1)
+    transl[:, 1] -= damp(low - rest_low, 0.03)
+    # ---- right-arm board actions (IK)
     pen_tip_local, pen_axis_local = pen_geometry(body, hp.get("r_pen", relaxed_r))
     qa = q.copy()
     for j in RIGHT_ARM:
@@ -701,12 +705,6 @@ def compose(script, assets: Assets, scene: Scene = None, log=print):
     eq = yaw_pitch_q(ey, ep)
     q[:, J["l_eye"]] = eq
     q[:, J["r_eye"]] = eq
-    # ---- ground contact: lowest foot joint on the floor
-    G3, P3 = body.fk(q, transl)
-    feet = [J["l_ankle"], J["r_ankle"], J["l_foot"], J["r_foot"]]
-    rest_low = (body.J[feet, 1] - body.floor).min()
-    low = P3[:, feet, 1].min(1)
-    transl[:, 1] -= damp(low - rest_low, 0.03)
     G3, P3 = body.fk(q, transl)
     # ---- outputs
     pen_tip = P3[:, J["r_wrist"]] + R.qrot(G3[:, J["r_wrist"]], np.broadcast_to(pen_tip_local, (T, 3)))
