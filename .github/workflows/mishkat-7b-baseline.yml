@@ -6,7 +6,7 @@ name: Mishkat 7B baseline
 on:
   push:
     branches: ['claude/tutor-mishkat-7b']
-    paths: ['deploy/lms-test/mishkat/llm7b/**']
+    paths: ['deploy/lms-test/mishkat/llm7b/allam_baseline.py']
 permissions:
   contents: write
 jobs:

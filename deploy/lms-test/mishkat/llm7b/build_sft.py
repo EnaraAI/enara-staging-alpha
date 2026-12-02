@@ -1,0 +1,187 @@
+# Mishkat 7B fine-tune data (owner-approved, 2 Dec 2026): builds the LoRA training set and the held-out evaluation sets for ALLaM-7B.
+# Task as served: (rubric JSON, task/prompt, answer) -> JSON with a level and a one-line reason per criterion. The rubric varies (criteria
+# subset and order, Arabic/English titles, 2- or 3-level scales, other rubrics such as "overall" or "content"), so the model must read it.
+# Corpora are downloaded at run time on the runner; texts go only to private files (a Modal Volume / an Actions artifact), never committed.
+# Licences: ELLIPSE, ASAP 2.0 CC BY 4.0; AR-ASAG CC BY 4.0; model-marked pools and the constructed/book data are ENARA's own (synthetic).
+# LAILA (CC BY-NC-ND) is EVALUATION ONLY. AR-AES is not used (needs the authors' permission).
+# Usage: python build_sft.py --out DIR --baseline summary.json --pools DIR --constructed constructed-ar.json --books books-train.json
+#                            --sim DIR(mishkat_sim) [--saudi saudi.jsonl]
+import argparse, io, json, os, random, re, subprocess, zipfile, collections
+import numpy as np, pandas as pd
+
+rng = random.Random(20261202)
+SYS = ('You are Mishkat, ENARA\'s marker. Mark the student\'s answer with the rubric given in the message: for each criterion choose one '
+       'level number from that criterion\'s own levels, using only the level descriptions. Reply with JSON only: {"criteria": {"<code>": '
+       '{"level": <number>, "reason": "<one short line>"}}}, with every rubric code once, in the rubric order. Write the reasons in the '
+       'language of the answer.')
+
+L = lambda ar, en: (ar, en)
+ESSAY = {  # templates.ts language essay (v3b)
+    'task_completion': (L('إنجاز المطلوب', 'Task completion'), [L('لا يتناول الموضوع', 'Off the task'), L('يتناول جزءًا من المطلوب', 'Covers part of the task'), L('يجيب عن الفكرة الرئيسة للمطلوب ولو كانت تفصيلة ضعيفة', 'Answers the main point of the task, even if one detail is thin')]),
+    'grammar_accuracy': (L('صحة القواعد', 'Grammar accuracy'), [L('معظم الجمل فيها أخطاء تجعلها صعبة الفهم', 'Most sentences have errors that make them hard to understand'), L('أخطاء في جمل كثيرة لكن كل جملة مفهومة', 'Errors in many sentences, but each one can be understood'), L('معظم الجمل صحيحة', 'Most sentences are correct')]),
+    'vocabulary_range': (L('ثراء المفردات', 'Vocabulary range'), [L('مفردات بسيطة جدًا أو مكررة، أو كلمات خاطئة تشوش المعنى', 'Very basic or repeated words, or wrong words blur the meaning'), L('مفردات مناسبة', 'Adequate vocabulary'), L('مفردات متنوعة تناسب الموضوع والمستوى ولو كانت بسيطة', 'Varied words that fit the topic and level, even if simple')]),
+    'organisation': (L('التنظيم والترابط', 'Organisation'), [L('لا ترتيب واضح للأفكار', 'No clear order'), L('قائمة أفكار تربطها و/ثم فقط', 'A list of ideas joined only by and/then'), L('ترتيب واضح وأدوات ربط متنوعة وكل فكرة مطورة', 'Clear order, varied linking, each idea developed')]),
+    'mechanics': (L('الإملاء وعلامات الترقيم', 'Spelling and punctuation'), [L('أخطاء في معظم الجمل وبعض الكلمات صعبة التعرف', 'Errors in most sentences; some words hard to recognise'), L('أخطاء في عدة جمل', 'Errors in several sentences'), L('أخطاء في جمل قليلة فقط', 'Errors in only a few sentences')]),
+}
+SHORT = {  # templates.ts language short answer (v3b)
+    'task_completion': (L('إنجاز المطلوب', 'Task completion'), [L('لا يجيب عن المطلوب', 'Does not answer the task'), L('يجيب عن جزء من المطلوب', 'Answers part of the task'), L('يجيب عن الفكرة الرئيسة للمطلوب', 'Answers the main point of the task')]),
+    'grammar_accuracy': (L('صحة القواعد', 'Grammar accuracy'), [L('أخطاء تعيق الفهم', 'Errors that block the meaning'), L('المعنى واضح رغم بعض الأخطاء', 'Meaning clear, even with some errors')]),
+    'mechanics': (L('الإملاء وعلامات الترقيم', 'Spelling and punctuation'), [L('أخطاء تجعل القراءة صعبة', 'Errors make it hard to read'), L('القراءة سهلة رغم بعض الأخطاء', 'Easy to read, even with some errors')]),
+}
+OVERALL = {'overall': (L('الجودة العامة', 'Overall quality'), [L('ضعيف: أفكار قليلة غير مطورة وأخطاء كثيرة', 'Weak: few undeveloped ideas and many errors'), L('مقبول: يتناول الموضوع بأفكار بسيطة وبعض الأخطاء', 'Adequate: addresses the topic with simple ideas and some errors'), L('جيد: أفكار واضحة ومطورة ولغة سليمة في الغالب', 'Good: clear, developed ideas and mostly accurate language')])}
+CONTENT = {'content': (L('صحة المحتوى', 'Content accuracy'), [L('لا يذكر عناصر الإجابة النموذجية أو يذكرها خطأ', 'Misses or gets wrong the points of the model answer'), L('يذكر بعض عناصر الإجابة النموذجية', 'Gives some points of the model answer'), L('يذكر معظم عناصر الإجابة النموذجية بشكل صحيح', 'Gives most points of the model answer correctly')])}
+
+def rubric(base, codes, lang, shuffle=True):
+    codes = list(codes); k = 0 if lang == 'ar' else 1
+    if rng.random() < 0.15: k = 1 - k   # sometimes the rubric is in the other language
+    if shuffle and rng.random() < 0.5: rng.shuffle(codes)
+    return [{'code': c, 'title': base[c][0][k], 'levels': [{'level': i, 'description': lv[k]} for i, lv in enumerate(base[c][1])]} for c in codes]
+
+def reason(base, c, lvl, lang, extra=None):
+    k = 0 if lang == 'ar' else 1
+    return extra or base[c][1][lvl][k]
+
+def example(lang, rub, task, answer, labels, reasons, meta):
+    user = 'Rubric (JSON):\n' + json.dumps({'criteria': rub}, ensure_ascii=False) + (f'\n\nTask:\n{task}' if task else '') + f'\n\nStudent answer:\n{answer}'
+    out = {'criteria': {r['code']: {'level': int(labels[r['code']]), 'reason': reasons[r['code']]} for r in rub}}
+    return {'messages': [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': user}, {'role': 'assistant', 'content': json.dumps(out, ensure_ascii=False)}],
+            'meta': {**meta, 'lang': lang, 'labels': {r['code']: int(labels[r['code']]) for r in rub}}}
+
+def sh(c): subprocess.run(c, shell=True, check=True)
+def get(url, path):
+    if not os.path.exists(path): subprocess.run(['curl', '-sSfL', '-o', path, url], check=True)
+    return path
+
+def ellipse(baseline):
+    if not os.path.exists('/tmp/ellipse'): sh('git clone -q --depth 1 https://github.com/scrosseye/ELLIPSE-Corpus.git /tmp/ellipse')
+    b = lambda v: np.where(v <= 2.5, 0, np.where(v <= 3.5, 1, 2))
+    lab = lambda df: pd.DataFrame({'grammar_accuracy': b((df.Grammar + df.Syntax) / 2), 'vocabulary_range': b((df.Vocabulary + df.Phraseology) / 2), 'organisation': b(df.Cohesion), 'mechanics': b(df.Conventions)}, index=df.index)
+    tr = pd.read_csv('/tmp/ellipse/ELLIPSE_Final_github_train.csv', encoding_errors='replace')
+    pw = re.search(r'password for the zip file is \*\*(\S+?)\*\*', open('/tmp/ellipse/README.md').read()).group(1)  # public; never printed
+    z = zipfile.ZipFile('/tmp/ellipse/ELLIPSE_Final_github_test.zip'); te = pd.read_csv(io.BytesIO(z.read(z.namelist()[0], pwd=pw.encode())), encoding_errors='replace')
+    ids = [str(x) for x in json.load(open(baseline))['results']['ellipse']['sampledIds']]
+    te = te.set_index(te.text_id_kaggle.astype(str)).loc[ids]
+    codes = ['grammar_accuracy', 'vocabulary_range', 'organisation', 'mechanics']
+    train, ev = [], []
+    for df, out, split in ((tr, train, 'train'), (te, ev, 'eval')):
+        Y = lab(df)
+        for i in range(len(df)):
+            task = f'Write an essay on the topic: {df.prompt.iloc[i]}'
+            sub = codes if split == 'eval' or rng.random() < 0.6 else rng.sample(codes, rng.randint(1, 4))
+            rub = rubric(ESSAY, sub, 'en', shuffle=split == 'train')
+            y = {c: int(Y[c].iloc[i]) for c in sub}
+            out.append(example('en', rub, task, str(df.full_text.iloc[i]), y, {c: reason(ESSAY, c, y[c], 'en') for c in sub}, {'src': 'ellipse', 'split': split, 'id': str(df.text_id_kaggle.iloc[i])}))
+    return train, ev
+
+def asap2(n_train=3000, n_eval=200):
+    z = zipfile.ZipFile(get('https://raw.githubusercontent.com/scrosseye/ASAP_2.0/main/ASAP_2_Final_github_train.zip', '/tmp/asap2_train.zip'))
+    df = pd.read_csv(io.BytesIO(z.read([n for n in z.namelist() if n.endswith('.csv')][0])))
+    pc = 'prompt_name' if 'prompt_name' in df.columns else next(c for c in df.columns if 'prompt' in c.lower())
+    prompts = sorted(df[pc].astype(str).unique()); hold = set(prompts[:2])   # held out by prompt
+    m = lambda s: 0 if s <= 2 else (1 if s <= 4 else 2)
+    train, ev = [], []
+    for split, d, n in (('train', df[~df[pc].astype(str).isin(hold)], n_train), ('eval', df[df[pc].astype(str).isin(hold)], n_eval)):
+        d = d.sample(n=min(n, len(d)), random_state=7)
+        for _, r in d.iterrows():
+            y = {'overall': m(int(r.score))}; rub = rubric(OVERALL, ['overall'], 'en')
+            (train if split == 'train' else ev).append(example('en', rub, f'Write an essay on the topic: {r[pc]}', str(r.full_text), y, {'overall': reason(OVERALL, 'overall', y['overall'], 'en')}, {'src': 'asap2', 'split': split, 'id': str(r.essay_id), 'prompt': str(r[pc])}))
+    return train, ev, sorted(hold)
+
+def arasag():
+    raw = get('https://raw.githubusercontent.com/leilaouahrani/AR-ASAG-Dataset/master/TXT-%20Version/Questions-%20Model%20Answers%20-%20Student%20Answers%20-%20Grade1-%20Grade2-%20%20Average%20Gold.txt', '/tmp/arasag.txt')
+    R = re.compile(r'^\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+\[\d+\]\s*(.+?)\s*$')
+    q = a = None; qi = -1; rows = []
+    for line in open(raw, encoding='utf-8', errors='replace').read().splitlines():
+        s = line.strip()
+        if re.match(r'^(Question|السؤال)\s*[:：]', s): q = s.split(':', 1)[1].strip(); qi += 1; continue
+        if re.match(r'^(Answer|الإجابة|الجواب)\s*[:：]', s): a = s.split(':', 1)[1].strip(); continue
+        m_ = R.match(line)
+        if m_ and m_.group(4).strip(): rows.append({'q': q or '', 'model': a or '', 'qi': qi, 'g1': float(m_.group(1)), 'g2': float(m_.group(2)), 'avg': float(m_.group(3)), 'ans': m_.group(4)})
+    mx = max(r['avg'] for r in rows) or 5
+    m = lambda v: 0 if v <= mx * 0.3 else (1 if v <= mx * 0.7 else 2)
+    qs = sorted({r['qi'] for r in rows}); hold = set(qs[::10])   # every 10th question held out
+    train, ev = [], []
+    for i, r in enumerate(rows):
+        split = 'eval' if r['qi'] in hold else 'train'
+        y = {'content': m(r['avg'])}; rub = rubric(CONTENT, ['content'], 'ar')
+        task = f"{r['q']}\nالإجابة النموذجية: {r['model']}"
+        e = example('ar', rub, task, r['ans'], y, {'content': reason(CONTENT, 'content', y['content'], 'ar')}, {'src': 'arasag', 'split': split, 'id': f'arasag-{i}', 'human2': [m(r['g1']), m(r['g2'])]})
+        (ev if split == 'eval' else train).append(e)
+    return train, ev
+
+def pools(d):
+    out = []
+    for lang in ('ar', 'en'):
+        pool = {p['id']: p for p in json.load(open(f'{d}/pool-{lang}.json'))}
+        for l in json.load(open(f'{d}/labels-{lang}.json')):
+            p = pool[l['id']]; base = ESSAY if l['type'] == 'essay' else SHORT; codes = list(l['label'])
+            y = {c: int(v) for c, v in l['label'].items()}
+            if any(v >= len(base[c][1]) for c, v in y.items()): continue
+            out.append(example(lang, rubric(base, codes, lang), p.get('stem') or '', p['answer'], y, {c: reason(base, c, y[c], lang) for c in codes}, {'src': f'pool-{lang}', 'split': 'train', 'id': l['id']}))
+    return out
+
+KIND_AR = {'hamza': 'همزة', 'taa': 'تاء مربوطة', 'alif': 'ألف مقصورة', 'punct': 'ترقيم', 'irab': 'إعراب', 'gender': 'تذكير وتأنيث', 'colloquial': 'عامية'}
+CRIT_OF = {'hamza': 'mechanics', 'taa': 'mechanics', 'alif': 'mechanics', 'punct': 'mechanics', 'irab': 'grammar_accuracy', 'gender': 'grammar_accuracy', 'colloquial': 'grammar_accuracy'}
+def constructed(paths, n):
+    rows = [r for p in paths for r in json.load(open(p))]
+    rng.shuffle(rows); out = []
+    for r in rows[:n]:
+        base = ESSAY if r['type'] == 'essay' else SHORT; codes = ['grammar_accuracy', 'mechanics']
+        y = {c: int(r['label'][c]) for c in codes}; rs = {}
+        for c in codes:
+            errs = [e for e in (r.get('errors') or []) if isinstance(e, dict) and CRIT_OF.get(e.get('kind')) == c]
+            if errs:
+                cnt = collections.Counter(e['kind'] for e in errs)
+                rs[c] = base[c][1][y[c]][0] + ' (أخطاء: ' + '، '.join(f'{KIND_AR[k]} ×{n}' for k, n in cnt.items()) + ')'
+            else: rs[c] = reason(base, c, y[c], 'ar')
+        out.append(example('ar', rubric(base, codes, 'ar'), r.get('stem') or '', r['answer'], y, rs, {'src': r.get('source', 'constructed'), 'split': 'train', 'id': r['id']}))
+    return out
+
+def laila(baseline):
+    if not os.path.exists('/tmp/laila'): sh('git clone -q --depth 1 https://gitlab.com/bigirqu/laila.git /tmp/laila')
+    import glob
+    P = {int(json.load(open(f))['prompt_id']): json.load(open(f))['prompt_text'] for f in glob.glob('/tmp/laila/prompts/prompt*.json')}
+    ids = [str(x) for x in json.load(open(baseline))['results']['laila']['sampledIds']]
+    df = pd.read_csv('/tmp/laila/essays_and_scores/all_essays_with_indivdual_rater_scores.csv', dtype={'essay_id': str}).set_index('essay_id').loc[ids]
+    b = lambda v: int(0 if v <= 1 else (1 if v <= 3 else 2))
+    codes = ['task_completion', 'grammar_accuracy', 'vocabulary_range', 'organisation', 'mechanics']; col = {'grammar_accuracy': 'Grm', 'vocabulary_range': 'Voc', 'organisation': 'Org', 'mechanics': 'Mec', 'task_completion': 'Rel'}
+    ev = []
+    for eid, r in df.iterrows():
+        y = {'task_completion': int(np.clip(np.rint(r.relevance), 0, 2)), 'grammar_accuracy': b(r.grammar), 'vocabulary_range': b(r.vocabulary), 'organisation': b(r.organization), 'mechanics': b(r.mechanics)}
+        h2 = {c: [int(np.clip(np.rint(r[f'{col[c]}_R{k}']), 0, 2)) if c == 'task_completion' else b(r[f'{col[c]}_R{k}']) for k in (1, 2)] for c in codes}
+        ev.append(example('ar', rubric(ESSAY, codes, 'ar', shuffle=False), P.get(int(r.prompt_id), ''), str(r.essay), y, {c: '' for c in codes}, {'src': 'laila', 'split': 'eval', 'id': eid, 'human2': h2}))
+    return ev
+
+def sim(d):
+    A = json.load(open(f'{d}/answers.json')); Q = {q['id']: q for q in json.load(open(f'{d}/questions.json'))}
+    MA = {m['id']: m['marks'] for m in json.load(open(f'{d}/marks_A.json'))}; MB = {m['id']: m['marks'] for m in json.load(open(f'{d}/marks_B.json'))}
+    ev = []
+    for a in A:
+        if a.get('repeat'): continue
+        base = ESSAY if a['type'] == 'essay' else SHORT; codes = [c for c in MA[a['id']] if c in base]
+        ev.append(example('ar', rubric(base, codes, 'ar', shuffle=False), Q[a['question']]['text'], a['text'], {c: MA[a['id']][c] for c in codes}, {c: '' for c in codes},
+                          {'src': 'mishkat_sim', 'split': 'eval', 'id': a['id'], 'human2': {c: [MA[a['id']][c], MB[a['id']].get(c)] for c in codes}}))
+    return ev
+
+def main():
+    ap = argparse.ArgumentParser()
+    for k in ('out', 'baseline', 'pools', 'constructed', 'books', 'sim', 'saudi'): ap.add_argument(f'--{k}')
+    ap.add_argument('--n_constructed', type=int, default=5000)
+    a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    e_tr, e_ev = ellipse(a.baseline); s_tr, s_ev, held = asap2(); g_tr, g_ev = arasag()
+    train = e_tr + s_tr + g_tr + pools(a.pools) + constructed([p for p in (a.constructed, a.books) if p and os.path.exists(p)], a.n_constructed)
+    if a.saudi and os.path.exists(a.saudi): train += [json.loads(l) for l in open(a.saudi)]
+    MAXC = 9000; n0 = len(train); train = [e for e in train if len(e['messages'][1]['content']) <= MAXC]   # 4,096-token context: drop the very long ones
+    rng.shuffle(train)
+    evals = {'ellipse': e_ev, 'asap2': s_ev, 'arasag': g_ev, 'laila': laila(a.baseline), 'mishkat_sim': sim(a.sim)}
+    with open(f'{a.out}/train.jsonl', 'w') as f:
+        for e in train: f.write(json.dumps(e, ensure_ascii=False) + '\n')
+    for k, v in evals.items():
+        with open(f'{a.out}/eval-{k}.jsonl', 'w') as f:
+            for e in v: f.write(json.dumps(e, ensure_ascii=False) + '\n')
+    stats = {'droppedTooLong': n0 - len(train), 'train': dict(collections.Counter(e['meta']['src'] for e in train)), 'trainTotal': len(train), 'eval': {k: len(v) for k, v in evals.items()}, 'asap2HeldOutPrompts': held,
+             'trainLang': dict(collections.Counter(e['meta']['lang'] for e in train)),
+             'trainLabels': {f"{c}={v}": n for (c, v), n in sorted(collections.Counter((c, v) for e in train for c, v in e['meta']['labels'].items()).items())}}
+    json.dump(stats, open(f'{a.out}/stats.json', 'w'), indent=1); print(json.dumps(stats, indent=1))
+
+if __name__ == '__main__': main()
