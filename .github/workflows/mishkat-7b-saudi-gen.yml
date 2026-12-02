@@ -1,0 +1,42 @@
+# Mishkat 7B, Saudi data step 2 (owner decisions 2 Dec 2026: DeepSeek, not Anthropic; budget ~$30, stop at $30): from the fetched Saudi
+# files (artifacts of the run named in llm7b/saudi-gen.txt), extract question + model-answer pairs, write Saudi pupil answers at 3 levels and
+# mark each twice with DeepSeek (agreed criteria only). Our own DeepSeek endpoint on Modal; TUTOR_LLM_API_KEY is never printed.
+# Texts go only to a private Actions artifact (7 days); only counts are published. Offline only (no lms-test, no test.enara.app).
+name: Mishkat 7B Saudi gen
+on:
+  push:
+    branches: ['claude/tutor-mishkat-7b']
+    paths: ['deploy/lms-test/mishkat/llm7b/saudi-gen.txt']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  gen:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        run: echo "id=$(head -1 deploy/lms-test/mishkat/llm7b/saudi-gen.txt | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'saudi-*', path: saudi, run-id: '${{ steps.run.outputs.id }}', github-token: '${{ github.token }}' }
+      - name: Generate (DeepSeek)
+        env:
+          TUTOR_LLM_API_KEY: ${{ secrets.TUTOR_LLM_API_KEY }}
+        run: |
+          [ -n "$TUTOR_LLM_API_KEY" ] || { echo "TUTOR_LLM_API_KEY is not set"; exit 1; }
+          git fetch -q --depth 1 origin lms-test-live && git show FETCH_HEAD:deploy/lms-test.flags.json > flags.json
+          export TUTOR_LLM_ENDPOINT="$(python3 -c "import json; f=json.load(open('flags.json')); print(next(x['flags']['TUTOR_LLM_ENDPOINT'] for x in f['features'] if 'TUTOR_LLM_ENDPOINT' in x.get('flags', {})))")"
+          export TUTOR_LLM_MODEL="$(python3 -c "import json; f=json.load(open('flags.json')); print(next(x['flags']['TUTOR_LLM_MODEL'] for x in f['features'] if 'TUTOR_LLM_MODEL' in x.get('flags', {})))")"
+          python3 deploy/lms-test/mishkat/llm7b/saudi_gen.py --in saudi --out gen --budget 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: saudi-gen, path: gen, retention-days: 7 }
+      - name: Publish counts (numbers only)
+        if: always()
+        run: |
+          [ -f gen/saudi-stats.json ] || exit 0
+          P="$RUNNER_TEMP/pub"; mkdir -p "$P"; cp gen/saudi-stats.json "$P/"
+          cd "$P" && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat 7B Saudi gen ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-7b-saudi-stats

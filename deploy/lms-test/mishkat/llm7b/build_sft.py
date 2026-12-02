@@ -167,6 +167,24 @@ def sim(d):
         ev.append(ex_)
     return ev
 
+def saudi(path):
+    """Saudi answers (saudi_gen.py): DeepSeek-written pupil answers to questions from the Saudi books/exams, two DeepSeek marks, agreed
+    criteria only. Held-out source files (15%) become the 'saudi' evaluation set."""
+    tr, ev = [], []
+    for r in json.load(open(path)):
+        y = {c: v for c, v in (r.get('agreed') or {}).items()}
+        base = {**(ESSAY if r['type'] == 'essay' else SHORT), **CONTENT}
+        y = {c: v for c, v in y.items() if c in base and 0 <= v < len(base[c][1])}
+        if not y: continue
+        lang = 'en' if r['meta']['language'].startswith('en') else 'ar'
+        codes = list(y); task = r['question'] + (('\nالإجابة النموذجية: ' if lang == 'ar' else '\nModel answer: ') + r['model_answer'] if 'content' in codes or rng.random() < 0.5 else '')
+        ra = r.get('reasonsA') or {}
+        e = example(lang, rubric(base, codes, lang, shuffle=not r['heldOut']), task, r['answer'], y, {c: (ra.get(c) if isinstance(ra.get(c), str) and ra.get(c) else reason(base, c, y[c], lang)) for c in codes},
+                    {'src': 'saudi', 'split': 'eval' if r['heldOut'] else 'train', 'id': r['id'], 'subject': r['meta']['subject'], 'grade': r['meta']['grade'],
+                     'human2': {c: [r['marksA'].get(c), r['marksB'].get(c)] for c in codes}})
+        (ev if r['heldOut'] else tr).append(e)
+    return tr, ev
+
 def main():
     ap = argparse.ArgumentParser()
     for k in ('out', 'baseline', 'pools', 'constructed', 'books', 'sim', 'saudi'): ap.add_argument(f'--{k}')
@@ -174,10 +192,11 @@ def main():
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     e_tr, e_ev = ellipse(a.baseline); s_tr, s_ev, held = asap2(); g_tr, g_ev = arasag()
     train = e_tr + s_tr + g_tr + pools(a.pools) + constructed([p for p in (a.constructed, a.books) if p and os.path.exists(p)], a.n_constructed)
-    if a.saudi and os.path.exists(a.saudi): train += [json.loads(l) for l in open(a.saudi)]
+    sa_tr, sa_ev = saudi(a.saudi) if a.saudi and os.path.exists(a.saudi) else ([], [])
+    train += sa_tr
     MAXC = 9000; n0 = len(train); train = [e for e in train if len(e['messages'][1]['content']) <= MAXC]   # 4,096-token context: drop the very long ones
     rng.shuffle(train)
-    evals = {'ellipse': e_ev, 'asap2': s_ev, 'arasag': g_ev, 'laila': laila(a.baseline), 'mishkat_sim': sim(a.sim)}
+    evals = {'ellipse': e_ev, 'asap2': s_ev, 'arasag': g_ev, 'laila': laila(a.baseline), 'mishkat_sim': sim(a.sim), **({'saudi': sa_ev} if sa_ev else {})}
     with open(f'{a.out}/train.jsonl', 'w') as f:
         for e in train: f.write(json.dumps(e, ensure_ascii=False) + '\n')
     for k, v in evals.items():
