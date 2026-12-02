@@ -111,21 +111,53 @@ def wav_hours(paths):
     return round(s / 3600, 2)
 
 
-def hf_get(repo, dst: Path, allow=None, ignore=None, limit=0):
-    """Download an (ungated) HF dataset repo, or only the first `limit` matching files."""
-    from huggingface_hub import HfApi, hf_hub_download, snapshot_download
+def hf_get(repo, dst: Path, allow=None, ignore=None, limit=0, workers=4):
+    """Download an (ungated) HF dataset repo file by file, throttled and resumable: skips files already present
+    with the right size, retries with a pause on HTTP 429 (anonymous rate limit). limit>0: first N files only."""
     import fnmatch
+    from concurrent.futures import ThreadPoolExecutor
+
+    from huggingface_hub import HfApi, hf_hub_download
+    from huggingface_hub.utils import HfHubHTTPError
 
     tok = os.environ.get("HF_TOKEN") or None
-    if not limit:
-        snapshot_download(repo, repo_type="dataset", local_dir=str(dst), allow_patterns=allow,
-                          ignore_patterns=ignore, max_workers=16, token=tok)
-        return
-    files = HfApi(token=tok).list_repo_files(repo, repo_type="dataset")
-    ok = [f for f in files if (not allow or any(fnmatch.fnmatch(f, a) for a in allow))
-          and not (ignore and any(fnmatch.fnmatch(f, g) for g in ignore))]
-    for f in ok[:limit]:
-        hf_hub_download(repo, f, repo_type="dataset", local_dir=str(dst), token=tok)
+    api = HfApi(token=tok)
+    for i in range(10):
+        try:
+            info = api.dataset_info(repo, files_metadata=True)
+            break
+        except HfHubHTTPError as e:
+            if "429" not in str(e) or i == 9:
+                raise
+            time.sleep(60)
+    want = [(f.rfilename, f.size or 0) for f in info.siblings
+            if (not allow or any(fnmatch.fnmatch(f.rfilename, a) for a in allow))
+            and not (ignore and any(fnmatch.fnmatch(f.rfilename, g) for g in ignore))]
+    if limit:
+        want = want[:limit]
+    todo = [(f, n) for f, n in want if not ((dst / f).exists() and (dst / f).stat().st_size == n)]
+    print(f"hf {repo}: {len(want)} files wanted, {len(todo)} to fetch, "
+          f"{sum(n for _, n in todo) / 1e9:.2f} GB", flush=True)
+    state = {"n": 0, "t": time.time()}
+
+    def one(fn):
+        f, _ = fn
+        for i in range(12):
+            try:
+                hf_hub_download(repo, f, repo_type="dataset", local_dir=str(dst), token=tok)
+                break
+            except HfHubHTTPError as e:
+                if "429" not in str(e) or i == 11:
+                    raise
+                time.sleep(60 + 15 * i)
+        state["n"] += 1
+        if state["n"] % 500 == 0:
+            print(f"  {state['n']}/{len(todo)} files, {time.time() - state['t']:.0f}s", flush=True)
+            vol.commit()
+
+    with ThreadPoolExecutor(workers) as ex:
+        list(ex.map(one, todo))
+    vol.commit()
 
 
 # ------------------------------------------------------------------------------------- BEAT2 / BEAT / GigaHands
@@ -661,7 +693,40 @@ def muavic_meta(limit: int = 0) -> dict:
     return finish("muavic_ar", 0, m, files=len(files), plan_step="r-m (Arabic lip-sync eval)")
 
 
-STAGES = {"beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
+@app.function(**FN, timeout=3600, cpu=2, memory=4096)
+def voldu(limit: int = 0) -> dict:
+    """Sizes on the volume per dataset (and per Seamless feature). limit=1 also drops Seamless's per-frame mesh
+    vertices (movement_v4/pred_vertices), which can be recomputed and are not needed for listening behaviour."""
+    import collections
+    import shutil
+
+    m = Meter(2, 4)
+    out = {}
+    for d in sorted(p for p in DS.iterdir() if p.is_dir()):
+        out[d.name] = round(du(d)[1] / 1e9, 2)
+    print("GB per dataset:", out, flush=True)
+    feat = collections.Counter()
+    sroot = DS / "seamless"
+    for f in sroot.rglob("*"):
+        if f.is_file():
+            rel = f.relative_to(sroot).parts
+            feat["/".join(rel[2:4]) if len(rel) > 4 else "/".join(rel[2:3])] += f.stat().st_size
+    top = {k: round(v / 1e9, 2) for k, v in feat.most_common(15)}
+    print("Seamless GB by feature:", top, flush=True)
+    trimmed = 0.0
+    pv = feat.get("movement_v4/pred_vertices", 0)
+    print(f"pred_vertices share of Seamless: {pv / max(1, sum(feat.values())):.0%}", flush=True)
+    if limit and pv > 0.4 * sum(feat.values()):  # trim only if it is the bulk
+        for d in sroot.glob("*/*/movement_v4/pred_vertices"):
+            trimmed += du(d)[1]
+            shutil.rmtree(d)
+        vol.commit()
+        print(f"trimmed {trimmed / 1e9:.1f} GB of pred_vertices", flush=True)
+    return {"gb_per_dataset": out, "seamless_by_feature": top, "trimmed_gb": round(trimmed / 1e9, 1),
+            "est_cost_usd": round(m.usd(), 3)}
+
+
+STAGES = {"voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
           "panoptic": panoptic, "ubcfashion": ubcfashion, "gasample": gasample, "visper_meta": visper_meta,
           "muavic_meta": muavic_meta}
 
