@@ -8,7 +8,7 @@ name: Avatar head (Plan B)
 on:
   push:
     branches: ['claude/avatar-head']
-    paths: ['avatar-head/**', '.github/workflows/avatar-head.yml']
+    paths: ['avatar-head/**', '!avatar-head/v2/**', '.github/workflows/avatar-head.yml']
 permissions:
   contents: read
   actions: read

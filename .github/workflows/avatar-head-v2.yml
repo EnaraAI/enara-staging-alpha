@@ -1,0 +1,84 @@
+# ENARA head path v2 (plan steps 2-4, owner said go, 2 Dec 2026): LRW-AR Arabic mouth model in FLAME space, drive of
+# the trained heads, Wan 2.2 S2V Arabic training clips, retrack + retrain. Stages from avatar-head/v2/run.json run in
+# order, each as its own ephemeral Modal app (stopped afterwards). Outputs (json, png, mp4) go to one artifact.
+# Modal's billing report for today's avatar-head apps runs at the end. No secret is printed.
+name: Avatar head v2
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/avatar-head']
+    paths: ['avatar-head/v2/**', '.github/workflows/avatar-head-v2.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-head-v2
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - id: c
+        run: |
+          pip install -q modal
+          echo "stages=$(jq -r '.stages | join(" ")' avatar-head/v2/run.json)" >> "$GITHUB_OUTPUT"
+          echo "tiny=$(jq -r '.tiny' avatar-head/v2/run.json)" >> "$GITHUB_OUTPUT"
+          python -m unittest discover -s avatar-head/visemes/tests 2>&1 | tail -3 || true
+      - name: TTS on the runner (Piper + phoneme alignments)
+        if: contains(steps.c.outputs.stages, 'tts')
+        run: |
+          command -v ffmpeg || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
+          pip install -q piper-tts==1.8.0 onnx numpy
+          mkdir -p voices
+          m=ar/ar_JO/kareem/medium/ar_JO-kareem-medium
+          for e in onnx onnx.json; do curl -sfL -o "voices/ar_JO-kareem-medium.$e" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.$e"; done
+          python avatar-head/v2/tts.py voices out/v2/tts
+      - name: Stages on Modal
+        run: |
+          set -o pipefail
+          mkdir -p out/v2
+          for s in ${{ steps.c.outputs.stages }}; do
+            [ "$s" = "tts" ] && continue
+            echo "::group::stage $s"
+            export HEAD2_APP="avatar-head-v2-$s"
+            modal run avatar-head/v2/modal_v2.py --stage "$s" --tiny ${{ steps.c.outputs.tiny }} --out out/v2 \
+              --inputs out/v2/tts 2>&1 | grep -viE "token|secret" | tail -1500 || { echo "STAGE $s FAILED"; modal app stop "$HEAD2_APP" 2>/dev/null; exit 1; }
+            modal app stop "$HEAD2_APP" 2>/dev/null || true
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'head-v2-out', path: out/v2, retention-days: 14, if-no-files-found: ignore }
+      - name: Stop the apps (no warm containers)
+        if: always()
+        run: for s in ${{ steps.c.outputs.stages }}; do modal app stop "avatar-head-v2-$s" 2>/dev/null || true; done
+      - name: Modal billing report (today, avatar-head apps)
+        if: always()
+        run: |
+          pip install -q -U modal
+          modal billing report --for today --json > bill.json 2> bill.err || true
+          sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -5
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no json:", type(e).__name__, open("bill.json").read()[:300]); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              per[name] += float(r.get("cost") or 0)
+          for k, v in per.most_common(25):
+              print(f"{v:8.3f}  {k}")
+          print(f"TOTAL avatar-head* today: ${sum(v for k, v in per.items() if 'avatar-head' in k):.2f}")
+          print(f"TOTAL avatar-head-v2* today: ${sum(v for k, v in per.items() if 'avatar-head-v2' in k):.2f}")
+          print(f"TOTAL all today: ${sum(per.values()):.2f}")
+          PY
