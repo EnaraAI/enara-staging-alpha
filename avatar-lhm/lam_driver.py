@@ -116,6 +116,8 @@ def run(name: str, data: bytes, wavs: dict, cfg: dict, save_root: str) -> dict:
     # ---- Audio2Expression first (seconds); a failure here should not waste the reconstruction
     ta = time.time()
     exprs = {}
+    if cfg.get("mode") == "video":
+        wavs = {k: v for k, v in wavs.items() if k.endswith("_arv")}
     for stem, wav in wavs.items():
         p = f"/tmp/{stem}.wav"
         Path(p).write_bytes(wav)
@@ -243,6 +245,9 @@ def run(name: str, data: bytes, wavs: dict, cfg: dict, save_root: str) -> dict:
             im = im.permute(1, 2, 0)
         return (im.clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
 
+    if cfg.get("mode") == "video":
+        return video(tid, exprs, wavs, frame, render, log, files, t0)
+
     tv = time.time()
     files[f"{tid}/{tid}_lam_neutral_front.png"] = _png(render(frame()))
     files[f"{tid}/{tid}_lam_neutral_34.png"] = _png(render(frame(yaw=math.radians(32))))
@@ -273,6 +278,58 @@ def run(name: str, data: bytes, wavs: dict, cfg: dict, save_root: str) -> dict:
     log["picks"] = {k: {"clip": v[0], "frame": v[1], "t": round(v[1] / 30, 2),
                         "jawOpen": round(float(exprs[v[0]][v[1], IDX['jawOpen']]), 3)} for k, v in picks.items()}
     log["render_s"] = round(time.time() - tv, 1)
+    log["peak_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 1)
+    log["function_s"] = round(time.time() - t0, 1)
+    print(json.dumps(log), flush=True)
+    return {"files": files, "log": log}
+
+
+def gentle_blinks(n, fps=30, every_s=3.6, amp=0.55, frames=5, seed=7):
+    """Replaces Audio2Expression's random blinks (full closures smear LAM's eyelids): short, partial blinks."""
+    rng = np.random.default_rng(seed)
+    b = np.zeros(n, np.float32)
+    t = int(fps * 1.2)
+    while t < n - frames:
+        for k in range(frames):
+            b[t + k] = amp * math.sin(math.pi * (k + 1) / (frames + 1))
+        t += int(fps * (every_s + rng.uniform(-0.8, 0.8)))
+    return b
+
+
+def video(tid, exprs, wavs, frame, render, log, files, t0, fps=30, size=720):
+    """~10 s head-and-shoulders MP4 (H.264 + AAC) of the Arabic clip: A2E mouth, gentle blinks, small head motion."""
+    stem = next(k for k in exprs if k.endswith("_arv"))
+    w = exprs[stem].copy()
+    n = len(w)
+    blink = gentle_blinks(n, fps)
+    w[:, IDX["eyeBlinkLeft"]] = blink
+    w[:, IDX["eyeBlinkRight"]] = blink
+    # small natural head motion (well inside +-15 deg): slow sway + nods that follow speech energy
+    t = np.arange(n) / fps
+    jaw = w[:, IDX["jawOpen"]]
+    env = np.convolve(jaw, np.ones(9) / 9, mode="same")
+    yaw = np.radians(4.0) * np.sin(2 * np.pi * t / 5.3) + np.radians(1.5) * np.sin(2 * np.pi * t / 2.1)
+    pitch = np.radians(2.5) * env / max(1e-3, env.max()) * np.sin(2 * np.pi * t / 1.7) + np.radians(1.0) * np.sin(2 * np.pi * t / 4.1)
+    log["video_head_deg_max"] = round(float(np.degrees(max(np.abs(yaw).max(), np.abs(pitch).max()))), 1)
+    tv = time.time()
+    out = f"/tmp/{tid}_lam_ar.mp4"
+    wav = f"/tmp/{stem}.wav"
+    ff = subprocess.Popen(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+         "-s", f"{size}x{size}", "-r", str(fps), "-i", "-", "-i", wav, "-c:v", "libx264", "-preset", "slow",
+         "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-shortest",
+         "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    for i in range(n):
+        ff.stdin.write(np.ascontiguousarray(render(frame(w[i], yaw=float(yaw[i]), pitch=float(pitch[i])),
+                                                   size=size)).tobytes())
+    ff.stdin.close()
+    if ff.wait() != 0:
+        raise RuntimeError("ffmpeg failed")
+    files[f"{tid}/{tid}_lam_ar.mp4"] = Path(out).read_bytes()
+    files[f"{tid}/{tid}_lam_ar_frame_mid.png"] = _png(render(frame(w[n // 2]), size=size))
+    log["video_frames"] = n
+    log["video_s"] = round(n / fps, 2)
+    log["video_render_s"] = round(time.time() - tv, 1)
     log["peak_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 1)
     log["function_s"] = round(time.time() - t0, 1)
     print(json.dumps(log), flush=True)

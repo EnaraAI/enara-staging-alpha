@@ -365,7 +365,8 @@ def main(stage: str = "fetch", teacher: str = "f", image_path: str = "", tts: st
     t = time.time()
     if stage == "lhm":
         res = generate_lhm.remote(f"teacher_{teacher}", Path(image_path).read_bytes(), cfg)
-    elif stage == "lam":
+    elif stage in ("lam", "lamvid"):
+        cfg["mode"] = "video" if stage == "lamvid" else "stills"
         wavs = {p.stem: p.read_bytes() for p in sorted(Path(tts).glob(f"teacher_{teacher}_*.wav"))}
         res = generate_lam.remote(f"teacher_{teacher}", Path(image_path).read_bytes(), wavs, cfg)
     else:
