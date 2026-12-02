@@ -28,7 +28,7 @@ G3DA_COMMIT = "fc39bc5ec622d1de33f38b4b9c6d39b8485bdecd"
 EXAV_COMMIT = "518f5647c8fa75cb648315c1677fdc105101fe11"
 LHM_COMMIT = "4f88aaeb3629249fbbddb4d0784a06962d9e1338"
 DGRD_COMMIT = "main"  # leo-frank/diff-gaussian-rasterization-depth (ExAvatar's rasterizer), resolved in the log
-TCNN_TAG = "v1.7"
+TCNN_TAG = "v2.0"
 
 # Modal list prices (USD per second) used for the cost ledger
 USD_S = {"A10G": 1.10 / 3600, "L4": 0.80 / 3600, "L40S": 1.95 / 3600, "T4": 0.59 / 3600}
@@ -125,6 +125,20 @@ light = modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg").pip
 IMAGES = {"prep": prep_image, "gart": gart_image, "g3da": g3da_image, "exav": exav_image}
 
 
+# Only the images a job needs are registered (modal run builds every registered image first, so one broken
+# image must not block the other stages). $BODY_IMAGES: comma list of light,prep,gart,g3da,exav (default all).
+ENABLED = set((os.environ.get("BODY_IMAGES") or "light,prep,gart,g3da,exav").split(","))
+_NAMES = {id(light): "light", id(prep_image): "prep", id(gart_image): "gart", id(g3da_image): "g3da",
+          id(exav_image): "exav"}
+
+
+def fn(image, **kw):
+    """app.function, but only when the image is enabled for this job (else the plain function, never called)."""
+    def deco(f):
+        return app.function(image=image, **kw)(f) if _NAMES[id(image)] in ENABLED else f
+    return deco
+
+
 def ledger(entry: dict):
     W.mkdir(parents=True, exist_ok=True)
     with open(W / "ledger.jsonl", "a") as f:
@@ -133,7 +147,7 @@ def ledger(entry: dict):
 
 
 # ------------------------------------------------------------------------------------------------------ probe
-@app.function(image=light, volumes=VOLS, timeout=1800, cpu=2, memory=4096)
+@fn(light, volumes=VOLS, timeout=1800, cpu=2, memory=4096)
 def probe() -> dict:
     t0 = time.time()
     out = {}
@@ -195,7 +209,7 @@ def probe() -> dict:
     return out
 
 
-@app.function(image=light, volumes=VOLS, timeout=1800, cpu=4, memory=8192)
+@fn(light, volumes=VOLS, timeout=1800, cpu=4, memory=8192)
 def thumbs() -> dict:
     """Contact sheets to pick subjects: UBC-Fashion middle frames; Panoptic frame at 60 s per sequence x view."""
     import cv2
@@ -266,12 +280,12 @@ def _imports(name: str):
     return res
 
 
-@app.function(image=prep_image, timeout=900, cpu=2, memory=4096)
+@fn(prep_image, timeout=900, cpu=2, memory=4096)
 def check_prep():
     return _imports("prep")
 
 
-@app.function(image=gart_image, timeout=900, cpu=2, memory=4096)
+@fn(gart_image, timeout=900, cpu=2, memory=4096)
 def check_gart():
     r = _imports("gart")
     r["gart_solver"] = subprocess.run("cd /opt/GART && python -c 'import solver' 2>&1 | tail -3", shell=True,
@@ -279,7 +293,7 @@ def check_gart():
     return r
 
 
-@app.function(image=g3da_image, timeout=900, cpu=2, memory=4096)
+@fn(g3da_image, timeout=900, cpu=2, memory=4096)
 def check_g3da():
     r = _imports("g3da")
     r["g3da_train"] = subprocess.run("cd /opt/3dgsavatar && python -c 'import models, dataset, utils' 2>&1 | tail -3",
@@ -287,7 +301,7 @@ def check_g3da():
     return r
 
 
-@app.function(image=exav_image, timeout=900, cpu=2, memory=4096)
+@fn(exav_image, timeout=900, cpu=2, memory=4096)
 def check_exav():
     r = _imports("exav")
     r["exav_files"] = subprocess.run("ls /opt/ExAvatar/avatar/main /opt/ExAvatar/avatar/common/utils | head -40",
@@ -308,7 +322,7 @@ def main(stage: str = "probe", arg: str = ""):
             print("wrote", k, len(v))
     elif stage == "check":
         fns = {"prep": check_prep, "gart": check_gart, "g3da": check_g3da, "exav": check_exav}
-        names = [n for n in (arg.split(",") if arg else fns)]
+        names = [n for n in (arg.split(",") if arg else fns) if n in ENABLED]
         calls = {n: fns[n].spawn() for n in names}
         for n, c in calls.items():
             try:
