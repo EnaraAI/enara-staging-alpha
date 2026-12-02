@@ -10,6 +10,7 @@ import { errorCodeOf, recordAiCall, type TokenUsage } from './aiCalls';
 import { CURRENT_PRICE_VERSION, priceUsage, upperBoundUsd, type PriceProvider } from './priceCatalog';
 import { reserveAiBudget, settleAiBudget, type BudgetTicket } from './aiBudget';
 import { checkInstitutionAiRate } from './aiRateLimit';
+import { providerSlot, retryAfterMs, statusOf } from './providerQueue';
 import { UsageLedgerConflictError, appendUsage } from './usageLedger';
 
 // Central metering for provider calls (4Level1 plan, P0b). Each billable
@@ -195,29 +196,42 @@ interface MessageResponse {
 // to ai_calls (as trackAiCall did) and meters it. Errors are rethrown.
 export async function meteredMessage<T extends MessageResponse>(meta: GatewayMeta, call: () => Promise<T>, op = startOperation()): Promise<T> {
   const maxAttempts = meta.maxAttempts ?? 1;
+  let rateLimitRetries = 0;
   for (let i = 0; ; i++) {
-    const attempt = ++op.attempts;
-    const operationKey = `${op.key}:${attempt}`;
-    const ticket = await reserveAttempt(meta, operationKey);
-    const startedAt = Date.now();
-    let response: T;
+    // One slot per attempt (providerQueue): a burst queues here instead of reaching the provider at once. Never held while waiting
+    // to retry.
+    const release = await providerSlot(meta.modelName, meta.feature);
+    let retryAfter: number | undefined;
     try {
-      response = await call();
-    } catch (error) {
-      const errorCode = errorCodeOf(error);
-      recordAiCall({ feature: meta.feature, modelName: meta.modelName, status: 'error', startedAt, errorCode, institutionId: meta.institutionId });
-      await finishAttempt(ticket, { operationKey, attempt, meta, modelName: meta.modelName, status: 'error', errorCode });
-      if (i + 1 < maxAttempts && isRetryable(error)) {
-        await wait(retryWaitMs(retryDelayMs, i));
-        continue;
+      const attempt = ++op.attempts;
+      const operationKey = `${op.key}:${attempt}`;
+      const ticket = await reserveAttempt(meta, operationKey);
+      const startedAt = Date.now();
+      let response: T;
+      try {
+        response = await call();
+      } catch (error) {
+        const errorCode = errorCodeOf(error);
+        recordAiCall({ feature: meta.feature, modelName: meta.modelName, status: 'error', startedAt, errorCode, institutionId: meta.institutionId });
+        await finishAttempt(ticket, { operationKey, attempt, meta, modelName: meta.modelName, status: 'error', errorCode });
+        const rateLimited = statusOf(error) === 429;
+        // A 429 is retried at most once per call, after the provider's Retry-After when it gives one.
+        if (i + 1 < maxAttempts && isRetryable(error) && !(rateLimited && rateLimitRetries >= 1)) {
+          if (rateLimited) rateLimitRetries++;
+          retryAfter = Math.max(retryWaitMs(retryDelayMs, i), rateLimited ? retryAfterMs(error) ?? 0 : 0);
+        } else throw error;
       }
-      throw error;
+      if (retryAfter === undefined) {
+        const modelName = response!.model || meta.modelName;
+        const status = response!.stop_reason === 'refusal' ? 'refusal' : 'ok';
+        recordAiCall({ feature: meta.feature, modelName, status, startedAt, usage: response!.usage ?? undefined, institutionId: meta.institutionId });
+        await finishAttempt(ticket, { operationKey, attempt, meta, modelName, status, units: tokenUnits(response!.usage) });
+        return response!;
+      }
+    } finally {
+      release();
     }
-    const modelName = response.model || meta.modelName;
-    const status = response.stop_reason === 'refusal' ? 'refusal' : 'ok';
-    recordAiCall({ feature: meta.feature, modelName, status, startedAt, usage: response.usage ?? undefined, institutionId: meta.institutionId });
-    await finishAttempt(ticket, { operationKey, attempt, meta, modelName, status, units: tokenUnits(response.usage) });
-    return response;
+    await wait(retryAfter);
   }
 }
 
@@ -238,10 +252,20 @@ export async function* meteredStream<E, F extends MessageResponse>(
   op = startOperation(),
 ): AsyncGenerator<E> {
   const maxAttempts = meta.maxAttempts ?? 1;
+  let rateLimitRetries = 0;
   for (let i = 0; ; i++) {
+    // One slot per attempt for the whole stream (providerQueue), given back before any wait to retry.
+    const release = await providerSlot(meta.modelName, meta.feature);
+    let retryAfter: number | undefined;
     const attempt = ++op.attempts;
     const operationKey = `${op.key}:${attempt}`;
-    const ticket = await reserveAttempt(meta, operationKey);
+    let ticket: BudgetTicket;
+    try {
+      ticket = await reserveAttempt(meta, operationKey);
+    } catch (error) {
+      release();
+      throw error;
+    }
     const startedAt = Date.now();
     let emitted = false;
     let settled = false;
@@ -268,24 +292,29 @@ export async function* meteredStream<E, F extends MessageResponse>(
       const errorCode = errorCodeOf(error);
       recordAiCall({ feature: meta.feature, modelName: meta.modelName, status: 'error', startedAt, errorCode, institutionId: meta.institutionId });
       await finishAttempt(ticket, { operationKey, attempt, meta, modelName: meta.modelName, status: 'error', errorCode });
-      if (!emitted && i + 1 < maxAttempts && isRetryable(error)) {
-        await wait(retryWaitMs(retryDelayMs, i));
-        continue;
-      }
-      throw error;
+      const rateLimited = statusOf(error) === 429;
+      if (!emitted && i + 1 < maxAttempts && isRetryable(error) && !(rateLimited && rateLimitRetries >= 1)) {
+        if (rateLimited) rateLimitRetries++;
+        retryAfter = Math.max(retryWaitMs(retryDelayMs, i), rateLimited ? retryAfterMs(error) ?? 0 : 0);
+      } else throw error;
     } finally {
-      if (!settled) {
-        // The consumer stopped reading: stop generating and meter it honestly.
-        try {
-          stream?.abort();
-        } catch {
-          // already finished
+      try {
+        if (!settled) {
+          // The consumer stopped reading: stop generating and meter it honestly.
+          try {
+            stream?.abort();
+          } catch {
+            // already finished
+          }
+          await finishAttempt(ticket, { operationKey, attempt, meta, modelName: meta.modelName, status: 'cancelled' }).catch((error) =>
+            logger.error('usage_ledger_write_failed', { operationKey, error: serializeError(error) }),
+          );
         }
-        await finishAttempt(ticket, { operationKey, attempt, meta, modelName: meta.modelName, status: 'cancelled' }).catch((error) =>
-          logger.error('usage_ledger_write_failed', { operationKey, error: serializeError(error) }),
-        );
+      } finally {
+        release();
       }
     }
+    await wait(retryAfter ?? 0);
   }
 }
 
