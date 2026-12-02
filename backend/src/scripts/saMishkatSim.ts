@@ -107,6 +107,17 @@ async function main() {
     } catch (e) { return { status: 0, body: { error: String((e as Error).message).slice(0, 200) }, clientMs: Date.now() - t }; }
   };
 
+  // SA_ERRORS_ONLY=1: read why the runs in SA_PREV_RUNS failed (read only), grade nothing, change nothing.
+  if (process.env.SA_ERRORS_ONLY === '1') {
+    const errors: Json = {};
+    for (const r of (process.env.SA_PREV_RUNS ?? '').split(',').map((x) => x.trim()).filter((x) => /^\d{14}$/.test(x))) {
+      const e = await call({ action: 'sim-errors', run: r });
+      errors[r] = e.status === 200 ? e.body : { http: e.status, error: e.body.error };
+      console.log(`errors for run ${r}: ${JSON.stringify(errors[r])}`);
+    }
+    fs.writeFileSync(path.join(out, 'mishkat-sim-errors.json'), JSON.stringify(errors, null, 2));
+    return;
+  }
   const run = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
   const setup = await call({ action: 'sim-setup', run, classes: data.classes, students: data.students.map((s) => ({ id: s.id, classKey: s.classKey })) });
   console.log(`setup: HTTP ${setup.status} ${JSON.stringify(setup.body)}`);

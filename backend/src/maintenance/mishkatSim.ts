@@ -141,7 +141,33 @@ export async function simErrors(school: string, run: string) {
   for (const c of calls) { const k = `${c.feature}|${c.modelName}|${c.status}|${c.errorCode ?? '-'}`; groups.set(k, [...(groups.get(k) ?? []), typeof c.latencyMs === 'number' ? c.latencyMs : 0]); }
   const aiCalls = [...groups.entries()].map(([k, ms]) => ({ key: k, n: ms.length, msP50: pctl(ms, 50), msP95: pctl(ms, 95), msMax: Math.max(...ms) })).sort((a, b) => b.n - a.n);
   const perMinute = count(rows.filter((r) => r.status !== 'ok').map((r) => new Date(r.createdAt as Date).toISOString().slice(11, 16))).sort((a, b) => a[0].localeCompare(b[0]));
-  return { rows: rows.length, from, to, ledger, aiCalls, perMinute };
+  return { rows: rows.length, from, to, ledger, aiCalls, perMinute, ...(await simRefusals(school, run)) };
+}
+
+/** Gradings refused before any provider call leave no ledger row: the run's failed grading proposals by their stored error (the first
+ *  60 characters, which name the code), and the spend counters that can refuse a call (the test-spend cap and the school's own), in
+ *  US dollars. Read only. */
+async function simRefusals(school: string, run: string) {
+  const props = await mongoose.connection.collection('grading_proposals').find({ institutionId: school, attemptId: { $regex: `^ATT-MSIM-${run}-` } })
+    .project({ _id: 0, status: 1, error: 1, createdAt: 1 }).toArray();
+  const by = new Map<string, { n: number; first: string; last: string }>();
+  for (const p of props) {
+    const k = `${p.status}|${String(p.error ?? '-').slice(0, 60)}`;
+    const t = new Date(p.createdAt as Date).toISOString().slice(11, 19);
+    const g = by.get(k) ?? { n: 0, first: t, last: t };
+    g.n++; if (t < g.first) g.first = t; if (t > g.last) g.last = t;
+    by.set(k, g);
+  }
+  const usd = (m: unknown) => (typeof m === 'number' ? Math.round(m) / 1e6 : null);
+  const counters = await mongoose.connection.collection('budget_counters').find({ $or: [{ _id: { $regex: '^test_spend:' } }, { institutionId: school }] } as never)
+    .project({ committedMicros: 1, settledMicros: 1, unknownMicros: 1, alerts: 1 }).toArray();
+  const { getConfig } = await import('../config/env');
+  const cap = getConfig().aiTestSpend;
+  return {
+    proposals: [...by.entries()].map(([k, g]) => ({ key: k, ...g })).sort((a, b) => b.n - a.n),
+    testSpendCapUsd: cap?.capUsd ?? null,
+    counters: counters.map((c) => ({ id: String(c._id), committedUsd: usd(c.committedMicros), settledUsd: usd(c.settledMicros), unknownUsd: usd(c.unknownMicros), alerts: c.alerts ?? [] })),
+  };
 }
 
 /** The run's whole v3b spend so far, from the ledger (attempt ids of this run). */
