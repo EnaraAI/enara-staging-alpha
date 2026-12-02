@@ -693,6 +693,14 @@ def muavic_meta(limit: int = 0) -> dict:
     return finish("muavic_ar", 0, m, files=len(files), plan_step="r-m (Arabic lip-sync eval)")
 
 
+@app.function(**FN, timeout=24 * 3600, cpu=4, memory=8192)
+def hfseq(limit: int = 0) -> dict:
+    """BEAT2 then BEAT in one container, one after the other, so they share HF's anonymous rate limit politely."""
+    a = beat2.local(limit)
+    b = beat.local(limit)
+    return {"beat2": a, "beat": b, "est_cost_usd": round(a["est_cost_usd"] + b["est_cost_usd"], 3)}
+
+
 @app.function(**FN, timeout=3600, cpu=2, memory=4096)
 def voldu(limit: int = 0) -> dict:
     """Sizes on the volume per dataset (and per Seamless feature). limit=1 also drops Seamless's per-frame mesh
@@ -726,7 +734,7 @@ def voldu(limit: int = 0) -> dict:
             "est_cost_usd": round(m.usd(), 3)}
 
 
-STAGES = {"voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
+STAGES = {"hfseq": hfseq, "voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
           "panoptic": panoptic, "ubcfashion": ubcfashion, "gasample": gasample, "visper_meta": visper_meta,
           "muavic_meta": muavic_meta}
 
