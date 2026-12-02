@@ -364,7 +364,7 @@ def _teacher_paths(t, run="full1"):
 
 @app.function(image=heavy, gpu="L40S", volumes=HV, cpu=8, memory=32768, timeout=3600, scaledown_window=2)
 def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mouth_model.npz",
-             paths: dict = None, tag: str = "v4") -> dict:
+             paths: dict = None, tag: str = "v4", v2: bool = False) -> dict:
     import subprocess
 
     _paths()
@@ -372,7 +372,14 @@ def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mou
 
     m = Meter(f"drive {t}", 8, 32, "L40S")
     head_driver.link_assets()
-    tp = paths or _teacher_paths(t)
+    if v2:
+        root = _untar(t)
+        meta = json.loads((root / "meta.json").read_text())
+        ref = meta["clips"]["idle"][0] + 6 if "idle" in meta["clips"] else 2
+        tp = {"data": str(root / "export"), "seq": str(root / "seq"), "model": f"/work/models/v2/{t}/rgbavatar",
+              "ref": ref}
+    else:
+        tp = paths or _teacher_paths(t)
     for k, b in inputs.items():
         Path("/tmp", k).write_bytes(b)
     ark = head_driver._find(Path("/cache/lam/model_zoo"), "flame_arkit_bs.npy")
@@ -380,7 +387,9 @@ def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mou
     cmd = [sys.executable, "/opt/enara/v2/render_v2.py", "--data", tp["data"], "--seq", tp["seq"], "--model",
            tp["model"], "--mouth", mouth, "--phonemes", f"/tmp/teacher_{t}_arv_phonemes.json", "--wav",
            f"/tmp/teacher_{t}_arv.wav", "--out", stem, "--ref", str(tp["ref"]), "--variants", json.dumps(variants),
-           "--flame_plain", "/work/assets/flame_plain.npz", "--arkit_bs", str(ark)]
+           "--flame_plain", "/work/assets/flame_plain.npz", "--arkit_bs", str(ark), "--gate", str(int(v2))]
+    if v2:
+        cmd += ["--size", "0"]
     r = subprocess.run(cmd, cwd="/opt/RGBAvatar", capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(r.stdout[-3000:] + r.stderr[-6000:])
@@ -393,7 +402,7 @@ def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mou
 
 
 @app.function(image=light, volumes=LV, cpu=8, memory=16384, timeout=3600)
-def score_fn(videos: dict) -> dict:
+def score_fn(videos: dict, save: str = "") -> dict:
     """Arabic lip-sync scorer (avatar-sync, fine-tuned SyncNet) on name -> mp4 bytes."""
     import tempfile
 
@@ -413,6 +422,11 @@ def score_fn(videos: dict) -> dict:
             out[name] = {k: r.get(k) for k in ("conf_at0_seg", "conf_seg", "conf_at0", "confidence", "offset",
                                                 "seg_offset_ok", "segments", "frames", "face_frac", "error")}
             print(name, json.dumps(out[name]), flush=True)
+    if save:
+        Path(save).parent.mkdir(parents=True, exist_ok=True)
+        old = json.loads(Path(save).read_text()) if Path(save).exists() else {}
+        Path(save).write_text(json.dumps({**old, **out}, indent=1))
+        work.commit()
     return {"scores": out, **m.done()}
 
 
@@ -445,6 +459,15 @@ def s2v_gen(t: str, portrait: bytes, crop: list, jobs: list, steps: int = 20, ar
     from PIL import Image
 
     sys.path.insert(0, "/opt/Wan2.2")
+    import accelerate.utils.modeling as _am
+    import safetensors.torch as _st
+
+    _lf = _st.load_file
+
+    def _load_file(fn, device="cpu", **kw):  # this safetensors rejects a torch.device object; pass "cuda:0"
+        return _lf(fn, device=str(device) if isinstance(device, torch.device) else device, **kw)
+
+    _am.safe_load_file = _load_file
     import wan
     from wan.configs import WAN_CONFIGS
     from wan.utils.utils import save_video
@@ -707,6 +730,15 @@ def teacher_mouth(t: str, timed: dict, hold_out: str) -> dict:
     return m.done(info)
 
 
+@app.function(image=light, volumes=LV, cpu=1, memory=2048, timeout=600)
+def s2v_select(t: str, min_conf: float, max_off: int) -> dict:
+    sc = json.loads(Path(f"/work/s2v/{t}/scores.json").read_text())
+    rows = {k.replace(".mp4", ""): v for k, v in sc.items() if k.startswith(f"teacher_{t}_s2v_")}
+    keep = sorted(k for k, v in rows.items() if v.get("conf_at0_seg") is not None and v["conf_at0_seg"] >= min_conf
+                  and v.get("offset") is not None and abs(v["offset"]) <= max_off)
+    return {"keep": keep, "rows": rows}
+
+
 # ================================================================================================ entry
 @app.local_entrypoint()
 def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.json", out: str = "out/v2",
@@ -777,6 +809,57 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
         sc_ = score_fn.remote(vids)
         res["scores"] = sc_["scores"]
         res["score_spend"] = {"usd": sc_["usd"], "s": sc_["s"]}
+    elif stage == "track2":
+        sc = conf["s2v"]
+        res = {"select": {}, "teachers": {}}
+        calls = []
+        for t in conf["teachers"]:
+            sel = s2v_select.remote(t, sc["min_conf_at0_seg"], sc["max_abs_offset"])
+            keep = sel["keep"]
+            res["select"][t] = sel
+            wan = {}
+            for n in conf["wan_coverage"]:
+                p = next(Path("wan_clips").rglob(f"teacher_{t}_{n}.mp4"), None)
+                if p:
+                    wan[n] = p.read_bytes()
+            hold = keep[-1]
+            res["select"][t]["hold_out"] = hold
+            res["select"][t]["wan"] = sorted(wan)
+            calls.append(track2.spawn(t, keep, wan, hold, sc["crop"][t], conf["vhap"]))
+        for t, c in zip(conf["teachers"], calls):
+            res["teachers"][t] = c.get()
+    elif stage == "train2":
+        res = {"teachers": {}}
+        calls = []
+        for t in conf["teachers"]:
+            hold = conf["hold_out"][t]
+            calls.append(train2.spawn(t, conf["rgba2"], hold))
+        for t, c in zip(conf["teachers"], calls):
+            res["teachers"][t] = c.get()
+    elif stage == "teacher_mouth":
+        res = {"teachers": {}}
+        for t in conf["teachers"]:
+            timed = {}
+            for p in Path(inputs).glob(f"teacher_{t}_s2v_*_phonemes.json"):
+                timed[p.name.replace("_phonemes.json", "")] = json.loads(p.read_text())["timed"]
+            res["teachers"][t] = teacher_mouth.remote(t, timed, conf["hold_out"][t])
+    elif stage == "drive2":
+        ins = Path(inputs)
+        calls = []
+        for t in conf["teachers"]:
+            files = {p.name: p.read_bytes() for p in ins.glob(f"teacher_{t}_arv*") if p.is_file()}
+            for mv in conf["drive2"]["mouths"]:
+                mouth = mv.replace("{t}", t)
+                tag = "v5_" + ("own" if "{t}" in mv else "lrw")
+                calls.append((t, drive_fn.spawn(t, files, conf["drive2"]["variants"], mouth=mouth, tag=tag, v2=True)))
+        res = {"teachers": {}}
+        vids = {}
+        for t, c in calls:
+            r = c.get()
+            vids.update({k: v for k, v in r["files"].items() if k.endswith(".mp4")})
+            res["teachers"].setdefault(t, []).append(r)
+        sc = score_fn.remote(vids)
+        res["scores"] = sc["scores"]
     else:
         raise SystemExit(f"unknown stage {stage}")
     res = {"stage": stage, "wall_s": round(time.time() - t0, 1), **(res if isinstance(res, dict) else {"res": res})}

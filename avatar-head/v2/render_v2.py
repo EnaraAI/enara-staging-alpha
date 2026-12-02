@@ -151,7 +151,7 @@ def main():
              "neck_pose": neck, "jaw_pose": jaw, "eyes_pose": np.repeat(base["eyes_pose"], T, 0), "expr": expr,
              "shape": base["shape"], "static_offset": base["static_offset"]}
         stem = f"{a.out}_{v['name']}"
-        ff = RT._ffmpeg(stem + ".mp4", FPS, (W, H), wav=a.wav, scale=f"{a.size}:{a.size}")
+        ff = RT._ffmpeg(stem + ".mp4", FPS, (W, H), wav=a.wav, scale=(f"{a.size}:{a.size}" if a.size else None))
         keep = {}
         for i0 in range(0, T, 10):
             idx = list(range(i0, min(T, i0 + 10)))
@@ -170,7 +170,8 @@ def main():
         from PIL import Image
 
         for lab_, c in keep.items():
-            Image.fromarray(c).resize((a.size, a.size), Image.LANCZOS).save(f"{stem}_still_{lab_}.png")
+            im_ = Image.fromarray(c)
+            (im_.resize((a.size, a.size), Image.LANCZOS) if a.size else im_).save(f"{stem}_still_{lab_}.png")
         np.savez(f"{stem}_params.npz", expr=expr, jaw=jaw, neck=neck, z=z.astype(np.float32), lab=lab)
         results[v["name"]] = res
         print(json.dumps({v["name"]: res}), flush=True)

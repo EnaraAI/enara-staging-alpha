@@ -10,6 +10,7 @@ on:
     paths: ['avatar-head/v2/**', '.github/workflows/avatar-head-v2.yml']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: avatar-head-v2
   cancel-in-progress: false
@@ -40,6 +41,16 @@ jobs:
           m=ar/ar_JO/kareem/medium/ar_JO-kareem-medium
           for e in onnx onnx.json; do curl -sfL -o "voices/ar_JO-kareem-medium.$e" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.$e"; done
           python avatar-head/v2/tts.py voices out/v2/tts
+      - name: Wan coverage clips (avatar-wan runs; later runs replace earlier clips)
+        if: contains(steps.c.outputs.stages, 'track2')
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p wan_clips
+          for r in $(jq -r '.wan_runs[]' avatar-head/run.json); do
+            gh run download "$r" -R "$GITHUB_REPOSITORY" -D "wanraw/$r" || true
+            [ -d "wanraw/$r" ] && find "wanraw/$r" -name '*.mp4' -exec cp -f {} wan_clips/ \; || true
+          done
+          ls wan_clips | head -40
       - name: Stages on Modal
         run: |
           set -o pipefail
