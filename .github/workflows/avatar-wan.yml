@@ -44,11 +44,12 @@ jobs:
       fail-fast: false
       matrix:
         teacher: [f, m2]
-    env: { WAN_APP: 'avatar-wan-gen-${{ matrix.teacher }}' }
+        part: [0, 1]  # two H100 containers per teacher in parallel, each takes every other clip
+    env: { WAN_APP: 'avatar-wan-gen-${{ matrix.teacher }}-${{ matrix.part }}' }
     steps:
       - uses: actions/checkout@v4
       - id: cfg
-        run: echo "n=$(jq -r '.clips.${{ matrix.teacher }} | length' avatar-wan/run.json)" >> "$GITHUB_OUTPUT"
+        run: echo "n=$(jq -r '[.clips.${{ matrix.teacher }} | keys_unsorted | to_entries[] | select(.key % 2 == ${{ matrix.part }})] | length' avatar-wan/run.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: steps.cfg.outputs.n != '0'
         with: { python-version: '3.11' }
@@ -57,11 +58,11 @@ jobs:
         run: |
           pip install -q modal==1.6.4
           set -o pipefail
-          modal run avatar-wan/modal_wan.py --stage gen --teacher ${{ matrix.teacher }} --out out/clips \
+          modal run avatar-wan/modal_wan.py --stage gen --teacher ${{ matrix.teacher }} --part ${{ matrix.part }} --parts 2 --out out/clips \
             --run-id "run-${GITHUB_RUN_ID}" 2>&1 | grep -viE "token|secret" | tail -400
       - name: Stop the app (no warm containers)
         if: always() && steps.cfg.outputs.n != '0'
         run: modal app stop "$WAN_APP" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always() && steps.cfg.outputs.n != '0'
-        with: { name: 'wan-${{ matrix.teacher }}', path: out/clips, retention-days: 5, if-no-files-found: ignore }
+        with: { name: 'wan-${{ matrix.teacher }}-p${{ matrix.part }}', path: out/clips, retention-days: 5, if-no-files-found: ignore }

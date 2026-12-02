@@ -44,18 +44,46 @@ COMMON = ("Same person, same face, same hair, same clothes, plain light grey bac
           "fixed camera, no camera movement, no zoom, no cuts, photorealistic. Head and shoulders shot, the person "
           "stays centered in the frame.")
 CLIPS = {
+    # talking x4 (different mouth shapes, teeth visible)
     "talk": ("{who} is a teacher speaking calmly to the camera. {She} talks with natural mouth movement, lips opening "
              "and closing clearly with each word so {her} upper and lower teeth are visible. {She} blinks naturally "
              "and gives small gentle nods while looking straight into the lens."),
+    "talk_b": ("{who} is a teacher speaking calmly to the camera, pronouncing each word clearly: the lips round "
+               "forward on \"oo\" and \"o\" sounds and spread wide showing the teeth on \"ee\" sounds. {She} blinks "
+               "naturally and keeps looking into the lens."),
+    "talk_c": ("{who} is a teacher talking to the camera a little more animatedly, the mouth opening wider on vowels "
+               "so the upper and lower teeth and the tongue are visible, and the lips pressing together on \"m\", "
+               "\"b\" and \"p\" sounds. Natural blinks, small nods."),
+    "talk_d": ("{who} is a teacher speaking slowly and clearly to the camera as if dictating a sentence to a class, "
+               "the lower lip touching the upper teeth on \"f\" and \"v\" sounds, the teeth clearly visible while "
+               "{she} speaks. Calm friendly face, natural blinks."),
+    # slow head turns x2
     "turn": ("{who} slowly turns {her} head about 30 degrees to the left, then slowly back to face the camera, then "
              "slowly about 30 degrees to the right, then back to face the camera again. Neutral relaxed face, mouth "
              "closed, shoulders still, only the head rotates."),
-    "expr": ("{who} looks into the camera and slowly changes facial expression: first a warm smile, then a "
-             "thoughtful look, then eyebrows raised as if asking a question, then the mouth opens wide as if saying "
-             "\"ah\", then back to a neutral face. The head stays facing the camera."),
+    "turn_ud": ("{who} slowly tilts {her} head up about 15 degrees, then slowly back to face the camera, then slowly "
+                "down about 15 degrees, then back to face the camera again. Neutral relaxed face, mouth closed, "
+                "shoulders still, only the head moves."),
+    # expressions x2
+    "expr": ("{who} looks into the camera with a warm smile that grows into a soft quiet laugh showing the teeth, "
+             "then calms back to a gentle smile. The head stays facing the camera."),
+    "expr_b": ("{who} looks into the camera and slowly changes facial expression: first a thoughtful look, then a "
+               "slight frown of concentration, then eyebrows raised as if asking a question, then back to a neutral "
+               "face. The head stays facing the camera, mouth mostly closed."),
+    # wide mouth vowels x1
+    "vowels": ("{who} faces the camera and slowly and clearly exaggerates vowel mouth shapes: a wide open \"aa\" "
+               "showing the teeth and tongue, then rounded lips for \"oo\", then a wide spread \"ee\" showing the "
+               "teeth, then back to a neutral closed mouth. The head stays still."),
+    # talking with small head turns x2
     "talk2": ("{who} is a teacher explaining something while talking to the camera, mouth moving clearly with teeth "
               "visible, turning {her} head slightly left and right by about 15 degrees as {she} speaks, natural "
               "blinks, friendly engaged expression."),
+    "talk2_b": ("{who} is a teacher talking to the camera with a friendly expression, nodding slightly and tilting "
+                "{her} head a little to each side by about 10 to 15 degrees while speaking, lips and teeth clearly "
+                "visible as {she} talks, natural blinks."),
+    # neutral idle x1
+    "idle": ("{who} sits still and looks calmly into the camera with a neutral relaxed face and closed mouth, "
+             "breathing gently and blinking naturally a few times, with tiny natural head movements."),
 }
 NEGATIVE = ("different person, identity change, changing face, face morphing, distorted face, warped features, "
             "asymmetric eyes, deformed mouth, deformed teeth, blurry teeth, extra teeth, extra people, second person, "
@@ -172,26 +200,34 @@ class Wan:
         ).frames[0]
         gen_s = round(time.time() - t, 1)
         arr = (np.clip(frames, 0, 1) * 255).round().astype(np.uint8)
+        # MP4 to a file (the mp4 muxer cannot seek on a pipe, so +faststart fails there).
+        dst = f"/tmp/clip_{seed}.mp4"
         enc = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p",
-             "-movflags", "+faststart", "-f", "mp4", "pipe:1"],
-            input=arr.tobytes(), capture_output=True, check=True,
+            ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+             f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt",
+             "yuv420p", "-movflags", "+faststart", dst],
+            input=arr.tobytes(), capture_output=True,
         )
+        if enc.returncode != 0:  # never lose a generated clip to an encoder problem: fall back to diffusers' writer
+            print("ffmpeg failed:", enc.stderr.decode()[-800:], flush=True)
+            from diffusers.utils import export_to_video
+
+            export_to_video(list(arr), dst, fps=FPS)
         return {
-            "mp4": enc.stdout, "gen_s": gen_s, "frames": int(arr.shape[0]), "size": [W, H],
+            "mp4": Path(dst).read_bytes(), "gen_s": gen_s, "frames": int(arr.shape[0]), "size": [W, H],
             "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1), "load_s": self.load_s,
             "container_s": round(time.time() - self.t0, 1), "gpu_name": self.gpu_name,
         }
 
 
 @app.local_entrypoint()
-def main(stage: str = "fetch", teacher: str = "f", out: str = "out/clips", run_id: str = "local"):
+def main(stage: str = "fetch", teacher: str = "f", out: str = "out/clips", run_id: str = "local", part: int = 0,
+         parts: int = 1):
     if stage == "fetch":
         print(fetch.remote())
         return
     run = json.loads((HERE / "run.json").read_text())
-    clips = run["clips"].get(teacher, {})
+    clips = dict(list(run["clips"].get(teacher, {}).items())[part::parts])  # this container's share
     portrait = (HERE / "inputs" / f"teacher_{teacher}_portrait.jpg").read_bytes()
     os.makedirs(out, exist_ok=True)
     wan = Wan()
@@ -213,7 +249,7 @@ def main(stage: str = "fetch", teacher: str = "f", out: str = "out/clips", run_i
         last = r
         print(f"[{teacher}/{clip}] {name}: gen {r['gen_s']}s (~${r['est_gen_cost_usd']}), peak {r['peak_mem_gb']} GB, "
               f"container {r['container_s']}s on {r['gpu_name']}", flush=True)
-        Path(out, f"timing_{teacher}.json").write_text(json.dumps(timing, indent=1))
+        Path(out, f"timing_{teacher}_p{part}.json").write_text(json.dumps(timing, indent=1))
     timing["total_wall_s"] = round(time.time() - t0, 1)
     if last:
         # Billed GPU time is bounded by the wall time from the first call (incl. cold start and model load) to the
@@ -221,5 +257,5 @@ def main(stage: str = "fetch", teacher: str = "f", out: str = "out/clips", run_i
         timing["container_s"] = last["container_s"]
         timing["est_container_cost_usd"] = round((timing["total_wall_s"] + 20) * GPU_USD_PER_S, 3)
     timing["negative"] = NEGATIVE
-    Path(out, f"timing_{teacher}.json").write_text(json.dumps(timing, indent=1))
+    Path(out, f"timing_{teacher}_p{part}.json").write_text(json.dumps(timing, indent=1))
     print(json.dumps({k: v for k, v in timing.items() if k not in ("clips", "negative")}, indent=1))

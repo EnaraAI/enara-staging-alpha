@@ -1,9 +1,11 @@
 {
-  "_comment": "What the avatar-wan workflow generates on the next push: clips per teacher as {clip: seed}. One H100 container per teacher with clips, in parallel. Outputs: teacher_<id>_<clip>.mp4 + timing_<id>.json as the Actions artifact wan-<id>.",
+  "_comment": "What the avatar-wan workflow generates on the next push: clips per teacher as {clip: seed} (prompts in modal_wan.py). Two H100 containers per teacher in parallel, each taking every other clip. Outputs: teacher_<id>_<clip>.mp4 + timing_<id>_p<part>.json as the Actions artifacts wan-<id>-p<part>.",
   "steps": 50,
   "guidance": 5.0,
   "clips": {
-    "f": {"talk": 1001},
+    "f": {
+      "talk": 1002
+    },
     "m2": {}
   }
 }
