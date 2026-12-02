@@ -1,6 +1,7 @@
 """Step 2: photo -> textured 3D model with TRELLIS (Microsoft, MIT licence), on one Modal GPU.
 
-    modal run avatar-gen/modal_trellis.py --inputs out/prep --out out/raw --seeds 1,42
+    modal run avatar-gen/modal_trellis.py --inputs out/prep --out out/raw \
+        --jobs "teacher_f:1;teacher_f_head:1,7,42" --simplify 0.5
 
 * Model: microsoft/TRELLIS-image-large (image-to-3D), weights cached in the Modal
   volume `avatar-gen-cache` so later runs do not download them again.
@@ -95,7 +96,7 @@ def fetch_weights() -> str:
 
 
 @app.function(image=image, gpu=GPU, volumes={"/cache": cache}, timeout=2400, scaledown_window=2)
-def generate(images: dict, seeds: list, texture_size: int = 2048, simplify: float = 0.9) -> dict:
+def generate(images: dict, jobs: dict, texture_size: int = 2048, simplify: float = 0.5) -> dict:
     import io
 
     import torch
@@ -108,8 +109,8 @@ def generate(images: dict, seeds: list, texture_size: int = 2048, simplify: floa
     pipe.cuda()
     log = {"load_s": round(time.time() - t0, 1), "gpu": torch.cuda.get_device_name(0), "items": []}
     files = {}
-    for name, data in images.items():
-        img = Image.open(io.BytesIO(data))
+    for name, seeds in jobs.items():
+        img = Image.open(io.BytesIO(images[name]))
         cond = pipe.preprocess_image(img)
         buf = io.BytesIO()
         cond.save(buf, format="PNG")
@@ -139,14 +140,16 @@ def generate(images: dict, seeds: list, texture_size: int = 2048, simplify: floa
 
 
 @app.local_entrypoint()
-def main(inputs: str = "out/prep", out: str = "out/raw", seeds: str = "1,42", only: str = ""):
+def main(inputs: str = "out/prep", out: str = "out/raw", jobs: str = "teacher_f:1;teacher_m:1", simplify: float = 0.5):
+    """--jobs "name:seed,seed;name:seed" (names = PNG stems in --inputs)."""
     src, dst = Path(inputs), Path(out)
     dst.mkdir(parents=True, exist_ok=True)
-    imgs = {p.stem: p.read_bytes() for p in sorted(src.glob("teacher_*.png")) if not only or p.stem in only.split(",")}
-    print("inputs:", list(imgs))
+    plan = {n: [int(x) for x in sd.split(",")] for n, sd in (j.split(":") for j in jobs.split(";") if j)}
+    imgs = {n: (src / f"{n}.png").read_bytes() for n in plan}
+    print("jobs:", plan, "simplify:", simplify)
     print(fetch_weights.remote())
     t = time.time()
-    res = generate.remote(imgs, [int(s) for s in seeds.split(",")])
+    res = generate.remote(imgs, plan, simplify=simplify)
     wall = time.time() - t
     for k, v in res["files"].items():
         (dst / k).write_bytes(v)
