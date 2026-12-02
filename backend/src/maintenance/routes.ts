@@ -560,6 +560,7 @@ router.post('/saudi-mishkat-check', async (req, res, next) => {
 //   sim-setup {run, classes, students}   the school's AI grading on (previous values returned), simulated learners, held assessments;
 //   sim-grade {run, classKey, answerId, questionId, studentId, text, pass}   one answer through the real grading path, its record;
 //   sim-spend {run}                      the run's v3b spend from the ledger;
+//   sim-errors {run}                     read only: the run's failed model calls by model, attempt and error code (codes and counts);
 //   cleanup   {previous}                 the two switches back as they were (the check's own step).
 // Run only by .github/workflows/sa-mishkat-sim.yml on a push to its own branch. Synthetic data only; no answer text in the output.
 router.post('/saudi-mishkat-sim', async (req, res, next) => {
@@ -595,7 +596,8 @@ router.post('/saudi-mishkat-sim', async (req, res, next) => {
       return;
     }
     if (b.action === 'sim-spend') { res.json(await sim.simSpend(SAUDI_SCHOOL_ID, run)); return; }
-    res.status(400).json({ error: 'action: sim-setup, sim-grade, sim-spend or cleanup' });
+    if (b.action === 'sim-errors') { res.json(await sim.simErrors(SAUDI_SCHOOL_ID, run)); return; }
+    res.status(400).json({ error: 'action: sim-setup, sim-grade, sim-spend, sim-errors or cleanup' });
   } catch (e) { next(e); }
 });
 // Knowledge tracing gate 2: the shape of real tutor sessions (read-only; medians and counts only).

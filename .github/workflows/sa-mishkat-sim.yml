@@ -32,7 +32,10 @@ jobs:
           LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
           SA_DATA: ${{ github.workspace }}/mishkat-sim/dataset.json
           SA_OUT: ${{ github.workspace }}/sa-mishkat-sim
-        run: npx tsx src/scripts/saMishkatSim.ts
+        # Optional run settings, committed on the run branch in mishkat-sim/run.env (SA_BATCH, SA_BUDGET_USD, SA_PREV_RUNS).
+        run: |
+          if [ -f ../mishkat-sim/run.env ]; then set -a; . ../mishkat-sim/run.env; set +a; echo "run.env: batch ${SA_BATCH:-30}, budget ${SA_BUDGET_USD:-3.5}, earlier runs ${SA_PREV_RUNS:-none}"; fi
+          npx tsx src/scripts/saMishkatSim.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

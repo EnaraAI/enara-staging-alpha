@@ -64,6 +64,16 @@ describe('Mishkat simulation', () => {
     expect(again).toMatchObject({ attemptId: `ATT-MSIM-${run}-a1-P2` });
     expect(await S.simGrade(SAUDI_SCHOOL_ID, { run, classKey: 'G4', answerId: 'a2', questionId: 'g10-e1', studentId: 's001', text: 'x', pass: 1 })).toHaveProperty('error');
     expect(await S.simSpend(SAUDI_SCHOOL_ID, run)).toEqual({ calls: 0, costUsd: 0, notOk: 0 });
+    const { default: mongoose } = await import('mongoose');
+    const at = new Date();
+    await mongoose.connection.collection('usage_ledger').insertMany([
+      { id: 'L1', operationKey: 'op1', institutionId: SAUDI_SCHOOL_ID, feature: 'ai_grading', modelName: 'm1', attempt: 1, status: 'error', errorCode: 'http_429', refs: { attemptId: `ATT-MSIM-${run}-a1-P1` }, createdAt: at },
+      { id: 'L2', operationKey: 'op2', institutionId: SAUDI_SCHOOL_ID, feature: 'ai_grading', modelName: 'm1', attempt: 2, status: 'ok', refs: { attemptId: `ATT-MSIM-${run}-a1-P1` }, createdAt: at },
+    ]);
+    await mongoose.connection.collection('ai_calls').insertOne({ institutionId: SAUDI_SCHOOL_ID, feature: 'ai_grading', modelName: 'm1', status: 'error', errorCode: 'http_429', latencyMs: 120, createdAt: at });
+    const errs = await S.simErrors(SAUDI_SCHOOL_ID, run);
+    expect(errs).toMatchObject({ rows: 2, ledger: expect.arrayContaining([['ai_grading|m1|attempt 1|error|http_429', 1]]), aiCalls: [{ key: 'ai_grading|m1|error|http_429', n: 1, msP50: 120 }] });
+    expect(errs.perMinute).toHaveLength(1);
 
     const { cleanupCheck } = await import('../src/maintenance/mishkatCheck');
     expect((await cleanupCheck(SAUDI_SCHOOL_ID, out.previous)).restored).toEqual({ teaching_workflow_enabled: null, ai_grading_enabled: null });
@@ -80,5 +90,9 @@ describe('Mishkat simulation', () => {
     expect(s).toMatchObject({ gradings: 3, ok: 2, failedRequests: 1, mishkat: { ok: 2, timeout: 0 }, criteria: { mishkatScored: 2, mishkatLowered: 2 }, stability: { pairs: 1, sameTotal: 1 } });
     expect(s.byClass.G4).toMatchObject({ n: 1, points: 7, percent: 70, lowered: 1 });
     expect(s.costUsd.total).toBeCloseTo(0.016);
+    const csv = R.perAnswerCsv([rec(1, 7), { http: 0, answerId: 'a2', pass: 1, classKey: 'G4', error: 'timeout' }]).trim().split('\n');
+    expect(csv).toHaveLength(3);
+    expect(csv[1]).toContain('"7","2","10"'); // final 7, v3b's own criterion points 2 (Mishkat lowered it to 1), max 10
+    expect(csv[1]).toContain('grammar_accuracy=1(v3b 2)/2@mishkat');
   });
 });
