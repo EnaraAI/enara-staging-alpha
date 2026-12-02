@@ -241,7 +241,239 @@ def probe_gh(m):
     return {"est_cost_usd": m.usd()}
 
 
-STAGES = {"probe": probe}
+# ------------------------------------------------------------------------------------------ gesture database
+def _beat2_pick(limit):
+    """Clip ids per language: up to N per speaker from the train split (English) and all four languages."""
+    import csv
+    from collections import defaultdict
+
+    out = []
+    per_spk = {"beat_english_v2.0.0": 14, "beat_chinese_v2.0.0": 20, "beat_japanese_v2.0.0": 25,
+               "beat_spanish_v2.0.0": 25}
+    for lang, n in per_spk.items():
+        d = DS / "beat2" / lang
+        split = {}
+        if (d / "train_test_split.csv").exists():
+            for r in csv.DictReader(open(d / "train_test_split.csv")):
+                split[r["id"]] = r["type"]
+        by = defaultdict(list)
+        for f in sorted((d / "smplxflame_30").glob("*.npz")):
+            if split.get(f.stem, "train") in ("train", "val", "", None) and (d / "wave16k" / f"{f.stem}.wav").exists():
+                by["_".join(f.stem.split("_")[:2])].append(f.stem)
+        for spk, ids in sorted(by.items()):
+            ids = ids[:: max(1, len(ids) // n)][:n]
+            out += [(lang, i) for i in ids]
+    if limit:
+        out = out[::max(1, len(out) // limit)][:limit]
+    return out
+
+
+@app.function(**FN, timeout=1800, cpu=2, memory=4096)
+def gesture_chunk(items: list) -> dict:
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion.body import Body, find_model
+    from motion.gesture import UB, build_clip
+
+    b = Body(find_model(HMF))
+    hl, hr = b.hands_mean["l"], b.hands_mean["r"]
+    res = []
+    for lang, cid in items:
+        d = DS / "beat2" / lang
+        try:
+            c = build_clip(d / "smplxflame_30" / f"{cid}.npz", d / "wave16k" / f"{cid}.wav",
+                           d / "textgrid" / f"{cid}.TextGrid", hl, hr)
+        except Exception as e:
+            print("clip failed", cid, repr(e)[:200], flush=True)
+            continue
+        raw = np.load(d / "smplxflame_30" / f"{cid}.npz")["poses"].reshape(-1, 55, 3)
+        res.append({"id": cid, "lang": lang, "rv": c["rv"][:, UB].astype(np.float16), "feats": c["feats"].astype(np.float16),
+                    "speak": c["speak"], "full": c["rv"][::15].astype(np.float32),
+                    "hand_raw_mean": raw[:, 25:55].mean(0)})
+    return {"clips": res}
+
+
+@app.function(**FN, timeout=3 * 3600, cpu=4, memory=24576)
+def gesturedb(arg: str = "") -> dict:
+    """BEAT2 -> /work/motion/gesture_db[_tiny].npz (+ rest-pose candidates, hand-convention check)."""
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion import rot as R
+    from motion.body import Body, J, find_model
+    from motion.gesture import DELTA
+
+    m = Meter(4, 24)
+    limit = int(arg or 0)
+    items = _beat2_pick(limit)
+    print("clips picked", len(items), {l: sum(1 for x in items if x[0] == l) for l in {x[0] for x in items}}, flush=True)
+    chunks = [items[i:i + 12] for i in range(0, len(items), 12)]
+    clips, usd = [], 0.0
+    t0 = time.time()
+    for r in gesture_chunk.map(chunks, return_exceptions=True):
+        if isinstance(r, Exception):
+            print("chunk failed", repr(r)[:300], flush=True)
+            continue
+        clips += r["clips"]
+    usd += (time.time() - t0) * len(chunks) / max(1, min(len(chunks), 64)) * 0  # chunk costs are in Modal billing
+    b = Body(find_model(HMF))
+    # hand convention check: BEAT2 raw hand pose mean vs SMPL-X hands_mean
+    raw = np.stack([c["hand_raw_mean"] for c in clips]).mean(0)
+    hm = np.concatenate([b.hands_mean["l"], b.hands_mean["r"]]).reshape(30, 3)
+    print("hand check: |raw mean|", float(np.abs(raw).mean()), "|hands_mean|", float(np.abs(hm).mean()),
+          "corr(raw, hands_mean)", float(np.corrcoef(raw.ravel(), hm.ravel())[0, 1]), flush=True)
+    rv = np.concatenate([c["rv"] for c in clips])
+    feats = np.concatenate([c["feats"] for c in clips])
+    speak = np.concatenate([c["speak"] for c in clips])
+    clip = np.concatenate([np.full(len(c["rv"]), i, np.int32) for i, c in enumerate(clips)])
+    cmean = []
+    from motion.gesture import UB_POS
+    for c in clips:
+        q = R.from_rotvec(c["rv"][:, [UB_POS[j] for j in DELTA[:5]]].astype(np.float64))
+        q = R.align(q, q[:1])
+        cmean.append(R.qnorm(q.mean(0)))
+    cmean = np.stack(cmean).astype(np.float32)
+    # rest-pose candidates: k-means over arm poses of silent, slow frames (subsampled full poses)
+    full = np.concatenate([c["full"] for c in clips])
+    Q = R.from_rotvec(full.astype(np.float64))
+    Q[:, 0] = R.IDENT
+    G, P = b.fk(Q)
+    wl, wr = P[:, J["l_wrist"]], P[:, J["r_wrist"]]
+    sh = (P[:, J["l_shoulder"]] + P[:, J["r_shoulder"]]) / 2
+    feat_rest = np.concatenate([wl - sh, wr - sh], 1)
+    rng = np.random.default_rng(0)
+    k = 8
+    cen = feat_rest[rng.choice(len(feat_rest), k, replace=False)]
+    for _ in range(30):
+        lab = np.argmin(((feat_rest[:, None] - cen[None]) ** 2).sum(-1), 1)
+        cen = np.stack([feat_rest[lab == i].mean(0) if (lab == i).any() else cen[i] for i in range(k)])
+    rest = []
+    for i in range(k):
+        idx = np.nonzero(lab == i)[0]
+        med = idx[np.argmin(((feat_rest[idx] - cen[i]) ** 2).sum(-1))]
+        rest.append({"share": round(len(idx) / len(lab), 3), "wl": (wl[med] - sh[med]).round(3).tolist(),
+                     "wr": (wr[med] - sh[med]).round(3).tolist(), "pose": full[med].tolist()})
+    rest.sort(key=lambda r: -r["share"])
+    for r in rest:
+        print("rest cluster", r["share"], "wl", r["wl"], "wr", r["wr"], flush=True)
+    W.mkdir(parents=True, exist_ok=True)
+    name = "gesture_db_tiny.npz" if limit else "gesture_db.npz"
+    np.savez(W / name, rv=rv, feats=feats, speak=speak, clip=clip, cmean=cmean,
+             clip_names=np.array([c["id"] for c in clips]), clip_lang=np.array([c["lang"] for c in clips]))
+    (W / name.replace(".npz", "_rest.json")).write_text(json.dumps(rest))
+    work.commit()
+    sz = (W / name).stat().st_size
+    hours = len(rv) / 30 / 3600
+    print(f"DB {name}: {len(clips)} clips, {len(rv)} frames ({hours:.2f} h), speech {speak.mean():.2f}, {sz/1e6:.0f} MB",
+          flush=True)
+    return {"clips": len(clips), "frames": int(len(rv)), "hours": round(hours, 2), "mb": round(sz / 1e6),
+            "est_cost_usd": m.usd()}
+
+
+# ------------------------------------------------------------------------------------------ listening library
+@app.function(**FN, timeout=1800, cpu=1, memory=4096)
+def listen_chunk(items: list) -> list:
+    sys.path.insert(0, "/root")
+    from motion.listen import build_person
+
+    out = []
+    for label, a, b in items:
+        base = DS / "seamless" / label / "train"
+        for me, other in ((a, b), (b, a)):
+            try:
+                r = build_person(base, me, other)
+                r["fid"] = me
+                out.append(r)
+            except Exception as e:
+                print("person failed", me, repr(e)[:200], flush=True)
+    return out
+
+
+@app.function(**FN, timeout=3600, cpu=2, memory=8192)
+def listendb(arg: str = "") -> dict:
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion import rot as R
+
+    m = Meter(2, 8)
+    limit = int(arg or 0)
+    pairs = json.loads((DS / "seamless" / "pairs.json").read_text())
+    if limit:
+        pairs = pairs[:limit]
+    items = [(p["label"], p["file_ids"][0], p["file_ids"][1]) for p in pairs]
+    chunks = [items[i:i + 16] for i in range(0, len(items), 16)]
+    people = []
+    for r in listen_chunk.map(chunks, return_exceptions=True):
+        if isinstance(r, Exception):
+            print("chunk failed", repr(r)[:300], flush=True)
+            continue
+        people += r
+    wins = [w for p in people for w in p["wins"]]
+    delays = [d for p in people for d in p["delays"]]
+    listen_h = sum(p["listen_s"] for p in people) / 3600
+    nods = sum(p["n_nods_listening"] for p in people)
+    print(f"people {len(people)}, listening {listen_h:.2f} h, nods while listening {nods} "
+          f"({nods / max(1e-6, listen_h * 60):.1f}/min), windows {len(wins)}", flush=True)
+    if delays:
+        print("nod delay after partner pause: median %.2f s, p25 %.2f, p75 %.2f, n %d" %
+              (np.median(delays), np.percentile(delays, 25), np.percentile(delays, 75), len(delays)), flush=True)
+    # score: clear nods, natural amount of motion, smooth
+    def score(w):
+        return min(w["n_nod"], 4) + 0.4 * min(w["pitch_std"], 4) - 2.0 * w["jerk"]
+    wins.sort(key=score, reverse=True)
+    keep = wins[:400]
+    G = np.concatenate([w["gaze"] for w in wins]) if wins else np.zeros((1, 2))
+    gm, gs = G.mean(0), G.std(0) + 1e-6
+    q = np.stack([w["q"] for w in keep])
+    gaze = np.stack([(w["gaze"] - gm) / gs for w in keep]).astype(np.float32)
+    # single-nod snippets (24 frames around a nod), relative to their first frame, tapered
+    snips = []
+    for w in keep:
+        for c in w["nods"]:
+            a = c - 12
+            if a < 0 or a + 24 > len(w["q"]):
+                continue
+            seg = w["q"][a:a + 24].astype(np.float64)
+            d = R.qmul(R.qinv(seg[:1]), seg)
+            taper = np.sin(np.linspace(0, np.pi, 24))[:, None] ** 0.5
+            snips.append(R.scale(d, taper).astype(np.float32))
+            if len(snips) >= 300:
+                break
+    snips = np.stack(snips) if snips else np.tile(np.array([1, 0, 0, 0], np.float32), (1, 24, 3, 1))
+    amp = [float(np.degrees(np.abs(R.to_rotvec(s[:, 1:]))[..., 0].max())) for s in snips[:50]]
+    print("kept windows", len(keep), "nods per window", np.mean([w["n_nod"] for w in keep]).round(2),
+          "snips", len(snips), "nod snippet pitch amp deg median", np.median(amp).round(2) if amp else None, flush=True)
+    W.mkdir(parents=True, exist_ok=True)
+    name = "listen_db_tiny.npz" if limit else "listen_db.npz"
+    np.savez(W / name, q=q, gaze=gaze, nods=np.array([np.array(w["nods"]) for w in keep], dtype=object),
+             snips=snips, delay_median=np.median(delays) if delays else 0.4, gaze_mean=gm, gaze_std=gs)
+    work.commit()
+    return {"people": len(people), "listen_h": round(listen_h, 2), "nods_per_min": round(nods / max(1e-6, listen_h * 60), 2),
+            "windows": len(wins), "kept": len(keep), "delay_median": float(np.median(delays)) if delays else None,
+            "est_cost_usd": m.usd()}
+
+
+# ------------------------------------------------------------------------------------------ hand poses
+@app.function(**FN, timeout=1800, cpu=2, memory=8192)
+def hands(arg: str = "") -> dict:
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion.body import Body, find_model
+    from motion.hands import pick_hand_poses
+
+    m = Meter(2, 8)
+    b = Body(find_model(HMF))
+    res = pick_hand_poses(DS / "gigahands", b.hands_mean["r"], b.hands_mean["l"], limit=int(arg or 0),
+                          log=lambda x: print(x, flush=True))
+    W.mkdir(parents=True, exist_ok=True)
+    name = "hand_poses_tiny.npz" if arg else "hand_poses.npz"
+    np.savez(W / name, **{k: v for k, v in res.items() if isinstance(v, np.ndarray)})
+    work.commit()
+    js = {k: (np.round(v, 4).tolist() if isinstance(v, np.ndarray) else v) for k, v in res.items()}
+    return {"_files": {name.replace(".npz", ".json"): json.dumps(js).encode()}, "n_pen_segments": res["n_pen_segments"],
+            "relative_source": res["relative_source"], "est_cost_usd": m.usd()}
+
+
+STAGES = {"probe": probe, "gesturedb": gesturedb, "listendb": listendb, "hands": hands}
 
 
 @app.local_entrypoint()
