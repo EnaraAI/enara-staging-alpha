@@ -14,6 +14,7 @@ from .core import (embed, load_model, melspec, offset_curve, read_crop_video, re
                    windows)
 
 _MODELS = {}
+SEG_W = 26   # windows in a 30-frame (1.2 s) segment
 
 
 def prepare(video, workdir=None):
@@ -39,6 +40,17 @@ def score_arrays(model, frames, mel, device="cpu", shifts=(0,), curve=False):
     for s in shifts:
         c = offset_curve(V, A, shift=s)
         out[s] = summarize(c)
+        # the same score on non-overlapping 1.2 s segments (30 frames, as long as an LRW-AR clip), averaged:
+        # comparable across video lengths and with the LRW-AR numbers
+        seg = [summarize(offset_curve(V[i:i + SEG_W], A[i:i + SEG_W], shift=s))
+               for i in range(0, len(V) - SEG_W + 1, SEG_W + 4)]
+        seg = [x for x in seg if x["confidence"] is not None]
+        if seg:
+            out[s]["conf_seg"] = round(float(sum(x["confidence"] for x in seg) / len(seg)), 4)
+            c0 = [x["conf_at0"] for x in seg if x["conf_at0"] is not None]
+            out[s]["conf_at0_seg"] = round(float(sum(c0) / len(c0)), 4) if c0 else None
+            out[s]["seg_offset_ok"] = round(sum(abs(x["offset"] - s) <= 1 for x in seg) / len(seg), 3)
+            out[s]["segments"] = len(seg)
         if curve:
             out[s]["curve"] = {int(k): round(v, 4) for k, v in c.items()}
     return out
