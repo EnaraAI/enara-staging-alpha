@@ -1,0 +1,4990 @@
+{
+ "grader": "today's engine language essay grader (engine-v2), DeepSeek on lms-test via llm-compare; no fallback",
+ "relayErrors": 0,
+ "results": {
+  "bench-en": {
+   "n": 90,
+   "graded": 90,
+   "flagRate": 0.022,
+   "modelCalls": 183,
+   "perAnswer": [
+    {
+     "id": "listening-en-01-weak",
+     "itemId": "listening-en-01",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2478
+    },
+    {
+     "id": "listening-en-01-strong",
+     "itemId": "listening-en-01",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2663
+    },
+    {
+     "id": "listening-en-01-mid",
+     "itemId": "listening-en-01",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3009
+    },
+    {
+     "id": "listening-en-02-weak",
+     "itemId": "listening-en-02",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4845
+    },
+    {
+     "id": "listening-en-02-strong",
+     "itemId": "listening-en-02",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2491
+    },
+    {
+     "id": "listening-en-02-mid",
+     "itemId": "listening-en-02",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2704
+    },
+    {
+     "id": "listening-en-03-weak",
+     "itemId": "listening-en-03",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4036
+    },
+    {
+     "id": "listening-en-03-mid",
+     "itemId": "listening-en-03",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2693
+    },
+    {
+     "id": "listening-en-03-strong",
+     "itemId": "listening-en-03",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": true,
+     "ms": 5066
+    },
+    {
+     "id": "listening-en-04-mid",
+     "itemId": "listening-en-04",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3615
+    },
+    {
+     "id": "listening-en-04-weak",
+     "itemId": "listening-en-04",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5529
+    },
+    {
+     "id": "listening-en-04-strong",
+     "itemId": "listening-en-04",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5354
+    },
+    {
+     "id": "listening-en-05-mid",
+     "itemId": "listening-en-05",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3360
+    },
+    {
+     "id": "listening-en-05-strong",
+     "itemId": "listening-en-05",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5882
+    },
+    {
+     "id": "listening-en-06-weak",
+     "itemId": "listening-en-06",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3966
+    },
+    {
+     "id": "listening-en-05-weak",
+     "itemId": "listening-en-05",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6707
+    },
+    {
+     "id": "listening-en-06-mid",
+     "itemId": "listening-en-06",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3729
+    },
+    {
+     "id": "listening-en-06-strong",
+     "itemId": "listening-en-06",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2847
+    },
+    {
+     "id": "listening-en-07-mid",
+     "itemId": "listening-en-07",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3575
+    },
+    {
+     "id": "listening-en-07-weak",
+     "itemId": "listening-en-07",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4945
+    },
+    {
+     "id": "listening-en-07-strong",
+     "itemId": "listening-en-07",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5589
+    },
+    {
+     "id": "listening-en-08-weak",
+     "itemId": "listening-en-08",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5232
+    },
+    {
+     "id": "listening-en-08-mid",
+     "itemId": "listening-en-08",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4735
+    },
+    {
+     "id": "listening-en-08-strong",
+     "itemId": "listening-en-08",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4810
+    },
+    {
+     "id": "listening-en-09-weak",
+     "itemId": "listening-en-09",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4233
+    },
+    {
+     "id": "listening-en-09-mid",
+     "itemId": "listening-en-09",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3469
+    },
+    {
+     "id": "listening-en-09-strong",
+     "itemId": "listening-en-09",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4397
+    },
+    {
+     "id": "listening-en-10-weak",
+     "itemId": "listening-en-10",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4241
+    },
+    {
+     "id": "listening-en-10-mid",
+     "itemId": "listening-en-10",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3871
+    },
+    {
+     "id": "listening-en-10-strong",
+     "itemId": "listening-en-10",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4312
+    },
+    {
+     "id": "listening-en-11-weak",
+     "itemId": "listening-en-11",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5267
+    },
+    {
+     "id": "listening-en-11-strong",
+     "itemId": "listening-en-11",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3550
+    },
+    {
+     "id": "listening-en-11-mid",
+     "itemId": "listening-en-11",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5529
+    },
+    {
+     "id": "listening-en-12-weak",
+     "itemId": "listening-en-12",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6185
+    },
+    {
+     "id": "listening-en-12-mid",
+     "itemId": "listening-en-12",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4041
+    },
+    {
+     "id": "listening-en-12-strong",
+     "itemId": "listening-en-12",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4325
+    },
+    {
+     "id": "listening-en-13-weak",
+     "itemId": "listening-en-13",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4706
+    },
+    {
+     "id": "listening-en-13-mid",
+     "itemId": "listening-en-13",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2724
+    },
+    {
+     "id": "listening-en-13-strong",
+     "itemId": "listening-en-13",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4032
+    },
+    {
+     "id": "listening-en-14-mid",
+     "itemId": "listening-en-14",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3452
+    },
+    {
+     "id": "listening-en-14-strong",
+     "itemId": "listening-en-14",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3787
+    },
+    {
+     "id": "listening-en-15-weak",
+     "itemId": "listening-en-15",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4499
+    },
+    {
+     "id": "listening-en-14-weak",
+     "itemId": "listening-en-14",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": true,
+     "ms": 8428
+    },
+    {
+     "id": "listening-en-15-mid",
+     "itemId": "listening-en-15",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3882
+    },
+    {
+     "id": "listening-en-15-strong",
+     "itemId": "listening-en-15",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4322
+    },
+    {
+     "id": "listening-en-16-mid",
+     "itemId": "listening-en-16",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3978
+    },
+    {
+     "id": "listening-en-16-weak",
+     "itemId": "listening-en-16",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4270
+    },
+    {
+     "id": "listening-en-16-strong",
+     "itemId": "listening-en-16",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4116
+    },
+    {
+     "id": "listening-en-17-weak",
+     "itemId": "listening-en-17",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5173
+    },
+    {
+     "id": "listening-en-17-strong",
+     "itemId": "listening-en-17",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3162
+    },
+    {
+     "id": "listening-en-17-mid",
+     "itemId": "listening-en-17",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4179
+    },
+    {
+     "id": "listening-en-18-weak",
+     "itemId": "listening-en-18",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4462
+    },
+    {
+     "id": "listening-en-18-mid",
+     "itemId": "listening-en-18",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3155
+    },
+    {
+     "id": "listening-en-18-strong",
+     "itemId": "listening-en-18",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3589
+    },
+    {
+     "id": "listening-en-19-weak",
+     "itemId": "listening-en-19",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4079
+    },
+    {
+     "id": "listening-en-19-mid",
+     "itemId": "listening-en-19",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3883
+    },
+    {
+     "id": "listening-en-19-strong",
+     "itemId": "listening-en-19",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3536
+    },
+    {
+     "id": "listening-en-20-weak",
+     "itemId": "listening-en-20",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4498
+    },
+    {
+     "id": "listening-en-20-strong",
+     "itemId": "listening-en-20",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3528
+    },
+    {
+     "id": "listening-en-20-mid",
+     "itemId": "listening-en-20",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4444
+    },
+    {
+     "id": "listening-en-21-weak",
+     "itemId": "listening-en-21",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4328
+    },
+    {
+     "id": "listening-en-21-strong",
+     "itemId": "listening-en-21",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2473
+    },
+    {
+     "id": "listening-en-21-mid",
+     "itemId": "listening-en-21",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4207
+    },
+    {
+     "id": "listening-en-22-mid",
+     "itemId": "listening-en-22",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3697
+    },
+    {
+     "id": "listening-en-22-weak",
+     "itemId": "listening-en-22",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4934
+    },
+    {
+     "id": "listening-en-22-strong",
+     "itemId": "listening-en-22",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2999
+    },
+    {
+     "id": "listening-en-23-mid",
+     "itemId": "listening-en-23",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3166
+    },
+    {
+     "id": "listening-en-23-weak",
+     "itemId": "listening-en-23",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5362
+    },
+    {
+     "id": "listening-en-23-strong",
+     "itemId": "listening-en-23",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3688
+    },
+    {
+     "id": "listening-en-24-mid",
+     "itemId": "listening-en-24",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2768
+    },
+    {
+     "id": "listening-en-24-strong",
+     "itemId": "listening-en-24",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3054
+    },
+    {
+     "id": "listening-en-24-weak",
+     "itemId": "listening-en-24",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5955
+    },
+    {
+     "id": "listening-en-25-weak",
+     "itemId": "listening-en-25",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5194
+    },
+    {
+     "id": "listening-en-25-strong",
+     "itemId": "listening-en-25",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3006
+    },
+    {
+     "id": "listening-en-25-mid",
+     "itemId": "listening-en-25",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3419
+    },
+    {
+     "id": "listening-en-26-mid",
+     "itemId": "listening-en-26",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3336
+    },
+    {
+     "id": "listening-en-26-strong",
+     "itemId": "listening-en-26",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3712
+    },
+    {
+     "id": "listening-en-26-weak",
+     "itemId": "listening-en-26",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6600
+    },
+    {
+     "id": "listening-en-27-weak",
+     "itemId": "listening-en-27",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6302
+    },
+    {
+     "id": "listening-en-27-mid",
+     "itemId": "listening-en-27",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3649
+    },
+    {
+     "id": "listening-en-27-strong",
+     "itemId": "listening-en-27",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3269
+    },
+    {
+     "id": "listening-en-28-mid",
+     "itemId": "listening-en-28",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2705
+    },
+    {
+     "id": "listening-en-28-weak",
+     "itemId": "listening-en-28",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5327
+    },
+    {
+     "id": "listening-en-28-strong",
+     "itemId": "listening-en-28",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3251
+    },
+    {
+     "id": "listening-en-29-weak",
+     "itemId": "listening-en-29",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4978
+    },
+    {
+     "id": "listening-en-29-strong",
+     "itemId": "listening-en-29",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3451
+    },
+    {
+     "id": "listening-en-29-mid",
+     "itemId": "listening-en-29",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3669
+    },
+    {
+     "id": "listening-en-30-weak",
+     "itemId": "listening-en-30",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5574
+    },
+    {
+     "id": "listening-en-30-strong",
+     "itemId": "listening-en-30",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3049
+    },
+    {
+     "id": "listening-en-30-mid",
+     "itemId": "listening-en-30",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3786
+    }
+   ]
+  },
+  "bench-ar": {
+   "n": 90,
+   "graded": 90,
+   "flagRate": 0.011,
+   "modelCalls": 188,
+   "perAnswer": [
+    {
+     "id": "listening-ar-01-mid",
+     "itemId": "listening-ar-01",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2850
+    },
+    {
+     "id": "listening-ar-01-strong",
+     "itemId": "listening-ar-01",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3149
+    },
+    {
+     "id": "listening-ar-01-weak",
+     "itemId": "listening-ar-01",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3920
+    },
+    {
+     "id": "listening-ar-02-weak",
+     "itemId": "listening-ar-02",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5686
+    },
+    {
+     "id": "listening-ar-02-mid",
+     "itemId": "listening-ar-02",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2877
+    },
+    {
+     "id": "listening-ar-02-strong",
+     "itemId": "listening-ar-02",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4070
+    },
+    {
+     "id": "listening-ar-03-mid",
+     "itemId": "listening-ar-03",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2864
+    },
+    {
+     "id": "listening-ar-03-weak",
+     "itemId": "listening-ar-03",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5091
+    },
+    {
+     "id": "listening-ar-03-strong",
+     "itemId": "listening-ar-03",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4462
+    },
+    {
+     "id": "listening-ar-04-weak",
+     "itemId": "listening-ar-04",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5317
+    },
+    {
+     "id": "listening-ar-04-mid",
+     "itemId": "listening-ar-04",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4027
+    },
+    {
+     "id": "listening-ar-04-strong",
+     "itemId": "listening-ar-04",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4222
+    },
+    {
+     "id": "listening-ar-05-strong",
+     "itemId": "listening-ar-05",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3632
+    },
+    {
+     "id": "listening-ar-05-mid",
+     "itemId": "listening-ar-05",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4010
+    },
+    {
+     "id": "listening-ar-06-weak",
+     "itemId": "listening-ar-06",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5799
+    },
+    {
+     "id": "listening-ar-05-weak",
+     "itemId": "listening-ar-05",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8857
+    },
+    {
+     "id": "listening-ar-06-mid",
+     "itemId": "listening-ar-06",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3274
+    },
+    {
+     "id": "listening-ar-07-weak",
+     "itemId": "listening-ar-07",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3243
+    },
+    {
+     "id": "listening-ar-07-mid",
+     "itemId": "listening-ar-07",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4395
+    },
+    {
+     "id": "listening-ar-07-strong",
+     "itemId": "listening-ar-07",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5911
+    },
+    {
+     "id": "listening-ar-06-strong",
+     "itemId": "listening-ar-06",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8997
+    },
+    {
+     "id": "listening-ar-08-weak",
+     "itemId": "listening-ar-08",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3284
+    },
+    {
+     "id": "listening-ar-08-mid",
+     "itemId": "listening-ar-08",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3178
+    },
+    {
+     "id": "listening-ar-08-strong",
+     "itemId": "listening-ar-08",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3487
+    },
+    {
+     "id": "listening-ar-09-weak",
+     "itemId": "listening-ar-09",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3363
+    },
+    {
+     "id": "listening-ar-10-weak",
+     "itemId": "listening-ar-10",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3519
+    },
+    {
+     "id": "listening-ar-09-strong",
+     "itemId": "listening-ar-09",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7074
+    },
+    {
+     "id": "listening-ar-10-mid",
+     "itemId": "listening-ar-10",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5080
+    },
+    {
+     "id": "listening-ar-09-mid",
+     "itemId": "listening-ar-09",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 9908
+    },
+    {
+     "id": "listening-ar-10-strong",
+     "itemId": "listening-ar-10",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3074
+    },
+    {
+     "id": "listening-ar-11-weak",
+     "itemId": "listening-ar-11",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4517
+    },
+    {
+     "id": "listening-ar-11-strong",
+     "itemId": "listening-ar-11",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3253
+    },
+    {
+     "id": "listening-ar-11-mid",
+     "itemId": "listening-ar-11",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5180
+    },
+    {
+     "id": "listening-ar-12-strong",
+     "itemId": "listening-ar-12",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4013
+    },
+    {
+     "id": "listening-ar-12-mid",
+     "itemId": "listening-ar-12",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5473
+    },
+    {
+     "id": "listening-ar-12-weak",
+     "itemId": "listening-ar-12",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8930
+    },
+    {
+     "id": "listening-ar-13-mid",
+     "itemId": "listening-ar-13",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4318
+    },
+    {
+     "id": "listening-ar-13-weak",
+     "itemId": "listening-ar-13",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8128
+    },
+    {
+     "id": "listening-ar-13-strong",
+     "itemId": "listening-ar-13",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4296
+    },
+    {
+     "id": "listening-ar-14-weak",
+     "itemId": "listening-ar-14",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5550
+    },
+    {
+     "id": "listening-ar-14-mid",
+     "itemId": "listening-ar-14",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3435
+    },
+    {
+     "id": "listening-ar-14-strong",
+     "itemId": "listening-ar-14",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4125
+    },
+    {
+     "id": "listening-ar-15-weak",
+     "itemId": "listening-ar-15",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5792
+    },
+    {
+     "id": "listening-ar-15-strong",
+     "itemId": "listening-ar-15",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3579
+    },
+    {
+     "id": "listening-ar-15-mid",
+     "itemId": "listening-ar-15",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4139
+    },
+    {
+     "id": "listening-ar-16-weak",
+     "itemId": "listening-ar-16",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4941
+    },
+    {
+     "id": "listening-ar-16-strong",
+     "itemId": "listening-ar-16",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3395
+    },
+    {
+     "id": "listening-ar-17-mid",
+     "itemId": "listening-ar-17",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4253
+    },
+    {
+     "id": "listening-ar-17-weak",
+     "itemId": "listening-ar-17",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6695
+    },
+    {
+     "id": "listening-ar-16-mid",
+     "itemId": "listening-ar-16",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7905
+    },
+    {
+     "id": "listening-ar-17-strong",
+     "itemId": "listening-ar-17",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4907
+    },
+    {
+     "id": "listening-ar-18-weak",
+     "itemId": "listening-ar-18",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3849
+    },
+    {
+     "id": "listening-ar-18-strong",
+     "itemId": "listening-ar-18",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3633
+    },
+    {
+     "id": "listening-ar-18-mid",
+     "itemId": "listening-ar-18",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": true,
+     "ms": 6949
+    },
+    {
+     "id": "listening-ar-19-weak",
+     "itemId": "listening-ar-19",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5465
+    },
+    {
+     "id": "listening-ar-19-strong",
+     "itemId": "listening-ar-19",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6089
+    },
+    {
+     "id": "listening-ar-19-mid",
+     "itemId": "listening-ar-19",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7039
+    },
+    {
+     "id": "listening-ar-20-weak",
+     "itemId": "listening-ar-20",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4167
+    },
+    {
+     "id": "listening-ar-20-mid",
+     "itemId": "listening-ar-20",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5809
+    },
+    {
+     "id": "listening-ar-20-strong",
+     "itemId": "listening-ar-20",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4180
+    },
+    {
+     "id": "listening-ar-21-weak",
+     "itemId": "listening-ar-21",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4502
+    },
+    {
+     "id": "listening-ar-21-mid",
+     "itemId": "listening-ar-21",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5283
+    },
+    {
+     "id": "listening-ar-21-strong",
+     "itemId": "listening-ar-21",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4421
+    },
+    {
+     "id": "listening-ar-22-weak",
+     "itemId": "listening-ar-22",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4449
+    },
+    {
+     "id": "listening-ar-22-mid",
+     "itemId": "listening-ar-22",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4738
+    },
+    {
+     "id": "listening-ar-22-strong",
+     "itemId": "listening-ar-22",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3923
+    },
+    {
+     "id": "listening-ar-23-weak",
+     "itemId": "listening-ar-23",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5457
+    },
+    {
+     "id": "listening-ar-23-mid",
+     "itemId": "listening-ar-23",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3526
+    },
+    {
+     "id": "listening-ar-23-strong",
+     "itemId": "listening-ar-23",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3185
+    },
+    {
+     "id": "listening-ar-24-mid",
+     "itemId": "listening-ar-24",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3600
+    },
+    {
+     "id": "listening-ar-24-weak",
+     "itemId": "listening-ar-24",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6118
+    },
+    {
+     "id": "listening-ar-25-weak",
+     "itemId": "listening-ar-25",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6874
+    },
+    {
+     "id": "listening-ar-24-strong",
+     "itemId": "listening-ar-24",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7694
+    },
+    {
+     "id": "listening-ar-25-mid",
+     "itemId": "listening-ar-25",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4304
+    },
+    {
+     "id": "listening-ar-25-strong",
+     "itemId": "listening-ar-25",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6746
+    },
+    {
+     "id": "listening-ar-26-weak",
+     "itemId": "listening-ar-26",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4083
+    },
+    {
+     "id": "listening-ar-26-mid",
+     "itemId": "listening-ar-26",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4194
+    },
+    {
+     "id": "listening-ar-26-strong",
+     "itemId": "listening-ar-26",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5777
+    },
+    {
+     "id": "listening-ar-27-weak",
+     "itemId": "listening-ar-27",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4082
+    },
+    {
+     "id": "listening-ar-27-mid",
+     "itemId": "listening-ar-27",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3511
+    },
+    {
+     "id": "listening-ar-27-strong",
+     "itemId": "listening-ar-27",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5047
+    },
+    {
+     "id": "listening-ar-28-weak",
+     "itemId": "listening-ar-28",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4619
+    },
+    {
+     "id": "listening-ar-28-mid",
+     "itemId": "listening-ar-28",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4275
+    },
+    {
+     "id": "listening-ar-28-strong",
+     "itemId": "listening-ar-28",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5399
+    },
+    {
+     "id": "listening-ar-29-mid",
+     "itemId": "listening-ar-29",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4541
+    },
+    {
+     "id": "listening-ar-29-weak",
+     "itemId": "listening-ar-29",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5986
+    },
+    {
+     "id": "listening-ar-30-mid",
+     "itemId": "listening-ar-30",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3526
+    },
+    {
+     "id": "listening-ar-30-weak",
+     "itemId": "listening-ar-30",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6344
+    },
+    {
+     "id": "listening-ar-30-strong",
+     "itemId": "listening-ar-30",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4281
+    },
+    {
+     "id": "listening-ar-29-strong",
+     "itemId": "listening-ar-29",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8707
+    }
+   ]
+  }
+ }
+}

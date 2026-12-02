@@ -1,0 +1,5431 @@
+{
+ "grader": "today's engine language essay grader (engine-v2), DeepSeek on lms-test via llm-compare; no fallback",
+ "relayErrors": 0,
+ "results": {
+  "bench-en": {
+   "n": 90,
+   "graded": 90,
+   "flagRate": 0.022,
+   "modelCalls": 189,
+   "perAnswer": [
+    {
+     "id": "humanities-en-01-strong",
+     "itemId": "humanities-en-01",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6649
+    },
+    {
+     "id": "humanities-en-01-weak",
+     "itemId": "humanities-en-01",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7489
+    },
+    {
+     "id": "humanities-en-01-mid",
+     "itemId": "humanities-en-01",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7486
+    },
+    {
+     "id": "humanities-en-02-weak",
+     "itemId": "humanities-en-02",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 10920
+    },
+    {
+     "id": "humanities-en-02-strong",
+     "itemId": "humanities-en-02",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4024
+    },
+    {
+     "id": "humanities-en-02-mid",
+     "itemId": "humanities-en-02",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4972
+    },
+    {
+     "id": "humanities-en-03-mid",
+     "itemId": "humanities-en-03",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3860
+    },
+    {
+     "id": "humanities-en-03-weak",
+     "itemId": "humanities-en-03",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7848
+    },
+    {
+     "id": "humanities-en-03-strong",
+     "itemId": "humanities-en-03",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3978
+    },
+    {
+     "id": "humanities-en-04-weak",
+     "itemId": "humanities-en-04",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5065
+    },
+    {
+     "id": "humanities-en-04-mid",
+     "itemId": "humanities-en-04",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3553
+    },
+    {
+     "id": "humanities-en-04-strong",
+     "itemId": "humanities-en-04",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3534
+    },
+    {
+     "id": "humanities-en-05-strong",
+     "itemId": "humanities-en-05",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 2889
+    },
+    {
+     "id": "humanities-en-05-mid",
+     "itemId": "humanities-en-05",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5329
+    },
+    {
+     "id": "humanities-en-06-weak",
+     "itemId": "humanities-en-06",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4537
+    },
+    {
+     "id": "humanities-en-05-weak",
+     "itemId": "humanities-en-05",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": true,
+     "ms": 9264
+    },
+    {
+     "id": "humanities-en-06-mid",
+     "itemId": "humanities-en-06",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3646
+    },
+    {
+     "id": "humanities-en-06-strong",
+     "itemId": "humanities-en-06",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3070
+    },
+    {
+     "id": "humanities-en-07-weak",
+     "itemId": "humanities-en-07",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3799
+    },
+    {
+     "id": "humanities-en-07-strong",
+     "itemId": "humanities-en-07",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3439
+    },
+    {
+     "id": "humanities-en-07-mid",
+     "itemId": "humanities-en-07",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4040
+    },
+    {
+     "id": "humanities-en-08-weak",
+     "itemId": "humanities-en-08",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6451
+    },
+    {
+     "id": "humanities-en-08-mid",
+     "itemId": "humanities-en-08",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4348
+    },
+    {
+     "id": "humanities-en-08-strong",
+     "itemId": "humanities-en-08",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3764
+    },
+    {
+     "id": "humanities-en-09-weak",
+     "itemId": "humanities-en-09",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6329
+    },
+    {
+     "id": "humanities-en-09-strong",
+     "itemId": "humanities-en-09",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4475
+    },
+    {
+     "id": "humanities-en-09-mid",
+     "itemId": "humanities-en-09",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4591
+    },
+    {
+     "id": "humanities-en-10-weak",
+     "itemId": "humanities-en-10",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6387
+    },
+    {
+     "id": "humanities-en-10-mid",
+     "itemId": "humanities-en-10",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4686
+    },
+    {
+     "id": "humanities-en-10-strong",
+     "itemId": "humanities-en-10",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4020
+    },
+    {
+     "id": "humanities-en-11-weak",
+     "itemId": "humanities-en-11",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5467
+    },
+    {
+     "id": "humanities-en-11-mid",
+     "itemId": "humanities-en-11",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4217
+    },
+    {
+     "id": "humanities-en-11-strong",
+     "itemId": "humanities-en-11",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5204
+    },
+    {
+     "id": "humanities-en-12-strong",
+     "itemId": "humanities-en-12",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6452
+    },
+    {
+     "id": "humanities-en-13-weak",
+     "itemId": "humanities-en-13",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5070
+    },
+    {
+     "id": "humanities-en-12-weak",
+     "itemId": "humanities-en-12",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 11500
+    },
+    {
+     "id": "humanities-en-13-mid",
+     "itemId": "humanities-en-13",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3183
+    },
+    {
+     "id": "humanities-en-12-mid",
+     "itemId": "humanities-en-12",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": true,
+     "ms": 10776
+    },
+    {
+     "id": "humanities-en-13-strong",
+     "itemId": "humanities-en-13",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3215
+    },
+    {
+     "id": "humanities-en-14-weak",
+     "itemId": "humanities-en-14",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3702
+    },
+    {
+     "id": "humanities-en-14-mid",
+     "itemId": "humanities-en-14",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3578
+    },
+    {
+     "id": "humanities-en-15-mid",
+     "itemId": "humanities-en-15",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3200
+    },
+    {
+     "id": "humanities-en-15-weak",
+     "itemId": "humanities-en-15",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5190
+    },
+    {
+     "id": "humanities-en-15-strong",
+     "itemId": "humanities-en-15",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3699
+    },
+    {
+     "id": "humanities-en-14-strong",
+     "itemId": "humanities-en-14",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8656
+    },
+    {
+     "id": "humanities-en-16-mid",
+     "itemId": "humanities-en-16",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3127
+    },
+    {
+     "id": "humanities-en-16-weak",
+     "itemId": "humanities-en-16",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 3665
+    },
+    {
+     "id": "humanities-en-17-weak",
+     "itemId": "humanities-en-17",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4421
+    },
+    {
+     "id": "humanities-en-16-strong",
+     "itemId": "humanities-en-16",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 6015
+    },
+    {
+     "id": "humanities-en-17-mid",
+     "itemId": "humanities-en-17",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4927
+    },
+    {
+     "id": "humanities-en-17-strong",
+     "itemId": "humanities-en-17",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 5765
+    },
+    {
+     "id": "humanities-en-18-weak",
+     "itemId": "humanities-en-18",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 1,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4393
+    },
+    {
+     "id": "humanities-en-18-mid",
+     "itemId": "humanities-en-18",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4651
+    },
+    {
+     "id": "humanities-en-18-strong",
+     "itemId": "humanities-en-18",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4616
+    },
+    {
+     "id": "humanities-en-19-mid",
+     "itemId": "humanities-en-19",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3975
+    },
+    {
+     "id": "humanities-en-19-strong",
+     "itemId": "humanities-en-19",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 3873
+    },
+    {
+     "id": "humanities-en-19-weak",
+     "itemId": "humanities-en-19",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 9515
+    },
+    {
+     "id": "humanities-en-20-weak",
+     "itemId": "humanities-en-20",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6829
+    },
+    {
+     "id": "humanities-en-20-mid",
+     "itemId": "humanities-en-20",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4588
+    },
+    {
+     "id": "humanities-en-20-strong",
+     "itemId": "humanities-en-20",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6148
+    },
+    {
+     "id": "humanities-en-21-weak",
+     "itemId": "humanities-en-21",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3399
+    },
+    {
+     "id": "humanities-en-21-mid",
+     "itemId": "humanities-en-21",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4412
+    },
+    {
+     "id": "humanities-en-21-strong",
+     "itemId": "humanities-en-21",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 5219
+    },
+    {
+     "id": "humanities-en-22-weak",
+     "itemId": "humanities-en-22",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4287
+    },
+    {
+     "id": "humanities-en-22-mid",
+     "itemId": "humanities-en-22",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4985
+    },
+    {
+     "id": "humanities-en-22-strong",
+     "itemId": "humanities-en-22",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 3945
+    },
+    {
+     "id": "humanities-en-23-weak",
+     "itemId": "humanities-en-23",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4314
+    },
+    {
+     "id": "humanities-en-23-strong",
+     "itemId": "humanities-en-23",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 3617
+    },
+    {
+     "id": "humanities-en-24-weak",
+     "itemId": "humanities-en-24",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4767
+    },
+    {
+     "id": "humanities-en-23-mid",
+     "itemId": "humanities-en-23",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 6986
+    },
+    {
+     "id": "humanities-en-24-mid",
+     "itemId": "humanities-en-24",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4228
+    },
+    {
+     "id": "humanities-en-24-strong",
+     "itemId": "humanities-en-24",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 2976
+    },
+    {
+     "id": "humanities-en-25-weak",
+     "itemId": "humanities-en-25",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 3864
+    },
+    {
+     "id": "humanities-en-25-strong",
+     "itemId": "humanities-en-25",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4149
+    },
+    {
+     "id": "humanities-en-25-mid",
+     "itemId": "humanities-en-25",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5089
+    },
+    {
+     "id": "humanities-en-26-weak",
+     "itemId": "humanities-en-26",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 5832
+    },
+    {
+     "id": "humanities-en-26-mid",
+     "itemId": "humanities-en-26",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3995
+    },
+    {
+     "id": "humanities-en-26-strong",
+     "itemId": "humanities-en-26",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 3901
+    },
+    {
+     "id": "humanities-en-27-mid",
+     "itemId": "humanities-en-27",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4061
+    },
+    {
+     "id": "humanities-en-27-strong",
+     "itemId": "humanities-en-27",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4349
+    },
+    {
+     "id": "humanities-en-28-weak",
+     "itemId": "humanities-en-28",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4522
+    },
+    {
+     "id": "humanities-en-27-weak",
+     "itemId": "humanities-en-27",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 9120
+    },
+    {
+     "id": "humanities-en-28-strong",
+     "itemId": "humanities-en-28",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 2530
+    },
+    {
+     "id": "humanities-en-29-weak",
+     "itemId": "humanities-en-29",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3979
+    },
+    {
+     "id": "humanities-en-29-mid",
+     "itemId": "humanities-en-29",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3346
+    },
+    {
+     "id": "humanities-en-28-mid",
+     "itemId": "humanities-en-28",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7678
+    },
+    {
+     "id": "humanities-en-29-strong",
+     "itemId": "humanities-en-29",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4612
+    },
+    {
+     "id": "humanities-en-30-mid",
+     "itemId": "humanities-en-30",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3245
+    },
+    {
+     "id": "humanities-en-30-weak",
+     "itemId": "humanities-en-30",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 3685
+    },
+    {
+     "id": "humanities-en-30-strong",
+     "itemId": "humanities-en-30",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4279
+    }
+   ]
+  },
+  "bench-ar": {
+   "n": 90,
+   "graded": 90,
+   "flagRate": 0.022,
+   "modelCalls": 188,
+   "perAnswer": [
+    {
+     "id": "humanities-ar-01-strong",
+     "itemId": "humanities-ar-01",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3178
+    },
+    {
+     "id": "humanities-ar-01-mid",
+     "itemId": "humanities-ar-01",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3319
+    },
+    {
+     "id": "humanities-ar-01-weak",
+     "itemId": "humanities-ar-01",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3405
+    },
+    {
+     "id": "humanities-ar-02-weak",
+     "itemId": "humanities-ar-02",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6000
+    },
+    {
+     "id": "humanities-ar-02-mid",
+     "itemId": "humanities-ar-02",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3271
+    },
+    {
+     "id": "humanities-ar-02-strong",
+     "itemId": "humanities-ar-02",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3905
+    },
+    {
+     "id": "humanities-ar-03-weak",
+     "itemId": "humanities-ar-03",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5709
+    },
+    {
+     "id": "humanities-ar-03-mid",
+     "itemId": "humanities-ar-03",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3630
+    },
+    {
+     "id": "humanities-ar-03-strong",
+     "itemId": "humanities-ar-03",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4097
+    },
+    {
+     "id": "humanities-ar-04-mid",
+     "itemId": "humanities-ar-04",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3891
+    },
+    {
+     "id": "humanities-ar-04-weak",
+     "itemId": "humanities-ar-04",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5850
+    },
+    {
+     "id": "humanities-ar-04-strong",
+     "itemId": "humanities-ar-04",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4022
+    },
+    {
+     "id": "humanities-ar-05-mid",
+     "itemId": "humanities-ar-05",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4048
+    },
+    {
+     "id": "humanities-ar-05-strong",
+     "itemId": "humanities-ar-05",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3989
+    },
+    {
+     "id": "humanities-ar-05-weak",
+     "itemId": "humanities-ar-05",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": true,
+     "ms": 9478
+    },
+    {
+     "id": "humanities-ar-06-weak",
+     "itemId": "humanities-ar-06",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 6642
+    },
+    {
+     "id": "humanities-ar-06-mid",
+     "itemId": "humanities-ar-06",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3329
+    },
+    {
+     "id": "humanities-ar-06-strong",
+     "itemId": "humanities-ar-06",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5008
+    },
+    {
+     "id": "humanities-ar-07-weak",
+     "itemId": "humanities-ar-07",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3232
+    },
+    {
+     "id": "humanities-ar-07-strong",
+     "itemId": "humanities-ar-07",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4774
+    },
+    {
+     "id": "humanities-ar-08-weak",
+     "itemId": "humanities-ar-08",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4045
+    },
+    {
+     "id": "humanities-ar-08-mid",
+     "itemId": "humanities-ar-08",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3193
+    },
+    {
+     "id": "humanities-ar-07-mid",
+     "itemId": "humanities-ar-07",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6485
+    },
+    {
+     "id": "humanities-ar-08-strong",
+     "itemId": "humanities-ar-08",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3537
+    },
+    {
+     "id": "humanities-ar-09-weak",
+     "itemId": "humanities-ar-09",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3015
+    },
+    {
+     "id": "humanities-ar-09-mid",
+     "itemId": "humanities-ar-09",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3709
+    },
+    {
+     "id": "humanities-ar-10-weak",
+     "itemId": "humanities-ar-10",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3536
+    },
+    {
+     "id": "humanities-ar-09-strong",
+     "itemId": "humanities-ar-09",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5504
+    },
+    {
+     "id": "humanities-ar-10-mid",
+     "itemId": "humanities-ar-10",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4031
+    },
+    {
+     "id": "humanities-ar-10-strong",
+     "itemId": "humanities-ar-10",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5596
+    },
+    {
+     "id": "humanities-ar-11-weak",
+     "itemId": "humanities-ar-11",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4507
+    },
+    {
+     "id": "humanities-ar-11-mid",
+     "itemId": "humanities-ar-11",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5135
+    },
+    {
+     "id": "humanities-ar-12-weak",
+     "itemId": "humanities-ar-12",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4893
+    },
+    {
+     "id": "humanities-ar-12-mid",
+     "itemId": "humanities-ar-12",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4943
+    },
+    {
+     "id": "humanities-ar-12-strong",
+     "itemId": "humanities-ar-12",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6617
+    },
+    {
+     "id": "humanities-ar-11-strong",
+     "itemId": "humanities-ar-11",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 10894
+    },
+    {
+     "id": "humanities-ar-13-weak",
+     "itemId": "humanities-ar-13",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5161
+    },
+    {
+     "id": "humanities-ar-13-mid",
+     "itemId": "humanities-ar-13",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4228
+    },
+    {
+     "id": "humanities-ar-13-strong",
+     "itemId": "humanities-ar-13",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3153
+    },
+    {
+     "id": "humanities-ar-14-weak",
+     "itemId": "humanities-ar-14",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4444
+    },
+    {
+     "id": "humanities-ar-14-mid",
+     "itemId": "humanities-ar-14",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3478
+    },
+    {
+     "id": "humanities-ar-14-strong",
+     "itemId": "humanities-ar-14",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4145
+    },
+    {
+     "id": "humanities-ar-15-weak",
+     "itemId": "humanities-ar-15",
+     "type": "short_answer",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4577
+    },
+    {
+     "id": "humanities-ar-15-mid",
+     "itemId": "humanities-ar-15",
+     "type": "short_answer",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4220
+    },
+    {
+     "id": "humanities-ar-15-strong",
+     "itemId": "humanities-ar-15",
+     "type": "short_answer",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4340
+    },
+    {
+     "id": "humanities-ar-16-weak",
+     "itemId": "humanities-ar-16",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 1,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 5854
+    },
+    {
+     "id": "humanities-ar-16-mid",
+     "itemId": "humanities-ar-16",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4371
+    },
+    {
+     "id": "humanities-ar-16-strong",
+     "itemId": "humanities-ar-16",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4421
+    },
+    {
+     "id": "humanities-ar-17-mid",
+     "itemId": "humanities-ar-17",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3931
+    },
+    {
+     "id": "humanities-ar-17-weak",
+     "itemId": "humanities-ar-17",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 7951
+    },
+    {
+     "id": "humanities-ar-17-strong",
+     "itemId": "humanities-ar-17",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 6178
+    },
+    {
+     "id": "humanities-ar-18-weak",
+     "itemId": "humanities-ar-18",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 7560
+    },
+    {
+     "id": "humanities-ar-18-mid",
+     "itemId": "humanities-ar-18",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5764
+    },
+    {
+     "id": "humanities-ar-18-strong",
+     "itemId": "humanities-ar-18",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4666
+    },
+    {
+     "id": "humanities-ar-19-mid",
+     "itemId": "humanities-ar-19",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5068
+    },
+    {
+     "id": "humanities-ar-19-weak",
+     "itemId": "humanities-ar-19",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8720
+    },
+    {
+     "id": "humanities-ar-19-strong",
+     "itemId": "humanities-ar-19",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 7071
+    },
+    {
+     "id": "humanities-ar-20-weak",
+     "itemId": "humanities-ar-20",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 6512
+    },
+    {
+     "id": "humanities-ar-20-mid",
+     "itemId": "humanities-ar-20",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4754
+    },
+    {
+     "id": "humanities-ar-20-strong",
+     "itemId": "humanities-ar-20",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 5494
+    },
+    {
+     "id": "humanities-ar-21-weak",
+     "itemId": "humanities-ar-21",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4212
+    },
+    {
+     "id": "humanities-ar-21-mid",
+     "itemId": "humanities-ar-21",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5327
+    },
+    {
+     "id": "humanities-ar-21-strong",
+     "itemId": "humanities-ar-21",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7553
+    },
+    {
+     "id": "humanities-ar-22-mid",
+     "itemId": "humanities-ar-22",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 8553
+    },
+    {
+     "id": "humanities-ar-22-strong",
+     "itemId": "humanities-ar-22",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 8334
+    },
+    {
+     "id": "humanities-ar-22-weak",
+     "itemId": "humanities-ar-22",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 10017
+    },
+    {
+     "id": "humanities-ar-23-weak",
+     "itemId": "humanities-ar-23",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 7523
+    },
+    {
+     "id": "humanities-ar-23-strong",
+     "itemId": "humanities-ar-23",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4796
+    },
+    {
+     "id": "humanities-ar-24-weak",
+     "itemId": "humanities-ar-24",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 7069
+    },
+    {
+     "id": "humanities-ar-24-mid",
+     "itemId": "humanities-ar-24",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5052
+    },
+    {
+     "id": "humanities-ar-23-mid",
+     "itemId": "humanities-ar-23",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": true,
+     "ms": 10008
+    },
+    {
+     "id": "humanities-ar-25-mid",
+     "itemId": "humanities-ar-25",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5029
+    },
+    {
+     "id": "humanities-ar-25-weak",
+     "itemId": "humanities-ar-25",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 6112
+    },
+    {
+     "id": "humanities-ar-25-strong",
+     "itemId": "humanities-ar-25",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 7474
+    },
+    {
+     "id": "humanities-ar-24-strong",
+     "itemId": "humanities-ar-24",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 12577
+    },
+    {
+     "id": "humanities-ar-26-weak",
+     "itemId": "humanities-ar-26",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 1,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 5590
+    },
+    {
+     "id": "humanities-ar-26-mid",
+     "itemId": "humanities-ar-26",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "point_5": 1,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5633
+    },
+    {
+     "id": "humanities-ar-26-strong",
+     "itemId": "humanities-ar-26",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 4649
+    },
+    {
+     "id": "humanities-ar-27-weak",
+     "itemId": "humanities-ar-27",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4669
+    },
+    {
+     "id": "humanities-ar-27-mid",
+     "itemId": "humanities-ar-27",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 4491
+    },
+    {
+     "id": "humanities-ar-28-weak",
+     "itemId": "humanities-ar-28",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 1,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 4686
+    },
+    {
+     "id": "humanities-ar-27-strong",
+     "itemId": "humanities-ar-27",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 7039
+    },
+    {
+     "id": "humanities-ar-28-mid",
+     "itemId": "humanities-ar-28",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "point_5": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 5424
+    },
+    {
+     "id": "humanities-ar-28-strong",
+     "itemId": "humanities-ar-28",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 1,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "point_5": 1,
+      "accuracy_vs_source": 1,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 6006
+    },
+    {
+     "id": "humanities-ar-29-mid",
+     "itemId": "humanities-ar-29",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 0,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6052
+    },
+    {
+     "id": "humanities-ar-29-strong",
+     "itemId": "humanities-ar-29",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 1,
+      "structure": 2
+     },
+     "flagged": false,
+     "ms": 7008
+    },
+    {
+     "id": "humanities-ar-30-weak",
+     "itemId": "humanities-ar-30",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 0
+     },
+     "flagged": false,
+     "ms": 5556
+    },
+    {
+     "id": "humanities-ar-29-weak",
+     "itemId": "humanities-ar-29",
+     "type": "essay",
+     "band": "weak",
+     "gold": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 0,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 0,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 10516
+    },
+    {
+     "id": "humanities-ar-30-strong",
+     "itemId": "humanities-ar-30",
+     "type": "essay",
+     "band": "strong",
+     "gold": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 0,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 3767
+    },
+    {
+     "id": "humanities-ar-30-mid",
+     "itemId": "humanities-ar-30",
+     "type": "essay",
+     "band": "mid",
+     "gold": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "max": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 1,
+      "point_4": 1,
+      "accuracy_vs_source": 2,
+      "structure": 2
+     },
+     "ds": {
+      "point_1": 1,
+      "point_2": 1,
+      "point_3": 0,
+      "point_4": 0,
+      "accuracy_vs_source": 1,
+      "structure": 1
+     },
+     "flagged": false,
+     "ms": 6927
+    }
+   ]
+  }
+ }
+}
