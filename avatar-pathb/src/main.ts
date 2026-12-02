@@ -21,6 +21,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 
 async function main() {
   const snapshot = params.get('snapshot') as TeacherId | null;
+  if (snapshot) document.body.classList.add('snapshot');
   await Promise.all([
     document.fonts.load('64px "Noto Naskh Arabic"', 'المعادلة'),
     document.fonts.load('64px "Noto Sans"', 'x²+3x=10'),

@@ -207,8 +207,14 @@ export class BoardEngine {
       // Marker feel: tiny bleed.
       g.shadowColor = color;
       g.shadowBlur = 1.2;
-      // With direction=rtl and textAlign=left the run starts at its left edge.
-      g.fillText(r.run.text, pad + r.left, base);
+      // Draw the run without its edge spaces (canvas places them unreliably in
+      // RTL), at the position the measured layout gives the visible glyphs.
+      const lead = r.run.text.length - r.run.text.trimStart().length;
+      const trimmed = r.run.text.trim();
+      const leadW = lead ? measure(r.run.text.slice(0, lead), r.run.dir) : 0;
+      const tw = measure(trimmed, r.run.dir);
+      const x = r.run.dir === 'rtl' ? r.left + r.width - leadW - tw : r.left + leadW;
+      g.fillText(trimmed, pad + x, base);
     }
     el.img = c;
     el.imgPad = pad;
