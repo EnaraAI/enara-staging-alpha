@@ -374,12 +374,9 @@ def drive(teacher, cfg, inputs, vol) -> dict:
         Path("/tmp", name).write_bytes(data)
     stems = sorted({n[:-len("_visemes.npz")] for n in inputs if n.endswith("_visemes.npz")})
     variants = cfg.get("drive_models", ["rgbavatar"])
-    map_args = []
-    if cfg.get("map_mode", "subspace") == "subspace":
-        ark = _find(LAM / "model_zoo", "flame_arkit_bs.npy") or _find(LAM, "flame_arkit_bs.npy")
-        map_args = ["--arkit_bs", str(ark), "--pca_k", str(cfg.get("pca_k", 16)), "--reg", str(cfg.get("map_reg", 0.02)),
-                    "--clip_sigma", str(cfg.get("clip_sigma", 2.5))]
-    log["map_mode"] = cfg.get("map_mode", "subspace")
+    ark = _find(LAM / "model_zoo", "flame_arkit_bs.npy") or _find(LAM, "flame_arkit_bs.npy")
+    modes = cfg.get("map_modes", [cfg.get("map_mode", "subspace")])  # direct | subspace | data | knn
+    log["map_modes"] = modes
     for stem in stems:
         wav = f"/tmp/{stem}.wav"
         vis = np.load(f"/tmp/{stem}_visemes.npz")["arkit"].astype(np.float32)
@@ -396,10 +393,14 @@ def drive(teacher, cfg, inputs, vol) -> dict:
         log[stem] = {"frames": len(w), "stills": stills,
                      "peaks": {k: round(float(w[:, IDX[k]].max()), 3) for k in
                                ("jawOpen", "mouthFunnel", "mouthPucker", "mouthClose", "mouthStretchLeft")}}
-        for v in variants:
+        for mv, mode in [(mv, m) for mv in variants for m in modes]:
+            map_args = [] if mode == "direct" else [
+                "--arkit_bs", str(ark), "--map_mode", mode, "--pca_k", str(cfg.get("pca_k", 16)),
+                "--reg", str(cfg.get("map_reg", 0.02)), "--clip_sigma", str(cfg.get("clip_sigma", 2.5))]
+            v = mv if len(modes) == 1 else f"{mv}_{mode}"  # output label
             out_stem = f"/tmp/{stem}_{v}"
             out = _run([sys.executable, TOOL, "drive", "--data", str(export), "--seq", str(seq),
-                        "--model", str(HEAD / "models" / mrun / teacher / v), "--arkit", f"/tmp/{stem}_drive.npz",
+                        "--model", str(HEAD / "models" / mrun / teacher / mv), "--arkit", f"/tmp/{stem}_drive.npz",
                         "--map", str(HEAD / "assets/arkit2flame.npz"), "--wav", wav, "--out", out_stem,
                         "--ref", str(ref), "--stills", json.dumps(stills),
                         "--expr_gain", str(cfg.get("expr_gain", 1.0)), "--jaw_gain", str(cfg.get("jaw_gain", 1.0))]

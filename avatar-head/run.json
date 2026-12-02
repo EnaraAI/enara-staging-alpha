@@ -103,8 +103,7 @@
   "ref_clip": "idle",
   "ref_offset": 6,
   "drive_models": [
-    "rgbavatar",
-    "static_fallback2"
+    "rgbavatar"
   ],
   "drive_text": "arv",
   "expr_gain": 1.0,
@@ -113,5 +112,9 @@
   "map_mode": "subspace",
   "pca_k": 16,
   "map_reg": 0.02,
-  "clip_sigma": 2.5
+  "clip_sigma": 2.5,
+  "map_modes": [
+    "data",
+    "knn"
+  ]
 }

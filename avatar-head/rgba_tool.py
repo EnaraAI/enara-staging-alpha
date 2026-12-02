@@ -393,6 +393,61 @@ def subspace_map(fm, data, arkit_bs, k=16, reg=0.02, clip=2.5):
     return {"U": U, "D": D}, info
 
 
+MOUTH_IDX = [i for i, n in enumerate(ARKIT) if n.startswith(("jaw", "mouth", "tongue"))]
+
+
+def data_map(fm, data, arkit_bs, x_ref, reg=0.01):
+    """Learn ARKit-52 -> (expr 100 + jaw pitch) from this teacher's own tracked training frames:
+    1. each frame's expression geometry (relative to the reference frame) is fitted with LAM's ARKit-on-FLAME
+       shapes, weights in [0, 1] (bounded least squares, on the vertices the shapes move);
+    2. a ridge-regression linear map from those 52 weights to the frame's FLAME expr + jaw.
+    Returns the map (R [52, 101]) and the per-frame weights/params for the example-based variant."""
+    from scipy.optimize import lsq_linear
+
+    js = json.loads((Path(data) / "transforms_train.json").read_text())
+    p = load_params(data, js["frames"])
+    X = np.concatenate([p["expr"], p["jaw_pose"][:, :1]], 1).astype(np.float64)  # [N, 101]
+    A, V = geometry_basis(fm)
+    A = A.numpy()
+    B = arkit_basis(arkit_bs, V).numpy()  # [3V, 52]
+    mag = np.linalg.norm(B.reshape(V, 3, 52), axis=1).max(1)  # per vertex, largest ARKit displacement
+    rows = np.repeat(mag > 5e-4, 3)  # vertices that some ARKit shape moves by > 0.5 mm
+    Bs, As = B[rows], A[rows]
+    dX = X - x_ref[None]
+    Wt = np.zeros((len(X), 52))
+    rr = []
+    for i in range(len(X)):
+        dv = As @ dX[i]
+        r = lsq_linear(Bs, dv, bounds=(0.0, 1.0), method="bvls", max_iter=200)
+        Wt[i] = r.x
+        rr.append(np.linalg.norm(Bs @ r.x - dv) / max(np.linalg.norm(dv), 1e-9))
+    G = Wt.T @ Wt
+    lam = reg * np.trace(G) / 52
+    R = np.linalg.solve(G + lam * np.eye(52), Wt.T @ dX)  # [52, 101]
+    pred = Wt @ R
+    info = {"frames": len(X), "fit_rel_res_median": round(float(np.median(rr)), 3),
+            "regression_r2": round(float(1 - ((pred - dX) ** 2).sum() / ((dX - dX.mean(0)) ** 2).sum()), 3),
+            "track_w_p99": {n: round(float(np.percentile(Wt[:, ARKIT.index(n)], 99)), 2)
+                            for n in ("jawOpen", "mouthFunnel", "mouthPucker", "mouthClose", "mouthStretchLeft",
+                                      "mouthSmileLeft", "eyeBlinkLeft")}}
+    return R, Wt, X, info
+
+
+def knn_drive(w, Wt, X, k=6, eye_w=0.5):
+    """Example-based variant: each driving frame takes the weighted mean expression of the k tracked frames
+    whose fitted ARKit weights are closest (mouth channels, eyes at half weight), then a light temporal blur."""
+    from scipy.ndimage import gaussian_filter1d
+
+    sw = np.full(52, eye_w)
+    sw[MOUTH_IDX] = 1.0
+    q, base = w * sw, Wt * sw
+    d2 = ((q[:, None, :] - base[None]) ** 2).sum(-1)  # [T, N]
+    nn = np.argsort(d2, 1)[:, :k]
+    wt = 1.0 / (np.sqrt(np.take_along_axis(d2, nn, 1)) + 1e-3)
+    x = (X[nn] * wt[..., None]).sum(1) / wt.sum(1, keepdims=True)
+    return gaussian_filter1d(x, 1.0, axis=0)
+
+
 def cmd_drive(a):
     """ARKit-52 per frame (+ head yaw/pitch) -> FLAME -> RGBAvatar -> head-and-shoulders MP4 with audio."""
     from PIL import Image
@@ -411,7 +466,17 @@ def cmd_drive(a):
     T = len(w)
     jaw = np.repeat(base["jaw_pose"], T, 0)
     info = {}
-    if a.arkit_bs:  # fixed 52 -> (100 expr + jaw) map inside the teacher's own tracked-expression subspace
+    if a.arkit_bs and a.map_mode in ("data", "knn"):
+        x_ref = np.concatenate([base["expr"][0], base["jaw_pose"][0, :1]])
+        R, Wt, Xt, info = data_map(fm, a.data, a.arkit_bs, x_ref)
+        if a.map_mode == "data":  # one fixed linear 52 -> 101 map learned from the teacher's tracking
+            x = x_ref[None] + (w * a.expr_gain) @ R
+        else:
+            x = knn_drive(w * a.expr_gain, Wt, Xt)
+        expr = x[:, :100].astype(np.float32)
+        jaw[:, 0] = np.maximum(0.0, x[:, 100])
+        info["map_mode"] = a.map_mode
+    elif a.arkit_bs:  # fixed 52 -> (100 expr + jaw) map inside the teacher's own tracked-expression subspace
         Mx, info = subspace_map(fm, a.data, a.arkit_bs, k=a.pca_k, reg=a.reg, clip=a.clip_sigma)
         x_ref = np.concatenate([base["expr"][0], base["jaw_pose"][0, :1]])
         u = np.clip((w * a.expr_gain) @ Mx["U"].T, -a.clip_sigma, a.clip_sigma)  # [T, K] in units of sigma
@@ -469,6 +534,7 @@ if __name__ == "__main__":
     ap.add_argument("--pca_k", type=int, default=16)
     ap.add_argument("--reg", type=float, default=0.02)
     ap.add_argument("--clip_sigma", type=float, default=2.5)
+    ap.add_argument("--map_mode", default="subspace")
     args = ap.parse_args()
     {"arkit_map": cmd_arkit_map, "overlay": cmd_overlay, "train": cmd_train, "test": cmd_test,
      "drive": cmd_drive}[args.cmd](args)
