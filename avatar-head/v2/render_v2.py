@@ -42,14 +42,20 @@ def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w
     rest = np.setdiff1d(np.setdiff1d(face_vidx, mouth_vidx), eye_vidx)
     Ar = A[rows(rest)]
     S = np.cov((X - X.mean(0)).T)
-    S += 1e-3 * np.trace(S) / S.shape[0] * np.eye(S.shape[0])
-    ev, U = np.linalg.eigh(S)
+    ev, U = np.linalg.eigh(0.5 * (S + S.T))
+    ev = np.maximum(ev, 1e-3 * max(float(ev.max()), 1e-12))  # well conditioned, PSD
     top = np.argsort(ev)[::-1][:10]
     e_k = [float(np.sum((Am @ U[:, k]) ** 2) * ev[k]) for k in top]
     lam_eff = lam * float(np.mean(e_k))
-    Si = np.linalg.inv(S)
+    Si = (U / ev) @ U.T
     H = Am.T @ Am + w_eye * Ae.T @ Ae + w_rest * Ar.T @ Ar + lam_eff * Si
-    Hi = np.linalg.inv(H)
+    Hi = np.linalg.inv(0.5 * (H + H.T))
+    diag = {"X_rows": int(len(X)), "S_cond": float(ev.max() / ev.min()), "A_finite": bool(np.isfinite(A).all()),
+            "Hi_finite": bool(np.isfinite(Hi).all()), "x_ref_finite": bool(np.isfinite(x_ref).all()),
+            "lam_eff": lam_eff}
+    print(json.dumps({"solver": diag}), flush=True)
+    if not (diag["A_finite"] and diag["Hi_finite"] and diag["x_ref_finite"]):
+        raise RuntimeError(f"teacher solver not finite: {diag}")
 
     def solve(d_mouth, d_eye):
         """d_mouth [T, Mm, 3], d_eye [T, Me, 3] -> x [T, 101]"""
@@ -58,17 +64,17 @@ def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w
 
     # Mahalanobis of the teacher's own frames (for the in-distribution check)
     mu = X.mean(0)
-    dm = np.sqrt(np.einsum("ni,ij,nj->n", X - mu, Si, X - mu))
+    dm = np.sqrt(np.maximum(np.einsum("ni,ij,nj->n", X - mu, Si, X - mu), 0))
 
     def maha(x):
-        return np.sqrt(np.einsum("ni,ij,nj->n", x - mu, Si, x - mu))
+        return np.sqrt(np.maximum(np.einsum("ni,ij,nj->n", x - mu, Si, x - mu), 0))
 
     def fit_err(x, d_mouth):
         pred = (x - x_ref[None]) @ Am.T
         return np.linalg.norm(pred - d_mouth.reshape(len(x), -1), axis=1) / np.maximum(
             np.linalg.norm(d_mouth.reshape(len(x), -1), axis=1), 1e-9)
 
-    return solve, {"maha_teacher_p50_p99": [round(float(np.percentile(dm, q)), 2) for q in (50, 99)],
+    return solve, {"maha_teacher_p50_p99": [round(float(np.percentile(dm, q)), 2) for q in (50, 99)], "diag": diag,
                    "lam_eff": lam_eff, "maha": maha, "fit_err": fit_err, "X": X}
 
 
@@ -161,6 +167,9 @@ def main():
         Gv = G if k_sh == 0 else (np.concatenate([np.repeat(G[:1], k_sh, 0), G[:-k_sh]]) if k_sh > 0 else
                                   np.concatenate([G[-k_sh:], np.repeat(G[-1:], -k_sh, 0)]))
         d_m = v.get("gain", 1.0) * Gv
+        if not np.isfinite(d_m).all():
+            raise RuntimeError(f"mouth targets not finite: {int((~np.isfinite(d_m)).sum())} values; z finite "
+                               f"{bool(np.isfinite(z).all())}")
         x = solve(d_m, d_eye)
         expr = x[:, :100].astype(np.float32)
         jaw = np.repeat(base["jaw_pose"], T, 0).astype(np.float32)
@@ -170,7 +179,7 @@ def main():
         speech = np.linalg.norm(d_m.reshape(T, -1), axis=1) > 1e-4
         res = {"jaw_max_rad": round(float(jaw[:, 0].max()), 3), "expr_abs_max": round(float(np.abs(expr).max()), 2),
                "maha_p50_p99_max": [round(float(np.percentile(mh, q)), 2) for q in (50, 99, 100)],
-               "teacher_maha_p50_p99": info["maha_teacher_p50_p99"],
+               "teacher_maha_p50_p99": info["maha_teacher_p50_p99"], "solver": info["diag"],
                "mouth_fit_rel_err_median": round(float(np.median(fe[speech])), 3) if speech.any() else None,
                "mouth_disp_mm_p95": round(float(np.percentile(np.linalg.norm(d_m, axis=2).max(1), 95) * 1000), 2)}
         p = {"translation": np.repeat(base["translation"], T, 0), "rotation": np.repeat(base["rotation"], T, 0),
