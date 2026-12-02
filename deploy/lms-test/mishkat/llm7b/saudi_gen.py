@@ -128,7 +128,8 @@ GEN_SYS = ('You write realistic answers by Saudi school students, for training a
 def generate(pairs):
     def run(q):
         u = f"Grade: {q['meta']['grade']} ({q['meta']['stage']})\nSubject: {q['meta']['subject']}\nType: {q.get('type', 'short_answer')}\nQuestion: {q['question']}\nModel answer: {q['model_answer']}"
-        r = js(chat(MODEL_A, GEN_SYS, u, 1800, 0.9))
+        r = js(chat(MODEL_A, GEN_SYS, u, 2000, 0.9))
+        if not r: r = js(chat(MODEL_A, GEN_SYS + ' Keep each answer short and reply with the JSON list only, no thinking aloud.', u, 2000, 0.7))   # one retry
         return [dict(q=q, level=a.get('level'), answer=a['answer'], planted=a.get('errors')) for a in (r or []) if isinstance(a, dict) and a.get('answer')]
     out = []
     with ThreadPoolExecutor(WORKERS) as ex:
@@ -163,7 +164,7 @@ def mark(answers, model_b):
         u = (f"Grade: {q['meta']['grade']}  Subject: {q['meta']['subject']}\nQuestion: {q['question']}\nModel answer: {q['model_answer']}\n"
              f"Rubric (criterion: levels 0..n):\n" + '\n'.join(f'- {c}: ' + '; '.join(f'{i} = {d}' for i, d in enumerate(lv)) for c, lv in rub.items()) +
              '\n\nAnswers:\n' + '\n'.join(f"[{a['id']}] {a['answer']}" for a in it))
-        r = js(chat(model, sysm, u, 1500, 0.0)) or []
+        r = js(chat(model, sysm, u, 2000, 0.0)) or js(chat(model, sysm + ' Reply with the JSON list only.', u, 2000, 0.0)) or []   # one retry
         return {str(x.get('id')).strip('[]'): x for x in r if isinstance(x, dict)}
     by_q = {}
     for i, a in enumerate(answers): a['id'] = f's{i}'; by_q.setdefault(id(a['q']), []).append(a)
