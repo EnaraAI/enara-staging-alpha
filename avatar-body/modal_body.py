@@ -38,7 +38,8 @@ app = modal.App(APP)
 data_vol = modal.Volume.from_name("avatar-data-cache").read_only()
 lhm_vol = modal.Volume.from_name("avatar-lhm-cache").read_only()
 work = modal.Volume.from_name("avatar-bodybench", create_if_missing=True)
-VOLS = {"/data": data_vol, "/lhm": lhm_vol, "/work": work}
+bodies = modal.Volume.from_name("avatar-body-work", create_if_missing=True)  # trained teacher bodies
+VOLS = {"/data": data_vol, "/lhm": lhm_vol, "/work": work, "/bodies": bodies}
 HMF = "/lhm/lhm/pretrained_models/human_model_files"  # smpl/, smplx/, mano/, flame/, pose_estimate/
 W = Path("/work/bodybench")
 HERE = Path(__file__).parent
@@ -379,6 +380,7 @@ def _train(method: str, sid: str, n: int) -> dict:
     mod = importlib.import_module(f"lib.run_{method}")
     stats = mod.main(sid, n)
     work.commit()
+    bodies.commit()
     usd = _cost(t0, GPU, 4, 32)
     stats["usd"] = usd
     ledger({"job": f"train:{method}:{sid}:{n}", "s": round(time.time() - t0), "usd": round(usd, 3)})

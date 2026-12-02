@@ -54,8 +54,9 @@ def smplx_json(z, prefix, i, hm_l, hm_r):
     g = lambda k: np.asarray(z[f"{prefix}{k}"][i], np.float64)
     return {"root_pose": g("go").tolist(), "body_pose": g("body").reshape(21, 3).tolist(),
             "jaw_pose": g("jaw").tolist(), "leye_pose": [0.0] * 3, "reye_pose": [0.0] * 3,
-            # ours use flat_hand_mean=True; ExAvatar's layer adds the SMPL-X hand mean
-            "lhand_pose": (g("lh") - hm_l).reshape(15, 3).tolist(), "rhand_pose": (g("rh") - hm_r).reshape(15, 3).tolist(),
+            # ExAvatar skins its Gaussians with the raw hand rotations (no SMPL-X hand mean), like our
+            # flat_hand_mean=True fits, so the hand poses go in unchanged
+            "lhand_pose": g("lh").reshape(15, 3).tolist(), "rhand_pose": g("rh").reshape(15, 3).tolist(),
             "expr": [0.0] * 50, "trans": g("transl").tolist()}
 
 
@@ -137,6 +138,28 @@ for j in jobs:
             cv2.imwrite(j['out_' + name], (img * 255).astype(np.uint8))
         torch.cuda.synchronize(); times.append(time.time() - t)
     n = int(a['mean_3d'].shape[0])
+if sid.startswith('t'):  # teacher bodies: export a self-contained LBS Gaussian body for the assembly step
+    from pytorch3d.ops import knn_points
+    with torch.no_grad():
+        mnp, mnp_lr, jnp, T_np = hg.get_neutral_pose_human(jaw_zero_pose=True, use_id_info=True)
+        j0 = hg.get_zero_pose_human()
+        tri = hg.extract_tri_feature()
+        geo = hg.geo_net(tri)
+        mean = mnp + hg.mean_offset_net(geo)
+        scale = torch.exp(hg.scale_net(geo)).repeat(1, 3)
+        rgb = (torch.tanh(hg.rgb_net(tri)) + 1) / 2
+        nn = knn_points(mean[None], mnp_lr[None], K=1).idx[0, :, 0]
+        nn = hg.lr_idx_to_hr_idx(nn)
+        m = (hg.is_rhand + hg.is_lhand + hg.is_face) > 0
+        nn[m] = torch.arange(smpl_x.vertex_num_upsampled).cuda()[m]
+        W_ = hg.skinning_weight[nn]
+        np.savez_compressed(out + '/body_lbs.npz', mean_neutral=mean.cpu().numpy(), scale=scale.cpu().numpy(),
+            rgb=rgb.cpu().numpy(), opacity=np.ones((mean.shape[0], 1), np.float32),
+            skin_weights=W_.cpu().numpy(), T_neutral_to_zero=T_np.cpu().numpy(), joints_zero_pose=j0.cpu().numpy(),
+            parents=hg.smplx_layer.parents.cpu().numpy(), shape_param=hg.shape_param.cpu().numpy(),
+            joint_offset=hg.joint_offset.cpu().numpy(), is_face=hg.is_face.cpu().numpy(),
+            is_lhand=hg.is_lhand.cpu().numpy(), is_rhand=hg.is_rhand.cpu().numpy(),
+            faces_upsampled=smpl_x.face_upsampled)
 json.dump({'n_gauss': n, 'sec_per_frame_2renders': float(np.mean(times[2:])) if len(times) > 3 else 0}, open(out + '/render_stats.json', 'w'))
 '''
 
@@ -203,6 +226,17 @@ def main(sid: str, target_iters: int):
         print(r.stdout[-6000:])
         raise SystemExit("ExAvatar render failed")
     rs = json.loads((tmp / "render_stats.json").read_text())
+    if sid.startswith("t"):  # keep the trained teacher body for the assembly step (volume avatar-body-work)
+        bd = Path("/bodies") / sid
+        bd.mkdir(parents=True, exist_ok=True)
+        shutil.copy(tmp / "body_lbs.npz", bd / "body_lbs.npz")
+        shutil.copy(REPO / f"output/model_dump/{sid}/snapshot_{epochs - 1}.pth", bd / "exavatar_snapshot.pth")
+        shutil.copytree(REPO / "data/Custom/data" / sid / "smplx_optimized", bd / "smplx_optimized",
+                        ignore=shutil.ignore_patterns("smplx_params_smoothed"), dirs_exist_ok=True)
+        shutil.copy(REPO / "main/config.py", bd / "exavatar_config.py")
+        (bd / "README.txt").write_text("ExAvatar body (see avatar-body/BODY_V1.md). body_lbs.npz = baked Gaussians + "
+                                       "SMPL-X skinning; exavatar_snapshot.pth = full model incl. pose-dependent nets.\n")
+        log(f"saved body to {bd}: " + ", ".join(f"{p.name} {p.stat().st_size / 1e6:.1f} MB" for p in bd.iterdir() if p.is_file()))
     ck = REPO / f"output/model_dump/{sid}/snapshot_{epochs - 1}.pth"
     stats = dict(method="exav", sid=sid, epochs=epochs, train_list=len(trs), iters=epochs * 15 * len(trs),
                  train_s=train_s, total_s=time.time() - t0, n_gauss=rs["n_gauss"],
