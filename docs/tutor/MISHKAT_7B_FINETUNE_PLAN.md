@@ -95,3 +95,29 @@ So "every number above 95%" needs a meaningful number next to it. On the same LA
   - QWK;
   - JSON validity.
 - **Serving:** vLLM with the adapter, scale-to-zero. Report p50/p95 latency and $ per essay, including the cold start.
+
+## Decisions during the run (2 Dec 2026)
+- **DeepSeek instead of Anthropic** (owner).
+  - The Saudi student answers and the two consensus marks come from DeepSeek V4.1 Flash, about $30 at most.
+  - There's no Claude comparison column. The comparisons are v3b and human-human.
+  - The repo has no `TUTOR_LLM_API_KEY`, so calls go through lms-test's `llm-compare` route. That route doesn't reserve test spend: the code says so, and the pilot showed the `test_spend:__environment__` counter unchanged at $12.0628.
+  - Only one model is served there, so marker B is the same model with a different prompt and order. These labels share v3b's DeepSeek biases.
+- **Saudi data used:**
+  - Fetched: 423 files, about 33.7k pages.
+  - Generated: 1,294 question and model-answer pairs, then 3,808 answers (552 of them from held-out books).
+  - Agreement between marker A and marker B:
+
+    | Criterion | Agreement |
+    |---|---:|
+    | grammar | 0.96 |
+    | task completion | 0.88 |
+    | mechanics | 0.87 |
+    | content | 0.87 |
+    | vocabulary | 0.80 |
+    | organisation | 0.74 |
+
+  - Cost: about $4.5 of DeepSeek.
+- **Round 2: LAILA and AR-AES in training** (owner decision, «شغلهم عادي متقلقش»).
+  - He was told LAILA is CC BY-NC-ND and AR-AES has no licence and needs the authors' permission. He accepts the risk.
+  - LAILA trains minus the same 200 re-check essays, which stay held out.
+  - AR-AES uses the mean of the two raters' final scores, mapped to content 0–2.

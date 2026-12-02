@@ -34,7 +34,7 @@ def fast_tokenizer() -> str:
     LlamaTokenizerFast.from_pretrained(p, from_slow=True).save_pretrained(d); ft.commit()
     return d
 
-@app.function(image=train_img, gpu='H100', volumes={'/hf': hf, '/data': data, '/ft': ft}, timeout=3 * 3600)
+@app.function(image=train_img, gpu='H100', volumes={'/hf': hf, '/data': data, '/ft': ft}, timeout=3 * 3600 + 600)
 def train(cfg: dict) -> dict:
     import torch, random
     from huggingface_hub import snapshot_download

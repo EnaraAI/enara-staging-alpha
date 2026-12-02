@@ -3,7 +3,8 @@
 # subset and order, Arabic/English titles, 2- or 3-level scales, other rubrics such as "overall" or "content"), so the model must read it.
 # Corpora are downloaded at run time on the runner; texts go only to private files (a Modal Volume / an Actions artifact), never committed.
 # Licences: ELLIPSE, ASAP 2.0 CC BY 4.0; AR-ASAG CC BY 4.0; model-marked pools and the constructed/book data are ENARA's own (synthetic).
-# LAILA (CC BY-NC-ND) is EVALUATION ONLY. AR-AES is not used (needs the authors' permission).
+# LAILA (CC BY-NC-ND) and AR-AES (no licence; authors' permission needed): evaluation only in round 1; from round 2 also training, by owner
+# decision (2 Dec 2026, «شغلهم عادي متقلقش»; he accepts the risk). The 200 LAILA re-check essays always stay held out.
 # Usage: python build_sft.py --out DIR --baseline summary.json --pools DIR --constructed constructed-ar.json --books books-train.json
 #                            --sim DIR(mishkat_sim) [--saudi saudi.jsonl]
 import argparse, io, json, os, random, re, subprocess, zipfile, collections
@@ -185,13 +186,44 @@ def saudi(path):
         (ev if r['heldOut'] else tr).append(e)
     return tr, ev
 
+def laila_train(baseline):
+    """Owner decision 2 Dec 2026 (round 2; «شغلهم عادي متقلقش»; he accepts the CC BY-NC-ND risk): LAILA minus the 200 re-check essays."""
+    import glob
+    if not os.path.exists('/tmp/laila'): sh('git clone -q --depth 1 https://gitlab.com/bigirqu/laila.git /tmp/laila')
+    P = {int(json.load(open(f))['prompt_id']): json.load(open(f))['prompt_text'] for f in glob.glob('/tmp/laila/prompts/prompt*.json')}
+    hold = {str(x) for x in json.load(open(baseline))['results']['laila']['sampledIds']}
+    df = pd.read_csv('/tmp/laila/essays_and_scores/all_essays_with_indivdual_rater_scores.csv', dtype={'essay_id': str})
+    df = df[~df.essay_id.isin(hold)]
+    b = lambda v: int(0 if v <= 1 else (1 if v <= 3 else 2))
+    codes = ['task_completion', 'grammar_accuracy', 'vocabulary_range', 'organisation', 'mechanics']; out = []
+    for _, r in df.iterrows():
+        y = {'task_completion': int(np.clip(np.rint(r.relevance), 0, 2)), 'grammar_accuracy': b(r.grammar), 'vocabulary_range': b(r.vocabulary), 'organisation': b(r.organization), 'mechanics': b(r.mechanics)}
+        sub = codes if rng.random() < 0.6 else rng.sample(codes, rng.randint(1, 5))
+        out.append(example('ar', rubric(ESSAY, sub, 'ar'), P.get(int(r.prompt_id), ''), str(r.essay), {c: y[c] for c in sub}, {c: reason(ESSAY, c, y[c], 'ar') for c in sub}, {'src': 'laila', 'split': 'train', 'id': str(r.essay_id)}))
+    return out
+
+def araes():
+    """Owner decision 2 Dec 2026 (round 2; he accepts that AR-AES needs the authors' permission): AR-AES, mean of the two raters' final
+    scores (0-4) as content 0-2. The dataset has no question text, only the course and a question id."""
+    df = pd.read_csv(get('https://huggingface.co/datasets/Rnghazawi-NLP/AR-AES/resolve/main/ARAES%20Dataset%20-%20Essays%20and%20Marks.csv', '/tmp/araes.csv'))
+    df.columns = [c.strip() for c in df.columns]
+    m = lambda v: 0 if v <= 4 / 3 else (1 if v <= 8 / 3 else 2)
+    out = []
+    for _, r in df.iterrows():
+        if not isinstance(r.Essay, str) or not r.Essay.strip(): continue
+        y = {'content': m((float(r.Final_Score_A) + float(r.Final_Score_B)) / 2)}
+        out.append(example('ar', rubric(CONTENT, ['content'], 'ar'), f'مقرر: {r.Course_Name} — السؤال {r.Question_ID}', r.Essay, y, {'content': reason(CONTENT, 'content', y['content'], 'ar')},
+                           {'src': 'araes', 'split': 'train', 'id': str(r.Essay_ID) + '-' + str(r.Question_ID), 'human2': [m(float(r.Final_Score_A)), m(float(r.Final_Score_B))]}))
+    return out
+
 def main():
     ap = argparse.ArgumentParser()
     for k in ('out', 'baseline', 'pools', 'constructed', 'books', 'sim', 'saudi'): ap.add_argument(f'--{k}')
-    ap.add_argument('--n_constructed', type=int, default=5000)
+    ap.add_argument('--n_constructed', type=int, default=5000); ap.add_argument('--laila_araes', type=int, default=0)
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     e_tr, e_ev = ellipse(a.baseline); s_tr, s_ev, held = asap2(); g_tr, g_ev = arasag()
     train = e_tr + s_tr + g_tr + pools(a.pools) + constructed([p for p in (a.constructed, a.books) if p and os.path.exists(p)], a.n_constructed)
+    if a.laila_araes: train += laila_train(a.baseline) + araes()
     sa_tr, sa_ev = saudi(a.saudi) if a.saudi and os.path.exists(a.saudi) else ([], [])
     train += sa_tr
     MAXC = 9000; n0 = len(train); train = [e for e in train if len(e['messages'][1]['content']) <= MAXC]   # 4,096-token context: drop the very long ones
