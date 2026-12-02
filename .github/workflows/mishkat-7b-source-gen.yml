@@ -1,0 +1,35 @@
+# Mishkat 7B round 4 (owner go, 2 Dec 2026): source-grounded training items (bench train half + Saudi reading passages), DeepSeek answers
+# and two marks (agreed only), through lms-test's llm-compare route (read-only model calls; the test-spend counter is watched). Texts go only
+# to a private artifact; only counts are published. Offline only.
+name: Mishkat 7B source gen
+on:
+  push:
+    branches: ['claude/tutor-mishkat-7b']
+    paths: ['deploy/lms-test/mishkat/llm7b/source-gen.txt']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  gen:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'saudi-*', path: saudi, run-id: '46860456861', github-token: '${{ github.token }}' }
+      - name: Generate (DeepSeek via llm-compare)
+        env: { LMSTEST_MAINTENANCE_TOKEN: '${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}' }
+        run: |
+          git fetch -q --depth 1 origin lms-test-live && mkdir -p bench && git archive FETCH_HEAD data/assessment-bench | tar -x -C bench
+          python3 deploy/lms-test/mishkat/llm7b/source_gen.py --bench bench/data/assessment-bench --saudi saudi --out gen --max_pages 300 --budget 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: source-gen, path: gen, retention-days: 7 }
+      - name: Publish counts
+        if: always()
+        run: |
+          [ -f gen/source-stats.json ] || exit 0
+          P="$RUNNER_TEMP/pub"; mkdir -p "$P"; cp gen/source-stats.json "$P/"
+          cd "$P" && git init -q && git checkout -q -b r && git add -A && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Mishkat 7B source gen ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" r:claude/tutor-mishkat-7b-source-stats
