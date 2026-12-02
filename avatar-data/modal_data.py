@@ -788,6 +788,39 @@ def cleanup(limit: int = 0) -> dict:
 
 
 @app.function(**FN, timeout=3600, cpu=2, memory=4096)
+def finalize(limit: int = 0) -> dict:
+    """Delete source tarballs that are already unpacked (ViSpeR arabic_*.tar.gz, mTEDx tgz); mTEDx hours from its
+    segment yaml; per-dataset size table."""
+    import re
+
+    m = Meter(2, 4)
+    freed = 0
+    for t in list((DS / "visper_ar" / "meta").glob("arabic_*.tar.gz")) + [DS / "muavic_ar" / "mtedx_ar-ar.tgz"]:
+        if t.exists():
+            freed += t.stat().st_size
+            t.unlink()
+    vol.commit()
+    hours = {}
+    for y in (DS / "muavic_ar" / "mtedx").rglob("*.yaml"):
+        durs = [float(x) for x in re.findall(r"duration:\s*([0-9.]+)", y.read_text())]
+        hours[y.stem] = {"segments": len(durs), "hours": round(sum(durs) / 3600, 2)}
+    man = DS / "muavic_ar" / "_manifest.json"
+    if man.exists():
+        d = json.loads(man.read_text())
+        n, b = du(DS / "muavic_ar")
+        d.update({"segments_by_split": hours, "hours": round(sum(v["hours"] for v in hours.values()), 2),
+                  "files": n, "bytes": b, "gb": round(b / 1e9, 2), "talks": len(list((DS / "muavic_ar").rglob("*.flac"))),
+                  "content": "mTEDx ar-ar: talk audio (flac), segment yaml with timings, Arabic transcripts; no video"})
+        man.write_text(json.dumps(d, indent=1, ensure_ascii=False))
+    vol.commit()
+    sizes = {d.name: round(du(d)[1] / 1e9, 2) for d in sorted(DS.iterdir()) if d.is_dir()}
+    res = {"freed_gb": round(freed / 1e9, 2), "mtedx": hours, "gb_per_dataset": sizes,
+           "total_gb": round(sum(sizes.values()), 1), "est_cost_usd": round(m.usd(), 3)}
+    print("FINAL", json.dumps(res), flush=True)
+    return res
+
+
+@app.function(**FN, timeout=3600, cpu=2, memory=4096)
 def voldu(limit: int = 0) -> dict:
     """Sizes on the volume per dataset (and per Seamless feature). limit=1 also drops Seamless's per-frame mesh
     vertices (movement_v4/pred_vertices), which can be recomputed and are not needed for listening behaviour."""
@@ -820,7 +853,7 @@ def voldu(limit: int = 0) -> dict:
             "est_cost_usd": round(m.usd(), 3)}
 
 
-STAGES = {"cleanup": cleanup, "seamless_slim": seamless_slim, "hfseq": hfseq, "voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
+STAGES = {"finalize": finalize, "cleanup": cleanup, "seamless_slim": seamless_slim, "hfseq": hfseq, "voldu": voldu, "beat2": beat2, "beat": beat, "gigahands": gigahands, "lrwar": lrwar, "seamless": seamless,
           "panoptic": panoptic, "ubcfashion": ubcfashion, "gasample": gasample, "visper_meta": visper_meta,
           "muavic_meta": muavic_meta}
 
