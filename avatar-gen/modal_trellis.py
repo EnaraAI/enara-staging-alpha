@@ -58,6 +58,7 @@ image = (
     # its sources): open3d (text pipeline, imported by trellis.pipelines), plyfile (Gaussian model),
     # matplotlib (utils). transformers pinned to a release that still supports torch 2.4.
     .pip_install("open3d", "plyfile", "matplotlib", "transformers==4.46.3", "numpy<2")
+    .apt_install("libegl1", "libgomp1", "libopengl0", "libglu1-mesa")  # open3d's shared libraries
 )
 
 MODEL = "microsoft/TRELLIS-image-large"
@@ -74,10 +75,12 @@ def fetch_weights() -> str:
     try:
         import trellis.pipelines  # noqa: F401
         import trellis.utils.postprocessing_utils  # noqa: F401
-    except ModuleNotFoundError:
+    except (ImportError, OSError):  # missing module or shared library: fail before any GPU time
         raise
     except Exception as e:  # e.g. a CUDA-only library that cannot initialise without a GPU
-        print(f"import check: non-module error on CPU (ok if CUDA-related): {e!r}")
+        print(f"import check: non-import error on CPU (ok if CUDA-related): {e!r}")
+    else:
+        print("import check: trellis imports fine on CPU")
     p = snapshot_download(MODEL)
     torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", pretrained=True)
     cache.commit()
