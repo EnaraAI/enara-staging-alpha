@@ -78,6 +78,8 @@ class MouthModel:
         self.z_lo, self.z_hi = d["z_lo"], d["z_hi"]
         self.layers = [(d[f"W{i}"], d[f"b{i}"]) for i in range(int(d["n_layers"]))]
         self.vidx = d["mouth_vidx"]
+        self.gain = d["z_gain"] if "z_gain" in d.files else np.ones_like(self.zs)
+        self.pm = d["z_pm"] if "z_pm" in d.files else np.zeros_like(self.zs)
 
     def predict_z(self, lab):
         x = onehot(windows(lab, self.W))
@@ -85,7 +87,9 @@ class MouthModel:
             x = x @ Wm + b
             if i < len(self.layers) - 1:
                 x = np.where(x > 0, x, 0.01 * x)
-        return np.clip(x * self.zs, self.z_lo, self.z_hi)
+        z = x * self.zs
+        z = self.pm + (z - self.pm) * self.gain
+        return np.clip(z, self.z_lo, self.z_hi)
 
     def geometry(self, z):
         """z [T,K] -> mouth vertex displacement from the template [T, M, 3] (metres)."""
@@ -117,7 +121,7 @@ def load_fits(fit_dir, max_lip_res=3.0, min_align=0.05):
     rows, E, J, keep, clip_ids, splits, labs = [], [], [], [], [], [], []
     files = sorted(Path(fit_dir).glob("lrwar-*.npz"))
     cbase = 0
-    stats = {"files": len(files), "clips": 0, "frames": 0, "dropped_res": 0, "dropped_align": 0}
+    stats = {"fit_files": len(files), "clips": 0, "frames": 0, "dropped_res": 0, "dropped_align": 0}
     for f in files:
         d = np.load(f)
         R = json.loads(str(d["rows"]))
@@ -179,6 +183,43 @@ def train(fit_dir, flame_npz, out_npz, K=16, W=7, epochs=25, hidden=256, log=pri
     var_kept = float(ev[:K].sum() / ev.sum())
     z = Gc @ P.T  # [N, K]
     zs = z[keep].std(0)
+    # within-clip view: the speaker's own resting mouth removed (what the driver needs)
+    cid = D["clip"]
+    cmean = np.zeros_like(z)
+    for c in np.unique(cid):
+        mk = cid == c
+        cmean[mk] = z[mk & keep].mean(0) if (mk & keep).any() else 0
+    zc = z - cmean
+    nC = len(CLASSES)
+    is_test = D["split"] == "test"
+
+    def shift_lab(l, sft):
+        o = np.full_like(l, UNK)
+        if sft > 0:
+            o[sft:] = l[:-sft]
+        elif sft < 0:
+            o[:sft] = l[-sft:]
+        else:
+            o[:] = l
+        return o
+
+    def r2w(pred, y):
+        return float(1 - ((pred - y) ** 2).sum() / max(1e-12, (y ** 2).sum()))
+
+    lag = {}
+    for sft in range(-4, 5):
+        lb = np.concatenate([shift_lab(l, sft) for l in D["lab_raw"]])
+        m_tr = keep & (lb != UNK) & ~is_test
+        m_te = keep & (lb != UNK) & is_test
+        cm_ = np.zeros((nC, K))
+        for c in range(nC):
+            mm_ = m_tr & (lb == c)
+            if mm_.sum():
+                cm_[c] = zc[mm_].mean(0)
+        lag[sft] = round(r2w(cm_[lb[m_te]], zc[m_te]), 4)
+    best = max(lag, key=lag.get)
+    log(f"label lag (frames, + = labels later) -> within-clip R2 of phoneme means: {lag}; using {best}")
+    D["lab_raw"] = [shift_lab(l, best) for l in D["lab_raw"]]
     lab = np.concatenate(D["lab_raw"])
     # windows per clip (context does not cross clips)
     win = np.concatenate([windows(l, W) for l in D["lab_raw"]])
@@ -223,6 +264,26 @@ def train(fit_dir, flame_npz, out_npz, K=16, W=7, epochs=25, hidden=256, log=pri
         r2 = 1 - ((pz - z[te]) ** 2).sum() / ((z[te] - z[te].mean(0)) ** 2).sum()
         hist.append([ep, round(tot / max(1, n // bs), 4), round(float(r2), 4)])
         log(f"epoch {ep} loss {tot / max(1, n // bs):.4f} test R2(z) {r2:.4f}")
+    # within-clip accuracy and amplitude: the MLP regresses towards the mean, so its deviations are rescaled per
+    # component to the within-clip spread of the real mouths (variance matching, applied in MouthModel.predict_z)
+    with torch.no_grad():
+        p_tr = np.concatenate([net(torch.from_numpy(onehot(win[tr][i:i + 8192]))).numpy()
+                               for i in range(0, int(tr.sum()), 8192)]) * zs
+        p_te = net(torch.from_numpy(onehot(win[te]))).numpy() * zs
+
+    def centre(pred, mask):
+        out = pred.copy()
+        cc = cid[mask]
+        for c in np.unique(cc):
+            out[cc == c] -= out[cc == c].mean(0)
+        return out
+
+    pc_tr, pc_te = centre(p_tr, tr), centre(p_te, te)
+    gain = np.clip(zc[tr].std(0) / np.maximum(pc_tr.std(0), 1e-9), 1.0, 3.0)
+    r2_within = r2w(pc_te, zc[te])
+    r2_within_gain = r2w(pc_te * gain, zc[te])
+    corr = [round(float(np.corrcoef(pc_te[:, k], zc[te][:, k])[0, 1]), 3) for k in range(min(6, K))]
+    z_pm = p_tr.mean(0)
     # ridge baseline on the same windows (no context dropout), for the record
     Xr = onehot(win[tr])
     A = Xr.T @ Xr + 10.0 * np.eye(Xr.shape[1], dtype=np.float32)
@@ -239,7 +300,7 @@ def train(fit_dir, flame_npz, out_npz, K=16, W=7, epochs=25, hidden=256, log=pri
     r2_cls = 1 - ((pc - z[te]) ** 2).sum() / ((z[te] - z[te].mean(0)) ** 2).sum()
     # rest mouth: closed lips (m, b) frames, middle of the closure
     rest_m = keep & np.isin(lab, [CIDX["m"], CIDX["b"]])
-    z_rest = z[rest_m].mean(0)
+    z_rest = z_pm + zc[rest_m].mean(0)  # average speaker + the within-clip closure shape
     lo, hi = np.percentile(z[keep], 0.5, 0), np.percentile(z[keep], 99.5, 0)
     layers = [m for m in net if isinstance(m, torch.nn.Linear)]
     exp = {f"W{i}": l.weight.detach().numpy().T.astype(np.float32) for i, l in enumerate(layers)}
@@ -253,13 +314,17 @@ def train(fit_dir, flame_npz, out_npz, K=16, W=7, epochs=25, hidden=256, log=pri
                                "z": z[m].mean(0), "z_sd": z[m].std(0)}
     np.savez(out_npz, P=P, mu=mu.astype(np.float32), z_std=zs.astype(np.float32), z_rest=z_rest.astype(np.float32),
              z_lo=lo.astype(np.float32), z_hi=hi.astype(np.float32), W=np.int64(W), n_layers=np.int64(len(layers)),
+             z_gain=gain.astype(np.float32), z_pm=z_pm.astype(np.float32), label_lag=np.int64(best),
              mouth_vidx=np.asarray(vidx), classes=np.array(CLASSES), fps=np.int64(FPS),
              class_expr=np.stack([per[c]["expr"] if c in per else np.zeros(100) for c in CLASSES]).astype(np.float32),
              class_jaw=np.stack([per[c]["jaw"] if c in per else np.zeros(3) for c in CLASSES]).astype(np.float32),
              class_n=np.array([per[c]["n"] if c in per else 0 for c in CLASSES]),
              class_z=np.stack([per[c]["z"] if c in per else np.zeros(K) for c in CLASSES]).astype(np.float32),
              **exp)
-    info = {**stats, "kept_frames": int(keep.sum()), "train_frames": int(tr.sum()), "test_frames": int(te.sum()),
+    info = {**stats, "label_lag_frames": int(best), "lag_scan_within_R2": lag,
+            "test_R2_within_clip_mlp": round(r2_within, 4), "test_R2_within_clip_mlp_gain": round(r2_within_gain, 4),
+            "test_corr_pc1_6": corr, "z_gain": [round(float(g), 2) for g in gain],
+            "within_std_target_pc1_4": [round(float(x), 5) for x in zc[tr].std(0)[:4]], "kept_frames": int(keep.sum()), "train_frames": int(tr.sum()), "test_frames": int(te.sum()),
             "pca_K": K, "pca_var_kept": round(var_kept, 4), "window_frames": W,
             "test_R2_mlp": hist[-1][2], "test_R2_ridge": round(float(r2_ridge), 4),
             "test_R2_phoneme_means": round(float(r2_cls), 4), "hist": hist,

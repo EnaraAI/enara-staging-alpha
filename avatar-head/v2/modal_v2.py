@@ -364,7 +364,8 @@ def _teacher_paths(t, run="full1"):
 
 @app.function(image=heavy, gpu="L40S", volumes=HV, cpu=8, memory=32768, timeout=3600, scaledown_window=2)
 def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mouth_model.npz",
-             paths: dict = None, tag: str = "v4", v2: bool = False) -> dict:
+             paths: dict = None, tag: str = "v4", v2: bool = False, stem_in: str = "arv",
+             extra: list = None) -> dict:
     import subprocess
 
     _paths()
@@ -385,18 +386,19 @@ def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mou
     ark = head_driver._find(Path("/cache/lam/model_zoo"), "flame_arkit_bs.npy")
     stem = f"/tmp/student_view_{t}_{tag}"
     cmd = [sys.executable, "/opt/enara/v2/render_v2.py", "--data", tp["data"], "--seq", tp["seq"], "--model",
-           tp["model"], "--mouth", mouth, "--phonemes", f"/tmp/teacher_{t}_arv_phonemes.json", "--wav",
-           f"/tmp/teacher_{t}_arv.wav", "--out", stem, "--ref", str(tp["ref"]), "--variants", json.dumps(variants),
+           tp["model"], "--mouth", mouth, "--phonemes", f"/tmp/teacher_{t}_{stem_in}_phonemes.json", "--wav",
+           f"/tmp/teacher_{t}_{stem_in}.wav", "--out", stem, "--ref", str(tp["ref"]), "--variants", json.dumps(variants),
            "--flame_plain", "/work/assets/flame_plain.npz", "--arkit_bs", str(ark), "--gate", str(int(v2))]
     if v2:
         cmd += ["--size", "0"]
+    cmd += extra or []
     r = subprocess.run(cmd, cwd="/opt/RGBAvatar", capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(r.stdout[-3000:] + r.stderr[-6000:])
     log = json.loads(r.stdout.strip().splitlines()[-1])
     files = {}
     for f in Path("/tmp").glob(f"student_view_{t}_{tag}_*"):
-        if f.suffix in (".mp4", ".png"):
+        if f.suffix in (".mp4", ".png") or f.name.endswith(("_flame30.npz", "_params.npz")):
             files[f.name] = f.read_bytes()
     return {"files": files, **m.done(log)}
 
@@ -739,6 +741,57 @@ def s2v_select(t: str, min_conf: float, max_off: int) -> dict:
     return {"keep": keep, "rows": rows}
 
 
+@app.function(image=light, volumes=LV, cpu=4, memory=8192, timeout=1800)
+def demo_align(t: str, wav: bytes, script: dict) -> dict:
+    """Exact phoneme times on the motion demo's own audio (the shared clock): per script line, our g2p phonemes are
+    force-aligned (MMS_FA, wildcards at the edges) inside a window around the line's estimated word times."""
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
+    _paths()
+    import lrw_fit
+    from visemes import transcribe
+
+    m = Meter(f"demo_align {t}", 4, 8)
+    w, sr = sf.read(io.BytesIO(wav), dtype="float32")
+    w = w if w.ndim == 1 else w.mean(1)
+    assert sr == 16000, sr
+    dur = len(w) / sr
+    lines = {}
+    for x in script["words"]:
+        lines.setdefault(x["line"], []).append(x)
+    keys = sorted(lines)
+    al = lrw_fit.Aligner()
+    timed, info = [], []
+    bounds = [(min(x["t0"] for x in lines[k]), max(x["t1"] for x in lines[k])) for k in keys]
+    for i, k in enumerate(keys):
+        text = " ".join(x["w"] for x in lines[k])
+        phs = [p for p in transcribe(text) if p.kind != "P"]
+        lo = max(0.0, bounds[i][0] - 0.6, bounds[i - 1][1] + 0.05 if i else 0.0)
+        hi = min(dur, bounds[i][1] + 0.6, bounds[i + 1][0] - 0.05 if i + 1 < len(keys) else dur)
+        spans, inf = al.align(w[int(lo * sr):int(hi * sr)], phs)
+        if spans is None:  # fall back to the estimated word span, spread evenly
+            n = len(phs)
+            spans = [[bounds[i][0] + (bounds[i][1] - bounds[i][0]) * j / n,
+                      bounds[i][0] + (bounds[i][1] - bounds[i][0]) * (j + 1) / n, 0.0] for j in range(n)]
+            lo = 0.0
+            inf = {"fallback": True}
+        sp = [[s_[0] + lo, s_[1] + lo] for s_ in spans]
+        if timed:
+            timed.append(["_", timed[-1][2], sp[0][0]])
+        for p, s_ in zip(phs, sp):
+            timed.append([p.sym + ("ː" if p.gem else "") + ("ˤ" if p.emph and p.kind == "V" else ""),
+                          round(s_[0], 3), round(s_[1], 3)])
+        info.append({"line": k, "text": text, "est": [round(b, 2) for b in bounds[i]],
+                     "aligned": [round(sp[0][0], 3), round(sp[-1][1], 3)],
+                     "score": round(inf.get("score", 0.0), 3) if isinstance(inf, dict) else None})
+    out = {"texts": [i_["text"] for i_ in info], "audio_s": round(dur, 3), "timed": timed, "lines": info,
+           "clock": "the motion demo wav (demo_<t>.wav), t in seconds from its start"}
+    return m.done({"phonemes": out})
+
+
 # ================================================================================================ entry
 @app.local_entrypoint()
 def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.json", out: str = "out/v2",
@@ -860,6 +913,25 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
             res["teachers"].setdefault(t, []).append(r)
         sc = score_fn.remote(vids)
         res["scores"] = sc["scores"]
+    elif stage == "demo":
+        dd = HERE / "inputs" / "demo"
+        res = {"teachers": {}}
+        calls = []
+        for t in conf["teachers"]:
+            wav = (dd / f"demo_{t}.wav").read_bytes()
+            script = json.loads((dd / f"script_{t}.json").read_text())
+            r = demo_align.remote(t, wav, script)
+            ph = r.pop("phonemes")
+            (dst / f"teacher_{t}_demo_phonemes.json").write_text(json.dumps(ph, ensure_ascii=False, indent=0))
+            res["teachers"][t] = {"align": r, "lines": ph["lines"]}
+            files = {f"teacher_{t}_demo.wav": wav,
+                     f"teacher_{t}_demo_phonemes.json": json.dumps(ph, ensure_ascii=False).encode()}
+            dm = conf["demo"]
+            calls.append((t, drive_fn.spawn(t, files, dm["variants"], mouth=dm["mouth"].replace("{t}", t),
+                                            tag="demo", v2=dm.get("v2", False), stem_in="demo",
+                                            extra=["--no_motion", "1", "--fps_out", "30"])))
+        for t, c in calls:
+            res["teachers"][t]["drive"] = c.get()
     else:
         raise SystemExit(f"unknown stage {stage}")
     res = {"stage": stage, "wall_s": round(time.time() - t0, 1), **(res if isinstance(res, dict) else {"res": res})}

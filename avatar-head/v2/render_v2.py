@@ -34,6 +34,9 @@ def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w
     js = json.loads((Path(data) / "transforms_train.json").read_text())
     p = RT.load_params(data, js["frames"])
     X = np.concatenate([p["expr"], p["jaw_pose"][:, :1]], 1).astype(np.float64)
+    ok = np.isfinite(X).all(1) & (np.abs(X).max(1) < 20)  # v1 f had broken frames (NaN / exploded)
+    X = X[ok]
+    print(json.dumps({"teacher_frames_used": int(ok.sum()), "dropped_nonfinite": int((~ok).sum())}), flush=True)
     rows = lambda v: (np.asarray(v)[:, None] * 3 + np.arange(3)[None]).reshape(-1)  # noqa: E731
     Am, Ae = A[rows(mouth_vidx)], A[rows(eye_vidx)]
     rest = np.setdiff1d(np.setdiff1d(face_vidx, mouth_vidx), eye_vidx)
@@ -76,6 +79,8 @@ def main():
     ap.add_argument("--ref", type=int, default=0)
     ap.add_argument("--size", type=int, default=720)
     ap.add_argument("--gate", type=int, default=0)
+    ap.add_argument("--no_motion", type=int, default=0)  # the body/motion engine owns the head rotation
+    ap.add_argument("--fps_out", type=int, default=0)  # also write the FLAME track resampled to this rate
     a = ap.parse_args()
     from scipy.spatial.transform import Rotation as Rot
 
@@ -104,6 +109,8 @@ def main():
     jaw_proxy = np.zeros((T, 52), np.float32)
     jaw_proxy[:, IDX["jawOpen"]] = np.clip(np.linalg.norm(G.reshape(T, -1), axis=1) / 0.02, 0, 1)
     yaw, pitch = head_motion(jaw_proxy, fps=FPS)
+    if a.no_motion:
+        yaw, pitch = yaw * 0, pitch * 0
     r0 = Rot.from_rotvec(base["neck_pose"][0])
     neck = np.stack([(Rot.from_euler("yx", [yaw[i], pitch[i]]) * r0).as_rotvec() for i in range(T)]).astype(np.float32)
     cam = RT.cams_from_json(js)
@@ -173,6 +180,14 @@ def main():
             im_ = Image.fromarray(c)
             (im_.resize((a.size, a.size), Image.LANCZOS) if a.size else im_).save(f"{stem}_still_{lab_}.png")
         np.savez(f"{stem}_params.npz", expr=expr, jaw=jaw, neck=neck, z=z.astype(np.float32), lab=lab)
+        if a.fps_out:  # FLAME expression + jaw on the caller's clock (e.g. 30 fps motion), no head rotation
+            n_out = int(round(T / FPS * a.fps_out))
+            tq = (np.arange(n_out)) / a.fps_out
+            ts = np.arange(T) / FPS
+            rs = lambda y: np.stack([np.interp(tq, ts, y[:, k]) for k in range(y.shape[1])], 1).astype(np.float32)  # noqa: E731
+            np.savez(f"{stem}_flame{a.fps_out}.npz", expr=rs(expr), jaw_pose=rs(jaw), fps=np.int64(a.fps_out),
+                     note=np.array("FLAME 2023 expression (100) + jaw_pose (axis-angle) per frame; t = i / fps on "
+                                   "the audio clock; no head rotation (the motion engine owns neck/global)"))
         results[v["name"]] = res
         print(json.dumps({v["name"]: res}), flush=True)
     results["stills"] = picks
