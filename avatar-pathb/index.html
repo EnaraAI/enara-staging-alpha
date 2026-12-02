@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ar" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b2a52" />
+    <title>ENARA Path B Teacher</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="bar">
+        <div class="brand">ENARA <span>Path B prototype</span></div>
+        <div class="group" role="group" aria-label="Teacher">
+          <button class="seg" data-teacher="m" lang="ar">المدرّس</button>
+          <button class="seg" data-teacher="f" lang="ar">المدرّسة</button>
+        </div>
+        <div class="group">
+          <button id="play" class="primary">Play demo</button>
+          <button id="interrupt" title="student.interrupt: the student starts talking">Interrupt</button>
+          <button id="doneTalking" title="The student stops talking: the teacher thinks at once">Student done</button>
+          <button id="submit" hidden title="student.submit: send the hand-over zone">Submit answer</button>
+        </div>
+        <div class="group">
+          <label>Camera
+            <select id="camera">
+              <option value="full">Full body + board</option>
+              <option value="face">Zoom to face</option>
+              <option value="auto">Auto</option>
+            </select>
+          </label>
+          <label>Tier
+            <select id="tier">
+              <option value="auto">Auto</option>
+              <option value="A">A</option>
+              <option value="B">B</option>
+              <option value="C">C</option>
+            </select>
+          </label>
+          <label>Numerals
+            <select id="numerals">
+              <option value="western">012</option>
+              <option value="arabic">٠١٢</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="voice" /> Voice</label>
+          <button id="more" title="More board tests">Tests ▾</button>
+        </div>
+        <div class="group tests" id="tests" hidden>
+          <button data-test="bidi">Write mixed line</button>
+          <button data-test="auto">at:auto ×4</button>
+          <button data-test="shapes">Shapes</button>
+          <button data-test="late">Late event</button>
+          <button data-test="clear">Clear board</button>
+        </div>
+      </header>
+      <main>
+        <section id="stage">
+          <canvas id="gl" aria-label="3D classroom"></canvas>
+          <div id="flat" hidden>
+            <div class="flat-board" id="flatBoard"></div>
+            <img id="flatTeacher" alt="teacher" />
+          </div>
+          <div id="caption" lang="ar" dir="rtl" aria-live="polite"></div>
+          <div id="hud"></div>
+        </section>
+        <aside id="side">
+          <h2>Lesson Stream <small>(event log, protocol v1)</small></h2>
+          <ol id="log"></ol>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
