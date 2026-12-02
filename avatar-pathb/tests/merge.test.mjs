@@ -50,6 +50,14 @@ describe('convert.mjs clip merge (generated GLBs)', () => {
     expect(boneKey('mixamorig12:LeftArm')).toBe('leftarm');
     expect(boneKey('mixamorigLeftArm')).toBe('leftarm');
   });
+  it('maps other humanoid skeletons through config/bonemap.json', () => {
+    expect(boneKey('CC_Base_L_Upperarm')).toBe('leftarm'); // Reallusion CC4
+    expect(boneKey('upperarm_r')).toBe('rightarm'); // Unreal Mannequin
+    expect(boneKey('J_Bip_R_UpperArm')).toBe('rightarm'); // VRM / VRoid
+    expect(boneKey('Bip01 R UpperArm')).toBe('rightarm'); // Biped / Rocketbox
+    expect(boneKey('Bip01_R_UpperArm')).toBe('rightarm');
+    expect(boneKey('RightHandIndex1')).toBe('righthandindex1'); // RPM / Avaturn (no prefix)
+  });
   it('drops the character take and merges an animation by bone name', async () => {
     const char = await roundTrip(makeCharacter());
     const anim = await roundTrip(makeAnim());
@@ -79,7 +87,7 @@ describe('convert.mjs clip merge (generated GLBs)', () => {
   it('fails clearly for a different rig', async () => {
     const char = await roundTrip(makeCharacter());
     const other = new Document();
-    const n = other.createNode('Bip01_Pelvis');
+    const n = other.createNode('SomeUnknownRoot');
     other.createScene().addChild(n);
     const t = other.createAccessor().setType('SCALAR').setArray(new Float32Array([0]));
     const s = other.createAnimationSampler().setInput(t).setOutput(other.createAccessor().setType('VEC3').setArray(new Float32Array([0, 0, 0])));

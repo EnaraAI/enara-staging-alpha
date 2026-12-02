@@ -79,6 +79,11 @@ tight or revealing), and reject any that don't.
 | **Bryce**: office clothes | **Michelle**: casual |
 | **Malcolm**: older man | **Kate** / **Megan** (alternatives) |
 
+Tested here with the owner's first picks: **Ch12** (male, short-sleeved shirt) and **Ch27** (female,
+blazer and trousers, high heels). Both convert and work. Whether their outfits suit Egyptian
+schools is the owner's call. For example, a long-sleeved option for the male teacher may be
+preferable.
+
 None of Mixamo's stock female characters wears a headscarf, as far as I know. If you need one, make
 a model in a free tool (Blender, or a licence-clean free character generator) and upload it to
 Mixamo's **auto-rigger** (Upload Character). Mixamo then gives it the same `mixamorig` skeleton,
@@ -140,6 +145,60 @@ app uses the placeholder.
 Missing clips never break anything: every state falls back (writing → idle, thinking →
 idle_listening → idle, …).
 
+## Replacing the characters with realistic ones
+
+The teacher is a drop-in part. Nothing outside `config/` needs to change.
+
+1. Put the new model in `assets/characters/teacher_m.fbx` / `teacher_f.fbx` (or `.glb`) and run
+   `npm run convert && npm run snapshot`.
+2. **Skeleton**: any humanoid rig works if its bones can be named. `config/bonemap.json` maps the
+   canonical Mixamo names to the defaults of other tools:
+   - Mixamo, with any `mixamorig<N>:` prefix;
+   - Ready Player Me / Avaturn style (Mixamo names without a prefix);
+   - Reallusion CC3/CC4 (`CC_Base_*`);
+   - the Unreal Mannequin (`pelvis`, `spine_01`, `upperarm_r` …);
+   - VRM/VRoid (`J_Bip_*`);
+   - 3ds Max Biped / Microsoft Rocketbox (`Bip01 …`).
+
+   Check the non-Mixamo names against your own export, and add aliases in the JSON if needed.
+   Mixamo-skeleton models get the clips merged in the GLB. For any other skeleton, set
+   `"retarget": true` in `config/characters.json`: the app then bakes the Mixamo clips from
+   `anims.glb` onto the model's skeleton through world space. That needs the model's rest pose to be
+   a **T-pose** (an A-pose rest shows as an arm offset).
+3. **Per-character settings** live in `config/characters.json`: height, home spot, stand point
+   relative to the pen tip, body turn while writing, elbow pole, pen reach (fingertip → ink),
+   face-zoom framing, retarget flag.
+4. **Faces**: if the model has ARKit-style blendshapes, they are found by name and used
+   automatically:
+   - mood: `mouthSmileLeft/Right` or `mouthSmile_L/R`, `browInnerUp`, `browDownLeft/Right`;
+   - lip placeholder: `jawOpen`, or RPM's `viseme_aa`;
+   - blinks: `eyeBlinkLeft/Right` or `eyeBlink_L/R`, every 2–5 s.
+
+   Without them, mood, lips and blinks are skipped (logged), as now.
+
+**Requirements for a realistic teacher**:
+- a humanoid rig;
+- ideally the 52 ARKit blendshapes (for the future `face.frames`);
+- **under about 10 MB after conversion** (the document's download target);
+- 1024–2048 px textures (`PATHB_MAX_TEX=2048 npm run convert` for 2048);
+- **licence terms that allow commercial use in a web app** (not only in one engine), and no real
+  person's likeness without written consent (document, privacy section).
+
+**Options (all marked: to verify, terms and prices change):**
+
+| Option | Notes (to verify) |
+|---|---|
+| Reallusion Character Creator 4 (+ Headshot for photo-based faces) | Realistic, CC_Base skeleton, ARKit-compatible expressions. Paid software; exporting characters for use in a real-time app has needed an extra export/content licence. Check the current terms. |
+| Avaturn | Photo-to-avatar, GLB with a Mixamo-style skeleton and ARKit blendshapes. Has had a free tier; check the commercial-use terms. |
+| Ready Player Me | Stylised-realistic GLB avatars with ARKit blendshapes. Check that the service and its licence are still available before relying on it. |
+| Microsoft Rocketbox | 100+ rigged realistic humans (Biped skeleton), released under the MIT licence. Older look, no ARKit blendshapes in the base set. |
+| Epic MetaHuman | Most realistic, but heavy (needs strong decimation to reach 10 MB) and historically licensed for Unreal Engine. Check whether the current licence allows a three.js/web renderer. |
+
+**Gaussian-splatting path.** The document's target avatar (LHM full body + LAM head, Gaussian
+splatting) plugs into the same `AvatarRenderer` interface (`src/avatar/AvatarRenderer.ts`: `root`,
+`mixer`/clips, `bone(name)`, `setMorph`, `update`). As long as it exposes the canonical bone names
+(or a bonemap entry), the board, IK, point, look, Lesson Stream and tiers work unchanged.
+
 ## Code map
 
 ```
@@ -170,7 +229,8 @@ the real transport instead of `FakeServer`.
 
 ## Known limits
 
-- **Placeholder teachers** are mannequins until you add the Mixamo files. Their clips are procedural.
+- **Placeholder teachers** are mannequins until you add the Mixamo files. With only `anims.glb`, the
+  real clips play on them (retargeted). Without anything, their clips are procedural.
 - **No real speech**: a fake word clock (2.5 words/s) drives the anchors. The optional *Voice*
   checkbox uses the browser's own speech synthesis (free, voice depends on the device) and is
   **not** synced to the word clock.

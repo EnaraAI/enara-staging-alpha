@@ -41,8 +41,9 @@ export interface MotionEngine {
 }
 
 export const HOME = new THREE.Vector3(1.05, 0, 0.55); // just right of the board edge (x = 0.7), facing the student
+// Defaults; each character overrides them in config/characters.json.
 const WRITE_YAW = -1.3; // ~75° turned towards the board (facing −x, right shoulder to the wall)
-const STAND_OFFSET = new THREE.Vector3(0.4, 0, 0.34); // root relative to the pen tip (x right of it, z out from the wall)
+const STAND_OFFSET: [number, number] = [0.4, 0.34]; // root relative to the pen tip (x right of it, z out from the wall)
 const MAX_REACH = 0.95;
 const FADE = 0.35;
 const DEG = Math.PI / 180;
@@ -115,9 +116,9 @@ export class MixamoMotion implements MotionEngine {
       avatar.root.position.copy(prev.root.position);
       avatar.root.rotation.y = prev.root.rotation.y;
     } else {
-      avatar.root.position.copy(HOME);
-      this.rootGoal.copy(HOME);
-      avatar.root.rotation.y = this.yawToStudent(HOME);
+      avatar.root.position.copy(this.home);
+      this.rootGoal.copy(this.home);
+      avatar.root.rotation.y = this.yawToStudent(this.home);
       this.yawGoal = avatar.root.rotation.y;
     }
     avatar.mixer.addEventListener('loop', (e: { action: THREE.AnimationAction }) => {
@@ -159,17 +160,18 @@ export class MixamoMotion implements MotionEngine {
 
   private standFor(pen: UV): THREE.Vector3 {
     const w = boardToWorld(pen);
-    return new THREE.Vector3(w.x + STAND_OFFSET.x, 0, BOARD.center.z + STAND_OFFSET.z);
+    const o = this.avatar?.settings?.standOffset ?? STAND_OFFSET;
+    return new THREE.Vector3(w.x + o[0], 0, BOARD.center.z + o[1]);
   }
 
   async approachWrite(firstPen: UV): Promise<void> {
     const spot = this.standFor(firstPen);
-    await this.moveTo(spot, WRITE_YAW);
+    await this.moveTo(spot, this.writeYaw);
   }
 
   goto(at: UV | 'home'): Promise<void> {
-    if (at === 'home') return this.moveTo(HOME.clone(), this.yawToStudent(HOME));
-    return this.moveTo(this.standFor(at), WRITE_YAW);
+    if (at === 'home') return this.moveTo(this.home, this.yawToStudent(this.home));
+    return this.moveTo(this.standFor(at), this.writeYaw);
   }
 
   /** turn → walk_short (in place, we move the root) → turn. Resolves on arrival. */
@@ -205,6 +207,15 @@ export class MixamoMotion implements MotionEngine {
     return new Promise((r) => (this.moveResolve = r));
   }
   private finalYaw = 0;
+
+  // Per-character settings (config/characters.json), with defaults.
+  private get home(): THREE.Vector3 {
+    const h = this.avatar?.settings?.home;
+    return h ? new THREE.Vector3(h[0], 0, h[1]) : HOME.clone();
+  }
+  private get writeYaw(): number {
+    return this.avatar?.settings?.writeYaw ?? WRITE_YAW;
+  }
 
   beginWrite(firstPen: UV): Promise<void> {
     this.action = 'writing';
@@ -360,7 +371,7 @@ export class MixamoMotion implements MotionEngine {
     this.diag.sliding = false;
     if (this.action === 'writing' && pen) {
       const spot = this.standFor(pen.uv);
-      if (this.diag.reach > 0.88 || Math.abs(spot.x - p.x) > 0.3) {
+      if (this.diag.reach > 0.85 || Math.abs(spot.x - p.x) > 0.25) {
         this.rootGoal.copy(spot);
         this.diag.sliding = true;
       }
@@ -399,7 +410,7 @@ export class MixamoMotion implements MotionEngine {
     }
     // Small adjustments (writing glide, yaw corrections) without a clip change.
     if (dist > 0.002) {
-      const step = Math.min(dist, dt * 0.7);
+      const step = Math.min(dist, dt * 1.0);
       p.x += (dx / dist) * step;
       p.z += (dz / dist) * step;
     }
@@ -449,7 +460,8 @@ export class MixamoMotion implements MotionEngine {
     const right = new THREE.Vector3(-1, 0, 0).applyQuaternion(root.quaternion); // character's right
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
     // Elbow pole: down, out to the side and a little back.
-    const pole = new THREE.Vector3(0, -1, 0).addScaledVector(right, 0.7).addScaledVector(forward, -0.3);
+    const pw = this.avatar!.settings?.elbowPole ?? [1, 0.7, 0.3];
+    const pole = new THREE.Vector3(0, -pw[0], 0).addScaledVector(right, pw[1]).addScaledVector(forward, -pw[2]);
     let handDir: THREE.Vector3;
     let wristTarget: THREE.Vector3;
     if (this.aim.kind === 'write') {
@@ -457,7 +469,7 @@ export class MixamoMotion implements MotionEngine {
       const across = T.clone().sub(S).setZ(0);
       across.y *= 0.5;
       handDir = BOARD_NORMAL.clone().multiplyScalar(-0.85).addScaledVector(across.normalize(), 0.55).normalize();
-      wristTarget = T.clone().addScaledVector(handDir, -handLen);
+      wristTarget = T.clone().addScaledVector(handDir, -(handLen + (this.avatar!.settings?.penReach ?? 0)));
     } else {
       // Point: aim the arm + index at the target; stop short (or at full stretch).
       handDir = T.clone().sub(S).normalize();
@@ -481,7 +493,8 @@ export class MixamoMotion implements MotionEngine {
       if (iter >= 2 || this.ikWeight < 0.99) break;
       // Real clips curl the fingers, so the tip is not exactly handLen along
       // handDir: move the wrist goal by the residual and solve again.
-      const err = T.clone().sub(worldPos(tip));
+      const reachPt = T.clone().addScaledVector(handDir, -(this.avatar!.settings?.penReach ?? 0));
+      const err = reachPt.sub(worldPos(tip));
       if (err.lengthSq() < 1e-6) break;
       wristTarget.add(err);
       sol = applyTwoBone(upper, lower, hand, wristTarget, pole, 1, MAX_REACH);
@@ -541,6 +554,7 @@ export class MixamoMotion implements MotionEngine {
 
   private moodMorphs(m: Mood): string[] {
     const names = this.avatar?.morphNames() ?? [];
+    // ARKit names (mouthSmileLeft / mouthSmile_L, browDownLeft / browDown_L …) and simple ones.
     const pat = m === 'happy' ? /smile|happy|joy|browInnerUp/i : m === 'thinking' ? /browDown|frown|think|mouthPress/i : /$^/;
     return names.filter((n) => pat.test(n));
   }
@@ -568,7 +582,21 @@ export class MixamoMotion implements MotionEngine {
       this.moodWeights.set(jaw, v);
       a.setMorph(jaw, v);
     }
+    // Blinks (ARKit eyeBlinkLeft/Right or eyeBlink_L/R): every 2–5 s, ~150 ms.
+    const blinks = names.filter((n) => /eyeBlink|blink/i.test(n));
+    if (blinks.length) {
+      if (this.time >= this.nextBlinkAt) {
+        this.blinkStart = this.time;
+        this.nextBlinkAt = this.time + 2 + ((this.blinkN++ * 0.618) % 1) * 3; // deterministic 2–5 s
+      }
+      const phase = this.time - this.blinkStart;
+      const w = phase < 0.15 ? Math.sin((phase / 0.15) * Math.PI) : 0;
+      for (const n of blinks) a.setMorph(n, w);
+    }
   }
+  private nextBlinkAt = 1.5;
+  private blinkN = 1;
+  private blinkStart = -1;
 
   private yawToStudent(p: THREE.Vector3): number {
     const s = this.studentPos;

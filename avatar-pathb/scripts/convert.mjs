@@ -27,7 +27,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { execFileSync } from 'node:child_process';
-import { dropCharacterClips, fixMixamoMaterials, hipsDrift, mergeClip } from './lib/merge.mjs';
+import { dropCharacterClips, fixMixamoMaterials, hipsDrift, isMixamoSkeleton, mergeClip } from './lib/merge.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -127,8 +127,9 @@ async function threeFallback(src, dest) {
 async function main() {
   const charDir = path.join(ASSETS, 'characters');
   const animDir = path.join(ASSETS, 'anims');
-  const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.fbx$/i.test(f)).sort().map((f) => path.join(d, f)) : []);
-  const characters = list(charDir).filter((f) => /^teacher_[mf]\.fbx$/i.test(path.basename(f)));
+  const list = (d, re = /\.fbx$/i) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => re.test(f)).sort().map((f) => path.join(d, f)) : []);
+  // Characters: FBX or GLB/glTF (any humanoid; see config/bonemap.json).
+  const characters = list(charDir, /^teacher_[mf]\.(fbx|glb|gltf)$/i);
   const anims = list(animDir);
   fs.mkdirSync(OUT, { recursive: true });
   if (!characters.length) {
@@ -174,10 +175,10 @@ async function main() {
   }
 
   for (const c of characters) {
-    const id = path.basename(c).replace(/\.fbx$/i, '').toLowerCase();
+    const id = path.basename(c).replace(/\.(fbx|glb|gltf)$/i, '').toLowerCase();
     let doc;
     try {
-      const { file, via } = await fbx2glb(c);
+      const { file, via } = /\.fbx$/i.test(c) ? await fbx2glb(c) : { file: c, via: 'GLB input' };
       doc = await io.read(file);
       const dropped = dropCharacterClips(doc);
       log('ok', c, `character converted (${via})${dropped.length ? `, dropped its own takes: ${dropped.join(', ')}` : ''}`);
@@ -188,7 +189,9 @@ async function main() {
       continue;
     }
     const clips = [];
-    for (const { name, doc: adoc, src, strip } of animDocs) {
+    const mixamo = isMixamoSkeleton(doc);
+    if (!mixamo) console.log(`    ${id}: not a Mixamo skeleton → clips are NOT merged; set "retarget": true for it in config/characters.json (the app retargets anims.glb at load)`);
+    for (const { name, doc: adoc, src, strip } of mixamo ? animDocs : []) {
       try {
         const r = mergeClip(doc, adoc, name, { inPlace: strip });
         clips.push(name);

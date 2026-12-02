@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { canonicalBoneKey } from './bonemap';
 
 /**
  * Decision 7 of the technical document: every model sits behind a fixed
@@ -38,6 +39,7 @@ export interface AvatarRenderer {
   readonly source: string;
   /** Height in metres after normalisation. */
   readonly height: number;
+  readonly settings: CharacterSettings;
   bone(name: BoneName): THREE.Bone | null;
   /** All morph target names found on the model (may be empty: most Mixamo characters have none). */
   morphNames(): string[];
@@ -49,14 +51,29 @@ export interface AvatarRenderer {
   dispose(): void;
 }
 
-/** Find a bone by canonical name, accepting `mixamorig:Hips`, `mixamorigHips`, `mixamorig1Hips`, `Hips`. */
+/**
+ * Find a bone by canonical name, accepting `mixamorig:Hips`, `mixamorigHips`,
+ * `mixamorig1Hips`, `Hips` and every alias in config/bonemap.json.
+ */
 export function findBone(root: THREE.Object3D, name: BoneName): THREE.Bone | null {
   let found: THREE.Bone | null = null;
-  const want = name.toLowerCase();
+  const want = canonicalBoneKey(name);
   root.traverse((o) => {
     if (found || !(o as THREE.Bone).isBone) return;
-    const short = o.name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
-    if (short === want) found = o as THREE.Bone;
+    if (canonicalBoneKey(o.name) === want) found = o as THREE.Bone;
   });
   return found;
+}
+
+/** Per-character settings (config/characters.json): a new character needs no code change. */
+export interface CharacterSettings {
+  file: string;
+  height: number;
+  home: [number, number];
+  standOffset: [number, number];
+  writeYaw: number;
+  elbowPole: [number, number, number];
+  penReach: number;
+  face: [number, number, number];
+  retarget: boolean;
 }

@@ -7,9 +7,34 @@
  * the `mixamorig:` / `mixamorig1:` prefix, because Mixamo sometimes numbers it.
  */
 
-/** "mixamorig:LeftArm", "mixamorig1:LeftArm", "mixamorigLeftArm" → "leftarm" */
+import fs from 'node:fs';
+
+const norm = (s) => String(s ?? '').replace(/^mixamorig\d*[:_]?/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+/** Aliases from config/bonemap.json (CC4, Unreal, VRM, Biped … → canonical Mixamo names). */
+const ALIAS = (() => {
+  const m = new Map();
+  try {
+    const map = JSON.parse(fs.readFileSync(new URL('../../config/bonemap.json', import.meta.url), 'utf8'));
+    for (const [canon, names] of Object.entries(map)) {
+      if (canon.startsWith('_') || !Array.isArray(names)) continue;
+      m.set(norm(canon), norm(canon));
+      for (const n of names) m.set(norm(n), norm(canon));
+    }
+  } catch {
+    /* no bonemap: Mixamo names only */
+  }
+  return m;
+})();
+
+/** "mixamorig:LeftArm", "mixamorig1:LeftArm", "mixamorigLeftArm", "CC_Base_L_Upperarm" → "leftarm" */
 export function boneKey(name) {
-  return String(name ?? '').replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
+  const k = norm(name);
+  return ALIAS.get(k) ?? k;
+}
+
+/** True when the skeleton uses Mixamo names (clips can be copied as-is). */
+export function isMixamoSkeleton(doc) {
+  return doc.getRoot().listNodes().some((n) => /^mixamorig\d*[:_]?hips$/i.test(n.getName()));
 }
 
 /**

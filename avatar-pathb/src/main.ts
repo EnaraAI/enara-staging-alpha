@@ -109,13 +109,15 @@ async function main() {
   let tier: Tier = 'A';
   let firstTier = true;
   const reframe = (snap = false) => {
-    const fullBox: FrameBox = { minX: BOARD.center.x - BOARD.width / 2 - 0.15, maxX: HOME.x + 0.55, minY: -0.2, maxY: 2.3, z: 0.3 };
+    const home = avatar?.settings?.home ?? [HOME.x, HOME.z];
+    const fullBox: FrameBox = { minX: BOARD.center.x - BOARD.width / 2 - 0.15, maxX: home[0] + 0.55, minY: -0.2, maxY: 2.3, z: 0.3 };
     const upperBox: FrameBox = { ...fullBox, minY: 0.8, maxY: 2.25 };
     const speakingFace = camMode === 'auto' && player.speaking && motion.action === 'none';
     if (camMode === 'face' || speakingFace) {
       const head = avatar.bone('Head');
       const p = head ? head.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(HOME.x, 1.6, HOME.z);
-      stage.frame({ minX: p.x - 0.32, maxX: p.x + 0.32, minY: p.y - 0.28, maxY: p.y + 0.3, z: p.z }, snap);
+      const [fw, below, above] = avatar.settings?.face ?? [0.32, 0.28, 0.3];
+      stage.frame({ minX: p.x - fw, maxX: p.x + fw, minY: p.y - below, maxY: p.y + above, z: p.z }, snap);
     } else stage.frame(TIERS[tier].camera === 'upper' ? upperBox : fullBox, snap);
   };
 

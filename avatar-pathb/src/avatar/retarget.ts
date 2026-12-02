@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { canonicalBoneKey } from './bonemap';
 
 /**
  * Real Mixamo clips on a different rig with the same bone NAMES.
@@ -17,7 +18,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
  * are used directly.
  */
 
-const key = (name: string) => name.replace(/^mixamorig\d*[:_]?/i, '').toLowerCase();
+const key = canonicalBoneKey;
 
 export interface AnimLibrary {
   scene: THREE.Object3D;
@@ -46,7 +47,7 @@ export function retargetClips(lib: AnimLibrary, dstRoot: THREE.Object3D, fps = 3
   const src = lib.scene;
   // Map canonical name → source node / target bone.
   const srcBy = new Map<string, THREE.Object3D>();
-  src.traverse((o) => { if (/mixamorig/i.test(o.name)) srcBy.set(key(o.name), o); });
+  src.traverse((o) => { if (o !== src && o.name) srcBy.set(key(o.name), o); });
   const pairs: { k: string; s: THREE.Object3D; d: THREE.Object3D }[] = [];
   dstRoot.traverse((o) => {
     if (!(o as THREE.Bone).isBone) return;
