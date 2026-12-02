@@ -129,6 +129,31 @@ describe('retries and provider failures through the gateway', () => {
     expect(await used()).toMatchObject({ committedMicros: 2 * bound + actual, unknownMicros: 2 * bound, settledMicros: actual });
   });
 
+  it('a rejection before any work (429, 408, no connection) settles at $0; other failures still keep the whole reservation', async () => {
+    const rateLimited = () => Object.assign(new Error('rate limited'), { status: 429 });
+    const timedOut = () => Object.assign(new Error('request timeout'), { status: 408 });
+    const noConnection = () => Object.assign(new Error('connect ECONNREFUSED'), { name: 'APIConnectionError' });
+    ai.create.mockRejectedValueOnce(rateLimited()).mockRejectedValueOnce(timedOut()).mockRejectedValueOnce(noConnection()).mockResolvedValueOnce(reply());
+    await inCtx(() => GW.meteredMessage({ ...META, maxAttempts: 4 }, () => ai.create()));
+    const rows = await ledger();
+    expect(rows.map((r) => r.errorCode ?? 'ok')).toEqual(['http_429', 'http_408', 'APIConnectionError', 'ok']);
+    const actual = Math.ceil(rows[3].costInternal * 1_000_000);
+    expect(await used()).toMatchObject({ committedMicros: actual, unknownMicros: 0, settledMicros: actual });
+    const settled = await M.BudgetReservation.find({ kind: 'test_spend' }).sort({ _id: 1 }).lean();
+    expect(settled.map((r) => r.actualMicros).slice(0, 3)).toEqual([0, 0, 0]);
+    // The ledger still says the cost of a rejected attempt is unknown: only the reservation is settled at $0.
+    expect(rows.slice(0, 3).map((r) => r.costStatus)).toEqual(['usage_unknown', 'usage_unknown', 'usage_unknown']);
+    // A failure after the provider may have worked (529 here) is unchanged: its whole reservation is kept as unknown exposure.
+    ai.create.mockReset();
+    ai.create.mockRejectedValueOnce(overloaded());
+    await inCtx(() => GW.meteredMessage({ ...META, maxAttempts: 1 }, () => ai.create())).catch(() => undefined);
+    const after = await used();
+    expect(after.unknownMicros).toBeGreaterThan(0);
+    expect(after.committedMicros).toBe(actual + after.unknownMicros);
+    expect(GW.settleCost({ operationKey: 'k', attempt: 1, meta: META, modelName: 'm', status: 'error', errorCode: 'http_500' })).toBeNull();
+    expect(GW.settleCost({ operationKey: 'k', attempt: 1, meta: META, modelName: 'm', status: 'error', errorCode: 'http_429' })).toBe(0);
+  });
+
   it('retries cannot run past the cap: the attempt that would exceed it is refused before the provider', async () => {
     // Room for exactly two attempts at this bound.
     const probe = await reserve('probe', 'ai_grading', 1);

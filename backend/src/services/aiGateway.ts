@@ -175,13 +175,25 @@ export async function reserveAttempt(meta: GatewayMeta, operationKey: string, tt
   return reserveAiBudget({ key: operationKey, feature: meta.feature, provider, institutionId: who.institutionId, userId: who.userId, upperBoundUsd: bound, ttlMs });
 }
 
+// Error codes (aiCalls.errorCodeOf) of an attempt the provider rejected before doing any work: rate limited (429), request timeout
+// before processing (408), or no connection made. Saudi pack PR 18: 822 such rejections each kept their whole reservation as
+// unknown exposure and filled lms-test's test-spend cap with no real spend.
+export const REJECTED_BEFORE_WORK: ReadonlySet<string> = new Set(['http_429', 'http_408', 'APIConnectionError']);
+
+/** The cost an attempt's reservation settles at: $0 for a rejection before any work, otherwise the priced cost (null: unknown, the
+ *  whole reservation is kept as exposure, as before). */
+export function settleCost(rec: AttemptRecord): number | null {
+  if (rec.status === 'error' && rec.errorCode && REJECTED_BEFORE_WORK.has(rec.errorCode)) return 0;
+  return priceAttempt(rec).costInternal;
+}
+
 // After a provider attempt: append its ledger row, then settle the
 // reservation with the priced cost (or keep it whole when the cost is unknown).
 export async function finishAttempt(ticket: BudgetTicket, rec: AttemptRecord): Promise<boolean> {
   try {
     return await recordAttempt(rec);
   } finally {
-    await settleAiBudget(ticket, priceAttempt(rec).costInternal);
+    await settleAiBudget(ticket, settleCost(rec));
   }
 }
 
