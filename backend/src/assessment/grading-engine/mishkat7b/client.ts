@@ -1,7 +1,7 @@
 // Mishkat7B client (switch mishkat7b; docs/tutor/MISHKAT_ALLAM_SERVING.md on claude/tutor-mishkat-7b): the ALLaM-7B criterion grader
 // on its own Modal service, scale-to-zero. Contract:
 //   POST <MISHKAT7B_ENDPOINT>/grade   Authorization: Bearer <MISHKAT7B_TOKEN>
-//     request  {lang, type: essay|short_answer, subject, grade_level, question, model_answer?, rubric: [{id, title, levels: [{points, descriptor}]}], answer}
+//     request  {lang, type: essay|short_answer, subject, grade_level, question, model_answer?, source?: {kind: passage|transcript, text}, rubric: [{id, title, levels: [{points, descriptor}]}], answer}
 //     response {version, criteria: [{id, level, reason, confidence}], latency_ms}     (level: the points of the chosen level)
 //   GET  <MISHKAT7B_ENDPOINT>/health
 //   POST <MISHKAT7B_ENDPOINT>/warm    (starts a container; the reply is not needed)
@@ -20,6 +20,8 @@ export interface Mishkat7bRequest {
   grade_level: string | number;
   question: string;
   model_answer?: string;
+  // Source-grounded items (switch mishkat7bSource): the humanities passage or the listening transcript the answer is judged against.
+  source?: { kind: 'passage' | 'transcript'; text: string };
   rubric: Mishkat7bCriterion[];
   answer: string;
 }
@@ -73,7 +75,7 @@ export async function gradeWithMishkat7b(req: Mishkat7bRequest, opts: { fetchImp
     const res = await doFetch(`${cfg.base}/grade`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...req, question: req.question.slice(0, MAX_TEXT), answer: req.answer.slice(0, MAX_TEXT), ...(req.model_answer ? { model_answer: req.model_answer.slice(0, MAX_TEXT) } : {}) }),
+      body: JSON.stringify({ ...req, question: req.question.slice(0, MAX_TEXT), answer: req.answer.slice(0, MAX_TEXT), ...(req.model_answer ? { model_answer: req.model_answer.slice(0, MAX_TEXT) } : {}), ...(req.source ? { source: { kind: req.source.kind, text: req.source.text.slice(0, MAX_TEXT) } } : {}) }),
       signal: ctrl.signal,
     });
     if (!res.ok) return { status: 'unavailable', reason: 'http_error' };

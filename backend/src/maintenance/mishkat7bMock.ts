@@ -19,13 +19,16 @@ router.use((req: Request, res: Response, next) => {
 router.get('/health', (_req, res) => { res.json({ ok: true, version: MOCK_VERSION, loadSec: 0 }); });
 router.post('/warm', (_req, res) => { res.json({ ok: true, version: MOCK_VERSION, loadSec: 0 }); });
 router.post('/grade', (req: Request, res: Response) => {
-  const b = (req.body ?? {}) as { question?: unknown; rubric?: { id: string; levels: { points: number }[] }[] };
+  const b = (req.body ?? {}) as { question?: unknown; source?: { kind?: unknown; text?: unknown }; rubric?: { id: string; levels: { points: number }[] }[] };
   if (typeof b.question !== 'string' || !b.question.includes(MARK)) { res.status(503).json({ error: 'not an E2E question' }); return; }
+  // A source-grounded request (switch mishkat7bSource): it must carry the source text; each reason names its kind (scenario 63 checks it).
+  if (b.source !== undefined && (typeof b.source?.text !== 'string' || !b.source.text.trim() || (b.source.kind !== 'passage' && b.source.kind !== 'transcript'))) { res.status(400).json({ error: 'bad source' }); return; }
+  const tag = b.source ? ` (source: ${String(b.source.kind)})` : '';
   const criteria = (Array.isArray(b.rubric) ? b.rubric : []).map((c) => {
     const pts = c.levels.map((l) => l.points).sort((x, y) => x - y);
     return c.id === 'mechanics'
-      ? { id: c.id, level: pts[0], reason: 'E2E stand-in: unsure', confidence: 0.3 }
-      : { id: c.id, level: pts[pts.length - 1], reason: 'E2E stand-in', confidence: 0.9 };
+      ? { id: c.id, level: pts[0], reason: `E2E stand-in: unsure${tag}`, confidence: 0.3 }
+      : { id: c.id, level: pts[pts.length - 1], reason: `E2E stand-in${tag}`, confidence: 0.9 };
   });
   res.json({ version: MOCK_VERSION, criteria, latency_ms: 1 });
 });
