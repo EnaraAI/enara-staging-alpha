@@ -15,6 +15,31 @@ Gives every talking-head video a lip-sync score, so bad clips are filtered out a
   - `offset`: the best audio-video offset in frames at 25 fps. Positive means the audio comes later than the mouth.
   - `conf_at0` and `dist_at0`: the same at offset 0. These also penalise a constant audio-video shift.
 
+## Which number to use
+- **Rank and filter by `conf_at0`, or by `conf_at0_seg` (the same averaged over 1.2 s segments).** Higher is better.
+  - Real LRW-AR anchors score about 0.25.
+  - Clips with no sync, or with audio shifted by 5 frames or more, score about 0.
+  - Suggested filter: keep a clip if `conf_at0_seg >= 0.10` and `|offset| <= 2`.
+- `confidence` (LSE-C style) is reported for comparison with papers. It is taken at the best offset, so it does not
+  drop for a constant audio-video shift.
+
+## Results (2 Dec 2026, LRW-AR test, n=1,990)
+
+| | fine-tuned | pretrained Wav2Lip SyncNet |
+|---|---|---|
+| offset within 0±1 / 0±2 frames | 81.2% / 98.4% | 61.2% / 93.6% |
+| median `conf_at0`: aligned / +5 / +10 frames | 0.245 / −0.004 / −0.006 | |
+| AUC aligned vs +5 (`conf_at0`) | 0.980 | 0.826 |
+
+Our videos (fine-tuned, `conf_at0_seg`):
+
+| video | `conf_at0_seg` |
+|---|---|
+| LRW-AR anchors | 0.25 |
+| LAM f / m2 | 0.16 / 0.12 |
+| v1 EARLY f / m2 | 0.03 / 0.01 |
+| v2 subspace f / m2 | 0.03 / 0.03 |
+
 ## Use
 
 ```bash
