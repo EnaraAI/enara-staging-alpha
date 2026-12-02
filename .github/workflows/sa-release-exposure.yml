@@ -1,0 +1,42 @@
+# Saudi pack PR 18 (owner-approved one-off): give back the "unknown cost" exposure held by provider attempts rejected before any work
+# (429, 408, no connection) on four named counters of lms-test (the environment's test-spend counters and the Saudi demo school's day
+# and grading-overrun counters). Settled spend and the caps are untouched; one audit event; counters before and after in the run
+# artifact. Maintenance route with the pipeline's token (never printed). Runs on a push to its own branch only. lms-test.enara.app only;
+# test.enara.app is frozen and never called.
+name: sa lms-test release false exposure
+on:
+  push:
+    branches: ['claude/lms-sa-18-release-exposure-run']
+permissions:
+  contents: read
+concurrency:
+  group: sa-release-exposure
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Scan, release, scan again
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          SA_APPROVED_BY: Mohamed (owner), Saudi pack PR 18
+          SA_SINCE: '2026-12-02T00:00:00Z'
+          SA_OUT: ${{ github.workspace }}/sa-release-exposure
+        run: npx tsx src/scripts/saReleaseExposure.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sa-release-exposure-${{ github.run_id }}
+          path: ${{ github.workspace }}/sa-release-exposure
+          retention-days: 90
