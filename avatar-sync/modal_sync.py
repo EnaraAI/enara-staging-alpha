@@ -531,7 +531,7 @@ def make_sheet(res, arr):
             ax.spines[["top", "right"]].set_visible(False)
     ax = fig.add_axes([0.02, 0.02, 0.96, 0.42])
     ax.axis("off")
-    hdr = ["video", "confidence", "distance", "offset (frames)", "conf at 0", "conf per 1.2 s seg",
+    hdr = ["video", "confidence", "distance", "offset (frames)", "conf at 0", "conf at 0 per 1.2 s",
            "offset ok per seg", "pretrained conf"]
     cells = []
     a = res["anchors_raw"]
@@ -539,7 +539,7 @@ def make_sheet(res, arr):
         f, p = a["finetuned"], a["pretrained"]
         cells.append([f"LRW-AR news anchors (1.2 s test clips, n={f['n']}, mean)",
                       f"{f['conf_mean']:.2f} ± {f['conf_sd']:.2f}", f"{f['dist_mean']:.3f}",
-                      f"{100 * f['offset_acc_pm1']:.0f}% at 0±1", f"{f['conf_at0_mean']:.2f}", f"{f['conf_mean']:.2f}",
+                      f"{100 * f['offset_acc_pm1']:.0f}% at 0±1", f"{f['conf_at0_mean']:.2f}", f"{f['conf_at0_mean']:.2f}",
                       f"{100 * f['offset_acc_pm1']:.0f}%", f"{p['conf_mean']:.2f}"])
     for r in res["videos"]:
         f, p = r["finetuned"], r["pretrained"]
@@ -548,7 +548,7 @@ def make_sheet(res, arr):
             continue
         cells.append([r["video"], f"{f['confidence']:.2f}", f"{f['distance']:.3f}", f"{f['offset']:+d}",
                       f"{f['conf_at0']:.2f}" if f["conf_at0"] is not None else "",
-                      f"{f.get('conf_seg', float('nan')):.2f}", f"{100 * f.get('seg_offset_ok', 0):.0f}%",
+                      f"{f.get('conf_at0_seg') or float('nan'):.2f}", f"{100 * f.get('seg_offset_ok', 0):.0f}%",
                       f"{p['confidence']:.2f}"])
     t = ax.table(cellText=cells, colLabels=hdr, loc="upper center", cellLoc="center", colLoc="center",
                  colWidths=[0.30, 0.10, 0.08, 0.11, 0.08, 0.12, 0.11, 0.10])
@@ -560,8 +560,8 @@ def make_sheet(res, arr):
         if r == 0:
             cell.set_facecolor("#eeeeee")
             cell.set_text_props(weight="bold")
-    ax.set_title("Scores of our videos (fine-tuned model; higher confidence / lower distance = better sync; "
-                 "offset > 0: audio later than mouth)", fontsize=10, loc="left")
+    ax.set_title("Scores of our videos (fine-tuned model). Rank / filter by 'conf at 0' (higher = better; ~0 = no "
+                 "sync or shifted). offset > 0: audio later than mouth.", fontsize=10, loc="left")
     buf = io.BytesIO()
     fig.savefig(buf, format="png")
     return buf.getvalue()
