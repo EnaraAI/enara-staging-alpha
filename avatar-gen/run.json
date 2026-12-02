@@ -2,7 +2,7 @@
   "_comment": "Which stages the avatar-gen workflow runs on the next push. trellis = rembg + TRELLIS on Modal (GPU, costs money): jobs = 'png_stem:seed,seed;...', simplify = TRELLIS to_glb mesh reduction (0.5 keeps half). rig = Blender cleanup + MediaPipe joints + rig (CPU), reading raw_run's models from avatar-gen-results; teachers = per-teacher seed/height/yaw/fingers.",
   "trellis": true,
   "rig": false,
-  "jobs": "teacher_f:1;teacher_m:1;teacher_f_head:1,7,42;teacher_m_head:1,7,42",
+  "jobs": "teacher_f_head:3,11,23;teacher_f_headt:1,7",
   "simplify": 0.5,
   "raw_run": "46884203880",
   "teachers": {

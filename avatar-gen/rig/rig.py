@@ -236,6 +236,36 @@ if arm_clamp:
         moved += int(bad.sum())
     info["arm_clamp_moved_verts"] = moved
 
+    # Flank clamp (arms that hang close to the body): below the armpit, a vertex on the body side
+    # of the arm axis whose normal faces outwards belongs to the torso/hip flank, not to the arm's
+    # inner surface (which faces the body). Its arm weights go to the nearest non-arm bone.
+    Nrm = np.array([v.normal for v in obj.data.vertices])
+    armset = [i for i, n in enumerate(deform) if any(k in n for k in ("Arm", "Hand"))]
+    other = [i for i in range(len(deform)) if i not in armset]
+    flank = 0
+    for S, sx in (("Left", 1.0), ("Right", -1.0)):
+        pts = [J[S + "Arm"], J[S + "ForeArm"], J[S + "Hand"], hand_ref[S]["end"]]
+        zs_ = np.array([p.z for p in pts])
+        xs_ = np.array([p.x for p in pts])
+        order_ = np.argsort(zs_)
+        axis_x = np.interp(V[:, 2], zs_[order_], xs_[order_])
+        top_z = J[S + "Arm"].z - 0.08 * s
+        # never the hand itself, and never close to the arm axis (inside the arm's own radius)
+        ua = deform.index(S + "Arm")
+        core = Wm[:, ua] > 0.8
+        r_arm = float(np.median(D[core, ua])) if core.any() else 0.05 * s
+        d_axis = D[:, [deform.index(S + "Arm"), deform.index(S + "ForeArm")]].min(1)
+        cand = (V[:, 2] < top_z) & (V[:, 2] > J[S + "Hand"].z + 0.02 * s) \
+            & ((V[:, 0] - axis_x) * sx < 0) & (Nrm[:, 0] * sx > 0.35) & (d_axis > 0.8 * r_arm)
+        aidx = [deform.index(n) for n in deform if n.startswith(S) and any(k in n for k in ("Arm", "Hand"))]
+        bad = cand & (Wm[:, aidx].sum(1) > 0)
+        w = Wm[bad][:, aidx].sum(1)
+        Wm[np.ix_(bad, aidx)] = 0
+        tgt_ = np.array(other)[D[bad][:, other].argmin(1)]
+        Wm[np.where(bad)[0], tgt_] += w
+        flank += int(bad.sum())
+    info["flank_clamp_moved_verts"] = flank
+
 if smooth_iters:
     nb = [[] for _ in range(nV)]
     for e in obj.data.edges:
@@ -245,6 +275,25 @@ if smooth_iters:
     for _ in range(smooth_iters):
         avg = np.array([Wm[n].mean(0) if n else Wm[i] for i, n in enumerate(nb)])
         Wm = 0.5 * Wm + 0.5 * avg
+
+# Below the armpit an arm and the body must not share vertices: binarise (arm side vs body side),
+# else body vertices with a little arm weight follow a raised arm and stretch into a web.
+binz = 0
+for S in ("Left", "Right"):
+    aidx = [deform.index(n) for n in deform if n.startswith(S) and any(t in n for t in ("Arm", "Hand"))]
+    oidx = [i for i in range(len(deform)) if i not in aidx]
+    zone = (V[:, 2] < J[S + "Arm"].z - 0.07 * s) & (V[:, 2] > hand_ref[S]["end"].z - 0.10 * s)
+    armw = Wm[:, aidx].sum(1)
+    tot = Wm.sum(1)
+    body = zone & (armw > 0) & (armw < 0.5 * tot)
+    arms = zone & (armw >= 0.5 * tot) & (armw < tot)
+    for rows, src, dstb in ((body, aidx, oidx), (arms, oidx, aidx)):
+        r = np.where(rows)[0]
+        w = Wm[np.ix_(r, src)].sum(1)
+        Wm[np.ix_(r, src)] = 0
+        Wm[r, np.array(dstb)[D[np.ix_(r, dstb)].argmin(1)]] += w
+        binz += len(r)
+info["armpit_binarised_verts"] = binz
 
 # max 4 influences, normalised
 order = np.argsort(-Wm, axis=1)
@@ -260,6 +309,31 @@ for j, n in enumerate(deform):
     for i in np.nonzero(Wm[:, j])[0]:
         vg.add([int(i)], float(Wm[i, j]), "REPLACE")
 info["verts_per_bone"] = {n: int((Wm[:, j] > 0.01).sum()) for j, n in enumerate(deform)}
+
+# Where an arm is fused to the torso below the armpit (arms close to the body), cut the surface
+# along the arm/body weight boundary, so raising the arm opens a gap instead of stretching a web of
+# triangles. The holes are capped after the T-pose (below).
+import bmesh  # noqa: E402
+
+cls = np.zeros(nV, dtype=int)
+zlim = {}
+for k, S in ((1, "Left"), (2, "Right")):
+    aidx = [deform.index(n) for n in deform if n.startswith(S) and any(t in n for t in ("Arm", "Hand"))]
+    cls[Wm[:, aidx].sum(1) > 0.5] = k
+    zlim[k] = (J[S + "Hand"].z, J[S + "Arm"].z - 0.07 * s)
+bm = bmesh.new()
+bm.from_mesh(obj.data)
+seam = []
+for f in bm.faces:
+    cs = {cls[v.index] for v in f.verts}
+    k = max(cs)
+    if len(cs) > 1 and k > 0 and zlim[k][0] < min(v.co.z for v in f.verts) and max(v.co.z for v in f.verts) < zlim[k][1]:
+        seam.append(f)
+info["fused_arm_seam_faces"] = len(seam)
+if seam:  # faces bridging an arm and the body: remove (the holes are capped after the T-pose)
+    bmesh.ops.delete(bm, geom=seam, context="FACES_ONLY")
+bm.to_mesh(obj.data)
+bm.free()
 
 # --- A-pose -> T-pose rest
 bpy.context.view_layer.objects.active = arm
@@ -324,6 +398,23 @@ bpy.ops.object.mode_set(mode="POSE")
 bpy.ops.pose.select_all(action="SELECT")
 bpy.ops.pose.armature_apply(selected=False)
 bpy.ops.object.mode_set(mode="OBJECT")
+if info["fused_arm_seam_faces"]:
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bnd = [e for e in bm.edges if e.is_boundary]
+    res = bmesh.ops.holes_fill(bm, edges=bnd, sides=10000)
+    new = set(res["faces"])
+    uv = bm.loops.layers.uv.active
+    for f in new:
+        for lp in f.loops:
+            for l2 in lp.vert.link_loops:
+                if l2.face not in new:
+                    lp[uv].uv = l2[uv].uv
+                    break
+    bmesh.ops.triangulate(bm, faces=list(new))
+    info["capped_holes"] = len(new)
+    bm.to_mesh(obj.data)
+    bm.free()
 m2 = obj.modifiers.new("Armature", "ARMATURE")
 m2.object = arm
 

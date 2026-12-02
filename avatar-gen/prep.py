@@ -5,8 +5,9 @@
 For every inputs/teacher_<id>_front.jpg writes out/prep/teacher_<id>.png:
 RGBA, the person cropped with a 6 % margin, centred on a transparent square,
 1024 px. TRELLIS uses the alpha channel as is (it skips its own rembg).
-Also teacher_<id>_head.png: head + neck + top of the shoulders, cut from the photo, upscaled
-(Lanczos) to 1024 px and background-removed again, for a separate high-detail head.
+Also teacher_<id>_head.png (head, neck, top of the shoulders) and teacher_<id>_headt.png (head and
+neck only), cut from the photo, upscaled (Lanczos) to 1024 px and background-removed again, for a
+separate high-detail head.
 The photos are Gemini-generated, fictional people (no real likeness).
 """
 import sys
@@ -19,6 +20,21 @@ from rembg import new_session, remove
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 dst.mkdir(parents=True, exist_ok=True)
 session = new_session("isnet-general-use")
+
+
+def head_crop(img, session, dst, tid, suffix, hc, hy0, hy1):
+    half = int((hy1 - hy0) * 0.62)
+    box = (max(0, hc - half), hy0, min(img.width, hc + half), hy1)
+    crop = img.crop(box)
+    scale = 1024 / max(crop.size)
+    crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.Resampling.LANCZOS)
+    ha = np.array(remove(crop, session=session, post_process_mask=True))
+    ha[:, :, 3][ha[:, :, 3] < 16] = 0
+    sq = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    sq.paste(Image.fromarray(ha), ((1024 - crop.width) // 2, (1024 - crop.height) // 2))
+    sq.save(dst / f"teacher_{tid}_{suffix}.png")
+    print(f"teacher_{tid}: {suffix} crop {box} x{scale:.2f} -> teacher_{tid}_{suffix}.png")
+
 for f in sorted(src.glob("teacher_*_front.jpg")):
     tid = f.stem.split("_")[1]
     img = Image.open(f).convert("RGB")
@@ -36,21 +52,11 @@ for f in sorted(src.glob("teacher_*_front.jpg")):
     sq = sq.resize((1024, 1024), Image.Resampling.LANCZOS)
     out = dst / f"teacher_{tid}.png"
     sq.save(out)
-    # head + shoulders: from 3 % above the hair to 21 % of the person's height, centred on the head
+    # head + shoulders (21 % of the person's height) and a tighter head + neck (17 %), centred on the head
     ph = y1 - y0 + 1
     top_rows = a[y0:y0 + int(ph * 0.08)] > 127
     hc = int(np.nonzero(top_rows.any(0))[0].mean())
-    hy0, hy1 = max(0, y0 - int(ph * 0.03)), y0 + int(ph * 0.21)
-    half = int((hy1 - hy0) * 0.62)
-    box = (max(0, hc - half), hy0, min(img.width, hc + half), hy1)
-    crop = img.crop(box)
-    scale = 1024 / max(crop.size)
-    crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.Resampling.LANCZOS)
-    hcut = remove(crop, session=session, post_process_mask=True)
-    ha = np.array(hcut)
-    ha[:, :, 3][ha[:, :, 3] < 16] = 0
-    hsq = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
-    hsq.paste(Image.fromarray(ha), ((1024 - crop.width) // 2, (1024 - crop.height) // 2))
-    hsq.save(dst / f"teacher_{tid}_head.png")
-    print(f"{f.name}: head crop {box} ({box[2] - box[0]}x{box[3] - box[1]}px) x{scale:.2f} -> teacher_{tid}_head.png")
+    for suffix, frac in (("head", 0.21), ("headt", 0.17)):
+        head_crop(img, session, dst, tid, suffix, hc, max(0, y0 - int(ph * 0.03)), y0 + int(ph * frac))
     print(f"{f.name}: person bbox x {x0}-{x1}, y {y0}-{y1} ({x1 - x0 + 1}x{y1 - y0 + 1}px) -> {out.name} 1024x1024 RGBA")
+
