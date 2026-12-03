@@ -59,10 +59,10 @@ def plate_window(path):
 
 
 # ------------------------------------------------------------------------------------------------ MEDIUM shot
-# A virtual 2.4x zoom of the wide frame around the teacher's upper body (cut, not a camera move): the wide-frame
+# A virtual 2.7x zoom of the wide frame around the teacher's upper body (cut, not a camera move): the wide-frame
 # rect MCROP is scaled to 1920x1080. Face (brow-chin) ~ 210 px. The board's right half stays in view on the left.
-MZ = 2.4
-MCROP = (1120, 180, 1920, 630)  # wide-frame px (x0, y0, x1, y1), 800 x 450
+MZ = 2.7
+MCROP = (1179, 187, 1890, 587)  # wide-frame px (x0, y0, x1, y1), 711 x 400 (16:9); face (brow-chin) ~ 210 px
 MWIN = (856, 0, 832, 1080)  # MEDIUM-frame px: generation window, ~1:1 (832 x 1088 generated)
 MSX, MSY = GEN_W / MWIN[2], GEN_H / MWIN[3]
 

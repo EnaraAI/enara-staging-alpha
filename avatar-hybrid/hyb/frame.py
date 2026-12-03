@@ -152,10 +152,15 @@ def paste_head(target, portrait, a_portrait, strength_tone=0.7, feather=9):
     lw = (np.c_[lp, np.ones(len(lp))] @ M.T)
     chin = lw[152, 1]
     face_h = chin - lw[10, 1]
+    face_w = lw[454, 0] - lw[234, 0]
+    cx = (lw[454, 0] + lw[234, 0]) / 2
     yy = np.arange(H, dtype=np.float32)[:, None]
-    cut = chin + 0.18 * face_h  # just above the collar
-    vert = np.clip((cut - yy) / feather + 0.5, 0, 1)
-    m = cv2.erode(aw, np.ones((5, 5), np.uint8)) * vert
+    xx = np.arange(W, dtype=np.float32)[None, :]
+    # head (hair + face) above the chin line, plus a neck column; never the collar or the shoulders
+    head = np.clip((chin + 0.02 * face_h - yy) / feather + 0.5, 0, 1)
+    neck = (np.clip((chin + 0.16 * face_h - yy) / feather + 0.5, 0, 1)
+            * np.clip((0.30 * face_w - np.abs(xx - cx)) / feather + 0.5, 0, 1))
+    m = cv2.erode(aw, np.ones((5, 5), np.uint8)) * np.maximum(head, neck)
     m = cv2.GaussianBlur(m, (0, 0), 2.0)[..., None]
     # tone match on the face (cheek/forehead area) of both
     def region(lm):
