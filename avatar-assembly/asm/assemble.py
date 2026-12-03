@@ -223,6 +223,145 @@ class Room:
         return color + bg * (1 - alpha)
 
 
+# ----------------------------------------------------------------------------------------------- plate (v3)
+def gblur(x, sigma):
+    """Separable Gaussian blur of (C,H,W) on the GPU."""
+    if sigma <= 0:
+        return x
+    r = int(math.ceil(3 * sigma))
+    k = torch.exp(-0.5 * (torch.arange(-r, r + 1, device=x.device, dtype=x.dtype) / sigma) ** 2)
+    k = k / k.sum()
+    C = x.shape[0]
+    y = torch.nn.functional.conv2d(torch.nn.functional.pad(x[None], (r, r, 0, 0), mode="replicate"),
+                                   k.view(1, 1, 1, -1).repeat(C, 1, 1, 1), groups=C)
+    y = torch.nn.functional.conv2d(torch.nn.functional.pad(y, (0, 0, r, r), mode="replicate"),
+                                   k.view(1, 1, -1, 1).repeat(C, 1, 1, 1), groups=C)
+    return y[0]
+
+
+class Plate:
+    """A photographic background plate whose camera was fitted to our world: the front wall (with the whiteboard)
+    is the plane z = wall_z, the floor is y = 0. Gives the receiver points for shadows and the board uv per pixel."""
+
+    def __init__(self, cam, board, pc):
+        H, W = cam.H, cam.W
+        im = Image.open(pc["image"]).convert("RGB")
+        if pc.get("crop"):
+            im = im.crop(tuple(pc["crop"]))
+        im = im.resize((W, H), Image.BICUBIC)
+        self.img = torch.tensor(np.asarray(im), dtype=torch.float32, device=DEV).permute(2, 0, 1) / 255
+        c, bw, bh = np.asarray(board["center"], float), board["width"], board["height"]
+        e = cam.eye
+        ss = 2
+        d = cam.rays(ss)
+        big = 1e9
+        wz = pc.get("wall_z", 0.0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t_floor = np.where(d[..., 1] < -1e-6, -e[1] / d[..., 1], big)
+            t_wall = np.where(d[..., 2] < -1e-6, (wz - e[2]) / d[..., 2], big)
+            t_board = np.where(d[..., 2] < -1e-6, (c[2] - e[2]) / d[..., 2], big)
+        pb = e + d * t_board[..., None]
+        bu = (pb[..., 0] - (c[0] - bw / 2)) / bw
+        bv = (c[1] + bh / 2 - pb[..., 1]) / bh
+        in_board = (bu >= 0) & (bu <= 1) & (bv >= 0) & (bv <= 1)
+        floor = t_floor < t_wall
+        P = np.where(floor[..., None], e + d * t_floor[..., None], e + d * t_wall[..., None])
+        ds = lambda a: a.reshape(H, ss, W, ss, *a.shape[2:]).mean((1, 3))  # noqa: E731
+        self.board_cov = torch.tensor(ds(in_board.astype(np.float64)), dtype=torch.float32, device=DEV)[None]
+        c1 = d.reshape(H, ss, W, ss, 3)[:, ss // 2, :, ss // 2]
+        tb = (c[2] - e[2]) / np.minimum(c1[..., 2], -1e-6)
+        p1 = e + c1 * tb[..., None]
+        u1 = (p1[..., 0] - (c[0] - bw / 2)) / bw
+        v1 = (c[1] + bh / 2 - p1[..., 1]) / bh
+        self.grid = torch.tensor(np.stack([u1 * 2 - 1, v1 * 2 - 1], -1), dtype=torch.float32, device=DEV)[None]
+        Pc = P.reshape(H, ss, W, ss, 3)[:, ss // 2, :, ss // 2]
+        self.P = torch.tensor(Pc, dtype=torch.float32, device=DEV)  # receiver points (H,W,3)
+        self.floor = torch.tensor(ds(floor.astype(np.float64)), dtype=torch.float32, device=DEV)
+        self.floor_xz = self.P[..., [0, 2]]
+        m = self.board_cov[0] > 0.99
+        er = torch.nn.functional.max_pool2d((~m).float()[None, None], 21, 1, 10)[0, 0] < 0.5  # eroded board
+        self.white = self.img[:, er].median(1).values if er.sum() > 100 else torch.ones(3, device=DEV) * 0.95
+        self.ink_opacity = pc.get("ink_opacity", 0.9)
+        self.dof = pc.get("dof_sigma", 1.0)
+
+    def compose(self, ink_rgba, color, alpha, shade=None):
+        bg = self.img if shade is None else self.img * shade[None]
+        ink = torch.nn.functional.grid_sample(ink_rgba[None], self.grid, mode="bilinear", align_corners=False)[0]
+        k = self.board_cov * self.ink_opacity
+        bg = bg * (1 - ink[3:4] * k) + ink[:3] * k
+        bg = gblur(bg, self.dof)
+        return color + bg * (1 - alpha)
+
+
+class ShadowMap:
+    """Soft shadows from the teacher's Gaussians: a depth + alpha map from the light (depth rendered as colour),
+    looked up for every receiver point of the plate (floor, wall, whiteboard)."""
+
+    def __init__(self, sc):
+        Ld = np.asarray(sc.get("light_dir", [-0.55, 0.9, 0.55]), float)
+        self.L = Ld / np.linalg.norm(Ld)
+        self.res = sc.get("res", 640)
+        self.dist = sc.get("dist", 9.0)
+        self.fov = sc.get("fov", 22.0)
+        self.strength = sc.get("strength", 0.38)
+        self.blur = sc.get("blur", [4.0, 14.0])
+        self.bias = sc.get("bias", 0.06)
+
+    def shade(self, g, center, P):
+        """g: GaussianAttributes (batch 1) of everything that casts shadows; P (H,W,3) receivers -> shade (H,W)."""
+        from diff_renderer import GaussianAttributes
+
+        Lpos = np.asarray(center, float) + self.L * self.dist
+        lc = Cam(Lpos, center, self.fov, self.res, self.res)
+        lp = torch.tensor(Lpos, dtype=torch.float32, device=DEV)
+        dl = (g.xyz[0] - lp).norm(dim=1, keepdim=True) / 20.0
+        sh = ((dl.repeat(1, 3) - 0.5) / C0)[:, None, :]
+        col, a = render_gs(lc, GaussianAttributes(g.xyz, g.opacity, g.scaling, g.rotation, sh[None]))
+        depth = col[0:1] / a.clamp_min(1e-4) * 20.0
+        ab = 0.6 * gblur(a, self.blur[0]) + 0.4 * gblur(a, self.blur[1])
+        R = torch.tensor(lc.R, dtype=torch.float32, device=DEV)
+        Xc = (P - lp) @ R.T
+        u = Xc[..., 0] / Xc[..., 2] * lc.fx + lc.W / 2
+        v = Xc[..., 1] / Xc[..., 2] * lc.fy + lc.H / 2
+        grid = torch.stack([u / lc.W * 2 - 1, v / lc.H * 2 - 1], -1)[None]
+        sa = torch.nn.functional.grid_sample(ab[None], grid, align_corners=False)[0, 0]
+        sd = torch.nn.functional.grid_sample(gblur(depth * (a > 0.05), 2.0)[None], grid, align_corners=False)[0, 0]
+        dP = (P - lp).norm(dim=-1)
+        occ = (dP > sd + self.bias).float()
+        return 1 - self.strength * sa * occ
+
+
+class Post:
+    """Camera realism: teacher grade to the plate's white, vignette, slow handheld drift, sensor grain."""
+
+    def __init__(self, pc, W, H, plate):
+        self.pc = pc
+        g = plate.white / plate.white.mean()
+        self.teacher_gain = (g ** pc.get("wb_strength", 0.8)) * pc.get("exposure", 1.0)
+        yy, xx = torch.meshgrid(torch.linspace(-1, 1, H, device=DEV), torch.linspace(-1, 1, W, device=DEV), indexing="ij")
+        r2 = (xx ** 2 + yy ** 2) / 2
+        self.vign = (1 - pc.get("vignette", 0.16) * r2 ** 1.3)[None]
+        self.base = torch.stack([xx, yy], -1)[None]
+        self.W, self.H = W, H
+        self.gen = torch.Generator(device=DEV).manual_seed(5)
+
+    def __call__(self, img, t):
+        pc = self.pc
+        img = img.clamp(0, 1) * self.vign
+        c = pc.get("contrast", 0.05)  # gentle S-curve around mid grey
+        img = img + c * (img - 0.5) * (1 - (2 * img - 1).abs())
+        amp = pc.get("drift_px", 1.4)
+        dx = amp * (0.7 * math.sin(2 * math.pi * t / 7.3 + 0.4) + 0.3 * math.sin(2 * math.pi * t / 2.9 + 1.7))
+        dy = amp * (0.6 * math.sin(2 * math.pi * t / 6.1 + 2.1) + 0.4 * math.sin(2 * math.pi * t / 3.7))
+        grid = self.base + torch.tensor([dx * 2 / self.W, dy * 2 / self.H], device=DEV)
+        img = torch.nn.functional.grid_sample(img[None], grid, mode="bilinear", padding_mode="border", align_corners=False)[0]
+        gl, gc = pc.get("grain", 0.011), pc.get("grain_chroma", 0.004)
+        n = torch.randn(1, self.H, self.W, device=DEV, generator=self.gen) * gl + \
+            torch.randn(3, self.H, self.W, device=DEV, generator=self.gen) * gc
+        n = gblur(n, 0.6)  # sensor grain is not pixel-white
+        return img + n * (0.6 + 0.8 * img.mean(0, keepdim=True).clamp(0, 1))
+
+
 # ----------------------------------------------------------------------------------------------- ink
 class Ink:
     """The board texture: strokes revealed up to time t, the x^2 highlight while pointing, the hand-over zone."""
@@ -653,6 +792,13 @@ def main():
     cm = cfg["camera"]
     cam = Cam(cm["eye"], cm["target"], cm["yfov"], W, H)
     room = Room(cam, side["meta"]["board"])
+    plate = Plate(cam, side["meta"]["board"], cfg["plate"]) if cfg.get("plate") else None
+    shadow = ShadowMap(cfg.get("shadow_map", {})) if plate is not None else None
+    post = Post(cfg.get("post", {}), W, H, plate) if plate is not None else None
+    mb = cfg.get("motion_blur", {"on": plate is not None, "speed": 1.0, "sub": [0.5, 0.75]})
+    prev_main, prev_i = None, -9
+    if plate is not None:
+        log(plate={"white": plate.white, "teacher_gain": post.teacher_gain})
     FS = cfg.get("face_size", 512)
     # face cameras follow the head joint (smoothed): the inset looks from where the head points (horizontal, 90 %)
     # and the class (10 %); the scoring close-up looks straight at the face (head direction incl. pitch)
@@ -701,7 +847,7 @@ def main():
             bx = body.posed(A2[i], trans[i])
             scam = Cam(tgt_s[i] + fwd_s[i] * 0.85, tgt_s[i], fyfov, FS, FS)
             icam = Cam(tgt_i[i] + fwd_i[i] * 0.85, tgt_i[i], fyfov, FS, FS) if (inset and not face_only) else None
-            cams = [None if face_only else cam, icam, scam]
+            cams = [None if (face_only or plate is not None) else cam, icam, scam]
             parts = []
             for cm_ in cams:
                 if cm_ is None:
@@ -723,8 +869,40 @@ def main():
                 parts.append(render_gs(cm_, g))
             tex = ink.at(t)
             feet = PJ[i, [7, 8, 10, 11]] if cfg.get("shadow", True) else None
-            img = room.bg if face_only else \
-                room.compose(tex, parts[0][0], parts[0][1], feet=feet.cpu().numpy() if feet is not None else None)
+            if plate is not None and not face_only:
+                from diff_renderer import GaussianAttributes
+
+                X, hx, hop, hsc, hrot, hsh = head.gaussians(V, expr_all[i:i + 1], A2[i], trans[i], cam=cam)
+                bh_xyz = torch.cat([bx, hx[0]])
+                rest = [torch.cat(v) for v in ([body.ok, hop[0]], [body.sk, hsc[0]], [body.rot, hrot[0]], [body.sh, hsh[0]])]
+                pen = pen_gaussians(z["pen_tip"][i], z["pen_axis"][i]) if z["pen_visible"][i] else None
+                gcat = lambda xyz: GaussianAttributes(*[  # noqa: E731
+                    (torch.cat([a_, b_]) if pen is not None else a_)[None]
+                    for a_, b_ in zip([xyz] + rest, (pen if pen is not None else [None] * 5))])
+                g = gcat(bh_xyz)
+                col, al = render_gs(cam, g)
+                # motion blur: fast hands -> average sub-frame renders between the previous and this frame
+                spd = float(np.linalg.norm(pj[i, [20, 21]] - pj[max(i - 1, 0), [20, 21]], axis=1).max() * FPS)
+                if mb.get("on") and prev_main is not None and prev_i == i - 1 and len(prev_main) == len(bh_xyz) and spd > mb.get("speed", 1.0):
+                    cs, as_ = [col], [al]
+                    for a_ in mb.get("sub", [0.5, 0.75]):
+                        c_, al_ = render_gs(cam, gcat(prev_main + (bh_xyz - prev_main) * a_))
+                        cs.append(c_)
+                        as_.append(al_)
+                    col, al = torch.stack(cs).mean(0), torch.stack(as_).mean(0)
+                prev_main, prev_i = bh_xyz, i
+                shade = shadow.shade(g, pj[i, 0] * np.array([1, 0, 1]) + np.array([0, 0.9, 0]), plate.P)
+                fx = plate.floor_xz
+                ao = torch.zeros_like(shade)
+                for p_ in PJ[i, [7, 8, 10, 11]].cpu().numpy():
+                    k_ = float(np.clip(1 - p_[1] / 0.12, 0, 1))
+                    ao = ao + 0.28 * k_ * torch.exp(-(((fx[..., 0] - p_[0]) / 0.09) ** 2 + ((fx[..., 1] - p_[2]) / 0.075) ** 2))
+                shade = shade * (1 - ao.clamp(0, 0.5) * plate.floor)
+                img = plate.compose(tex, col * post.teacher_gain[:, None, None], al, shade)
+                img = post(img, t)
+            else:
+                img = room.bg if face_only else \
+                    room.compose(tex, parts[0][0], parts[0][1], feet=feet.cpu().numpy() if feet is not None else None)
             to8 = lambda a: (a.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()  # noqa: E731
             img8 = to8(img)
             f8 = to8(Room(scam, side["meta"]["board"], ss=1).compose(tex, parts[2][0], parts[2][1]))

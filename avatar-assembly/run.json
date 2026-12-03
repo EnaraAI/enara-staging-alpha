@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:teachers'). The head is ONE line: head.set ('v1' = current heads + fast2 driver; 'v2' = the retrained heads (/final), fast2 copy; 'v2p' = + MMS phoneme pauses; 'v2h' = the head agent's demo FLAME track).",
  "jobs": [
-  "plate"
+  "dry:f,m2"
  ],
  "sources": {
   "avatar-head": "0907a6fe1c51fdc1534d33d6a8b427bdcc0e8bde",
@@ -63,19 +63,19 @@
   ],
   "camera": {
    "eye": [
-    -0.1,
-    1.05,
-    5.3
+    -0.7945,
+    1.1435,
+    5.7928
    ],
    "target": [
-    -0.1,
-    1.0,
+    -0.7945,
+    1.1435,
     0.0
    ],
-   "yfov": 25.0
+   "yfov": 29.395
   },
   "face_size": 512,
-  "inset": 360,
+  "inset": 0,
   "cut_frac": 0.4,
   "crf": 18,
   "seam": {
@@ -101,7 +101,115 @@
    "follow": 1.0,
    "pitch": true
   },
-  "body_scale": 1.3
+  "body_scale": 1.3,
+  "scene": {
+   "tag": "v3",
+   "board": {
+    "center": [
+     -0.2778,
+     1.4562,
+     0.03
+    ],
+    "width": 1.9556,
+    "height": 1.1
+   },
+   "student": [
+    -0.7945,
+    1.1435,
+    5.7928
+   ],
+   "teacher": {
+    "f": {
+     "home": [
+      0.95,
+      0.5
+     ]
+    },
+    "m2": {
+     "home": [
+      0.95,
+      0.5
+     ]
+    }
+   },
+   "start": {
+    "f": [
+     0.6,
+     0.3
+    ],
+    "m2": [
+     0.7,
+     0.4
+    ]
+   },
+   "fit": {
+    "plate_px": {
+     "board_inner": [
+      501.5272727272727,
+      218.79310344827584,
+      1506.9090909090908,
+      637.7586206896551
+     ],
+     "board_sub16x9": [
+      795.3037269244164,
+      231.79310344827584,
+      1493.9090909090908,
+      624.7586206896551
+     ],
+     "floor_row": 948.4913793103448
+    },
+    "px_per_m_board": 357.24137931034477,
+    "board_top_m": 2.006201737451738,
+    "board_bottom_m": 0.9062017374517377,
+    "camera_height": 1.1434604247104247,
+    "wall_distance": 5.792844852025688,
+    "hfov": 50.0
+   }
+  },
+  "plate": {
+   "image": "/opt/asm_inputs/plate_classroom.png",
+   "crop": [
+    7,
+    0,
+    1657,
+    928
+   ],
+   "wall_z": 0.0,
+   "ink_opacity": 0.9,
+   "dof_sigma": 1.0
+  },
+  "shadow_map": {
+   "light_dir": [
+    -0.6,
+    0.85,
+    0.45
+   ],
+   "strength": 0.38,
+   "blur": [
+    4.0,
+    14.0
+   ],
+   "res": 640,
+   "fov": 22.0,
+   "dist": 9.0
+  },
+  "post": {
+   "wb_strength": 0.8,
+   "exposure": 1.0,
+   "vignette": 0.16,
+   "contrast": 0.05,
+   "drift_px": 1.4,
+   "grain": 0.011,
+   "grain_chroma": 0.004
+  },
+  "motion_blur": {
+   "on": true,
+   "speed": 1.0,
+   "sub": [
+    0.5,
+    0.75
+   ]
+  }
  },
  "diag_segments": [],
  "face_variants": [
@@ -120,15 +228,13 @@
    "v2h"
   ],
   "m2": [
-   "v1",
-   "v2h"
+   "v1"
   ]
  },
  "set_tags": {
-  "v1": "v1",
-  "v2": "v2",
-  "v2h": "v2",
-  "v2p": "v2p"
+  "v1": "v3",
+  "v2h": "v3",
+  "v2": "v3"
  },
  "plates": [
   {
