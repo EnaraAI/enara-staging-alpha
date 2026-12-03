@@ -39,7 +39,7 @@ wancache = modal.Volume.from_name("avatar-wan-cache").read_only()
 syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe"}, "wan": {"wantest", "clips"},
+GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe"}}
 
 
@@ -519,6 +519,10 @@ class WanA14B:
 
     @modal.method()
     def gen(self, name: str, clip: str, seed: int, frames: int, steps: int, start: str) -> dict:
+        return _a14b_gen(self, name, clip, seed, frames, steps, start)
+
+
+def _a14b_gen(self, name: str, clip: str, seed: int, frames: int, steps: int, start: str) -> dict:
         import numpy as np
         import torch
 
@@ -557,8 +561,32 @@ class WanA14B:
                 "strip": _jpg(Image.fromarray(strip)), "usd": round((gen_s + retime_s) * GPU_S["H100"], 3)}
 
 
+@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=3000, scaledown_window=2, max_containers=1,
+         memory=131072, cpu=8, retries=0)
+class WanA14BFull:
+    """The full A14B (no Lightning): 40 steps, CFG 3.5 on both experts. For the quality-vs-cost comparison only."""
+
+    @modal.enter()
+    def load(self):
+        sys.path.insert(0, "/root")
+        from hyb.wan import WanBig
+
+        self.t0, self.err = time.time(), None
+        try:
+            _log("full A14B container up")
+            self.g = WanBig(path=A14B_PREP, fused=True, lightning=False)
+        except Exception as e:  # noqa: BLE001
+            self.err = repr(e)[:800]
+            _log(f"LOAD FAILED {self.err}")
+        self.load_s = round(time.time() - self.t0, 1)
+
+    @modal.method()
+    def gen(self, name: str, clip: str, seed: int, frames: int, steps: int, start: str) -> dict:
+        return _a14b_gen(self, name, clip, seed, frames, steps, start)
+
+
 @app.function(image=gen_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=1800)
-def face_compare(pairs: list) -> dict:
+def face_compare(pairs: list, box: tuple = (440, 20, 700, 300), full: bool = False) -> dict:
     """Face close-up strips (2.2x head crop around the start-frame head, every 6th frame) of clip pairs."""
     import numpy as np
     from PIL import Image, ImageDraw
@@ -569,7 +597,7 @@ def face_compare(pairs: list) -> dict:
             fr = read_mp4(f"/work/clips/{name}.mp4")
             tiles = []
             for i in range(0, min(len(fr), 126), 9):
-                im = Image.fromarray(fr[i]).crop((440, 20, 700, 300)).resize((180, 194), Image.BICUBIC)
+                im = Image.fromarray(fr[i]).crop(box).resize((180, 194), Image.BICUBIC)
                 ImageDraw.Draw(im).text((3, 3), f"{name[:14]} f{i}", fill=(255, 0, 0))
                 tiles.append(im)
             row = Image.new("RGB", (180 * len(tiles), 194), "white")
@@ -580,7 +608,19 @@ def face_compare(pairs: list) -> dict:
     sheet = Image.new("RGB", (W, 194 * len(rows)), "white")
     for k, r in enumerate(rows):
         sheet.paste(r, (0, 194 * k))
-    return {"files": {"face_5b_vs_a14b.jpg": _jpg(sheet, 90)}}
+    files = {"face_5b_vs_a14b.jpg" if not full else "face_compare.jpg": _jpg(sheet, 90)}
+    if full:  # full frames side by side at 3 times
+        for a, b in pairs:
+            fa, fb = read_mp4(f"/work/clips/{a}.mp4"), read_mp4(f"/work/clips/{b}.mp4")
+            tiles = []
+            for i in (20, 60, 100):
+                tiles += [Image.fromarray(fa[min(i, len(fa) - 1)]).resize((416, 544)),
+                          Image.fromarray(fb[min(i, len(fb) - 1)]).resize((416, 544))]
+            sh = Image.new("RGB", (416 * len(tiles), 544), "white")
+            for k, t in enumerate(tiles):
+                sh.paste(t, (416 * k, 0))
+            files[f"full_{a}_vs_{b}.jpg"] = _jpg(sh, 88)
+    return {"files": files}
 
 
 def run_clips(jobs, start="/work/frame/start.png"):
@@ -1244,6 +1284,31 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             save(r.pop("files"))
             res["prep"] = r
             run_pipeline()
+    elif stage == "mclips":  # MEDIUM test clips: A14B Lightning + the same clip at full A14B (40 steps)
+        mc = conf["mclips"]
+        res["copy"] = copy_fn.remote(f"/work/mframe/{mc['start']}.png", "/work/mframe/start.png")
+        st = "/work/mframe/start.png"
+        jobs = [(f"{c}_L_s{seed}", c, seed, 81, 4, st) for c, seed in mc["light"].items()]
+        fjobs = [(f"{c}_F_s{seed}", c, seed, 81, 40, st) for c, seed in mc["full"].items()]
+        full_calls = [WanA14BFull().gen.spawn(*j) for j in fjobs]
+        res["clips"] = []
+        for args, r in zip(jobs, WanA14B().gen.starmap(jobs, return_exceptions=True)):
+            if isinstance(r, Exception):
+                res["clips"].append({"name": args[0], "error": repr(r)[:600]})
+                continue
+            save({f"clips/{r['name']}_small.mp4": r.pop("mp4_small"), f"clips/{r['name']}_strip.jpg": r.pop("strip")})
+            res["clips"].append(r)
+            _log(json.dumps(r))
+        for j, c in zip(fjobs, full_calls):
+            try:
+                r = c.get()
+                save({f"clips/{r['name']}_small.mp4": r.pop("mp4_small"), f"clips/{r['name']}_strip.jpg": r.pop("strip")})
+                res["clips"].append(r)
+                _log(json.dumps(r))
+            except Exception as e:  # noqa: BLE001
+                res["clips"].append({"name": j[0], "error": repr(e)[:600]})
+        pairs = [(f"{c}_L_s{seed}", f"{c}_F_s{seed}") for c, seed in mc["full"].items()]
+        save(face_compare.remote(pairs, (280, 60, 560, 420), True)["files"])
     elif stage == "mframe":
         r = mframe_fn.remote(conf["mframe"])
         save(r.pop("files"))

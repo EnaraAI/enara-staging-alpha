@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "mframe"
+  "mclips",
+  "billing"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -202,5 +203,16 @@
     "prompt": "Make this a sharp, detailed, high-resolution photograph of exactly the same scene: the same man, same pose, same clothes, same framing, the same whiteboard and wall, the same soft indoor daylight. Natural skin texture, crisp fabric, real photo. Do not change anything else."
    }
   ]
+ },
+ "mclips": {
+  "start": "m_sharp_s41_head",
+  "light": {
+   "m_talk_still": 801,
+   "m_talk_move": 802,
+   "m_listen": 803
+  },
+  "full": {
+   "m_talk_move": 802
+  }
  }
 }

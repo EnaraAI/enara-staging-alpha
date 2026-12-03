@@ -58,7 +58,35 @@ CLIPS = {
 }
 
 
+SCENE_M = ("Waist-up medium shot of {who}, standing in a bright, plain classroom; the right edge of a large white "
+           "whiteboard is on the left side of the picture. ")
+COMMON_M = ("Natural, relaxed, realistic human motion at normal speed, natural blinks and breathing. He stays on the "
+            "same spot, framed from the waist up. At the end he is back in the same relaxed pose as at the start, "
+            "facing the camera. Same person, same face, same clothes, same classroom, static locked-off camera, no "
+            "camera movement, no zoom, no cuts, photorealistic, real video.")
+CLIPS_M = {
+    "m_talk_still": "He talks calmly to the camera, explaining something, keeping his head mostly still and his gaze on "
+                    "the camera, with small relaxed hand gestures at waist height.",
+    "m_talk_move": "He explains something to the camera with an engaged, friendly face, nodding and tilting his head a "
+                   "little as he talks, eyebrows moving naturally, with open-palm gestures at chest height.",
+    "m_listen": "He listens attentively to a student in front of him, nodding slowly a few times with a slight "
+                "friendly smile, hands relaxed.",
+    "m_greet": "He greets the student warmly with a genuine smile and a small welcoming open-hand gesture, then "
+               "relaxes.",
+    "m_ask": "He asks the student a question: eyebrows raised, head tilted slightly forward, both palms open "
+             "toward the camera, waiting for the answer with an encouraging look.",
+    "m_encourage": "He encourages the student: a warm smile, a small nod, and his right hand placed lightly on his "
+                   "chest, saying well done.",
+    "m_count": "He lists points on his fingers at chest height, counting one, two, three, looking at the camera.",
+    "m_think": "He pauses to think, looks up and slightly to the side for a moment, a hand briefly at his chin, then "
+               "looks back at the camera.",
+    "m_idle": "He stands relaxed, breathing calmly, blinking, a small weight shift, looking at the camera.",
+}
+
+
 def prompt_for(clip):
+    if clip in CLIPS_M:
+        return SCENE_M.format(who=WHO) + CLIPS_M[clip] + " " + COMMON_M
     return SCENE.format(who=WHO) + CLIPS[clip] + " " + COMMON
 
 
@@ -149,6 +177,8 @@ class WanBig:
         torch = self.torch
         kw = dict(guidance_scale=guidance, guidance_scale_2=guidance) if self.lightning else dict(
             guidance_scale=3.5, guidance_scale_2=3.5)
+        if not self.lightning:
+            steps = max(steps, 40)
         out = self.pipe(image=img, prompt=prompt, negative_prompt=negative, height=h, width=w, num_frames=frames,
                         num_inference_steps=steps, output_type="np",
                         generator=torch.Generator("cuda").manual_seed(int(seed)), **kw).frames[0]
