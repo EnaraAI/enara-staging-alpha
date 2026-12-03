@@ -166,7 +166,7 @@ def compose_fn(t: str, force: bool = False, scene: dict = None) -> dict:
 # ------------------------------------------------------------------------------------------------ head
 @app.function(image=heavy, gpu="L40S", volumes={**RO, "/asm": asm_vol}, cpu=8, memory=32768, timeout=3600,
               scaledown_window=2)
-def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
+def head_fn(t: str, hset: str, hc: dict, force: bool = False, wav: str = "", atag: str = "") -> dict:
     """FLAME expression + jaw at 30 fps on demo_<t>.wav from the head driver (no head rotation)."""
     import subprocess
 
@@ -174,7 +174,7 @@ def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
 
     sys.path[:0] = ["/opt/enara", "/opt/enara/v2"]
     m = Meter(f"head {t} {hset}", 8, 32, "L40S")
-    out = Path(f"/asm/{t}/head_{hset}")
+    out = Path(f"/asm/{t}/head_{hset}{atag}")  # atag: which audio clock (the v2 motion has its own wav)
     if (out / "flame30.npz").exists() and not force:
         return m.done({"cached": True})
     out.mkdir(parents=True, exist_ok=True)
@@ -182,7 +182,7 @@ def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
     import head_driver
 
     head_driver.link_assets()
-    wav = f"/mw/motion/demo/demo_{t}.wav"
+    wav = wav or f"/mw/motion/demo/demo_{t}.wav"
     if hc["driver"] == "file":  # a FLAME track made elsewhere (e.g. the head agent's demo track), copied as is
         import shutil
 
@@ -254,16 +254,17 @@ def render_fn(t: str, hset: str, hc: dict, rc: dict, frames=None) -> dict:
     head_driver.link_assets()
     m = Meter(f"render {t} {hset} {'dry' if frames else 'full'}", 8, 32, "L40S")
     asm_vol.reload()
-    hd = Path(f"/asm/{t}/head_{hset}")
+    ms = {k: v.replace("{t}", t) for k, v in (rc.get("motion_src") or {}).items()}
+    hd = Path(f"/asm/{t}/head_{hset}{ms.get('atag', '')}")
     href = json.loads((hd / "ref.json").read_text())
     out = Path(f"/tmp/out_{t}")
     tag = rc.get("tag", hset)
     msfx = f"_{rc['scene']['tag']}" if rc.get("scene") else ""
     if rc.get("board"):
         rc = {**rc, "board": {k: (v.replace("{t}", t) if isinstance(v, str) else v) for k, v in rc["board"].items()}}
-    cfg = {**rc, "teacher": t, "tag": tag, "out": str(out), "motion": f"/asm/{t}/motion_{t}{msfx}.npz",
-           "side": f"/asm/{t}/motion_{t}{msfx}.json", "flame": str(hd / "flame30.npz"),
-           "body": f"/bw/{BODY_ID[t]}/body_lbs.npz", "wav": f"/mw/motion/demo/demo_{t}.wav",
+    cfg = {**rc, "teacher": t, "tag": tag, "out": str(out), "motion": ms.get("npz", f"/asm/{t}/motion_{t}{msfx}.npz"),
+           "side": ms.get("json", f"/asm/{t}/motion_{t}{msfx}.json"), "flame": str(hd / "flame30.npz"),
+           "body": f"/bw/{BODY_ID[t]}/body_lbs.npz", "wav": ms.get("wav", f"/mw/motion/demo/demo_{t}.wav"),
            "head": {**hc, "ref": href["ref"]}, "frames": frames or "all",
            "video_name": f"teacher_{t}_board_{tag}.mp4", "face_name": f"teacher_{t}_face_{tag}.mp4"}
     Path("/tmp/job.json").write_text(json.dumps(cfg))
@@ -407,10 +408,14 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
         plan = [(t, hn) for t in teachers for hn in conf.get("teacher_sets", {}).get(t, [conf["head"]["set"]])]
         hcs = {(t, hn): {k: (v.replace("{t}", t) if isinstance(v, str) else v) for k, v in conf["head"]["sets"][hn].items()}
                for t, hn in plan}
-        cs = [(t, compose_fn.spawn(t, "compose" in force, conf["render"].get("scene"))) for t in teachers]
-        hs = [(t, hn, head_fn.spawn(t, hn, hcs[(t, hn)], "head" in force)) for t, hn in plan]
+        ms = conf["render"].get("motion_src")  # a ready motion (the motion agent's v2): no compose here
+        cs = [] if ms else [(t, compose_fn.spawn(t, "compose" in force, conf["render"].get("scene"))) for t in teachers]
+        hs = [(t, hn, head_fn.spawn(t, hn, hcs[(t, hn)], "head" in force, ms["wav"].replace("{t}", t) if ms else "",
+                                    ms.get("atag", "") if ms else "")) for t, hn in plan]
+        for t in teachers:
+            res["teachers"].setdefault(t, {})
         for t, c in cs:
-            res["teachers"].setdefault(t, {})["compose"] = c.get()
+            res["teachers"][t]["compose"] = c.get()
         for t, hn, h in hs:
             r = h.get()
             for n, b in r.pop("files", {}).items():

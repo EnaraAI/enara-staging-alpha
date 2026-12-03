@@ -674,6 +674,30 @@ def pen_gaussians(tip, axis, n=42):
 
 # ----------------------------------------------------------------------------------------------- moments
 def picks(side):
+    if "items" in side:  # motion v2: board items appear by themselves, actions drive the body
+        N = side["n_frames"]
+        it = {i["id"]: i for i in side["items"]}
+        ac = side.get("actions", [])
+        pts = [a for a in ac if a["type"] == "point"]
+        out = [("greeting (talking)", 1.6)]
+        if "eq1" in it:
+            out.append(("title + equation appear", it["eq1"]["t_end"] - 0.3))
+        if "g1" in it:
+            out.append(("graph draws itself", (it["g1"]["t_start"] + it["g1"]["t_end"]) / 2))
+        if "h1" in it:
+            out.append(("x^2 highlighted, pointing", it["h1"]["t_end"] + 0.6))
+        lk = [a for a in ac if a["type"] == "look" and a["t"] > 10]
+        if lk:
+            out.append(("looking at the student", lk[0]["t"] + 0.8))
+        th = [a for a in ac if a["type"] == "think"]
+        if th:
+            out.append(("thinking", th[0]["t"] + th[0]["dur"] * 0.5))
+        if pts:
+            out.append(("pointing at the hand-over zone", pts[-1]["t"] + 0.5))
+        ls = [a for a in ac if a["type"] == "listen"]
+        if ls:
+            out.append(("listening", min(N / FPS - 0.4, ls[0]["t"] + 2.0)))
+        return [(n, min(N - 1, max(0, int(round(t * FPS))))) for n, t in out[:8]]
     ev = side["events"]
     by = {}
     for e in ev:
@@ -761,7 +785,7 @@ def main():
 
     # checks: our FK vs the motion engine's joints; pen vs ink; planted-foot sliding
     fk_err = np.linalg.norm(pj - z["joints"], axis=2)
-    pdn = z["pen_down"].astype(bool)
+    pdn = z["pen_down"].astype(bool) if "pen_down" in z else np.zeros(N, bool)
     hand_err = None
     ink_pts = [(np.asarray(s["uv"]), np.asarray(s["t"])) for it in side["ink"] for s in it["strokes"]]
     if pdn.any():

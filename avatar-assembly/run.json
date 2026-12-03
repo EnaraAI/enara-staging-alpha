@@ -1,6 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:teachers'). The head is ONE line: head.set ('v1' = current heads + fast2 driver; 'v2' = the retrained heads (/final), fast2 copy; 'v2p' = + MMS phoneme pauses; 'v2h' = the head agent's demo FLAME track).",
- "jobs": [],
+ "jobs": [
+  "dry:f,m2"
+ ],
  "sources": {
   "avatar-head": "0907a6fe1c51fdc1534d33d6a8b427bdcc0e8bde",
   "avatar-motion": "dbd3c898b7331480fb7d4f50921aaf7d1b696dd9",
@@ -51,14 +53,8 @@
  },
  "force": [],
  "dry_frames": {
-  "f": [
-   330,
-   700,
-   780
-  ],
-  "m2": [
-   700
-  ]
+  "f": "picks",
+  "m2": "picks"
  },
  "render": {
   "size": [
@@ -215,19 +211,25 @@
    ]
   },
   "board": {
-   "spec": "/opt/asm_inputs/board_{t}/board_spec.json",
-   "base_dir": "/opt/asm_inputs/board_{t}",
+   "spec": "/opt/asm_inputs/board_v2_{t}/board_spec.json",
+   "base_dir": "/opt/asm_inputs/board_v2_{t}",
    "display": {
     "center": [
-     -0.6707,
+     -0.671,
      1.4562,
      0.03
     ],
-    "width": 2.7695,
-    "height": 1.128
+    "width": 2.8144,
+    "height": 1.1729
    }
   },
-  "pen": false
+  "pen": false,
+  "motion_src": {
+   "npz": "/mw/motion/v2/demo/motion_{t}_v2.npz",
+   "json": "/mw/motion/v2/demo/motion_{t}_v2.json",
+   "wav": "/mw/motion/v2/demo/demo_{t}_v2.wav",
+   "atag": "_w2"
+  }
  },
  "diag_segments": [],
  "face_variants": [
@@ -243,7 +245,7 @@
  ],
  "teacher_sets": {
   "f": [
-   "v2h"
+   "v2"
   ],
   "m2": [
    "v1"
@@ -251,8 +253,8 @@
  },
  "set_tags": {
   "v1": "v4",
-  "v2h": "v4",
-  "v2": "v4"
+  "v2": "v4",
+  "v2h": "v4"
  },
  "plates": [
   {

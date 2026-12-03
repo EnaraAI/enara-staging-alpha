@@ -127,7 +127,7 @@ class BoardTimeline:
                 (u, v), r = e["at"], e.get("r", 0.05)
                 n = max(2, int(64 * p))
                 ang = np.linspace(-0.6 * math.pi, -0.6 * math.pi + 2.08 * math.pi * p, n)  # overshoots a bit, like a hand
-                pts = [((u + r * 0.6 * math.cos(a)) * W, (v + r * math.sin(a)) * H) for a in ang]
+                pts = [((u + r * (H / W) * math.cos(a)) * W, (v + r * math.sin(a)) * H) for a in ang]  # r in v units, round in pixels
                 d.line(pts, fill=tuple(e.get("color", HIGHLIGHT)) + (255,), width=e.get("width", 8), joint="curve")
             elif typ == "zone":
                 u0, v0, u1, v1 = e["rect"]
