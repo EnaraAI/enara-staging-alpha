@@ -114,3 +114,35 @@ jobs:
               print(f"{v:8.3f}  {k}")
           print(f"TOTAL avatar-data today: ${tot:.2f}")
           PY
+      - name: Modal billing report (month to date and last month, all apps)
+        run: |
+          for P in "this month" "last month"; do
+            echo "=== $P ==="
+            modal billing report --for "$P" --json > billm.json 2> billm.err || true
+            sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' billm.err | head -5
+            python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("billm.json"))
+          except Exception as e:
+              print("no json:", type(e).__name__, open("billm.json").read()[:300]); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          print("rows:", len(rows), "keys:", list(rows[0]) if rows else None)
+          per, day, grp = collections.Counter(), collections.Counter(), collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              c = float(r.get("cost") or 0)
+              per[name] += c
+              ts = str(r.get("interval_start") or r.get("start") or r.get("date") or "")[:10]
+              day[ts] += c
+              g = "avatar" if "avatar" in name.lower() else ("mishkat" if "mishkat" in name.lower() else "other")
+              grp[g] += c
+          print("-- by group --")
+          for k, v in grp.most_common(): print(f"{v:9.2f}  {k}")
+          print("-- by day --")
+          for k in sorted(day): print(f"{day[k]:9.2f}  {k}")
+          print("-- top apps --")
+          for k, v in per.most_common(40): print(f"{v:9.2f}  {k}")
+          print(f"TOTAL: ${sum(per.values()):.2f}")
+          PY
+          done
