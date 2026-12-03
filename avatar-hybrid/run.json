@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "neckhead"
+  "longcat",
+  "billing"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -288,26 +289,11 @@
   "start": "/work/mframe/start.png",
   "runs": [
    {
-    "tag": "neck480",
-    "image": "/work/mframe/start.png",
-    "resolution": "480p",
-    "secs": 6.9,
-    "prompt": "neck",
-    "extra": [
-     "--mix_steps=6",
-     "--mix_alpha=0.7"
-    ]
-   },
-   {
-    "tag": "neck720",
-    "image": "/work/mframe/start.png",
+    "tag": "real720",
+    "image": "/root/inputs/teacher_m2_portrait_lc.png",
     "resolution": "720p",
     "secs": 6.9,
-    "prompt": "neck",
-    "extra": [
-     "--mix_steps=6",
-     "--mix_alpha=0.7"
-    ]
+    "prompt": "real"
    }
   ],
   "runs_full": [
@@ -329,9 +315,11 @@
   ],
   "_comment_smoke": "Smoke passed 3 Dec 6:35 PM ($0.25). Full run: medium 480p only (cost); wide / 720p stay in runs_full for later.",
   "prompts": {
-   "neck": "A realistic young Arab male teacher with short dark hair, wearing a navy blazer over a plain white t-shirt, is speaking to the camera in Arabic in a bright, quiet classroom with a whiteboard behind him. He moves naturally while he explains: his head turns and nods in a relaxed, human way, and his neck turns and bends together with his head, with natural neck anatomy, visible neck muscles and tendons when he turns, and realistic skin texture in the same tone as his face. His arms rest naturally and he makes occasional small hand gestures. Steady camera, soft natural daylight, photorealistic, consistent face and body."
+   "neck": "A realistic young Arab male teacher with short dark hair, wearing a navy blazer over a plain white t-shirt, is speaking to the camera in Arabic in a bright, quiet classroom with a whiteboard behind him. He moves naturally while he explains: his head turns and nods in a relaxed, human way, and his neck turns and bends together with his head, with natural neck anatomy, visible neck muscles and tendons when he turns, and realistic skin texture in the same tone as his face. His arms rest naturally and he makes occasional small hand gestures. Steady camera, soft natural daylight, photorealistic, consistent face and body.",
+   "real": "A realistic young Arab male teacher with short dark hair, wearing a navy blazer over a plain beige t-shirt, is speaking to the camera in Arabic in front of a plain light gray studio wall. He talks calmly and naturally like a real person on a video call: small relaxed head movements and nods, his neck moves naturally with his head, natural blinking, realistic skin texture, sharp fabric texture, stable camera, high quality, photorealistic."
   },
-  "_comment_neck": "Owner 3 Dec ~7 PM: the neck has all three problems. Owner: the neck SHOULD move, freezing it is not a fix. Short tests (2 segments, 6.9 s): prompt asks for natural head motion with the neck turning with it + more DMD LoRA early (mix_steps 6, alpha 0.7, for structure), 480p and 720p."
+  "_comment_neck": "Owner 3 Dec ~7 PM: the neck has all three problems. Owner: the neck SHOULD move, freezing it is not a fix. Short tests (2 segments, 6.9 s): prompt asks for natural head motion with the neck turning with it + more DMD LoRA early (mix_steps 6, alpha 0.7, for structure), 480p and 720p.",
+  "_comment_real": "4 Dec: owner 'all garbage, something is wrong you don't see'. Root cause: /work/mframe/start.png is a composite (true head pasted on a generated body; jacket ~37x blurrier than the face, Laplacian var 7 vs 263 in the real photo). Test: start from the REAL portrait (teacher_m2_portrait.jpg cropped to 832x1088), default distill settings, 1 GPU."
  },
  "clean": {
   "_comment": "owner 3 Dec ~6:10 PM: delete Modal files we don't need. Only avatar-hybrid-work; everything here can be re-downloaded.",

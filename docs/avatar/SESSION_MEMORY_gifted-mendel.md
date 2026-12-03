@@ -147,3 +147,8 @@ No secrets here.*
 - **GO on A + B, budget raised to about $20 for plan B** (spent before this: about $7.4).
   - A = keep the clip's own head (m1 / m2 above), scored with the new head-pose metric.
   - B = offline quality test of one-model whole-person generators: Live Avatar (LoRA on Wan2.2-S2V-14B; we have the base weights) and Avatar-Forever (LTX-2.3 22B; its Gemma text encoder is gated on HF and its `inference.py` needs `loras=()`).
+
+## 4 Dec — root cause found: the start frame itself (owner: "all garbage, something is wrong you don't see")
+- `/work/mframe/start.png` (used by EVERY LongCat / Live Avatar / realism video, and by the neckfix edits) is a **composite**: the true portrait head pasted onto a generated, heavily smoothed body and background. Measured (Laplacian variance): face 170, jacket **7**, while the real photo `inputs/teacher_m2_portrait.jpg` has jacket **263**. So the body is ~37x blurrier than the face, the jacket has halos, the head looks pasted on and the neck looks wrong. The neck problem was a symptom of this, not its own problem. Comparison sent to the owner (`scratchpad/diag/compare.jpg`).
+- Fix under test: start from the REAL photo. `avatar-hybrid/inputs/teacher_m2_portrait_lc.png` (new) = the portrait cropped from the top (y0=20) to the 720p aspect and resized to 832x1088.
+- `run.json`: jobs `longcat`, `billing`; `longcat.prompts.real` (plain light gray studio wall, beige t-shirt, calm natural talking); `longcat.runs` = `real720` (portrait_lc, 720p, 6.9 s, default distill settings). One H100, about $0.75.
