@@ -40,15 +40,16 @@ syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 
 GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips"}, "wan": {"wantest", "clips"},
-          "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe"}}
+          "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench"},
+          "flash": {"bake", "bakebench"}}
 
 
 def _want(group):
     return modal.is_local() and (STAGE == "all" or STAGE in GROUPS[group])
 
 
-gen_image = wan_image = lips_image = modal.Image.debian_slim()  # placeholders (remote side / stages not run)
-if _want("gen") or _want("wan") or _want("lips"):
+gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
+if _want("gen") or _want("wan") or _want("lips") or _want("flash"):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -93,8 +94,39 @@ if _want("gen") or _want("wan") or _want("lips"):
         )
         .run_commands(f"git clone -q https://github.com/TMElyralab/MuseTalk /opt/MuseTalk && cd /opt/MuseTalk && "
                       f"git checkout -q {MUSETALK_REV}")
+        # + Ditto (antgroup/ditto-talkinghead, pinned; PyTorch models + onnxruntime aux models)
+        .apt_install("build-essential")
+        .pip_install("onnxruntime-gpu==1.20.1", "filetype==1.2.0", "cython==3.0.11", "scikit-image==0.24.0",
+                     "colored==2.2.4", "imageio==2.36.1", "imageio-ffmpeg==0.5.1")
+        .run_commands("git clone -q https://github.com/antgroup/ditto-talkinghead /opt/ditto && cd /opt/ditto && "
+                      "git checkout -q c3e47eee2e626500017a0556b470d6d4182f85e8")
         .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
-              "TOKENIZERS_PARALLELISM": "false"})
+              "TOKENIZERS_PARALLELISM": "false", "LD_LIBRARY_PATH": "/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib:/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cuda_runtime/lib:/usr/local/lib/python3.11/site-packages/nvidia/cufft/lib:/usr/local/lib/python3.11/site-packages/nvidia/curand/lib:/usr/local/lib/python3.11/site-packages/nvidia/cuda_nvrtc/lib:/usr/local/lib/python3.11/site-packages/nvidia/cusparse/lib:/usr/local/lib/python3.11/site-packages/nvidia/cusolver/lib"})
+        .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
+    )
+    # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
+    FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
+    _flash = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0")
+        .pip_install("torch==2.7.1", "torchvision==0.22.1", index_url="https://download.pytorch.org/whl/cu128")
+        .pip_install("transformers==4.57.3", "diffusers==0.35.2", "accelerate==1.10.1", "huggingface_hub==0.35.3",
+                     "hf_transfer==0.1.9", "safetensors==0.6.2", "einops==0.8.1", "easydict==1.13", "ftfy==6.3.1",
+                     "imageio==2.36.1", "imageio-ffmpeg==0.5.1", "scikit-image==0.24.0", "loguru==0.7.3",
+                     "pyloudnorm==0.1.1", "librosa==0.10.2.post1", "mediapipe==0.10.14", "numpy==1.26.4",
+                     "opencv-python-headless==4.10.0.84", "pyyaml==6.0.2", "sentencepiece==0.2.1", "Pillow==10.4.0")
+        .run_commands(
+            f"git clone -q https://github.com/Soul-AILab/SoulX-FlashHead /opt/flashhead && cd /opt/flashhead && "
+            f"git checkout -q {FH_REV}",
+            "mkdir -p /opt/stub/xfuser/core && touch /opt/stub/xfuser/__init__.py /opt/stub/xfuser/core/__init__.py",
+            "printf 'def get_sequence_parallel_rank():\n    return 0\ndef get_sequence_parallel_world_size():\n"
+            "    return 1\ndef get_sp_group():\n    return None\n' > /opt/stub/xfuser/core/distributed.py",
+            "printf 'class xFuserLongContextAttention:\n    def __init__(self, *a, **k):\n"
+            "        raise RuntimeError(\"multi-GPU only\")\n' > /opt/stub/xfuser/core/long_ctx_attention.py",
+        )
+        .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
+              "PYTHONPATH": "/opt/stub"})
         .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
@@ -104,6 +136,7 @@ if _want("gen") or _want("wan") or _want("lips"):
     gen_image = _gen if _want("gen") else gen_image
     wan_image = _wan if _want("wan") else wan_image
     lips_image = _lips if _want("lips") else lips_image
+    flash_image = _flash if _want("flash") else flash_image
 
 class Meter:
     def __init__(self, stage, cores, mem_gib, gpu=None):
@@ -1163,6 +1196,276 @@ def bench_l40s(tag: str, secs: int, streams: list) -> dict:
     return _bench("L40S", tag, secs, streams)
 
 
+# ------------------------------------------------------------------------------------------------ head bake-off
+BAKE = Path("/work/bake")
+
+
+@app.function(image=lips_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=1800)
+def bake_prep(clips: dict, t0: float, secs: float) -> dict:
+    """Test inputs: each clip ping-ponged to the audio length (25 fps), the demo audio slice, the first frame's
+    face crop (FlashHead-style square, 2.0x face width) as a 512x512 condition image, Ditto weights."""
+    import json as _j
+
+    import librosa
+    import numpy as np
+    import soundfile as sf
+    from huggingface_hub import snapshot_download
+    from PIL import Image
+
+    sys.path.insert(0, "/root")
+    from hyb import frame as fr
+    from hyb import heads
+
+    m = Meter("bake_prep", 8, 32)
+    BAKE.mkdir(parents=True, exist_ok=True)
+    a, _ = librosa.load("/root/inputs/demo_m2_v2.wav", sr=16000, offset=t0, duration=secs)
+    sf.write(BAKE / "audio.wav", a, 16000)
+    n = int(round(secs * 25))
+    info = {}
+    for name, src in clips.items():
+        f = heads.pingpong(read_mp4(src), n)
+        write_mp4(BAKE / f"{name}_src.mp4", f, 25, crf=12, preset="slow")
+        lm = fr.landmarks_mp(f[0])
+        fw = lm[454, 0] - lm[234, 0]
+        cx, cy = (lm[454, 0] + lm[234, 0]) / 2, (lm[10, 1] + lm[152, 1]) / 2
+        side = 2.0 * fw * 1.25
+        box = [cx - side / 2, cy - 0.55 * side, cx + side / 2, cy + 0.45 * side]
+        Image.fromarray(f[0]).crop([int(round(v)) for v in box]).resize((512, 512), Image.LANCZOS).save(
+            BAKE / f"{name}_crop.png")
+        Image.fromarray(f[0]).save(BAKE / f"{name}_first.png")
+        info[name] = {"frames": int(len(f)), "crop_box": [round(v, 1) for v in box], "face_w": round(float(fw), 1)}
+    (BAKE / "info.json").write_text(_j.dumps(info))
+    snapshot_download("digital-avatar/ditto-talkinghead", revision="e4a2f60328ee7c32af585ac4b3cce299e4c8e254",
+                      local_dir="/work/ditto/checkpoints", allow_patterns=["ditto_cfg/*", "ditto_pytorch/*"])
+    work.commit()
+    return m.done({"info": info})
+
+
+@app.function(image=flash_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=1800)
+def fh_fetch() -> dict:
+    from huggingface_hub import snapshot_download
+
+    m = Meter("fh_fetch", 8, 16)
+    snapshot_download("Soul-AILab/SoulX-FlashHead-1_3B", revision="74d81686a7bd750b276ec1ade295bc4077c5868a",
+                      local_dir="/work/flashhead/SoulX-FlashHead-1_3B", allow_patterns=[
+                          "Model_Lite/*", "Model_Pro/*", "VAE_LTX/*", "VAE_Wan/*", "*.json"])
+    snapshot_download("facebook/wav2vec2-base-960h", revision="22aad52d435eb6dbaf354bdad9b0da84ce7d6156",
+                      local_dir="/work/flashhead/wav2vec2-base-960h",
+                      allow_patterns=["*.json", "*.txt", "pytorch_model.bin"])
+    work.commit()
+    return m.done()
+
+
+def _fh(gpu, names, types, save_out=True):
+    import librosa
+    import numpy as np
+
+    sys.path.insert(0, "/root")
+    from hyb.flash import FlashHead
+
+    m = Meter(f"flashhead_{gpu}", 8, 32, gpu)
+    audio = librosa.load(str(BAKE / "audio.wav"), sr=16000)[0]
+    res = {}
+    for t in types:
+        try:
+            fh = FlashHead(t)
+            r = {"load_s": round(fh.load_s, 1)}
+            for name in names:
+                frames, ms, sl = fh.run(str(BAKE / f"{name}_crop.png"), audio)
+                if save_out:
+                    write_mp4(BAKE / f"{name}_fh_{t}.mp4", frames[:int(len(audio) / 16000 * 25)], 25, crf=14)
+                ms = ms[1:] if len(ms) > 2 else ms  # first chunk includes warm-up
+                r[name] = {"chunk_frames": sl, "chunk_ms_p50": round(float(np.median(ms)), 1),
+                           "chunk_ms_p95": round(float(np.percentile(ms, 95)), 1),
+                           "fps": round(sl / (np.median(ms) / 1000), 1)}
+                _log(f"FlashHead {t} {gpu} {name} {r[name]}")
+            res[t] = r
+            del fh
+            import torch
+            torch.cuda.empty_cache()
+        except Exception as e:  # noqa: BLE001
+            res[t] = {"error": repr(e)[:600]}
+            _log(f"FlashHead {t} failed: {e!r}"[:800])
+    if save_out:
+        work.commit()
+    return m.done({"flashhead": res})
+
+
+@app.function(image=flash_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
+def fh_l40s(names: list, types: list, save_out: bool = True) -> dict:
+    return _fh("L40S", names, types, save_out)
+
+
+@app.function(image=flash_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1200, retries=0)
+def fh_l4(names: list, types: list, save_out: bool = False) -> dict:
+    return _fh("L4", names, types, save_out)
+
+
+@app.function(image=flash_image, gpu="A10G", volumes={"/work": work}, cpu=8, memory=32768, timeout=1200, retries=0)
+def fh_a10(names: list, types: list, save_out: bool = False) -> dict:
+    return _fh("A10G", names, types, save_out)
+
+
+def _ditto_speed(gpu, name):
+    import librosa
+
+    sys.path.insert(0, "/root")
+    from hyb import heads
+
+    m = Meter(f"ditto_{gpu}", 8, 32, gpu)
+    audio = librosa.load(str(BAKE / "audio.wav"), sr=16000)[0]
+    res = {}
+    for mode in ("online",):
+        try:
+            d = heads.Ditto(online=True)
+            _, t = d.run(str(BAKE / f"{name}_src.mp4"), audio, f"/tmp/ditto_{mode}.mp4")
+            res[mode] = t
+            _log(f"Ditto {gpu} {mode} {t}")
+        except Exception as e:  # noqa: BLE001
+            res[mode] = {"error": repr(e)[:600]}
+            _log(f"Ditto {gpu} failed {e!r}"[:800])
+    return m.done({"ditto": res})
+
+
+@app.function(image=lips_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1200, retries=0)
+def ditto_l4(name: str) -> dict:
+    return _ditto_speed("L4", name)
+
+
+@app.function(image=lips_image, gpu="A10G", volumes={"/work": work}, cpu=8, memory=32768, timeout=1200, retries=0)
+def ditto_a10(name: str) -> dict:
+    return _ditto_speed("A10G", name)
+
+
+@app.function(image=lips_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=1200, retries=0)
+def ditto_l40s(name: str) -> dict:
+    return _ditto_speed("L40S", name)
+
+
+@app.function(image=lips_image, gpu="L40S", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=65536,
+              timeout=3000, retries=0)
+def bake_run(names: list, starts: dict, fh_types: list) -> dict:
+    """Every method on every test clip -> output video, close-up, Arabic sync score, % frames handled, identity
+    (AuraFace cosine to the start frame), and a close-up strip."""
+    import cv2
+    import librosa
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import heads, lips
+
+    m = Meter("bake_run", 8, 64, "L40S")
+    wav = str(BAKE / "audio.wav")
+    audio = librosa.load(wav, sr=16000)[0]
+    ident = heads.Identity()
+    mt = lips.MuseTalk()
+    mt.load_tiny()
+    results, strips, files = {}, [], {}
+    for name in names:
+        src = read_mp4(BAKE / f"{name}_src.mp4")
+        n = min(len(src), int(len(audio) / 16000 * 25))
+        src = src[:n]
+        start = np.asarray(Image.open(starts[name]).convert("RGB").resize((src.shape[2], src.shape[1])))
+        lm0 = heads.landmarks_video([start])[0]
+        e0 = ident.embed(start, lm0)
+        lm_src = heads.landmarks_video(src)
+        outs, extra = {"base": src}, {}
+        # --- MuseTalk (mouth only, on the clip's own face)
+        try:
+            boxes, ok = lips.track_boxes(src)
+            alpha = lips.mouth_alpha(ok, lips.track_boxes.yaw)
+            mats = mt.materials([f[..., ::-1].copy() for f in src], boxes)
+            ch = mt.whisper_chunks(wav)
+            r = mt.render([f[..., ::-1].copy() for f in src], mats, ch, batch=16, tiny=True, alpha=alpha)
+            outs["musetalk"] = np.stack([x[..., ::-1] for x in r])
+            extra["musetalk"] = {"handled": round(float((alpha > 0.5).mean()), 3)}
+        except Exception as e:  # noqa: BLE001
+            extra["musetalk"] = {"error": repr(e)[:300]}
+        # --- Ditto (b): the clip itself is the source video: audio motion added to each frame's own face
+        for mode, srcp in (("ditto_b", str(BAKE / f"{name}_src.mp4")), ("ditto_a", str(BAKE / f"{name}_first.png"))):
+            try:
+                d = heads.Ditto(online=False)
+                p, t = d.run(srcp, audio, f"/tmp/{name}_{mode}.mp4")
+                o = read_mp4(p)[:n]
+                if mode == "ditto_a":  # generated head (still image source) pasted onto the moving body
+                    lm_o = heads.landmarks_video(o)
+                    pasted, okk = [], []
+                    for k in range(len(o)):
+                        x, ok1 = heads.paste_generated(src[k], o[k], lm_src[k], lm_o[k])
+                        pasted.append(x)
+                        okk.append(ok1)
+                    o = np.stack(pasted)
+                    t["handled"] = round(float(np.mean(okk)), 3)
+                outs[mode] = o
+                extra[mode] = t
+            except Exception as e:  # noqa: BLE001
+                extra[mode] = {"error": repr(e)[:400]}
+                _log(f"{mode} {name} failed {e!r}"[:600])
+        # --- FlashHead (a): 512 head video from the first-frame crop, pasted onto the moving body
+        info = json.loads((BAKE / "info.json").read_text())[name]
+        x0, y0, x1, y1 = info["crop_box"]
+        for t in fh_types:
+            p = BAKE / f"{name}_fh_{t}.mp4"
+            if not p.exists():
+                continue
+            g = read_mp4(p)[:n]
+            H, W = src.shape[1:3]
+            gen_full = []
+            for k in range(len(g)):  # place the crop back at its box in a copy of the first frame
+                canvas = src[0].copy()
+                gx = cv2.resize(g[k], (int(round(x1 - x0)), int(round(y1 - y0))))
+                ax, ay = int(round(x0)), int(round(y0))
+                hh, ww = gx.shape[:2]
+                cx0, cy0, cx1, cy1 = max(0, ax), max(0, ay), min(W, ax + ww), min(H, ay + hh)
+                canvas[cy0:cy1, cx0:cx1] = gx[cy0 - ay:cy1 - ay, cx0 - ax:cx1 - ax]
+                gen_full.append(canvas)
+            lm_g = heads.landmarks_video(gen_full)
+            pasted, okk = [], []
+            for k in range(len(g)):
+                x, ok1 = heads.paste_generated(src[k], gen_full[k], lm_src[k], lm_g[k])
+                pasted.append(x)
+                okk.append(ok1)
+            outs[f"flashhead_{t}"] = np.stack(pasted)
+            extra[f"flashhead_{t}"] = {"handled": round(float(np.mean(okk)), 3)}
+        # --- metrics
+        res = {}
+        boxes_src, _ = lips.track_boxes(src)
+        for meth, o in outs.items():
+            vp = Path(f"/tmp/{name}_{meth}.mp4")
+            write_mp4(vp, o, 25, crf=16, audio=wav)
+            cp = Path(f"/tmp/{name}_{meth}_close.mp4")
+            write_mp4(cp, _closeup(o, boxes_src[:len(o)]), 25, crf=14, audio=wav)
+            sc = _score({cp.name: cp})[cp.name]
+            lmo = heads.landmarks_video(o[::10])
+            sims = [float(ident.embed(o[::10][i], l) @ e0) for i, l in enumerate(lmo) if l is not None]
+            changed = float(np.mean([np.abs(o[k].astype(np.int16) - src[k].astype(np.int16)).mean() > 0.4
+                                     for k in range(0, len(o), 5)]))
+            res[meth] = {"sync": sc.get("conf_at0_seg"), "offset": sc.get("offset"),
+                         "id_cos_mean": round(float(np.mean(sims)), 3) if sims else None,
+                         "id_cos_min": round(float(np.min(sims)), 3) if sims else None,
+                         "frames_changed": round(changed, 3), **{k: v for k, v in extra.get(meth, {}).items()}}
+            files[f"bake/{name}_{meth}_close.mp4"] = cp.read_bytes()
+            if meth != "base":
+                (BAKE / f"{name}_{meth}.mp4").write_bytes(vp.read_bytes())
+            _log(f"{name} {meth} {res[meth]}")
+        results[name] = res
+        # strip: rows = methods, 6 close-ups each
+        idx = np.linspace(10, n - 10, 6).round().astype(int)
+        rows = []
+        for meth, o in outs.items():
+            cl = _closeup(o[idx], boxes_src[idx], size=200)
+            row = Image.fromarray(np.concatenate(list(cl), 1))
+            ImageDraw.Draw(row).text((4, 4), meth, fill=(255, 0, 0))
+            rows.append(row)
+        sh = Image.new("RGB", (rows[0].width, 200 * len(rows)), "white")
+        for k, r in enumerate(rows):
+            sh.paste(r, (0, 200 * k))
+        files[f"bake/strip_{name}.jpg"] = _jpg(sh, 88)
+    work.commit()
+    return m.done({"results": results, "files": files})
+
+
 # ------------------------------------------------------------------------------------------------ main
 @app.local_entrypoint()
 def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json", out: str = "out"):
@@ -1309,6 +1612,27 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 res["clips"].append({"name": j[0], "error": repr(e)[:600]})
         pairs = [(f"{c}_L_s{seed}", f"{c}_F_s{seed}") for c, seed in mc["full"].items()]
         save(face_compare.remote(pairs, (280, 60, 560, 420), True)["files"])
+    elif stage == "bake":
+        bc = conf["bake"]
+        res["prep"] = bake_prep.remote(bc["clips"], bc["t0"], bc["secs"])
+        res["fh_fetch"] = fh_fetch.remote()
+        names = list(bc["clips"])
+        res["fh"] = fh_l40s.remote(names, bc["fh_types"], True)
+        r = bake_run.remote(names, bc["starts"], bc["fh_types"])
+        save(r.pop("files"))
+        res["bake"] = r
+    elif stage == "bakebench":  # live speed of Ditto (online) and FlashHead on L4 / A10G / L40S
+        bc = conf["bake"]
+        nm = list(bc["clips"])[0]
+        calls = {"ditto_L4": ditto_l4.spawn(nm), "ditto_A10G": ditto_a10.spawn(nm), "ditto_L40S": ditto_l40s.spawn(nm),
+                 "fh_L4": fh_l4.spawn([nm], ["lite"]), "fh_A10G": fh_a10.spawn([nm], ["lite"]),
+                 "fh_L40S": fh_l40s.spawn([nm], bc["fh_types"], False)}
+        res["bench"] = {}
+        for k, c in calls.items():
+            try:
+                res["bench"][k] = c.get()
+            except Exception as e:  # noqa: BLE001
+                res["bench"][k] = {"error": repr(e)[:400]}
     elif stage == "mframe":
         r = mframe_fn.remote(conf["mframe"])
         save(r.pop("files"))

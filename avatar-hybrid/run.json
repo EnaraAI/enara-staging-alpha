@@ -1,8 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "mclips",
-  "billing"
+  "bake"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -214,5 +213,23 @@
   "full": {
    "m_talk_move": 802
   }
+ },
+ "bake": {
+  "clips": {
+   "m_still": "/work/clips/m_talk_still_L_s801.mp4",
+   "m_move": "/work/clips/m_talk_move_L_s802.mp4",
+   "w_talk": "/work/clips/talk_calm_A14B_s731.mp4"
+  },
+  "starts": {
+   "m_still": "/work/mframe/start.png",
+   "m_move": "/work/mframe/start.png",
+   "w_talk": "/work/frame/start.png"
+  },
+  "t0": 0.5,
+  "secs": 10.0,
+  "fh_types": [
+   "lite",
+   "pro"
+  ]
  }
 }
