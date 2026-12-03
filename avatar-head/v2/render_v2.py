@@ -84,7 +84,7 @@ def teacher_solver(fm, data, x_ref, mouth_vidx, eye_vidx, face_vidx, lam=0.05, w
 
 def main():
     ap = argparse.ArgumentParser()
-    for k in ("data", "seq", "model", "mouth", "phonemes", "wav", "out", "variants", "flame_plain", "arkit_bs", "z_npz"):
+    for k in ("data", "seq", "model", "mouth", "phonemes", "wav", "out", "variants", "flame_plain", "arkit_bs", "z_npz", "g_npz"):
         ap.add_argument(f"--{k}", default="")
     ap.add_argument("--ref", type=int, default=0)
     ap.add_argument("--teacher", default="f")
@@ -102,7 +102,14 @@ def main():
     ph = json.loads(Path(a.phonemes).read_text())
     timed = ph["timed"]
     T = int(np.ceil(ph["audio_s"] * FPS))
-    if "kind" in np.load(a.mouth).files:  # audio + phoneme model learned on the teachers' own S2V clips
+    if a.g_npz:  # precomputed mouth displacement (e.g. Audio2Expression's ARKit weights on the ARKit-FLAME shapes)
+        gz = np.load(a.g_npz)
+        G = gz["G"].astype(np.float64)[:T]
+        if len(G) < T:
+            G = np.concatenate([G, np.repeat(G[-1:], T - len(G), 0)])
+        lab = np.full(T, 0)
+        mm = None
+    elif "kind" in np.load(a.mouth).files:  # audio + phoneme model learned on the teachers' own S2V clips
         # z comes precomputed from the CPU image (librosa/numba in this process corrupted the LAPACK results)
         from teacher_audio import AudioMouthModel
 
@@ -113,8 +120,13 @@ def main():
     else:
         mm = MouthModel(a.mouth)
         z, lab = drive_z(mm, timed, T)
-    z_rest = mm.z_rest[None]
-    G = mm.geometry(z) - mm.geometry(z_rest)  # [T, Mm, 3] displacement from rest
+    if mm is not None:
+        z_rest = mm.z_rest[None]
+        G = mm.geometry(z) - mm.geometry(z_rest)  # [T, Mm, 3] displacement from rest
+        mvidx = mm.vidx
+    else:
+        z = np.zeros((T, 1))
+        mvidx = fp["mouth_vidx"]
     js = json.loads((Path(a.data) / "transforms.json").read_text())
     ref = [f for f in js["frames"] if f["timestep_index"] == a.ref][0]
     base = RT.load_params(a.data, [ref])
@@ -159,7 +171,7 @@ def main():
     for v in variants:
         key = v.get("lam", 0.05)
         if key not in solvers:
-            solvers[key] = teacher_solver(fm, a.data, x_ref, mm.vidx, eye_v, fp["face_vidx"], lam=key)
+            solvers[key] = teacher_solver(fm, a.data, x_ref, mvidx, eye_v, fp["face_vidx"], lam=key)
         solve, info = solvers[key]
         k_sh = int(round(v.get("shift", 0.0) * FPS))  # + = mouth later (the scorer's offset convention)
         Gv = G if k_sh == 0 else (np.concatenate([np.repeat(G[:1], k_sh, 0), G[:-k_sh]]) if k_sh > 0 else

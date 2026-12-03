@@ -392,6 +392,21 @@ def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mou
            "--teacher", t]
     if v2:
         cmd += ["--size", "0"]
+    if mouth == "a2e":  # Audio2Expression (LAM) ARKit weights -> mouth displacement on LAM's ARKit-FLAME shapes
+        import numpy as np
+
+        w = head_driver.audio2exp(f"/tmp/teacher_{t}_{stem_in}.wav", f"/tmp/{t}_a2e.json")  # [T30, 52] at 30 fps
+        T25 = int(len(w) / 30 * 25)
+        tq = np.arange(T25) / 25
+        w25 = np.stack([np.interp(tq, np.arange(len(w)) / 30, w[:, k]) for k in range(52)], 1)
+        mouthch = [i for i, n in enumerate(head_driver.ARKIT) if n.startswith(("jaw", "mouth"))]
+        fpz = np.load("/work/assets/flame_plain.npz")
+        B = np.load(str(ark)).astype(np.float64)[:, :5023][:, fpz["mouth_vidx"]]  # [52, Mm, 3]
+        G = np.einsum("tk,kvc->tvc", w25[:, mouthch], B[mouthch])
+        np.savez(f"/tmp/teacher_{t}_{stem_in}_g.npz", G=G.astype(np.float32))
+        mouth = "/work/mouth/mouth_model.npz"  # (unused for the mouth; keeps the CLI happy)
+        cmd[cmd.index("--mouth") + 1] = mouth
+        cmd += ["--g_npz", f"/tmp/teacher_{t}_{stem_in}_g.npz"]
     zf = Path(f"/tmp/teacher_{t}_{stem_in}_z.npz")
     if zf.exists():
         cmd += ["--z_npz", str(zf)]
