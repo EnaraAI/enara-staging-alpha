@@ -25,9 +25,9 @@ scratchpad / sent to the owner): **ExAvatar** (SMPL-X Gaussians on the mesh).*
 | `skin_weights` | (N,55) | SMPL-X joint weights. They are already resolved per Gaussian: nearest SMPL-X vertex, and the exact vertex for hands and face. |
 | `T_neutral_to_zero` | (55,4,4) | per-joint transform that takes the neutral pose to the SMPL-X zero pose (T-pose). |
 | `joints_zero_pose` | (55,3) | SMPL-X joints in the zero pose for this teacher's shape and joint offsets. |
-| `parents` | (55,) | SMPL-X kinematic tree. |
+| `parents` | (55,) | SMPL-X kinematic tree (`parents[0]` is the root; treat it as -1). |
 | `shape_param`, `joint_offset` | (100,), (55,3) | the identity. Needed only if you rebuild the joints yourself. |
-| `is_face`, `is_lhand`, `is_rhand` | (N,) | region masks: face (the FLAME region of SMPL-X), left hand and right hand. |
+| `is_face`, `is_lhand`, `is_rhand` | (N,1) | region masks: face (the FLAME region of SMPL-X), left hand and right hand. |
 | `faces_upsampled` | (F,3) | triangles over the N centres (the subdivided SMPL-X mesh), for a mesh preview or for picking. |
 
 ## Driving it with SMPL-X parameters
@@ -59,6 +59,16 @@ x_i    = M_i[:3,:3] @ mean_neutral[i] + M_i[:3,3] + trans
   is a vertex-shader job (keep the top-4 weights per Gaussian and renormalise, as usual for LBS on the GPU).
   Sorting is as for any splat scene.
 
+## Verified
+- `avatar-body/lib/bake_check.py` implements exactly the math above in about 20 lines of torch:
+  - it loads `body_lbs.npz` and nothing else from training;
+  - it renders through ExAvatar's own rasterizer settings.
+- It reproduces the full model's held-out and novel-pose renders (column "ExAvatar baked (browser file)" in
+  the teacher sheets). It is even cleaner on raised arms, because the full model's pose-dependent offsets add
+  blotches there.
+- Speed: 140 fps on an A10G at 704x1280 (skinning + rasterising 167 k Gaussians in PyTorch).
+- File: 9.7 MB as float32 npz; about 3–4 MB once quantised (fp16 positions, top-4 weights as uint8, rgb as uint8).
+
 ## Head and neck: where a separately trained head plugs in
 - **Head region:** Gaussians whose weight on head (joint 15) + jaw (22) + eyes (23, 24) is above 0.5. The
   `is_face` mask is the front of that region (the FLAME face area of SMPL-X).
@@ -85,3 +95,11 @@ x_i    = M_i[:3,:3] @ mean_neutral[i] + M_i[:3,3] + trans
   would not swing.
 - The colour is baked: there is no lighting change, and the pose-dependent shading of the full model is lost
   in `body_lbs.npz` (on the bench this cost 0.1–0.3 dB of held-out PSNR).
+- **The body's own face is not usable:**
+  - it smears in turned and novel poses (a mouth-coloured blob);
+  - its expressions are not driven (ExAvatar's FLAME expression offsets are not in the bake).
+  - Always replace the head (see above).
+- **The open jacket front:** with the arms overhead, the shirt under the jacket was rarely seen in the clips,
+  so that area is softer.
+- **Reference:** 3DGS-Avatar trained on the same clips has a sharper face. It tears the jacket into shards in
+  raised-arm and side poses, and it needs per-Gaussian networks every frame, so it is not used.
