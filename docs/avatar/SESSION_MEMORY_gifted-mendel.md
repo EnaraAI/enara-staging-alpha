@@ -211,3 +211,12 @@ Plan proposed to the owner:
 - **Result AURA 5B `a5`** (run 47199626329, one H200, compile on, $0.26 measured): 832x1088 at 25 fps, **8.6 fps generated = 0.34x real time** (1869 ms per 16-frame chunk, flat over 36 chunks); first chunk 34 s + 15 s warm-up; load 38 s; 75.8 GB GPU. Sync 0.243 (real anchors ~0.25; LongCat 0.27), identity **0.884** (= LongCat 0.882), yaw range 8.7 deg, jitter 0.91 (calmer than LongCat 1.21). Seen: same sharpness / real-photo look as LongCat, stable identity; calmer, smaller mouth opening and less expression than LongCat. Side-by-side + video sent (`scratchpad/aura5/side.jpg`).
 - Reading: AURA 5B is close to LongCat quality and needs ~3x speed-up to be live on one GPU (levers: TensorRT / FP8, VAE decode, 2 steps, lower resolution e.g. 640x832 or 576x768, or 3 GPUs). AURA 1.3B is already live on one H100 at 576p 16 fps. Plan-B spend ~ $17.5 of ~$20 (est.).
 - Owner: "the smaller AURA feels closer to real, I don't know why". Re-compared (face crops at 4 fps, same moments, `scratchpad/cmp/t1.jpg`, `t16.5.jpg`) and measured face motion (mean abs frame difference at 8 fps, same face crop size): whole face 1.3B 5.37 / 5B 3.43 / LongCat 5.72; mouth 8.03 / 5.58 / 9.76; eyes 4.14 / 1.86 / 6.35. **The owner is right:** AURA 5B is sharper but almost frozen (fixed stare, few blinks, small mouth), which is why its identity score is high (the metric rewards a still face); AURA 1.3B is alive like LongCat (blinks, smiles, head tilts), just softer / smaller (576p, 16 fps). I corrected my earlier recommendation: liveliness matters more than sharpness for "real".
+
+### 3 Dec (night) — live post-processing test started (owner: "ماشي ابدأ")
+- Goal: close two AURA 1.3B gaps without retraining: 576 px size and 16 fps.
+- New stage `post` in `avatar-hybrid/modal_hybrid.py` (`post_run`, image `_post`, group `post`): reads a finished video,
+  RIFE IFNet v4.26 heavy (ccvfi 0.0.3) doubles the frames (16 -> 32 fps), Real-ESRGAN `realesr-general-x4v3`
+  (spandrel 0.4.2, fp16) upscales x4 then area-scales to 1152. Times each step on the GPU alone.
+- Outputs on the volume: `/work/whole/post_a13_up16.mp4` (upscale only) and `post_a13_up32.mp4` (interpolated + upscaled).
+- `run.json`: jobs = `post`, `billing`; block `post` (one L4, source `/work/whole/au_a13.mp4`).
+- Result: pending (filled in below when the run ends).

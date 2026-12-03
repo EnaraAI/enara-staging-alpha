@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "aura",
+  "post",
   "billing"
  ],
  "sources": {
@@ -406,6 +406,17 @@
     "model": "aura-5b",
     "image": "/root/inputs/teacher_m2_portrait_lc.png",
     "gpu": "H200"
+   }
+  ]
+ },
+ "post": {
+  "_comment": "3 Dec night: owner approved the upscale + frame interpolation test on the AURA 1.3B video. One L4. RIFE v4.26 heavy x2 (16->32 fps) then Real-ESRGAN general x4v3 scaled to 1152. Measures GPU ms per frame for each step.",
+  "runs": [
+   {
+    "tag": "a13",
+    "src": "/work/whole/au_a13.mp4",
+    "scale_to": 1152,
+    "gpu": "L4"
    }
   ]
  }

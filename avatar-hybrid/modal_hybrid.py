@@ -45,7 +45,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura"}}
+          "ks": {"kandinsky"}, "au": {"aura"}, "post": {"post"}}
 
 
 def _want(group):
@@ -53,9 +53,9 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = flash_image
+flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = post_image = flash_image
 if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
-        or _want("lc") or _want("ks") or _want("au")):
+        or _want("lc") or _want("ks") or _want("au") or _want("post")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -193,6 +193,14 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
               "TOKENIZERS_PARALLELISM": "false"})
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
+    # live post-processing test: RIFE frame interpolation (ccvfi) + Real-ESRGAN compact upscaler (spandrel)
+    _post = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
+        .pip_install("torch==2.7.1", "torchvision==0.22.1", index_url="https://download.pytorch.org/whl/cu128")
+        .pip_install("numpy==1.26.4", "spandrel==0.4.2", "ccvfi==0.0.3", "opencv-python==4.10.0.84")
+        .env({"PYTHONUNBUFFERED": "1"})
+    )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -233,6 +241,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     lc_image = _lc if _want("lc") else lc_image
     ks_image = _ks if _want("ks") else ks_image
     au_image = _au if _want("au") else au_image
+    post_image = _post if _want("post") else post_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -2224,6 +2233,104 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
     return m.done(info)
 
 
+@app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
+def post_run(tag: str, src: str, scale_to: int = 1152) -> dict:
+    """Live post-processing test on a finished video: RIFE x2 frames, then Real-ESRGAN compact x4 scaled to scale_to.
+    Times each step on the GPU alone (frames already on the card), which is what a live pipeline would pay."""
+    import statistics
+    import subprocess
+    import urllib.request
+
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+    from ccvfi import AutoModel, ConfigType
+    from spandrel import ModelLoader
+
+    gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
+                              text=True).stdout.strip()
+    gk = next((k for k in ("H200", "H100", "L40S", "A10G", "L4", "T4") if k in gpu_name), "L4")
+    m = Meter(f"post_{tag}", 8, 32, gk)
+    wd = Path("/work/post")
+    wd.mkdir(parents=True, exist_ok=True)
+    sr_w = wd / "realesr-general-x4v3.pth"
+    if not sr_w.exists():
+        urllib.request.urlretrieve("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
+                                   "realesr-general-x4v3.pth", sr_w)
+    pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                         "-of", "csv=p=0", src], capture_output=True, text=True, check=True)
+    a, b = pr.stdout.strip().split("/")
+    fps = float(a) / float(b)
+    frames = read_mp4(src)
+    n, h, w = frames.shape[:3]
+    dev = torch.device("cuda")
+    rife = AutoModel.from_pretrained(pretrained_model_name=ConfigType.RIFE_IFNet_v426_heavy, device=dev, fp16=True,
+                                     model_dir=str(wd))
+    sr = ModelLoader().load_from_file(str(sr_w))
+    sr.model.half().to(dev).eval()
+
+    def gpu(f):  # uint8 HWC RGB -> 1x3xHxW half in [0, 1]
+        return torch.from_numpy(f).to(dev).permute(2, 0, 1).unsqueeze(0).half() / 255.0
+
+    def cpu(t):
+        return (t[0].float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
+
+    def timed(fn, *a):
+        torch.cuda.synchronize()
+        t = time.time()
+        o = fn(*a)
+        torch.cuda.synchronize()
+        return o, (time.time() - t) * 1000
+
+    def mid(x0, x1):
+        return rife.inference(torch.stack([x0, x1], dim=1), timestep=0.5, scale=1.0).clamp(0, 1)
+
+    def up(x):
+        y = sr.model(x)
+        return F.interpolate(y.float(), size=(scale_to * h // w, scale_to), mode="area") if y.shape[-1] != scale_to else y
+
+    up16, up32, t_rife, t_sr = [], [], [], []
+    with torch.inference_mode():
+        prev = None
+        for i in range(n):
+            x = gpu(frames[i])
+            if prev is not None:
+                mi, ms = timed(mid, prev, x)
+                t_rife.append(ms)
+                y, ms = timed(up, mi)
+                t_sr.append(ms)
+                up32.append(cpu(y))
+            y, ms = timed(up, x)
+            t_sr.append(ms)
+            f = cpu(y)
+            up16.append(f)
+            up32.append(f)
+            prev = x
+    up32.append(up16[-1])  # keep the length exactly 2n
+
+    def st(v):
+        v = v[10:] if len(v) > 20 else v  # skip the cold start
+        return {"p50": round(statistics.median(v), 1), "p95": round(sorted(v)[int(len(v) * 0.95)], 1),
+                "max": round(max(v), 1)}
+
+    WHOLE.mkdir(parents=True, exist_ok=True)
+    files, outs = {}, {}
+    for name, fr, r in ((f"post_{tag}_up16", up16, fps), (f"post_{tag}_up32", up32, fps * 2)):
+        silent, final = f"/tmp/{name}.mp4", WHOLE / f"{name}.mp4"
+        write_mp4(silent, fr, r, crf=14)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-i", src, "-map", "0:v", "-map", "1:a?",
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", str(final)], check=True)
+        files[f"whole/{name}.mp4"] = final.read_bytes()
+        outs[name] = str(final)
+    work.commit()
+    rs, ss = st(t_rife), st(t_sr)
+    per_s = fps * rs["p50"] + 2 * fps * ss["p50"]  # GPU ms spent per 1 s of live video (x2 frames, all upscaled)
+    return m.done({"tag": tag, "gpu": gpu_name, "src": src, "in": [w, h, round(fps, 2), int(n)],
+                   "out": [scale_to, scale_to * h // w, round(fps * 2, 2)], "rife_ms": rs, "sr_ms": ss,
+                   "gpu_ms_per_video_s": round(per_s), "gpu_load": round(per_s / 1000, 2),
+                   "vram_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2), "videos": outs, "files": files})
+
+
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
               timeout=1800, retries=0)
 def whole_score(videos: dict, start: str) -> dict:
@@ -2582,6 +2689,18 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 res["score"] = o
             except Exception as e:  # noqa: BLE001
                 res["score"] = {"error": repr(e)[:600]}
+    elif stage == "post":  # live post-processing test (upscale + frame interpolation) on finished videos
+        res["post"] = {}
+        for r in conf["post"]["runs"]:
+            try:
+                o = post_run.with_options(gpu=r.get("gpu", "L4")).remote(r["tag"], r["src"], r.get("scale_to", 1152))
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:800]}
+            f = o.pop("files", None)
+            if f:
+                save(f)
+            res["post"][r["tag"]] = o
+            _log(f"post {r['tag']}: {json.dumps(o)[:3000]}")
     elif stage == "kandinsky":  # Kandinsky S2V 1.0 offline, scored like LongCat
         ks = conf["kandinsky"]
         res["fetch"] = ks_fetch.remote(ks.get("config", "s2v_pro_distill"))
