@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:teachers'). The head is ONE line: head.set ('v1' = current heads + fast2 driver; 'v2' = the retrained heads (/final), fast2 copy; 'v2p' = + MMS phoneme pauses; 'v2h' = the head agent's demo FLAME track).",
  "jobs": [
-  "facevar:f,m2",
+  "render:f,m2",
   "billing"
  ],
  "sources": {
@@ -10,7 +10,7 @@
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
  },
  "head": {
-  "set": "v2",
+  "set": "v2h",
   "sets": {
    "v1": {
     "driver": "fast2",
@@ -94,7 +94,8 @@
    "follow": 1.0,
    "pitch": true
   },
-  "body_scale": 1.3
+  "body_scale": 1.3,
+  "tag": "v2"
  },
  "diag_segments": [],
  "face_variants": [
