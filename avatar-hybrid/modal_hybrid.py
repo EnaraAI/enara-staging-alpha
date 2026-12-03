@@ -44,7 +44,8 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat"}, "la": {"whole"}, "lc": {"longcat"}}
+          "lp": {"realism", "whole", "longcat", "kandinsky"}, "la": {"whole"}, "lc": {"longcat"},
+          "ks": {"kandinsky"}}
 
 
 def _want(group):
@@ -52,9 +53,9 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = lp_image = la_image = lc_image = flash_image
+flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = flash_image
 if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
-        or _want("lc")):
+        or _want("lc") or _want("ks")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -163,6 +164,21 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
               "TOKENIZERS_PARALLELISM": "false"})
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
+    # Kandinsky S2V 1.0 (kandinskylab, pinned): its own uv.lock, as the authors ship it (Python 3.13, torch 2.13
+    # cu130, flash-attn-3 3.0.0 from the PyTorch index). cu130 needs an NVIDIA driver >= 580; ks_run checks first.
+    KS_REV = "6d319f0ca20d69bfaf750d98d8d600ee4d39e8ca"
+    _ks = (
+        modal.Image.debian_slim(python_version="3.13")
+        .apt_install("git", "ffmpeg", "libsndfile1")
+        .pip_install("uv==0.9.5")
+        .run_commands(f"git clone -q https://github.com/kandinskylab/kandinsky-s2v /opt/ks && cd /opt/ks && "
+                      f"git checkout -q {KS_REV} && UV_PYTHON=/usr/local/bin/python3.13 uv sync --frozen --no-dev "
+                      f"&& /opt/ks/.venv/bin/python -c 'import kandinsky_s2v, torch; print(torch.__version__)'")
+        .run_commands("cd /opt/ks && uv pip install --python /opt/ks/.venv/bin/python hf_transfer==0.1.9")
+        .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
+              "TOKENIZERS_PARALLELISM": "false"})
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
+    )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -201,6 +217,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     lp_image = _lp if _want("lp") else lp_image
     la_image = _la if _want("la") else la_image
     lc_image = _lc if _want("lc") else lc_image
+    ks_image = _ks if _want("ks") else ks_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -2006,6 +2023,82 @@ def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p
     return m.done({"tag": tag, "rc": rc, "gen_s": gen_s, "error": "\n".join(tail[-40:])})
 
 
+# ---- Kandinsky S2V 1.0 Pro distilled (owner, 3 Dec night: "try Kandinsky"). 21B, pi-Flow 16 steps, 5 s chunks,
+# SD buckets (512x768 portrait). Offline quality test against LongCat on the same real photo / audio.
+KS = Path("/work/kandinsky")
+KS_PY = "/opt/ks/.venv/bin/python"
+
+
+@app.function(image=ks_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
+def ks_fetch(config: str = "s2v_pro_distill") -> dict:
+    """Pre-downloads every weight the config names into the HF cache on the volume (CPU, cheap), with the repo's own
+    resolver, so the GPU never waits on a download."""
+    import subprocess
+
+    m = Meter("ks_fetch", 8, 32)
+    code = ("import sys; from kandinsky_s2v.pipeline.config import load_config; "
+            "from kandinsky_s2v.pipeline.weights import resolve; c = load_config(sys.argv[1]); "
+            "[print(k, resolve(v)) for k, v in c.paths.model_dump().items()]")
+    cfg = f"/opt/ks/src/kandinsky_s2v/configs/{config}.yaml"
+    r = subprocess.run([KS_PY, "-c", code, cfg], capture_output=True, text=True, cwd="/opt/ks")
+    out = (r.stdout + r.stderr)[-3000:]
+    work.commit()
+    sizes = {}
+    hub = Path("/work/hf/hub")
+    if hub.exists():
+        for d in hub.iterdir():
+            if any(k in d.name.lower() for k in ("kandinsky", "hunyuan", "qwen2.5-omni", "clip-vit-large")):
+                sizes[d.name] = round(sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) / 1e9, 2)
+    return m.done({"rc": r.returncode, "log": out, "gb": sizes})
+
+
+@app.function(image=ks_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=3600, retries=0)
+def ks_run(tag: str, image: str, t0: float, secs: float, config: str = "s2v_pro_distill", prompt: str = None,
+           chunks: int = None) -> dict:
+    import shutil
+    import subprocess
+
+    m = Meter(f"ks_{tag}", 8, 128, "H100")
+    final = WHOLE / f"ks_{tag}.mp4"
+    WHOLE.mkdir(parents=True, exist_ok=True)
+    if final.exists() and final.stat().st_size > 10000:
+        return m.done({"tag": tag, "reused": True, "video": str(final),
+                       "files": {f"whole/ks_{tag}.mp4": final.read_bytes()}})
+    smi = subprocess.run(["nvidia-smi", "--query-gpu=driver_version,name", "--format=csv,noheader"],
+                         capture_output=True, text=True).stdout.strip()
+    chk = subprocess.run([KS_PY, "-c", "import torch; print(torch.__version__, torch.version.cuda, "
+                          "torch.cuda.is_available())"], capture_output=True, text=True)
+    _log(f"ks {tag}: driver {smi} | torch {chk.stdout.strip()} {chk.stderr[-300:]}")
+    if "True" not in chk.stdout:  # wrong driver for cu130: stop now, before loading 65 GB
+        return m.done({"tag": tag, "error": "cuda not available", "driver": smi, "torch": chk.stdout + chk.stderr[-800:]})
+    wav = f"/tmp/ks_{tag}.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
+                    "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
+    out = KS / f"{tag}.mp4"
+    KS.mkdir(parents=True, exist_ok=True)
+    cmd = [KS_PY, "-m", "kandinsky_s2v.cli", "generate", "--config",
+           f"/opt/ks/src/kandinsky_s2v/configs/{config}.yaml", "--audio", wav, "--image", image, "--out", str(out),
+           "--no-progress"]
+    if prompt:
+        cmd += ["--prompt", prompt]
+    if chunks:
+        cmd += ["--chunks", str(chunks)]
+    t = time.time()
+    pr = subprocess.Popen(cmd, cwd="/opt/ks", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail = []
+    for line in pr.stdout:
+        print(line.rstrip()[:400], flush=True)
+        tail = (tail + [line.rstrip()[:400]])[-60:]
+    rc = pr.wait()
+    gen_s = round(time.time() - t, 1)
+    if rc == 0 and out.exists():
+        shutil.copy(out, final)
+        work.commit()
+        return m.done({"tag": tag, "gen_s": gen_s, "secs": secs, "config": config, "driver": smi,
+                       "video": str(final), "files": {f"whole/ks_{tag}.mp4": final.read_bytes()}})
+    return m.done({"tag": tag, "rc": rc, "gen_s": gen_s, "driver": smi, "error": "\n".join(tail[-40:])})
+
+
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
               timeout=1800, retries=0)
 def whole_score(videos: dict, start: str) -> dict:
@@ -2337,6 +2430,30 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             r = whole_score.remote(vids, lc["start"])
             save(r.pop("files"))
             res["score"] = r
+    elif stage == "kandinsky":  # Kandinsky S2V 1.0 offline, scored like LongCat
+        ks = conf["kandinsky"]
+        res["fetch"] = ks_fetch.remote(ks.get("config", "s2v_pro_distill"))
+        _log(f"ks fetch: {json.dumps(res['fetch'])[:3000]}")
+        res["ks"], vids = {}, {}
+        for r in ks["runs"]:  # one after another (spending rule: no parallel GPUs for an untested pipeline)
+            try:
+                o = ks_run.remote(r["tag"], r["image"], ks["t0"], r.get("secs", ks["secs"]),
+                                  r.get("config", ks.get("config", "s2v_pro_distill")),
+                                  ks.get("prompts", {}).get(r.get("prompt", "")), r.get("chunks"))
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:600]}
+            f = o.pop("files", None)
+            if f:
+                save(f)
+                vids[f"ks_{r['tag']}"] = o["video"]
+            res["ks"][r["tag"]] = o
+            _log(f"ks {r['tag']}: {json.dumps(o)[:3000]}")
+            if "error" in o:
+                break
+        if vids:
+            o = whole_score.remote(vids, ks["start"])
+            save(o.pop("files"))
+            res["score"] = o
     elif stage == "neckfix":  # CPU download first (cheap), then the GPU edit
         res["fetch"] = fetch_fn.remote("qwen")
         _log(f"qwen fetch: {res['fetch']}")

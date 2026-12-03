@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "longcat",
+  "kandinsky",
   "billing"
  ],
  "sources": {
@@ -286,7 +286,7 @@
   "_comment": "owner's go 3 Dec evening: LongCat-Video-Avatar 1.6 offline on 1x H100 per run, same start frames + 20 s of the demo fusha audio as B; scored the same way.",
   "t0": 0.5,
   "secs": 20.0,
-  "start": "/work/mframe/start.png",
+  "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
     "tag": "real720",
@@ -358,6 +358,21 @@
    "neck_s1",
    "neck_s2",
    "neck_s3"
+  ]
+ },
+ "kandinsky": {
+  "_comment": "3 Dec night: owner 'try Kandinsky'. Smoke first: Pro distilled, ONE 5 s chunk, one H100, real portrait, the authors' canned prompt.",
+  "config": "s2v_pro_distill",
+  "t0": 0.5,
+  "secs": 5.0,
+  "start": "/root/inputs/teacher_m2_portrait.jpg",
+  "runs": [
+   {
+    "tag": "pro5",
+    "image": "/root/inputs/teacher_m2_portrait.jpg",
+    "secs": 5.0,
+    "chunks": 1
+   }
   ]
  }
 }
