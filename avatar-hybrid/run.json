@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "lipstest"
+  "prep"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -94,5 +94,63 @@
     662
    ]
   }
+ },
+ "prep": [
+  "talk_calm_s611",
+  "talk_explain_s612",
+  "talk_count_s614",
+  "talk_emph_s613",
+  "idle_a_s601",
+  "idle_b_s602",
+  "point_left_s622",
+  "point_left_s621",
+  "point_mid_s623",
+  "test_point_mid_i2v_s501",
+  "point_right_s624",
+  "point_right_s625",
+  "turn_s631",
+  "listen_s641",
+  "think_s651",
+  "think_s652",
+  "handover_s661"
+ ],
+ "chain": {
+  "use": [
+   "talk_calm_s611",
+   "talk_explain_s612",
+   "talk_count_s614",
+   "talk_emph_s613",
+   "idle_a_s601",
+   "idle_b_s602",
+   "point_left_s622",
+   "point_left_s621",
+   "point_mid_s623",
+   "test_point_mid_i2v_s501",
+   "point_right_s624",
+   "point_right_s625",
+   "turn_s631",
+   "listen_s641",
+   "think_s651",
+   "think_s652",
+   "handover_s661"
+  ],
+  "n_total": 760
+ },
+ "final": {
+  "tag": "blend",
+  "src": "/work/lips/window_{tag}_lips_stream_taesd.mp4"
+ },
+ "bench": {
+  "tag": "blend",
+  "secs": 8,
+  "streams": [
+   2,
+   3,
+   4,
+   6,
+   8,
+   12,
+   16
+  ]
  }
 }
