@@ -9,9 +9,13 @@
   similarity fitted on the head/neck/jaw/eye joints, then skinned by the body's own neck (12) and head (15) joint
   transforms with FLAME's root weight. So the head's global pose is exactly the motion engine's head joint and the
   head path adds no rotation.
-* Seam: body Gaussians above the plane 40 % of the way neck->head are dropped (within the neck radius); head
-  Gaussians fade in over `band` below that plane, so the two overlap. Head colour gets a per-channel gain from the
-  neck band (body below the cut vs head above it, front half only).
+* Head fit: scale from the head extents, then trimmed ICP (with scale) of the FLAME face/front surface onto the body's
+  head-region Gaussians in the zero pose (fallback: extents + joints).
+* Seam: the face and the front of the head come from the head model, the back of the head (hair, bun) and the back
+  of the neck from the body (the monocular head has no good back). Body Gaussians in front of the split plane are
+  dropped in the head region and above `body_up` past the neck cut plane (40 % neck->head); head Gaussians fade in
+  over `band` above the cut and fade out over `back_band` behind the split, so the two overlap. Head colour: one
+  per-channel gain from a cheek/nose/forehead box (head vs the body's own face colour), at `color_strength`.
 * Scene: light wall + floor + baseboard, 16:9 board with frame, ink revealed point by point from the json timings,
   x^2 highlight while pointing, dashed hand-over zone, soft floor shadow, the marker as Gaussians (occluded by the
   hand like any other part). Face close-up camera following the head: inset + a separate face video for scoring.
@@ -280,11 +284,12 @@ class Ink:
 
 # ----------------------------------------------------------------------------------------------- body
 class Body:
-    def __init__(self, path, cut_frac=0.4, cut_radius=0.11):
+    def __init__(self, path, cut_frac=0.4):
         z = np.load(path)
         t = lambda k: torch.tensor(np.asarray(z[k], np.float32), device=DEV)  # noqa: E731
         self.mean, self.scale, self.rgb, self.op = t("mean_neutral"), t("scale"), t("rgb"), t("opacity")
         self.W, self.Tn2z, self.J = t("skin_weights"), t("T_neutral_to_zero"), t("joints_zero_pose")
+        self.is_face = t("is_face")[:, 0] > 0.5
         self.parents = [int(v) for v in z["parents"]]
         self.parents[0] = -1
         M = torch.einsum("nj,jab->nab", self.W, self.Tn2z)
@@ -295,12 +300,11 @@ class Body:
         rel = self.x0 - self.p_cut
         self.d = rel @ self.n
         self.radial = (rel - self.d[:, None] * self.n[None]).norm(dim=1)
-        head_w = self.W[:, HEADJ].sum(1)
-        drop = (head_w > 0.5) | ((self.d > 0) & (self.radial < cut_radius))
-        self.keep = ~drop
-        log(body_gaussians=int(len(self.mean)), kept=int(self.keep.sum()), dropped_head=int((head_w > 0.5).sum()),
-            dropped_above_cut=int(((self.d > 0) & (self.radial < cut_radius) & (head_w <= 0.5)).sum()))
-        k = self.keep
+        self.head_w = self.W[:, HEADJ].sum(1)
+
+    def set_keep(self, keep):
+        self.keep = keep
+        k = keep
         self.Wk, self.mk = self.W[k], self.mean[k]
         self.sh = ((self.rgb[k] - 0.5) / C0)[:, None, :]
         self.sk = self.scale[k]
@@ -322,8 +326,22 @@ class Body:
 
 
 # ----------------------------------------------------------------------------------------------- head
+def icp_similarity(src, dst, s, R, t, iters=40, keep=0.75):
+    """Trimmed point-to-point ICP with scale: dst ~ s R src + t (torch, float64 on the GPU)."""
+    S = torch.tensor(src, dtype=torch.float64, device=DEV)
+    D = torch.tensor(dst, dtype=torch.float64, device=DEV)
+    rms = None
+    for _ in range(iters):
+        Y = s * S @ torch.tensor(R, dtype=torch.float64, device=DEV).T + torch.tensor(t, dtype=torch.float64, device=DEV)
+        dist, idx = torch.cdist(Y, D).min(1)
+        k = dist <= torch.quantile(dist, keep)
+        s, R, t = umeyama(S[k].cpu().numpy(), D[idx[k]].cpu().numpy(), rotation=True)
+        rms = float(dist[k].pow(2).mean().sqrt())
+    return s, R, t, rms
+
+
 class Head:
-    def __init__(self, hc, body: Body, band=0.025):
+    def __init__(self, hc, body: Body, seam: dict):
         self.fm = RT.flame_model()
         self.gm = RT.load_model(hc["model"], self.fm)
         if hc.get("ref_npz"):
@@ -341,45 +359,76 @@ class Head:
         el, er = (3, 4) if Jf[3, 0] > Jf[4, 0] else (4, 3)  # SMPL-X left eye (23) is at +x
         self.eye_order = (el, er)
         src, dst = Jf[[0, 1, 2, el, er]], Jb[[12, 15, 22, 23, 24]]
-        s, R, t = umeyama(src, dst, rotation=True)
-        ang = math.degrees(math.acos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
-        if ang > 15:
-            s, R, t = umeyama(src, dst, rotation=False)
-        res = np.linalg.norm(s * src @ R.T + t - dst, axis=1)
-        # second opinion on the scale: head extent (FLAME head part vs the body's head region, zero pose)
+        # 1) scale from the head extents (x, y), translation from the joints; 2) trimmed ICP of the FLAME face/front
+        #    surface onto the body's head-region Gaussians (same topology family: SMPL-X's head is FLAME)
         w0 = fm.lbs_weights[:, 0].double().cpu().numpy()
-        hv = V0.double().cpu().numpy()[:5023][w0[:5023] < 0.5]
-        bh = body.x0[body.W[:, HEADJ].sum(1) > 0.5].double().cpu().numpy()
+        V0n = V0.double().cpu().numpy()[:5023]
+        hv = V0n[w0[:5023] < 0.5]
+        hmask = body.head_w > 0.5
+        bh = body.x0[hmask].double().cpu().numpy()
         ext = lambda a: np.percentile(a, 98, 0) - np.percentile(a, 2, 0)  # noqa: E731
         s_ext = ext(bh) / ext(hv)
+        s0 = float(np.mean(s_ext[:2]))
+        t0 = (dst - s0 * src).mean(0)
+        s_j, R_j, t_j = umeyama(src, dst, rotation=True)
+        ang_j = math.degrees(math.acos(np.clip((np.trace(R_j) - 1) / 2, -1, 1)))
+        fsrc = hv[hv[:, 2] > Jf[1, 2]]  # front of the head (face, front scalp)
+        fdst = bh[bh[:, 2] > Jb[15, 2] - 0.01]
+        rng = np.random.default_rng(0)
+        fdst = fdst[rng.choice(len(fdst), min(len(fdst), 20000), replace=False)]
+        s, R, t, rms = icp_similarity(fsrc, fdst, s0, np.eye(3), t0)
+        ang = math.degrees(math.acos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
+        how = "icp"
+        if not (0.8 < s < 1.25 and ang < 20 and rms < 0.02):
+            s, R, t, how = s0, np.eye(3), t0, "extent+joints"
         if hc.get("scale_override"):
             s = float(hc["scale_override"])
+        res = np.linalg.norm(s * src @ R.T + t - dst, axis=1)
         self.s, self.R, self.t = float(s), R, t
-        log(head_align={"scale": self.s, "rot_deg": round(ang, 1), "joint_residual_mm": np.round(res * 1000, 1),
-                        "scale_from_extent_xyz": np.round(s_ext, 3), "eye_order": self.eye_order})
+        log(head_align={"method": how, "scale": round(self.s, 4), "rot_deg": round(ang, 1), "icp_rms_mm": round(rms * 1000, 1),
+                        "joint_residual_mm(neck,head,jaw,eyeL,eyeR)": np.round(res * 1000, 1),
+                        "scale_from_extent_xyz": np.round(s_ext, 3), "joints_umeyama_scale_rot": [round(s_j, 3), round(ang_j, 1)],
+                        "eye_order": self.eye_order})
         self.Rt = torch.tensor(R, dtype=torch.float32, device=DEV)
         self.tt = torch.tensor(t, dtype=torch.float32, device=DEV)
         self.w12 = fm.lbs_weights[:, 0].float()[None, :, None]
-        # per-Gaussian seam fade from the neutral head in the zero pose
+        # ---- seam (all in the zero pose, neutral head)
         X0 = self.to_zero(V0[None])
         g0 = self.gm.gaussian_deform_batch(X0, torch.zeros(1, 100, device=DEV))
-        rel = g0.xyz[0] - body.p_cut
+        hx = g0.xyz[0]
+        rel = hx - body.p_cut
         d = rel @ body.n
-        radial = (rel - d[:, None] * body.n[None]).norm(dim=1)
-        self.fade = smoothstep((d + band) / band)[:, None]
-        # colour match on the neck band (front half), body below the cut vs head above it
-        fwd = torch.tensor([0.0, 0.0, 1.0], device=DEV)
-        hb = (d > 0.0) & (d < 0.04) & (radial < 0.075) & ((rel @ fwd) > 0.01) & (g0.opacity[0, :, 0] > 0.5)
-        bd = body.d
-        bb = (bd < 0) & (bd > -0.05) & (body.radial < 0.075) & (((body.x0 - body.p_cut) @ fwd) > 0.01) & body.keep
+        band, body_up = seam.get("band", 0.03), seam.get("body_up", 0.02)
+        zs = float(body.J[15, 2]) + seam.get("split_z", -0.005)  # face from the head in front, body behind
+        bband = seam.get("back_band", 0.03)
+        back = seam.get("back_from_body", True)
+        fade = smoothstep(d / band)
+        if back:
+            fade = fade * smoothstep((hx[:, 2] - (zs - bband)) / bband)
+        self.fade = fade[:, None]
+        z0 = body.x0[:, 2]
+        front = (z0 >= zs) if back else torch.ones_like(hmask)
+        drop = (hmask & front) | ((body.d > body_up) & (body.radial < 0.11) & front)
+        body.set_keep(~drop)
+        # colour: cheeks/nose/forehead box of the head vs the same box on the body's own face (front, zero pose)
+        ey = float((body.J[23, 1] + body.J[24, 1]) / 2)
+        cx = float((body.J[23, 0] + body.J[24, 0]) / 2)
+
+        def box(p):
+            y = p[:, 1] - ey
+            return ((p[:, 0] - cx).abs() < 0.045) & (((y > -0.055) & (y < -0.015)) | ((y > 0.02) & (y < 0.045))) & \
+                (p[:, 2] > float(body.J[15, 2]) + 0.05)
+        hb = box(hx) & (g0.opacity[0, :, 0] > 0.5)
+        bb = box(body.x0) & hmask
         hrgb = (0.5 + C0 * g0.sh[0, :, 0, :]).clamp(0, 1)
         mh, mb = hrgb[hb].median(0).values, body.rgb[bb].median(0).values
-        gain = (mb / mh.clamp_min(1e-3)).clamp(0.8, 1.25) if hb.sum() > 50 and bb.sum() > 50 else torch.ones(3, device=DEV)
-        self.gain = 1 + hc.get("color_strength", 1.0) * (gain - 1)
-        log(seam={"head_gaussians": int(len(d)), "head_below_band_dropped": int((d < -band).sum()),
-                  "band_samples_head_body": [int(hb.sum()), int(bb.sum())], "head_neck_rgb": mh, "body_neck_rgb": mb,
-                  "gain": self.gain})
-        self.visible = (d >= -band)
+        ok = hb.sum() > 50 and bb.sum() > 50
+        gain = (mb / mh.clamp_min(1e-3)).clamp(0.8, 1.25) if ok else torch.ones(3, device=DEV)
+        self.gain = 1 + seam.get("color_strength", 0.8) * (gain - 1)
+        log(seam={"head_gaussians": int(len(d)), "head_faded_out": int((fade < 1e-3).sum()),
+                  "body_kept": int(body.keep.sum()), "body_dropped_front_head": int((hmask & front).sum()),
+                  "back_of_head_from_body": back, "color_samples_head_body": [int(hb.sum()), int(bb.sum())],
+                  "head_face_rgb": mh, "body_face_rgb": mb, "gain": self.gain})
         self.gate = None
         if hc.get("gate"):
             import nvdiffrast.torch as dr
@@ -500,7 +549,7 @@ def main():
     log(frames=N, flame_frames=int(len(fl["expr"])), jaw_max=float(jaw_all[:, 0].max()))
 
     body = Body(cfg["body"], cut_frac=cfg.get("cut_frac", 0.4))
-    head = Head(cfg["head"], body, band=cfg.get("band", 0.025))
+    head = Head(cfg["head"], body, cfg.get("seam", {}))
     # SMPL-X pose per frame; the body's own jaw/eyes stay at zero (its face is hidden)
     rv = np.zeros((N, 55, 3), np.float32)
     rv[:, 0] = z["global_orient"]
@@ -562,7 +611,7 @@ def main():
     fwd = R15 @ np.array([0, 0, 1.0])
     fwd[:, 1] = 0
     fwd /= np.linalg.norm(fwd, axis=1, keepdims=True) + 1e-9
-    fwd = 0.7 * fwd + 0.3 * np.array([0, 0, 1.0])
+    fwd = 0.9 * fwd + 0.1 * np.array([0, 0, 1.0])
     k = np.exp(-0.5 * (np.arange(-12, 13) / 5.0) ** 2)
     k /= k.sum()
     fwd = np.stack([np.convolve(np.pad(fwd[:, c], 12, mode="edge"), k, mode="valid") for c in range(3)], 1)

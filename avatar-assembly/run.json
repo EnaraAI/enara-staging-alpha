@@ -56,8 +56,14 @@
   "face_size": 512,
   "inset": 360,
   "cut_frac": 0.4,
-  "band": 0.025,
   "crf": 18,
-  "debug": false
+  "seam": {
+   "band": 0.03,
+   "body_up": 0.02,
+   "split_z": -0.005,
+   "back_band": 0.03,
+   "back_from_body": true,
+   "color_strength": 0.8
+  }
  }
 }
