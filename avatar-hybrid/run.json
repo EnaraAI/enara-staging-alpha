@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "bigtest"
+  "big",
+  "billing"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -116,23 +117,15 @@
  ],
  "chain": {
   "use": [
-   "talk_calm_s611",
-   "talk_explain_s612",
-   "talk_count_s614",
-   "talk_emph_s613",
-   "idle_a_s601",
-   "idle_b_s602",
-   "point_left_s622",
-   "point_left_s621",
-   "point_mid_s623",
-   "test_point_mid_i2v_s501",
-   "point_right_s624",
-   "point_right_s625",
-   "turn_s631",
-   "listen_s641",
-   "think_s651",
-   "think_s652",
-   "handover_s661"
+   "talk_calm_A14B_s731",
+   "talk_explain_A14B_s737",
+   "idle_a_A14B_s736",
+   "point_left_A14B_s721",
+   "point_left_A14B_s722",
+   "turn_A14B_s732",
+   "think_A14B_s733",
+   "handover_A14B_s734",
+   "listen_A14B_s735"
   ],
   "n_total": 760
  },
@@ -152,7 +145,7 @@
    12,
    16
   ],
-  "on": true
+  "on": false
  },
  "big": {
   "frames": 81,
@@ -162,13 +155,37 @@
     721
    ]
   },
-  "compare": [
-   [
-    "point_left_s622",
-    "point_left_A14B_s721"
+  "compare": [],
+  "library": {
+   "talk_calm": [
+    731
+   ],
+   "point_left": [
+    722
+   ],
+   "turn": [
+    732
+   ],
+   "think": [
+    733
+   ],
+   "handover": [
+    734
+   ],
+   "listen": [
+    735
+   ],
+   "idle_a": [
+    736
+   ],
+   "talk_explain": [
+    737
    ]
-  ],
-  "library": {}
+  },
+  "then": true,
+  "prep_extra": [
+   "point_left_A14B_s721"
+  ]
  },
  "applogs_app": "avatar-hybrid-bigtest"
 }

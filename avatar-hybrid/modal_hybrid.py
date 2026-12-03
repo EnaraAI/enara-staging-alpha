@@ -40,7 +40,7 @@ syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 
 GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"}, "wan": {"wantest", "clips"},
-          "lips": {"lips", "final", "bench", "lipstest", "pipeline"}}
+          "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big"}}
 
 
 def _want(group):
@@ -401,7 +401,7 @@ def prep_a14b() -> dict:
     return m.done(info)
 
 
-@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1200, scaledown_window=2, max_containers=1,
+@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1200, scaledown_window=2, max_containers=2,
          memory=131072, cpu=8, retries=0)
 class WanA14B:
     @modal.enter()
@@ -1042,6 +1042,30 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(b)
 
+    def run_pipeline():
+        ch = conf["chain"]
+        r = chain_fn.remote(ch["use"], ch["n_total"], False)
+        save(r.pop("files"))
+        res["chain"] = r
+        res["fetch"] = musetalk_fetch.remote()
+        r = lips_fn.remote("blend")
+        save(r.pop("files"))
+        res["lips"] = r
+        tag = conf["final"].get("tag", "blend")
+        fc = final_fn.spawn(conf["final"]["src"].replace("{tag}", tag), tag)
+        b = conf["bench"]
+        fns = {"T4": bench_t4, "L4": bench_l4, "A10G": bench_a10, "L40S": bench_l40s}
+        calls = [(g, fns[g].spawn(b.get("tag", "blend"), b["secs"], b["streams"])) for g in fns] if b.get("on") else []
+        r = fc.get()
+        save(r.pop("files"))
+        res["final"] = r
+        res["bench"] = {}
+        for g, c in calls:
+            try:
+                res["bench"][g] = c.get()
+            except Exception as e:  # noqa: BLE001
+                res["bench"][g] = {"error": repr(e)[:400]}
+
     if stage == "frame":
         res["fetch"] = [fetch_fn.remote("birefnet"), fetch_fn.remote("qwen")]
         r = frame_fn.remote(conf["frame"])
@@ -1117,29 +1141,15 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         pairs = [(p[0], p[1]) for p in bc.get("compare", [])]
         if pairs:
             save(face_compare.remote(pairs)["files"])
+        if stage == "big" and bc.get("then"):  # prep the new clips, then chain -> lips -> final with conf["chain"]
+            names = [c["name"] for c in res["clips"] if "error" not in c] + bc.get("prep_extra", [])
+            _log(f"prep {names}")
+            r = prep_fn.remote(names)
+            save(r.pop("files"))
+            res["prep"] = r
+            run_pipeline()
     elif stage == "pipeline":  # chain -> lips -> (final + bench on every GPU)
-        ch = conf["chain"]
-        r = chain_fn.remote(ch["use"], ch["n_total"], False)
-        save(r.pop("files"))
-        res["chain"] = r
-        res["fetch"] = musetalk_fetch.remote()
-        r = lips_fn.remote("blend")
-        save(r.pop("files"))
-        res["lips"] = r
-        tag = conf["final"].get("tag", "blend")
-        fc = final_fn.spawn(conf["final"]["src"].replace("{tag}", tag), tag)
-        b = conf["bench"]
-        fns = {"T4": bench_t4, "L4": bench_l4, "A10G": bench_a10, "L40S": bench_l40s}
-        calls = [(g, fns[g].spawn(b.get("tag", "blend"), b["secs"], b["streams"])) for g in fns] if b.get("on") else []
-        r = fc.get()
-        save(r.pop("files"))
-        res["final"] = r
-        res["bench"] = {}
-        for g, c in calls:
-            try:
-                res["bench"][g] = c.get()
-            except Exception as e:  # noqa: BLE001
-                res["bench"][g] = {"error": repr(e)[:400]}
+        run_pipeline()
     elif stage == "final":
         tag = conf["final"].get("tag", "blend")
         r = final_fn.remote(conf["final"]["src"].replace("{tag}", tag), tag)
