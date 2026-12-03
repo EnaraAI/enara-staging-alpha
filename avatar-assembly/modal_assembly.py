@@ -324,6 +324,22 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
         tag = conf["render"].get("tag", conf["head"]["set"])
         paths = [f"/asm/{t}/out_{tag}/teacher_{t}_face_{tag}.mp4" for t in teachers]
         res["scores"] = score_fn.remote({Path(k).name: v for k, v in read_files.remote(paths).items()})
+    elif stage == "facevar":  # face close-up only, several variants (camera, mouth shift), scored
+        calls = []
+        for t in teachers:
+            hset, hc = _head_set(conf, t)
+            for v in conf["face_variants"]:
+                rc = {**conf["render"], **{k: x for k, x in v.items() if k != "name"}, "face_only": True,
+                      "tag": f"{hset}_{v['name']}"}
+                calls.append((t, v["name"], render_fn.spawn(t, hset, hc, rc, None)))
+        vids = {}
+        for t, n, c in calls:
+            r = c.get()
+            for fn, b in r.pop("files").items():
+                if fn.endswith(".mp4"):
+                    vids[fn] = b
+            res["teachers"].setdefault(t, {})[n] = {k: r[k] for k in ("s", "usd")}
+        res["scores"] = score_fn.remote(vids, conf.get("diag_segments", []))
     elif stage == "diag":  # where does lip sync drop: head-only render of the same track vs composite, by segment
         tag = conf["render"].get("tag", conf["head"]["set"])
         hset = conf["head"]["set"]

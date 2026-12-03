@@ -572,7 +572,11 @@ def main():
         pad = N - len(expr_all)
         expr_all = np.concatenate([expr_all, np.repeat(expr_all[-1:], pad, 0)])
         jaw_all = np.concatenate([jaw_all, np.repeat(jaw_all[-1:], pad, 0)])
-    log(frames=N, flame_frames=int(len(fl["expr"])), jaw_max=float(jaw_all[:, 0].max()))
+    k_sh = int(cfg.get("mouth_shift", 0))  # + = mouth later (the scorer's offset convention), 30 fps frames
+    if k_sh > 0:
+        expr_all = np.concatenate([np.repeat(expr_all[:1], k_sh, 0), expr_all[:-k_sh]])
+        jaw_all = np.concatenate([np.repeat(jaw_all[:1], k_sh, 0), jaw_all[:-k_sh]])
+    log(frames=N, flame_frames=int(len(fl["expr"])), jaw_max=float(jaw_all[:, 0].max()), mouth_shift=k_sh)
 
     body = Body(cfg["body"], cut_frac=cfg.get("cut_frac", 0.4))
     head = Head(cfg["head"], body, cfg.get("seam", {}))
@@ -653,12 +657,15 @@ def main():
     keep = {i for _, i in pk} | set(cfg.get("extra_keep", []))
     keep_imgs, face_imgs = {}, {}
     vid = fvid = None
+    face_only = bool(cfg.get("face_only"))
+    fyfov = cfg.get("face_yfov", 19.0)
     if full:
         enc = ["-c:v", "libx264", "-preset", "medium", "-crf", str(cfg.get("crf", 18)), "-pix_fmt", "yuv420p",
                "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-shortest", "-movflags", "+faststart"]
         raw = lambda w, h: ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",  # noqa: E731
                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-i", cfg["wav"]]
-        vid = subprocess.Popen(raw(W, H) + enc + [str(out / cfg["video_name"])], stdin=subprocess.PIPE)
+        if not face_only:
+            vid = subprocess.Popen(raw(W, H) + enc + [str(out / cfg["video_name"])], stdin=subprocess.PIPE)
         fvid = subprocess.Popen(raw(FS, FS) + enc + [str(out / cfg["face_name"])], stdin=subprocess.PIPE)
     inset = cfg.get("inset", 360)
     tr = time.time()
@@ -667,9 +674,12 @@ def main():
             t = i / FPS
             V = head.verts(expr_all[i:i + 1], jaw_all[i:i + 1], eyes[i:i + 1])
             bx = body.posed(A2[i], trans[i])
-            fcam = Cam(face_tgt[i] + fwd[i] * 0.85, face_tgt[i], 19.0, FS, FS)
+            fcam = Cam(face_tgt[i] + fwd[i] * 0.85, face_tgt[i], fyfov, FS, FS)
             parts = []
-            for cm_ in (cam, fcam):
+            for cm_ in ((None, fcam) if face_only else (cam, fcam)):
+                if cm_ is None:
+                    parts.append(None)
+                    continue
                 X, hx, hop, hsc, hrot, hsh = head.gaussians(V, expr_all[i:i + 1], A2[i], trans[i], cam=cm_)
                 xyz = [bx, hx[0]]
                 op = [body.ok, hop[0]]
@@ -686,13 +696,13 @@ def main():
                 parts.append(render_gs(cm_, g))
             tex = ink.at(t)
             feet = PJ[i, [7, 8, 10, 11]] if cfg.get("shadow", True) else None
-            img = room.compose(tex, parts[0][0], parts[0][1], feet=feet.cpu().numpy() if feet is not None else None)
+            img = room.bg if face_only else \
+                room.compose(tex, parts[0][0], parts[0][1], feet=feet.cpu().numpy() if feet is not None else None)
             froom = Room(fcam, side["meta"]["board"], ss=1)
             fimg = froom.compose(tex, parts[1][0], parts[1][1])
             img8 = (img.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
             f8 = (fimg.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
-            if inset:
-                from PIL import Image
+            if inset and not face_only:
 
                 ins = np.asarray(Image.fromarray(f8).resize((inset, inset), Image.LANCZOS))
                 y0, x0 = H - inset - 18, 18
@@ -701,6 +711,7 @@ def main():
                 img8[y0:y0 + inset, x0:x0 + inset] = ins
             if vid is not None:
                 vid.stdin.write(img8.tobytes())
+            if fvid is not None:
                 fvid.stdin.write(f8.tobytes())
             if cfg.get("debug"):  # the same head with an identity body pose (zero pose), head-on camera
                 I4 = torch.eye(4, device=DEV)[None].repeat(55, 1, 1)
@@ -722,8 +733,8 @@ def main():
             if n_i % 100 == 0:
                 log(frame=i, s=round(time.time() - tr, 1))
     render_s = time.time() - tr
-    if vid is not None:
-        for p in (vid, fvid):
+    if fvid is not None:
+        for p in [x for x in (vid, fvid) if x is not None]:
             p.stdin.close()
             if p.wait() != 0:
                 raise RuntimeError("ffmpeg failed")
@@ -735,7 +746,7 @@ def main():
             Image.fromarray(im).save(out / f"{cfg['teacher']}_frame_{i:04d}.png")
             Image.fromarray(face_imgs[i]).save(out / f"{cfg['teacher']}_face_{i:04d}.png")
     tiles = [(f"{lab}  ({i / FPS:.1f} s)", keep_imgs[i]) for lab, i in pk if i in keep_imgs]
-    if tiles:
+    if tiles and not face_only:
         sheet(tiles, f"ENARA teacher {cfg['teacher']} at the board ({tag}): ExAvatar body + RGBAvatar head, "
                      f"motion engine, fusha audio", out / f"teacher_{cfg['teacher']}_board_{tag}_sheet.png")
     log(done={"frames": len(frames), "render_s": round(render_s, 1), "fps": round(len(frames) / max(render_s, 1e-6), 2),
