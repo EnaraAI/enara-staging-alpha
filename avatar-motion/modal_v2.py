@@ -252,7 +252,135 @@ def wan(arg: str = "") -> dict:
     return {"_files": files, "clips": log, "est_cost_usd": round(m.usd() + gpu_s * GPU_USD_S["H100"] * 1.05, 3)}
 
 
-STAGES = {"probe": probe, "wan": wan}
+# ------------------------------------------------------------------------------------------ GVHMR extraction
+gvhmr_image = (
+    modal.Image.from_registry("nvidia/cuda:12.1.1-cudnn8-devel-ubuntu22.04", add_python="3.10")
+    .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0", "libegl1", "libsm6", "libxext6", "libxrender1", "wget",
+                 "build-essential")
+    .pip_install("torch==2.3.0", "torchvision==0.18.0", index_url="https://download.pytorch.org/whl/cu121")
+    .run_commands(
+        "git clone -q https://github.com/zju3dv/GVHMR /opt/GVHMR && cd /opt/GVHMR && git log -1 --format=%H",
+        "cd /opt/GVHMR && grep -v -E '^(torch|torchvision)==|^--extra-index-url|^jupyter|^ipdb|^black' requirements.txt "
+        "> /tmp/req.txt && pip install -r /tmp/req.txt && pip install -e . --no-deps",
+        "pip install 'numpy==1.23.5' huggingface_hub==0.24.6",
+    )
+    .run_commands(
+        "python -c \"from huggingface_hub import hf_hub_download as d; "
+        "[d('camenduru/GVHMR', f, local_dir='/opt/GVHMR/inputs/checkpoints') for f in "
+        "['gvhmr/gvhmr_siga24_release.ckpt','hmr2/epoch=10-step=25000.ckpt','vitpose/vitpose-h-multi-coco.pth',"
+        "'yolo/yolov8x.pt']]\""
+    )
+    .env({"PYTHONUNBUFFERED": "1", "PYOPENGL_PLATFORM": "egl"})
+    .add_local_dir(str(HERE / "v2"), "/root/v2", ignore=["**/__pycache__"])
+)
+
+
+@app.function(image=gvhmr_image, gpu="L40S", volumes=VOLS, timeout=3600, memory=32768, cpu=4)
+def gvhmr_run(clips: list, render: bool = False) -> dict:
+    """clips: [(name, path on a volume)]. Returns per clip the world-grounded SMPL-X params (GVHMR global)."""
+    import shutil
+    import subprocess
+    import numpy as np
+    import torch
+
+    t0 = time.time()
+    bm = Path("/opt/GVHMR/inputs/checkpoints/body_models")
+    (bm / "smplx").mkdir(parents=True, exist_ok=True)
+    (bm / "smpl").mkdir(parents=True, exist_ok=True)
+    for g in ("NEUTRAL", "MALE", "FEMALE"):
+        for sub, ext in (("smplx", "npz"), ("smpl", "pkl")):
+            src = Path(HMF) / sub / f"{sub.upper()}_{g}.{ext}"
+            dst = bm / sub / f"{sub.upper()}_{g}.{ext}"
+            if src.exists() and not dst.exists():
+                shutil.copy(src, dst)
+    out, files = {}, {}
+    for name, path in clips:
+        vid = Path(f"/tmp/in/{name}.mp4")
+        vid.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, vid)
+        r = subprocess.run(["python", "tools/demo/demo.py", f"--video={vid}", "-s", "--output_root", "/tmp/gv"],
+                           cwd="/opt/GVHMR", capture_output=True, text=True)
+        print(f"[{name}] rc={r.returncode}", r.stdout[-1500:], r.stderr[-3000:], flush=True)
+        res = Path(f"/tmp/gv/{name}/hmr4d_results.pt")
+        if not res.exists():
+            continue
+        d = torch.load(res, map_location="cpu")
+        g = {k: v.numpy() for k, v in d["smpl_params_global"].items()}
+        out[name] = {k: g[k].astype(np.float32) for k in g}
+        if render:
+            for v in sorted(Path(f"/tmp/gv/{name}").glob("*.mp4")):
+                files[f"gvhmr/{name}_{v.name}"] = v.read_bytes()
+    return {"params": out, "files": files, "gpu_s": time.time() - t0}
+
+
+def _fps_resample(P, src_fps=24, dst_fps=30):
+    """GVHMR params at the clip rate -> 30 fps (slerp for rotations, linear for translation)."""
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion import rot as R
+    n = len(P["transl"])
+    t_dst = np.arange(int((n - 1) / src_fps * dst_fps) + 1) / dst_fps
+    x = t_dst * src_fps
+    i0 = np.clip(np.floor(x).astype(int), 0, n - 1)
+    i1 = np.clip(i0 + 1, 0, n - 1)
+    f = (x - i0)
+    out = {}
+    for k in ("global_orient", "body_pose"):
+        q = R.from_rotvec(P[k].reshape(n, -1, 3).astype(np.float64))
+        out[k] = R.to_rotvec(R.slerp(q[i0], q[i1], f[:, None])).reshape(len(t_dst), -1).astype(np.float32)
+    out["transl"] = (P["transl"][i0] * (1 - f[:, None]) + P["transl"][i1] * f[:, None]).astype(np.float32)
+    out["betas"] = P["betas"][:1].astype(np.float32)
+    return out
+
+
+@app.function(**FN, timeout=4 * 3600, cpu=1, memory=4096)
+def gvhmr(arg: str = "") -> dict:
+    """arg: "test" (one clip, with GVHMR's own renders) | "all" (new v2 clips + the body path's Wan clips)."""
+    import io
+    import numpy as np
+
+    m = Meter(1, 4)
+    work.reload()
+    clips = []
+    for t in ("m2", "f"):
+        for p in sorted((W / "v2" / "clips" / t).glob("*.mp4")):
+            clips.append((f"v2_{t}_{p.stem}", str(p)))
+        if arg != "test":
+            for c in ("idle", "point", "point_b", "step", "talk", "talk_b", "turn"):
+                p = Path(f"/bb/bodybench/wan/{t}/{c}.mp4")
+                if p.exists():
+                    clips.append((f"body_{t}_{c}", str(p)))
+    if arg == "test":  # one clip made by the body path (exists already), with GVHMR's own renders
+        clips = [("body_m2_point", "/bb/bodybench/wan/m2/point.mp4")]
+    print("clips", len(clips), [c[0] for c in clips], flush=True)
+    chunks = [clips[i:i + 6] for i in range(0, len(clips), 6)]
+    params, files, gpu_s = {}, {}, 0.0
+    for r in gvhmr_run.starmap([(c, arg == "test") for c in chunks], return_exceptions=True):
+        if isinstance(r, Exception):
+            print("chunk failed", repr(r)[:500], flush=True)
+            continue
+        params.update(r["params"])
+        files.update(r["files"])
+        gpu_s += r["gpu_s"]
+    outd = W / "v2" / "gvhmr"
+    outd.mkdir(parents=True, exist_ok=True)
+    pack = {}
+    for name, P in params.items():
+        R30 = _fps_resample(P)
+        for k, v in R30.items():
+            pack[f"{name}/{k}"] = v
+        tr = R30["transl"]
+        print(f"{name}: {len(tr)} frames @30, transl range {np.ptp(tr, 0).round(3).tolist()}, "
+              f"betas0 {P['betas'][0][:3].round(2).tolist()}", flush=True)
+    np.savez_compressed(outd / ("clips_test.npz" if arg == "test" else "clips.npz"), **pack)
+    work.commit()
+    bio = io.BytesIO()
+    np.savez_compressed(bio, **pack)
+    files["gvhmr_clips.npz"] = bio.getvalue()
+    return {"_files": files, "clips": sorted(params), "est_cost_usd": round(m.usd() + gpu_s * GPU_USD_S["L40S"], 3)}
+
+
+STAGES = {"probe": probe, "wan": wan, "gvhmr": gvhmr}
 
 
 @app.local_entrypoint()
