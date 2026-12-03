@@ -58,6 +58,7 @@ if _want("gen") or _want("wan") or _want("lips"):
             "safetensors==0.6.2", "Pillow==11.3.0", "numpy==2.2.6", "timm==1.0.20", "kornia==0.8.1", "einops==0.8.1",
             "opencv-python-headless==4.12.0.88", "scipy==1.16.2",
         )
+        .pip_install("peft==0.17.1")
         .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "TOKENIZERS_PARALLELISM": "false",
               "PYTHONUNBUFFERED": "1"})
         .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
@@ -1089,7 +1090,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["bench"] = bench_l4.remote("test", 4, [2, 4, 8])
     elif stage in ("bigtest", "big"):
         bc = conf["big"]
-        _log("stage 1: CPU weight prep")
+        _log("stage 1: CPU weight prep (returns at once if /work/a14b_light_bf16/done.json exists)")
         res["prep"] = prep_a14b.remote()
         _log(f"prep: {res['prep']}")
         w = WanA14B()

@@ -137,6 +137,8 @@ class WanBig:
             self.pipe.load_lora_weights(f"{lp}/{LIGHT_DIR}", weight_name="low_noise_model.safetensors",
                                         adapter_name="light_2", load_into_transformer_2=True)
             self.pipe.set_adapters(["light", "light_2"], adapter_weights=[1.0, 1.0])
+            self.pipe.fuse_lora(components=["transformer", "transformer_2"], lora_scale=1.0)
+            self.pipe.unload_lora_weights()
         if offload:
             self.pipe.enable_model_cpu_offload()
         else:
