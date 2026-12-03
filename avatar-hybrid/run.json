@@ -289,9 +289,26 @@
   "start": "/work/mframe/start.png",
   "runs": [
    {
-    "tag": "medium",
+    "tag": "neck480",
     "image": "/work/mframe/start.png",
-    "resolution": "480p"
+    "resolution": "480p",
+    "secs": 6.9,
+    "prompt": "calm",
+    "extra": [
+     "--mix_steps=6",
+     "--mix_alpha=0.7"
+    ]
+   },
+   {
+    "tag": "neck720",
+    "image": "/work/mframe/start.png",
+    "resolution": "720p",
+    "secs": 6.9,
+    "prompt": "calm",
+    "extra": [
+     "--mix_steps=6",
+     "--mix_alpha=0.7"
+    ]
    }
   ],
   "runs_full": [
@@ -311,7 +328,11 @@
     "resolution": "720p"
    }
   ],
-  "_comment_smoke": "Smoke passed 3 Dec 6:35 PM ($0.25). Full run: medium 480p only (cost); wide / 720p stay in runs_full for later."
+  "_comment_smoke": "Smoke passed 3 Dec 6:35 PM ($0.25). Full run: medium 480p only (cost); wide / 720p stay in runs_full for later.",
+  "prompts": {
+   "calm": "A realistic young Arab male teacher with short dark hair, wearing a navy blazer over a plain white t-shirt, is speaking to the camera in Arabic in a bright, quiet classroom with a whiteboard behind him. He keeps his head mostly still and facing the camera, with only very small, slow nods; his neck and shoulders stay relaxed and move together with his head. Natural neck anatomy with realistic skin texture, the same skin tone as his face. His arms rest naturally and he makes only occasional small hand gestures. Steady camera, soft natural daylight, photorealistic, consistent face."
+  },
+  "_comment_neck": "Owner 3 Dec ~7 PM: the neck has all three problems (plastic / long, does not turn with the head, a dark spot appears mid-video). Short tests (2 segments, 6.9 s): calmer-head prompt + more DMD LoRA early (mix_steps 6, alpha 0.7: README says it improves structural stability), at 480p and 720p."
  },
  "clean": {
   "_comment": "owner 3 Dec ~6:10 PM: delete Modal files we don't need. Only avatar-hybrid-work; everything here can be re-downloaded.",

@@ -111,6 +111,10 @@ No secrets here.*
 - Sent to the owner ~6:50 PM. Waiting for his eye judgement before wide / 720p (runs_full) or a fine-tune.
 - Allowed hosts now also include `productionresultssa18`.
 
+### Owner on LongCat medium (3 Dec ~7 PM): "it is beautiful, but the neck has a problem"
+- He confirmed all three neck problems I found: (1) long, thin, plastic-smooth neck with no anatomy; (2) the neck does not turn with the head (head yaw up to 41 deg), so it looks stretched / twisted; (3) a small dark spot appears on the right side of the neck mid-video.
+- Test (2 short runs, 6.9 s each): calmer-head prompt (`longcat.prompts.calm`) + `--mix_steps=6 --mix_alpha=0.7` (more DMD LoRA early, for structure), 480p and 720p. `lc_run` gained a `prompt` argument; run.json runs can name a prompt and per-run `secs`.
+
 ### Training data on Modal (owner, 3 Dec ~6:20 PM: "there is training data on Modal")
 - It is `avatar-data-cache:/datasets/` (branch `claude/avatar-data`, README `avatar-data/README.md`), about 294 GB: LRW-AR (19,962 MSA word clips, 6.8 h, 256x256 face crops + 16 kHz audio, WebDataset shards), ViSpeR (metadata only), MuAViC (audio + text only), BEAT / BEAT2 (motion + audio), Seamless Interaction (motion + audio, no video), GigaHands (hand poses), CMU Panoptic (multi-view video, no audio), UBC-Fashion (80 clips).
 - For a LongCat fine-tune (needs video + audio of people talking): only LRW-AR fits directly (Arabic mouth shapes; low-res face crops, single words). Nothing there is video of OUR teacher, so it cannot fix "the face does not look like him"; that needs clips of the teacher himself (e.g. a curated set of our best generated clips) for an identity LoRA.

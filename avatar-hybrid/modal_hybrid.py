@@ -1872,7 +1872,8 @@ def lc_fetch() -> dict:
 
 
 @app.function(image=lc_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=5400, retries=0)
-def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p", extra: list = None) -> dict:
+def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p", extra: list = None,
+           prompt: str = None) -> dict:
     """LongCat-Video-Avatar 1.6, audio + image to video, single H100, the README's 1.6 settings (8-step distill,
     OPSD LoRA). 93 frames per segment, 80 new frames per continuation (25 fps), so segments cover secs."""
     import math
@@ -1895,7 +1896,8 @@ def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p
     wav = f"/tmp/lc_{tag}.wav"
     sf.write(wav, a, 16000)
     js = f"/tmp/lc_{tag}.json"
-    Path(js).write_text(json.dumps({"prompt": LC_PROMPT, "cond_image": image, "cond_audio": {"person1": wav}}))
+    Path(js).write_text(json.dumps({"prompt": prompt or LC_PROMPT, "cond_image": image,
+                                    "cond_audio": {"person1": wav}}))
     shutil.rmtree(out_dir, ignore_errors=True)
     cmd = ["torchrun", "--nproc_per_node=1", "--master_port=29111", "run_demo_avatar_single_audio_to_video.py",
            "--context_parallel_size=1", f"--checkpoint_dir={LC}/LongCat-Video-Avatar-1.6", "--stage_1=ai2v",
@@ -2237,7 +2239,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["fetch"] = lc_fetch.remote()
         _log(f"lc fetch: {json.dumps(res['fetch'])[:3000]}")
         calls = {r["tag"]: lc_run.spawn(r["tag"], r["image"], lc["t0"], r.get("secs", lc["secs"]), r.get("resolution", "480p"),
-                                        r.get("extra")) for r in lc["runs"]}
+                                        r.get("extra"), lc.get("prompts", {}).get(r.get("prompt", ""))) for r in lc["runs"]}
         res["lc"], vids = {}, {}
         for tag, c in calls.items():
             try:
