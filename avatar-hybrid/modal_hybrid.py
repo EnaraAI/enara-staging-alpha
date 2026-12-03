@@ -2006,8 +2006,8 @@ def work_clean(paths: list) -> dict:
     m = Meter("work_clean", 2, 4)
     done = {}
     for rel in paths:
-        p = (Path("/work") / rel).resolve()
-        if not str(p).startswith("/work/") or p == Path("/work"):
+        p = Path(os.path.normpath(Path("/work") / rel))  # /work is itself a mount symlink: no resolve()
+        if ".." in Path(rel).parts or not str(p).startswith("/work/") or p == Path("/work"):
             done[rel] = "refused"
             continue
         if not p.exists():
