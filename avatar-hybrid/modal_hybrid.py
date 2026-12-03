@@ -2478,15 +2478,15 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
     """Cut 77-frame 16 fps clips (+ 5 s audio) from the sources, then train a teacher LoRA on them."""
     import subprocess
 
-    from PIL import Image
-
     gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
                               text=True).stdout.strip()
     gk = next((k for k in ("H200", "H100", "L40S") if k in gpu_name), "H100")
     m = Meter(f"au_train_{tag}", 8, 64, gk)
     out = Path("/work/aura_ft") / tag
     out.mkdir(parents=True, exist_ok=True)
-    w, h = Image.open(image).size
+    w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=width,height", "-of", "csv=p=0", image], capture_output=True, text=True,
+                                   check=True).stdout.strip().split(",")[:2])
     side = {True: (576, 576), False: (768, 512)}[abs(w - h) < 8]
     clips = []
     for si, s in enumerate(sources):  # {"video", "crop" (w:h:x:y in source pixels), "audio", "audio_t0", "t": [starts]}
