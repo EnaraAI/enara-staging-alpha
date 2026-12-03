@@ -205,10 +205,11 @@ def cmd_train(a):
         d = next(it)
         d = {k: v.cuda(non_blocking=True) for k, v in d.items()}
         img = d["image"].float() / 255.0
-        with torch.no_grad():
-            ids = raster_ids(glctx, d["mesh"], gm.template_faces, d["cam_proj_mat"].reshape(-1, 4, 4), H, W)
-            state["vis"] = visible_faces(ids, gm.template_faces.shape[0])
-            mmask = pool((mouth_f[ids.clamp_min(0)] & (ids >= 0)).float()[:, None])  # [B,1,H,W]
+        if gate or lam_mouth > 0:
+            with torch.no_grad():
+                ids = raster_ids(glctx, d["mesh"], gm.template_faces, d["cam_proj_mat"].reshape(-1, 4, 4), H, W)
+                state["vis"] = visible_faces(ids, gm.template_faces.shape[0])
+                mmask = pool((mouth_f[ids.clamp_min(0)] & (ids >= 0)).float()[:, None])  # [B,1,H,W]
         if lam_mouth > 0 and s % 2 == 0:
             # every other step: one extra mouth-weighted L1 step on the same batch (RGBAvatar's step does the main losses)
             recon.update_learning_rate()
@@ -242,7 +243,9 @@ def cmd_test(a):
     glctx = dr.RasterizeCudaContext()
     fm = RT.flame_model()
     teeth_f, _ = _faces_sets(fm.faces.cuda(), fp["lips_vidx"])
-    RT.render = lambda gm, cam, verts, expr, size=None, bg=0.0: gated_render(gm, cam, verts, expr, glctx, teeth_f, bg)
+    if a.gate:
+        RT.render = lambda gm, cam, verts, expr, size=None, bg=0.0: gated_render(gm, cam, verts, expr, glctx, teeth_f,
+                                                                                 bg)
     RT.cmd_test(a)
 
 
@@ -252,5 +255,6 @@ if __name__ == "__main__":
     for k in ("data", "cfg", "out", "meta", "flame_plain", "seq", "models", "labels"):
         ap.add_argument(f"--{k}", default="")
     ap.add_argument("--fps", type=int, default=16)
+    ap.add_argument("--gate", type=int, default=1)
     a = ap.parse_args()
     {"filter": cmd_filter, "train": cmd_train, "test": cmd_test}[a.cmd](a)

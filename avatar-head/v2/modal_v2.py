@@ -698,7 +698,8 @@ def train2(t: str, rcfg: dict, hold_out: str, run: str = "v2") -> dict:
     stem = f"/tmp/{t}_heldout2_{hold_out}"
     r = subprocess.run([sys.executable, "/opt/enara/v2/train_v2.py", "test", "--data", str(root / "export"), "--seq",
                         str(root / "seq"), "--models", str(mdir), "--labels", "RGBAvatar v2", "--out", stem,
-                        "--fps", "16", "--flame_plain", "/work/assets/flame_plain.npz"], cwd="/opt/RGBAvatar",
+                        "--fps", "16", "--flame_plain", "/work/assets/flame_plain.npz", "--gate",
+                        str(int(rcfg["train"]["recon"].get("teeth_gate", True)))], cwd="/opt/RGBAvatar",
                        capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(r.stdout[-2000:] + r.stderr[-4000:])

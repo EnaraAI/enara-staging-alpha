@@ -157,7 +157,7 @@ def main():
         render_fn = lambda g_, c_, v_, e_: gated_render(g_, c_, v_, e_, glctx, teeth_f)  # noqa: E731
     plate, pa, pf = RT._plate(a.seq, a.data, a.ref)
     bg = RT._bg(a.seq)
-    if a.gate:  # v2 heads: the fitted background surface of the S2V matte has a dark band; use its median grey
+    if a.size == 0:  # v2 heads: the fitted background surface of the S2V matte has a dark band; use its median grey
         bg = np.broadcast_to(np.median(bg.reshape(-1, 3), 0), bg.shape).copy()
     W, H = cam["w"], cam["h"]
     variants = json.loads(a.variants)

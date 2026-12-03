@@ -1,8 +1,10 @@
 {
  "_comment": "What the avatar-head-v2 workflow runs on the next push, in order. tiny: N = dry run on N items. See modal_v2.py for the stages.",
  "stages": [
+  "train2",
   "tts",
-  "drive2"
+  "drive2",
+  "final"
  ],
  "tiny": 0,
  "lrw": {
@@ -115,7 +117,7 @@
   },
   "train": {
    "batch_size": 10,
-   "iteration": 120000,
+   "iteration": 90000,
    "recon": {
     "blend_start_iter": 6000,
     "use_fast_forward": true,
@@ -129,7 +131,7 @@
     "position_lr": 0.0008,
     "position_lr_final": 8e-06,
     "position_lr_delay_mult": 0.01,
-    "position_lr_max_steps": 120000,
+    "position_lr_max_steps": 90000,
     "opacity_lr": 0.25,
     "scaling_lr": 0.025,
     "rotation_lr": 0.005,
@@ -144,8 +146,8 @@
     "lambda_alpha": 0.0,
     "lambda_sparsity": 0.0,
     "lambda_orth": 0.0,
-    "lambda_mouth": 0.5,
-    "teeth_gate": true
+    "lambda_mouth": 0.0,
+    "teeth_gate": false
    }
   }
  },
@@ -153,22 +155,16 @@
   "mouths": [
    "a2e"
   ],
+  "gates": [
+   false
+  ],
   "variants": [
    {
     "name": "g10c",
     "gain": 1.0,
     "lam": 0.05,
     "clip": true
-   },
-   {
-    "name": "g07c",
-    "gain": 0.7,
-    "lam": 0.05,
-    "clip": true
    }
-  ],
-  "gates": [
-   true
   ]
  },
  "demo": {
