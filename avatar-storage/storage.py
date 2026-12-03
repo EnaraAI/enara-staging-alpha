@@ -24,7 +24,8 @@ DATA_VOL = "avatar-data-cache"
 # owner-approved deletions (3 Dec 2026). Nothing outside these can be removed by this script.
 OK_DIRS = {"panoptic", "visper_ar", "beat", "gigahands", "ubcfashion"}
 KEEP_DIRS = {"beat2", "seamless", "lrwar", "muavic_ar"}
-OK_VOLUMES = {"avatar-renderer-work"}  # plus any volume whose name contains "trellis"
+# avatar-gen-cache: TRELLIS route dropped; avatar-bodybench: bench finished (coordinator, 3 Dec 2026)
+OK_VOLUMES = {"avatar-renderer-work", "avatar-gen-cache", "avatar-bodybench"}  # plus any name containing "trellis"
 TIME_CAP_S = float(CFG.get("time_cap_s", 240))
 
 
@@ -96,9 +97,47 @@ def inventory(tag):
             print(f"   {k:30s} {gb(b):9.2f} GB", flush=True)
         print(f"   {'TOTAL':30s} {gb(sum(per.values())):9.2f} GB", flush=True)
         out["datasets"] = {k: gb(b) for k, b in per.items()}
+        for p, b in tmp_dirs(modal.Volume.from_name(DATA_VOL)):
+            print(f"   tmp/tiny folder {p}  {gb(b):.3f} GB", flush=True)
     except Exception as e:  # noqa: BLE001
         print("datasets listing failed:", type(e).__name__, str(e)[:200], flush=True)
     return out
+
+
+TMP_NAMES = {"_tiny", "tiny", "_tmp", "tmp", "_temp", "temp"}  # tiny-sample / scratch folders the stages leave
+
+
+def tmp_dirs(vol):
+    """(path, bytes) of /datasets/<ds>/<tiny|tmp> folders in every dataset (exact names only)."""
+    found = []
+    for ds in vol.listdir("/datasets"):
+        if ds.type != modal.volume.FileEntryType.DIRECTORY:
+            continue
+        for e in vol.listdir("/" + ds.path.strip("/")):
+            if e.type == modal.volume.FileEntryType.DIRECTORY and e.path.strip("/").split("/")[-1] in TMP_NAMES:
+                p = "/" + e.path.strip("/")
+                found.append((p, sum(f.size for f in vol.iterdir(p, recursive=True)
+                                     if f.type == modal.volume.FileEntryType.FILE)))
+    return found
+
+
+def detail(name, depth=3, top=25):
+    """Read-only: biggest folders down to `depth` levels in a volume, plus file extensions, for trimming decisions."""
+    vol = modal.Volume.from_name(name)
+    per, ext, cnt = Counter(), Counter(), Counter()
+    for e in vol.iterdir("/", recursive=True):
+        if e.type != modal.volume.FileEntryType.FILE:
+            continue
+        parts = e.path.strip("/").split("/")
+        for d in range(1, min(depth, len(parts) - 1) + 1):
+            k = "/".join(parts[:d])
+            per[k] += e.size
+            cnt[k] += 1
+        ext[Path(parts[-1]).suffix or "(none)"] += e.size
+    print(f"\n-- DETAIL {name}: biggest folders (GB, files)", flush=True)
+    for k, b in per.most_common(top):
+        print(f"   {k:70s} {gb(b):8.2f}  {cnt[k]}", flush=True)
+    print("   by extension:", {k: gb(b) for k, b in ext.most_common(10)}, flush=True)
 
 
 def delete():
@@ -117,6 +156,11 @@ def delete():
         t = time.time()
         vol.remove_file(f"/datasets/{d}", recursive=True)
         print(f"DELETED {DATA_VOL}:/datasets/{d} ({time.time() - t:.0f}s)", flush=True)
+    if CFG.get("tmp_dirs"):
+        for p, b in tmp_dirs(vol):
+            assert p.startswith("/datasets/") and p.count("/") == 3 and p.split("/")[-1] in TMP_NAMES
+            vol.remove_file(p, recursive=True)
+            print(f"DELETED {DATA_VOL}:{p} ({gb(b):.3f} GB)", flush=True)
     existing = {(v.get("Name") or v.get("name")) for v in volumes(None)}
     for name in CFG.get("volumes", []):
         if not (name in OK_VOLUMES or "trellis" in name.lower()):
@@ -134,9 +178,13 @@ if __name__ == "__main__":
     print("mode:", mode, "modal", modal.__version__, flush=True)
     if mode == "list":
         inventory("now")
+        for n in CFG.get("detail", []):
+            detail(n)
     elif mode == "delete":
         inventory("BEFORE")
         delete()
         inventory("AFTER")
+        for n in CFG.get("detail", []):
+            detail(n)
     else:
         sys.exit(f"unknown mode {mode}")

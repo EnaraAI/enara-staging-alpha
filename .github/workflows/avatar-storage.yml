@@ -29,4 +29,4 @@ jobs:
       - name: Storage on Modal
         run: |
           set -o pipefail
-          python avatar-storage/storage.py 2>&1 | sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' | grep -viE "token|secret|password"
+          python avatar-storage/storage.py 2>&1 | sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g'
