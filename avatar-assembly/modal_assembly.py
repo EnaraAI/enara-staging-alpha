@@ -109,8 +109,9 @@ def _head_set(conf, t):
 
 # ------------------------------------------------------------------------------------------------ compose
 @app.function(image=motion_image, volumes={**RO, "/asm": asm_vol}, cpu=4, memory=16384, timeout=3600)
-def compose_fn(t: str, force: bool = False) -> dict:
-    """The motion engine's demo script for teacher t, composed on the body's own skeleton."""
+def compose_fn(t: str, force: bool = False, scene: dict = None) -> dict:
+    """The motion engine's demo script for teacher t, composed on the body's own skeleton. scene (optional): the
+    board / student / teacher overrides fitted to a background plate, cached under its tag."""
     import numpy as np
 
     sys.path[:0] = ["/root", "/opt/asm"]
@@ -123,7 +124,8 @@ def compose_fn(t: str, force: bool = False) -> dict:
 
     m = Meter(f"compose {t}", 4, 16)
     out = Path(f"/asm/{t}")
-    npz, js = out / f"motion_{t}.npz", out / f"motion_{t}.json"
+    sfx = f"_{scene['tag']}" if scene else ""
+    npz, js = out / f"motion_{t}{sfx}.npz", out / f"motion_{t}{sfx}.json"
     if npz.exists() and js.exists() and not force:
         return m.done({"cached": True})
     out.mkdir(parents=True, exist_ok=True)
@@ -135,9 +137,20 @@ def compose_fn(t: str, force: bool = False) -> dict:
     script["audio"] = str(demo / f"demo_{t}.wav")
     tc = asdict(TEACHERS[t])
     tc["betas"] = [0.0] * 10  # ignored by the patched skeleton (the body's own joints are used)
+    sc = None
+    if scene:
+        from motion.config import Board, Scene
+
+        bd = scene["board"]
+        sc = Scene(board=Board(center=tuple(bd["center"]), width=bd["width"], height=bd["height"]),
+                   student=tuple(scene["student"]))
+        for k, v in (scene.get("teacher", {}).get(t) or {}).items():
+            tc[k] = v
+        if scene.get("start", {}).get(t):
+            script["start"] = {"at": scene["start"][t]}
     script["teacher"] = tc
     lines = []
-    res = C.compose(script, C.Assets("/cache/lhm/pretrained_models/human_model_files", "/mw/motion"),
+    res = C.compose(script, C.Assets("/cache/lhm/pretrained_models/human_model_files", "/mw/motion"), scene=sc,
                     log=lambda x: (lines.append(str(x)), print(f"[{t}] {x}", flush=True)))
     save_sequence(res, npz, js, script)
     asm_vol.commit()
@@ -245,8 +258,9 @@ def render_fn(t: str, hset: str, hc: dict, rc: dict, frames=None) -> dict:
     href = json.loads((hd / "ref.json").read_text())
     out = Path(f"/tmp/out_{t}")
     tag = rc.get("tag", hset)
-    cfg = {**rc, "teacher": t, "tag": tag, "out": str(out), "motion": f"/asm/{t}/motion_{t}.npz",
-           "side": f"/asm/{t}/motion_{t}.json", "flame": str(hd / "flame30.npz"),
+    msfx = f"_{rc['scene']['tag']}" if rc.get("scene") else ""
+    cfg = {**rc, "teacher": t, "tag": tag, "out": str(out), "motion": f"/asm/{t}/motion_{t}{msfx}.npz",
+           "side": f"/asm/{t}/motion_{t}{msfx}.json", "flame": str(hd / "flame30.npz"),
            "body": f"/bw/{BODY_ID[t]}/body_lbs.npz", "wav": f"/mw/motion/demo/demo_{t}.wav",
            "head": {**hc, "ref": href["ref"]}, "frames": frames or "all",
            "video_name": f"teacher_{t}_board_{tag}.mp4", "face_name": f"teacher_{t}_face_{tag}.mp4"}
@@ -391,7 +405,7 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
         plan = [(t, hn) for t in teachers for hn in conf.get("teacher_sets", {}).get(t, [conf["head"]["set"]])]
         hcs = {(t, hn): {k: (v.replace("{t}", t) if isinstance(v, str) else v) for k, v in conf["head"]["sets"][hn].items()}
                for t, hn in plan}
-        cs = [(t, compose_fn.spawn(t, "compose" in force)) for t in teachers]
+        cs = [(t, compose_fn.spawn(t, "compose" in force, conf["render"].get("scene"))) for t in teachers]
         hs = [(t, hn, head_fn.spawn(t, hn, hcs[(t, hn)], "head" in force)) for t, hn in plan]
         for t, c in cs:
             res["teachers"].setdefault(t, {})["compose"] = c.get()
