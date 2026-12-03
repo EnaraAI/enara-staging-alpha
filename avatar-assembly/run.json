@@ -1,8 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:teachers'). The head is ONE line: head.set ('v1' = current heads + fast2 driver; 'v2' = the retrained heads once HEAD_V2.md is final).",
  "jobs": [
-  "render:f,m2",
-  "billing"
+  "probe"
  ],
  "sources": {
   "avatar-head": "0907a6fe1c51fdc1534d33d6a8b427bdcc0e8bde",
@@ -22,7 +21,7 @@
     "gate": 0
    },
    "v2": {
-    "driver": "v2",
+    "driver": "fast2",
     "model": "/hw/final/{t}/rgbavatar",
     "ref_npz": "/hw/final/{t}/ref.npz",
     "tracked": "/hw/final/{t}/tracked.npz",

@@ -174,6 +174,18 @@ def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
     B = np.load(str(ark)).astype(np.float64)[:, :5023][:, fpz["mouth_vidx"]]
     G = np.einsum("tk,kvc->tvc", w25[:, mouthch], B[mouthch])
     np.savez(f"/tmp/{t}_g.npz", G=G.astype(np.float32))
+    import shutil
+
+    if hc.get("ref_npz"):  # packaged head (/final/<t>/): our copy of the fast2 solve on tracked.npz + ref.npz
+        cmd = [sys.executable, "/opt/asm/drive_fast2.py", "--tracked", hc["tracked"], "--ref", hc["ref_npz"], "--g",
+               f"/tmp/{t}_g.npz", "--flame_plain", hc["flame_plain"], "--arkit_bs", str(ark), "--out", f"/tmp/{t}_flame30.npz"]
+        r = subprocess.run(cmd, cwd="/opt/RGBAvatar", capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(r.stdout[-3000:] + r.stderr[-6000:])
+        shutil.copy(f"/tmp/{t}_flame30.npz", out / "flame30.npz")
+        (out / "ref.json").write_text(json.dumps({"ref": None, **hc}))
+        asm_vol.commit()
+        return m.done({"cached": False, "log": r.stdout.strip().splitlines()[-1:]})
     import soundfile as sf
 
     dur = sf.info(wav).duration
@@ -190,7 +202,6 @@ def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
     if r.returncode != 0:
         raise RuntimeError(r.stdout[-3000:] + r.stderr[-6000:])
     lg = [json.loads(x) for x in r.stdout.strip().splitlines() if x.startswith("{")]
-    import shutil
 
     shutil.copy(f"{stem}_main_flame30.npz", out / "flame30.npz")
     shutil.copy(f"{stem}_main.mp4", out / "head_only.mp4")
@@ -276,6 +287,28 @@ def score_fn(videos: dict, segments: list = None) -> dict:
     return {"scores": out, **m.done()}
 
 
+@app.function(image=motion_image, volumes=RO, cpu=1, memory=4096, timeout=600)
+def probe_fn() -> dict:
+    """What the head volume holds for the packaged heads (read only)."""
+    import numpy as np
+
+    out = {}
+    for root in ("/hw/final", "/hw/models/v2"):
+        p = Path(root)
+        if not p.exists():
+            out[root] = "missing"
+            continue
+        for f in sorted(p.rglob("*"))[:200]:
+            if f.is_file():
+                d = {"bytes": f.stat().st_size}
+                if f.suffix == ".npz":
+                    z = np.load(f, allow_pickle=True)
+                    d["keys"] = {k: list(z[k].shape) for k in z.files}
+                out[str(f)] = d
+    print(json.dumps(out, indent=1), flush=True)
+    return out
+
+
 @app.function(image=sync_image, volumes={"/asm": asm_vol}, cpu=1, memory=2048, timeout=600)
 def read_files(paths: list) -> dict:
     return {p: Path(p).read_bytes() for p in paths if Path(p).exists()}
@@ -324,6 +357,8 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
         tag = conf["render"].get("tag", conf["head"]["set"])
         paths = [f"/asm/{t}/out_{tag}/teacher_{t}_face_{tag}.mp4" for t in teachers]
         res["scores"] = score_fn.remote({Path(k).name: v for k, v in read_files.remote(paths).items()})
+    elif stage == "probe":
+        res["probe"] = probe_fn.remote()
     elif stage == "facevar":  # face close-up only, several variants (camera, mouth shift), scored
         calls = []
         for t in teachers:
