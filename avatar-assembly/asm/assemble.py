@@ -390,11 +390,14 @@ class Head:
             self.gate, _ = _faces_sets(self.gm.template_faces.cuda(), fp["lips_vidx"])
 
     def verts(self, expr, jaw, eyes):
+        # RGBAvatar's FLAME adds static_offset IN PLACE into v_template when the batch is 1 (expand(1) is already
+        # contiguous), so the head drifts a little more with every call: always call it with a batch >= 2.
         T = len(expr)
-        z3 = np.zeros((T, 3), np.float32)
-        p = {"translation": z3, "rotation": z3, "neck_pose": z3, "jaw_pose": jaw, "eyes_pose": eyes, "expr": expr,
-             "shape": self.shape, "static_offset": self.so}
-        return RT.flame_verts(self.fm, p)
+        pad = lambda a: np.concatenate([a, a[:1]]) if T == 1 else a  # noqa: E731
+        z3 = np.zeros((max(T, 2), 3), np.float32)
+        p = {"translation": z3, "rotation": z3, "neck_pose": z3, "jaw_pose": pad(jaw), "eyes_pose": pad(eyes),
+             "expr": pad(expr), "shape": self.shape, "static_offset": self.so}
+        return RT.flame_verts(self.fm, p)[:T]
 
     def to_zero(self, V):
         return self.s * V @ self.Rt.T + self.tt
