@@ -269,13 +269,27 @@ def compose2(script, db, matcher, body, scene, listener=None, hands=None, log=pr
             hgt_rel = T3[1] - 1.45
             here = np.asarray(script.get("start", {}).get("at", (0.95, 0.5)), float)
             far = abs(T3[0] - here[0]) > 1.8
-            name = ref("point_far") if far else (ref("point_high") if hgt_rel > 0.25 else ref("point_mid"))
-            name = name or ref("point_mid") or ref("point_high")
+            order = (["point_far", "point_mid", "point_high"] if far else
+                     (["point_high", "point_mid", "point_far"] if hgt_rel > 0.25 else ["point_mid", "point_high", "point_far"]))
+            name, ap = None, None
+            for kind in order:  # first clip (own teacher, then the other) whose pointing is clean
+                for nm in (f"v2_{teacher}_{kind}", f"v2_{'f' if teacher == 'm2' else 'm2'}_{kind}"):
+                    if nm not in db.refs:
+                        continue
+                    r = db.refs[nm]
+                    src = Source.from_arrays(r["rv"], r["root"], r["trans"], hands=False)
+                    a_, _ = apex_of(src, body, "point")
+                    yaw_rel = np.unwrap(heading(src.root)) - heading(src.root[:5]).mean()
+                    ok = 15 <= a_ <= len(src.q) - 20 and np.abs(yaw_rel).max() < 1.1
+                    log(f"  candidate {nm}: apex {a_ / FPS:.2f}s, max turn {np.degrees(np.abs(yaw_rel).max()):.0f} deg"
+                        f" -> {'ok' if ok else 'skip'}")
+                    if ok:
+                        name, ap = nm, a_
+                        break
+                if name:
+                    break
             if not name:
                 continue
-            r = db.refs[name]
-            src = Source.from_arrays(r["rv"], r["root"], r["trans"], hands=False)
-            ap, _ = apex_of(src, body, "point")
             hold = float(act.get("hold", 1.5))
             pre = min(ap / FPS, 1.3)
             post = min((len(src.q) - ap) / FPS, 1.4)
