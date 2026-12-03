@@ -128,6 +128,10 @@ No secrets here.*
 ### neckfix result (run 47158987834, 3 Dec 7:17 PM, $0.24): all 3 edits changed his FACE (different person; s1 a lump on the neck, s2 spotty skin). Not usable as is.
 - Next (CPU only, almost free): `neckhead_fn` pastes the true portrait head back onto each edit with `hyb.frame.paste_head` (the same way the original start frame was made), so only the neck / collar come from the edit. Stage `neckhead`.
 
+### neckhead result (run 47161035186, 3 Dec 7:20 PM, $0.001): with the true head pasted back the face is his again.
+- `neck_s3_head` is the best: normal-length neck, a soft shadow under the jaw, real skin texture, no seam seen. s1 has a lump on the neck, s2 a spotty neck. Files: `/work/neckfix/neck_s{1,2,3}_head.png`. Sent to the owner ~7:22 PM; waiting for his pick before a 7 s 720p LongCat test (~$0.75).
+- Bug fixed on the way: `original.png` is not on the volume; neckhead reads `/work/mframe/start.png`.
+
 ### Training data on Modal (owner, 3 Dec ~6:20 PM: "there is training data on Modal")
 - It is `avatar-data-cache:/datasets/` (branch `claude/avatar-data`, README `avatar-data/README.md`), about 294 GB: LRW-AR (19,962 MSA word clips, 6.8 h, 256x256 face crops + 16 kHz audio, WebDataset shards), ViSpeR (metadata only), MuAViC (audio + text only), BEAT / BEAT2 (motion + audio), Seamless Interaction (motion + audio, no video), GigaHands (hand poses), CMU Panoptic (multi-view video, no audio), UBC-Fashion (80 clips).
 - For a LongCat fine-tune (needs video + audio of people talking): only LRW-AR fits directly (Arabic mouth shapes; low-res face crops, single words). Nothing there is video of OUR teacher, so it cannot fix "the face does not look like him"; that needs clips of the teacher himself (e.g. a curated set of our best generated clips) for an identity LoRA.
