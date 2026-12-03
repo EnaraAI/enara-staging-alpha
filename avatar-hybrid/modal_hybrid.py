@@ -1966,6 +1966,60 @@ def whole_score(videos: dict, start: str) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ main
+@app.function(image=modal.Image.debian_slim(python_version="3.11"), cpu=2, memory=4096, timeout=1800,
+              volumes={"/v/avatar-hybrid-work": work, "/v/avatar-wan-cache": wancache, "/v/avatar-sync-work": syncvol,
+                       "/v/avatar-assembly-work": asmvol, "/v/avatar-head-work": hwvol})
+def vol_usage(depth: int = 3, min_gb: float = 0.05) -> dict:
+    """Read-only size report of the avatar volumes: every directory down to `depth` that holds >= min_gb, with its
+    newest file time (UTC), so stale data can be told from data in use."""
+    import datetime
+
+    m = Meter("vol_usage", 2, 4)
+    rows = []
+    for vol in sorted(Path("/v").iterdir()):
+        sizes, newest = {}, {}
+        for f in vol.rglob("*"):
+            try:
+                if not f.is_file():
+                    continue
+                st = f.stat()
+            except OSError:
+                continue
+            parts = f.relative_to(vol).parts
+            for d in range(0, min(depth, len(parts) - 1) + 1):
+                k = "/".join(parts[:d]) or "."
+                sizes[k] = sizes.get(k, 0) + st.st_size
+                newest[k] = max(newest.get(k, 0), st.st_mtime)
+        for k in sorted(sizes):
+            if sizes[k] / 1e9 >= min_gb or k == ".":
+                rows.append({"vol": vol.name, "path": k, "gb": round(sizes[k] / 1e9, 2),
+                             "newest": datetime.datetime.utcfromtimestamp(newest[k]).strftime("%Y-%m-%d %H:%M")})
+    return m.done({"rows": rows})
+
+
+@app.function(image=modal.Image.debian_slim(python_version="3.11"), cpu=2, memory=4096, timeout=1800,
+              volumes={"/work": work})
+def work_clean(paths: list) -> dict:
+    """Deletes the listed paths (relative to the avatar-hybrid-work volume) and commits. Only this volume is writable."""
+    import shutil
+
+    m = Meter("work_clean", 2, 4)
+    done = {}
+    for rel in paths:
+        p = (Path("/work") / rel).resolve()
+        if not str(p).startswith("/work/") or p == Path("/work"):
+            done[rel] = "refused"
+            continue
+        if not p.exists():
+            done[rel] = "missing"
+            continue
+        gb = (sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.is_dir() else p.stat().st_size) / 1e9
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+        done[rel] = f"deleted {gb:.2f} GB"
+    work.commit()
+    return m.done({"deleted": done})
+
+
 @app.local_entrypoint()
 def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json", out: str = "out"):
     conf = json.loads(Path(cfg).read_text())
@@ -2199,6 +2253,19 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             r = whole_score.remote(vids, lc["start"])
             save(r.pop("files"))
             res["score"] = r
+    elif stage == "vols":  # read-only report of every Modal volume (names) and the avatar volumes' sizes
+        import subprocess
+        pr = subprocess.run(["modal", "volume", "list", "--json"], capture_output=True, text=True)
+        res["all_volumes"] = pr.stdout[-20000:] if pr.returncode == 0 else pr.stderr[-2000:]
+        print(res["all_volumes"])
+        r = vol_usage.remote(int(arg or 3))
+        res["usage"] = r
+        for row in r["rows"]:
+            print(f"{row['gb']:8.2f} GB  {row['newest']}  {row['vol']}/{row['path']}")
+    elif stage == "clean":  # deletes conf["clean"]["paths"] on avatar-hybrid-work only
+        r = work_clean.remote(conf["clean"]["paths"])
+        res["clean"] = r
+        _log(f"clean: {json.dumps(r)}")
     elif stage == "mframe":
         r = mframe_fn.remote(conf["mframe"])
         save(r.pop("files"))
