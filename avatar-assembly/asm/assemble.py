@@ -636,21 +636,26 @@ def main():
     cam = Cam(cm["eye"], cm["target"], cm["yfov"], W, H)
     room = Room(cam, side["meta"]["board"])
     FS = cfg.get("face_size", 512)
-    # face camera: follows the head joint, looks at the face from where the head points (70 %) and the class (30 %)
+    # face cameras follow the head joint (smoothed): the inset looks from where the head points (horizontal, 90 %)
+    # and the class (10 %); the scoring close-up looks straight at the face (head direction incl. pitch)
     R15 = A2[:, 15, :3, :3].cpu().numpy()
-    fwd = R15 @ np.array([0, 0, 1.0])
-    if not cfg.get("face_pitch", False):
-        fwd[:, 1] = 0
-    fwd /= np.linalg.norm(fwd, axis=1, keepdims=True) + 1e-9
-    ff = cfg.get("face_follow", 0.9)
-    fwd = ff * fwd + (1 - ff) * np.array([0, 0, 1.0])
     k = np.exp(-0.5 * (np.arange(-12, 13) / 5.0) ** 2)
     k /= k.sum()
-    fwd = np.stack([np.convolve(np.pad(fwd[:, c], 12, mode="edge"), k, mode="valid") for c in range(3)], 1)
-    fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
-    hp = pj[:, 15]
-    hp_s = np.stack([np.convolve(np.pad(hp[:, c], 12, mode="edge"), k, mode="valid") for c in range(3)], 1)
-    face_tgt = hp_s + np.array([0, 0.07, 0]) + fwd * 0.05
+    smooth = lambda a: np.stack([np.convolve(np.pad(a[:, c], 12, mode="edge"), k, mode="valid") for c in range(3)], 1)  # noqa: E731
+    hp_s = smooth(pj[:, 15])
+
+    def face_track(follow, pitch):
+        f = R15 @ np.array([0, 0, 1.0])
+        if not pitch:
+            f[:, 1] = 0
+        f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-9
+        f = smooth(follow * f + (1 - follow) * np.array([0, 0, 1.0]))
+        f /= np.linalg.norm(f, axis=1, keepdims=True)
+        return f, hp_s + np.array([0, 0.07, 0]) + f * 0.05
+
+    sf = cfg.get("score_face", {"follow": 1.0, "pitch": True})
+    fwd_i, tgt_i = face_track(cfg.get("face_follow", 0.9), cfg.get("face_pitch", False))
+    fwd_s, tgt_s = face_track(sf["follow"], sf["pitch"])
     ink = Ink(side)
 
     full = cfg.get("frames") in (None, "all")
@@ -676,9 +681,11 @@ def main():
             t = i / FPS
             V = head.verts(expr_all[i:i + 1], jaw_all[i:i + 1], eyes[i:i + 1])
             bx = body.posed(A2[i], trans[i])
-            fcam = Cam(face_tgt[i] + fwd[i] * 0.85, face_tgt[i], fyfov, FS, FS)
+            scam = Cam(tgt_s[i] + fwd_s[i] * 0.85, tgt_s[i], fyfov, FS, FS)
+            icam = Cam(tgt_i[i] + fwd_i[i] * 0.85, tgt_i[i], fyfov, FS, FS) if (inset and not face_only) else None
+            cams = [None if face_only else cam, icam, scam]
             parts = []
-            for cm_ in ((None, fcam) if face_only else (cam, fcam)):
+            for cm_ in cams:
                 if cm_ is None:
                     parts.append(None)
                     continue
@@ -700,13 +707,12 @@ def main():
             feet = PJ[i, [7, 8, 10, 11]] if cfg.get("shadow", True) else None
             img = room.bg if face_only else \
                 room.compose(tex, parts[0][0], parts[0][1], feet=feet.cpu().numpy() if feet is not None else None)
-            froom = Room(fcam, side["meta"]["board"], ss=1)
-            fimg = froom.compose(tex, parts[1][0], parts[1][1])
-            img8 = (img.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
-            f8 = (fimg.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
-            if inset and not face_only:
-
-                ins = np.asarray(Image.fromarray(f8).resize((inset, inset), Image.LANCZOS))
+            to8 = lambda a: (a.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()  # noqa: E731
+            img8 = to8(img)
+            f8 = to8(Room(scam, side["meta"]["board"], ss=1).compose(tex, parts[2][0], parts[2][1]))
+            if icam is not None:
+                i8 = to8(Room(icam, side["meta"]["board"], ss=1).compose(tex, parts[1][0], parts[1][1]))
+                ins = np.asarray(Image.fromarray(i8).resize((inset, inset), Image.LANCZOS))
                 y0, x0 = H - inset - 18, 18
                 img8 = img8.copy()
                 img8[y0 - 3:y0 + inset + 3, x0 - 3:x0 + inset + 3] = 40

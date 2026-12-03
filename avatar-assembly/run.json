@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:teachers'). The head is ONE line: head.set ('v1' = current heads + fast2 driver; 'v2' = the retrained heads once HEAD_V2.md is final).",
  "jobs": [
-  "facevar:f,m2"
+  "render:f,m2",
+  "billing"
  ],
  "sources": {
   "avatar-head": "0907a6fe1c51fdc1534d33d6a8b427bdcc0e8bde",
@@ -66,18 +67,14 @@
    "color_strength": 0.8,
    "head_start": 0.015,
    "neck_radius": 0.075
+  },
+  "mouth_shift": 1,
+  "score_face": {
+   "follow": 1.0,
+   "pitch": true
   }
  },
- "diag_segments": [
-  [
-   0,
-   3.8
-  ],
-  [
-   13.8,
-   20.0
-  ]
- ],
+ "diag_segments": [],
  "face_variants": [
   {
    "name": "fr",
