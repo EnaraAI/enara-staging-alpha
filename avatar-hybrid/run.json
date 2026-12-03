@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "longcat",
+  "aura",
   "billing"
  ],
  "sources": {
@@ -394,5 +394,23 @@
   "gpu": "H200",
   "offload": "none",
   "_comment_gpu": "Owner: faster GPU. H200 (Hopper, so FA3 still works; 141 GB lets offload be 'none' = no CPU round trips). B200 not used: FA3 is Hopper-only."
+ },
+ "aura": {
+  "_comment": "3 Dec night: owner 'let's start experiments on AURA' (live-capable). Real photo, same audio as LongCat real720full (22.9 s). One H100, runs one after another, torch.compile on. 1.3B = 576x576 16 fps (square crop of the portrait); 5B = 832x1088 25 fps (same frame as LongCat).",
+  "t0": 0.5,
+  "secs": 22.9,
+  "start": "/root/inputs/teacher_m2_portrait_lc.png",
+  "runs": [
+   {
+    "tag": "a13",
+    "model": "aura-1.3b",
+    "image": "/root/inputs/teacher_m2_portrait_sq.png"
+   },
+   {
+    "tag": "a5",
+    "model": "aura-5b",
+    "image": "/root/inputs/teacher_m2_portrait_lc.png"
+   }
+  ]
  }
 }

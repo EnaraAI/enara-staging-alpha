@@ -44,8 +44,8 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}}
+          "lp": {"realism", "whole", "longcat", "kandinsky", "aura"}, "la": {"whole"}, "lc": {"longcat"},
+          "ks": {"kandinsky"}, "au": {"aura"}}
 
 
 def _want(group):
@@ -53,9 +53,9 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = flash_image
+flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = flash_image
 if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
-        or _want("lc") or _want("ks")):
+        or _want("lc") or _want("ks") or _want("au")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -179,6 +179,20 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
               "TOKENIZERS_PARALLELISM": "false"})
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
+    # AURA (Kyutai, pinned): live-capable causal 4-step students (1.3B 576p 16 fps, 5B 720p 25 fps); the authors' uv.lock
+    AU_REV = "10c885c8e4c51629d119a8b0345657b0eff4e866"
+    _au = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("git", "ffmpeg", "libsndfile1")
+        .pip_install("uv==0.9.5")
+        .run_commands(f"git clone -q https://github.com/kyutai-labs/aura /opt/aura && cd /opt/aura && "
+                      f"git checkout -q {AU_REV} && UV_PYTHON=/usr/local/bin/python3.11 uv sync --frozen && "
+                      f"/opt/aura/.venv/bin/python -c 'import aura, torch; print(torch.__version__)'")
+        .run_commands("cd /opt/aura && uv pip install --python /opt/aura/.venv/bin/python hf_transfer==0.1.9")
+        .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
+              "TOKENIZERS_PARALLELISM": "false"})
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
+    )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -218,6 +232,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     la_image = _la if _want("la") else la_image
     lc_image = _lc if _want("lc") else lc_image
     ks_image = _ks if _want("ks") else ks_image
+    au_image = _au if _want("au") else au_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -1042,7 +1057,9 @@ def _closeup(frames, boxes, size=256, k=2.2):
         x0, y0 = int(round(cx - s / 2)), int(round(cy - s / 2))
         x1, y1 = x0 + int(round(s)), y0 + int(round(s))
         pad = np.pad(f, ((200, 200), (200, 200), (0, 0)), mode="edge")
-        c = pad[y0 + 200:y1 + 200, x0 + 200:x1 + 200]
+        c = pad[max(0, y0 + 200):y1 + 200, max(0, x0 + 200):x1 + 200]
+        if c.size == 0:  # face box ran past the padded frame: keep the clip length, show the full frame
+            c = f
         out.append(cv2.resize(c, (size, size), interpolation=cv2.INTER_CUBIC))
     return np.stack(out)
 
@@ -2127,6 +2144,87 @@ def ks_run(tag: str, image: str, t0: float, secs: float, config: str = "s2v_pro_
     return m.done({"tag": tag, "rc": rc, "gen_s": gen_s, "driver": smi, "error": "\n".join(tail[-40:])})
 
 
+# ---- AURA (owner, 3 Dec night: "we need this quality LIVE ... let's start experiments on AURA"). Streaming test on the
+# REAL photo: per-chunk timing (is it live on one GPU?) + the same sync / identity / pose numbers as LongCat.
+AU_PY = "/opt/aura/.venv/bin/python"
+AU_RUNNER = r"""
+import json, sys, time, torch
+sys.path.insert(0, "/opt/aura")
+from aura.pipeline import DEFAULT_PROMPT, Aura
+from generate import save_video
+model, image, audio, out, prompt, comp = sys.argv[1:7]
+t = time.time(); aura = Aura(model, compile=comp == "1"); load_s = time.time() - t
+ms, chunks, frames = [], [], []
+t = time.time()
+for c in aura.generate(image, audio, prompt or DEFAULT_PROMPT):
+    torch.cuda.synchronize(); ms.append((time.time() - t) * 1000); frames.append(c.shape[1]); chunks.append(c.cpu())
+    t = time.time()
+save_video(out, chunks, aura.fps, audio)
+print("AU_JSON " + json.dumps({"load_s": round(load_s, 1), "fps_play": aura.fps, "chunk_ms": [round(x) for x in ms],
+      "chunk_frames": frames, "size": list(chunks[0].shape[2:]), "gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1)}))
+"""
+
+
+@app.function(image=au_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
+def au_fetch(models: list) -> dict:
+    """Weights into the HF cache on the volume (CPU): AURA checkpoint, the Wan VAE + umT5, the audio encoder."""
+    import subprocess
+
+    m = Meter("au_fetch", 8, 32)
+    code = ("import sys; sys.path.insert(0, '/opt/aura'); from aura.configs import CONFIGS; "
+            "from huggingface_hub import hf_hub_download, snapshot_download\n"
+            "for n in sys.argv[1:]:\n"
+            "    c = CONFIGS[n]\n"
+            "    snapshot_download(c.wan_repo, allow_patterns=[c.vae, 'models_t5_umt5-xxl-enc-bf16.pth', 'google/*'])\n"
+            "    hf_hub_download(c.repo, c.checkpoint)\n"
+            "    if c.audio_backend == 'mimi':\n"
+            "        from moshi.models import loaders; hf_hub_download('kyutai/moshiko-pytorch-bf16', loaders.MIMI_NAME)\n"
+            "    else:\n"
+            "        snapshot_download('jonatasgrosman/wav2vec2-large-xlsr-53-english', ignore_patterns=['*.msgpack', '*.h5', 'language_model/*'])\n"
+            "    print('ok', n)\n")
+    r = subprocess.run([AU_PY, "-c", code, *models], capture_output=True, text=True, cwd="/opt/aura")
+    work.commit()
+    return m.done({"rc": r.returncode, "log": (r.stdout + r.stderr)[-2500:]})
+
+
+@app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
+def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True) -> dict:
+    import subprocess
+
+    import numpy as np
+
+    gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
+                              text=True).stdout.strip()
+    gk = next((k for k in ("H200", "H100", "L40S", "A10G", "L4") if k in gpu_name), "H100")
+    m = Meter(f"au_{tag}", 8, 64, gk)
+    final = WHOLE / f"au_{tag}.mp4"
+    WHOLE.mkdir(parents=True, exist_ok=True)
+    wav = f"/tmp/au_{tag}.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
+                    "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
+    Path("/tmp/au_runner.py").write_text(AU_RUNNER)
+    pr = subprocess.Popen([AU_PY, "/tmp/au_runner.py", model, image, wav, str(final), prompt or "", "1" if comp else "0"],
+                          cwd="/opt/aura", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail, info = [], None
+    for line in pr.stdout:
+        if line.startswith("AU_JSON "):
+            info = json.loads(line[8:])
+        else:
+            tail = (tail + [line.rstrip()[:300]])[-40:]
+    rc = pr.wait()
+    if rc != 0 or info is None or not final.exists():
+        return m.done({"tag": tag, "rc": rc, "gpu": gpu_name, "error": "\n".join(tail[-30:])})
+    work.commit()
+    ms, fr = np.array(info["chunk_ms"], float), np.array(info["chunk_frames"], float)
+    warm = slice(len(ms) // 2, None)  # the second half: compile and caches are warm
+    gen_fps = float(fr[warm].sum() / (ms[warm].sum() / 1000))
+    info.update(tag=tag, model=model, gpu=gpu_name, compile=comp, video=str(final),
+                gen_fps_warm=round(gen_fps, 1), realtime_x=round(gen_fps / info["fps_play"], 2),
+                chunk_ms_p50_warm=round(float(np.median(ms[warm]))), chunk_ms_max_warm=round(float(ms[warm].max())),
+                first_chunk_ms=round(float(ms[0])), files={f"whole/au_{tag}.mp4": final.read_bytes()})
+    return m.done(info)
+
+
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
               timeout=1800, retries=0)
 def whole_score(videos: dict, start: str) -> dict:
@@ -2460,6 +2558,31 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             r = whole_score.remote(vids, lc["start"])
             save(r.pop("files"))
             res["score"] = r
+    elif stage == "aura":  # AURA streaming test: live speed + the LongCat metrics
+        au = conf["aura"]
+        res["fetch"] = au_fetch.remote(sorted({r["model"] for r in au["runs"]}))
+        _log(f"au fetch: {json.dumps(res['fetch'])[:2000]}")
+        res["au"], vids = {}, {}
+        for r in au["runs"]:  # one after another (spending rule)
+            try:
+                o = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
+                    r["tag"], r["model"], r["image"], au["t0"], r.get("secs", au["secs"]), r.get("prompt"),
+                    r.get("compile", True))
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:600]}
+            f = o.pop("files", None)
+            if f:
+                save(f)
+                vids[f"au_{r['tag']}"] = o["video"]
+            res["au"][r["tag"]] = o
+            _log(f"au {r['tag']}: {json.dumps(o)[:3000]}")
+        if vids:
+            try:
+                o = whole_score.remote(vids, au["start"])
+                save(o.pop("files"))
+                res["score"] = o
+            except Exception as e:  # noqa: BLE001
+                res["score"] = {"error": repr(e)[:600]}
     elif stage == "kandinsky":  # Kandinsky S2V 1.0 offline, scored like LongCat
         ks = conf["kandinsky"]
         res["fetch"] = ks_fetch.remote(ks.get("config", "s2v_pro_distill"))

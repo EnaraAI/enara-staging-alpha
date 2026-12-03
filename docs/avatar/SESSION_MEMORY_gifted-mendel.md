@@ -199,3 +199,9 @@ Plan proposed to the owner:
 - Step 1: pick the closest, then close the gap with **LongCat footage of the teacher as training data** (identity fine-tune / LoRA of the live student, or a 3DGS replica like Tavus).
 - Step 2 (only if needed): own causal distillation of LongCat (weeks, $ thousands).
 - Benchmark target in parallel: Anam / LemonSlice API on the same photo + audio (needs keys the owner adds himself).
+
+## 3 Dec night — AURA live test (owner: "let's start experiments on AURA")
+- Repo `kyutai-labs/aura` @ `10c885c8e4c51629d119a8b0345657b0eff4e866`; torch >=2.6,<2.9 from its uv.lock; Python 3.11. 4-step causal students, chunks of 16 frames (first 13), rolling KV cache. 1.3B: buckets 512x768 landscape / 576x576 only, 16 fps, Mimi audio. 5B: 720p buckets incl. 832x1088 portrait, 25 fps, wav2vec2-xlsr-english audio. Authors' reference code with `--compile`: ~16 fps (1.3B) and ~8 fps (5B) on one H100.
+- `modal_hybrid.py`: GROUPS `"au": {"aura"}` (+ `aura` in `"lp"`); image `_au` (uv sync --frozen); `AU_RUNNER` (times every chunk with cuda sync, saves with the repo's `save_video`); `au_fetch(models)` (CPU); `au_run(tag, model, image, t0, secs, prompt, comp)` -> `/work/whole/au_{tag}.mp4`, returns chunk ms, warm generation fps, realtime factor, first-chunk ms, GPU GB; stage `aura` (sequential, GPU per run, then `whole_score`, guarded). `_closeup` no longer crashes on an empty crop (the Kandinsky scoring bug).
+- New input `inputs/teacher_m2_portrait_sq.png` (848x848, top crop y0=40 of the real portrait) for the 1.3B square bucket.
+- `run.json`: jobs `aura`, `billing`; runs `a13` (1.3B, square) and `a5` (5B, portrait_lc), 22.9 s each, one H100. Est. < $1.
