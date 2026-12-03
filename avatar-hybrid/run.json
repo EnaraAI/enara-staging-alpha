@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "realism",
+  "whole",
   "billing"
  ],
  "sources": {
@@ -252,6 +252,22 @@
   "clips": [
    "m_still",
    "m_move"
+  ]
+ },
+ "whole": {
+  "_comment": "owner's go 3 Dec (B): Live Avatar offline on 1x H100 from the same start frames + the demo fusha audio; scored like the realism test. Avatar-Forever waits for an HF token (gated Gemma).",
+  "t0": 0.5,
+  "secs": 20.0,
+  "start": "/work/mframe/start.png",
+  "runs": [
+   {
+    "tag": "medium",
+    "image": "/work/mframe/start.png"
+   },
+   {
+    "tag": "wide",
+    "image": "/work/frame/start.png"
+   }
   ]
  }
 }

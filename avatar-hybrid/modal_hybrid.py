@@ -38,12 +38,13 @@ work = modal.Volume.from_name("avatar-hybrid-work", create_if_missing=True)
 wancache = modal.Volume.from_name("avatar-wan-cache").read_only()
 syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
+hwvol = modal.Volume.from_name("avatar-head-work").read_only()
 
 GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism"}}
+          "lp": {"realism", "whole"}, "la": {"whole"}}
 
 
 def _want(group):
@@ -51,8 +52,8 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = lp_image = flash_image
-if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp"):
+flashs_image = flash8_image = lp_image = la_image = flash_image
+if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la"):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -117,6 +118,27 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp"
                          f"cd /opt/LivePortrait && git checkout -q {LP_REV}")
            .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
            .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN))
+    # Live Avatar (Alibaba-Quark, pinned): LoRA on Wan2.2-S2V-14B, whole person from one image + audio (B test, 3 Dec)
+    LA_REV = "c3c47d031d8bf3247428333c1fe610579c71a551"
+    _la = (
+        modal.Image.debian_slim(python_version="3.10")
+        .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0")
+        .pip_install("torch==2.8.0", "torchvision==0.23.0", "torchaudio==2.8.0",
+                     index_url="https://download.pytorch.org/whl/cu128")
+        .pip_install("flash_attn_3", find_links="https://windreamer.github.io/flash-attention3-wheels/cu128_torch280",
+                     extra_index_url="https://download.pytorch.org/whl/cu128")
+        .pip_install("diffusers==0.35.2", "transformers==4.51.3", "accelerate==1.10.1", "peft==0.17.1",
+                     "numpy==1.26.4", "opencv-python-headless==4.10.0.84", "librosa==0.10.2.post1",
+                     "soundfile==0.12.1", "decord==0.6.0", "imageio==2.36.1", "imageio-ffmpeg==0.5.1", "easydict==1.13",
+                     "ftfy==6.3.1", "einops==0.8.1", "safetensors==0.6.2", "huggingface_hub==0.35.3",
+                     "hf_transfer==0.1.9", "omegaconf==2.3.0", "pyyaml==6.0.2", "scipy==1.13.1", "dashscope",
+                     "GitPython", "regex", "tqdm", "sentencepiece==0.2.1")
+        .run_commands(f"git clone -q https://github.com/Alibaba-Quark/LiveAvatar /opt/LiveAvatar && "
+                      f"cd /opt/LiveAvatar && git checkout -q {LA_REV}")
+        .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
+              "TOKENIZERS_PARALLELISM": "false"})
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
+    )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -153,6 +175,7 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp"
     wan_image = _wan if _want("wan") else wan_image
     lips_image = _lips if _want("lips") else lips_image
     lp_image = _lp if _want("lp") else lp_image
+    la_image = _la if _want("la") else la_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -1705,6 +1728,116 @@ def realism_run(names: list, starts: dict) -> dict:
     return m.done({"results": results, "files": files})
 
 
+# ---- B: whole-person generator (one model makes head + body + mouth together), offline quality test, 3 Dec
+WHOLE = Path("/work/whole")
+S2V_DIR = "/hw/wan/Wan2.2-S2V-14B"  # avatar-head-work volume (read only)
+LA_PROMPT = ("A male teacher in a navy blazer and a white t-shirt stands in a bright classroom in front of a "
+             "whiteboard and explains something calmly to the camera. Natural, subtle head movement, relaxed "
+             "shoulders, small natural hand gestures, realistic skin, steady camera, photorealistic.")
+
+
+@app.function(image=la_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=1800)
+def la_fetch() -> dict:
+    from huggingface_hub import hf_hub_download
+
+    m = Meter("la_fetch", 4, 16)
+    p = Path(hf_hub_download("Quark-Vision/Live-Avatar", "liveavatar.safetensors", local_dir="/work/liveavatar"))
+    work.commit()
+    return m.done({"lora": str(p), "mb": round(p.stat().st_size / 1e6, 1)})
+
+
+@app.function(image=la_image, gpu="H100", volumes={"/work": work, "/hw": hwvol}, cpu=8, memory=131072,
+              timeout=3600, retries=0)
+def la_run(tag: str, image: str, t0: float, secs: float, size: str = "720*400", fp8: bool = False) -> dict:
+    """Live Avatar offline on one H100 (single-GPU script settings, compile off). Retries once with --fp8 on OOM."""
+    import subprocess
+
+    import librosa
+    import soundfile as sf
+
+    m = Meter(f"la_{tag}", 8, 128, "H100")
+    WHOLE.mkdir(parents=True, exist_ok=True)
+    a, _ = librosa.load("/root/inputs/demo_m2_v2.wav", sr=16000, offset=t0, duration=secs)
+    wav = f"/tmp/{tag}.wav"
+    sf.write(wav, a, 16000)
+    out = WHOLE / f"la_{tag}.mp4"
+    env = dict(os.environ, ENABLE_COMPILE="false", CUDA_VISIBLE_DEVICES="0", NCCL_DEBUG="WARN")
+    tries, tail = [fp8] if fp8 else [False, True], []
+    for use_fp8 in tries:
+        cmd = ["torchrun", "--nproc_per_node=1", "--master_port=29101", "minimal_inference/s2v_streaming_interact.py",
+               "--ulysses_size", "1", "--task", "s2v-14B", "--size", size, "--base_seed", "420",
+               "--training_config", "liveavatar/configs/s2v_causal_sft.yaml", "--offload_model", "True",
+               "--convert_model_dtype", "--prompt", LA_PROMPT, "--image", image, "--audio", wav,
+               "--infer_frames", "48", "--load_lora", "--lora_path_dmd", "/work/liveavatar/liveavatar.safetensors",
+               "--sample_steps", "4", "--sample_guide_scale", "0", "--num_clip", "10000", "--num_gpus_dit", "1",
+               "--sample_solver", "euler", "--single_gpu", "--ckpt_dir", S2V_DIR, "--save_file", str(out)]
+        if use_fp8:
+            cmd.append("--fp8")
+        t = time.time()
+        _log(f"la {tag}: start (fp8={use_fp8})")
+        pr = subprocess.Popen(cmd, cwd="/opt/LiveAvatar", env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True)
+        tail = []
+        for line in pr.stdout:
+            if any(k in line for k in ("parameters are loaded", "Error", "error", "Saving", "clip", "OOM",
+                                       "out of memory", "Traceback")) or len(tail) < 40:
+                print(line.rstrip()[:400], flush=True)
+            tail = (tail + [line.rstrip()[:400]])[-60:]
+        rc = pr.wait()
+        gen_s = round(time.time() - t, 1)
+        if rc == 0 and out.exists():
+            work.commit()
+            return m.done({"tag": tag, "fp8": use_fp8, "gen_s": gen_s, "secs": secs, "video": str(out),
+                           "file": out.read_bytes()})
+        _log(f"la {tag}: failed rc={rc} (fp8={use_fp8})")
+        if not any("out of memory" in x.lower() for x in tail):
+            break
+    return m.done({"tag": tag, "error": "\n".join(tail[-40:])})
+
+
+@app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
+              timeout=1800, retries=0)
+def whole_score(videos: dict, start: str) -> dict:
+    """Same numbers as the realism test, for a generated whole-person video (no source clip: head-turn range and
+    jitter only), plus a strip of full frames and face close-ups."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import heads, lips
+    from hyb import realism as rz
+
+    m = Meter("whole_score", 8, 32, "L4")
+    ident = heads.Identity()
+    st = np.asarray(Image.open(start).convert("RGB"))
+    e0 = ident.embed(st, heads.landmarks_video([st])[0])
+    res, files = {}, {}
+    for tag, vp in videos.items():
+        o = read_mp4(vp)
+        H, W = o.shape[1:3]
+        boxes, _ = lips.track_boxes(o)
+        lm = heads.landmarks_video(o)
+        p = rz.poses(lm, W, H)
+        cp = Path(f"/tmp/{tag}_close.mp4")
+        write_mp4(cp, _closeup(o, boxes), 25, crf=14, audio=vp)
+        sc = _score({cp.name: cp})[cp.name]
+        sims = [float(ident.embed(o[i], lm[i]) @ e0) for i in range(0, len(o), 10) if lm[i] is not None]
+        res[tag] = {"sync": sc.get("conf_at0_seg"), "offset": sc.get("offset"), "frames": int(len(o)),
+                    "size": [W, H], "id_cos_mean": round(float(np.mean(sims)), 3) if sims else None,
+                    "pose": rz.pose_report(p)}
+        files[f"whole/{tag}_close.mp4"] = cp.read_bytes()
+        idx = np.linspace(5, len(o) - 5, 6).round().astype(int)
+        full = np.concatenate([np.asarray(Image.fromarray(o[i]).resize((320, int(320 * H / W)))) for i in idx], 1)
+        cl = np.concatenate(list(_closeup(o[idx], boxes[idx], size=200)), 1)
+        sh = Image.new("RGB", (max(full.shape[1], cl.shape[1]), full.shape[0] + 200), "white")
+        sh.paste(Image.fromarray(full), (0, 0))
+        sh.paste(Image.fromarray(cl), (0, full.shape[0]))
+        ImageDraw.Draw(sh).text((4, 4), tag, fill=(255, 0, 0))
+        files[f"whole/strip_{tag}.jpg"] = _jpg(sh, 88)
+        _log(f"whole {tag}: {json.dumps(res[tag])}")
+    return m.done({"results": res, "files": files})
+
+
 # ------------------------------------------------------------------------------------------------ main
 @app.local_entrypoint()
 def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json", out: str = "out"):
@@ -1895,6 +2028,27 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         r = realism_run.remote(rc["clips"], {k: bc["starts"][k] for k in rc["clips"]})
         save(r.pop("files"))
         res["realism"] = r
+    elif stage == "whole":  # B: Live Avatar (whole person from one image + audio) offline, then the same metrics
+        wc = conf["whole"]
+        res["fetch"] = la_fetch.remote()
+        calls = {r["tag"]: la_run.spawn(r["tag"], r["image"], wc["t0"], wc["secs"], r.get("size", "720*400"))
+                 for r in wc["runs"]}
+        res["la"], vids = {}, {}
+        for tag, c in calls.items():
+            try:
+                r = c.get()
+            except Exception as e:  # noqa: BLE001
+                r = {"error": repr(e)[:600]}
+            f = r.pop("file", None)
+            if f:
+                save({f"whole/la_{tag}.mp4": f})
+                vids[f"la_{tag}"] = r["video"]
+            res["la"][tag] = r
+            _log(f"la {tag}: {json.dumps(r)[:3000]}")
+        if vids:
+            r = whole_score.remote(vids, wc["start"])
+            save(r.pop("files"))
+            res["score"] = r
     elif stage == "mframe":
         r = mframe_fn.remote(conf["mframe"])
         save(r.pop("files"))
