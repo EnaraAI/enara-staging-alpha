@@ -152,18 +152,18 @@
  },
  "drive2": {
   "mouths": [
-   "/work/mouth/audio_model.npz",
-   "/work/mouth/mouth_model.npz"
+   "a2e",
+   "/work/mouth/audio_model.npz"
   ],
   "variants": [
    {
-    "name": "g10",
-    "gain": 1.0,
+    "name": "g07",
+    "gain": 0.7,
     "lam": 0.05
    },
    {
-    "name": "g15",
-    "gain": 1.5,
+    "name": "g10",
+    "gain": 1.0,
     "lam": 0.05
    }
   ]
@@ -176,7 +176,7 @@
     "lam": 0.05
    }
   ],
-  "mouth": "/work/mouth/audio_model.npz",
+  "mouth": "a2e",
   "v2": true
  }
 }
