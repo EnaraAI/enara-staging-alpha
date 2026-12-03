@@ -289,10 +289,9 @@
   "start": "/work/mframe/start.png",
   "runs": [
    {
-    "tag": "smoke",
+    "tag": "medium",
     "image": "/work/mframe/start.png",
-    "resolution": "480p",
-    "secs": 3.7
+    "resolution": "480p"
    }
   ],
   "runs_full": [
@@ -312,7 +311,7 @@
     "resolution": "720p"
    }
   ],
-  "_comment_smoke": "Smoke test first (1 GPU, 1 segment, about 4 s of video) before the 3-GPU full run in runs_full."
+  "_comment_smoke": "Smoke passed 3 Dec 6:35 PM ($0.25). Full run: medium 480p only (cost); wide / 720p stay in runs_full for later."
  },
  "clean": {
   "_comment": "owner 3 Dec ~6:10 PM: delete Modal files we don't need. Only avatar-hybrid-work; everything here can be re-downloaded.",
