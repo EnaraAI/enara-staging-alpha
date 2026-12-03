@@ -232,7 +232,10 @@ Plan proposed to the owner:
 - `post_run` got options: `sr` (`general`, `dni` = half general + half weak-denoise weights, `span2` = 2xNomosUni SPAN
   photo model, direct x2), `grain` (fine luminance noise per frame), `interp` (off = 16 fps only).
 - `run.json` post runs: `a13_dni`, `a13_span2`, `a13_span2g` (grain 0.02), one L4, one after another.
-- Result: pending.
+- Result (run 47204334715, measured, L4, ~$0.044 total): `dni` 65.2 ms per frame, `span2` 53.0 ms, `span2g` 53.8 ms
+  (span2 is NOT much faster than x4 compact). Look: general and dni are sharp but painted; dni barely differs from
+  general; span2 is softer and more natural but less sharp; grain 0.02 gives a camera-like skin feel but is a bit
+  strong on the plain wall. No upscaler adds real pores. Comparison image: scratchpad `post2/skin4.jpg`.
 
 ### 3 Dec (night) — AURA live expression timeline (owner: expressions do not follow the speech, face is stiff)
 - Owner feedback: the head/face motion itself is not natural: expressions are not tied to what is said and are stiff.
