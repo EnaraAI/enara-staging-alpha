@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "aura",
+  "auinspect",
   "billing"
  ],
  "sources": {
@@ -449,5 +449,12 @@
    }
   ],
   "_comment2": "Skin test (owner: skin is not very real): same video, 16 fps only, three upscalers. dni = half weak-denoise weights (keeps texture); span2 = photo-trained x2 model; span2g = span2 + fine grain."
+ },
+ "auinspect": {
+  "_comment": "3 Dec night: owner 'check the training code and start'. AURA ships no training code; this CPU job lists the student and teacher repos and checkpoint layouts to choose the fine-tune route.",
+  "repos": [
+   "kyutai/AURA-1.3B",
+   "kyutai/AURA-1.3B-Teacher-TalkVerse"
+  ]
  }
 }

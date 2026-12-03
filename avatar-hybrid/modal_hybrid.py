@@ -45,7 +45,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura"}, "post": {"post"}}
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect"}, "post": {"post"}}
 
 
 def _want(group):
@@ -2194,6 +2194,54 @@ print("AU_JSON " + json.dumps({"load_s": round(load_s, 1), "fps_play": aura.fps,
 """
 
 
+AU_INSPECT = r"""
+import json, sys
+from huggingface_hub import HfApi, hf_hub_download
+from safetensors import safe_open
+api, out = HfApi(), {}
+for repo in sys.argv[1:]:
+    try:
+        files = [(f.path, getattr(f, "size", None)) for f in api.list_repo_tree(repo, recursive=True) if hasattr(f, "size")]
+    except Exception as e:
+        out[repo] = {"error": repr(e)[:300]}; continue
+    info = {"files": files, "ckpt": {}}
+    try:
+        info["readme"] = open(hf_hub_download(repo, "README.md")).read()[:6000]
+    except Exception as e:
+        info["readme"] = repr(e)[:200]
+    for path, size in files:
+        if path.endswith((".json", ".yaml", ".yml", ".txt", ".toml")) and (size or 0) < 200000:
+            try:
+                info.setdefault("text", {})[path] = open(hf_hub_download(repo, path)).read()[:4000]
+            except Exception as e:
+                pass
+        if path.endswith(".safetensors") and (size or 0) < 12e9:
+            with safe_open(hf_hub_download(repo, path), "pt") as f:
+                keys = list(f.keys())
+                sl = {k: list(f.get_slice(k).get_shape()) for k in keys}
+            info["ckpt"][path] = {"n": len(keys), "params_m": round(sum(__import__("math").prod(v) for v in sl.values()) / 1e6, 1),
+                                  "lora_keys": sum("lora" in k.lower() for k in keys), "sample": sorted(keys)[:12],
+                                  "tops": sorted({k.split(".")[0] for k in keys}), "shapes": sl}
+    out[repo] = info
+print("AUI_JSON " + json.dumps(out))
+"""
+
+
+@app.function(image=au_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=3600)
+def au_inspect(repos: list) -> dict:
+    """CPU only: what is in the AURA repos (files, model cards, checkpoint keys), to plan a fine-tune."""
+    import subprocess
+
+    m = Meter("au_inspect", 4, 16)
+    r = subprocess.run([AU_PY, "-c", AU_INSPECT, *repos], capture_output=True, text=True, cwd="/opt/aura")
+    work.commit()
+    info = next((json.loads(line[9:]) for line in r.stdout.splitlines() if line.startswith("AUI_JSON ")), None)
+    if info is None:
+        return m.done({"rc": r.returncode, "error": (r.stdout + r.stderr)[-3000:]})
+    # compare every checkpoint with the first student checkpoint: same keys / shapes?
+    return m.done({"info": info, "files": {"whole/au_inspect.json": json.dumps(info).encode()}})
+
+
 @app.function(image=au_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
 def au_fetch(models: list) -> dict:
     """Weights into the HF cache on the volume (CPU): AURA checkpoint, the Wan VAE + umT5, the audio encoder."""
@@ -2739,6 +2787,13 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 res["score"] = o
             except Exception as e:  # noqa: BLE001
                 res["score"] = {"error": repr(e)[:600]}
+    elif stage == "auinspect":  # CPU: list the AURA repos and checkpoint layouts
+        o = au_inspect.remote(conf["auinspect"]["repos"])
+        f = o.pop("files", None)
+        if f:
+            save(f)
+        o.pop("info", None)
+        res["auinspect"] = o
     elif stage == "post":  # live post-processing test (upscale + frame interpolation) on finished videos
         res["post"] = {}
         for r in conf["post"]["runs"]:

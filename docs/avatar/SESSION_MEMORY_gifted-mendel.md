@@ -259,3 +259,14 @@ Plan proposed to the owner:
 - Owner: "span2 + grain is the best for pores and skin". This is the chosen post-processing look.
 - To do when it is wired into the live pipeline: lower the grain on the background only (keep it on the face);
   speed it up (53 ms per frame on an L4 today) by running it on the same card as AURA.
+
+### 3 Dec (night) — fine-tune route check (owner: "اتأكد من كود التدريب وابدأ")
+- AURA repo (kyutai-labs/aura @ 10c885c): inference only, NO training code. README: students are LoRA-trained from
+  the T2V base and shipped merged; the 1.3B teacher weights are public (kyutai/AURA-1.3B-Teacher-TalkVerse).
+- TalkVerse repo (snap-research/TalkVerse @ 3607ff2): full training code `train_s2v_5b.py` (flow matching, LoRA
+  option) but for the 5B bidirectional model only.
+- New CPU stage `auinspect` (`au_inspect`): lists the student and teacher repos, model cards and checkpoint key
+  layouts, saved as `whole/au_inspect.json`. Purpose: choose the route (LoRA on the teacher then add to the student,
+  or train the student directly).
+- Correction to an earlier estimate: LongCat training footage costs ~$0.09/s plain or ~$0.29/s with text guidance 3,
+  so 5 min is ~$27 plain or ~$87 with guidance (not $10-20). Plan for a small set (60-90 s) first.
