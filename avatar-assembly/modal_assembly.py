@@ -50,7 +50,6 @@ if modal.is_local():
     from modal_head import image as _head_image  # avatar-head's image (RGBAvatar, VHAP, LAM, A2E); cached layers
 
     heavy = (_head_image
-             .env({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"})
              .add_local_dir(EXT / "avatar-head" / "v2", "/opt/enara/v2", ignore=IGN)
              .add_local_dir(EXT / "avatar-head" / "visemes", "/opt/enara/visemes", ignore=IGN)
              .add_local_dir(HERE / "asm", "/opt/asm", ignore=IGN))
@@ -156,6 +155,7 @@ def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
     if (out / "flame30.npz").exists() and not force:
         return m.done({"cached": True})
     out.mkdir(parents=True, exist_ok=True)
+    os.environ.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"})  # the caches are mounted read only
     import head_driver
 
     head_driver.link_assets()
