@@ -639,9 +639,11 @@ def main():
     # face camera: follows the head joint, looks at the face from where the head points (70 %) and the class (30 %)
     R15 = A2[:, 15, :3, :3].cpu().numpy()
     fwd = R15 @ np.array([0, 0, 1.0])
-    fwd[:, 1] = 0
+    if not cfg.get("face_pitch", False):
+        fwd[:, 1] = 0
     fwd /= np.linalg.norm(fwd, axis=1, keepdims=True) + 1e-9
-    fwd = 0.9 * fwd + 0.1 * np.array([0, 0, 1.0])
+    ff = cfg.get("face_follow", 0.9)
+    fwd = ff * fwd + (1 - ff) * np.array([0, 0, 1.0])
     k = np.exp(-0.5 * (np.arange(-12, 13) / 5.0) ** 2)
     k /= k.sum()
     fwd = np.stack([np.convolve(np.pad(fwd[:, c], 12, mode="edge"), k, mode="valid") for c in range(3)], 1)
