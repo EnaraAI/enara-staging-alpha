@@ -1,8 +1,8 @@
 {
  "_comment": "What the avatar-head-v2 workflow runs on the next push, in order. tiny: N = dry run on N items. See modal_v2.py for the stages.",
  "stages": [
-  "demo",
-  "final"
+  "tts",
+  "drive2"
  ],
  "tiny": 0,
  "lrw": {
@@ -164,6 +164,9 @@
     "gain": 1.0,
     "lam": 0.05
    }
+  ],
+  "gates": [
+   false
   ]
  },
  "demo": {

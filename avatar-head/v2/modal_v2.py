@@ -365,7 +365,7 @@ def _teacher_paths(t, run="full1"):
 @app.function(image=heavy, gpu="L40S", volumes=HV, cpu=8, memory=32768, timeout=3600, scaledown_window=2)
 def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mouth_model.npz",
              paths: dict = None, tag: str = "v4", v2: bool = False, stem_in: str = "arv",
-             extra: list = None) -> dict:
+             extra: list = None, gate: bool = True) -> dict:
     import subprocess
 
     _paths()
@@ -388,7 +388,7 @@ def drive_fn(t: str, inputs: dict, variants: list, mouth: str = "/work/mouth/mou
     cmd = [sys.executable, "/opt/enara/v2/render_v2.py", "--data", tp["data"], "--seq", tp["seq"], "--model",
            tp["model"], "--mouth", mouth, "--phonemes", f"/tmp/teacher_{t}_{stem_in}_phonemes.json", "--wav",
            f"/tmp/teacher_{t}_{stem_in}.wav", "--out", stem, "--ref", str(tp["ref"]), "--variants", json.dumps(variants),
-           "--flame_plain", "/work/assets/flame_plain.npz", "--arkit_bs", str(ark), "--gate", str(int(v2)),
+           "--flame_plain", "/work/assets/flame_plain.npz", "--arkit_bs", str(ark), "--gate", str(int(v2 and gate)),
            "--teacher", t]
     if v2:
         cmd += ["--size", "0"]
@@ -1234,7 +1234,9 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
                 mouth = mv.replace("{t}", t)
                 files = _with_z(t, dict(files), "arv", mouth)
                 tag = "v5_" + Path(mv).stem.replace("_model", "").replace("_{t}", "_own")
-                calls.append((t, drive_fn.spawn(t, files, conf["drive2"]["variants"], mouth=mouth, tag=tag, v2=True)))
+                for g in conf["drive2"].get("gates", [True]):
+                    calls.append((t, drive_fn.spawn(t, files, conf["drive2"]["variants"], mouth=mouth,
+                                                    tag=tag + ("" if g else "_nogate"), v2=True, gate=g)))
         res = {"teachers": {}}
         vids = {}
         for t, c in calls:
