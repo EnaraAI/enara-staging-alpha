@@ -513,7 +513,7 @@ def demo(arg: str = "") -> dict:
     matcher = Matcher(db, log=lambda x: print(x, flush=True))
     listener = Listener(W / "listen_db.npz")
     hands = dict(np.load(W / "hand_poses.npz"))
-    out = W / "v2" / ("demo_tiny" if tiny else "demo")
+    out = W / "v2" / "demo"  # the tiny test writes here too (replaced by the full run)
     out.mkdir(parents=True, exist_ok=True)
     files, info = {}, {}
     for t in teachers:
