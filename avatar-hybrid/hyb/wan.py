@@ -122,15 +122,15 @@ A14B_FPS = 16
 class WanBig:
     """Wan 2.2 I2V-A14B (two 14B experts) + the Wan2.2-Lightning 4-step LoRAs (high / low noise), CFG 1."""
 
-    def __init__(self, lightning=True, offload=True):
+    def __init__(self, lightning=True, offload=True, path=None, fused=False):
         import torch
         from diffusers import WanImageToVideoPipeline
         from huggingface_hub import snapshot_download
 
-        path = snapshot_download(A14B_ID, revision=A14B_REV, local_files_only=True)
+        path = path or snapshot_download(A14B_ID, revision=A14B_REV, local_files_only=True)
         self.pipe = WanImageToVideoPipeline.from_pretrained(path, torch_dtype=torch.bfloat16)
         self.lightning = lightning
-        if lightning:
+        if lightning and not fused:
             lp = snapshot_download(LIGHT_ID, revision=LIGHT_REV, local_files_only=True)
             self.pipe.load_lora_weights(f"{lp}/{LIGHT_DIR}", weight_name="high_noise_model.safetensors",
                                         adapter_name="light")

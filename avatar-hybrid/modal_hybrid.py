@@ -340,8 +340,68 @@ def fetch_a14b() -> dict:
     return m.done({"gb": round(gb, 1)})
 
 
-@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=3600, scaledown_window=2, max_containers=3,
-         memory=163840, cpu=8)
+A14B_PREP = "/work/a14b_light_bf16"
+
+
+def _log(msg):
+    print(time.strftime("%H:%M:%S", time.gmtime()), msg, flush=True)
+
+
+@app.function(image=gen_image, volumes={"/work": work, "/wancache": wancache,
+                                        "/hw": modal.Volume.from_name("avatar-head-work").read_only()},
+              cpu=8, memory=180224, timeout=5400)
+def prep_a14b() -> dict:
+    """CPU only: find or download Wan2.2-I2V-A14B (Diffusers, fp32 experts), load it in bf16, fuse the Lightning
+    4-step LoRAs into both experts, save one bf16 pipeline folder for the GPU function."""
+    import torch
+
+    m = Meter("prep_a14b", 8, 176)
+    if Path(A14B_PREP, "done.json").exists():
+        _log("prepared weights already there")
+        return m.done({"cached": True, **json.loads(Path(A14B_PREP, "done.json").read_text())})
+    for root in ("/wancache", "/hw"):  # other volumes: any A14B / I2V weights already there?
+        hits = [str(p) for p in Path(root).glob("**/*I2V-A14B*")][:5] if Path(root).exists() else []
+        _log(f"probe {root}: {hits or 'no A14B'}")
+    from diffusers import WanImageToVideoPipeline
+    from huggingface_hub import snapshot_download
+
+    sys.path.insert(0, "/root")
+    from hyb.wan import A14B_ID, A14B_REV, LIGHT_DIR, LIGHT_ID, LIGHT_REV
+
+    _log("download (resumes a partial cache)")
+    p = snapshot_download(A14B_ID, revision=A14B_REV, max_workers=16,
+                          allow_patterns=["model_index.json", "scheduler/*", "text_encoder/*", "tokenizer/*",
+                                          "transformer/*", "transformer_2/*", "vae/*"])
+    lp = snapshot_download(LIGHT_ID, revision=LIGHT_REV, allow_patterns=[f"{LIGHT_DIR}/*.safetensors"])
+    work.commit()
+    gb = sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) / 1e9
+    _log(f"downloaded {gb:.1f} GB; loading in bf16 on CPU")
+    pipe = WanImageToVideoPipeline.from_pretrained(p, torch_dtype=torch.bfloat16)
+    _log("loaded; fusing Lightning LoRAs")
+    fused = False
+    try:
+        pipe.load_lora_weights(f"{lp}/{LIGHT_DIR}", weight_name="high_noise_model.safetensors", adapter_name="light")
+        pipe.load_lora_weights(f"{lp}/{LIGHT_DIR}", weight_name="low_noise_model.safetensors", adapter_name="light_2",
+                               load_into_transformer_2=True)
+        pipe.set_adapters(["light", "light_2"], adapter_weights=[1.0, 1.0])
+        pipe.fuse_lora(components=["transformer", "transformer_2"], lora_scale=1.0)
+        pipe.unload_lora_weights()
+        fused = True
+        _log("fused")
+    except Exception as e:  # noqa: BLE001
+        _log(f"LoRA fuse failed, saving the base model: {e!r}"[:600])
+    _log("saving bf16 pipeline")
+    pipe.save_pretrained(A14B_PREP, safe_serialization=True, max_shard_size="10GB")
+    info = {"fused_lightning": fused, "src_gb": round(gb, 1),
+            "out_gb": round(sum(f.stat().st_size for f in Path(A14B_PREP).rglob("*") if f.is_file()) / 1e9, 1)}
+    Path(A14B_PREP, "done.json").write_text(json.dumps(info))
+    work.commit()
+    _log(f"done {info}")
+    return m.done(info)
+
+
+@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1200, scaledown_window=2, max_containers=3,
+         memory=131072, cpu=8)
 class WanA14B:
     @modal.enter()
     def load(self):
@@ -349,7 +409,9 @@ class WanA14B:
         from hyb.wan import WanBig
 
         self.t0 = time.time()
-        self.g = WanBig()
+        info = json.loads(Path(A14B_PREP, "done.json").read_text())
+        _log(f"GPU container up; loading prepared bf16 weights {info}")
+        self.g = WanBig(path=A14B_PREP, fused=info["fused_lightning"], lightning=True)
         self.load_s = round(time.time() - self.t0, 1)
         print(f"A14B loaded in {self.load_s}s", flush=True)
 
@@ -364,10 +426,12 @@ class WanA14B:
         from hyb.wan import A14B_FPS, prompt_for, retime
 
         img = Image.open(start).convert("RGB").resize((geo.GEN_W, geo.GEN_H), Image.LANCZOS)
+        _log(f"generate {name}")
         t = time.time()
         torch.cuda.reset_peak_memory_stats()
         arr = self.g.gen(img, prompt_for(clip), seed, geo.GEN_W, geo.GEN_H, frames=frames, steps=steps)
         gen_s = round(time.time() - t, 1)
+        _log(f"generated {name} in {gen_s}s; retime 16->25 fps")
         t = time.time()
         arr25 = retime(arr, A14B_FPS, 25)
         retime_s = round(time.time() - t, 1)
@@ -1025,7 +1089,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["bench"] = bench_l4.remote("test", 4, [2, 4, 8])
     elif stage in ("bigtest", "big"):
         bc = conf["big"]
-        res["fetch"] = fetch_a14b.remote()
+        _log("stage 1: CPU weight prep")
+        res["prep"] = prep_a14b.remote()
+        _log(f"prep: {res['prep']}")
         w = WanA14B()
         lib = bc["test"] if stage == "bigtest" else bc["library"]
         jobs = [(f"{c}_A14B_s{seed}", c, seed, bc["frames"], bc["steps"], "/work/frame/start.png")
