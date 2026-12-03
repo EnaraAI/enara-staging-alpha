@@ -119,14 +119,10 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash"):
         .run_commands(
             f"git clone -q https://github.com/Soul-AILab/SoulX-FlashHead /opt/flashhead && cd /opt/flashhead && "
             f"git checkout -q {FH_REV}",
-            "mkdir -p /opt/stub/xfuser/core && touch /opt/stub/xfuser/__init__.py /opt/stub/xfuser/core/__init__.py",
-            "printf 'def get_sequence_parallel_rank():\n    return 0\ndef get_sequence_parallel_world_size():\n"
-            "    return 1\ndef get_sp_group():\n    return None\n' > /opt/stub/xfuser/core/distributed.py",
-            "printf 'class xFuserLongContextAttention:\n    def __init__(self, *a, **k):\n"
-            "        raise RuntimeError(\"multi-GPU only\")\n' > /opt/stub/xfuser/core/long_ctx_attention.py",
         )
         .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
               "PYTHONPATH": "/opt/stub"})
+        .add_local_dir(HERE / "stub", "/opt/stub", ignore=IGN)
         .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
