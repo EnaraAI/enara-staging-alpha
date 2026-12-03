@@ -16,6 +16,7 @@ No secrets here.*
 |---|---|
 | `avatar-hybrid: FlashHead Lite cost bench ...` | `avatar-hybrid/hyb/fhcost.py` (new): N students on one GPU as separate processes, synchronised starts, chunk ms p50/p95, fps, live = every student ≥ 25 fps. `avatar-hybrid/modal_hybrid.py`: FlashHead image split into base / + sageattention 1.0.6 / + vllm 0.10.1.1 (FP8); functions `fhc_l4_bf16`, `fhc_l4_sage`, `fhc_l4_fp8`, `fhc_t4_bf16` (4 CPU / 24 GiB); stages `fhcost` and `fhcost8`; `bake_run(..., fh_only=True)` scores only FlashHead outputs. `avatar-hybrid/run.json`: jobs `fhcost`, `fhcost8`, `billing` + a `fhcost` config block. |
 | this file | session memory |
+| `avatar-hybrid: realism test ...` | `avatar-hybrid/hyb/realism.py` (new): head pose per frame (solvePnP on stable landmarks vs MediaPipe's canonical face), `pose_report` (deviation from the clip's own head, jitter), `mouth_paste` (m1: lower face only from FlashHead, piecewise-affine warp onto the clip's own face). `modal_hybrid.py`: LivePortrait image (`KlingTeam/LivePortrait` @ 9b294b3, weights to `/work/liveportrait`), `realism_run` (base / current_a / m1 / m2 = LivePortrait lip-only, `--no_flag_relative_motion`), stage `realism`. `run.json`: jobs `realism`, `billing`. |
 
 - **How it runs:** the workflow `avatar-hybrid.yml` only auto-runs on pushes to `claude/avatar-hybrid`. This branch is run by a manual dispatch:
   `gh api -X POST repos/EnaraAI/enara-staging-alpha/actions/workflows/avatar-hybrid.yml/dispatches -f ref=claude/gifted-mendel-ctbgfc`
@@ -57,5 +58,7 @@ No secrets here.*
   - Allowed hosts: `api.cloudflare.com` and the GitHub artifact stores `productionresultssa19`, `sa9` and `sa10` `.blob.core.windows.net`. New `saNN` hosts may appear and need adding.
 - **Security:** the Cloudflare token was pasted in chat on 3 Dec. **The owner should rotate it** and update the network secret.
 
-## Next (waiting for the owner's go)
-- **Realism first:** see the plan the owner was sent on 3 Dec ("head stays the clip's own"). Keep this file updated after every change.
+## Owner decisions, 3 Dec evening
+- **GO on A + B, budget raised to about $20 for plan B** (spent before this: about $7.4).
+  - A = keep the clip's own head (m1 / m2 above), scored with the new head-pose metric.
+  - B = offline quality test of one-model whole-person generators: Live Avatar (LoRA on Wan2.2-S2V-14B; we have the base weights) and Avatar-Forever (LTX-2.3 22B; its Gemma text encoder is gated on HF and its `inference.py` needs `loras=()`).

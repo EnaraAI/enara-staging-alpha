@@ -42,7 +42,8 @@ asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8"},
-          "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"}}
+          "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
+          "lp": {"realism"}}
 
 
 def _want(group):
@@ -50,8 +51,8 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = flash_image
-if _want("gen") or _want("wan") or _want("lips") or _want("flash"):
+flashs_image = flash8_image = lp_image = flash_image
+if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp"):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -84,7 +85,7 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash"):
 
     # MuseTalk 1.5 (pinned commit) + MediaPipe face track + the Arabic SyncNet scorer (avatar-sync, pinned) + compositor
     MUSETALK_REV = "c7513c27150a86d8c11222a5058940269fd06196"
-    _lips = (
+    _lips_base = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0", "fonts-dejavu-core")
         .pip_install("torch==2.4.1", "torchvision==0.19.1", index_url="https://download.pytorch.org/whl/cu121")
@@ -104,9 +105,18 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash"):
                       "git checkout -q c3e47eee2e626500017a0556b470d6d4182f85e8")
         .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
               "TOKENIZERS_PARALLELISM": "false", "LD_LIBRARY_PATH": "/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib:/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cuda_runtime/lib:/usr/local/lib/python3.11/site-packages/nvidia/cufft/lib:/usr/local/lib/python3.11/site-packages/nvidia/curand/lib:/usr/local/lib/python3.11/site-packages/nvidia/cuda_nvrtc/lib:/usr/local/lib/python3.11/site-packages/nvidia/cusparse/lib:/usr/local/lib/python3.11/site-packages/nvidia/cusolver/lib"})
-        .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
-        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
+    _lips = _lips_base.add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN).add_local_dir(
+        HERE / "inputs", "/root/inputs", ignore=IGN)
+    # + LivePortrait (KlingTeam, pinned) for lip-only retargeting onto the clip's own face (realism test, 3 Dec)
+    LP_REV = "9b294b3d0536135442ea73cb01e6cb3ca7029dd3"
+    _lp = (_lips_base
+           .pip_install("tyro==0.8.5", "pykalman==0.9.7", "rich==13.7.1", "lmdb==1.4.1", "ffmpeg-python==0.2.0",
+                        "onnx==1.16.1")
+           .run_commands(f"git clone -q https://github.com/KlingTeam/LivePortrait /opt/LivePortrait && "
+                         f"cd /opt/LivePortrait && git checkout -q {LP_REV}")
+           .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
+           .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN))
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -137,10 +147,12 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash"):
     _flash8 = _fh_local(_flash_base.pip_install("sageattention==1.0.6", "vllm==0.10.1.1"))
     if (EXT / "avatar-sync" / "syncscore").exists():
         _lips = _lips.add_local_dir(EXT / "avatar-sync" / "syncscore", "/opt/sync/syncscore", ignore=IGN)
+        _lp = _lp.add_local_dir(EXT / "avatar-sync" / "syncscore", "/opt/sync/syncscore", ignore=IGN)
 
     gen_image = _gen if _want("gen") else gen_image
     wan_image = _wan if _want("wan") else wan_image
     lips_image = _lips if _want("lips") else lips_image
+    lp_image = _lp if _want("lp") else lp_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -1537,6 +1549,162 @@ def bake_run(names: list, starts: dict, fh_types: list, fh_only: bool = False) -
     return m.done({"results": results, "files": files})
 
 
+# ---- realism test (owner's go, 3 Dec): the head stays the clip's own; only the mouth comes from FlashHead
+REAL = Path("/work/realism")
+
+
+@app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
+              timeout=3000, retries=0)
+def realism_run(names: list, starts: dict) -> dict:
+    """Per clip: base (Wan clip), current (FlashHead head pasted, mode a), m1 (lower-face paste: lips / jaw from
+    FlashHead warped onto the clip's own face) and m2 (LivePortrait lip-only retarget of the clip's own face, driven by
+    the FlashHead video). Metrics: Arabic sync, identity, head pose vs the clip's own head (deviation, jitter)."""
+    import shutil
+    import subprocess
+    from concurrent.futures import ProcessPoolExecutor
+
+    import cv2
+    import librosa
+    import numpy as np
+    from huggingface_hub import snapshot_download
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import heads, lips
+    from hyb import realism as rz
+
+    m = Meter("realism", 8, 32, "L4")
+    REAL.mkdir(parents=True, exist_ok=True)
+    lpw = Path("/work/liveportrait")
+    if not (lpw / "liveportrait/base_models/spade_generator.pth").exists():
+        p = snapshot_download("KlingTeam/LivePortrait", local_dir=str(lpw),
+                              allow_patterns=["liveportrait/*", "insightface/*"])
+        _log(f"LivePortrait weights at {p}")
+        work.commit()
+    pw = Path("/opt/LivePortrait/pretrained_weights")
+    if pw.exists() and not pw.is_symlink():
+        shutil.rmtree(pw)
+    if not pw.exists():
+        pw.symlink_to(lpw)
+    wav = str(BAKE / "audio.wav")
+    audio = librosa.load(wav, sr=16000)[0]
+    ident = heads.Identity()
+    results, files = {}, {}
+    for name in names:
+        src = read_mp4(BAKE / f"{name}_src.mp4")
+        n = min(len(src), int(len(audio) / 16000 * 25))
+        src = src[:n]
+        H, W = src.shape[1:3]
+        g = read_mp4(BAKE / f"{name}_fh_lite.mp4")[:n]
+        info = json.loads((BAKE / "info.json").read_text())[name]
+        x0, y0, x1, y1 = info["crop_box"]
+        gen_full = []
+        for k in range(len(g)):  # the FlashHead crop placed back at its box (same as the bake-off)
+            canvas = src[0].copy()
+            gx = cv2.resize(g[k], (int(round(x1 - x0)), int(round(y1 - y0))))
+            ax, ay = int(round(x0)), int(round(y0))
+            hh, ww = gx.shape[:2]
+            cx0, cy0, cx1, cy1 = max(0, ax), max(0, ay), min(W, ax + ww), min(H, ay + hh)
+            canvas[cy0:cy1, cx0:cx1] = gx[cy0 - ay:cy1 - ay, cx0 - ax:cx1 - ax]
+            gen_full.append(canvas)
+        t = time.time()
+        lm_src = heads.landmarks_video(src)
+        lm_g = heads.landmarks_video(gen_full)
+        ls_s, lg_s = rz.smooth_tracks(lm_src), rz.smooth_tracks(lm_g)
+        _log(f"{name}: landmarks {time.time() - t:.0f}s")
+        outs, extra = {"base": src}, {}
+        cur = BAKE / f"{name}_flashhead_lite.mp4"
+        if cur.exists():
+            outs["current_a"] = read_mp4(cur)[:n]
+        # m1: lower-face paste
+        t = time.time()
+        with ProcessPoolExecutor(8) as ex:
+            r1 = list(ex.map(rz.mouth_paste_args, [(src[k], gen_full[k], ls_s[k], lg_s[k]) for k in range(n)],
+                             chunksize=4))
+        outs["m1_mouthpaste"] = np.stack([x for x, _ in r1])
+        extra["m1_mouthpaste"] = {"handled": round(float(np.mean([ok for _, ok in r1])), 3),
+                                  "s": round(time.time() - t, 1)}
+        _log(f"{name}: m1 {extra['m1_mouthpaste']}")
+        # m2: LivePortrait, lip region only, absolute lip expression from the FlashHead video
+        t = time.time()
+        sp, dp, od = Path(f"/tmp/{name}_srcn.mp4"), BAKE / f"{name}_fh_lite.mp4", REAL / f"lp_{name}"
+        write_mp4(sp, src, 25, crf=12)
+        shutil.rmtree(od, ignore_errors=True)
+        cmd = ["python", "inference.py", "-s", str(sp), "-d", str(dp), "-o", str(od), "--animation_region", "lip",
+               "--no_flag_relative_motion", "--flag_crop_driving_video", "--source_max_dim", str(max(H, W))]
+        pr = subprocess.run(cmd, cwd="/opt/LivePortrait", capture_output=True, text=True)
+        outp = [p for p in od.glob("*.mp4") if "concat" not in p.name] if od.exists() else []
+        if pr.returncode == 0 and outp:
+            o2 = read_mp4(outp[0])[:n]
+            if o2.shape[1:3] != (H, W):
+                o2 = np.stack([cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC) for f in o2])
+            if len(o2) < n:
+                o2 = np.concatenate([o2, src[len(o2):n]])
+            outs["m2_liveportrait"] = o2
+            extra["m2_liveportrait"] = {"s": round(time.time() - t, 1)}
+        else:
+            extra["m2_liveportrait"] = {"error": (pr.stderr or pr.stdout)[-1500:]}
+        _log(f"{name}: m2 {str(extra['m2_liveportrait'])[:1500]}")
+        # metrics
+        start = np.asarray(Image.open(starts[name]).convert("RGB").resize((W, H)))
+        e0 = ident.embed(start, heads.landmarks_video([start])[0])
+        boxes_src, _ = lips.track_boxes(src)
+        p_src = rz.poses(lm_src, W, H)
+        res, tracks = {}, {}
+        for meth, o in outs.items():
+            lm_o = lm_src if meth == "base" else heads.landmarks_video(o)
+            p_o = rz.poses(lm_o, W, H)
+            tracks[meth] = p_o
+            cp = Path(f"/tmp/{name}_{meth}_close.mp4")
+            write_mp4(cp, _closeup(o, boxes_src[:len(o)]), 25, crf=14, audio=wav)
+            sc = _score({cp.name: cp})[cp.name] if meth != "base" else {}
+            sims = [float(ident.embed(o[i], lm_o[i]) @ e0) for i in range(0, len(o), 10) if lm_o[i] is not None]
+            res[meth] = {"sync": sc.get("conf_at0_seg"), "offset": sc.get("offset"),
+                         "id_cos_mean": round(float(np.mean(sims)), 3) if sims else None,
+                         "pose": rz.pose_report(p_o, None if meth == "base" else p_src),
+                         **extra.get(meth, {})}
+            files[f"realism/{name}_{meth}_close.mp4"] = cp.read_bytes()
+            fp = Path(f"/tmp/{name}_{meth}_full.mp4")
+            small = np.stack([cv2.resize(f, (960, int(round(960 * H / W / 2)) * 2), interpolation=cv2.INTER_AREA)
+                              for f in o])
+            write_mp4(fp, small, 25, crf=18, audio=wav)
+            files[f"realism/{name}_{meth}_full.mp4"] = fp.read_bytes()
+            _log(f"{name} {meth} {json.dumps(res[meth])}")
+        results[name] = res
+        # strip (rows = methods, 6 face close-ups) and the head-turn (yaw / roll) plot
+        idx = np.linspace(10, n - 10, 6).round().astype(int)
+        rows = []
+        for meth, o in outs.items():
+            cl = _closeup(o[idx], boxes_src[idx], size=200)
+            row = Image.fromarray(np.concatenate(list(cl), 1))
+            ImageDraw.Draw(row).text((4, 4), meth, fill=(255, 0, 0))
+            rows.append(row)
+        sh = Image.new("RGB", (rows[0].width, 200 * len(rows)), "white")
+        for k, r in enumerate(rows):
+            sh.paste(r, (0, 200 * k))
+        files[f"realism/strip_{name}.jpg"] = _jpg(sh, 88)
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(2, 1, figsize=(9, 5), sharex=True)
+        for meth, p_o in tracks.items():
+            tt = np.arange(len(p_o)) / 25
+            ax[0].plot(tt, p_o[:, 0], label=meth, lw=1.5 if meth != "base" else 2.5)
+            ax[1].plot(tt, p_o[:, 2], label=meth, lw=1.5 if meth != "base" else 2.5)
+        ax[0].set_ylabel("yaw (left/right) deg")
+        ax[1].set_ylabel("roll (tilt) deg")
+        ax[1].set_xlabel("seconds")
+        ax[0].legend(fontsize=8)
+        ax[0].set_title(f"{name}: head turn per method (base = the clip's own head)")
+        fig.tight_layout()
+        b = io.BytesIO()
+        fig.savefig(b, format="png", dpi=110)
+        plt.close(fig)
+        files[f"realism/pose_{name}.png"] = b.getvalue()
+    work.commit()
+    return m.done({"results": results, "files": files})
+
+
 # ------------------------------------------------------------------------------------------------ main
 @app.local_entrypoint()
 def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json", out: str = "out"):
@@ -1722,6 +1890,11 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             r = bake_run.remote(fc["save"], {n: bc["starts"][n] for n in fc["save"]}, ["lite"] + tags, True)
             save(r.pop("files"))
             res["quality"] = r
+    elif stage == "realism":  # the head stays the clip's own (m1 paste / m2 LivePortrait) vs the current paste
+        rc, bc = conf["realism"], conf["bake"]
+        r = realism_run.remote(rc["clips"], {k: bc["starts"][k] for k in rc["clips"]})
+        save(r.pop("files"))
+        res["realism"] = r
     elif stage == "mframe":
         r = mframe_fn.remote(conf["mframe"])
         save(r.pop("files"))

@@ -1,8 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "fhcost",
-  "fhcost8",
+  "realism",
   "billing"
  ],
  "sources": {
@@ -244,6 +243,13 @@
    "T4_bf16": 1
   },
   "save": [
+   "m_still",
+   "m_move"
+  ]
+ },
+ "realism": {
+  "_comment": "owner's go 3 Dec: realism first. m1 = lower-face paste, m2 = LivePortrait lip-only, both keep the clip's own head; compared with the current FlashHead head paste.",
+  "clips": [
    "m_still",
    "m_move"
   ]
