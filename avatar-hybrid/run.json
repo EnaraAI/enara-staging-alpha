@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "realism",
+  "longcat",
   "billing"
  ],
  "sources": {
@@ -279,6 +279,29 @@
    {
     "tag": "wide",
     "image": "/work/frame/start.png"
+   }
+  ]
+ },
+ "longcat": {
+  "_comment": "owner's go 3 Dec evening: LongCat-Video-Avatar 1.6 offline on 1x H100 per run, same start frames + 20 s of the demo fusha audio as B; scored the same way.",
+  "t0": 0.5,
+  "secs": 20.0,
+  "start": "/work/mframe/start.png",
+  "runs": [
+   {
+    "tag": "medium",
+    "image": "/work/mframe/start.png",
+    "resolution": "480p"
+   },
+   {
+    "tag": "wide",
+    "image": "/work/frame/start.png",
+    "resolution": "480p"
+   },
+   {
+    "tag": "medium720",
+    "image": "/work/mframe/start.png",
+    "resolution": "720p"
    }
   ]
  }

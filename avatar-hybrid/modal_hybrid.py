@@ -44,7 +44,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole"}, "la": {"whole"}}
+          "lp": {"realism", "whole", "longcat"}, "la": {"whole"}, "lc": {"longcat"}}
 
 
 def _want(group):
@@ -52,8 +52,9 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = lp_image = la_image = flash_image
-if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la"):
+flashs_image = flash8_image = lp_image = la_image = lc_image = flash_image
+if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
+        or _want("lc")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -139,6 +140,28 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp"
               "TOKENIZERS_PARALLELISM": "false"})
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
+    # LongCat-Video-Avatar 1.6 (Meituan, pinned): same torch / FA3 stack as Live Avatar (Hopper)
+    LC_REV = "58eb336edc5c8c63389838727e40b8c18434e54e"
+    _lc = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0", "libsndfile1")
+        .pip_install("torch==2.8.0", "torchvision==0.23.0", "torchaudio==2.8.0",
+                     index_url="https://download.pytorch.org/whl/cu128")
+        .pip_install("flash_attn_3", find_links="https://windreamer.github.io/flash-attention3-wheels/cu128_torch280",
+                     extra_index_url="https://download.pytorch.org/whl/cu128")
+        .pip_install("numpy==1.26.4", "transformers==4.41.0", "loguru==0.7.2", "diffusers==0.35.1", "einops==0.8.0",
+                     "ftfy==6.2.0", "psutil==6.0.0", "av==12.0.0", "opencv-python-headless==4.9.0.80",
+                     "imageio==2.37.0", "imageio-ffmpeg==0.6.0", "scikit-learn==1.6.1", "scikit-image==0.25.2",
+                     "scipy==1.15.3", "soundfile==0.13.1", "soxr==0.5.0.post1", "librosa==0.11.0",
+                     "audio-separator==0.30.2", "pyloudnorm==0.1.1", "nvidia-ml-py==13.580.65", "onnx==1.18.0",
+                     "onnxruntime-gpu==1.20.2", "safetensors", "accelerate==1.10.1", "huggingface_hub==0.35.3",
+                     "hf_transfer==0.1.9", "sentencepiece", "protobuf", "pyarrow==20.0.0", "packaging", "ninja")
+        .run_commands(f"git clone -q https://github.com/meituan-longcat/LongCat-Video /opt/LongCat-Video && "
+                      f"cd /opt/LongCat-Video && git checkout -q {LC_REV}")
+        .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
+              "TOKENIZERS_PARALLELISM": "false"})
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
+    )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -176,6 +199,7 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp"
     lips_image = _lips if _want("lips") else lips_image
     lp_image = _lp if _want("lp") else lp_image
     la_image = _la if _want("la") else la_image
+    lc_image = _lc if _want("lc") else lc_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -1806,6 +1830,98 @@ def la_run(tag: str, image: str, t0: float, secs: float, size: str = "720*400", 
     return m.done({"tag": tag, "error": "\n".join(tail[-40:])})
 
 
+# ---- LongCat-Video-Avatar 1.6 (owner, 3 Dec evening: "search for a very strong video model"; ranked 2nd in Meituan's
+# human-vote arena behind closed OmniHuman 2.0). Offline quality test, same start frames / audio / metrics as B.
+LC = Path("/work/longcat")
+LC_PROMPT = ("A realistic young Arab male teacher with short dark hair, wearing a navy blazer over a plain white "
+             "t-shirt, is speaking to the camera in Arabic in a bright, quiet classroom with a whiteboard behind him. "
+             "He talks calmly and clearly, with small, slow, natural head movements and relaxed shoulders; his arms "
+             "rest naturally and he makes only occasional small hand gestures. Steady camera, soft natural daylight, "
+             "realistic skin texture, photorealistic, consistent face.")
+
+
+@app.function(image=lc_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
+def lc_fetch() -> dict:
+    """Weights: Avatar-1.6 (base DiT + LoRAs + whisper + vocal separator) and LongCat-Video's tokenizer / umT5 /
+    VAE / scheduler (the script reads them from checkpoint_dir/../LongCat-Video). FA3 is switched on in the config."""
+    from huggingface_hub import snapshot_download
+
+    m = Meter("lc_fetch", 8, 32)
+    a = snapshot_download("meituan-longcat/LongCat-Video-Avatar-1.6", local_dir=str(LC / "LongCat-Video-Avatar-1.6"),
+                          ignore_patterns=["base_model_int8/*", "*.md", "assets/*"])
+    b = snapshot_download("meituan-longcat/LongCat-Video", local_dir=str(LC / "LongCat-Video"),
+                          allow_patterns=["tokenizer/*", "text_encoder/*", "vae/*", "scheduler/*", "*.json"])
+    tree = {}
+    for root in (Path(a), Path(b)):
+        for d in sorted(x for x in root.iterdir() if not x.name.startswith(".")):
+            sz = sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) if d.is_dir() else d.stat().st_size
+            tree[f"{root.name}/{d.name}"] = round(sz / 1e9, 2)
+    fa = []
+    for cfg in (LC / "LongCat-Video-Avatar-1.6").rglob("config.json"):
+        try:
+            c = json.loads(cfg.read_text())
+        except Exception:  # noqa: BLE001
+            continue
+        if "enable_flashattn3" in c or "enable_flashattn2" in c:
+            c["enable_flashattn3"], c["enable_flashattn2"] = True, False
+            cfg.write_text(json.dumps(c, indent=2))
+            fa.append(str(cfg.relative_to(LC)))
+    work.commit()
+    return m.done({"tree_gb": tree, "fa3_on": fa})
+
+
+@app.function(image=lc_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=5400, retries=0)
+def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p", extra: list = None) -> dict:
+    """LongCat-Video-Avatar 1.6, audio + image to video, single H100, the README's 1.6 settings (8-step distill,
+    OPSD LoRA). 93 frames per segment, 80 new frames per continuation (25 fps), so segments cover secs."""
+    import math
+    import shutil
+    import subprocess
+
+    import librosa
+    import soundfile as sf
+
+    m = Meter(f"lc_{tag}", 8, 128, "H100")
+    out_dir = LC / "out" / tag
+    final = WHOLE / f"lc_{tag}.mp4"
+    WHOLE.mkdir(parents=True, exist_ok=True)
+    if final.exists() and final.stat().st_size > 10000:
+        return m.done({"tag": tag, "reused": True, "video": str(final),
+                       "files": {f"whole/lc_{tag}.mp4": final.read_bytes()}})
+    nseg = 1 + max(0, math.ceil((secs * 25 - 93) / 80))
+    dur = (93 + (nseg - 1) * 80) / 25 + 0.5
+    a, _ = librosa.load("/root/inputs/demo_m2_v2.wav", sr=16000, offset=t0, duration=dur)
+    wav = f"/tmp/lc_{tag}.wav"
+    sf.write(wav, a, 16000)
+    js = f"/tmp/lc_{tag}.json"
+    Path(js).write_text(json.dumps({"prompt": LC_PROMPT, "cond_image": image, "cond_audio": {"person1": wav}}))
+    shutil.rmtree(out_dir, ignore_errors=True)
+    cmd = ["torchrun", "--nproc_per_node=1", "--master_port=29111", "run_demo_avatar_single_audio_to_video.py",
+           "--context_parallel_size=1", f"--checkpoint_dir={LC}/LongCat-Video-Avatar-1.6", "--stage_1=ai2v",
+           f"--input_json={js}", f"--output_dir={out_dir}", f"--resolution={resolution}", f"--num_segments={nseg}",
+           "--ref_img_index=10", "--mask_frame_range=0", "--use_distill", "--lora_path", "loraB/lora.safetensors",
+           "--model_type", "avatar-v1.6", "--mix_steps=4", "--mix_alpha=1.0", *(extra or [])]
+    _log(f"lc {tag}: {nseg} segments, {dur:.1f}s audio, {resolution}")
+    t = time.time()
+    pr = subprocess.Popen(cmd, cwd="/opt/LongCat-Video", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail = []
+    for line in pr.stdout:
+        if any(k in line for k in ("segment", "Error", "error", "Traceback", "out of memory", "Saving", "save")) \
+                or len(tail) < 30:
+            print(line.rstrip()[:400], flush=True)
+        tail = (tail + [line.rstrip()[:400]])[-60:]
+    rc = pr.wait()
+    gen_s = round(time.time() - t, 1)
+    vids = sorted(out_dir.rglob("*.mp4"), key=lambda p: p.stat().st_mtime) if out_dir.exists() else []
+    if rc == 0 and vids:
+        shutil.copy(vids[-1], final)
+        work.commit()
+        return m.done({"tag": tag, "gen_s": gen_s, "secs": secs, "segments": nseg, "resolution": resolution,
+                       "video": str(final), "src_name": vids[-1].name,
+                       "files": {f"whole/lc_{tag}.mp4": final.read_bytes()}})
+    return m.done({"tag": tag, "rc": rc, "gen_s": gen_s, "error": "\n".join(tail[-40:])})
+
+
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
               timeout=1800, retries=0)
 def whole_score(videos: dict, start: str) -> dict:
@@ -2059,6 +2175,28 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             _log(f"la {tag}: {json.dumps(r)[:3000]}")
         if vids:
             r = whole_score.remote(vids, wc["start"])
+            save(r.pop("files"))
+            res["score"] = r
+    elif stage == "longcat":  # LongCat-Video-Avatar 1.6 offline, scored like B
+        lc = conf["longcat"]
+        res["fetch"] = lc_fetch.remote()
+        _log(f"lc fetch: {json.dumps(res['fetch'])[:3000]}")
+        calls = {r["tag"]: lc_run.spawn(r["tag"], r["image"], lc["t0"], lc["secs"], r.get("resolution", "480p"),
+                                        r.get("extra")) for r in lc["runs"]}
+        res["lc"], vids = {}, {}
+        for tag, c in calls.items():
+            try:
+                r = c.get()
+            except Exception as e:  # noqa: BLE001
+                r = {"error": repr(e)[:600]}
+            f = r.pop("files", None)
+            if f:
+                save(f)
+                vids[f"lc_{tag}"] = r["video"]
+            res["lc"][tag] = r
+            _log(f"lc {tag}: {json.dumps(r)[:3000]}")
+        if vids:
+            r = whole_score.remote(vids, lc["start"])
             save(r.pop("files"))
             res["score"] = r
     elif stage == "mframe":
