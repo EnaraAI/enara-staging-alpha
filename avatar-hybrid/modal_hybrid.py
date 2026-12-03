@@ -40,7 +40,7 @@ syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 hwvol = modal.Volume.from_name("avatar-head-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips"}, "wan": {"wantest", "clips"},
+GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
@@ -431,6 +431,52 @@ def mframe_fn(cfg: dict) -> dict:
             _log(f"edit {name}")
     work.commit()
     return m.done({"files": files, "names": names})
+
+
+@app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
+              scaledown_window=2, retries=0)
+def neckfix_fn(cfg: dict) -> dict:
+    """Owner, 3 Dec ~7:15 PM: a new start frame with a natural neck (LongCat copies the start frame's look).
+    Qwen-Image-Edit-2511 edits only the neck of cfg['src']; everything else is asked to stay. Outputs: each edit,
+    a side-by-side sheet and neck close-ups (original first)."""
+    import torch
+    from PIL import Image, ImageDraw
+
+    m = Meter("neckfix", 8, 64, "H100")
+    src = Image.open(cfg["src"]).convert("RGB")
+    W, H = src.size
+    d = Path("/work/neckfix")
+    d.mkdir(parents=True, exist_ok=True)
+    from diffusers import QwenImageEditPlusPipeline
+
+    _log("loading Qwen-Image-Edit-2511")
+    pipe = QwenImageEditPlusPipeline.from_pretrained(QWEN_EDIT[0], revision=QWEN_EDIT[1],
+                                                     torch_dtype=torch.bfloat16).to("cuda")
+    files, outs = {"neckfix/original.png": _png(src)}, [("original", src)]
+    for j in cfg["edits"]:
+        for seed in j["seeds"]:
+            t = time.time()
+            out = pipe(image=[src], prompt=j["prompt"], negative_prompt=j.get("negative", " "),
+                       true_cfg_scale=j.get("cfg", 4.0), num_inference_steps=j.get("steps", 40), height=H, width=W,
+                       generator=torch.Generator("cuda").manual_seed(seed)).images[0]
+            out = out.resize((W, H), Image.LANCZOS)
+            name = f"{j['name']}_s{seed}"
+            out.save(d / f"{name}.png")
+            files[f"neckfix/{name}.png"] = _png(out)
+            outs.append((name, out))
+            _log(f"neckfix {name} {time.time() - t:.0f}s")
+    bx = cfg.get("neck_box", [int(W * 0.30), int(H * 0.22), int(W * 0.70), int(H * 0.55)])
+    tw = 360
+    sheet = Image.new("RGB", (tw * len(outs), int(tw * H / W) + int(tw * (bx[3] - bx[1]) / (bx[2] - bx[0]))), "white")
+    for k, (name, im) in enumerate(outs):
+        full = im.resize((tw, int(tw * H / W)), Image.LANCZOS)
+        crop = im.crop(bx).resize((tw, int(tw * (bx[3] - bx[1]) / (bx[2] - bx[0]))), Image.LANCZOS)
+        sheet.paste(full, (k * tw, 0))
+        sheet.paste(crop, (k * tw, full.height))
+        ImageDraw.Draw(sheet).text((k * tw + 4, 4), name, fill=(255, 0, 0))
+    files["neckfix/sheet.jpg"] = _jpg(sheet, 90)
+    work.commit()
+    return m.done({"files": files, "names": [n for n, _ in outs[1:]], "size": [W, H]})
 
 
 @app.function(image=lips_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=1200)
@@ -2256,6 +2302,12 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             r = whole_score.remote(vids, lc["start"])
             save(r.pop("files"))
             res["score"] = r
+    elif stage == "neckfix":  # CPU download first (cheap), then the GPU edit
+        res["fetch"] = fetch_fn.remote("qwen")
+        _log(f"qwen fetch: {res['fetch']}")
+        r = neckfix_fn.remote(conf["neckfix"])
+        save(r.pop("files"))
+        res["neckfix"] = r
     elif stage == "vols":  # read-only report of every Modal volume (names) and the avatar volumes' sizes
         import subprocess
         pr = subprocess.run(["modal", "volume", "list", "--json"], capture_output=True, text=True)

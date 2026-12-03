@@ -122,6 +122,9 @@ No secrets here.*
 - Cost at 720p: about $0.11 per second of video (a full 23 s about $2.5).
 - Allowed hosts: all `productionresultssa0`–`sa20` added (no more one-by-one blocks).
 
+### Owner, 3 Dec ~7:10 PM: "do you see it as natural?" Me: no, better but still AI-looking (long, smooth neck; no shadow under the jaw; the neck base barely turns). Likely cause: the start frame itself (Qwen-made). Owner GO: new start frame first.
+- `neckfix_fn` (Qwen-Image-Edit-2511 on H100, edits only the neck of `/work/mframe/start.png`, 3 seeds; outputs `/work/neckfix/*.png` + a sheet with neck close-ups) + stage `neckfix` (CPU `fetch_fn("qwen")` first, since its cache was deleted in the cleanup). Shown to the owner before any new video.
+
 ### Training data on Modal (owner, 3 Dec ~6:20 PM: "there is training data on Modal")
 - It is `avatar-data-cache:/datasets/` (branch `claude/avatar-data`, README `avatar-data/README.md`), about 294 GB: LRW-AR (19,962 MSA word clips, 6.8 h, 256x256 face crops + 16 kHz audio, WebDataset shards), ViSpeR (metadata only), MuAViC (audio + text only), BEAT / BEAT2 (motion + audio), Seamless Interaction (motion + audio, no video), GigaHands (hand poses), CMU Panoptic (multi-view video, no audio), UBC-Fashion (80 clips).
 - For a LongCat fine-tune (needs video + audio of people talking): only LRW-AR fits directly (Arabic mouth shapes; low-res face crops, single words). Nothing there is video of OUR teacher, so it cannot fix "the face does not look like him"; that needs clips of the teacher himself (e.g. a curated set of our best generated clips) for an identity LoRA.

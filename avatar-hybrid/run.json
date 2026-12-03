@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "longcat",
+  "neckfix",
   "billing"
  ],
  "sources": {
@@ -345,6 +345,24 @@
    "flashhead/SoulX-FlashHead-1_3B/Model_Pro",
    "whole/la_medium.mp4",
    "whole/la_wide.mp4"
+  ]
+ },
+ "neckfix": {
+  "_comment": "Owner GO 3 Dec ~7:15 PM: new start frame with a natural neck, shown to the owner before any video.",
+  "src": "/work/mframe/start.png",
+  "edits": [
+   {
+    "name": "neck",
+    "prompt": "Edit only his neck so it looks like a real man's neck: a normal length (not elongated), a natural width, the sternocleidomastoid muscles and a subtle Adam's apple faintly visible, a natural soft shadow under the jaw and chin, and realistic skin texture with fine pores in exactly the same skin tone and lighting as his face. Keep everything else exactly the same: the same person and face, hair, expression, head pose, blazer and t-shirt, background, framing and lighting. Photorealistic.",
+    "negative": "long neck, elongated neck, thin neck, smooth plastic skin, waxy skin, airbrushed, blurry, different person, changed face, changed expression, changed clothes, changed background, deformed",
+    "cfg": 4.0,
+    "steps": 40,
+    "seeds": [
+     1,
+     2,
+     3
+    ]
+   }
   ]
  }
 }
