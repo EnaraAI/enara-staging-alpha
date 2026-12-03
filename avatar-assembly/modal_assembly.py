@@ -117,7 +117,7 @@ def compose_fn(t: str, force: bool = False) -> dict:
     if npz.exists() and js.exists() and not force:
         return m.done({"cached": True})
     out.mkdir(parents=True, exist_ok=True)
-    b = dict(np.load(f"/bw/bodies/{BODY_ID[t]}/body_lbs.npz"))
+    b = dict(np.load(f"/bw/{BODY_ID[t]}/body_lbs.npz"))
     cls, info = body_skeleton_class(C.Body, b)
     C.Body = cls
     demo = Path("/mw/motion/demo")
@@ -218,7 +218,7 @@ def render_fn(t: str, hset: str, hc: dict, rc: dict, frames=None) -> dict:
     tag = rc.get("tag", hset)
     cfg = {**rc, "teacher": t, "tag": tag, "out": str(out), "motion": f"/asm/{t}/motion_{t}.npz",
            "side": f"/asm/{t}/motion_{t}.json", "flame": str(hd / "flame30.npz"),
-           "body": f"/bw/bodies/{BODY_ID[t]}/body_lbs.npz", "wav": f"/mw/motion/demo/demo_{t}.wav",
+           "body": f"/bw/{BODY_ID[t]}/body_lbs.npz", "wav": f"/mw/motion/demo/demo_{t}.wav",
            "head": {**hc, "ref": href["ref"]}, "frames": frames or "all",
            "video_name": f"teacher_{t}_board_{tag}.mp4", "face_name": f"teacher_{t}_face_{tag}.mp4"}
     Path("/tmp/job.json").write_text(json.dumps(cfg))
