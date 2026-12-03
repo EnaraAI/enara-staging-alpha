@@ -131,11 +131,10 @@ class Previewer:
                 np.asarray(head) + np.asarray(face_dir) * 1.1 + np.array([0, 0.03, 0])
             sc.add(self.icam, pose=_look_at(eye, np.asarray(head) + np.array([0, -0.02, 0])))
             ins, _ = self.ri.render(sc)
-            img[10:10 + INSET, W_ - INSET - 10:W_ - 10] = ins
-            img[8:10, W_ - INSET - 12:W_ - 8] = 40
-            img[10 + INSET:12 + INSET, W_ - INSET - 12:W_ - 8] = 40
-            img[8:12 + INSET, W_ - INSET - 12:W_ - INSET - 10] = 40
-            img[8:12 + INSET, W_ - 10:W_ - 8] = 40
+            y0 = H_ - 54 - INSET if getattr(self, "inset_bottom_left", False) else 10
+            x0 = 10 if getattr(self, "inset_bottom_left", False) else W_ - INSET - 10
+            img[y0 - 2:y0 + INSET + 2, x0 - 2:x0 + INSET + 2] = 40
+            img[y0:y0 + INSET, x0:x0 + INSET] = ins
         return img
 
 

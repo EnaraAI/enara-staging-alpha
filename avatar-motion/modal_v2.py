@@ -567,6 +567,7 @@ def render_chunk(t: str, a: int, b: int, keep: list, kind: str) -> dict:
     q = sequence_quats(z)
     mesh = LbsMesh(f"/bodies/{BODY_ID[t]}/body_lbs.npz", body)
     pv.faces = mesh.faces
+    pv.inset_bottom_left = True
     tmp = Path(f"/tmp/r_{kind}_{t}_{a}")
     tmp.mkdir(parents=True, exist_ok=True)
     kept = {}
