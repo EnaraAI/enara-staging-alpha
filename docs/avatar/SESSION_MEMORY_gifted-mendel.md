@@ -250,3 +250,8 @@ Plan proposed to the owner:
 - Next run `a13e3`: manual text guidance 3.0 in the runner (neutral default prompt pass, then expression prompt pass,
   v = vu + s*(vc - vu); 2x cost so not live as is). Purpose: does the model have any expression control at all?
 - Result `a13e3`: pending.
+
+### 3 Dec (night) — owner decision: upscaler = span2 + grain
+- Owner: "span2 + grain is the best for pores and skin". This is the chosen post-processing look.
+- To do when it is wired into the live pipeline: lower the grain on the background only (keep it on the face);
+  speed it up (53 ms per frame on an L4 today) by running it on the same card as AURA.
