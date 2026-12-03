@@ -1,6 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
+  "clean",
   "vols",
   "billing"
  ],
@@ -303,6 +304,19 @@
     "image": "/work/mframe/start.png",
     "resolution": "720p"
    }
+  ]
+ },
+ "clean": {
+  "_comment": "owner 3 Dec ~6:10 PM: delete Modal files we don't need. Only avatar-hybrid-work; everything here can be re-downloaded.",
+  "paths": [
+   "hf/hub/models--Wan-AI--Wan2.2-I2V-A14B-Diffusers",
+   "hf/hub/models--Qwen--Qwen-Image-Edit-2511",
+   "musetalk",
+   "ditto",
+   "liveavatar",
+   "flashhead/SoulX-FlashHead-1_3B/Model_Pro",
+   "whole/la_medium.mp4",
+   "whole/la_wide.mp4"
   ]
  }
 }

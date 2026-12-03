@@ -85,6 +85,12 @@ No secrets here.*
 - Research (web, Dec 2026): best closed = **OmniHuman 2.0** (ByteDance, Oct 2026, API via fal / BytePlus, about $0.07–0.105 per second, needs a `FAL_KEY` the owner adds to GitHub secrets himself); best open = **LongCat-Video-Avatar 1.6** (Meituan, 13 Nov 2026, MIT, 13.6B, 2nd behind OmniHuman 2.0 in Meituan's 33k-vote arena). Kyutai AURA (Nov 2026) is live but head-only.
 - Owner: "start LongCat; **we have data for training**" (fine-tuning on our own data is possible later; which data was not said yet).
 
+### Modal storage, 3 Dec ~6:15 PM (report run 47147089693)
+- Avatar volumes before cleanup: avatar-hybrid-work 467 GB, avatar-assembly-work 116 GB (Qwen-Image cache), avatar-wan-cache 68 GB (Wan TI2V-5B), avatar-head-work 55 GB (Wan2.2-S2V-14B 49 GB), avatar-sync-work 11 GB (LRW prep). Not mounted / not measured: avatar-body-work, avatar-data-cache, avatar-head-cache, avatar-lhm-cache, avatar-motion-work. Non-avatar volumes (enara-*, mishkat-*) are never touched.
+- **Deleted on avatar-hybrid-work** (all re-downloadable): the raw Wan2.2-I2V-A14B HF cache (252 GB; the clips use the prepped copy `/work/a14b_light_bf16`, 69 GB; re-prep would download it again), Qwen-Image-Edit-2511 cache (115 GB; only used to make the start frames, which exist), MuseTalk (4 GB) and Ditto (2.3 GB) (lost the bake-off), Live Avatar LoRA (1.4 GB, rejected), FlashHead Model_Pro (6 GB; Lite was chosen), `whole/la_*.mp4`.
+- Kept: a14b_light_bf16, FlashHead Lite, LivePortrait, AuraFace, BiRefNet, Lightning LoRAs, all small outputs, `/work/longcat` (in use).
+- Other avatar volumes belong to other sessions' pipelines and are mounted read-only here; not deleted. Candidates if the owner wants: assembly-work Qwen-Image (116 GB), wan-cache TI2V-5B (68 GB), head-work Wan2.2-S2V-14B (49 GB, only Live Avatar used it here).
+
 ## Environment changes made for this session (outside git)
 - **New personal cloud environment `enara-staging-alpha`**, for this repo.
   - Variable `CLOUDFLARE_ACCOUNT_ID`.
