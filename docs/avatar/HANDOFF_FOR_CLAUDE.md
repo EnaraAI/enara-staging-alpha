@@ -71,9 +71,31 @@
   - **Cost (real):**
     - Lightning: about $0.15–0.20 per clip (104–162 s gen plus about 75–112 s load);
     - full: about **$2.2 per clip** (25 min gen), about 12× Lightning.
-- **Head bake-off: RUNNING** on 2 MEDIUM Lightning clips plus 1 WIDE.
-  - The first attempts failed on dependency installs for Ditto (onnxruntime-gpu, xfuser), costing about $0.6. Fixed.
-- **Plan B spend so far:** about $4.4 real of $15.
+- **Head bake-off: DONE** (4:37 PM Cairo; branch `claude/avatar-hybrid` at `8271c97e4`; outputs in `hybrid/bakeoff/`; code in `avatar-hybrid/hyb/flash.py` and `hyb/heads.py`).
+  - Setup: 10 s of `demo_m2_v2.wav` on MEDIUM talk_still, MEDIUM talk_move and WIDE talk_calm.
+  - Lip sync is `conf_at0_seg` (real anchors 0.25). Identity is AuraFace cosine to the start frame.
+
+  | method | lip sync (M still / M move / W) | identity | live? |
+  |---|---|---|---|
+  | Wan's own mouth | ≈0.01 | 0.54–0.80 | – |
+  | MuseTalk 1.5 TAESD | 0.135 / 0.138 / 0.230 | 0.72 / 0.45 / 0.68 | yes (L4 3 streams, $0.0047/min) |
+  | Ditto (b) retarget | 0.070 / 0.067 / 0.133 | 0.79 / 0.53 / 0.79 | no |
+  | Ditto (a) paste | 0.173 / 0.176 / 0.169 | 0.92 / 0.91 / 0.89 | no (L40S 20 fps, PyTorch) |
+  | **FlashHead Lite (a) paste** | **0.322 / 0.301 / 0.281** | 0.89 / 0.88 / 0.84 | **yes: L40S 4 streams, $0.0095/min; latency 1.15–1.6 s** |
+  | FlashHead Pro (a) paste | 0.337 / 0.258 / 0.308 | 0.89 / 0.89 / 0.85 | no (L40S 13.8 fps) |
+
+  - **Seams for paste (a):** slight at MEDIUM (face about 210 px). Visible at WIDE as a double hair edge.
+  - **Proposal sent to the owner, awaiting GO:**
+    - MEDIUM uses FlashHead Lite (a) on L40S.
+    - WIDE keeps the clip face plus MuseTalk.
+    - The MEDIUM library is calm talk and idle clips with few head turns, using Lightning and calm prompting.
+  - **Also asked:** what problem he sees in the full 40-step version.
+- **Plan B spend so far:** $5.98 real of $15:
+  - mframe $0.48;
+  - mclips $3.33;
+  - bake $1.43;
+  - bakebench $0.74.
+- **Modal, all apps today:** $19.01.
 - **Open decision for the owner:** clip generation quality. Options:
   - (a) Lightning with "subtle, calm, natural" prompting and expression filtering;
   - (b) full 40-step only for the most-repeated clips;
