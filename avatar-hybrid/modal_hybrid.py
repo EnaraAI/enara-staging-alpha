@@ -1578,7 +1578,7 @@ REAL = Path("/work/realism")
 
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
               timeout=3000, retries=0)
-def realism_run(names: list, starts: dict) -> dict:
+def realism_run(names: list, starts: dict, lp_variants: dict = None, skip_m1: bool = False) -> dict:
     """Per clip: base (Wan clip), current (FlashHead head pasted, mode a), m1 (lower-face paste: lips / jaw from
     FlashHead warped onto the clip's own face) and m2 (LivePortrait lip-only retarget of the clip's own face, driven by
     the FlashHead video). Metrics: Arabic sync, identity, head pose vs the clip's own head (deviation, jitter)."""
@@ -1593,10 +1593,13 @@ def realism_run(names: list, starts: dict) -> dict:
     from PIL import Image, ImageDraw
 
     sys.path.insert(0, "/root")
-    from hyb import heads, lips
+    from hyb import heads, lips, lp_damp
     from hyb import realism as rz
 
     m = Meter("realism", 8, 32, "L4")
+    _log(f"lp_damp patch: {lp_damp.apply('/opt/LivePortrait')}")
+    # m2 = lip-only with the clip's own head; m3* = the same with a calmer head (LP_DAMP / LP_SMOOTH_S, see lp_damp)
+    lp_variants = {"m2_liveportrait": {}, **(lp_variants or {})}
     REAL.mkdir(parents=True, exist_ok=True)
     lpw = Path("/work/liveportrait")
     if not (lpw / "liveportrait/base_models/spade_generator.pth").exists():
@@ -1641,33 +1644,38 @@ def realism_run(names: list, starts: dict) -> dict:
             outs["current_a"] = read_mp4(cur)[:n]
         # m1: lower-face paste
         t = time.time()
-        with ProcessPoolExecutor(8) as ex:
-            r1 = list(ex.map(rz.mouth_paste_args, [(src[k], gen_full[k], ls_s[k], lg_s[k]) for k in range(n)],
-                             chunksize=4))
-        outs["m1_mouthpaste"] = np.stack([x for x, _ in r1])
-        extra["m1_mouthpaste"] = {"handled": round(float(np.mean([ok for _, ok in r1])), 3),
-                                  "s": round(time.time() - t, 1)}
-        _log(f"{name}: m1 {extra['m1_mouthpaste']}")
-        # m2: LivePortrait, lip region only, absolute lip expression from the FlashHead video
-        t = time.time()
-        sp, dp, od = Path(f"/tmp/{name}_srcn.mp4"), BAKE / f"{name}_fh_lite.mp4", REAL / f"lp_{name}"
+        if not skip_m1:
+            with ProcessPoolExecutor(8) as ex:
+                r1 = list(ex.map(rz.mouth_paste_args, [(src[k], gen_full[k], ls_s[k], lg_s[k]) for k in range(n)],
+                                 chunksize=4))
+            outs["m1_mouthpaste"] = np.stack([x for x, _ in r1])
+            extra["m1_mouthpaste"] = {"handled": round(float(np.mean([ok for _, ok in r1])), 3),
+                                      "s": round(time.time() - t, 1)}
+            _log(f"{name}: m1 {extra['m1_mouthpaste']}")
+        # m2 / m3*: LivePortrait, lip region only, absolute lip expression from the FlashHead video
+        sp, dp = Path(f"/tmp/{name}_srcn.mp4"), BAKE / f"{name}_fh_lite.mp4"
         write_mp4(sp, src, 25, crf=12)
-        shutil.rmtree(od, ignore_errors=True)
-        cmd = ["python", "inference.py", "-s", str(sp), "-d", str(dp), "-o", str(od), "--animation_region", "lip",
-               "--no_flag_relative_motion", "--flag_crop_driving_video", "--source_max_dim", str(max(H, W))]
-        pr = subprocess.run(cmd, cwd="/opt/LivePortrait", capture_output=True, text=True)
-        outp = [p for p in od.glob("*.mp4") if "concat" not in p.name] if od.exists() else []
-        if pr.returncode == 0 and outp:
-            o2 = read_mp4(outp[0])[:n]
-            if o2.shape[1:3] != (H, W):
-                o2 = np.stack([cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC) for f in o2])
-            if len(o2) < n:
-                o2 = np.concatenate([o2, src[len(o2):n]])
-            outs["m2_liveportrait"] = o2
-            extra["m2_liveportrait"] = {"s": round(time.time() - t, 1)}
-        else:
-            extra["m2_liveportrait"] = {"error": (pr.stderr or pr.stdout)[-1500:]}
-        _log(f"{name}: m2 {str(extra['m2_liveportrait'])[:1500]}")
+        for meth, venv in lp_variants.items():
+            t = time.time()
+            od = REAL / f"lp_{name}_{meth}"
+            shutil.rmtree(od, ignore_errors=True)
+            cmd = ["python", "inference.py", "-s", str(sp), "-d", str(dp), "-o", str(od), "--animation_region", "lip",
+                   "--no_flag_relative_motion", "--flag_crop_driving_video", "--source_max_dim", str(max(H, W))]
+            env = {k: v for k, v in os.environ.items() if k not in ("LP_DAMP", "LP_SMOOTH_S")}
+            env.update({k: str(v) for k, v in venv.items()})
+            pr = subprocess.run(cmd, cwd="/opt/LivePortrait", capture_output=True, text=True, env=env)
+            outp = [p for p in od.glob("*.mp4") if "concat" not in p.name] if od.exists() else []
+            if pr.returncode == 0 and outp:
+                o2 = read_mp4(outp[0])[:n]
+                if o2.shape[1:3] != (H, W):
+                    o2 = np.stack([cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC) for f in o2])
+                if len(o2) < n:
+                    o2 = np.concatenate([o2, src[len(o2):n]])
+                outs[meth] = o2
+                extra[meth] = {"s": round(time.time() - t, 1), **venv}
+            else:
+                extra[meth] = {"error": (pr.stderr or pr.stdout)[-1500:]}
+            _log(f"{name}: {meth} {str(extra[meth])[:1500]}")
         # metrics
         start = np.asarray(Image.open(starts[name]).convert("RGB").resize((W, H)))
         e0 = ident.embed(start, heads.landmarks_video([start])[0])
@@ -2028,7 +2036,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             res["quality"] = r
     elif stage == "realism":  # the head stays the clip's own (m1 paste / m2 LivePortrait) vs the current paste
         rc, bc = conf["realism"], conf["bake"]
-        r = realism_run.remote(rc["clips"], {k: bc["starts"][k] for k in rc["clips"]})
+        r = realism_run.remote(rc["clips"], {k: bc["starts"][k] for k in rc["clips"]}, rc.get("lp_variants"),
+                               rc.get("skip_m1", False))
         save(r.pop("files"))
         res["realism"] = r
     elif stage == "whole":  # B: Live Avatar (whole person from one image + audio) offline, then the same metrics

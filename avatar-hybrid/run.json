@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "whole",
+  "realism",
   "billing"
  ],
  "sources": {
@@ -252,7 +252,19 @@
   "clips": [
    "m_still",
    "m_move"
-  ]
+  ],
+  "_comment2": "3 Dec evening: m3a / m3b = m2 with a calmer head (hyb/lp_damp.py): angle' = mean + LP_DAMP * (smooth(angle, LP_SMOOTH_S) - mean).",
+  "skip_m1": true,
+  "lp_variants": {
+   "m3a_calm": {
+    "LP_DAMP": 0.5,
+    "LP_SMOOTH_S": 0.25
+   },
+   "m3b_calmer": {
+    "LP_DAMP": 0.3,
+    "LP_SMOOTH_S": 0.5
+   }
+  }
  },
  "whole": {
   "_comment": "owner's go 3 Dec (B): Live Avatar offline on 1x H100 from the same start frames + the demo fusha audio; scored like the realism test. Avatar-Forever waits for an HF token (gated Gemma).",
