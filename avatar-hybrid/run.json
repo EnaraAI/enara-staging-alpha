@@ -289,11 +289,12 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "expr10",
+    "tag": "expr_cfg2_s1",
     "image": "/root/inputs/teacher_m2_portrait_lc.png",
     "resolution": "720p",
-    "secs": 10.1,
-    "expr": "lesson1"
+    "secs": 3.7,
+    "expr": "lesson1",
+    "text_cfg": 2.0
    }
   ],
   "runs_full": [
@@ -332,7 +333,8 @@
     "he looks thoughtful, eyes glancing briefly up to the side as he thinks, then turns back to the viewer with an encouraging smile."
    ]
   },
-  "_comment_expr": "Owner 3 Dec: 'the face / expression is a bit stiff; can we make a face-expressions file and inject it?'. Expression timeline = one prompt per LongCat segment (seg 1 = 3.72 s, then 3.2 s), written from the lesson's words (motion_m2_v2.json word timings). Same seed (42) as real720full, so the first 3 segments are a clean A/B."
+  "_comment_expr": "Owner 3 Dec: 'the face / expression is a bit stiff; can we make a face-expressions file and inject it?'. Expression timeline = one prompt per LongCat segment (seg 1 = 3.72 s, then 3.2 s), written from the lesson's words (motion_m2_v2.json word timings). Same seed (42) as real720full, so the first 3 segments are a clean A/B.",
+  "_comment_cfg": "expr10 result: frames almost identical to real720full (distill forces text guidance 1.0, seed dominates). Smoke: 1 segment (3.72 s) with text guidance 2.0 (audio stays 1.0), ~3x DiT cost, est ~$1."
  },
  "clean": {
   "_comment": "owner 3 Dec ~6:10 PM: delete Modal files we don't need. Only avatar-hybrid-work; everything here can be re-downloaded.",

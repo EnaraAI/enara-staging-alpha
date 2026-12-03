@@ -1971,7 +1971,7 @@ def lc_fetch() -> dict:
 
 @app.function(image=lc_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=5400, retries=0)
 def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p", extra: list = None,
-           prompt: str = None, seg_prompts: list = None) -> dict:
+           prompt: str = None, seg_prompts: list = None, text_cfg: float = None) -> dict:
     """LongCat-Video-Avatar 1.6, audio + image to video, single H100, the README's 1.6 settings (8-step distill,
     OPSD LoRA). 93 frames per segment, 80 new frames per continuation (25 fps), so segments cover secs."""
     import math
@@ -2006,6 +2006,14 @@ def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p
         script = "run_demo_avatar_expr.py"
         (src.parent / script).write_text(txt.replace(old, "            video_latent=latent,\n            prompt=input_data"
                                                           ".get('prompts', {}).get(str(segment_idx), prompt),\n"))
+    if text_cfg:  # distill mode forces text guidance to 1.0 (prompt has little pull); allow a text-only push.
+        # With audio guidance 1.0 the update is cond + (text_cfg - 1) * (cond - uncond_text): ~3 DiT passes per step.
+        src = Path("/opt/LongCat-Video") / script
+        txt = src.read_text()
+        old = "        num_inference_steps = 8\n        text_guidance_scale = 1.0\n"
+        assert txt.count(old) == 1, "lc text_cfg patch: anchor not found once"
+        script = script.replace(".py", "_tcfg.py")
+        (src.parent / script).write_text(txt.replace(old, f"        num_inference_steps = 8\n        text_guidance_scale = {float(text_cfg)}\n"))
     Path(js).write_text(json.dumps(spec))
     shutil.rmtree(out_dir, ignore_errors=True)
     cmd = ["torchrun", "--nproc_per_node=1", "--master_port=29111", script,
@@ -2433,7 +2441,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         calls = {r["tag"]: lc_run.spawn(r["tag"], r["image"], lc["t0"], r.get("secs", lc["secs"]), r.get("resolution", "480p"),
                                         r.get("extra"), lc.get("prompts", {}).get(r.get("prompt", "")),
                                         [f"{lc['expr_base']} {e}" for e in lc["expressions"][r["expr"]]]
-                                        if r.get("expr") else None) for r in lc["runs"]}
+                                        if r.get("expr") else None, r.get("text_cfg")) for r in lc["runs"]}
         res["lc"], vids = {}, {}
         for tag, c in calls.items():
             try:
