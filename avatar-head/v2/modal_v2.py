@@ -1007,6 +1007,98 @@ def _with_z(t, files, stem, mouth):
     return files
 
 
+@app.function(image=light, volumes=LV, cpu=8, memory=65536, timeout=3 * 3600)
+def audio_big_fn(tts: dict, teachers: list, shards: list) -> dict:
+    """Audio(+phoneme) mouth model pre-trained on LRW-AR (audio of every frame), fine-tuned on the S2V clips."""
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
+    _paths()
+    import lrw_fit
+    import mouth_model as MM
+    import teacher_audio as TA
+    from flame_lite import FlameLite
+
+    m = Meter("audio_big", 8, 64)
+    fl = FlameLite("/work/assets/flame_plain.npz")
+    base = np.load("/work/mouth/mouth_model.npz")
+    lag = int(base["label_lag"]) if "label_lag" in base.files else 0
+    lrw = []
+    for sh in shards:
+        f = Path(f"/work/lrw/fit/{sh}.npz")
+        if not f.exists():
+            continue
+        d = np.load(f)
+        rows = json.loads(str(d["rows"]))
+        _, clips = lrw_fit.read_shard(f"/data/datasets/lrwar/shards/{sh}.tar")
+        for r in rows:
+            a, n = r["f0"], r["n"]
+            G = MM.mouth_geometry(fl, d["expr"][a:a + n], d["jaw"][a:a + n], base["mouth_vidx"])
+            z = (G - base["mu"]) @ base["P"].T
+            w, sr = sf.read(io.BytesIO(clips[r["key"]]["wav"]), dtype="float32")
+            w = w if w.ndim == 1 else w.mean(1)
+            lab = MM.frame_labels(r["phonemes"], n)
+            if lag:
+                o = np.full_like(lab, MM.UNK)
+                o[max(0, lag):n + min(0, lag)] = lab[max(0, -lag):n - max(0, lag)]
+                lab = o
+            lrw.append({"z": z.astype(np.float32), "lab": lab, "mel": TA.mel_frames(w, n), "split": r["split"]})
+    print(f"LRW-AR clips {len(lrw)}", flush=True)
+    s2v, info = _s2v_clips(tts, teachers, fl, base)
+    info["model"] = TA.train_big(lrw, s2v, "/work/mouth/mouth_model.npz", "/work/mouth/audio_model.npz")
+    work.commit()
+    return m.done(info)
+
+
+def _s2v_clips(tts, teachers, fl, base):
+    import io
+    import multiprocessing as mp_
+
+    import numpy as np
+    import soundfile as sf
+
+    import lrw_fit
+    import mouth_model as MM
+    import teacher_audio as TA
+
+    e = fl.extra
+    emb = {"faces": fl.faces.numpy()[e["mp_face_idx"]], "bary": e["mp_bary"].astype(np.float32),
+           "is_lip": e["mp_is_lip"].astype(bool)}
+    mp_idx = e["mp_lmk_idx"].astype(np.int64)
+    clips, info = [], {"fit": {}}
+    for t in teachers:
+        syn = Path(f"/work/s2v/{t}/sync.json")
+        offs = {k.replace(".mp4", ""): v.get("offset_applied", 0) for k, v in
+                (json.loads(syn.read_text()).items() if syn.exists() else [])}
+        names = sorted(p.stem for p in Path(f"/work/s2v/{t}").glob(f"teacher_{t}_s2v_*.mp4"))
+        names = [n for n in names if f"{n}.wav" in tts]
+        if not names:
+            continue
+        with mp_.get_context("fork").Pool(8) as pool:
+            lms = dict(pool.map(lrw_fit._lmk_worker, [(n, Path(f"/work/s2v/{t}/{n}.mp4").read_bytes()) for n in names]))
+        Ls, clip_of = [], []
+        for ci, n in enumerate(names):
+            Ls.append(lms[n][:, mp_idx, :2])
+            clip_of += [ci] * len(lms[n])
+        fit, _ = lrw_fit.fit_flame(fl, np.concatenate(Ls).astype(np.float32), np.array(clip_of), len(names), emb,
+                                   log=lambda *_: None)
+        info["fit"][t] = {"clips": len(names), "frames": int(len(clip_of))}
+        co = np.array(clip_of)
+        for ci, n in enumerate(names):
+            mk = co == ci
+            off = offs.get(n, 0)
+            timed = [[p[0], p[1] - off / 25, p[2] - off / 25] for p in json.loads(tts[f"{n}_phonemes.json"])["timed"]]
+            Z, L, _ = MM.teacher_targets(fl, base["P"], base["mu"], [{"expr": fit["expr"][mk], "jaw": fit["jaw"][mk],
+                                                                      "timed": timed}], 16, base["mouth_vidx"])
+            wav, sr = sf.read(io.BytesIO(tts[f"{n}.wav"]), dtype="float32")
+            clips.append({"teacher": t, "name": n, "z": Z.astype(np.float32), "lab": L,
+                          "mel": TA.mel_frames(wav, len(Z), offset_frames=off), "hold": n == names[-1],
+                          "timed": timed})
+    return clips, info
+
+
 # ================================================================================================ entry
 @app.local_entrypoint()
 def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.json", out: str = "out/v2",
@@ -1093,6 +1185,9 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
         res = audio_model_fn.remote(tts, conf["teachers"])
     elif stage == "final":
         res = {t: final_fn.remote(t, conf["hold_out"][t]) for t in conf["teachers"]}
+    elif stage == "audio_big":
+        tts = {p.name: p.read_bytes() for p in Path(inputs).glob("teacher_*_s2v_*") if p.is_file()}
+        res = audio_big_fn.remote(tts, conf["teachers"], [f"lrwar-{i:04d}" for i in conf["lrw"]["shards"]])
     elif stage == "s2v_sync":
         res = {t: s2v_sync.remote(t) for t in conf["teachers"]}
     elif stage == "track2":

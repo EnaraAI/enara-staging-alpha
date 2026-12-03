@@ -247,3 +247,119 @@ def train(clips, base_npz, out_npz, Wa=6, Wp=7, epochs=40, hidden=256, log=print
             "use_knn": bool(use_knn),
             "heldout_R2_within_gain": round(r2g, 4), "heldout_corr_pc1_4": corr, "z_gain": gain.round(2).tolist(),
             "hist": hist, "best_epoch": best[1], "teachers": teachers}
+
+
+def train_big(lrw, s2v, base_npz, out_npz, Wa=6, Wp=7, epochs_lrw=8, epochs_ft=24, hidden=384, log=print, seed=0):
+    """Audio(+phoneme) -> mouth MLP pre-trained on LRW-AR (many MSA speakers, 350k frames, per-clip bias), then
+    fine-tuned on the teachers' S2V clips (per-teacher bias), early-stopped on the held-out S2V clips.
+    lrw / s2v: lists of {z [n,K], lab [n], mel [n,80], split|hold, teacher}."""
+    import torch
+
+    torch.manual_seed(seed)
+    torch.set_num_threads(8)
+    rng = np.random.default_rng(seed)
+    base = np.load(base_npz)
+    K = lrw[0]["z"].shape[1]
+    samp = np.concatenate([c["mel"] for c in lrw[::20]])
+    mw = mel_windows(samp, Wa)
+    mstat = np.stack([mw.mean(0), mw.std(0) + 1e-3]).astype(np.float32)
+
+    def build(clips, keep_unk=False):
+        X, Y, C = [], [], []
+        for ci, c in enumerate(clips):
+            x = features(c["mel"], c["lab"], Wa, Wp, mstat)
+            ok = np.ones(len(x), bool) if keep_unk else (c["lab"] != UNK)
+            X.append(x[ok])
+            Y.append(c["z"][ok])
+            C.append(np.full(ok.sum(), ci))
+        return np.concatenate(X), np.concatenate(Y).astype(np.float32), np.concatenate(C)
+
+    def r2w(p, y, cids):
+        p, y = p.copy(), y.copy()
+        for c in np.unique(cids):
+            m = cids == c
+            p[m] -= p[m].mean(0)
+            y[m] -= y[m].mean(0)
+        return float(1 - ((p - y) ** 2).sum() / max(1e-12, (y ** 2).sum()))
+
+    # LRW-AR: every frame of the clip has audio (the word labels only cover the target word)
+    Xl, Yl, Cl = build(lrw, keep_unk=True)
+    te_l = np.isin(Cl, [i for i, c in enumerate(lrw) if c["split"] == "test"])
+    zs = Yl[~te_l].std(0) + 1e-9
+    net = torch.nn.Sequential(torch.nn.Dropout(0.1), torch.nn.Linear(Xl.shape[1], hidden), torch.nn.LeakyReLU(0.01),
+                              torch.nn.Dropout(0.1), torch.nn.Linear(hidden, hidden), torch.nn.LeakyReLU(0.01),
+                              torch.nn.Linear(hidden, K))
+    cb = torch.nn.Embedding(len(lrw), K)
+    torch.nn.init.zeros_(cb.weight)
+    opt = torch.optim.Adam(list(net.parameters()) + list(cb.parameters()), lr=1e-3)
+    Xt, Yt, Ct = torch.from_numpy(Xl), torch.from_numpy(Yl / zs), torch.from_numpy(Cl)
+    tr = np.nonzero(~te_l)[0]
+
+    def pred(Xa, idx, bias=None):
+        net.eval()
+        with torch.no_grad():
+            out = []
+            for i in range(0, len(idx), 8192):
+                b = torch.from_numpy(idx[i:i + 8192])
+                o = net(Xa[b])
+                out.append((o + bias[b] if bias is not None else o).numpy())
+        net.train()
+        return np.concatenate(out) * zs
+
+    hist = []
+    for ep in range(epochs_lrw):
+        perm = rng.permutation(tr)
+        for i in range(0, len(perm), 1024):
+            b = torch.from_numpy(perm[i:i + 1024])
+            loss = ((net(Xt[b]) + cb(Ct[b]) - Yt[b]) ** 2).mean() + 1e-2 * (cb(Ct[b]) ** 2).mean()
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        te = np.nonzero(te_l)[0]
+        r2 = r2w(pred(Xt, te), Yl[te], Cl[te])
+        hist.append(["lrw", ep, round(float(loss), 4), round(r2, 4)])
+        log(f"LRW-AR audio model epoch {ep}: test within-clip R2 {r2:.4f}")
+    r2_lrw = hist[-1][3]
+    # fine-tune on the teachers' S2V clips
+    teachers = sorted({c["teacher"] for c in s2v})
+    Xs, Ys, Cs = build(s2v)
+    Ts = np.concatenate([np.full((c["lab"] != UNK).sum(), teachers.index(c["teacher"])) for c in s2v])
+    Hs = np.concatenate([np.full((c["lab"] != UNK).sum(), c["hold"]) for c in s2v])
+    Ls = np.concatenate([c["lab"][c["lab"] != UNK] for c in s2v])
+    tb = torch.nn.Parameter(torch.zeros(len(teachers), K))
+    Xst, Yst, Tst = torch.from_numpy(Xs), torch.from_numpy(Ys / zs), torch.from_numpy(Ts)
+    trs, tes = np.nonzero(~Hs)[0], np.nonzero(Hs)[0]
+    r2_before = r2w(pred(Xst, tes), Ys[tes], Cs[tes])
+    opt2 = torch.optim.Adam(list(net.parameters()) + [tb], lr=3e-4)
+    best = (r2_before, -1, [p.detach().clone() for p in net.parameters()], tb.detach().clone())
+    for ep in range(epochs_ft):
+        perm = rng.permutation(trs)
+        for i in range(0, len(perm), 256):
+            b = torch.from_numpy(perm[i:i + 256])
+            loss = ((net(Xst[b]) + tb[Tst[b]] - Yst[b]) ** 2).mean()
+            opt2.zero_grad()
+            loss.backward()
+            opt2.step()
+        r2 = r2w(pred(Xst, tes), Ys[tes], Cs[tes])
+        hist.append(["s2v", ep, round(float(loss), 4), round(r2, 4)])
+        if r2 > best[0]:
+            best = (r2, ep, [p.detach().clone() for p in net.parameters()], tb.detach().clone())
+    with torch.no_grad():
+        for p, q in zip(net.parameters(), best[2]):
+            p.copy_(q)
+        tb.copy_(best[3])
+    log(f"S2V held-out within-clip R2: LRW-AR model {r2_before:.4f} -> fine-tuned {best[0]:.4f} (epoch {best[1]})")
+    ptr = pred(Xst, trs) + tb.detach().numpy()[Ts[trs]] * zs
+    z_pm = np.stack([ptr[Ts[trs] == ti].mean(0) for ti in range(len(teachers))])
+    z_rest = np.stack([Ys[(Ts == ti) & (Ls == SIL)].mean(0) if ((Ts == ti) & (Ls == SIL)).sum() > 10 else
+                       Ys[Ts == ti].mean(0) for ti in range(len(teachers))])
+    lin = [m for m in net if isinstance(m, torch.nn.Linear)]
+    exp = {f"W{i}": l_.weight.detach().numpy().T.astype(np.float32) for i, l_ in enumerate(lin)}
+    exp.update({f"b{i}": l_.bias.detach().numpy().astype(np.float32) for i, l_ in enumerate(lin)})
+    np.savez(out_npz, kind=np.array("audio"), Wa=np.int64(Wa), Wp=np.int64(Wp), mstat=mstat,
+             n_layers=np.int64(len(lin)), teachers=np.array(teachers), bias=tb.detach().numpy(),
+             z_std=zs.astype(np.float32), P=base["P"], mu=base["mu"], mouth_vidx=base["mouth_vidx"],
+             z_rest=z_rest.astype(np.float32), z_gain=np.ones(K, np.float32), z_pm=z_pm.astype(np.float32),
+             classes=np.array(CLASSES), use_knn=np.bool_(False), use_units=np.bool_(False), **exp)
+    return {"lrw_frames": int(len(Xl)), "lrw_test_R2_within": r2_lrw, "s2v_heldout_R2_lrw_model": round(r2_before, 4),
+            "s2v_heldout_R2_finetuned": round(best[0], 4), "best_epoch": best[1], "hist": hist}
