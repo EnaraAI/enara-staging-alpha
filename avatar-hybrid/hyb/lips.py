@@ -224,6 +224,27 @@ class MuseTalk:
         return self.slice_frames(feat, off, t_end_frame, n_new, fps)
 
     # -------------------------------------------------------------- render
+    def optimize(self, channels_last=True):
+        torch = self.torch
+        torch.backends.cudnn.benchmark = True
+        torch.backends.cuda.matmul.allow_tf32 = True
+        if channels_last:
+            self.unet.model.to(memory_format=torch.channels_last)
+            self.vae.vae.to(memory_format=torch.channels_last)
+
+    def infer_parts(self, lats, chunks):
+        """(unet ms, vae ms) for one call, synchronised."""
+        import time
+        torch = self.torch
+        with torch.no_grad():
+            torch.cuda.synchronize(); t0 = time.time()
+            feat = self.pe(chunks.to(self.device, self.dtype))
+            pred = self.unet.model(lats, self.timesteps, encoder_hidden_states=feat).sample
+            torch.cuda.synchronize(); t1 = time.time()
+            self.vae.decode_latents(pred.to(self.dtype))
+            torch.cuda.synchronize(); t2 = time.time()
+        return (t1 - t0) * 1000, (t2 - t1) * 1000
+
     def infer(self, lats, chunks):
         """lats (B, 8, 32, 32), chunks (B, 50, 384) -> (B, 256, 256, 3) uint8 BGR."""
         torch = self.torch
@@ -233,14 +254,24 @@ class MuseTalk:
             return self.vae.decode_latents(pred.to(self.dtype))
 
     @staticmethod
-    def paste(frame_bgr, face_bgr, mat):
+    def paste(frame_bgr, face_bgr, mat, inplace=False):
+        """MuseTalk's get_image_blending in numpy on the crop box only (same result, ~10x less CPU)."""
         import cv2
 
-        from musetalk.utils.blending import get_image_blending
-
         x1, y1, x2, y2 = mat["box"]
+        xs, ys, xe, ye = mat["cbox"]
+        H, W = frame_bgr.shape[:2]
+        out = frame_bgr if inplace else frame_bgr.copy()
         face = cv2.resize(face_bgr, (x2 - x1, y2 - y1))
-        return get_image_blending(frame_bgr, face, [x1, y1, x2, y2], mat["mask"], mat["cbox"])
+        big = np.zeros((ye - ys, xe - xs, 3), np.uint8)  # the crop box as PIL would crop it (black outside)
+        a0, b0 = max(0, ys), max(0, xs)
+        a1, b1 = min(H, ye), min(W, xe)
+        big[a0 - ys:a1 - ys, b0 - xs:b1 - xs] = out[a0:a1, b0:b1]
+        big[y1 - ys:y2 - ys, x1 - xs:x2 - xs] = face
+        m = mat["mask"][a0 - ys:a1 - ys, b0 - xs:b1 - xs, None].astype(np.float32) / 255
+        reg = out[a0:a1, b0:b1].astype(np.float32)
+        out[a0:a1, b0:b1] = (reg * (1 - m) + big[a0 - ys:a1 - ys, b0 - xs:b1 - xs] * m + 0.5).astype(np.uint8)
+        return out
 
     def render(self, frames_bgr, mats, chunks, batch=16):
         out = []

@@ -753,6 +753,12 @@ def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
     for i in range(50):
         mt.paste(bgr[i], face, mats[i])
     res["paste_ms_per_frame_cpu_1thread"] = round((time.time() - t0) / 50 * 1000, 2)
+    import cv2
+    from musetalk.utils.blending import get_image_blending
+    x1, y1, x2, y2 = mats[3]["box"]
+    ref = get_image_blending(bgr[3], cv2.resize(face, (x2 - x1, y2 - y1)), [x1, y1, x2, y2], mats[3]["mask"],
+                             mats[3]["cbox"])
+    res["paste_vs_musetalk_maxdiff"] = int(np.abs(ref.astype(int) - mt.paste(bgr[3], face, mats[3]).astype(int)).max())
     pool = cf.ThreadPoolExecutor(8)
     n_chunks = secs * 25 // CH
 
@@ -788,6 +794,26 @@ def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
                 **{f"{k}_ms_p50": round(float(np.median(v)), 1) for k, v in parts.items()},
                 "realtime": bool(np.percentile(lat, 95) < CH * 40 * 0.9)}
 
+    for B in (1, 5, 10, 20):
+        lb = torch.cat([mats[k % len(mats)]["lat"] for k in range(B)], 0)
+        cb = torch.cat([mt.stream_features(audio, 60, 1)] * B, 0)
+        mt.infer_parts(lb, cb)
+        u, v = zip(*[mt.infer_parts(lb, cb) for _ in range(5)])
+        res[f"net_B{B}"] = {"unet_ms": round(float(np.median(u)), 1), "vae_ms": round(float(np.median(v)), 1),
+                            "ms_per_frame": round(float(np.median(u) + np.median(v)) / B, 1)}
+    print(gpu, "eager", json.dumps({k: v for k, v in res.items() if k.startswith("net_")}), flush=True)
+    if os.environ.get("HYB_OPT", "1") == "1":
+        mt.optimize()
+        for B in (1, 5, 20):
+            lb = torch.cat([mats[k % len(mats)]["lat"].contiguous(memory_format=torch.channels_last)
+                            for k in range(B)], 0)
+            cb = torch.cat([mt.stream_features(audio, 60, 1)] * B, 0)
+            for _ in range(3):
+                mt.infer_parts(lb, cb)
+            u, v = zip(*[mt.infer_parts(lb, cb) for _ in range(5)])
+            res[f"opt_B{B}"] = {"unet_ms": round(float(np.median(u)), 1), "vae_ms": round(float(np.median(v)), 1),
+                                "ms_per_frame": round(float(np.median(u) + np.median(v)) / B, 1)}
+        print(gpu, "opt", json.dumps({k: v for k, v in res.items() if k.startswith("opt_")}), flush=True)
     for S, mode in [(1, "b1"), (1, "chunk")] + [(S, "batch") for S in streams if S > 1]:
         r = run(S, mode)
         res[f"S{S}_{mode}"] = r
