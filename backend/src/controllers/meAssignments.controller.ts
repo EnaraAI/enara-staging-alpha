@@ -21,6 +21,7 @@ import { foldForStudent } from '../services/multiClass';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from '../services/gradeLedger';
 import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
+import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 
 // Network and clock tolerance around deadlines and time limits.
 export const GRACE_MS = 2 * 60 * 1000;
@@ -110,7 +111,7 @@ function resultView(t: AttemptLike, revealKey: boolean) {
       scoreExplanation: a.scoreExplanation ?? null,
       strengths: a.strengths ?? [],
       improvements: a.improvements ?? [],
-      criterionScores: a.criterionScores ?? undefined,
+      criterionScores: publicMishkatAnswer({ criterionScores: a.criterionScores }).criterionScores ?? undefined, // never the base model's name (mishkat7b/naming.ts)
       ...(revealKey ? { correctAnswer: a.correctAnswer, explanation: a.explanation, isCorrect: a.isCorrect } : {}),
     })),
     answerKeyShown: revealKey,

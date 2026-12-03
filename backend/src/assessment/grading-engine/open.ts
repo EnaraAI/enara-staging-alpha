@@ -36,7 +36,7 @@ export interface OpenGrade {
   // it changed the grade. Absent when Mishkat was not asked.
   mishkat?: { status: 'used' | 'unchanged' | 'unavailable' | 'not_eligible'; reason?: string; ms?: number; version?: string };
   // The engine id when a trained scorer graded at least one criterion: `<scorer version>+v3b` (mishkatSplit) or
-  // `mishkat-allam@<version>` (mishkat7b); absent otherwise.
+  // `mishkat@<round>` (mishkat7b; naming.ts); absent otherwise.
   engine?: string;
   errorCodes: string[];
   confidence: number;
