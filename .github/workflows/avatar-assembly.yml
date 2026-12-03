@@ -1,0 +1,105 @@
+# ENARA avatar plan, assembly step (owner said go, 3 Dec 2026): the photoreal teacher at the whiteboard.
+# avatar-assembly/run.json lists the jobs ("stage" or "stage:teachers"); one Actions job and one ephemeral Modal app
+# per entry. The other avatar branches' sources are fetched read-only at the commits pinned in run.json ("sources").
+# Only small outputs (PNGs, the videos, json) come back as artifacts; no secret is printed.
+name: Avatar assembly
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/avatar-assembly']
+    paths: ['avatar-assembly/**', '.github/workflows/avatar-assembly.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-assembly-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.c.outputs.jobs }}
+      modal: ${{ steps.c.outputs.modal }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          echo "jobs=$(jq -c .jobs avatar-assembly/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing")]' avatar-assembly/run.json)" >> "$GITHUB_OUTPUT"
+  run:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.modal != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.cfg.outputs.modal) }}
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sources of the other avatar branches (pinned, read only)
+        run: |
+          mkdir -p ext
+          for kv in $(jq -r '.sources | to_entries[] | "\(.key)=\(.value)"' avatar-assembly/run.json); do
+            d=${kv%%=*}; sha=${kv#*=}
+            git fetch -q --depth 1 origin "$sha"
+            git archive "$sha" "$d" | tar -x -C ext
+          done
+          ls ext
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: Run on Modal
+        run: |
+          set -o pipefail
+          j='${{ matrix.job }}'; stage=${j%%:*}; arg="f,m2"; [ "$stage" != "$j" ] && arg=${j#*:}
+          app="avatar-assembly-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-' | cut -c1-40)"
+          echo "ASM_APP=$app" >> "$GITHUB_ENV"; export ASM_APP=$app
+          echo "ART=out-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-')" >> "$GITHUB_ENV"
+          mkdir -p out
+          modal run avatar-assembly/modal_assembly.py --stage "$stage" --arg "$arg" --out out \
+            2>&1 | grep -viE "token|secret|password" | tail -4000
+      - name: Stop the app (no warm containers)
+        if: always()
+        run: modal app stop "$ASM_APP" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: '${{ env.ART }}', path: out, retention-days: 7, if-no-files-found: ignore }
+  billing:
+    # Modal's own billing numbers for today's avatar-assembly apps (prints costs only).
+    needs: [cfg, run]
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'billing')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Modal billing report
+        run: |
+          pip install -q -U modal
+          modal billing report --for today --json > bill.json 2> bill.err || true
+          sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -20
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no json:", type(e).__name__, open("bill.json").read()[:500]); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          tot, per = 0.0, collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              c = float(r.get("cost") or 0)
+              per[name] += c
+              if "avatar-assembly" in name:
+                  tot += c
+          for k, v in per.most_common(80):
+              if "avatar-assembly" in k:
+                  print(f"{v:8.3f}  {k}")
+          print(f"TOTAL avatar-assembly today: ${tot:.2f}")
+          PY

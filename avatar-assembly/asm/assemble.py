@@ -1,0 +1,653 @@
+"""Assembly renderer: the teacher at the whiteboard in one Gaussian scene.
+
+    python assemble.py --cfg job.json        (cwd /opt/RGBAvatar: RGBAvatar's package names are generic)
+
+* Body: ExAvatar baked body (body_lbs.npz, BODY_V1.md) driven by the motion engine's SMPL-X sequence (re-composed on
+  the body's own skeleton). Its head region and everything above the neck cut plane are removed.
+* Head: RGBAvatar Gaussians bound to FLAME. FLAME is evaluated in its canonical frame with the head driver's jaw +
+  expression and the motion engine's eye poses (no global/neck rotation), mapped into the body's zero pose by one
+  similarity fitted on the head/neck/jaw/eye joints, then skinned by the body's own neck (12) and head (15) joint
+  transforms with FLAME's root weight. So the head's global pose is exactly the motion engine's head joint and the
+  head path adds no rotation.
+* Seam: body Gaussians above the plane 40 % of the way neck->head are dropped (within the neck radius); head
+  Gaussians fade in over `band` below that plane, so the two overlap. Head colour gets a per-channel gain from the
+  neck band (body below the cut vs head above it, front half only).
+* Scene: light wall + floor + baseboard, 16:9 board with frame, ink revealed point by point from the json timings,
+  x^2 highlight while pointing, dashed hand-over zone, soft floor shadow, the marker as Gaussians (occluded by the
+  hand like any other part). Face close-up camera following the head: inset + a separate face video for scoring.
+"""
+import argparse
+import json
+import math
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+sys.path[:0] = ["/opt/enara", "/opt/enara/v2", "/opt/RGBAvatar"]
+import rgba_tool as RT  # noqa: E402
+
+DEV = "cuda"
+C0 = 0.28209479177387814
+FPS = 30
+HEADJ = [15, 22, 23, 24]
+
+
+def log(**k):
+    print(json.dumps(k, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)), flush=True)
+
+
+# ----------------------------------------------------------------------------------------------- maths
+def rodrigues(rv):
+    th = rv.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+    k = rv / th
+    K = torch.zeros(rv.shape[:-1] + (3, 3), device=rv.device, dtype=rv.dtype)
+    K[..., 0, 1], K[..., 0, 2] = -k[..., 2], k[..., 1]
+    K[..., 1, 0], K[..., 1, 2] = k[..., 2], -k[..., 0]
+    K[..., 2, 0], K[..., 2, 1] = -k[..., 1], k[..., 0]
+    th = th[..., None]
+    eye = torch.eye(3, device=rv.device, dtype=rv.dtype).expand_as(K)
+    return eye + torch.sin(th) * K + (1 - torch.cos(th)) * (K @ K)
+
+
+def rigid_transform(R, J, parents):
+    """SMPL batch_rigid_transform. R (T,55,3,3), J (55,3) rest joints -> (T,55,4,4) relative transforms."""
+    T, n = R.shape[:2]
+    rel = J.clone()
+    rel[1:] = J[1:] - J[parents[1:]]
+    M = torch.zeros(T, n, 4, 4, device=R.device, dtype=R.dtype)
+    M[..., :3, :3] = R
+    M[..., :3, 3] = rel[None]
+    M[..., 3, 3] = 1
+    chain = [M[:, 0]]
+    for j in range(1, n):
+        chain.append(chain[parents[j]] @ M[:, j])
+    G = torch.stack(chain, 1)
+    jh = torch.cat([J, torch.zeros(n, 1, device=R.device, dtype=R.dtype)], 1)
+    G = G.clone()
+    G[..., :3, 3] = G[..., :3, 3] - (G @ jh[None, :, :, None])[..., :3, 0]
+    return G
+
+
+def smoothstep(x):
+    x = x.clamp(0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def umeyama(src, dst, rotation=True):
+    """dst ~ s R src + t (least squares)."""
+    ms, md = src.mean(0), dst.mean(0)
+    a, b = src - ms, dst - md
+    if rotation:
+        U, S, Vt = np.linalg.svd(b.T @ a / len(src))
+        D = np.eye(3)
+        if np.linalg.det(U) * np.linalg.det(Vt) < 0:
+            D[2, 2] = -1
+        R = U @ D @ Vt
+        s = np.trace(np.diag(S) @ D) / (a ** 2).sum() * len(src)
+    else:
+        R = np.eye(3)
+        s = (a * b).sum() / (a ** 2).sum()
+    t = md - s * R @ ms
+    return s, R, t
+
+
+# ----------------------------------------------------------------------------------------------- camera
+class Cam:
+    def __init__(self, eye, target, yfov_deg, W, H):
+        from dataset.nersemble_ga_dataset import proj_mat
+
+        eye, target = np.asarray(eye, float), np.asarray(target, float)
+        f = target - eye
+        f /= np.linalg.norm(f)
+        r = np.cross(f, [0.0, 1.0, 0.0])
+        r /= np.linalg.norm(r)
+        d = np.cross(f, r)
+        self.R = np.stack([r, d, f])  # world -> camera (OpenCV: x right, y down, z forward)
+        self.eye = eye
+        self.W, self.H = W, H
+        self.fy = self.fx = H / 2 / math.tan(math.radians(yfov_deg) / 2)
+        self.fov_y = math.radians(yfov_deg)
+        self.fov_x = 2 * math.atan(W / 2 / self.fx)
+        w2c = np.eye(4)
+        w2c[:3, :3] = self.R
+        w2c[:3, 3] = -self.R @ eye
+        self.view = torch.tensor(w2c, dtype=torch.float32)
+        self.proj = proj_mat(self.fx, self.fy, W / 2, H / 2, W, H) @ self.view
+        self.pos = torch.tensor(eye, dtype=torch.float32)
+
+    def rays(self, ss=1):
+        """World ray directions per (supersampled) pixel centre, (H*ss, W*ss, 3)."""
+        H, W = self.H * ss, self.W * ss
+        u = (np.arange(W) + 0.5) / ss
+        v = (np.arange(H) + 0.5) / ss
+        uu, vv = np.meshgrid(u, v)
+        dc = np.stack([(uu - self.W / 2) / self.fx, (vv - self.H / 2) / self.fy, np.ones_like(uu)], -1)
+        return dc @ self.R  # R^T applied to row vectors
+
+    def project(self, X):
+        Xc = (np.asarray(X) - self.eye) @ self.R.T
+        return np.stack([Xc[..., 0] / Xc[..., 2] * self.fx + self.W / 2, Xc[..., 1] / Xc[..., 2] * self.fy + self.H / 2], -1)
+
+
+def render_gs(cam, g):
+    from diff_renderer import GaussianAttributes  # noqa: F401
+    from model.mv_reconstruction import render_gs_batch
+
+    out = render_gs_batch(cam.fov_x, cam.fov_y, cam.W, cam.H, cam.view.cuda()[None], cam.proj.cuda()[None],
+                          cam.pos.cuda()[None], torch.zeros(1, 3, device=DEV), g)
+    return out["color"][0].clamp(0, 1), out["alpha"][0].clamp(0, 1)
+
+
+# ----------------------------------------------------------------------------------------------- room
+WALL = np.array([0.915, 0.905, 0.875])
+FLOOR = np.array([0.74, 0.70, 0.645])
+BASE = np.array([0.80, 0.79, 0.76])
+FRAME = np.array([0.70, 0.72, 0.75])
+BOARD = np.array([0.978, 0.978, 0.968])
+
+
+class Room:
+    """Static backdrop for one camera (2x supersampled) + the board uv map for the ink."""
+
+    def __init__(self, cam, board, ss=2):
+        c, bw, bh = np.asarray(board["center"], float), board["width"], board["height"]
+        e = cam.eye
+        d = cam.rays(ss)
+        big = 1e9
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t_floor = np.where(d[..., 1] < -1e-6, -e[1] / d[..., 1], big)
+            t_wall = np.where(d[..., 2] < -1e-6, (-0.02 - e[2]) / d[..., 2], big)
+            t_board = np.where(d[..., 2] < -1e-6, (c[2] - e[2]) / d[..., 2], big)
+        pb = e + d * t_board[..., None]
+        bu = (pb[..., 0] - (c[0] - bw / 2)) / bw
+        bv = (c[1] + bh / 2 - pb[..., 1]) / bh
+        fr = 0.035
+        in_board = (bu >= 0) & (bu <= 1) & (bv >= 0) & (bv <= 1)
+        in_frame = (pb[..., 0] > c[0] - bw / 2 - fr) & (pb[..., 0] < c[0] + bw / 2 + fr) & \
+                   (pb[..., 1] > c[1] - bh / 2 - fr) & (pb[..., 1] < c[1] + bh / 2 + fr) & ~in_board
+        floor = t_floor < t_wall
+        pw = e + d * t_wall[..., None]
+        pf = e + d * t_floor[..., None]
+        img = np.zeros(d.shape[:2] + (3,))
+        # wall: soft corner shading towards the floor, slight vignette at the top
+        yw = np.clip(pw[..., 1], 0, 4)
+        wall = WALL[None, None] * (1 - 0.07 * np.exp(-yw / 0.18))[..., None] * (1 - 0.03 * np.clip(yw - 2.0, 0, 1))[..., None]
+        wall = np.where((yw < 0.09)[..., None], BASE[None, None] * (0.96 + 0.04 * (yw / 0.09))[..., None], wall)
+        zf = np.clip(pf[..., 2], 0, 20)
+        fl = FLOOR[None, None] * (1 - 0.10 * np.exp(-zf / 0.25))[..., None] * (0.97 + 0.03 * np.clip(zf / 5, 0, 1))[..., None]
+        img = np.where(floor[..., None], fl, wall)
+        img = np.where(in_frame[..., None], FRAME[None, None], img)
+        img = np.where(in_board[..., None], BOARD[None, None], img)
+        # a thin shadow under the board frame's lower edge on the wall
+        sh = (~in_board) & (~in_frame) & (~floor) & (pw[..., 1] < c[1] - bh / 2 - fr) & \
+             (pw[..., 1] > c[1] - bh / 2 - fr - 0.05) & (np.abs(pw[..., 0] - c[0]) < bw / 2 + fr)
+        img = np.where(sh[..., None], img * (0.94 + 0.06 * np.clip((c[1] - bh / 2 - fr - pw[..., 1]) / 0.05, 0, 1))[..., None], img)
+        H, W = cam.H, cam.W
+        ds = lambda a: a.reshape(H, ss, W, ss, *a.shape[2:]).mean((1, 3))  # noqa: E731
+        self.bg = torch.tensor(ds(img), dtype=torch.float32, device=DEV).permute(2, 0, 1)  # (3,H,W)
+        self.board_cov = torch.tensor(ds(in_board.astype(np.float64)), dtype=torch.float32, device=DEV)[None]
+        # ink sampling grid at pixel centres (1x)
+        c1 = d.reshape(H, ss, W, ss, 3)[:, ss // 2, :, ss // 2]
+        tb = (c[2] - e[2]) / np.minimum(c1[..., 2], -1e-6)
+        p1 = e + c1 * tb[..., None]
+        u1 = (p1[..., 0] - (c[0] - bw / 2)) / bw
+        v1 = (c[1] + bh / 2 - p1[..., 1]) / bh
+        self.grid = torch.tensor(np.stack([u1 * 2 - 1, v1 * 2 - 1], -1), dtype=torch.float32, device=DEV)[None]
+        self.floor_mask = torch.tensor(ds(floor.astype(np.float64)), dtype=torch.float32, device=DEV)
+        pfc = pf.reshape(H, ss, W, ss, 3)[:, ss // 2, :, ss // 2]
+        self.floor_xz = torch.tensor(pfc[..., [0, 2]], dtype=torch.float32, device=DEV)
+
+    def compose(self, ink_rgba, color, alpha, feet=None):
+        """ink_rgba (4,h,w) on GPU (premultiplied), color/alpha from the rasteriser -> (3,H,W)."""
+        bg = self.bg
+        if feet is not None:  # soft floor shadow: one wide blob under the body + contact shadows at the feet
+            fx = self.floor_xz
+            cx, cz = feet[:, [0, 2]].mean(0)
+            s = 0.30 * torch.exp(-(((fx[..., 0] - cx) / 0.30) ** 2 + ((fx[..., 1] - cz) / 0.22) ** 2))
+            for p in feet:
+                k = float(np.clip(1 - p[1] / 0.12, 0, 1))
+                s = s + 0.30 * k * torch.exp(-(((fx[..., 0] - p[0]) / 0.085) ** 2 + ((fx[..., 1] - p[2]) / 0.07) ** 2))
+            bg = bg * (1 - (s.clamp(0, 0.6) * self.floor_mask)[None])
+        ink = torch.nn.functional.grid_sample(ink_rgba[None], self.grid, mode="bilinear", align_corners=False)[0]
+        a = ink[3:4] * self.board_cov
+        bg = bg * (1 - a) + ink[:3] * self.board_cov
+        return color + bg * (1 - alpha)
+
+
+# ----------------------------------------------------------------------------------------------- ink
+class Ink:
+    """The board texture: strokes revealed up to time t, the x^2 highlight while pointing, the hand-over zone."""
+    TW, TH = 2048, 1152
+
+    def __init__(self, side):
+        self.items = side["ink"]
+        ev = side["events"]
+        self.zone = next(((e["zone"], e["t_start"]) for e in ev if e["type"] == "handover"), None)
+        self.point = next(((e["at"], e["t_start"], e["t_end"]) for e in ev if e["type"] == "point"), None)
+        self.key = None
+        self.tex = None
+
+    def at(self, t):
+        n = sum(int(tt <= t) for it in self.items for s in it["strokes"] for tt in s["t"])
+        hl = self.point is not None and self.point[1] + 0.5 <= t <= self.point[2] + 1.5
+        zn = self.zone is not None and t >= self.zone[1]
+        key = (n, hl, zn)
+        if key != self.key:
+            self.key = key
+            self.tex = self._draw(t, hl, zn)
+        return self.tex
+
+    def _draw(self, t, hl, zn):
+        from PIL import Image, ImageDraw
+
+        W, H = self.TW, self.TH
+        im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        if zn:
+            u0, v0, u1, v1 = self.zone[0]
+            col = (60, 110, 200, 255)
+            n = 48
+            for k in range(0, n, 2):
+                a, b = k / n, (k + 1) / n
+                for p, q in (((u0 + (u1 - u0) * a, v0), (u0 + (u1 - u0) * b, v0)),
+                             ((u0 + (u1 - u0) * a, v1), (u0 + (u1 - u0) * b, v1)),
+                             ((u0, v0 + (v1 - v0) * a), (u0, v0 + (v1 - v0) * b)),
+                             ((u1, v0 + (v1 - v0) * a), (u1, v0 + (v1 - v0) * b))):
+                    d.line([(p[0] * W, p[1] * H), (q[0] * W, q[1] * H)], fill=col, width=6)
+        if hl:
+            (u, v), r = self.point[0], 0.05
+            d.ellipse([(u - r * 0.6) * W, (v - r) * H, (u + r * 0.6) * W, (v + r) * H], outline=(230, 120, 0, 255), width=8)
+        ink = (20, 30, 70, 255)
+        for it in self.items:
+            for s in it["strokes"]:
+                pts = [(p[0] * W, p[1] * H) for p, tt in zip(s["uv"], s["t"]) if tt <= t]
+                if len(pts) >= 2:
+                    d.line(pts, fill=ink, width=10, joint="curve")
+                    for x, y in (pts[0], pts[-1]):
+                        d.ellipse([x - 4.5, y - 4.5, x + 4.5, y + 4.5], fill=ink)
+                elif len(pts) == 1:
+                    x, y = pts[0]
+                    d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=ink)
+        a = torch.tensor(np.asarray(im), dtype=torch.float32, device=DEV).permute(2, 0, 1) / 255
+        a[:3] *= a[3:4]  # premultiplied
+        return a
+
+
+# ----------------------------------------------------------------------------------------------- body
+class Body:
+    def __init__(self, path, cut_frac=0.4, cut_radius=0.11):
+        z = np.load(path)
+        t = lambda k: torch.tensor(np.asarray(z[k], np.float32), device=DEV)  # noqa: E731
+        self.mean, self.scale, self.rgb, self.op = t("mean_neutral"), t("scale"), t("rgb"), t("opacity")
+        self.W, self.Tn2z, self.J = t("skin_weights"), t("T_neutral_to_zero"), t("joints_zero_pose")
+        self.parents = [int(v) for v in z["parents"]]
+        self.parents[0] = -1
+        M = torch.einsum("nj,jab->nab", self.W, self.Tn2z)
+        self.x0 = (M[:, :3, :3] @ self.mean[..., None])[..., 0] + M[:, :3, 3]
+        J = self.J
+        self.n = (J[15] - J[12]) / (J[15] - J[12]).norm()
+        self.p_cut = J[12] + cut_frac * (J[15] - J[12])
+        rel = self.x0 - self.p_cut
+        self.d = rel @ self.n
+        self.radial = (rel - self.d[:, None] * self.n[None]).norm(dim=1)
+        head_w = self.W[:, HEADJ].sum(1)
+        drop = (head_w > 0.5) | ((self.d > 0) & (self.radial < cut_radius))
+        self.keep = ~drop
+        log(body_gaussians=int(len(self.mean)), kept=int(self.keep.sum()), dropped_head=int((head_w > 0.5).sum()),
+            dropped_above_cut=int(((self.d > 0) & (self.radial < cut_radius) & (head_w <= 0.5)).sum()))
+        k = self.keep
+        self.Wk, self.mk = self.W[k], self.mean[k]
+        self.sh = ((self.rgb[k] - 0.5) / C0)[:, None, :]
+        self.sk = self.scale[k]
+        self.ok = self.op[k]
+        self.rot = torch.zeros(int(k.sum()), 4, device=DEV)
+        self.rot[:, 0] = 1
+
+    def fk(self, rv):
+        """rv (T,55,3) axis-angle (root, body, jaw, eyes, hands) -> A2 (T,55,4,4) rest(zero pose) -> posed."""
+        return rigid_transform(rodrigues(rv), self.J, self.parents)
+
+    def posed(self, A2, trans):
+        A = A2 @ self.Tn2z  # (55,4,4)
+        M = (self.Wk @ A.reshape(55, 16)).reshape(-1, 4, 4)
+        return (M[:, :3, :3] @ self.mk[..., None])[..., 0] + M[:, :3, 3] + trans
+
+    def joints(self, A2, trans):
+        return (A2[..., :3, :3] @ self.J[None, :, :, None])[..., 0] + A2[..., :3, 3] + trans[:, None]
+
+
+# ----------------------------------------------------------------------------------------------- head
+class Head:
+    def __init__(self, hc, body: Body, band=0.025):
+        self.fm = RT.flame_model()
+        self.gm = RT.load_model(hc["model"], self.fm)
+        if hc.get("ref_npz"):
+            z = np.load(hc["ref_npz"])
+            base = {"shape": z["shape"], "static_offset": z["static_offset"] if "static_offset" in z.files else None}
+        else:
+            js = json.loads((Path(hc["data"]) / "transforms.json").read_text())
+            ref = [f for f in js["frames"] if f["timestep_index"] == int(hc["ref"])][0]
+            base = RT.load_params(hc["data"], [ref])
+        self.shape, self.so = base["shape"], base["static_offset"]
+        fm = self.fm
+        V0 = self.verts(np.zeros((1, 100)), np.zeros((1, 3)), np.zeros((1, 6)))[0]
+        Jf = (fm.J_regressor @ V0).double().cpu().numpy()  # (5,3): root, neck, jaw, eye, eye
+        Jb = body.J.double().cpu().numpy()
+        el, er = (3, 4) if Jf[3, 0] > Jf[4, 0] else (4, 3)  # SMPL-X left eye (23) is at +x
+        self.eye_order = (el, er)
+        src, dst = Jf[[0, 1, 2, el, er]], Jb[[12, 15, 22, 23, 24]]
+        s, R, t = umeyama(src, dst, rotation=True)
+        ang = math.degrees(math.acos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
+        if ang > 15:
+            s, R, t = umeyama(src, dst, rotation=False)
+        res = np.linalg.norm(s * src @ R.T + t - dst, axis=1)
+        # second opinion on the scale: head extent (FLAME head part vs the body's head region, zero pose)
+        w0 = fm.lbs_weights[:, 0].double().cpu().numpy()
+        hv = V0.double().cpu().numpy()[:5023][w0[:5023] < 0.5]
+        bh = body.x0[body.W[:, HEADJ].sum(1) > 0.5].double().cpu().numpy()
+        ext = lambda a: np.percentile(a, 98, 0) - np.percentile(a, 2, 0)  # noqa: E731
+        s_ext = ext(bh) / ext(hv)
+        if hc.get("scale_override"):
+            s = float(hc["scale_override"])
+        self.s, self.R, self.t = float(s), R, t
+        log(head_align={"scale": self.s, "rot_deg": round(ang, 1), "joint_residual_mm": np.round(res * 1000, 1),
+                        "scale_from_extent_xyz": np.round(s_ext, 3), "eye_order": self.eye_order})
+        self.Rt = torch.tensor(R, dtype=torch.float32, device=DEV)
+        self.tt = torch.tensor(t, dtype=torch.float32, device=DEV)
+        self.w12 = fm.lbs_weights[:, 0].float()[None, :, None]
+        # per-Gaussian seam fade from the neutral head in the zero pose
+        X0 = self.to_zero(V0[None])
+        g0 = self.gm.gaussian_deform_batch(X0, torch.zeros(1, 100, device=DEV))
+        rel = g0.xyz[0] - body.p_cut
+        d = rel @ body.n
+        radial = (rel - d[:, None] * body.n[None]).norm(dim=1)
+        self.fade = smoothstep((d + band) / band)[:, None]
+        # colour match on the neck band (front half), body below the cut vs head above it
+        fwd = torch.tensor([0.0, 0.0, 1.0], device=DEV)
+        hb = (d > 0.0) & (d < 0.04) & (radial < 0.075) & ((rel @ fwd) > 0.01) & (g0.opacity[0, :, 0] > 0.5)
+        bd = body.d
+        bb = (bd < 0) & (bd > -0.05) & (body.radial < 0.075) & (((body.x0 - body.p_cut) @ fwd) > 0.01) & body.keep
+        hrgb = (0.5 + C0 * g0.sh[0, :, 0, :]).clamp(0, 1)
+        mh, mb = hrgb[hb].median(0).values, body.rgb[bb].median(0).values
+        gain = (mb / mh.clamp_min(1e-3)).clamp(0.8, 1.25) if hb.sum() > 50 and bb.sum() > 50 else torch.ones(3, device=DEV)
+        self.gain = 1 + hc.get("color_strength", 1.0) * (gain - 1)
+        log(seam={"head_gaussians": int(len(d)), "head_below_band_dropped": int((d < -band).sum()),
+                  "band_samples_head_body": [int(hb.sum()), int(bb.sum())], "head_neck_rgb": mh, "body_neck_rgb": mb,
+                  "gain": self.gain})
+        self.visible = (d >= -band)
+        self.gate = None
+        if hc.get("gate"):
+            import nvdiffrast.torch as dr
+            from train_v2 import _faces_sets
+
+            fp = np.load(hc["flame_plain"])
+            self.glctx = dr.RasterizeCudaContext()
+            self.gate, _ = _faces_sets(self.gm.template_faces.cuda(), fp["lips_vidx"])
+
+    def verts(self, expr, jaw, eyes):
+        T = len(expr)
+        z3 = np.zeros((T, 3), np.float32)
+        p = {"translation": z3, "rotation": z3, "neck_pose": z3, "jaw_pose": jaw, "eyes_pose": eyes, "expr": expr,
+             "shape": self.shape, "static_offset": self.so}
+        return RT.flame_verts(self.fm, p)
+
+    def to_zero(self, V):
+        return self.s * V @ self.Rt.T + self.tt
+
+    def gaussians(self, V, expr, A2, trans, cam=None):
+        """V (1,Vf,3) canonical FLAME verts -> GaussianAttributes posed by the body's neck/head joints."""
+        Xz = self.to_zero(V)
+        R12, t12, R15, t15 = A2[12, :3, :3], A2[12, :3, 3], A2[15, :3, :3], A2[15, :3, 3]
+        X = self.w12 * (Xz @ R12.T + t12) + (1 - self.w12) * (Xz @ R15.T + t15) + trans
+        g = self.gm.gaussian_deform_batch(X, torch.as_tensor(expr, dtype=torch.float32, device=DEV))
+        op = g.opacity * self.fade[None]
+        if self.gate is not None and cam is not None:
+            from train_v2 import raster_ids, visible_faces
+
+            ids = raster_ids(self.glctx, X, self.gm.template_faces, cam.proj.cuda()[None], cam.H, cam.W)
+            vis = visible_faces(ids, self.gm.template_faces.shape[0])[:, self.gm.binding_face_id]
+            on = self.gate[self.gm.binding_face_id]
+            op = op * torch.where(on[None], vis.float(), torch.ones_like(vis, dtype=torch.float32))[..., None]
+        rgb = (0.5 + C0 * g.sh) * self.gain
+        sh = (rgb - 0.5) / C0
+        return X, g.xyz, op, g.scaling * self.s, g.rotation, sh
+
+
+# ----------------------------------------------------------------------------------------------- pen
+def pen_gaussians(tip, axis, n=42):
+    s = torch.linspace(0.003, 0.13, n, device=DEV)
+    xyz = torch.as_tensor(tip, dtype=torch.float32, device=DEV)[None] - s[:, None] * torch.as_tensor(axis, dtype=torch.float32, device=DEV)[None]
+    col = torch.tensor([0.12, 0.20, 0.45], device=DEV).repeat(n, 1)
+    col[s < 0.012] = torch.tensor([0.06, 0.07, 0.15], device=DEV)
+    col[s > 0.105] = torch.tensor([0.90, 0.90, 0.92], device=DEV)
+    sc = torch.full((n, 3), 0.0052, device=DEV)
+    sc[s < 0.012] = 0.0035
+    rot = torch.zeros(n, 4, device=DEV)
+    rot[:, 0] = 1
+    return xyz, torch.ones(n, 1, device=DEV), sc, rot, ((col - 0.5) / C0)[:, None, :]
+
+
+# ----------------------------------------------------------------------------------------------- moments
+def picks(side):
+    ev = side["events"]
+    by = {}
+    for e in ev:
+        by.setdefault(e["type"], []).append(e)
+    w = by.get("write", [])
+    N = side["n_frames"]
+    out = [("greeting (talking)", 1.6)]
+    if w:
+        out.append(("writing the title", (w[0]["t_start"] + w[0]["t_end"]) / 2))
+    if len(w) > 1:
+        out.append(("writing x^2+3x=10", w[1]["t_end"] - 1.0))
+    if "point" in by:
+        out.append(("pointing at x^2", by["point"][0]["t_start"] + 1.6))
+        out.append(("looking at the student", by["point"][0]["t_end"] + 0.4))
+    if "think" in by:
+        out.append(("thinking", by["think"][0]["t_start"] + by["think"][0]["dur"] * 0.55))
+    if "handover" in by:
+        out.append(("hand-over zone", by["handover"][0]["t_start"] + 0.9))
+    if "listen" in by:
+        out.append(("listening", min(N / FPS - 0.4, by["listen"][0]["t_start"] + 2.5)))
+    return [(n, min(N - 1, max(0, int(round(t * FPS))))) for n, t in out[:8]]
+
+
+def sheet(tiles, title, path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    tw, th = 960, 540
+    cols = 4
+    rows = (len(tiles) + cols - 1) // cols
+    im = Image.new("RGB", (tw * cols, th * rows + 70), (24, 24, 28))
+    d = ImageDraw.Draw(im)
+    f = ImageFont.load_default(size=34)
+    fs = ImageFont.load_default(size=26)
+    d.text((18, 16), title, fill=(240, 240, 240), font=f)
+    for k, (lab, img) in enumerate(tiles):
+        x, y = (k % cols) * tw, 70 + (k // cols) * th
+        im.paste(Image.fromarray(img).resize((tw, th), Image.LANCZOS), (x, y))
+        d.rectangle([x, y, x + tw, y + 38], fill=(0, 0, 0))
+        d.text((x + 10, y + 5), lab, fill=(255, 225, 120), font=fs)
+    im.save(path)
+
+
+# ----------------------------------------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cfg", required=True)
+    a = ap.parse_args()
+    cfg = json.loads(Path(a.cfg).read_text())
+    t0 = time.time()
+    out = Path(cfg["out"])
+    out.mkdir(parents=True, exist_ok=True)
+    z = dict(np.load(cfg["motion"], allow_pickle=True))
+    side = json.loads(Path(cfg["side"]).read_text())
+    N = int(side["n_frames"])
+    fl = np.load(cfg["flame"])
+    expr_all, jaw_all = fl["expr"].astype(np.float32), fl["jaw_pose"].astype(np.float32)
+    if len(expr_all) < N:
+        pad = N - len(expr_all)
+        expr_all = np.concatenate([expr_all, np.repeat(expr_all[-1:], pad, 0)])
+        jaw_all = np.concatenate([jaw_all, np.repeat(jaw_all[-1:], pad, 0)])
+    log(frames=N, flame_frames=int(len(fl["expr"])), jaw_max=float(jaw_all[:, 0].max()))
+
+    body = Body(cfg["body"], cut_frac=cfg.get("cut_frac", 0.4))
+    head = Head(cfg["head"], body, band=cfg.get("band", 0.025))
+    # SMPL-X pose per frame; the body's own jaw/eyes stay at zero (its face is hidden)
+    rv = np.zeros((N, 55, 3), np.float32)
+    rv[:, 0] = z["global_orient"]
+    rv[:, 1:22] = z["body_pose"].reshape(N, 21, 3)
+    rv[:, 25:40] = z["left_hand_pose"].reshape(N, 15, 3)
+    rv[:, 40:55] = z["right_hand_pose"].reshape(N, 15, 3)
+    trans = torch.tensor(z["transl"], dtype=torch.float32, device=DEV)
+    with torch.no_grad():
+        A2 = body.fk(torch.tensor(rv, device=DEV))
+        PJ = body.joints(A2, trans)  # (N,55,3) world joints
+    pj = PJ.cpu().numpy()
+    el, er = head.eye_order
+    eyes = np.zeros((N, 6), np.float32)
+    eyes[:, (el - 3) * 3:(el - 3) * 3 + 3] = z["leye_pose"]
+    eyes[:, (er - 3) * 3:(er - 3) * 3 + 3] = z["reye_pose"]
+
+    # checks: our FK vs the motion engine's joints; pen vs ink; planted-foot sliding
+    fk_err = np.linalg.norm(pj - z["joints"], axis=2)
+    pdn = z["pen_down"].astype(bool)
+    hand_err = None
+    ink_pts = [(np.asarray(s["uv"]), np.asarray(s["t"])) for it in side["ink"] for s in it["strokes"]]
+    if pdn.any():
+        bd = side["meta"]["board"]
+        c, bw, bh = np.asarray(bd["center"]), bd["width"], bd["height"]
+        errs = []
+        for i in np.where(pdn)[0]:
+            ti = i / FPS
+            best = 1e9
+            for uv, tt in ink_pts:
+                m = np.abs(tt - ti) <= 0.5 / FPS + 1e-6
+                if m.any():
+                    w = np.stack([c[0] - bw / 2 + uv[m, 0] * bw, c[1] + bh / 2 - uv[m, 1] * bh, np.full(m.sum(), c[2])], 1)
+                    best = min(best, np.linalg.norm(w - z["pen_tip"][i], axis=1).min())
+            if best < 1e8:
+                errs.append(best)
+        hand_err = {"pen_down_frames": int(pdn.sum()), "matched": len(errs),
+                    "pen_tip_to_ink_mm_mean_p95_max": [round(float(np.mean(errs)) * 1000, 1),
+                                                       round(float(np.percentile(errs, 95)) * 1000, 1),
+                                                       round(float(np.max(errs)) * 1000, 1)] if errs else None}
+    slide = {}
+    for nm, j in (("l_foot", 10), ("r_foot", 11)):
+        y = pj[:, j, 1]
+        planted = y < y.min() + 0.015
+        v = np.linalg.norm(np.diff(pj[:, j, [0, 2]], axis=0), axis=1) * FPS
+        pv = v[planted[1:] & planted[:-1]]
+        slide[nm] = {"planted_s": round(float(planted.sum()) / FPS, 1),
+                     "slide_cm_s_p50_p95_max": [round(float(np.percentile(pv, q)) * 100, 1) for q in (50, 95, 100)] if len(pv) else None,
+                     "slide_total_cm": round(float(pv.sum() / FPS) * 100, 1) if len(pv) else 0}
+    log(checks={"fk_vs_motion_joints_mm_max": round(float(fk_err.max()) * 1000, 2), "pen": hand_err, "feet": slide})
+
+    # cameras
+    W, H = cfg.get("size", [1920, 1080])
+    cm = cfg["camera"]
+    cam = Cam(cm["eye"], cm["target"], cm["yfov"], W, H)
+    room = Room(cam, side["meta"]["board"])
+    FS = cfg.get("face_size", 512)
+    # face camera: follows the head joint, looks at the face from where the head points (70 %) and the class (30 %)
+    R15 = A2[:, 15, :3, :3].cpu().numpy()
+    fwd = R15 @ np.array([0, 0, 1.0])
+    fwd[:, 1] = 0
+    fwd /= np.linalg.norm(fwd, axis=1, keepdims=True) + 1e-9
+    fwd = 0.7 * fwd + 0.3 * np.array([0, 0, 1.0])
+    k = np.exp(-0.5 * (np.arange(-12, 13) / 5.0) ** 2)
+    k /= k.sum()
+    fwd = np.stack([np.convolve(np.pad(fwd[:, c], 12, mode="edge"), k, mode="valid") for c in range(3)], 1)
+    fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
+    hp = pj[:, 15]
+    hp_s = np.stack([np.convolve(np.pad(hp[:, c], 12, mode="edge"), k, mode="valid") for c in range(3)], 1)
+    face_tgt = hp_s + np.array([0, 0.07, 0]) + fwd * 0.05
+    ink = Ink(side)
+
+    full = cfg.get("frames") in (None, "all")
+    pk = picks(side)
+    frames = list(range(N)) if full else ([i for _, i in pk] if cfg["frames"] == "picks" else [int(f) for f in cfg["frames"]])
+    keep = {i for _, i in pk} | set(cfg.get("extra_keep", []))
+    keep_imgs, face_imgs = {}, {}
+    vid = fvid = None
+    if full:
+        enc = ["-c:v", "libx264", "-preset", "medium", "-crf", str(cfg.get("crf", 18)), "-pix_fmt", "yuv420p",
+               "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-shortest", "-movflags", "+faststart"]
+        raw = lambda w, h: ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",  # noqa: E731
+                            "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-i", cfg["wav"]]
+        vid = subprocess.Popen(raw(W, H) + enc + [str(out / cfg["video_name"])], stdin=subprocess.PIPE)
+        fvid = subprocess.Popen(raw(FS, FS) + enc + [str(out / cfg["face_name"])], stdin=subprocess.PIPE)
+    inset = cfg.get("inset", 360)
+    tr = time.time()
+    with torch.no_grad():
+        for n_i, i in enumerate(frames):
+            t = i / FPS
+            V = head.verts(expr_all[i:i + 1], jaw_all[i:i + 1], eyes[i:i + 1])
+            bx = body.posed(A2[i], trans[i])
+            fcam = Cam(face_tgt[i] + fwd[i] * 0.85, face_tgt[i], 19.0, FS, FS)
+            parts = []
+            for cm_ in (cam, fcam):
+                X, hx, hop, hsc, hrot, hsh = head.gaussians(V, expr_all[i:i + 1], A2[i], trans[i], cam=cm_)
+                xyz = [bx, hx[0]]
+                op = [body.ok, hop[0]]
+                sc = [body.sk, hsc[0]]
+                rot = [body.rot, hrot[0]]
+                sh = [body.sh, hsh[0]]
+                if z["pen_visible"][i]:
+                    for L, v in zip((xyz, op, sc, rot, sh), pen_gaussians(z["pen_tip"][i], z["pen_axis"][i])):
+                        L.append(v)
+                from diff_renderer import GaussianAttributes
+
+                g = GaussianAttributes(torch.cat(xyz)[None], torch.cat(op)[None], torch.cat(sc)[None],
+                                       torch.cat(rot)[None], torch.cat(sh)[None])
+                parts.append(render_gs(cm_, g))
+            tex = ink.at(t)
+            feet = PJ[i, [7, 8, 10, 11]] if cfg.get("shadow", True) else None
+            img = room.compose(tex, parts[0][0], parts[0][1], feet=feet.cpu().numpy() if feet is not None else None)
+            froom = Room(fcam, side["meta"]["board"], ss=1)
+            fimg = froom.compose(tex, parts[1][0], parts[1][1])
+            img8 = (img.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
+            f8 = (fimg.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()
+            if inset:
+                from PIL import Image
+
+                ins = np.asarray(Image.fromarray(f8).resize((inset, inset), Image.LANCZOS))
+                y0, x0 = H - inset - 18, 18
+                img8 = img8.copy()
+                img8[y0 - 3:y0 + inset + 3, x0 - 3:x0 + inset + 3] = 40
+                img8[y0:y0 + inset, x0:x0 + inset] = ins
+            if vid is not None:
+                vid.stdin.write(img8.tobytes())
+                fvid.stdin.write(f8.tobytes())
+            if not full or i in keep:
+                keep_imgs[i] = img8
+                face_imgs[i] = f8
+            if n_i % 100 == 0:
+                log(frame=i, s=round(time.time() - tr, 1))
+    render_s = time.time() - tr
+    if vid is not None:
+        for p in (vid, fvid):
+            p.stdin.close()
+            if p.wait() != 0:
+                raise RuntimeError("ffmpeg failed")
+    from PIL import Image
+
+    tag = cfg.get("tag", "v1")
+    for i, im in keep_imgs.items():
+        if not full:
+            Image.fromarray(im).save(out / f"frame_{i:04d}.png")
+            Image.fromarray(face_imgs[i]).save(out / f"face_{i:04d}.png")
+    tiles = [(f"{lab}  ({i / FPS:.1f} s)", keep_imgs[i]) for lab, i in pk if i in keep_imgs]
+    if tiles:
+        sheet(tiles, f"ENARA teacher {cfg['teacher']} at the board ({tag}): ExAvatar body + RGBAvatar head, "
+                     f"motion engine, fusha audio", out / f"teacher_{cfg['teacher']}_board_{tag}_sheet.png")
+    log(done={"frames": len(frames), "render_s": round(render_s, 1), "fps": round(len(frames) / max(render_s, 1e-6), 2),
+              "total_s": round(time.time() - t0, 1), "picks": pk})
+
+
+if __name__ == "__main__":
+    main()

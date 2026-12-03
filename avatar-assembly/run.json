@@ -1,0 +1,30 @@
+{
+ "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:teachers'). The head is ONE line: head.set ('v1' = current heads + fast2 driver; 'v2' = the retrained heads once HEAD_V2.md is final).",
+ "jobs": ["dry:f,m2"],
+ "sources": {
+  "avatar-head": "0907a6fe1c51fdc1534d33d6a8b427bdcc0e8bde",
+  "avatar-motion": "dbd3c898b7331480fb7d4f50921aaf7d1b696dd9",
+  "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
+ },
+ "head": {
+  "set": "v1",
+  "sets": {
+   "v1": {"driver": "fast2", "model": "/head/models/full1/{t}/rgbavatar", "data": "/head/data/full1/{t}/export",
+          "seq": "/head/data/full1/{t}/seq", "meta": "/head/data/full1/{t}/meta.json",
+          "flame_plain": "/hw/assets/flame_plain.npz", "gate": 0},
+   "v2": {"driver": "v2", "model": "/hw/final/{t}/rgbavatar", "ref_npz": "/hw/final/{t}/ref.npz",
+          "tracked": "/hw/final/{t}/tracked.npz", "flame_plain": "/hw/assets/flame_plain.npz", "gate": 1}
+  }
+ },
+ "force": [],
+ "dry_frames": {"f": "picks", "m2": "picks"},
+ "render": {
+  "size": [1920, 1080],
+  "camera": {"eye": [-0.1, 1.05, 5.3], "target": [-0.1, 1.0, 0.0], "yfov": 25.0},
+  "face_size": 512,
+  "inset": 360,
+  "cut_frac": 0.4,
+  "band": 0.025,
+  "crf": 18
+ }
+}
