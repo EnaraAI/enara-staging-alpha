@@ -325,18 +325,35 @@ class Body:
 
 
 # ----------------------------------------------------------------------------------------------- head
-def icp_similarity(src, dst, s, R, t, iters=40, keep=0.75):
-    """Trimmed point-to-point ICP with scale: dst ~ s R src + t (torch, float64 on the GPU)."""
-    S = torch.tensor(src, dtype=torch.float64, device=DEV)
-    D = torch.tensor(dst, dtype=torch.float64, device=DEV)
-    rms = None
+def icp_rigid(S, D, s, R, t, iters=25, keep=0.8):
+    """Trimmed point-to-point ICP, rotation + translation at a fixed scale: D ~ s R S + t (torch float64)."""
     for _ in range(iters):
         Y = s * S @ torch.tensor(R, dtype=torch.float64, device=DEV).T + torch.tensor(t, dtype=torch.float64, device=DEV)
         dist, idx = torch.cdist(Y, D).min(1)
         k = dist <= torch.quantile(dist, keep)
-        s, R, t = umeyama(S[k].cpu().numpy(), D[idx[k]].cpu().numpy(), rotation=True)
-        rms = float(dist[k].pow(2).mean().sqrt())
-    return s, R, t, rms
+        _, R, t_ = umeyama(S[k].cpu().numpy(), D[idx[k]].cpu().numpy(), rotation=True)
+        # umeyama re-estimates the scale; keep ours and solve t for it
+        t = (D[idx[k]].cpu().numpy() - s * S[k].cpu().numpy() @ R.T).mean(0)
+    Y = s * S @ torch.tensor(R, dtype=torch.float64, device=DEV).T + torch.tensor(t, dtype=torch.float64, device=DEV)
+    C = torch.cdist(Y, D)
+    a, b = C.min(1).values, C.min(0).values
+    sym = float(a[a <= torch.quantile(a, keep)].mean() + b[b <= torch.quantile(b, keep)].mean())
+    return R, t, sym
+
+
+def fit_head(src, dst, s0, t0, scales):
+    """Scale search with a symmetric trimmed chamfer (point-to-point ICP alone shrinks the head)."""
+    S = torch.tensor(src, dtype=torch.float64, device=DEV)
+    D = torch.tensor(dst, dtype=torch.float64, device=DEV)
+    best = None
+    curve = []
+    for sc in scales:
+        t_init = t0 + (s0 - sc) * src.mean(0)
+        R, t, sym = icp_rigid(S, D, sc, np.eye(3), t_init)
+        curve.append((round(float(sc), 3), round(sym * 1000, 2)))
+        if best is None or sym < best[3]:
+            best = (float(sc), R, t, sym)
+    return best, curve
 
 
 class Head:
@@ -375,16 +392,16 @@ class Head:
         fdst = bh[bh[:, 2] > Jb[15, 2] - 0.01]
         rng = np.random.default_rng(0)
         fdst = fdst[rng.choice(len(fdst), min(len(fdst), 20000), replace=False)]
-        s, R, t, rms = icp_similarity(fsrc, fdst, s0, np.eye(3), t0)
+        (s, R, t, rms), curve = fit_head(fsrc, fdst, s0, t0, np.arange(0.84, 1.161, 0.02))
         ang = math.degrees(math.acos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
-        how = "icp"
-        if not (0.8 < s < 1.25 and ang < 20 and rms < 0.02):
+        how = "icp+scale search"
+        if not (0.8 < s < 1.25 and ang < 20 and rms < 0.03):
             s, R, t, how = s0, np.eye(3), t0, "extent+joints"
         if hc.get("scale_override"):
             s = float(hc["scale_override"])
         res = np.linalg.norm(s * src @ R.T + t - dst, axis=1)
         self.s, self.R, self.t = float(s), R, t
-        log(head_align={"method": how, "scale": round(self.s, 4), "rot_deg": round(ang, 1), "icp_rms_mm": round(rms * 1000, 1),
+        log(head_align={"method": how, "scale": round(self.s, 4), "rot_deg": round(ang, 1), "chamfer_mm": round(rms * 1000, 1), "scale_curve": curve,
                         "joint_residual_mm(neck,head,jaw,eyeL,eyeR)": np.round(res * 1000, 1),
                         "scale_from_extent_xyz": np.round(s_ext, 3), "joints_umeyama_scale_rot": [round(s_j, 3), round(ang_j, 1)],
                         "eye_order": self.eye_order})
@@ -401,7 +418,7 @@ class Head:
         zs = float(body.J[15, 2]) + seam.get("split_z", -0.005)  # face from the head in front, body behind
         bband = seam.get("back_band", 0.03)
         back = seam.get("back_from_body", True)
-        fade = smoothstep(d / band)
+        fade = smoothstep((d - seam.get("head_start", 0.0)) / band)
         if back:
             fade = fade * smoothstep((hx[:, 2] - (zs - bband)) / bband)
         self.fade = fade[:, None]
