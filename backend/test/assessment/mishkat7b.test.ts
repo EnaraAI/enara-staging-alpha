@@ -70,8 +70,8 @@ describe('the merge', () => {
     const { grade, log } = M.mergeMishkat7b(v3b(), ok({ task_completion: 2, grammar_accuracy: 2, vocabulary_range: 1, organisation: 0, mechanics: 1 }), ctx);
     expect(log).toMatchObject({ status: 'used', version: 'r3', used: IDS, lowConf: [], disagree: [], raised: ['grammar_accuracy'], lowered: ['organisation'] });
     expect(grade.points).toBe(2 + 2 + 1 + 0 + 1);
-    expect(grade.engine).toBe('mishkat-allam@r3');
-    expect(grade.criteria.find((c) => c.code === 'grammar_accuracy')).toMatchObject({ points: 2, scoredBy: 'mishkat', rule: 'mishkat-allam@r3', modelPoints: 1, reason: 'allam grammar_accuracy' });
+    expect(grade.engine).toBe('mishkat@r3');
+    expect(grade.criteria.find((c) => c.code === 'grammar_accuracy')).toMatchObject({ points: 2, scoredBy: 'mishkat', rule: 'mishkat@r3', modelPoints: 1, reason: 'allam grammar_accuracy' });
     expect(grade.feedback).toBe('أحسنت.');
     expect(grade.flagged).toBe(false); // 1 level apart is not a disagreement here
   });
@@ -139,7 +139,7 @@ describe('the merge', () => {
     expect(grade.points).toBe(5);
     expect(grade.flagReasons).toEqual(['model_unavailable']);
     expect(grade.flagged).toBe(true);
-    expect(grade.grader).toBe('mishkat:mishkat-allam@r3');
+    expect(grade.grader).toBe('mishkat:mishkat@r3');
     expect(grade.feedback).toBe('');
     expect(grade.criteria.find((c) => c.code === 'mechanics')).toMatchObject({ points: 0, reason: 'mishkat_low_conf_no_v3b' });
     // And Mishkat7B down too: today's flagged blank, untouched.
@@ -235,8 +235,8 @@ describe('in the engine (gradeOpenAnswer)', () => {
     expect(url).toBe('https://allam.test/grade'); // never the old CAMeLBERT service
     expect(JSON.parse(String(init.body))).toMatchObject({ lang: 'ar', type: 'essay', subject: 'لغتي', grade_level: 4, question: essay.stem, answer, rubric: M.rubricForMishkat7b(rub) });
     expect(g.points).toBe(2 + 2 + 1 + 1 + 0);
-    expect(g.engine).toBe('mishkat-allam@r3');
-    expect(g.mishkat).toEqual({ status: 'used', ms: expect.any(Number), version: 'mishkat-allam@r3' });
+    expect(g.engine).toBe('mishkat@r3');
+    expect(g.mishkat).toEqual({ status: 'used', ms: expect.any(Number), version: 'mishkat@r3' });
     expect(g.feedback).toBe('أحسنت. أضف أداة ربط.');
     expect(calls).toHaveLength(2); // v3b still runs (feedback, fallback, the teacher's view)
   });
@@ -254,7 +254,7 @@ describe('in the engine (gradeOpenAnswer)', () => {
     fetchMock.mockResolvedValue(allam({ task_completion: 2, grammar_accuracy: 1, vocabulary_range: 1, organisation: 1, mechanics: 1 }));
     const g = await grade({ modelReady: false });
     expect(calls).toHaveLength(0);
-    expect(g).toMatchObject({ points: 6, flagged: true, flagReasons: ['model_unavailable'], engine: 'mishkat-allam@r3', feedback: '' });
+    expect(g).toMatchObject({ points: 6, flagged: true, flagReasons: ['model_unavailable'], engine: 'mishkat@r3', feedback: '' });
   });
   it('switch on but no rubric given, or an item it does not grade: no Mishkat7B call', async () => {
     process.env.ENARA_ENGINE_V2 = 'assessGrading,mishkat7b';
@@ -280,7 +280,7 @@ describe('the attempt check (validateGrading) for an answer Mishkat7B scored whi
     const { questionPoints } = await import('../../src/services/assessmentVersions');
     const q = { id: 'q1', type: 'engine', text: essay.stem, points: 10, engine: { type: 'essay', domain: 'language', language: 'ar' }, rubric: { criteria: rub } } as never;
     const scores = rub.map((c) => ({ criterionId: c.id, levelId: c.id === 'mechanics' ? 'p0' : 'p2', points: c.id === 'mechanics' ? 0 : 2 }));
-    const a = { questionId: 'q1', studentAnswer: answer, points: 8, maxPoints: questionPoints(q), method: 'ai', flagged: true, needsReview: true, grader: 'mishkat:mishkat-allam@r3', criterionScores: scores, feedback: 'Your teacher will check this answer.', scoreExplanation: 'Waiting for your teacher.' };
+    const a = { questionId: 'q1', studentAnswer: answer, points: 8, maxPoints: questionPoints(q), method: 'ai', flagged: true, needsReview: true, grader: 'mishkat:mishkat@r3', criterionScores: scores, feedback: 'Your teacher will check this answer.', scoreExplanation: 'Waiting for your teacher.' };
     const base = { attempt: { id: 'att-1', assignmentId: 'asg-1', assessmentId: 'as-1', assessmentVersion: 1 } as never, assignment: { id: 'asg-1' }, version: { assessmentId: 'as-1', version: 1 }, questions: [q], evaluations: new Map() };
     expect(() => validateGrading({ ...base, answers: [a as never] })).not.toThrow();
     expect(() => validateGrading({ ...base, answers: [{ ...a, flagged: false } as never] })).toThrow(/without going to the teacher/);

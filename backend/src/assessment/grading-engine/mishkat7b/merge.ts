@@ -1,6 +1,6 @@
 // The Mishkat7B + v3b merge (switch mishkat7b; docs/saudi/SAUDI_PACK.md "Mishkat7B"). Pure: v3b's combined grade, Mishkat7B's reply
 // and the rubric in; the final grade and a log record out.
-//   - Mishkat7B's level on each rubric criterion is the final score: scoredBy 'mishkat', rule 'mishkat-allam@<version>', the reason
+//   - Mishkat7B's level on each rubric criterion is the final score: scoredBy 'mishkat', rule 'mishkat@<round>' (naming.ts), the reason
 //     from the model, and v3b's own score kept for the teacher (modelPoints).
 //   - Fallback, per criterion: confidence below LOW_CONFIDENCE (0.5), or no level for it (null: the model's output for it could not be
 //     read), or a level that is not one of the rubric's:
@@ -11,7 +11,7 @@
 //     confident; the answer stays flagged with v3b's reason (no feedback was written: the teacher writes it), and a low-confidence
 //     criterion scores 0 with reason 'mishkat_low_conf_no_v3b' (nothing to fall back to; the teacher sees it).
 // Totals are recomputed. Feedback, explanation, strengths/improvements, error codes and v3b's other flags stay v3b's. Every grade that
-// Mishkat7B scored at least one criterion of records engine 'mishkat-allam@<version>'.
+// Mishkat7B scored at least one criterion of records engine 'mishkat@<round>' (e.g. mishkat@r3; naming.ts).
 // The old Mishkat split (mishkat/, CAMeLBERT) does not run while this switch is on; its code stays.
 import type { OpenGrade, FlagReason } from '../open';
 import type { OpenItem, CriterionScore } from '../graders/domains';
@@ -22,7 +22,9 @@ export const DISAGREE_LEVELS = 2;
 export const LOW_CONF_REASON = 'mishkat_low_conf';
 export const LOW_CONF_NO_V3B_REASON = 'mishkat_low_conf_no_v3b';
 export const MISSING_REASON = 'mishkat_missing';
-export const engineId7b = (version: string): string => `mishkat-allam@${version}`;
+// The engine id users see: `mishkat@<round>` (naming.ts; never the base model's name).
+export { engineId7b } from './naming';
+import { engineId7b } from './naming';
 
 export interface Mishkat7bLog {
   status: 'used' | 'unchanged' | 'unavailable' | 'not_eligible';
@@ -98,7 +100,7 @@ export function mergeMishkat7b(
       if (c.level! < v.points) log.lowered.push(id);
     }
     log.used.push(id);
-    scores.push({ criterionId: id, levelId: ids[c.level!], points: c.level!, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: (c.reason || 'scored by Mishkat (ALLaM)').slice(0, 300) });
+    scores.push({ criterionId: id, levelId: ids[c.level!], points: c.level!, scoredBy: 'mishkat', rule: engineId7b(m.version), reason: (c.reason || 'scored by Mishkat').slice(0, 300) });
   }
   if (!log.used.length) {
     log.status = 'unchanged';
