@@ -121,7 +121,7 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp"
     # Live Avatar (Alibaba-Quark, pinned): LoRA on Wan2.2-S2V-14B, whole person from one image + audio (B test, 3 Dec)
     LA_REV = "c3c47d031d8bf3247428333c1fe610579c71a551"
     _la = (
-        modal.Image.debian_slim(python_version="3.10")
+        modal.Image.debian_slim(python_version="3.11")
         .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0")
         .pip_install("torch==2.8.0", "torchvision==0.23.0", "torchaudio==2.8.0",
                      index_url="https://download.pytorch.org/whl/cu128")
