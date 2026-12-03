@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 import torch
 
 sys.path[:0] = ["/opt/enara", "/opt/enara/v2", "/opt/RGBAvatar"]
@@ -623,6 +624,20 @@ def main():
             if vid is not None:
                 vid.stdin.write(img8.tobytes())
                 fvid.stdin.write(f8.tobytes())
+            if cfg.get("debug"):  # the same head with an identity body pose (zero pose), head-on camera
+                I4 = torch.eye(4, device=DEV)[None].repeat(55, 1, 1)
+                X, hx, hop, hsc, hrot, hsh = head.gaussians(V, expr_all[i:i + 1], I4, torch.zeros(3, device=DEV))
+                from diff_renderer import GaussianAttributes
+
+                tg = body.J[15].cpu().numpy() + np.array([0, 0.07, 0.05])
+                dcam = Cam(tg + np.array([0, 0, 0.85]), tg, 19.0, FS, FS)
+                c_, a_ = render_gs(dcam, GaussianAttributes(hx, hop, hsc, hrot, hsh))
+                dimg = (c_ + 0.9 * (1 - a_)).clamp(0, 1)
+                Image.fromarray((dimg * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()).save(
+                    out / f"{cfg['teacher']}_debugzero_{n_i:02d}_{i:04d}.png")
+                log(debug={"frame": i, "eyes": eyes[i], "expr_absmax": float(np.abs(expr_all[i]).max()),
+                           "jaw": jaw_all[i], "R15_angle_deg": float(np.degrees(np.arccos(np.clip(
+                               (np.trace(A2[i, 15, :3, :3].cpu().numpy()) - 1) / 2, -1, 1))))})
             if not full or i in keep:
                 keep_imgs[i] = img8
                 face_imgs[i] = f8
@@ -639,8 +654,8 @@ def main():
     tag = cfg.get("tag", "v1")
     for i, im in keep_imgs.items():
         if not full:
-            Image.fromarray(im).save(out / f"frame_{i:04d}.png")
-            Image.fromarray(face_imgs[i]).save(out / f"face_{i:04d}.png")
+            Image.fromarray(im).save(out / f"{cfg['teacher']}_frame_{i:04d}.png")
+            Image.fromarray(face_imgs[i]).save(out / f"{cfg['teacher']}_face_{i:04d}.png")
     tiles = [(f"{lab}  ({i / FPS:.1f} s)", keep_imgs[i]) for lab, i in pk if i in keep_imgs]
     if tiles:
         sheet(tiles, f"ENARA teacher {cfg['teacher']} at the board ({tag}): ExAvatar body + RGBAvatar head, "
