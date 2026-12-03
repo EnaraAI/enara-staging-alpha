@@ -41,7 +41,7 @@ LINES = [
      "events": [(0, {"type": "item", "id": "t1"}), (0, {"type": "item", "id": "eq1", "delay": 0.7}),
                 (2, {"type": "point", "target": "eq1", "hold": 1.0})]},
     {"say": "وَهَذَا مُنْحَنَى الدَّالَّةِ يَرْتَسِمُ أَمَامَكَ.",
-     "events": [(0, {"type": "item", "id": "g1"}), (1, {"type": "turn", "dur": 3.2})]},
+     "events": [(0, {"type": "item", "id": "g1"}), (1, {"type": "turn", "dur": 2.6})]},
     {"say": "اُنْظُرْ إِلَى هَذَا الْحَدِّ التَّرْبِيعِيِّ.",
      "events": [(0, {"type": "item", "id": "h1"}), (1, {"type": "point", "target": "x2", "hold": 1.6})]},
     {"say": "هَلِ الْأَمْرُ وَاضِحٌ؟", "events": [(0, {"type": "look", "target": "student"})]},

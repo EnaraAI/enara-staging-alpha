@@ -72,8 +72,10 @@ def beat2_clip(npz_path, wav_path, tg_path, sem_path, body):
             "sem": read_sem(sem_path, T), "h": h}
 
 
-def gvhmr_clip(P, body):
-    """GVHMR global params at 30 fps (dict with global_orient, body_pose, transl, betas) -> packed arrays (no hands)."""
+def gvhmr_clip(P, body, trim=20):
+    """GVHMR global params at 30 fps (dict with global_orient, body_pose, transl, betas) -> packed arrays (no hands).
+    The first `trim` frames are dropped: every Wan clip starts from the portrait's A-pose and settles in ~0.6 s."""
+    P = {k: (v[trim:] if k != "betas" else v) for k, v in P.items()}
     T = len(P["transl"])
     rv = np.zeros((T, 51, 3), np.float32)
     rv[:, :21] = P["body_pose"].reshape(T, 21, 3)
