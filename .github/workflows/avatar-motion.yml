@@ -28,7 +28,7 @@ jobs:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.modal != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +49,9 @@ jobs:
           echo "MOTION_APP=$app" >> "$GITHUB_ENV"; export MOTION_APP=$app
           echo "ART=out-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-')" >> "$GITHUB_ENV"
           mkdir -p out
-          modal run avatar-motion/modal_motion.py --stage "$stage" --arg "$arg" \
+          f=avatar-motion/modal_motion.py
+          case "$stage" in v2*) f=avatar-motion/modal_v2.py; stage=${stage#v2};; esac
+          modal run "$f" --stage "$stage" --arg "$arg" \
             2>&1 | grep -viE "token|secret|password" | tail -3000
       - name: Stop the app (no warm containers)
         if: always()
