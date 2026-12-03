@@ -318,6 +318,10 @@ Plan proposed to the owner:
   (`auteacher.grid`): 30 clips `aut_ex00..29.mp4`, 10 expression prompts ("head steady, face very expressive"),
   guidance 4.5, one H100, est. ~45 min / ~$3.6.
 - Plan after it: train a LoRA on these 30 clips + the 10 LongCat clips, all captioned with the DEFAULT prompt (so
-  expressiveness becomes the student's default), then run the live student. Result: pending.
+  expressiveness becomes the student's default), then run the live student.
+- Data result (run 47220076412, measured, H100): 30 clips in 42 min, $3.41. Clips are clearly expressive (smiles
+  with teeth, raised brows, blinks, serious looks); head mostly steady; one clip zooms out a little.
+- Training run `expr1` dispatched: 40 clips, 600 steps, rank 32; eval `a13x10` (strength 1.0), `a13x15` (1.5).
+  Result: pending.
 - Owner (3 Dec night): "leave the audio for now, focus on the video". Keep using the 30 s demo audio; do not ask
   for more audio until the video side is settled.

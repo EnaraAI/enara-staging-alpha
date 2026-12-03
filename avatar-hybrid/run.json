@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "auteacher",
+  "autrain",
   "billing"
  ],
  "sources": {
@@ -497,11 +497,11 @@
  },
  "autrain": {
   "_comment": "3 Dec night: owner 'start'. Pipeline smoke for the fine-tune: teacher LoRA (rank 32, 300 steps, one H100) on 10 clips cut from the LongCat video we already have (lc_real720full, square crop to match the AURA portrait), then AURA 1.3B live with the LoRA added at strength 1.0 and 0.6 on the same 23 s audio as a13. Proves training + adding to the student before any new data is paid for.",
-  "tag": "smoke1",
+  "tag": "expr1",
   "image": "/root/inputs/teacher_m2_portrait_sq.png",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "gpu": "H100",
-  "steps": 300,
+  "steps": 600,
   "rank": 32,
   "lr": 0.0001,
   "sources": [
@@ -522,17 +522,258 @@
      16,
      17.8
     ]
+   },
+   {
+    "video": "/work/whole/aut_ex00.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex01.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex02.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex03.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex04.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 15.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex05.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 5.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex06.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex07.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex08.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 3.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex09.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 20.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex10.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 10.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex11.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex12.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex13.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex14.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex15.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 15.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex16.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 5.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex17.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex18.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex19.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 3.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex20.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 20.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex21.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 10.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex22.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex23.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex24.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex25.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex26.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 15.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex27.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 5.5,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex28.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ]
+   },
+   {
+    "video": "/work/whole/aut_ex29.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ]
    }
   ],
   "eval": [
    {
-    "tag": "a13ft10",
+    "tag": "a13x10",
     "lora_scale": 1.0
    },
    {
-    "tag": "a13ft06",
-    "lora_scale": 0.6
+    "tag": "a13x15",
+    "lora_scale": 1.5
    }
-  ]
+  ],
+  "_comment2": "Run expr1: 30 expressive teacher clips (aut_ex00..29) + the 10 LongCat clips, all with the DEFAULT caption, 600 steps. Live student at LoRA strength 1.0 and 1.5 on the same 23 s audio."
  }
 }
