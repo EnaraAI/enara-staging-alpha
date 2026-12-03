@@ -73,3 +73,24 @@ def bg_shift(a, b, mask):
     (dx, dy), resp = cv2.phaseCorrelate(ga * keep, gb * keep, win)
     mad = float(np.abs(np.asarray(a, np.float32) - np.asarray(b, np.float32)).mean(2)[keep > 0].mean())
     return {"dx": round(dx, 2), "dy": round(dy, 2), "bg_mad": round(mad, 2)}
+
+
+def replate(bg, edit, a_edit, feet_y, cx, h_person):
+    """The edited person (matte) + its floor shadow on the exact plate: the plate stays pixel-identical outside the
+    person and the shadow zone, so the window pastes back into the frame without a tone step."""
+    import cv2
+    bgf = np.asarray(bg, np.float32)
+    ed = np.asarray(edit, np.float32)
+    lb, le = bgf.mean(2) + 1, ed.mean(2) + 1
+    far = cv2.dilate((a_edit > 0.05).astype(np.uint8), np.ones((61, 61), np.uint8)) == 0
+    gain = float(np.median((le / lb)[far]))
+    ratio = np.clip(le / (lb * gain), 0.35, 1.0)
+    H, W = a_edit.shape
+    yy, xx = np.mgrid[0:H, 0:W]
+    zone = (np.abs(xx - cx) < 0.32 * h_person) & (yy > feet_y - 0.10 * h_person) & (yy < feet_y + 0.06 * h_person)
+    zone = cv2.GaussianBlur(zone.astype(np.float32), (0, 0), 12)
+    shade = 1 - (1 - cv2.GaussianBlur(ratio, (0, 0), 3)) * zone
+    out = bgf * shade[..., None]
+    a = cv2.GaussianBlur(a_edit.astype(np.float32), (0, 0), 0.8)[..., None]
+    out = out * (1 - a) + ed * a
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8)), gain

@@ -1,20 +1,50 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
- "jobs": ["frame"],
+ "jobs": [
+  "frame"
+ ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
  },
  "frame": {
   "edits": [
-   {"name": "relax", "inputs": "comp", "seeds": [11, 12], "steps": 40, "cfg": 4.0,
+   {
+    "name": "relax",
+    "inputs": "comp",
+    "seeds": [
+     11,
+     12
+    ],
+    "steps": 40,
+    "cfg": 4.0,
     "prompt": "Make the man stand in a natural, relaxed pose with both arms hanging loosely down at his sides and his hands relaxed next to his thighs. Keep his face, hair, clothes, body size and position in the picture exactly the same. Blend him naturally into this classroom photo: match the soft daylight coming from the window on the left, the colours and the softness of the photo, and add a soft realistic shadow of him on the floor and a faint shadow on the wall behind him. Keep the whiteboard, the wall, the floor and the camera exactly the same. A real photograph.",
-    "negative": "cartoon, CGI, 3d render, illustration, painting, extra people, arms spread out, T-pose, A-pose, palms facing forward, distorted hands, extra fingers, blurry, text, watermark"},
-   {"name": "relaxface", "inputs": "comp+portrait", "seeds": [21], "steps": 40, "cfg": 4.0,
+    "negative": "cartoon, CGI, 3d render, illustration, painting, extra people, arms spread out, T-pose, A-pose, palms facing forward, distorted hands, extra fingers, blurry, text, watermark"
+   },
+   {
+    "name": "relaxface",
+    "inputs": "comp+portrait",
+    "seeds": [
+     21
+    ],
+    "steps": 40,
+    "cfg": 4.0,
     "prompt": "Picture 1 is a classroom photo with a man standing beside the whiteboard; picture 2 is a close-up photo of the same man. Edit picture 1: the man stands in a natural relaxed pose with his arms hanging loosely at his sides, and his face looks exactly like in picture 2. Match the lighting of the classroom, soft daylight from the window on the left, and add a soft natural shadow under his feet and on the wall behind him. Keep his position and size in picture 1, and keep the whiteboard, the wall and the floor exactly the same. A real photograph.",
-    "negative": "cartoon, CGI, 3d render, illustration, painting, extra people, arms spread out, T-pose, A-pose, palms facing forward, distorted hands, extra fingers, blurry, text, watermark"}
+    "negative": "cartoon, CGI, 3d render, illustration, painting, extra people, arms spread out, T-pose, A-pose, palms facing forward, distorted hands, extra fingers, blurry, text, watermark"
+   }
   ]
  },
  "start_frame": "",
- "wantest": {"frames": 121, "steps": 40, "clips": {"point_mid": 501}},
- "clips": {"last": true, "frames": 121, "steps": 50, "library": {}}
+ "wantest": {
+  "frames": 121,
+  "steps": 40,
+  "clips": {
+   "point_mid": 501
+  }
+ },
+ "clips": {
+  "last": true,
+  "frames": 121,
+  "steps": 50,
+  "library": {}
+ }
 }

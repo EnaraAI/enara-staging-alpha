@@ -111,7 +111,21 @@ class Meter:
     def done(self, extra=None):
         s = time.time() - self.t0
         print(f"SPEND {self.stage} {s * self.rate:.4f} ({s:.0f}s)", flush=True)
-        return {"stage": self.stage, "s": round(s, 1), "usd": round(s * self.rate, 4), **(extra or {})}
+        files = (extra or {}).pop("files", None) if extra else None
+        out = _plain({"stage": self.stage, "s": round(s, 1), "usd": round(s * self.rate, 4), **(extra or {})})
+        if files is not None:
+            out["files"] = files
+        return out
+
+
+def _plain(x):
+    """JSON-safe copy (numpy scalars -> python), so results unpickle on the runner without numpy."""
+    def conv(o):
+        try:
+            return o.item()
+        except Exception:  # noqa: BLE001
+            return str(o)
+    return json.loads(json.dumps(x, default=conv))
 
 
 def _png(im):
@@ -220,7 +234,13 @@ def frame_fn(cfg: dict) -> dict:
             name = f"frame_{j['name']}_s{seed}"
             files[f"{name}.png"] = _png(out)
             files[f"{name}_1080.jpg"] = _jpg(fr.to_frame(plate, out))
-            results.append({"name": name, "s": round(time.time() - t, 1), **st,
+            ys_ = np.nonzero(a > 0.5)[0]
+            rp, gain = fr.replate(bg, out, a, place["feet"], place["cx"], float(np.ptp(ys_)) if len(ys_) else 900.0)
+            files[f"{name}_replate.png"] = _png(rp)
+            files[f"{name}_replate_1080.jpg"] = _jpg(fr.to_frame(plate, rp))
+            Path("/work/frame").mkdir(parents=True, exist_ok=True)
+            Path(f"/work/frame/{name}_replate.png").write_bytes(files[f"{name}_replate.png"])
+            results.append({"name": name, "s": round(time.time() - t, 1), **st, "tone_gain": round(gain, 3),
                             "person_h_px": int(np.ptp(np.nonzero(a > 0.5)[0])) if (a > 0.5).any() else 0})
             print(json.dumps(results[-1]), flush=True)
             Path("/work/frame").mkdir(parents=True, exist_ok=True)
