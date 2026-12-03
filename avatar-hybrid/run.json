@@ -1,8 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "neckfix",
-  "billing"
+  "neckhead"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -363,6 +362,14 @@
      3
     ]
    }
+  ]
+ },
+ "neckhead": {
+  "_comment": "CPU only: the neck edits changed his face, so paste the true portrait head back.",
+  "names": [
+   "neck_s1",
+   "neck_s2",
+   "neck_s3"
   ]
  }
 }

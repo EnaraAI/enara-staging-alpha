@@ -42,7 +42,7 @@ hwvol = modal.Volume.from_name("avatar-head-work").read_only()
 
 GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
-                   "fhcost8"},
+                   "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat"}, "la": {"whole"}, "lc": {"longcat"}}
 
@@ -477,6 +477,41 @@ def neckfix_fn(cfg: dict) -> dict:
     files["neckfix/sheet.jpg"] = _jpg(sheet, 90)
     work.commit()
     return m.done({"files": files, "names": [n for n, _ in outs[1:]], "size": [W, H]})
+
+
+@app.function(image=lips_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=1200)
+def neckhead_fn(names: list) -> dict:
+    """CPU: the true portrait head pasted back (hyb.frame.paste_head, same as the original start frame) onto each
+    neck edit, so the face stays exactly his and only the neck / collar come from the edit. Sheet with neck crops."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import frame as fr
+
+    m = Meter("neckhead", 4, 16)
+    d = Path("/work/neckfix")
+    portrait = Image.open("/root/inputs/teacher_m2_portrait.jpg").convert("RGB")
+    a_p = np.load("/work/mframe/portrait_matte.npy").astype(np.float32) / 255
+    outs, info, files = [("original", Image.open(d / "original.png").convert("RGB"))], {}, {}
+    for n in names:
+        out, inf = fr.paste_head(Image.open(d / f"{n}.png").convert("RGB"), portrait, a_p)
+        out.save(d / f"{n}_head.png")
+        files[f"neckfix/{n}_head.png"] = _png(out)
+        info[n] = inf
+        outs.append((f"{n}_head", out))
+    W, H = outs[0][1].size
+    bx = [int(W * 0.30), int(H * 0.12), int(W * 0.70), int(H * 0.50)]
+    tw = 360
+    ch = int(tw * (bx[3] - bx[1]) / (bx[2] - bx[0]))
+    sheet = Image.new("RGB", (tw * len(outs), int(tw * H / W) + ch), "white")
+    for k, (name, im) in enumerate(outs):
+        sheet.paste(im.resize((tw, int(tw * H / W)), Image.LANCZOS), (k * tw, 0))
+        sheet.paste(im.crop(bx).resize((tw, ch), Image.LANCZOS), (k * tw, int(tw * H / W)))
+        ImageDraw.Draw(sheet).text((k * tw + 4, 4), name, fill=(255, 0, 0))
+    files["neckfix/sheet_head.jpg"] = _jpg(sheet, 90)
+    work.commit()
+    return m.done({"files": files, "info": info})
 
 
 @app.function(image=lips_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=1200)
@@ -2308,6 +2343,10 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         r = neckfix_fn.remote(conf["neckfix"])
         save(r.pop("files"))
         res["neckfix"] = r
+    elif stage == "neckhead":  # CPU only: paste the true head back onto the neck edits
+        r = neckhead_fn.remote(conf["neckhead"]["names"])
+        save(r.pop("files"))
+        res["neckhead"] = r
     elif stage == "vols":  # read-only report of every Modal volume (names) and the avatar volumes' sizes
         import subprocess
         pr = subprocess.run(["modal", "volume", "list", "--json"], capture_output=True, text=True)

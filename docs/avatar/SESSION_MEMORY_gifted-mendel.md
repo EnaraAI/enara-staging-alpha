@@ -125,6 +125,9 @@ No secrets here.*
 ### Owner, 3 Dec ~7:10 PM: "do you see it as natural?" Me: no, better but still AI-looking (long, smooth neck; no shadow under the jaw; the neck base barely turns). Likely cause: the start frame itself (Qwen-made). Owner GO: new start frame first.
 - `neckfix_fn` (Qwen-Image-Edit-2511 on H100, edits only the neck of `/work/mframe/start.png`, 3 seeds; outputs `/work/neckfix/*.png` + a sheet with neck close-ups) + stage `neckfix` (CPU `fetch_fn("qwen")` first, since its cache was deleted in the cleanup). Shown to the owner before any new video.
 
+### neckfix result (run 47158987834, 3 Dec 7:17 PM, $0.24): all 3 edits changed his FACE (different person; s1 a lump on the neck, s2 spotty skin). Not usable as is.
+- Next (CPU only, almost free): `neckhead_fn` pastes the true portrait head back onto each edit with `hyb.frame.paste_head` (the same way the original start frame was made), so only the neck / collar come from the edit. Stage `neckhead`.
+
 ### Training data on Modal (owner, 3 Dec ~6:20 PM: "there is training data on Modal")
 - It is `avatar-data-cache:/datasets/` (branch `claude/avatar-data`, README `avatar-data/README.md`), about 294 GB: LRW-AR (19,962 MSA word clips, 6.8 h, 256x256 face crops + 16 kHz audio, WebDataset shards), ViSpeR (metadata only), MuAViC (audio + text only), BEAT / BEAT2 (motion + audio), Seamless Interaction (motion + audio, no video), GigaHands (hand poses), CMU Panoptic (multi-view video, no audio), UBC-Fashion (80 clips).
 - For a LongCat fine-tune (needs video + audio of people talking): only LRW-AR fits directly (Arabic mouth shapes; low-res face crops, single words). Nothing there is video of OUR teacher, so it cannot fix "the face does not look like him"; that needs clips of the teacher himself (e.g. a curated set of our best generated clips) for an identity LoRA.
