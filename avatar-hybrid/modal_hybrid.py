@@ -401,8 +401,8 @@ def prep_a14b() -> dict:
     return m.done(info)
 
 
-@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1200, scaledown_window=2, max_containers=3,
-         memory=131072, cpu=8)
+@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1200, scaledown_window=2, max_containers=1,
+         memory=131072, cpu=8, retries=0)
 class WanA14B:
     @modal.enter()
     def load(self):
@@ -410,9 +410,14 @@ class WanA14B:
         from hyb.wan import WanBig
 
         self.t0 = time.time()
-        info = json.loads(Path(A14B_PREP, "done.json").read_text())
-        _log(f"GPU container up; loading prepared bf16 weights {info}")
-        self.g = WanBig(path=A14B_PREP, fused=info["fused_lightning"], lightning=True)
+        self.err = None
+        try:  # never crash-loop the GPU container on a load error: fail the call instead
+            info = json.loads(Path(A14B_PREP, "done.json").read_text())
+            _log(f"GPU container up; loading prepared bf16 weights {info}")
+            self.g = WanBig(path=A14B_PREP, fused=info["fused_lightning"], lightning=True)
+        except Exception as e:  # noqa: BLE001
+            self.err = repr(e)[:800]
+            _log(f"LOAD FAILED {self.err}")
         self.load_s = round(time.time() - self.t0, 1)
         print(f"A14B loaded in {self.load_s}s", flush=True)
 
@@ -420,6 +425,9 @@ class WanA14B:
     def gen(self, name: str, clip: str, seed: int, frames: int, steps: int, start: str) -> dict:
         import numpy as np
         import torch
+
+        if self.err:
+            raise RuntimeError(f"A14B load failed: {self.err}")
         from PIL import Image
 
         sys.path.insert(0, "/root")
