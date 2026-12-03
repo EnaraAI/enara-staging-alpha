@@ -26,6 +26,8 @@ def main():
     ap.add_argument("--gain", type=float, default=1.0)
     ap.add_argument("--w_rest", type=float, default=0.3)
     ap.add_argument("--w_eye", type=float, default=1.0)
+    ap.add_argument("--clip", type=int, default=1)  # each coordinate inside the tracked p0.5..p99.5 (HEAD_V2)
+    ap.add_argument("--phonemes", default="")  # optional MMS phoneme times: the mouth goes to rest in pauses
     a = ap.parse_args()
     from head_driver import gentle_blinks
 
@@ -58,8 +60,26 @@ def main():
     ark = np.load(a.arkit_bs).astype(np.float64)[:, :5023]
     blink = gentle_blinks(T, fps=25)
     d_eye = blink[:, None, None] * (ark[8][ev_] + ark[9][ev_])[None]
+    pause_frac = 0.0
+    if a.phonemes:  # rest mouth outside the phonemes (pauses >= 120 ms), 80 ms ramps, like the text path
+        tm = json.loads(open(a.phonemes).read())["timed"]
+        sp = sorted((float(t0), float(t1)) for sym, t0, t1 in tm if sym not in ("_", "sil", "sp"))
+        talk = np.zeros(T)
+        tt25 = np.arange(T) / 25
+        merged = []
+        for t0, t1 in sp:
+            if merged and t0 - merged[-1][1] < 0.12:
+                merged[-1][1] = max(merged[-1][1], t1)
+            else:
+                merged.append([t0, t1])
+        for t0, t1 in merged:
+            talk = np.maximum(talk, np.clip(np.minimum((tt25 - (t0 - 0.08)) / 0.08, ((t1 + 0.08) - tt25) / 0.08), 0, 1))
+        G = G * talk[:, None, None]
+        pause_frac = float((talk < 0.5).mean())
     rhs = tt(G.reshape(T, -1)) @ Am + a.w_eye * tt(d_eye.reshape(T, -1)) @ Ae
     x = (tt(x_ref)[None] + rhs @ Hi.T).numpy()
+    if a.clip:
+        x = np.clip(x, np.percentile(X, 0.5, 0), np.percentile(X, 99.5, 0))
     expr = x[:, :100].astype(np.float32)
     jaw = np.repeat(rj.reshape(1, -1)[:, :3], T, 0).astype(np.float32)
     jaw[:, 0] = np.maximum(0.0, x[:, 100])
@@ -68,7 +88,8 @@ def main():
     rs = lambda y: np.stack([np.interp(tq, ts, y[:, k]) for k in range(y.shape[1])], 1).astype(np.float32)  # noqa: E731
     np.savez(a.out, expr=rs(expr), jaw_pose=rs(jaw), fps=np.int64(30))
     print(json.dumps({"frames25": T, "frames30": n_out, "tracked_rows": len(X), "lam_eff": lam_eff,
-                      "jaw_max": float(jaw[:, 0].max()), "expr_absmax": float(np.abs(expr).max())}))
+                      "jaw_max": float(jaw[:, 0].max()), "expr_absmax": float(np.abs(expr).max()),
+                      "clip": a.clip, "pause_frac": round(pause_frac, 3)}))
 
 
 if __name__ == "__main__":

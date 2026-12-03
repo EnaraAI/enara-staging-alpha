@@ -52,7 +52,8 @@ if modal.is_local():
     heavy = (_head_image
              .add_local_dir(EXT / "avatar-head" / "v2", "/opt/enara/v2", ignore=IGN)
              .add_local_dir(EXT / "avatar-head" / "visemes", "/opt/enara/visemes", ignore=IGN)
-             .add_local_dir(HERE / "asm", "/opt/asm", ignore=IGN))
+             .add_local_dir(HERE / "asm", "/opt/asm", ignore=IGN)
+             .add_local_dir(HERE / "inputs", "/opt/asm_inputs", ignore=IGN))
     # avatar-motion's image, step for step (cached layers), + its engine and our skeleton patch
     motion_image = (
         modal.Image.debian_slim(python_version="3.11")
@@ -160,6 +161,13 @@ def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
 
     head_driver.link_assets()
     wav = f"/mw/motion/demo/demo_{t}.wav"
+    if hc["driver"] == "file":  # a FLAME track made elsewhere (e.g. the head agent's demo track), copied as is
+        import shutil
+
+        shutil.copy(hc["flame_file"], out / "flame30.npz")
+        (out / "ref.json").write_text(json.dumps({"ref": None, **hc}))
+        asm_vol.commit()
+        return m.done({"cached": False, "copied": hc["flame_file"]})
     if hc["driver"] != "fast2":
         raise SystemExit(f"driver {hc['driver']} not wired yet (see HEAD_V2.md when it is final)")
     # fast2 = avatar-head drive_fn(mouth="a2e"): Audio2Expression ARKit weights -> mouth displacement on LAM's
@@ -178,7 +186,8 @@ def head_fn(t: str, hset: str, hc: dict, force: bool = False) -> dict:
 
     if hc.get("ref_npz"):  # packaged head (/final/<t>/): our copy of the fast2 solve on tracked.npz + ref.npz
         cmd = [sys.executable, "/opt/asm/drive_fast2.py", "--tracked", hc["tracked"], "--ref", hc["ref_npz"], "--g",
-               f"/tmp/{t}_g.npz", "--flame_plain", hc["flame_plain"], "--arkit_bs", str(ark), "--out", f"/tmp/{t}_flame30.npz"]
+               f"/tmp/{t}_g.npz", "--flame_plain", hc["flame_plain"], "--arkit_bs", str(ark), "--out", f"/tmp/{t}_flame30.npz",
+               "--clip", str(int(hc.get("clip", 1))), "--phonemes", hc.get("phonemes", "")]
         r = subprocess.run(cmd, cwd="/opt/RGBAvatar", capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(r.stdout[-3000:] + r.stderr[-6000:])
@@ -359,21 +368,27 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
         res["scores"] = score_fn.remote({Path(k).name: v for k, v in read_files.remote(paths).items()})
     elif stage == "probe":
         res["probe"] = probe_fn.remote()
-    elif stage == "facevar":  # face close-up only, several variants (camera, mouth shift), scored
-        calls = []
+    elif stage == "facevar":  # face close-up only: several head sets x variants (camera, mouth shift), scored
+        sets = conf.get("face_sets") or [conf["head"]["set"]]
+        hs = []
         for t in teachers:
-            hset, hc = _head_set(conf, t)
-            for v in conf["face_variants"]:
+            for hn in sets:
+                hc = {k: (v.replace("{t}", t) if isinstance(v, str) else v) for k, v in conf["head"]["sets"][hn].items()}
+                hs.append((t, hn, hc, head_fn.spawn(t, hn, hc, "head" in force)))
+        calls = []
+        for t, hn, hc, h in hs:
+            res["teachers"].setdefault(t, {})[f"head_{hn}"] = {k: v for k, v in h.get().items() if k != "files"}
+            for v in conf.get("face_variants") or [{"name": "base"}]:
                 rc = {**conf["render"], **{k: x for k, x in v.items() if k != "name"}, "face_only": True,
-                      "tag": f"{hset}_{v['name']}"}
-                calls.append((t, v["name"], render_fn.spawn(t, hset, hc, rc, None)))
+                      "tag": f"{hn}_{v['name']}"}
+                calls.append((t, f"{hn}_{v['name']}", render_fn.spawn(t, hn, hc, rc, None)))
         vids = {}
         for t, n, c in calls:
             r = c.get()
             for fn, b in r.pop("files").items():
                 if fn.endswith(".mp4"):
                     vids[fn] = b
-            res["teachers"].setdefault(t, {})[n] = {k: r[k] for k in ("s", "usd")}
+            res["teachers"][t][n] = {k: r[k] for k in ("s", "usd")}
         res["scores"] = score_fn.remote(vids, conf.get("diag_segments", []))
     elif stage == "diag":  # where does lip sync drop: head-only render of the same track vs composite, by segment
         tag = conf["render"].get("tag", conf["head"]["set"])
