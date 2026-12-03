@@ -91,6 +91,10 @@ No secrets here.*
 - Kept: a14b_light_bf16, FlashHead Lite, LivePortrait, AuraFace, BiRefNet, Lightning LoRAs, all small outputs, `/work/longcat` (in use).
 - Other avatar volumes belong to other sessions' pipelines and are mounted read-only here; not deleted. Candidates if the owner wants: assembly-work Qwen-Image (116 GB), wan-cache TI2V-5B (68 GB), head-work Wan2.2-S2V-14B (49 GB, only Live Avatar used it here).
 
+### Training data on Modal (owner, 3 Dec ~6:20 PM: "there is training data on Modal")
+- It is `avatar-data-cache:/datasets/` (branch `claude/avatar-data`, README `avatar-data/README.md`), about 294 GB: LRW-AR (19,962 MSA word clips, 6.8 h, 256x256 face crops + 16 kHz audio, WebDataset shards), ViSpeR (metadata only), MuAViC (audio + text only), BEAT / BEAT2 (motion + audio), Seamless Interaction (motion + audio, no video), GigaHands (hand poses), CMU Panoptic (multi-view video, no audio), UBC-Fashion (80 clips).
+- For a LongCat fine-tune (needs video + audio of people talking): only LRW-AR fits directly (Arabic mouth shapes; low-res face crops, single words). Nothing there is video of OUR teacher, so it cannot fix "the face does not look like him"; that needs clips of the teacher himself (e.g. a curated set of our best generated clips) for an identity LoRA.
+
 ## Environment changes made for this session (outside git)
 - **New personal cloud environment `enara-staging-alpha`**, for this repo.
   - Variable `CLOUDFLARE_ACCOUNT_ID`.
