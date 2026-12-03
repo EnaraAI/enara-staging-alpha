@@ -7,7 +7,7 @@ import json, math, os, time, uuid
 import modal
 
 MODEL, REV, ADAPTER = 'humain-ai/ALLaM-7B-Instruct-preview', 'a28dd1e67420cde72d3629c8633a974cf7d9c366', 'r3'
-VERSION = 'mishkat-allam-r3-a28dd1e'
+VERSION = 'mishkat-r3-a28dd1e'   # user-visible: never "allam" (owner, 3 Dec 2026)
 SOURCE_ADAPTERS = {'r4'}   # adapters trained with a source section; r3 accepts `source` but leaves it out of the prompt
 SRC_MAX = 2000           # source cap in tokens (ALLaM's whole context is 4,096: rubric + task + answer + reply must fit)
 image = (modal.Image.debian_slim(python_version='3.11')

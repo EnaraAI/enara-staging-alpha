@@ -13,7 +13,7 @@
 | Adapter | LoRA `r3` from the Modal volume `mishkat-7b-ft` |
 | Hardware | vLLM 0.8.5 on 1× L40S per container; up to 3 containers; up to 32 requests in flight per container |
 | Scale | to zero, 5 min after the last request |
-| Version string | `mishkat-allam-r3-a28dd1e` |
+| Version string | `mishkat-r3-a28dd1e` |
 
 ## Auth and settings (lms-test Vercel project `enara-lms-test`, production only)
 - `MISHKAT7B_ENDPOINT` (plain): the base URL, for example `https://<workspace>--mishkat-allam-mishkat-web.modal.run`.
@@ -57,7 +57,7 @@
 **Response:**
 ```json
 {
-  "version": "mishkat-allam-r3-a28dd1e",
+  "version": "mishkat-r3-a28dd1e",
   "criteria": [
     {"id": "grammar_accuracy", "level": 1, "reason": "...", "confidence": 0.93}
   ],
