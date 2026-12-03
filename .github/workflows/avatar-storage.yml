@@ -1,0 +1,32 @@
+# ENARA avatar R&D: Modal storage inventory / owner-approved cleanup (owner: "نضف", 3 Dec 2026).
+# Runs Modal's API from the Actions runner only (no Modal containers, no volume mounts, no compute cost).
+# avatar-storage/storage.json picks the mode; deletions are limited by a hard-coded allowlist in storage.py.
+# No secret is printed (Modal reads its token from the environment).
+name: Avatar storage
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/avatar-data']
+    paths: ['avatar-storage/**', '.github/workflows/avatar-storage.yml']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-storage
+  cancel-in-progress: false
+jobs:
+  storage:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Storage on Modal
+        run: |
+          set -o pipefail
+          python avatar-storage/storage.py 2>&1 | sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' | grep -viE "token|secret|password"
