@@ -10,8 +10,11 @@ import numpy as np
 from . import rot as R
 from .body import J
 
-SIDE = {"r": dict(collar=J["r_collar"], sh=J["r_shoulder"], el=J["r_elbow"], wr=J["r_wrist"], hinge=+1.0),
-        "l": dict(collar=J["l_collar"], sh=J["l_shoulder"], el=J["l_elbow"], wr=J["l_wrist"], hinge=-1.0)}
+SIDE = {"r": dict(collar=J["r_collar"], sh=J["r_shoulder"], el=J["r_elbow"], wr=J["r_wrist"], hinge=(0, 1.0, 0)),
+        "l": dict(collar=J["l_collar"], sh=J["l_shoulder"], el=J["l_elbow"], wr=J["l_wrist"], hinge=(0, -1.0, 0)),
+        # legs: hip -> knee (hinge about x, flexion bends the shin backwards) -> ankle
+        "rl": dict(collar=J["pelvis"], sh=J["r_hip"], el=J["r_knee"], wr=J["r_ankle"], hinge=(1.0, 0, 0)),
+        "ll": dict(collar=J["pelvis"], sh=J["l_hip"], el=J["l_knee"], wr=J["l_ankle"], hinge=(1.0, 0, 0))}
 
 
 def _unit(v):
@@ -56,7 +59,7 @@ def _solve(body, q, G, P, s, wrist_target, pole, hand_world, twist_share, max_wr
     dist = np.linalg.norm(toT, axis=-1)
     reach = dist / (a + b)
     d = np.clip(dist, abs(a - b) + 1e-4, (a + b) * 0.995)
-    h = np.array([0, s["hinge"], 0.0])
+    h = np.array(s["hinge"], dtype=np.float64)
     th = hinge_angle(u, v, h, d)
     qe = R.axis_angle(np.broadcast_to(h, (T, 3)), th)
     # shoulder->wrist and the elbow bend direction in the shoulder's local frame

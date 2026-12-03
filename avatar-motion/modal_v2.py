@@ -260,8 +260,10 @@ gvhmr_image = (
     .pip_install("torch==2.3.0", "torchvision==0.18.0", index_url="https://download.pytorch.org/whl/cu121")
     .run_commands(
         "git clone -q https://github.com/zju3dv/GVHMR /opt/GVHMR && cd /opt/GVHMR && git log -1 --format=%H",
-        "cd /opt/GVHMR && grep -v -E '^(torch|torchvision)==|^--extra-index-url|^jupyter|^ipdb|^black' requirements.txt "
-        "> /tmp/req.txt && pip install -r /tmp/req.txt && pip install -e . --no-deps",
+        "pip install setuptools==69.5.1 wheel && pip install --no-build-isolation chumpy==0.70",
+        "cd /opt/GVHMR && grep -v -E '^(torch|torchvision)==|^--extra-index-url|^jupyter|^ipdb|^black|^chumpy|^opencv' "
+        "requirements.txt > /tmp/req.txt && pip install opencv-python-headless==4.9.0.80 -r /tmp/req.txt "
+        "&& pip install -e . --no-deps",
         "pip install 'numpy==1.23.5' huggingface_hub==0.24.6",
     )
     .run_commands(
@@ -380,7 +382,100 @@ def gvhmr(arg: str = "") -> dict:
     return {"_files": files, "clips": sorted(params), "est_cost_usd": round(m.usd() + gpu_s * GPU_USD_S["L40S"], 3)}
 
 
-STAGES = {"probe": probe, "wan": wan, "gvhmr": gvhmr}
+# ------------------------------------------------------------------------------------------ motion database
+def _beat2_all(limit=0):
+    out = []
+    for lang in ("beat_english_v2.0.0", "beat_chinese_v2.0.0", "beat_japanese_v2.0.0", "beat_spanish_v2.0.0"):
+        d = DS / "beat2" / lang
+        for f in sorted((d / "smplxflame_30").glob("*.npz")):
+            if (d / "wave16k" / f"{f.stem}.wav").exists():
+                out.append((lang, f.stem))
+    if limit:
+        out = out[::max(1, len(out) // limit)][:limit]
+    return out
+
+
+@app.function(**FN, timeout=3600, cpu=2, memory=8192)
+def db_chunk(k: int, items: list, tag: str) -> dict:
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion.body import Body, find_model
+    from motion.fullbody import beat2_clip
+
+    body = Body(find_model(HMF), nbetas=300)
+    acc = {x: [] for x in ("rv", "root", "trans", "feats", "speak", "sem", "clip")}
+    names, hs = [], []
+    for lang, cid in items:
+        d = DS / "beat2" / lang
+        try:
+            c = beat2_clip(d / "smplxflame_30" / f"{cid}.npz", d / "wave16k" / f"{cid}.wav",
+                           d / "textgrid" / f"{cid}.TextGrid", d / "sem" / f"{cid}.txt", body)
+        except Exception as e:
+            print("clip failed", cid, repr(e)[:200], flush=True)
+            continue
+        for x in ("rv", "root", "trans", "feats", "speak", "sem"):
+            acc[x].append(c[x])
+        acc["clip"].append(np.full(len(c["rv"]), len(names), np.int32))
+        names.append(f"{lang.split('_')[1]}/{cid}")
+        hs.append(c["h"])
+    out = W / "v2" / f"beat{tag}"
+    out.mkdir(parents=True, exist_ok=True)
+    if names:
+        np.savez(out / f"chunk_{k:03d}.npz", names=np.array(names), h=np.array(hs),
+                 **{x: np.concatenate(v) for x, v in acc.items()})
+        work.commit()
+    return {"clips": len(names), "frames": int(sum(len(v) for v in acc["rv"])),
+            "sem_deictic": int(sum(((v >= 1) & (v <= 3)).sum() for v in acc["sem"]))}
+
+
+@app.function(**FN, timeout=4 * 3600, cpu=2, memory=8192)
+def db(arg: str = "") -> dict:
+    """BEAT2 full body (every clip, all languages) in packed chunks + the GVHMR reference clips -> refs.npz."""
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion.body import Body, find_model
+    from motion.fullbody import gvhmr_clip
+
+    m = Meter(2, 8)
+    parts = (arg or "beat,refs").split(",")
+    limit = int(next((p.split("=")[1] for p in parts if p.startswith("limit=")), 0))
+    tag = "_tiny" if limit else ""
+    res = {}
+    if "beat" in parts:
+        items = _beat2_all(limit)
+        print("BEAT2 clips", len(items), flush=True)
+        chunks = [items[i:i + 40] for i in range(0, len(items), 40)]
+        tot = {"clips": 0, "frames": 0, "sem_deictic": 0}
+        for r in db_chunk.starmap([(k, c, tag) for k, c in enumerate(chunks)], return_exceptions=True):
+            if isinstance(r, Exception):
+                print("chunk failed", repr(r)[:300], flush=True)
+                continue
+            for x in tot:
+                tot[x] += r[x]
+        tot["hours"] = round(tot["frames"] / 30 / 3600, 2)
+        print("BEAT2", tot, flush=True)
+        res["beat2"] = tot
+    if "refs" in parts:
+        work.reload()
+        src = W / "v2" / "gvhmr" / "clips.npz"
+        if src.exists():
+            z = np.load(src)
+            body = Body(find_model(HMF))
+            names = sorted({k.split("/")[0] for k in z.files})
+            pack = {}
+            for nm in names:
+                c = gvhmr_clip({f: z[f"{nm}/{f}"] for f in ("global_orient", "body_pose", "transl", "betas")}, body)
+                for f in ("rv", "root", "trans"):
+                    pack[f"{nm}/{f}"] = c[f]
+                pack[f"{nm}/h"] = np.array(c["h"])
+                print(nm, len(c["rv"]), "frames, up", np.round(c["up"], 2).tolist(), "h", round(c["h"], 3), flush=True)
+            np.savez(W / "v2" / "refs.npz", **pack)
+            work.commit()
+            res["refs"] = names
+    return {**res, "est_cost_usd": m.usd()}
+
+
+STAGES = {"probe": probe, "wan": wan, "gvhmr": gvhmr, "db": db}
 
 
 @app.local_entrypoint()
