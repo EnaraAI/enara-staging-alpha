@@ -183,6 +183,9 @@ def main():
             raise RuntimeError(f"mouth targets not finite: {int((~np.isfinite(d_m)).sum())} values; z finite "
                                f"{bool(np.isfinite(z).all())}")
         x = solve(d_m, d_eye)
+        if v.get("clip"):  # every coordinate inside the teacher's own tracked range (p0.5..p99.5)
+            Xt_ = info["X"]
+            x = np.clip(x, np.percentile(Xt_, 0.5, 0), np.percentile(Xt_, 99.5, 0))
         expr = x[:, :100].astype(np.float32)
         jaw = np.repeat(base["jaw_pose"], T, 0).astype(np.float32)
         jaw[:, 0] = np.maximum(0.0, x[:, 100])
