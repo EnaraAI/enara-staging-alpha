@@ -1184,7 +1184,7 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
         tts = {p.name: p.read_bytes() for p in Path(inputs).glob("teacher_*_s2v_*") if p.is_file()}
         res = audio_model_fn.remote(tts, conf["teachers"])
     elif stage == "final":
-        res = {t: final_fn.remote(t, conf["hold_out"][t]) for t in conf["teachers"]}
+        res = {t: final_fn.remote(t, conf.get("hold_out", {}).get(t, "")) for t in conf["teachers"]}
     elif stage == "audio_big":
         tts = {p.name: p.read_bytes() for p in Path(inputs).glob("teacher_*_s2v_*") if p.is_file()}
         res = audio_big_fn.remote(tts, conf["teachers"], [f"lrwar-{i:04d}" for i in conf["lrw"]["shards"]])
