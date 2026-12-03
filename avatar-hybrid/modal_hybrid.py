@@ -716,6 +716,11 @@ def final_fn(src: str, tag: str = "blend", v4: str = "") -> dict:
 
 # ------------------------------------------------------------------------------------------------ bench
 def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
+    """Live MuseTalk loop on one GPU: audio arrives in 200 ms chunks (5 frames at 25 fps, 120 ms look-ahead);
+    per chunk and stream: log-mel of the last <= 30 s (GPU), whisper-tiny encoder, UNet + VAE decode of the 5 mouth
+    crops, paste-back into the window frames (CPU threads). Library materials (face box, latents, blend masks) are
+    precomputed per clip frame, offline. Modes: b1 = one stream, frame by frame (batch 1); chunk = one stream, the
+    chunk's 5 frames in one batch; S streams = all streams' chunks batched together."""
     import concurrent.futures as cf
 
     import librosa
@@ -736,49 +741,58 @@ def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
     mats = mt.materials(bgr, boxes)
     mat_ms = (time.time() - t0) / len(bgr) * 1000
     audio = librosa.load("/root/inputs/demo_m2_v2.wav", sr=16000)[0]
-    CH = 5  # frames per chunk (200 ms)
-    for _ in range(3):  # warm-up
-        mt.infer(mats[0]["lat"], mt.stream_features(audio, 50, 1, look=3))
-    torch.cuda.synchronize()
+    CH = 5
+    sync = torch.cuda.synchronize
+    for _ in range(3):
+        mt.infer(mats[0]["lat"], mt.stream_features(audio, 50, 1))
+    sync()
     res = {"gpu": gpu, "name": torch.cuda.get_device_name(0), "load_s": round(load_s, 1),
-           "materials_ms_per_frame": round(mat_ms, 1), "chunk_frames": CH}
-    # paste-back alone (CPU, one core)
-    face = mt.infer(mats[0]["lat"], mt.stream_features(audio, 50, 1, look=3))[0]
+           "materials_ms_per_frame": round(mat_ms, 1), "chunk_frames": CH, "lookahead_ms": 120}
+    face = mt.infer(mats[0]["lat"], mt.stream_features(audio, 50, 1))[0]
     t0 = time.time()
     for i in range(50):
         mt.paste(bgr[i], face, mats[i])
-    res["paste_ms_per_frame_cpu"] = round((time.time() - t0) / 50 * 1000, 2)
+    res["paste_ms_per_frame_cpu_1thread"] = round((time.time() - t0) / 50 * 1000, 2)
     pool = cf.ThreadPoolExecutor(8)
     n_chunks = secs * 25 // CH
-    for S in streams:
-        lat, t_gpu = [], []
+
+    def run(S, mode):
+        lat, parts = [], {"mel": [], "enc": [], "net": [], "paste": []}
         t_all = time.time()
         for c in range(n_chunks):
-            e = 250 + (c + 1) * CH  # end frame (audio position) of this chunk
+            e = 250 + (c + 1) * CH
             ta = time.time()
-            ch = [mt.stream_features(audio, e, CH, look=3) for _ in range(S)]
-            ch = torch.cat(ch, 0)  # (S*CH, 50, 384)
+            wins = [mt.window(audio, e) for _ in range(S)]
+            mel = mt.log_mel([w[0] for w in wins])
+            sync(); tb = time.time()
+            feat = mt.encode(mel)
+            ch = torch.cat([mt.slice_frames(feat[i], wins[i][1], e, CH) for i in range(S)], 0)
+            sync(); tc = time.time()
             idx = [(c * CH + k) % len(mats) for _ in range(S) for k in range(CH)]
             lats = torch.cat([mats[i]["lat"] for i in idx], 0)
-            if S == 1:  # batch 1: frame by frame, as a single live stream would run
-                faces = np.concatenate([mt.infer(lats[k:k + 1], ch[k:k + 1]) for k in range(CH)], 0)
+            if mode == "b1":
+                faces = np.concatenate([mt.infer(lats[k:k + 1], ch[k:k + 1]) for k in range(len(idx))], 0)
             else:
                 faces = mt.infer(lats, ch)
-            torch.cuda.synchronize()
-            tg = time.time()
+            sync(); td = time.time()
             list(pool.map(lambda kf: mt.paste(bgr[idx[kf[0]]], kf[1], mats[idx[kf[0]]]), enumerate(faces)))
-            lat.append((time.time() - ta) * 1000)
-            t_gpu.append((tg - ta) * 1000)
+            te = time.time()
+            lat.append((te - ta) * 1000)
+            for k, v in zip(parts, (tb - ta, tc - tb, td - tc, te - td)):
+                parts[k].append(v * 1000)
         wall = time.time() - t_all
         lat = np.array(lat)
-        r = {"streams": S, "fps_total": round(S * n_chunks * CH / wall, 1),
-             "fps_per_stream": round(n_chunks * CH / wall, 1),
-             "chunk_ms_p50": round(float(np.median(lat)), 1), "chunk_ms_p95": round(float(np.percentile(lat, 95)), 1),
-             "gpu_part_ms_p50": round(float(np.median(t_gpu)), 1),
-             "realtime": bool(np.percentile(lat, 95) < CH * 40 * 0.9)}
-        res[f"S{S}"] = r
+        return {"streams": S, "mode": mode, "fps_total": round(S * n_chunks * CH / wall, 1),
+                "fps_per_stream": round(n_chunks * CH / wall, 1),
+                "chunk_ms_p50": round(float(np.median(lat)), 1), "chunk_ms_p95": round(float(np.percentile(lat, 95)), 1),
+                **{f"{k}_ms_p50": round(float(np.median(v)), 1) for k, v in parts.items()},
+                "realtime": bool(np.percentile(lat, 95) < CH * 40 * 0.9)}
+
+    for S, mode in [(1, "b1"), (1, "chunk")] + [(S, "batch") for S in streams if S > 1]:
+        r = run(S, mode)
+        res[f"S{S}_{mode}"] = r
         print(gpu, json.dumps(r), flush=True)
-        if not r["realtime"] and S > 1:
+        if mode == "batch" and not r["realtime"]:
             break
     res["peak_mem_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
     return m.done(res)
@@ -874,7 +888,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         r = lips_fn.remote("test")
         save(r.pop("files"))
         res["lips"] = r
-        res["bench"] = bench_l4.remote("test", 4, [1, 2])
+        res["bench"] = bench_l4.remote("test", 4, [2, 4])
     elif stage == "final":
         tag = conf["final"].get("tag", "blend")
         r = final_fn.remote(conf["final"]["src"].replace("{tag}", tag), tag)

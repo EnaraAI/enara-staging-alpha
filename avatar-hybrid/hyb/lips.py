@@ -174,33 +174,54 @@ class MuseTalk:
         return self.ap.get_whisper_chunk(feats, self.device, self.dtype, self.whisper, n, fps=fps,
                                          audio_padding_length_left=2, audio_padding_length_right=2)
 
-    def stream_features(self, audio16k, t_end_frame, n_new, fps=25, look=2):
-        """Streaming whisper features for frames [t_end_frame - n_new, t_end_frame): one encoder pass over the last
-        <= 30 s of audio (look frames of look-ahead audio must already be in audio16k). Returns (n_new, 50, 384)."""
+    def log_mel(self, segs):
+        """Whisper log-mel (80 x 3000) of each audio segment (<= 30 s, zero-padded), computed on the GPU in torch
+        (same recipe as WhisperFeatureExtractor). segs: list of float32 arrays -> (B, 80, 3000)."""
         torch = self.torch
-        from einops import rearrange
+        if not hasattr(self, "_melfb"):
+            self._melfb = torch.tensor(self.ap.feature_extractor.mel_filters, device=self.device, dtype=torch.float32)
+            self._win = torch.hann_window(400, device=self.device)
+        x = torch.zeros(len(segs), 480000, device=self.device)
+        for i, sg in enumerate(segs):
+            x[i, :len(sg)] = torch.from_numpy(np.asarray(sg[:480000], np.float32)).to(self.device)
+        st = torch.stft(x, 400, 160, window=self._win, return_complex=True)
+        mag = st[..., :-1].abs() ** 2
+        mel = self._melfb.T @ mag
+        lg = torch.clamp(mel, min=1e-10).log10()
+        lg = torch.maximum(lg, lg.amax(dim=(1, 2), keepdim=True) - 8.0)
+        return ((lg + 4.0) / 4.0).to(self.dtype)
 
-        sr, afps = 16000, 50
+    def window(self, audio16k, t_end_frame, fps=25, look=3, ctx_s=30):
+        """Audio window for a chunk ending at t_end_frame (+ look-ahead frames): (segment, feature offset)."""
+        sr = 16000
         end_s = min(len(audio16k), int((t_end_frame + look) / fps * sr))
-        beg_s = max(0, end_s - 30 * sr)
-        seg = audio16k[beg_s:end_s]
-        x = self.ap.feature_extractor(seg, return_tensors="pt", sampling_rate=sr).input_features
-        x = x.to(self.device, self.dtype)
-        with torch.no_grad():
-            hs = self.whisper.encoder(x, output_hidden_states=True).hidden_states
-        feat = torch.stack(hs, dim=2)  # (1, 1500, 5, 384)
-        off = beg_s / sr * afps  # feature index of the window start
+        beg_s = max(0, end_s - ctx_s * sr)
+        return audio16k[beg_s:end_s], beg_s / sr * 50
+
+    def encode(self, mels):
+        with self.torch.no_grad():
+            hs = self.whisper.encoder(mels, output_hidden_states=True).hidden_states
+        return self.torch.stack(hs, dim=2)  # (B, 1500, 5, 384)
+
+    @staticmethod
+    def slice_frames(feat, off, t_end_frame, n_new, fps=25):
+        """(n_new, 50, 384) MuseTalk audio prompts for frames [t_end_frame - n_new, t_end_frame) from one stream's
+        encoder output feat (1500, 5, 384) whose window starts at feature index off."""
+        import torch
         out = []
         for fi in range(t_end_frame - n_new, t_end_frame):
-            a = int(math.floor(fi * afps / fps - off)) - 2 * 2
-            idx = np.clip(np.arange(a, a + 10), 0, feat.shape[1] - 1)
-            clip = feat[:, idx]
+            a = int(math.floor(fi * 50 / fps - off)) - 4
+            idx = torch.from_numpy(np.clip(np.arange(a, a + 10), 0, feat.shape[0] - 1)).to(feat.device)
+            c = feat[idx]
             if a < 0:
-                clip = clip * torch.tensor((np.arange(a, a + 10) >= 0), device=clip.device,
-                                           dtype=clip.dtype).view(1, 10, 1, 1)
-            out.append(clip)
-        out = torch.cat(out, 0)
-        return rearrange(out, "b c h w -> b (c h) w")
+                c = c * torch.from_numpy((np.arange(a, a + 10) >= 0).astype(np.float32)).to(c).view(10, 1, 1)
+            out.append(c.reshape(1, 50, 384))
+        return torch.cat(out, 0)
+
+    def stream_features(self, audio16k, t_end_frame, n_new, fps=25, look=3, ctx_s=30):
+        seg, off = self.window(audio16k, t_end_frame, fps, look, ctx_s)
+        feat = self.encode(self.log_mel([seg]))[0]
+        return self.slice_frames(feat, off, t_end_frame, n_new, fps)
 
     # -------------------------------------------------------------- render
     def infer(self, lats, chunks):
