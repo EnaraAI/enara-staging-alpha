@@ -76,6 +76,7 @@ No secrets here.*
 - MEDIUM start frame: sync `conf_at0_seg` 0.03, but `conf_seg` 0.21 at offset 3 frames, i.e. the lips run about 120 ms off the audio (fixable by a shift), identity 0.755, head yaw range 30.5 deg over 20 s, jitter 1.39 (calmer than the Wan clips: 1.58 / 2.59). Body: calm, natural hands at the end.
 - WIDE (full body) start frame: the face is too small for the sync scorer (no_face), identity 0.52.
 - Files were sent to the owner on 3 Dec (~6 PM Cairo).
+- **Owner verdict (3 Dec, 6 PM): "also bad"** (Live Avatar rejected). He also said **stop the calm-head test**: run 47144162237 (m3a / m3b) was cancelled at 6:00 PM before results; its Modal app was stopped. The code (`hyb/lp_damp.py`, `lp_variants`) stays in the branch, unused.
 - Bug fixed on the way: Meter.done stringifies bytes, so videos must travel in `files`.
 
 ## Environment changes made for this session (outside git)
