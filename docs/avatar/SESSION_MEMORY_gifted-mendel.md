@@ -105,6 +105,12 @@ No secrets here.*
 - **Best numbers so far:** sync `conf_at0_seg` 0.278 (real anchors about 0.25; Live Avatar 0.03), identity 0.871 (Live Avatar 0.755, Wan clips 0.79), jitter 1.20 (lowest so far). Head yaw range 24 deg within 3.7 s (watch on the full run). Two natural hands with open gestures, no extra hands in the strip.
 - Next: full 20 s medium 480p only (7 segments, about $1.5 estimate).
 
+### LongCat full run, medium 480p (run 47152490210, 3 Dec 6:46 PM, measured, $0.72)
+- 7 segments, 573 frames (22.9 s), 544x704, 456 s on one H100 (about 20x slower than real time; about $0.70 per 23 s).
+- sync 0.291 (offset 1, 95% of segments in sync), identity 0.853, jitter 1.28. Head range over 23 s: yaw 41 deg, pitch 12, roll 10 (wider than Live Avatar's 30.5 deg over 20 s). Hands: two, natural open gestures in the strip.
+- Sent to the owner ~6:50 PM. Waiting for his eye judgement before wide / 720p (runs_full) or a fine-tune.
+- Allowed hosts now also include `productionresultssa18`.
+
 ### Training data on Modal (owner, 3 Dec ~6:20 PM: "there is training data on Modal")
 - It is `avatar-data-cache:/datasets/` (branch `claude/avatar-data`, README `avatar-data/README.md`), about 294 GB: LRW-AR (19,962 MSA word clips, 6.8 h, 256x256 face crops + 16 kHz audio, WebDataset shards), ViSpeR (metadata only), MuAViC (audio + text only), BEAT / BEAT2 (motion + audio), Seamless Interaction (motion + audio, no video), GigaHands (hand poses), CMU Panoptic (multi-view video, no audio), UBC-Fashion (80 clips).
 - For a LongCat fine-tune (needs video + audio of people talking): only LRW-AR fits directly (Arabic mouth shapes; low-res face crops, single words). Nothing there is video of OUR teacher, so it cannot fix "the face does not look like him"; that needs clips of the teacher himself (e.g. a curated set of our best generated clips) for an identity LoRA.
