@@ -301,4 +301,13 @@ Plan proposed to the owner:
 - Smoke `smoke1`: 10 clips cut from `lc_real720full.mp4` (crop 832:832:0:28 to match the square portrait),
   300 steps, lr 1e-4, one H100; then AURA 1.3B on the same 23 s audio with the LoRA at 1.0 (`a13ft10`) and 0.6
   (`a13ft06`). Purpose: prove training + adding to the student, not final quality (data is tiny and the same audio).
-- Result: pending.
+- First try (run 47214700369) failed in seconds: no PIL in the outer Python; fixed with ffprobe.
+- Result (run 47214962573, measured, H100): training 300 steps in 22.9 min, 4.29 s per step, 34.4 GB VRAM, $1.84.
+  Validation loss 0.0492 -> 0.0354 (it learns). LoRA file 175 MB.
+  Student with the LoRA: still live, 831-834 ms per 1 s chunk (1.2x), no artifacts, $0.16 + $0.08.
+  Face motion energy (face / eyes / mouth): before 3.21 / 4.10 / 5.95; LoRA 0.6 3.44 / 4.31 / 6.67;
+  LoRA 1.0 3.66 / 4.76 / 7.11; LongCat itself 3.65 / 4.76 / 7.47. So at strength 1.0 the live student moves like
+  the LongCat footage it was trained on. Visually the change is small but in the right direction (mouth shapes,
+  teeth). The whole chain works: train on the teacher -> add to the student -> still live.
+  Scoring step failed (stage missing from the `lp` image group; fixed for the next run).
+  Files: scratchpad `ft1/ft_grid.jpg`, `ft1/sbs_ft.mp4`.

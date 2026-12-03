@@ -44,7 +44,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky", "aura"}, "la": {"whole"}, "lc": {"longcat"},
+          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain"}, "la": {"whole"}, "lc": {"longcat"},
           "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain"}, "post": {"post"}}
 
 
