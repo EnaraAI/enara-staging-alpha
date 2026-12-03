@@ -65,13 +65,16 @@ No secrets here.*
 | m_move | m2 | 0.264 | 0.514 | 4.3° | 7.0 / 3.7 / 2.3 |
 - Base clips' own identity vs the reference photo: m_still 0.794, m_move 0.540 (Wan drifts the face; m1/m2 keep the clip's face, so they inherit it).
 - **Reading:** the strange left-right head motion is FlashHead's own head (13–17° extra sway). m2 (LivePortrait lip-only) removes about 75% of it and keeps sync about 0.26–0.30 (real anchors about 0.25). m1 loses too much sync.
-- Media download from this session was blocked: the artifact host `productionresultssa14` was not allowed (the owner declined adding it). The files are in artifact `out-realism` of that run.
+- **Seen in the pose plots (important):** the Wan clips' OWN head already swings left-right about ±20–30° roughly once a second, even the "still" clip. A natural talking head turns far less and slower. So m2 removes FlashHead's extra sway, but it inherits the clip's own swinging. **Next lever: calm the clip's head** (smaller, slower head turns), e.g. LivePortrait driving with a damped / smoothed head pose, or calmer clips (prompt / motion strength).
+- m1 shows mouth smears in the strips; m2 looks clean.
+- Images and videos were sent to the owner on 3 Dec (~5:55 PM Cairo).
+- Owner (3 Dec, ~5:50 PM): "I agree to anything; don't ask my approval for what you need to do."
 
 ## Environment changes made for this session (outside git)
 - **New personal cloud environment `enara-staging-alpha`**, for this repo.
   - Variable `CLOUDFLARE_ACCOUNT_ID`.
   - Network secret for `api.cloudflare.com`: the Cloudflare token, injected by the proxy, never in a file or in git. R2 bucket `enara-avatar-assets` is reachable.
-  - Allowed hosts: `api.cloudflare.com` and the GitHub artifact stores `productionresultssa19`, `sa9` and `sa10` `.blob.core.windows.net`. New `saNN` hosts may appear and need adding.
+  - Allowed hosts: `api.cloudflare.com` and the GitHub artifact stores `productionresultssa19`, `sa9`, `sa10` and `sa14` `.blob.core.windows.net`. New `saNN` hosts may appear and need adding.
 - **Security:** the Cloudflare token was pasted in chat on 3 Dec. **The owner should rotate it** and update the network secret.
 
 ## Owner decisions, 3 Dec evening
