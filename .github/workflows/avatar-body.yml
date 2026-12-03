@@ -47,7 +47,7 @@ jobs:
           echo "BODY_APP=$app" >> "$GITHUB_ENV"; export BODY_APP=$app
           case "$stage" in
             probe|thumbs) imgs=light;; prep|sheet) imgs=prep;; check) imgs=${arg:-prep,gart,g3da,exav};;
-            train) imgs=${arg%%:*};; *) imgs=light,prep,gart,g3da,exav;;
+            train) imgs=${arg%%:*};; bake) imgs=exav;; *) imgs=light,prep,gart,g3da,exav;;
           esac
           export BODY_IMAGES=$imgs
           mkdir -p out

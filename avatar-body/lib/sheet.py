@@ -11,7 +11,8 @@ sys.path.insert(0, "/opt/enara")
 from lib import body  # noqa: E402
 from lib.common import W, load_subject, log  # noqa: E402
 
-METHODS = [("gart", "GART"), ("g3da", "3DGS-Avatar"), ("exav", "ExAvatar"), ("exav_lbs", "ExAvatar (LBS part)")]
+METHODS = [("gart", "GART"), ("g3da", "3DGS-Avatar"), ("exav", "ExAvatar"), ("exav_lbs", "ExAvatar (LBS part)"),
+           ("exav_baked", "ExAvatar baked (browser file)")]
 
 
 def mesh_render(verts, faces, K, H, Wd):

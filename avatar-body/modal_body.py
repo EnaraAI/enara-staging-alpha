@@ -411,6 +411,20 @@ def train_exav(sid: str, n: int = 0):
     return _train("exav", sid, n)
 
 
+@fn(exav_image, **TRAIN_KW)
+def bake_exav(sid: str):
+    import sys
+    sys.path.insert(0, "/opt/enara")
+    from lib import bake_check
+    t0 = time.time()
+    stats = bake_check.main(sid)
+    work.commit()
+    usd = _cost(t0, GPU, 4, 32)
+    files = {f"exav_baked_{sid}_{sub}_{k}": v for sub in ("novel", "test")
+             for k, v in _pngs(W / "results" / "exav_baked" / sid / sub, 6 if sub == "novel" else 3).items()}
+    return {"stats": stats, "files": files, "usd": usd}
+
+
 @fn(prep_image, gpu="T4", volumes=VOLS, timeout=3600, cpu=4, memory=16384, scaledown_window=2)
 def sheet(sids: str) -> dict:
     import sys
@@ -462,6 +476,11 @@ def main(stage: str = "probe", arg: str = ""):
         method, sid, *rest = arg.split(":")
         fnm = {"gart": train_gart, "g3da": train_g3da, "exav": train_exav}[method]
         r = fnm.remote(sid, int(rest[0]) if rest else 0)
+        _save(r["files"])
+        print(json.dumps(r["stats"], indent=1, default=float))
+        print(f"cost ${r['usd']:.3f}")
+    elif stage == "bake":
+        r = bake_exav.remote(arg)
         _save(r["files"])
         print(json.dumps(r["stats"], indent=1, default=float))
         print(f"cost ${r['usd']:.3f}")

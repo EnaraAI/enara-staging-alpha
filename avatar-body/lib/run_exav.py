@@ -50,7 +50,7 @@ def model_files():
                 shutil.copy(CACHE / name, dst / "flame" / name)
 
 
-def smplx_json(z, prefix, i, hm_l, hm_r):
+def smplx_json(z, prefix, i, hm_l=None, hm_r=None):  # hm_*: unused (raw hand rotations)
     g = lambda k: np.asarray(z[f"{prefix}{k}"][i], np.float64)
     return {"root_pose": g("go").tolist(), "body_pose": g("body").reshape(21, 3).tolist(),
             "jaw_pose": g("jaw").tolist(), "leye_pose": [0.0] * 3, "reye_pose": [0.0] * 3,
@@ -108,6 +108,23 @@ def export(sid, d, z, target_iters):
     pts = np.stack([X.ravel(), Y.ravel(), np.full(X.size, zt), *[np.full(X.size, 255.0)] * 3], 1)
     np.savetxt(root / "bkg_point_cloud.txt", pts, fmt="%.5f")
     return trs, te, names
+
+
+def patch_repo():
+    """ExAvatar's projection assumes the principal point at the image centre; our Panoptic crops are off-centre
+    (the person is cropped out of a 1920x1080 frame), so put the principal point into its projection matrix."""
+    tp = REPO / "common/utils/transforms.py"
+    ts = tp.read_text()
+    old_pm = """    top = tanHalfFovY * z_near
+    bottom = -top
+    right = tanHalfFovX * z_near
+    left = -right"""
+    new_pm = """    top = float(princpt[1]) / float(focal[1]) * z_near
+    bottom = (float(princpt[1]) - img_shape[0]) / float(focal[1]) * z_near
+    right = float(princpt[0]) / float(focal[0]) * z_near
+    left = (float(princpt[0]) - img_shape[1]) / float(focal[0]) * z_near"""
+    if old_pm in ts:
+        tp.write_text(ts.replace(old_pm, new_pm))
 
 
 RENDER = r'''
@@ -170,20 +187,7 @@ def main(sid: str, target_iters: int):
     model_files()
     trs, te, names = export(sid, d, z, target_iters or 6000)  # budget: ~6k iterations (0.5 s each on A10G)
     log(f"export: {len(trs)} train frames in the list, {len(te)} test ({time.time() - t0:.0f}s)")
-    # ExAvatar's projection assumes the principal point at the image centre; our Panoptic crops are off-centre
-    # (the person is cropped out of a 1920x1080 frame), so put the principal point into its projection matrix.
-    tp = REPO / "common/utils/transforms.py"
-    ts = tp.read_text()
-    old_pm = """    top = tanHalfFovY * z_near
-    bottom = -top
-    right = tanHalfFovX * z_near
-    left = -right"""
-    new_pm = """    top = float(princpt[1]) / float(focal[1]) * z_near
-    bottom = (float(princpt[1]) - img_shape[0]) / float(focal[1]) * z_near
-    right = float(princpt[0]) / float(focal[0]) * z_near
-    left = (float(princpt[0]) - img_shape[1]) / float(focal[0]) * z_near"""
-    if old_pm in ts:
-        tp.write_text(ts.replace(old_pm, new_pm))
+    patch_repo()
     cfgp = REPO / "main/config.py"
     s = cfgp.read_text()
     s = s.replace("dataset = 'NeuMan'", "dataset = 'Custom'")
