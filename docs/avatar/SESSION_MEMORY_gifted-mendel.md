@@ -249,7 +249,11 @@ Plan proposed to the owner:
   effect on expressions, same as LongCat distill.
 - Next run `a13e3`: manual text guidance 3.0 in the runner (neutral default prompt pass, then expression prompt pass,
   v = vu + s*(vc - vu); 2x cost so not live as is). Purpose: does the model have any expression control at all?
-- Result `a13e3`: pending.
+- Result `a13e3` (run 47205719625, measured, $0.127): 1312 ms per 1 s chunk = 0.76x live (NOT live), sync 0.209,
+  identity 0.815 (down from 0.837), face motion 3.48 (vs 3.21). Visible effect is small: brows a bit higher on the
+  "explaining" part, a slightly bigger smile, and the wall colour shifts a little. Text control in AURA 1.3B is weak
+  even with guidance 3. Conclusion: expressions must come from a fine-tune on expressive teacher footage.
+  Files: scratchpad `aura_e3/expr3_grid.jpg`, `aura_e3/sbs_expr3.mp4`.
 
 ### 3 Dec (night) — owner decision: upscaler = span2 + grain
 - Owner: "span2 + grain is the best for pores and skin". This is the chosen post-processing look.
