@@ -493,7 +493,7 @@ def neckhead_fn(names: list) -> dict:
     d = Path("/work/neckfix")
     portrait = Image.open("/root/inputs/teacher_m2_portrait.jpg").convert("RGB")
     a_p = np.load("/work/mframe/portrait_matte.npy").astype(np.float32) / 255
-    outs, info, files = [("original", Image.open(d / "original.png").convert("RGB"))], {}, {}
+    outs, info, files = [("original", Image.open("/work/mframe/start.png").convert("RGB"))], {}, {}
     for n in names:
         out, inf = fr.paste_head(Image.open(d / f"{n}.png").convert("RGB"), portrait, a_p)
         out.save(d / f"{n}_head.png")
