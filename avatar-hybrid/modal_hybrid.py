@@ -96,7 +96,7 @@ if _want("gen") or _want("wan") or _want("lips") or _want("flash"):
                       f"git checkout -q {MUSETALK_REV}")
         # + Ditto (antgroup/ditto-talkinghead, pinned; PyTorch models + onnxruntime aux models)
         .apt_install("build-essential")
-        .pip_install("onnxruntime-gpu==1.20.1", "filetype==1.2.0", "cython==3.0.11", "scikit-image==0.24.0",
+        .pip_install("onnxruntime-gpu==1.20.2", "filetype==1.2.0", "cython==3.0.11", "scikit-image==0.24.0",
                      "colored==2.2.4", "imageio==2.36.1", "imageio-ffmpeg==0.5.1")
         .run_commands("git clone -q https://github.com/antgroup/ditto-talkinghead /opt/ditto && cd /opt/ditto && "
                       "git checkout -q c3e47eee2e626500017a0556b470d6d4182f85e8")
