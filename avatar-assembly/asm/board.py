@@ -37,7 +37,8 @@ def _arclen(p, aspect):
 class BoardTimeline:
     TW, TH = 2048, 1152
 
-    def __init__(self, spec, base_dir=""):
+    def __init__(self, spec, base_dir="", aspect=16 / 9):
+        self.TH = int(round(self.TW / aspect))
         self.els = spec["elements"] if isinstance(spec, dict) else spec
         self.base = Path(base_dir)
         self.aspect = self.TW / self.TH

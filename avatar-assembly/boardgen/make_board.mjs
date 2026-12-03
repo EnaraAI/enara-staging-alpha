@@ -23,7 +23,7 @@ const sanitize = (s) => s; // our own trusted svg (the tutor sanitises model out
 const [scriptPath, outDir] = process.argv.slice(2);
 const script = JSON.parse(readFileSync(scriptPath, 'utf8'));
 mkdirSync(outDir, { recursive: true });
-const TW = 2048, TH = 1152; // board texture
+const TW = 2048, TH = Math.round(2048 / (script.aspect ?? 16 / 9)); // board texture (the display board's aspect)
 const fontDir = script.font_dir;
 // headless Chrome on this machine resolves system-ui to a serif face: system-ui is emulated by a sans (DejaVu Sans) for
 // Latin, digits and maths symbols only (put in front of the guidelines' stack), so Arabic still comes from Noto Sans Arabic.

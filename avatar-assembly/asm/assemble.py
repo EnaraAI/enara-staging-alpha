@@ -798,7 +798,9 @@ def main():
     cm = cfg["camera"]
     cam = Cam(cm["eye"], cm["target"], cm["yfov"], W, H)
     room = Room(cam, side["meta"]["board"])
-    plate = Plate(cam, side["meta"]["board"], cfg["plate"]) if cfg.get("plate") else None
+    # the board the content is shown on: the full plate whiteboard (v4) or the motion engine's board
+    disp = (cfg.get("board") or {}).get("display") or side["meta"]["board"]
+    plate = Plate(cam, disp, cfg["plate"]) if cfg.get("plate") else None
     shadow = ShadowMap(cfg.get("shadow_map", {})) if plate is not None else None
     post = Post(cfg.get("post", {}), W, H, plate) if plate is not None else None
     mb = cfg.get("motion_blur", {"on": plate is not None, "speed": 1.0, "sub": [0.5, 0.75]})
@@ -831,7 +833,7 @@ def main():
         from board import BoardTimeline, load_spec
 
         spec = load_spec(cfg["board"].get("spec"), side)
-        ink = BoardTimeline(spec, cfg["board"].get("base_dir", "/opt/asm_inputs"))
+        ink = BoardTimeline(spec, cfg["board"].get("base_dir", "/opt/asm_inputs"), aspect=disp["width"] / disp["height"])
         log(board={"elements": [(e["type"], e.get("id"), e.get("t0")) for e in ink.els]})
     else:
         ink = Ink(side)
@@ -920,9 +922,9 @@ def main():
                     room.compose(tex, parts[0][0], parts[0][1], feet=feet.cpu().numpy() if feet is not None else None)
             to8 = lambda a: (a.clamp(0, 1) * 255 + 0.5).byte().permute(1, 2, 0).cpu().numpy()  # noqa: E731
             img8 = to8(img)
-            f8 = to8(Room(scam, side["meta"]["board"], ss=1).compose(tex, parts[2][0], parts[2][1]))
+            f8 = to8(Room(scam, disp, ss=1).compose(tex, parts[2][0], parts[2][1]))
             if icam is not None:
-                i8 = to8(Room(icam, side["meta"]["board"], ss=1).compose(tex, parts[1][0], parts[1][1]))
+                i8 = to8(Room(icam, disp, ss=1).compose(tex, parts[1][0], parts[1][1]))
                 ins = np.asarray(Image.fromarray(i8).resize((inset, inset), Image.LANCZOS))
                 y0, x0 = H - inset - 18, 18
                 img8 = img8.copy()
