@@ -289,7 +289,6 @@ class Body:
         t = lambda k: torch.tensor(np.asarray(z[k], np.float32), device=DEV)  # noqa: E731
         self.mean, self.scale, self.rgb, self.op = t("mean_neutral"), t("scale"), t("rgb"), t("opacity")
         self.W, self.Tn2z, self.J = t("skin_weights"), t("T_neutral_to_zero"), t("joints_zero_pose")
-        self.is_face = t("is_face")[:, 0] > 0.5
         self.parents = [int(v) for v in z["parents"]]
         self.parents[0] = -1
         M = torch.einsum("nj,jab->nab", self.W, self.Tn2z)
