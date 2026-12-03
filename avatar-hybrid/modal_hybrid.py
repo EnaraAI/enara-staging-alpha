@@ -2164,6 +2164,7 @@ from generate import save_video
 model, image, audio, out, prompt, comp = sys.argv[1:7]
 t = time.time(); aura = Aura(model, compile=comp == "1"); load_s = time.time() - t
 plist = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and sys.argv[7] else None
+tcfg = float(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else 1.0
 if plist:  # one prompt per 1 s chunk: swap the text context as the stream goes (the live expression timeline)
     uniq = sorted(set(plist))
     ctx = {p: aura.text_encoder([p], aura.device)[0] for p in uniq}
@@ -2174,7 +2175,13 @@ if plist:  # one prompt per 1 s chunk: swap the text context as the stream goes 
             self.i += 1
             return self.m.encode_audio(a)
         def __call__(self, x, t, context, *a, **k):
-            return self.m(x, t, ctx[plist[min(self.i, len(plist) - 1)]].to(context.dtype), *a, **k)
+            c = ctx[plist[min(self.i, len(plist) - 1)]].to(context.dtype)
+            if tcfg == 1.0:
+                return self.m(x, t, c, *a, **k)
+            # text guidance: the neutral default prompt first, the expression prompt last (its keys stay in the cache)
+            vu = self.m(x, t, context, *a, **k)
+            vc = self.m(x, t, c, *a, **k)
+            return vu + tcfg * (vc - vu)
     aura.model = Swap(aura.model)
 ms, chunks, frames = [], [], []
 t = time.time()
@@ -2211,7 +2218,7 @@ def au_fetch(models: list) -> dict:
 
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
 def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True,
-           chunk_prompts: list = None) -> dict:
+           chunk_prompts: list = None, text_cfg: float = None) -> dict:
     import statistics
     import subprocess
 
@@ -2230,7 +2237,7 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
         pl = "/tmp/au_prompts.json"
         Path(pl).write_text(json.dumps(chunk_prompts))
     pr = subprocess.Popen([AU_PY, "/tmp/au_runner.py", model, image, wav, str(final), prompt or "",
-                           "1" if comp else "0", pl],
+                           "1" if comp else "0", pl, str(text_cfg or "")],
                           cwd="/opt/aura", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail, info = [], None
     for line in pr.stdout:
@@ -2716,7 +2723,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                         cp.append(f"{au['expr_base']} {ex[i]}")
                 o = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
                     r["tag"], r["model"], r["image"], au["t0"], r.get("secs", au["secs"]), r.get("prompt"),
-                    r.get("compile", True), cp)
+                    r.get("compile", True), cp, r.get("text_cfg"))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:600]}
             f = o.pop("files", None)

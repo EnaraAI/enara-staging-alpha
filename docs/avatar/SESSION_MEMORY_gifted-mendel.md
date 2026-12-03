@@ -244,4 +244,9 @@ Plan proposed to the owner:
 - `AU_RUNNER` + `au_run(chunk_prompts=...)`: a per-chunk prompt list; stage `aura` builds it from `aura.expressions`
   (`"expr": "lesson1"`, same timing as the LongCat expression file).
 - Run `a13e` (1.3B, H100, same seed/audio/image as `a13`) = clean A/B against `au_a13.mp4`.
-- Result: pending.
+- Result `a13e` (run 47204851863, measured, $0.115): speed unchanged (834 ms per chunk, 1.2x live), sync 0.216,
+  identity 0.837. Frames are almost identical to `a13` (face motion 3.21 vs 3.22): the prompt alone has NO visible
+  effect on expressions, same as LongCat distill.
+- Next run `a13e3`: manual text guidance 3.0 in the runner (neutral default prompt pass, then expression prompt pass,
+  v = vu + s*(vc - vu); 2x cost so not live as is). Purpose: does the model have any expression control at all?
+- Result `a13e3`: pending.
