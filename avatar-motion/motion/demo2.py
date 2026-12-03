@@ -25,7 +25,7 @@ ITEMS = {
            "reveal_s": 1.0},
     "eq1": {"kind": "math", "content": "x^2+3x=10", "box": [0.08, 0.08, 0.32, 0.14], "reveal": "type",
             "reveal_s": 1.6, "parts": {"x^2": [0.08, 0.08, 0.065, 0.14]}},
-    "g1": {"kind": "graph", "content": {"fn": "x^2+3x-10", "x": [-6, 3], "y": [-13, 9], "axes": True,
+    "g1": {"kind": "graph", "content": {"fn": "x^2+3x-10", "fn_py": "x**2+3*x-10", "x": [-6, 3], "y": [-13, 9], "axes": True,
                                         "marks": [[-5, 0], [2, 0]]},
            "box": [0.08, 0.32, 0.28, 0.58], "reveal": "draw", "reveal_s": 2.4},
     "h1": {"kind": "highlight", "content": {"target": "eq1", "part": "x^2", "shape": "circle"},
@@ -35,7 +35,7 @@ ITEMS = {
 }
 
 LINES = [
-    {"say": "أَهْلًا بِكَ! سَنَحُلُّ الْيَوْمَ مَعًا مُعَادَلَةً مِنَ الدَّرَجَةِ الثَّانِيَةِ.",
+    {"say": "أَهْلًا بِكَ! سَنَحُلُّ الْيَوْمَ مَعًا مُعَادَلَةً.",
      "events": [(0, {"type": "look", "target": "student"})]},
     {"say": "هَذِهِ هِيَ الْمُعَادَلَةُ عَلَى السَّبُّورَةِ.",
      "events": [(0, {"type": "item", "id": "t1"}), (0, {"type": "item", "id": "eq1", "delay": 0.7}),
@@ -66,7 +66,7 @@ def _box_strokes(item_id, it):
         x0, x1 = g["x"]
         y0, y1 = g["y"]
         X = np.linspace(x0, x1, 80)
-        Y = eval(g["fn"].replace("^", "**"), {"x": X})  # noqa: S307 (our own constant spec)
+        Y = eval(g["fn_py"], {"__builtins__": {}}, {"x": X})  # noqa: S307 (our own constant spec above)
         u = x + (X - x0) / (x1 - x0) * w
         v = y + (y1 - Y) / (y1 - y0) * h
         ax_v = y + (y1 - 0) / (y1 - y0) * h
