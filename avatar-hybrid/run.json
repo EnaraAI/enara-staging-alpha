@@ -1,6 +1,10 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
- "jobs": [],
+ "jobs": [
+  "fhcost",
+  "fhcost8",
+  "billing"
+ ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
  },
@@ -228,6 +232,20 @@
   "fh_types": [
    "lite",
    "pro"
+  ]
+ },
+ "fhcost": {
+  "_comment": "owner's go 3 Dec: halve FlashHead Lite cost. runs = {gpu_variant: max students}; each run measures 1..N students on one GPU (separate processes) in a 4 CPU / 24 GiB container. save = clips whose Sage/FP8 output is sync-scored against plain Lite.",
+  "secs": 20.0,
+  "runs": {
+   "L4_bf16": 3,
+   "L4_sage": 3,
+   "L4_fp8": 3,
+   "T4_bf16": 1
+  },
+  "save": [
+   "m_still",
+   "m_move"
   ]
  }
 }
