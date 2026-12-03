@@ -57,10 +57,16 @@ def _box_strokes(item_id, it):
     """Optional ink strokes (v1 format) inside the item's box."""
     from .strokes import text_strokes
     x, y, w, h = it["box"]
-    if it["kind"] == "text":
-        s = text_strokes(it["content"], (x + w, y + h * 0.1), height=h * 0.8)
-    elif it["kind"] == "math":
-        s = text_strokes(it["content"], (x, y + h * 0.05), height=h * 0.9, math=True)
+    if it["kind"] in ("text", "math"):
+        math = it["kind"] == "math"
+        rtl = it.get("dir") == "rtl"
+        s = text_strokes(it["content"], (x + w, y) if rtl else (x, y), height=h, math=math)
+        allp = np.concatenate(s)
+        u0, u1 = allp[:, 0].min(), allp[:, 0].max()
+        v0, v1 = allp[:, 1].min(), allp[:, 1].max()
+        k = min(w / max(u1 - u0, 1e-6), h / max(v1 - v0, 1e-6)) * 0.95  # fit inside the box
+        ou = (x + w - (u1 - u0) * k) if rtl else x
+        s = [np.stack([ou + (p[:, 0] - u0) * k, y + (h - (v1 - v0) * k) / 2 + (p[:, 1] - v0) * k], -1) for p in s]
     elif it["kind"] == "graph":
         g = it["content"]
         x0, x1 = g["x"]
@@ -142,6 +148,19 @@ def build2(teacher, voices_dir, out_dir, log=print):
         mix[a:b] += y[:b - a]
     wav = os.path.join(out_dir, f"demo_{teacher}_v2.wav")
     _write(wav, mix, sr)
+    # the x^2 part box from the equation's own glyphs (the strokes are fitted to the item box)
+    eqs = _box_strokes("eq1", ITEMS["eq1"])
+    allp = np.concatenate(eqs)
+    u0, u1 = allp[:, 0].min(), allp[:, 0].max()
+    x2 = np.concatenate([p for p in eqs if p[:, 0].min() < u0 + 0.16 * (u1 - u0)])
+    pb = [float(x2[:, 0].min() - 0.005), float(x2[:, 1].min() - 0.01), float(np.ptp(x2[:, 0]) + 0.01),
+          float(np.ptp(x2[:, 1]) + 0.02)]
+    pb = [round(v, 4) for v in pb]
+    for it in items:
+        if it["id"] == "eq1":
+            it["parts"] = {"x^2": pb}
+        if it["id"] == "h1":
+            it["box"] = [round(pb[0] - 0.01, 4), round(pb[1] - 0.015, 4), round(pb[2] + 0.02, 4), round(pb[3] + 0.03, 4)]
     # pointing targets: the centre of the item, or of its sub-part (x^2 inside the equation)
     for it in items:
         it["center"] = [round(it["box"][0] + it["box"][2] / 2, 4), round(it["box"][1] + it["box"][3] / 2, 4)]
@@ -158,7 +177,7 @@ def build2(teacher, voices_dir, out_dir, log=print):
         elif isinstance(tg, str) and tg in item_ix:
             a["target_uv"] = item_ix[tg]["center"]
     ink = [{"id": it["id"], "strokes": ink_timing(_box_strokes(it["id"], it), it["t_start"], it["reveal_s"])}
-           for it in items]
+           for it in items if "t_start" in it]
     return {"teacher": teacher, "audio": wav, "words": words, "duration": round(total, 3),
             "start": {"at": V3_SCENE["home"]}, "items": items + point_items, "actions": actions, "ink": ink,
             "scene": V3_SCENE}

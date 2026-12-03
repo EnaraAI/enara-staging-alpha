@@ -547,7 +547,7 @@ def render_chunk(t: str, a: int, b: int, keep: list, kind: str) -> dict:
     from motion import rot as R
     from motion.body import J, body_from_lbs, find_model
     from motion.config import Board
-    from motion.render import Previewer, label, sequence_quats
+    from motion.render import LbsMesh, Previewer, label, sequence_quats
 
     if kind == "v2":
         d = W / "v2" / "demo"
@@ -565,13 +565,15 @@ def render_chunk(t: str, a: int, b: int, keep: list, kind: str) -> dict:
     board = Board(center=tuple(bd["center"]), width=bd["width"], height=bd["height"])
     pv = Previewer(body, board, cam_eye=(-0.7945, 1.1435, 5.7928), cam_target=(-0.7945, 1.1435, 0.0), yfov=29.4)
     q = sequence_quats(z)
+    mesh = LbsMesh(f"/bodies/{BODY_ID[t]}/body_lbs.npz", body)
+    pv.faces = mesh.faces
     tmp = Path(f"/tmp/r_{kind}_{t}_{a}")
     tmp.mkdir(parents=True, exist_ok=True)
     kept = {}
     N = len(q)
     for i in range(a, min(b, N)):
         tt = i / 30
-        V = body.verts(q[i:i + 1], z["transl"][i:i + 1])[0]
+        V = mesh.verts(q[i], z["transl"][i])
         img = pv.frame(V, ink_img=pv.draw_ink(ink, tt), head=z["joints"][i, J["head"]] + np.array([0, 0.05, 0]),
                        face_dir=np.array([0.0, 0, 1.0]))
         img = label(img, f"{'motion v2 (real data)' if kind == 'v2' else 'motion v3 (old)'} | teacher {t} | {z['state'][i]}",

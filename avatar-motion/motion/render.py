@@ -104,7 +104,8 @@ class Previewer:
             sc.add(m)
         if ink_img is not None:
             sc.add(self.board_mesh(ink_img))
-        body = tm.Trimesh(verts, self.body.faces, process=False)
+        body = tm.Trimesh(verts, getattr(self, "faces", None) if getattr(self, "faces", None) is not None
+                          else self.body.faces, process=False)
         sc.add(pr.Mesh.from_trimesh(body, material=self.mat, smooth=True))
         if pen is not None:
             tip, axis = pen
@@ -159,3 +160,27 @@ def sequence_quats(seq):
     q = quats_from_smplx(seq["global_orient"], seq["body_pose"], seq["left_hand_pose"], seq["right_hand_pose"],
                          seq.get("jaw_pose"), seq.get("leye_pose"), seq.get("reye_pose"))
     return q.reshape(T, 55, 4)
+
+
+class LbsMesh:
+    """The teacher body's own surface (avatar-body-work body_lbs.npz: Gaussian centres + faces_upsampled), skinned
+    exactly as BODY_V1.md says, for grey previews that show the real body proportions."""
+
+    def __init__(self, path, body):
+        z = np.load(path)
+        self.x = z["mean_neutral"].astype(np.float32)
+        self.w = z["skin_weights"].astype(np.float32)
+        self.Tn = z["T_neutral_to_zero"].astype(np.float32)
+        self.faces = z["faces_upsampled"].astype(np.int64)
+        self.body = body
+
+    def verts(self, q, transl):
+        G, P = self.body.fk(q[None], transl[None])
+        Rm = R.to_mat(G[0])  # (55,3,3)
+        A2 = np.zeros((55, 4, 4), np.float32)
+        A2[:, :3, :3] = Rm
+        A2[:, :3, 3] = P[0] - np.einsum("jab,jb->ja", Rm, self.body.J)
+        A2[:, 3, 3] = 1
+        A = A2 @ self.Tn
+        M = np.einsum("nj,jab->nab", self.w, A[:, :3, :])  # (N,3,4)
+        return np.einsum("nab,nb->na", M[:, :, :3], self.x) + M[:, :, 3]
