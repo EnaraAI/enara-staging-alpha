@@ -116,6 +116,12 @@ No secrets here.*
 - **Owner: "his neck is supposed to move, so freezing it is not a fix."** The first neck test (calm-head prompt) was cancelled at ~6:56 PM and replaced.
 - Test (2 short runs, 6.9 s each): prompt `longcat.prompts.neck` (natural head motion, the neck turns and bends WITH the head, visible neck anatomy) + `--mix_steps=6 --mix_alpha=0.7` (more DMD LoRA early, for structure), 480p and 720p. `lc_run` gained a `prompt` argument; run.json runs can name a prompt and per-run `secs`.
 
+### Neck tests (run 47156217889, 3 Dec 7:06 PM, measured; 6.9 s each, prompt `neck`, mix_steps 6 / alpha 0.7)
+- 480p ($0.33): sync 0.309, identity 0.851, jitter 1.54, yaw range 47.7 deg. Neck still smooth / plastic.
+- **720p ($0.75, 832x1088): sync 0.334 (best so far), identity 0.865, jitter 1.46, yaw 35 deg.** Neck has more skin texture and moves with the head; the small dark spot is there from the first frame at 720p (likely a mole in the start image, lost at 480p, so it "appeared" mid-video there).
+- Cost at 720p: about $0.11 per second of video (a full 23 s about $2.5).
+- Allowed hosts: all `productionresultssa0`–`sa20` added (no more one-by-one blocks).
+
 ### Training data on Modal (owner, 3 Dec ~6:20 PM: "there is training data on Modal")
 - It is `avatar-data-cache:/datasets/` (branch `claude/avatar-data`, README `avatar-data/README.md`), about 294 GB: LRW-AR (19,962 MSA word clips, 6.8 h, 256x256 face crops + 16 kHz audio, WebDataset shards), ViSpeR (metadata only), MuAViC (audio + text only), BEAT / BEAT2 (motion + audio), Seamless Interaction (motion + audio, no video), GigaHands (hand poses), CMU Panoptic (multi-view video, no audio), UBC-Fashion (80 clips).
 - For a LongCat fine-tune (needs video + audio of people talking): only LRW-AR fits directly (Arabic mouth shapes; low-res face crops, single words). Nothing there is video of OUR teacher, so it cannot fix "the face does not look like him"; that needs clips of the teacher himself (e.g. a curated set of our best generated clips) for an identity LoRA.
