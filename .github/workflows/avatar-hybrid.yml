@@ -59,7 +59,7 @@ jobs:
           echo "ART=out-$(echo "$j" | tr ':,' '--' | tr -cd 'a-zA-Z0-9-' | cut -c1-60)" >> "$GITHUB_ENV"
           mkdir -p out
           modal run avatar-hybrid/modal_hybrid.py --stage "$stage" --arg "$arg" --out out \
-            2>&1 | grep -viE "token|secret|password" | tail -4000
+            2>&1 | grep --line-buffered -viE "token|secret|password"
       - name: Stop the app (no warm containers)
         if: always()
         run: modal app stop "$HYB_APP" 2>/dev/null || true
