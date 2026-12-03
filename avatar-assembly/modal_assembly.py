@@ -244,7 +244,9 @@ def render_fn(t: str, hset: str, hc: dict, rc: dict, frames=None) -> dict:
 
 # ------------------------------------------------------------------------------------------------ score
 @app.function(image=sync_image, volumes={"/sync": sync_vol}, cpu=8, memory=16384, timeout=3600)
-def score_fn(videos: dict) -> dict:
+def score_fn(videos: dict, segments: list = None) -> dict:
+    """Scores each video, and each [t0, t1] segment of it when segments are given (cut with ffmpeg)."""
+    import subprocess
     import tempfile
 
     sys.path.insert(0, "/opt/sync")
@@ -253,9 +255,17 @@ def score_fn(videos: dict) -> dict:
     m = Meter("score", 8, 16)
     out = {}
     with tempfile.TemporaryDirectory() as td:
+        jobs = []
         for name, b in videos.items():
             p = Path(td) / name
             p.write_bytes(b)
+            jobs.append((name, p))
+            for a, z in segments or []:
+                q = Path(td) / f"{Path(name).stem}_{a:g}-{z:g}s.mp4"
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(a), "-to", str(z), "-i", str(p), "-c:v",
+                                "libx264", "-crf", "16", "-c:a", "aac", str(q)], check=True)
+                jobs.append((q.name, q))
+        for name, p in jobs:
             try:
                 r = score(str(p), ckpt="/sync/syncscore/ckpt/syncnet_ar.pt")
             except Exception as e:  # noqa: BLE001
@@ -314,6 +324,18 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
         tag = conf["render"].get("tag", conf["head"]["set"])
         paths = [f"/asm/{t}/out_{tag}/teacher_{t}_face_{tag}.mp4" for t in teachers]
         res["scores"] = score_fn.remote({Path(k).name: v for k, v in read_files.remote(paths).items()})
+    elif stage == "diag":  # where does lip sync drop: head-only render of the same track vs composite, by segment
+        tag = conf["render"].get("tag", conf["head"]["set"])
+        hset = conf["head"]["set"]
+        paths = []
+        for t in teachers:
+            paths += [f"/asm/{t}/head_{hset}/head_only.mp4", f"/asm/{t}/out_{tag}/teacher_{t}_face_{tag}.mp4"]
+        got = read_files.remote(paths)
+        vids = {}
+        for k, v in got.items():
+            t = k.split("/")[2]
+            vids[f"{t}_{Path(k).stem}.mp4"] = v
+        res["scores"] = score_fn.remote(vids, conf.get("diag_segments", []))
     else:
         raise SystemExit(f"unknown stage {stage}")
     res["wall_s"] = round(time.time() - t0, 1)
