@@ -1,0 +1,61 @@
+# Session memory: branch `claude/gifted-mendel-ctbgfc` (3 Dec 2026)
+
+*Written for the next Claude session. Read `docs/OWNER_MEMORY.md` and `docs/avatar/HANDOFF_FOR_CLAUDE.md`
+(branch `claude/lms-claude-md`) first; this file adds what this session did and learned. Newer owner messages win.
+No secrets here.*
+
+## Standing owner direction (3 Dec, ~5:20 PM Cairo)
+- **Top priority: the final result must look as natural / realistic as possible.**
+  - Lip motion with FlashHead is "almost natural, acceptable".
+  - **Everything else is not**: the head moves left and right in a strange, suspicious way. That breaks realism.
+- **Cost reduction is now LAST.** Don't work on it until realism is solved.
+- **Every change to the repo must be recorded here**, so it can be recalled the next day.
+
+## Repo changes by this session (all on branch `claude/gifted-mendel-ctbgfc`, branched from `claude/avatar-hybrid` at b902ccc)
+| Commit | What |
+|---|---|
+| `avatar-hybrid: FlashHead Lite cost bench ...` | `avatar-hybrid/hyb/fhcost.py` (new): N students on one GPU as separate processes, synchronised starts, chunk ms p50/p95, fps, live = every student ≥ 25 fps. `avatar-hybrid/modal_hybrid.py`: FlashHead image split into base / + sageattention 1.0.6 / + vllm 0.10.1.1 (FP8); functions `fhc_l4_bf16`, `fhc_l4_sage`, `fhc_l4_fp8`, `fhc_t4_bf16` (4 CPU / 24 GiB); stages `fhcost` and `fhcost8`; `bake_run(..., fh_only=True)` scores only FlashHead outputs. `avatar-hybrid/run.json`: jobs `fhcost`, `fhcost8`, `billing` + a `fhcost` config block. |
+| this file | session memory |
+
+- **How it runs:** the workflow `avatar-hybrid.yml` only auto-runs on pushes to `claude/avatar-hybrid`. This branch is run by a manual dispatch:
+  `gh api -X POST repos/EnaraAI/enara-staging-alpha/actions/workflows/avatar-hybrid.yml/dispatches -f ref=claude/gifted-mendel-ctbgfc`
+- **Not merged into `claude/avatar-hybrid`**: the other session owns that branch.
+
+## Results this session (measured unless marked)
+### Head bake-off (other session's run 47119984918, read by me)
+- Arabic sync `conf_at0_seg`, real anchors about 0.25:
+  - FlashHead Lite 0.28–0.32, Pro 0.26–0.34;
+  - Ditto (a) about 0.17, Ditto (b) 0.07–0.13;
+  - MuseTalk 0.14–0.23.
+- Identity: Ditto (a) best (0.89–0.92), FlashHead about 0.84–0.89, MuseTalk 0.45 on the moving clip.
+
+### Live speed (run 47126113168)
+- FlashHead Lite: L4 35.4 fps, A10G 43.5 fps (one student).
+- Ditto online: < 25 fps on L4, A10G and L40S, so not live.
+
+### Cost bench (my run 47130440208, $1.25 by list prices)
+- L4, one student: 32.9 fps (bf16), 32.8 (Sage), 32.3 (FP8). Two students: about 15.8 each; three: about 10.5. **The GPU is saturated by one student.**
+- Sage and FP8 give **no speed-up** and cost about 0.02–0.03 of sync.
+- T4: 2.4 fps, unusable.
+- Host RAM about 14–15 GB per student process, so the container cannot go to 8 GB.
+- **Cost per student-hour on Modal (estimate, 50 EGP/USD, +15%):** about 46 EGP (GPU only) to 59–68 EGP (with the container). The owner's target of ≤ half (23–40 EGP) was **not reached**.
+- Untested levers, now deferred by the owner:
+  - profile the 740 ms chunk (wav2vec re-encodes the last 8 s of audio every chunk; VAE);
+  - run the face model only while the teacher talks;
+  - a cheaper GPU host.
+
+### Why the head looks wrong (my reading of the strips and of the code, 3 Dec)
+1. **Two motions fight.** In the bake-off's FlashHead mode (a), FlashHead makes a whole new head from ONE still crop and invents its own head motion (tilts and turns). That head is then pasted by landmarks onto the Wan body clip, which has its own head motion. The result swims and sways against the neck and body.
+2. **Paste artefacts:** grey halo around the hair, and head size changing between frames.
+3. **The Wan Lightning clips themselves overact:** big brows, wide mouth, head rolls of about 15–20° (see the handoff).
+4. A quick box-tracker check (OpenCV Haar) did NOT capture this: it measures position only, not rotation. A proper head-pose metric (yaw/pitch/roll per frame vs the source) is needed for the realism scorecard.
+
+## Environment changes made for this session (outside git)
+- **New personal cloud environment `enara-staging-alpha`**, for this repo.
+  - Variable `CLOUDFLARE_ACCOUNT_ID`.
+  - Network secret for `api.cloudflare.com`: the Cloudflare token, injected by the proxy, never in a file or in git. R2 bucket `enara-avatar-assets` is reachable.
+  - Allowed hosts: `api.cloudflare.com` and the GitHub artifact stores `productionresultssa19`, `sa9` and `sa10` `.blob.core.windows.net`. New `saNN` hosts may appear and need adding.
+- **Security:** the Cloudflare token was pasted in chat on 3 Dec. **The owner should rotate it** and update the network secret.
+
+## Next (waiting for the owner's go)
+- **Realism first:** see the plan the owner was sent on 3 Dec ("head stays the clip's own"). Keep this file updated after every change.
