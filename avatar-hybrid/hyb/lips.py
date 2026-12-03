@@ -93,15 +93,18 @@ def musetalk_box(lm, margin_frac=0.1):
 def track_boxes(frames_rgb, smooth=5):
     """Face boxes for every frame (float, smoothed over time; gaps filled from neighbours) + landmark count ok."""
     ft = FaceTrack()
-    boxes, ok = [], []
+    boxes, ok, yaw = [], [], []
     for f in frames_rgb:
         lm = ft.landmarks(f)
         if lm is None:
             boxes.append(None)
             ok.append(False)
+            yaw.append(np.nan)
         else:
             boxes.append(musetalk_box(lm))
             ok.append(True)
+            yaw.append(float(((lm[1, 0] - lm[234, 0]) / max(lm[454, 0] - lm[234, 0], 1e-3) - 0.5) * 2))
+    track_boxes.yaw = np.array(yaw)
     good = [b for b in boxes if b is not None and np.all(np.isfinite(b))]
     if not good:
         raise RuntimeError("no face found")
@@ -125,6 +128,15 @@ def track_boxes(frames_rgb, smooth=5):
         pad = np.pad(arr, ((smooth // 2, smooth // 2), (0, 0)), mode="edge")
         arr = np.stack([np.convolve(pad[:, c], k, mode="valid") for c in range(4)], 1)
     return arr, np.array(ok)
+
+
+def mouth_alpha(ok, yaw, lo=0.45, hi=0.7, smooth=7):
+    """Weight of the MuseTalk mouth per frame: 1 for near-frontal faces, fading to 0 for strong profiles and for
+    frames where the face track was lost (Wan's own mouth is kept there)."""
+    y = np.abs(np.nan_to_num(np.asarray(yaw, float), nan=9.0))
+    a = np.clip(1 - (y - lo) / (hi - lo), 0, 1) * np.asarray(ok, float)
+    k = np.ones(smooth) / smooth
+    return np.convolve(np.pad(a, smooth // 2, mode="edge"), k, mode="valid")
 
 
 # ------------------------------------------------------------------------------------------------ MuseTalk
@@ -288,7 +300,7 @@ class MuseTalk:
             return self.decode(pred, tiny)
 
     @staticmethod
-    def paste(frame_bgr, face_bgr, mat, inplace=False):
+    def paste(frame_bgr, face_bgr, mat, inplace=False, alpha=1.0):
         """MuseTalk's get_image_blending in numpy on the crop box only (same result, ~10x less CPU)."""
         import cv2
 
@@ -302,12 +314,12 @@ class MuseTalk:
         a1, b1 = min(H, ye), min(W, xe)
         big[a0 - ys:a1 - ys, b0 - xs:b1 - xs] = out[a0:a1, b0:b1]
         big[y1 - ys:y2 - ys, x1 - xs:x2 - xs] = face
-        m = mat["mask"][a0 - ys:a1 - ys, b0 - xs:b1 - xs, None].astype(np.float32) / 255
+        m = mat["mask"][a0 - ys:a1 - ys, b0 - xs:b1 - xs, None].astype(np.float32) / 255 * alpha
         reg = out[a0:a1, b0:b1].astype(np.float32)
         out[a0:a1, b0:b1] = (reg * (1 - m) + big[a0 - ys:a1 - ys, b0 - xs:b1 - xs] * m + 0.5).astype(np.uint8)
         return out
 
-    def render(self, frames_bgr, mats, chunks, batch=16, tiny=False):
+    def render(self, frames_bgr, mats, chunks, batch=16, tiny=False, alpha=None):
         out = []
         n = min(len(frames_bgr), len(chunks))
         for i in range(0, n, batch):
@@ -315,5 +327,5 @@ class MuseTalk:
             lats = self.torch.cat([mats[k]["lat"] for k in range(i, j)], 0)
             faces = self.infer(lats, chunks[i:j], tiny)
             for k, face in zip(range(i, j), faces):
-                out.append(self.paste(frames_bgr[k], face, mats[k]))
+                out.append(self.paste(frames_bgr[k], face, mats[k], alpha=1.0 if alpha is None else float(alpha[k])))
         return out

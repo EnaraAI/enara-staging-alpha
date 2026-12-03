@@ -684,7 +684,9 @@ def lips_fn(tag: str = "blend", variants: list = None) -> dict:
     fr = read_mp4(f"/work/chain/window_{tag}.mp4")
     t0 = time.time()
     boxes, ok = lips.track_boxes(fr)
+    alpha = lips.mouth_alpha(ok, lips.track_boxes.yaw)
     log = {"track_s": round(time.time() - t0, 1), "face_found": round(float(ok.mean()), 3),
+           "mouth_on_frac": round(float((alpha > 0.5).mean()), 3),
            "box_h_px": round(float(np.median(boxes[:, 3] - boxes[:, 1])), 1)}
     d = Path("/work/lips")
     d.mkdir(parents=True, exist_ok=True)
@@ -713,7 +715,7 @@ def lips_fn(tag: str = "blend", variants: list = None) -> dict:
                 parts.append(mt.stream_features(audio, e, e - (len(parts) * 5), look=3))
             import torch
             ch = torch.cat(parts, 0)
-        res = mt.render(bgr, mats, ch, batch=16, tiny=var.endswith("taesd"))
+        res = mt.render(bgr, mats, ch, batch=16, tiny=var.endswith("taesd"), alpha=alpha)
         n = len(res)
         log[f"{var}_render_s"] = round(time.time() - t0, 1)
         rgb = np.stack([r[..., ::-1] for r in res])
