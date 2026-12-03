@@ -2234,7 +2234,8 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
 
 
 @app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
-def post_run(tag: str, src: str, scale_to: int = 1152) -> dict:
+def post_run(tag: str, src: str, scale_to: int = 1152, sr_kind: str = "general", grain: float = 0.0,
+             interp: bool = True) -> dict:
     """Live post-processing test on a finished video: RIFE x2 frames, then Real-ESRGAN compact x4 scaled to scale_to.
     Times each step on the GPU alone (frames already on the card), which is what a live pipeline would pay."""
     import statistics
@@ -2253,10 +2254,16 @@ def post_run(tag: str, src: str, scale_to: int = 1152) -> dict:
     m = Meter(f"post_{tag}", 8, 32, gk)
     wd = Path("/work/post")
     wd.mkdir(parents=True, exist_ok=True)
-    sr_w = wd / "realesr-general-x4v3.pth"
-    if not sr_w.exists():
-        urllib.request.urlretrieve("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
-                                   "realesr-general-x4v3.pth", sr_w)
+    urls = {"general": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth",
+            "wdn": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-wdn-x4v3.pth",
+            "span2": "https://github.com/Phhofm/models/releases/download/2xNomosUni_span_multijpg/"
+                     "2xNomosUni_span_multijpg.pth"}
+
+    def weight(k):
+        f = wd / urls[k].rsplit("/", 1)[1]
+        if not f.exists():
+            urllib.request.urlretrieve(urls[k], f)
+        return f
     pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                          "-of", "csv=p=0", src], capture_output=True, text=True, check=True)
     a, b = pr.stdout.strip().split("/")
@@ -2266,7 +2273,11 @@ def post_run(tag: str, src: str, scale_to: int = 1152) -> dict:
     dev = torch.device("cuda")
     rife = AutoModel.from_pretrained(pretrained_model_name=ConfigType.RIFE_IFNet_v426_heavy, device=dev, fp16=True,
                                      model_dir=str(wd))
-    sr = ModelLoader().load_from_file(str(sr_w))
+    if sr_kind == "dni":  # the authors' texture control: half general, half "wdn" (weak denoise) weights
+        a_, b_ = (torch.load(weight(k), map_location="cpu")["params"] for k in ("general", "wdn"))
+        sr = ModelLoader().load_from_state_dict({k: 0.5 * a_[k] + 0.5 * b_[k] for k in a_})
+    else:
+        sr = ModelLoader().load_from_file(str(weight(sr_kind)))
     sr.model.half().to(dev).eval()
 
     def gpu(f):  # uint8 HWC RGB -> 1x3xHxW half in [0, 1]
@@ -2287,14 +2298,17 @@ def post_run(tag: str, src: str, scale_to: int = 1152) -> dict:
 
     def up(x):
         y = sr.model(x)
-        return F.interpolate(y.float(), size=(scale_to * h // w, scale_to), mode="area") if y.shape[-1] != scale_to else y
+        y = F.interpolate(y.float(), size=(scale_to * h // w, scale_to), mode="area") if y.shape[-1] != scale_to else y.float()
+        if grain:  # fine luminance grain, new every frame (like camera noise)
+            y = y + torch.randn(1, 1, *y.shape[-2:], device=y.device) * grain
+        return y
 
     up16, up32, t_rife, t_sr = [], [], [], []
     with torch.inference_mode():
         prev = None
         for i in range(n):
             x = gpu(frames[i])
-            if prev is not None:
+            if prev is not None and interp:
                 mi, ms = timed(mid, prev, x)
                 t_rife.append(ms)
                 y, ms = timed(up, mi)
@@ -2315,7 +2329,7 @@ def post_run(tag: str, src: str, scale_to: int = 1152) -> dict:
 
     WHOLE.mkdir(parents=True, exist_ok=True)
     files, outs = {}, {}
-    for name, fr, r in ((f"post_{tag}_up16", up16, fps), (f"post_{tag}_up32", up32, fps * 2)):
+    for name, fr, r in ((f"post_{tag}_up16", up16, fps), (f"post_{tag}_up32", up32, fps * 2))[:2 if interp else 1]:
         silent, final = f"/tmp/{name}.mp4", WHOLE / f"{name}.mp4"
         write_mp4(silent, fr, r, crf=14)
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-i", src, "-map", "0:v", "-map", "1:a?",
@@ -2323,12 +2337,13 @@ def post_run(tag: str, src: str, scale_to: int = 1152) -> dict:
         files[f"whole/{name}.mp4"] = final.read_bytes()
         outs[name] = str(final)
     work.commit()
-    rs, ss = st(t_rife), st(t_sr)
+    rs, ss = st(t_rife or [0.0]), st(t_sr)
     per_s = fps * rs["p50"] + 2 * fps * ss["p50"]  # GPU ms spent per 1 s of live video (x2 frames, all upscaled)
     return m.done({"tag": tag, "gpu": gpu_name, "src": src, "in": [w, h, round(fps, 2), int(n)],
                    "out": [scale_to, scale_to * h // w, round(fps * 2, 2)], "rife_ms": rs, "sr_ms": ss,
                    "gpu_ms_per_video_s": round(per_s), "gpu_load": round(per_s / 1000, 2),
-                   "vram_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2), "videos": outs, "files": files})
+                   "vram_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2), "sr": sr_kind, "grain": grain,
+                   "videos": outs, "files": files})
 
 
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
@@ -2693,7 +2708,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["post"] = {}
         for r in conf["post"]["runs"]:
             try:
-                o = post_run.with_options(gpu=r.get("gpu", "L4")).remote(r["tag"], r["src"], r.get("scale_to", 1152))
+                o = post_run.with_options(gpu=r.get("gpu", "L4")).remote(
+                    r["tag"], r["src"], r.get("scale_to", 1152), r.get("sr", "general"), r.get("grain", 0.0),
+                    r.get("interp", True))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:800]}
             f = o.pop("files", None)

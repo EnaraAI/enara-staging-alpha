@@ -226,3 +226,10 @@ Plan proposed to the owner:
   - Next ideas: an x2 upscaler instead of x4-then-shrink, upscale the 16 real frames then interpolate, run on the
     same H100 as AURA (which has ~17% spare time), TensorRT.
   - Local comparison files: scratchpad `post/sbs_post.mp4`, `post/crops.jpg`.
+
+### 3 Dec (night) — skin realism test (owner: "الجلد مش واقعي قوي")
+- Owner on the first post test: skin acceptable but not very real; motion still needs work.
+- `post_run` got options: `sr` (`general`, `dni` = half general + half weak-denoise weights, `span2` = 2xNomosUni SPAN
+  photo model, direct x2), `grain` (fine luminance noise per frame), `interp` (off = 16 fps only).
+- `run.json` post runs: `a13_dni`, `a13_span2`, `a13_span2g` (grain 0.02), one L4, one after another.
+- Result: pending.
