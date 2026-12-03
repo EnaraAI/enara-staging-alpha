@@ -14,7 +14,7 @@ Gaps are filled with talk clips while there is speech (energy from the word timi
 import numpy as np
 
 FPS = 25
-M = 6  # overlap frames at a join
+M = 8  # overlap frames at a join
 
 
 def category(name):
@@ -25,12 +25,15 @@ def category(name):
     return base
 
 
-def exits(info, thr=None, min_len=30):
+def exits(info, thr=None, min_len=30, max_ext=15):
+    """Frames where the clip may be left: pose close to the start (matte IoU distance in the clip's lowest 30%)
+    and no arm stretched toward the board (arm extension <= max_ext px)."""
     d = np.asarray(info["dist"], float)
     n = len(d)
+    ext = np.asarray(info.get("ext_px", [0] * n), float)
     if thr is None:
-        thr = max(0.035, float(np.percentile(d, 15)))
-    ks = [k for k in range(min_len, n) if d[k] <= thr]
+        thr = max(0.035, float(np.percentile(d, 30)))
+    ks = [k for k in range(min_len, n) if d[k] <= thr and ext[k] <= max_ext]
     if n - 1 not in ks:
         ks.append(n - 1)
     return sorted(set(ks))
