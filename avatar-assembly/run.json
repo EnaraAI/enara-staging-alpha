@@ -1,6 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:teachers'). The head is ONE line: head.set ('v1' = current heads + fast2 driver; 'v2' = the retrained heads (/final), fast2 copy; 'v2p' = + MMS phoneme pauses; 'v2h' = the head agent's demo FLAME track).",
- "jobs": [],
+ "jobs": [
+  "plate"
+ ],
  "sources": {
   "avatar-head": "0907a6fe1c51fdc1534d33d6a8b427bdcc0e8bde",
   "avatar-motion": "dbd3c898b7331480fb7d4f50921aaf7d1b696dd9",
@@ -127,5 +129,47 @@
   "v2": "v2",
   "v2h": "v2",
   "v2p": "v2p"
- }
+ },
+ "plates": [
+  {
+   "name": "c0",
+   "prompt": "A real photograph of an empty, plain, modern classroom. Straight-on frontal view of the front wall, camera at eye level (1.3 m), level, no tilt. A large wide white whiteboard with a thin aluminium frame is mounted flat on the light grey wall, in the left two thirds of the picture; the right third of the picture shows plain empty wall. The whiteboard is clean and blank. A light wooden floor is visible across the bottom quarter of the picture, empty, with no desks or chairs in front of the wall. Soft natural daylight from windows on the left, gentle shadows, neutral colours. Ordinary smartphone photo, natural colours, realistic, slightly soft.",
+   "negative": "people, person, text, writing, letters, logo, desks in the foreground, chairs, cartoon, 3d render, CGI, illustration, oversaturated, fisheye, tilted",
+   "seed": 11,
+   "w": 1664,
+   "h": 928,
+   "steps": 40,
+   "cfg": 4.0
+  },
+  {
+   "name": "c1",
+   "prompt": "A real photograph of an empty, plain, modern classroom. Straight-on frontal view of the front wall, camera at eye level (1.3 m), level, no tilt. A large wide white whiteboard with a thin aluminium frame is mounted flat on the light grey wall, in the left two thirds of the picture; the right third of the picture shows plain empty wall. The whiteboard is clean and blank. A light wooden floor is visible across the bottom quarter of the picture, empty, with no desks or chairs in front of the wall. Soft natural daylight from windows on the left, gentle shadows, neutral colours. Ordinary smartphone photo, natural colours, realistic, slightly soft.",
+   "negative": "people, person, text, writing, letters, logo, desks in the foreground, chairs, cartoon, 3d render, CGI, illustration, oversaturated, fisheye, tilted",
+   "seed": 23,
+   "w": 1664,
+   "h": 928,
+   "steps": 40,
+   "cfg": 4.0
+  },
+  {
+   "name": "c2",
+   "prompt": "A real photograph of an empty, plain, modern classroom. Straight-on frontal view of the front wall, camera at eye level (1.3 m), level, no tilt. A large wide white whiteboard with a thin aluminium frame is mounted flat on the light grey wall, in the left two thirds of the picture; the right third of the picture shows plain empty wall. The whiteboard is clean and blank. A light wooden floor is visible across the bottom quarter of the picture, empty, with no desks or chairs in front of the wall. Soft natural daylight from windows on the left, gentle shadows, neutral colours. Ordinary smartphone photo, natural colours, realistic, slightly soft.",
+   "negative": "people, person, text, writing, letters, logo, desks in the foreground, chairs, cartoon, 3d render, CGI, illustration, oversaturated, fisheye, tilted",
+   "seed": 37,
+   "w": 1664,
+   "h": 928,
+   "steps": 40,
+   "cfg": 4.0
+  },
+  {
+   "name": "c3",
+   "prompt": "A real photograph of an empty, plain, modern classroom. Straight-on frontal view of the front wall, camera at eye level (1.3 m), level, no tilt. A large wide white whiteboard with a thin aluminium frame is mounted flat on the light grey wall, in the left two thirds of the picture; the right third of the picture shows plain empty wall. The whiteboard is clean and blank. A light wooden floor is visible across the bottom quarter of the picture, empty, with no desks or chairs in front of the wall. Soft natural daylight from windows on the left, gentle shadows, neutral colours. Ordinary smartphone photo, natural colours, realistic, slightly soft.",
+   "negative": "people, person, text, writing, letters, logo, desks in the foreground, chairs, cartoon, 3d render, CGI, illustration, oversaturated, fisheye, tilted",
+   "seed": 58,
+   "w": 1664,
+   "h": 928,
+   "steps": 40,
+   "cfg": 4.0
+  }
+ ]
 }

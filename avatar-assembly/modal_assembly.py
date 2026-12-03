@@ -78,8 +78,17 @@ if modal.is_local():
         .env({"PYTHONUNBUFFERED": "1", "HF_HUB_DISABLE_TELEMETRY": "1"})
         .add_local_dir(EXT / "avatar-sync" / "syncscore", "/opt/sync/syncscore", ignore=IGN)
     )
+    # open image model for the classroom plate (Qwen-Image, Apache-2.0; FLUX.1-schnell is gated on HF)
+    plate_image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .pip_install("torch==2.5.1", "torchvision==0.20.1", index_url="https://download.pytorch.org/whl/cu124")
+        .pip_install("diffusers==0.35.1", "transformers==4.56.1", "accelerate==1.10.1", "safetensors==0.6.2",
+                     "huggingface_hub==0.34.4", "hf_transfer==0.1.9", "sentencepiece==0.2.0", "Pillow==10.4.0",
+                     "numpy==1.26.4")
+        .env({"HF_HOME": "/asm/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1"})
+    )
 else:
-    heavy = motion_image = sync_image = modal.Image.debian_slim()
+    heavy = motion_image = sync_image = plate_image = modal.Image.debian_slim()
 
 
 class Meter:
@@ -323,6 +332,50 @@ def read_files(paths: list) -> dict:
     return {p: Path(p).read_bytes() for p in paths if Path(p).exists()}
 
 
+# ------------------------------------------------------------------------------------------------ plate
+QWEN = "Qwen/Qwen-Image"
+
+
+@app.function(image=plate_image, volumes={"/asm": asm_vol}, cpu=8, memory=16384, timeout=3600)
+def plate_fetch() -> dict:
+    from huggingface_hub import snapshot_download
+
+    m = Meter("plate_fetch", 8, 16)
+    p = snapshot_download(QWEN, allow_patterns=["*.json", "*.safetensors", "*.txt", "tokenizer/*", "*.model"])
+    asm_vol.commit()
+    size = sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file())
+    return m.done({"path": p, "gb": round(size / 1e9, 1)})
+
+
+@app.function(image=plate_image, gpu="H100", volumes={"/asm": asm_vol}, cpu=8, memory=65536, timeout=3600,
+              scaledown_window=2)
+def plate_gen(jobs: list) -> dict:
+    """jobs: [{name, prompt, negative, seed, w, h, steps, cfg}] -> PNG bytes (the empty classroom plates)."""
+    import io
+
+    import torch
+    from diffusers import DiffusionPipeline
+
+    m = Meter("plate_gen", 8, 64)
+    GPU_S["H100"] = 0.001097
+    m.rate += GPU_S["H100"]
+    pipe = DiffusionPipeline.from_pretrained(QWEN, torch_dtype=torch.bfloat16).to("cuda")
+    files = {}
+    for j in jobs:
+        g = torch.Generator("cuda").manual_seed(int(j["seed"]))
+        t0 = time.time()
+        im = pipe(prompt=j["prompt"], negative_prompt=j.get("negative", " "), width=j["w"], height=j["h"],
+                  num_inference_steps=j.get("steps", 40), true_cfg_scale=j.get("cfg", 4.0), generator=g).images[0]
+        b = io.BytesIO()
+        im.save(b, format="PNG")
+        files[f"plate_{j['name']}.png"] = b.getvalue()
+        Path("/asm/plates").mkdir(parents=True, exist_ok=True)
+        Path(f"/asm/plates/plate_{j['name']}.png").write_bytes(b.getvalue())
+        print(f"plate {j['name']} {time.time() - t0:.0f}s", flush=True)
+    asm_vol.commit()
+    return m.done({"files": files})
+
+
 # ------------------------------------------------------------------------------------------------ main
 @app.local_entrypoint()
 def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.json", out: str = "out"):
@@ -369,6 +422,12 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
         tag = conf["render"].get("tag", conf["head"]["set"])
         paths = [f"/asm/{t}/out_{tag}/teacher_{t}_face_{tag}.mp4" for t in teachers]
         res["scores"] = score_fn.remote({Path(k).name: v for k, v in read_files.remote(paths).items()})
+    elif stage == "plate":
+        res["fetch"] = plate_fetch.remote()
+        r = plate_gen.remote(conf["plates"])
+        for n, b in r.pop("files").items():
+            (dst / n).write_bytes(b)
+        res["gen"] = r
     elif stage == "probe":
         res["probe"] = probe_fn.remote()
     elif stage == "facevar":  # face close-up only: several head sets x variants (camera, mouth shift), scored
