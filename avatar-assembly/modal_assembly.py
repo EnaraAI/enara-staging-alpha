@@ -259,6 +259,8 @@ def render_fn(t: str, hset: str, hc: dict, rc: dict, frames=None) -> dict:
     out = Path(f"/tmp/out_{t}")
     tag = rc.get("tag", hset)
     msfx = f"_{rc['scene']['tag']}" if rc.get("scene") else ""
+    if rc.get("board"):
+        rc = {**rc, "board": {k: (v.replace("{t}", t) if isinstance(v, str) else v) for k, v in rc["board"].items()}}
     cfg = {**rc, "teacher": t, "tag": tag, "out": str(out), "motion": f"/asm/{t}/motion_{t}{msfx}.npz",
            "side": f"/asm/{t}/motion_{t}{msfx}.json", "flame": str(hd / "flame30.npz"),
            "body": f"/bw/{BODY_ID[t]}/body_lbs.npz", "wav": f"/mw/motion/demo/demo_{t}.wav",

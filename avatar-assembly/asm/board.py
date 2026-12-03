@@ -46,6 +46,17 @@ class BoardTimeline:
                 e["_s"] = [np.asarray(s, float) for s in e["strokes"] if len(s)]
                 e["_cum"] = [_arclen(s, self.aspect) for s in e["_s"]]
                 e["_tot"] = float(sum(c[-1] for c in e["_cum"])) or 1e-6
+            if e["type"] == "parts":  # items from boardgen/make_board.mjs (the tutor's visual code), one PNG per part
+                u0, v0, u1, v1 = e["rect"]
+                w, h = max(1, int(round((u1 - u0) * self.TW))), max(1, int(round((v1 - v0) * self.TH)))
+                for pt in e["parts"]:
+                    src = Path(pt["src"]) if Path(pt["src"]).is_absolute() else self.base / pt["src"]
+                    pt["_im"] = np.asarray(Image.open(src).convert("RGBA").resize((w, h), Image.LANCZOS)).astype(np.float32)
+                    bx = pt["box"]
+                    pt["_box"] = [bx[0] * w, bx[1] * h, bx[2] * w, bx[3] * h]
+                e["_xy"] = (int(round(u0 * self.TW)), int(round(v0 * self.TH)))
+                e["_xx"] = np.arange(w)[None, :] + 0.5
+                e["_yy"] = np.arange(h)[:, None] + 0.5
             if e["type"] == "image":
                 im = Image.open(self.base / e["src"] if not Path(e["src"]).is_absolute() else e["src"]).convert("RGBA")
                 u0, v0, u1, v1 = e["rect"]
@@ -63,6 +74,8 @@ class BoardTimeline:
             return round(ease((t - e["t0"]) / max(e["t1"] - e["t0"], 1e-3)), 4)
         if e["type"] == "image":
             return round(min(1.0, max(0.0, (t - e["t0"]) / max(e.get("dur", 0.6), 1e-3))), 3)
+        if e["type"] == "parts":
+            return tuple(round(ease((t - p["t0"]) / max(p["t1"] - p["t0"], 1e-3)), 3) for p in e["parts"])
         if e["type"] == "highlight":
             if t < e["t0"] or t > e.get("t1", 1e9):
                 return 0.0
@@ -91,9 +104,12 @@ class BoardTimeline:
         W, H = self.TW, self.TH
         im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         for e, p in zip(self.els, prog):
+            typ = e["type"]
+            if typ == "parts":
+                self._parts(im, e, p)
+                continue
             if p <= 0:
                 continue
-            typ = e["type"]
             if typ == "image":
                 self._image(im, e, p)
                 continue
@@ -164,6 +180,38 @@ class BoardTimeline:
                 d.line(xy, fill=col, width=wd, joint="curve")
             for x, y in (xy[0], xy[-1]):
                 d.ellipse([x - r, y - r, x + r, y + r], fill=col)
+
+    def _parts(self, im, e, prog):
+        acc = None
+        for pt, p in zip(e["parts"], prog):
+            if p <= 0:
+                continue
+            a = pt["_im"].copy()
+            x0, y0, x1, y1 = pt["_box"]
+            soft = 10.0
+            if p < 1:
+                m = pt["mode"]
+                if m == "wipe_rtl":  # text in Arabic appears from its right end
+                    edge = x1 - p * (x1 - x0 + soft)
+                    a[..., 3] *= np.clip((e["_xx"] - edge) / soft, 0, 1)
+                elif m == "wipe_ltr":
+                    edge = x0 + p * (x1 - x0 + soft)
+                    a[..., 3] *= np.clip((edge - e["_xx"]) / soft, 0, 1)
+                elif m == "wipe_ttb":
+                    edge = y0 + p * (y1 - y0 + soft)
+                    a[..., 3] *= np.clip((edge - e["_yy"]) / soft, 0, 1)
+                else:
+                    a[..., 3] *= p
+            if acc is None:
+                acc = a
+            else:  # "over" in straight alpha
+                ao = a[..., 3:4] / 255
+                ab = acc[..., 3:4] / 255
+                out_a = ao + ab * (1 - ao)
+                acc[..., :3] = (a[..., :3] * ao + acc[..., :3] * ab * (1 - ao)) / np.maximum(out_a, 1e-6)
+                acc[..., 3:4] = out_a * 255
+        if acc is not None:
+            im.alpha_composite(Image.fromarray(acc.clip(0, 255).astype(np.uint8)), e["_xy"])
 
     def _image(self, im, e, p):
         u0, v0 = e["rect"][:2]
