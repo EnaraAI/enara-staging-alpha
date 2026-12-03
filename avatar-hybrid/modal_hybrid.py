@@ -39,8 +39,8 @@ wancache = modal.Volume.from_name("avatar-wan-cache").read_only()
 syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain"}, "wan": {"wantest", "clips"},
-          "lips": {"lips", "final", "bench", "lipstest"}}
+GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline"}, "wan": {"wantest", "clips"},
+          "lips": {"lips", "final", "bench", "lipstest", "pipeline"}}
 
 
 def _want(group):
@@ -930,6 +930,29 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         save(r.pop("files"))
         res["lips"] = r
         res["bench"] = bench_l4.remote("test", 4, [2, 4, 8])
+    elif stage == "pipeline":  # chain -> lips -> (final + bench on every GPU)
+        ch = conf["chain"]
+        r = chain_fn.remote(ch["use"], ch["n_total"], False)
+        save(r.pop("files"))
+        res["chain"] = r
+        res["fetch"] = musetalk_fetch.remote()
+        r = lips_fn.remote("blend")
+        save(r.pop("files"))
+        res["lips"] = r
+        tag = conf["final"].get("tag", "blend")
+        fc = final_fn.spawn(conf["final"]["src"].replace("{tag}", tag), tag)
+        b = conf["bench"]
+        fns = {"T4": bench_t4, "L4": bench_l4, "A10G": bench_a10, "L40S": bench_l40s}
+        calls = [(g, fns[g].spawn(b.get("tag", "blend"), b["secs"], b["streams"])) for g in fns] if b.get("on") else []
+        r = fc.get()
+        save(r.pop("files"))
+        res["final"] = r
+        res["bench"] = {}
+        for g, c in calls:
+            try:
+                res["bench"][g] = c.get()
+            except Exception as e:  # noqa: BLE001
+                res["bench"][g] = {"error": repr(e)[:400]}
     elif stage == "final":
         tag = conf["final"].get("tag", "blend")
         r = final_fn.remote(conf["final"]["src"].replace("{tag}", tag), tag)

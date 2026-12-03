@@ -15,6 +15,7 @@ import numpy as np
 
 FPS = 25
 M = 8  # overlap frames at a join
+SOFT, SOFT_SHIFT = ("turn", "think", "listen"), 22
 
 
 def category(name):
@@ -99,6 +100,11 @@ def plan(motion, lib, n_total):
         p, q = anchors[i - 1], anchors[i]
         need_end = q["t0"] + M  # p must end (exclusive) by here for an M-frame overlap
         if p["t0"] + (p["b"] - p["a"]) <= need_end:
+            continue
+        over = p["t0"] + (p["b"] - p["a"]) - need_end
+        if q["role"] in SOFT and over <= SOFT_SHIFT:  # a soft event (turn/think/listen) waits for the gesture
+            q["t0"] += over
+            report["shifts"].append({"clip": q["clip"], "role": q["role"], "frames": int(over)})
             continue
         ex = [k + 1 for k in exits(lib[p["clip"]]) if k + 1 > p["apex"] + 8 and p["t0"] + k + 1 <= need_end]
         if ex:
