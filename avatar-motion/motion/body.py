@@ -143,3 +143,31 @@ def smplx_params(q, transl, betas):
         "right_hand_pose": rv[:, 40:55].reshape(T, 45), "transl": transl.astype(np.float32),
         "betas": np.asarray(betas, dtype=np.float32)[None].repeat(1, 0),
     }
+
+
+def body_from_lbs(model_path, lbs_path):
+    """The teacher's real fitted body (avatar-body-work /bodies/<id>/body_lbs.npz): its own zero-pose joints, floor and
+    height drive FK/IK; the preview mesh uses its 100 SMPL-X shape values."""
+    z = np.load(lbs_path)
+    Jz = z["joints_zero_pose"].astype(np.float64)
+    M = np.einsum("nj,jab->nab", z["skin_weights"].astype(np.float64), z["T_neutral_to_zero"].astype(np.float64))
+    x0 = np.einsum("nab,nb->na", M[:, :3, :3], z["mean_neutral"].astype(np.float64)) + M[:, :3, 3]
+    floor = float(np.percentile(x0[:, 1], 0.05))
+    height = float(np.percentile(x0[:, 1], 99.95) - floor)
+
+    class FixedBody(Body):
+        def set_betas(self, betas):
+            if getattr(self, "_fixed", False):
+                return
+            super().set_betas(betas)
+
+    b = FixedBody(model_path, nbetas=100)
+    b.set_betas(z["shape_param"])
+    b.J = Jz
+    b.bone = Jz - Jz[np.maximum(PARENTS, 0)]
+    b.bone[0] = Jz[0]
+    b.floor, b.height = floor, height
+    b.tip_off = {k: (Jz[c] - Jz[b_]) * 0.9 for k, (a, b_, c) in FINGERS.items()}
+    b.shape_param = z["shape_param"].astype(np.float64)
+    b._fixed = True
+    return b

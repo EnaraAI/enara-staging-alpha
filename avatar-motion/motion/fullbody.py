@@ -121,3 +121,52 @@ class FullDB:
                 nm, field = k.split("/")
                 self.refs.setdefault(nm, {})[field] = z[k]
             log(f"reference clips: {sorted(self.refs)}")
+
+
+def mirror_clip(c):
+    """Left/right mirror of a packed clip (rv over JOINTS, root rotvec, trans)."""
+    from .body import mirror_rotvec
+    T = len(c["rv"])
+    full = np.zeros((T, 55, 3))
+    full[:, JOINTS] = c["rv"].astype(np.float64)
+    full[:, 0] = c["root"]
+    m = mirror_rotvec(full)
+    out = dict(c)
+    out["rv"] = m[:, JOINTS].astype(np.float16)
+    out["root"] = m[:, 0].astype(np.float32)
+    tr = c["trans"].copy()
+    tr[:, 0] *= -1
+    out["trans"] = tr
+    return out
+
+
+def orient_ref(c, body, name):
+    """Make every reference clip act towards the teacher's RIGHT (the board side, -x in the body frame): pointing
+    with the right arm to the right, stepping right, turning right. Wan mixes up left and right, so a clip that does
+    it the other way round is mirrored. Returns (clip, mirrored)."""
+    if not any(k in name for k in ("point", "step", "turn")):
+        return c, False
+    T = len(c["rv"])
+    root = R.from_rotvec(c["root"].astype(np.float64))
+    y0 = heading(root[:15]).mean()
+    q = np.tile(R.IDENT, (T, 55, 1))
+    q[:, JOINTS] = R.from_rotvec(c["rv"].astype(np.float64))
+    q[:, 0] = R.qmul(R.ry(-y0), root)  # body frame of the clip's start
+    G, P = body.fk(q)
+    if "point" in name:
+        ext = {s: np.linalg.norm(P[:, J[f"{s}_wrist"]] - P[:, J[f"{s}_shoulder"]], axis=-1)
+               + (P[:, J[f"{s}_wrist"], 1] - P[:, J[f"{s}_shoulder"], 1]) for s in ("l", "r")}
+        s = "l" if ext["l"].max() > ext["r"].max() else "r"
+        i = int(np.argmax(ext[s]))
+        side_x = P[i, J[f"{s}_wrist"], 0] - P[i, J["pelvis"], 0]
+        bad = (s == "l") or (side_x > 0.05)
+    elif "step" in name:
+        tr = c["trans"].astype(np.float64)
+        d = tr[-1] - tr[0]
+        dx = np.cos(-y0) * d[0] + np.sin(-y0) * d[2]
+        bad = dx > 0
+    else:  # turn: the first large yaw excursion should go to the right (negative yaw)
+        yaw = np.unwrap(heading(root)) - y0
+        i = int(np.argmax(np.abs(yaw)))
+        bad = yaw[i] > 0
+    return (mirror_clip(c), True) if bad else (c, False)

@@ -51,6 +51,7 @@ jobs:
           mkdir -p out
           f=avatar-motion/modal_motion.py
           case "$stage" in v2*) f=avatar-motion/modal_v2.py; stage=${stage#v2};; esac
+          export MOTION_STAGE=$stage
           modal run "$f" --stage "$stage" --arg "$arg" \
             2>&1 | grep -viE "token|secret|password" | tail -3000
       - name: Stop the app (no warm containers)

@@ -22,7 +22,7 @@ def _look_at(eye, target, up=(0, 1, 0)):
 
 
 class Previewer:
-    def __init__(self, body: Body, board, cam_eye=(-0.15, 1.35, 5.4), cam_target=(-0.25, 1.15, 0.0)):
+    def __init__(self, body: Body, board, cam_eye=(-0.15, 1.35, 5.4), cam_target=(-0.25, 1.15, 0.0), yfov=30.0):
         import pyrender
         import trimesh
 
@@ -31,7 +31,7 @@ class Previewer:
         self.r = pyrender.OffscreenRenderer(W_, H_)
         self.ri = pyrender.OffscreenRenderer(INSET, INSET)
         self.cam_pose = _look_at(cam_eye, cam_target)
-        self.cam = pyrender.PerspectiveCamera(yfov=np.radians(30), aspectRatio=W_ / H_)
+        self.cam = pyrender.PerspectiveCamera(yfov=np.radians(yfov), aspectRatio=W_ / H_)
         self.icam = pyrender.PerspectiveCamera(yfov=np.radians(22), aspectRatio=1.0)
         self.mat = pyrender.MetallicRoughnessMaterial(baseColorFactor=(0.62, 0.62, 0.64, 1), metallicFactor=0.0,
                                                       roughnessFactor=0.75)

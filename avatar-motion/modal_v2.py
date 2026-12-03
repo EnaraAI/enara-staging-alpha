@@ -253,66 +253,68 @@ def wan(arg: str = "") -> dict:
 
 
 # ------------------------------------------------------------------------------------------ GVHMR extraction
-gvhmr_image = (
-    modal.Image.from_registry("nvidia/cuda:12.1.1-cudnn8-devel-ubuntu22.04", add_python="3.10")
-    .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0", "libegl1", "libsm6", "libxext6", "libxrender1", "wget",
-                 "build-essential")
-    .pip_install("torch==2.3.0", "torchvision==0.18.0", index_url="https://download.pytorch.org/whl/cu121")
-    .run_commands(
-        "git clone -q https://github.com/zju3dv/GVHMR /opt/GVHMR && cd /opt/GVHMR && git log -1 --format=%H",
-        "pip install setuptools==69.5.1 wheel && pip install --no-build-isolation chumpy==0.70",
-        "cd /opt/GVHMR && grep -v -E '^(torch|torchvision)==|^--extra-index-url|^jupyter|^ipdb|^black|^chumpy|^opencv' "
-        "requirements.txt > /tmp/req.txt && pip install opencv-python-headless==4.9.0.80 -r /tmp/req.txt "
-        "&& pip install -e . --no-deps",
-        "pip install 'numpy==1.23.5' huggingface_hub==0.24.6",
+# Built only when this stage runs (Modal builds every image of an app at `modal run`).
+if os.environ.get("MOTION_STAGE", "gvhmr") == "gvhmr":
+    gvhmr_image = (
+        modal.Image.from_registry("nvidia/cuda:12.1.1-cudnn8-devel-ubuntu22.04", add_python="3.10")
+        .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0", "libegl1", "libsm6", "libxext6", "libxrender1", "wget",
+                     "build-essential")
+        .pip_install("torch==2.3.0", "torchvision==0.18.0", index_url="https://download.pytorch.org/whl/cu121")
+        .run_commands(
+            "git clone -q https://github.com/zju3dv/GVHMR /opt/GVHMR && cd /opt/GVHMR && git log -1 --format=%H",
+            "pip install setuptools==69.5.1 wheel && pip install --no-build-isolation chumpy==0.70",
+            "export CC=gcc CXX=g++ && cd /opt/GVHMR && grep -v -E '^(torch|torchvision)==|^--extra-index-url|^jupyter|^ipdb|^black|^chumpy|^opencv' "
+            "requirements.txt > /tmp/req.txt && pip install opencv-python-headless==4.9.0.80 -r /tmp/req.txt "
+            "&& pip install -e . --no-deps",
+            "pip install 'numpy==1.23.5' huggingface_hub==0.24.6",
+        )
+        .run_commands(
+            "python -c \"from huggingface_hub import hf_hub_download as d; "
+            "[d('camenduru/GVHMR', f, local_dir='/opt/GVHMR/inputs/checkpoints') for f in "
+            "['gvhmr/gvhmr_siga24_release.ckpt','hmr2/epoch=10-step=25000.ckpt','vitpose/vitpose-h-multi-coco.pth',"
+            "'yolo/yolov8x.pt']]\""
+        )
+        .env({"PYTHONUNBUFFERED": "1", "PYOPENGL_PLATFORM": "egl"})
+        .add_local_dir(str(HERE / "v2"), "/root/v2", ignore=["**/__pycache__"])
     )
-    .run_commands(
-        "python -c \"from huggingface_hub import hf_hub_download as d; "
-        "[d('camenduru/GVHMR', f, local_dir='/opt/GVHMR/inputs/checkpoints') for f in "
-        "['gvhmr/gvhmr_siga24_release.ckpt','hmr2/epoch=10-step=25000.ckpt','vitpose/vitpose-h-multi-coco.pth',"
-        "'yolo/yolov8x.pt']]\""
-    )
-    .env({"PYTHONUNBUFFERED": "1", "PYOPENGL_PLATFORM": "egl"})
-    .add_local_dir(str(HERE / "v2"), "/root/v2", ignore=["**/__pycache__"])
-)
 
 
-@app.function(image=gvhmr_image, gpu="L40S", volumes=VOLS, timeout=3600, memory=32768, cpu=4)
-def gvhmr_run(clips: list, render: bool = False) -> dict:
-    """clips: [(name, path on a volume)]. Returns per clip the world-grounded SMPL-X params (GVHMR global)."""
-    import shutil
-    import subprocess
-    import numpy as np
-    import torch
+    @app.function(image=gvhmr_image, gpu="L40S", volumes=VOLS, timeout=3600, memory=32768, cpu=4)
+    def gvhmr_run(clips: list, render: bool = False) -> dict:
+        """clips: [(name, path on a volume)]. Returns per clip the world-grounded SMPL-X params (GVHMR global)."""
+        import shutil
+        import subprocess
+        import numpy as np
+        import torch
 
-    t0 = time.time()
-    bm = Path("/opt/GVHMR/inputs/checkpoints/body_models")
-    (bm / "smplx").mkdir(parents=True, exist_ok=True)
-    (bm / "smpl").mkdir(parents=True, exist_ok=True)
-    for g in ("NEUTRAL", "MALE", "FEMALE"):
-        for sub, ext in (("smplx", "npz"), ("smpl", "pkl")):
-            src = Path(HMF) / sub / f"{sub.upper()}_{g}.{ext}"
-            dst = bm / sub / f"{sub.upper()}_{g}.{ext}"
-            if src.exists() and not dst.exists():
-                shutil.copy(src, dst)
-    out, files = {}, {}
-    for name, path in clips:
-        vid = Path(f"/tmp/in/{name}.mp4")
-        vid.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(path, vid)
-        r = subprocess.run(["python", "tools/demo/demo.py", f"--video={vid}", "-s", "--output_root", "/tmp/gv"],
-                           cwd="/opt/GVHMR", capture_output=True, text=True)
-        print(f"[{name}] rc={r.returncode}", r.stdout[-1500:], r.stderr[-3000:], flush=True)
-        res = Path(f"/tmp/gv/{name}/hmr4d_results.pt")
-        if not res.exists():
-            continue
-        d = torch.load(res, map_location="cpu")
-        g = {k: v.numpy() for k, v in d["smpl_params_global"].items()}
-        out[name] = {k: g[k].astype(np.float32) for k in g}
-        if render:
-            for v in sorted(Path(f"/tmp/gv/{name}").glob("*.mp4")):
-                files[f"gvhmr/{name}_{v.name}"] = v.read_bytes()
-    return {"params": out, "files": files, "gpu_s": time.time() - t0}
+        t0 = time.time()
+        bm = Path("/opt/GVHMR/inputs/checkpoints/body_models")
+        (bm / "smplx").mkdir(parents=True, exist_ok=True)
+        (bm / "smpl").mkdir(parents=True, exist_ok=True)
+        for g in ("NEUTRAL", "MALE", "FEMALE"):
+            for sub, ext in (("smplx", "npz"), ("smpl", "pkl")):
+                src = Path(HMF) / sub / f"{sub.upper()}_{g}.{ext}"
+                dst = bm / sub / f"{sub.upper()}_{g}.{ext}"
+                if src.exists() and not dst.exists():
+                    shutil.copy(src, dst)
+        out, files = {}, {}
+        for name, path in clips:
+            vid = Path(f"/tmp/in/{name}.mp4")
+            vid.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(path, vid)
+            r = subprocess.run(["python", "tools/demo/demo.py", f"--video={vid}", "-s", "--output_root", "/tmp/gv"],
+                               cwd="/opt/GVHMR", capture_output=True, text=True)
+            print(f"[{name}] rc={r.returncode}", r.stdout[-1500:], r.stderr[-3000:], flush=True)
+            res = Path(f"/tmp/gv/{name}/hmr4d_results.pt")
+            if not res.exists():
+                continue
+            d = torch.load(res, map_location="cpu")
+            g = {k: v.numpy() for k, v in d["smpl_params_global"].items()}
+            out[name] = {k: g[k].astype(np.float32) for k in g}
+            if render:
+                for v in sorted(Path(f"/tmp/gv/{name}").glob("*.mp4")):
+                    files[f"gvhmr/{name}_{v.name}"] = v.read_bytes()
+        return {"params": out, "files": files, "gpu_s": time.time() - t0}
 
 
 def _fps_resample(P, src_fps=24, dst_fps=30):
@@ -463,8 +465,12 @@ def db(arg: str = "") -> dict:
             body = Body(find_model(HMF))
             names = sorted({k.split("/")[0] for k in z.files})
             pack = {}
+            from motion.fullbody import orient_ref
             for nm in names:
                 c = gvhmr_clip({f: z[f"{nm}/{f}"] for f in ("global_orient", "body_pose", "transl", "betas")}, body)
+                c, mirrored = orient_ref(c, body, nm)
+                if mirrored:
+                    print(nm, "mirrored so the action goes to the teacher's right (the board side)", flush=True)
                 for f in ("rv", "root", "trans"):
                     pack[f"{nm}/{f}"] = c[f]
                 pack[f"{nm}/h"] = np.array(c["h"])
@@ -475,7 +481,221 @@ def db(arg: str = "") -> dict:
     return {**res, "est_cost_usd": m.usd()}
 
 
-STAGES = {"probe": probe, "wan": wan, "gvhmr": gvhmr, "db": db}
+# ------------------------------------------------------------------------------------------ demo + render
+asm_vol = modal.Volume.from_name("avatar-assembly-work").read_only()
+BODY_ID = {"f": "tf", "m2": "tm2"}
+
+
+def _scene(sc):
+    from motion.config import Board, Scene
+    bd = sc["board"]
+    return Scene(board=Board(center=tuple(bd["center"]), width=bd["width"], height=bd["height"]),
+                 student=tuple(sc["student"]))
+
+
+@app.function(**FN, timeout=3600, cpu=4, memory=32768)
+def demo(arg: str = "") -> dict:
+    import numpy as np
+    sys.path.insert(0, "/root")
+    from motion.body import body_from_lbs, find_model
+    from motion.demo2 import build2, save2
+    from motion.engine2 import Matcher, compose2
+    from motion.fullbody import FullDB
+    from motion.listen import Listener
+
+    m = Meter(4, 32)
+    work.reload()
+    tiny = "tiny" in arg
+    teachers = [x for x in arg.split(",") if x in BODY_ID] or ["f", "m2"]
+    bdir = W / "v2" / ("beat_tiny" if tiny else "beat")
+    db = FullDB(sorted(bdir.glob("chunk_*.npz")), W / "v2" / "refs.npz" if (W / "v2" / "refs.npz").exists() else None,
+                log=lambda x: print(x, flush=True))
+    matcher = Matcher(db, log=lambda x: print(x, flush=True))
+    listener = Listener(W / "listen_db.npz")
+    hands = dict(np.load(W / "hand_poses.npz"))
+    out = W / "v2" / ("demo_tiny" if tiny else "demo")
+    out.mkdir(parents=True, exist_ok=True)
+    files, info = {}, {}
+    for t in teachers:
+        t0 = time.time()
+        body = body_from_lbs(find_model(HMF), f"/bodies/{BODY_ID[t]}/body_lbs.npz")
+        script = build2(t, "/voices", str(out), log=lambda x: print(f"[{t}] {x}", flush=True))
+        script["teacher_cfg"] = {"name": t, "seed": {"f": 11, "m2": 12}[t], "home": script["scene"]["home"]}
+        res = compose2(script, db, matcher, body, _scene(script["scene"]), listener, hands,
+                       log=lambda x: print(f"[{t}] {x}", flush=True))
+        npz, js = out / f"motion_{t}_v2.npz", out / f"motion_{t}_v2.json"
+        save2(res, script, {"shape_param": body.shape_param.tolist(), "source": f"avatar-body-work /bodies/{BODY_ID[t]}"},
+              npz, js)
+        st, cn = np.unique(res["state"], return_counts=True)
+        info[t] = {"s": round(res["n_frames"] / 30, 2), "states_s": {str(a): round(int(b) / 30, 1) for a, b in zip(st, cn)},
+                   "feet": res["feet"], "base_clips": len(res["base_clips"]), "compose_s": round(time.time() - t0, 1)}
+        print(t, json.dumps(info[t], default=str), flush=True)
+        for f in (npz, js, out / f"demo_{t}_v2.wav"):
+            files[f"v2/{f.name}"] = f.read_bytes()
+    work.commit()
+    return {"_files": files, "info": json.loads(json.dumps(info, default=str)), "est_cost_usd": m.usd()}
+
+
+@app.function(**FN, volumes={**VOLS, "/asm": asm_vol}, timeout=3600, cpu=2, memory=8192)
+def render_chunk(t: str, a: int, b: int, keep: list, kind: str) -> dict:
+    """kind: 'v2' (new motion) or 'v3' (the assembly's v3 motion) on the teacher's real body, grey mesh."""
+    import io
+    import subprocess
+    import numpy as np
+    from PIL import Image
+    sys.path.insert(0, "/root")
+    from motion import rot as R
+    from motion.body import J, body_from_lbs, find_model
+    from motion.config import Board
+    from motion.render import Previewer, label, sequence_quats
+
+    if kind == "v2":
+        d = W / "v2" / "demo"
+        z = dict(np.load(d / f"motion_{t}_v2.npz", allow_pickle=True))
+        side = json.loads((d / f"motion_{t}_v2.json").read_text())
+        bd = side["meta"]["board"]
+        ink = side["ink"]
+    else:
+        cand = sorted(Path(f"/asm/{t}").glob(f"motion_{t}*v3*.npz")) or sorted(Path(f"/asm/{t}").glob(f"motion_{t}*.npz"))
+        z = dict(np.load(cand[-1], allow_pickle=True))
+        side = json.loads(cand[-1].with_suffix(".json").read_text())
+        bd = side["meta"]["board"]
+        ink = side.get("ink", [])
+    body = body_from_lbs(find_model(HMF), f"/bodies/{BODY_ID[t]}/body_lbs.npz")
+    board = Board(center=tuple(bd["center"]), width=bd["width"], height=bd["height"])
+    pv = Previewer(body, board, cam_eye=(-0.7945, 1.1435, 5.7928), cam_target=(-0.7945, 1.1435, 0.0), yfov=29.4)
+    q = sequence_quats(z)
+    tmp = Path(f"/tmp/r_{kind}_{t}_{a}")
+    tmp.mkdir(parents=True, exist_ok=True)
+    kept = {}
+    N = len(q)
+    for i in range(a, min(b, N)):
+        tt = i / 30
+        V = body.verts(q[i:i + 1], z["transl"][i:i + 1])[0]
+        img = pv.frame(V, ink_img=pv.draw_ink(ink, tt), head=z["joints"][i, J["head"]] + np.array([0, 0.05, 0]),
+                       face_dir=np.array([0.0, 0, 1.0]))
+        img = label(img, f"{'motion v2 (real data)' if kind == 'v2' else 'motion v3 (old)'} | teacher {t} | {z['state'][i]}",
+                    f"t = {tt:5.2f} s")
+        Image.fromarray(img).save(tmp / f"{i:05d}.jpg", quality=92)
+        if i in keep:
+            bio = io.BytesIO()
+            Image.fromarray(img).save(bio, format="PNG")
+            kept[i] = bio.getvalue()
+    mp4 = tmp / "seg.mp4"
+    if b > a and any(tmp.glob("*.jpg")):
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-framerate", "30", "-start_number",
+                        str(a), "-i", str(tmp / "%05d.jpg"), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+                        str(mp4)], check=True)
+    return {"mp4": mp4.read_bytes() if mp4.exists() else b"", "keep": kept, "n": N}
+
+
+@app.function(**FN, volumes={**VOLS, "/asm": asm_vol}, timeout=3600, cpu=2, memory=4096)
+def render(arg: str = "") -> dict:
+    import io
+    import subprocess
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    m = Meter(2, 4)
+    work.reload()
+    teachers = [x for x in (arg or "m2,f").split(",") if x in BODY_ID]
+    files = {}
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 26)
+        fs = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 19)
+    except Exception:
+        font = fs = ImageFont.load_default()
+    for t in teachers:
+        side = json.loads((W / "v2" / "demo" / f"motion_{t}_v2.json").read_text())
+        N = side["n_frames"]
+        acts = side["actions"]
+        its = {it["id"]: it for it in side["items"] if "t_start" in it}
+        pts = [a for a in acts if a["type"] == "point"]
+        th = next(a for a in acts if a["type"] == "think")
+        ls = next(a for a in acts if a["type"] == "listen")
+        tn = next((a for a in acts if a["type"] == "turn"), None)
+        picks = [("greeting, talking", 1.8), ("items appear, presenting", pts[0]["t"] + 0.4),
+                 ("graph draws itself, turn to the board", (tn["t"] + 1.2) if tn else its["g1"]["t_start"] + 1),
+                 ("pointing at x^2 (no touching)", pts[1]["t"] + 0.6), ("looks at the student", pts[1]["t"] + 2.6),
+                 ("thinking", th["t"] + th["dur"] * 0.55), ("hand-over zone, presenting", pts[2]["t"] + 0.5),
+                 ("listening", ls["t"] + 1.0), ("listening (nod)", ls["t"] + 2.2), ("listening", ls["t"] + 3.4),
+                 ("idle / talking weight shift", 3.2), ("end", N / 30 - 0.3)]
+        keep = sorted({min(N - 1, int(round(x * 30))) for _, x in picks})
+        nck = 10
+        bounds = np.linspace(0, N, nck + 1).astype(int)
+        segs, kept = [], {}
+        for r in render_chunk.starmap([(t, int(bounds[k]), int(bounds[k + 1]), keep, "v2") for k in range(nck)]):
+            segs.append(r["mp4"])
+            kept.update(r["keep"])
+        tmp = Path(f"/tmp/o_{t}")
+        tmp.mkdir(exist_ok=True)
+        for k, sg in enumerate(segs):
+            (tmp / f"s{k}.mp4").write_bytes(sg)
+        (tmp / "l.txt").write_text("\n".join(f"file 's{k}.mp4'" for k in range(len(segs)) if segs[k]))
+        wav = W / "v2" / "demo" / f"demo_{t}_v2.wav"
+        outv = tmp / f"motion_v2_{t}.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", "l.txt",
+                        "-i", str(wav), "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", str(outv)],
+                       check=True, cwd=tmp)
+        files[f"motion_v2_{t}.mp4"] = outv.read_bytes()
+        # contact sheet
+        tw, th_ = 640, 360
+        sheet = Image.new("RGB", (tw * 4, th_ * 3 + 56), (24, 24, 28))
+        dr = ImageDraw.Draw(sheet)
+        dr.text((14, 12), f"ENARA motion v2 (all motion from real data), teacher {t}: the board fills itself",
+                fill=(240, 240, 240), font=font)
+        for k, (nm, x) in enumerate(picks):
+            i = min(N - 1, int(round(x * 30)))
+            if i not in kept:
+                continue
+            im = Image.open(io.BytesIO(kept[i])).convert("RGB").resize((tw, th_), Image.LANCZOS)
+            X, Y = (k % 4) * tw, 56 + (k // 4) * th_
+            sheet.paste(im, (X, Y))
+            dr.rectangle([X, Y, X + tw, Y + 28], fill=(0, 0, 0))
+            dr.text((X + 8, Y + 4), f"{nm}  ({x:.1f} s)", fill=(255, 230, 120), font=fs)
+        bio = io.BytesIO()
+        sheet.save(bio, format="PNG")
+        files[f"motion_v2_sheet_{t}.png"] = bio.getvalue()
+        # v3 vs v2 at the same moments (same time stamps)
+        times = [1.8, 6.0, 10.0, 14.0, 18.0, 22.0, 27.0]
+        kk = [int(x * 30) for x in times]
+        try:
+            old = render_chunk.remote(t, 0, 0, [], "v3")
+            n_old = old["n"]
+            olds = {}
+            for r in render_chunk.starmap([(t, i, i + 1, [i], "v3") for i in kk if i < n_old]):
+                olds.update(r["keep"])
+            news = {}
+            for r in render_chunk.starmap([(t, i, i + 1, [i], "v2") for i in kk]):
+                news.update(r["keep"])
+            sw, sh = 480, 270
+            sbs = Image.new("RGB", (sw * len(kk), sh * 2 + 50), (24, 24, 28))
+            d2 = ImageDraw.Draw(sbs)
+            d2.text((12, 10), f"teacher {t}: top = motion v3 (procedural walk, IK writing), bottom = motion v2 "
+                              f"(real data, no writing), same time stamps", fill=(240, 240, 240), font=fs)
+            for c, i in enumerate(kk):
+                for row, src in enumerate((olds, news)):
+                    if i in src:
+                        im = Image.open(io.BytesIO(src[i])).convert("RGB").resize((sw, sh), Image.LANCZOS)
+                        sbs.paste(im, (c * sw, 50 + row * sh))
+            bio = io.BytesIO()
+            sbs.save(bio, format="PNG")
+            files[f"motion_v3_vs_v2_{t}.png"] = bio.getvalue()
+        except Exception as e:
+            print("side by side failed", repr(e)[:300], flush=True)
+    return {"_files": files, "est_cost_usd": m.usd()}
+
+
+@app.function(image=cpu_image, volumes=VOLS, timeout=4 * 3600, cpu=1, memory=1024)
+def pipeline(arg: str = "") -> dict:
+    a = demo.remote(arg)
+    work.reload()
+    b = render.remote(",".join(x for x in arg.split(",") if x in BODY_ID))
+    return {"_files": {**a.pop("_files"), **b.pop("_files")}, "info": a.get("info"),
+            "est_cost_usd": round(a["est_cost_usd"] + b["est_cost_usd"], 4)}
+
+
+STAGES = {"probe": probe, "wan": wan, "gvhmr": gvhmr, "db": db, "demo": demo, "render": render, "pipeline": pipeline}
 
 
 @app.local_entrypoint()
