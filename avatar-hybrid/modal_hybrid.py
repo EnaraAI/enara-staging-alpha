@@ -39,7 +39,8 @@ wancache = modal.Volume.from_name("avatar-wan-cache").read_only()
 syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain"}, "wan": {"wantest", "clips"}, "lips": {"lips", "final", "bench"}}
+GROUPS = {"gen": {"frame", "pick", "prep", "chain"}, "wan": {"wantest", "clips"},
+          "lips": {"lips", "final", "bench", "lipstest"}}
 
 
 def _want(group):
@@ -260,6 +261,14 @@ def frame_fn(cfg: dict) -> dict:
     files["frame_sheet.jpg"] = _jpg(sheet)
     log["edits"] = results
     return m.done({"files": files, "log": log})
+
+
+@app.function(image=gen_image, volumes={"/work": work}, cpu=2, memory=4096, timeout=600)
+def copy_fn(src: str, dst: str) -> dict:
+    Path(dst).parent.mkdir(parents=True, exist_ok=True)
+    Path(dst).write_bytes(Path(src).read_bytes())
+    work.commit()
+    return {"copied": dst}
 
 
 @app.function(image=gen_image, volumes={"/work": work}, cpu=2, memory=4096, timeout=600)
@@ -859,6 +868,13 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         r = lips_fn.remote(arg or "blend")
         save(r.pop("files"))
         res["lips"] = r
+    elif stage == "lipstest":  # dry run of the mouth path + one bench on the Wan dry-run clip
+        res["copy"] = copy_fn.remote("/work/clips/test_point_mid_i2v_s501.mp4", "/work/chain/window_test.mp4")
+        res["fetch"] = musetalk_fetch.remote()
+        r = lips_fn.remote("test")
+        save(r.pop("files"))
+        res["lips"] = r
+        res["bench"] = bench_l4.remote("test", 4, [1, 2])
     elif stage == "final":
         tag = conf["final"].get("tag", "blend")
         r = final_fn.remote(conf["final"]["src"].replace("{tag}", tag), tag)
