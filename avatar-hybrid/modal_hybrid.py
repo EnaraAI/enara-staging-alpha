@@ -1971,7 +1971,7 @@ def lc_fetch() -> dict:
 
 @app.function(image=lc_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=5400, retries=0)
 def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p", extra: list = None,
-           prompt: str = None) -> dict:
+           prompt: str = None, seg_prompts: list = None) -> dict:
     """LongCat-Video-Avatar 1.6, audio + image to video, single H100, the README's 1.6 settings (8-step distill,
     OPSD LoRA). 93 frames per segment, 80 new frames per continuation (25 fps), so segments cover secs."""
     import math
@@ -1994,10 +1994,21 @@ def lc_run(tag: str, image: str, t0: float, secs: float, resolution: str = "480p
     wav = f"/tmp/lc_{tag}.wav"
     sf.write(wav, a, 16000)
     js = f"/tmp/lc_{tag}.json"
-    Path(js).write_text(json.dumps({"prompt": prompt or LC_PROMPT, "cond_image": image,
-                                    "cond_audio": {"person1": wav}}))
+    spec = {"prompt": prompt or LC_PROMPT, "cond_image": image, "cond_audio": {"person1": wav}}
+    script = "run_demo_avatar_single_audio_to_video.py"
+    if seg_prompts:  # expression timeline: one prompt per segment (segment 1 = 3.72 s, then 3.2 s each)
+        spec["prompt"] = seg_prompts[0]
+        spec["prompts"] = {str(i): p for i, p in enumerate(seg_prompts) if i > 0}
+        src = Path("/opt/LongCat-Video") / script
+        txt = src.read_text()
+        old = "            video_latent=latent,\n            prompt=prompt,\n"
+        assert txt.count(old) == 1, "lc expr patch: anchor not found once"
+        script = "run_demo_avatar_expr.py"
+        (src.parent / script).write_text(txt.replace(old, "            video_latent=latent,\n            prompt=input_data"
+                                                          ".get('prompts', {}).get(str(segment_idx), prompt),\n"))
+    Path(js).write_text(json.dumps(spec))
     shutil.rmtree(out_dir, ignore_errors=True)
-    cmd = ["torchrun", "--nproc_per_node=1", "--master_port=29111", "run_demo_avatar_single_audio_to_video.py",
+    cmd = ["torchrun", "--nproc_per_node=1", "--master_port=29111", script,
            "--context_parallel_size=1", f"--checkpoint_dir={LC}/LongCat-Video-Avatar-1.6", "--stage_1=ai2v",
            f"--input_json={js}", f"--output_dir={out_dir}", f"--resolution={resolution}", f"--num_segments={nseg}",
            "--ref_img_index=10", "--mask_frame_range=0", "--use_distill", "--lora_path", "loraB/lora.safetensors",
@@ -2420,7 +2431,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["fetch"] = lc_fetch.remote()
         _log(f"lc fetch: {json.dumps(res['fetch'])[:3000]}")
         calls = {r["tag"]: lc_run.spawn(r["tag"], r["image"], lc["t0"], r.get("secs", lc["secs"]), r.get("resolution", "480p"),
-                                        r.get("extra"), lc.get("prompts", {}).get(r.get("prompt", ""))) for r in lc["runs"]}
+                                        r.get("extra"), lc.get("prompts", {}).get(r.get("prompt", "")),
+                                        [f"{lc['expr_base']} {e}" for e in lc["expressions"][r["expr"]]]
+                                        if r.get("expr") else None) for r in lc["runs"]}
         res["lc"], vids = {}, {}
         for tag, c in calls.items():
             try:

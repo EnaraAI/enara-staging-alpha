@@ -289,11 +289,11 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "real720full",
+    "tag": "expr10",
     "image": "/root/inputs/teacher_m2_portrait_lc.png",
     "resolution": "720p",
-    "secs": 22.9,
-    "prompt": "real"
+    "secs": 10.1,
+    "expr": "lesson1"
    }
   ],
   "runs_full": [
@@ -319,7 +319,20 @@
    "real": "A realistic young Arab male teacher with short dark hair, wearing a navy blazer over a plain beige t-shirt, is speaking to the camera in Arabic in front of a plain light gray studio wall. He talks calmly and naturally like a real person on a video call: small relaxed head movements and nods, his neck moves naturally with his head, natural blinking, realistic skin texture, sharp fabric texture, stable camera, high quality, photorealistic."
   },
   "_comment_neck": "Owner 3 Dec ~7 PM: the neck has all three problems. Owner: the neck SHOULD move, freezing it is not a fix. Short tests (2 segments, 6.9 s): prompt asks for natural head motion with the neck turning with it + more DMD LoRA early (mix_steps 6, alpha 0.7, for structure), 480p and 720p.",
-  "_comment_real": "4 Dec: owner 'all garbage, something is wrong you don't see'. Root cause: /work/mframe/start.png is a composite (true head pasted on a generated body; jacket ~37x blurrier than the face, Laplacian var 7 vs 263 in the real photo). Test: start from the REAL portrait (teacher_m2_portrait.jpg cropped to 832x1088), default distill settings, 1 GPU."
+  "_comment_real": "4 Dec: owner 'all garbage, something is wrong you don't see'. Root cause: /work/mframe/start.png is a composite (true head pasted on a generated body; jacket ~37x blurrier than the face, Laplacian var 7 vs 263 in the real photo). Test: start from the REAL portrait (teacher_m2_portrait.jpg cropped to 832x1088), default distill settings, 1 GPU.",
+  "expr_base": "A realistic young Arab male teacher with short dark hair, wearing a navy blazer over a plain beige t-shirt, speaks to the camera in Arabic in front of a plain light gray studio wall, stable camera, photorealistic, realistic skin texture. His face is expressive and alive, like a warm, engaging real teacher:",
+  "expressions": {
+   "lesson1": [
+    "he greets the viewer with a genuine, warm smile, eyes bright and slightly crinkled, eyebrows lifted, enthusiastic and welcoming.",
+    "he explains with an engaged, confident expression and a slight smile, his eyebrows move with his words, and he gives a small nod.",
+    "he looks interested and animated, eyebrows raised with curiosity, lively eyes, a hint of a smile.",
+    "he looks straight at the viewer, inviting and encouraging, eyebrows lifted, friendly and attentive.",
+    "he stresses a key point with a focused, serious look, slightly furrowed brows, firm and clear.",
+    "he asks a question: eyebrows clearly raised, head tilted slightly, a questioning look, then a reassuring small smile.",
+    "he looks thoughtful, eyes glancing briefly up to the side as he thinks, then turns back to the viewer with an encouraging smile."
+   ]
+  },
+  "_comment_expr": "Owner 3 Dec: 'the face / expression is a bit stiff; can we make a face-expressions file and inject it?'. Expression timeline = one prompt per LongCat segment (seg 1 = 3.72 s, then 3.2 s), written from the lesson's words (motion_m2_v2.json word timings). Same seed (42) as real720full, so the first 3 segments are a clean A/B."
  },
  "clean": {
   "_comment": "owner 3 Dec ~6:10 PM: delete Modal files we don't need. Only avatar-hybrid-work; everything here can be re-downloaded.",
