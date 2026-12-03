@@ -1268,6 +1268,9 @@ def main(stage: str = "probe", tiny: int = 0, cfg: str = "avatar-head/v2/run.jso
     res = {"stage": stage, "wall_s": round(time.time() - t0, 1), **(res if isinstance(res, dict) else {"res": res})}
 
     def pull(r):  # files returned by the functions go next to the json (images and videos for the artifact)
+        if isinstance(r, list):
+            for x in r:
+                pull(x)
         if isinstance(r, dict):
             for k, v in list(r.items()):
                 if k == "files" and isinstance(v, dict):

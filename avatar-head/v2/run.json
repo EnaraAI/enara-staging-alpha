@@ -1,6 +1,11 @@
 {
  "_comment": "What the avatar-head-v2 workflow runs on the next push, in order. tiny: N = dry run on N items. See modal_v2.py for the stages.",
- "stages": [],
+ "stages": [
+  "tts",
+  "drive2",
+  "demo",
+  "final"
+ ],
  "tiny": 0,
  "lrw": {
   "shards": [
@@ -148,8 +153,7 @@
  },
  "drive2": {
   "mouths": [
-   "a2e",
-   "/work/mouth/audio_model.npz"
+   "a2e"
   ],
   "variants": [
    {
