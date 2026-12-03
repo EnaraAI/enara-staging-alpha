@@ -1761,6 +1761,9 @@ def la_run(tag: str, image: str, t0: float, secs: float, size: str = "720*400", 
     wav = f"/tmp/{tag}.wav"
     sf.write(wav, a, 16000)
     out = WHOLE / f"la_{tag}.mp4"
+    if out.exists() and out.stat().st_size > 10000:  # an earlier run already generated it: reuse, no H100 time
+        return m.done({"tag": tag, "reused": True, "secs": secs, "video": str(out),
+                       "files": {f"whole/la_{tag}.mp4": out.read_bytes()}})
     env = dict(os.environ, ENABLE_COMPILE="false", CUDA_VISIBLE_DEVICES="0", NCCL_DEBUG="WARN")
     tries, tail = [fp8] if fp8 else [False, True], []
     for use_fp8 in tries:
@@ -1788,7 +1791,7 @@ def la_run(tag: str, image: str, t0: float, secs: float, size: str = "720*400", 
         if rc == 0 and out.exists():
             work.commit()
             return m.done({"tag": tag, "fp8": use_fp8, "gen_s": gen_s, "secs": secs, "video": str(out),
-                           "file": out.read_bytes()})
+                           "files": {f"whole/la_{tag}.mp4": out.read_bytes()}})
         _log(f"la {tag}: failed rc={rc} (fp8={use_fp8})")
         if not any("out of memory" in x.lower() for x in tail):
             break
@@ -2039,9 +2042,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 r = c.get()
             except Exception as e:  # noqa: BLE001
                 r = {"error": repr(e)[:600]}
-            f = r.pop("file", None)
+            f = r.pop("files", None)  # bytes must travel in "files": Meter.done stringifies everything else
             if f:
-                save({f"whole/la_{tag}.mp4": f})
+                save(f)
                 vids[f"la_{tag}"] = r["video"]
             res["la"][tag] = r
             _log(f"la {tag}: {json.dumps(r)[:3000]}")

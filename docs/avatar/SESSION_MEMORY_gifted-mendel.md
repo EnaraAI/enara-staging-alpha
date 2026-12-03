@@ -17,6 +17,7 @@ No secrets here.*
 | `avatar-hybrid: FlashHead Lite cost bench ...` | `avatar-hybrid/hyb/fhcost.py` (new): N students on one GPU as separate processes, synchronised starts, chunk ms p50/p95, fps, live = every student ≥ 25 fps. `avatar-hybrid/modal_hybrid.py`: FlashHead image split into base / + sageattention 1.0.6 / + vllm 0.10.1.1 (FP8); functions `fhc_l4_bf16`, `fhc_l4_sage`, `fhc_l4_fp8`, `fhc_t4_bf16` (4 CPU / 24 GiB); stages `fhcost` and `fhcost8`; `bake_run(..., fh_only=True)` scores only FlashHead outputs. `avatar-hybrid/run.json`: jobs `fhcost`, `fhcost8`, `billing` + a `fhcost` config block. |
 | this file | session memory |
 | `avatar-hybrid: B test, Live Avatar ...` | `modal_hybrid.py`: Live Avatar image (`Alibaba-Quark/LiveAvatar` @ c3c47d0, Python 3.11 (Modal ≥ 1.7 refuses 3.10; first run 47138989865 failed on that before any GPU), torch 2.8 cu128, FA3 wheel), `la_fetch` (LoRA `Quark-Vision/Live-Avatar` → `/work/liveavatar`), `la_run` (offline 1× H100, single-GPU script settings, compile off, base weights from `avatar-head-work:/wan/Wan2.2-S2V-14B`, retries with `--fp8` on OOM), `whole_score` (sync, identity, head-turn range/jitter, strips); stage `whole`. `run.json`: jobs `whole`, `billing` (MEDIUM + WIDE start frames, 20 s of the demo fusha audio). Avatar-Forever not wired: no `HF_TOKEN` in the repo (gated Gemma). |
+| `avatar-hybrid: Live Avatar save fix ...` | `la_run` returns the video inside `files` (Meter.done turns other bytes into text, which crashed run 47139573796 after `la_medium` was generated, $0.53) and reuses `/work/whole/la_{tag}.mp4` if it already exists. |
 | `avatar-hybrid: realism test ...` | `avatar-hybrid/hyb/realism.py` (new): head pose per frame (solvePnP on stable landmarks vs MediaPipe's canonical face), `pose_report` (deviation from the clip's own head, jitter), `mouth_paste` (m1: lower face only from FlashHead, piecewise-affine warp onto the clip's own face). `modal_hybrid.py`: LivePortrait image (`KlingTeam/LivePortrait` @ 9b294b3, weights to `/work/liveportrait`), `realism_run` (base / current_a / m1 / m2 = LivePortrait lip-only, `--no_flag_relative_motion`), stage `realism`. `run.json`: jobs `realism`, `billing`. |
 
 - **How it runs:** the workflow `avatar-hybrid.yml` only auto-runs on pushes to `claude/avatar-hybrid`. This branch is run by a manual dispatch:
@@ -51,6 +52,20 @@ No secrets here.*
 2. **Paste artefacts:** grey halo around the hair, and head size changing between frames.
 3. **The Wan Lightning clips themselves overact:** big brows, wide mouth, head rolls of about 15–20° (see the handoff).
 4. A quick box-tracker check (OpenCV Haar) did NOT capture this: it measures position only, not rotation. A proper head-pose metric (yaw/pitch/roll per frame vs the source) is needed for the realism scorecard.
+
+### Realism test A (run 47138509095, measured, 10 s clips)
+`extra_sway` = std of (output head pose − the clip's own head pose), in degrees; lower = the head follows the body.
+| clip | method | sync | identity | extra_sway | dev_p95 yaw/pitch/roll |
+|---|---|---|---|---|---|
+| m_still | current_a (FlashHead own head pasted) | 0.321 | 0.885 | **13.3°** | 24.2 / 9.1 / 2.7 |
+| m_still | m1 mouth paste | 0.209 | 0.735 | 3.0° | 6.3 / 2.4 / 1.2 |
+| m_still | m2 LivePortrait lip-only | 0.295 | 0.796 | 3.6° | 8.7 / 4.1 / 1.4 |
+| m_move | current_a | 0.301 | 0.870 | **16.6°** | 26.1 / 11.3 / 4.4 |
+| m_move | m1 | 0.190 | 0.507 | 3.5° | 6.8 / 4.5 / 1.5 |
+| m_move | m2 | 0.264 | 0.514 | 4.3° | 7.0 / 3.7 / 2.3 |
+- Base clips' own identity vs the reference photo: m_still 0.794, m_move 0.540 (Wan drifts the face; m1/m2 keep the clip's face, so they inherit it).
+- **Reading:** the strange left-right head motion is FlashHead's own head (13–17° extra sway). m2 (LivePortrait lip-only) removes about 75% of it and keeps sync about 0.26–0.30 (real anchors about 0.25). m1 loses too much sync.
+- Media download from this session was blocked: the artifact host `productionresultssa14` was not allowed (the owner declined adding it). The files are in artifact `out-realism` of that run.
 
 ## Environment changes made for this session (outside git)
 - **New personal cloud environment `enara-staging-alpha`**, for this repo.
