@@ -430,6 +430,23 @@ class Head:
         fade = torch.where(neck, smoothstep((d - seam.get("head_start", 0.0)) / band), smoothstep((d + 0.02) / 0.02))
         if back:
             fade = fade * smoothstep((hx[:, 2] - (zs - bband)) / bband)
+        # floaters: background-coloured Gaussians off the FLAME surface (matte leftovers at hair/ear edges),
+        # anything far from the surface, and very long light streaks; the teeth are never touched
+        fl = seam.get("floaters", {})
+        if fl.get("on", True):
+            Vz = X0[0]
+            dist = torch.cat([torch.cdist(hx[i:i + 20000], Vz).min(1).values for i in range(0, len(hx), 20000)])
+            rgb0 = (0.5 + C0 * g0.sh[0, :, 0, :]).clamp(0, 1)
+            lum, sat = rgb0.mean(1), rgb0.max(1).values - rgb0.min(1).values
+            smax = g0.scaling[0].max(1).values * self.s
+            teeth = self.gm.template_faces[self.gm.binding_face_id].min(1).values >= 5023
+            bgcol = (lum > fl.get("lum", 0.62)) & (sat < fl.get("sat", 0.10))
+            bad = ((bgcol & (dist > fl.get("bg_dist", 0.006))) | (dist > fl.get("far", 0.06)) |
+                   ((smax > fl.get("long", 0.025)) & (lum > 0.5))) & ~teeth
+            fade = torch.where(bad, torch.zeros_like(fade), fade)
+            log(floaters={"removed": int(bad.sum()), "bg_coloured_off_surface": int((bgcol & (dist > fl.get("bg_dist", 0.006)) & ~teeth).sum()),
+                          "far": int(((dist > fl.get("far", 0.06)) & ~teeth).sum()),
+                          "long_light": int(((smax > fl.get("long", 0.025)) & (lum > 0.5) & ~teeth).sum())})
         self.fade = fade[:, None]
         z0 = body.x0[:, 2]
         front = (z0 >= zs) if back else torch.ones_like(hmask)

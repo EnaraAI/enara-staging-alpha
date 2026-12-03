@@ -334,32 +334,35 @@ def main(stage: str = "dry", arg: str = "f,m2", cfg: str = "avatar-assembly/run.
     res = {"stage": stage, "teachers": {}}
     force = conf.get("force", [])
     if stage in ("dry", "render"):
+        # head sets per teacher: conf["teacher_sets"] ({"m2": ["v1", "v2h"]}), else the one head.set
+        plan = [(t, hn) for t in teachers for hn in conf.get("teacher_sets", {}).get(t, [conf["head"]["set"]])]
+        hcs = {(t, hn): {k: (v.replace("{t}", t) if isinstance(v, str) else v) for k, v in conf["head"]["sets"][hn].items()}
+               for t, hn in plan}
         cs = [(t, compose_fn.spawn(t, "compose" in force)) for t in teachers]
-        hs = [(t, head_fn.spawn(t, *_head_set(conf, t), "head" in force)) for t in teachers]
+        hs = [(t, hn, head_fn.spawn(t, hn, hcs[(t, hn)], "head" in force)) for t, hn in plan]
         for t, c in cs:
             res["teachers"].setdefault(t, {})["compose"] = c.get()
-        for t, h in hs:
+        for t, hn, h in hs:
             r = h.get()
             for n, b in r.pop("files", {}).items():
                 (dst / n).write_bytes(b)
-            res["teachers"][t]["head"] = r
+            res["teachers"][t][f"head_{hn}"] = r
         print(json.dumps(res, indent=1, default=str)[:6000], flush=True)
-        rc = conf["render"]
         calls = []
-        for t in teachers:
-            hset, hc = _head_set(conf, t)
+        for t, hn in plan:
+            rc = {**conf["render"], "tag": conf.get("set_tags", {}).get(hn, conf["render"].get("tag", hn))}
             frames = None
             if stage == "dry":
                 frames = conf["dry_frames"].get(t) or "picks"
-            calls.append((t, render_fn.spawn(t, hset, hc, rc, None if frames == "all" else frames)))
+            calls.append((t, hn, render_fn.spawn(t, hn, hcs[(t, hn)], rc, None if frames == "all" else frames)))
         vids = {}
-        for t, c in calls:
+        for t, hn, c in calls:
             r = c.get()
             for n, b in r.pop("files").items():
                 (dst / n).write_bytes(b)
                 if "_face_" in n and n.endswith(".mp4"):
                     vids[n] = b
-            res["teachers"][t]["render"] = r
+            res["teachers"][t][f"render_{hn}"] = r
         if vids:
             res["scores"] = score_fn.remote(vids)
     elif stage == "score":
