@@ -2236,7 +2236,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         lc = conf["longcat"]
         res["fetch"] = lc_fetch.remote()
         _log(f"lc fetch: {json.dumps(res['fetch'])[:3000]}")
-        calls = {r["tag"]: lc_run.spawn(r["tag"], r["image"], lc["t0"], lc["secs"], r.get("resolution", "480p"),
+        calls = {r["tag"]: lc_run.spawn(r["tag"], r["image"], lc["t0"], r.get("secs", lc["secs"]), r.get("resolution", "480p"),
                                         r.get("extra")) for r in lc["runs"]}
         res["lc"], vids = {}, {}
         for tag, c in calls.items():

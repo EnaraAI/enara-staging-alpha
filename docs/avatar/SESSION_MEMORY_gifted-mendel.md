@@ -4,6 +4,11 @@
 (branch `claude/lms-claude-md`) first; this file adds what this session did and learned. Newer owner messages win.
 No secrets here.*
 
+## Owner rule on spending (3 Dec, 6:30 PM): "please watch out for these things, they cost me real money"
+- **Every new model / image: first a smoke test on ONE GPU with the smallest input** (one segment / a few seconds), and only after it passes, the full multi-GPU run.
+- Check library versions against the model's own requirements before a GPU run (the FA3 community wheel and Python 3.10 failures came from skipping this).
+- Prefer reusing weights already on volumes; no parallel GPUs for an untested pipeline.
+
 ## Standing owner direction (3 Dec, ~5:20 PM Cairo)
 - **Top priority: the final result must look as natural / realistic as possible.**
   - Lip motion with FlashHead is "almost natural, acceptable".
