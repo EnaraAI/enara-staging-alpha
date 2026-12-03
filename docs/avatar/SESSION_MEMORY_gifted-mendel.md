@@ -282,4 +282,11 @@ Plan proposed to the owner:
   student weights and run AURA live as before.
 - New stage `auteacher` (`au_teacher`, `AU_TEACHER` runner): 5 s, 50 Euler steps (shift 5), guidance 4.5 against
   (negative prompt, silent audio). Two clips, same seed: default prompt vs a strong smile prompt.
-  Outputs `/work/whole/aut_default.mp4`, `aut_smile.mp4`. Result: pending.
+  Outputs `/work/whole/aut_default.mp4`, `aut_smile.mp4`.
+- Result (run 47207909398, measured, H100, $0.306): worked first time, all keys matched, clean 77-frame 576x576
+  clips, 86 s per 5 s clip (about 17x slower than live, ~$0.03 per video second), 37 GB VRAM.
+  The teacher is far more expressive than the live student (raised brows, forehead lines, bigger mouth shapes,
+  more head motion) and it DOES follow the prompt: the smile prompt gives clear smiles and lifted brows.
+  Head motion is large (sometimes too much) and identity drifts a little on strong expressions.
+  So our forward is proven, and the text control that the student lost exists in the teacher.
+  Files: scratchpad `aut/teacher_grid.jpg`, `aut/sbs_teacher.mp4`.
