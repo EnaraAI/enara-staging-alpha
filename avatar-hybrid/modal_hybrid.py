@@ -45,7 +45,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher"}, "post": {"post"}}
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain"}, "post": {"post"}}
 
 
 def _want(group):
@@ -2165,6 +2165,17 @@ model, image, audio, out, prompt, comp = sys.argv[1:7]
 t = time.time(); aura = Aura(model, compile=comp == "1"); load_s = time.time() - t
 plist = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and sys.argv[7] else None
 tcfg = float(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else 1.0
+lora, lscale = (sys.argv[9] if len(sys.argv) > 9 else ""), float(sys.argv[10]) if len(sys.argv) > 10 and sys.argv[10] else 1.0
+if lora:  # a LoRA trained on the teacher, added to the student's own weights (same layout)
+    from safetensors.torch import load_file
+    sd = load_file(lora)
+    names = sorted({k[:-2] for k in sd if k.endswith(".A")})
+    params = {n.replace("._orig_mod", ""): p for n, p in aura.model.named_parameters()}
+    for n in names:
+        a, b = sd[n + ".A"].to(aura.device).float(), sd[n + ".B"].to(aura.device).float()
+        w = params[n + ".weight"]
+        w.data.add_((lscale * float(sd[n + ".scale"]) * (b @ a)).to(w.dtype))
+    print("lora added", len(names), lscale, flush=True)
 if plist:  # one prompt per 1 s chunk: swap the text context as the stream goes (the live expression timeline)
     uniq = sorted(set(plist))
     ctx = {p: aura.text_encoder([p], aura.device)[0] for p in uniq}
@@ -2331,6 +2342,184 @@ def au_teacher(image: str, t0: float, jobs: list, steps: int = 50, guide: float 
     return m.done(info)
 
 
+AU_TRAIN = r"""
+# LoRA flow-matching fine-tune of the bidirectional 1.3B teacher (TalkVerse recipe: v = noise - x0, shift 5,
+# 10% text / audio dropout), run through AURA's own model class with one 20-latent-frame block.
+import json, math, random, subprocess, sys, time
+import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+import torch.utils.checkpoint as cp
+sys.path.insert(0, "/opt/aura")
+from huggingface_hub import hf_hub_download
+from safetensors.torch import load_file, save_file
+from aura.audio import to_video_rate
+from aura.kv_cache import KVCache
+from aura.pipeline import DEFAULT_PROMPT, Aura
+job = json.load(open(sys.argv[1]))
+NEG = job["neg"]
+torch.manual_seed(0); random.seed(0)
+aura = Aura("aura-1.3b")
+state = load_file(hf_hub_download("kyutai/AURA-1.3B-Teacher-TalkVerse", "step-60000_merged.safetensors"))
+state = {k: v for k, v in state.items() if not k.startswith("frame_packer.")}
+state["trainable_cond_mask.weight"] = state["trainable_cond_mask.weight"][:2]
+print("load", aura.model.load_state_dict(state, strict=False), flush=True)
+del state
+model, cfg, dev, F_LAT = aura.model.to(aura.device), aura.cfg, aura.device, 20
+model.requires_grad_(False)
+
+class LoRA(nn.Module):
+    def __init__(self, base, r, alpha):
+        super().__init__()
+        self.base, self.scale = base, alpha / r
+        self.A = nn.Linear(base.in_features, r, bias=False)
+        self.B = nn.Linear(r, base.out_features, bias=False)
+        nn.init.kaiming_uniform_(self.A.weight, a=math.sqrt(5)); nn.init.zeros_(self.B.weight)
+    def forward(self, x):
+        return self.base(x) + self.scale * self.B(self.A(x)).to(x.dtype)
+
+loras = {}
+for i, blk in enumerate(model.blocks):
+    for att in ("self_attn", "cross_attn"):
+        for nme in "qkvo":
+            m = LoRA(getattr(getattr(blk, att), nme), job["rank"], job["alpha"]).to(dev)
+            setattr(getattr(blk, att), nme, m); loras[f"blocks.{i}.{att}.{nme}"] = m
+    for j in (0, 2):
+        m = LoRA(blk.ffn[j], job["rank"], job["alpha"]).to(dev)
+        blk.ffn[j] = m; loras[f"blocks.{i}.ffn.{j}"] = m
+    f0 = blk.forward
+    blk.forward = (lambda f: (lambda *a: cp.checkpoint(f, *a, use_reentrant=False)))(f0)
+params = [p for m in loras.values() for p in (m.A.weight, m.B.weight)]
+print("lora layers", len(loras), "params M", round(sum(p.numel() for p in params) / 1e6, 1), flush=True)
+
+# ---- data: every clip -> video latent [16, 20, h, w], audio features [1, 1, 512, 80]
+ref = aura.load_image(job["image"])
+H, W = ref.shape[3], ref.shape[4]
+with torch.no_grad():
+    ref_latent = torch.stack(aura.vae.encode(list(ref.to(cfg.vae_dtype))))
+    ctx_n = aura.text_encoder([NEG], dev)[0]
+    ctxs = {}
+    data = []
+    for c in job["clips"]:
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", c["video"], "-frames:v", "77", "-f", "rawvideo", "-pix_fmt",
+                              "rgb24", "-"], capture_output=True, check=True).stdout
+        fr = torch.from_numpy(np.frombuffer(raw, np.uint8).reshape(-1, H, W, 3).copy())
+        assert fr.shape[0] == 77, fr.shape
+        vid = (fr.permute(3, 0, 1, 2).float() / 127.5 - 1).to(dev)
+        lat = aura.vae.encode([vid.to(cfg.vae_dtype)])[0].float()
+        feat, _ = to_video_rate(aura.audio_features(c["wav"]), cfg.fps, 80)
+        p = c.get("prompt") or DEFAULT_PROMPT
+        if p not in ctxs:
+            ctxs[p] = aura.text_encoder([p], dev)[0]
+        data.append((lat, feat[..., :80].to(dev, torch.bfloat16), p))
+    aura.vae.model.clear_cache()
+print("clips", len(data), "latent", list(data[0][0].shape), flush=True)
+del aura.text_encoder
+torch.cuda.empty_cache()
+lat_h, lat_w = H // 8, W // 8
+kv = KVCache(num_layers=cfg.num_layers, num_heads=cfg.num_heads, head_dim=cfg.dim // cfg.num_heads,
+             tokens_per_frame=(lat_h // 2) * (lat_w // 2), frames_per_block=F_LAT, window=0,
+             segment_frames=cfg.segment_frames, ref_rope_offset=cfg.ref_rope_offset, rope_max_block=None, device=dev)
+
+def loss_on(lat, feat, ctx, sigma, noise):
+    kv.k, kv.v = [t.detach() for t in kv.k], [t.detach() for t in kv.v]
+    xt = ((1 - sigma) * lat + sigma * noise).to(torch.bfloat16)
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.no_grad():
+            aud = model.encode_audio(feat)
+        v = model(xt, torch.full((1,), sigma * 1000, device=dev), ctx, ref_latent, aud, kv)
+    return F.mse_loss(v.float(), (noise - lat).float())
+
+def sig(u, shift=5.0):
+    return shift * u / (1 + (shift - 1) * u)
+
+g = torch.Generator(dev).manual_seed(123)
+val = [(i, sig(u), torch.randn(data[i][0].shape, device=dev, generator=g)) for i in range(min(2, len(data))) for u in (0.2, 0.5, 0.8, 0.95)]
+def val_loss():
+    with torch.no_grad():
+        return round(sum(float(loss_on(data[i][0], data[i][1], ctxs[data[i][2]], s, n)) for i, s, n in val) / len(val), 5)
+
+opt = torch.optim.AdamW(params, lr=job["lr"], weight_decay=0.01)
+log = {"val0": val_loss(), "train": []}
+print("val0", log["val0"], flush=True)
+t0, acc = time.time(), []
+for step in range(1, job["steps"] + 1):
+    lat, feat, p = random.choice(data)
+    ctx = ctx_n if random.random() < 0.1 else ctxs[p]
+    if random.random() < 0.1:
+        feat = feat * 0.0
+    for gr in opt.param_groups:
+        gr["lr"] = job["lr"] * min(1.0, step / 20)
+    loss = loss_on(lat, feat, ctx, sig(random.random() * 0.999 + 0.001), torch.randn_like(lat))
+    opt.zero_grad(set_to_none=True)
+    loss.backward()
+    torch.nn.utils.clip_grad_norm_(params, 1.0)
+    opt.step()
+    acc.append(float(loss))
+    if step % 20 == 0:
+        log["train"].append([step, round(sum(acc) / len(acc), 5)]); acc = []
+        print("step", step, log["train"][-1][1], "s/step", round((time.time() - t0) / step, 2), flush=True)
+    if step == 3:
+        print("vram GB", round(torch.cuda.max_memory_allocated() / 1e9, 1), flush=True)
+log["val1"] = val_loss()
+sd = {}
+for n, m in loras.items():
+    sd[n + ".A"], sd[n + ".B"] = m.A.weight.detach().float().cpu(), m.B.weight.detach().float().cpu()
+    sd[n + ".scale"] = torch.tensor(m.scale)
+save_file(sd, job["out"])
+log.update(s_per_step=round((time.time() - t0) / job["steps"], 2), gpu_gb=round(torch.cuda.max_memory_allocated() / 1e9, 1),
+           clips=len(data), lora_mb=round(sum(v.numel() for v in sd.values()) * 4 / 1e6))
+print("AUR_JSON " + json.dumps(log))
+"""
+AU_NEG = ("画面模糊，最差质量，画面模糊，细节模糊不清，情绪激动剧烈，手快速抖动，字幕，丑陋的，残缺的，多余的手指，画得不好的手部，"
+          "画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走")
+
+
+@app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=5400, retries=0)
+def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 32, lr: float = 1e-4) -> dict:
+    """Cut 77-frame 16 fps clips (+ 5 s audio) from the sources, then train a teacher LoRA on them."""
+    import subprocess
+
+    from PIL import Image
+
+    gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
+                              text=True).stdout.strip()
+    gk = next((k for k in ("H200", "H100", "L40S") if k in gpu_name), "H100")
+    m = Meter(f"au_train_{tag}", 8, 64, gk)
+    out = Path("/work/aura_ft") / tag
+    out.mkdir(parents=True, exist_ok=True)
+    w, h = Image.open(image).size
+    side = {True: (576, 576), False: (768, 512)}[abs(w - h) < 8]
+    clips = []
+    for si, s in enumerate(sources):  # {"video", "crop" (w:h:x:y in source pixels), "audio", "audio_t0", "t": [starts]}
+        for t in s["t"]:
+            v, a = f"/tmp/ft_{si}_{t}.mp4", f"/tmp/ft_{si}_{t}.wav"
+            vf = (f"crop={s['crop']}," if s.get("crop") else "") + f"fps=16,scale={side[0]}:{side[1]}:flags=lanczos"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(t), "-i", s["video"], "-t", "5.2", "-vf", vf,
+                            "-frames:v", "77", "-an", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv444p", v], check=True)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(s.get("audio_t0", 0.0) + t), "-t", "5.0", "-i",
+                            s["audio"], "-ac", "1", a], check=True)
+            clips.append({"video": v, "wav": a, "prompt": s.get("prompt")})
+    job = {"image": image, "clips": clips, "steps": steps, "rank": rank, "alpha": rank, "lr": lr, "neg": AU_NEG,
+           "out": str(out / "lora.safetensors")}
+    Path("/tmp/aur_job.json").write_text(json.dumps(job))
+    Path("/tmp/aur.py").write_text(AU_TRAIN)
+    pr = subprocess.Popen([AU_PY, "/tmp/aur.py", "/tmp/aur_job.json"], cwd="/opt/aura", stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+    tail, info = [], None
+    for line in pr.stdout:
+        if line.startswith("AUR_JSON "):
+            info = json.loads(line[9:])
+        else:
+            tail = (tail + [line.rstrip()[:400]])[-40:]
+            if line.startswith(("load", "lora", "clips", "val", "step", "vram")):
+                print(line.rstrip()[:300], flush=True)
+    rc = pr.wait()
+    if rc != 0 or info is None:
+        return m.done({"tag": tag, "rc": rc, "gpu": gpu_name, "error": "\n".join(tail[-30:])})
+    work.commit()
+    info.update(tag=tag, gpu=gpu_name, lora=job["out"], steps=steps, rank=rank, lr=lr)
+    return m.done(info)
+
+
 @app.function(image=au_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
 def au_fetch(models: list) -> dict:
     """Weights into the HF cache on the volume (CPU): AURA checkpoint, the Wan VAE + umT5, the audio encoder."""
@@ -2355,7 +2544,7 @@ def au_fetch(models: list) -> dict:
 
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
 def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True,
-           chunk_prompts: list = None, text_cfg: float = None) -> dict:
+           chunk_prompts: list = None, text_cfg: float = None, lora: str = None, lora_scale: float = 1.0) -> dict:
     import statistics
     import subprocess
 
@@ -2374,7 +2563,7 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
         pl = "/tmp/au_prompts.json"
         Path(pl).write_text(json.dumps(chunk_prompts))
     pr = subprocess.Popen([AU_PY, "/tmp/au_runner.py", model, image, wav, str(final), prompt or "",
-                           "1" if comp else "0", pl, str(text_cfg or "")],
+                           "1" if comp else "0", pl, str(text_cfg or ""), lora or "", str(lora_scale)],
                           cwd="/opt/aura", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail, info = [], None
     for line in pr.stdout:
@@ -2860,7 +3049,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                         cp.append(f"{au['expr_base']} {ex[i]}")
                 o = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
                     r["tag"], r["model"], r["image"], au["t0"], r.get("secs", au["secs"]), r.get("prompt"),
-                    r.get("compile", True), cp, r.get("text_cfg"))
+                    r.get("compile", True), cp, r.get("text_cfg"), r.get("lora"), r.get("lora_scale", 1.0))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:600]}
             f = o.pop("files", None)
@@ -2883,6 +3072,37 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             save(f)
         o.pop("info", None)
         res["auinspect"] = o
+    elif stage == "autrain":  # teacher LoRA fine-tune, then the live student with the LoRA added
+        tr = conf["autrain"]
+        try:
+            o = au_train.with_options(gpu=tr.get("gpu", "H100")).remote(
+                tr["tag"], tr["image"], tr["sources"], tr.get("steps", 300), tr.get("rank", 32), tr.get("lr", 1e-4))
+        except Exception as e:  # noqa: BLE001
+            o = {"error": repr(e)[:800]}
+        res["train"] = o
+        _log(f"autrain: {json.dumps(o)[:3000]}")
+        res["au"], vids = {}, {}
+        if "error" not in o:
+            for r in tr["eval"]:  # one after another
+                try:
+                    e = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
+                        r["tag"], "aura-1.3b", tr["image"], r.get("t0", 0.5), r.get("secs", 22.9), None, True, None,
+                        None, o["lora"], r.get("lora_scale", 1.0))
+                except Exception as ex:  # noqa: BLE001
+                    e = {"error": repr(ex)[:600]}
+                f = e.pop("files", None)
+                if f:
+                    save(f)
+                    vids[f"au_{r['tag']}"] = e["video"]
+                res["au"][r["tag"]] = e
+                _log(f"au {r['tag']}: {json.dumps(e)[:2000]}")
+            if vids:
+                try:
+                    sc = whole_score.remote(vids, tr["start"])
+                    save(sc.pop("files"))
+                    res["score"] = sc
+                except Exception as ex:  # noqa: BLE001
+                    res["score"] = {"error": repr(ex)[:600]}
     elif stage == "auteacher":  # smoke: the bidirectional teacher through our own forward
         at = conf["auteacher"]
         o = au_teacher.remote(at["image"], at["t0"], at["jobs"], at.get("steps", 50), at.get("guide", 4.5))

@@ -290,3 +290,15 @@ Plan proposed to the owner:
   Head motion is large (sometimes too much) and identity drifts a little on strong expressions.
   So our forward is proven, and the text control that the student lost exists in the teacher.
   Files: scratchpad `aut/teacher_grid.jpg`, `aut/sbs_teacher.mp4`.
+
+### 3 Dec (night) — fine-tune pipeline smoke (owner: "ابدء")
+- New: `AU_TRAIN` runner + `au_train` + stage `autrain`. Teacher LoRA (rank 32 on self/cross attention q,k,v,o and
+  both FFN linears of all 30 blocks), flow matching (v = noise - x0, shift 5, 10% text and audio dropout),
+  gradient checkpointing per block, one 20-latent-frame block per clip (77 frames at 16 fps, 576x576).
+  Saves `/work/aura_ft/<tag>/lora.safetensors` (A, B, scale per layer).
+- `AU_RUNNER` / `au_run` got `lora` + `lora_scale`: the LoRA delta is added in place to the student's weights
+  (same layout as the teacher), so AURA stays live with no extra cost.
+- Smoke `smoke1`: 10 clips cut from `lc_real720full.mp4` (crop 832:832:0:28 to match the square portrait),
+  300 steps, lr 1e-4, one H100; then AURA 1.3B on the same 23 s audio with the LoRA at 1.0 (`a13ft10`) and 0.6
+  (`a13ft06`). Purpose: prove training + adding to the student, not final quality (data is tiny and the same audio).
+- Result: pending.
