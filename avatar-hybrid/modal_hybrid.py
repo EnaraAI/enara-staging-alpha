@@ -1623,8 +1623,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         bc = conf["bake"]
         nm = list(bc["clips"])[0]
         calls = {"ditto_L4": ditto_l4.spawn(nm), "ditto_A10G": ditto_a10.spawn(nm), "ditto_L40S": ditto_l40s.spawn(nm),
-                 "fh_L4": fh_l4.spawn([nm], ["lite"]), "fh_A10G": fh_a10.spawn([nm], ["lite"]),
-                 "fh_L40S": fh_l40s.spawn([nm], bc["fh_types"], False)}
+                 "fh_L4": fh_l4.spawn([nm], ["lite"]), "fh_A10G": fh_a10.spawn([nm], ["lite"])}
         res["bench"] = {}
         for k, c in calls.items():
             try:
