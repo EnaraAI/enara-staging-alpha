@@ -81,7 +81,7 @@ if _want("gen") or _want("wan") or _want("lips"):
     # MuseTalk 1.5 (pinned commit) + MediaPipe face track + the Arabic SyncNet scorer (avatar-sync, pinned) + compositor
     MUSETALK_REV = "c7513c27150a86d8c11222a5058940269fd06196"
     _lips = (
-        modal.Image.debian_slim(python_version="3.10")
+        modal.Image.debian_slim(python_version="3.11")
         .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0", "fonts-dejavu-core")
         .pip_install("torch==2.4.1", "torchvision==0.19.1", index_url="https://download.pytorch.org/whl/cu121")
         .pip_install(
