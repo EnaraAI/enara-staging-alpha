@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "kandinsky",
+  "longcat",
   "billing"
  ],
  "sources": {
@@ -289,10 +289,10 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "real720",
+    "tag": "real720full",
     "image": "/root/inputs/teacher_m2_portrait_lc.png",
     "resolution": "720p",
-    "secs": 6.9,
+    "secs": 22.9,
     "prompt": "real"
    }
   ],
