@@ -1221,7 +1221,9 @@ def bake_prep(clips: dict, t0: float, secs: float) -> dict:
     for name, src in clips.items():
         f = heads.pingpong(read_mp4(src), n)
         write_mp4(BAKE / f"{name}_src.mp4", f, 25, crf=12, preset="slow")
-        lm = fr.landmarks_mp(f[0])
+        lm = heads.landmarks_video([f[0]])[0]
+        if lm is None:
+            lm = fr.landmarks_mp(f[0])
         fw = lm[454, 0] - lm[234, 0]
         cx, cy = (lm[454, 0] + lm[234, 0]) / 2, (lm[10, 1] + lm[152, 1]) / 2
         side = 2.0 * fw * 1.25
