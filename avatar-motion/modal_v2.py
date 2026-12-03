@@ -53,6 +53,7 @@ cpu_image = (
     )
     .env({"PYOPENGL_PLATFORM": "osmesa", "MPLBACKEND": "Agg", "PYTHONUNBUFFERED": "1", "NUMBA_CACHE_DIR": "/tmp/nb"})
     .add_local_dir(str(HERE / "motion"), "/root/motion", ignore=["**/__pycache__"])
+    .add_local_dir(str(HERE / "v2"), "/root/v2", ignore=["**/__pycache__"])
 )
 FN = dict(image=cpu_image, volumes=VOLS)
 
@@ -115,7 +116,143 @@ def probe(arg: str = "") -> dict:
     return {"est_cost_usd": m.usd()}
 
 
-STAGES = {"probe": probe}
+# ------------------------------------------------------------------------------------------ Wan reference clips
+WAN_ID, WAN_REV = "Wan-AI/Wan2.2-TI2V-5B-Diffusers", "b8fff7315c768468a5333511427288870b2e9635"  # as avatar-wan/body
+WW, WH, WFR, WFPS = 704, 1280, 121, 24
+PEOPLE = {
+    "f": ("A woman teacher with dark brown hair pulled back into a low bun, wearing a long navy blazer over a cream "
+          "top, dark navy trousers and black shoes", "she", "her"),
+    "m2": ("A man teacher with short black hair, wearing a navy blazer over a cream crew-neck T-shirt, dark trousers "
+           "and dark shoes", "he", "his"),
+}
+BOARD_CTX = ("{who} stands in a classroom next to a large whiteboard that is just outside the picture on {her} right "
+             "side. ")
+COMMON = ("Natural, relaxed, realistic human motion at normal speed. The arms hang naturally close to the body when "
+          "not gesturing. Full body visible from head to feet at all times, the whole person stays inside the frame. "
+          "Same person, same face, same hair, same clothes, plain light grey background, soft even lighting, fixed "
+          "camera, no camera movement, no zoom, no cuts, photorealistic.")
+CLIPS = {
+    "idle": "{She} stands relaxed and listens to a student, arms hanging loosely at {her} sides, slowly shifting "
+            "{her} weight from one leg to the other, breathing calmly, small natural movements.",
+    "point_high": "While explaining, {she} turns {her} upper body a little to {her} right, raises {her} right arm and "
+                  "points with the index finger at something high up on the whiteboard, at head height, without "
+                  "touching it, holds the point for a moment, looks back at the camera and lowers the arm.",
+    "point_mid": "While explaining, {she} turns a little to {her} right and points with {her} right hand at the "
+                 "middle of the whiteboard at chest height, arm extended but relaxed, then looks back at the camera "
+                 "and lowers the arm to {her} side.",
+    "point_far": "{She} turns towards the whiteboard on {her} right and points far across it with {her} right arm "
+                 "stretched out, looking at the point, then turns back to the camera and lets the arm drop "
+                 "naturally.",
+    "step": "{She} takes two natural, small steps to {her} right towards the whiteboard, stops, glances at the "
+            "board, then turns back to face the camera, arms relaxed.",
+    "turn": "{She} turns {her} head and shoulders to {her} right to look at the whiteboard for a moment, as if "
+            "reading it, then turns back to face the camera and continues talking.",
+    "listen": "{She} listens attentively to a student in front of {her}, nodding slowly a few times, hands relaxed "
+              "at {her} sides, small natural weight shifts.",
+    "talk": "{She} talks to the class and explains with natural, moderate hand gestures at waist and chest height, "
+            "hands returning to rest between gestures.",
+    "think": "{She} pauses to think, raises one hand to {her} chin, looks up and to the side for a moment, then "
+             "lowers the hand and looks back at the camera.",
+}
+NEGATIVE = ("different person, identity change, changing face, face morphing, changing clothes, distorted body, extra "
+            "limbs, extra arms, extra hands, extra fingers, missing hands, fused fingers, extra people, second person, "
+            "props, objects in hands, pen, marker, cropped feet, cut off head, out of frame, camera movement, zoom in, "
+            "zoom out, panning, camera shake, cut, scene change, background change, text, watermark, logo, subtitles, "
+            "harsh shadows, blurry, low quality, flicker, static image, frozen frame, cartoon, 3d render, CGI, "
+            "T-pose, A-pose, arms held away from the body, stiff")
+
+
+def wan_prompt(teacher, clip):
+    who, she, her = PEOPLE[teacher]
+    return (BOARD_CTX.format(who=who, her=her) + CLIPS[clip].format(She=she.capitalize(), she=she, her=her) + " "
+            + COMMON)
+
+
+wan_cache = modal.Volume.from_name("avatar-wan-cache").read_only()
+wan_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg")
+    .pip_install(
+        "torch==2.8.0", "torchvision==0.23.0", "diffusers==0.35.2", "transformers==4.56.2", "accelerate==1.10.1",
+        "huggingface_hub==0.34.4", "hf_transfer==0.1.9", "ftfy==6.3.1", "sentencepiece==0.2.1",
+        "safetensors==0.6.2", "Pillow==11.3.0", "numpy==2.2.6",
+    )
+    .env({"HF_HOME": "/cache/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "TOKENIZERS_PARALLELISM": "false"})
+)
+
+
+@app.cls(image=wan_image, gpu="H100", volumes={"/cache": wan_cache, "/work": work}, timeout=3600, scaledown_window=2,
+         max_containers=2, memory=65536)
+class Wan:
+    @modal.enter()
+    def load(self):
+        import torch
+        from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
+        from huggingface_hub import snapshot_download
+
+        self.t0 = time.time()
+        path = snapshot_download(WAN_ID, revision=WAN_REV, local_files_only=True)
+        vae = AutoencoderKLWan.from_pretrained(path, subfolder="vae", torch_dtype=torch.float32)
+        self.pipe = WanImageToVideoPipeline.from_pretrained(path, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
+        print(f"model loaded in {time.time() - self.t0:.0f}s", flush=True)
+
+    @modal.method()
+    def gen(self, teacher, clip, portrait, prompt, seed, steps, guidance):
+        import io
+        import subprocess
+        import numpy as np
+        import torch
+        from PIL import Image
+
+        im = Image.open(io.BytesIO(portrait)).convert("RGB")
+        cw = int(round(im.height * WW / WH))
+        x0 = max(0, (im.width - cw) // 2)
+        img = im.crop((x0, 0, x0 + min(cw, im.width), im.height)).resize((WW, WH), Image.LANCZOS)
+        t = time.time()
+        frames = self.pipe(image=img, prompt=prompt, negative_prompt=NEGATIVE, height=WH, width=WW, num_frames=WFR,
+                           num_inference_steps=steps, guidance_scale=guidance, output_type="np",
+                           generator=torch.Generator("cuda").manual_seed(seed)).frames[0]
+        gen_s = round(time.time() - t, 1)
+        arr = (np.clip(frames, 0, 1) * 255).round().astype(np.uint8)
+        tmp = f"/tmp/{teacher}_{clip}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                        "-s", f"{WW}x{WH}", "-r", str(WFPS), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf",
+                        "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp], input=arr.tobytes(), check=True)
+        data = Path(tmp).read_bytes()
+        dst = W / "v2" / "clips" / teacher / f"{clip}.mp4"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        work.commit()
+        return {"mp4": data, "gen_s": gen_s}
+
+
+@app.function(image=cpu_image, volumes={"/work": work}, timeout=4 * 3600, cpu=1, memory=1024)
+def wan(arg: str = "") -> dict:
+    """arg: "m2" | "f" | "m2,f" | "m2:point_high" (one clip test)."""
+    m = Meter(1, 1)
+    cfg = json.loads((Path("/root/v2") / "wan_clips.json").read_text())
+    jobs = []
+    for part in (arg or "m2,f").split(","):
+        t, _, only = part.partition(":")
+        for clip, seed in cfg["clips"][t].items():
+            if not only or clip == only:
+                jobs.append((t, clip, seed))
+    w = Wan()
+    files, t0, log = {}, time.time(), []
+    portraits = {t: (Path("/root/v2/inputs") / f"teacher_{t}_front.jpg").read_bytes() for t in {j[0] for j in jobs}}
+    calls = [(t, c, portraits[t], wan_prompt(t, c), int(s), int(cfg["steps"]), float(cfg["guidance"])) for t, c, s in jobs]
+    for (t, c, *_), r in zip(calls, w.gen.starmap(calls, return_exceptions=True)):
+        if isinstance(r, Exception):
+            print("clip failed", t, c, repr(r)[:300], flush=True)
+            continue
+        files[f"clips/{t}_{c}.mp4"] = r["mp4"]
+        log.append((t, c, r["gen_s"]))
+        print(f"[{t}/{c}] gen {r['gen_s']}s", flush=True)
+    gpu_s = sum(x[2] for x in log) + 60 * min(2, len(log))
+    return {"_files": files, "clips": log, "est_cost_usd": round(m.usd() + gpu_s * GPU_USD_S["H100"] * 1.05, 3)}
+
+
+STAGES = {"probe": probe, "wan": wan}
 
 
 @app.local_entrypoint()
