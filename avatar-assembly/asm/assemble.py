@@ -580,6 +580,7 @@ def main():
 
     body = Body(cfg["body"], cut_frac=cfg.get("cut_frac", 0.4))
     head = Head(cfg["head"], body, cfg.get("seam", {}))
+    body.sk = body.sk * float(cfg.get("body_scale", 1.0))  # >1 closes the gaps between the isotropic Gaussians
     # SMPL-X pose per frame; the body's own jaw/eyes stay at zero (its face is hidden)
     rv = np.zeros((N, 55, 3), np.float32)
     rv[:, 0] = z["global_orient"]
