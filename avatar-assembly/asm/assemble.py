@@ -746,7 +746,6 @@ def main():
             p.stdin.close()
             if p.wait() != 0:
                 raise RuntimeError("ffmpeg failed")
-    from PIL import Image
 
     tag = cfg.get("tag", "v1")
     for i, im in keep_imgs.items():
