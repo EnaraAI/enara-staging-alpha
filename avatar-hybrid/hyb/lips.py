@@ -102,9 +102,19 @@ def track_boxes(frames_rgb, smooth=5):
         else:
             boxes.append(musetalk_box(lm))
             ok.append(True)
-    idx = [i for i, b in enumerate(boxes) if b is not None]
-    if not idx:
+    good = [b for b in boxes if b is not None and np.all(np.isfinite(b))]
+    if not good:
         raise RuntimeError("no face found")
+    med = np.median(np.array(good), 0)
+    mw, mh = med[2] - med[0], med[3] - med[1]
+    for i, b in enumerate(boxes):  # drop implausible boxes (lost track, profile views): size or jump outliers
+        if b is None or not np.all(np.isfinite(b)):
+            boxes[i] = None
+            continue
+        w, h = b[2] - b[0], b[3] - b[1]
+        if not (0.6 * mw < w < 1.6 * mw and 0.6 * mh < h < 1.6 * mh):
+            boxes[i] = None
+            ok[i] = False
     arr = np.array([boxes[i] if boxes[i] is not None else np.full(4, np.nan) for i in range(len(boxes))])
     for c in range(4):
         v = arr[:, c]
@@ -157,10 +167,16 @@ class MuseTalk:
         from musetalk.utils.blending import get_image_prepare_material
 
         mats = []
+        prev = None
         for f, b in zip(frames_bgr, boxes):
             x1, y1, x2, y2 = [int(round(v)) for v in b]
             x1, y1 = max(0, x1), max(0, y1)
             x2, y2 = min(f.shape[1], x2), min(f.shape[0], y2)
+            if x2 - x1 < 16 or y2 - y1 < 16:
+                if prev is None:
+                    raise RuntimeError(f"bad face box {b}")
+                x1, y1, x2, y2 = prev
+            prev = (x1, y1, x2, y2)
             crop = cv2.resize(f[y1:y2, x1:x2], (256, 256), interpolation=cv2.INTER_LANCZOS4)
             with self.torch.no_grad():
                 lat = self.vae.get_latents_for_unet(crop)
