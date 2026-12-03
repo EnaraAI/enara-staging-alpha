@@ -373,6 +373,9 @@
     "secs": 5.0,
     "chunks": 1
    }
-  ]
+  ],
+  "gpu": "H200",
+  "offload": "none",
+  "_comment_gpu": "Owner: faster GPU. H200 (Hopper, so FA3 still works; 141 GB lets offload be 'none' = no CPU round trips). B200 not used: FA3 is Hopper-only."
  }
 }

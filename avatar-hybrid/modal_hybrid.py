@@ -30,7 +30,7 @@ EXT = HERE.parent / "ext"
 APP = os.environ.get("HYB_APP", "avatar-hybrid")
 STAGE = os.environ.get("HYB_STAGE", "all")
 CPU_CORE_S, MEM_GIB_S = 0.0000131, 0.00000222
-GPU_S = {"H100": 0.001097, "L40S": 0.000542, "A10G": 0.000306, "L4": 0.000222, "T4": 0.000164}
+GPU_S = {"B200": 0.001736, "H200": 0.001261, "H100": 0.001097, "L40S": 0.000542, "A10G": 0.000306, "L4": 0.000222, "T4": 0.000164}
 IGN = ["**/__pycache__/**", "**/*.pyc"]
 
 app = modal.App(APP)
@@ -2054,11 +2054,13 @@ def ks_fetch(config: str = "s2v_pro_distill") -> dict:
 
 @app.function(image=ks_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=3600, retries=0)
 def ks_run(tag: str, image: str, t0: float, secs: float, config: str = "s2v_pro_distill", prompt: str = None,
-           chunks: int = None) -> dict:
+           chunks: int = None, offload: str = None) -> dict:
     import shutil
     import subprocess
 
-    m = Meter(f"ks_{tag}", 8, 128, "H100")
+    gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
+                              text=True).stdout.strip()
+    m = Meter(f"ks_{tag}", 8, 128, "H200" if "H200" in gpu_name else "B200" if "B200" in gpu_name else "H100")
     final = WHOLE / f"ks_{tag}.mp4"
     WHOLE.mkdir(parents=True, exist_ok=True)
     if final.exists() and final.stat().st_size > 10000:
@@ -2076,8 +2078,13 @@ def ks_run(tag: str, image: str, t0: float, secs: float, config: str = "s2v_pro_
                     "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
     out = KS / f"{tag}.mp4"
     KS.mkdir(parents=True, exist_ok=True)
-    cmd = [KS_PY, "-m", "kandinsky_s2v.cli", "generate", "--config",
-           f"/opt/ks/src/kandinsky_s2v/configs/{config}.yaml", "--audio", wav, "--image", image, "--out", str(out),
+    cfg = f"/opt/ks/src/kandinsky_s2v/configs/{config}.yaml"
+    if offload:  # e.g. "none" on an H200 (141 GB): every component stays on the GPU, no per-module CPU round trips
+        txt = Path(cfg).read_text()
+        assert txt.count("strategy: module") <= 1
+        cfg = f"/tmp/{config}_{offload}.yaml"
+        Path(cfg).write_text(txt.replace("strategy: module", f"strategy: {offload}"))
+    cmd = [KS_PY, "-m", "kandinsky_s2v.cli", "generate", "--config", cfg, "--audio", wav, "--image", image, "--out", str(out),
            "--no-progress"]
     if prompt:
         cmd += ["--prompt", prompt]
@@ -2437,9 +2444,11 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["ks"], vids = {}, {}
         for r in ks["runs"]:  # one after another (spending rule: no parallel GPUs for an untested pipeline)
             try:
-                o = ks_run.remote(r["tag"], r["image"], ks["t0"], r.get("secs", ks["secs"]),
-                                  r.get("config", ks.get("config", "s2v_pro_distill")),
-                                  ks.get("prompts", {}).get(r.get("prompt", "")), r.get("chunks"))
+                fn = ks_run.with_options(gpu=r.get("gpu", ks.get("gpu", "H100")))
+                o = fn.remote(r["tag"], r["image"], ks["t0"], r.get("secs", ks["secs"]),
+                              r.get("config", ks.get("config", "s2v_pro_distill")),
+                              ks.get("prompts", {}).get(r.get("prompt", "")), r.get("chunks"),
+                              r.get("offload", ks.get("offload")))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:600]}
             f = o.pop("files", None)
