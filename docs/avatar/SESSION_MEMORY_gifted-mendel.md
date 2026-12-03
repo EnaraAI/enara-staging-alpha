@@ -233,3 +233,12 @@ Plan proposed to the owner:
   photo model, direct x2), `grain` (fine luminance noise per frame), `interp` (off = 16 fps only).
 - `run.json` post runs: `a13_dni`, `a13_span2`, `a13_span2g` (grain 0.02), one L4, one after another.
 - Result: pending.
+
+### 3 Dec (night) — AURA live expression timeline (owner: expressions do not follow the speech, face is stiff)
+- Owner feedback: the head/face motion itself is not natural: expressions are not tied to what is said and are stiff.
+- AURA has no motion knobs (prompt and seed only, 4 steps, no guidance). The model pads the text context to 512, so the
+  prompt can be swapped per 1 s chunk with no recompile.
+- `AU_RUNNER` + `au_run(chunk_prompts=...)`: a per-chunk prompt list; stage `aura` builds it from `aura.expressions`
+  (`"expr": "lesson1"`, same timing as the LongCat expression file).
+- Run `a13e` (1.3B, H100, same seed/audio/image as `a13`) = clean A/B against `au_a13.mp4`.
+- Result: pending.

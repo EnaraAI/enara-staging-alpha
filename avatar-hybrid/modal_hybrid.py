@@ -2163,6 +2163,19 @@ from aura.pipeline import DEFAULT_PROMPT, Aura
 from generate import save_video
 model, image, audio, out, prompt, comp = sys.argv[1:7]
 t = time.time(); aura = Aura(model, compile=comp == "1"); load_s = time.time() - t
+plist = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and sys.argv[7] else None
+if plist:  # one prompt per 1 s chunk: swap the text context as the stream goes (the live expression timeline)
+    uniq = sorted(set(plist))
+    ctx = {p: aura.text_encoder([p], aura.device)[0] for p in uniq}
+    class Swap:
+        def __init__(self, m): self.m, self.i = m, -1
+        def __getattr__(self, k): return getattr(self.m, k)
+        def encode_audio(self, a):
+            self.i += 1
+            return self.m.encode_audio(a)
+        def __call__(self, x, t, context, *a, **k):
+            return self.m(x, t, ctx[plist[min(self.i, len(plist) - 1)]].to(context.dtype), *a, **k)
+    aura.model = Swap(aura.model)
 ms, chunks, frames = [], [], []
 t = time.time()
 for c in aura.generate(image, audio, prompt or DEFAULT_PROMPT):
@@ -2197,7 +2210,8 @@ def au_fetch(models: list) -> dict:
 
 
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
-def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True) -> dict:
+def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True,
+           chunk_prompts: list = None) -> dict:
     import statistics
     import subprocess
 
@@ -2211,7 +2225,12 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
                     "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
     Path("/tmp/au_runner.py").write_text(AU_RUNNER)
-    pr = subprocess.Popen([AU_PY, "/tmp/au_runner.py", model, image, wav, str(final), prompt or "", "1" if comp else "0"],
+    pl = ""
+    if chunk_prompts:
+        pl = "/tmp/au_prompts.json"
+        Path(pl).write_text(json.dumps(chunk_prompts))
+    pr = subprocess.Popen([AU_PY, "/tmp/au_runner.py", model, image, wav, str(final), prompt or "",
+                           "1" if comp else "0", pl],
                           cwd="/opt/aura", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail, info = [], None
     for line in pr.stdout:
@@ -2686,9 +2705,18 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["au"], vids = {}, {}
         for r in au["runs"]:  # one after another (spending rule)
             try:
+                cp = None
+                if r.get("expr"):  # expression timeline (first 3.72 s, then every 3.2 s) -> one prompt per chunk
+                    ex, fpc = au["expressions"][r["expr"]], 16
+                    fps = 25 if "5b" in r["model"] else 16
+                    cp = []
+                    for c in range(120):
+                        t = 0.0 if c == 0 else (fpc - 3 + (c - 1) * fpc) / fps + 0.5 * fpc / fps
+                        i = 0 if t < 3.72 else min(len(ex) - 1, 1 + int((t - 3.72) / 3.2))
+                        cp.append(f"{au['expr_base']} {ex[i]}")
                 o = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
                     r["tag"], r["model"], r["image"], au["t0"], r.get("secs", au["secs"]), r.get("prompt"),
-                    r.get("compile", True))
+                    r.get("compile", True), cp)
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:600]}
             f = o.pop("files", None)
