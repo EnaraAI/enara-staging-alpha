@@ -116,12 +116,37 @@ The phone fps figures are estimates from splat counts, not measurements. Gate j2
 - the side step barely moves;
 - one writing clip has a faint floating line.
 
+## Steps 7–8: the two teachers (done 3 Dec, about 02:20 Cairo time)
+- **Sheets:**
+  - `sheet_tf.png` and `sheet_tm2.png` in this folder;
+  - columns: ground truth | 3DGS-Avatar (reference) | ExAvatar | ExAvatar LBS part | ExAvatar **baked browser file**.
+- **ExAvatar bodies:**
+  - trained on the 10 Wan clips per teacher: 13.5 k iterations, about 2 h 20 min, $3.6–3.8 each;
+  - saved on Modal volume `avatar-body-work`, `/bodies/tf` and `/bodies/tm2`.
+  - How to drive them, and where the head attaches: `avatar-body/BODY_V1.md` on the branch.
+- **Held-out PSNR / LPIPS:**
+
+  | Teacher | Baked browser file | ExAvatar full | 3DGS-Avatar |
+  |---|---|---|---|
+  | tf | 20.0 / 0.129 | 20.7 / 0.124 | **23.1 / 0.095** |
+  | tm2 | 19.5 / 0.134 | 20.3 / 0.129 | **22.8 / 0.102** |
+
+- **Honest reading:**
+  - With good training clips, 3DGS-Avatar is clearly sharper (about 3 dB) and has better faces.
+  - It still tears clothes in some new poses (m2's jacket on raised arms, f's trousers when writing), and it
+    cannot run in a browser without being distilled.
+  - ExAvatar's baked file is clean in every test pose, about 10 MB (3–4 MB quantised), and 140 fps on an A10G.
+- **Next lever for "beat Anam" realism:**
+  - a separately trained head (j3);
+  - 1080x1920 clips, or a second, closer framing of the upper body for hands and face.
+  - Optional later: distil 3DGS-Avatar's pose-dependent detail into ExAvatar's baked colours, as a "hero" tier.
+
 ## Cost and time of the bench
-- **Spend:** about $22 of Modal so far for the bench and the start of steps 7–8. That is the sum of each job's printed cost (A10G list price + CPU/RAM), plus about $0.5 for cancelled jobs.
+- **Spend, final:** about $34 of Modal for the bench plus steps 7–8 (budget $40). The bench part was about $22. That is the sum of each job's printed cost (A10G list price + CPU/RAM), plus about $0.5 for cancelled jobs.
 - **What it included:**
   - subjects and dry runs: about $1.2;
   - GART: $1.0 for 4 people;
   - 3DGS-Avatar: $6.2;
   - ExAvatar: $7.4 (including one re-run after the off-centre camera fix);
   - teacher clips: $4.9.
-- **Wall time:** about 3.5 hours.
+- **Wall time:** about 3.5 hours for the bench; about 7 hours in total including the teachers.

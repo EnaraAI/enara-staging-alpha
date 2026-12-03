@@ -63,9 +63,17 @@ x_i    = M_i[:3,:3] @ mean_neutral[i] + M_i[:3,3] + trans
 - `avatar-body/lib/bake_check.py` implements exactly the math above in about 20 lines of torch:
   - it loads `body_lbs.npz` and nothing else from training;
   - it renders through ExAvatar's own rasterizer settings.
-- It reproduces the full model's held-out and novel-pose renders (column "ExAvatar baked (browser file)" in
-  the teacher sheets). It is even cleaner on raised arms, because the full model's pose-dependent offsets add
-  blotches there.
+- It reproduces ExAvatar's own skinning-only output exactly: identical held-out metrics (column "ExAvatar
+  baked (browser file)" in the teacher sheets). It is cleaner than the full model on raised arms, because the
+  full model's pose-dependent offsets add blotches there.
+- Held-out quality on the teachers (PSNR / LPIPS, frames from the clips, every 8th held out):
+
+  | Teacher | Baked (browser) | ExAvatar full | 3DGS-Avatar (reference only) |
+  |---|---|---|---|
+  | tf | 20.0 / 0.129 | 20.7 / 0.124 | 23.1 / 0.095 |
+  | tm2 | 19.5 / 0.134 | 20.3 / 0.129 | 22.8 / 0.102 |
+
+  So the bake costs about 0.8 dB against the full model.
 - Speed: 140 fps on an A10G at 704x1280 (skinning + rasterising 167 k Gaussians in PyTorch).
 - File: 9.7 MB as float32 npz; about 3–4 MB once quantised (fp16 positions, top-4 weights as uint8, rgb as uint8).
 
@@ -94,12 +102,13 @@ x_i    = M_i[:3,:3] @ mean_neutral[i] + M_i[:3,3] + trans
 - There is no cloth dynamics: the jacket hem follows the legs rigidly. Fine for a blazer; a long loose skirt
   would not swing.
 - The colour is baked: there is no lighting change, and the pose-dependent shading of the full model is lost
-  in `body_lbs.npz` (on the bench this cost 0.1–0.3 dB of held-out PSNR).
+  in `body_lbs.npz` (0.1–0.3 dB of held-out PSNR on the bench, about 0.8 dB on the teachers).
 - **The body's own face is not usable:**
   - it smears in turned and novel poses (a mouth-coloured blob);
   - its expressions are not driven (ExAvatar's FLAME expression offsets are not in the bake).
   - Always replace the head (see above).
 - **The open jacket front:** with the arms overhead, the shirt under the jacket was rarely seen in the clips,
   so that area is softer.
-- **Reference:** 3DGS-Avatar trained on the same clips has a sharper face. It tears the jacket into shards in
-  raised-arm and side poses, and it needs per-Gaussian networks every frame, so it is not used.
+- **Reference:** 3DGS-Avatar trained on the same clips is sharper: about 3 dB higher on held-out frames, with
+  a better face. It still tears the clothes in some novel poses (jacket on m2, trousers on f), and it needs
+  per-Gaussian networks every frame, so it is not the browser body.
