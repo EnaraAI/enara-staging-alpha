@@ -2189,9 +2189,8 @@ def au_fetch(models: list) -> dict:
 
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
 def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True) -> dict:
+    import statistics
     import subprocess
-
-    import numpy as np
 
     gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
                               text=True).stdout.strip()
@@ -2215,13 +2214,13 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
     if rc != 0 or info is None or not final.exists():
         return m.done({"tag": tag, "rc": rc, "gpu": gpu_name, "error": "\n".join(tail[-30:])})
     work.commit()
-    ms, fr = np.array(info["chunk_ms"], float), np.array(info["chunk_frames"], float)
-    warm = slice(len(ms) // 2, None)  # the second half: compile and caches are warm
-    gen_fps = float(fr[warm].sum() / (ms[warm].sum() / 1000))
+    h = len(info["chunk_ms"]) // 2  # the second half: compile and caches are warm
+    ms, fr = info["chunk_ms"][h:], info["chunk_frames"][h:]
+    gen_fps = sum(fr) / (sum(ms) / 1000)
     info.update(tag=tag, model=model, gpu=gpu_name, compile=comp, video=str(final),
                 gen_fps_warm=round(gen_fps, 1), realtime_x=round(gen_fps / info["fps_play"], 2),
-                chunk_ms_p50_warm=round(float(np.median(ms[warm]))), chunk_ms_max_warm=round(float(ms[warm].max())),
-                first_chunk_ms=round(float(ms[0])), files={f"whole/au_{tag}.mp4": final.read_bytes()})
+                chunk_ms_p50_warm=round(statistics.median(ms)), chunk_ms_max_warm=round(max(ms)),
+                first_chunk_ms=round(info["chunk_ms"][0]), files={f"whole/au_{tag}.mp4": final.read_bytes()})
     return m.done(info)
 
 
