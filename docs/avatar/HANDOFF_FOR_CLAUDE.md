@@ -57,6 +57,29 @@
 | P0 plan (R1 lip diagnosis, R10 scorecard, R9 isolateEquations fix) | **Waiting for go.** `PLAN_P0_R1_R10_R9.md` |
 | Live-tutor bug in lms-test | `isolateEquations` runs on the whole visual page including `<style>`, which breaks CSS in Arabic visuals. The fix (content only) **needs the owner's go**, as a draft PR on `lms-test-live` |
 
+### Plan B: progress log (updated 3 Dec, ~16:20 Cairo)
+- **Step 1 DONE: the MEDIUM start frame** (`hybrid/start_frame_m2_MEDIUM_1080.png`).
+  - It is a 2.7× virtual zoom of the WIDE frame: same plate, light and spot, so MEDIUM/WIDE cuts line up.
+  - Face brow-to-chin is 210 px.
+  - Qwen-Image-Edit sharpened the body; the original photo head was pasted by landmark alignment.
+  - The jacket is still a little soft.
+- **MEDIUM test clips DONE** (run 47117895007; `hybrid/medium/`).
+  - 3 clips with A14B Lightning 4-step (talk_still, talk_move, listen), plus talk_move with **full A14B 40-step, CFG 3.5**, using the same seed.
+  - **Lightning:** overacts on talk_move (big brows, wide mouth, grin), and there is ghosting around the head on fast moves from the 16→25 fps retime. talk_still is good. listen ends in a broad toothy smile, which is too much.
+  - **Full 40-step:** calmer and more natural expressions and skin, but **large head tilts of about 15–20°, and the eyes close on one frame.**
+  - **The owner judged that the full version also has a problem.** Not yet specified. Ask him which problem he sees, and don't assume full 40-step is the answer.
+  - **Cost (real):**
+    - Lightning: about $0.15–0.20 per clip (104–162 s gen plus about 75–112 s load);
+    - full: about **$2.2 per clip** (25 min gen), about 12× Lightning.
+- **Head bake-off: RUNNING** on 2 MEDIUM Lightning clips plus 1 WIDE.
+  - The first attempts failed on dependency installs for Ditto (onnxruntime-gpu, xfuser), costing about $0.6. Fixed.
+- **Plan B spend so far:** about $4.4 real of $15.
+- **Open decision for the owner:** clip generation quality. Options:
+  - (a) Lightning with "subtle, calm, natural" prompting and expression filtering;
+  - (b) full 40-step only for the most-repeated clips;
+  - (c) a different generator or settings, depending on what problem he sees in the full version.
+  - Prompting must avoid exaggerated expressions and big head rolls.
+
 ### Plan B: what's left
 1. **MEDIUM start frame** (waist-up, face ≥200 px in 1080p). Send the PNG.
 2. **Head-model bake-off** on MEDIUM and WIDE clips with the demo wav:
