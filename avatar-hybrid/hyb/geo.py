@@ -56,3 +56,29 @@ def plate_window(path):
     from PIL import Image
     x0, y0, w, h = WIN
     return plate_frame(path).crop((x0, y0, x0 + w, y0 + h)).resize((GEN_W, GEN_H), Image.LANCZOS)
+
+
+# ------------------------------------------------------------------------------------------------ MEDIUM shot
+# A virtual 2.4x zoom of the wide frame around the teacher's upper body (cut, not a camera move): the wide-frame
+# rect MCROP is scaled to 1920x1080. Face (brow-chin) ~ 210 px. The board's right half stays in view on the left.
+MZ = 2.4
+MCROP = (1120, 180, 1920, 630)  # wide-frame px (x0, y0, x1, y1), 800 x 450
+MWIN = (856, 0, 832, 1080)  # MEDIUM-frame px: generation window, ~1:1 (832 x 1088 generated)
+MSX, MSY = GEN_W / MWIN[2], GEN_H / MWIN[3]
+
+
+def wide_to_medium(x, y):
+    return (x - MCROP[0]) * MZ, (y - MCROP[1]) * MZ
+
+
+def medium_from_wide(img):
+    """PIL wide 1920x1080 -> the MEDIUM 1920x1080 view."""
+    from PIL import Image
+    return img.crop(MCROP).resize((FRAME_W, FRAME_H), Image.LANCZOS)
+
+
+def medium_board_rect_px():
+    x0, y0, x1, y1 = board_rect_px()
+    a, b = wide_to_medium(x0, y0)
+    c, d = wide_to_medium(x1, y1)
+    return a, b, c, d

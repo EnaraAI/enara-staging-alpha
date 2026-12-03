@@ -121,3 +121,55 @@ def head_restore(raw, edit, a_raw, neck_frac=0.15, feather=7):
     out = ed * (1 - m) + rw_s * m
     return Image.fromarray(out.clip(0, 255).astype(np.uint8)), {"head_dx": round(float(dx), 2),
                                                                  "head_dy": round(float(dy), 2)}
+
+
+# ------------------------------------------------------------------------------------------------ MEDIUM
+def landmarks_mp(rgb):
+    """MediaPipe FaceMesh landmarks (468, 2) in px on a still image (or None)."""
+    import mediapipe as mp
+    with mp.solutions.face_mesh.FaceMesh(static_image_mode=True, max_num_faces=1, refine_landmarks=False) as fm:
+        r = fm.process(np.asarray(rgb))
+    if not r.multi_face_landmarks:
+        return None
+    h, w = np.asarray(rgb).shape[:2]
+    return np.array([[p.x * w, p.y * h] for p in r.multi_face_landmarks[0].landmark[:468]])
+
+
+def paste_head(target, portrait, a_portrait, strength_tone=0.7, feather=9):
+    """The portrait photo's head (true identity, ~500 px face) aligned onto the target's face by a similarity
+    transform on stable landmarks (eye corners, nose, mouth corners, chin), tone-matched to the target's skin,
+    blended inside the portrait's head matte above the collar. Returns (image, info)."""
+    import cv2
+    t, p = np.asarray(target), np.asarray(portrait)
+    lt, lp = landmarks_mp(t), landmarks_mp(p)
+    if lt is None or lp is None:
+        return target, {"head": "no face found"}
+    idx = [33, 133, 362, 263, 1, 61, 291, 152, 10, 234, 454]
+    M, _ = cv2.estimateAffinePartial2D(lp[idx].astype(np.float32), lt[idx].astype(np.float32), method=cv2.LMEDS)
+    H, W = t.shape[:2]
+    pw = cv2.warpAffine(p, M, (W, H), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+    aw = cv2.warpAffine(a_portrait.astype(np.float32), M, (W, H)).astype(np.float32)
+    lw = (np.c_[lp, np.ones(len(lp))] @ M.T)
+    chin = lw[152, 1]
+    face_h = chin - lw[10, 1]
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    cut = chin + 0.18 * face_h  # just above the collar
+    vert = np.clip((cut - yy) / feather + 0.5, 0, 1)
+    m = cv2.erode(aw, np.ones((5, 5), np.uint8)) * vert
+    m = cv2.GaussianBlur(m, (0, 0), 2.0)[..., None]
+    # tone match on the face (cheek/forehead area) of both
+    def region(lm):
+        hull = cv2.convexHull(lm[[10, 234, 152, 454]].astype(np.int32))
+        mk = np.zeros((H, W), np.uint8)
+        cv2.fillConvexPoly(mk, hull, 1)
+        return mk.astype(bool)
+    rt, rp = region(lt), region(lw)
+    tf = t.astype(np.float32)
+    mu_t, sd_t = tf[rt].mean(0), tf[rt].std(0) + 1e-3
+    mu_p, sd_p = pw[rp].mean(0), pw[rp].std(0) + 1e-3
+    adj = (pw - mu_p) / sd_p * sd_t + mu_t
+    pw = pw * (1 - strength_tone) + adj * strength_tone
+    out = tf * (1 - m) + pw * m
+    s = float(np.sqrt(abs(np.linalg.det(M[:, :2]))))
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8)), {"head_scale": round(s, 3),
+                                                                 "face_h_px": round(float(face_h), 1)}

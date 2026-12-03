@@ -39,8 +39,8 @@ wancache = modal.Volume.from_name("avatar-wan-cache").read_only()
 syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"}, "wan": {"wantest", "clips"},
-          "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big"}}
+GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe"}, "wan": {"wantest", "clips"},
+          "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe"}}
 
 
 def _want(group):
@@ -279,6 +279,102 @@ def pick_frame(name: str) -> dict:
     Path("/work/frame/start.png").write_bytes(p.read_bytes())
     work.commit()
     return {"start": name}
+
+
+# ------------------------------------------------------------------------------------------------ MEDIUM frame
+@app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
+              scaledown_window=2, retries=0)
+def mframe_fn(cfg: dict) -> dict:
+    """MEDIUM start window: the wide start frame zoomed 2.4x (soft), sharpened by Qwen-Image-Edit-2511 (same
+    framing), + BiRefNet mattes of each edit and of the portrait (for the head paste on CPU)."""
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    sys.path.insert(0, "/root")
+    from hyb import frame as fr
+    from hyb import geo
+    from hyb.matte import Matter
+
+    m = Meter("mframe", 8, 64, "H100")
+    plate = geo.plate_frame("/root/inputs/plate_classroom.png")
+    wide = fr.to_frame(plate, Image.open("/work/frame/start.png").convert("RGB"))
+    med = geo.medium_from_wide(wide)
+    x0, y0, w, h = geo.MWIN
+    raw = med.crop((x0, y0, x0 + w, y0 + h)).resize((geo.GEN_W, geo.GEN_H), Image.LANCZOS)
+    d = Path("/work/mframe")
+    d.mkdir(parents=True, exist_ok=True)
+    raw.save(d / "raw.png")
+    files = {"mframe/raw.png": _png(raw)}
+    matter = Matter()
+    portrait = Image.open("/root/inputs/teacher_m2_portrait.jpg").convert("RGB")
+    np.save(d / "portrait_matte.npy", matter(np.asarray(portrait))[0])
+    from diffusers import QwenImageEditPlusPipeline
+
+    _log("loading Qwen-Image-Edit-2511")
+    pipe = QwenImageEditPlusPipeline.from_pretrained(QWEN_EDIT[0], revision=QWEN_EDIT[1],
+                                                     torch_dtype=torch.bfloat16).to("cuda")
+    names = []
+    for j in cfg["edits"]:
+        imgs = [raw] if j.get("inputs", "comp") == "comp" else [raw, portrait]
+        for seed in j["seeds"]:
+            out = pipe(image=imgs, prompt=j["prompt"], negative_prompt=j.get("negative", " "),
+                       true_cfg_scale=j.get("cfg", 4.0), num_inference_steps=j.get("steps", 40),
+                       height=geo.GEN_H, width=geo.GEN_W,
+                       generator=torch.Generator("cuda").manual_seed(seed)).images[0]
+            out = out.resize((geo.GEN_W, geo.GEN_H), Image.LANCZOS)
+            name = f"m_{j['name']}_s{seed}"
+            out.save(d / f"{name}.png")
+            np.save(d / f"{name}_matte.npy", matter(np.asarray(out))[0])
+            files[f"mframe/{name}_edit.png"] = _png(out)
+            names.append(name)
+            _log(f"edit {name}")
+    work.commit()
+    return m.done({"files": files, "names": names})
+
+
+@app.function(image=lips_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=1200)
+def mhead_fn(names: list) -> dict:
+    """Per edit: person (matte) on the exact MEDIUM plate window + the portrait's head pasted by landmarks;
+    the MEDIUM 1080p frame and a sheet."""
+    import numpy as np
+    from PIL import Image
+
+    sys.path.insert(0, "/root")
+    from hyb import frame as fr
+    from hyb import geo
+
+    m = Meter("mhead", 4, 16)
+    d = Path("/work/mframe")
+    plate_m = geo.medium_from_wide(geo.plate_frame("/root/inputs/plate_classroom.png"))
+    x0, y0, w, h = geo.MWIN
+    bgw = np.asarray(plate_m.crop((x0, y0, x0 + w, y0 + h)).resize((geo.GEN_W, geo.GEN_H), Image.LANCZOS),
+                     np.float32)
+    portrait = Image.open("/root/inputs/teacher_m2_portrait.jpg").convert("RGB")
+    a_p = np.load(d / "portrait_matte.npy").astype(np.float32) / 255
+    files, info, tiles = {}, {}, []
+    for name in ["raw"] + names:
+        ed = Image.open(d / f"{name}.png").convert("RGB")
+        if name == "raw":
+            rp = ed
+        else:
+            a = np.load(d / f"{name}_matte.npy").astype(np.float32)[..., None] / 255
+            rp = Image.fromarray((bgw * (1 - a) + np.asarray(ed, np.float32) * a).clip(0, 255).astype(np.uint8))
+        out, inf = fr.paste_head(rp, portrait, a_p)
+        info[name] = inf
+        out.save(d / f"{name}_head.png")
+        full = plate_m.copy()
+        full.paste(out.resize((w, h), Image.LANCZOS), (x0, y0))
+        files[f"mframe/{name}_medium_1080.png"] = _png(full)
+        files[f"mframe/{name}_head.png"] = _png(out)
+        tiles.append(out.resize((416, 544), Image.LANCZOS))
+        _log(f"{name} {inf}")
+    sheet = Image.new("RGB", (416 * len(tiles), 544), "white")
+    for k, t in enumerate(tiles):
+        sheet.paste(t, (416 * k, 0))
+    files["mframe/sheet.jpg"] = _jpg(sheet)
+    work.commit()
+    return m.done({"files": files, "info": info})
 
 
 # ------------------------------------------------------------------------------------------------ wan
@@ -1148,6 +1244,13 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             save(r.pop("files"))
             res["prep"] = r
             run_pipeline()
+    elif stage == "mframe":
+        r = mframe_fn.remote(conf["mframe"])
+        save(r.pop("files"))
+        res["mframe"] = r
+        r = mhead_fn.remote(r["names"])
+        save(r.pop("files"))
+        res["mhead"] = r
     elif stage == "pipeline":  # chain -> lips -> (final + bench on every GPU)
         run_pipeline()
     elif stage == "final":
