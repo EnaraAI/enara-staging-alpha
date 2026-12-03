@@ -219,4 +219,10 @@ Plan proposed to the owner:
   (spandrel 0.4.2, fp16) upscales x4 then area-scales to 1152. Times each step on the GPU alone.
 - Outputs on the volume: `/work/whole/post_a13_up16.mp4` (upscale only) and `post_a13_up32.mp4` (interpolated + upscaled).
 - `run.json`: jobs = `post`, `billing`; block `post` (one L4, source `/work/whole/au_a13.mp4`).
-- Result: pending (filled in below when the run ends).
+- Result (run 47202656941, measured, one L4, 86 s, $0.034):
+  - RIFE at 576: 12.5 ms per new frame (p50). Real-ESRGAN x4 + area-scale to 1152: 65.2 ms per frame (p50). VRAM 0.26 GB.
+  - GPU load for 32 fps output on an L4 = 2.29x (NOT live on an L4; the upscaler is the cost, RIFE is cheap).
+  - Look: hair, brows, eyes and face edges are clearly sharper; skin gets smoother (slightly plastic), no new real detail.
+  - Next ideas: an x2 upscaler instead of x4-then-shrink, upscale the 16 real frames then interpolate, run on the
+    same H100 as AURA (which has ~17% spare time), TensorRT.
+  - Local comparison files: scratchpad `post/sbs_post.mp4`, `post/crops.jpg`.
