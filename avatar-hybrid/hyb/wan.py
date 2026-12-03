@@ -110,3 +110,92 @@ class WanGen:
                         generator=torch.Generator("cuda").manual_seed(int(seed))).frames[0]
         self._last = None
         return (np.clip(out, 0, 1) * 255).round().astype(np.uint8)
+
+
+# ------------------------------------------------------------------------------------------------ A14B
+A14B_ID, A14B_REV = "Wan-AI/Wan2.2-I2V-A14B-Diffusers", "596658fd9ca6b7b71d5057529bbf319ecbc61d74"
+LIGHT_ID, LIGHT_REV = "lightx2v/Wan2.2-Lightning", "18bccf8884ec0a078eed79785eb4ef13ea16ce1e"
+LIGHT_DIR = "Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1"
+A14B_FPS = 16
+
+
+class WanBig:
+    """Wan 2.2 I2V-A14B (two 14B experts) + the Wan2.2-Lightning 4-step LoRAs (high / low noise), CFG 1."""
+
+    def __init__(self, lightning=True, offload=True):
+        import torch
+        from diffusers import WanImageToVideoPipeline
+        from huggingface_hub import snapshot_download
+
+        path = snapshot_download(A14B_ID, revision=A14B_REV, local_files_only=True)
+        self.pipe = WanImageToVideoPipeline.from_pretrained(path, torch_dtype=torch.bfloat16)
+        self.lightning = lightning
+        if lightning:
+            lp = snapshot_download(LIGHT_ID, revision=LIGHT_REV, local_files_only=True)
+            self.pipe.load_lora_weights(f"{lp}/{LIGHT_DIR}", weight_name="high_noise_model.safetensors",
+                                        adapter_name="light")
+            self.pipe.load_lora_weights(f"{lp}/{LIGHT_DIR}", weight_name="low_noise_model.safetensors",
+                                        adapter_name="light_2", load_into_transformer_2=True)
+            self.pipe.set_adapters(["light", "light_2"], adapter_weights=[1.0, 1.0])
+        if offload:
+            self.pipe.enable_model_cpu_offload()
+        else:
+            self.pipe.to("cuda")
+        self.torch = torch
+
+    def gen(self, img, prompt, seed, w, h, frames=81, steps=4, guidance=1.0, negative=NEGATIVE):
+        torch = self.torch
+        kw = dict(guidance_scale=guidance, guidance_scale_2=guidance) if self.lightning else dict(
+            guidance_scale=3.5, guidance_scale_2=3.5)
+        out = self.pipe(image=img, prompt=prompt, negative_prompt=negative, height=h, width=w, num_frames=frames,
+                        num_inference_steps=steps, output_type="np",
+                        generator=torch.Generator("cuda").manual_seed(int(seed)), **kw).frames[0]
+        return (np.clip(out, 0, 1) * 255).round().astype(np.uint8)
+
+
+def retime(frames, src_fps, dst_fps, device="cuda"):
+    """Motion-compensated frame-rate conversion (RAFT bidirectional flow, occlusion-weighted blend)."""
+    import torch
+    import torch.nn.functional as F
+    from torchvision.models.optical_flow import Raft_Large_Weights, raft_large
+
+    raft = raft_large(weights=Raft_Large_Weights.DEFAULT).eval().to(device)
+    n, H, W = frames.shape[:3]
+    gy, gx = torch.meshgrid(torch.arange(H, device=device), torch.arange(W, device=device), indexing="ij")
+
+    def T(a):
+        return torch.from_numpy(a).to(device).permute(2, 0, 1)[None].float() / 127.5 - 1
+
+    def warp(img, f):
+        x = (gx + f[0, 0]) / (W - 1) * 2 - 1
+        y = (gy + f[0, 1]) / (H - 1) * 2 - 1
+        return F.grid_sample(img, torch.stack([x, y], -1)[None], mode="bilinear", padding_mode="border",
+                             align_corners=True)
+
+    n_out = int(np.floor((n - 1) / src_fps * dst_fps)) + 1
+    out = np.zeros((n_out, H, W, 3), np.uint8)
+    cache = {}
+    with torch.no_grad():
+        for k in range(n_out):
+            pos = k * src_fps / dst_fps
+            i = int(np.floor(pos))
+            w = pos - i
+            if w < 0.02 or i >= n - 1:
+                out[k] = frames[min(i, n - 1)]
+                continue
+            if i not in cache:
+                cache.clear()
+                a, b = T(frames[i]), T(frames[i + 1])
+                fab = raft(a, b, num_flow_updates=12)[-1]
+                fba = raft(b, a, num_flow_updates=12)[-1]
+                cache[i] = (a, b, fab, fba)
+            a, b, fab, fba = cache[i]
+            aw, bw = warp(a, -w * fab), warp(b, -(1 - w) * fba)
+            # occlusion: forward-backward consistency of each flow at the warped positions
+            ea = (fab + warp(fba, fab)).norm(dim=1, keepdim=True)
+            eb = (fba + warp(fab, fba)).norm(dim=1, keepdim=True)
+            ca, cb = torch.exp(-warp(ea, -w * fab)), torch.exp(-warp(eb, -(1 - w) * fba))
+            wa, wb = (1 - w) * ca, w * cb
+            I = (wa * aw + wb * bw) / (wa + wb + 1e-6)
+            out[k] = ((I[0].permute(1, 2, 0).clamp(-1, 1) + 1) * 127.5).round().byte().cpu().numpy()
+    return out

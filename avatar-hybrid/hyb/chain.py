@@ -90,7 +90,7 @@ def plan(motion, lib, n_total):
         apex = lib[clip].get("apex") or 0
         if a["type"] == "listen":
             apex = 0
-        start = int(round(land * FPS)) - int(apex)
+        start = int(round(land * FPS)) - int(apex) - (M if HOLD else 0)
         anchors.append({"clip": clip, "a": 0, "b": lib[clip]["n"], "t0": start, "role": a["type"], "event_t": t,
                         "target": a.get("target"), "apex": int(apex), "land_t": round(land, 3)})
     anchors.sort(key=lambda s: s["t0"])
@@ -99,9 +99,9 @@ def plan(motion, lib, n_total):
     for i in range(1, len(anchors)):
         p, q = anchors[i - 1], anchors[i]
         need_end = q["t0"] + M  # p must end (exclusive) by here for an M-frame overlap
-        if p["t0"] + (p["b"] - p["a"]) <= need_end:
+        if p["t0"] + seglen(p) <= need_end:
             continue
-        over = p["t0"] + (p["b"] - p["a"]) - need_end
+        over = p["t0"] + seglen(p) - need_end
         if q["role"] in SOFT and over <= SOFT_SHIFT:  # a soft event (turn/think/listen) waits for the gesture
             q["t0"] += over
             report["shifts"].append({"clip": q["clip"], "role": q["role"], "frames": int(over)})
@@ -113,7 +113,7 @@ def plan(motion, lib, n_total):
         else:
             ex = [k + 1 for k in exits(lib[p["clip"]]) if k + 1 > p["apex"] + 8]
             p["b"] = min(ex) if ex else p["b"]
-            d = p["t0"] + (p["b"] - p["a"]) - need_end
+            d = p["t0"] + seglen(p) - need_end
             q["t0"] += d
             report["shifts"].append({"clip": q["clip"], "role": q["role"], "frames": int(d)})
     sp = speech_mask(motion["words"], n_total + 200)
@@ -150,13 +150,14 @@ def plan(motion, lib, n_total):
             t = cur - lo
             for clip, L, take in fills:
                 segs.append({"clip": clip, "a": 0, "b": int(L), "t0": int(t), "len": int(take),
-                             "stretch": round(take / L, 4) if anc else 1.0, "role": cat,
+                             "stretch": round(max(0.5, take - (M if HOLD and t > 0 else 0)) / L, 4) if anc else 1.0,
+                             "role": cat,
                              "speech_frac": round(float(sp[max(t, 0):t + take].mean()), 2)})
                 t += take - M
             cur = t + M
         if anc is None:
             break
-        L = anc["b"] - anc["a"]
+        L = seglen(anc)
         segs.append({**anc, "len": L, "stretch": 1.0})
         cur = anc["t0"] + L
     # clip the tail at the timeline end
@@ -167,8 +168,9 @@ def plan(motion, lib, n_total):
         s["len"] = int(min(s["len"], n_total - s["t0"]))
         out.append(s)
     report["landing"] = [{"role": s["role"], "target": s.get("target"), "event_t": s["event_t"],
-                          "apex_t": round((s["t0"] + s["apex"] / s.get("stretch", 1.0)) / FPS, 3),
-                          "land_t": s["land_t"], "err_s": round((s["t0"] + s["apex"]) / FPS - s["land_t"], 3)}
+                          "apex_t": round((s["t0"] + s["apex"] + (M if HOLD and s["t0"] > 0 else 0)) / FPS, 3),
+                          "land_t": s["land_t"],
+                          "err_s": round((s["t0"] + s["apex"] + (M if HOLD and s["t0"] > 0 else 0)) / FPS - s["land_t"], 3)}
                          for s in out if "event_t" in s]
     return out, report
 
@@ -209,8 +211,20 @@ def fill(lib, clips, gap, lo, hi, open_end=False, rot=0, smin=0.85, smax=1.18):
     raise ValueError(f"cannot fill a gap of {gap} frames")
 
 
+HOLD = True  # the incoming clip holds its frame 0 (= the start frame) while the outgoing clip fades into it
+
+
+def seglen(s):
+    """Timeline length of a whole segment: its clip frames, + the M hold frames if it follows another segment."""
+    return s["b"] - s["a"] + (M if HOLD and s["t0"] > 0 else 0)
+
+
 def frame_index(seg, i):
-    """Clip frame (float) for the i-th frame of a segment (stretch > 1 slows the segment down)."""
+    """Clip frame (float) for the i-th frame of a segment (stretch > 1 slows the segment down). With HOLD, a
+    segment that follows another one shows its frame 0 for the M overlap frames, then plays: the blend is always
+    between two near-neutral poses, never against the incoming clip's first motion (which ghosted the face)."""
+    if HOLD and seg.get("t0", 0) > 0:
+        i = max(0, i - M)
     return seg["a"] + min(i / seg.get("stretch", 1.0), seg["b"] - seg["a"] - 1)
 
 

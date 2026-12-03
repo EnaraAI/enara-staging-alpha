@@ -39,7 +39,7 @@ wancache = modal.Volume.from_name("avatar-wan-cache").read_only()
 syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline"}, "wan": {"wantest", "clips"},
+GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline"}}
 
 
@@ -321,6 +321,97 @@ class Wan:
         return {"name": name, "gen_s": gen_s, "frames": int(len(arr)), "start_mad": round(start_mad, 2),
                 "end_mad": round(end_mad, 2), "mp4_small": prev.read_bytes(), "strip": _jpg(Image.fromarray(strip)),
                 "usd": round(gen_s * GPU_S["H100"], 3)}
+
+
+@app.function(image=gen_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=3600)
+def fetch_a14b() -> dict:
+    from huggingface_hub import snapshot_download
+
+    sys.path.insert(0, "/root")
+    from hyb.wan import A14B_ID, A14B_REV, LIGHT_DIR, LIGHT_ID, LIGHT_REV
+
+    m = Meter("fetch_a14b", 8, 16)
+    p = snapshot_download(A14B_ID, revision=A14B_REV, allow_patterns=["model_index.json", "scheduler/*", "text_encoder/*",
+                                                                       "tokenizer/*", "transformer/*", "transformer_2/*",
+                                                                       "vae/*"])
+    snapshot_download(LIGHT_ID, revision=LIGHT_REV, allow_patterns=[f"{LIGHT_DIR}/*.safetensors"])
+    work.commit()
+    gb = sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) / 1e9
+    return m.done({"gb": round(gb, 1)})
+
+
+@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=3600, scaledown_window=2, max_containers=3,
+         memory=163840, cpu=8)
+class WanA14B:
+    @modal.enter()
+    def load(self):
+        sys.path.insert(0, "/root")
+        from hyb.wan import WanBig
+
+        self.t0 = time.time()
+        self.g = WanBig()
+        self.load_s = round(time.time() - self.t0, 1)
+        print(f"A14B loaded in {self.load_s}s", flush=True)
+
+    @modal.method()
+    def gen(self, name: str, clip: str, seed: int, frames: int, steps: int, start: str) -> dict:
+        import numpy as np
+        import torch
+        from PIL import Image
+
+        sys.path.insert(0, "/root")
+        from hyb import geo
+        from hyb.wan import A14B_FPS, prompt_for, retime
+
+        img = Image.open(start).convert("RGB").resize((geo.GEN_W, geo.GEN_H), Image.LANCZOS)
+        t = time.time()
+        torch.cuda.reset_peak_memory_stats()
+        arr = self.g.gen(img, prompt_for(clip), seed, geo.GEN_W, geo.GEN_H, frames=frames, steps=steps)
+        gen_s = round(time.time() - t, 1)
+        t = time.time()
+        arr25 = retime(arr, A14B_FPS, 25)
+        retime_s = round(time.time() - t, 1)
+        d = Path("/work/clips")
+        d.mkdir(parents=True, exist_ok=True)
+        write_mp4(d / f"{name}.mp4", arr25, 25, crf=12, preset="slow")
+        write_mp4(d / f"{name}_16fps.mp4", arr, A14B_FPS, crf=12, preset="slow")
+        s0 = np.asarray(img, np.float32)
+        work.commit()
+        prev = Path("/tmp/prev.mp4")
+        write_mp4(prev, arr25[:, ::2, ::2], 25, crf=26)
+        idx = np.linspace(0, len(arr25) - 1, 6).round().astype(int)
+        strip = np.concatenate([arr25[i, ::4, ::4] for i in idx], 1)
+        return {"name": name, "gen_s": gen_s, "retime_s": retime_s, "frames": int(len(arr25)),
+                "end_mad": round(float(np.abs(arr25[-1].astype(np.float32) - s0).mean()), 2),
+                "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1), "load_s": self.load_s,
+                "container_s": round(time.time() - self.t0, 1), "mp4_small": prev.read_bytes(),
+                "strip": _jpg(Image.fromarray(strip)), "usd": round((gen_s + retime_s) * GPU_S["H100"], 3)}
+
+
+@app.function(image=gen_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=1800)
+def face_compare(pairs: list) -> dict:
+    """Face close-up strips (2.2x head crop around the start-frame head, every 6th frame) of clip pairs."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    rows = []
+    for a, b in pairs:
+        for name in (a, b):
+            fr = read_mp4(f"/work/clips/{name}.mp4")
+            tiles = []
+            for i in range(0, min(len(fr), 126), 9):
+                im = Image.fromarray(fr[i]).crop((440, 20, 700, 300)).resize((180, 194), Image.BICUBIC)
+                ImageDraw.Draw(im).text((3, 3), f"{name[:14]} f{i}", fill=(255, 0, 0))
+                tiles.append(im)
+            row = Image.new("RGB", (180 * len(tiles), 194), "white")
+            for k, t in enumerate(tiles):
+                row.paste(t, (180 * k, 0))
+            rows.append(row)
+    W = max(r.width for r in rows)
+    sheet = Image.new("RGB", (W, 194 * len(rows)), "white")
+    for k, r in enumerate(rows):
+        sheet.paste(r, (0, 194 * k))
+    return {"files": {"face_5b_vs_a14b.jpg": _jpg(sheet, 90)}}
 
 
 def run_clips(jobs, start="/work/frame/start.png"):
@@ -930,6 +1021,25 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         save(r.pop("files"))
         res["lips"] = r
         res["bench"] = bench_l4.remote("test", 4, [2, 4, 8])
+    elif stage in ("bigtest", "big"):
+        bc = conf["big"]
+        res["fetch"] = fetch_a14b.remote()
+        w = WanA14B()
+        lib = bc["test"] if stage == "bigtest" else bc["library"]
+        jobs = [(f"{c}_A14B_s{seed}", c, seed, bc["frames"], bc["steps"], "/work/frame/start.png")
+                for c, seeds in lib.items() for seed in seeds]
+        res["clips"] = []
+        for args, r in zip(jobs, w.gen.starmap(jobs, return_exceptions=True)):
+            if isinstance(r, Exception):
+                print("clip failed", args[0], repr(r)[:600], flush=True)
+                res["clips"].append({"name": args[0], "error": repr(r)[:600]})
+                continue
+            save({f"clips/{r['name']}_small.mp4": r.pop("mp4_small"), f"clips/{r['name']}_strip.jpg": r.pop("strip")})
+            res["clips"].append(r)
+            print(json.dumps(r), flush=True)
+        pairs = [(p[0], p[1]) for p in bc.get("compare", [])]
+        if pairs:
+            save(face_compare.remote(pairs)["files"])
     elif stage == "pipeline":  # chain -> lips -> (final + bench on every GPU)
         ch = conf["chain"]
         r = chain_fn.remote(ch["use"], ch["n_total"], False)

@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "pipeline",
+  "bigtest",
   "billing"
  ],
  "sources": {
@@ -154,5 +154,21 @@
    16
   ],
   "on": true
+ },
+ "big": {
+  "frames": 81,
+  "steps": 4,
+  "test": {
+   "point_left": [
+    721
+   ]
+  },
+  "compare": [
+   [
+    "point_left_s622",
+    "point_left_A14B_s721"
+   ]
+  ],
+  "library": {}
  }
 }
