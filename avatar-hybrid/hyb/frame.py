@@ -94,3 +94,30 @@ def replate(bg, edit, a_edit, feet_y, cx, h_person):
     a = cv2.GaussianBlur(a_edit.astype(np.float32), (0, 0), 0.8)[..., None]
     out = out * (1 - a) + ed * a
     return Image.fromarray(out.clip(0, 255).astype(np.uint8)), gain
+
+
+def head_restore(raw, edit, a_raw, neck_frac=0.15, feather=7):
+    """Put the original photo's head (true identity) back onto the edited image: the edit re-renders a ~100 px face
+    and drifts identity. The head is aligned to the edit by phase correlation inside the head box."""
+    import cv2
+    rw, ed = np.asarray(raw, np.float32), np.asarray(edit, np.float32)
+    ys, xs = np.nonzero(a_raw > 0.5)
+    top, bot = ys.min(), ys.max()
+    neck = int(top + neck_frac * (bot - top))
+    hx = xs[ys < neck]
+    x0, x1 = max(0, hx.min() - 20), min(rw.shape[1], hx.max() + 20)
+    y0, y1 = max(0, top - 20), neck + 30
+    ga = cv2.cvtColor(rw[y0:y1, x0:x1].astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    gb = cv2.cvtColor(ed[y0:y1, x0:x1].astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    (dx, dy), _ = cv2.phaseCorrelate(ga, gb)
+    M = np.float32([[1, 0, dx], [0, 1, dy]])
+    rw_s = cv2.warpAffine(rw, M, (rw.shape[1], rw.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    a_s = cv2.warpAffine(a_raw.astype(np.float32), M, (rw.shape[1], rw.shape[0]))
+    yy = np.arange(rw.shape[0], dtype=np.float32)[:, None]
+    vert = np.clip((neck + dy - yy) / feather + 0.5, 0, 1)
+    m = cv2.erode(a_s, np.ones((3, 3), np.uint8)) * vert
+    m = cv2.GaussianBlur(m, (0, 0), 1.2)[..., None]
+    # match the head's mean tone to the edited neck/face skin around the seam
+    out = ed * (1 - m) + rw_s * m
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8)), {"head_dx": round(float(dx), 2),
+                                                                 "head_dy": round(float(dy), 2)}

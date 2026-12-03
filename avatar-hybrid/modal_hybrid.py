@@ -235,12 +235,16 @@ def frame_fn(cfg: dict) -> dict:
             files[f"{name}.png"] = _png(out)
             files[f"{name}_1080.jpg"] = _jpg(fr.to_frame(plate, out))
             ys_ = np.nonzero(a > 0.5)[0]
+            hr = {}
+            if j.get("head") == "restore":
+                out, hr = fr.head_restore(comp, out, a_comp)
+                files[f"{name}.png"] = _png(out)
             rp, gain = fr.replate(bg, out, a, place["feet"], place["cx"], float(np.ptp(ys_)) if len(ys_) else 900.0)
             files[f"{name}_replate.png"] = _png(rp)
             files[f"{name}_replate_1080.jpg"] = _jpg(fr.to_frame(plate, rp))
             Path("/work/frame").mkdir(parents=True, exist_ok=True)
             Path(f"/work/frame/{name}_replate.png").write_bytes(files[f"{name}_replate.png"])
-            results.append({"name": name, "s": round(time.time() - t, 1), **st, "tone_gain": round(gain, 3),
+            results.append({"name": name, "s": round(time.time() - t, 1), **st, **hr, "tone_gain": round(gain, 3),
                             "person_h_px": int(np.ptp(np.nonzero(a > 0.5)[0])) if (a > 0.5).any() else 0})
             print(json.dumps(results[-1]), flush=True)
             Path("/work/frame").mkdir(parents=True, exist_ok=True)
