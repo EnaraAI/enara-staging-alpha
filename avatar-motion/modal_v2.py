@@ -536,7 +536,7 @@ def demo(arg: str = "") -> dict:
     return {"_files": files, "info": json.loads(json.dumps(info, default=str)), "est_cost_usd": m.usd()}
 
 
-@app.function(**FN, volumes={**VOLS, "/asm": asm_vol}, timeout=3600, cpu=2, memory=8192)
+@app.function(image=cpu_image, volumes={**VOLS, "/asm": asm_vol}, timeout=3600, cpu=2, memory=8192)
 def render_chunk(t: str, a: int, b: int, keep: list, kind: str) -> dict:
     """kind: 'v2' (new motion) or 'v3' (the assembly's v3 motion) on the teacher's real body, grey mesh."""
     import io
@@ -589,7 +589,7 @@ def render_chunk(t: str, a: int, b: int, keep: list, kind: str) -> dict:
     return {"mp4": mp4.read_bytes() if mp4.exists() else b"", "keep": kept, "n": N}
 
 
-@app.function(**FN, volumes={**VOLS, "/asm": asm_vol}, timeout=3600, cpu=2, memory=4096)
+@app.function(image=cpu_image, volumes={**VOLS, "/asm": asm_vol}, timeout=3600, cpu=2, memory=4096)
 def render(arg: str = "") -> dict:
     import io
     import subprocess
