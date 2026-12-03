@@ -826,7 +826,16 @@ def main():
     sf = cfg.get("score_face", {"follow": 1.0, "pitch": True})
     fwd_i, tgt_i = face_track(cfg.get("face_follow", 0.9), cfg.get("face_pitch", False))
     fwd_s, tgt_s = face_track(sf["follow"], sf["pitch"])
-    ink = Ink(side)
+    if cfg.get("board"):  # v4: the board draws itself (no handwriting)
+        sys.path.insert(0, "/opt/asm")
+        from board import BoardTimeline, load_spec
+
+        spec = load_spec(cfg["board"].get("spec"), side)
+        ink = BoardTimeline(spec, cfg["board"].get("base_dir", "/opt/asm_inputs"))
+        log(board={"elements": [(e["type"], e.get("id"), e.get("t0")) for e in ink.els]})
+    else:
+        ink = Ink(side)
+    show_pen = cfg.get("pen", True)
 
     full = cfg.get("frames") in (None, "all")
     pk = picks(side)
@@ -865,7 +874,7 @@ def main():
                 sc = [body.sk, hsc[0]]
                 rot = [body.rot, hrot[0]]
                 sh = [body.sh, hsh[0]]
-                if z["pen_visible"][i]:
+                if show_pen and z["pen_visible"][i]:
                     for L, v in zip((xyz, op, sc, rot, sh), pen_gaussians(z["pen_tip"][i], z["pen_axis"][i])):
                         L.append(v)
                 from diff_renderer import GaussianAttributes
@@ -881,7 +890,7 @@ def main():
                 X, hx, hop, hsc, hrot, hsh = head.gaussians(V, expr_all[i:i + 1], A2[i], trans[i], cam=cam)
                 bh_xyz = torch.cat([bx, hx[0]])
                 rest = [torch.cat(v) for v in ([body.ok, hop[0]], [body.sk, hsc[0]], [body.rot, hrot[0]], [body.sh, hsh[0]])]
-                pen = pen_gaussians(z["pen_tip"][i], z["pen_axis"][i]) if z["pen_visible"][i] else None
+                pen = pen_gaussians(z["pen_tip"][i], z["pen_axis"][i]) if (show_pen and z["pen_visible"][i]) else None
                 gcat = lambda xyz: GaussianAttributes(*[  # noqa: E731
                     (torch.cat([a_, b_]) if pen is not None else a_)[None]
                     for a_, b_ in zip([xyz] + rest, (pen if pen is not None else [None] * 5))])
