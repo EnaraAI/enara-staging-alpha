@@ -341,18 +341,24 @@ def icp_rigid(S, D, s, R, t, iters=25, keep=0.8):
     return R, t, sym
 
 
-def fit_head(src, dst, s0, t0, scales):
-    """Scale search with a symmetric trimmed chamfer (point-to-point ICP alone shrinks the head)."""
+def fit_head(src, dst, s0, t0, scales, R_inits):
+    """Scale search with a symmetric trimmed chamfer (point-to-point ICP alone shrinks the head); each scale starts
+    from every rotation in R_inits (identity, the joints' rotation) and keeps the better fit."""
     S = torch.tensor(src, dtype=torch.float64, device=DEV)
     D = torch.tensor(dst, dtype=torch.float64, device=DEV)
     best = None
     curve = []
+    c = src.mean(0)
     for sc in scales:
-        t_init = t0 + (s0 - sc) * src.mean(0)
-        R, t, sym = icp_rigid(S, D, sc, np.eye(3), t_init)
-        curve.append((round(float(sc), 3), round(sym * 1000, 2)))
-        if best is None or sym < best[3]:
-            best = (float(sc), R, t, sym)
+        cur = None
+        for R0 in R_inits:
+            t_init = s0 * c + t0 - sc * R0 @ c  # keep the head centre where the joint fit put it
+            R, t, sym = icp_rigid(S, D, sc, R0, t_init)
+            if cur is None or sym < cur[2]:
+                cur = (R, t, sym)
+        curve.append((round(float(sc), 3), round(cur[2] * 1000, 2)))
+        if best is None or cur[2] < best[3]:
+            best = (float(sc), cur[0], cur[1], cur[2])
     return best, curve
 
 
@@ -392,7 +398,8 @@ class Head:
         fdst = bh[bh[:, 2] > Jb[15, 2] - 0.01]
         rng = np.random.default_rng(0)
         fdst = fdst[rng.choice(len(fdst), min(len(fdst), 20000), replace=False)]
-        (s, R, t, rms), curve = fit_head(fsrc, fdst, s0, t0, np.arange(0.84, 1.161, 0.02))
+        (s, R, t, rms), curve = fit_head(fsrc, fdst, s0, t0, np.arange(0.86, 1.241, 0.02),
+                                         [np.eye(3)] + ([R_j] if ang_j < 25 else []))
         ang = math.degrees(math.acos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
         how = "icp+scale search"
         if not (0.8 < s < 1.25 and ang < 20 and rms < 0.03):
@@ -418,13 +425,16 @@ class Head:
         zs = float(body.J[15, 2]) + seam.get("split_z", -0.005)  # face from the head in front, body behind
         bband = seam.get("back_band", 0.03)
         back = seam.get("back_from_body", True)
-        fade = smoothstep((d - seam.get("head_start", 0.0)) / band)
+        radial = (rel - d[:, None] * body.n[None]).norm(dim=1)
+        neck = radial < seam.get("neck_radius", 0.075)  # the chin and jaw stay fully on the head
+        fade = torch.where(neck, smoothstep((d - seam.get("head_start", 0.0)) / band), smoothstep((d + 0.02) / 0.02))
         if back:
             fade = fade * smoothstep((hx[:, 2] - (zs - bband)) / bband)
         self.fade = fade[:, None]
         z0 = body.x0[:, 2]
         front = (z0 >= zs) if back else torch.ones_like(hmask)
-        drop = (hmask & front) | ((body.d > body_up) & (body.radial < 0.11) & front)
+        drop = (hmask & front) | ((body.d > body_up) & (body.radial < 0.11) & front) | \
+            ((body.d > 0) & (body.radial >= seam.get("neck_radius", 0.075)) & (body.radial < 0.11) & front)
         body.set_keep(~drop)
         # colour: cheeks/nose/forehead box of the head vs the same box on the body's own face (front, zero pose)
         ey = float((body.J[23, 1] + body.J[24, 1]) / 2)
