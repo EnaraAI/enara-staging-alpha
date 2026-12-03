@@ -610,7 +610,8 @@ def lips_fn(tag: str = "blend", variants: list = None) -> dict:
     write_mp4(tmp / "close_base.mp4", _closeup(fr, boxes), 25, crf=14, audio=wav)
     vids["close_base.mp4"] = tmp / "close_base.mp4"
     audio = librosa.load(wav, sr=16000)[0]
-    for var in variants or ["offline", "stream"]:
+    mt.load_tiny()
+    for var in variants or ["offline", "stream", "stream_taesd"]:
         t0 = time.time()
         if var == "offline":
             ch = mt.whisper_chunks(wav)
@@ -621,7 +622,7 @@ def lips_fn(tag: str = "blend", variants: list = None) -> dict:
                 parts.append(mt.stream_features(audio, e, e - (len(parts) * 5), look=3))
             import torch
             ch = torch.cat(parts, 0)
-        res = mt.render(bgr, mats, ch, batch=16)
+        res = mt.render(bgr, mats, ch, batch=16, tiny=var.endswith("taesd"))
         n = len(res)
         log[f"{var}_render_s"] = round(time.time() - t0, 1)
         rgb = np.stack([r[..., ::-1] for r in res])
@@ -762,7 +763,7 @@ def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
     pool = cf.ThreadPoolExecutor(8)
     n_chunks = secs * 25 // CH
 
-    def run(S, mode):
+    def run(S, mode, tiny=False):
         lat, parts = [], {"mel": [], "enc": [], "net": [], "paste": []}
         t_all = time.time()
         for c in range(n_chunks):
@@ -777,9 +778,9 @@ def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
             idx = [(c * CH + k) % len(mats) for _ in range(S) for k in range(CH)]
             lats = torch.cat([mats[i]["lat"] for i in idx], 0)
             if mode == "b1":
-                faces = np.concatenate([mt.infer(lats[k:k + 1], ch[k:k + 1]) for k in range(len(idx))], 0)
+                faces = np.concatenate([mt.infer(lats[k:k + 1], ch[k:k + 1], tiny) for k in range(len(idx))], 0)
             else:
-                faces = mt.infer(lats, ch)
+                faces = mt.infer(lats, ch, tiny)
             sync(); td = time.time()
             list(pool.map(lambda kf: mt.paste(bgr[idx[kf[0]]], kf[1], mats[idx[kf[0]]]), enumerate(faces)))
             te = time.time()
@@ -788,7 +789,7 @@ def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
                 parts[k].append(v * 1000)
         wall = time.time() - t_all
         lat = np.array(lat)
-        return {"streams": S, "mode": mode, "fps_total": round(S * n_chunks * CH / wall, 1),
+        return {"streams": S, "mode": mode, "decoder": "taesd" if tiny else "sd-vae", "fps_total": round(S * n_chunks * CH / wall, 1),
                 "fps_per_stream": round(n_chunks * CH / wall, 1),
                 "chunk_ms_p50": round(float(np.median(lat)), 1), "chunk_ms_p95": round(float(np.percentile(lat, 95)), 1),
                 **{f"{k}_ms_p50": round(float(np.median(v)), 1) for k, v in parts.items()},
@@ -802,24 +803,38 @@ def _bench(gpu: str, tag: str, secs: int, streams: list) -> dict:
         res[f"net_B{B}"] = {"unet_ms": round(float(np.median(u)), 1), "vae_ms": round(float(np.median(v)), 1),
                             "ms_per_frame": round(float(np.median(u) + np.median(v)) / B, 1)}
     print(gpu, "eager", json.dumps({k: v for k, v in res.items() if k.startswith("net_")}), flush=True)
-    if os.environ.get("HYB_OPT", "1") == "1":
-        mt.optimize()
-        for B in (1, 5, 20):
-            lb = torch.cat([mats[k % len(mats)]["lat"].contiguous(memory_format=torch.channels_last)
-                            for k in range(B)], 0)
-            cb = torch.cat([mt.stream_features(audio, 60, 1)] * B, 0)
-            for _ in range(3):
-                mt.infer_parts(lb, cb)
-            u, v = zip(*[mt.infer_parts(lb, cb) for _ in range(5)])
-            res[f"opt_B{B}"] = {"unet_ms": round(float(np.median(u)), 1), "vae_ms": round(float(np.median(v)), 1),
-                                "ms_per_frame": round(float(np.median(u) + np.median(v)) / B, 1)}
-        print(gpu, "opt", json.dumps({k: v for k, v in res.items() if k.startswith("opt_")}), flush=True)
-    for S, mode in [(1, "b1"), (1, "chunk")] + [(S, "batch") for S in streams if S > 1]:
-        r = run(S, mode)
-        res[f"S{S}_{mode}"] = r
-        print(gpu, json.dumps(r), flush=True)
-        if mode == "batch" and not r["realtime"]:
-            break
+    mt.load_tiny()
+    for B in (1, 5, 20):
+        lb = torch.cat([mats[k % len(mats)]["lat"] for k in range(B)], 0)
+        cb = torch.cat([mt.stream_features(audio, 60, 1)] * B, 0)
+        mt.infer_parts(lb, cb, True)
+        u, v = zip(*[mt.infer_parts(lb, cb, True) for _ in range(5)])
+        res[f"tiny_B{B}"] = {"unet_ms": round(float(np.median(u)), 1), "vae_ms": round(float(np.median(v)), 1),
+                             "ms_per_frame": round(float(np.median(u) + np.median(v)) / B, 1)}
+    print(gpu, "tiny", json.dumps({k: v for k, v in res.items() if k.startswith("tiny_")}), flush=True)
+    for tiny in (False, True):
+        sfx = "_taesd" if tiny else ""
+        for S, mode in [(1, "b1"), (1, "chunk")] + [(S, "batch") for S in streams if S > 1]:
+            r = run(S, mode, tiny)
+            res[f"S{S}_{mode}{sfx}"] = r
+            print(gpu, json.dumps(r), flush=True)
+            if mode == "batch" and not r["realtime"]:
+                break
+    if os.environ.get("HYB_COMPILE", "1") == "1":  # CUDA graphs for the launch-bound UNet (fixed batch shapes)
+        try:
+            t0 = time.time()
+            mt.compile_unet()
+            for S, mode in [(1, "b1"), (1, "chunk")] + [(S, "batch") for S in streams if S > 1]:
+                run(S, mode, True)  # warm-up: compiles / captures this batch shape
+                r = run(S, mode, True)
+                r["compiled_unet"] = True
+                res[f"S{S}_{mode}_taesd_compiled"] = r
+                print(gpu, "compiled", json.dumps(r), flush=True)
+                if mode == "batch" and not r["realtime"]:
+                    break
+            res["compile_s_total"] = round(time.time() - t0, 1)
+        except Exception as e:  # noqa: BLE001
+            res["compile_error"] = repr(e)[:300]
     res["peak_mem_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
     return m.done(res)
 
@@ -914,7 +929,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         r = lips_fn.remote("test")
         save(r.pop("files"))
         res["lips"] = r
-        res["bench"] = bench_l4.remote("test", 4, [2, 4])
+        res["bench"] = bench_l4.remote("test", 4, [2, 4, 8])
     elif stage == "final":
         tag = conf["final"].get("tag", "blend")
         r = final_fn.remote(conf["final"]["src"].replace("{tag}", tag), tag)

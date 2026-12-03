@@ -232,7 +232,7 @@ class MuseTalk:
             self.unet.model.to(memory_format=torch.channels_last)
             self.vae.vae.to(memory_format=torch.channels_last)
 
-    def infer_parts(self, lats, chunks):
+    def infer_parts(self, lats, chunks, tiny=False):
         """(unet ms, vae ms) for one call, synchronised."""
         import time
         torch = self.torch
@@ -241,17 +241,35 @@ class MuseTalk:
             feat = self.pe(chunks.to(self.device, self.dtype))
             pred = self.unet.model(lats, self.timesteps, encoder_hidden_states=feat).sample
             torch.cuda.synchronize(); t1 = time.time()
-            self.vae.decode_latents(pred.to(self.dtype))
+            self.decode(pred, tiny)
             torch.cuda.synchronize(); t2 = time.time()
         return (t1 - t0) * 1000, (t2 - t1) * 1000
 
-    def infer(self, lats, chunks):
+    def load_tiny(self):
+        """TAESD (madebyollin/taesd, MIT): a tiny decoder for the same latent space, for the live path."""
+        from diffusers import AutoencoderTiny
+        self.tiny = AutoencoderTiny.from_pretrained("madebyollin/taesd", revision="614f76814bbe30edbe2e627ace1c2234c81a2c0e",
+                                                    torch_dtype=self.dtype).to(self.device).eval()
+
+    def compile_unet(self):
+        self.unet.model = self.torch.compile(self.unet.model, mode="reduce-overhead", fullgraph=False)
+
+    def decode(self, pred, tiny=False):
+        torch = self.torch
+        if not tiny:
+            return self.vae.decode_latents(pred.to(self.dtype))
+        img = self.tiny.decode(pred.to(self.dtype)).sample
+        img = (img / 2 + 0.5).clamp(0, 1)
+        img = (img.permute(0, 2, 3, 1) * 255).round().to(torch.uint8).cpu().numpy()
+        return img[..., ::-1]
+
+    def infer(self, lats, chunks, tiny=False):
         """lats (B, 8, 32, 32), chunks (B, 50, 384) -> (B, 256, 256, 3) uint8 BGR."""
         torch = self.torch
         with torch.no_grad():
             feat = self.pe(chunks.to(self.device, self.dtype))
             pred = self.unet.model(lats, self.timesteps, encoder_hidden_states=feat).sample
-            return self.vae.decode_latents(pred.to(self.dtype))
+            return self.decode(pred, tiny)
 
     @staticmethod
     def paste(frame_bgr, face_bgr, mat, inplace=False):
@@ -273,13 +291,13 @@ class MuseTalk:
         out[a0:a1, b0:b1] = (reg * (1 - m) + big[a0 - ys:a1 - ys, b0 - xs:b1 - xs] * m + 0.5).astype(np.uint8)
         return out
 
-    def render(self, frames_bgr, mats, chunks, batch=16):
+    def render(self, frames_bgr, mats, chunks, batch=16, tiny=False):
         out = []
         n = min(len(frames_bgr), len(chunks))
         for i in range(0, n, batch):
             j = min(n, i + batch)
             lats = self.torch.cat([mats[k]["lat"] for k in range(i, j)], 0)
-            faces = self.infer(lats, chunks[i:j])
+            faces = self.infer(lats, chunks[i:j], tiny)
             for k, face in zip(range(i, j), faces):
                 out.append(self.paste(frames_bgr[k], face, mats[k]))
         return out
