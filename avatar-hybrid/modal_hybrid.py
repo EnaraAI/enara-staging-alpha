@@ -147,8 +147,9 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
         .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0", "libsndfile1")
         .pip_install("torch==2.8.0", "torchvision==0.23.0", "torchaudio==2.8.0",
                      index_url="https://download.pytorch.org/whl/cu128")
-        .pip_install("flash_attn_3", find_links="https://windreamer.github.io/flash-attention3-wheels/cu128_torch280",
-                     extra_index_url="https://download.pytorch.org/whl/cu128")
+        # FA2 (official prebuilt wheel): the community FA3 wheel's torch op signature does not match LongCat's call
+        .pip_install("https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/"
+                     "flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp311-cp311-linux_x86_64.whl")
         .pip_install("numpy==1.26.4", "transformers==4.41.0", "loguru==0.7.2", "diffusers==0.35.1", "einops==0.8.0",
                      "ftfy==6.2.0", "psutil==6.0.0", "av==12.0.0", "opencv-python-headless==4.9.0.80",
                      "imageio==2.37.0", "imageio-ffmpeg==0.6.0", "scikit-learn==1.6.1", "scikit-image==0.25.2",
@@ -1843,7 +1844,7 @@ LC_PROMPT = ("A realistic young Arab male teacher with short dark hair, wearing 
 @app.function(image=lc_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
 def lc_fetch() -> dict:
     """Weights: Avatar-1.6 (base DiT + LoRAs + whisper + vocal separator) and LongCat-Video's tokenizer / umT5 /
-    VAE / scheduler (the script reads them from checkpoint_dir/../LongCat-Video). FA3 is switched on in the config."""
+    VAE / scheduler (the script reads them from checkpoint_dir/../LongCat-Video). FA2 is switched on in the config."""
     from huggingface_hub import snapshot_download
 
     m = Meter("lc_fetch", 8, 32)
@@ -1863,11 +1864,11 @@ def lc_fetch() -> dict:
         except Exception:  # noqa: BLE001
             continue
         if "enable_flashattn3" in c or "enable_flashattn2" in c:
-            c["enable_flashattn3"], c["enable_flashattn2"] = True, False
+            c["enable_flashattn3"], c["enable_flashattn2"] = False, True
             cfg.write_text(json.dumps(c, indent=2))
             fa.append(str(cfg.relative_to(LC)))
     work.commit()
-    return m.done({"tree_gb": tree, "fa3_on": fa})
+    return m.done({"tree_gb": tree, "fa2_on": fa})
 
 
 @app.function(image=lc_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=5400, retries=0)
