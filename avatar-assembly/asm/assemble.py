@@ -283,6 +283,7 @@ class Plate:
         self.white = self.img[:, er].median(1).values if er.sum() > 100 else torch.ones(3, device=DEV) * 0.95
         self.ink_opacity = pc.get("ink_opacity", 0.9)
         self.dof = pc.get("dof_sigma", 1.0)
+        self.soft, self.wrap = pc.get("teacher_soft", 0.6), pc.get("light_wrap", 0.35)
 
     def compose(self, ink_rgba, color, alpha, shade=None):
         bg = self.img if shade is None else self.img * shade[None]
@@ -290,7 +291,12 @@ class Plate:
         k = self.board_cov * self.ink_opacity
         bg = bg * (1 - ink[3:4] * k) + ink[:3] * k
         bg = gblur(bg, self.dof)
-        return color + bg * (1 - alpha)
+        # the camera is not sharper on the teacher than on the room: soften the layer a little and wrap a bit of the
+        # room's light around its edges
+        cs, as_ = gblur(color, self.soft), gblur(alpha, self.soft)
+        w = (as_ * (1 - gblur(as_, 4.0))).clamp(0, 1) * self.wrap
+        cs = cs * (1 - w) + gblur(bg, 8.0) * as_ * w
+        return cs + bg * (1 - as_)
 
 
 class ShadowMap:
@@ -393,7 +399,7 @@ class Ink:
         d = ImageDraw.Draw(im)
         if zn:
             u0, v0, u1, v1 = self.zone[0]
-            col = (60, 110, 200, 255)
+            col = (40, 90, 205, 255)
             n = 48
             for k in range(0, n, 2):
                 a, b = k / n, (k + 1) / n
@@ -401,7 +407,7 @@ class Ink:
                              ((u0 + (u1 - u0) * a, v1), (u0 + (u1 - u0) * b, v1)),
                              ((u0, v0 + (v1 - v0) * a), (u0, v0 + (v1 - v0) * b)),
                              ((u1, v0 + (v1 - v0) * a), (u1, v0 + (v1 - v0) * b))):
-                    d.line([(p[0] * W, p[1] * H), (q[0] * W, q[1] * H)], fill=col, width=6)
+                    d.line([(p[0] * W, p[1] * H), (q[0] * W, q[1] * H)], fill=col, width=9)
         if hl:
             (u, v), r = self.point[0], 0.05
             d.ellipse([(u - r * 0.6) * W, (v - r) * H, (u + r * 0.6) * W, (v + r) * H], outline=(230, 120, 0, 255), width=8)
