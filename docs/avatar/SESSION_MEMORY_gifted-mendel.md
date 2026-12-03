@@ -270,3 +270,16 @@ Plan proposed to the owner:
   or train the student directly).
 - Correction to an earlier estimate: LongCat training footage costs ~$0.09/s plain or ~$0.29/s with text guidance 3,
   so 5 min is ~$27 plain or ~$87 with guidance (not $10-20). Plan for a small set (60-90 s) first.
+
+### 3 Dec (night) — fine-tune route chosen: LoRA on the teacher, then add it to the student
+- `auinspect` result (run 47206930692, CPU, ~$0.02): teacher `step-60000_merged` and student
+  `stage2_dmd/step-6500_ema_merged` have IDENTICAL keys and shapes (970 tensors, 1.58B params). Both are
+  Wan2.1-T2V-1.3B + LoRA rank 128 merged. Teacher recipe (model card): flow matching, 20 latent frames (80 video
+  frames), 10% dropout of text / audio / image, sampling 50 steps with guidance 4.5. The public code has no teacher
+  inference and no training scripts (their names: `train_s2v_1_3b_*`, not released).
+- Route: (1) run the teacher through AURA's own `AuraDiT` with a single 20-frame block (full attention) to prove
+  our forward; (2) LoRA flow-matching fine-tune of the teacher on teacher footage; (3) add the LoRA delta to the
+  student weights and run AURA live as before.
+- New stage `auteacher` (`au_teacher`, `AU_TEACHER` runner): 5 s, 50 Euler steps (shift 5), guidance 4.5 against
+  (negative prompt, silent audio). Two clips, same seed: default prompt vs a strong smile prompt.
+  Outputs `/work/whole/aut_default.mp4`, `aut_smile.mp4`. Result: pending.

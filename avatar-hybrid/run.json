@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "auinspect",
+  "auteacher",
   "billing"
  ],
  "sources": {
@@ -455,6 +455,22 @@
   "repos": [
    "kyutai/AURA-1.3B",
    "kyutai/AURA-1.3B-Teacher-TalkVerse"
+  ]
+ },
+ "auteacher": {
+  "_comment": "3 Dec night: fine-tune route step 1. Teacher and student checkpoints have identical keys and shapes (auinspect). Smoke on one H100: run the bidirectional teacher (5 s, 50 steps, guidance 4.5) through AURA's model class with one 20-frame block. Two clips, same seed: default prompt vs a strong smile prompt (does the teacher follow text?).",
+  "image": "/root/inputs/teacher_m2_portrait_sq.png",
+  "t0": 0.5,
+  "steps": 50,
+  "guide": 4.5,
+  "jobs": [
+   {
+    "name": "default"
+   },
+   {
+    "name": "smile",
+    "prompt": "A man is talking to the camera with a big, genuine, warm smile, bright crinkled eyes and raised eyebrows, very expressive and enthusiastic."
+   }
   ]
  }
 }

@@ -45,7 +45,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect"}, "post": {"post"}}
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher"}, "post": {"post"}}
 
 
 def _want(group):
@@ -2242,6 +2242,95 @@ def au_inspect(repos: list) -> dict:
     return m.done({"info": info, "files": {"whole/au_inspect.json": json.dumps(info).encode()}})
 
 
+AU_TEACHER = r"""
+# The bidirectional 1.3B teacher run through AURA's own model class: one 20-latent-frame block (full attention),
+# 50 Euler steps, guidance against (negative prompt, silent audio) as in TalkVerse. Checks our forward before training.
+import json, sys, time, torch
+sys.path.insert(0, "/opt/aura")
+from huggingface_hub import hf_hub_download
+from safetensors.torch import load_file
+from aura.audio import to_video_rate
+from aura.kv_cache import KVCache
+from aura.pipeline import DEFAULT_PROMPT, Aura
+from generate import save_video
+image, audio, out_dir, steps, guide = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5])
+jobs = json.load(open(sys.argv[6]))  # [{"name":..., "prompt":...}]
+NEG = "画面模糊，最差质量，画面模糊，细节模糊不清，情绪激动剧烈，手快速抖动，字幕，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+aura = Aura("aura-1.3b")
+state = load_file(hf_hub_download("kyutai/AURA-1.3B-Teacher-TalkVerse", "step-60000_merged.safetensors"))
+state = {k: v for k, v in state.items() if not k.startswith("frame_packer.")}
+state["trainable_cond_mask.weight"] = state["trainable_cond_mask.weight"][:2]
+print("load", aura.model.load_state_dict(state, strict=False), flush=True)
+aura.model.to(aura.device)
+cfg, dev, F_LAT = aura.cfg, aura.device, 20
+feat, _ = to_video_rate(aura.audio_features(audio), cfg.fps, 80)
+feat = feat[..., :80].to(dev, torch.bfloat16)
+ref = aura.load_image(image)
+ref_latent = torch.stack(aura.vae.encode(list(ref.to(cfg.vae_dtype))))
+lat_h, lat_w = ref.shape[3] // 8, ref.shape[4] // 8
+sig = aura.schedule.sigmas.double().tolist() + [0.0]
+if steps != 50:
+    s0 = torch.linspace(1.0, 0.003 / 1.002, steps); sig = (5.0 * s0 / (1 + 4.0 * s0)).double().tolist() + [0.0]
+res = {}
+for job in jobs:
+    t0 = time.time()
+    ctx = aura.text_encoder([job.get("prompt") or DEFAULT_PROMPT], dev)[0]
+    ctx_n = aura.text_encoder([NEG], dev)[0]
+    kv = KVCache(num_layers=cfg.num_layers, num_heads=cfg.num_heads, head_dim=cfg.dim // cfg.num_heads,
+                 tokens_per_frame=(lat_h // 2) * (lat_w // 2), frames_per_block=F_LAT, window=0,
+                 segment_frames=cfg.segment_frames, ref_rope_offset=cfg.ref_rope_offset, rope_max_block=None, device=dev)
+    g = torch.Generator(dev).manual_seed(int(job.get("seed", 42)))
+    x = torch.randn((cfg.in_dim, F_LAT, lat_h, lat_w), dtype=torch.bfloat16, device=dev, generator=g)
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+        a_c, a_u = aura.model.encode_audio(feat), aura.model.encode_audio(feat * 0.0)
+        for i in range(len(sig) - 1):
+            t = torch.full((1,), sig[i] * 1000, device=dev)
+            vu = aura.model(x, t, ctx_n, ref_latent, a_u, kv)
+            vc = aura.model(x, t, ctx, ref_latent, a_c, kv)
+            v = vu + guide * (vc - vu) if guide != 1.0 else vc
+            x = (x.double() + (sig[i + 1] - sig[i]) * v.double()).to(torch.bfloat16)
+        aura.vae.model.clear_cache()
+        video = aura.decode(x.float(), first=True)
+        aura.vae.model.clear_cache()
+    torch.cuda.synchronize()
+    out = f"{out_dir}/aut_{job['name']}.mp4"
+    save_video(out, [video.cpu()], cfg.fps, audio)
+    res[job["name"]] = {"s": round(time.time() - t0, 1), "frames": int(video.shape[1]), "size": list(video.shape[2:]), "out": out}
+    print("done", job["name"], res[job["name"]], flush=True)
+print("AUT_JSON " + json.dumps({"runs": res, "gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1)}))
+"""
+
+
+@app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=3000, retries=0)
+def au_teacher(image: str, t0: float, jobs: list, steps: int = 50, guide: float = 4.5) -> dict:
+    import subprocess
+
+    m = Meter("au_teacher", 8, 64, "H100")
+    WHOLE.mkdir(parents=True, exist_ok=True)
+    wav = "/tmp/aut.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", "5.0", "-i",
+                    "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
+    Path("/tmp/aut.py").write_text(AU_TEACHER)
+    Path("/tmp/aut_jobs.json").write_text(json.dumps(jobs))
+    pr = subprocess.Popen([AU_PY, "/tmp/aut.py", image, wav, str(WHOLE), str(steps), str(guide), "/tmp/aut_jobs.json"],
+                          cwd="/opt/aura", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail, info = [], None
+    for line in pr.stdout:
+        if line.startswith("AUT_JSON "):
+            info = json.loads(line[9:])
+        else:
+            tail = (tail + [line.rstrip()[:400]])[-40:]
+            if line.startswith(("load", "done")):
+                print(line.rstrip()[:600], flush=True)
+    rc = pr.wait()
+    if rc != 0 or info is None:
+        return m.done({"rc": rc, "error": "\n".join(tail[-30:])})
+    work.commit()
+    info["log"] = [t for t in tail if t.startswith("load")]
+    info["files"] = {f"whole/aut_{j['name']}.mp4": (WHOLE / f"aut_{j['name']}.mp4").read_bytes() for j in jobs}
+    return m.done(info)
+
+
 @app.function(image=au_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
 def au_fetch(models: list) -> dict:
     """Weights into the HF cache on the volume (CPU): AURA checkpoint, the Wan VAE + umT5, the audio encoder."""
@@ -2794,6 +2883,14 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             save(f)
         o.pop("info", None)
         res["auinspect"] = o
+    elif stage == "auteacher":  # smoke: the bidirectional teacher through our own forward
+        at = conf["auteacher"]
+        o = au_teacher.remote(at["image"], at["t0"], at["jobs"], at.get("steps", 50), at.get("guide", 4.5))
+        f = o.pop("files", None)
+        if f:
+            save(f)
+        res["auteacher"] = o
+        _log(f"auteacher: {json.dumps(o)[:3000]}")
     elif stage == "post":  # live post-processing test (upscale + frame interpolation) on finished videos
         res["post"] = {}
         for r in conf["post"]["runs"]:
