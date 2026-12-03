@@ -2440,7 +2440,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         lc = conf["longcat"]
         res["fetch"] = lc_fetch.remote()
         _log(f"lc fetch: {json.dumps(res['fetch'])[:3000]}")
-        calls = {r["tag"]: lc_run.with_options(gpu=r.get("gpu", "H100")).spawn(r["tag"], r["image"], lc["t0"], r.get("secs", lc["secs"]), r.get("resolution", "480p"),
+        calls = {r["tag"]: lc_run.with_options(gpu=r.get("gpu", "H100"), timeout=r.get("timeout", 5400)).spawn(r["tag"], r["image"], lc["t0"], r.get("secs", lc["secs"]), r.get("resolution", "480p"),
                                         r.get("extra"), lc.get("prompts", {}).get(r.get("prompt", "")),
                                         [f"{lc['expr_base']} {e}" for e in lc["expressions"][r["expr"]]]
                                         if r.get("expr") else None, r.get("text_cfg")) for r in lc["runs"]}
