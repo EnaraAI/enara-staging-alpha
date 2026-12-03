@@ -71,11 +71,18 @@ No secrets here.*
 - Images and videos were sent to the owner on 3 Dec (~5:55 PM Cairo).
 - Owner (3 Dec, ~5:50 PM): "I agree to anything; don't ask my approval for what you need to do."
 
+### B: Live Avatar offline (run 47142849901 + 47139573796, measured)
+- 20 s of fusha audio, 720*400 requested, the output is 448x640 portrait at 25 fps. One H100, no FP8 needed: about 345 s of generation per 20 s of video (about 17x slower than real time) and **about $0.53 per 20 s**. This is not live on one GPU; the authors' real-time claim is on 5 GPUs.
+- MEDIUM start frame: sync `conf_at0_seg` 0.03, but `conf_seg` 0.21 at offset 3 frames, i.e. the lips run about 120 ms off the audio (fixable by a shift), identity 0.755, head yaw range 30.5 deg over 20 s, jitter 1.39 (calmer than the Wan clips: 1.58 / 2.59). Body: calm, natural hands at the end.
+- WIDE (full body) start frame: the face is too small for the sync scorer (no_face), identity 0.52.
+- Files were sent to the owner on 3 Dec (~6 PM Cairo).
+- Bug fixed on the way: Meter.done stringifies bytes, so videos must travel in `files`.
+
 ## Environment changes made for this session (outside git)
 - **New personal cloud environment `enara-staging-alpha`**, for this repo.
   - Variable `CLOUDFLARE_ACCOUNT_ID`.
   - Network secret for `api.cloudflare.com`: the Cloudflare token, injected by the proxy, never in a file or in git. R2 bucket `enara-avatar-assets` is reachable.
-  - Allowed hosts: `api.cloudflare.com` and the GitHub artifact stores `productionresultssa19`, `sa9`, `sa10` and `sa14` `.blob.core.windows.net`. New `saNN` hosts may appear and need adding.
+  - Allowed hosts: `api.cloudflare.com` and the GitHub artifact stores `productionresultssa19`, `sa9`, `sa10`, `sa14` and `sa1` `.blob.core.windows.net`. New `saNN` hosts may appear and need adding.
 - **Security:** the Cloudflare token was pasted in chat on 3 Dec. **The owner should rotate it** and update the network secret.
 
 ## Owner decisions, 3 Dec evening
