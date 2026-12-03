@@ -691,6 +691,9 @@ def render(arg: str = "") -> dict:
 
 @app.function(image=cpu_image, volumes=VOLS, timeout=4 * 3600, cpu=1, memory=1024)
 def pipeline(arg: str = "") -> dict:
+    r = db.remote("refs")  # reference clips (GVHMR) -> refs.npz, oriented to the board side
+    print("refs", r.get("refs"), flush=True)
+    work.reload()
     a = demo.remote(arg)
     work.reload()
     b = render.remote(",".join(x for x in arg.split(",") if x in BODY_ID))
