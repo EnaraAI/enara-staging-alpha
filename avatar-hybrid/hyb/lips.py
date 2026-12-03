@@ -1,0 +1,233 @@
+"""MuseTalk 1.5 (TMElyralab, single-step latent inpainting of the lower face from whisper-tiny features) on our
+window video, with the face track from MediaPipe instead of MuseTalk's mmpose/DWPose (same box rule: from the
+nose-bridge point to the chin, mirrored up; jaw width). The per-frame face box, latents and blend masks are the
+"avatar materials": for a clip library they are computed once per clip frame, offline. Live work per frame is then
+whisper features (per audio chunk) + UNet + VAE decode + paste-back.
+"""
+import math
+import os
+import sys
+
+import numpy as np
+
+ROOT = "/opt/MuseTalk"
+MODELS = "/work/musetalk/models"
+WEIGHTS = [  # (repo, revision, files, subdir)
+    ("TMElyralab/MuseTalk", "c9ac4cdcedcae22c186fbbf67261961e246c4760",
+     ["musetalkV15/unet.pth", "musetalkV15/musetalk.json"], ""),
+    ("stabilityai/sd-vae-ft-mse", "31f26fdeee1355a5c34592e401dd41e45d25a493",
+     ["config.json", "diffusion_pytorch_model.bin"], "sd-vae"),
+    ("openai/whisper-tiny", "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
+     ["config.json", "pytorch_model.bin", "preprocessor_config.json"], "whisper"),
+    ("ManyOtherFunctions/face-parse-bisent", "0073b233a5a3c4b1377d4dbf49245017938a72b5",
+     ["79999_iter.pth", "resnet18-5c106cde.pth"], "face-parse-bisent"),
+]
+
+
+def fetch_weights():
+    from huggingface_hub import hf_hub_download
+
+    for repo, rev, files, sub in WEIGHTS:
+        for f in files:
+            hf_hub_download(repo, f, revision=rev, local_dir=os.path.join(MODELS, sub))
+
+
+# ------------------------------------------------------------------------------------------------ face track
+OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149,
+        150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
+
+
+class FaceTrack:
+    """MediaPipe face detection (full range) + FaceMesh on an upscaled crop around the face."""
+
+    def __init__(self):
+        import mediapipe as mp
+
+        self.det = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.3)
+        self.mesh = mp.solutions.face_mesh.FaceMesh(static_image_mode=False, max_num_faces=1,
+                                                    refine_landmarks=False, min_detection_confidence=0.3,
+                                                    min_tracking_confidence=0.3)
+        self.prev = None
+
+    def landmarks(self, rgb):
+        """(468, 2) landmarks in frame px, or None."""
+        import cv2
+
+        H, W = rgb.shape[:2]
+        box = self.prev
+        if box is None:
+            r = self.det.process(rgb)
+            if not r.detections:
+                return None
+            b = r.detections[0].location_data.relative_bounding_box
+            box = (b.xmin * W, b.ymin * H, b.width * W, b.height * H)
+        x, y, w, h = box
+        cx, cy, s = x + w / 2, y + h / 2, max(w, h) * 2.2
+        x0, y0 = int(max(0, cx - s / 2)), int(max(0, cy - s / 2))
+        x1, y1 = int(min(W, cx + s / 2)), int(min(H, cy + s / 2))
+        crop = cv2.resize(rgb[y0:y1, x0:x1], (512, 512), interpolation=cv2.INTER_CUBIC)
+        r = self.mesh.process(crop)
+        if not r.multi_face_landmarks:
+            self.prev = None
+            return None
+        lm = np.array([[p.x, p.y] for p in r.multi_face_landmarks[0].landmark[:468]])
+        lm = lm * [(x1 - x0), (y1 - y0)] + [x0, y0]
+        mn, mx = lm.min(0), lm.max(0)
+        self.prev = (mn[0], mn[1], mx[0] - mn[0], mx[1] - mn[1])
+        return lm
+
+
+def musetalk_box(lm, margin_frac=0.1):
+    """MuseTalk v1.5 box from MediaPipe landmarks: x = jaw width, y from the nose point mirrored up to the chin."""
+    oval = lm[OVAL]
+    eye_y = (lm[33, 1] + lm[263, 1]) / 2
+    low = oval[oval[:, 1] >= eye_y]
+    x1, x2 = low[:, 0].min(), low[:, 0].max()
+    nose = lm[168] + (lm[1] - lm[168]) * 2 / 3  # ~ 68-point #29
+    chin = lm[152, 1]
+    y1 = nose[1] - (chin - nose[1])
+    y2 = chin + margin_frac * (chin - y1)
+    return np.array([x1, y1, x2, y2])
+
+
+def track_boxes(frames_rgb, smooth=5):
+    """Face boxes for every frame (float, smoothed over time; gaps filled from neighbours) + landmark count ok."""
+    ft = FaceTrack()
+    boxes, ok = [], []
+    for f in frames_rgb:
+        lm = ft.landmarks(f)
+        if lm is None:
+            boxes.append(None)
+            ok.append(False)
+        else:
+            boxes.append(musetalk_box(lm))
+            ok.append(True)
+    idx = [i for i, b in enumerate(boxes) if b is not None]
+    if not idx:
+        raise RuntimeError("no face found")
+    arr = np.array([boxes[i] if boxes[i] is not None else np.full(4, np.nan) for i in range(len(boxes))])
+    for c in range(4):
+        v = arr[:, c]
+        m = ~np.isnan(v)
+        arr[:, c] = np.interp(np.arange(len(v)), np.nonzero(m)[0], v[m])
+    if smooth > 1:
+        k = np.ones(smooth) / smooth
+        pad = np.pad(arr, ((smooth // 2, smooth // 2), (0, 0)), mode="edge")
+        arr = np.stack([np.convolve(pad[:, c], k, mode="valid") for c in range(4)], 1)
+    return arr, np.array(ok)
+
+
+# ------------------------------------------------------------------------------------------------ MuseTalk
+class MuseTalk:
+    def __init__(self, device="cuda", fp16=True, parsing=True):
+        import torch
+
+        os.chdir(ROOT)
+        if not os.path.exists("models"):
+            os.symlink(MODELS, "models")
+        sys.path.insert(0, ROOT)
+        from transformers import WhisperModel
+
+        from musetalk.utils.audio_processor import AudioProcessor
+        from musetalk.utils.utils import load_all_model
+
+        self.torch = torch
+        self.device = device
+        vae, unet, pe = load_all_model(unet_model_path="models/musetalkV15/unet.pth", vae_type="sd-vae",
+                                       unet_config="models/musetalkV15/musetalk.json", device=device)
+        dt = torch.float16 if fp16 else torch.float32
+        self.pe = pe.to(device, dt)
+        vae.vae = vae.vae.to(device, dt)
+        unet.model = unet.model.to(device, dt)
+        self.vae, self.unet, self.dtype = vae, unet, dt
+        self.ap = AudioProcessor(feature_extractor_path="models/whisper")
+        self.whisper = WhisperModel.from_pretrained("models/whisper").to(device=device, dtype=dt).eval()
+        self.timesteps = torch.tensor([0], device=device)
+        self.fp = None
+        if parsing:
+            from musetalk.utils.face_parsing import FaceParsing
+
+            self.fp = FaceParsing(left_cheek_width=90, right_cheek_width=90)
+
+    # -------------------------------------------------------------- materials (offline per library frame)
+    def materials(self, frames_bgr, boxes):
+        """Per frame: int box, latent (1, 8, 32, 32) on GPU, blend mask + crop box."""
+        import cv2
+
+        from musetalk.utils.blending import get_image_prepare_material
+
+        mats = []
+        for f, b in zip(frames_bgr, boxes):
+            x1, y1, x2, y2 = [int(round(v)) for v in b]
+            x1, y1 = max(0, x1), max(0, y1)
+            x2, y2 = min(f.shape[1], x2), min(f.shape[0], y2)
+            crop = cv2.resize(f[y1:y2, x1:x2], (256, 256), interpolation=cv2.INTER_LANCZOS4)
+            with self.torch.no_grad():
+                lat = self.vae.get_latents_for_unet(crop)
+            mask, cbox = get_image_prepare_material(f, [x1, y1, x2, y2], fp=self.fp, mode="jaw")
+            mats.append({"box": (x1, y1, x2, y2), "lat": lat.to(self.dtype), "mask": mask, "cbox": cbox})
+        return mats
+
+    # -------------------------------------------------------------- audio
+    def whisper_chunks(self, wav_path, fps=25):
+        feats, n = self.ap.get_audio_feature(wav_path, weight_dtype=self.dtype)
+        return self.ap.get_whisper_chunk(feats, self.device, self.dtype, self.whisper, n, fps=fps,
+                                         audio_padding_length_left=2, audio_padding_length_right=2)
+
+    def stream_features(self, audio16k, t_end_frame, n_new, fps=25, look=2):
+        """Streaming whisper features for frames [t_end_frame - n_new, t_end_frame): one encoder pass over the last
+        <= 30 s of audio (look frames of look-ahead audio must already be in audio16k). Returns (n_new, 50, 384)."""
+        torch = self.torch
+        from einops import rearrange
+
+        sr, afps = 16000, 50
+        end_s = min(len(audio16k), int((t_end_frame + look) / fps * sr))
+        beg_s = max(0, end_s - 30 * sr)
+        seg = audio16k[beg_s:end_s]
+        x = self.ap.feature_extractor(seg, return_tensors="pt", sampling_rate=sr).input_features
+        x = x.to(self.device, self.dtype)
+        with torch.no_grad():
+            hs = self.whisper.encoder(x, output_hidden_states=True).hidden_states
+        feat = torch.stack(hs, dim=2)  # (1, 1500, 5, 384)
+        off = beg_s / sr * afps  # feature index of the window start
+        out = []
+        for fi in range(t_end_frame - n_new, t_end_frame):
+            a = int(math.floor(fi * afps / fps - off)) - 2 * 2
+            idx = np.clip(np.arange(a, a + 10), 0, feat.shape[1] - 1)
+            clip = feat[:, idx]
+            if a < 0:
+                clip = clip * torch.tensor((np.arange(a, a + 10) >= 0), device=clip.device,
+                                           dtype=clip.dtype).view(1, 10, 1, 1)
+            out.append(clip)
+        out = torch.cat(out, 0)
+        return rearrange(out, "b c h w -> b (c h) w")
+
+    # -------------------------------------------------------------- render
+    def infer(self, lats, chunks):
+        """lats (B, 8, 32, 32), chunks (B, 50, 384) -> (B, 256, 256, 3) uint8 BGR."""
+        torch = self.torch
+        with torch.no_grad():
+            feat = self.pe(chunks.to(self.device, self.dtype))
+            pred = self.unet.model(lats, self.timesteps, encoder_hidden_states=feat).sample
+            return self.vae.decode_latents(pred.to(self.dtype))
+
+    @staticmethod
+    def paste(frame_bgr, face_bgr, mat):
+        import cv2
+
+        from musetalk.utils.blending import get_image_blending
+
+        x1, y1, x2, y2 = mat["box"]
+        face = cv2.resize(face_bgr, (x2 - x1, y2 - y1))
+        return get_image_blending(frame_bgr, face, [x1, y1, x2, y2], mat["mask"], mat["cbox"])
+
+    def render(self, frames_bgr, mats, chunks, batch=16):
+        out = []
+        n = min(len(frames_bgr), len(chunks))
+        for i in range(0, n, batch):
+            j = min(n, i + batch)
+            lats = self.torch.cat([mats[k]["lat"] for k in range(i, j)], 0)
+            faces = self.infer(lats, chunks[i:j])
+            for k, face in zip(range(i, j), faces):
+                out.append(self.paste(frames_bgr[k], face, mats[k]))
+        return out
