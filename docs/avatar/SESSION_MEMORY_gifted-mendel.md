@@ -311,3 +311,11 @@ Plan proposed to the owner:
   teeth). The whole chain works: train on the teacher -> add to the student -> still live.
   Scoring step failed (stage missing from the `lp` image group; fixed for the next run).
   Files: scratchpad `ft1/ft_grid.jpg`, `ft1/sbs_ft.mp4`.
+
+### 3 Dec (night) — expressive training set from the teacher
+- Only 30.4 s of teacher-voice audio exists (`demo_m2_v2.wav`), so the set varies prompts, seeds and 5 s windows.
+- `au_teacher` jobs can carry their own audio window (`t0`) and seed; stage `auteacher` builds a grid
+  (`auteacher.grid`): 30 clips `aut_ex00..29.mp4`, 10 expression prompts ("head steady, face very expressive"),
+  guidance 4.5, one H100, est. ~45 min / ~$3.6.
+- Plan after it: train a LoRA on these 30 clips + the 10 LongCat clips, all captioned with the DEFAULT prompt (so
+  expressiveness becomes the student's default), then run the live student. Result: pending.

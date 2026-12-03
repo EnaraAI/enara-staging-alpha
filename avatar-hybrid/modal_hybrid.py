@@ -2274,8 +2274,6 @@ state["trainable_cond_mask.weight"] = state["trainable_cond_mask.weight"][:2]
 print("load", aura.model.load_state_dict(state, strict=False), flush=True)
 aura.model.to(aura.device)
 cfg, dev, F_LAT = aura.cfg, aura.device, 20
-feat, _ = to_video_rate(aura.audio_features(audio), cfg.fps, 80)
-feat = feat[..., :80].to(dev, torch.bfloat16)
 ref = aura.load_image(image)
 ref_latent = torch.stack(aura.vae.encode(list(ref.to(cfg.vae_dtype))))
 lat_h, lat_w = ref.shape[3] // 8, ref.shape[4] // 8
@@ -2285,6 +2283,9 @@ if steps != 50:
 res = {}
 for job in jobs:
     t0 = time.time()
+    audio = job.get("wav") or audio
+    feat, _ = to_video_rate(aura.audio_features(audio), cfg.fps, 80)
+    feat = feat[..., :80].to(dev, torch.bfloat16)
     ctx = aura.text_encoder([job.get("prompt") or DEFAULT_PROMPT], dev)[0]
     ctx_n = aura.text_encoder([NEG], dev)[0]
     kv = KVCache(num_layers=cfg.num_layers, num_heads=cfg.num_heads, head_dim=cfg.dim // cfg.num_heads,
@@ -2321,6 +2322,11 @@ def au_teacher(image: str, t0: float, jobs: list, steps: int = 50, guide: float 
     wav = "/tmp/aut.wav"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", "5.0", "-i",
                     "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
+    for j in jobs:  # a job may use its own 5 s audio window
+        if "t0" in j:
+            j["wav"] = f"/tmp/aut_{j['name']}.wav"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(j["t0"]), "-t", "5.0", "-i",
+                            "/root/inputs/demo_m2_v2.wav", "-ac", "1", j["wav"]], check=True)
     Path("/tmp/aut.py").write_text(AU_TEACHER)
     Path("/tmp/aut_jobs.json").write_text(json.dumps(jobs))
     pr = subprocess.Popen([AU_PY, "/tmp/aut.py", image, wav, str(WHOLE), str(steps), str(guide), "/tmp/aut_jobs.json"],
@@ -2338,7 +2344,7 @@ def au_teacher(image: str, t0: float, jobs: list, steps: int = 50, guide: float 
         return m.done({"rc": rc, "error": "\n".join(tail[-30:])})
     work.commit()
     info["log"] = [t for t in tail if t.startswith("load")]
-    info["files"] = {f"whole/aut_{j['name']}.mp4": (WHOLE / f"aut_{j['name']}.mp4").read_bytes() for j in jobs}
+    info["files"] = {f"whole/aut_{j['name']}.mp4": (WHOLE / f"aut_{j['name']}.mp4").read_bytes() for j in jobs[:6]}
     return m.done(info)
 
 
@@ -3105,7 +3111,14 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                     res["score"] = {"error": repr(ex)[:600]}
     elif stage == "auteacher":  # smoke: the bidirectional teacher through our own forward
         at = conf["auteacher"]
-        o = au_teacher.remote(at["image"], at["t0"], at["jobs"], at.get("steps", 50), at.get("guide", 4.5))
+        jobs = list(at.get("jobs", []))
+        for i in range(at.get("grid", {}).get("n", 0)):  # training set: prompts x audio windows x seeds
+            gcf = at["grid"]
+            jobs.append({"name": f"{gcf['tag']}{i:02d}", "prompt": gcf["prompts"][i % len(gcf["prompts"])],
+                         "t0": gcf["t0s"][(i * 7) % len(gcf["t0s"])], "seed": 1000 + i})
+        o = au_teacher.with_options(timeout=at.get("timeout", 3000)).remote(
+            at["image"], at["t0"], jobs, at.get("steps", 50), at.get("guide", 4.5))
+        o["jobs"] = [{k: j.get(k) for k in ("name", "t0", "seed")} for j in jobs]
         f = o.pop("files", None)
         if f:
             save(f)
