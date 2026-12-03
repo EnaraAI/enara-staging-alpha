@@ -23,7 +23,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.modal != '[]'
@@ -102,3 +102,21 @@ jobs:
                   print(f"{v:8.3f}  {k}")
           print(f"TOTAL avatar-hybrid today: ${tot:.2f}")
           PY
+  applogs:
+    # state of the running avatar-hybrid apps (app list + the last log lines of one app); prints no secret
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'applogs')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          modal app list 2>&1 | grep -iE "hybrid|State|App ID" | head -20
+          app=$(jq -r '.applogs_app // "avatar-hybrid-bigtest"' avatar-hybrid/run.json)
+          timeout 45 modal app logs "$app" 2>&1 | grep -viE "token|secret" | tail -60 || true
