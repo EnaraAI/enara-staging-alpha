@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: pip install -q modal
+      - run: pip install -q "modal<1.7"  # GVHMR needs a Python 3.10 image
       - name: Run on Modal
         run: |
           set -o pipefail
