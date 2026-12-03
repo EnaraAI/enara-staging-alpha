@@ -319,3 +319,5 @@ Plan proposed to the owner:
   guidance 4.5, one H100, est. ~45 min / ~$3.6.
 - Plan after it: train a LoRA on these 30 clips + the 10 LongCat clips, all captioned with the DEFAULT prompt (so
   expressiveness becomes the student's default), then run the live student. Result: pending.
+- Owner (3 Dec night): "leave the audio for now, focus on the video". Keep using the 30 s demo audio; do not ask
+  for more audio until the video side is settled.
