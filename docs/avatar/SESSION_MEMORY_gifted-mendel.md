@@ -742,3 +742,9 @@ Plan proposed to the owner:
 - Smoke test of "no gradient checkpointing" on H100 (run 47401151058, measured, $0.44): **out of memory** (80 GB is not
   enough without checkpointing; with it the peak is 35 GB). Next smoke test: the same on B200 (about 180 GB, $6.25/h),
   no final eval (previews at the mid-run save still run on H100).
+- Faster method works on **B200** (run 47403503776, measured, $0.75): 3.09 s per step (H100 with checkpointing: 4.77 →
+  1.54x faster), peak 130.9 GB, mid-run save + preview clip worked. Cost per step about the same as H100
+  ($0.0054 vs $0.0052). **Adopted: train on B200, no checkpointing, save + previews every 500 steps.**
+- Full cond3 dispatched: 43 teacher clips + 70 MEAD clips of actor 19 labelled with the five teacher expressions,
+  1,500 steps (about 80 min, about $9 estimate), previews (encouragement, praise, curiosity) at 500 and 1,000.
+  The six new actors are kept for cond4 (their probe was still running).
