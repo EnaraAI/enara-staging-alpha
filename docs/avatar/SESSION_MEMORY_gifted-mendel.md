@@ -648,3 +648,9 @@ Plan proposed to the owner:
 - Owner approved (4 Dec, explicit): the runner may use the LiveKit key that already exists in `/opt/stack`.
   `server/livekit_key.sh` reads it (read-only, nothing in `/opt/stack` changes) and saves it to
   `~ghrunner/avatar-secrets/livekit.env` (0600). It prints lengths and one read-only check (ListRooms), never the value.
+- LiveKit key copy done (run 47366062416, measured): found in the `--config` file, saved 0600, ListRooms check HTTP 200,
+  stack containers untouched. Step 2 goes straight to LiveKit.
+- Speech → idle join fixed (test `tail1`, run 47365775380, measured): 760 ms per chunk on L40S (1.32x), $0.10. With 2 s
+  of generated silence after the speech, the frame 0.38 s into the tail is closest to loop frame 110 (mean pixel
+  difference 1.96, against 5.9–7.6 for a jump to loop frame 0). Join = land on the closest loop frame + 0.3 s fade: no
+  ghosting in the frame strip. Test page now uses `speech2.mp4` with this join (loop is moved while hidden).
