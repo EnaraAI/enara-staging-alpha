@@ -828,3 +828,8 @@ Plan proposed to the owner:
   - Seen in the frames: the teacher's own face, sharp, blinks, calm small head motion, mouth opens clearly; idle 5 s = small natural motion, mouth closed, same face (same model for speech and idle). Shoulders / jacket do not move (face region pasted on the photo). Expression: neutral throughout; no smile or brow acting on this audio.
   - Files: `/work/whole/av_sp.mp4`, `av_idle.mp4`; local `scratchpad/avtr2/`.
 - Second AVTR-1 run dispatched (same L40S, engines cached): `cfg_self_audio` 3.5 and 5.0 on the same speech, fusha three-tone speech `/work/tts/ar3.wav` (default and 3.5), and a listening clip.
+- **AVTR-1 second run RESULT (run 47438969284, $0.064 est.):** L40S, engines cached (load 4.4 s), 67.2–67.6 ms per chunk in every job (2.96x), first chunk ~100 ms once warm.
+  - Audio guidance on the same English speech, sync / identity / yaw range: 2.0 (default) 0.233 / 0.920 / 8.5 deg; **3.5** 0.157 / 0.920 / 12.2; **5.0** 0.155 / 0.914 / 22.7. So more guidance = more head motion and LOWER sync; no visible gain in expression. Keep the default 2.0.
+  - Fusha three tones (`/work/tts/ar3.wav`, 14 s): default **sync 0.185, identity 0.933**, yaw 6.6 deg; with 3.5: 0.167 / 0.925 / 18.8. (AURA on Arabic earlier: 0.171.) Face stays neutral across happy / serious / question tones.
+  - Listening (6 s, demo audio as the other speaker): mouth closed, identity 0.94, very still (yaw 3.1 deg), blinks.
+  - Reading: AVTR-1 wins on speed, identity, sync and idle, but has no expression control: not from the voice tone, not from guidance. Next lever = edit the motion (LivePortrait expression keypoints) between the motion model and the renderer: smile / brows offsets per sentence, live and free. Not started.
