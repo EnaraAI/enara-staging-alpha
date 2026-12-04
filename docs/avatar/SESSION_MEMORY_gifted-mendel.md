@@ -584,3 +584,8 @@ Plan proposed to the owner:
   14, 17 (0.77-0.81); dropped fy04, 08, 11 (pose) and fy10, 12, 15, 16 (identity 0.65-0.67).
 - Dispatched `cond2`: 900 steps, serious 12, brows 11, soft smile 7 (x2), big smile 3 (x3), LongCat 10 (default
   prompt). Evals: default, serious, brows, soft, smile, timeline `lessonp2`. Estimate ~$6.
+- TINY DECODER result `t_h100_4` (run 47356807386, measured, $0.12): H100, 4 steps, 576x576, expr3:
+  513 ms per 1 s chunk = 1.95x (was 833 ms / 1.20x). Decode 19.9 ms per chunk (was 344 ms); DiT unchanged
+  (117.7 ms per call). Peak GPU memory 10.7 GB (text encoder off the card + tiny decoder; was 35.4 GB).
+  Sync 0.2255 (same), identity 0.814 (was 0.824). By eye almost the same picture, slightly softer.
+  File: scratchpad `tae1/sbs_tae.mp4`. Next (dispatched): L40S with 4 / 3 steps, A10G with 3 steps.
