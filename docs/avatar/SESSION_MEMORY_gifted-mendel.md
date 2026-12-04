@@ -544,3 +544,8 @@ Plan proposed to the owner:
   on L40S $1.95/h, speech on L4 $0.80/h = ~$6.7/h (LLM, CPU / memory, cold start not counted). So 4x over for video
   alone and ~7x over in total. Levers not yet tested: pre-rendered idle loop while the teacher listens, cheaper card
   or fewer steps / smaller size, more than one student per card, shared or dropped upscaler, cheaper GPU provider.
+- Owner asked about T4 (16 GB, too slow and too small for AURA) and about splitting work between GPU and CPU.
+  Code: `opts.profile` (times each DiT call, VAE decode, audio encode; sizes of DiT / VAE / T5 / audio) and
+  `opts.t5_cpu` (prompts encoded once, text encoder moved off the card before generation) in `AU_RUNNER`.
+  Dispatched: `p_h100` (H100, 4 steps), `p_l40_4`, `p_l40_3`, `p_l40_2` (L40S with 4 / 3 / 2 steps), all 576x576
+  with expr3, profile + text encoder off the card. Estimate ~$0.5.

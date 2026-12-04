@@ -2271,6 +2271,39 @@ if plist:  # one prompt per 1 s chunk: swap the text context as the stream goes 
             vc = self.m(x, t, c, *a, **k)
             return vu + tcfg * (vc - vu)
     aura.model = Swap(aura.model)
+prof = None
+if opts.get("profile"):  # where the time and the memory go: DiT steps, VAE decode, audio, text encoder
+    def _gb(m):
+        return round(sum(p.numel() * p.element_size() for p in m.parameters()) / 2**30, 2)
+    import torch.nn as nn
+    prof = {"dit_ms": [], "vae_ms": [], "aud_ms": [], "gb": {"dit": _gb(aura.model), "vae": _gb(aura.vae.model),
+            "t5": _gb(aura.text_encoder.model)}, "alloc_after_load_gb": round(torch.cuda.memory_allocated() / 2**30, 2)}
+    for k, v in vars(aura.audio_features).items():
+        if isinstance(v, nn.Module):
+            prof["gb"]["audio_" + k] = _gb(v)
+    def _timed(fn, key):
+        def w(*a, **kw):
+            torch.cuda.synchronize(); t_ = time.perf_counter(); r = fn(*a, **kw); torch.cuda.synchronize()
+            prof[key].append((time.perf_counter() - t_) * 1000); return r
+        return w
+    aura.model.forward = _timed(aura.model.forward, "dit_ms")
+    aura.model.encode_audio = _timed(aura.model.encode_audio, "aud_ms")
+    aura.decode = _timed(aura.decode, "vae_ms")
+    _af = aura.audio_features
+    def _af_t(a):
+        torch.cuda.synchronize(); t_ = time.perf_counter(); r = _af(a); torch.cuda.synchronize()
+        prof["audio_features_whole_ms"] = round((time.perf_counter() - t_) * 1000); return r
+    aura.audio_features = _af_t
+if opts.get("t5_cpu"):  # prompts encoded once, then the text encoder leaves the card
+    _p = prompt or DEFAULT_PROMPT
+    t_ = time.perf_counter(); _ctx = {q: aura.text_encoder([q], aura.device)[0] for q in set([_p] + (plist or []))}
+    if prof is not None:
+        prof["t5_encode_ms"] = round((time.perf_counter() - t_) * 1000)
+    aura.text_encoder.model.to("cpu"); _te = aura.text_encoder
+    aura.text_encoder = lambda qs, dev: [_ctx[q] for q in qs]
+    import gc; gc.collect(); torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats()
+    if prof is not None:
+        prof["alloc_without_t5_gb"] = round(torch.cuda.memory_allocated() / 2**30, 2)
 ms, chunks, frames = [], [], []
 t = time.time()
 for c in aura.generate(image, audio, prompt or DEFAULT_PROMPT):
@@ -2279,7 +2312,14 @@ for c in aura.generate(image, audio, prompt or DEFAULT_PROMPT):
 save_video(out, chunks, aura.fps, audio)
 print("AU_JSON " + json.dumps({"load_s": round(load_s, 1), "fps_play": aura.fps, "chunk_ms": [round(x) for x in ms],
       "chunk_frames": frames, "size": list(chunks[0].shape[2:]), "gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1),
-      "mix_ms": mix_ms}))
+      "mix_ms": mix_ms, "gpu_reserved_gb": round(torch.cuda.max_memory_reserved() / 2**30, 1),
+      "profile": prof and {"gb": prof["gb"], "alloc_after_load_gb": prof["alloc_after_load_gb"],
+                           "alloc_without_t5_gb": prof.get("alloc_without_t5_gb"), "t5_encode_ms": prof.get("t5_encode_ms"),
+                           "audio_features_whole_ms": prof.get("audio_features_whole_ms"),
+                           "steps": len(aura.cfg.denoising_steps), "dit_calls": len(prof["dit_ms"]),
+                           "dit_ms_per_call_warm": round(sum(prof["dit_ms"][len(prof["dit_ms"]) // 2:]) / max(1, len(prof["dit_ms"]) - len(prof["dit_ms"]) // 2), 1),
+                           "vae_ms_per_chunk_warm": round(sum(prof["vae_ms"][len(prof["vae_ms"]) // 2:]) / max(1, len(prof["vae_ms"]) - len(prof["vae_ms"]) // 2), 1),
+                           "aud_ms_per_chunk_warm": round(sum(prof["aud_ms"][len(prof["aud_ms"]) // 2:]) / max(1, len(prof["aud_ms"]) - len(prof["aud_ms"]) // 2), 1)}}))
 """
 
 
