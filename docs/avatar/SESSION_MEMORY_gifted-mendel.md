@@ -669,3 +669,9 @@ Plan proposed to the owner:
   publish-only token and spawns `speak_clip`, which joins the fixed LiveKit address and plays `speech2.mp4` as real-time
   tracks (livekit 1.3.0), then sends a `land` data message so the page fades to the matching idle-loop frame.
   Workflow job `live` (`jobs: ["livedeploy"]`) runs `modal deploy`.
+- Step 2a works end to end (run 47368814104, measured from the server): Modal endpoint
+  `https://enaraai--avatar-live-speak.us-east.modal.run` (in `run.json` `server.worker_url`). Speak request → teacher
+  publishing video + audio in the LiveKit room: 11.4 s cold, 3.7 s warm (endpoint answer 3.9 s cold / 0.8 s warm); on air
+  9.3–9.5 s for the 8.5 s clip. The delay is container start + clip decode + joining the room from US-east for every
+  sentence; the real worker should stay in the room. Test page: `https://avatar.84-13-140-120.sslip.io/live.html`
+  (not opened in a browser by this session; the owner checks it).
