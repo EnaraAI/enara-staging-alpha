@@ -2211,6 +2211,23 @@ if opts:  # speed tests: another landscape size and / or fewer denoising steps
         kw["denoising_steps"] = tuple(opts["steps"])
     aura.cfg = dataclasses.replace(aura.cfg, **kw)
     print("opts", kw, flush=True)
+if opts.get("ctx_amp"):  # push a prompt's embedding away from the average of the expression prompts (free at run time)
+    import torch.nn.functional as F_
+    _enc, _k = aura.text_encoder, float(opts["ctx_amp"])
+    _b = [_enc([q], aura.device)[0] for q in opts["ctx_base"]]
+    _L = max(x.shape[0] for x in _b)
+    _pad = lambda x, n: F_.pad(x, (0, 0, 0, n - x.shape[0]))
+    _mean = torch.stack([_pad(x, _L) for x in _b]).float().mean(0)
+    _base_set = set(opts["ctx_base"])
+    def _amp(qs, dev):
+        out_ = []
+        for q in qs:
+            e = _enc([q], dev)[0]
+            if q in _base_set:
+                n = max(_L, e.shape[0]); m_ = _pad(_mean, n); e = (m_ + _k * (_pad(e, n).float() - m_)).to(e.dtype)
+            out_.append(e)
+        return out_
+    aura.text_encoder = _amp
 plist = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and sys.argv[7] else None
 tcfg = float(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else 1.0
 lora, lscale = (sys.argv[9] if len(sys.argv) > 9 else ""), float(sys.argv[10]) if len(sys.argv) > 10 and sys.argv[10] else 1.0
