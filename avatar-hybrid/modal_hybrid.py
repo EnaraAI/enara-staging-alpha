@@ -2665,8 +2665,9 @@ for i, blk in enumerate(model.blocks):
     for j in (0, 2):
         m = LoRA(blk.ffn[j], job["rank"], job["alpha"]).to(dev)
         blk.ffn[j] = m; loras[f"blocks.{i}.ffn.{j}"] = m
-    f0 = blk.forward
-    blk.forward = (lambda f: (lambda *a: cp.checkpoint(f, *a, use_reentrant=False)))(f0)
+    if job.get("ckpt", True):  # gradient checkpointing saves memory but recomputes every block; off = faster
+        f0 = blk.forward
+        blk.forward = (lambda f: (lambda *a: cp.checkpoint(f, *a, use_reentrant=False)))(f0)
 params = [p for m in loras.values() for p in (m.A.weight, m.B.weight)]
 print("lora layers", len(loras), "params M", round(sum(p.numel() for p in params) / 1e6, 1), flush=True)
 
@@ -2721,6 +2722,13 @@ def val_loss():
     with torch.no_grad():
         return round(sum(float(loss_on(data[i][0], data[i][1], ctxs[data[i][2]], s, n, data[i][3])) for i, s, n in val) / len(val), 5)
 
+def lora_sd():
+    sd = {}
+    for n, m in loras.items():
+        sd[n + ".A"], sd[n + ".B"] = m.A.weight.detach().float().cpu(), m.B.weight.detach().float().cpu()
+        sd[n + ".scale"] = torch.tensor(m.scale)
+    return sd
+
 opt = torch.optim.AdamW(params, lr=job["lr"], weight_decay=0.01)
 log = {"val0": val_loss(), "train": []}
 print("val0", log["val0"], flush=True)
@@ -2743,11 +2751,12 @@ for step in range(1, job["steps"] + 1):
         print("step", step, log["train"][-1][1], "s/step", round((time.time() - t0) / step, 2), flush=True)
     if step == 3:
         print("vram GB", round(torch.cuda.max_memory_allocated() / 1e9, 1), flush=True)
+    if job.get("save_every") and step % job["save_every"] == 0 and step < job["steps"]:
+        mid = job["out"].replace(".safetensors", f"_{step}.safetensors")
+        save_file(lora_sd(), mid)
+        print("saved", step, mid, "val", val_loss(), flush=True)
 log["val1"] = val_loss()
-sd = {}
-for n, m in loras.items():
-    sd[n + ".A"], sd[n + ".B"] = m.A.weight.detach().float().cpu(), m.B.weight.detach().float().cpu()
-    sd[n + ".scale"] = torch.tensor(m.scale)
+sd = lora_sd()
 save_file(sd, job["out"])
 log.update(s_per_step=round((time.time() - t0) / job["steps"], 2), gpu_gb=round(torch.cuda.max_memory_allocated() / 1e9, 1),
            clips=len(data), lora_mb=round(sum(v.numel() for v in sd.values()) * 4 / 1e6))
@@ -2758,7 +2767,8 @@ AU_NEG = ("画面模糊，最差质量，画面模糊，细节模糊不清，情
 
 
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=5400, retries=0)
-def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 32, lr: float = 1e-4) -> dict:
+def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 32, lr: float = 1e-4,
+             extra: dict = None) -> dict:
     """Cut 77-frame 16 fps clips (+ 5 s audio) from the sources, then train a teacher LoRA on them."""
     import subprocess
 
@@ -2808,6 +2818,9 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
             clips.append({"video": v, "wav": a, "prompt": s.get("prompt"), "ref": s.get("ref")})
     job = {"image": image, "clips": clips, "steps": steps, "rank": rank, "alpha": rank, "lr": lr, "neg": AU_NEG,
            "out": str(out / "lora.safetensors")}
+    extra = extra or {}  # {"ckpt": false, "save_every": 500, "previews": [{"tag", "prompt", "secs"}]}
+    job.update({k: extra[k] for k in ("ckpt", "save_every") if k in extra})
+    pv = []
     Path("/tmp/aur_job.json").write_text(json.dumps(job))
     Path("/tmp/aur.py").write_text(AU_TRAIN)
     pr = subprocess.Popen([AU_PY, "/tmp/aur.py", "/tmp/aur_job.json"], cwd="/opt/aura", stdout=subprocess.PIPE,
@@ -2818,12 +2831,27 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
             info = json.loads(line[9:])
         else:
             tail = (tail + [line.rstrip()[:400]])[-40:]
-            if line.startswith(("load", "lora", "clips", "val", "step", "vram")):
+            if line.startswith(("load", "lora", "clips", "val", "step", "vram", "saved")):
                 print(line.rstrip()[:300], flush=True)
+            if line.startswith("saved "):  # a mid-run LoRA: short preview clips on another GPU while training goes on
+                _, n, mid = line.split()[:3]
+                work.commit()
+                for q in extra.get("previews", []):
+                    pv.append((f"{tag}_s{n}_{q['tag']}", au_run.spawn(
+                        f"{tag}_s{n}_{q['tag']}", "aura-1.3b", image, 0.5, q.get("secs", 8.0), q.get("prompt"), True,
+                        None, None, mid)))
     rc = pr.wait()
     if rc != 0 or info is None:
         return m.done({"tag": tag, "rc": rc, "gpu": gpu_name, "error": "\n".join(tail[-30:])})
     work.commit()
+    info["previews"] = {}
+    for name, h in pv:
+        try:
+            o = h.get(timeout=900)
+            o.pop("files", None)
+            info["previews"][name] = o.get("video") or o
+        except Exception as e:  # noqa: BLE001
+            info["previews"][name] = repr(e)[:200]
     info.update(tag=tag, gpu=gpu_name, lora=job["out"], steps=steps, rank=rank, lr=lr, n_clips=len(clips), mead=mead_n)
     return m.done(info)
 
@@ -3547,7 +3575,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         trains = tr.get("trains") or [tr]  # several LoRAs train side by side, one H100 each
         hs = [(t_["tag"], au_train.with_options(gpu=tr.get("gpu", "H100"), timeout=tr.get("timeout", 5400)).spawn(
             t_["tag"], tr["image"], t_["sources"], t_.get("steps", tr.get("steps", 300)), tr.get("rank", 32),
-            tr.get("lr", 1e-4))) for t_ in trains]
+            tr.get("lr", 1e-4), t_.get("extra", tr.get("extra")))) for t_ in trains]
         res["train"], o = {}, {}
         for tg, h in hs:
             try:

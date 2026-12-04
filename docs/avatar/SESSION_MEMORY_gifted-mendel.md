@@ -730,3 +730,9 @@ Plan proposed to the owner:
   (4) question / curiosity, (5) empathy (no sadness). Planned mapping from MEAD for cond4 (my proposal): encouragement
   = happy 1–2; praise = happy 3 + surprised 2–3; curiosity = surprised 1; focus = neutral + angry 1 + the teacher's own
   serious clips; empathy = sad 1. Fetching six more actors (m3, m5, m7, m9, 22, 24; front camera, those folders only).
+- Owner: "stop cond3, redo it with the faster method and adopt it from now on". Run 47397104673 cancelled (the
+  workflow's always-step stops the Modal app). **Adopted training method:** no gradient checkpointing (`extra.ckpt:
+  false`), a LoRA saved every 500 steps (`lora_<step>.safetensors`), short preview clips spawned on a second GPU at each
+  save while training continues (`extra.previews`, videos at `/work/whole/au_<tag>_s<step>_<name>.mp4`). cond3 labels
+  are now the five teacher expressions (prompts in `run.json` `cond3_plan.prompts`). Smoke test of the new settings
+  dispatched (20 steps, save at 10, one preview).
