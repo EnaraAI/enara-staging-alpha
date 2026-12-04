@@ -8,7 +8,7 @@ ENVF="$HOME/avatar-secrets/livekit.env"
 mkdir -p "$HOME/avatar-gw" && cp "$HERE/gw/gw.py" "$HOME/avatar-gw/gw.py"
 NET=$(docker inspect stack-caddy-1 -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' | head -1)
 echo "caddy network: $NET"
-W=""; [ -f "$HOME/avatar-secrets/worker.url" ] && W=$(cat "$HOME/avatar-secrets/worker.url")
+W=$(python3 -c "import json;print(json.load(open('$HERE/../run.json'))['server'].get('worker_url',''))")
 # Caddy on the host network -> the gateway listens on the host's loopback only (not reachable from outside);
 # Caddy on a docker network -> the gateway joins it and is reached by name.
 if [ "$NET" = host ]; then BIND=127.0.0.1; export GW_UPSTREAM=127.0.0.1:8787; else BIND=0.0.0.0; export GW_UPSTREAM=avatar-gw:8787; fi
@@ -21,3 +21,7 @@ echo "--- gateway through Caddy"
 curl -s -m 15 https://avatar.84-13-140-120.sslip.io/api/health; echo
 curl -s -m 15 https://avatar.84-13-140-120.sslip.io/api/join | python3 -c "
 import json,sys; d=json.load(sys.stdin); print('join:', {k:(len(v) if k=='token' else v) for k,v in d.items()})"
+echo "--- end to end (cold, then warm)"
+python3 "$HERE/live_test.py" 2>&1 | tail -6
+sleep 3
+python3 "$HERE/live_test.py" 2>&1 | tail -6
