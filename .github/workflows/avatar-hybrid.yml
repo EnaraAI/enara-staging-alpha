@@ -24,7 +24,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -85,6 +85,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: out-server, path: out, retention-days: 7, if-no-files-found: ignore }
+  live:
+    # Deploy the live worker app "avatar-live" on Modal (scale to zero; costs nothing while idle). Prints its URL.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'livedeploy')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
     needs: [cfg, run]

@@ -47,13 +47,20 @@
       room = new LK.Room({ adaptiveStream: false });
       room.on(LK.RoomEvent.TrackSubscribed, (track) => {
         log('track: ' + track.kind + (tClick ? '  (' + ((performance.now() - tClick) / 1000).toFixed(2) + 's after click)' : ''));
-        if (track.kind === 'video') { track.attach(sp); sp.style.opacity = 1; st.textContent = 'الحالة: كلام (لايف)'; }
+        if (track.kind === 'video') { track.attach(sp); sp.addEventListener('playing', () => { sp.style.opacity = 1; st.textContent = 'الحالة: كلام (لايف)'; log('first frame shown'); }, { once: true }); }
         else { document.body.appendChild(track.attach()); }
       });
       room.on(LK.RoomEvent.TrackUnsubscribed, (track) => {
         log('track ended: ' + track.kind);
         if (track.kind === 'video') { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت'; go.disabled = false; }
         track.detach().forEach((e) => { if (e !== sp) e.remove(); });
+      });
+      room.on(LK.RoomEvent.DataReceived, (payload) => {
+        let m = {}; try { m = JSON.parse(new TextDecoder().decode(payload)); } catch (e) {}
+        if (m.t === 'land') {  // the speech is about to end: move the hidden loop to the matching frame, then fade
+          idle.currentTime = m.at - m.lead; idle.play();
+          setTimeout(() => { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت'; }, m.lead * 1000);
+        }
       });
       room.on(LK.RoomEvent.Disconnected, () => { log('disconnected'); st.textContent = 'الحالة: الاتصال اتقطع'; go.disabled = true; });
       await room.connect(info.url, info.token);

@@ -663,3 +663,9 @@ Plan proposed to the owner:
 - Run 47367928895 (measured): `stack-caddy-1` is on the HOST network, so the first gateway start listened on
   0.0.0.0:8787 of the host and Caddy could not find `avatar-gw` by name (/api gave no JSON). Fixed in the next commit:
   the gateway binds 127.0.0.1:8787 only and Caddy proxies to 127.0.0.1:8787.
+- Gateway live (run 47368190122, measured): listens on 127.0.0.1:8787 only; `/api/health` and `/api/join` answer through
+  Caddy; stack containers untouched.
+- `avatar-hybrid/modal_live.py` = deployed Modal app `avatar-live` (CPU only for now): web endpoint `speak` takes a
+  publish-only token and spawns `speak_clip`, which joins the fixed LiveKit address and plays `speech2.mp4` as real-time
+  tracks (livekit 1.3.0), then sends a `land` data message so the page fades to the matching idle-loop frame.
+  Workflow job `live` (`jobs: ["livedeploy"]`) runs `modal deploy`.
