@@ -779,3 +779,5 @@ Plan proposed to the owner:
   0.796, praise 0.201 / 0.779, curiosity 0.221 / 0.826, focus 0.235 / 0.844. Against cond3 at step 500 (0.765 / 0.738 /
   0.800): identity up by about 0.03–0.04, head steadier (yaw range about 6° against 18°). Grid: encouragement and
   praise smile (milder than cond3), focus has no smile, curiosity close to focus. Training continues to 1,500.
+- Owner wants the expressions stronger. Test dispatched (no extra training): cond4 step-500 LoRA applied at strength
+  1.4 and 1.8 (`lora_scale`) for encouragement, praise and curiosity on the live setting, 8 s each.
