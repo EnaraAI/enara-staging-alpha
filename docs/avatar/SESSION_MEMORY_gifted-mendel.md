@@ -387,5 +387,6 @@ Plan proposed to the owner:
 ### 4 Dec — owner decision: expr2 is the base
 - Owner: "Expr2 عاجبني". Current live recipe = AURA 1.3B + LoRA `/work/aura_ft/expr2/lora.safetensors` at strength
   1.0, then span2 + grain upscale (owner's earlier choice) and RIFE to 32 fps.
-- Post run `y10` dispatched on the expr2 video (span2, grain 0.014, 32 fps) to show the full current look.
-  Result: pending.
+- Post run `y10` (run 47246669420, measured, L4, $0.035): `/work/whole/post_y10_up32.mp4`, 1152x1152, 32 fps,
+  730 frames. RIFE 12.2 ms per new frame, span2 53.5 ms per frame (still not live on an L4).
+  This is the first full "current best" video: expr2 + span2 + grain 0.014 + 32 fps.
