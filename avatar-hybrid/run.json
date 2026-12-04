@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "aura"
+  "auteacher"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -728,35 +728,41 @@
   ]
  },
  "auteacher": {
-  "_comment": "4 Dec evening: more data for the prompt-conditioned LoRA: 12 soft closed-lip smiles (big smiles hurt identity and teeth) + 6 more raised-brow clips. Names aut_fy00..17.",
+  "_comment": "4 Dec late: is the expression lost in the move from the big model (teacher) to the live one (student)? The teacher itself with the 'praise' prompt: without / with the cond4 step-500 LoRA, with text guidance 4.5 and with none (the live student runs with none).",
   "image": "/root/inputs/teacher_m2_portrait_sq.png",
   "t0": 0.5,
   "steps": 50,
   "guide": 4.5,
-  "timeout": 6000,
-  "jobs": [],
-  "grid": {
-   "tag": "fy",
-   "n": 18,
-   "t0s": [
-    0.5,
-    3.0,
-    5.5,
-    8.0,
-    10.5,
-    13.0,
-    15.5,
-    18.0,
-    20.5,
-    23.0,
-    25.0
-   ],
-   "prompts": [
-    "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted.",
-    "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted.",
-    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-   ]
-  }
+  "timeout": 3000,
+  "jobs": [
+   {
+    "name": "t_n_g45",
+    "prompt": "A man is talking to the camera. He is amazed and delighted: a big open smile, eyebrows raised, eyes wide and bright.",
+    "guide": 4.5
+   },
+   {
+    "name": "t_n_g1",
+    "prompt": "A man is talking to the camera. He is amazed and delighted: a big open smile, eyebrows raised, eyes wide and bright.",
+    "guide": 1.0
+   },
+   {
+    "name": "t_l_g45",
+    "prompt": "A man is talking to the camera. He is amazed and delighted: a big open smile, eyebrows raised, eyes wide and bright.",
+    "guide": 4.5,
+    "lora": "/work/aura_ft/cond4/lora_500.safetensors"
+   },
+   {
+    "name": "t_l_g1",
+    "prompt": "A man is talking to the camera. He is amazed and delighted: a big open smile, eyebrows raised, eyes wide and bright.",
+    "guide": 1.0,
+    "lora": "/work/aura_ft/cond4/lora_500.safetensors"
+   },
+   {
+    "name": "t_l_g1_def",
+    "guide": 1.0,
+    "lora": "/work/aura_ft/cond4/lora_500.safetensors"
+   }
+  ]
  },
  "autrain": {
   "_comment": "4 Dec late: cond4 = cond3's recipe on SEVEN real MEAD actors (19, m3, m5, m7, m9, 22, 24; front camera) + the teacher's 56 clips, so the LoRA learns the expression itself and not one actor's face (cond3 on one actor lowered the teacher's identity score from 0.87 to about 0.79). Mapping: encouragement = happy 1-2, praise = happy 3 + surprised 3, curiosity = surprised 1-2, focus = neutral + angry 1, empathy = sad 1. Adopted method: B200, no gradient checkpointing, save + previews every 500 steps.",

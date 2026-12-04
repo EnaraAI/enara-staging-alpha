@@ -2555,9 +2555,19 @@ sig = aura.schedule.sigmas.double().tolist() + [0.0]
 if steps != 50:
     s0 = torch.linspace(1.0, 0.003 / 1.002, steps); sig = (5.0 * s0 / (1 + 4.0 * s0)).double().tolist() + [0.0]
 res = {}
+merged = False
 for job in jobs:
     t0 = time.time()
     audio = job.get("wav") or audio
+    guide = float(job.get("guide", guide))
+    if job.get("lora") and not merged:  # a trained LoRA added to the teacher's own weights (jobs without it go first)
+        sd = load_file(job["lora"])
+        params = dict(aura.model.named_parameters())
+        for n in sorted({k[:-2] for k in sd if k.endswith(".A")}):
+            a_, b_ = sd[n + ".A"].to(dev).float(), sd[n + ".B"].to(dev).float()
+            w = params[n + ".weight"]; w.data.add_((float(sd[n + ".scale"]) * (b_ @ a_)).to(w.dtype))
+        merged = True
+        print("lora merged", job["lora"], flush=True)
     feat, _ = to_video_rate(aura.audio_features(audio), cfg.fps, 80)
     feat = feat[..., :80].to(dev, torch.bfloat16)
     ctx = aura.text_encoder([job.get("prompt") or DEFAULT_PROMPT], dev)[0]

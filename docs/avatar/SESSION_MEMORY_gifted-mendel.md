@@ -781,3 +781,8 @@ Plan proposed to the owner:
   praise smile (milder than cond3), focus has no smile, curiosity close to focus. Training continues to 1,500.
 - Owner wants the expressions stronger. Test dispatched (no extra training): cond4 step-500 LoRA applied at strength
   1.4 and 1.8 (`lora_scale`) for encouragement, praise and curiosity on the live setting, 8 s each.
+- My doubts told to the owner: (1) expression may be lost in the teacher → student transfer (never checked the teacher
+  with the LoRA), (2) decisions rest on one sentence / one run (noise about 0.03), (3) curiosity, focus and empathy do
+  not exist in MEAD by name, (4) nobody has confirmed the live page in a browser. Owner: "do the big-model test now".
+  Dispatched (`auteacher`, 5 clips of 5 s, praise prompt): teacher without / with cond4 step-500 LoRA, text guidance
+  4.5 / none; teacher runner got per-job `guide` and `lora`.
