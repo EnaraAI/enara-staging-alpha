@@ -3004,6 +3004,9 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
 
 
 AV_PIXI = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python"]
+# avaturn-live/avtr-1 is a gated repo: the owner accepts its terms on his HF account and adds HF_TOKEN as a GitHub
+# Actions secret; it reaches only the two AVTR functions and is never printed.
+AV_HF = [modal.Secret.from_dict({"HF_TOKEN": os.environ.get("HF_TOKEN", "")})]
 AV_RUNNER = r"""
 # AVTR-1 on our own portrait: one pipeline load, then every job (speech or silence), chunk by chunk like live
 import json, sys, time
@@ -3072,12 +3075,14 @@ print("AV_JSON " + json.dumps(info), flush=True)
 """
 
 
-@app.function(image=av_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=3600)
+@app.function(image=av_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=3600, secrets=AV_HF)
 def av_fetch() -> dict:
     """AVTR-1 weights and the renderer ONNX files into the HF cache on the volume (CPU)."""
     import subprocess
 
     m = Meter("av_fetch", 4, 16)
+    if not os.environ.get("HF_TOKEN"):
+        return m.done({"rc": 2, "log": "HF_TOKEN secret is not set (gated repo avaturn-live/avtr-1)"})
     r = subprocess.run(AV_PIXI + ["scripts/download_artifacts.py"], capture_output=True, text=True, cwd="/opt/avtr1",
                        env={**os.environ, "AVTR1_LOCAL_STORAGE": "/work/avtr1/dl"})
     du = subprocess.run("du -sh /work/avtr1/dl; ls /work/avtr1/dl/main/avatars_artifacts/reference_frames | head -30",
@@ -3086,7 +3091,8 @@ def av_fetch() -> dict:
     return m.done({"rc": r.returncode, "log": (r.stdout + r.stderr)[-2500:], "du": du})
 
 
-@app.function(image=av_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0)
+@app.function(image=av_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0,
+              secrets=AV_HF)
 def av_run(image: str, jobs: list, rebuild: bool = False) -> dict:
     """TensorRT engines are built once per GPU type (kept on the volume), then every job runs in one process."""
     import shutil
