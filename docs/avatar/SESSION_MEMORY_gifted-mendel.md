@@ -720,3 +720,7 @@ Plan proposed to the owner:
   into one clip per file (5 s or longer, centred window, the actor's neutral first frame as reference, prompt =
   "A man is talking to the camera. He is slightly / clearly / extremely <emotion>: …"). Teacher clips of cond2 are kept
   (saved under `run.json` `autrain_full.sources_teacher`). Smoke test first (20 steps, one 6 s eval), then the full run.
+- cond3 smoke test passed (run 47394588773, measured, $0.87): 92 MEAD clips found (happy 26, surprised 23, sad 18,
+  angry 15, neutral 10), 4.77 s per step, 35.1 GB. Full **cond3** dispatched: 92 MEAD + cond2's 43 teacher clips,
+  1,500 steps on one H100 (about 2 h, about $8 estimate), 9 evals of 12 s on the teacher's face (default, neutral,
+  happy 1 / 3, surprised 3, sad 2, angry 2, old smile, old serious).
