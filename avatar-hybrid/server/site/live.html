@@ -29,7 +29,16 @@
   </div>
   <div class="row">
     <button id="go" disabled>اتكلم (مسجّل)</button>
-    <button id="gpu" disabled>اتكلم (الموديل لايف)</button>
+    </div>
+  <div class="row" id="exprs">
+    <span class="state">الموديل لايف بتعبير:</span>
+    <button data-x="live" disabled>عادي</button>
+    <button data-x="live:soft" disabled>ابتسامة هادية</button>
+    <button data-x="live:smile" disabled>ابتسامة واسعة</button>
+    <button data-x="live:brows" disabled>سؤال</button>
+    <button data-x="live:serious" disabled>جاد</button>
+  </div>
+  <div class="row">
     <span class="state" id="st">الحالة: بيتصل…</span>
   </div>
   <div class="note" id="log" dir="ltr" style="text-align:left;font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap"></div>
@@ -68,17 +77,17 @@
       log('connected to room ' + info.room); st.textContent = 'الحالة: سكوت'; setBtns(false);
     } catch (e) { log('error: ' + e); st.textContent = 'الحالة: مفيش اتصال'; }
   })();
-  const gpu = document.getElementById('gpu');
-  const setBtns = (off) => { go.disabled = off; gpu.disabled = off; };
+  const xs = [...document.querySelectorAll('#exprs button')];
+  const setBtns = (off) => { go.disabled = off; xs.forEach((x) => { x.disabled = off; }); };
   async function speak(clip) {
     setBtns(true); tClick = performance.now(); try { await room.startAudio(); } catch (e) {}
-    if (clip === 'live') st.textContent = 'الحالة: بيجهّز… (أول مرة ممكن تاخد دقيقتين لحد ما الـ GPU يصحى)';
+    if (clip !== '1') st.textContent = 'الحالة: بيجهّز… (أول مرة ممكن تاخد دقيقتين لحد ما الـ GPU يصحى)';
     const r = await fetch('api/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: info.room, clip }) });
     const j = await r.json().catch(() => ({}));
     log('speak(' + clip + '): HTTP ' + r.status + ' ' + (j.why || 'ok'));
     if (!r.ok) setBtns(false);
   }
-  go.onclick = () => speak('1'); gpu.onclick = () => speak('live');
+  go.onclick = () => speak('1'); xs.forEach((x) => { x.onclick = () => speak(x.dataset.x); });
 </script>
 </body>
 </html>

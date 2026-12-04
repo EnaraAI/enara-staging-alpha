@@ -95,8 +95,16 @@ au_live = (
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
     .add_local_file(str(HERE / "inputs/taehv/taehv.py"), "/root/inputs/taehv/taehv.py")
 )
-IMAGE_PNG, LORA = "/root/inputs/teacher_m2_portrait_sq.png", "/work/aura_ft/expr3/lora.safetensors"
+IMAGE_PNG, LORA = "/root/inputs/teacher_m2_portrait_sq.png", "/work/aura_ft/cond2/lora.safetensors"
 SPEECH_S, TAIL_S = 8.0, 0.75
+# cond2 was trained with exactly these strings; the expression is switched by switching the prompt (no run-time cost)
+_B = "A man is talking to the camera. His head stays steady and centered. "
+EXPR = {
+    "smile": _B + "He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "serious": _B + "He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "brows": _B + "He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "soft": _B + "He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted.",
+}
 LIVE_OUT = int(SPEECH_S * FPS) - 3 + 6  # first chunk is 13 frames; fade 6 frames (0.38 s) into the silent tail
 
 LIVE_RUNNER = r"""
@@ -105,6 +113,7 @@ out = os.fdopen(os.dup(1), "wb"); os.dup2(2, 1)  # frames go to the parent on th
 sys.path.insert(0, "/opt/aura")
 from aura.pipeline import DEFAULT_PROMPT, Aura
 image, lora = sys.argv[1:3]
+EXPR = json.loads(sys.argv[4]); EXPR["default"] = DEFAULT_PROMPT
 t = time.time(); aura = Aura("aura-1.3b", compile=True)
 aura.cfg = dataclasses.replace(aura.cfg, denoising_steps=(1000, 745, 498))
 sys.path.insert(0, "/root/inputs/taehv")
@@ -125,13 +134,13 @@ params = {n.replace("._orig_mod", ""): p for n, p in aura.model.named_parameters
 for n in sorted({k[:-2] for k in sd if k.endswith(".A")}):
     a, b = sd[n + ".A"].to(aura.device).float(), sd[n + ".B"].to(aura.device).float()
     w = params[n + ".weight"]; w.data.add_((float(sd[n + ".scale"]) * (b @ a)).to(w.dtype))
-_ctx = {DEFAULT_PROMPT: aura.text_encoder([DEFAULT_PROMPT], aura.device)[0]}
+_ctx = {q: aura.text_encoder([q], aura.device)[0] for q in EXPR.values()}
 aura.text_encoder.model.to("cpu"); aura.text_encoder = lambda qs, dev: [_ctx[q] for q in qs]
 import gc; gc.collect(); torch.cuda.empty_cache()
 print("loaded", round(time.time() - t, 1), flush=True)
-def run(wav, send):
+def run(wav, send, expr="default"):
     ms, t = [], time.time()
-    for c in aura.generate(image, wav, DEFAULT_PROMPT):
+    for c in aura.generate(image, wav, EXPR.get(expr, DEFAULT_PROMPT)):
         fr = ((c.permute(1, 2, 3, 0) + 1) * 127.5).clamp_(0, 255).byte().cpu().numpy()
         ms.append(round((time.time() - t) * 1000)); t = time.time()
         if send:
@@ -140,7 +149,7 @@ def run(wav, send):
 print("warmup", run(sys.argv[3], False), flush=True)
 out.write(b"READY\n"); out.flush()
 for line in sys.stdin:
-    ms = run(json.loads(line)["wav"], True)
+    job = json.loads(line); ms = run(job["wav"], True, job.get("expr", "default"))
     out.write(("END " + json.dumps(ms) + "\n").encode()); out.flush()
 """
 
@@ -157,7 +166,7 @@ class Teacher:
         Path("/tmp/live_runner.py").write_text(LIVE_RUNNER)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-t", "3", "-i", "/root/inputs/demo_m2_v2.wav",
                         "-ac", "1", "/tmp/warm.wav"], check=True)
-        self.p = subprocess.Popen(["/opt/aura/.venv/bin/python", "/tmp/live_runner.py", IMAGE_PNG, LORA, "/tmp/warm.wav"],
+        self.p = subprocess.Popen(["/opt/aura/.venv/bin/python", "/tmp/live_runner.py", IMAGE_PNG, LORA, "/tmp/warm.wav", __import__("json").dumps(EXPR)],
                                   cwd="/opt/aura", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         line = self.p.stdout.readline()
         if line.strip() != b"READY":
@@ -165,7 +174,7 @@ class Teacher:
         print("LIVE ready in", round(time.time() - t, 1), "s", flush=True)
 
     @modal.method()
-    async def speak(self, token: str) -> dict:
+    async def speak(self, token: str, expr: str = "default") -> dict:
         import asyncio
         import json
         import subprocess
@@ -183,7 +192,7 @@ class Teacher:
         loop = asyncio.get_running_loop()
 
         def reader():  # blocking pipe reads in a thread; one queue item per frame, None at the end
-            self.p.stdin.write((json.dumps({"wav": "/tmp/u.wav"}) + "\n").encode()); self.p.stdin.flush()
+            self.p.stdin.write((json.dumps({"wav": "/tmp/u.wav", "expr": expr}) + "\n").encode()); self.p.stdin.flush()
             while True:
                 h = self.p.stdout.readline().split(None, 1)
                 if not h or h[0] == b"END":
@@ -243,7 +252,7 @@ class Teacher:
         await asyncio.sleep(0.3)
         await room.disconnect()
         res = {"first_frame_s": round(t_first - t_in, 2), "connect_s": round(t_conn - t_in, 2),
-               "start_play_s": round(t0 - t_in, 2), **st}
+               "start_play_s": round(t0 - t_in, 2), "expr": expr, **st}
         print("LIVE_JSON " + json.dumps(res), flush=True)
         return res
 
@@ -254,8 +263,10 @@ def speak(body: dict) -> dict:
     tok = str(body.get("token", ""))
     if not 20 < len(tok) < 2000:
         return {"ok": False}
-    if str(body.get("clip", "1")) == "live":  # the real model on the GPU
-        Teacher().speak.spawn(tok)
+    clip = str(body.get("clip", "1"))
+    if clip.startswith("live"):  # the real model on the GPU; "live:smile" picks the expression
+        ex = clip.partition(":")[2]
+        Teacher().speak.spawn(tok, ex if ex in EXPR else "default")
         return {"ok": True, "mode": "live"}
     speak_clip.spawn(tok, str(body.get("clip", "1"))[:16])
     return {"ok": True, "mode": "clip"}

@@ -690,3 +690,6 @@ Plan proposed to the owner:
   In the frame grid the two smiles are clearly different from default (teeth showing, cheeks lifted); question shows
   slightly raised brows; serious is close to default. Teeth sometimes greenish in serious / question. Comparison video:
   scratchpad `cond2/cond2_compare.mp4`. LoRA at `/work/aura_ft/cond2/lora.safetensors`.
+- Owner (after seeing both results): put cond2 on the live worker with expression buttons, then plan what else to
+  improve in the avatar technology. Live worker now loads `cond2`; all five prompts are encoded once at start; the page
+  sends `clip: "live:<expr>"` (default / soft / smile / brows / serious).
