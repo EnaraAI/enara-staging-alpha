@@ -3617,7 +3617,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         if sc.get("cuts"):
             vids.update(vol_cut.remote(sc["cuts"]))
         o = whole_score.remote(vids, sc["start"])
-        o.pop("files", None)
+        f = o.pop("files", None)
+        if f and sc.get("keep_files"):  # bring the close-up clips and strips back (mid-training previews)
+            save(f)
         res["score"] = o
     elif stage == "auteacher":  # smoke: the bidirectional teacher through our own forward
         at = conf["auteacher"]

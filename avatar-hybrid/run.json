@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "autrain"
+  "auscore"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -1263,27 +1263,13 @@
   }
  },
  "auscore": {
-  "_comment": "identity of the 18 fy clips",
+  "_comment": "mid-training previews of cond3 (step 500): score them and bring the close-ups back",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
+  "keep_files": true,
   "videos": {
-   "aut_fy00": "/work/whole/aut_fy00.mp4",
-   "aut_fy01": "/work/whole/aut_fy01.mp4",
-   "aut_fy02": "/work/whole/aut_fy02.mp4",
-   "aut_fy03": "/work/whole/aut_fy03.mp4",
-   "aut_fy04": "/work/whole/aut_fy04.mp4",
-   "aut_fy05": "/work/whole/aut_fy05.mp4",
-   "aut_fy06": "/work/whole/aut_fy06.mp4",
-   "aut_fy07": "/work/whole/aut_fy07.mp4",
-   "aut_fy08": "/work/whole/aut_fy08.mp4",
-   "aut_fy09": "/work/whole/aut_fy09.mp4",
-   "aut_fy10": "/work/whole/aut_fy10.mp4",
-   "aut_fy11": "/work/whole/aut_fy11.mp4",
-   "aut_fy12": "/work/whole/aut_fy12.mp4",
-   "aut_fy13": "/work/whole/aut_fy13.mp4",
-   "aut_fy14": "/work/whole/aut_fy14.mp4",
-   "aut_fy15": "/work/whole/aut_fy15.mp4",
-   "aut_fy16": "/work/whole/aut_fy16.mp4",
-   "aut_fy17": "/work/whole/aut_fy17.mp4"
+   "cond3_s500_enc": "/work/whole/au_cond3_s500_enc.mp4",
+   "cond3_s500_praise": "/work/whole/au_cond3_s500_praise.mp4",
+   "cond3_s500_curious": "/work/whole/au_cond3_s500_curious.mp4"
   }
  },
  "dsfetch": {
