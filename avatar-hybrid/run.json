@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "dsfetch",
+  "aura",
   "billing"
  ],
  "sources": {
@@ -402,36 +402,6 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "teeth_none",
-    "model": "aura-1.3b",
-    "image": "/root/inputs/teacher_m2_portrait_sq.png",
-    "gpu": "H100",
-    "audio": "/work/tts/ar3.wav",
-    "t0": 0.0,
-    "secs": 25.32
-   },
-   {
-    "tag": "teeth_lc",
-    "model": "aura-1.3b",
-    "image": "/root/inputs/teacher_m2_portrait_sq.png",
-    "gpu": "H100",
-    "lora": "/work/aura_ft/smoke1/lora.safetensors",
-    "audio": "/work/tts/ar3.wav",
-    "t0": 0.0,
-    "secs": 25.32
-   },
-   {
-    "tag": "teeth_e306",
-    "model": "aura-1.3b",
-    "image": "/root/inputs/teacher_m2_portrait_sq.png",
-    "gpu": "H100",
-    "lora": "/work/aura_ft/expr3/lora.safetensors",
-    "lora_scale": 0.6,
-    "audio": "/work/tts/ar3.wav",
-    "t0": 0.0,
-    "secs": 25.32
-   },
-   {
     "tag": "emo_rav",
     "model": "aura-1.3b",
     "image": "/root/inputs/teacher_m2_portrait_sq.png",
@@ -611,7 +581,7 @@
   "emo": {
    "rav1": {
     "_comment": "RAVDESS actor 01 (male), strong intensity: happy, neutral, angry, sad, surprised, happy.",
-    "url": "https://zenodo.org/records/1188976/files/Audio_Speech_Actors_01-24.zip?download=1",
+    "url": "/work/datasets/ravdess/Actor_01",
     "picks": [
      [
       "happy",
@@ -656,7 +626,28 @@
     ]
    }
   },
-  "_comment_teeth": "4 Dec: owner: no difference between the voice tones, and the teeth look odd. (1) Where do the odd teeth come from: same Arabic speech with no LoRA, the LongCat-only LoRA (smoke1), expr3 at 0.6 (voice_ar = expr3 at 1.0 already exists). (2) Does the face follow REAL emotion in a voice: acted speech (RAVDESS, one male actor) with expr3."
+  "_comment_teeth": "4 Dec: owner: no difference between the voice tones, and the teeth look odd. (1) Where do the odd teeth come from: same Arabic speech with no LoRA, the LongCat-only LoRA (smoke1), expr3 at 0.6 (voice_ar = expr3 at 1.0 already exists). (2) Does the face follow REAL emotion in a voice: acted speech (RAVDESS, one male actor) with expr3.",
+  "ds": [
+   {
+    "repo": "birgermoell/ravdess",
+    "get": [
+     "Actor_0[1357]/*.wav"
+    ],
+    "max": 400,
+    "dest": "/work/datasets/ravdess",
+    "show": 3,
+    "readme": 100
+   },
+   {
+    "repo": "masterofaudio2077/egyptian-emotion-tts",
+    "get": [
+     "data/train-000000-000499.parquet"
+    ],
+    "dest": "/work/datasets/egy_emotion",
+    "show": 3,
+    "readme": 3500
+   }
+  ]
  },
  "post": {
   "_comment": "3 Dec night: owner approved the upscale + frame interpolation test on the AURA 1.3B video. One L4. RIFE v4.26 heavy x2 (16->32 fps) then Real-ESRGAN general x4v3 scaled to 1152. Measures GPU ms per frame for each step.",

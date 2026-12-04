@@ -510,3 +510,11 @@ Plan proposed to the owner:
   What can be: public dataset repos on the Hub, from Modal.
 - Code: `DS_SCRIPT` / `ds_fetch(jobs)` (CPU, au image) + stage `dsfetch`: lists a dataset repo (files, sizes, card)
   and downloads files matching `get` globs to `dest` on the volume. First run = list only, 8 candidate repos.
+- Listing result (run 47343885509, CPU): usable public repos: `birgermoell/ravdess` (1,440 wav, 0.55 GB, real
+  actors, 8 emotions), `masterofaudio2077/egyptian-emotion-tts` (39 parquet, 4.5 GB, synthetic Egyptian, one cloned
+  voice, 20 emotions), `amu-cai/CAMEO` (13 parquet incl. CREMA-D audio, 2.1 GB),
+  `datahiveai/arabic-multidialect-emotional-speech-demo` (1 h, Gulf / Jordanian / Moroccan). `luel/emofi-mead` is
+  gated (21 GB zips, no raw video); `narad/ravdess` is only a loader script; `Kratos-AI/arabic-audio-dataset` 401.
+- Dispatched: download RAVDESS actors 01 / 03 / 05 / 07 to `/work/datasets/ravdess` and the first Egyptian parquet
+  to `/work/datasets/egy_emotion`; `emo_audio` now reads from the volume; run `emo_rav` (expr3 on actor 01:
+  happy, neutral, angry, sad, surprised).

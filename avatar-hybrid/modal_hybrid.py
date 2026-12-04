@@ -2658,12 +2658,12 @@ def emo_audio(name: str, url: str, picks: list) -> dict:
     m = Meter(f"emo_{name}", 2, 4, None)
     out = Path("/work/tts")
     out.mkdir(parents=True, exist_ok=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(req, timeout=600).read()))
-    names, tl, pos, lst = z.namelist(), [], 0.4, []
+    work.reload()
+    src = Path(url)  # a folder on the volume (downloaded by ds_fetch)
+    names, tl, pos, lst = [str(x) for x in src.rglob("*.wav")], [], 0.4, []
     for i, (label, suffix) in enumerate(picks):
         n = next(x for x in names if x.endswith(suffix))
-        Path(f"/tmp/e{i}.wav").write_bytes(z.read(n))
+        Path(f"/tmp/e{i}.wav").write_bytes(Path(n).read_bytes())
         # trim the silence the recordings start and end with
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"/tmp/e{i}.wav", "-af",
                         "silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
@@ -3292,7 +3292,10 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 save(f)
             res["tts"], tsets = o, o.get("sets", {})
             _log(f"tts: {json.dumps(o, ensure_ascii=False)[:3000]}")
-        for k, e in au.get("emo", {}).items():  # acted emotional speech from a public archive
+        if au.get("ds"):  # datasets needed by this run, fetched to the volume first
+            res["ds"] = ds_fetch.remote(au["ds"])
+            _log(f"ds: {json.dumps(res['ds'], ensure_ascii=False)[:1500]}")
+        for k, e in au.get("emo", {}).items():  # acted emotional speech, joined from files on the volume
             try:
                 tsets[k] = emo_audio.remote(k, e["url"], e["picks"])
             except Exception as ex:  # noqa: BLE001
