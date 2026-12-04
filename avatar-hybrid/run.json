@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "auscore",
+  "autrain",
   "billing"
  ],
  "sources": {
@@ -444,12 +444,13 @@
   "_comment_expr": "Owner 3 Dec night: 'expressions do not follow the speech and are stiff'. Live expression timeline: the text prompt is swapped per 1 s chunk (same lesson1 timing as LongCat). Same seed and audio as a13, so a13 vs a13e is a clean A/B.",
   "_comment_cfg": "a13e result: frames almost identical to a13 (prompt alone has no effect, like LongCat distill). Next: manual text guidance 3.0 (neutral prompt vs expression prompt, 2 passes per step = 2x cost, not live as is) to see if the model has any expression control at all.",
   "loras": {
-   "calm": "/work/aura_ft/smoke1/lora.safetensors",
-   "natural": "/work/aura_ft/expr2/lora.safetensors",
-   "smile": "/work/aura_ft/expr1/lora.safetensors"
+   "natural": "/work/aura_ft/expr3/lora.safetensors",
+   "serious": "/work/aura_ft/fxs/lora.safetensors",
+   "brows": "/work/aura_ft/fxb/lora.safetensors",
+   "smile": "/work/aura_ft/fxm/lora.safetensors"
   },
   "lora_timelines": {
-   "lesson1": [
+   "lesson2": [
     {
      "smile": 1.0
     },
@@ -457,21 +458,19 @@
      "natural": 1.0
     },
     {
+     "serious": 1.0
+    },
+    {
+     "brows": 1.0
+    },
+    {
+     "serious": 1.0
+    },
+    {
      "natural": 1.0
     },
     {
-     "smile": 0.8,
-     "natural": 0.2
-    },
-    {
-     "calm": 1.0
-    },
-    {
-     "natural": 1.0
-    },
-    {
-     "calm": 0.6,
-     "natural": 0.4
+     "smile": 1.0
     }
    ]
   },
@@ -572,189 +571,406 @@
   }
  },
  "autrain": {
-  "_comment": "3 Dec night: owner 'start'. Pipeline smoke for the fine-tune: teacher LoRA (rank 32, 300 steps, one H100) on 10 clips cut from the LongCat video we already have (lc_real720full, square crop to match the AURA portrait), then AURA 1.3B live with the LoRA added at strength 1.0 and 0.6 on the same 23 s audio as a13. Proves training + adding to the student before any new data is paid for.",
-  "tag": "expr3",
+  "_comment": "4 Dec: three specialised expression LoRAs trained side by side (one H100 each, 400 steps): fxs = serious (12 clips), fxb = raised brows / question (7 clips x2), fxm = smile (3 clips x4; only 3 smile clips passed identity). Each also gets the 10 LongCat clips once for lip sync. Clips picked by identity >= ~0.74 and no wild head pose (dropped fx04, 08, 16, 30 and the low-identity ones). Original audio timing (no shift). Then each LoRA alone on the 23 s audio, and a per-chunk mix on timeline lesson2.",
   "image": "/root/inputs/teacher_m2_portrait_sq.png",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "gpu": "H100",
-  "steps": 600,
+  "steps": 400,
   "rank": 32,
   "lr": 0.0001,
-  "sources": [
+  "trains": [
    {
-    "video": "/work/whole/lc_real720full.mp4",
-    "crop": "832:832:0:28",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 0.5,
-    "t": [
-     0,
-     2,
-     4,
-     6,
-     8,
-     10,
-     12,
-     14,
-     16,
-     17.8
+    "tag": "fxs",
+    "sources": [
+     {
+      "video": "/work/whole/lc_real720full.mp4",
+      "crop": "832:832:0:28",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0,
+       2,
+       4,
+       6,
+       8,
+       10,
+       12,
+       14,
+       16,
+       17.8
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx00.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx01.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 18.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx02.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 8.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx03.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 25.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx05.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 5.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx06.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 23.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx07.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 13.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx09.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 20.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx10.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 10.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx11.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx12.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 18.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx13.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 8.0,
+      "t": [
+       0
+      ]
+     }
     ]
    },
    {
-    "video": "/work/whole/lc_real720full.mp4",
-    "crop": "832:832:0:28",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 0.5,
-    "t": [
-     0,
-     2,
-     4,
-     6,
-     8,
-     10,
-     12,
-     14,
-     16,
-     17.8
+    "tag": "fxb",
+    "sources": [
+     {
+      "video": "/work/whole/lc_real720full.mp4",
+      "crop": "832:832:0:28",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0,
+       2,
+       4,
+       6,
+       8,
+       10,
+       12,
+       14,
+       16,
+       17.8
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx14.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 25.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx17.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 23.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx19.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 3.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx20.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 20.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx21.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 10.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx23.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 18.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx25.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 25.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx14.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 25.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx17.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 23.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx19.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 3.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx20.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 20.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx21.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 10.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx23.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 18.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx25.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 25.0,
+      "t": [
+       0
+      ]
+     }
     ]
    },
    {
-    "video": "/work/whole/aut_ex02.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 8.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex05.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 5.5,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex00.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 0.5,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex20.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 20.5,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex17.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 23.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex24.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 8.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex13.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 8.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex04.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 15.5,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex14.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 25.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex03.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 25.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex21.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 10.5,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex01.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 18.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex06.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 23.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex25.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 25.0,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex09.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 20.5,
-    "t": [
-     0
-    ]
-   },
-   {
-    "video": "/work/whole/aut_ex19.mp4",
-    "audio": "/root/inputs/demo_m2_v2.wav",
-    "audio_t0": 3.0,
-    "t": [
-     0
+    "tag": "fxm",
+    "sources": [
+     {
+      "video": "/work/whole/lc_real720full.mp4",
+      "crop": "832:832:0:28",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0,
+       2,
+       4,
+       6,
+       8,
+       10,
+       12,
+       14,
+       16,
+       17.8
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx29.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 13.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx32.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 10.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx33.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx29.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 13.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx32.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 10.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx33.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx29.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 13.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx32.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 10.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx33.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx29.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 13.0,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx32.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 10.5,
+      "t": [
+       0
+      ]
+     },
+     {
+      "video": "/work/whole/aut_fx33.mp4",
+      "audio": "/root/inputs/demo_m2_v2.wav",
+      "audio_t0": 0.5,
+      "t": [
+       0
+      ]
+     }
     ]
    }
   ],
   "eval": [
    {
-    "tag": "a13z10",
-    "lora_scale": 1.0
+    "tag": "fxs10",
+    "lora": "/work/aura_ft/fxs/lora.safetensors"
+   },
+   {
+    "tag": "fxb10",
+    "lora": "/work/aura_ft/fxb/lora.safetensors"
+   },
+   {
+    "tag": "fxm10",
+    "lora": "/work/aura_ft/fxm/lora.safetensors"
+   },
+   {
+    "tag": "mix2",
+    "lora_mix": "lesson2"
    }
-  ],
-  "_comment2": "Run expr1: 30 expressive teacher clips (aut_ex00..29) + the 10 LongCat clips, all with the DEFAULT caption, 600 steps. Live student at LoRA strength 1.0 and 1.5 on the same 23 s audio.",
-  "_comment3": "Run expr2 (identity): only the 16 teacher clips with identity >= 0.75 and no big head turns; LongCat clips listed twice (20 of 36 samples); teacher clips paired with audio shifted +0.1875 s (their lips lead by 3 frames under our decode), so all pairs are in true sync. 600 steps, eval at strength 1.0.",
-  "_comment4": "Run expr3 (lip sync): same clip selection and weights as expr2, but the teacher clips keep their original audio timing (the +0.1875 s shift in expr2 gave the lowest sync)."
+  ]
  },
  "auscore": {
   "_comment": "4 Dec: identity / pose of the 34 fx teacher clips, to pick the training set for the three specialised LoRAs.",

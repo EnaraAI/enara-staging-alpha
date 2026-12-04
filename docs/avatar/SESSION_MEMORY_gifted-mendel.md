@@ -434,3 +434,11 @@ Plan proposed to the owner:
   `wide3` 512x768, 3 steps: 876 ms per chunk (1.14x), sync 0.237, identity 0.809, 37.7 GB.
   wide3 is the better one on every number (more pixels, higher sync and identity), so 512x768 with 3 steps is the
   live wide setting. Files: scratchpad `wide23/sbs_wide.mp4`, volume `/work/whole/au_wide2.mp4`, `au_wide3.mp4`.
+- fx clips done (same run, measured): 34 clips, 2896 s, $3.89. Identity scored (run 47319749330, $0.11):
+  serious 0.74-0.87 (12 usable of 14), brows 0.69-0.83 (7 usable of 12), smile 0.66-0.78 (only 3 usable of 8:
+  fx29, fx32, fx33; big smiles lower the identity score). Dropped for head pose: fx04, fx08, fx16, fx30.
+- Code: stage `autrain` takes `trains` (list of `{tag, sources, steps}`), trained side by side with `.spawn`;
+  `eval` entries take `lora` (path), `lora_mix` (timeline over `aura.loras`), `image`, `opts`.
+- Dispatched: LoRAs `fxs` (serious), `fxb` (brows / question), `fxm` (smile), 400 steps each, then evals
+  `fxs10`, `fxb10`, `fxm10` and `mix2` (timeline `lesson2`: smile, natural, serious, brows, serious, natural, smile;
+  natural = expr3). Estimate ~40 min, ~$7.

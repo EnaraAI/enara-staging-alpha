@@ -3172,20 +3172,29 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         res["auinspect"] = o
     elif stage == "autrain":  # teacher LoRA fine-tune, then the live student with the LoRA added
         tr = conf["autrain"]
-        try:
-            o = au_train.with_options(gpu=tr.get("gpu", "H100")).remote(
-                tr["tag"], tr["image"], tr["sources"], tr.get("steps", 300), tr.get("rank", 32), tr.get("lr", 1e-4))
-        except Exception as e:  # noqa: BLE001
-            o = {"error": repr(e)[:800]}
-        res["train"] = o
-        _log(f"autrain: {json.dumps(o)[:3000]}")
+        trains = tr.get("trains") or [tr]  # several LoRAs train side by side, one H100 each
+        hs = [(t_["tag"], au_train.with_options(gpu=tr.get("gpu", "H100")).spawn(
+            t_["tag"], tr["image"], t_["sources"], t_.get("steps", tr.get("steps", 300)), tr.get("rank", 32),
+            tr.get("lr", 1e-4))) for t_ in trains]
+        res["train"], o = {}, {}
+        for tg, h in hs:
+            try:
+                o = h.get()
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:800]}
+            res["train"][tg] = o
+            _log(f"autrain {tg}: {json.dumps(o)[:3000]}")
+        ok = all("error" not in v for v in res["train"].values())
         res["au"], vids = {}, {}
-        if "error" not in o:
-            for r in tr["eval"]:  # one after another
+        if ok:
+            for r in tr["eval"]:  # one after another; "lora" = a path, "lora_mix" = a timeline over aura.loras
                 try:
+                    r = dict(r, model="aura-1.3b")
+                    sch = _lora_sched(conf["aura"], r)
                     e = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
-                        r["tag"], "aura-1.3b", tr["image"], r.get("t0", 0.5), r.get("secs", 22.9), None, True, None,
-                        None, o["lora"], r.get("lora_scale", 1.0))
+                        r["tag"], "aura-1.3b", r.get("image", tr["image"]), r.get("t0", 0.5), r.get("secs", 22.9),
+                        None, True, None, None, None if sch else r.get("lora", o.get("lora")),
+                        r.get("lora_scale", 1.0), sch, r.get("opts"))
                 except Exception as ex:  # noqa: BLE001
                     e = {"error": repr(ex)[:600]}
                 f = e.pop("files", None)
