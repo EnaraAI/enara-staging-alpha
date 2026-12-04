@@ -549,3 +549,12 @@ Plan proposed to the owner:
   `opts.t5_cpu` (prompts encoded once, text encoder moved off the card before generation) in `AU_RUNNER`.
   Dispatched: `p_h100` (H100, 4 steps), `p_l40_4`, `p_l40_3`, `p_l40_2` (L40S with 4 / 3 / 2 steps), all 576x576
   with expr3, profile + text encoder off the card. Estimate ~$0.5.
+- `cond1` result (run 47345718419, measured, $4.14 total; training $3.69, val 0.0492 -> 0.0426; evals 826 ms per
+  chunk = 1.21x): sync / identity: default prompt 0.230 / 0.851, serious 0.230 / 0.847, brows 0.236 / 0.824,
+  smile 0.215 / 0.806, timeline 0.232 / 0.837.
+  FIRST POSITIVE SIGNAL: with the same audio and seed, the smile prompt gives a visibly wider smile at every
+  checked moment, the serious prompt a slightly flatter mouth, the brows prompt slightly lifted brows. The effect is
+  consistent but still modest. Identity with the default prompt (0.851) is better than expr3 (0.824).
+  So the prompt-conditioned route works in principle; it needs to be made stronger (more prompt-labelled data,
+  longer training, maybe amplifying the prompt embedding). Files: scratchpad `cond1/sbs_c1.mp4`, `cond1/faces.jpg`.
+- `aut_fy00..17` done (18 clips: i % 3 in (0, 1) = soft smile, 2 = brows); not scored yet.
