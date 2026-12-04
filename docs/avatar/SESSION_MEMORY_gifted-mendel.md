@@ -680,3 +680,13 @@ Plan proposed to the owner:
   encoder off the card, expr3) and writes raw frames to a pipe; the parent publishes them to LiveKit as they arrive,
   with the speech audio. Test sentence = 8 s of the demo audio + 0.75 s silent tail, then the `land` message.
   Endpoint `speak` with `clip: "live"` uses it; `live.html` has a second button; `server/live_test.sh` checks cold + warm.
+- **Step 2b works (run 47371441685, measured from the server):** the real model streams live over LiveKit. Cold (GPU
+  asleep) 92.9 s from the speak request to the teacher publishing; warm 3.9 s. Worker log for the warm call: first
+  generated frame 0.95 s after the request reached the worker, LiveKit join 1.62 s, playback start 2.27 s; 138 frames
+  sent, 0 late frames; chunk times 679–877 ms (under the 1,000 ms budget, pipe copy included). Biggest remaining
+  delays: joining the room per sentence and the cold start. The owner has not yet confirmed how it looks in a browser.
+- **cond2 result (run 47357039860, measured; $6.00, 900 steps):** sync / identity: default 0.221 / 0.866, serious
+  0.216 / 0.848, question 0.222 / 0.789, soft smile 0.207 / 0.792, big smile 0.193 / 0.779, timeline 0.214 / 0.831.
+  In the frame grid the two smiles are clearly different from default (teeth showing, cheeks lifted); question shows
+  slightly raised brows; serious is close to default. Teeth sometimes greenish in serious / question. Comparison video:
+  scratchpad `cond2/cond2_compare.mp4`. LoRA at `/work/aura_ft/cond2/lora.safetensors`.
