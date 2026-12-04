@@ -3,4 +3,4 @@
 HERE="$(cd "$(dirname "$0")" && pwd)"
 python3 "$HERE/live_test.py" live 420 2>&1 | tail -6
 sleep 2
-python3 "$HERE/live_test.py" live:smile 60 2>&1 | tail -6
+python3 "$HERE/live_test.py" live:praise 60 2>&1 | tail -6

@@ -13,7 +13,7 @@ LK_URL = "wss://live.84-13-140-120.sslip.io"
 W = H = 576
 FPS, SR = 16, 48000
 OUT_FRAME, LEAD = 131, 0.5  # speech2.mp4: fade to the idle loop at frame 131; tell the page LEAD seconds before
-LAND_S = 0.5  # idle loop time to land on (cond2 loop: the start of the loop matches the end of speech best)
+LAND_S = 5.875  # idle loop time that matches the end of speech best (cond3 step-500 loop)
 
 img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg")
        .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
@@ -95,15 +95,16 @@ au_live = (
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
     .add_local_file(str(HERE / "inputs/taehv/taehv.py"), "/root/inputs/taehv/taehv.py")
 )
-IMAGE_PNG, LORA = "/root/inputs/teacher_m2_portrait_sq.png", "/work/aura_ft/cond2/lora.safetensors"
+IMAGE_PNG, LORA = "/root/inputs/teacher_m2_portrait_sq.png", "/work/aura_ft/cond3/lora_500.safetensors"
 SPEECH_S, TAIL_S = 8.0, 0.75
-# cond2 was trained with exactly these strings; the expression is switched by switching the prompt (no run-time cost)
-_B = "A man is talking to the camera. His head stays steady and centered. "
+# cond3 (MEAD real actor + teacher clips) was trained with exactly these strings; the expression is switched by
+# switching the prompt (no run-time cost)
 EXPR = {
-    "smile": _B + "He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
-    "serious": _B + "He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
-    "brows": _B + "He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
-    "soft": _B + "He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted.",
+    "enc": "A man is talking to the camera. He is encouraging and pleased: a real warm smile while he talks, cheeks lifted, bright eyes.",
+    "praise": "A man is talking to the camera. He is amazed and delighted: a big open smile, eyebrows raised, eyes wide and bright.",
+    "curious": "A man is talking to the camera. He is curious, asking a question: eyebrows slightly raised, attentive open eyes.",
+    "focus": "A man is talking to the camera. He is focused and serious: calm steady face, no smile, firm look.",
+    "empathy": "A man is talking to the camera. He is gentle and caring: soft concerned eyes, inner brows slightly raised, no smile.",
 }
 LIVE_OUT = int(SPEECH_S * FPS) - 3 + 6  # first chunk is 13 frames; fade 6 frames (0.38 s) into the silent tail
 

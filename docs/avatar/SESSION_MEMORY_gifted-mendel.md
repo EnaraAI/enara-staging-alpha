@@ -766,3 +766,6 @@ Plan proposed to the owner:
   the run-to-run noise of about 0.02–0.03); the default-identity drop against cond2 (0.866) is already there at step
   500, so it comes from the MEAD data (one actor), not from training too long. Choosing step 500 for the live page so
   the owner can judge by eye; idle loop being regenerated with the same LoRA.
+- Live page switched to cond3 step 500 (run 47419411799 made the idle clip): worker loads
+  `/work/aura_ft/cond3/lora_500.safetensors` with the five teacher prompts (enc / praise / curious / focus / empathy),
+  new idle loop (9.0 s; wrap difference 4.53, worse than cond2's 2.18 because the head moves more), `LAND_S = 5.875`.
