@@ -2744,10 +2744,22 @@ def whole_score(videos: dict, start: str) -> dict:
         lm = heads.landmarks_video(o)
         p = rz.poses(lm, W, H)
         cp = Path(f"/tmp/{tag}_close.mp4")
-        write_mp4(cp, _closeup(o, boxes), 25, crf=14, audio=vp)
+        # the sync scorer needs 25 fps: write at the video's own rate, then resample (16 fps AURA 1.3B videos were
+        # being written as 25 fps before 4 Dec, i.e. sped up against the audio, so their sync numbers were wrong)
+        import subprocess
+        fr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                             "-of", "csv=p=0", str(vp)], capture_output=True, text=True).stdout.strip().split("/")
+        fps = float(fr[0]) / float(fr[1]) if len(fr) == 2 and float(fr[1]) else 25.0
+        if abs(fps - 25) < 0.01:
+            write_mp4(cp, _closeup(o, boxes), 25, crf=14, audio=vp)
+        else:
+            raw = Path(f"/tmp/{tag}_close_raw.mp4")
+            write_mp4(raw, _closeup(o, boxes), fps, crf=12, audio=vp)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-vf", "fps=25", "-c:v", "libx264",
+                            "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "copy", str(cp)], check=True)
         sc = _score({cp.name: cp})[cp.name]
         sims = [float(ident.embed(o[i], lm[i]) @ e0) for i in range(0, len(o), 10) if lm[i] is not None]
-        res[tag] = {"sync": sc.get("conf_at0_seg"), "offset": sc.get("offset"), "frames": int(len(o)),
+        res[tag] = {"sync": sc.get("conf_at0_seg"), "offset": sc.get("offset"), "frames": int(len(o)), "fps": round(fps, 2),
                     "size": [W, H], "id_cos_mean": round(float(np.mean(sims)), 3) if sims else None,
                     "pose": rz.pose_report(p)}
         files[f"whole/{tag}_close.mp4"] = cp.read_bytes()

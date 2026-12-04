@@ -345,3 +345,14 @@ Plan proposed to the owner:
 - New stage `auscore`: runs `whole_score` on videos already on the volume. First use: identity of each of the 30
   teacher training clips, to drop the drifting ones and weight the LongCat clips more in the next training.
   Result: pending.
+
+### 4 Dec — SCORER BUG: sync numbers of all 16 fps videos were wrong
+- Clip identity scores (run 47237150824, $0.08): the 30 teacher clips range 0.574-0.829; 9 are below 0.73; several
+  have head turns over 30 degrees. These will be dropped from the next training.
+- The same run showed sync ~0.0-0.07 with offset 5-6 for the teacher clips. Control run 47237989238 ($0.03) on 5 s
+  cuts of known videos gave 0.13-0.29, so the low numbers were not just "short clips".
+- Root cause found in `whole_score`: the close-up for the sync scorer was always written at 25 fps, even for 16 fps
+  videos, so AURA 1.3B and teacher videos were played 1.56x fast against the audio. EVERY sync number reported for
+  a 16 fps video before this point (a13 0.208, a13e 0.216, a13e3 0.209, a13x10 0.222, a13x15 0.223) is INVALID.
+  25 fps results (LongCat 0.269, AURA 5B 0.243) are unaffected. Identity and motion numbers are unaffected.
+- Fix: write the close-up at the video's own fps, then resample to 25 fps. Re-scoring all 16 fps results now.
