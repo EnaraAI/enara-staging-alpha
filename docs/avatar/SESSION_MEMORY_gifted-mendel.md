@@ -413,3 +413,9 @@ Plan proposed to the owner:
   per chunk (1.17x live); identity 0.831, sync 0.209. Visible effect is real but modest (bigger open-mouth smile in
   the greeting/inviting parts, calmer in the focused part); the three LoRAs are not different enough for strong
   per-meaning control. Files: scratchpad `aura_m/sbs_mix.mp4`, `aura_m/mix_grid.jpg`, `aura_m/x/whole/au_wide1.mp4`.
+- Task 1 result `expr3` (run 47294567088, measured, H100): training $3.63, val loss 0.0492 -> 0.0403; LoRA at
+  `/work/aura_ft/expr3/lora.safetensors`. Live run `a13z10`: 829 ms per chunk (1.21x live), $0.13.
+  Sync 0.225 (expr2 0.203), identity 0.824 (same as expr2), motion face / eyes / mouth 4.21 / 5.85 / 8.40
+  (expr2 4.11 / 5.83 / 8.00), head yaw range 14.3. So removing the audio shift recovered the lip sync with no loss
+  elsewhere: expr3 replaces expr2 as the best LoRA (pending the owner's eye). Lesson: do NOT shift the teacher
+  clips' audio. Files: scratchpad `ft4/sbs_ft4.mp4`, volume `/work/whole/au_a13z10.mp4`.
