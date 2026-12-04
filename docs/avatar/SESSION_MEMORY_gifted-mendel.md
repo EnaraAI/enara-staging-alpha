@@ -419,3 +419,13 @@ Plan proposed to the owner:
   (expr2 4.11 / 5.83 / 8.00), head yaw range 14.3. So removing the audio shift recovered the lip sync with no loss
   elsewhere: expr3 replaces expr2 as the best LoRA (pending the owner's eye). Lesson: do NOT shift the teacher
   clips' audio. Files: scratchpad `ft4/sbs_ft4.mp4`, volume `/work/whole/au_a13z10.mp4`.
+
+### 4 Dec (later): owner "start on both" = wide framing live + expression tied to meaning
+- Code: `AU_RUNNER` argv[12] = opts json (`{"bucket":[h,w],"steps":[...]}`), applied with
+  `dataclasses.replace(aura.cfg, buckets=..., denoising_steps=...)`; `au_run(..., opts)`; stage `aura` passes `r["opts"]`.
+- Runs dispatched together (jobs `aura`, `auteacher`, `billing`):
+  - `wide2`: 480x720 bucket (same pixel count as the square), expr3 LoRA. `wide3`: 512x768 with 3 denoising steps
+    (1000, 745, 498), expr3 LoRA. Target: under 1000 ms per 1 s chunk (wide1 was 1042).
+  - `auteacher.grid` tag `fx`, 34 teacher clips of 5 s: `aut_fx00..13` serious, `14..25` raised brows / question,
+    `26..33` big smile. Estimate ~50 min, ~$3.9. Next: score identity, train three specialised LoRAs
+    (each family + the LongCat clips, original audio timing, ~400 steps), then a LoRA-mix run on the lesson timeline.

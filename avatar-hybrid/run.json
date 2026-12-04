@@ -2,6 +2,7 @@
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
   "aura",
+  "auteacher",
   "billing"
  ],
  "sources": {
@@ -402,18 +403,31 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "mix1",
-    "model": "aura-1.3b",
-    "image": "/root/inputs/teacher_m2_portrait_sq.png",
-    "gpu": "H100",
-    "lora_mix": "lesson1"
-   },
-   {
-    "tag": "wide1",
+    "tag": "wide2",
     "model": "aura-1.3b",
     "image": "/root/inputs/teacher_m2_portrait_wide.png",
     "gpu": "H100",
-    "lora": "/work/aura_ft/expr2/lora.safetensors"
+    "lora": "/work/aura_ft/expr3/lora.safetensors",
+    "opts": {
+     "bucket": [
+      480,
+      720
+     ]
+    }
+   },
+   {
+    "tag": "wide3",
+    "model": "aura-1.3b",
+    "image": "/root/inputs/teacher_m2_portrait_wide.png",
+    "gpu": "H100",
+    "lora": "/work/aura_ft/expr3/lora.safetensors",
+    "opts": {
+     "steps": [
+      1000,
+      745,
+      498
+     ]
+    }
    }
   ],
   "expr_base": "A man is talking to the camera like a warm, engaging real teacher, with a very expressive, lively face:",
@@ -462,7 +476,8 @@
     }
    ]
   },
-  "_comment_mix": "4 Dec (tasks 3 + 4). mix1: expression tied to the lesson by changing LoRA weights per 1 s chunk (greeting = smile, explaining/curious/question = natural, focused = calm, thinking = calm + natural). wide1: landscape 768x512 bucket with the wider portrait and the expr2 LoRA."
+  "_comment_mix": "4 Dec (tasks 3 + 4). mix1: expression tied to the lesson by changing LoRA weights per 1 s chunk (greeting = smile, explaining/curious/question = natural, focused = calm, thinking = calm + natural). wide1: landscape 768x512 bucket with the wider portrait and the expr2 LoRA.",
+  "_comment_wide": "4 Dec: owner 'start on both'. Wide framing must get under 1000 ms per chunk (wide1 = 1042). wide2 = 480x720 (same pixel count as the square); wide3 = 512x768 with 3 denoising steps. Both with the expr3 LoRA."
  },
  "post": {
   "_comment": "3 Dec night: owner approved the upscale + frame interpolation test on the AURA 1.3B video. One L4. RIFE v4.26 heavy x2 (16->32 fps) then Real-ESRGAN general x4v3 scaled to 1152. Measures GPU ms per frame for each step.",
@@ -496,16 +511,16 @@
   ]
  },
  "auteacher": {
-  "_comment": "3 Dec night: training set from the teacher itself (it follows text, ~$0.03 per video second). 30 clips of 5 s: 10 expression prompts x audio windows over the 30 s demo audio x seeds, guidance 4.5. These will be captioned with the DEFAULT prompt in training so the expressiveness becomes the student's default behaviour.",
+  "_comment": "4 Dec: data for three specialised expression LoRAs (serious x14, brows/question x12, smile x8), 5 s each, same recipe as the first set. Names aut_fx00..33.",
   "image": "/root/inputs/teacher_m2_portrait_sq.png",
   "t0": 0.5,
   "steps": 50,
   "guide": 4.5,
-  "timeout": 5400,
+  "timeout": 6000,
   "jobs": [],
   "grid": {
-   "tag": "ex",
-   "n": 30,
+   "tag": "fx",
+   "n": 34,
    "t0s": [
     0.5,
     3.0,
@@ -520,16 +535,40 @@
     25.0
    ],
    "prompts": [
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: a big genuine warm smile, bright crinkled eyes, raised eyebrows.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: he explains with lively eyebrows that move with his words and a slight smile.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: curious and animated, eyebrows raised high, wide lively eyes.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: friendly and encouraging, a soft smile, eyebrows lifted, attentive eyes.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: focused and serious, slightly furrowed brows, firm clear speech.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: he asks a question with clearly raised eyebrows, then a small reassuring smile.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: thoughtful, he glances briefly up to the side, then back with a smile.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: enthusiastic and energetic, wide smile while speaking, eyebrows moving a lot.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: surprised and delighted, eyebrows shoot up, eyes widen, then he smiles.",
-    "A man is talking to the camera like a warm, engaging real teacher. His head stays steady and centered while his face is very expressive: calm and kind, gentle smile, natural blinking, small nods."
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted.",
+    "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
    ]
   }
  },

@@ -2179,6 +2179,17 @@ from aura.pipeline import DEFAULT_PROMPT, Aura
 from generate import save_video
 model, image, audio, out, prompt, comp = sys.argv[1:7]
 t = time.time(); aura = Aura(model, compile=comp == "1"); load_s = time.time() - t
+opts = json.loads(sys.argv[12]) if len(sys.argv) > 12 and sys.argv[12] else {}
+if opts:  # speed tests: another landscape size and / or fewer denoising steps
+    import dataclasses
+    kw = {}
+    if opts.get("bucket"):
+        h_, w_ = opts["bucket"]
+        kw["buckets"] = {round(h_ / w_, 2): (h_, w_), 1.0: (576, 576)}
+    if opts.get("steps"):
+        kw["denoising_steps"] = tuple(opts["steps"])
+    aura.cfg = dataclasses.replace(aura.cfg, **kw)
+    print("opts", kw, flush=True)
 plist = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and sys.argv[7] else None
 tcfg = float(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else 1.0
 lora, lscale = (sys.argv[9] if len(sys.argv) > 9 else ""), float(sys.argv[10]) if len(sys.argv) > 10 and sys.argv[10] else 1.0
@@ -2597,7 +2608,7 @@ def au_fetch(models: list) -> dict:
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
 def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True,
            chunk_prompts: list = None, text_cfg: float = None, lora: str = None, lora_scale: float = 1.0,
-           lora_sched: dict = None) -> dict:
+           lora_sched: dict = None, opts: dict = None) -> dict:
     import statistics
     import subprocess
 
@@ -2620,7 +2631,8 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
         pl = "/tmp/au_prompts.json"
         Path(pl).write_text(json.dumps(chunk_prompts))
     pr = subprocess.Popen([AU_PY, "/tmp/au_runner.py", model, image, wav, str(final), prompt or "",
-                           "1" if comp else "0", pl, str(text_cfg or ""), lora or "", str(lora_scale), ls],
+                           "1" if comp else "0", pl, str(text_cfg or ""), lora or "", str(lora_scale), ls,
+                           json.dumps(opts) if opts else ""],
                           cwd="/opt/aura", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail, info = [], None
     for line in pr.stdout:
@@ -3135,7 +3147,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 o = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
                     r["tag"], r["model"], r["image"], au["t0"], r.get("secs", au["secs"]), r.get("prompt"),
                     r.get("compile", True), cp, r.get("text_cfg"), r.get("lora"), r.get("lora_scale", 1.0),
-                    _lora_sched(au, r))
+                    _lora_sched(au, r), r.get("opts"))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:600]}
             f = o.pop("files", None)
