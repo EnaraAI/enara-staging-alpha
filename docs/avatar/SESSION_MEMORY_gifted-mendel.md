@@ -402,4 +402,14 @@ Plan proposed to the owner:
   cannot go lower without inventing body).
 - Task 4 code: `AU_RUNNER` takes a LoRA schedule (several LoRAs, weights per chunk, applied in place with `addmm_`,
   timed as `mix_ms`); `_lora_sched` builds it from `aura.loras` + `aura.lora_timelines` (2-chunk smoothing).
-- Runs dispatched: `mix1` (LoRA mix by lesson timeline, square) and `wide1` (768x512 + expr2). Results: pending.
+- Task 2 result (run 47294634811, measured): span2 + RIFE on the expr2 video.
+  H100: RIFE 6.1 ms, span2 8.1 ms per frame, load 0.36 of a card for 32 fps output, $0.05.
+  L40S: RIFE 8.7 ms, span2 15.0 ms, load 0.62, $0.03. (L4 was 2.29.) VRAM 0.68 GB.
+  So post-processing is live on its own L40S (+$0.000542/s = ~$0.033/min), but does NOT fit in the ~0.14-0.17 of
+  spare time on AURA's own H100 as written. Options: TensorRT / lighter upscaler, or one L40S shared by ~1.5 streams.
+- Task 3 result `wide1` (run 47294795117, measured, H100, $0.08): 768x512 works with the expr2 LoRA, jacket and
+  shoulders in frame, identity 0.831, sync 0.2165, but 1042 ms per 1 s chunk = 0.96x (just UNDER live).
+- Task 4 result `mix1` (same run, $0.14): changing LoRA weights per chunk works; a change costs 14-38 ms; 864 ms
+  per chunk (1.17x live); identity 0.831, sync 0.209. Visible effect is real but modest (bigger open-mouth smile in
+  the greeting/inviting parts, calmer in the focused part); the three LoRAs are not different enough for strong
+  per-meaning control. Files: scratchpad `aura_m/sbs_mix.mp4`, `aura_m/mix_grid.jpg`, `aura_m/x/whole/au_wide1.mp4`.
