@@ -859,3 +859,5 @@ Plan proposed to the owner:
 - Site: `av.html` (step 3: six buttons, idle = `idle_av.mp4`), link from `live.html`. `idle_av.mp4` = AVTR-1's own 5 s silence clip cut to a 3.24 s loop (frames 0–80, last 10 blended to frame 0), 848x848, 25 fps.
 - `server/av_test.sh` = `site_up.sh` then `live_test.py av` (cold) and `av:praise` (warm).
 - Dispatch 1: jobs `livedeploy`. Dispatch 2: `server.action: av_test`.
+- **AVTR-1 live RESULT (deploy run 47445378041, server test run 47445573265, worker log run 47445929348).** Measured from the owner's server: cold (GPU asleep) teacher on air **37.5 s** after the request (AURA: 93–100 s); warm **3.04 s**. Worker log (warm, praise): first frame 0.27 s, LiveKit join 1.67 s, playback start 2.33 s, 0 late frames, 219 frames sent, chunks 67–68 ms. Site published: `https://avatar.84-13-140-120.sslip.io/av.html`.
+- Open: in the warm test the server saw the `teacher` participant stay about 30 s (expected ~9 s) although the worker finished normally; not explained yet (room list polling or a slow disconnect). Browser look not confirmed by the owner. `run.json` left at jobs `applogs`, server action empty.
