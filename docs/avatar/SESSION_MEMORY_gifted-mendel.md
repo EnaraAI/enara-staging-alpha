@@ -827,3 +827,4 @@ Plan proposed to the owner:
   - Speech 8 s: **sync 0.233** (offset 2), **identity 0.920**, yaw / pitch / roll range 8.5 / 6.7 / 2.3 deg, jitter 0.92. For reference on the live AURA setting: cond2 default 0.221 / 0.866, cond4 default 0.193 / 0.805.
   - Seen in the frames: the teacher's own face, sharp, blinks, calm small head motion, mouth opens clearly; idle 5 s = small natural motion, mouth closed, same face (same model for speech and idle). Shoulders / jacket do not move (face region pasted on the photo). Expression: neutral throughout; no smile or brow acting on this audio.
   - Files: `/work/whole/av_sp.mp4`, `av_idle.mp4`; local `scratchpad/avtr2/`.
+- Second AVTR-1 run dispatched (same L40S, engines cached): `cfg_self_audio` 3.5 and 5.0 on the same speech, fusha three-tone speech `/work/tts/ar3.wav` (default and 3.5), and a listening clip.
