@@ -429,3 +429,8 @@ Plan proposed to the owner:
   - `auteacher.grid` tag `fx`, 34 teacher clips of 5 s: `aut_fx00..13` serious, `14..25` raised brows / question,
     `26..33` big smile. Estimate ~50 min, ~$3.9. Next: score identity, train three specialised LoRAs
     (each family + the LongCat clips, original audio timing, ~400 steps), then a LoRA-mix run on the lesson timeline.
+- Wide result (run 47311996661, measured, H100, $0.22 with scoring): BOTH are live.
+  `wide2` 480x720, 4 steps: 863 ms per chunk (1.16x), sync 0.211, identity 0.802, 35.4 GB.
+  `wide3` 512x768, 3 steps: 876 ms per chunk (1.14x), sync 0.237, identity 0.809, 37.7 GB.
+  wide3 is the better one on every number (more pixels, higher sync and identity), so 512x768 with 3 steps is the
+  live wide setting. Files: scratchpad `wide23/sbs_wide.mp4`, volume `/work/whole/au_wide2.mp4`, `au_wide3.mp4`.
