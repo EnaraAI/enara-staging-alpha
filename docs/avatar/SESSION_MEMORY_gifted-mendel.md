@@ -450,3 +450,11 @@ Plan proposed to the owner:
   not give strong per-meaning control. File: scratchpad `fxtr/sbs_fx.mp4`.
 - Next (dispatched): extrapolated mix `natural + k*(special - natural)` with k = 2 (`mix3k2`) and k = 3 (`mix3k3`),
   timelines `lesson2x2` / `lesson2x3`. Cost ~$0.3.
+- Extrapolated mix result (run 47327154513, measured, $0.23): it breaks the face. `mix3k2`: sync 0.179, identity
+  0.689, distorted mouth and eyes; `mix3k3`: sync 0.149, identity 0.568, face destroyed. 852 ms per chunk both.
+  So extrapolating LoRA differences is NOT a path. File: scratchpad `mix3/sbs_mix3.mp4`.
+- State of "expression tied to meaning": per-chunk LoRA mixing works mechanically and is live, but LoRAs trained on
+  ~10 clips per expression (mixed with the same LongCat clips) come out too alike, and the audio still drives the
+  face. Open options: (1) much more data per expression and no shared LongCat clips; (2) drive expression through
+  the audio emotion (the model already follows it); (3) keep expr3 as one natural LoRA and stop here.
+- Settled today: wide framing live = 512x768 with 3 steps (`wide3`). Spend today on this step ~$12.4 (measured sums).
