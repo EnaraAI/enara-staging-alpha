@@ -833,3 +833,8 @@ Plan proposed to the owner:
   - Fusha three tones (`/work/tts/ar3.wav`, 14 s): default **sync 0.185, identity 0.933**, yaw 6.6 deg; with 3.5: 0.167 / 0.925 / 18.8. (AURA on Arabic earlier: 0.171.) Face stays neutral across happy / serious / question tones.
   - Listening (6 s, demo audio as the other speaker): mouth closed, identity 0.94, very still (yaw 3.1 deg), blinks.
   - Reading: AVTR-1 wins on speed, identity, sync and idle, but has no expression control: not from the voice tone, not from guidance. Next lever = edit the motion (LivePortrait expression keypoints) between the motion model and the renderer: smile / brows offsets per sentence, live and free. Not started.
+
+## 4 Dec — AVTR-1 expression test (owner: "start the expression test")
+- Found in the code: the motion model predicts the head rotation + only a subset of the 21x3 LivePortrait expression keypoints (`LIPSYNC_COORDS`); every other expression coordinate stays at the source photo's value. So an expression = an offset on those keypoints, added in `motion_stitch._build_x_d_delta` after the mouth motion is spliced in. Live, no training, costs nothing per frame.
+- `AV_RUNNER`: patches `_build_x_d_delta` (adds `EX["d"]`); job option `expr` = `{"smile": x, "brow": y, "mead": {"<emotion>/level_<n>": k}}`. `slider()` = LivePortrait's hand-made smile / eyebrow offsets. `mead_dirs()` = per actor, mean canonical expression (`exp @ R^T`, 3 clips x 6 frames) of an emotion minus the same actor's neutral, averaged over the MEAD actors on the volume; cached in `/work/avtr1/expr_dirs.json`; norms returned in `dirs`.
+- `run.json` avtr jobs: smile 0.8; smile 1.3 + brow 12; MEAD happy level 3 x1.0 and x1.5; surprised level 3; sad level 1; angry level 1. Same 8 s speech, one L40S.

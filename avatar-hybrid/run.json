@@ -1893,43 +1893,74 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "jobs": [
    {
-    "name": "sp_c35",
     "t0": 0.5,
     "secs": 8.0,
-    "opts": {
-     "cfg_self_audio": 3.5
+    "name": "x_smile08",
+    "expr": {
+     "smile": 0.8
     }
    },
    {
-    "name": "sp_c5",
     "t0": 0.5,
     "secs": 8.0,
-    "opts": {
-     "cfg_self_audio": 5.0
+    "name": "x_smile13_brow",
+    "expr": {
+     "smile": 1.3,
+     "brow": 12
     }
    },
    {
-    "name": "ar",
-    "audio": "/work/tts/ar3.wav",
-    "t0": 0.0,
-    "secs": 14.0
-   },
-   {
-    "name": "ar_c35",
-    "audio": "/work/tts/ar3.wav",
-    "t0": 0.0,
-    "secs": 14.0,
-    "opts": {
-     "cfg_self_audio": 3.5
-    }
-   },
-   {
-    "name": "listen",
     "t0": 0.5,
-    "secs": 6.0,
-    "listen": true
+    "secs": 8.0,
+    "name": "x_happy3",
+    "expr": {
+     "mead": {
+      "happy/level_3": 1.0
+     }
+    }
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "x_happy3x15",
+    "expr": {
+     "mead": {
+      "happy/level_3": 1.5
+     }
+    }
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "x_surp3",
+    "expr": {
+     "mead": {
+      "surprised/level_3": 1.0
+     }
+    }
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "x_sad1",
+    "expr": {
+     "mead": {
+      "sad/level_1": 1.0
+     }
+    }
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "x_angry1",
+    "expr": {
+     "mead": {
+      "angry/level_1": 1.0
+     }
+    }
    }
   ],
-  "_comment2": "4 Dec: smoke passed (2.94x real time on L40S, sync 0.233, identity 0.92). Second run, same L40S (engines cached): audio guidance 3.5 and 5.0 on the same speech (does the motion / expression get stronger?), fusha speech with three tones (/work/tts/ar3.wav), and listening (the demo audio as the other speaker)."
+  "_comment2": "4 Dec: smoke passed (2.94x real time on L40S, sync 0.233, identity 0.92). Second run, same L40S (engines cached): audio guidance 3.5 and 5.0 on the same speech (does the motion / expression get stronger?), fusha speech with three tones (/work/tts/ar3.wav), and listening (the demo audio as the other speaker).",
+  "_comment3": "4 Dec: owner 'start the expression test'. Expression = an offset on the LivePortrait expression keypoints, added after the model's mouth motion (live, no training). Sources: LivePortrait sliders (smile / brow) and directions measured on the MEAD actors (emotion minus the same actor's neutral). Same 8 s of speech in every clip."
  }
 }

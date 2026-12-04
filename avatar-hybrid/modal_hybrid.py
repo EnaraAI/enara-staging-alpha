@@ -3030,6 +3030,104 @@ step = mg.chunk_size * mg.frame_len
 info = {"load_s": round(time.perf_counter() - t0, 1), "size": [w, h], "fps_play": FPS, "chunk_frames": mg.chunk_size,
         "future_frames": mg.future_size, "audio_shift_ms": round(mg.audio_shift / SR * 1000), "jobs": {}}
 
+# ---- expression: an offset added to the 21x3 expression keypoints AFTER the model's own mouth motion is spliced in.
+# Two sources: LivePortrait's hand-made sliders (smile, brow), and directions measured on MEAD actors
+# (mean expression of an emotion minus the same actor's neutral, averaged over actors).
+import avtr1_renderer.components.liveportrait.motion_stitch as MS
+EX = {"d": None}
+_orig_delta = MS._build_x_d_delta
+
+
+def _delta_plus(motion, kp_info):
+    d = _orig_delta(motion, kp_info)
+    return d if EX["d"] is None else d + EX["d"]
+
+
+MS._build_x_d_delta = _delta_plus
+
+
+def slider(smile=0.0, brow=0.0):
+    d = torch.zeros((21, 3), dtype=torch.float32, device="cuda")
+    for i, c, k in ((20, 1, -0.01), (14, 1, -0.02), (17, 1, 0.0065), (17, 2, 0.003), (13, 1, -0.00275),
+                    (16, 1, -0.00275), (3, 1, -0.0035), (7, 1, -0.0035)):
+        d[i, c] += smile * k
+    if brow > 0:
+        d[1, 1] += brow * 0.001
+        d[2, 1] += brow * -0.001
+    elif brow < 0:
+        d[1, 0] += brow * -0.001
+        d[2, 0] += brow * 0.001
+        d[1, 1] += brow * 0.0003
+        d[2, 1] += brow * -0.0003
+    return d
+
+
+def mead_dirs(want, cache):
+    import glob
+    from avtr1_renderer.avatar_loader import AvatarLoader, _img_crop_to_bchw256
+    from avtr1_renderer.avtr1_artifact_manager import get_artifact_manager
+    from avtr1_renderer.components.liveportrait.motion_extractor import extract_motion
+    have = json.loads(cache.read_text()) if cache.exists() else {}
+    need = [e for e in want if e not in have]
+    if not need:
+        return have
+    mgr = get_artifact_manager()
+    ld = AvatarLoader(engine_files={k: mgr.get_artifact_path(k) for k in (
+        "insightface_det", "landmark106", "landmark203", "appearance_extractor", "motion_extractor")})
+
+    def exp_of(frame_bgr):
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB).astype(np.float64)
+        crop, _, _ = ld._crop_512(rgb)
+        k = extract_motion(torch.from_numpy(_img_crop_to_bchw256(crop)).cuda(), motion=ld.motion)
+        return (k.exp @ k.R.transpose(-1, -2)).reshape(63).float().cpu().numpy()
+
+    def mean_of(actor, emo, nclips=3, nfr=6):
+        out = []
+        for f in sorted(glob.glob(f"{actor}/video/front/{emo}/*.mp4"))[:nclips]:
+            cap = cv2.VideoCapture(f)
+            n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            for i in np.linspace(n * 0.25, n * 0.75, nfr).astype(int):
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+                ok, fr = cap.read()
+                if ok:
+                    try:
+                        out.append(exp_of(fr))
+                    except Exception as e:  # no face found in this frame
+                        print("skip", f, repr(e)[:80], flush=True)
+            cap.release()
+        return np.mean(out, axis=0) if out else None
+
+    actors = sorted(glob.glob("/work/datasets/mead/video_*"))
+    neut = {a: mean_of(a, "neutral/level_1") for a in actors}
+    for e in need:
+        ds = []
+        for a in actors:
+            m = mean_of(a, e)
+            if m is not None and neut[a] is not None:
+                ds.append(m - neut[a])
+        if ds:
+            have[e] = {"n_actors": len(ds), "d": np.mean(ds, axis=0).round(6).tolist(),
+                       "norm": round(float(np.linalg.norm(np.mean(ds, axis=0))), 4),
+                       "actor_norms": [round(float(np.linalg.norm(x)), 4) for x in ds]}
+        print("dir", e, have.get(e, {}).get("n_actors"), have.get(e, {}).get("norm"), flush=True)
+    cache.write_text(json.dumps(have))
+    return have
+
+
+want = sorted({e for j in jobs for e in ((j.get("expr") or {}).get("mead") or {})})
+DIRS = mead_dirs(want, Path(sys.argv[4])) if want else {}
+info["dirs"] = {e: {k: v for k, v in DIRS[e].items() if k != "d"} for e in want if e in DIRS}
+info["src_exp_norm"] = round(float(av.kp_info.exp.norm()), 4)
+
+
+def expr_delta(ex):
+    if not ex:
+        return None
+    d = slider(ex.get("smile", 0.0), ex.get("brow", 0.0))
+    for e, k in (ex.get("mead") or {}).items():
+        d = d + k * torch.tensor(DIRS[e]["d"], dtype=torch.float32, device="cuda").view(21, 3)
+    return d.view(1, 21, 3)
+
 
 def cut(a):
     n = max(1, (len(a) + step - 1) // step)
@@ -3058,6 +3156,7 @@ for j in jobs:
     wr.send(None)
     opt = RenderOptions(pixel_format="yuv_i420", bg_id="transparent", stream_frames=True, **(j.get("opts") or {}))
     state, ms, n = None, [], 0
+    EX["d"] = expr_delta(j.get("expr"))
     for a1, a2 in zip(sp, ls):
         torch.cuda.synchronize()
         t = time.perf_counter()
@@ -3130,7 +3229,8 @@ def av_run(image: str, jobs: list, rebuild: bool = False) -> dict:
         js.append(j)
     Path("/tmp/av_runner.py").write_text(AV_RUNNER)
     Path("/tmp/av_jobs.json").write_text(json.dumps(js))
-    pr = subprocess.Popen(AV_PIXI + ["/tmp/av_runner.py", image, str(WHOLE), "/tmp/av_jobs.json"], cwd="/opt/avtr1",
+    pr = subprocess.Popen(AV_PIXI + ["/tmp/av_runner.py", image, str(WHOLE), "/tmp/av_jobs.json",
+                                     "/work/avtr1/expr_dirs.json"], cwd="/opt/avtr1",
                           env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail, info = [], None
     for line in pr.stdout:
