@@ -368,4 +368,18 @@ Plan proposed to the owner:
   ~3 frames (0.1875 s) early. The student's own convention is in sync (offset 0).
 - Note: the LongCat-only LoRA (`smoke1`, a13ft10) has the best sync (0.241) and identity (0.855) of all student runs.
 - Training run `expr2` dispatched: 16 teacher clips (identity >= 0.75, no large head turns) with audio shifted
-  +0.1875 s, LongCat clips listed twice, 600 steps; eval `a13y10` at strength 1.0. Result: pending.
+  +0.1875 s, LongCat clips listed twice, 600 steps; eval `a13y10` at strength 1.0.
+- Result `expr2` (run 47239335809, measured, H100; the job waited ~15 min in the GitHub queue): training $3.65,
+  val loss 0.0492 -> 0.0402; LoRA at `/work/aura_ft/expr2/lora.safetensors`. Live run `a13y10`: 859 ms per chunk
+  (1.16x live), $0.16.
+
+  | run | sync | identity | face / eyes / mouth motion | head yaw range |
+  |---|---|---|---|---|
+  | a13 (before) | 0.210 | 0.835 | 3.21 / 4.10 / 5.95 | 9.4 |
+  | a13ft10 (LongCat only) | 0.241 | 0.855 | 3.66 / 4.76 / 7.11 | n/a |
+  | a13x10 (expr1) | 0.223 | 0.785 | 3.80 / 4.80 / 7.75 | 9.4 |
+  | a13y10 (expr2) | 0.203 | 0.824 | 4.11 / 5.83 / 8.00 | 13.0 |
+
+  expr2: identity almost back to the original (0.824 vs 0.835), smiles are milder and more natural than expr1,
+  eyes move more. Sync is the lowest of the set (0.203), so the +0.1875 s audio shift for the teacher clips did
+  not help and may have hurt; head turns a bit more. Files: scratchpad `ft3/ft3_grid.jpg`, `ft3/sbs_ft3.mp4`.
