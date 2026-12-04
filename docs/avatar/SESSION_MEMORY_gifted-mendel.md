@@ -822,3 +822,8 @@ Plan proposed to the owner:
 ## 4 Dec — cond4 final (run 47421554588, $10.52 est. list prices, 1,500 steps, B200 2.42 s/step, 354 clips)
 - Live setting (L40S, 3 steps, tiny decoder), 12 s, sync / identity: default 0.193 / 0.805, enc 0.190 / 0.785, praise 0.178 / 0.719, curious 0.195 / 0.778, focus 0.174 / 0.837, empathy 0.197 / 0.814. Chunk 757–763 ms. Head yaw range 10–16 deg.
 - Against cond3 final: identity slightly higher (default 0.805 vs 0.779), sync about the same or lower, praise still drops identity to 0.72. Same conclusion as the teacher test: MEAD LoRAs move the face away from the teacher. Recorded only; not put on the live page and not built on.
+- **AVTR-1 smoke RESULT (run 47437144218, $0.39 est. list prices; owner added `HF_TOKEN`):** one L40S, 848x848, 25 fps.
+  - Speed (measured): **68.0 ms per 5-frame chunk (200 ms of video) = 2.94x real time**, max 69.7 ms, flat over 40 chunks; first chunk 473 ms; pipeline load 5.9 s; TensorRT engine build 481 s (once per GPU type, kept in `/work/avtr1/L40S`). Look-ahead 5 frames (200 ms). Downloads 2.7 GB.
+  - Speech 8 s: **sync 0.233** (offset 2), **identity 0.920**, yaw / pitch / roll range 8.5 / 6.7 / 2.3 deg, jitter 0.92. For reference on the live AURA setting: cond2 default 0.221 / 0.866, cond4 default 0.193 / 0.805.
+  - Seen in the frames: the teacher's own face, sharp, blinks, calm small head motion, mouth opens clearly; idle 5 s = small natural motion, mouth closed, same face (same model for speech and idle). Shoulders / jacket do not move (face region pasted on the photo). Expression: neutral throughout; no smile or brow acting on this audio.
+  - Files: `/work/whole/av_sp.mp4`, `av_idle.mp4`; local `scratchpad/avtr2/`.
