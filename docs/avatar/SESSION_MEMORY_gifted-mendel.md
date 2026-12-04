@@ -339,3 +339,9 @@ Plan proposed to the owner:
   audio is the training audio.
 - Owner (3 Dec night): "leave the audio for now, focus on the video". Keep using the 30 s demo audio; do not ask
   for more audio until the video side is settled.
+
+### 4 Dec — owner picked LoRA strength 1.0; next = identity
+- Owner: "خلينا في ١" (stay with strength 1.0).
+- New stage `auscore`: runs `whole_score` on videos already on the volume. First use: identity of each of the 30
+  teacher training clips, to drop the drifting ones and weight the LongCat clips more in the next training.
+  Result: pending.

@@ -44,7 +44,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain"}, "la": {"whole"}, "lc": {"longcat"},
+          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore"}, "la": {"whole"}, "lc": {"longcat"},
           "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain"}, "post": {"post"}}
 
 
@@ -3109,6 +3109,11 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                     res["score"] = sc
                 except Exception as ex:  # noqa: BLE001
                     res["score"] = {"error": repr(ex)[:600]}
+    elif stage == "auscore":  # score finished videos on the volume (sync, identity, pose)
+        sc = conf["auscore"]
+        o = whole_score.remote(sc["videos"], sc["start"])
+        o.pop("files", None)
+        res["score"] = o
     elif stage == "auteacher":  # smoke: the bidirectional teacher through our own forward
         at = conf["auteacher"]
         jobs = list(at.get("jobs", []))
