@@ -739,3 +739,6 @@ Plan proposed to the owner:
 - Six more MEAD actors on the volume (run 47400563961, measured, $0.02): m3 280, m5 277, m7 279, m9 244, 22 279, 24 276
   front clips (happy, surprised, neutral, sad 1, angry 1) under `/work/datasets/mead/video_<id>/video/front/`.
   Probing their framing and durations before using them.
+- Smoke test of "no gradient checkpointing" on H100 (run 47401151058, measured, $0.44): **out of memory** (80 GB is not
+  enough without checkpointing; with it the peak is 35 GB). Next smoke test: the same on B200 (about 180 GB, $6.25/h),
+  no final eval (previews at the mid-run save still run on H100).

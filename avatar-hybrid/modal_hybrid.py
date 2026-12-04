@@ -2774,7 +2774,7 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
 
     gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
                               text=True).stdout.strip()
-    gk = next((k for k in ("H200", "H100", "L40S") if k in gpu_name), "H100")
+    gk = next((k for k in ("B200", "H200", "H100", "L40S") if k in gpu_name), "H100")
     m = Meter(f"au_train_{tag}", 8, 64, gk)
     out = Path("/work/aura_ft") / tag
     out.mkdir(parents=True, exist_ok=True)

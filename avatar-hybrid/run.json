@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "dsfetch"
+  "autrain"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -680,7 +680,7 @@
   "_comment": "4 Dec night: cond3 restarted on the owner's order with the faster method, adopted from now on: no gradient checkpointing, a LoRA saved every 500 steps with short preview clips made on a second GPU while training continues. Labels are now the five teacher expressions the owner confirmed (encouragement, praise / amazement, curiosity, focus, empathy), mapped from MEAD actor 19 (real actor) + cond2's teacher clips. Sad / angry are used only at level 1 as raw material for empathy / focus. First a 20-step smoke test of the new settings.",
   "image": "/root/inputs/teacher_m2_portrait_sq.png",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
-  "gpu": "H100",
+  "gpu": "B200",
   "steps": 900,
   "rank": 32,
   "lr": 0.0001,
@@ -807,13 +807,7 @@
     "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
    ]
   },
-  "eval": [
-   {
-    "tag": "c3s_enc",
-    "prompt": "A man is talking to the camera. He is encouraging and pleased: a real warm smile while he talks, cheeks lifted, bright eyes.",
-    "secs": 6.0
-   }
-  ],
+  "eval": [],
   "timeout": 10800,
   "extra": {
    "ckpt": false,
