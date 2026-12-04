@@ -702,3 +702,8 @@ Plan proposed to the owner:
 - Owner: "start training on MEAD" (real actors, 8 emotions, 3 intensity levels) to make expressions strong and alive.
   Step 1 (dispatched, CPU only): `ds_fetch` got a `search` job type; looking for a reachable copy of the MEAD videos
   on the Hub (the official release is on Google Drive; `luel/emofi-mead` has no raw video).
+- MEAD copies found on the Hub (measured, listing only): `jordantencent/my_MEAD` = raw MEAD, one tar per actor
+  (64 tars, 412 GB, not gated); `NoahMartinezXiang/2020_MEAD` = one 13.6 GB zip (content unknown);
+  `EngineeringAI-LAB/3DTalkingDataset` has a curated 1.67 GB MEAD video tar (1,939 clips). `ds_fetch` got `untar`
+  (keep only matching members, drop the archive). First fetch: one actor (`video_19.tar` 5.1 GB + `audio_19.tar`),
+  front camera only, to `/work/datasets/mead`, to learn the layout before fetching more.

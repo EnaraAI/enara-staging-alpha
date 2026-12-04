@@ -2426,6 +2426,26 @@ for j in json.load(open(sys.argv[1])):
                 hf_hub_download(j["repo"], n, repo_type="dataset", local_dir=j["dest"])
                 got.append(n)
         r["downloaded"] = len(got)
+        if j.get("untar"):  # keep only the members that match (e.g. the front camera), then drop the archive
+            import tarfile, collections
+            r["tar"] = {}
+            for n in got:
+                if not n.endswith(".tar"):
+                    continue
+                src = os.path.join(j["dest"], n); dst = os.path.join(j["dest"], os.path.splitext(os.path.basename(n))[0])
+                kept, tops, samp, tot = 0, collections.Counter(), [], 0
+                with tarfile.open(src) as tf:
+                    for m in tf:
+                        if not m.isfile():
+                            continue
+                        tot += 1
+                        tops["/".join(m.name.split("/")[:-1])[:80]] += 1
+                        if any(fnmatch.fnmatch(m.name, p) for p in j["untar"]):
+                            tf.extract(m, dst, filter="data"); kept += 1
+                            if len(samp) < 6:
+                                samp.append([m.name, round(m.size / 2**20, 2)])
+                os.remove(src)
+                r["tar"][n] = {"members": tot, "kept": kept, "sample": samp, "dirs": tops.most_common(int(j.get("dirs", 40)))}
         r["dest"] = j.get("dest")
     except Exception as e:
         r["error"] = repr(e)[:500]

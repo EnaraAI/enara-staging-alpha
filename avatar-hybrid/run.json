@@ -1190,13 +1190,18 @@
   "jobs": [
    {
     "repo": "jordantencent/my_MEAD",
-    "show": 60,
-    "readme": 1500
-   },
-   {
-    "repo": "NoahMartinezXiang/2020_MEAD",
-    "show": 60,
-    "readme": 1500
+    "show": 70,
+    "get": [
+     "video_19.tar",
+     "audio_19.tar"
+    ],
+    "dest": "/work/datasets/mead",
+    "untar": [
+     "*front*",
+     "*.m4a",
+     "*.wav"
+    ],
+    "dirs": 60
    }
   ]
  },
