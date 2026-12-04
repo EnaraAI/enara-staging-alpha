@@ -569,3 +569,8 @@ Plan proposed to the owner:
     set, encode once). The CPU cannot take the DiT or the VAE. The big lever is the VAE decoder: 41% of the time on
     H100 and more than half on L40S. A tiny / faster decoder could make L40S live at 3 steps (3 x 244 = 732 ms + a
     small decode) and bring H100 to ~500 ms per chunk. Next: test a tiny Wan 2.1 decoder (TAEHV) or compiling the VAE.
+- Code committed but NOT run: `opts.ctx_amp` / `ctx_base` (in use by run 47355341367) and `opts.taehv` (tiny
+  streaming decoder TAEHV `taew2_1`, github.com/madebyollin/taehv, replaces `aura.decode`). The `t_h100_4` smoke
+  was stopped by the permission system before dispatch: it downloads third-party code and weights at run time.
+  Waiting for the owner's approval; if approved, vendor `taehv.py` into the repo instead of fetching it at run time.
+  `run.json` jobs set to `billing` only so nothing GPU runs by accident.

@@ -2228,6 +2228,25 @@ if opts.get("ctx_amp"):  # push a prompt's embedding away from the average of th
             out_.append(e)
         return out_
     aura.text_encoder = _amp
+if opts.get("taehv"):  # tiny streaming decoder for Wan 2.1 latents instead of the full VAE decoder (speed test)
+    import os, urllib.request
+    os.makedirs("/work/taehv", exist_ok=True)
+    for fn in ("taehv.py", "taew2_1.pth"):
+        if not os.path.exists(f"/work/taehv/{fn}"):
+            urllib.request.urlretrieve(f"https://github.com/madebyollin/taehv/raw/main/{fn}", f"/work/taehv/{fn}")
+    sys.path.insert(0, "/work/taehv")
+    from taehv import TAEHV, StreamingTAEHV
+    _tae = TAEHV("/work/taehv/taew2_1.pth").to(aura.device).half().eval()
+    _st = StreamingTAEHV(_tae)
+    def _tdec(latents, first):  # [C, F, h, w] model-space latents -> [3, frames, H, W] in [-1, 1]
+        if first:
+            _st.reset()
+        with torch.autocast("cuda", dtype=torch.float16):
+            fr, f = [], _st.decode(latents.permute(1, 0, 2, 3)[None].half())
+            while f is not None:
+                fr.append(f); f = _st.decode()
+        return (torch.cat(fr, 1)[0].permute(1, 0, 2, 3).float() * 2 - 1).clamp_(-1, 1)
+    aura.decode = _tdec
 plist = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and sys.argv[7] else None
 tcfg = float(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else 1.0
 lora, lscale = (sys.argv[9] if len(sys.argv) > 9 else ""), float(sys.argv[10]) if len(sys.argv) > 10 and sys.argv[10] else 1.0
