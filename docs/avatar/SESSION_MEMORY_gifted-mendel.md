@@ -466,3 +466,12 @@ Plan proposed to the owner:
   `au_run(..., audio)` takes any audio file; stage `aura` runs `aura.tts` first and runs with `"tts": "<set>"` use it.
 - Dispatched: sets `ar3` and `en3` (happy / serious / question, fusha and English), then AURA 1.3B + expr3 on each
   (`voice_ar`, `voice_en`). Question: does the face follow the delivery of the voice? Estimate ~$0.4.
+- First dispatch (run 47334648650) failed before any GPU ($0.002): the speech image lacked `/root/inputs`. Fixed.
+- Voice test result (run 47335377214, measured, $0.27): Chatterbox on L4: load 32 s, ~1 s of compute per 1 s of
+  speech (NOT live on L4 as run here), 3.6 GB, $0.03. AURA + expr3 on the new speech: `voice_ar` 835 ms per chunk
+  (1.20x), sync 0.171, identity 0.804; `voice_en` 837 ms, sync 0.208, identity 0.794. This is the first test on
+  audio the LoRA never saw: English holds (0.208 vs 0.225 on the training audio), Arabic is lower (0.171).
+  By eye the face does NOT clearly change between happy / serious / question. But the speech itself is nearly flat:
+  median pitch 116 / 107 / 107 Hz (ar) and 113 / 110 / 103 Hz (en), loudness within ~25%. So the test is
+  inconclusive: the `exaggeration` knob did not produce different deliveries. Next: speech with real emotion in it.
+  Files: scratchpad `voice2/voice_ar_l.mp4`, `voice2/voice_en_l.mp4`; volume `/work/tts/ar3.wav`, `en3.wav`.
