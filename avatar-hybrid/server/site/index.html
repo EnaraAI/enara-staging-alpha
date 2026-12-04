@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Avatar test</title>
+<style>
+  :root { --bg:#f3f4f6; --fg:#111827; --mut:#6b7280; --card:#ffffff; --acc:#1d4ed8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b0f17; --fg:#e5e7eb; --mut:#9ca3af; --card:#141a26; --acc:#60a5fa; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui, sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  .stage { position:relative; width:100%; aspect-ratio:1/1; background:#000; border-radius:12px; overflow:hidden; }
+  .stage video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:opacity .25s linear; }
+  #speech { opacity:0; }
+  .row { display:flex; gap:12px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  button { font:inherit; padding:10px 18px; border-radius:10px; border:0; background:var(--acc); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .state { color:var(--mut); }
+  .note { background:var(--card); border-radius:10px; padding:12px; margin-top:16px; color:var(--mut); font-size:14px; line-height:1.7; }
+</style>
+</head>
+<body>
+<main>
+  <h1 style="font-size:20px">اختبار الأفاتار — الخطوة 1</h1>
+  <div class="stage">
+    <video id="idle" src="idle.mp4" autoplay loop muted playsinline></video>
+    <video id="speech" src="speech1.mp4" preload="auto" playsinline></video>
+  </div>
+  <div class="row">
+    <button id="go">اتكلم</button>
+    <span class="state" id="st">الحالة: سكوت (loop، من غير GPU)</span>
+  </div>
+  <div class="note">
+    دي صفحة تجربة للشكل بس: فيديو السكوت والجملة مسجّلين مسبقًا بالإعداد الـ live (L40S، 3 steps).
+    لسه مفيش بث حي ولا GPU شغال من الصفحة دي. الخطوة الجاية: الجملة تتولّد وقتها من Modal وتتبث WebRTC.
+  </div>
+</main>
+<script>
+  const idle = document.getElementById('idle'), sp = document.getElementById('speech');
+  const go = document.getElementById('go'), st = document.getElementById('st');
+  go.onclick = async () => {
+    go.disabled = true; sp.currentTime = 0;
+    try { await sp.play(); } catch (e) { go.disabled = false; return; }
+    sp.style.opacity = 1; st.textContent = 'الحالة: كلام';
+  };
+  sp.onended = () => { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت (loop، من غير GPU)'; go.disabled = false; };
+</script>
+</body>
+</html>

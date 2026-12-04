@@ -631,3 +631,11 @@ Plan proposed to the owner:
 - Code: workflow job `server` (runs on `[self-hosted, avatar-server]` when `run.json` has `server.action`), scripts in
   `avatar-hybrid/server/`. First action `inventory` = read-only facts (no env / compose files printed).
 - This session cannot list runners through the API (403 from the proxy); the inventory run is the check.
+- Inventory run 47364559366 (measured): runner `avatar-server` works. 4 cores, 15 GB RAM (14 free), 77 GB disk free.
+  `/opt/stack` containers: caddy, postgres (pgvector), api, redis, mongo, livekit. Caddy sites:
+  `live.` / `turn.` / `api.84-13-140-120.sslip.io` and `import /data/enara/*.caddy` (host path
+  `/opt/stack/caddy_data/enara/`, that directory did not exist yet). LiveKit listens on 7880 / 7881, TURN 3478 UDP and
+  5349 TCP. No ffmpeg on the host. Connect time to api.modal.com 0.43 s (TLS handshake included), github 0.03 s.
+- Step 1 of the test site (dispatched): `avatar-hybrid/server/site/` (idle loop + one recorded 10 s sentence + a
+  "speak" button that fades between them; no GPU, no WebRTC yet) published by `server/site_up.sh` at
+  `https://avatar.84-13-140-120.sslip.io` via a Caddy snippet `/data/enara/avatar.caddy`.
