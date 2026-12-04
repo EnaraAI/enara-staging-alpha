@@ -2167,6 +2167,18 @@ def ks_run(tag: str, image: str, t0: float, secs: float, config: str = "s2v_pro_
 AU_PY = "/opt/aura/.venv/bin/python"
 
 
+def _expr_prompts(au, r):
+    """One prompt per chunk from an expression timeline (first segment 3.72 s, then 3.2 s each)."""
+    if not r.get("expr"):
+        return None
+    ex, fpc, fps, cp = au["expressions"][r["expr"]], 16, (25 if "5b" in r["model"] else 16), []
+    for c in range(120):
+        t = 0.0 if c == 0 else (fpc - 3 + (c - 1) * fpc) / fps + 0.5 * fpc / fps
+        i = 0 if t < 3.72 else min(len(ex) - 1, 1 + int((t - 3.72) / 3.2))
+        cp.append(f"{au.get('expr_base', '')} {ex[i]}".strip())
+    return cp
+
+
 def _lora_sched(au, r):
     """Per-chunk LoRA weights from a segment timeline (first segment 3.72 s, then 3.2 s each), 2-chunk smoothing."""
     mx = r.get("lora_mix")
@@ -3370,7 +3382,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                     sch = _lora_sched(conf["aura"], r)
                     e = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
                         r["tag"], "aura-1.3b", r.get("image", tr["image"]), r.get("t0", 0.5), r.get("secs", 22.9),
-                        None, True, None, None, None if sch else r.get("lora", o.get("lora")),
+                        r.get("prompt"), True, _expr_prompts(tr, r), None,
+                        None if sch else r.get("lora", o.get("lora")),
                         r.get("lora_scale", 1.0), sch, r.get("opts"))
                 except Exception as ex:  # noqa: BLE001
                     e = {"error": repr(ex)[:600]}

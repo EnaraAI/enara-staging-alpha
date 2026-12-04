@@ -527,3 +527,15 @@ Plan proposed to the owner:
   So AURA 1.3B does not read emotion from the voice; "expression through the voice" does not work with this model.
   Useful side result: sync on unseen English speech is 0.235, as good as on the training audio.
   File: scratchpad `emo1/emo_rav_l.mp4`.
+
+### 4 Dec (evening): owner: expression tied to meaning is a MUST (student psychology + competitive edge)
+- Tried and failed so far: text prompt on the student, specialised LoRAs, extrapolated LoRA mix, voice emotion.
+- New route (dispatched): ONE prompt-conditioned LoRA `cond1`. Each teacher clip is trained with the expression
+  prompt that made it (serious x12, brows x7 twice, big smile x3 four times; the 10 LongCat clips keep the default
+  prompt), 600 steps. Idea: the teacher only obeys text with guidance 4.5; training on its guided outputs with the
+  prompt attached should bake that obedience into the weights, so the live student (no guidance) switches expression
+  when the prompt is switched per chunk (mechanism already built, costs nothing live).
+  Evals: `c1_def`, `c1_serious`, `c1_brows`, `c1_smile` (one prompt for the whole clip) and `c1_time` (timeline).
+- Code: `_expr_prompts(au, r)`; `autrain` evals take `prompt` and `expr` (timelines in `autrain.expressions`).
+- In parallel: 18 more teacher clips `aut_fy00..17` (12 soft closed-lip smiles, 6 raised brows). Estimate: training
+  + evals ~$4.5, clips ~$2.
