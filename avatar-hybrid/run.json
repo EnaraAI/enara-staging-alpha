@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "autrain"
+  "auscore"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -1725,13 +1725,14 @@
   }
  },
  "auscore": {
-  "_comment": "mid-training previews of cond3 (step 500): score them and bring the close-ups back",
+  "_comment": "mid-training previews of cond4 (step 500)",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "keep_files": true,
   "videos": {
-   "cond3_s500_enc": "/work/whole/au_cond3_s500_enc.mp4",
-   "cond3_s500_praise": "/work/whole/au_cond3_s500_praise.mp4",
-   "cond3_s500_curious": "/work/whole/au_cond3_s500_curious.mp4"
+   "cond4_s500_enc": "/work/whole/au_cond4_s500_enc.mp4",
+   "cond4_s500_praise": "/work/whole/au_cond4_s500_praise.mp4",
+   "cond4_s500_curious": "/work/whole/au_cond4_s500_curious.mp4",
+   "cond4_s500_focus": "/work/whole/au_cond4_s500_focus.mp4"
   }
  },
  "dsfetch": {
