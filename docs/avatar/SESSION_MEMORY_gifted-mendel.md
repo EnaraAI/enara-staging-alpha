@@ -558,3 +558,14 @@ Plan proposed to the owner:
   So the prompt-conditioned route works in principle; it needs to be made stronger (more prompt-labelled data,
   longer training, maybe amplifying the prompt embedding). Files: scratchpad `cond1/sbs_c1.mp4`, `cond1/faces.jpg`.
 - `aut_fy00..17` done (18 clips: i % 3 in (0, 1) = soft smile, 2 = brows); not scored yet.
+- PROFILE result (run 47354110186, measured, $0.40; 576x576, expr3, text encoder off the card):
+  - H100, 4 steps: 833 ms per 1 s chunk = DiT 4 x 116.6 ms (466 ms, 56%) + VAE decode 344 ms (41%) + audio 1.4 ms.
+  - L40S: DiT 244 ms per call, VAE decode 1,040 ms per chunk (slower than real time on its own). Chunk time with
+    4 / 3 / 2 steps: 2,034 / 1,782 / 1,537 ms = 0.49x / 0.56x / 0.65x. NOT live on L40S even with 2 steps.
+    Sync / identity: 0.235 / 0.817, 0.236 / 0.809, 0.229 / 0.796.
+  - Memory: weights DiT 5.9 GB, text encoder (umT5) 10.6 GB, VAE 0.47 GB, audio 0.3 GB. Peak allocated with the
+    text encoder off the card: 23.3 GB (30.4 GB reserved); it was 35.4 GB with it on. Prompt encode takes ~0.5 s once.
+  - Conclusions: moving the text encoder off the GPU saves ~11-12 GB at no speed cost (prompts are a fixed small
+    set, encode once). The CPU cannot take the DiT or the VAE. The big lever is the VAE decoder: 41% of the time on
+    H100 and more than half on L40S. A tiny / faster decoder could make L40S live at 3 steps (3 x 244 = 732 ms + a
+    small decode) and bring H100 to ~500 ms per chunk. Next: test a tiny Wan 2.1 decoder (TAEHV) or compiling the VAE.
