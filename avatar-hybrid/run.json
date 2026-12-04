@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "auteacher"
+  "avtr",
+  "billing"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -1884,5 +1885,23 @@
    "empathy": "A man is talking to the camera. He is gentle and caring: soft concerned eyes, inner brows slightly raised, no smile."
   },
   "teacher_n": 47
+ },
+ "avtr": {
+  "_comment": "4 Dec: owner approved the AVTR-1 smoke test (avaturn-live/avtr-1 @ eb1e5a8). One L40S, our square portrait (848x848, background kept), the same 8 s of demo audio as the AURA tests, plus 5 s of silence (idle). Engines are built once per GPU type and kept on the volume.",
+  "gpu": "L40S",
+  "image": "/root/inputs/teacher_m2_portrait_sq.png",
+  "start": "/root/inputs/teacher_m2_portrait_lc.png",
+  "jobs": [
+   {
+    "name": "sp",
+    "t0": 0.5,
+    "secs": 8.0
+   },
+   {
+    "name": "idle",
+    "secs": 5.0,
+    "audio": "silence"
+   }
+  ]
  }
 }

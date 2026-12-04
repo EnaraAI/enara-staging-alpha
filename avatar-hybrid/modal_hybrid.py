@@ -44,8 +44,8 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}}
+          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr"}, "la": {"whole"}, "lc": {"longcat"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}, "av": {"avtr"}}
 
 
 def _want(group):
@@ -53,9 +53,9 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = post_image = tts_image = flash_image
+flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = post_image = tts_image = av_image = flash_image
 if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
-        or _want("lc") or _want("ks") or _want("au") or _want("post") or _want("tts")):
+        or _want("lc") or _want("ks") or _want("au") or _want("post") or _want("tts") or _want("av")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -181,6 +181,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     )
     # AURA (Kyutai, pinned): live-capable causal 4-step students (1.3B 576p 16 fps, 5B 720p 25 fps); the authors' uv.lock
     AU_REV = "10c885c8e4c51629d119a8b0345657b0eff4e866"
+    AV_REV = "eb1e5a89ed7bec3debe712b090efd676b3a420bd"
     _au = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("git", "ffmpeg", "libsndfile1")
@@ -191,6 +192,21 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
         .run_commands("cd /opt/aura && uv pip install --python /opt/aura/.venv/bin/python hf_transfer==0.1.9")
         .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1",
               "TOKENIZERS_PARALLELISM": "false"})
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
+    )
+    # AVTR-1 (Avaturn): audio -> motion (flow matching, autoregressive) -> LivePortrait-type renderer, TensorRT.
+    # Their own pixi lock file fixes every library version (torch 2.7.1+cu128, tensorrt 10.11, onnxruntime-gpu 1.26).
+    _av = (
+        modal.Image.debian_slim(python_version="3.12")
+        .apt_install("git", "ffmpeg", "curl", "ca-certificates", "libsndfile1", "libgl1", "libglib2.0-0")
+        .run_commands("curl -fsSL https://pixi.sh/install.sh | PIXI_HOME=/opt/pixi PIXI_NO_PATH_UPDATE=1 bash && "
+                      "/opt/pixi/bin/pixi --version")
+        .run_commands(f"git clone -q https://github.com/avaturn-live/avtr-1 /opt/avtr1 && cd /opt/avtr1 && "
+                      f"git checkout -q {AV_REV} && CONDA_OVERRIDE_CUDA=12.8 /opt/pixi/bin/pixi install --frozen "
+                      f"-e renderer && CONDA_OVERRIDE_CUDA=12.8 /opt/pixi/bin/pixi run --frozen -e renderer python -c "
+                      f"'import torch, tensorrt, onnxruntime; print(torch.__version__, tensorrt.__version__, "
+                      f"onnxruntime.__version__)'")
+        .env({"HF_HOME": "/work/hf", "PYTHONUNBUFFERED": "1", "CONDA_OVERRIDE_CUDA": "12.8"})
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
     # live post-processing test: RIFE frame interpolation (ccvfi) + Real-ESRGAN compact upscaler (spandrel)
@@ -250,6 +266,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     ks_image = _ks if _want("ks") else ks_image
     au_image = _au if _want("au") else au_image
     post_image = _post if _want("post") else post_image
+    av_image = _av if _want("av") else av_image
     tts_image = _tts if _want("tts") else tts_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
@@ -2986,6 +3003,151 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
     return m.done(info)
 
 
+AV_PIXI = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python"]
+AV_RUNNER = r"""
+# AVTR-1 on our own portrait: one pipeline load, then every job (speech or silence), chunk by chunk like live
+import json, sys, time
+from pathlib import Path
+import cv2, imageio_ffmpeg, numpy as np, soundfile as sf, soxr, torch
+from avtr1_renderer.pipeline import Pipeline
+from avtr1_renderer.types import Chunk, RenderOptions
+
+portrait, outdir, jobs = Path(sys.argv[1]), Path(sys.argv[2]), json.loads(Path(sys.argv[3]).read_text())
+SR, FPS = 16000, 25
+im = cv2.imread(str(portrait), cv2.IMREAD_COLOR)
+h, w = im.shape[0] // 2 * 2, im.shape[1] // 2 * 2
+pd = Path("/tmp/av_portraits"); pd.mkdir(exist_ok=True)
+cv2.imwrite(str(pd / "teacher.png"), im[:h, :w])
+t0 = time.perf_counter()
+pipe, reg = Pipeline.from_artifacts(avatar_ids=["teacher"], portraits_dir=pd, background_paths={}, out_size=(h, w))
+av = reg["teacher"]
+mg = pipe._motion_generator
+win = (mg.chunk_size + mg.future_size) * mg.frame_len + mg.audio_shift
+step = mg.chunk_size * mg.frame_len
+info = {"load_s": round(time.perf_counter() - t0, 1), "size": [w, h], "fps_play": FPS, "chunk_frames": mg.chunk_size,
+        "future_frames": mg.future_size, "audio_shift_ms": round(mg.audio_shift / SR * 1000), "jobs": {}}
+
+
+def cut(a):
+    n = max(1, (len(a) + step - 1) // step)
+    out = []
+    for i in range(n):
+        x = a[i * step:i * step + win]
+        out.append(np.pad(x, (0, win - len(x))) if len(x) < win else x)
+    return out
+
+
+for j in jobs:
+    if j.get("wav"):
+        a, sr = sf.read(j["wav"], dtype="float32", always_2d=True)
+        a = a.mean(axis=1)
+        a = soxr.resample(a, sr, SR, quality="HQ").astype(np.float32) if sr != SR else a
+    else:
+        a = np.zeros(int(j["secs"] * SR), np.float32)
+    sp = cut(a)
+    ls = cut(np.zeros_like(a))
+    if j.get("listen"):  # the teacher listens: the audio goes to the "other speaker" input, his own speech is silence
+        sp, ls = ls, sp
+    out = outdir / f"av_{j['name']}.mp4"
+    wr = imageio_ffmpeg.write_frames(str(out), size=(w, h), fps=FPS, codec="libx264", pix_fmt_in="yuv420p",
+                                     pix_fmt_out="yuv420p", quality=8, macro_block_size=1,
+                                     audio_path=j.get("wav"), audio_codec="aac" if j.get("wav") else None)
+    wr.send(None)
+    opt = RenderOptions(pixel_format="yuv_i420", bg_id="transparent", stream_frames=True, **(j.get("opts") or {}))
+    state, ms, n = None, [], 0
+    for a1, a2 in zip(sp, ls):
+        torch.cuda.synchronize()
+        t = time.perf_counter()
+        state, it = pipe.process_chunk(av, Chunk(audio_speech=a1, audio_listen=a2), state, opt)
+        for fr in it:
+            wr.send(fr.data.tobytes())
+            n += 1
+        torch.cuda.synchronize()
+        ms.append((time.perf_counter() - t) * 1000)
+    wr.close()
+    info["jobs"][j["name"]] = {"frames": n, "chunk_ms": [round(x, 1) for x in ms], "video": str(out)}
+    print("done", j["name"], n, flush=True)
+info["gpu_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
+print("AV_JSON " + json.dumps(info), flush=True)
+"""
+
+
+@app.function(image=av_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=3600)
+def av_fetch() -> dict:
+    """AVTR-1 weights and the renderer ONNX files into the HF cache on the volume (CPU)."""
+    import subprocess
+
+    m = Meter("av_fetch", 4, 16)
+    r = subprocess.run(AV_PIXI + ["scripts/download_artifacts.py"], capture_output=True, text=True, cwd="/opt/avtr1",
+                       env={**os.environ, "AVTR1_LOCAL_STORAGE": "/work/avtr1/dl"})
+    du = subprocess.run("du -sh /work/avtr1/dl; ls /work/avtr1/dl/main/avatars_artifacts/reference_frames | head -30",
+                        shell=True, capture_output=True, text=True).stdout
+    work.commit()
+    return m.done({"rc": r.returncode, "log": (r.stdout + r.stderr)[-2500:], "du": du})
+
+
+@app.function(image=av_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0)
+def av_run(image: str, jobs: list, rebuild: bool = False) -> dict:
+    """TensorRT engines are built once per GPU type (kept on the volume), then every job runs in one process."""
+    import shutil
+    import statistics
+    import subprocess
+
+    gpu_name = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
+                              text=True).stdout.strip()
+    gk = next((k for k in ("H200", "H100", "L40S", "A10G", "L4", "T4") if k in gpu_name), "L40S")
+    m = Meter("av_run", 8, 32, gk)
+    store = Path(f"/work/avtr1/{gk}")
+    if not store.exists() and Path("/work/avtr1/dl").exists():  # downloaded files are the same for every GPU
+        shutil.copytree("/work/avtr1/dl", store)
+    env = {**os.environ, "AVTR1_LOCAL_STORAGE": str(store)}
+    out = {"gpu": gpu_name}
+    mark = store / "engines_ok.txt"
+    if rebuild or not mark.exists():
+        t = time.time()
+        r = subprocess.run(AV_PIXI + ["scripts/build_engines.py"], capture_output=True, text=True, cwd="/opt/avtr1",
+                           env=env)
+        out["build_s"] = round(time.time() - t)
+        if r.returncode != 0:
+            return m.done({**out, "rc": r.returncode, "error": (r.stdout + r.stderr)[-4000:]})
+        mark.write_text(gpu_name)
+        work.commit()
+    WHOLE.mkdir(parents=True, exist_ok=True)
+    js = []
+    for j in jobs:
+        j = dict(j)
+        if j.get("audio") != "silence":
+            j["wav"] = f"/tmp/av_{j['name']}.wav"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(j.get("t0", 0.5)), "-t", str(j["secs"]),
+                            "-i", j.get("audio") or "/root/inputs/demo_m2_v2.wav", "-ac", "1", "-ar", "16000",
+                            j["wav"]], check=True)
+        js.append(j)
+    Path("/tmp/av_runner.py").write_text(AV_RUNNER)
+    Path("/tmp/av_jobs.json").write_text(json.dumps(js))
+    pr = subprocess.Popen(AV_PIXI + ["/tmp/av_runner.py", image, str(WHOLE), "/tmp/av_jobs.json"], cwd="/opt/avtr1",
+                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail, info = [], None
+    for line in pr.stdout:
+        if line.startswith("AV_JSON "):
+            info = json.loads(line[8:])
+        else:
+            tail = (tail + [line.rstrip()[:300]])[-40:]
+    rc = pr.wait()
+    if rc != 0 or info is None:
+        return m.done({**out, "rc": rc, "error": "\n".join(tail[-30:])})
+    work.commit()
+    files = {}
+    budget = info["chunk_frames"] / info["fps_play"] * 1000  # ms of video per chunk
+    for name, r in info["jobs"].items():
+        ms = r.pop("chunk_ms")
+        warm = ms[len(ms) // 4:] or ms
+        r.update(first_chunk_ms=round(ms[0]), chunk_ms_p50=round(statistics.median(warm), 1),
+                 chunk_ms_max=round(max(warm), 1), realtime_x=round(budget / statistics.median(warm), 2),
+                 chunks=len(ms))
+        files[f"whole/av_{name}.mp4"] = Path(r["video"]).read_bytes()
+    return m.done({**out, **info, "chunk_budget_ms": budget, "files": files})
+
+
 @app.function(image=tts_image, gpu="L4", volumes={"/work": work}, cpu=4, memory=16384, timeout=1800, retries=0)
 def tts_run(ref: str, ref_t: list, jobs: list, sets: dict) -> dict:
     """Speech in the teacher's voice (cloned from a few seconds of ref) with different delivery per job, then joined
@@ -3570,6 +3732,29 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 res["score"] = o
             except Exception as e:  # noqa: BLE001
                 res["score"] = {"error": repr(e)[:600]}
+    elif stage == "avtr":  # AVTR-1 on our portrait: live speed + the same metrics as AURA
+        av = conf["avtr"]
+        res["fetch"] = av_fetch.remote()
+        _log(f"av fetch: {json.dumps(res['fetch'])[:3000]}")
+        if res["fetch"].get("rc") == 0:
+            try:
+                o = av_run.with_options(gpu=av.get("gpu", "L40S")).remote(av["image"], av["jobs"],
+                                                                          av.get("rebuild", False))
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:1500]}
+            f = o.pop("files", None)
+            res["av"] = o
+            _log(f"av: {json.dumps(o)[:4000]}")
+            if f:
+                save(f)
+                vids = {f"av_{n}": r["video"] for n, r in o["jobs"].items()
+                        if not any(j["name"] == n and j.get("audio") == "silence" for j in av["jobs"])}
+                try:
+                    o = whole_score.remote(vids, av["start"])
+                    save(o.pop("files"))
+                    res["score"] = o
+                except Exception as e:  # noqa: BLE001
+                    res["score"] = {"error": repr(e)[:600]}
     elif stage == "dsfetch":  # CPU: list / download public dataset repos
         res["ds"] = ds_fetch.remote(conf["dsfetch"]["jobs"])
         _log(f"dsfetch: {json.dumps(res['ds'], ensure_ascii=False)[:6000]}")
