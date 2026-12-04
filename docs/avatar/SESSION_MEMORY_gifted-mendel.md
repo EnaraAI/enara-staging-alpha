@@ -458,3 +458,11 @@ Plan proposed to the owner:
   face. Open options: (1) much more data per expression and no shared LongCat clips; (2) drive expression through
   the audio emotion (the model already follows it); (3) keep expr3 as one natural LoRA and stop here.
 - Settled today: wide framing live = 512x768 with 3 steps (`wide3`). Spend today on this step ~$12.4 (measured sums).
+
+### 4 Dec (afternoon): owner chose "expression through the voice" (keep expr3 as the one LoRA)
+- Code: new `_tts` image (chatterbox-tts 0.1.7, soundfile 0.13.1, own torch 2.6.0) in group `tts` (built for stage
+  `aura`); `tts_run(ref, ref_t, jobs, sets)` on L4: Chatterbox multilingual, voice cloned from `ref`, one segment per
+  job (`text, lang, exag, cfg`), joined per set with 0.4 s gaps to `/work/tts/<set>.wav` (16 kHz) + a timeline.
+  `au_run(..., audio)` takes any audio file; stage `aura` runs `aura.tts` first and runs with `"tts": "<set>"` use it.
+- Dispatched: sets `ar3` and `en3` (happy / serious / question, fusha and English), then AURA 1.3B + expr3 on each
+  (`voice_ar`, `voice_en`). Question: does the face follow the delivery of the voice? Estimate ~$0.4.

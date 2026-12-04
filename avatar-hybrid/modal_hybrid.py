@@ -45,7 +45,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain"}, "post": {"post"}}
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain"}, "post": {"post"}, "tts": {"aura"}}
 
 
 def _want(group):
@@ -53,9 +53,9 @@ def _want(group):
 
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
-flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = post_image = flash_image
+flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = post_image = tts_image = flash_image
 if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
-        or _want("lc") or _want("ks") or _want("au") or _want("post")):
+        or _want("lc") or _want("ks") or _want("au") or _want("post") or _want("tts")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -201,6 +201,13 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
         .pip_install("numpy==1.26.4", "spandrel==0.4.2", "ccvfi==0.0.3", "opencv-python==4.10.0.84")
         .env({"PYTHONUNBUFFERED": "1"})
     )
+    # emotional speech for the "expression follows the voice" test: Chatterbox multilingual (voice cloned from a clip)
+    _tts = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("ffmpeg")
+        .pip_install("chatterbox-tts==0.1.7", "soundfile==0.13.1")
+        .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/work/hf_tts"})
+    )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -242,6 +249,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     ks_image = _ks if _want("ks") else ks_image
     au_image = _au if _want("au") else au_image
     post_image = _post if _want("post") else post_image
+    tts_image = _tts if _want("tts") else tts_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -2608,7 +2616,7 @@ def au_fetch(models: list) -> dict:
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
 def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True,
            chunk_prompts: list = None, text_cfg: float = None, lora: str = None, lora_scale: float = 1.0,
-           lora_sched: dict = None, opts: dict = None) -> dict:
+           lora_sched: dict = None, opts: dict = None, audio: str = None) -> dict:
     import statistics
     import subprocess
 
@@ -2620,7 +2628,7 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
     WHOLE.mkdir(parents=True, exist_ok=True)
     wav = f"/tmp/au_{tag}.wav"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
-                    "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
+                    audio or "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
     Path("/tmp/au_runner.py").write_text(AU_RUNNER)
     ls = ""
     if lora_sched:
@@ -2652,6 +2660,55 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
                 chunk_ms_p50_warm=round(statistics.median(ms)), chunk_ms_max_warm=round(max(ms)),
                 first_chunk_ms=round(info["chunk_ms"][0]), files={f"whole/au_{tag}.mp4": final.read_bytes()})
     return m.done(info)
+
+
+@app.function(image=tts_image, gpu="L4", volumes={"/work": work}, cpu=4, memory=16384, timeout=1800, retries=0)
+def tts_run(ref: str, ref_t: list, jobs: list, sets: dict) -> dict:
+    """Speech in the teacher's voice (cloned from a few seconds of ref) with different delivery per job, then joined
+    into one 16 kHz file per set with 0.4 s gaps. Returns where each segment sits in its set."""
+    import subprocess
+    import time
+
+    import numpy as np
+    import soundfile as sf
+    import torch
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+    m = Meter("tts", 4, 16, "L4")
+    out = Path("/work/tts")
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(ref_t[0]), "-t", str(ref_t[1]), "-i", ref,
+                    "-ac", "1", "/tmp/ref.wav"], check=True)
+    t = time.time()
+    model = ChatterboxMultilingualTTS.from_pretrained(device="cuda")
+    load_s, segs, info = round(time.time() - t, 1), {}, {}
+    for j in jobs:
+        torch.manual_seed(j.get("seed", 0))
+        t = time.time()
+        w = model.generate(j["text"], language_id=j["lang"], audio_prompt_path="/tmp/ref.wav",
+                           exaggeration=j.get("exag", 0.5), cfg_weight=j.get("cfg", 0.5),
+                           temperature=j.get("temp", 0.8))
+        w = w.squeeze().detach().cpu().numpy().astype(np.float32)
+        segs[j["name"]] = w
+        info[j["name"]] = {"secs": round(len(w) / model.sr, 2), "gen_s": round(time.time() - t, 1)}
+        print("tts", j["name"], info[j["name"]], flush=True)
+    files, res = {}, {}
+    gap = np.zeros(int(0.4 * model.sr), np.float32)
+    for name, names in sets.items():
+        parts, tl, pos = [gap], [], 0.4
+        for n in names:
+            parts += [segs[n], gap]
+            tl.append([n, round(pos, 2), round(pos + len(segs[n]) / model.sr, 2)])
+            pos += len(segs[n]) / model.sr + 0.4
+        sf.write(f"/tmp/{name}.wav", np.concatenate(parts), model.sr)
+        dst = out / f"{name}.wav"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"/tmp/{name}.wav", "-ar", "16000", "-ac", "1",
+                        str(dst)], check=True)
+        files[f"tts/{name}.wav"] = dst.read_bytes()
+        res[name] = {"path": str(dst), "secs": round(pos, 2), "timeline": tl}
+    work.commit()
+    return m.done({"load_s": load_s, "segments": info, "sets": res, "sr": model.sr,
+                   "vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2), "files": files})
 
 
 @app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
@@ -3132,8 +3189,24 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         au = conf["aura"]
         res["fetch"] = au_fetch.remote(sorted({r["model"] for r in au["runs"]}))
         _log(f"au fetch: {json.dumps(res['fetch'])[:2000]}")
-        res["au"], vids = {}, {}
+        res["au"], vids, tsets = {}, {}, {}
+        if au.get("tts"):  # speech made first; runs name a set with "tts"
+            tc = au["tts"]
+            try:
+                o = tts_run.remote(tc["ref"], tc["ref_t"], tc["jobs"], tc["sets"])
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:1500]}
+            f = o.pop("files", None)
+            if f:
+                save(f)
+            res["tts"], tsets = o, o.get("sets", {})
+            _log(f"tts: {json.dumps(o, ensure_ascii=False)[:3000]}")
         for r in au["runs"]:  # one after another (spending rule)
+            if r.get("tts"):
+                if r["tts"] not in tsets:
+                    res["au"][r["tag"]] = {"error": "no speech"}
+                    continue
+                r = dict(r, audio=tsets[r["tts"]]["path"], t0=0.0, secs=tsets[r["tts"]]["secs"])
             try:
                 cp = None
                 if r.get("expr"):  # expression timeline (first 3.72 s, then every 3.2 s) -> one prompt per chunk
@@ -3145,9 +3218,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                         i = 0 if t < 3.72 else min(len(ex) - 1, 1 + int((t - 3.72) / 3.2))
                         cp.append(f"{au['expr_base']} {ex[i]}")
                 o = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
-                    r["tag"], r["model"], r["image"], au["t0"], r.get("secs", au["secs"]), r.get("prompt"),
+                    r["tag"], r["model"], r["image"], r.get("t0", au["t0"]), r.get("secs", au["secs"]), r.get("prompt"),
                     r.get("compile", True), cp, r.get("text_cfg"), r.get("lora"), r.get("lora_scale", 1.0),
-                    _lora_sched(au, r), r.get("opts"))
+                    _lora_sched(au, r), r.get("opts"), r.get("audio"))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:600]}
             f = o.pop("files", None)
