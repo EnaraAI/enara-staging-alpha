@@ -518,3 +518,12 @@ Plan proposed to the owner:
 - Dispatched: download RAVDESS actors 01 / 03 / 05 / 07 to `/work/datasets/ravdess` and the first Egyptian parquet
   to `/work/datasets/egy_emotion`; `emo_audio` now reads from the volume; run `emo_rav` (expr3 on actor 01:
   happy, neutral, angry, sad, surprised).
+- Downloads done (run 47344110309): `/work/datasets/ravdess/Actor_01,03,05,07` (240 wav) and
+  `/work/datasets/egy_emotion/data/train-000000-000499.parquet` (500 Egyptian clips, columns `audio`, `text`,
+  `emotion` (20 labels), `duration`; synthetic, labels not checked by ear).
+- Real-emotion voice test `emo_rav` (same run, measured, $0.14): expr3 on RAVDESS actor 01 (happy, neutral, angry,
+  sad, surprised; 19.6 s). 828 ms per chunk (1.21x), sync 0.235, identity 0.800. By eye the face does NOT change
+  with the emotion: the same mild talking face in all five (segments are short, 1.1-2 s each, 3-4 s per emotion).
+  So AURA 1.3B does not read emotion from the voice; "expression through the voice" does not work with this model.
+  Useful side result: sync on unseen English speech is 0.235, as good as on the training audio.
+  File: scratchpad `emo1/emo_rav_l.mp4`.
