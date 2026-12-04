@@ -775,3 +775,7 @@ Plan proposed to the owner:
 - Owner: "start 4". **cond4 dispatched**: seven MEAD actors + 56 teacher clips, 1,500 steps on B200, previews (enc,
   praise, curious, focus) at 500 and 1,000, final evals on the live setting (L40S, 12 s). Only level 1 of sad / angry
   exists on the volume for the six new actors, so empathy and focus stay on level 1.
+- cond4 preview at step 500 (scored by run 47429421336, measured, 8 s clips): sync / identity: encouragement 0.195 /
+  0.796, praise 0.201 / 0.779, curiosity 0.221 / 0.826, focus 0.235 / 0.844. Against cond3 at step 500 (0.765 / 0.738 /
+  0.800): identity up by about 0.03–0.04, head steadier (yaw range about 6° against 18°). Grid: encouragement and
+  praise smile (milder than cond3), focus has no smile, curiosity close to focus. Training continues to 1,500.
