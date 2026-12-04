@@ -760,3 +760,9 @@ Plan proposed to the owner:
   default identity fell from cond2's 0.866 to 0.779 → looks over-trained (identity drift). Expressions in the grid:
   encouragement and praise clear; curiosity, focus and empathy close to default. Dispatched: the 500 and 1,000
   checkpoints on the live setting (L40S, 12 s; default, encouragement, praise) to pick the best checkpoint.
+- cond3 checkpoints on the live setting (run 47417973957, measured, $0.27, 12 s, about 757 ms per chunk on L40S):
+  sync / identity: step 500 default 0.209 / 0.787, encouragement 0.174 / 0.758, praise 0.186 / 0.728; step 1,000
+  default 0.178 / 0.809, encouragement 0.192 / 0.773, praise 0.208 / 0.651. No clear winner (differences are within
+  the run-to-run noise of about 0.02–0.03); the default-identity drop against cond2 (0.866) is already there at step
+  500, so it comes from the MEAD data (one actor), not from training too long. Choosing step 500 for the live page so
+  the owner can judge by eye; idle loop being regenerated with the same LoRA.
