@@ -356,3 +356,16 @@ Plan proposed to the owner:
   a 16 fps video before this point (a13 0.208, a13e 0.216, a13e3 0.209, a13x10 0.222, a13x15 0.223) is INVALID.
   25 fps results (LongCat 0.269, AURA 5B 0.243) are unaffected. Identity and motion numbers are unaffected.
 - Fix: write the close-up at the video's own fps, then resample to 25 fps. Re-scoring all 16 fps results now.
+
+### 4 Dec — CORRECTION: the "scorer bug" did not change the numbers
+- Re-score with the fps fix (run 47238490875, $0.08): a13 0.2096 (was 0.208), a13e 0.2166, a13e3 0.2108,
+  a13ft10 0.241 (identity 0.855), a13x10 0.2228, a13x15 0.2231, all offset 0. So the earlier 16 fps sync numbers
+  were VALID after all (the scorer does not depend on the container frame rate the way I assumed). My statement
+  that they were all invalid was wrong. The fps fix stays (harmless, more correct).
+- What is real: the teacher clips made by `au_teacher` score ~0.01-0.07 with offset 5-6 (about 0.2 s). Cause
+  (reasoned, consistent with the number): the teacher's 20 latents mean 80 frames (4 per latent, continuation
+  style), but we decode them as a stream start (first latent = 1 frame, 77 frames), so every frame shows the mouth
+  ~3 frames (0.1875 s) early. The student's own convention is in sync (offset 0).
+- Note: the LongCat-only LoRA (`smoke1`, a13ft10) has the best sync (0.241) and identity (0.855) of all student runs.
+- Training run `expr2` dispatched: 16 teacher clips (identity >= 0.75, no large head turns) with audio shifted
+  +0.1875 s, LongCat clips listed twice, 600 steps; eval `a13y10` at strength 1.0. Result: pending.
