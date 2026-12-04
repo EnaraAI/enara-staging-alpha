@@ -2461,6 +2461,46 @@ def ds_fetch(jobs: list) -> dict:
     import subprocess
 
     m = Meter("ds_fetch", 4, 8, None)
+    probes = [j for j in jobs if j.get("probe")]
+    jobs = [j for j in jobs if not j.get("probe")]
+    if probes:  # facts about videos already on the volume: durations per folder, format, a small contact sheet
+        import base64
+        import statistics
+        pr_out = {}
+        for j in probes:
+            files = sorted(str(x) for x in Path(j["probe"]).rglob("*.mp4"))
+            dur, per = {}, {}
+            for f in files:
+                o = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f],
+                                   capture_output=True, text=True).stdout.strip()
+                dur[f] = float(o or 0)
+                per.setdefault("/".join(f.split("/")[-3:-1]), []).append(dur[f])
+            fmt = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                                  "stream=codec_type,width,height,r_frame_rate,sample_rate", "-of", "json", files[0]],
+                                 capture_output=True, text=True).stdout if files else ""
+            ds_ = sorted(dur.values())
+            picks = [next((f for f in files if k in f and dur[f] > 2.5), None) for k in j.get("sheet", [])]
+            picks = [f for f in picks if f]
+            sheet = ""
+            if picks:
+                cmd = ["ffmpeg", "-loglevel", "error", "-y"]
+                for f in picks:
+                    cmd += ["-ss", str(dur[f] / 2), "-i", f]
+                cmd += ["-filter_complex", "".join(f"[{i}:v]scale=480:-2[v{i}];" for i in range(len(picks))) +
+                        "".join(f"[v{i}]" for i in range(len(picks))) + f"hstack=inputs={len(picks)}[o]",
+                        "-map", "[o]", "-frames:v", "1", "-q:v", "6", "/tmp/sheet.jpg"]
+                subprocess.run(cmd)
+                if Path("/tmp/sheet.jpg").exists():
+                    sheet = base64.b64encode(Path("/tmp/sheet.jpg").read_bytes()).decode()
+            pr_out[j["probe"]] = {
+                "n": len(files), "format": fmt[:900], "picks": picks,
+                "dur": {"min": ds_[0], "median": statistics.median(ds_), "max": ds_[-1],
+                        "ge_3.0": sum(d >= 3.0 for d in ds_), "ge_4.0": sum(d >= 4.0 for d in ds_),
+                        "ge_4.9": sum(d >= 4.9 for d in ds_), "total_min": round(sum(ds_) / 60, 1)} if ds_ else {},
+                "per_dir": {k: [len(v), round(statistics.median(v), 2), round(max(v), 2), sum(d >= 4.9 for d in v)]
+                            for k, v in sorted(per.items())}, "sheet_jpg_b64": sheet}
+        if not jobs:
+            return m.done({"probe": pr_out})
     Path("/tmp/ds_jobs.json").write_text(json.dumps(jobs))
     Path("/tmp/ds.py").write_text(DS_SCRIPT)
     pr = subprocess.run([AU_PY, "/tmp/ds.py", "/tmp/ds_jobs.json"], capture_output=True, text=True,
