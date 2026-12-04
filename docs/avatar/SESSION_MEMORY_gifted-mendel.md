@@ -539,3 +539,8 @@ Plan proposed to the owner:
 - Code: `_expr_prompts(au, r)`; `autrain` evals take `prompt` and `expr` (timelines in `autrain.expressions`).
 - In parallel: 18 more teacher clips `aut_fy00..17` (12 soft closed-lip smiles, 6 raised brows). Estimate: training
   + evals ~$4.5, clips ~$2.
+- COST TARGET from the owner (4 Dec): at most 50 EGP of cost per student-hour (about $1 at ~50 EGP per USD; the
+  rate is an assumption, not checked). Current estimate at Modal list prices: AURA on a full H100 $3.95/h, upscaler
+  on L40S $1.95/h, speech on L4 $0.80/h = ~$6.7/h (LLM, CPU / memory, cold start not counted). So 4x over for video
+  alone and ~7x over in total. Levers not yet tested: pre-rendered idle loop while the teacher listens, cheaper card
+  or fewer steps / smaller size, more than one student per card, shared or dropped upscaler, cheaper GPU provider.
