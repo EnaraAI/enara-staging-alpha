@@ -753,3 +753,10 @@ Plan proposed to the owner:
   raised brows for praise, curiosity mild; the expression changes during the sentence (not a fixed mask); the face
   still looks like the teacher, teeth white. Identity score is lower than cond2's default (0.866). Training continues
   to 1,500.
+- **cond3 final (run 47404930059, measured; training $7.88, whole run $8.41; 2.42 s per step on B200, 131 GB, 126
+  clips, val 0.0506 → 0.0437):** sync / identity on 12 s: default 0.199 / 0.779, encouragement 0.193 / 0.751, praise
+  0.186 / 0.702, curiosity 0.204 / 0.780, focus 0.197 / 0.827, empathy 0.210 / 0.800, old smile 0.187 / 0.741.
+  Worse than the step-500 preview on both numbers (8 s clips there: sync 0.217–0.251, identity 0.738–0.800) and the
+  default identity fell from cond2's 0.866 to 0.779 → looks over-trained (identity drift). Expressions in the grid:
+  encouragement and praise clear; curiosity, focus and empathy close to default. Dispatched: the 500 and 1,000
+  checkpoints on the live setting (L40S, 12 s; default, encouragement, praise) to pick the best checkpoint.
