@@ -861,3 +861,8 @@ Plan proposed to the owner:
 - Dispatch 1: jobs `livedeploy`. Dispatch 2: `server.action: av_test`.
 - **AVTR-1 live RESULT (deploy run 47445378041, server test run 47445573265, worker log run 47445929348).** Measured from the owner's server: cold (GPU asleep) teacher on air **37.5 s** after the request (AURA: 93–100 s); warm **3.04 s**. Worker log (warm, praise): first frame 0.27 s, LiveKit join 1.67 s, playback start 2.33 s, 0 late frames, 219 frames sent, chunks 67–68 ms. Site published: `https://avatar.84-13-140-120.sslip.io/av.html`.
 - Open: in the warm test the server saw the `teacher` participant stay about 30 s (expected ~9 s) although the worker finished normally; not explained yet (room list polling or a slow disconnect). Browser look not confirmed by the owner. `run.json` left at jobs `applogs`, server action empty.
+
+## 4 Dec — DECISION: AVTR-1 adopted (owner: "OK, we adopt this now")
+- AVTR-1 + keypoint-offset expressions is the live avatar from now on (AURA page stays only for comparison).
+- Owner's next question: how to build the rest; "leave the board; there should be graphics that appear while he talks".
+- Proposed design (not started): graphics are a web layer on the page, not pixels in the video. One lesson script = list of sentences, each with text, expression preset and an optional graphic cue; the worker sends a data message at the frame where the sentence starts (same channel as `land`), the page shows / hides the graphic. Build order proposed: (1) teacher stays in the room for the whole session with live idle (no loop, no per-sentence join), (2) live fusha TTS, (3) script format + graphics layer, (4) LLM that writes the script, (5) student microphone.
