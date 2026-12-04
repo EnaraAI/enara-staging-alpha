@@ -645,3 +645,6 @@ Plan proposed to the owner:
   key from `/opt/stack` without his explicit OK.
 - `au_run` opts `tail` = seconds of silence appended after the speech (model closes the mouth itself before the cut
   back to the idle loop). Test `tail1`: 8 s speech + 2 s tail on the approved live setting (L40S, 3 steps, tiny decoder).
+- Owner approved (4 Dec, explicit): the runner may use the LiveKit key that already exists in `/opt/stack`.
+  `server/livekit_key.sh` reads it (read-only, nothing in `/opt/stack` changes) and saves it to
+  `~ghrunner/avatar-secrets/livekit.env` (0600). It prints lengths and one read-only check (ListRooms), never the value.
