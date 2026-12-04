@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "autrain"
+  "dsfetch"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -1260,17 +1260,28 @@
   }
  },
  "dsfetch": {
-  "_comment": "4 Dec: owner 'start training on MEAD'. Step 1: find a reachable copy of the MEAD videos (official release is on Google Drive).",
+  "_comment": "4 Dec night: more MEAD actors for the next round (cond4), front camera, only the emotions the teacher needs: happy + surprised (all levels), neutral, and level 1 of sad / angry as raw material for 'empathy' and 'focus'.",
   "jobs": [
    {
-    "probe": "/work/datasets/mead/video_19",
-    "sheet": [
-     "neutral/level_1",
-     "happy/level_3",
-     "surprised/level_3",
-     "sad/level_3",
-     "angry/level_3"
-    ]
+    "repo": "jordantencent/my_MEAD",
+    "show": 5,
+    "get": [
+     "video_m3.tar",
+     "video_m5.tar",
+     "video_m7.tar",
+     "video_m9.tar",
+     "video_22.tar",
+     "video_24.tar"
+    ],
+    "dest": "/work/datasets/mead",
+    "untar": [
+     "*front/happy/*",
+     "*front/surprised/*",
+     "*front/neutral/*",
+     "*front/sad/level_1/*",
+     "*front/angry/level_1/*"
+    ],
+    "dirs": 3
    }
   ]
  },

@@ -726,3 +726,7 @@ Plan proposed to the owner:
   happy 1 / 3, surprised 3, sad 2, angry 2, old smile, old serious).
 - Owner: sad and angry are NOT important. cond3 (already running with them, 33 of 135 clips) is left to finish; from the
   next round on, drop sad / angry and spend those clips on happy, surprised and neutral (more actors).
+- Owner confirmed the five teacher expressions: (1) encouragement, (2) amazement / praise, (3) focus / seriousness,
+  (4) question / curiosity, (5) empathy (no sadness). Planned mapping from MEAD for cond4 (my proposal): encouragement
+  = happy 1–2; praise = happy 3 + surprised 2–3; curiosity = surprised 1; focus = neutral + angry 1 + the teacher's own
+  serious clips; empathy = sad 1. Fetching six more actors (m3, m5, m7, m9, 22, 24; front camera, those folders only).
