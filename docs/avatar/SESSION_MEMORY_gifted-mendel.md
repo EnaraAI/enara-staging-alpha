@@ -707,3 +707,10 @@ Plan proposed to the owner:
   `EngineeringAI-LAB/3DTalkingDataset` has a curated 1.67 GB MEAD video tar (1,939 clips). `ds_fetch` got `untar`
   (keep only matching members, drop the archive). First fetch: one actor (`video_19.tar` 5.1 GB + `audio_19.tar`),
   front camera only, to `/work/datasets/mead`, to learn the layout before fetching more.
+- Idle loop rebuilt with cond2 (run 47391731407, measured): idle identity 0.867 (old expr3 idle: 0.794), speech with
+  cond2 0.865 → the idle face and the speaking face now match. New loop = frames 40–202 of `idle_c2` (10.1 s, wrap
+  blended over 8 frames). Speech end (frame 131) is closest to the loop start (difference 2.85), so `LAND_S = 0.5`.
+  Site `idle.mp4` and `speech2.mp4` replaced with the cond2 versions; live worker redeployed.
+- MEAD layout (run 47392488725, measured): `/work/datasets/mead/video_19/video/front/<emotion>/level_<1-3>/NNN.mp4`
+  (663 front clips for one actor; emotions angry, contempt, disgusted, fear, happy, sad, surprised ×3 levels + neutral),
+  audio in `/work/datasets/mead/audio_19/audio/<emotion>/level_N/NNN.m4a`.

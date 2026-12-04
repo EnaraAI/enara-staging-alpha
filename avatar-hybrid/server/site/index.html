@@ -41,7 +41,7 @@
   const go = document.getElementById('go'), st = document.getElementById('st');
   // Speech clip = 8 s of speech + the model's own silent tail. At 8.19 s the tail matches the loop best at 6.875 s,
   // so the loop is moved there (hidden) half a second earlier and the speech fades out on top of it.
-  const OUT = 131 / 16, LAND = 110 / 16, LEAD = 0.5;
+  const OUT = 131 / 16, LAND = 0.5, LEAD = 0.5;
   let moved = false, faded = false;
   const idleText = 'الحالة: سكوت (loop، من غير GPU)';
   go.onclick = async () => {

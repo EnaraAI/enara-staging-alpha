@@ -13,7 +13,7 @@ LK_URL = "wss://live.84-13-140-120.sslip.io"
 W = H = 576
 FPS, SR = 16, 48000
 OUT_FRAME, LEAD = 131, 0.5  # speech2.mp4: fade to the idle loop at frame 131; tell the page LEAD seconds before
-LAND_S = 110 / 16  # idle loop time that matches that frame
+LAND_S = 0.5  # idle loop time to land on (cond2 loop: the start of the loop matches the end of speech best)
 
 img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg")
        .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
