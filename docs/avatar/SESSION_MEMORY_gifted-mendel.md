@@ -589,3 +589,12 @@ Plan proposed to the owner:
   (117.7 ms per call). Peak GPU memory 10.7 GB (text encoder off the card + tiny decoder; was 35.4 GB).
   Sync 0.2255 (same), identity 0.814 (was 0.824). By eye almost the same picture, slightly softer.
   File: scratchpad `tae1/sbs_tae.mp4`. Next (dispatched): L40S with 4 / 3 steps, A10G with 3 steps.
+- COST TEST result (run 47357634293, measured, $0.16): tiny decoder + text encoder off the card, 576x576, expr3.
+  - L40S, 4 steps: 1,006 ms per chunk = 0.99x (just under live). Sync 0.233, identity 0.806.
+  - L40S, 3 steps: 768 ms per chunk = 1.30x = LIVE. DiT 239.7 ms per call, decode 27.3 ms. Sync 0.235,
+    identity 0.793 (H100 full VAE 4 steps: 0.225 / 0.824). Peak memory 10.7 GB.
+  - A10G: failed at load (out of memory while the text encoder is first put on the 22 GB card, before it is moved
+    off). A load-order issue, not measured further.
+  - Cost: one student on an L40S = $1.95/h (~98 EGP at ~50 EGP per USD) if it runs the whole hour; ~$0.78/h
+    (~39 EGP) if the GPU only works while the teacher speaks ~40% of the time (idle loop; not built yet).
+  File: scratchpad `tae2/sbs_l40.mp4`.
