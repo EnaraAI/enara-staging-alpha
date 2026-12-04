@@ -675,3 +675,8 @@ Plan proposed to the owner:
   9.3–9.5 s for the 8.5 s clip. The delay is container start + clip decode + joining the room from US-east for every
   sentence; the real worker should stay in the room. Test page: `https://avatar.84-13-140-120.sslip.io/live.html`
   (not opened in a browser by this session; the owner checks it).
+- Step 2b (owner: "start doing that"): `modal_live.py` class `Teacher` on one L40S (max 1 container, sleeps after 120 s
+  idle). The model stays loaded in AURA's venv as a child process (approved setting: 3 steps, tiny decoder, text
+  encoder off the card, expr3) and writes raw frames to a pipe; the parent publishes them to LiveKit as they arrive,
+  with the speech audio. Test sentence = 8 s of the demo audio + 0.75 s silent tail, then the `land` message.
+  Endpoint `speak` with `clip: "live"` uses it; `live.html` has a second button; `server/live_test.sh` checks cold + warm.

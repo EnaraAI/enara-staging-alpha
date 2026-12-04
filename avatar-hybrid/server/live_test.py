@@ -1,5 +1,8 @@
 """End-to-end check from the server: join -> speak -> watch the room until the teacher publishes. Prints no secret."""
-import base64, hashlib, hmac, json, os, time, urllib.request
+import base64, hashlib, hmac, json, os, sys, time, urllib.request
+
+CLIP = sys.argv[1] if len(sys.argv) > 1 else "1"
+WAIT = float(sys.argv[2]) if len(sys.argv) > 2 else 75
 
 env = dict(l.strip().split("=", 1) for l in open(os.path.expanduser("~/avatar-secrets/livekit.env")) if "=" in l)
 SITE, LK = "https://avatar.84-13-140-120.sslip.io", "https://live.84-13-140-120.sslip.io"
@@ -27,10 +30,10 @@ def post(url, obj, tok=None):
 j = json.load(urllib.request.urlopen(SITE + "/api/join", timeout=15))
 room = j["room"]
 t0 = time.time()
-code, r = post(SITE + "/api/speak", {"room": room})
+code, r = post(SITE + "/api/speak", {"room": room, "clip": CLIP})
 print(f"speak: HTTP {code} {{'ok': {r.get('ok')}, 'why': {r.get('why')!r}, 'worker': {r.get('worker')}}} after {time.time() - t0:.2f}s")
 seen, gone = None, None
-while time.time() - t0 < 75:
+while time.time() - t0 < WAIT:
     c, p = post(LK + "/twirp/livekit.RoomService/ListParticipants", {"room": room}, admin(room))
     ps = [(x.get("identity"), len(x.get("tracks", []))) for x in p.get("participants", [])]
     if seen is None and any(i == "teacher" and n >= 2 for i, n in ps):

@@ -28,7 +28,8 @@
     <video id="speech" autoplay playsinline></video>
   </div>
   <div class="row">
-    <button id="go" disabled>اتكلم</button>
+    <button id="go" disabled>اتكلم (مسجّل)</button>
+    <button id="gpu" disabled>اتكلم (الموديل لايف)</button>
     <span class="state" id="st">الحالة: بيتصل…</span>
   </div>
   <div class="note" id="log" dir="ltr" style="text-align:left;font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap"></div>
@@ -52,7 +53,7 @@
       });
       room.on(LK.RoomEvent.TrackUnsubscribed, (track) => {
         log('track ended: ' + track.kind);
-        if (track.kind === 'video') { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت'; go.disabled = false; }
+        if (track.kind === 'video') { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت'; setBtns(false); }
         track.detach().forEach((e) => { if (e !== sp) e.remove(); });
       });
       room.on(LK.RoomEvent.DataReceived, (payload) => {
@@ -62,18 +63,22 @@
           setTimeout(() => { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت'; }, m.lead * 1000);
         }
       });
-      room.on(LK.RoomEvent.Disconnected, () => { log('disconnected'); st.textContent = 'الحالة: الاتصال اتقطع'; go.disabled = true; });
+      room.on(LK.RoomEvent.Disconnected, () => { log('disconnected'); st.textContent = 'الحالة: الاتصال اتقطع'; setBtns(true); });
       await room.connect(info.url, info.token);
-      log('connected to room ' + info.room); st.textContent = 'الحالة: سكوت'; go.disabled = false;
+      log('connected to room ' + info.room); st.textContent = 'الحالة: سكوت'; setBtns(false);
     } catch (e) { log('error: ' + e); st.textContent = 'الحالة: مفيش اتصال'; }
   })();
-  go.onclick = async () => {
-    go.disabled = true; tClick = performance.now(); try { await room.startAudio(); } catch (e) {}
-    const r = await fetch('api/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: info.room }) });
+  const gpu = document.getElementById('gpu');
+  const setBtns = (off) => { go.disabled = off; gpu.disabled = off; };
+  async function speak(clip) {
+    setBtns(true); tClick = performance.now(); try { await room.startAudio(); } catch (e) {}
+    if (clip === 'live') st.textContent = 'الحالة: بيجهّز… (أول مرة ممكن تاخد دقيقتين لحد ما الـ GPU يصحى)';
+    const r = await fetch('api/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: info.room, clip }) });
     const j = await r.json().catch(() => ({}));
-    log('speak: HTTP ' + r.status + ' ' + (j.why || 'ok'));
-    if (!r.ok) go.disabled = false;
-  };
+    log('speak(' + clip + '): HTTP ' + r.status + ' ' + (j.why || 'ok'));
+    if (!r.ok) setBtns(false);
+  }
+  go.onclick = () => speak('1'); gpu.onclick = () => speak('live');
 </script>
 </body>
 </html>

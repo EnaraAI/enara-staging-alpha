@@ -21,7 +21,3 @@ echo "--- gateway through Caddy"
 curl -s -m 15 https://avatar.84-13-140-120.sslip.io/api/health; echo
 curl -s -m 15 https://avatar.84-13-140-120.sslip.io/api/join | python3 -c "
 import json,sys; d=json.load(sys.stdin); print('join:', {k:(len(v) if k=='token' else v) for k,v in d.items()})"
-echo "--- end to end (cold, then warm)"
-python3 "$HERE/live_test.py" 2>&1 | tail -6
-sleep 3
-python3 "$HERE/live_test.py" 2>&1 | tail -6
