@@ -1,9 +1,6 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
- "jobs": [
-  "aura",
-  "billing"
- ],
+ "jobs": [],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
  },
@@ -1214,5 +1211,9 @@
     "repo": "myned-ai/audio2face-emotion-arkit-teacher"
    }
   ]
+ },
+ "server": {
+  "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only.",
+  "action": "inventory"
  }
 }

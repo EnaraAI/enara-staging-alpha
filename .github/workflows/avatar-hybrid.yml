@@ -18,12 +18,14 @@ jobs:
     outputs:
       jobs: ${{ steps.c.outputs.jobs }}
       modal: ${{ steps.c.outputs.modal }}
+      server: ${{ steps.c.outputs.server }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.modal != '[]'
@@ -66,6 +68,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: '${{ env.ART }}', path: out, retention-days: 7, if-no-files-found: ignore }
+  server:
+    # The owner's own server (self-hosted runner "avatar-server", Oracle Riyadh). run.json "server.action" picks what
+    # runs; "inventory" only reads. Other stacks on the server (/opt/stack, Caddy, LiveKit) must not be changed here.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.server != ''
+    runs-on: [self-hosted, avatar-server]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Server action
+        run: |
+          mkdir -p out
+          bash avatar-hybrid/server/${{ needs.cfg.outputs.server }}.sh > out/server.txt 2>&1 || echo "exit $?" >> out/server.txt
+          tail -5 out/server.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-server, path: out, retention-days: 7, if-no-files-found: ignore }
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
     needs: [cfg, run]

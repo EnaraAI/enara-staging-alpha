@@ -617,3 +617,17 @@ Plan proposed to the owner:
   the idle pose). Speech -> loop join shows one or two ghosted frames (double face) because the head is elsewhere
   when the speech is cut. To fix: let the model run ~0.5 s of silence after each utterance so the mouth closes and
   the head settles, then blend; or a longer / motion-aware blend. Not built into a live server yet.
+
+### 4 Dec (17:25 Cairo): the owner's own server joins as a self-hosted runner
+- Owner bought a private server and wants the live test site (WebRTC) on it. Registered by another session as
+  GitHub Actions runner `avatar-server` (label `avatar-server`, user `ghrunner`, in the docker group = root-level).
+- Server facts (from that session's report): Oracle `me-riyadh-1` (Saudi Arabia), Ubuntu 24.04, 4 cores, 15 GB RAM
+  (~14 free), 78 GB disk free, NO GPU. Already running: `/opt/stack` (6 containers), Caddy on 80 / 443, LiveKit on
+  3478/UDP; firewall = iptables + fail2ban + Oracle security list. ENARA images built but not running.
+- Rules for this server: do NOT touch `/opt/stack`; no second web server on 80 / 443 (publish through the existing
+  Caddy: a file under `/data/enara/` + `caddy reload`); no new TURN on 3478 (LiveKit holds it).
+- Design: server = front (web page, WebRTC, idle loop, joins); GPU stays on Modal (L40S) and only works while the
+  teacher speaks. To measure: delay Riyadh <-> Modal.
+- Code: workflow job `server` (runs on `[self-hosted, avatar-server]` when `run.json` has `server.action`), scripts in
+  `avatar-hybrid/server/`. First action `inventory` = read-only facts (no env / compose files printed).
+- This session cannot list runners through the API (403 from the proxy); the inventory run is the check.
