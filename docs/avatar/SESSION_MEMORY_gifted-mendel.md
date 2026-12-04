@@ -608,3 +608,12 @@ Plan proposed to the owner:
 - Note for the design: speech always starts from the reference image and keeps no state between utterances, so one
   warm GPU can serve several students who speak at different times; the saving comes from sharing warm GPUs, not
   from switching a GPU off between sentences (cold start is ~1 min).
+- Idle clips (run 47360452454, measured, $0.10; L40S live setting, 774 ms per chunk): on silence and on faint room
+  noise AURA keeps the mouth closed, blinks and moves slightly; identity 0.785 (silence) / 0.794 (room), head range
+  ~4 degrees. Good idle material.
+- Loop built locally from `idle_room`: 11.5 s, seamless (last 0.5 s blended into the first 0.5 s), file scratchpad
+  `idle1/loop.mp4` (three repeats: `idle1/loop3.mp4`). Demo `idle1/demo_idle.mp4` = loop 4 s -> live speech 10 s ->
+  loop 6 s with 0.25 s crossfades. Loop -> speech join is clean (speech starts from the reference image, close to
+  the idle pose). Speech -> loop join shows one or two ghosted frames (double face) because the head is elsewhere
+  when the speech is cut. To fix: let the model run ~0.5 s of silence after each utterance so the mouth closes and
+  the head settles, then blend; or a longer / motion-aware blend. Not built into a live server yet.
