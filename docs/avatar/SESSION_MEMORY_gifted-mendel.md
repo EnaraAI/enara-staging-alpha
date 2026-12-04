@@ -383,3 +383,9 @@ Plan proposed to the owner:
   expr2: identity almost back to the original (0.824 vs 0.835), smiles are milder and more natural than expr1,
   eyes move more. Sync is the lowest of the set (0.203), so the +0.1875 s audio shift for the teacher clips did
   not help and may have hurt; head turns a bit more. Files: scratchpad `ft3/ft3_grid.jpg`, `ft3/sbs_ft3.mp4`.
+
+### 4 Dec — owner decision: expr2 is the base
+- Owner: "Expr2 عاجبني". Current live recipe = AURA 1.3B + LoRA `/work/aura_ft/expr2/lora.safetensors` at strength
+  1.0, then span2 + grain upscale (owner's earlier choice) and RIFE to 32 fps.
+- Post run `y10` dispatched on the expr2 video (span2, grain 0.014, 32 fps) to show the full current look.
+  Result: pending.

@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "autrain",
+  "post",
   "billing"
  ],
  "sources": {
@@ -429,26 +429,16 @@
   "_comment": "3 Dec night: owner approved the upscale + frame interpolation test on the AURA 1.3B video. One L4. RIFE v4.26 heavy x2 (16->32 fps) then Real-ESRGAN general x4v3 scaled to 1152. Measures GPU ms per frame for each step.",
   "runs": [
    {
-    "tag": "a13_dni",
-    "src": "/work/whole/au_a13.mp4",
-    "sr": "dni",
-    "interp": false
-   },
-   {
-    "tag": "a13_span2",
-    "src": "/work/whole/au_a13.mp4",
+    "tag": "y10",
+    "src": "/work/whole/au_a13y10.mp4",
     "sr": "span2",
-    "interp": false
-   },
-   {
-    "tag": "a13_span2g",
-    "src": "/work/whole/au_a13.mp4",
-    "sr": "span2",
-    "grain": 0.02,
-    "interp": false
+    "grain": 0.014,
+    "interp": true,
+    "gpu": "L4"
    }
   ],
-  "_comment2": "Skin test (owner: skin is not very real): same video, 16 fps only, three upscalers. dni = half weak-denoise weights (keeps texture); span2 = photo-trained x2 model; span2g = span2 + fine grain."
+  "_comment2": "Skin test (owner: skin is not very real): same video, 16 fps only, three upscalers. dni = half weak-denoise weights (keeps texture); span2 = photo-trained x2 model; span2g = span2 + fine grain.",
+  "_comment3": "4 Dec: owner likes expr2. Full current look: expr2 live video + chosen upscaler (span2 + grain, a little lighter) + 32 fps."
  },
  "auinspect": {
   "_comment": "3 Dec night: owner 'check the training code and start'. AURA ships no training code; this CPU job lists the student and teacher repos and checkpoint layouts to choose the fine-tune route.",
