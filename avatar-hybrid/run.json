@@ -1,6 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
+  "aura",
   "billing"
  ],
  "sources": {
@@ -584,7 +585,7 @@
   "_comment_teeth": "4 Dec: owner: no difference between the voice tones, and the teeth look odd. (1) Where do the odd teeth come from: same Arabic speech with no LoRA, the LongCat-only LoRA (smoke1), expr3 at 0.6 (voice_ar = expr3 at 1.0 already exists). (2) Does the face follow REAL emotion in a voice: acted speech (RAVDESS, one male actor) with expr3.",
   "_comment_prof": "4 Dec: owner asked for the split of time and memory inside AURA (GPU vs CPU idea) and the 50 EGP/h target. Profile on H100 and L40S (text encoder off the card), plus L40S with 3 and 2 steps. 576x576, expr3, same 23 s audio.",
   "_comment_amp": "4 Dec: cond1 obeys the prompt a little. Free strengthening test: push the prompt embedding away from the average of the three expression prompts (x2, x3) with the cond1 LoRA.",
-  "_comment_tae": "4 Dec: the VAE decoder is 41% of the chunk time on H100 and over half on L40S. Smoke on ONE H100 first: tiny streaming decoder (TAEHV, taew2_1) in place of the Wan 2.1 VAE decoder; same settings as p_h100. NOT RUN: waiting for the owner's approval (third-party decoder code and weights from GitHub)."
+  "_comment_tae": "4 Dec: the VAE decoder is 41% of the chunk time on H100 and over half on L40S. Smoke on ONE H100 first: tiny streaming decoder (TAEHV, taew2_1) in place of the Wan 2.1 VAE decoder; same settings as p_h100. Owner approved ('run it'). Code vendored at inputs/taehv/taehv.py (commit 9055eee0391548d1787938d040a161cbe396bf98), weights fetched from the same commit."
  },
  "post": {
   "_comment": "3 Dec night: owner approved the upscale + frame interpolation test on the AURA 1.3B video. One L4. RIFE v4.26 heavy x2 (16->32 fps) then Real-ESRGAN general x4v3 scaled to 1152. Measures GPU ms per frame for each step.",

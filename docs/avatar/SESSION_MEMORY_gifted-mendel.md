@@ -574,3 +574,6 @@ Plan proposed to the owner:
   was stopped by the permission system before dispatch: it downloads third-party code and weights at run time.
   Waiting for the owner's approval; if approved, vendor `taehv.py` into the repo instead of fetching it at run time.
   `run.json` jobs set to `billing` only so nothing GPU runs by accident.
+- Owner approved the tiny decoder test ("run it"). `taehv.py` vendored at `avatar-hybrid/inputs/taehv/taehv.py`
+  (madebyollin/taehv commit 9055eee0391548d1787938d040a161cbe396bf98, pure torch, loads weights with
+  `weights_only=True`); `taew2_1.pth` is fetched from the same commit to `/work/taehv`. Dispatched `t_h100_4`.

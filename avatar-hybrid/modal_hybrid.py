@@ -2230,11 +2230,10 @@ if opts.get("ctx_amp"):  # push a prompt's embedding away from the average of th
     aura.text_encoder = _amp
 if opts.get("taehv"):  # tiny streaming decoder for Wan 2.1 latents instead of the full VAE decoder (speed test)
     import os, urllib.request
-    os.makedirs("/work/taehv", exist_ok=True)
-    for fn in ("taehv.py", "taew2_1.pth"):
-        if not os.path.exists(f"/work/taehv/{fn}"):
-            urllib.request.urlretrieve(f"https://github.com/madebyollin/taehv/raw/main/{fn}", f"/work/taehv/{fn}")
-    sys.path.insert(0, "/work/taehv")
+    os.makedirs("/work/taehv", exist_ok=True)  # code is vendored in inputs/taehv; only the weights are fetched (pinned commit)
+    if not os.path.exists("/work/taehv/taew2_1.pth"):
+        urllib.request.urlretrieve("https://github.com/madebyollin/taehv/raw/9055eee0391548d1787938d040a161cbe396bf98/taew2_1.pth", "/work/taehv/taew2_1.pth")
+    sys.path.insert(0, "/root/inputs/taehv")
     from taehv import TAEHV, StreamingTAEHV
     _tae = TAEHV("/work/taehv/taew2_1.pth").to(aura.device).half().eval()
     _st = StreamingTAEHV(_tae)
@@ -2244,7 +2243,7 @@ if opts.get("taehv"):  # tiny streaming decoder for Wan 2.1 latents instead of t
         with torch.autocast("cuda", dtype=torch.float16):
             fr, f = [], _st.decode(latents.permute(1, 0, 2, 3)[None].half())
             while f is not None:
-                fr.append(f); f = _st.decode()
+                fr.append(f if f.ndim == 5 else f[:, None]); f = _st.decode()
         return (torch.cat(fr, 1)[0].permute(1, 0, 2, 3).float() * 2 - 1).clamp_(-1, 1)
     aura.decode = _tdec
 plist = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and sys.argv[7] else None
