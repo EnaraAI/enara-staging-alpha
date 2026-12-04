@@ -802,3 +802,12 @@ Plan proposed to the owner:
   face drifted. **Conclusion: expression strength comes from text guidance, which the live student does not have; the
   MEAD LoRA buys prompt-following without guidance at the price of identity drift. The right data is the guided
   teacher's own output on the teacher's face (what cond1 / cond2 used), at larger scale and with stronger prompts.**
+
+## 4 Dec — owner: "let's look for another model, with specs that fit us better"
+- Owner questions before this: "do 150 clips solve the problem?" (my answer: no, a bet; proposed a 20-clip one-expression smoke test first, ~$5 est.) and "why not the big model on live?" (teacher = 84 s per 5 s clip on H100, bidirectional, not streamable; options: teacher offline for prepared lesson content + student for replies; or try text guidance on the student, ~2x slower).
+- Specs written for the search: live on ONE cheap GPU (target <= $1 per student-hour), expression controllable per sentence, teacher's own face from a photo, open weights self-hosted, idle + listening, Arabic lip sync.
+- Web search (4 Dec) + READMEs read:
+  - **AVTR-1** (avaturn-live/avtr-1, weights on HF): flow-matching autoregressive motion model + LivePortrait-type renderer (ONNX from digital-avatar/ditto-talkinghead), TensorRT, 512x512, 25 fps, 5-frame chunks. Authors' table: L40 84 ms per chunk (2.4x), A100 2.2x, L4 202 ms (0.99x). Speech + active listening + idle built in; custom avatar by reference frame. No text / emotion input seen in the README (expression follows the audio): unverified. Was on the 3 Dec "step 0" list and never tested.
+  - **LiveTalk 1.3B** (GAIR-NLP): Wan 1.3B distilled, 4 steps, 16 fps, text + image + audio, 24.8 fps claimed, 20 GB; released script is not streaming. Same family as AURA 1.3B, so likely the same weak-prompt limit (not tested).
+  - AURA 5B already measured here at 0.34x on H200. DyStream / AvatarForcing: weights status not verified.
+- Proposed to the owner: smoke test AVTR-1 on the teacher photo + same audio on one GPU (needs his OK for the third-party code). Not started.
