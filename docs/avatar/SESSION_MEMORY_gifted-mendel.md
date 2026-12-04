@@ -475,3 +475,8 @@ Plan proposed to the owner:
   median pitch 116 / 107 / 107 Hz (ar) and 113 / 110 / 103 Hz (en), loudness within ~25%. So the test is
   inconclusive: the `exaggeration` knob did not produce different deliveries. Next: speech with real emotion in it.
   Files: scratchpad `voice2/voice_ar_l.mp4`, `voice2/voice_en_l.mp4`; volume `/work/tts/ar3.wav`, `en3.wav`.
+- Owner on the voice test: "no difference, and his teeth look odd".
+- Code: `emo_audio(name, url, picks)` (CPU, au image): acted emotional speech from a public archive joined to
+  `/work/tts/<name>.wav`; stage `aura` runs `aura.emo` first; runs accept `audio` / `t0` / `secs` directly.
+- Dispatched: teeth check on the Arabic speech (`teeth_none` no LoRA, `teeth_lc` smoke1, `teeth_e306` expr3 at 0.6)
+  and `emo_rav` (expr3 on RAVDESS actor 01: happy, neutral, angry, sad, surprised). Estimate ~$0.6.

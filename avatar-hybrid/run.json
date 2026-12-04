@@ -402,20 +402,42 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "voice_ar",
+    "tag": "teeth_none",
     "model": "aura-1.3b",
     "image": "/root/inputs/teacher_m2_portrait_sq.png",
     "gpu": "H100",
-    "lora": "/work/aura_ft/expr3/lora.safetensors",
-    "tts": "ar3"
+    "audio": "/work/tts/ar3.wav",
+    "t0": 0.0,
+    "secs": 25.32
    },
    {
-    "tag": "voice_en",
+    "tag": "teeth_lc",
+    "model": "aura-1.3b",
+    "image": "/root/inputs/teacher_m2_portrait_sq.png",
+    "gpu": "H100",
+    "lora": "/work/aura_ft/smoke1/lora.safetensors",
+    "audio": "/work/tts/ar3.wav",
+    "t0": 0.0,
+    "secs": 25.32
+   },
+   {
+    "tag": "teeth_e306",
     "model": "aura-1.3b",
     "image": "/root/inputs/teacher_m2_portrait_sq.png",
     "gpu": "H100",
     "lora": "/work/aura_ft/expr3/lora.safetensors",
-    "tts": "en3"
+    "lora_scale": 0.6,
+    "audio": "/work/tts/ar3.wav",
+    "t0": 0.0,
+    "secs": 25.32
+   },
+   {
+    "tag": "emo_rav",
+    "model": "aura-1.3b",
+    "image": "/root/inputs/teacher_m2_portrait_sq.png",
+    "gpu": "H100",
+    "lora": "/work/aura_ft/expr3/lora.safetensors",
+    "tts": "rav1"
    }
   ],
   "expr_base": "A man is talking to the camera like a warm, engaging real teacher, with a very expressive, lively face:",
@@ -522,7 +544,7 @@
   "_comment_mix": "4 Dec (tasks 3 + 4). mix1: expression tied to the lesson by changing LoRA weights per 1 s chunk (greeting = smile, explaining/curious/question = natural, focused = calm, thinking = calm + natural). wide1: landscape 768x512 bucket with the wider portrait and the expr2 LoRA.",
   "_comment_wide": "4 Dec: owner 'start on both'. Wide framing must get under 1000 ms per chunk (wide1 = 1042). wide2 = 480x720 (same pixel count as the square); wide3 = 512x768 with 3 denoising steps. Both with the expr3 LoRA.",
   "_comment_mix3": "4 Dec: the three specialised LoRAs alone look too alike (audio drives the face). Test extrapolation: natural + k*(special - natural), k = 2 and 3, same timeline, square image.",
-  "tts": {
+  "tts_done": {
    "_comment": "4 Dec: owner agreed: keep expr3 as the one LoRA and steer expression through the voice. First test: Chatterbox multilingual 0.1.7 (L4), teacher voice cloned from the demo audio, three deliveries (happy / serious / question) in fusha and English, joined per language.",
    "ref": "/root/inputs/demo_m2_v2.wav",
    "ref_t": [
@@ -585,7 +607,56 @@
      "en_question"
     ]
    }
-  }
+  },
+  "emo": {
+   "rav1": {
+    "_comment": "RAVDESS actor 01 (male), strong intensity: happy, neutral, angry, sad, surprised, happy.",
+    "url": "https://zenodo.org/records/1188976/files/Audio_Speech_Actors_01-24.zip?download=1",
+    "picks": [
+     [
+      "happy",
+      "03-01-03-02-01-01-01.wav"
+     ],
+     [
+      "happy",
+      "03-01-03-02-02-01-01.wav"
+     ],
+     [
+      "neutral",
+      "03-01-01-01-01-01-01.wav"
+     ],
+     [
+      "neutral",
+      "03-01-01-01-02-01-01.wav"
+     ],
+     [
+      "angry",
+      "03-01-05-02-01-01-01.wav"
+     ],
+     [
+      "angry",
+      "03-01-05-02-02-01-01.wav"
+     ],
+     [
+      "sad",
+      "03-01-04-02-01-01-01.wav"
+     ],
+     [
+      "sad",
+      "03-01-04-02-02-01-01.wav"
+     ],
+     [
+      "surprised",
+      "03-01-08-02-01-01-01.wav"
+     ],
+     [
+      "surprised",
+      "03-01-08-02-02-01-01.wav"
+     ]
+    ]
+   }
+  },
+  "_comment_teeth": "4 Dec: owner: no difference between the voice tones, and the teeth look odd. (1) Where do the odd teeth come from: same Arabic speech with no LoRA, the LongCat-only LoRA (smoke1), expr3 at 0.6 (voice_ar = expr3 at 1.0 already exists). (2) Does the face follow REAL emotion in a voice: acted speech (RAVDESS, one male actor) with expr3."
  },
  "post": {
   "_comment": "3 Dec night: owner approved the upscale + frame interpolation test on the AURA 1.3B video. One L4. RIFE v4.26 heavy x2 (16->32 fps) then Real-ESRGAN general x4v3 scaled to 1152. Measures GPU ms per frame for each step.",

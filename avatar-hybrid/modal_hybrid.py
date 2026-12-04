@@ -2592,6 +2592,42 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
     return m.done(info)
 
 
+@app.function(image=au_image, volumes={"/work": work}, cpu=2, memory=4096, timeout=1200, retries=0)
+def emo_audio(name: str, url: str, picks: list) -> dict:
+    """Acted emotional speech (one actor) from a public archive, joined with 0.4 s gaps into one 16 kHz file.
+    Used to check whether the avatar's face follows real emotion in the voice."""
+    import io
+    import subprocess
+    import urllib.request
+    import zipfile
+
+    m = Meter(f"emo_{name}", 2, 4, None)
+    out = Path("/work/tts")
+    out.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(req, timeout=600).read()))
+    names, tl, pos, lst = z.namelist(), [], 0.4, []
+    for i, (label, suffix) in enumerate(picks):
+        n = next(x for x in names if x.endswith(suffix))
+        Path(f"/tmp/e{i}.wav").write_bytes(z.read(n))
+        # trim the silence the recordings start and end with
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"/tmp/e{i}.wav", "-af",
+                        "silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
+                        "silenceremove=start_periods=1:start_threshold=-45dB,areverse,apad=pad_dur=0.4",
+                        "-ar", "16000", "-ac", "1", f"/tmp/t{i}.wav"], check=True)
+        d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                  f"/tmp/t{i}.wav"], capture_output=True, text=True).stdout)
+        tl.append([label, round(pos, 2), round(pos + d - 0.4, 2)])
+        pos += d
+        lst.append(f"file '/tmp/t{i}.wav'")
+    Path("/tmp/l.txt").write_text("\n".join(lst))
+    dst = out / f"{name}.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", "/tmp/l.txt", "-af",
+                    "adelay=400,loudnorm=I=-18", "-ar", "16000", "-ac", "1", str(dst)], check=True)
+    work.commit()
+    return m.done({"path": str(dst), "secs": round(pos, 2), "timeline": tl})
+
+
 @app.function(image=au_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=3600)
 def au_fetch(models: list) -> dict:
     """Weights into the HF cache on the volume (CPU): AURA checkpoint, the Wan VAE + umT5, the audio encoder."""
@@ -3202,9 +3238,16 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 save(f)
             res["tts"], tsets = o, o.get("sets", {})
             _log(f"tts: {json.dumps(o, ensure_ascii=False)[:3000]}")
+        for k, e in au.get("emo", {}).items():  # acted emotional speech from a public archive
+            try:
+                tsets[k] = emo_audio.remote(k, e["url"], e["picks"])
+            except Exception as ex:  # noqa: BLE001
+                tsets[k] = {"error": repr(ex)[:800]}
+            res.setdefault("emo", {})[k] = tsets[k]
+            _log(f"emo {k}: {json.dumps(tsets[k])[:2000]}")
         for r in au["runs"]:  # one after another (spending rule)
             if r.get("tts"):
-                if r["tts"] not in tsets:
+                if "path" not in tsets.get(r["tts"], {}):
                     res["au"][r["tag"]] = {"error": "no speech"}
                     continue
                 r = dict(r, audio=tsets[r["tts"]]["path"], t0=0.0, secs=tsets[r["tts"]]["secs"])
