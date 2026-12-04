@@ -397,3 +397,9 @@ Plan proposed to the owner:
 3. Framing: AURA 1.3B landscape bucket 768x512 with a wider crop of the real portrait (sides padded with the wall).
 4. Expression tied to meaning: the student ignores text, so control goes through LoRA weights changed per 1 s
    chunk (mix of the LoRAs we have: smoke1 = calm, expr1 = strong smiles, expr2 = natural), driven by a timeline.
+- Task 3 input: `avatar-hybrid/inputs/teacher_m2_portrait_wide.png` (1050x700 = rows 70-770 of the real portrait,
+  101 px of smoothed wall added on each side; the shoulders touch the photo's edges below row ~780, so the frame
+  cannot go lower without inventing body).
+- Task 4 code: `AU_RUNNER` takes a LoRA schedule (several LoRAs, weights per chunk, applied in place with `addmm_`,
+  timed as `mix_ms`); `_lora_sched` builds it from `aura.loras` + `aura.lora_timelines` (2-chunk smoothing).
+- Runs dispatched: `mix1` (LoRA mix by lesson timeline, square) and `wide1` (768x512 + expr2). Results: pending.

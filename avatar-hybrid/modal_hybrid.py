@@ -2156,6 +2156,22 @@ def ks_run(tag: str, image: str, t0: float, secs: float, config: str = "s2v_pro_
 # ---- AURA (owner, 3 Dec night: "we need this quality LIVE ... let's start experiments on AURA"). Streaming test on the
 # REAL photo: per-chunk timing (is it live on one GPU?) + the same sync / identity / pose numbers as LongCat.
 AU_PY = "/opt/aura/.venv/bin/python"
+
+
+def _lora_sched(au, r):
+    """Per-chunk LoRA weights from a segment timeline (first segment 3.72 s, then 3.2 s each), 2-chunk smoothing."""
+    mx = r.get("lora_mix")
+    if not mx:
+        return None
+    names = list(au["loras"])
+    segs = au["lora_timelines"][mx]  # one {name: weight} per segment
+    fps, fpc, per = (25 if "5b" in r["model"] else 16), 16, []
+    for c in range(120):
+        t = 0.0 if c == 0 else (fpc - 3 + (c - 1) * fpc) / fps + 0.5 * fpc / fps
+        i = 0 if t < 3.72 else min(len(segs) - 1, 1 + int((t - 3.72) / 3.2))
+        per.append([float(segs[i].get(n, 0.0)) for n in names])
+    sm = [per[0]] + [[(a + b) / 2 for a, b in zip(per[c - 1], per[c])] for c in range(1, len(per))]
+    return {"loras": [au["loras"][n] for n in names], "weights": sm}
 AU_RUNNER = r"""
 import json, sys, time, torch
 sys.path.insert(0, "/opt/aura")
@@ -2176,6 +2192,35 @@ if lora:  # a LoRA trained on the teacher, added to the student's own weights (s
         w = params[n + ".weight"]
         w.data.add_((lscale * float(sd[n + ".scale"]) * (b @ a)).to(w.dtype))
     print("lora added", len(names), lscale, flush=True)
+sched = json.load(open(sys.argv[11])) if len(sys.argv) > 11 and sys.argv[11] else None
+mix_ms = []
+if sched:  # several LoRAs whose weights change per 1 s chunk (expression control without text)
+    from safetensors.torch import load_file
+    L = [{k: v.to(aura.device).float() for k, v in load_file(p).items()} for p in sched["loras"]]
+    lnames = sorted({k[:-2] for k in L[0] if k.endswith(".A")})
+    lparams = {n.replace("._orig_mod", ""): p for n, p in aura.model.named_parameters()}
+    cur = [0.0] * len(L)
+    def set_mix(target):
+        global cur
+        if all(abs(a - b) < 1e-6 for a, b in zip(cur, target)):
+            return
+        t1 = time.time()
+        with torch.no_grad():
+            for n in lnames:
+                w = lparams[n + ".weight"]
+                for sd_, c0, c1 in zip(L, cur, target):
+                    if abs(c1 - c0) > 1e-6:
+                        w.data.addmm_(sd_[n + ".B"], sd_[n + ".A"], alpha=(c1 - c0) * float(sd_[n + ".scale"]))
+        torch.cuda.synchronize(); mix_ms.append(round((time.time() - t1) * 1000)); cur = list(target)
+    class Mix:
+        def __init__(self, m): self.m, self.i = m, -1
+        def __getattr__(self, k): return getattr(self.m, k)
+        def encode_audio(self, a):
+            self.i += 1
+            set_mix(sched["weights"][min(self.i, len(sched["weights"]) - 1)])
+            return self.m.encode_audio(a)
+        def __call__(self, *a, **k): return self.m(*a, **k)
+    aura.model = Mix(aura.model)
 if plist:  # one prompt per 1 s chunk: swap the text context as the stream goes (the live expression timeline)
     uniq = sorted(set(plist))
     ctx = {p: aura.text_encoder([p], aura.device)[0] for p in uniq}
@@ -2201,7 +2246,8 @@ for c in aura.generate(image, audio, prompt or DEFAULT_PROMPT):
     t = time.time()
 save_video(out, chunks, aura.fps, audio)
 print("AU_JSON " + json.dumps({"load_s": round(load_s, 1), "fps_play": aura.fps, "chunk_ms": [round(x) for x in ms],
-      "chunk_frames": frames, "size": list(chunks[0].shape[2:]), "gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1)}))
+      "chunk_frames": frames, "size": list(chunks[0].shape[2:]), "gpu_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1),
+      "mix_ms": mix_ms}))
 """
 
 
@@ -2550,7 +2596,8 @@ def au_fetch(models: list) -> dict:
 
 @app.function(image=au_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
 def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str = None, comp: bool = True,
-           chunk_prompts: list = None, text_cfg: float = None, lora: str = None, lora_scale: float = 1.0) -> dict:
+           chunk_prompts: list = None, text_cfg: float = None, lora: str = None, lora_scale: float = 1.0,
+           lora_sched: dict = None) -> dict:
     import statistics
     import subprocess
 
@@ -2564,12 +2611,16 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
                     "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
     Path("/tmp/au_runner.py").write_text(AU_RUNNER)
+    ls = ""
+    if lora_sched:
+        ls = "/tmp/au_sched.json"
+        Path(ls).write_text(json.dumps(lora_sched))
     pl = ""
     if chunk_prompts:
         pl = "/tmp/au_prompts.json"
         Path(pl).write_text(json.dumps(chunk_prompts))
     pr = subprocess.Popen([AU_PY, "/tmp/au_runner.py", model, image, wav, str(final), prompt or "",
-                           "1" if comp else "0", pl, str(text_cfg or ""), lora or "", str(lora_scale)],
+                           "1" if comp else "0", pl, str(text_cfg or ""), lora or "", str(lora_scale), ls],
                           cwd="/opt/aura", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail, info = [], None
     for line in pr.stdout:
@@ -3083,7 +3134,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                         cp.append(f"{au['expr_base']} {ex[i]}")
                 o = au_run.with_options(gpu=r.get("gpu", "H100")).remote(
                     r["tag"], r["model"], r["image"], au["t0"], r.get("secs", au["secs"]), r.get("prompt"),
-                    r.get("compile", True), cp, r.get("text_cfg"), r.get("lora"), r.get("lora_scale", 1.0))
+                    r.get("compile", True), cp, r.get("text_cfg"), r.get("lora"), r.get("lora_scale", 1.0),
+                    _lora_sched(au, r))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:600]}
             f = o.pop("files", None)
