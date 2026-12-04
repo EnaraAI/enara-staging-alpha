@@ -2704,6 +2704,22 @@ def post_run(tag: str, src: str, scale_to: int = 1152, sr_kind: str = "general",
                    "videos": outs, "files": files})
 
 
+@app.function(image=lp_image, volumes={"/work": work}, cpu=4, memory=8192, timeout=900)
+def vol_cut(cuts: list) -> dict:
+    """CPU: cut pieces of videos on the volume (re-encoded, with audio) to /work/whole/cut_<name>.mp4."""
+    import subprocess
+
+    out = {}
+    for c in cuts:
+        dst = WHOLE / f"cut_{c['name']}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(c["t0"]), "-i", c["src"], "-t", str(c["secs"]),
+                        "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", str(dst)],
+                       check=True)
+        out[f"cut_{c['name']}"] = str(dst)
+    work.commit()
+    return out
+
+
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
               timeout=1800, retries=0)
 def whole_score(videos: dict, start: str) -> dict:
@@ -3111,7 +3127,10 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                     res["score"] = {"error": repr(ex)[:600]}
     elif stage == "auscore":  # score finished videos on the volume (sync, identity, pose)
         sc = conf["auscore"]
-        o = whole_score.remote(sc["videos"], sc["start"])
+        vids = dict(sc.get("videos", {}))
+        if sc.get("cuts"):
+            vids.update(vol_cut.remote(sc["cuts"]))
+        o = whole_score.remote(vids, sc["start"])
         o.pop("files", None)
         res["score"] = o
     elif stage == "auteacher":  # smoke: the bidirectional teacher through our own forward

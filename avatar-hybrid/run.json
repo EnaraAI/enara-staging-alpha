@@ -777,39 +777,43 @@
   "_comment2": "Run expr1: 30 expressive teacher clips (aut_ex00..29) + the 10 LongCat clips, all with the DEFAULT caption, 600 steps. Live student at LoRA strength 1.0 and 1.5 on the same 23 s audio."
  },
  "auscore": {
-  "_comment": "4 Dec: owner picked LoRA strength 1.0. Identity dropped (0.837 -> 0.785); score every training clip to drop the ones that drift from the teacher's face.",
+  "_comment": "4 Dec: the 30 teacher clips scored sync ~0.0-0.07 with offset 5-6 (student 0.21, offset 0). Is that the clips or the metric on 5 s pieces? Control: 4.8 s cuts of videos with known good sync.",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "videos": {
-   "aut_ex00": "/work/whole/aut_ex00.mp4",
-   "aut_ex01": "/work/whole/aut_ex01.mp4",
-   "aut_ex02": "/work/whole/aut_ex02.mp4",
-   "aut_ex03": "/work/whole/aut_ex03.mp4",
-   "aut_ex04": "/work/whole/aut_ex04.mp4",
-   "aut_ex05": "/work/whole/aut_ex05.mp4",
-   "aut_ex06": "/work/whole/aut_ex06.mp4",
-   "aut_ex07": "/work/whole/aut_ex07.mp4",
-   "aut_ex08": "/work/whole/aut_ex08.mp4",
-   "aut_ex09": "/work/whole/aut_ex09.mp4",
-   "aut_ex10": "/work/whole/aut_ex10.mp4",
-   "aut_ex11": "/work/whole/aut_ex11.mp4",
-   "aut_ex12": "/work/whole/aut_ex12.mp4",
-   "aut_ex13": "/work/whole/aut_ex13.mp4",
-   "aut_ex14": "/work/whole/aut_ex14.mp4",
-   "aut_ex15": "/work/whole/aut_ex15.mp4",
-   "aut_ex16": "/work/whole/aut_ex16.mp4",
-   "aut_ex17": "/work/whole/aut_ex17.mp4",
-   "aut_ex18": "/work/whole/aut_ex18.mp4",
-   "aut_ex19": "/work/whole/aut_ex19.mp4",
-   "aut_ex20": "/work/whole/aut_ex20.mp4",
-   "aut_ex21": "/work/whole/aut_ex21.mp4",
-   "aut_ex22": "/work/whole/aut_ex22.mp4",
-   "aut_ex23": "/work/whole/aut_ex23.mp4",
-   "aut_ex24": "/work/whole/aut_ex24.mp4",
-   "aut_ex25": "/work/whole/aut_ex25.mp4",
-   "aut_ex26": "/work/whole/aut_ex26.mp4",
-   "aut_ex27": "/work/whole/aut_ex27.mp4",
-   "aut_ex28": "/work/whole/aut_ex28.mp4",
-   "aut_ex29": "/work/whole/aut_ex29.mp4"
-  }
+   "aut_default": "/work/whole/aut_default.mp4",
+   "aut_smile": "/work/whole/aut_smile.mp4"
+  },
+  "cuts": [
+   {
+    "name": "a13_0",
+    "src": "/work/whole/au_a13.mp4",
+    "t0": 0,
+    "secs": 4.8125
+   },
+   {
+    "name": "a13_8",
+    "src": "/work/whole/au_a13.mp4",
+    "t0": 8,
+    "secs": 4.8125
+   },
+   {
+    "name": "lc_0",
+    "src": "/work/whole/lc_real720full.mp4",
+    "t0": 0,
+    "secs": 4.8
+   },
+   {
+    "name": "lc_8",
+    "src": "/work/whole/lc_real720full.mp4",
+    "t0": 8,
+    "secs": 4.8
+   },
+   {
+    "name": "x10_0",
+    "src": "/work/whole/au_a13x10.mp4",
+    "t0": 0,
+    "secs": 4.8125
+   }
+  ]
  }
 }
