@@ -853,3 +853,9 @@ Plan proposed to the owner:
   - **Correction of my earlier reading:** the same plain clip scored 0.233 in the first run and 0.175 now (the model is stochastic). So on an 8 s clip the sync number moves by about +-0.03 between runs, and the "expression lowers sync" claim from round 1 is not supported: raw smile 0.6 (0.183) is not below the base (0.175). The gate shows no measurable gain. Decisions on sync need longer clips and several seeds.
   - Seen (`scratchpad/avtr5/grid.jpg`): the five presets read correctly and are milder / more natural than round 1: enc = light smile, praise = wider smile, curious = raised brows, focus = lowered brows, empathy = inner brows up. Identity by eye unchanged.
   - Bug: `tl_auto` cut the fusha clip at 8.4 s and 9.37 s (picked pauses inside the last part, not the sentence joins), so "focus" lasted 1 s. Use the TTS timeline file instead of silence detection.
+
+## 4 Dec — AVTR-1 on the live path (owner nudged "ha"; realism verdict still not given)
+- `modal_live.py`: image `av_live` (same first layers as `_av`, + livekit / fastapi), `AV_LIVE_RUNNER` (child in the pixi env: pipeline loaded once from `/work/avtr1/L40S`, expression presets as keypoint offsets with ramp in at 0 and out at the end of speech, gate 0.3 + no jaw offset, I420 frames to the parent per 5-frame chunk), `class TeacherAV` (L40S, scaledown 120 s, max 1 container; 8 s of the demo audio + 0.75 s silence; publishes 848x848 at 25 fps to the owner's LiveKit; `land` message to the idle loop start), endpoint: clip `av` / `av:<enc|praise|curious|focus|empathy>`.
+- Site: `av.html` (step 3: six buttons, idle = `idle_av.mp4`), link from `live.html`. `idle_av.mp4` = AVTR-1's own 5 s silence clip cut to a 3.24 s loop (frames 0–80, last 10 blended to frame 0), 848x848, 25 fps.
+- `server/av_test.sh` = `site_up.sh` then `live_test.py av` (cold) and `av:praise` (warm).
+- Dispatch 1: jobs `livedeploy`. Dispatch 2: `server.action: av_test`.

@@ -258,6 +258,240 @@ class Teacher:
         return res
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Step 3: AVTR-1 (avaturn-live/avtr-1). Audio -> face motion -> LivePortrait-type renderer, TensorRT, 25 fps, 848x848.
+# Measured on L40S: 67 ms per 200 ms of video. Expression = an offset on the expression keypoints (no training):
+# LivePortrait smile slider + directions measured on MEAD actors (/work/avtr1/expr_dirs.json), ramped in and out.
+AV_REV = "eb1e5a89ed7bec3debe712b090efd676b3a420bd"
+AV_W = AV_H = 848
+AV_FPS = 25
+AV_STORE = "/work/avtr1/L40S"  # weights + TensorRT engines built for L40S by the avtr stage of modal_hybrid.py
+av_live = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git", "ffmpeg", "curl", "ca-certificates", "libsndfile1", "libgl1", "libglib2.0-0")
+    .run_commands("curl -fsSL https://pixi.sh/install.sh | PIXI_HOME=/opt/pixi PIXI_NO_PATH_UPDATE=1 bash && "
+                  "/opt/pixi/bin/pixi --version")
+    .run_commands(f"git clone -q https://github.com/avaturn-live/avtr-1 /opt/avtr1 && cd /opt/avtr1 && "
+                  f"git checkout -q {AV_REV} && CONDA_OVERRIDE_CUDA=12.8 /opt/pixi/bin/pixi install --frozen "
+                  f"-e renderer && CONDA_OVERRIDE_CUDA=12.8 /opt/pixi/bin/pixi run --frozen -e renderer python -c "
+                  f"'import torch, tensorrt, onnxruntime; print(torch.__version__, tensorrt.__version__, "
+                  f"onnxruntime.__version__)'")
+    .env({"HF_HOME": "/work/hf", "PYTHONUNBUFFERED": "1", "CONDA_OVERRIDE_CUDA": "12.8", "AVTR1_LOCAL_STORAGE": AV_STORE})
+    .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
+    .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
+    .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
+)
+AV_EXPR = {
+    "enc": {"smile": 0.5},
+    "praise": {"mead": {"happy/level_3": 0.7, "surprised/level_3": 0.3}},
+    "curious": {"mead": {"surprised/level_3": 0.6}},
+    "focus": {"mead": {"angry/level_1": 0.9}},
+    "empathy": {"mead": {"sad/level_1": 1.0}},
+}
+AV_OUT = int(SPEECH_S * AV_FPS) + 10  # fade to the idle loop 0.4 s into the silent tail
+
+AV_LIVE_RUNNER = r"""
+import json, os, sys, time
+out = os.fdopen(os.dup(1), "wb"); os.dup2(2, 1)  # frames go to the parent on the real stdout; prints go to stderr
+from pathlib import Path
+import cv2, numpy as np, soundfile as sf, torch
+from avtr1_renderer.pipeline import Pipeline
+from avtr1_renderer.types import Chunk, RenderOptions
+import avtr1_renderer.components.liveportrait.motion_stitch as MS
+
+portrait, dirs_json, presets, warm = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), sys.argv[4]
+SR, FPS = 16000, 25
+t = time.time()
+im = cv2.imread(portrait)
+h, w = im.shape[0] // 2 * 2, im.shape[1] // 2 * 2
+pd = Path("/tmp/av_portraits"); pd.mkdir(exist_ok=True)
+cv2.imwrite(str(pd / "teacher.png"), im[:h, :w])
+pipe, reg = Pipeline.from_artifacts(avatar_ids=["teacher"], portraits_dir=pd, background_paths={}, out_size=(h, w))
+av = reg["teacher"]
+mg = pipe._motion_generator
+win = (mg.chunk_size + mg.future_size) * mg.frame_len + mg.audio_shift
+step = mg.chunk_size * mg.frame_len
+DIRS = json.loads(Path(dirs_json).read_text()) if Path(dirs_json).exists() else {}
+ZERO = torch.zeros((21, 3), dtype=torch.float32, device="cuda")
+MOUTH, LO, HI, GATE = [6, 12, 14, 17, 19, 20], -0.01653, 0.00741, 0.3  # jaw-opening range measured on this portrait
+EX = {"tl": None, "cur": ZERO, "n": 0}
+_orig = MS._build_x_d_delta
+
+
+def _delta_plus(motion, kp_info):
+    d = _orig(motion, kp_info)
+    if EX["tl"] is None:
+        return d
+    opening, offs = d[:, 19, 1], []
+    for i in range(d.shape[0]):
+        tgt = [x for f0, x in EX["tl"] if f0 <= EX["n"]][-1]
+        EX["cur"] = EX["cur"] + (tgt - EX["cur"]) * 0.3
+        offs.append(EX["cur"])
+        EX["n"] += 1
+    off = torch.stack(offs)
+    off[:, 19, :] = 0
+    g = GATE + (1.0 - GATE) * ((opening - LO) / (HI - LO)).clamp(0.0, 1.0)
+    off[:, MOUTH, :] = off[:, MOUTH, :] * g[:, None, None]
+    return d + off
+
+
+MS._build_x_d_delta = _delta_plus
+
+
+def target(ex):
+    d = ZERO.clone()
+    for i, c, k in ((20, 1, -0.01), (14, 1, -0.02), (17, 1, 0.0065), (17, 2, 0.003), (13, 1, -0.00275),
+                    (16, 1, -0.00275), (3, 1, -0.0035), (7, 1, -0.0035)):
+        d[i, c] += ex.get("smile", 0.0) * k
+    for e, k in (ex.get("mead") or {}).items():
+        if e in DIRS:
+            d = d + k * torch.tensor(DIRS[e]["d"], dtype=torch.float32, device="cuda").view(21, 3)
+    return d
+
+
+TG = {k: target(v) for k, v in presets.items()}
+OPT = RenderOptions(pixel_format="yuv_i420", bg_id="transparent", stream_frames=True)
+
+
+def run(wav, expr, speech_s, send):
+    a, sr = sf.read(wav, dtype="float32", always_2d=True)
+    a = a.mean(axis=1)
+    n = max(1, (len(a) + step - 1) // step)
+    sil = np.zeros(win, np.float32)
+    EX.update(tl=[(0, TG[expr]), (int(speech_s * FPS), ZERO)] if expr in TG else None, cur=ZERO, n=0)
+    state, ms = None, []
+    for i in range(n):
+        x = a[i * step:i * step + win]
+        x = np.pad(x, (0, win - len(x))) if len(x) < win else x
+        t0 = time.time()
+        state, it = pipe.process_chunk(av, Chunk(audio_speech=x, audio_listen=sil), state, OPT)
+        fr = [f.data.tobytes() for f in it]
+        ms.append(round((time.time() - t0) * 1000))
+        if send:
+            out.write(f"CH {len(fr)}\n".encode()); out.write(b"".join(fr)); out.flush()
+    return ms
+
+
+print("loaded", round(time.time() - t, 1), "warmup", run(warm, "enc", 2.0, False), flush=True)
+out.write(b"READY\n"); out.flush()
+for line in sys.stdin:
+    job = json.loads(line)
+    ms = run(job["wav"], job.get("expr", "default"), job.get("speech_s", 8.0), True)
+    out.write(("END " + json.dumps(ms) + "\n").encode()); out.flush()
+"""
+
+
+@app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=900, scaledown_window=120,
+         max_containers=1)
+class TeacherAV:
+    @modal.enter()
+    def load(self):
+        import json
+        import subprocess
+        import time
+
+        t = time.time()
+        Path("/tmp/av_live_runner.py").write_text(AV_LIVE_RUNNER)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-t", "3", "-i", "/root/inputs/demo_m2_v2.wav",
+                        "-ac", "1", "-ar", "16000", "/tmp/warm.wav"], check=True)
+        self.p = subprocess.Popen(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python",
+                                   "/tmp/av_live_runner.py", "/root/inputs/teacher_m2_portrait_sq.png",
+                                   "/work/avtr1/expr_dirs.json", json.dumps(AV_EXPR), "/tmp/warm.wav"],
+                                  cwd="/opt/avtr1", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        while True:  # anything the launcher itself prints before the model is up is skipped
+            line = self.p.stdout.readline()
+            if not line:
+                raise RuntimeError("model did not start")
+            if line.strip() == b"READY":
+                break
+        print("AV LIVE ready in", round(time.time() - t, 1), "s", flush=True)
+
+    @modal.method()
+    async def speak(self, token: str, expr: str = "default") -> dict:
+        import asyncio
+        import json
+        import subprocess
+        import time
+
+        import numpy as np
+        from livekit import rtc
+
+        t_in = time.time()
+        ff = ["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-t", str(SPEECH_S), "-i", "/root/inputs/demo_m2_v2.wav",
+              "-ac", "1", "-af", f"apad=pad_dur={TAIL_S}"]
+        subprocess.run(ff + ["-ar", "16000", "/tmp/u.wav"], check=True)
+        pcm = np.frombuffer(subprocess.run(ff + ["-ar", str(SR), "-f", "s16le", "-"], capture_output=True).stdout, np.int16)
+        q: asyncio.Queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        fb = AV_W * AV_H * 3 // 2  # one I420 frame
+
+        def reader():  # blocking pipe reads in a thread; one queue item per frame, "end" at the end
+            self.p.stdin.write((json.dumps({"wav": "/tmp/u.wav", "expr": expr, "speech_s": SPEECH_S}) + "\n").encode())
+            self.p.stdin.flush()
+            while True:
+                h = self.p.stdout.readline().split(None, 1)
+                if not h or h[0] == b"END":
+                    loop.call_soon_threadsafe(q.put_nowait, ("end", json.loads(h[1]) if h else [], time.time()))
+                    return
+                buf, now = self.p.stdout.read(int(h[1]) * fb), time.time()
+                for k in range(0, len(buf), fb):
+                    loop.call_soon_threadsafe(q.put_nowait, ("f", buf[k:k + fb], now))
+
+        rd = loop.run_in_executor(None, reader)
+        room = rtc.Room()
+        await room.connect(LK_URL, token)
+        t_conn = time.time()
+        vs, asrc = rtc.VideoSource(AV_W, AV_H), rtc.AudioSource(SR, 1)
+        vt = rtc.LocalVideoTrack.create_video_track("teacher-video", vs)
+        at = rtc.LocalAudioTrack.create_audio_track("teacher-audio", asrc)
+        lp = room.local_participant
+        await lp.publish_track(vt, rtc.TrackPublishOptions(
+            source=rtc.TrackSource.SOURCE_CAMERA, simulcast=False,
+            video_encoding=rtc.VideoEncoding(max_framerate=AV_FPS, max_bitrate=2_500_000)))
+        await lp.publish_track(at, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
+        kind, first, t_first = await q.get()  # first generated frame
+        vs.capture_frame(rtc.VideoFrame(AV_W, AV_H, rtc.VideoBufferType.I420, first))
+        await asyncio.sleep(max(0.35, 0.6 - (time.time() - t_conn)))  # small buffer + time for the page to subscribe
+        t0 = time.time()
+        st = {"late": 0, "late_max_ms": 0, "sent": 0, "chunk_ms": []}
+
+        async def video():
+            i, told, f = 0, False, first
+            while True:
+                d = t0 + i / AV_FPS - time.time()
+                if d > 0:
+                    await asyncio.sleep(d)
+                elif d < -0.03:
+                    st["late"] += 1; st["late_max_ms"] = max(st["late_max_ms"], round(-d * 1000))
+                if i <= AV_OUT + 8:
+                    vs.capture_frame(rtc.VideoFrame(AV_W, AV_H, rtc.VideoBufferType.I420, f)); st["sent"] += 1
+                if not told and i >= AV_OUT - int(LEAD * AV_FPS):
+                    told = True
+                    await lp.publish_data(json.dumps({"t": "land", "at": LEAD, "lead": LEAD}).encode(), reliable=True)
+                kind, f, _ = await q.get()
+                if kind == "end":
+                    st["chunk_ms"] = f
+                    return
+                i += 1
+
+        async def audio():
+            n = SR // 50
+            for i in range(0, min(len(pcm), int((AV_OUT + 8) / AV_FPS * SR)) - n + 1, n):
+                await asrc.capture_frame(rtc.AudioFrame(pcm[i:i + n].tobytes(), SR, 1, n))
+            await asrc.wait_for_playout()
+
+        await asyncio.gather(video(), audio())
+        await rd
+        await asyncio.sleep(0.3)
+        await room.disconnect()
+        cm = st.pop("chunk_ms")
+        res = {"first_frame_s": round(t_first - t_in, 2), "connect_s": round(t_conn - t_in, 2),
+               "start_play_s": round(t0 - t_in, 2), "expr": expr, **st, "chunks": len(cm),
+               "chunk_ms_first": cm[:1], "chunk_ms_max_rest": max(cm[1:] or [0])}
+        print("AV_LIVE_JSON " + json.dumps(res), flush=True)
+        return res
+
+
 @app.function(image=img, cpu=0.25, max_containers=2)
 @modal.fastapi_endpoint(method="POST")
 def speak(body: dict) -> dict:
@@ -265,6 +499,10 @@ def speak(body: dict) -> dict:
     if not 20 < len(tok) < 2000:
         return {"ok": False}
     clip = str(body.get("clip", "1"))
+    if clip.startswith("av"):  # AVTR-1 on the GPU; "av:praise" picks the expression
+        ex = clip.partition(":")[2]
+        TeacherAV().speak.spawn(tok, ex if ex in AV_EXPR else "default")
+        return {"ok": True, "mode": "av"}
     if clip.startswith("live"):  # the real model on the GPU; "live:smile" picks the expression
         ex = clip.partition(":")[2]
         Teacher().speak.spawn(tok, ex if ex in EXPR else "default")
