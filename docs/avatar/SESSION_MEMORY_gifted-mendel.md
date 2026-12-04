@@ -654,3 +654,9 @@ Plan proposed to the owner:
   of generated silence after the speech, the frame 0.38 s into the tail is closest to loop frame 110 (mean pixel
   difference 1.96, against 5.9–7.6 for a jump to loop frame 0). Join = land on the closest loop frame + 0.3 s fade: no
   ghosting in the frame strip. Test page now uses `speech2.mp4` with this join (loop is moved while hidden).
+- Step 2a (dispatched): `server/gw/gw.py` = gateway, standard library only, own container `avatar-gw` (python:3.12-alpine,
+  256 MB cap) started by `server/gw_up.sh`. It joins the docker network of `stack-caddy-1` so the existing Caddy can
+  proxy `/api/*` to it by name (no stack container changed). `/api/join` gives a room + subscribe-only token;
+  `/api/speak` sends a 5-minute publish-only token to the Modal worker (URL from `~/avatar-secrets/worker.url`, not set
+  yet → 503) with a cap of 40 speaks per hour. `site/live.html` joins the room with livekit-client 2.5.7 and shows the
+  published video over the idle loop. The LiveKit key never leaves the server.

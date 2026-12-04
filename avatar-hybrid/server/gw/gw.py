@@ -1,0 +1,84 @@
+"""Avatar gateway (owner's server). Standard library only.
+
+GET  /api/join   -> a LiveKit room name + a viewer token (subscribe only, 1 hour)
+POST /api/speak  -> asks the GPU worker on Modal to speak in that room (it gets a short publish-only token)
+GET  /api/health -> ok
+The LiveKit key stays here (env from ~/avatar-secrets/livekit.env); only short-lived tokens leave.
+"""
+import base64, hashlib, hmac, json, os, re, secrets, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+KEY, SEC, URL = os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"], os.environ["LIVEKIT_URL"]
+WORKER = os.environ.get("AVATAR_WORKER_URL", "")
+MAX_SPEAKS_HOUR = int(os.environ.get("AVATAR_MAX_SPEAKS_HOUR", "40"))  # cost cap for the open test link
+_lock, _speaks, _rooms = threading.Lock(), [], {}
+
+
+def _b(x):
+    return base64.urlsafe_b64encode(x).rstrip(b"=")
+
+
+def token(identity, room, ttl, publish):
+    now = int(time.time())
+    grant = {"room": room, "roomJoin": True, "canSubscribe": not publish, "canPublish": publish,
+             "canPublishData": True}
+    msg = _b(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()) + b"." + _b(json.dumps(
+        {"iss": KEY, "sub": identity, "nbf": now - 10, "exp": now + ttl, "video": grant}).encode())
+    return (msg + b"." + _b(hmac.new(SEC.encode(), msg, hashlib.sha256).digest())).decode()
+
+
+class H(BaseHTTPRequestHandler):
+    def _out(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith("/api/health"):
+            return self._out(200, {"ok": True, "worker": bool(WORKER)})
+        if self.path.startswith("/api/join"):
+            room = "av-" + secrets.token_hex(6)
+            with _lock:
+                now = time.time()
+                for k in [k for k, v in _rooms.items() if now - v > 3600]:
+                    del _rooms[k]
+                _rooms[room] = now
+            return self._out(200, {"url": URL, "room": room, "token": token("student-" + secrets.token_hex(3), room, 3600, False)})
+        self._out(404, {"ok": False})
+
+    def do_POST(self):
+        if not self.path.startswith("/api/speak"):
+            return self._out(404, {"ok": False})
+        try:
+            req = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or b"{}")
+        except Exception:
+            return self._out(400, {"ok": False, "why": "bad json"})
+        room = str(req.get("room", ""))
+        if not re.fullmatch(r"av-[0-9a-f]{12}", room) or room not in _rooms:
+            return self._out(400, {"ok": False, "why": "unknown room"})
+        if not WORKER:
+            return self._out(503, {"ok": False, "why": "worker not connected yet"})
+        with _lock:
+            now = time.time()
+            _speaks[:] = [t for t in _speaks if now - t < 3600]
+            if len(_speaks) >= MAX_SPEAKS_HOUR:
+                return self._out(429, {"ok": False, "why": "hourly test limit reached"})
+            _speaks.append(now)
+        body = json.dumps({"url": URL, "room": room, "token": token("teacher", room, 300, True),
+                           "clip": str(req.get("clip", "1"))[:16]}).encode()
+        try:
+            rq = urllib.request.Request(WORKER, data=body, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(rq, timeout=20) as r:
+                return self._out(200, {"ok": True, "worker": json.loads(r.read() or b"{}")})
+        except Exception as e:
+            return self._out(502, {"ok": False, "why": "worker: " + type(e).__name__})
+
+    def log_message(self, fmt, *a):  # no query strings or tokens in logs
+        print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True)
+
+
+ThreadingHTTPServer(("0.0.0.0", 8787), H).serve_forever()

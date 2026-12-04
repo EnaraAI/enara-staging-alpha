@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Start (or restart) the avatar gateway as its OWN container "avatar-gw", then publish the site. It joins the docker
+# network that stack-caddy-1 is on so the existing Caddy can reach it by name; no /opt/stack container is changed.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ENVF="$HOME/avatar-secrets/livekit.env"
+[ -f "$ENVF" ] || { echo "no livekit.env; run livekit_key first"; exit 1; }
+mkdir -p "$HOME/avatar-gw" && cp "$HERE/gw/gw.py" "$HOME/avatar-gw/gw.py"
+NET=$(docker inspect stack-caddy-1 -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' | head -1)
+echo "caddy network: $NET"
+W=""; [ -f "$HOME/avatar-secrets/worker.url" ] && W=$(cat "$HOME/avatar-secrets/worker.url")
+docker rm -f avatar-gw >/dev/null 2>&1
+docker run -d --name avatar-gw --restart unless-stopped --network "$NET" --memory 256m --cpus 0.5 \
+  --env-file "$ENVF" -e AVATAR_WORKER_URL="$W" -v "$HOME/avatar-gw":/app:ro python:3.12-alpine python -u /app/gw.py >/dev/null
+sleep 4; docker ps --filter name=avatar-gw --format '{{.Names}} {{.Status}}'; docker logs avatar-gw 2>&1 | tail -5
+bash "$HERE/site_up.sh"
+echo "--- gateway through Caddy"
+curl -s -m 15 https://avatar.84-13-140-120.sslip.io/api/health; echo
+curl -s -m 15 https://avatar.84-13-140-120.sslip.io/api/join | python3 -c "
+import json,sys; d=json.load(sys.stdin); print('join:', {k:(len(v) if k=='token' else v) for k,v in d.items()})"

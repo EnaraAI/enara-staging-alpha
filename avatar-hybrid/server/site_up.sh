@@ -12,7 +12,12 @@ docker run --rm -v /opt/stack/caddy_data:/data alpine:3 sh -c "cat > /data/enara
 $HOST {
 	root * /data/enara/avatar-site
 	header X-Robots-Tag \"noindex, nofollow\"
-	file_server
+	handle /api/* {
+		reverse_proxy avatar-gw:8787
+	}
+	handle {
+		file_server
+	}
 }
 CADDY"
 if docker exec stack-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/tmp/caddy_validate.txt 2>&1; then
