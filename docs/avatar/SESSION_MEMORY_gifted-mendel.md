@@ -724,3 +724,5 @@ Plan proposed to the owner:
   angry 15, neutral 10), 4.77 s per step, 35.1 GB. Full **cond3** dispatched: 92 MEAD + cond2's 43 teacher clips,
   1,500 steps on one H100 (about 2 h, about $8 estimate), 9 evals of 12 s on the teacher's face (default, neutral,
   happy 1 / 3, surprised 3, sad 2, angry 2, old smile, old serious).
+- Owner: sad and angry are NOT important. cond3 (already running with them, 33 of 135 clips) is left to finish; from the
+  next round on, drop sad / angry and spend those clips on happy, surprised and neutral (more actors).
