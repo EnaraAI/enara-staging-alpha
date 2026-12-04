@@ -736,3 +736,6 @@ Plan proposed to the owner:
   save while training continues (`extra.previews`, videos at `/work/whole/au_<tag>_s<step>_<name>.mp4`). cond3 labels
   are now the five teacher expressions (prompts in `run.json` `cond3_plan.prompts`). Smoke test of the new settings
   dispatched (20 steps, save at 10, one preview).
+- Six more MEAD actors on the volume (run 47400563961, measured, $0.02): m3 280, m5 277, m7 279, m9 244, 22 279, 24 276
+  front clips (happy, surprised, neutral, sad 1, angry 1) under `/work/datasets/mead/video_<id>/video/front/`.
+  Probing their framing and durations before using them.
