@@ -2810,8 +2810,16 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-t", str(secs), "-i", src, "-ac", "1",
                         wav], check=True)
     else:
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
-                        audio or "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
+        # opts.tail = seconds of silence appended after the speech, so the model itself closes the mouth and settles
+        # before the cut back to the idle loop
+        opts = dict(opts or {})
+        tail_s = float(opts.pop("tail", 0) or 0)
+        opts = opts or None
+        cmd = ["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
+               audio or "/root/inputs/demo_m2_v2.wav", "-ac", "1"]
+        if tail_s:
+            cmd += ["-af", f"apad=pad_dur={tail_s}"]
+        subprocess.run(cmd + [wav], check=True)
     Path("/tmp/au_runner.py").write_text(AU_RUNNER)
     ls = ""
     if lora_sched:

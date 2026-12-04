@@ -639,3 +639,9 @@ Plan proposed to the owner:
 - Step 1 of the test site (dispatched): `avatar-hybrid/server/site/` (idle loop + one recorded 10 s sentence + a
   "speak" button that fades between them; no GPU, no WebRTC yet) published by `server/site_up.sh` at
   `https://avatar.84-13-140-120.sslip.io` via a Caddy snippet `/data/enara/avatar.caddy`.
+- Step-1 test page published (run 47364831878, measured): `https://avatar.84-13-140-120.sslip.io/` answers 200; `live.` and
+  `api.` still 200; all six `/opt/stack` containers untouched. Owner: the LiveKit key is on an offline device for now,
+  so step 2 starts on a simple transport through Caddy; LiveKit later when he adds the key as a secret. Not reading the
+  key from `/opt/stack` without his explicit OK.
+- `au_run` opts `tail` = seconds of silence appended after the speech (model closes the mouth itself before the cut
+  back to the idle loop). Test `tail1`: 8 s speech + 2 s tail on the approved live setting (L40S, 3 steps, tiny decoder).
