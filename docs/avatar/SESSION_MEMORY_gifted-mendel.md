@@ -791,3 +791,14 @@ Plan proposed to the owner:
   0.144 / 0.623, 0.184 / 0.639 (strength 1.0: 0.195 / 0.796, 0.201 / 0.779, 0.221 / 0.826). Expression gets clearly
   stronger (raised brows, wider smile) but the face changes (head shape, brows, odd lower teeth at 1.8) and lip sync
   drops. Not a usable route above about 1.2.
+- Owner asked to think about Seedance (ByteDance, API only). My view given: not usable live (not real time; about
+  $0.15–0.30 per video second from third-party listings, unverified), but usable as the "actor" that generates
+  expressive clips of OUR teacher for training. Needs an API key added by the owner as a secret; not started.
+- **Big-model test (run 47431433983, measured, $0.63, 5 s clips, praise prompt, frame grid seen):**
+  teacher without LoRA + text guidance 4.5 = strong praise expression AND the teacher's own face;
+  teacher without LoRA, no guidance = neutral (prompt ignored);
+  teacher + cond4 + guidance 4.5 = very strong expression but a visibly different face;
+  teacher + cond4, no guidance = smile present, face drifted; teacher + cond4, default prompt, no guidance = neutral,
+  face drifted. **Conclusion: expression strength comes from text guidance, which the live student does not have; the
+  MEAD LoRA buys prompt-following without guidance at the price of identity drift. The right data is the guided
+  teacher's own output on the teacher's face (what cond1 / cond2 used), at larger scale and with stronger prompts.**
