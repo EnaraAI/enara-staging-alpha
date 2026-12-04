@@ -480,3 +480,11 @@ Plan proposed to the owner:
   `/work/tts/<name>.wav`; stage `aura` runs `aura.emo` first; runs accept `audio` / `t0` / `secs` directly.
 - Dispatched: teeth check on the Arabic speech (`teeth_none` no LoRA, `teeth_lc` smoke1, `teeth_e306` expr3 at 0.6)
   and `emo_rav` (expr3 on RAVDESS actor 01: happy, neutral, angry, sad, surprised). Estimate ~$0.6.
+- Teeth check result (run 47340404790, measured, $0.33; all ~833 ms per chunk): on the Arabic speech, sync /
+  identity: no LoRA 0.181 / 0.827, LongCat LoRA (smoke1) 0.180 / 0.839, expr3 x0.6 0.171 / 0.810, expr3 x1.0
+  0.171 / 0.804. By eye (mouth crops `teeth1/mouth4.mp4`): all four show soft, blocky teeth at times (a base-model
+  limit at 576 px), but expr3 makes it worse: bigger, yellower teeth and wider grins; no LoRA is the mildest, the
+  LongCat LoRA keeps teeth whiter. Note: on this unseen Arabic speech the LoRAs do NOT improve sync over no LoRA.
+- The emotional-speech fetch failed: the public archive (Zenodo) answered 403 to the Modal container. Not retried
+  with other user agents (that would be working around the site's refusal). `emo_rav` did not run. The question
+  "does the face follow real emotion in a voice" is still open; needs emotional audio from the owner or another source.
