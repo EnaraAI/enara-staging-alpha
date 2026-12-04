@@ -390,3 +390,10 @@ Plan proposed to the owner:
 - Post run `y10` (run 47246669420, measured, L4, $0.035): `/work/whole/post_y10_up32.mp4`, 1152x1152, 32 fps,
   730 frames. RIFE 12.2 ms per new frame, span2 53.5 ms per frame (still not live on an L4).
   This is the first full "current best" video: expr2 + span2 + grain 0.014 + 32 fps.
+
+### 4 Dec — owner: "work on all four" (lip sync, live upscaler, framing, expression tied to meaning)
+1. Lip sync: training `expr3` = expr2 without the audio shift for teacher clips; eval `a13z10`. Dispatched.
+2. Live upscaler: measure span2 + RIFE on H100 and L40S (same `post_run`), then decide same card or a second card.
+3. Framing: AURA 1.3B landscape bucket 768x512 with a wider crop of the real portrait (sides padded with the wall).
+4. Expression tied to meaning: the student ignores text, so control goes through LoRA weights changed per 1 s
+   chunk (mix of the LoRAs we have: smoke1 = calm, expr1 = strong smiles, expr2 = natural), driven by a timeline.
