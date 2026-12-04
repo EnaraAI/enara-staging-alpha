@@ -2805,8 +2805,13 @@ def au_run(tag: str, model: str, image: str, t0: float, secs: float, prompt: str
     final = WHOLE / f"au_{tag}.mp4"
     WHOLE.mkdir(parents=True, exist_ok=True)
     wav = f"/tmp/au_{tag}.wav"
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
-                    audio or "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
+    if audio in ("silence", "room"):  # idle clip: digital silence, or faint pink noise like a quiet room
+        src = "anullsrc=r=16000:cl=mono" if audio == "silence" else "anoisesrc=r=16000:a=0.003:c=pink"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-t", str(secs), "-i", src, "-ac", "1",
+                        wav], check=True)
+    else:
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t0), "-t", str(secs), "-i",
+                        audio or "/root/inputs/demo_m2_v2.wav", "-ac", "1", wav], check=True)
     Path("/tmp/au_runner.py").write_text(AU_RUNNER)
     ls = ""
     if lora_sched:

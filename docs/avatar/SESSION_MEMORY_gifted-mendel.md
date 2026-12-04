@@ -598,3 +598,13 @@ Plan proposed to the owner:
   - Cost: one student on an L40S = $1.95/h (~98 EGP at ~50 EGP per USD) if it runs the whole hour; ~$0.78/h
     (~39 EGP) if the GPU only works while the teacher speaks ~40% of the time (idle loop; not built yet).
   File: scratchpad `tae2/sbs_l40.mp4`.
+
+### 4 Dec (~17:00 Cairo): owner approved the live setting and asked for the silence loop
+- LIVE SETTING (approved by the owner's eye): L40S, 3 steps (1000, 745, 498), tiny decoder (TAEHV), text encoder
+  off the card, 576x576. 768 ms per chunk (1.30x), 10.7 GB, $1.95/h.
+- Silence loop, step 1 (dispatched): `idle_sil` (digital silence) and `idle_room` (faint pink noise), 14 s each, same
+  live setting. `au_run` accepts `audio` = "silence" / "room". Then cut a seamless loop and join loop -> speech ->
+  loop locally with short crossfades to judge the joins.
+- Note for the design: speech always starts from the reference image and keeps no state between utterances, so one
+  warm GPU can serve several students who speak at different times; the saving comes from sharing warm GPUs, not
+  from switching a GPU off between sentences (cold start is ~1 min).
