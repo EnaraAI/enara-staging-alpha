@@ -693,3 +693,6 @@ Plan proposed to the owner:
 - Owner (after seeing both results): put cond2 on the live worker with expression buttons, then plan what else to
   improve in the avatar technology. Live worker now loads `cond2`; all five prompts are encoded once at start; the page
   sends `clip: "live:<expr>"` (default / soft / smile / brows / serious).
+- cond2 expressions live (runs 47376958828 deploy, 47377153882 test, measured from the server): default cold 100.3 s,
+  big smile warm 3.1 s from the speak request to the teacher publishing. Page `live.html` has five expression buttons.
+  Not yet seen in a browser by this session. Next: owner wants a list of what else to improve in the avatar technology.
