@@ -81,4 +81,4 @@ class H(BaseHTTPRequestHandler):
         print(self.command, self.path.split("?")[0], a[1] if len(a) > 1 else "", flush=True)
 
 
-ThreadingHTTPServer(("0.0.0.0", 8787), H).serve_forever()
+ThreadingHTTPServer((os.environ.get("AVATAR_BIND", "127.0.0.1"), 8787), H).serve_forever()

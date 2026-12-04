@@ -13,7 +13,7 @@ $HOST {
 	root * /data/enara/avatar-site
 	header X-Robots-Tag \"noindex, nofollow\"
 	handle /api/* {
-		reverse_proxy avatar-gw:8787
+		reverse_proxy ${GW_UPSTREAM:-127.0.0.1:8787}
 	}
 	handle {
 		file_server

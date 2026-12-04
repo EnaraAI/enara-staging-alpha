@@ -660,3 +660,6 @@ Plan proposed to the owner:
   `/api/speak` sends a 5-minute publish-only token to the Modal worker (URL from `~/avatar-secrets/worker.url`, not set
   yet → 503) with a cap of 40 speaks per hour. `site/live.html` joins the room with livekit-client 2.5.7 and shows the
   published video over the idle loop. The LiveKit key never leaves the server.
+- Run 47367928895 (measured): `stack-caddy-1` is on the HOST network, so the first gateway start listened on
+  0.0.0.0:8787 of the host and Caddy could not find `avatar-gw` by name (/api gave no JSON). Fixed in the next commit:
+  the gateway binds 127.0.0.1:8787 only and Caddy proxies to 127.0.0.1:8787.
