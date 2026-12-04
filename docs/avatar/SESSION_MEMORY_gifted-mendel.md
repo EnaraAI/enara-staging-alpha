@@ -786,3 +786,8 @@ Plan proposed to the owner:
   not exist in MEAD by name, (4) nobody has confirmed the live page in a browser. Owner: "do the big-model test now".
   Dispatched (`auteacher`, 5 clips of 5 s, praise prompt): teacher without / with cond4 step-500 LoRA, text guidance
   4.5 / none; teacher runner got per-job `guide` and `lora`.
+- LoRA strength test on cond4 step 500 (run 47430861170, measured, $0.27, 8 s, live setting): sync / identity at
+  strength 1.4: encouragement 0.175 / 0.700, praise 0.165 / 0.673, curiosity 0.218 / 0.727; at 1.8: 0.169 / 0.676,
+  0.144 / 0.623, 0.184 / 0.639 (strength 1.0: 0.195 / 0.796, 0.201 / 0.779, 0.221 / 0.826). Expression gets clearly
+  stronger (raised brows, wider smile) but the face changes (head shape, brows, odd lower teeth at 1.8) and lip sync
+  drops. Not a usable route above about 1.2.
