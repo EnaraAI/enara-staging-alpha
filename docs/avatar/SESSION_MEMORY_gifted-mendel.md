@@ -748,3 +748,8 @@ Plan proposed to the owner:
 - Full cond3 dispatched (run 47404930059): 56 teacher clips + 70 MEAD clips of actor 19 labelled with the five teacher expressions,
   1,500 steps (about 80 min, about $9 estimate), previews (encouragement, praise, curiosity) at 500 and 1,000.
   The six new actors are kept for cond4 (their probe was still running).
+- cond3 preview at step 500 (run 47411308087 scored them, measured): sync / identity: encouragement 0.217 / 0.765,
+  praise 0.229 / 0.738, curiosity 0.251 / 0.800. Frame grid: clear natural smile for encouragement, open smile with
+  raised brows for praise, curiosity mild; the expression changes during the sentence (not a fixed mask); the face
+  still looks like the teacher, teeth white. Identity score is lower than cond2's default (0.866). Training continues
+  to 1,500.
