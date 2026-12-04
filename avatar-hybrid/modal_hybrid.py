@@ -207,6 +207,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
         .apt_install("ffmpeg")
         .pip_install("chatterbox-tts==0.1.7", "soundfile==0.13.1")
         .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/work/hf_tts"})
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
