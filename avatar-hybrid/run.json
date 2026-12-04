@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "dsfetch"
+  "autrain"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -677,7 +677,7 @@
   }
  },
  "autrain": {
-  "_comment": "4 Dec evening: cond2 = cond1 with more prompt-labelled data and longer training (900 steps): serious 12, brows 11, soft closed-lip smile 7 (x2), big smile 3 (x3), LongCat 10 with the default prompt. cond1 showed the prompt is obeyed, weakly; amplifying the prompt embedding broke the picture (x2 green tint, x3 destroyed), so strength has to come from training.",
+  "_comment": "4 Dec night: cond3 = cond2's teacher clips + REAL actor clips from MEAD (actor 19, front camera, clips of 5 s or longer; happy / surprised / sad / angry x 3 intensity levels + neutral), each MEAD clip with the actor's own neutral face as the reference image, so the LoRA learns 'neutral reference + emotion prompt -> expression' from real faces. First a 20-step smoke test of the new data path, then the full run.",
   "image": "/root/inputs/teacher_m2_portrait_sq.png",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "gpu": "H100",
@@ -686,7 +686,7 @@
   "lr": 0.0001,
   "trains": [
    {
-    "tag": "cond2",
+    "tag": "cond3_smoke",
     "sources": [
      {
       "video": "/work/whole/lc_real720full.mp4",
@@ -725,402 +725,58 @@
       "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
      },
      {
-      "video": "/work/whole/aut_fx02.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 8.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx03.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 25.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx05.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 5.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx06.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 23.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx07.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 13.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx09.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 20.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx10.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 10.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx11.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 0.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx12.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 18.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx13.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 8.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-     },
-     {
-      "video": "/work/whole/aut_fx14.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 25.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fx17.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 23.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fx19.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 3.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fx20.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 20.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fx21.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 10.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fx23.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 18.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fx25.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 25.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fy02.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 8.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fy05.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 5.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fy14.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 25.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fy17.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 23.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-     },
-     {
-      "video": "/work/whole/aut_fy00.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 0.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy01.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 18.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy03.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 25.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy06.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 23.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy07.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 13.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy09.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 20.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy13.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 8.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy00.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 0.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy01.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 18.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy03.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 25.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy06.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 23.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy07.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 13.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy09.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 20.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fy13.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 8.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx29.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 13.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx32.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 10.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx33.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 0.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx29.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 13.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx32.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 10.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx33.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 0.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx29.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 13.0,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx32.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 10.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-     },
-     {
-      "video": "/work/whole/aut_fx33.mp4",
-      "audio": "/root/inputs/demo_m2_v2.wav",
-      "audio_t0": 0.5,
-      "t": [
-       0
-      ],
-      "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+      "mead": "/work/datasets/mead/video_19",
+      "crop": "1080:1080:440:0",
+      "base": "A man is talking to the camera. ",
+      "min_s": 5.0,
+      "emotions": {
+       "happy": {
+        "levels": [
+         1,
+         2,
+         3
+        ],
+        "max": 10,
+        "text": "He is {lvl} happy: a real smile while he talks, cheeks lifted, bright eyes."
+       },
+       "surprised": {
+        "levels": [
+         1,
+         2,
+         3
+        ],
+        "max": 10,
+        "text": "He is {lvl} surprised: eyebrows raised, eyes wide open."
+       },
+       "sad": {
+        "levels": [
+         1,
+         2,
+         3
+        ],
+        "max": 6,
+        "text": "He is {lvl} sad: inner brows pulled up, mouth corners down, heavy eyes."
+       },
+       "angry": {
+        "levels": [
+         1,
+         2,
+         3
+        ],
+        "max": 6,
+        "text": "He is {lvl} angry: brows pulled down hard, tense jaw, hard stare."
+       },
+       "neutral": {
+        "levels": [
+         1
+        ],
+        "max": 10,
+        "text": "He is calm and neutral: relaxed face, no emotion."
+       }
+      }
      }
-    ]
+    ],
+    "steps": 20
    }
   ],
   "expr_base": "",
@@ -1137,29 +793,12 @@
   },
   "eval": [
    {
-    "tag": "c2_def"
-   },
-   {
-    "tag": "c2_serious",
-    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
-   },
-   {
-    "tag": "c2_brows",
-    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
-   },
-   {
-    "tag": "c2_soft",
-    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
-   },
-   {
-    "tag": "c2_smile",
-    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
-   },
-   {
-    "tag": "c2_time",
-    "expr": "lessonp2"
+    "tag": "c3s_happy3",
+    "prompt": "A man is talking to the camera. He is extremely happy: a real smile while he talks, cheeks lifted, bright eyes.",
+    "secs": 6.0
    }
-  ]
+  ],
+  "timeout": 10800
  },
  "auscore": {
   "_comment": "identity of the 18 fy clips",
@@ -1204,5 +843,441 @@
   "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only. site_up = publish the static step-1 test page (idle loop + one recorded sentence) at avatar.84-13-140-120.sslip.io through the existing Caddy's /data/enara/*.caddy import; validates before reload and removes the snippet if validation fails.",
   "action": "",
   "worker_url": "https://enaraai--avatar-live-speak.us-east.modal.run"
+ },
+ "autrain_full": {
+  "sources_teacher": [
+   {
+    "video": "/work/whole/lc_real720full.mp4",
+    "crop": "832:832:0:28",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0,
+     2,
+     4,
+     6,
+     8,
+     10,
+     12,
+     14,
+     16,
+     17.8
+    ]
+   },
+   {
+    "video": "/work/whole/aut_fx00.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx01.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx02.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx03.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx05.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 5.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx06.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx07.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx09.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 20.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx10.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 10.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx11.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx12.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx13.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is serious and focused: no smile at all, furrowed brows, firm steady look, lips pressed together between sentences."
+   },
+   {
+    "video": "/work/whole/aut_fx14.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fx17.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fx19.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 3.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fx20.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 20.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fx21.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 10.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fx23.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fx25.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fy02.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fy05.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 5.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fy14.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fy17.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is asking a question, curious: eyebrows raised very high, forehead wrinkles, wide open eyes, a slight head tilt."
+   },
+   {
+    "video": "/work/whole/aut_fy00.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy01.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy03.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy06.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy07.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy09.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 20.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy13.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy00.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy01.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 18.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy03.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 25.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy06.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 23.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy07.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy09.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 20.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fy13.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 8.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is happy and warm: a gentle friendly smile with his lips almost closed, soft bright eyes, cheeks slightly lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx29.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx32.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 10.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx33.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx29.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx32.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 10.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx33.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx29.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 13.0,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx32.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 10.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   },
+   {
+    "video": "/work/whole/aut_fx33.mp4",
+    "audio": "/root/inputs/demo_m2_v2.wav",
+    "audio_t0": 0.5,
+    "t": [
+     0
+    ],
+    "prompt": "A man is talking to the camera. His head stays steady and centered. He is very happy and warm: a big smile showing his teeth the whole time, bright crinkled eyes, cheeks lifted."
+   }
+  ]
  }
 }

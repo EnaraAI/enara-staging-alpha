@@ -714,3 +714,9 @@ Plan proposed to the owner:
 - MEAD layout (run 47392488725, measured): `/work/datasets/mead/video_19/video/front/<emotion>/level_<1-3>/NNN.mp4`
   (663 front clips for one actor; emotions angry, contempt, disgusted, fear, happy, sad, surprised ×3 levels + neutral),
   audio in `/work/datasets/mead/audio_19/audio/<emotion>/level_N/NNN.m4a`.
+- MEAD actor 19 probed (run 47393164611, measured): 663 front clips, 45.8 min, 1920x1080 30 fps with audio; median
+  3.8 s, 196 clips of 4.9 s or longer. Expressions are strong and real (contact sheet seen). Square crop `1080:1080:440:0`.
+- Trainer change for **cond3**: each clip can carry its own reference image (`ref`); `au_train` expands a `mead` source
+  into one clip per file (5 s or longer, centred window, the actor's neutral first frame as reference, prompt =
+  "A man is talking to the camera. He is slightly / clearly / extremely <emotion>: …"). Teacher clips of cond2 are kept
+  (saved under `run.json` `autrain_full.sources_teacher`). Smoke test first (20 steps, one 6 s eval), then the full run.

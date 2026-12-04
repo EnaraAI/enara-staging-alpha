@@ -2678,7 +2678,11 @@ with torch.no_grad():
     ctx_n = aura.text_encoder([NEG], dev)[0]
     ctxs = {}
     data = []
+    refs = {None: ref_latent}  # a clip of another person brings its own neutral reference image
     for c in job["clips"]:
+        rk = c.get("ref") or None
+        if rk not in refs:
+            refs[rk] = torch.stack(aura.vae.encode(list(aura.load_image(rk).to(cfg.vae_dtype))))
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", c["video"], "-frames:v", "77", "-f", "rawvideo", "-pix_fmt",
                               "rgb24", "-"], capture_output=True, check=True).stdout
         fr = torch.from_numpy(np.frombuffer(raw, np.uint8).reshape(-1, H, W, 3).copy())
@@ -2689,7 +2693,7 @@ with torch.no_grad():
         p = c.get("prompt") or DEFAULT_PROMPT
         if p not in ctxs:
             ctxs[p] = aura.text_encoder([p], dev)[0]
-        data.append((lat, feat[..., :80].to(dev, torch.bfloat16), p))
+        data.append((lat, feat[..., :80].to(dev, torch.bfloat16), p, refs[rk]))
     aura.vae.model.clear_cache()
 print("clips", len(data), "latent", list(data[0][0].shape), flush=True)
 del aura.text_encoder
@@ -2699,13 +2703,13 @@ kv = KVCache(num_layers=cfg.num_layers, num_heads=cfg.num_heads, head_dim=cfg.di
              tokens_per_frame=(lat_h // 2) * (lat_w // 2), frames_per_block=F_LAT, window=0,
              segment_frames=cfg.segment_frames, ref_rope_offset=cfg.ref_rope_offset, rope_max_block=None, device=dev)
 
-def loss_on(lat, feat, ctx, sigma, noise):
+def loss_on(lat, feat, ctx, sigma, noise, rl=None):
     kv.k, kv.v = [t.detach() for t in kv.k], [t.detach() for t in kv.v]
     xt = ((1 - sigma) * lat + sigma * noise).to(torch.bfloat16)
     with torch.autocast("cuda", dtype=torch.bfloat16):
         with torch.no_grad():
             aud = model.encode_audio(feat)
-        v = model(xt, torch.full((1,), sigma * 1000, device=dev), ctx, ref_latent, aud, kv)
+        v = model(xt, torch.full((1,), sigma * 1000, device=dev), ctx, ref_latent if rl is None else rl, aud, kv)
     return F.mse_loss(v.float(), (noise - lat).float())
 
 def sig(u, shift=5.0):
@@ -2715,20 +2719,20 @@ g = torch.Generator(dev).manual_seed(123)
 val = [(i, sig(u), torch.randn(data[i][0].shape, device=dev, generator=g)) for i in range(min(2, len(data))) for u in (0.2, 0.5, 0.8, 0.95)]
 def val_loss():
     with torch.no_grad():
-        return round(sum(float(loss_on(data[i][0], data[i][1], ctxs[data[i][2]], s, n)) for i, s, n in val) / len(val), 5)
+        return round(sum(float(loss_on(data[i][0], data[i][1], ctxs[data[i][2]], s, n, data[i][3])) for i, s, n in val) / len(val), 5)
 
 opt = torch.optim.AdamW(params, lr=job["lr"], weight_decay=0.01)
 log = {"val0": val_loss(), "train": []}
 print("val0", log["val0"], flush=True)
 t0, acc = time.time(), []
 for step in range(1, job["steps"] + 1):
-    lat, feat, p = random.choice(data)
+    lat, feat, p, rl = random.choice(data)
     ctx = ctx_n if random.random() < 0.1 else ctxs[p]
     if random.random() < 0.1:
         feat = feat * 0.0
     for gr in opt.param_groups:
         gr["lr"] = job["lr"] * min(1.0, step / 20)
-    loss = loss_on(lat, feat, ctx, sig(random.random() * 0.999 + 0.001), torch.randn_like(lat))
+    loss = loss_on(lat, feat, ctx, sig(random.random() * 0.999 + 0.001), torch.randn_like(lat), rl)
     opt.zero_grad(set_to_none=True)
     loss.backward()
     torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -2768,7 +2772,31 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
                                     "stream=width,height", "-of", "csv=p=0", image], capture_output=True, text=True,
                                    check=True).stdout.strip().split(",")[:2])
     side = {True: (576, 576), False: (768, 512)}[abs(w - h) < 8]
-    clips = []
+    clips, exp, mead_n = [], [], {}
+    lvl_word = {1: "slightly", 2: "clearly", 3: "extremely"}
+    for s in sources:  # {"mead": actor dir, "crop", "base", "emotions": {name: {"levels", "max", "text"}}} -> one source per clip
+        if not s.get("mead"):
+            exp.append(s)
+            continue
+        root = Path(s["mead"]) / "video" / "front"
+        refp = f"/tmp/meadref_{len(exp)}.png"  # neutral face of the same actor, before the first word
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.15", "-i",
+                        str(sorted((root / "neutral" / "level_1").glob("*.mp4"))[0]), "-vf",
+                        f"crop={s['crop']},scale={side[0]}:{side[1]}:flags=lanczos", "-frames:v", "1", refp], check=True)
+        for emo, spec in s["emotions"].items():
+            for lv in spec.get("levels", [1]):
+                kept = 0
+                for f in sorted((root / emo / f"level_{lv}").glob("*.mp4")):
+                    d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                              "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip() or 0)
+                    if d < s.get("min_s", 5.0) or kept >= spec.get("max", 99):
+                        continue
+                    kept += 1
+                    exp.append({"video": str(f), "crop": s["crop"], "audio": str(f), "audio_t0": 0.0,
+                                "t": [round(max(0.0, (d - 5.0) / 2 - 0.05), 2)], "ref": refp,
+                                "prompt": s.get("base", "") + spec["text"].format(lvl=lvl_word[lv])})
+                mead_n[f"{emo}/{lv}"] = kept
+    sources = exp
     for si, s in enumerate(sources):  # {"video", "crop" (w:h:x:y in source pixels), "audio", "audio_t0", "t": [starts]}
         for t in s["t"]:
             v, a = f"/tmp/ft_{si}_{t}.mp4", f"/tmp/ft_{si}_{t}.wav"
@@ -2777,7 +2805,7 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
                             "-frames:v", "77", "-an", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv444p", v], check=True)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(s.get("audio_t0", 0.0) + t), "-t", "5.0", "-i",
                             s["audio"], "-ac", "1", a], check=True)
-            clips.append({"video": v, "wav": a, "prompt": s.get("prompt")})
+            clips.append({"video": v, "wav": a, "prompt": s.get("prompt"), "ref": s.get("ref")})
     job = {"image": image, "clips": clips, "steps": steps, "rank": rank, "alpha": rank, "lr": lr, "neg": AU_NEG,
            "out": str(out / "lora.safetensors")}
     Path("/tmp/aur_job.json").write_text(json.dumps(job))
@@ -2796,7 +2824,7 @@ def au_train(tag: str, image: str, sources: list, steps: int = 300, rank: int = 
     if rc != 0 or info is None:
         return m.done({"tag": tag, "rc": rc, "gpu": gpu_name, "error": "\n".join(tail[-30:])})
     work.commit()
-    info.update(tag=tag, gpu=gpu_name, lora=job["out"], steps=steps, rank=rank, lr=lr)
+    info.update(tag=tag, gpu=gpu_name, lora=job["out"], steps=steps, rank=rank, lr=lr, n_clips=len(clips), mead=mead_n)
     return m.done(info)
 
 
@@ -3517,7 +3545,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
     elif stage == "autrain":  # teacher LoRA fine-tune, then the live student with the LoRA added
         tr = conf["autrain"]
         trains = tr.get("trains") or [tr]  # several LoRAs train side by side, one H100 each
-        hs = [(t_["tag"], au_train.with_options(gpu=tr.get("gpu", "H100")).spawn(
+        hs = [(t_["tag"], au_train.with_options(gpu=tr.get("gpu", "H100"), timeout=tr.get("timeout", 5400)).spawn(
             t_["tag"], tr["image"], t_["sources"], t_.get("steps", tr.get("steps", 300)), tr.get("rank", 32),
             tr.get("lr", 1e-4))) for t_ in trains]
         res["train"], o = {}, {}
