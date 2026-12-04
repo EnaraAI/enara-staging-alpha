@@ -577,3 +577,10 @@ Plan proposed to the owner:
 - Owner approved the tiny decoder test ("run it"). `taehv.py` vendored at `avatar-hybrid/inputs/taehv/taehv.py`
   (madebyollin/taehv commit 9055eee0391548d1787938d040a161cbe396bf98, pure torch, loads weights with
   `weights_only=True`); `taew2_1.pth` is fetched from the same commit to `/work/taehv`. Dispatched `t_h100_4`.
+- Prompt-embedding amplification with cond1 (run 47355341367, measured, $0.43): NOT a path. x2 gives a green tint
+  and a distorted face on the smile prompt (serious x2 survives, only slightly more serious); x3 destroys the
+  picture. Speed unchanged (833 ms). File: scratchpad `amp1/sbs_amp.mp4`.
+- fy clips identity (same run): usable soft smiles fy00, 01, 03, 06, 07, 09, 13 (0.74-0.80); usable brows fy02, 05,
+  14, 17 (0.77-0.81); dropped fy04, 08, 11 (pose) and fy10, 12, 15, 16 (identity 0.65-0.67).
+- Dispatched `cond2`: 900 steps, serious 12, brows 11, soft smile 7 (x2), big smile 3 (x3), LongCat 10 (default
+  prompt). Evals: default, serious, brows, soft, smile, timeline `lessonp2`. Estimate ~$6.
