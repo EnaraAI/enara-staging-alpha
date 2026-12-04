@@ -45,7 +45,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain"}, "post": {"post"}, "tts": {"aura"}}
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}}
 
 
 def _want(group):
@@ -2304,6 +2304,60 @@ print("AUI_JSON " + json.dumps(out))
 """
 
 
+DS_SCRIPT = r"""
+import fnmatch, json, os, sys
+from huggingface_hub import HfApi, hf_hub_download
+api, out = HfApi(), {}
+for j in json.load(open(sys.argv[1])):
+    r = {}
+    try:
+        info = api.dataset_info(j["repo"], files_metadata=True)
+        files = [(f.rfilename, f.size or 0) for f in info.siblings]
+        r["n_files"], r["gb"] = len(files), round(sum(z for _, z in files) / 2**30, 2)
+        r["gated"] = str(getattr(info, "gated", None))
+        ext = {}
+        for n, z in files:
+            e = os.path.splitext(n)[1] or "-"
+            ext[e] = [ext.get(e, [0, 0])[0] + 1, round(ext.get(e, [0, 0])[1] + z / 2**20, 1)]
+        r["by_ext_n_mb"] = ext
+        r["sample"] = [[n, round(z / 2**20, 2)] for n, z in files[:int(j.get("show", 25))]]
+        try:
+            rd = open(hf_hub_download(j["repo"], "README.md", repo_type="dataset")).read()
+            r["readme"] = rd[:int(j.get("readme", 1500))]
+        except Exception as e:
+            r["readme"] = repr(e)[:200]
+        got = []
+        for n, z in files:
+            if any(fnmatch.fnmatch(n, p) for p in j.get("get", [])) and len(got) < int(j.get("max", 400)):
+                hf_hub_download(j["repo"], n, repo_type="dataset", local_dir=j["dest"])
+                got.append(n)
+        r["downloaded"] = len(got)
+        r["dest"] = j.get("dest")
+    except Exception as e:
+        r["error"] = repr(e)[:500]
+    out[j["repo"]] = r
+print("DS_JSON " + json.dumps(out))
+"""
+
+
+@app.function(image=au_image, volumes={"/work": work}, cpu=4, memory=8192, timeout=3600)
+def ds_fetch(jobs: list) -> dict:
+    """CPU only: list public dataset repos on the Hub (files, sizes, card) and download the files a job names
+    (glob patterns in "get") to its "dest" on the volume."""
+    import subprocess
+
+    m = Meter("ds_fetch", 4, 8, None)
+    Path("/tmp/ds_jobs.json").write_text(json.dumps(jobs))
+    Path("/tmp/ds.py").write_text(DS_SCRIPT)
+    pr = subprocess.run([AU_PY, "/tmp/ds.py", "/tmp/ds_jobs.json"], capture_output=True, text=True,
+                        env={**os.environ, "HF_HUB_ENABLE_HF_TRANSFER": "0"})
+    line = next((x for x in pr.stdout.splitlines() if x.startswith("DS_JSON ")), None)
+    work.commit()
+    if not line:
+        return m.done({"error": (pr.stdout + pr.stderr)[-1500:]})
+    return m.done({"repos": json.loads(line[8:])})
+
+
 @app.function(image=au_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=3600)
 def au_inspect(repos: list) -> dict:
     """CPU only: what is in the AURA repos (files, model cards, checkpoint keys), to plan a fine-tune."""
@@ -3280,6 +3334,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 res["score"] = o
             except Exception as e:  # noqa: BLE001
                 res["score"] = {"error": repr(e)[:600]}
+    elif stage == "dsfetch":  # CPU: list / download public dataset repos
+        res["ds"] = ds_fetch.remote(conf["dsfetch"]["jobs"])
+        _log(f"dsfetch: {json.dumps(res['ds'], ensure_ascii=False)[:6000]}")
     elif stage == "auinspect":  # CPU: list the AURA repos and checkpoint layouts
         o = au_inspect.remote(conf["auinspect"]["repos"])
         f = o.pop("files", None)

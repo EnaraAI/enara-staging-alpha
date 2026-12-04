@@ -505,3 +505,8 @@ Plan proposed to the owner:
     LDC2017S12); BAVED (7 single words, 61 speakers, 3 intensity levels).
   - Access: most need a manual download (Google Drive, IEEE DataPort account, LDC); this session cannot reach
     huggingface.co or zenodo.org directly, and Modal got 403 from Zenodo.
+- Owner: datasets go on Modal, and "download them yourself like before". EAED (IEEE DataPort login), KSUEmotions
+  (LDC) and MEAD (Google Drive, links only on a page this session cannot reach) cannot be fetched without the owner.
+  What can be: public dataset repos on the Hub, from Modal.
+- Code: `DS_SCRIPT` / `ds_fetch(jobs)` (CPU, au image) + stage `dsfetch`: lists a dataset repo (files, sizes, card)
+  and downloads files matching `get` globs to `dest` on the volume. First run = list only, 8 candidate repos.

@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "aura",
+  "dsfetch",
   "billing"
  ],
  "sources": {
@@ -1192,5 +1192,34 @@
    "aut_fx32": "/work/whole/aut_fx32.mp4",
    "aut_fx33": "/work/whole/aut_fx33.mp4"
   }
+ },
+ "dsfetch": {
+  "_comment": "4 Dec: owner: 'download them yourself like before'. Step 1 = list only (no downloads): which emotional speech / talking-face sets are on the Hub and what is in them.",
+  "jobs": [
+   {
+    "repo": "narad/ravdess"
+   },
+   {
+    "repo": "birgermoell/ravdess"
+   },
+   {
+    "repo": "masterofaudio2077/egyptian-emotion-tts"
+   },
+   {
+    "repo": "amu-cai/CAMEO"
+   },
+   {
+    "repo": "datahiveai/arabic-multidialect-emotional-speech-demo"
+   },
+   {
+    "repo": "Kratos-AI/arabic-audio-dataset"
+   },
+   {
+    "repo": "luel/emofi-mead"
+   },
+   {
+    "repo": "myned-ai/audio2face-emotion-arkit-teacher"
+   }
+  ]
  }
 }
