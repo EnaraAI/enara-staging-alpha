@@ -1,8 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "aura",
-  "auteacher",
+  "auscore",
   "billing"
  ],
  "sources": {
@@ -758,21 +757,43 @@
   "_comment4": "Run expr3 (lip sync): same clip selection and weights as expr2, but the teacher clips keep their original audio timing (the +0.1875 s shift in expr2 gave the lowest sync)."
  },
  "auscore": {
-  "_comment": "4 Dec: found a scorer bug: 16 fps videos were written as 25 fps for the sync scorer (sped up against the audio). Fixed (resample to 25 fps). Re-score every 16 fps result + three teacher clips.",
+  "_comment": "4 Dec: identity / pose of the 34 fx teacher clips, to pick the training set for the three specialised LoRAs.",
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "videos": {
-   "au_a13": "/work/whole/au_a13.mp4",
-   "au_a13e": "/work/whole/au_a13e.mp4",
-   "au_a13e3": "/work/whole/au_a13e3.mp4",
-   "au_a13ft10": "/work/whole/au_a13ft10.mp4",
-   "au_a13x10": "/work/whole/au_a13x10.mp4",
-   "au_a13x15": "/work/whole/au_a13x15.mp4",
-   "aut_default": "/work/whole/aut_default.mp4",
-   "aut_smile": "/work/whole/aut_smile.mp4",
-   "aut_ex19": "/work/whole/aut_ex19.mp4",
-   "aut_ex10": "/work/whole/aut_ex10.mp4",
-   "aut_ex03": "/work/whole/aut_ex03.mp4",
-   "aut_ex25": "/work/whole/aut_ex25.mp4"
+   "aut_fx00": "/work/whole/aut_fx00.mp4",
+   "aut_fx01": "/work/whole/aut_fx01.mp4",
+   "aut_fx02": "/work/whole/aut_fx02.mp4",
+   "aut_fx03": "/work/whole/aut_fx03.mp4",
+   "aut_fx04": "/work/whole/aut_fx04.mp4",
+   "aut_fx05": "/work/whole/aut_fx05.mp4",
+   "aut_fx06": "/work/whole/aut_fx06.mp4",
+   "aut_fx07": "/work/whole/aut_fx07.mp4",
+   "aut_fx08": "/work/whole/aut_fx08.mp4",
+   "aut_fx09": "/work/whole/aut_fx09.mp4",
+   "aut_fx10": "/work/whole/aut_fx10.mp4",
+   "aut_fx11": "/work/whole/aut_fx11.mp4",
+   "aut_fx12": "/work/whole/aut_fx12.mp4",
+   "aut_fx13": "/work/whole/aut_fx13.mp4",
+   "aut_fx14": "/work/whole/aut_fx14.mp4",
+   "aut_fx15": "/work/whole/aut_fx15.mp4",
+   "aut_fx16": "/work/whole/aut_fx16.mp4",
+   "aut_fx17": "/work/whole/aut_fx17.mp4",
+   "aut_fx18": "/work/whole/aut_fx18.mp4",
+   "aut_fx19": "/work/whole/aut_fx19.mp4",
+   "aut_fx20": "/work/whole/aut_fx20.mp4",
+   "aut_fx21": "/work/whole/aut_fx21.mp4",
+   "aut_fx22": "/work/whole/aut_fx22.mp4",
+   "aut_fx23": "/work/whole/aut_fx23.mp4",
+   "aut_fx24": "/work/whole/aut_fx24.mp4",
+   "aut_fx25": "/work/whole/aut_fx25.mp4",
+   "aut_fx26": "/work/whole/aut_fx26.mp4",
+   "aut_fx27": "/work/whole/aut_fx27.mp4",
+   "aut_fx28": "/work/whole/aut_fx28.mp4",
+   "aut_fx29": "/work/whole/aut_fx29.mp4",
+   "aut_fx30": "/work/whole/aut_fx30.mp4",
+   "aut_fx31": "/work/whole/aut_fx31.mp4",
+   "aut_fx32": "/work/whole/aut_fx32.mp4",
+   "aut_fx33": "/work/whole/aut_fx33.mp4"
   }
  }
 }
