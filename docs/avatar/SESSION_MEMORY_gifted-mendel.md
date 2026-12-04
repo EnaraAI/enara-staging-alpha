@@ -769,3 +769,9 @@ Plan proposed to the owner:
 - Live page switched to cond3 step 500 (run 47419411799 made the idle clip): worker loads
   `/work/aura_ft/cond3/lora_500.safetensors` with the five teacher prompts (enc / praise / curious / focus / empathy),
   new idle loop (9.0 s; wrap difference 4.53, worse than cond2's 2.18 because the head moves more), `LAND_S = 5.875`.
+- cond3 live test (run 47420500404, measured from the server): praise warm 3.5 s, default cold 99.5 s.
+- Six new actors probed (run 47401771210, measured): all men, framing centred like actor 19; clips of 4.9 s or longer:
+  m3 21, m5 79, m7 52, m9 31, 22 98, 24 99. Contact sheet seen (crop x 400–440).
+- Owner: "start 4". **cond4 dispatched**: seven MEAD actors + 56 teacher clips, 1,500 steps on B200, previews (enc,
+  praise, curious, focus) at 500 and 1,000, final evals on the live setting (L40S, 12 s). Only level 1 of sad / angry
+  exists on the volume for the six new actors, so empathy and focus stay on level 1.
