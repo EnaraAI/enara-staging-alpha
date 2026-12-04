@@ -2397,6 +2397,13 @@ from huggingface_hub import HfApi, hf_hub_download
 api, out = HfApi(), {}
 for j in json.load(open(sys.argv[1])):
     r = {}
+    if j.get("search"):  # look for dataset repos by name
+        try:
+            out["search:" + j["search"]] = [[d.id, d.downloads, str(getattr(d, "gated", None))]
+                                            for d in api.list_datasets(search=j["search"], limit=int(j.get("limit", 40)))]
+        except Exception as e:
+            out["search:" + j["search"]] = repr(e)[:300]
+        continue
     try:
         info = api.dataset_info(j["repo"], files_metadata=True)
         files = [(f.rfilename, f.size or 0) for f in info.siblings]

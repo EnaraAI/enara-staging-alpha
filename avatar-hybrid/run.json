@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "aura"
+  "dsfetch"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -1186,31 +1186,32 @@
   }
  },
  "dsfetch": {
-  "_comment": "4 Dec: owner: 'download them yourself like before'. Step 1 = list only (no downloads): which emotional speech / talking-face sets are on the Hub and what is in them.",
+  "_comment": "4 Dec: owner 'start training on MEAD'. Step 1: find a reachable copy of the MEAD videos (official release is on Google Drive).",
   "jobs": [
    {
-    "repo": "narad/ravdess"
+    "search": "MEAD"
    },
    {
-    "repo": "birgermoell/ravdess"
+    "search": "mead emotion"
    },
    {
-    "repo": "masterofaudio2077/egyptian-emotion-tts"
+    "search": "talking face emotion"
    },
    {
-    "repo": "amu-cai/CAMEO"
+    "search": "CelebV"
    },
    {
-    "repo": "datahiveai/arabic-multidialect-emotional-speech-demo"
+    "search": "RAVDESS video"
    },
    {
-    "repo": "Kratos-AI/arabic-audio-dataset"
+    "repo": "EngineeringAI-LAB/3DTalkingDataset",
+    "show": 40,
+    "readme": 2500
    },
    {
-    "repo": "luel/emofi-mead"
-   },
-   {
-    "repo": "myned-ai/audio2face-emotion-arkit-teacher"
+    "repo": "luel/emofi-mead",
+    "show": 30,
+    "readme": 1500
    }
   ]
  },

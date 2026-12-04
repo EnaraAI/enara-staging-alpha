@@ -699,3 +699,6 @@ Plan proposed to the owner:
 - Owner on the live page: "the shape of his eyes and mouth changes in the idle state". Cause (my reading): the idle
   loop was generated with expr3 while live speech now uses cond2, and the landing frame was measured on expr3 speech.
   Fix dispatched: new idle clip `idle_c2` and a reference speech `tail_c2`, both with cond2 on the live setting.
+- Owner: "start training on MEAD" (real actors, 8 emotions, 3 intensity levels) to make expressions strong and alive.
+  Step 1 (dispatched, CPU only): `ds_fetch` got a `search` job type; looking for a reachable copy of the MEAD videos
+  on the Hub (the official release is on Google Drive; `luel/emofi-mead` has no raw video).
