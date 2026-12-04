@@ -321,7 +321,21 @@ Plan proposed to the owner:
   expressiveness becomes the student's default), then run the live student.
 - Data result (run 47220076412, measured, H100): 30 clips in 42 min, $3.41. Clips are clearly expressive (smiles
   with teeth, raised brows, blinks, serious looks); head mostly steady; one clip zooms out a little.
-- Training run `expr1` dispatched: 40 clips, 600 steps, rank 32; eval `a13x10` (strength 1.0), `a13x15` (1.5).
-  Result: pending.
+- Training run `expr1` (run 47227258758, measured, H100): 40 clips, 600 steps, 4.28 s per step, $3.69.
+  Validation loss (on 2 LongCat clips) 0.0492 -> 0.0455. LoRA at `/work/aura_ft/expr1/lora.safetensors`.
+- Live student with the LoRA (same 23 s audio, same seed as `a13`), still 830 ms per 1 s chunk (1.2x live):
+
+  | run | sync | identity | face / eyes / mouth motion |
+  |---|---|---|---|
+  | a13 (before) | 0.208 | 0.837 | 3.21 / 4.10 / 5.95 |
+  | a13x10 (strength 1.0) | 0.222 | 0.785 | 3.80 / 4.80 / 7.75 |
+  | a13x15 (strength 1.5) | 0.223 | 0.746 | 4.18 / 5.12 / 8.90 |
+
+  Look: clear live expressions for the first time (real smiles with teeth, raised brows, cheeks moving). 1.5 is
+  overdone (exaggerated grin, yellowish teeth). Identity score drops (partly because the face is no longer neutral,
+  partly real drift from the teacher clips). Head pitch range up from ~9 to 11.6-12.8 degrees.
+  Files: scratchpad `ft2/ft2_grid.jpg`, `ft2/sbs_ft2.mp4`; volume `/work/whole/au_a13x10.mp4`, `au_a13x15.mp4`.
+- Open issues: expressions are stronger but still not tied to the meaning of the speech; identity drift; the test
+  audio is the training audio.
 - Owner (3 Dec night): "leave the audio for now, focus on the video". Keep using the 30 s demo audio; do not ask
   for more audio until the video side is settled.
