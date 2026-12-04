@@ -442,3 +442,11 @@ Plan proposed to the owner:
 - Dispatched: LoRAs `fxs` (serious), `fxb` (brows / question), `fxm` (smile), 400 steps each, then evals
   `fxs10`, `fxb10`, `fxm10` and `mix2` (timeline `lesson2`: smile, natural, serious, brows, serious, natural, smile;
   natural = expr3). Estimate ~40 min, ~$7.
+- Specialised LoRA result (run 47320732439, measured, total $7.79): training $2.44-2.46 each (val 0.0492 -> 0.043 /
+  0.041 / 0.043). Live evals, all ~860 ms per chunk (1.16x): `fxs10` sync 0.236 id 0.762; `fxb10` 0.213 / 0.768;
+  `fxm10` 0.215 / 0.766; `mix2` 898 ms (1.12x), weight change 28-46 ms, sync 0.217, id 0.793.
+  By eye the three LoRAs are NOT clearly different: the audio drives the expression (the "serious" one still gives a
+  big open smile on the excited sentence), and identity is lower than expr3 (0.824). So plain specialised LoRAs do
+  not give strong per-meaning control. File: scratchpad `fxtr/sbs_fx.mp4`.
+- Next (dispatched): extrapolated mix `natural + k*(special - natural)` with k = 2 (`mix3k2`) and k = 3 (`mix3k3`),
+  timelines `lesson2x2` / `lesson2x3`. Cost ~$0.3.

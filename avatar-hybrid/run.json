@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "autrain",
+  "aura",
   "billing"
  ],
  "sources": {
@@ -402,31 +402,18 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "wide2",
+    "tag": "mix3k2",
     "model": "aura-1.3b",
-    "image": "/root/inputs/teacher_m2_portrait_wide.png",
+    "image": "/root/inputs/teacher_m2_portrait_sq.png",
     "gpu": "H100",
-    "lora": "/work/aura_ft/expr3/lora.safetensors",
-    "opts": {
-     "bucket": [
-      480,
-      720
-     ]
-    }
+    "lora_mix": "lesson2x2"
    },
    {
-    "tag": "wide3",
+    "tag": "mix3k3",
     "model": "aura-1.3b",
-    "image": "/root/inputs/teacher_m2_portrait_wide.png",
+    "image": "/root/inputs/teacher_m2_portrait_sq.png",
     "gpu": "H100",
-    "lora": "/work/aura_ft/expr3/lora.safetensors",
-    "opts": {
-     "steps": [
-      1000,
-      745,
-      498
-     ]
-    }
+    "lora_mix": "lesson2x3"
    }
   ],
   "expr_base": "A man is talking to the camera like a warm, engaging real teacher, with a very expressive, lively face:",
@@ -472,10 +459,67 @@
     {
      "smile": 1.0
     }
+   ],
+   "lesson2x2": [
+    {
+     "smile": 2.0,
+     "natural": -1.0
+    },
+    {
+     "natural": 1.0
+    },
+    {
+     "serious": 2.0,
+     "natural": -1.0
+    },
+    {
+     "brows": 2.0,
+     "natural": -1.0
+    },
+    {
+     "serious": 2.0,
+     "natural": -1.0
+    },
+    {
+     "natural": 1.0
+    },
+    {
+     "smile": 2.0,
+     "natural": -1.0
+    }
+   ],
+   "lesson2x3": [
+    {
+     "smile": 3.0,
+     "natural": -2.0
+    },
+    {
+     "natural": 1.0
+    },
+    {
+     "serious": 3.0,
+     "natural": -2.0
+    },
+    {
+     "brows": 3.0,
+     "natural": -2.0
+    },
+    {
+     "serious": 3.0,
+     "natural": -2.0
+    },
+    {
+     "natural": 1.0
+    },
+    {
+     "smile": 3.0,
+     "natural": -2.0
+    }
    ]
   },
   "_comment_mix": "4 Dec (tasks 3 + 4). mix1: expression tied to the lesson by changing LoRA weights per 1 s chunk (greeting = smile, explaining/curious/question = natural, focused = calm, thinking = calm + natural). wide1: landscape 768x512 bucket with the wider portrait and the expr2 LoRA.",
-  "_comment_wide": "4 Dec: owner 'start on both'. Wide framing must get under 1000 ms per chunk (wide1 = 1042). wide2 = 480x720 (same pixel count as the square); wide3 = 512x768 with 3 denoising steps. Both with the expr3 LoRA."
+  "_comment_wide": "4 Dec: owner 'start on both'. Wide framing must get under 1000 ms per chunk (wide1 = 1042). wide2 = 480x720 (same pixel count as the square); wide3 = 512x768 with 3 denoising steps. Both with the expr3 LoRA.",
+  "_comment_mix3": "4 Dec: the three specialised LoRAs alone look too alike (audio drives the face). Test extrapolation: natural + k*(special - natural), k = 2 and 3, same timeline, square image."
  },
  "post": {
   "_comment": "3 Dec night: owner approved the upscale + frame interpolation test on the AURA 1.3B video. One L4. RIFE v4.26 heavy x2 (16->32 fps) then Real-ESRGAN general x4v3 scaled to 1152. Measures GPU ms per frame for each step.",
