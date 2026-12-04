@@ -488,3 +488,20 @@ Plan proposed to the owner:
 - The emotional-speech fetch failed: the public archive (Zenodo) answered 403 to the Modal container. Not retried
   with other user agents (that would be working around the site's refusal). `emo_rav` did not run. The question
   "does the face follow real emotion in a voice" is still open; needs emotional audio from the owner or another source.
+
+### 4 Dec (15:40 Cairo): owner: "keep expr3 at 1, look for datasets for tones and expressions"
+- Decision: expr3 at strength 1.0 stays the base LoRA (teeth issue accepted for now).
+- Dataset search (web, not downloaded, nothing verified by download yet):
+  - Video + audio with emotion labels: MEAD (60 actors, 8 emotions x 3 intensities, studio, English; Google Drive /
+    Baidu via wywu.github.io/projects/MEAD, github.com/uniBruce/Mead); RAVDESS (24 actors, 8 emotions, video + audio,
+    24.8 GB, Zenodo record 1188976; Zenodo refused our Modal download with 403); CREMA-D (91 actors, 7,442 clips,
+    6 emotions, video + audio).
+  - Talking video at scale: TalkVerse (2.3M clips, 6.3k h, captions + audio-style captions; the AURA teacher was
+    trained on it; no explicit emotion labels found).
+  - Audio only, English: ESD (10 English + 10 Chinese speakers, 5 emotions, same sentences per emotion), EmoV-DB
+    (4 English speakers, 5 emotions, 9.5 h), Expresso (not confirmed in this search).
+  - Arabic audio: EAED (Egyptian, 3,614 files, IEEE DataPort, DOI 10.21227/3w6s-ft91); EYASE (Egyptian, TV-series
+    speech, 4 emotions, 461-579 utterances, no download page found); KSUEmotions (MSA, ~5 h, 23 speakers, 5 emotions,
+    LDC2017S12); BAVED (7 single words, 61 speakers, 3 intensity levels).
+  - Access: most need a manual download (Google Drive, IEEE DataPort account, LDC); this session cannot reach
+    huggingface.co or zenodo.org directly, and Modal got 403 from Zenodo.
