@@ -3034,13 +3034,36 @@ info = {"load_s": round(time.perf_counter() - t0, 1), "size": [w, h], "fps_play"
 # Two sources: LivePortrait's hand-made sliders (smile, brow), and directions measured on MEAD actors
 # (mean expression of an emotion minus the same actor's neutral, averaged over actors).
 import avtr1_renderer.components.liveportrait.motion_stitch as MS
-EX = {"d": None}
+# EX: tl = [(start frame, 21x3 target offset)], cur = the smoothed offset (moves 30% of the way per frame, so a change
+# settles in about 0.3 s), gate = how much of the MOUTH part of the offset is kept when the model wants the lips closed
+# (kp 19 y = jaw opening, calibrated lo/hi from a plain run), no19 = never offset the jaw-opening keypoint.
+EX = {"tl": None, "cur": None, "n": 0, "gate": 1.0, "no19": False, "lo": None, "hi": None, "log": None}
+MOUTH = [6, 12, 14, 17, 19, 20]
 _orig_delta = MS._build_x_d_delta
 
 
 def _delta_plus(motion, kp_info):
     d = _orig_delta(motion, kp_info)
-    return d if EX["d"] is None else d + EX["d"]
+    opening = d[:, 19, 1]
+    if EX["log"] is not None:
+        EX["log"].extend(opening.float().cpu().tolist())
+    if EX["tl"] is None:
+        EX["n"] += d.shape[0]
+        return d
+    offs = []
+    for i in range(d.shape[0]):
+        tgt = [x for f0, x in EX["tl"] if f0 <= EX["n"]][-1]
+        EX["cur"] = tgt.clone() if EX["cur"] is None else EX["cur"] + (tgt - EX["cur"]) * 0.3
+        offs.append(EX["cur"])
+        EX["n"] += 1
+    off = torch.stack(offs)  # (N, 21, 3)
+    if EX["no19"]:
+        off[:, 19, :] = 0
+    if EX["gate"] < 1.0 and EX["lo"] is not None:
+        g = ((opening - EX["lo"]) / (EX["hi"] - EX["lo"])).clamp(0.0, 1.0)
+        g = EX["gate"] + (1.0 - EX["gate"]) * g
+        off[:, MOUTH, :] = off[:, MOUTH, :] * g[:, None, None]
+    return d + off
 
 
 MS._build_x_d_delta = _delta_plus
@@ -3114,19 +3137,19 @@ def mead_dirs(want, cache):
     return have
 
 
-want = sorted({e for j in jobs for e in ((j.get("expr") or {}).get("mead") or {})})
+want = sorted({e for j in jobs for x in [j.get("expr")] + [t[1] for t in (j.get("tl") or [])]
+               for e in ((x or {}).get("mead") or {})})
 DIRS = mead_dirs(want, Path(sys.argv[4])) if want else {}
 info["dirs"] = {e: {k: v for k, v in DIRS[e].items() if k != "d"} for e in want if e in DIRS}
 info["src_exp_norm"] = round(float(av.kp_info.exp.norm()), 4)
 
 
 def expr_delta(ex):
-    if not ex:
-        return None
+    ex = ex or {}
     d = slider(ex.get("smile", 0.0), ex.get("brow", 0.0))
     for e, k in (ex.get("mead") or {}).items():
         d = d + k * torch.tensor(DIRS[e]["d"], dtype=torch.float32, device="cuda").view(21, 3)
-    return d.view(1, 21, 3)
+    return d
 
 
 def cut(a):
@@ -3156,7 +3179,9 @@ for j in jobs:
     wr.send(None)
     opt = RenderOptions(pixel_format="yuv_i420", bg_id="transparent", stream_frames=True, **(j.get("opts") or {}))
     state, ms, n = None, [], 0
-    EX["d"] = expr_delta(j.get("expr"))
+    tl = j.get("tl") or ([[0.0, j["expr"]]] if j.get("expr") else None)
+    EX.update(tl=[(int(round(t * FPS)), expr_delta(x)) for t, x in tl] if tl else None, cur=None, n=0,
+              gate=float(j.get("gate", 1.0)), no19=bool(j.get("no19")), log=[] if j.get("calib") else None)
     for a1, a2 in zip(sp, ls):
         torch.cuda.synchronize()
         t = time.perf_counter()
@@ -3168,6 +3193,18 @@ for j in jobs:
         ms.append((time.perf_counter() - t) * 1000)
     wr.close()
     info["jobs"][j["name"]] = {"frames": n, "chunk_ms": [round(x, 1) for x in ms], "video": str(out)}
+    if j.get("calib"):  # jaw-opening range of this voice, and its sign against the loudness of the audio
+        o = np.array(EX["log"][:n])
+        fl = SR // FPS
+        rms = np.array([np.sqrt(np.mean(a[i * fl:(i + 1) * fl] ** 2) + 1e-12) for i in range(len(o))])
+        c = float(np.corrcoef(o, rms)[0, 1])
+        lo, hi = np.percentile(o, [10, 90])
+        if c < 0:
+            lo, hi = hi, lo
+        EX["lo"], EX["hi"] = float(lo), float(hi)
+        info["calib"] = {"corr_open_vs_loudness": round(c, 3), "closed": round(float(lo), 5),
+                         "open": round(float(hi), 5), "src": round(float(av.kp_info.exp[0, 19, 1]), 5)}
+        print("calib", info["calib"], flush=True)
     print("done", j["name"], n, flush=True)
 info["gpu_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
 print("AV_JSON " + json.dumps(info), flush=True)
@@ -3226,6 +3263,17 @@ def av_run(image: str, jobs: list, rebuild: bool = False) -> dict:
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(j.get("t0", 0.5)), "-t", str(j["secs"]),
                             "-i", j.get("audio") or "/root/inputs/demo_m2_v2.wav", "-ac", "1", "-ar", "16000",
                             j["wav"]], check=True)
+        if j.get("tl_auto"):  # one expression per sentence: split at the longest pauses
+            import re as _re
+            er = subprocess.run(["ffmpeg", "-hide_banner", "-i", j["wav"], "-af", "silencedetect=noise=-35dB:d=0.25",
+                                 "-f", "null", "-"], capture_output=True, text=True).stderr
+            st = [float(x) for x in _re.findall(r"silence_start: ([0-9.]+)", er)]
+            en = [float(x) for x in _re.findall(r"silence_end: ([0-9.]+)", er)]
+            gaps = sorted([(e - a, (a + e) / 2) for a, e in zip(st, en) if a > 0.3 and e < j["secs"] - 0.3],
+                          reverse=True)[:len(j["tl_auto"]) - 1]
+            cuts = [0.0] + sorted(max(0.0, m - 0.15) for _, m in gaps)
+            j["tl"] = [[t, x] for t, x in zip(cuts, j.pop("tl_auto"))]
+            out.setdefault("timelines", {})[j["name"]] = [round(t, 2) for t in cuts]
         js.append(j)
     Path("/tmp/av_runner.py").write_text(AV_RUNNER)
     Path("/tmp/av_jobs.json").write_text(json.dumps(js))
@@ -3844,8 +3892,16 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         _log(f"av fetch: {json.dumps(res['fetch'])[:3000]}")
         if res["fetch"].get("rc") == 0:
             try:
-                o = av_run.with_options(gpu=av.get("gpu", "L40S")).remote(av["image"], av["jobs"],
-                                                                          av.get("rebuild", False))
+                pre = av.get("presets", {})
+                jl = []
+                for j in av["jobs"]:  # preset names -> expression dicts
+                    j = dict(j)
+                    if j.get("preset"):
+                        j["expr"] = pre[j.pop("preset")]
+                    if j.get("tl_auto"):
+                        j["tl_auto"] = [pre[x] for x in j["tl_auto"]]
+                    jl.append(j)
+                o = av_run.with_options(gpu=av.get("gpu", "L40S")).remote(av["image"], jl, av.get("rebuild", False))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:1500]}
             f = o.pop("files", None)

@@ -1895,72 +1895,150 @@
    {
     "t0": 0.5,
     "secs": 8.0,
-    "name": "x_smile08",
+    "name": "y_base",
+    "calib": true
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "y_s06_raw",
     "expr": {
-     "smile": 0.8
+     "smile": 0.6
     }
    },
    {
     "t0": 0.5,
     "secs": 8.0,
-    "name": "x_smile13_brow",
+    "name": "y_s06_gate",
     "expr": {
-     "smile": 1.3,
-     "brow": 12
-    }
+     "smile": 0.6
+    },
+    "gate": 0.3
    },
    {
     "t0": 0.5,
     "secs": 8.0,
-    "name": "x_happy3",
+    "name": "y_s06_gate0",
+    "expr": {
+     "smile": 0.6
+    },
+    "gate": 0.0
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "y_h07_raw",
     "expr": {
      "mead": {
-      "happy/level_3": 1.0
+      "happy/level_3": 0.7
      }
     }
    },
    {
     "t0": 0.5,
     "secs": 8.0,
-    "name": "x_happy3x15",
+    "name": "y_h07_no19",
     "expr": {
      "mead": {
-      "happy/level_3": 1.5
+      "happy/level_3": 0.7
      }
-    }
+    },
+    "no19": true
    },
    {
     "t0": 0.5,
     "secs": 8.0,
-    "name": "x_surp3",
+    "name": "y_h07_fix",
     "expr": {
      "mead": {
-      "surprised/level_3": 1.0
+      "happy/level_3": 0.7
      }
-    }
+    },
+    "gate": 0.3,
+    "no19": true
    },
    {
     "t0": 0.5,
     "secs": 8.0,
-    "name": "x_sad1",
-    "expr": {
-     "mead": {
-      "sad/level_1": 1.0
-     }
-    }
+    "name": "p_enc",
+    "preset": "enc",
+    "gate": 0.3,
+    "no19": true
    },
    {
     "t0": 0.5,
     "secs": 8.0,
-    "name": "x_angry1",
-    "expr": {
-     "mead": {
-      "angry/level_1": 1.0
-     }
-    }
+    "name": "p_praise",
+    "preset": "praise",
+    "gate": 0.3,
+    "no19": true
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "p_curious",
+    "preset": "curious",
+    "gate": 0.3,
+    "no19": true
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "p_focus",
+    "preset": "focus",
+    "gate": 0.3,
+    "no19": true
+   },
+   {
+    "t0": 0.5,
+    "secs": 8.0,
+    "name": "p_empathy",
+    "preset": "empathy",
+    "gate": 0.3,
+    "no19": true
+   },
+   {
+    "name": "ar_tl",
+    "audio": "/work/tts/ar3.wav",
+    "t0": 0.0,
+    "secs": 14.0,
+    "tl_auto": [
+     "praise",
+     "focus",
+     "curious"
+    ],
+    "gate": 0.3,
+    "no19": true
    }
   ],
   "_comment2": "4 Dec: smoke passed (2.94x real time on L40S, sync 0.233, identity 0.92). Second run, same L40S (engines cached): audio guidance 3.5 and 5.0 on the same speech (does the motion / expression get stronger?), fusha speech with three tones (/work/tts/ar3.wav), and listening (the demo audio as the other speaker).",
-  "_comment3": "4 Dec: owner 'start the expression test'. Expression = an offset on the LivePortrait expression keypoints, added after the model's mouth motion (live, no training). Sources: LivePortrait sliders (smile / brow) and directions measured on the MEAD actors (emotion minus the same actor's neutral). Same 8 s of speech in every clip."
+  "_comment3": "4 Dec: owner 'start the expression test'. Expression = an offset on the LivePortrait expression keypoints, added after the model's mouth motion (live, no training). Sources: LivePortrait sliders (smile / brow) and directions measured on the MEAD actors (emotion minus the same actor's neutral). Same 8 s of speech in every clip.",
+  "_comment4": "4 Dec: expression offsets work but lower the sync. This run: (1) let the lips close: 'no19' (never offset the jaw-opening keypoint) and 'gate' (keep only this share of the mouth offset when the model wants the mouth closed), (2) offsets ramp over ~0.3 s, (3) the five teacher presets and one fusha clip with a different expression per sentence (cut at the pauses).",
+  "presets": {
+   "enc": {
+    "smile": 0.5
+   },
+   "praise": {
+    "mead": {
+     "happy/level_3": 0.7,
+     "surprised/level_3": 0.3
+    }
+   },
+   "curious": {
+    "mead": {
+     "surprised/level_3": 0.6
+    }
+   },
+   "focus": {
+    "mead": {
+     "angry/level_1": 0.9
+    }
+   },
+   "empathy": {
+    "mead": {
+     "sad/level_1": 1.0
+    }
+   }
+  }
  }
 }
