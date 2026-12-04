@@ -696,3 +696,6 @@ Plan proposed to the owner:
 - cond2 expressions live (runs 47376958828 deploy, 47377153882 test, measured from the server): default cold 100.3 s,
   big smile warm 3.1 s from the speak request to the teacher publishing. Page `live.html` has five expression buttons.
   Not yet seen in a browser by this session. Next: owner wants a list of what else to improve in the avatar technology.
+- Owner on the live page: "the shape of his eyes and mouth changes in the idle state". Cause (my reading): the idle
+  loop was generated with expr3 while live speech now uses cond2, and the landing frame was measured on expr3 speech.
+  Fix dispatched: new idle clip `idle_c2` and a reference speech `tail_c2`, both with cond2 on the live setting.

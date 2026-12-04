@@ -1,6 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
- "jobs": [],
+ "jobs": [
+  "aura"
+ ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
  },
@@ -399,11 +401,30 @@
   "start": "/root/inputs/teacher_m2_portrait_lc.png",
   "runs": [
    {
-    "tag": "tail1",
+    "tag": "idle_c2",
     "model": "aura-1.3b",
     "image": "/root/inputs/teacher_m2_portrait_sq.png",
     "gpu": "L40S",
-    "lora": "/work/aura_ft/expr3/lora.safetensors",
+    "lora": "/work/aura_ft/cond2/lora.safetensors",
+    "opts": {
+     "t5_cpu": true,
+     "taehv": true,
+     "steps": [
+      1000,
+      745,
+      498
+     ]
+    },
+    "audio": "room",
+    "t0": 0.0,
+    "secs": 14.0
+   },
+   {
+    "tag": "tail_c2",
+    "model": "aura-1.3b",
+    "image": "/root/inputs/teacher_m2_portrait_sq.png",
+    "gpu": "L40S",
+    "lora": "/work/aura_ft/cond2/lora.safetensors",
     "opts": {
      "t5_cpu": true,
      "taehv": true,
@@ -412,7 +433,7 @@
       745,
       498
      ],
-     "tail": 2.0
+     "tail": 0.75
     },
     "t0": 0.5,
     "secs": 8.0
@@ -1195,7 +1216,7 @@
  },
  "server": {
   "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only. site_up = publish the static step-1 test page (idle loop + one recorded sentence) at avatar.84-13-140-120.sslip.io through the existing Caddy's /data/enara/*.caddy import; validates before reload and removes the snippet if validation fails.",
-  "action": "live_test",
+  "action": "",
   "worker_url": "https://enaraai--avatar-live-speak.us-east.modal.run"
  }
 }
