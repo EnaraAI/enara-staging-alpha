@@ -307,6 +307,7 @@ HEAD_EXPR = {"praise": "praise", "encourage": "enc", "ask": "curious"}  # head-o
 AUDIO_MAX, AUDIO_PART = 2 * 1024 * 1024, 512 * 1024  # one sentence's audio; queue items stay well under Modal's limit
 AV_CHUNK, AV_WIN = 3200, 6480  # 16 kHz samples: 200 ms of video per chunk; the model reads 405 ms (200 ms look-ahead)
 AV_DELAY = float(os.environ.get("AV_DELAY_S", "0.35"))  # seconds between generating a chunk and showing it
+AV_SESSIONS = 3  # 6 Dec owner: up to 3 lessons at once per app, one session per GPU container (min 0: paid only while used)
 AV_IDLE_END, AV_MAX_S = 120.0, 3720.0  # the session ends after 2 quiet minutes, or 62 minutes in total (6 Dec owner: a lesson is 1 hour)
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
@@ -913,7 +914,8 @@ def published_character(cid: str):
 
 
 @app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3900, scaledown_window=120,
-         max_containers=1)  # timeout > AV_MAX_S: a call is cut at its timeout
+         max_containers=AV_SESSIONS, min_containers=0)  # timeout > AV_MAX_S: a call is cut at its timeout; no
+# @modal.concurrent: one input (one lesson) per container, so a new room gets a free or a new container, never a busy one
 class TeacherAV:
     @modal.enter()
     def load(self):
@@ -1132,11 +1134,19 @@ class TeacherAV:
         from livekit import rtc
 
         t_in = time.time()
+        try:  # this room holds one of the AV_SESSIONS seats (the endpoint counts them before it starts a session)
+            await livestate.put.aio("sess:" + room_name, {"t": t_in, "state": "live"})
+        except Exception:  # noqa: BLE001
+            pass
         loop0 = asyncio.get_running_loop()
         ch = await loop0.run_in_executor(None, self._use, character_id or "")
         if ch is None:
             print("AV_SESSION_JSON " + json.dumps({"error": "character not available", "character_id": character_id}),
                   flush=True)
+            try:
+                await livestate.pop.aio("sess:" + room_name)
+            except Exception:  # noqa: BLE001
+                pass
             return {"error": "character not available"}
         src, t0s = (ch["demo_wav"], 0.4) if ch.get("demo_wav") else ("/root/inputs/demo_m2_v2.wav", 0.5)
         ff = ["ffmpeg", "-loglevel", "error", "-ss", str(t0s), "-t", str(SPEECH_S), "-i", src, "-ac", "1"]
@@ -1349,6 +1359,8 @@ class TeacherAV:
                 talking = False
                 await lp.publish_data(json.dumps({"t": "say", "on": False}).encode(), reliable=True)
             put_depth()
+            if k % 50 == 0:  # the seat's heartbeat (10 s)
+                asyncio.ensure_future(livestate.put.aio("sess:" + room_name, {"t": time.time(), "state": "live"}))
             cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
             tg = time.time()
             frames = await loop.run_in_executor(None, step, mix(a, a + AV_WIN, "a16", 1), cur["expr"] if cur else "",
@@ -1360,14 +1372,16 @@ class TeacherAV:
         pq.put_nowait(None)
         await tpub
         tp.cancel()
-        try:
-            await livestate.pop.aio(room_name)
-        except Exception:  # noqa: BLE001
-            pass
+        for key in (room_name, "sess:" + room_name):
+            try:
+                await livestate.pop.aio(key)
+            except Exception:  # noqa: BLE001
+                pass
         await asyncio.sleep(0.2)
         await room.disconnect()
         res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
                "end": why, **st, "chunks": k, "character": character_id or "default", "mode": self.mode,
+               "container": os.environ.get("MODAL_TASK_ID", "?"),
                "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
                **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
                **(fit.stats() if fit else (getattr(self, "logo_body", None) if body else self.logo).stats()
@@ -1477,6 +1491,20 @@ def _authed(body: dict) -> bool:
     return bool(want) and bool(got) and hmac.compare_digest(got.encode(), want.encode())
 
 
+def _seats(now: float):
+    """Rooms holding a session seat: starting (the endpoint spawned it; a cold start takes about 30 s) or live
+    (heartbeat every 10 s). None when the state cannot be read (then nothing is refused)."""
+    rooms = {}
+    try:
+        for k, v in livestate.items():
+            if isinstance(k, str) and k.startswith("sess:") and isinstance(v, dict):
+                if now - float(v.get("t", 0)) < (180.0 if v.get("state") == "starting" else 40.0):
+                    rooms[k[5:]] = v.get("state")
+    except Exception:  # noqa: BLE001
+        return None
+    return rooms
+
+
 def _duration(data: bytes, mime: str) -> float:
     import io
     import subprocess
@@ -1548,8 +1576,19 @@ def speak(body: dict) -> dict:
             asp = asp if 0.5 <= asp <= 2.0 else 0.0
         except (TypeError, ValueError):
             asp = 0.0
-        TeacherAV().session.spawn(tok, str(body.get("room", ""))[:40], cid, asp)
-        return {"ok": True, "mode": "session", "character": cid or "default", **({"aspect": asp} if asp else {})}
+        import time
+        room = str(body.get("room", ""))[:40]
+        seats = _seats(time.time())
+        if seats is not None and room in seats:  # this room already has its teacher: no second GPU
+            return {"ok": True, "mode": "session", "already": seats[room], "character": cid or "default"}
+        if seats is not None and len(seats) >= AV_SESSIONS:  # never queue a lesson behind a running one
+            return {"ok": False, "http": 503, "why": f"all {AV_SESSIONS} teachers are busy", "busy": len(seats)}
+        try:
+            livestate.put("sess:" + room, {"t": time.time(), "state": "starting"})
+        except Exception:  # noqa: BLE001
+            pass
+        TeacherAV().session.spawn(tok, room, cid, asp)
+        return {"ok": True, "mode": "session", "seats_busy": (len(seats) + 1) if seats is not None else None, "character": cid or "default", **({"aspect": asp} if asp else {})}
     if clip.startswith("avx"):  # say one sentence in the running session; "avx:praise" picks the expression
         import time
         ex = clip.partition(":")[2]
@@ -1568,6 +1607,40 @@ def speak(body: dict) -> dict:
         return {"ok": True, "mode": "live"}
     speak_clip.spawn(tok, str(body.get("clip", "1"))[:16])
     return {"ok": True, "mode": "clip"}
+
+
+@app.local_entrypoint()
+def rooms(out: str = "out", n: int = 3, body: bool = False, extra_after_s: float = 30.0,
+          site: str = "https://avatar.84-13-140-120.sslip.io"):
+    """6 Dec: n lessons at once (each a real viewer in its own room: start, idle, one sentence, stop), then one
+    more room asks for a teacher while they run (expected: 503, all busy, not queued)."""
+    import json
+    import time
+    import urllib.request
+
+    t0 = time.time()
+    hs = [av_watch.spawn(site, "", body) for _ in range(n)]
+    time.sleep(extra_after_s)
+    j = json.load(urllib.request.urlopen(site + "/api/join", timeout=20))
+    rq = urllib.request.Request(site + "/api/speak", data=json.dumps({"room": j["room"], "clip": "avs", "body": body}).encode(),
+                                headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(rq, timeout=30) as r:
+            extra = {"http": r.status, **json.loads(r.read() or b"{}")}
+    except urllib.error.HTTPError as e:
+        extra = {"http": e.code, **json.loads(e.read() or b"{}")}
+    extra["at_s"] = round(time.time() - t0, 1)
+    print("ROOMS_EXTRA " + json.dumps(extra), flush=True)
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    allr = {"extra_room": extra, "rooms": []}
+    for i, h in enumerate(hs):
+        r = h.get()
+        for k, v in r.get("shots", {}).items():
+            (od / f"room{i}_{k}.png").write_bytes(v)
+        allr["rooms"].append(r["res"])
+        print(f"ROOMS_{i} " + json.dumps(r["res"]), flush=True)
+    (od / "rooms.json").write_text(json.dumps(allr, indent=1))
 
 
 @app.local_entrypoint()
@@ -1670,6 +1743,17 @@ async def av_watch(site: str, character_id: str = "", body: bool = False) -> dic
     await asyncio.sleep(3)
     res["frames_total"] = latest.get("n", 0)
     await room.disconnect()
+    for _ in range(20):  # the session's own result (which container served it, its first frame time)
+        try:
+            wr = await livestate.get.aio("res:" + room_name)
+        except Exception:  # noqa: BLE001
+            wr = None
+        if wr:
+            res["worker"] = {k: wr.get(k) for k in ("container", "first_frame_s", "connect_s", "late", "chunks", "end",
+                                                    "mode", "size")}
+            await livestate.pop.aio("res:" + room_name)
+            break
+        await asyncio.sleep(0.5)
     return {"res": res, "shots": shots}
 
 

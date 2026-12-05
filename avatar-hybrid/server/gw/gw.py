@@ -10,6 +10,9 @@ POST /api/speak  with audio (6 Dec, the live tutor contract): {room, seq, audio_
                     -> {ok, seq, duration_s, queue_depth}
 POST /api/interrupt {room} + the same bearer -> drop queued sentences, stop the current one, listen
 "avs" may carry "aspect": the page panel's w/h (0.5-2.0), the stream is cut / padded to it (logo after the cut)
+                    up to 3 lessons at once per worker app (one GPU container each); a 4th "avs" gets 503 "all 3
+                    teachers are busy" (never queued); a room that already has its teacher gets ok + "already"
+Limits are per room (sentences 1500/h, GPU starts 10/h) plus the global GPU-start cap (40/h).
 GET  /api/health -> ok
 The LiveKit key stays here (env from ~/avatar-secrets/livekit.env); only short-lived tokens leave. The bearer is not
 checked here (this server has no copy): it is passed to the Modal worker, which compares it with the Modal secret
@@ -23,8 +26,13 @@ WORKER = os.environ.get("AVATAR_WORKER_URL", "")
 WORKER_BODY = os.environ.get("AVATAR_WORKER_BODY_URL", "")  # the half-body test worker (sessions that ask "body": true)
 GESTURES = {"listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage"}
 _room_worker = {}
-MAX_SPEAKS_HOUR = int(os.environ.get("AVATAR_MAX_SPEAKS_HOUR", "40"))  # cost cap for the open test link
-_lock, _speaks, _says, _rooms = threading.Lock(), [], [], {}
+MAX_SPEAKS_HOUR = int(os.environ.get("AVATAR_MAX_SPEAKS_HOUR", "40"))  # GPU starts, all rooms (cost cap, test link)
+ROOM_STARTS_HOUR = 10    # GPU starts per room per hour (a lesson needs one; reconnects need a few)
+ROOM_SAYS_HOUR = 1500    # sentences / interrupts per room per hour (a 1 h lesson: about 900 sentences at most)
+# 6 Dec owner: up to 3 lessons at once. Limits are per room (one busy lesson never blocks another); the worker
+# answers 503 when all its teachers are busy instead of queueing a lesson behind a running one.
+_lock, _speaks, _says, _rooms = threading.Lock(), [], {}, {}
+_starts = {}
 MAX_BODY = 3_200_000  # 2 MB of audio as base64 + the JSON around it
 MIMES = {"audio/wav": "audio/wav", "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/mpeg": "audio/mpeg",
          "audio/mp3": "audio/mpeg"}
@@ -133,11 +141,23 @@ class H(BaseHTTPRequestHandler):
         say = clip.startswith(("avx", "avq", "avi"))  # inside a running session: no new GPU, a separate larger limit
         with _lock:
             now = time.time()
-            lst, cap = (_says, 600) if say else (_speaks, MAX_SPEAKS_HOUR)
-            lst[:] = [t for t in lst if now - t < 3600]
-            if len(lst) >= cap:
-                return self._out(429, {"ok": False, "why": "hourly test limit reached"})
-            lst.append(now)
+            for d in (_says, _starts):  # forget rooms quiet for an hour
+                for k in [k for k, v in d.items() if not v or now - v[-1] > 3600]:
+                    del d[k]
+            if say:
+                lst = _says.setdefault(room, [])
+                lst[:] = [t for t in lst if now - t < 3600]
+                if len(lst) >= ROOM_SAYS_HOUR:
+                    return self._out(429, {"ok": False, "why": "hourly limit for this room reached"})
+                lst.append(now)
+            else:
+                _speaks[:] = [t for t in _speaks if now - t < 3600]
+                lst = _starts.setdefault(room, [])
+                lst[:] = [t for t in lst if now - t < 3600]
+                if len(lst) >= ROOM_STARTS_HOUR or len(_speaks) >= MAX_SPEAKS_HOUR:
+                    return self._out(429, {"ok": False, "why": "hourly test limit reached"})
+                lst.append(now)
+                _speaks.append(now)
         extra = {}
         if say:  # per sentence: the gesture (unknown or missing = explain, decided by the worker) + optional length
             g = str(req.get("gesture") or "").lower()[:16]
@@ -184,6 +204,8 @@ class H(BaseHTTPRequestHandler):
             code = int(w.pop("http", 200 if w.get("ok") else 502))
             w["gw_ms"] = round((time.time() - tw) * 1000)  # this server -> the worker and back (diagnostics)
             return self._out(code, w)
+        if clip == "avs" and "http" in w:  # 503: all teachers busy (the page can say so / try later)
+            return self._out(int(w.pop("http")), {"ok": False, "why": w.get("why", "worker"), "worker": w})
         return self._out(200, {"ok": True, "worker": w})
 
     def log_message(self, fmt, *a):  # no query strings or tokens in logs
