@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "liveload"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2762,13 +2762,13 @@
   "action": "stop",
   "slots": "1",
   "profile": "1",
-  "_comment": "6 Dec card profile: 1 slot, the child profiles one chunk stage by stage at start",
+  "_comment": "card profiles ended (combined cap): stop test app, list containers, list engine folders",
   "kill": [],
   "ls": [
    "avtr1",
    "avtr1/H100",
    "avtr1/H200",
-   "avtr1/L40S"
+   "avtr1/B200"
   ]
  },
  "pvfinish": {
