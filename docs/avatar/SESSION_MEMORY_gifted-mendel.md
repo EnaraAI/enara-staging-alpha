@@ -1083,3 +1083,10 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
 - Owner: Gemma runs only while called (chat, avatar, any other call). Added avatar-hybrid/modal_llm.py (Modal app
   "tutor-gemma": vLLM, L40S, min_containers=0, stops 300 s after the last call, proxy-token auth) and workflow job
   `llmdeploy` (deploy + one smoke call). run.json jobs = ["llmdeploy"].
+- PR #236 closed (E2E skipped: the suite runs only for head branches claude/lms*, claude/parents*, claude/tutor-lms*,
+  claude/tutor-kt-*). Reopened as https://github.com/EnaraAI/enara-staging-alpha/pull/237 from claude/tutor-lms-teaching-on.
+  Leftover branch claude/teaching-switches-on could not be deleted from here (API refused): the owner can delete it.
+- Run 47517188866: job `llm` deploys tutor-gemma and makes one smoke call (key passed as a masked input).
+- Found: our live worker (modal_live.py TeacherAV.session) speaks ONE fixed demo wav; it has no text-to-speech, no
+  listening and no brain. Linking it to the backend needs: live TTS in the worker, an "own" avatar provider in the
+  backend session start (today it always asks Anam for a token), and the call page speaking LiveKit instead of Anam.
