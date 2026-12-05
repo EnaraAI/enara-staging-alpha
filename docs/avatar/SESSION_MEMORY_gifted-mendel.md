@@ -988,3 +988,7 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
 - Consequence for the Gemma test: do not assume "more engine = better". Compare (a) the short voice prompt + `PROACTIVE_TEACHING` + grade-first, against (b) the same + a method plan, and score both with the repo's rubric. Keep: one task per turn, try first, release the answer after two real misses, state the rule for beginners.
 
 - Owner confirmed (5 Dec): **Mishkat is for grading only.** It is not a candidate for the avatar's brain. Open questions still with the owner: fusha vs Egyptian for the avatar (his file says fusha only, today he said fusha + English + Egyptian); Gemma 4 self-hosted vs the existing DeepSeek endpoint as the brain.
+
+## Owner decision (5 Dec): language of the avatar teacher
+- The avatar follows the student: it detects what the student speaks (fusha, Egyptian Arabic or English) and answers the same way. **Exception: when the lesson teaches the English language, it speaks English.**
+- This replaces "fusha only" for the avatar teacher. (The repo's `avatarLanguage.ts` `detectLanguage` detects Arabic vs English and Franco-Arabic; telling fusha from Egyptian is not in the repo and must be added, e.g. from the colloquial word list in `grading-engine/rules/spelling.ts`.)
