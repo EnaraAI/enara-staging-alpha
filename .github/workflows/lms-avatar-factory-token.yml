@@ -26,3 +26,36 @@ jobs:
         run: |
           set +x
           bash deploy/lms-test/avatar-factory/token.sh "$(tr -d '[:space:]' < deploy/lms-test/avatar-factory/action.txt)"
+  # action.txt "site": the page and the API on lms-test.enara.app as seed accounts (site.mjs; reads only, no upload).
+  site:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: mode
+        run: echo "action=$(tr -d '[:space:]' < deploy/lms-test/avatar-factory/action.txt)" >> "$GITHUB_OUTPUT"
+      - if: steps.mode.outputs.action == 'site'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.mode.outputs.action == 'site'
+        working-directory: deploy/lms-test/avatar-factory
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+      - if: steps.mode.outputs.action == 'site'
+        working-directory: deploy/lms-test/avatar-factory
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+          OUT: ${{ github.workspace }}/site-out
+        run: node site.mjs
+      - if: always() && steps.mode.outputs.action == 'site'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lms-test-avatar-characters
+          path: site-out
+          retention-days: 7
