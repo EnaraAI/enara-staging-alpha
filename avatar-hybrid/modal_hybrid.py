@@ -40,13 +40,14 @@ syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 hwvol = modal.Volume.from_name("avatar-head-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix"}, "wan": {"wantest", "clips"},
+GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix",
+                  "avbody", "avbody2", "gest", "factory", "facsmoke"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}, "av": {"avtr"},
-          "silma": {"silma"}, "llm": {"llm"}, "cmp": {"cmp"}}
+          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke"}, "la": {"whole"}, "lc": {"longcat"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory"}, "tts": {"aura", "gest", "factory"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke"},
+          "silma": {"silma"}, "llm": {"llm", "gest"}, "cmp": {"cmp"}}
 
 
 def _want(group):
@@ -69,6 +70,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
             "opencv-python-headless==4.12.0.88", "scipy==1.16.2",
         )
         .pip_install("peft==0.17.1")
+        .pip_install("spandrel==0.4.2")  # v2 face detail restore (span2, the owner's upscaler)
         .env({"HF_HOME": "/work/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1", "TOKENIZERS_PARALLELISM": "false",
               "PYTHONUNBUFFERED": "1"})
         .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
@@ -219,6 +221,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
         .pip_install("torch==2.7.1", "torchvision==0.22.1", index_url="https://download.pytorch.org/whl/cu128")
         .pip_install("numpy==1.26.4", "spandrel==0.4.2", "ccvfi==0.0.3", "opencv-python==4.10.0.84")
         .env({"PYTHONUNBUFFERED": "1"})
+        .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
     )
     # emotional speech for the "expression follows the voice" test: Chatterbox multilingual (voice cloned from a clip)
     _tts = (
@@ -768,8 +771,8 @@ def prep_a14b() -> dict:
     return m.done(info)
 
 
-@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1200, scaledown_window=2, max_containers=2,
-         memory=131072, cpu=8, retries=0)
+@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1800, scaledown_window=2, max_containers=2,
+         memory=65536, cpu=8, retries=0)  # a request, not a limit: billed for what the load really uses
 class WanA14B:
     @modal.enter()
     def load(self):
@@ -791,6 +794,123 @@ class WanA14B:
     @modal.method()
     def gen(self, name: str, clip: str, seed: int, frames: int, steps: int, start: str) -> dict:
         return _a14b_gen(self, name, clip, seed, frames, steps, start)
+
+    @modal.method()
+    def gen_b(self, name: str, clip: str, seed: int, start: str, flf: bool = True, frames: int = 81) -> dict:
+        return _ab_gen(self, name, clip, seed, start, flf, frames)
+
+    @modal.method()
+    def gen_b2(self, jobs: list, start: str) -> list:
+        """v2: several clips in ONE container (one model load), at the start frame's own size (1280x1088)."""
+        out = []
+        for j in jobs:
+            try:
+                out.append(_ab_gen(self, j["name"], j["clip"], j["seed"], start, True, 81, root="/work/avbody2"))
+            except Exception as e:  # noqa: BLE001
+                out.append({"name": j["name"], "error": repr(e)[:600]})
+        return out
+
+    @modal.method()
+    def gen_b3(self, jobs: list, start: str, frames: int = 65) -> list:
+        """6 Dec gesture library: several clips in one container; keeps the 16 fps originals (no retime here)."""
+        out = []
+        for j in jobs:
+            try:
+                out.append(_ab_gen3(self, j["name"], j["clip"], j["seed"], start, frames, "/work/avbody3"))
+            except Exception as e:  # noqa: BLE001
+                out.append({"name": j["name"], "error": repr(e)[:600]})
+        return out
+
+    @modal.method()
+    def gen_f(self, jobs: list, start: str, root: str, she: bool = False) -> list:
+        """Character factory: gesture clips for a new character (prompts follow its gender), <root>/clips16."""
+        out = []
+        for j in jobs:
+            try:
+                out.append(_ab_gen3(self, j["name"], j["clip"], j["seed"], start, int(j.get("frames", 49)), root,
+                                    she=she))
+            except Exception as e:  # noqa: BLE001
+                out.append({"name": j["name"], "error": repr(e)[:600]})
+        return out
+
+
+def _ab_gen3(self, name, clip, seed, start, frames, root, she=None):
+    """Gesture clip at the start frame's size, FLF back to the start frame, 16 fps original saved as is
+    (<root>/clips16/<name>.mp4, crf 10); the 25 fps version is made later by ab_rife (RIFE, not the RAFT morph)."""
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    if self.err:
+        raise RuntimeError(f"A14B load failed: {self.err}")
+    sys.path.insert(0, "/root")
+    from hyb.wan import A14B_FPS, NEGATIVE_B, prompt_for, prompt_for_char
+
+    img = Image.open(start).convert("RGB")
+    _log(f"generate {name} ({clip}, seed {seed}, {frames} frames) at {img.size}")
+    t = time.time()
+    torch.cuda.reset_peak_memory_stats()
+    arr = self.g.gen(img, prompt_for(clip) if she is None else prompt_for_char(clip, she), seed, img.size[0], img.size[1], frames=frames, steps=4,
+                     negative=NEGATIVE_B, last=img)
+    gen_s = round(time.time() - t, 1)
+    d = Path(root) / "clips16"
+    d.mkdir(parents=True, exist_ok=True)
+    write_mp4(d / f"{name}.mp4", arr, A14B_FPS, crf=10, preset="slow")
+    work.commit()
+    _log(f"generated {name} in {gen_s}s")
+    s0 = np.asarray(img, np.float32)
+    idx = np.linspace(0, len(arr) - 1, 8).round().astype(int)
+    strip = np.concatenate([arr[i, ::4, ::4] for i in idx], 1)
+    g = arr[:, ::4, ::4].astype(np.float32)
+    return {"name": name, "clip": clip, "seed": seed, "gen_s": gen_s, "frames16": int(len(arr)),
+            "start_mad": round(float(np.abs(arr[0] - s0).mean()), 2),
+            "end_mad": round(float(np.abs(arr[-1] - s0).mean()), 2),
+            "max_mad_from_start": round(float(np.abs(g - s0[::4, ::4]).mean((1, 2, 3)).max()), 2),
+            "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1), "load_s": self.load_s,
+            "strip": _jpg(Image.fromarray(strip)), "usd": round(gen_s * GPU_S["H100"], 3)}
+
+
+def _ab_gen(self, name, clip, seed, start, flf, frames, root="/work/avbody"):
+    """Waist-up body clip (5 Dec): the start frame's window (v1 1088x1088, v2 1280x1088), Lightning 4 steps, ends on
+    the start frame when flf."""
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    if self.err:
+        raise RuntimeError(f"A14B load failed: {self.err}")
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+    from hyb.wan import A14B_FPS, NEGATIVE_B, prompt_for, retime
+
+    img = Image.open(start).convert("RGB")
+    _log(f"generate {name} ({clip}, seed {seed}, flf {flf}) at {img.size}")
+    t = time.time()
+    torch.cuda.reset_peak_memory_stats()
+    arr = self.g.gen(img, prompt_for(clip), seed, img.size[0], img.size[1], frames=frames, steps=4,
+                     negative=NEGATIVE_B, last=img if flf else None)
+    gen_s = round(time.time() - t, 1)
+    _log(f"generated {name} in {gen_s}s; retime 16->25 fps")
+    t = time.time()
+    arr25 = retime(arr, A14B_FPS, 25)
+    retime_s = round(time.time() - t, 1)
+    d = Path(root) / "clips"
+    d.mkdir(parents=True, exist_ok=True)
+    write_mp4(d / f"{name}.mp4", arr25, 25, crf=12, preset="slow")
+    work.commit()
+    s0 = np.asarray(img, np.float32)
+    prev = Path("/tmp/prev.mp4")
+    write_mp4(prev, arr25[:, ::2, ::2], 25, crf=24)
+    idx = np.linspace(0, len(arr25) - 1, 6).round().astype(int)
+    strip = np.concatenate([arr25[i, ::4, ::4] for i in idx], 1)
+    g = arr25[:, ::4, ::4].astype(np.float32)
+    return {"name": name, "clip": clip, "seed": seed, "flf": flf, "gen_s": gen_s, "retime_s": retime_s,
+            "frames": int(len(arr25)), "start_mad": round(float(np.abs(arr25[0] - s0).mean()), 2),
+            "end_mad": round(float(np.abs(arr25[-1] - s0).mean()), 2),
+            "max_mad_from_start": round(float(np.abs(g - s0[::4, ::4]).mean((1, 2, 3)).max()), 2),
+            "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1), "load_s": self.load_s,
+            "mp4_small": prev.read_bytes(), "strip": _jpg(Image.fromarray(strip)),
+            "usd": round((gen_s + retime_s) * GPU_S["H100"], 3)}
 
 
 def _a14b_gen(self, name: str, clip: str, seed: int, frames: int, steps: int, start: str) -> dict:
@@ -3389,6 +3509,47 @@ def llm_fetch(repo: str) -> dict:
     return m.done({"rc": 0, "dir": d, "du": du[-1500:]})
 
 
+@app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0,
+              secrets=AV_HF)
+def gest_label(repo: str, serve_args: list, asks: list) -> dict:
+    """6 Dec gesture labels from OUR tutor model (Gemma 4 31B 4-bit, the weights cached on this volume, the same vLLM
+    and args as modal_llm.py's tutor-gemma app, which is not touched): one container, one batch, then it stops.
+    Returns the raw JSON answer for each ask {msgs, max_tokens} (greedy, JSON mode)."""
+    import subprocess
+    import urllib.request
+
+    m = Meter("gest_label", 8, 32, "L40S")
+    log = open("/tmp/vllm.log", "w")
+    t0 = time.time()
+    srv = subprocess.Popen(["vllm", "serve", repo, "--served-model-name", "llm", "--host", "127.0.0.1", "--port",
+                            "8000", *serve_args], stdout=log, stderr=subprocess.STDOUT,
+                           env={**os.environ, "HF_HUB_OFFLINE": "1"})
+    while True:
+        if srv.poll() is not None:
+            return m.done({"error": "vllm exited", "log": Path("/tmp/vllm.log").read_text(errors="replace")[-4000:]})
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2)
+            break
+        except Exception:  # noqa: BLE001
+            if time.time() - t0 > 900:
+                srv.kill()
+                return m.done({"error": "vllm start timeout", "log": Path("/tmp/vllm.log").read_text(errors="replace")[-4000:]})
+            time.sleep(3)
+    load_s = round(time.time() - t0, 1)
+    texts, secs = [], []
+    for a in asks:
+        t = time.time()
+        body = {"model": "llm", "messages": a["msgs"], "max_tokens": a["max_tokens"], "temperature": 0.0,
+                "response_format": {"type": "json_object"}}
+        try:
+            texts.append(_sse_chat("http://127.0.0.1:8000/v1/chat/completions", {}, body)[0])
+        except Exception as e:  # noqa: BLE001
+            texts.append(f"ERROR {e!r}"[:300])
+        secs.append(round(time.time() - t, 2))
+    srv.terminate()
+    return m.done({"repo": repo, "load_s": load_s, "texts": texts, "secs": secs})
+
+
 @app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0,
               secrets=AV_HF)
 def llm_run(repo: str, serve_args: list, system: str, cases: list, schema: dict = None, max_tokens: int = 1500,
@@ -4062,6 +4223,17 @@ def post_run(tag: str, src: str, scale_to: int = 1152, sr_kind: str = "general",
                    "videos": outs, "files": files})
 
 
+@app.function(image=lp_image, volumes={"/work": work}, cpu=2, memory=4096, timeout=600)
+def vol_get(paths: dict, max_mb: float = 40) -> dict:
+    """CPU: small files from the volume as bytes {artifact name: volume path} (skips missing / too big)."""
+    out = {}
+    for name, p in paths.items():
+        f = Path(p)
+        if f.exists() and f.stat().st_size <= max_mb * 1e6:
+            out[name] = f.read_bytes()
+    return out
+
+
 @app.function(image=lp_image, volumes={"/work": work}, cpu=4, memory=8192, timeout=900)
 def vol_cut(cuts: list) -> dict:
     """CPU: cut pieces of videos on the volume (re-encoded, with audio) to /work/whole/cut_<name>.mp4."""
@@ -4079,7 +4251,7 @@ def vol_cut(cuts: list) -> dict:
 
 
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
-              timeout=1800, retries=0)
+              timeout=1800, retries=0, scaledown_window=2)
 def whole_score(videos: dict, start: str) -> dict:
     """Same numbers as the realism test, for a generated whole-person video (no source clip: head-turn range and
     jitter only), plus a strip of full frames and face close-ups."""
@@ -4131,6 +4303,1256 @@ def whole_score(videos: dict, start: str) -> dict:
         files[f"whole/strip_{tag}.jpg"] = _jpg(sh, 88)
         _log(f"whole {tag}: {json.dumps(res[tag])}")
     return m.done({"results": res, "files": files})
+
+
+# ------------------------------------------------------------------------------------------------ waist-up + AVTR-1
+# 5 Dec (owner: "do it and show me a demo, not live"): the AVTR-1 face on a waist-up teacher whose hands and body move.
+# Start frame from the REAL photo (head / neck / shoulders kept, the rest inpainted, sharpness matched), Wan A14B
+# Lightning body clips that start and end on it (FLF), AVTR-1 retargeted onto each clip frame's own face.
+AB = Path("/work/avbody")
+
+
+@app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
+              scaledown_window=2, retries=0)
+def ab_frame_fn(cfg: dict) -> dict:
+    import numpy as np
+    import torch
+    from PIL import Image, ImageDraw
+    from scipy.ndimage import binary_erosion
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+    from hyb.matte import Matter
+
+    m = Meter("ab_frame", 8, 64, "H100")
+    d = AB / "frame"
+    d.mkdir(parents=True, exist_ok=True)
+    por = np.asarray(Image.open("/root/inputs/teacher_m2_portrait.jpg").convert("RGB"))
+    matter = Matter()
+    pre, known, alpha, wc, rect, sig = ab.place(por, matter(por)[0])
+    inp, keep = ab.masks(rect)
+    if cfg.get("prefill") == "ext":  # an empty wall area stays empty in Qwen's hands: give it a crude body to redraw
+        pre = ab.extend_body(pre, alpha, rect)
+    log = {"rect": rect, "grain_sigma": round(sig, 2), "scale": ab.S, "window_x0": ab.X0,
+           "photo_native": ab.sharp_report(por)}
+    _log(f"placed: {log}")
+    pre_img = Image.fromarray(pre.round().clip(0, 255).astype(np.uint8))
+    files = {"avbody/frame/prefill.png": _png(pre_img),
+             "avbody/frame/inpaint_mask.png": _png(Image.fromarray((inp * 255).astype(np.uint8)))}
+    from diffusers import QwenImageEditInpaintPipeline, QwenImageEditPlusPipeline
+
+    _log("loading Qwen-Image-Edit-2511")
+    pipe = QwenImageEditPlusPipeline.from_pretrained(QWEN_EDIT[0], revision=QWEN_EDIT[1],
+                                                     torch_dtype=torch.bfloat16).to("cuda")
+    inpaint = None
+    try:
+        inpaint = QwenImageEditInpaintPipeline(**pipe.components)
+    except Exception as e:  # noqa: BLE001
+        log["inpaint_error"] = repr(e)[:400]
+    mask_img = Image.fromarray((inp * 255).astype(np.uint8))
+    cands, raws, finals = [], [], []
+    for j in cfg["edits"]:
+        for seed in j["seeds"]:
+            name = f"{j['name']}_s{seed}"
+            t = time.time()
+            g = torch.Generator("cuda").manual_seed(seed)
+            kw = dict(prompt=j["prompt"], negative_prompt=j.get("negative", " "), true_cfg_scale=j.get("cfg", 4.0),
+                      num_inference_steps=j.get("steps", 40), height=ab.WS, width=ab.WS, generator=g)
+            try:
+                if j["mode"] == "inpaint":
+                    if inpaint is None:
+                        raise RuntimeError("no inpaint pipeline")
+                    out = inpaint(image=pre_img, mask_image=mask_img, strength=j.get("strength", 1.0), **kw).images[0]
+                else:
+                    out = pipe(image=[pre_img], **kw).images[0]
+            except Exception as e:  # noqa: BLE001
+                log.setdefault("errors", {})[name] = repr(e)[:600]
+                _log(f"edit {name} failed: {e!r}"[:600])
+                continue
+            out = out.convert("RGB").resize((ab.WS, ab.WS), Image.LANCZOS)
+            raw = np.asarray(out, np.float32)
+            known_mad = float(np.abs(raw - pre)[keep > 0.99].mean())
+            comb = pre * keep[..., None] + raw * (1 - keep[..., None])
+            gen = 1 - keep
+            before = ab.sharp_report(comb.astype(np.uint8), gen)
+            final, steps = ab.match_sharp(comb, gen, sig, cfg.get("target_ratio", 2.0))
+            after = ab.sharp_report(final, gen)
+            fa = matter(final)[0]
+            wall = binary_erosion(fa < 5, iterations=16)
+            c2 = ab.wall_fit(final.astype(np.float32), wall)
+            pl = ab.plate(c2, sig)
+            f1080 = ab.Composer(pl)(final)
+            Image.fromarray(final).save(d / f"{name}.png")
+            (d / f"{name}_plate.json").write_text(json.dumps({"c": c2.tolist(), "sigma": sig}))
+            files[f"avbody/frame/{name}_1080.png"] = _png(Image.fromarray(f1080))
+            files[f"avbody/frame/{name}_raw.jpg"] = _jpg(out, 92)
+            r = {"name": name, "mode": j["mode"], "s": round(time.time() - t, 1), "known_mad": round(known_mad, 2),
+                 "before": before, "after": after, "steps": steps}
+            cands.append(r)
+            raws.append((name, out))
+            finals.append((name, Image.fromarray(f1080)))
+            _log(f"edit {json.dumps(r)}")
+    # sheet: prefill + raw edits (top), the 1080p frames (middle), seam close-ups (bottom)
+    tw = 360
+    cols = [("prefill", pre_img)] + raws
+    sheet = Image.new("RGB", (tw * max(len(cols), 1), tw + 203 + 260), "white")
+    for k, (n, im) in enumerate(cols):
+        sheet.paste(im.resize((tw, tw), Image.LANCZOS), (k * tw, 0))
+        ImageDraw.Draw(sheet).text((k * tw + 4, 4), n, fill=(255, 0, 0))
+    for k, (n, im) in enumerate(finals):
+        sheet.paste(im.resize((tw, 203), Image.LANCZOS), ((k + 1) * tw, tw))
+        x0 = ab.X0 + rect[0] - 60
+        y0 = rect[3] - 160
+        sheet.paste(im.crop((x0, y0, x0 + 700, y0 + 500)).resize((tw, 260), Image.LANCZOS), ((k + 1) * tw, tw + 203))
+    files["avbody/frame/sheet.jpg"] = _jpg(sheet, 90)
+    (d / "frame.json").write_text(json.dumps({"log": log, "cands": cands}, default=str))
+    work.commit()
+    return m.done({"files": files, "log": log, "cands": cands})
+
+
+@app.function(image=gen_image, volumes={"/work": work}, cpu=4, memory=16384, timeout=900)
+def ab_prep(cfg: dict, root: str = "/work/avbody") -> dict:
+    """CPU: the chosen start frame + its wall plate, and the demo audio (16 kHz mono) with the per-sentence expression
+    timeline taken from the TTS / word timings (no silence detection)."""
+    import subprocess
+
+    import numpy as np
+    from PIL import Image
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+
+    m = Meter("ab_prep", 4, 16)
+    R = Path(root)
+    pick = cfg["pick"]
+    R.mkdir(parents=True, exist_ok=True)
+    if pick in ("inputs", "inputs_v2"):  # made on CPU by tools/avbody_start(_v2).py
+        sfx = "_v2" if pick == "inputs_v2" else ""
+        Image.open(f"/root/inputs/avbody_start{sfx}.png").convert("RGB").save(R / "start.png")
+        pj = json.loads(Path(f"/root/inputs/avbody_start{sfx}_plate.json").read_text())
+    else:
+        Image.open(R / "frame" / f"{pick}.png").save(R / "start.png")
+        pj = json.loads((R / "frame" / f"{pick}_plate.json").read_text())
+    Image.fromarray(ab.plate(np.array(pj["c"]), pj["sigma"]).round().astype(np.uint8)).save(R / "plate.png")
+
+    def pcm(src, t0, t1):
+        cmd = ["ffmpeg", "-v", "error", "-ss", str(t0)] + (["-to", str(t1)] if t1 else []) + [
+            "-i", src, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
+        return np.frombuffer(subprocess.run(cmd, capture_output=True, check=True).stdout, np.float32)
+
+    parts, sents, pos, srcs = [], [], 0.0, []
+    gap = np.zeros(int(cfg.get("gap", 0.3) * 16000), np.float32)
+    for k, p in enumerate(cfg["audio"]):
+        a = pcm(p["src"], p.get("t0", 0.0), p.get("t1"))
+        full = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                     p["src"]], capture_output=True, text=True).stdout.strip() or 0)
+        srcs.append({"src": p["src"], "src_secs": round(full, 2), "used": [p.get("t0", 0.0), p.get("t1")],
+                     "at": round(pos, 2)})
+        if k:
+            parts.append(gap)
+            pos += len(gap) / 16000
+        for s0, s1, pre in p["sentences"]:
+            sents.append([round(pos + s0 - p.get("t0", 0.0), 2), round(pos + s1 - p.get("t0", 0.0), 2), pre])
+        parts.append(a)
+        pos += len(a) / 16000
+    a = np.concatenate(parts)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", "16000", "-ac", "1", "-i", "-",
+                    str(R / "demo.wav")], input=a.tobytes(), check=True)
+    tl = [[0.0 if i == 0 else round(max(0.0, s[0] - 0.15), 2), s[2]] for i, s in enumerate(sents)]
+    info = {"secs": round(len(a) / 16000, 2), "n_frames": int(np.ceil(len(a) / 16000 * 25)), "sentences": sents,
+            "tl": tl, "sources": srcs, "start": pick,
+            "have_clips": sorted(p.stem for p in (R / "clips").glob("*.mp4")) if (R / "clips").exists() else []}
+    (R / "demo.json").write_text(json.dumps(info))
+    work.commit()
+    return m.done({**info, "files": {"avbody/demo.wav": (R / "demo.wav").read_bytes()}})
+
+
+@app.function(image=gen_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400,
+              scaledown_window=2, retries=0)
+def ab_chain(seq: list, n_total: int, root: str = "/work/avbody") -> dict:
+    """Clip chain on the window: speed 0.9-1.1 (RAFT retime), hold-frame morph joins; + the clip contact sheet."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+    from hyb.wan import retime
+
+    m = Meter("ab_chain", 8, 64, "L4")
+    R = Path(root)
+    names = sorted({c for c, _ in seq} | {p.stem for p in (R / "clips").glob("*.mp4")})
+    clips = {n: read_mp4(R / "clips" / f"{n}.mp4") for n in names}
+    out, segs, rep = ab.chain({n: clips[n] for n in {c for c, _ in seq}}, [tuple(x) for x in seq], n_total, retime)
+    write_mp4(R / "body_win.mp4", out, 25, crf=12, audio=str(R / "demo.wav"), preset="slow")
+    work.commit()
+    tw = 272
+    th = int(round(tw * out.shape[1] / out.shape[2]))
+    sheet = Image.new("RGB", (tw * 6 + 150, th * len(names)), "white")
+    for r, n in enumerate(names):
+        idx = np.linspace(0, len(clips[n]) - 1, 6).round().astype(int)
+        ImageDraw.Draw(sheet).text((6, r * th + th // 2), f"{n}\n{len(clips[n])} fr", fill=(0, 0, 0))
+        for k, i in enumerate(idx):
+            sheet.paste(Image.fromarray(clips[n][i]).resize((tw, th), Image.LANCZOS), (150 + k * tw, r * th))
+    small = Path("/tmp/body_small.mp4")
+    write_mp4(small, out[:, ::2, ::2], 25, crf=24, audio=str(R / "demo.wav"))
+    info = {"segments": segs, **rep, "repetition": ab.repetition(segs), "frames": int(len(out))}
+    (R / "chain.json").write_text(json.dumps(info))
+    work.commit()
+    return m.done({**info, "files": {"avbody/contact_sheet.jpg": _jpg(sheet, 88),
+                                     "avbody/body_chain_small.mp4": small.read_bytes()}})
+
+
+AVB_RUNNER = r"""
+# AVTR-1 retargeted onto the body clip's OWN face, frame by frame. Every clip frame is the LivePortrait source (its
+# own keypoints, head rotation, appearance features and crop); AVTR-1 (driven by the audio, conditioned on the start
+# frame) gives the 39 expression coordinates it predicts (LIPSYNC_COORDS: lips, jaw, eyes, brows); their change
+# against AVTR-1's own silent neutral is added to the frame's own expression, plus the expression preset offset of
+# the sentence. Rotation, translation and scale stay the frame's, so the head keeps the clip's motion.
+import json, sys, time
+from pathlib import Path
+import cv2, imageio_ffmpeg, numpy as np, soundfile as sf, soxr, torch
+from kornia.geometry.conversions import convert_affinematrix_to_homography
+from kornia.geometry.transform.imgwarp import normalize_homography
+from avtr1_renderer.pipeline import Pipeline
+from avtr1_renderer.types import Chunk, RenderOptions
+from avtr1_renderer.avatar_loader import Avatar, AvatarLoader, _img_crop_to_bchw256, _kornia_warp_affine
+from avtr1_renderer.avtr1_artifact_manager import get_artifact_manager
+from avtr1_renderer.components.liveportrait.motion_extractor import extract_motion
+from avtr1_renderer.components.liveportrait.motion_stitch import _transform_source
+from avtr1_renderer.components.putback import putback_chunk
+from avtr1_renderer.constants import LIPSYNC_COORDS
+from avtr1_renderer.models.appearance_extractor import AEInput
+from avtr1_renderer.models.decoder import DecoderInput, DecoderOutput
+from avtr1_renderer.models.stitch import StitchInput
+from avtr1_renderer.models.warp import WarpInput
+
+cfg = json.loads(Path(sys.argv[1]).read_text())
+SR, FPS = 16000, 25
+start = cv2.cvtColor(cv2.imread(cfg["start"]), cv2.COLOR_BGR2RGB)
+H, W = start.shape[:2]
+pd = Path("/tmp/avb_portraits"); pd.mkdir(exist_ok=True)
+cv2.imwrite(str(pd / "teacher.png"), cv2.cvtColor(start, cv2.COLOR_RGB2BGR))
+t0 = time.perf_counter()
+pipe, reg = Pipeline.from_artifacts(avatar_ids=["teacher"], portraits_dir=pd, background_paths={}, out_size=(H, W))
+av0 = reg["teacher"]
+mg = pipe._motion_generator
+win = (mg.chunk_size + mg.future_size) * mg.frame_len + mg.audio_shift
+step = mg.chunk_size * mg.frame_len
+mgr = get_artifact_manager()
+LD = AvatarLoader(engine_files={k: mgr.get_artifact_path(k) for k in (
+    "insightface_det", "landmark106", "landmark203", "appearance_extractor", "motion_extractor")},
+    mask_template_path=mgr.get_artifact_path("pasteback_mask") if "pasteback_mask" in mgr._artifacts else None,
+    out_h=H, out_w=W, max_dim=max(H, W))
+MASK = torch.from_numpy(LD._default_mask_hw).float().cuda()[None, None]
+info = {"load_s": round(time.perf_counter() - t0, 1), "size": [W, H]}
+LIP = list(LIPSYNC_COORDS)
+CROPS = []
+BG = pipe._backgrounds["transparent"]
+
+
+def load_arr(rgb):
+    crop, M_c2o, _ = LD._crop_512(rgb.astype(np.float64))
+    t = torch.from_numpy(_img_crop_to_bchw256(crop)).cuda()
+    f_s = LD.appearance(AEInput(image=t.contiguous())).pred
+    kp = extract_motion(t, motion=LD.motion)
+    Mt = torch.from_numpy(M_c2o).cuda().float()
+    mask = _kornia_warp_affine(MASK, Mt, H, W).clamp(0.0, 1.0).contiguous()
+    M3 = convert_affinematrix_to_homography(Mt[:2, :].unsqueeze(0))
+    Mg = torch.linalg.inv(normalize_homography(M3, (512, 512), (H, W)))[:, :2, :].squeeze(0).contiguous()
+    src = torch.from_numpy(np.ascontiguousarray(rgb)).cuda().float().div(255.0).permute(2, 0, 1).contiguous()
+    c = M_c2o[:2] @ np.array([256.0, 256.0, 1.0])  # the 512 crop's centre and side in the frame (face restore, v2)
+    CROPS.append([round(float(c[0]), 1), round(float(c[1]), 1), round(float(np.hypot(*M_c2o[:2, 0]) * 512), 1)])
+    return Avatar(id="f", kp_info=kp, f_s=f_s, M_grid=Mg, mask=mask, source=src, no_matting=True)
+
+
+cache = Path("/work/avtr1/expr_dirs.json")
+DIRS = json.loads(cache.read_text()) if cache.exists() else {}
+
+
+def slider(smile=0.0, brow=0.0):
+    d = torch.zeros((21, 3), dtype=torch.float32, device="cuda")
+    for i, c, k in ((20, 1, -0.01), (14, 1, -0.02), (17, 1, 0.0065), (17, 2, 0.003), (13, 1, -0.00275),
+                    (16, 1, -0.00275), (3, 1, -0.0035), (7, 1, -0.0035)):
+        d[i, c] += smile * k
+    if brow > 0:
+        d[1, 1] += brow * 0.001
+        d[2, 1] += brow * -0.001
+    elif brow < 0:
+        d[1, 0] += brow * -0.001
+        d[2, 0] += brow * 0.001
+        d[1, 1] += brow * 0.0003
+        d[2, 1] += brow * -0.0003
+    return d
+
+
+def expr_delta(ex):
+    ex = ex or {}
+    d = slider(ex.get("smile", 0.0), ex.get("brow", 0.0))
+    for e, k in (ex.get("mead") or {}).items():
+        if e in DIRS:
+            d = d + k * torch.tensor(DIRS[e]["d"], dtype=torch.float32, device="cuda").view(21, 3)
+        else:
+            print("missing expression direction", e, flush=True)
+    return d
+
+
+def cut(a):
+    n = max(1, (len(a) + step - 1) // step)
+    return [np.pad(a[i * step:i * step + win], (0, max(0, win - len(a[i * step:i * step + win]))))
+            for i in range(n)]
+
+
+a, sr = sf.read(cfg["wav"], dtype="float32", always_2d=True)
+a = a.mean(axis=1)
+a = soxr.resample(a, sr, SR, quality="HQ").astype(np.float32) if sr != SR else a
+opt = RenderOptions(pixel_format="yuv_i420", bg_id="transparent", stream_frames=True, **(cfg.get("opts") or {}))
+# AVTR-1's own neutral for this face: its expression coordinates on 3 s of silence (median, after 0.4 s settling)
+state, neu = mg.initial_state(av0), []
+for c in cut(np.zeros(3 * SR, np.float32)):
+    mo, state = mg.generate_chunk(Chunk(audio_speech=c, audio_listen=np.zeros_like(c)), av0, state, opt)
+    neu.append(mo.exp)
+neutral = torch.cat(neu)[10:].median(0).values
+# AVTR-1's expression coordinates are in the head's canonical frame (exp @ R^T), as the MEAD directions and sliders
+info["neutral_vs_start_exp"] = round(float((neutral - (av0.kp_info.exp @ av0.kp_info.R.transpose(-1, -2))
+                                             .reshape(-1)[LIP]).abs().mean()), 5)
+
+rd = imageio_ffmpeg.read_frames(cfg["body"], pix_fmt="rgb24")
+meta = next(rd)
+wr = imageio_ffmpeg.write_frames(cfg["out"], size=(W, H), fps=FPS, codec="libx264", pix_fmt_in="rgb24",
+                                 pix_fmt_out="yuv420p", quality=None, macro_block_size=1,
+                                 output_params=["-crf", "13", "-preset", "medium"], audio_path=cfg["wav"],
+                                 audio_codec="aac")
+wr.send(None)
+tl = [(int(round(t * FPS)), expr_delta(x)) for t, x in (cfg.get("tl") or [[0.0, {}]])]
+gain, no19, nmax = float(cfg.get("gain", 1.0)), bool(cfg.get("no19", True)), int(cfg["frames"])
+LIPB = cfg.get("lip_base", "frame")
+E0 = (av0.kp_info.exp.view(1, 21, 3) @ av0.kp_info.R.transpose(-1, -2)).reshape(1, 63).clone()
+info["lip_base"] = LIPB
+# 6 Dec: head clamp. The driving rotation is the clip frame's, pulled toward the start frame's so the total head turn
+# from the start pose stays under HCL degrees (soft: HCL * tanh(angle / HCL)); the eyes come from the start frame's
+# expression, so the face keeps looking at the camera while the hands move. 0 = off (the clip's own rotation).
+HCL = float(cfg.get("head_clamp_deg", 0) or 0)
+R0 = av0.kp_info.R.reshape(3, 3).float()
+HANG = []
+
+
+def clamp_rot(R):
+    Rm = R.reshape(3, 3).float()
+    D = R0.T @ Rm  # row vectors: x @ R = (x @ R0) @ D
+    c = ((torch.trace(D) - 1) / 2).clamp(-1.0, 1.0)
+    th = torch.arccos(c)
+    deg = float(th) * 57.29578
+    HANG.append(round(deg, 2))
+    if deg < 1e-3:
+        return R
+    w = torch.stack([D[2, 1] - D[1, 2], D[0, 2] - D[2, 0], D[1, 0] - D[0, 1]]) / (2 * torch.sin(th))
+    th2 = HCL * np.tanh(deg / HCL) / 57.29578
+    K = torch.tensor([[0.0, -float(w[2]), float(w[1])], [float(w[2]), 0.0, -float(w[0])],
+                      [-float(w[1]), float(w[0]), 0.0]], device=Rm.device)
+    D2 = torch.eye(3, device=Rm.device) + np.sin(th2) * K + (1 - np.cos(th2)) * (K @ K)
+    return (R0 @ D2).reshape(R.shape).to(R.dtype)
+
+
+cur, n, fails, ms, lipd, last = None, 0, 0, [], [], start
+state = mg.initial_state(av0)
+for c in cut(a):
+    if n >= nmax:
+        break
+    mo, state = mg.generate_chunk(Chunk(audio_speech=c, audio_listen=np.zeros_like(c)), av0, state, opt)
+    for j in range(mo.exp.shape[0]):
+        if n >= nmax:
+            break
+        try:
+            rgb = np.frombuffer(next(rd), np.uint8).reshape(H, W, 3)
+        except StopIteration:
+            rgb = last
+        last = rgb
+        tgt = [x for f0, x in tl if f0 <= n][-1]
+        cur = tgt.clone() if cur is None else cur + (tgt - cur) * 0.3
+        torch.cuda.synchronize()
+        tt = time.perf_counter()
+        try:
+            nc = len(CROPS)
+            avk = load_arr(rgb)
+            kp = avk.kp_info
+            off = cur.clone()
+            if no19:
+                off[19, :] = 0
+            dl = (mo.exp[j] - neutral) * gain
+            lipd.append(float(dl.abs().mean()))
+            # the frame's own expression in the canonical frame; (kp + e) @ R reproduces the source exactly
+            e = (kp.exp.view(1, 21, 3) @ kp.R.transpose(-1, -2)).reshape(1, 63).clone()
+            # lip_base "start": the 39 coordinates come from the start frame (+ AVTR-1's change), so any mouth or eye
+            # motion the video model drew on the clip is replaced; "frame" adds the change to the clip's own
+            e[:, LIP] = (E0[:, LIP] if LIPB == "start" else e[:, LIP]) + dl
+            e = e.view(1, 21, 3) + off[None]
+            x_s = _transform_source(kp).contiguous()
+            Rd = kp.R if HCL <= 0 else clamp_rot(kp.R)
+            x_d = ((kp.kp.view(1, 21, 3) + e) @ Rd) * kp.scale[..., None]
+            x_d[:, :, 0:2] = x_d[:, :, 0:2] + kp.t[:, None, 0:2]
+            x_d = pipe._stitch(StitchInput(kp_source=x_s, kp_driving=x_d.contiguous())).out
+            wp = pipe._warp(WarpInput(feature_3d=avk.f_s.contiguous(), kp_source=x_s,
+                                      kp_driving=x_d.contiguous())).out
+            face = torch.empty((1, 3, 512, 512), dtype=torch.float32, device="cuda")
+            pipe._decoder(DecoderInput(feature=wp[0:1]), out=DecoderOutput(output=face))
+            face.clamp_(0.0, 1.0)
+            rgbt, _ = putback_chunk(face, avk, BG, matting=pipe._matting)
+            fr = (rgbt[0].permute(1, 2, 0).clamp(0, 1) * 255).round().byte().cpu().numpy()
+        except Exception as e:  # no face found etc.: the body frame as it is
+            fails += 1
+            fr = rgb
+            if len(CROPS) == nc:
+                CROPS.append(None)
+            if fails <= 5:
+                print("frame", n, repr(e)[:300], flush=True)
+        torch.cuda.synchronize()
+        ms.append((time.perf_counter() - tt) * 1000)
+        wr.send(np.ascontiguousarray(fr).tobytes())
+        n += 1
+wr.close()
+Path(cfg["out"] + ".crops.json").write_text(json.dumps(CROPS))
+info.update(frames=n, failed_frames=fails, ms_per_frame_p50=round(float(np.median(ms)), 1),
+            ms_per_frame_max=round(float(np.max(ms)), 1), lip_delta_mean=round(float(np.mean(lipd)), 5) if lipd else None,
+            head_clamp_deg=HCL, head_turn_from_start_max=max(HANG) if HANG else None,
+            head_turn_from_start_p90=round(float(np.percentile(HANG, 90)), 2) if HANG else None,
+            gpu_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2))
+print("AVB_JSON " + json.dumps(info), flush=True)
+"""
+
+
+@app.function(image=av_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=2400, retries=0,
+              secrets=AV_HF, scaledown_window=2)
+def ab_face(job: dict) -> dict:
+    """AVTR-1 on the body clip's own face (see AVB_RUNNER). job: body, wav (+ t0 / secs to cut it), tl, out, frames."""
+    import subprocess
+
+    m = Meter("ab_face", 8, 32, "L40S")
+    store = Path("/work/avtr1/L40S")
+    if not (store / "engines_ok.txt").exists():
+        return m.done({"error": "no L40S engines on the volume"})
+    env = {**os.environ, "AVTR1_LOCAL_STORAGE": str(store)}
+    j = dict(job)
+    if j.get("secs"):
+        cut = "/tmp/ab_cut.wav"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(j.get("t0", 0)), "-t", str(j["secs"]), "-i",
+                        j["wav"], "-ac", "1", "-ar", "16000", cut], check=True)
+        j["wav"] = cut
+    j.setdefault("start", str(AB / "start.png"))
+    Path("/tmp/avb_cfg.json").write_text(json.dumps(j))
+    Path("/tmp/avb_runner.py").write_text(AVB_RUNNER)
+    pr = subprocess.Popen(AV_PIXI + ["/tmp/avb_runner.py", "/tmp/avb_cfg.json"], cwd="/opt/avtr1", env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail, info = [], None
+    for line in pr.stdout:
+        if line.startswith("AVB_JSON "):
+            info = json.loads(line[9:])
+        else:
+            print(line.rstrip()[:300], flush=True)
+            tail = (tail + [line.rstrip()[:300]])[-40:]
+    rc = pr.wait()
+    if rc != 0 or info is None:
+        return m.done({"rc": rc, "error": "\n".join(tail[-30:])})
+    work.commit()
+    return m.done({**info, "out": j["out"]})
+
+
+@app.function(image=gen_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=2400)
+def ab_compose(face: str, headonly: str, tag: str = "demo") -> dict:
+    """Window video (AVTR-1 face) onto the wall plate -> 1920x1080 demo; side-by-side with AVTR-1 head-only;
+    sharpness (face vs body) on sampled frames of the start frame, the body chain and the demo."""
+    import subprocess
+
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+
+    m = Meter("ab_compose", 8, 32)
+    plate = np.asarray(Image.open(AB / "plate.png").convert("RGB"))
+    comp = ab.Composer(plate)
+    wav = str(AB / "demo.wav")
+
+    def reader(path, w, h):
+        p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                             stdout=subprocess.PIPE)
+        while True:
+            b = p.stdout.read(w * h * 3)
+            if len(b) < w * h * 3:
+                break
+            yield np.frombuffer(b, np.uint8).reshape(h, w, 3)
+
+    def writer(path, w, h, crf):
+        return subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                                 f"{w}x{h}", "-r", "25", "-i", "-", "-i", wav, "-c:v", "libx264", "-crf", str(crf),
+                                 "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                                 "-shortest", "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
+
+    demo = AB / f"{tag}_1080.mp4"
+    wp = writer(demo, 1920, 1080, 17)
+    samples, stills, n = {}, {}, 0
+    times = [1.0, 6.0, 12.0, 18.0, 24.0, 30.0]
+    for fr in reader(face, ab.WS, ab.WS):
+        o = comp(fr)
+        wp.stdin.write(o.tobytes())
+        t = n / 25
+        for ts in times:
+            if abs(t - ts) < 0.02:
+                samples[ts] = o
+        n += 1
+    wp.stdin.close()
+    wp.wait()
+    body = {}
+    for k, fr in enumerate(reader(AB / "body_win.mp4", ab.WS, ab.WS)):
+        for ts in times:
+            if abs(k / 25 - ts) < 0.02:
+                body[ts] = fr
+    start = np.asarray(Image.open(AB / "start.png").convert("RGB"))
+    sharp = {"start_frame": ab.sharp_report(start),
+             "body_chain": {str(ts): ab.sharp_report(f) for ts, f in body.items()},
+             "demo": {str(ts): ab.sharp_report(f) for ts, f in samples.items()}}
+    for ts, f in samples.items():
+        stills[f"avbody/still_{tag}_{int(ts):02d}s.jpg"] = _jpg(Image.fromarray(f), 92)
+    # side by side: AVTR-1 head-only (left) | waist-up demo (right), both 720 tall
+    sbs = AB / f"sbs_{tag}.mp4"
+    sp = writer(sbs, 2000, 720, 20)
+    ho = reader(headonly, 848, 848)
+    for k, fr in enumerate(reader(demo, 1920, 1080)):
+        try:
+            h = next(ho)
+        except StopIteration:
+            h = np.zeros((848, 848, 3), np.uint8)
+        L = cv2.resize(h, (720, 720), interpolation=cv2.INTER_AREA)
+        R = cv2.resize(fr, (1280, 720), interpolation=cv2.INTER_AREA)
+        cv2.putText(L, "AVTR-1 head only (now)", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+        cv2.putText(R, "AVTR-1 face on the moving body (new)", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (40, 40, 40), 2)
+        sp.stdin.write(np.concatenate([L, R], 1).tobytes())
+    sp.stdin.close()
+    sp.wait()
+    work.commit()
+    files = {f"avbody/teacher_avtr_body_{tag}.mp4": demo.read_bytes(), f"avbody/sbs_headonly_vs_body_{tag}.mp4":
+             sbs.read_bytes(), **stills}
+    return m.done({"frames": n, "sharpness": sharp, "demo": str(demo), "sbs": str(sbs), "files": files})
+
+
+# ------------------------------------------------------------------------------------------------ v2 (owner fix list)
+def _flood_person(img):
+    """Not-wall mask: flood fill of the plain wall from the picture's top / side border points (follows gradients)."""
+    import cv2
+    import numpy as np
+    from scipy.ndimage import binary_fill_holes
+
+    sm = cv2.GaussianBlur(img, (0, 0), 1.5)
+    H, W = sm.shape[:2]
+    ff = np.zeros((H + 2, W + 2), np.uint8)
+    for sx, sy in ((2, 2), (W - 3, 2), (2, H // 2), (W - 3, H // 2), (W // 2, 2), (W // 4, 2), (3 * W // 4, 2)):
+        if ff[sy + 1, sx + 1] == 0:
+            cv2.floodFill(sm.copy(), ff, (sx, sy), 0, (2, 2, 2), (2, 2, 2), 4 | cv2.FLOODFILL_MASK_ONLY | (255 << 8))
+    return binary_fill_holes(ff[1:-1, 1:-1] == 0)
+
+
+@app.function(image=lp_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=1200, retries=0)
+def ab_check(path: str, start: str, kind: str = "", pref: str = "avbody2") -> dict:
+    """v2 per-frame checks of one body clip. Hard (regenerate once): more than two hands (MediaPipe Hands) in 2+
+    frames in a row (ghosted / extra hands), a hand touching the left / right / top picture edge, eyes closed or
+    squinting for 8+ frames in a row (FaceMesh eye opening < 0.6 of the start frame's), head yaw more than 16 deg
+    from the start (point-left only), frame-difference spikes (> 4x median and > 2x both neighbours). Soft (the v2
+    compose replaces the wall with the plate anyway): dark / light patches on the wall vs the start frame."""
+    import cv2
+    import mediapipe as mp
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from scipy.ndimage import binary_dilation
+
+    sys.path.insert(0, "/root")
+    from hyb import heads
+    from hyb import realism as rz
+
+    m = Meter("ab_check", 8, 16)
+    fr = read_mp4(path)
+    n, H, W = fr.shape[:3]
+    st = np.asarray(Image.open(start).convert("RGB"))
+    hands = mp.solutions.hands.Hands(static_image_mode=True, max_num_hands=4, min_detection_confidence=0.6)
+
+    def hand_info(f):
+        r = hands.process(np.ascontiguousarray(f))
+        lms = r.multi_hand_landmarks or []
+        e = any(min(p.x for p in h.landmark) < 0.01 or max(p.x for p in h.landmark) > 0.99
+                or min(p.y for p in h.landmark) < 0.01 for h in lms)
+        return len(lms), e
+
+    nh0 = hand_info(st)[0]
+    hi = [hand_info(f) for f in fr]
+    nh = np.array([h[0] for h in hi])
+    edge = [i for i, h in enumerate(hi) if h[1]]
+    extra = [i for i in range(n - 1) if nh[i] > 2 and nh[i + 1] > 2]
+    lm = heads.landmarks_video(fr)
+    lm0 = heads.landmarks_video([st])[0]
+    pose = rz.poses(lm, W, H)
+    p0 = rz.head_pose(lm0, W, H)
+    dyaw = np.abs(pose[:, 0] - p0[0]) if p0 is not None else np.full(n, np.nan)
+
+    def ear(L):
+        if L is None:
+            return np.nan
+        a = np.linalg.norm(L[159] - L[145]) / max(np.linalg.norm(L[33] - L[133]), 1e-3)
+        b = np.linalg.norm(L[386] - L[374]) / max(np.linalg.norm(L[263] - L[362]), 1e-3)
+        return (a + b) / 2
+
+    def mouth(L):
+        return np.nan if L is None else np.linalg.norm(L[13] - L[14]) / max(np.linalg.norm(L[10] - L[152]), 1e-3)
+
+    er = np.array([ear(L) for L in lm]) / ear(lm0)
+    low = np.nan_to_num(er, nan=1.0) < 0.6
+    run = best = 0
+    for v in low:
+        run = run + 1 if v else 0
+        best = max(best, run)
+    mo = np.array([mouth(L) for L in lm]) - mouth(lm0)
+    g = fr[:, ::4, ::4].astype(np.float32).mean(3)
+    D = np.abs(np.diff(g, axis=0)).mean((1, 2))
+    med = float(np.median(D))
+    spikes = [i + 1 for i in range(1, len(D) - 1) if D[i] > 4 * med and D[i] > 2 * max(D[i - 1], D[i + 1])]
+    wall0 = ~binary_dilation(_flood_person(st), iterations=8)
+    b0 = cv2.GaussianBlur(st.astype(np.float32), (0, 0), 4).mean(2)
+    patch = []
+    for i in range(0, n, 3):
+        w = wall0 & ~binary_dilation(_flood_person(fr[i]), iterations=8)
+        d = cv2.GaussianBlur(fr[i].astype(np.float32), (0, 0), 4).mean(2) - b0
+        patch.append(int(((np.abs(d) > 8) & w).sum()))
+    hard = []
+    if extra:
+        hard.append(f"more than 2 hands in frames {extra[:10]}")
+    if edge:
+        hard.append(f"hand at the picture edge in {len(edge)} frames (first {edge[0]})")
+    if best >= 8:
+        hard.append(f"eyes closed / squinting for {best} frames in a row")
+    ylim = 15 if kind == "frontal" else 16  # 6 Dec: every gesture clip keeps the head near-frontal
+    if kind in ("point_left", "frontal") and np.isfinite(dyaw).any() and np.nanmax(dyaw) > ylim:
+        hard.append(f"head yaw {np.nanmax(dyaw):.1f} deg from the start")
+    if spikes:
+        hard.append(f"frame jumps at {spikes[:10]}")
+    soft = [f"wall patch {max(patch)} px"] if patch and max(patch) > 2500 else []
+    flag = sorted(set(extra[:2] + edge[:2] + spikes[:2] + ([int(np.nanargmax(dyaw))] if np.isfinite(dyaw).any() else [])
+                      + ([int(np.argmin(np.nan_to_num(er, nan=9)))] if best else [])))[:6] or [n // 2]
+    tw = 300
+    th = int(tw * H / W)
+    sh = Image.new("RGB", (tw * len(flag), th), "white")
+    for k, i in enumerate(flag):
+        sh.paste(Image.fromarray(fr[i]).resize((tw, th)), (k * tw, 0))
+        ImageDraw.Draw(sh).text((k * tw + 4, 4), f"f{i} hands {nh[i]} yaw {dyaw[i]:.0f} eye {er[i]:.2f}", fill=(255, 0, 0))
+    name = Path(path).stem
+    return m.done({"name": name, "ok": not hard, "hard": hard, "soft": soft, "hands_start": int(nh0),
+                   "hands_max": int(nh.max()), "frames_3plus_hands": int((nh > 2).sum()),
+                   "yaw_max_dev": round(float(np.nanmax(dyaw)), 1) if np.isfinite(dyaw).any() else None,
+                   "eye_min": round(float(np.nanmin(er)), 2), "eye_low_run": int(best),
+                   "mouth_open_max": round(float(np.nanmax(mo)), 3), "diff_median": round(med, 3),
+                   "spikes": spikes[:10], "wall_patch_px_max": max(patch) if patch else 0,
+                   "files": {f"{pref}/check/{name}_flags.jpg": _jpg(sh, 88)}})
+
+
+@app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
+def ab_rife(jobs: list, root: str, start: str) -> list:
+    """6 Dec: 16 fps originals (<root>/clips16) -> 25 fps (x speed) with RIFE v4.26 at the exact in-between times
+    (no RAFT morph: that tore fast hands into grey holes in v2). Hand integrity check (hyb/handcheck.py) on the 16 fps
+    original AND on the 25 fps result; an in-between frame that fails is replaced by the nearer original. jobs:
+    [{name, speed (default 1), out (default name)}] -> <root>/clips/<out>.mp4."""
+    import numpy as np
+    import torch
+    from ccvfi import AutoModel, ConfigType
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import handcheck as hc
+
+    m = Meter("ab_rife", 8, 32, "L4")
+    dev = torch.device("cuda")
+    rife = AutoModel.from_pretrained(pretrained_model_name=ConfigType.RIFE_IFNet_v426_heavy, device=dev, fp16=True,
+                                     model_dir="/work/post")
+    st = np.asarray(Image.open(start).convert("RGB"))
+    R = Path(root)
+    (R / "clips").mkdir(parents=True, exist_ok=True)
+
+    def gpu(f):
+        return torch.from_numpy(f).to(dev).permute(2, 0, 1).unsqueeze(0).half() / 255.0
+
+    res, files = [], {}
+    for j in jobs:
+        name, sp = j["name"], float(j.get("speed", 1.0))
+        dst = j.get("out", name)
+        t = time.time()
+        src = read_mp4(R / "clips16" / f"{name}.mp4")
+        n, H, W = src.shape[:3]
+        c16 = hc.check(src, st)
+        fsrc = 16.0 * sp
+        n_out = int(np.floor((n - 1) / fsrc * 25 + 1e-6)) + 1
+        o = np.zeros((n_out, H, W, 3), np.uint8)
+        kind = []
+        with torch.no_grad():
+            for k in range(n_out):
+                pos = k * fsrc / 25
+                i = int(np.floor(pos + 1e-6))
+                w = pos - i
+                if i >= n - 1 or w < 0.03 or w > 0.97:
+                    i2 = min(n - 1, i + (1 if w > 0.97 else 0))
+                    o[k] = src[i2]
+                    kind.append(("o", i2, 0.0))
+                    continue
+                y = rife.inference(torch.stack([gpu(src[i]), gpu(src[i + 1])], dim=1), timestep=float(w), scale=1.0)
+                o[k] = (y[0].float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
+                kind.append(("i", i, w))
+        rife_s = round(time.time() - t, 1)
+        c25 = hc.check(o, st)
+        fixed = []  # a failing in-between frame and its in-between neighbours (a tear lasts a few frames; the
+        for k in sorted({q for b in c25["bad"] for q in (b - 1, b, b + 1) if 0 <= q < n_out}):  # check sees its peak)
+            if kind[k][0] == "i":
+                o[k] = src[kind[k][1] + (1 if kind[k][2] >= 0.5 else 0)]
+                fixed.append(k)
+        c25b = hc.check(o, st) if fixed else c25
+        write_mp4(R / "clips" / f"{dst}.mp4", o, 25, crf=12, preset="slow")
+        # check image: the 8 frames with the most hand change (where a break would show), lower 2/3 of the window
+        A, miss, dip = hc.series(o, st)
+        score = miss + np.clip(1 - dip, 0, None)
+        top = sorted(np.argsort(-score)[:8].tolist())
+        y0 = int(H * 0.3)
+        tw = 300
+        th = int(tw * (H - y0) / W)
+        sh = Image.new("RGB", (tw * len(top), th + 18), "white")
+        for q, k in enumerate(top):
+            sh.paste(Image.fromarray(o[k, y0:]).resize((tw, th), Image.LANCZOS), (q * tw, 18))
+            ImageDraw.Draw(sh).text((q * tw + 4, 3), f"f{k} {kind[k][0]} miss {miss[k]:.2f} dip {dip[k]:.2f}",
+                                    fill=(200, 0, 0) if k in c25b["bad"] else (0, 0, 0))
+        idx = np.linspace(0, n_out - 1, 8).round().astype(int)
+        strip = np.concatenate([o[i, ::4, ::4] for i in idx], 1)
+        prev = Path(f"/tmp/{dst}_small.mp4")
+        write_mp4(prev, o[:, ::2, ::2], 25, crf=23)
+        files[f"avbody3/clips/{dst}_strip.jpg"] = _jpg(Image.fromarray(strip), 88)
+        files[f"avbody3/check/{dst}_hands.jpg"] = _jpg(sh, 88)
+        files[f"avbody3/clips/{dst}_small.mp4"] = prev.read_bytes()
+        r = {"name": name, "out": dst, "speed": sp, "frames16": n, "frames25": n_out, "rife_s": rife_s,
+             "hands16": c16, "hands25_raw": c25, "hands25": c25b, "fixed_with_original": fixed,
+             "ok16": not c16["bad"], "ok25": not c25b["bad"]}
+        _log(f"rife {json.dumps(r)}")
+        res.append(r)
+    work.commit()
+    return [m.done({"jobs": res, "files": files})]
+
+
+@app.function(image=gen_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400,
+              scaledown_window=2, retries=0)
+def ab_chain3(plan: list, n_total: int, root: str, clipdir: str, wav: str, out: str) -> dict:
+    """6 Dec: body chain from a per-sentence gesture plan (hyb/avbody.chain_plan), no deglitch, no speed retime."""
+    import numpy as np
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+
+    m = Meter("ab_chain3", 8, 64, "L4")
+    R = Path(root)
+    names = sorted({p["clip"] for p in plan})
+    clips = {nm: read_mp4(Path(clipdir) / f"{nm}.mp4") for nm in names}
+    fr, segs, rep = ab.chain_plan(clips, plan, n_total)
+    write_mp4(Path(out), fr, 25, crf=12, audio=wav, preset="slow")
+    small = Path("/tmp/chain_small.mp4")
+    write_mp4(small, fr[:, ::2, ::2], 25, crf=24, audio=wav)
+    g = fr[:, ::4, ::4].astype(np.float32).mean(3)
+    D = np.r_[0.0, np.abs(np.diff(g, axis=0)).mean((1, 2))]
+    work.commit()
+    return m.done({"segments": segs, **rep, "frames": int(len(fr)), "step_median": round(float(np.median(D[1:])), 3),
+                   "step_max_ratio": round(float(D.max() / max(np.median(D[1:]), 1e-3)), 2),
+                   "files": {f"avbody3/{Path(out).stem}_small.mp4": small.read_bytes()}})
+
+
+@app.function(image=gen_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=1800, retries=0)
+def ab_sbs2(a: str, b: str, la: str, lb: str, out: str, wav: str, caps: list = None) -> dict:
+    """Side by side of two 1080p demos (960x540 each), labels on top, one audio; caps [[t0, t1, text]] are written
+    at the bottom of the right side (the planned gesture of the sentence being spoken)."""
+    import subprocess
+
+    import cv2
+    import numpy as np
+
+    m = Meter("ab_sbs2", 8, 16)
+
+    def reader(p):
+        return subprocess.Popen(["ffmpeg", "-v", "error", "-i", p, "-vf", "scale=960:540:flags=area", "-f", "rawvideo",
+                                 "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    ra, rb = reader(a), reader(b)
+    w = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1920x540", "-r",
+                          "25", "-i", "-", "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-crf", "20",
+                          "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest",
+                          "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    fs = 960 * 540 * 3
+    n = 0
+    while True:
+        xa, xb = ra.stdout.read(fs), rb.stdout.read(fs)
+        if len(xa) < fs or len(xb) < fs:
+            break
+        A = np.frombuffer(xa, np.uint8).reshape(540, 960, 3).copy()
+        B = np.frombuffer(xb, np.uint8).reshape(540, 960, 3).copy()
+        for im, t in ((A, la), (B, lb)):
+            cv2.putText(im, t, (16, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (30, 30, 30), 2, cv2.LINE_AA)
+        cap = next((c[2] for c in (caps or []) if c[0] <= n / 25 < c[1]), None)
+        if cap:
+            cv2.putText(B, cap, (16, 520), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 160), 2, cv2.LINE_AA)
+        w.stdin.write(np.concatenate([A, B], 1).tobytes())
+        n += 1
+    w.stdin.close()
+    w.wait()
+    work.commit()
+    return m.done({"frames": n, "out": out, "files": {f"avbody3/{Path(out).name}": Path(out).read_bytes()}})
+
+
+@app.function(image=gen_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0,
+              scaledown_window=2)
+def ab_compose2(job: dict) -> dict:
+    """v2 compose. Every window frame is matted (BiRefNet) and put on ONE clean plate with edge decontamination
+    (out = I + (1 - a)(plate - local wall)): no wall patches, no halo, no window edges. Face detail restore after
+    AVTR-1, on a soft ellipse inside the AVTR-1 crop: span2 (2xNomosUni SPAN, the owner's upscaler) from a 2x
+    downscale, + an unsharp amount calibrated on sampled frames so face / body sharpness lands in 1.0-1.3, + fine
+    grain. Writes the demo, a 'plain' version (matte only, no face restore) for the A/B score, stills, side-by-side.
+    job: root, face (window mp4 with audio; <face>.crops.json beside it), x0, plate {c, sigma}, tag, frames,
+    headonly, body (window mp4 for the body sharpness numbers), start (window png), target [lo, hi]."""
+    import subprocess
+
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+    from PIL import Image
+    from spandrel import ModelLoader
+    from torchvision.transforms.functional import gaussian_blur
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+    from hyb.matte import Matter
+
+    m = Meter("ab_compose2", 8, 64, "L40S")
+    R = Path(job["root"])
+    tag = job.get("tag", "demo")
+    x0 = int(job["x0"])
+    face = read_mp4(job["face"])
+    if job.get("frames"):
+        face = face[:int(job["frames"])]
+    n, H, W = face.shape[:3]
+    crops = json.loads(Path(job["face"] + ".crops.json").read_text())
+    plate_np = ab.plate(np.array(job["plate"]["c"]), job["plate"]["sigma"]).astype(np.float32)
+    plate = torch.from_numpy(plate_np).cuda().permute(2, 0, 1)[None]
+    PW = plate[:, :, :, x0:x0 + W]
+    t0 = time.time()
+    alpha = Matter()(face, batch=8)
+    matte_s = round(time.time() - t0, 1)
+    wf = Path("/work/post/2xNomosUni_span_multijpg.pth")
+    if not wf.exists():
+        import urllib.request
+        wf.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve("https://github.com/Phhofm/models/releases/download/2xNomosUni_span_multijpg/"
+                                   "2xNomosUni_span_multijpg.pth", wf)
+    sr = ModelLoader().load_from_file(str(wf))
+    sr.model.half().cuda().eval()
+    yy, xx = torch.meshgrid(torch.arange(H, device="cuda", dtype=torch.float32),
+                            torch.arange(W, device="cuda", dtype=torch.float32), indexing="ij")
+    gen = torch.Generator("cuda").manual_seed(0)
+
+    def gb(x, s):
+        k = int(4 * s) * 2 + 1
+        return gaussian_blur(x, [k, k], [s, s])
+
+    def comp(i, a_prev):
+        I = torch.from_numpy(face[i]).cuda().permute(2, 0, 1)[None].float()
+        a = torch.from_numpy(alpha[i]).cuda()[None, None].float() / 255
+        if a_prev is not None:  # light temporal smoothing where the matte barely changes (edge shimmer)
+            a = torch.where((a - a_prev).abs() < 0.2, 0.5 * (a + a_prev), a)
+        bg = (a < 0.03).float()
+        ws = gb(bg, 6)
+        B = torch.where(ws > 0.02, gb(I * bg, 6) / ws.clamp_min(1e-3), PW)
+        out = torch.where(a < 0.03, PW, I + (1 - a) * (PW - B))
+        return out, a
+
+    def restore(O, i, u, grain=1.0, k=1.0):
+        c = crops[i] if i < len(crops) else None
+        if c is None or (u is None):
+            return O
+        cx, cy, side = c
+        fs = side / 2.4
+        fy = cy + 0.1 * fs
+        half = int(0.8 * fs) // 2 * 2
+        xa, ya = max(0, int(cx) - half), max(0, int(fy) - half)
+        xb, yb = min(W, int(cx) + half), min(H, int(fy) + half)
+        xb, yb = xa + (xb - xa) // 2 * 2, ya + (yb - ya) // 2 * 2
+        if xb - xa < 32 or yb - ya < 32:
+            return O
+        X = O[:, :, ya:yb, xa:xb] / 255
+        with torch.no_grad():
+            Rr = sr.model(F.interpolate(X, scale_factor=0.5, mode="area").half()).float().clamp(0, 1)
+        if Rr.shape[-2:] != X.shape[-2:]:
+            Rr = F.interpolate(Rr, size=X.shape[-2:], mode="bilinear", align_corners=False)
+        Y = X + k * (Rr - X)
+        Y = Y + u * (Y - gb(Y, 1.0))
+        Y = Y + grain / 255 * torch.randn((1, 1, *Y.shape[-2:]), device="cuda", generator=gen)
+        e = ((xx[ya:yb, xa:xb] - cx) / (0.46 * fs)) ** 2 + ((yy[ya:yb, xa:xb] - fy) / (0.62 * fs)) ** 2
+        mk = ((1.15 - e.sqrt()) / 0.3).clamp(0, 1)[None, None]
+        out = O.clone()
+        out[:, :, ya:yb, xa:xb] = (X * (1 - mk) + Y.clamp(0, 1) * mk) * 255
+        return out
+
+    def canvas(O):
+        out = plate.clone()
+        out[:, :, :, x0:x0 + W] = O
+        return out[0, :, 4:1084].permute(1, 2, 0).clamp(0, 255).round().byte().cpu().numpy()
+
+    # calibration of the unsharp amount on sampled frames (face / body sharpness on the 1080 frame, as reported)
+    lo, hi = job.get("target", [1.0, 1.3])
+    samp = list(range(5, n, max(1, n // 16)))[:16]
+    base = {}
+    for i in samp:
+        base[i], _ = comp(i, None)
+    cal = []
+    for u in (None, 0.0, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.5):
+        rs = []
+        for i in samp:
+            r = ab.sharp_report(canvas(restore(base[i], i, u)))
+            if r.get("face_over_body"):
+                rs.append(r["face_over_body"])
+        cal.append({"u": u, "ratio_median": round(float(np.median(rs)), 2) if rs else None, "n": len(rs)})
+    ok = [c for c in cal if c["u"] is not None and c["ratio_median"] and lo <= c["ratio_median"] <= hi]
+    pick = (min(ok, key=lambda c: abs(c["ratio_median"] - (lo + hi) / 2)) if ok else
+            min([c for c in cal if c["u"] is not None and c["ratio_median"]],
+                key=lambda c: abs(c["ratio_median"] - (lo + hi) / 2)))
+    u = pick["u"]
+    _log(f"face restore calibration {cal} -> u {u}")
+    audio = job.get("wav") or job["face"]
+
+    def writer(path, w, h, crf):
+        return subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+                                 "-r", "25", "-i", "-", "-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:v",
+                                 "libx264", "-crf", str(crf), "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                                 "-b:a", "160k", "-shortest", "-movflags", "+faststart", str(path)],
+                                stdin=subprocess.PIPE)
+
+    demo, plain = R / f"{tag}_1080.mp4", R / f"{tag}_plain_1080.mp4"
+    wd, wpl = writer(demo, 1920, 1080, 17), writer(plain, 1920, 1080, 17)
+    times = [t for t in (1.0, 6.0, 12.0, 18.0, 24.0, 30.0) if t * 25 < n]
+    samples, psamples, a_prev = {}, {}, None
+    t0 = time.time()
+    for i in range(n):
+        O, a_prev = comp(i, a_prev)
+        P_ = canvas(O)
+        D_ = canvas(restore(O, i, u))
+        wd.stdin.write(D_.tobytes())
+        wpl.stdin.write(P_.tobytes())
+        for ts in times:
+            if abs(i / 25 - ts) < 0.02:
+                samples[ts], psamples[ts] = D_, P_
+    for w in (wd, wpl):
+        w.stdin.close()
+        w.wait()
+    loop_s = round(time.time() - t0, 1)
+    body = read_mp4(job["body"]) if job.get("body") else None
+    sharp = {"start_frame": ab.sharp_report(np.asarray(Image.open(job["start"]).convert("RGB"))),
+             "body_chain": {str(t): ab.sharp_report(body[int(t * 25)]) for t in times} if body is not None else {},
+             "plain": {str(t): ab.sharp_report(f) for t, f in psamples.items()},
+             "demo": {str(t): ab.sharp_report(f) for t, f in samples.items()}}
+    files = {f"avbody2/still_{tag}_{int(t):02d}s.jpg": _jpg(Image.fromarray(f), 92) for t, f in samples.items()}
+    if samples:
+        k = sorted(samples)
+        strip = np.concatenate([np.asarray(Image.fromarray(samples[t]).resize((480, 270))) for t in k], 1)
+        files[f"avbody2/strip_{tag}.jpg"] = _jpg(Image.fromarray(strip), 90)
+        fcl = []
+        for t in k:  # face close-ups, plain (top) vs restored (bottom)
+            fb = (sharp["demo"][str(t)] or {}).get("face_box")
+            if fb:
+                x, y, w_, h_ = fb
+                cx_, cy_, s_ = x + w_ // 2, y + h_ // 2, int(w_ * 0.8)
+                a_ = psamples[t][max(0, cy_ - s_):cy_ + s_, max(0, cx_ - s_):cx_ + s_]
+                b_ = samples[t][max(0, cy_ - s_):cy_ + s_, max(0, cx_ - s_):cx_ + s_]
+                if a_.shape == b_.shape and a_.size:
+                    fcl.append(np.concatenate([np.asarray(Image.fromarray(a_).resize((300, 300))),
+                                               np.asarray(Image.fromarray(b_).resize((300, 300)))], 0))
+        if fcl:
+            files[f"avbody2/face_plain_top_restored_bottom_{tag}.jpg"] = _jpg(Image.fromarray(np.concatenate(fcl, 1)), 92)
+    sbs = None
+    if job.get("headonly"):
+        import cv2
+        sbs = R / f"sbs_{tag}.mp4"
+        sp = writer(sbs, 2000, 720, 20)
+        ho = read_mp4(job["headonly"])
+        dm = read_mp4(demo)
+        for i in range(len(dm)):
+            h = ho[min(i, len(ho) - 1)]
+            L = cv2.resize(h, (720, 720), interpolation=cv2.INTER_AREA)
+            Rr = cv2.resize(dm[i], (1280, 720), interpolation=cv2.INTER_AREA)
+            cv2.putText(L, "AVTR-1 head only (now)", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+            cv2.putText(Rr, "AVTR-1 face on the moving body (v2)", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (40, 40, 40), 2)
+            sp.stdin.write(np.concatenate([L, Rr], 1).tobytes())
+        sp.stdin.close()
+        sp.wait()
+        files[f"avbody2/sbs_headonly_vs_body_{tag}.mp4"] = sbs.read_bytes()
+    work.commit()
+    files[f"avbody2/teacher_avtr_body_{tag}.mp4"] = demo.read_bytes()
+    return m.done({"frames": n, "size": [W, H], "matte_s": matte_s, "loop_s": loop_s, "calibration": cal, "u": u,
+                   "sharpness": sharp, "demo": str(demo), "plain": str(plain), "sbs": str(sbs) if sbs else None,
+                   "files": files})
+
+
+# ------------------------------------------------------------------------------------------------ character factory
+# 5 Dec (owner GO): a new character from one photo, automatically (modal_factory.py runs the steps; these are the GPU /
+# MediaPipe parts that need this file's images). Deployed as the app "avatar-factory-gpu" (HYB_STAGE=factory).
+M2_PORTRAIT = "/root/inputs/teacher_m2_portrait.jpg"
+SQ_Y0 = 40  # teacher_m2_portrait_sq.png = teacher_m2_portrait.jpg[40:888, :] (the live AVTR-1 portrait)
+
+
+@app.function(image=lp_image, volumes={"/work": work}, cpu=4, memory=8192, timeout=600, retries=0)
+def fac_photo(path: str, out_dir: str) -> dict:
+    """Photo check: exactly one face, frontal, sharp, not small. Writes <out_dir>/photo_check.jpg."""
+    import cv2
+    import mediapipe as mp
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageOps
+
+    sys.path.insert(0, "/root")
+    from hyb import realism as rz
+    from hyb.lips import FaceTrack
+
+    m = Meter("fac_photo", 4, 8)
+    od = Path(out_dir)
+    od.mkdir(parents=True, exist_ok=True)
+    try:
+        im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    except Exception as e:  # noqa: BLE001
+        return m.done({"ok": False, "why": "not_image", "detail": repr(e)[:200]})
+    rgb = np.asarray(im)
+    H, W = rgb.shape[:2]
+    det = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5)
+    r = det.process(rgb)
+    faces = []
+    for d in r.detections or []:
+        b = d.location_data.relative_bounding_box
+        faces.append({"box": [int(b.xmin * W), int(b.ymin * H), int(b.width * W), int(b.height * H)],
+                      "score": round(float(d.score[0]), 3)})
+    faces = [f for f in faces if f["box"][2] * f["box"][3] > 0.002 * W * H or f["score"] > 0.8]
+    res = {"size": [W, H], "faces": len(faces), "boxes": [f["box"] for f in faces]}
+    why = None
+    if min(W, H) < 400:
+        why = "image_small"
+    elif not faces:
+        why = "no_face"
+    elif len(faces) > 1:
+        why = "many_faces"
+    yaw = pitch = sharp = None
+    if faces:
+        x, y, w, h = max(faces, key=lambda f: f["box"][2] * f["box"][3])["box"]
+        res["face_px"] = int(w)
+        lm = FaceTrack().landmarks(rgb)
+        p = rz.head_pose(lm, W, H) if lm is not None else None
+        if p is not None:
+            yaw, pitch = round(float(p[0]), 1), round(float(p[1]), 1)
+        g = cv2.cvtColor(rgb[max(0, y):y + h, max(0, x):x + w], cv2.COLOR_RGB2GRAY)
+        if g.size:
+            g = cv2.resize(g, (256, int(256 * g.shape[0] / max(g.shape[1], 1))), interpolation=cv2.INTER_AREA)
+            sharp = round(float(cv2.Laplacian(g.astype(np.float64), cv2.CV_64F).var()), 1)
+        res.update(yaw=yaw, pitch=pitch, face_sharpness=sharp)
+        if why is None:
+            if w < 56:
+                why = "face_small"
+            elif yaw is None or abs(yaw) > 15 or abs(pitch) > 20:
+                why = "not_frontal"
+            elif sharp is not None and sharp < 25:
+                why = "blurry"
+    res["ok"], res["why"] = why is None, why
+    sh = im.copy()
+    sh.thumbnail((720, 720))
+    k = sh.width / W
+    dr = ImageDraw.Draw(sh)
+    for f in faces:
+        x, y, w, h = f["box"]
+        dr.rectangle([x * k, y * k, (x + w) * k, (y + h) * k], outline=(0, 200, 0) if why is None else (220, 0, 0),
+                     width=3)
+    txt = (f"faces {len(faces)}  face {res.get('face_px')} px  yaw {yaw}  pitch {pitch}  sharp {sharp}  -> "
+           f"{'OK' if why is None else why}")
+    canvas = Image.new("RGB", (sh.width, sh.height + 26), "white")
+    canvas.paste(sh, (0, 26))
+    ImageDraw.Draw(canvas).text((6, 6), txt, fill=(0, 0, 0))
+    canvas.save(od / "photo_check.jpg", quality=90)
+    work.commit()
+    return m.done(res)
+
+
+@app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
+              scaledown_window=2, retries=0)
+def fac_start(cfg: dict) -> dict:
+    """Start frame for a new character, the v1 + v2 steps on any photo: the photo is aligned to the current
+    teacher's portrait (face size and place), small faces are upscaled 2x first (span2), the real pixels are kept and
+    the rest painted by Qwen-Image-Edit-2511 (waist up, hands together at the waist), sharpness matched, then the
+    person is cut out (BiRefNet) and put on ONE clean wall plate in the 1280x1088 window (x0 388) with edge
+    decontamination. Also the 848x848 live portrait (the current teacher's crop). cfg: photo, dir, she, seeds."""
+    import cv2
+    import numpy as np
+    import torch
+    from PIL import Image, ImageOps
+    from scipy.ndimage import binary_erosion
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+    from hyb.matte import Matter
+
+    m = Meter("fac_start", 8, 64, "H100")
+    D = Path(cfg["dir"])
+    D.mkdir(parents=True, exist_ok=True)
+    photo = np.asarray(ImageOps.exif_transpose(Image.open(cfg["photo"])).convert("RGB"))
+    ref = np.asarray(Image.open(M2_PORTRAIT).convert("RGB"))
+    RH, RW = ref.shape[:2]
+    fr = ab.face_box(ref)
+    fp = ab.face_box(photo)
+    if fp is None:
+        return m.done({"error": "no face found for alignment"})
+    log = {"ref_face": list(fr), "photo_face": list(fp)}
+    s = fr[2] / fp[2]
+    if s > 1.6:  # small face: crop to what lands in the canvas, 2x super-resolution (span2), then align
+        from spandrel import ModelLoader
+        cx, cy = fp[0] + fp[2] / 2, fp[1] + fp[3] / 2
+        rcx, rcy = fr[0] + fr[2] / 2, fr[1] + fr[3] / 2
+        x0 = int(max(0, cx - rcx / s - 8))
+        y0 = int(max(0, cy - rcy / s - 8))
+        x1 = int(min(photo.shape[1], cx + (RW - rcx) / s + 8))
+        y1 = int(min(photo.shape[0], cy + (RH - rcy) / s + 8))
+        crop = photo[y0:y1, x0:x1]
+        wf = Path("/work/post/2xNomosUni_span_multijpg.pth")
+        if not wf.exists():
+            import urllib.request
+            wf.parent.mkdir(parents=True, exist_ok=True)
+            urllib.request.urlretrieve("https://github.com/Phhofm/models/releases/download/2xNomosUni_span_multijpg/"
+                                       "2xNomosUni_span_multijpg.pth", wf)
+        sr = ModelLoader().load_from_file(str(wf))
+        sr.model.half().cuda().eval()
+        with torch.no_grad():
+            x = torch.from_numpy(crop).cuda().permute(2, 0, 1)[None].half() / 255
+            y = sr.model(x).float().clamp(0, 1)
+        photo = (y[0].permute(1, 2, 0) * 255).round().byte().cpu().numpy()
+        del sr
+        torch.cuda.empty_cache()
+        fp = ab.face_box(photo) or (int((fp[0] - x0) * 2), int((fp[1] - y0) * 2), fp[2] * 2, fp[3] * 2)
+        s = fr[2] / fp[2]
+        log["upscaled_2x"] = {"crop": [x0, y0, x1, y1], "face_after": list(fp)}
+    # similarity transform: the photo's face box onto the reference face box (848x1264 portrait coordinates)
+    tx = fr[0] + fr[2] / 2 - s * (fp[0] + fp[2] / 2)
+    ty = fr[1] + fr[3] / 2 - s * (fp[1] + fp[3] / 2)
+    A = np.float32([[s, 0, tx], [0, s, ty]])
+    por = cv2.warpAffine(photo, A, (RW, RH), flags=cv2.INTER_LANCZOS4 if s >= 1 else cv2.INTER_AREA,
+                         borderMode=cv2.BORDER_REPLICATE)
+    cov = cv2.warpAffine(np.ones(photo.shape[:2], np.uint8), A, (RW, RH), flags=cv2.INTER_NEAREST,
+                         borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    rows = np.nonzero(cov.mean(1) > 0.98)[0]
+    bottom = int(rows.max()) + 1 if len(rows) else RH
+    por = por[:max(bottom, int(fr[1] + 2.2 * fr[3]))]  # rows the photo does not cover are painted, not replicated
+    log.update(scale=round(float(s), 3), canvas_rows=int(por.shape[0]))
+    Image.fromarray(por).save(D / "aligned.png")
+    sq = np.asarray(Image.fromarray(np.pad(por, ((0, max(0, SQ_Y0 + RW - por.shape[0])), (0, 0), (0, 0)),
+                                           mode="edge")[SQ_Y0:SQ_Y0 + RW]))
+    Image.fromarray(sq).save(D / "portrait_sq.png")  # the live AVTR-1 portrait, framed like the current teacher's
+    matter = Matter()
+    pre, known, alpha, wc, rect, sig = ab.place(por, matter(por)[0])
+    inp, keep = ab.masks(rect)
+    pre = ab.extend_body(pre, alpha, rect)
+    pre_img = Image.fromarray(pre.round().clip(0, 255).astype(np.uint8))
+    from diffusers import QwenImageEditPlusPipeline
+    t = time.time()
+    pipe = QwenImageEditPlusPipeline.from_pretrained(QWEN_EDIT[0], revision=QWEN_EDIT[1],
+                                                     torch_dtype=torch.bfloat16).to("cuda")
+    log["qwen_load_s"] = round(time.time() - t, 1)
+    who, pos = ("woman", "her") if cfg.get("she") else ("man", "his")
+    prompt = (f"Make the lower part of this photo natural and photorealistic: the same {who} seen from the waist up, "
+              f"standing straight and relaxed, facing the camera, {pos} arms hanging naturally close to {pos} body, "
+              f"both hands visible at the bottom of the picture, resting loosely together in front of {pos} waist. "
+              f"The same clothes with the same colours and the same fabric texture. Plain light grey studio wall, "
+              f"the same soft even studio light and colours, sharp natural detail, real photograph. Keep the "
+              f"framing, the camera distance, {pos} size and position, and everything above {pos} chest exactly "
+              f"the same; do not zoom out.")
+    neg = ("blurry, soft focus, smooth plastic texture, painting, illustration, CGI, 3d render, extra hands, extra "
+           "fingers, missing fingers, deformed hands, fused fingers, extra arms, crossed arms, hands in pockets, "
+           "holding objects, text, watermark, logo, frame border, vignette, dark shadow on the wall, different "
+           "clothes, different person, zoomed out, full body, legs, trousers, smaller person, wide shot")
+    cands = []
+    for seed in cfg.get("seeds", [13, 14]):
+        t = time.time()
+        g = torch.Generator("cuda").manual_seed(seed)
+        out = pipe(image=[pre_img], prompt=prompt, negative_prompt=neg, true_cfg_scale=4.0, num_inference_steps=40,
+                   height=ab.WS, width=ab.WS, generator=g).images[0]
+        raw = np.asarray(out.convert("RGB").resize((ab.WS, ab.WS), Image.LANCZOS), np.float32)
+        comb = pre * keep[..., None] + raw * (1 - keep[..., None])
+        gen = 1 - keep
+        final, steps = ab.match_sharp(comb, gen, sig, 2.0)
+        fa = matter(final)[0].astype(np.float32) / 255
+        wall = binary_erosion(fa < 0.02, iterations=16)
+        c2 = ab.wall_fit(final.astype(np.float32), wall)  # canvas coordinates (window at X0 580)
+        X0V2, WW = 388, 1280
+        plate = ab.plate(c2, sig)[:, X0V2:X0V2 + WW]
+        B = ab.wall_render(c2, ab.WS, ab.WS, ox=ab.X0)
+        win = plate.copy()
+        o = ab.X0 - X0V2
+        a3 = fa[..., None]
+        win[:, o:o + ab.WS] = np.where(a3 < 0.02, plate[:, o:o + ab.WS],
+                                       final + (1 - a3) * (plate[:, o:o + ab.WS] - B))
+        start = win.clip(0, 255).round().astype(np.uint8)
+        name = f"start_s{seed}"
+        Image.fromarray(start).save(D / f"{name}.png")
+        (D / f"{name}_plate.json").write_text(json.dumps({"c": c2.tolist(), "sigma": sig, "x0": X0V2, "ww": WW,
+                                                           "wh": ab.WS}))
+        rep = ab.sharp_report(start)
+        cands.append({"name": name, "seed": seed, "s": round(time.time() - t, 1),
+                      "face_over_body": rep.get("face_over_body"), "sharp": rep, "match_steps": steps[-1:]})
+        _log(f"fac_start {name}: {json.dumps(cands[-1])[:600]}")
+    work.commit()
+    return m.done({"log": log, "cands": cands})
+
+
+@app.function(image=lp_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=900, retries=0)
+def fac_judge(photo: str, cands: list, out_jpg: str) -> dict:
+    """Start-frame candidates against the photo: likeness (face embedding cosine), one face, yaw, hands visible.
+    Writes a check image: photo | candidates (chosen one marked)."""
+    import mediapipe as mp
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageOps
+
+    sys.path.insert(0, "/root")
+    from hyb import heads
+    from hyb import realism as rz
+
+    m = Meter("fac_judge", 8, 16)
+    ident = heads.Identity()
+    ph = np.asarray(ImageOps.exif_transpose(Image.open(photo)).convert("RGB"))
+    lp = heads.landmarks_video([ph])[0]
+    e0 = ident.embed(ph, lp) if lp is not None else None
+    hands = mp.solutions.hands.Hands(static_image_mode=True, max_num_hands=4, min_detection_confidence=0.5)
+    det = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5)
+    out = []
+    for c in cands:
+        im = np.asarray(Image.open(c["path"]).convert("RGB"))
+        H, W = im.shape[:2]
+        lm = heads.landmarks_video([im])[0]
+        cos = float(ident.embed(im, lm) @ e0) if (lm is not None and e0 is not None) else None
+        p = rz.head_pose(lm, W, H) if lm is not None else None
+        nh = len(hands.process(im).multi_hand_landmarks or [])
+        nf = len(det.process(im).detections or [])
+        out.append({**c, "likeness": round(cos, 3) if cos is not None else None, "hands": nh, "faces": nf,
+                    "yaw": round(float(p[0]), 1) if p is not None else None})
+    th = 300
+    tiles = [("photo", Image.fromarray(ph))] + [(c["name"], Image.open(c["path"]).convert("RGB")) for c in out]
+    ws = [int(th * t.width / t.height) for _, t in tiles]
+    sheet = Image.new("RGB", (sum(ws), th + 40), "white")
+    x = 0
+    for (n, t), w, c in zip(tiles, ws, [None] + out):
+        sheet.paste(t.resize((w, th)), (x, 40))
+        txt = n if c is None else (f"{n}: likeness {c['likeness']}  face/body {c.get('face_over_body')}  "
+                                   f"hands {c['hands']}")
+        ImageDraw.Draw(sheet).text((x + 4, 4), txt[:60], fill=(0, 0, 0))
+        if c is not None:
+            ImageDraw.Draw(sheet).text((x + 4, 20), txt[60:120], fill=(0, 0, 0))
+        x += w
+    Path(out_jpg).parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_jpg, quality=90)
+    work.commit()
+    return m.done({"cands": out})
 
 
 # ------------------------------------------------------------------------------------------------ main
@@ -4515,6 +5937,477 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                     res["score"] = o
                 except Exception as e:  # noqa: BLE001
                     res["score"] = {"error": repr(e)[:600]}
+    elif stage == "avbody":  # 5 Dec: AVTR-1 face on a waist-up moving teacher (offline demo); arg = frame|smoke|demo
+        abc = conf["avbody"]
+        pre = conf["avtr"]["presets"]
+        portrait = "/root/inputs/teacher_m2_portrait.jpg"
+        if arg == "frame":
+            r = ab_frame_fn.remote(abc["frame"])
+            save(r.pop("files"))
+            res["frame"] = r
+        else:
+            r = ab_prep.remote(abc)
+            save(r.pop("files"))
+            res["prep"] = r
+            _log(f"prep: {json.dumps(r)[:3000]}")
+            tl = [[t, pre[x]] for t, x in r["tl"]]
+            want = {abc["smoke"]["clip"]: abc["smoke"]["seed"]} if arg == "smoke" else abc["clips"]
+            jobs = [(n, n, sd, str(AB / "start.png"), True, 81) for n, sd in want.items() if n not in r["have_clips"]]
+            res["clips"] = []
+            if jobs:
+                for args, c in zip(jobs, WanA14B().gen_b.starmap(jobs, return_exceptions=True)):
+                    if isinstance(c, Exception):
+                        res["clips"].append({"name": args[0], "error": repr(c)[:800]})
+                        _log(f"clip {args[0]} FAILED {c!r}"[:800])
+                        continue
+                    save({f"avbody/clips/{c['name']}_small.mp4": c.pop("mp4_small"),
+                          f"avbody/clips/{c['name']}_strip.jpg": c.pop("strip")})
+                    res["clips"].append(c)
+                    _log(json.dumps(c))
+            if arg == "smoke":
+                sm = abc["smoke"]
+                f = ab_face.remote({"body": str(AB / "clips" / f"{sm['clip']}.mp4"), "wav": str(AB / "demo.wav"),
+                                    "t0": 0.0, "secs": sm["secs"], "tl": tl, "out": str(AB / "smoke_face.mp4"),
+                                    "frames": int(sm["secs"] * 25), "lip_base": abc.get("lip_base", "frame")})
+                res["face"] = f
+                _log(f"face: {json.dumps(f)[:3000]}")
+                if f.get("out"):
+                    sc = whole_score.remote({"ab_smoke_face": f["out"]}, portrait)
+                    save(sc.pop("files"))
+                    res["score"] = sc
+            else:
+                import random
+                rng = random.Random(abc.get("speed_seed", 5))
+                seq = [[c, round(rng.uniform(0.9, 1.1), 3)] for c in abc["seq"]]
+                ch = ab_chain.remote(seq, r["n_frames"])
+                save(ch.pop("files"))
+                res["chain"] = ch
+                _log(f"chain: {json.dumps(ch)[:3000]}")
+                fc = ab_face.spawn({"body": str(AB / "body_win.mp4"), "wav": str(AB / "demo.wav"), "tl": tl,
+                                    "out": str(AB / "face_win.mp4"), "frames": r["n_frames"],
+                                    "lip_base": abc.get("lip_base", "frame")})
+                ho = av_run.with_options(gpu="L40S").spawn(
+                    "/root/inputs/teacher_m2_portrait_sq.png",
+                    [{"name": "ab_headonly", "audio": str(AB / "demo.wav"), "t0": 0.0, "secs": r["secs"], "tl": tl,
+                      "no19": True}], False)
+                f = fc.get()
+                res["face"] = f
+                _log(f"face: {json.dumps(f)[:3000]}")
+                h = ho.get()
+                hf = h.pop("files", None) or {}
+                save(hf)
+                res["headonly"] = h
+                if f.get("out"):
+                    cp = ab_compose.remote(f["out"], str(WHOLE / "av_ab_headonly.mp4"))
+                    save(cp.pop("files"))
+                    res["compose"] = cp
+                    _log(f"compose: {json.dumps(cp)[:3000]}")
+                    sc = whole_score.remote({"ab_demo": cp["demo"], "ab_headonly": str(WHOLE / "av_ab_headonly.mp4"),
+                                             "ab_body_only": str(AB / "body_win.mp4")}, portrait)
+                    save(sc.pop("files"))
+                    res["score"] = sc
+    elif stage == "avbody2":  # 5 Dec, v2 of the waist-up demo (owner fix list); arg = smoke|demo
+        abc = {**conf["avbody"], **conf["avbody2"]}
+        pre = conf["avtr"]["presets"]
+        portrait = "/root/inputs/teacher_m2_portrait.jpg"
+        R2 = Path("/work/avbody2")
+        pj = json.loads((HERE / "inputs" / "avbody_start_v2_plate.json").read_text())
+        r = ab_prep.remote(abc, str(R2))
+        save({"avbody2/demo.wav": r.pop("files")["avbody/demo.wav"]})
+        res["prep"] = r
+        _log(f"prep: {json.dumps(r)[:3000]}")
+        tl = [[t, pre[x]] for t, x in r["tl"]]
+        res["clips"], res["checks"] = [], {}
+
+        def gen_clips(want):  # {name: seed}; H100 containers (abc gen_containers), each loads the model once
+            names = list(want)
+            nc = max(1, int(abc.get("gen_containers", 1)))
+            parts = [p for p in (names[k::nc] for k in range(nc)) if p]
+            calls = [WanA14B().gen_b2.spawn([{"name": nm, "clip": nm, "seed": want[nm]} for nm in p],
+                                            str(R2 / "start.png")) for p in parts]
+            for call in calls:
+                try:
+                    outs = call.get()
+                except Exception as e:  # noqa: BLE001
+                    outs = [{"error": repr(e)[:800]}]
+                for c in outs:
+                    if c.get("mp4_small"):
+                        save({f"avbody2/clips/{c['name']}_small.mp4": c.pop("mp4_small"),
+                              f"avbody2/clips/{c['name']}_strip.jpg": c.pop("strip")})
+                    res["clips"].append(c)
+                    _log(f"clip {json.dumps(c)}"[:2000])
+
+        def check(names):
+            jobs = [(str(R2 / "clips" / f"{nm}.mp4"), str(R2 / "start.png"), "point_left" if "point_left" in nm else "")
+                    for nm in names]
+            out = {}
+            for nm, c in zip(names, ab_check.starmap(jobs, return_exceptions=True)):
+                if isinstance(c, Exception):
+                    c = {"ok": True, "check_error": repr(c)[:400]}  # a broken check is no reason to regenerate
+                else:
+                    save(c.pop("files", None) or {})
+                out[nm] = c
+                _log(f"check {nm}: {json.dumps(c)[:1500]}")
+            return out
+
+        want = ({abc["smoke"]["clip"]: abc["clips"][abc["smoke"]["clip"]]} if arg == "smoke" else abc["clips"])
+        missing = {k: v for k, v in want.items() if k not in r["have_clips"]}
+        if missing:
+            gen_clips(missing)
+        ck = check(list(want))
+        res["checks"]["first"] = ck
+        retried = set(abc.get("retried", []))
+        redo = {k: abc["clips"][k] + abc.get("retry_seed_add", 100) for k, c in ck.items()
+                if not c.get("ok") and k not in retried}
+        redo = dict(list(redo.items())[:int(abc.get("max_retries", 3))])
+        if redo:
+            _log(f"regenerating once: {redo}")
+            res["retried"] = redo
+            gen_clips(redo)
+            ck2 = check(list(redo))
+            res["checks"]["retry"] = ck2
+        if arg == "smoke":
+            sm = abc["smoke"]
+            f = ab_face.remote({"body": str(AB / "body_win.mp4"), "wav": str(AB / "demo.wav"), "t0": 0.0,
+                                "secs": sm["secs"], "tl": tl, "out": str(R2 / "smoke_face_v1body.mp4"),
+                                "frames": int(sm["secs"] * 25), "lip_base": abc.get("lip_base", "start"),
+                                "start": str(AB / "start.png")})
+            res["face"] = f
+            _log(f"face: {json.dumps(f)[:3000]}")
+            if f.get("out"):
+                cp = ab_compose2.remote({"root": str(R2), "face": f["out"], "x0": 580, "plate": pj, "tag": "smoke",
+                                         "frames": int(sm["secs"] * 25), "body": str(AB / "body_win.mp4"),
+                                         "start": str(AB / "start.png"), "target": abc.get("target", [1.0, 1.3])})
+                save(cp.pop("files"))
+                res["compose"] = cp
+                _log(f"compose: {json.dumps(cp)[:3000]}")
+                sc = whole_score.remote({"ab2_smoke_restored": cp["demo"], "ab2_smoke_plain": cp["plain"]}, portrait)
+                save(sc.pop("files"))
+                res["score"] = sc
+        else:
+            import random
+            rng = random.Random(abc.get("speed_seed", 5))
+            sp = abc.get("speeds") or [round(rng.uniform(0.9, 1.1), 3) for _ in abc["seq"]]
+            seq = [[c, v] for c, v in zip(abc["seq"], sp)]
+            ch = ab_chain.remote(seq, r["n_frames"], str(R2))
+            save({k.replace("avbody/", "avbody2/"): v for k, v in ch.pop("files").items()})
+            res["chain"] = ch
+            _log(f"chain: {json.dumps(ch)[:3000]}")
+            f = ab_face.remote({"body": str(R2 / "body_win.mp4"), "wav": str(R2 / "demo.wav"), "tl": tl,
+                                "out": str(R2 / "face_win.mp4"), "frames": r["n_frames"],
+                                "lip_base": abc.get("lip_base", "start"), "start": str(R2 / "start.png")})
+            res["face"] = f
+            _log(f"face: {json.dumps(f)[:3000]}")
+            if f.get("out"):
+                cp = ab_compose2.remote({"root": str(R2), "face": f["out"], "x0": pj["x0"], "plate": pj, "tag": "demo",
+                                         "headonly": abc["headonly"], "body": str(R2 / "body_win.mp4"),
+                                         "start": str(R2 / "start.png"), "wav": str(R2 / "demo.wav"),
+                                         "target": abc.get("target", [1.0, 1.3])})
+                save(cp.pop("files"))
+                res["compose"] = cp
+                _log(f"compose: {json.dumps(cp)[:3000]}")
+                sc = whole_score.remote({"ab2_demo": cp["demo"], "ab2_plain": cp["plain"],
+                                         "ab2_body_only": str(R2 / "body_win.mp4")}, portrait)
+                save(sc.pop("files"))
+                res["score"] = sc
+    elif stage == "facsmoke":  # 5 Dec factory smoke: photo checks (both), start frame (1 seed) + live face on one
+        fc = conf["factory"]["smoke"]
+        with work.batch_upload(force=True) as up:
+            for k, p in fc["photos"].items():
+                up.put_file(str(HERE.parent / p), f"/chars/_smoke/{k}/photo{Path(p).suffix}")
+        res["photo"] = {}
+        for k, p in fc["photos"].items():
+            r = fac_photo.remote(f"/work/chars/_smoke/{k}/photo{Path(p).suffix}", f"/work/chars/_smoke/{k}")
+            res["photo"][k] = r
+            _log(f"photo {k}: {json.dumps(r)}")
+        k = fc["start"]
+        D = f"/work/chars/_smoke/{k}"
+        ph = f"{D}/photo{Path(fc['photos'][k]).suffix}"
+        r = fac_start.remote({"photo": ph, "dir": D, "she": fc.get("she", False), "seeds": fc.get("seeds", [13])})
+        res["start"] = r
+        _log(f"start: {json.dumps(r)[:3000]}")
+        if r.get("cands"):
+            j = fac_judge.remote(ph, [{**c, "path": f"{D}/{c['name']}.png"} for c in r["cands"]], f"{D}/start_frame.jpg")
+            res["judge"] = j
+            _log(f"judge: {json.dumps(j)[:2000]}")
+            if fc.get("live"):
+                a = av_run.remote(f"{D}/portrait_sq.png", [{"name": f"smoke_{k}_live", "audio": fc["live"]["ref"],
+                                                             "t0": fc["live"]["ref_t"][0], "secs": 5.0, "calib": True}])
+                save(a.pop("files", None) or {})
+                res["live"] = {kk: a.get(kk) for kk in ("calib", "jobs", "error", "rc", "usd", "s")}
+                _log(f"live: {json.dumps(res['live'])[:1500]}")
+        names = {f"_smoke/{kk}/photo_check.jpg" for kk in fc["photos"]} | {f"_smoke/{k}/{n}" for n in (
+            "start_frame.jpg", "aligned.png", "portrait_sq.png")} | {f"_smoke/{k}/{c['name']}.png" for c in r.get("cands", [])}
+        save(vol_get.remote({f"factory/{n}": f"/work/chars/{n}" for n in names}))
+    elif stage == "gest":  # 6 Dec: meaningful, text-driven gestures; arg = plan | smoke | lib | demo
+        sys.path.insert(0, str(HERE))
+        from hyb import gestures as gp
+        gc = conf["gest"]
+        R3 = Path("/work/avbody3")
+        start = gc.get("start", "/work/avbody2/start.png")  # the v2 start frame (1280x1088) already on the volume
+        pre = conf["avtr"]["presets"]
+        portrait = "/root/inputs/teacher_m2_portrait.jpg"
+
+        def tutor_chat():
+            ext, key = conf["cmp"]["ext"], os.environ.get("TUTOR_LLM_API_KEY", "")
+            pid, psec = os.environ.get("MODAL_PROXY_TOKEN_ID", ""), os.environ.get("MODAL_PROXY_TOKEN_SECRET", "")
+            if not key and pid and psec:
+                key = f"{pid}.{psec}"
+            if not key:
+                raise RuntimeError("no key for the tutor endpoint")
+            return ext_chat_maker(ext["base"], ext["model"], key)  # called here: the key never leaves the runner
+
+        def label(chat, sents, context):
+            if chat is None:
+                return [None] * len(sents), "no key for the tutor endpoint", 0.0
+            t = time.time()
+            raw = chat(gp.llm_messages(sents, context), 80 + 90 * len(sents), 0.0, True)[0]
+            return gp.parse_llm(raw, len(sents)), raw, round(time.time() - t, 2)
+
+        if arg == "plan":
+            try:
+                if gc.get("label_with") != "deepseek":
+                    raise RuntimeError("labels from our tutor model (label_with != deepseek)")
+                chat = tutor_chat()
+                t = time.time()
+                chat([{"role": "user", "content": "hi"}], 8, 0.0, False)
+                res["wake_s"] = round(time.time() - t, 1)
+            except Exception as e:  # noqa: BLE001  (no key: the table is made with the code rules only)
+                chat, res["llm_error"] = None, repr(e)[:300]
+            replies = [dict(x, sents=gp.split_sentences(x["text"])) for x in gc.get("replies", [])]
+            scripts = {x["name"]: x for x in conf["cmp"]["scripts"]}
+            for src in ([] if replies else gc["sources"]):  # real tutor replies: cmp system prompt + student lines
+                sc = scripts[src]
+                hist = list(sc.get("history", []))
+                for tu in sc["turns"]:
+                    msgs = [{"role": "system", "content": conf["cmp"]["system"]}] + hist + [
+                        {"role": "user", "content": tu["say"]}]
+                    text = chat(msgs, 400, 0.3, False)[0]
+                    hist += [{"role": "user", "content": tu["say"]}, {"role": "assistant", "content": text}]
+                    replies.append({"script": src, "lang": "en" if sc["lang0"] == "english" else "ar",
+                                    "student": tu["say"], "text": text, "sents": gp.split_sentences(text)})
+            quota = dict(gc["quota"])  # {"ar": 18, "en": 12}
+            for rp in replies:
+                k = min(len(rp["sents"]), quota[rp["lang"]], int(gc.get("per_reply", 99)))
+                rp["use"] = rp["sents"][:k]
+                quota[rp["lang"]] -= k
+            replies = [rp for rp in replies if rp["use"]]
+            demo_sents = gc["demo_text"]
+            jobs, sets = [], {}
+            for r_, rp in enumerate(replies):
+                sets[f"g3_r{r_}"] = []
+                for k, s_ in enumerate(rp["use"]):
+                    jobs.append({"name": f"r{r_}_{k}", "lang": rp["lang"], "exag": 0.5, "cfg": 0.5, "text": s_})
+                    sets[f"g3_r{r_}"].append(f"r{r_}_{k}")
+            sets["g3_demo"] = []
+            for k, s_ in enumerate(demo_sents):
+                jobs.append({"name": f"d{k}", "lang": "ar", "exag": 0.5, "cfg": 0.5, "text": s_})
+                sets["g3_demo"].append(f"d{k}")
+            tc = conf["aura"]["tts_done"]
+            if gc.get("tts_sets"):  # timings of an earlier plan run (the wavs are on the volume): no TTS again
+                tts = {"sets": gc["tts_sets"]}
+            else:
+                tts = tts_run.remote(tc["ref"], tc["ref_t"], jobs, sets)
+                tfiles = tts.pop("files", {})
+                save({"gestures/g3_demo.wav": tfiles.get("tts/g3_demo.wav", b""),
+                      "gestures/tts_sets.json": json.dumps(tts["sets"]).encode()})
+                res["tts"] = {k: v for k, v in tts.items() if k != "sets"}
+            groups, raw_all = [], []
+            asks = [(rp["use"], f"The student just said: {rp['student']}") for rp in replies] + [
+                (demo_sents, "A short lesson: solving a first-degree equation.")]
+            if chat is not None and gc.get("label_with") == "deepseek":  # the old tutor endpoint, if keyed
+                lab_out = [label(chat, se, cx) for se, cx in asks]
+                src_llm = f"DeepSeek ({conf['cmp']['ext']['model']}, the tutor endpoint)"
+            else:  # our tutor model (Gemma 4 31B) in this job's own container: same prompt, JSON, 8 labels
+                sm = gc["standin"]
+                out = gest_label.remote(sm["repo"], sm.get("serve_args", []),
+                                        [{"msgs": gp.llm_messages(se, cx), "max_tokens": 80 + 90 * len(se)}
+                                         for se, cx in asks])
+                res["standin"] = {k: v for k, v in out.items() if k != "texts"}
+                lab_out = [(gp.parse_llm(t_, len(se)), t_, out.get("secs", [0] * len(asks))[k])
+                           for k, ((se, _), t_) in enumerate(zip(asks, out.get("texts") or [""] * len(asks)))]
+                src_llm = sm.get("label", sm["repo"])
+            for r_, rp in enumerate(replies):
+                tl = [[a, b] for _, a, b in tts["sets"][f"g3_r{r_}"]["timeline"]]
+                labs, raw, ls = lab_out[r_]
+                rows = gp.plan(rp["use"], labs, tl, rp["student"])
+                groups.append((f"Reply {r_ + 1} ({rp['script']}, {rp['lang']}): student said \"{rp['student']}\"", rows))
+                raw_all.append({"reply": r_, "llm_raw": raw, "llm_s": ls})
+            tl = [[a, b] for _, a, b in tts["sets"]["g3_demo"]["timeline"]]
+            labs, raw, ls = lab_out[-1]
+            demo_rows = gp.plan(demo_sents, labs, tl)
+            raw_all.append({"reply": "demo", "llm_raw": raw, "llm_s": ls})
+            n30 = sum(len(r) for _, r in groups)
+            md = (f"# Gesture planner: {n30} real tutor sentences\n\n**LLM = {src_llm}** (vLLM 0.34 on one L40S in this job, weights from the volume; the live tutor app is not called).\n\n"
+                  f"Replies come from the tutor endpoint "
+                  f"({conf['cmp']['ext']['model']}, cmp system prompt, fixed student lines); start = where the "
+                  f"sentence's first word starts in that reply's TTS audio (Chatterbox, 0.4 s gap before each "
+                  f"sentence).\n\n" + gp.table_md(groups) + "\n## Demo text (fusha)\n\n" +
+                  gp.table_md([("Demo", demo_rows)]))
+            save({"gestures/planner_table.md": md.encode(),
+                  "gestures/planner.json": json.dumps({"groups": [{"title": t_, "rows": r_} for t_, r_ in groups],
+                                                       "demo": demo_rows, "replies": replies, "llm": raw_all,
+                                                       "llm_source": src_llm,
+                                                       "demo_secs": tts["sets"]["g3_demo"]["secs"]},
+                                                      ensure_ascii=False, indent=1).encode()})
+            res["n_sentences"] = n30
+            res["demo_rows"] = demo_rows
+            res["llm"] = raw_all
+            _log(f"plan: {n30} sentences; demo {json.dumps(demo_rows, ensure_ascii=False)[:3000]}")
+        elif arg in ("smoke", "lib"):
+            res["clips"], res["rife"], res["checks"] = [], [], {}
+
+            def gen(want):
+                names = list(want)
+                outs = WanA14B().gen_b3.remote([{"name": nm, "clip": nm, "seed": want[nm]} for nm in names], start,
+                                               int(gc.get("frames", 65)))
+                for c in outs:
+                    if c.get("strip"):
+                        save({f"avbody3/clips16/{c['name']}_strip16.jpg": c.pop("strip")})
+                    res["clips"].append(c)
+                    _log(f"clip {json.dumps(c)}"[:1500])
+                return [c["name"] for c in outs if not c.get("error")]
+
+            def rife_check(names):
+                rr = ab_rife.remote([{"name": nm} for nm in names], str(R3), start)[0]
+                save(rr.pop("files"))
+                res["rife"].append(rr)
+                ok = {j["name"]: j for j in rr["jobs"]}
+                jobs = [(str(R3 / "clips" / f"{nm}.mp4"), start, "frontal", "avbody3") for nm in names]
+                out = {}
+                for nm, c in zip(names, ab_check.starmap(jobs, return_exceptions=True)):
+                    if isinstance(c, Exception):
+                        c = {"ok": True, "check_error": repr(c)[:400]}
+                    else:
+                        save(c.pop("files", None) or {})
+                    j = ok.get(nm, {})
+                    hard = [h for h in c.get("hard", []) if gc.get("yaw_hard", True) or not h.startswith("head yaw")]
+                    if j and not j.get("ok16"):
+                        hard.append(f"hands break in the 16 fps original at {j['hands16']['bad'][:8]}")
+                    if j and not j.get("ok25"):
+                        hard.append(f"hands break after RIFE at {j['hands25']['bad'][:8]}")
+                    out[nm] = {"ok": not hard, "hard": hard, "yaw_max_dev": c.get("yaw_max_dev"),
+                               "hands_max": c.get("hands_max"), "eye_low_run": c.get("eye_low_run"),
+                               "spikes": c.get("spikes"), "hands16": j.get("hands16"), "hands25": j.get("hands25"),
+                               "fixed_with_original": j.get("fixed_with_original")}
+                    _log(f"check {nm}: {json.dumps(out[nm])[:1500]}")
+                return out
+
+            want = {gc["smoke"]: gc["clips"][gc["smoke"]]} if arg == "smoke" else {
+                k: v for k, v in gc["clips"].items() if k not in gc.get("have", [])}
+            got = gen(want)
+            ck = rife_check(got) if got else {}
+            res["checks"]["first"] = ck
+            retried = set(gc.get("retried", []))
+            redo = {k: gc["clips"][k] + 100 for k, c in ck.items() if not c["ok"] and k not in retried}
+            redo = dict(list(redo.items())[:int(gc.get("max_retries", 2))])
+            if redo:
+                _log(f"regenerating once: {redo}")
+                res["retried"] = redo
+                got = gen(redo)
+                res["checks"]["retry"] = rife_check(got) if got else {}
+        elif arg == "clamp":  # smoke of the AVTR-1 head clamp on the g_point clip (one L40S, 4 s)
+            out = {}
+            for hcl in (0, gc.get("head_clamp_deg", 12)):
+                o = str(R3 / f"clamp{hcl}_g_point.mp4")
+                f = ab_face.remote({"body": str(R3 / "clips" / "g_point.mp4"), "wav": "/work/avbody2/demo.wav", "t0": 0.0,
+                                    "secs": 4.04, "tl": [[0.0, pre["focus"]]], "out": o, "frames": 101,
+                                    "lip_base": "start", "start": start, "head_clamp_deg": hcl})
+                out[hcl] = f
+                _log(f"clamp {hcl}: {json.dumps(f)[:1500]}")
+            res["faces"] = out
+            jobs = [(f["out"], start, "frontal", "avbody3") for f in out.values() if f.get("out")]
+            for c in ab_check.starmap(jobs, return_exceptions=True):
+                if not isinstance(c, Exception):
+                    save(c.pop("files", None) or {})
+                    res.setdefault("checks", []).append(c)
+                    _log(f"check: {json.dumps(c)[:800]}")
+            save(vol_get.remote({f"avbody3/{Path(f['out']).name}": f["out"] for f in out.values() if f.get("out")}))
+        elif arg == "demo":
+            dp = gc["demo_plan"]  # the plan stage's demo rows (copied into run.json after the owner saw the table)
+            wav = "/work/tts/g3_demo.wav"
+            r = ab_prep.remote({"pick": "inputs_v2", "gap": 0.3, "audio": [
+                {"src": wav, "t0": 0.0, "t1": None, "sentences": [[x["start"], x["end"], gp.PRESET[x["final"]]]
+                                                                   for x in dp]}]}, str(R3))
+            save({"avbody3/demo.wav": r.pop("files")["avbody/demo.wav"]})
+            res["prep"] = r
+            n_total = r["n_frames"]
+            tl = [[t_, pre[x]] for t_, x in r["tl"]]
+            cf = gc.get("clip_frames25", 101)
+
+            def Lc(nm):
+                return int(cf.get(nm, cf.get("_default", 76))) if isinstance(cf, dict) else int(cf)
+            plan, t_ = [], 0
+            starts = [int(round(x["start"] * 25)) for x in dp] + [n_total]
+            gname = gc["clip_of"]  # gesture label -> clip name
+
+            def fill(upto):
+                nonlocal t_
+                while upto - t_ > 2:
+                    k = min(Lc(gname["listen"]), upto - t_ + (0 if not plan else 1))
+                    plan.append({"clip": gname["listen"], "n": k, "label": "listen (gap)", "sentence": None})
+                    t_ += k - (1 if len(plan) > 1 else 0)
+            for i, x in enumerate(dp):
+                fill(starts[i])
+                L = Lc(gname[x["final"]])
+                k = min(L, starts[i + 1] - t_ + (0 if not plan else 1))
+                if k < 3:
+                    continue
+                plan.append({"clip": gname[x["final"]], "n": k, "label": x["final"], "sentence": i + 1,
+                             "cut": k < L})
+                t_ += k - (1 if len(plan) > 1 else 0)
+            fill(n_total)
+            res["plan"] = plan
+            _log(f"plan: {json.dumps(plan)[:3000]}")
+            # v2 random order on the SAME audio (the v2 clips as they were: RAFT retime, random order)
+            v2 = conf["avbody2"]
+            rnd, k_ = [], 0
+            while sum(p["n"] - (1 if j else 0) for j, p in enumerate(rnd)) < n_total:
+                rnd.append({"clip": v2["seq"][k_ % len(v2["seq"])], "n": 126})
+                k_ += 1
+            ca = ab_chain3.spawn(plan, n_total, str(R3), str(R3 / "clips"), str(R3 / "demo.wav"),
+                                 str(R3 / "body_planned.mp4"))
+            cb = ab_chain3.spawn(rnd, n_total, str(R3), "/work/avbody2/clips", str(R3 / "demo.wav"),
+                                 str(R3 / "body_random.mp4"))
+            for nm, c in (("planned", ca), ("random", cb)):
+                ch = c.get()
+                save(ch.pop("files"))
+                res[f"chain_{nm}"] = ch
+                _log(f"chain {nm}: {json.dumps(ch)[:2500]}")
+            pj = json.loads((HERE / "inputs" / "avbody_start_v2_plate.json").read_text())
+            fh = {nm: ab_face.spawn({"body": str(R3 / f"body_{nm}.mp4"), "wav": str(R3 / "demo.wav"), "tl": tl,
+                                     "out": str(R3 / f"face_{nm}.mp4"), "frames": n_total,
+                                     "lip_base": "start", "start": str(R3 / "start.png"),
+                                     "head_clamp_deg": gc.get("head_clamp_deg", 0) if nm == "planned" else 0})
+                  for nm in ("planned", "random")}
+            cps = {}
+            for nm, h in fh.items():
+                f = h.get()
+                res[f"face_{nm}"] = f
+                _log(f"face {nm}: {json.dumps(f)[:2000]}")
+                if f.get("out"):
+                    cps[nm] = ab_compose2.spawn({"root": str(R3), "face": f["out"], "x0": pj["x0"], "plate": pj,
+                                                 "tag": nm, "body": str(R3 / f"body_{nm}.mp4"),
+                                                 "start": str(R3 / "start.png"), "wav": str(R3 / "demo.wav"),
+                                                 "target": [1.0, 1.3]})
+            for nm, h in cps.items():
+                cp = h.get()
+                save({k.replace("avbody2/", "avbody3/"): v for k, v in cp.pop("files").items()})
+                res[f"compose_{nm}"] = cp
+                _log(f"compose {nm}: {json.dumps(cp)[:2500]}")
+            if len(cps) == 2:
+                caps = [[x["start"], (dp[i + 1]["start"] if i + 1 < len(dp) else 99.0), f"gesture: {x['final']}"]
+                        for i, x in enumerate(dp)]
+                sb = ab_sbs2.remote(res["compose_random"]["demo"], res["compose_planned"]["demo"],
+                                    "v2: random clip order", "new: gesture picked from the sentence",
+                                    str(R3 / "sbs_random_vs_planned.mp4"), str(R3 / "demo.wav"), caps)
+                save(sb.pop("files"))
+                res["sbs"] = sb
+                sc = whole_score.remote({"g3_planned": res["compose_planned"]["demo"],
+                                         "g3_random": res["compose_random"]["demo"]}, portrait)
+                save(sc.pop("files"))
+                res["score"] = sc
+                _log(f"score: {json.dumps(sc)[:3000]}")
     elif stage == "silma":  # SILMA TTS v1 in the teacher's voice: speed + what Whisper hears back
         sc = conf["silma"]
         try:

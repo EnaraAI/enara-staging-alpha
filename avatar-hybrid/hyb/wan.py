@@ -84,7 +84,112 @@ CLIPS_M = {
 }
 
 
+# 5 Dec: waist-up teacher from the REAL photo (plain light-grey studio wall), for the AVTR-1 face. Lightning overacted
+# before, so every prompt asks for calm, small, natural motion and a closed mouth (the face layer does the talking).
+WHO_B = "a man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt"
+SCENE_B = ("Real video, waist-up medium shot of {who}, standing in front of a plain light grey studio wall, facing "
+           "the camera, soft even studio light. ")
+COMMON_B = ("Calm, natural, subtle and unhurried movement at normal speed, small natural head motion, natural blinks "
+            "and breathing. His lips stay closed and relaxed, he does not talk. He stays on the same spot. At the end "
+            "he is back in exactly the same relaxed pose as at the start, hands resting together in front of his "
+            "waist, facing the camera. Same person, same face, same clothes, same plain wall, static locked-off "
+            "camera, no camera movement, no zoom, no cuts, photorealistic.")
+NEGATIVE_B = (NEGATIVE + ", talking, speaking, mouth moving, open mouth, lip movement, exaggerated gestures, fast "
+              "movement, big arm movements, dramatic acting, waving, jumping, leaning out of frame, hands out of frame, "
+              "deformed hands, blurry hands")
+CLIPS_B = {
+    "b_explain": "He calmly explains something to the viewer with small, natural hand gestures in front of his chest, "
+                 "palms slightly open, then his hands come back to rest together in front of his waist.",
+    "b_explain2": "He makes a gentle open-palm gesture with both hands at chest height as if offering an idea, nods "
+                  "slightly once, then lowers his hands back to rest together in front of his waist.",
+    "b_count": "He calmly counts on the fingers of his left hand at chest height with his right index finger, one, "
+               "two, three, looking at the camera, then lowers his hands to rest together in front of his waist.",
+    "b_idle": "He stands still and relaxed, breathing calmly, blinking, a very small shift of his weight, hands "
+              "resting together in front of his waist, looking at the camera.",
+    "b_idle2": "He stands relaxed, shifts his weight slowly from one leg to the other, his shoulders move a little "
+               "as he breathes, hands loosely together in front of his waist, looking at the camera.",
+    "b_point_left": "He makes a light, relaxed gesture with his right hand toward the empty space on the left side of "
+                    "the frame, as if showing something on a screen beside him, glances briefly in that direction, "
+                    "then looks back at the camera and brings his hand back to rest in front of his waist.",
+}
+
+
+# v2 (owner fix list): Lightning runs at CFG 1 (the negative prompt does little), so everything goes into the
+# positive prompt: eyes open and relaxed, lips closed, a still head, hands always fully in the picture.
+COMMON_B2 = ("Calm, natural, subtle and unhurried movement at normal speed. His head stays almost still, turning "
+             "only very slightly. His eyes stay open, relaxed and looking at the camera, with only a rare natural "
+             "blink; no squinting, no frowning. His lips stay closed and relaxed, he does not talk. Both hands and "
+             "arms stay fully inside the picture at all times, every hand clearly visible with five fingers. He "
+             "stays on the same spot. At the end he is back in exactly the same relaxed pose as at the start, hands "
+             "resting together in front of his waist, facing the camera. Same person, same face, same clothes, "
+             "evenly lit plain light grey wall with no shadows on it, static locked-off camera, no camera movement, "
+             "no zoom, no cuts, photorealistic, sharp, in focus.")
+CLIPS_B2 = {
+    "b2_explain": "He calmly explains something to the viewer with small, natural hand gestures in front of his "
+                  "chest, palms slightly open, then his hands come back to rest together in front of his waist.",
+    "b2_explain2": "He makes a gentle open-palm gesture with both hands at chest height, close to his body, as if "
+                   "offering an idea, nods slightly once, then lowers his hands back to rest together in front of "
+                   "his waist.",
+    "b2_count": "He raises his left hand to chest height and counts on it with his right index finger, one, two, "
+                "three, slowly and clearly; only these two hands, each fully visible, then he lowers both hands to "
+                "rest together in front of his waist.",
+    "b2_idle": "He stands still and relaxed, breathing calmly, a very small shift of his weight, hands resting "
+               "together in front of his waist, looking at the camera.",
+    "b2_idle2": "He stands relaxed, shifts his weight slowly from one leg to the other, his shoulders move a little "
+                "as he breathes, hands loosely together in front of his waist, looking at the camera.",
+    "b2_point_left": "He lifts his right hand to chest height and makes a light, open-palm gesture toward the empty "
+                     "wall on the left side of the picture, his hand staying well inside the picture, as if showing "
+                     "something on a screen beside him; his head turns only slightly toward it and his eyes stay "
+                     "open, then he looks back at the camera and brings his hand back to rest in front of his waist.",
+}
+
+
+# 6 Dec, gesture library: 8 named gestures, 65 frames (4 s), each starts and ends on the start frame (FLF). Calm,
+# small, purposeful hand motion; the head keeps facing the camera in EVERY clip (Wan turned it ~25-45 deg in v2).
+COMMON_B3 = ("Calm, natural and unhurried movement at normal speed, small and purposeful hand motion close to his "
+             "body. His head stays still and keeps facing the camera the whole time; he keeps looking straight into "
+             "the lens; only his arms and hands move. His eyes stay open and relaxed, with only a rare natural blink; "
+             "no squinting, no frowning. His lips stay closed and relaxed, he does not talk. Both hands stay fully "
+             "inside the picture at all times, solid and clearly visible with five fingers, never blurred. He stays "
+             "on the same spot. At the end he is back in exactly the same relaxed pose as at the start, hands "
+             "resting together in front of his waist. Same person, same face, same clothes, evenly lit plain light "
+             "grey wall with no shadows on it, static locked-off camera, no camera movement, no zoom, no cuts, "
+             "photorealistic, sharp, in focus.")
+CLIPS_B3 = {
+    "g_listen": "He stands still and listens attentively to someone, relaxed, breathing calmly, a very small nod, "
+                "hands resting together in front of his waist.",
+    "g_explain": "He calmly explains something with one small, gentle open-palm gesture of both hands in front of "
+                 "his chest, close to his body, then his hands come back to rest together in front of his waist.",
+    "g_emphasis": "He makes one firm, small downward beat with his right hand at chest height, palm down, to stress "
+                  "an important point, his left hand staying at his waist, then he brings his right hand back to "
+                  "rest together with the left in front of his waist.",
+    "g_count": "He raises his right hand to chest height in front of his body and counts on his fingers slowly and "
+               "clearly: first one finger up, then two fingers, then three fingers, palm facing the camera, his left "
+               "hand staying at his waist; then he lowers his right hand back to rest together with the left in "
+               "front of his waist.",
+    "g_point": "He raises his right arm and points with his open right hand toward the empty wall on the left side "
+               "of the picture at chest height, as if showing something on a board beside him, his hand staying well "
+               "inside the picture; his head does not turn, he keeps facing and looking at the camera; then he "
+               "brings his hand back to rest in front of his waist.",
+    "g_ask": "He asks the viewer a question: he opens both hands slightly toward the camera at waist height, palms "
+             "up, and tilts his head a tiny bit, still facing the camera, waiting for an answer; then his hands come "
+             "back to rest together in front of his waist.",
+    "g_praise": "He gives a warm, approving gesture: he raises his right hand to chest height with a small thumbs-up "
+                "toward the camera and a slight nod, still facing the camera, then lowers his hand back to rest "
+                "together with the left in front of his waist.",
+    "g_encourage": "He gives a gentle, reassuring gesture: both hands open slightly forward at waist height, palms "
+                   "up, a small calm nod, still facing the camera, then his hands come back to rest together in "
+                   "front of his waist.",
+}
+
+
 def prompt_for(clip):
+    if clip in CLIPS_B3:
+        return SCENE_B.format(who=WHO_B) + CLIPS_B3[clip] + " " + COMMON_B3
+    if clip in CLIPS_B2:
+        return SCENE_B.format(who=WHO_B) + CLIPS_B2[clip] + " " + COMMON_B2
+    if clip in CLIPS_B:
+        return SCENE_B.format(who=WHO_B) + CLIPS_B[clip] + " " + COMMON_B
     if clip in CLIPS_M:
         return SCENE_M.format(who=WHO) + CLIPS_M[clip] + " " + COMMON_M
     return SCENE.format(who=WHO) + CLIPS[clip] + " " + COMMON
@@ -173,12 +278,14 @@ class WanBig:
             self.pipe.to("cuda")
         self.torch = torch
 
-    def gen(self, img, prompt, seed, w, h, frames=81, steps=4, guidance=1.0, negative=NEGATIVE):
+    def gen(self, img, prompt, seed, w, h, frames=81, steps=4, guidance=1.0, negative=NEGATIVE, last=None):
         torch = self.torch
         kw = dict(guidance_scale=guidance, guidance_scale_2=guidance) if self.lightning else dict(
             guidance_scale=3.5, guidance_scale_2=3.5)
         if not self.lightning:
             steps = max(steps, 40)
+        if last is not None:  # first-last-frame: the clip ends on this image (diffusers Wan I2V `last_image`)
+            kw["last_image"] = last
         out = self.pipe(image=img, prompt=prompt, negative_prompt=negative, height=h, width=w, num_frames=frames,
                         num_inference_steps=steps, output_type="np",
                         generator=torch.Generator("cuda").manual_seed(int(seed)), **kw).frames[0]
@@ -231,3 +338,16 @@ def retime(frames, src_fps, dst_fps, device="cuda"):
             I = (wa * aw + wb * bw) / (wa + wb + 1e-6)
             out[k] = ((I[0].permute(1, 2, 0).clamp(-1, 1) + 1) * 127.5).round().byte().cpu().numpy()
     return out
+
+
+# 5 Dec, character factory: the same gesture prompts for any new character (who = "a man" / "a woman"; the first
+# frame shows the rest); pronouns follow the character.
+def prompt_for_char(clip, she=False):
+    import re
+    who = ("a woman" if she else "a man") + ", the same person, clothes and hair as in the first frame"
+    p = SCENE_B.format(who=who) + CLIPS_B3[clip] + " " + COMMON_B3
+    if she:
+        for a, b in ((r"\bHe\b", "She"), (r"\bhe\b", "she"), (r"\bHis\b", "Her"), (r"\bhis\b", "her"),
+                     (r"\bhim\b", "her"), (r"\bhimself\b", "herself")):
+            p = re.sub(a, b, p)
+    return p

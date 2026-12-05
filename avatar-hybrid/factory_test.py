@@ -1,0 +1,59 @@
+"""Drive the DEPLOYED avatar-factory through its public API (runs in the workflow; the token never leaves Modal).
+
+    python avatar-hybrid/factory_test.py selftest
+    python avatar-hybrid/factory_test.py submit <photo> <name> <lang> <voice_id>
+    python avatar-hybrid/factory_test.py wait <id> [minutes]     # prints each step as it changes, then fetches
+    python avatar-hybrid/factory_test.py fetch <id>
+Outputs go to ./out.
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+import modal
+
+APP = "avatar-factory"
+out = Path("out")
+out.mkdir(exist_ok=True)
+base = modal.Function.from_name(APP, "api").get_web_url()
+print("API", base, flush=True)
+act = sys.argv[1]
+
+
+def fetch(cid):
+    r = modal.Function.from_name(APP, "fetch").remote(base, cid)
+    for n, b in r.pop("files").items():
+        (out / f"{cid}_{n}").write_bytes(b)
+    (out / f"{cid}.json").write_text(json.dumps(r, ensure_ascii=False, indent=1))
+    rec = r["record"]
+    print("FACTORY_RECORD", json.dumps({k: rec.get(k) for k in ("id", "state", "published", "cost_usd")}))
+    for s in rec["steps"]:
+        print(f"  {s['key']:12s} {s['state']:8s} {s['message_en'][:120]}", flush=True)
+    return rec
+
+
+if act == "selftest":
+    print("FACTORY_SELFTEST", json.dumps(modal.Function.from_name(APP, "selftest").remote(base), ensure_ascii=False))
+elif act == "submit":
+    p = Path(sys.argv[2])
+    r = modal.Function.from_name(APP, "submit").remote(base, p.read_bytes(), p.name, sys.argv[3], sys.argv[4],
+                                                       sys.argv[5], "factory-test")
+    print("FACTORY_SUBMIT", json.dumps(r), flush=True)
+    (out / "submit.json").write_text(json.dumps(r))
+elif act in ("wait", "fetch"):
+    cid = sys.argv[2]
+    if act == "wait":
+        mins = float(sys.argv[3]) if len(sys.argv) > 3 else 80
+        t0, seen = time.time(), {}
+        f = modal.Function.from_name(APP, "fetch")
+        while time.time() - t0 < mins * 60:
+            rec = f.remote(base, cid, False)["record"]
+            for s in rec["steps"]:
+                if seen.get(s["key"]) != s["state"]:
+                    seen[s["key"]] = s["state"]
+                    print(f"{time.strftime('%H:%M:%S')} {s['key']} {s['state']} {s['message_en'][:160]}", flush=True)
+            if rec["state"] in ("ready", "failed"):
+                break
+            time.sleep(30)
+    fetch(cid)
