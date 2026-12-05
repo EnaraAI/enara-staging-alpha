@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { Router, type Request, type Response } from 'express';
 import { mockAiOn } from '../saudi/nafs/nafsModel';
-import { GatewayError, gatewayConfig, interruptRoom, joinAvatarRoom, startTeacher, stopRoom, type GatewayConfig } from '../services/avatarGateway';
+import { GatewayError, gatewayConfig, interruptRoom, joinAvatarRoom, nextTeacherStartAt, startTeacher, stopRoom, teacherState, type GatewayConfig, type TeacherState } from '../services/avatarGateway';
 import { LiveGestures } from '../services/liveGestures';
 import { LiveSpeech } from '../services/liveSpeech';
 import { SentenceSplitter } from '../services/sentenceSplitter';
@@ -25,7 +25,7 @@ import { SentenceSplitter } from '../services/sentenceSplitter';
 // ---------------------------------------------------------------------------------------------------------------------
 // The gateway stand-in.
 interface GatewayCall { at: number; method: string; path: string; auth: 'ok' | 'missing' | 'wrong'; body: Record<string, unknown> | null; status: number; port: number | null }
-const gateway = { calls: [] as GatewayCall[], mode: 'ok' as 'ok' | 'error' | 'slow', durationS: 0.5 };
+const gateway = { calls: [] as GatewayCall[], mode: 'ok' as 'ok' | 'error' | 'slow', avs: 'ok' as 'ok' | 'busy' | 'limited', durationS: 0.5 };
 
 const off = (_req: Request, res: Response, next: () => void) => {
   if (!mockAiOn()) { res.status(404).end(); return; }
@@ -55,6 +55,8 @@ avatarGatewayMock.all('/api/:op', (req: Request, res: Response) => {
   if ((sentence || req.params.op === 'interrupt') && auth !== 'ok') return send(401, { error: 'unauthorized' });
   if (req.params.op === 'interrupt') return send(200, { ok: true });
   if (req.params.op !== 'speak') return send(404, {});
+  if (!sentence && raw?.clip === 'avs' && gateway.avs === 'busy') return send(503, { error: 'all 3 teachers are busy' });
+  if (!sentence && raw?.clip === 'avs' && gateway.avs === 'limited') return send(429, { error: 'too many starts for this room' });
   if (!sentence) return send(200, { ok: true });
   if (gateway.mode === 'error') return send(500, { error: 'worker down' });
   const answer = () => send(200, { ok: true, seq: raw!.seq, duration_s: gateway.durationS, queue_depth: 0 });
@@ -63,13 +65,14 @@ avatarGatewayMock.all('/api/:op', (req: Request, res: Response) => {
 });
 avatarGatewayMock.get('/calls', (_req: Request, res: Response) => { res.json({ calls: gateway.calls }); });
 avatarGatewayMock.post('/mode', (req: Request, res: Response) => {
-  const b = (req.body ?? {}) as { mode?: string; duration_s?: number };
+  const b = (req.body ?? {}) as { mode?: string; duration_s?: number; avs?: string };
   if (b.mode === 'ok' || b.mode === 'error' || b.mode === 'slow') gateway.mode = b.mode;
+  if (b.avs === 'ok' || b.avs === 'busy' || b.avs === 'limited') gateway.avs = b.avs;
   if (typeof b.duration_s === 'number' && b.duration_s > 0 && b.duration_s <= 30) gateway.durationS = b.duration_s;
-  res.json({ mode: gateway.mode, duration_s: gateway.durationS });
+  res.json({ mode: gateway.mode, avs: gateway.avs, duration_s: gateway.durationS });
 });
 avatarGatewayMock.post('/reset', (_req: Request, res: Response) => {
-  gateway.calls = []; gateway.mode = 'ok'; gateway.durationS = 0.5;
+  gateway.calls = []; gateway.mode = 'ok'; gateway.avs = 'ok'; gateway.durationS = 0.5;
   res.json({ ok: true });
 });
 
@@ -85,7 +88,14 @@ const SCRIPTS: Record<'opening' | 'en' | 'ar' | 'long' | 'short', string[]> = {
 const SILENCE_BYTES = 8000; // 0.25 s, 16 kHz 16-bit mono PCM
 // The room's "MP3" (an ID3 tag and padding; the stand-in gateway only checks the format): 1000 bytes = 0.25 s at 32 kbps.
 const FAKE_MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(997)]);
-interface LiveState { gw: GatewayConfig; room: string; seq: number; epoch: number }
+interface LiveState { gw: GatewayConfig; room: string; seq: number; epoch: number; starts: number; startedAt: number; teacher?: TeacherState }
+// The teacher start, as the live call does it (avatar.controller.ts bringTeacher): its outcome kept for the retry rule.
+const bringTeacher = async (s: LiveState) => {
+  let error: unknown;
+  try { await startTeacher(s.gw, s.room); } catch (e) { error = e ?? new Error('start failed'); }
+  s.teacher = teacherState(error);
+  if (s.teacher !== 'ok') console.warn('[e2e avatar] teacher', s.teacher);
+};
 const live = new Map<string, LiveState>();
 
 export const avatarLiveMock = Router();
@@ -95,9 +105,10 @@ avatarLiveMock.post('/session', async (req: Request, res: Response) => {
   if (!gw) { res.status(503).json({ error: 'AVATAR_GATEWAY_URL is not set in this stack' }); return; }
   const sessionId = String((req.body as { session_id?: string })?.session_id || 'av-e2e-live');
   const room = await joinAvatarRoom(gw);
-  live.set(sessionId, { gw, room: room.room, seq: 0, epoch: 0 });
+  const state: LiveState = { gw, room: room.room, seq: 0, epoch: 0, starts: 1, startedAt: Date.now() };
+  live.set(sessionId, state);
   // As the lesson opens (not at the first reply): the teacher is brought in.
-  void startTeacher(gw, room.room).catch(() => undefined);
+  void bringTeacher(state);
   res.json({ session_id: sessionId, provider: 'video', speech: 'server', fallback_reason: null, pronunciation: false, avatar_room: { url: room.url, token: room.token } });
 });
 avatarLiveMock.post('/session/:id/interrupt', async (req: Request, res: Response) => {
@@ -108,7 +119,11 @@ avatarLiveMock.post('/session/:id/interrupt', async (req: Request, res: Response
 avatarLiveMock.post('/session/:id/avatar-teacher', async (req: Request, res: Response) => {
   const s = live.get(String(req.params.id));
   if (!s) { res.status(404).end(); return; }
-  void startTeacher(s.gw, s.room).catch(() => undefined);
+  // The same rule as the live call: 60 s after the last start (10 minutes after a 429), at most TEACHER_MAX_STARTS a call.
+  const next = nextTeacherStartAt({ at: s.startedAt, state: s.teacher, starts: s.starts });
+  if (next === null || Date.now() < next) { res.status(429).end(); return; }
+  s.starts++; s.startedAt = Date.now();
+  void bringTeacher(s);
   res.status(204).end();
 });
 avatarLiveMock.delete('/session/:id', async (req: Request, res: Response) => {

@@ -197,7 +197,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const teacherSeenRef = useRef(false);
   const roomBoxRef = useRef<HTMLDivElement | null>(null);
   const roomInterruptRef = useRef<Promise<void> | null>(null);
-  const teacherRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const teacherRetryRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [roomOn, setRoomOn] = useState(false);
   const [roomTeacher, setRoomTeacher] = useState(false);
   // liveCaptions: off until the learner turns them on; the choice is remembered in this browser.
@@ -295,7 +295,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     teacherReadyRef.current = false;
     teacherSeenRef.current = false;
     roomInterruptRef.current = null;
-    if (teacherRetryRef.current) clearTimeout(teacherRetryRef.current);
+    if (teacherRetryRef.current) clearInterval(teacherRetryRef.current);
     teacherRetryRef.current = null;
     clipRecorderRef.current?.stop();
     clipRecorderRef.current = null;
@@ -713,16 +713,12 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     });
   }, [startVoice, stopAnam]);
 
-  // avatarLiveTutor: the teacher left the room (idle, or its 10-minute limit): ask for it back; asked too soon, try again shortly.
-  const requestTeacher = useCallback((sessionId: string, tries = 0) => {
-    if (teacherRetryRef.current) clearTimeout(teacherRetryRef.current);
-    teacherRetryRef.current = null;
+  // avatarLiveTutor: the teacher is not in the room (it left: idle or its time limit; or its start was refused: all the gateway's
+  // teachers busy): ask for it. The server decides how often a start may go out (60 s apart; longer after the gateway's 429), so
+  // a refusal here just means "not yet"; ENARA's own voice carries the lesson meanwhile.
+  const requestTeacher = useCallback((sessionId: string) => {
     if (sessionIdRef.current !== sessionId || closingRef.current || teacherReadyRef.current || !avatarRoomRef.current) return;
-    void avatarFetch(`/session/${sessionId}/avatar-teacher`, { method: 'POST' })
-      .then((res) => {
-        if (res.status === 429 && tries < 3) teacherRetryRef.current = setTimeout(() => requestTeacher(sessionId, tries + 1), 16_000);
-      })
-      .catch(() => {});
+    void avatarFetch(`/session/${sessionId}/avatar-teacher`, { method: 'POST' }).catch(() => {});
   }, []);
 
   // avatarLiveTutor: the call goes on as a voice call (ENARA listens and speaks; the visual panel, captions and controls as
@@ -767,6 +763,9 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       if (heartbeatRef.current) clearInterval(heartbeatRef.current);
       beat();
       heartbeatRef.current = setInterval(beat, 60_000);
+      // While the teacher is away (still starting, refused because every teacher is busy, or gone), ask again every 60 s.
+      if (teacherRetryRef.current) clearInterval(teacherRetryRef.current);
+      teacherRetryRef.current = setInterval(() => requestTeacher(sessionId), 60_000);
     } catch (e) {
       console.error('[AVATAR] avatar room failed', e);
       // The call goes on by voice, as before.

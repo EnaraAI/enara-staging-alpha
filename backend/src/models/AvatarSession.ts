@@ -67,6 +67,8 @@ export interface IAvatarSession extends Document {
   avatarEpoch?: number;
   avatarStarts?: number;
   avatarStartedAt?: Date;
+  // The last teacher start's outcome ('busy': all the gateway's teachers were in lessons; 'limited': the room's starts this hour).
+  avatarTeacher?: 'ok' | 'busy' | 'limited' | 'failed';
   avatarFallbacks?: number;
   createdAt: Date;
 }
@@ -111,6 +113,7 @@ const avatarSessionSchema = new Schema<IAvatarSession>(
     avatarEpoch: Number,
     avatarStarts: Number,
     avatarStartedAt: Date,
+    avatarTeacher: { type: String, enum: ['ok', 'busy', 'limited', 'failed'] },
     avatarFallbacks: Number,
   },
   { timestamps: true }

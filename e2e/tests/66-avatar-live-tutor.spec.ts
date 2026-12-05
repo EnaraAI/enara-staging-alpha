@@ -15,7 +15,8 @@ import { shot } from '../lib/state';
 // one kept-alive connection) and gesture to POST /api/speak in order, seq increasing across replies, final on the last; no audio for those sentences in
 // the browser (never two voices); barge-in -> POST /api/interrupt before the next reply; a gateway error -> that reply in ENARA's
 // voice; the teacher leaving -> "avs" again for the same room, ENARA's voice meanwhile; "avx:stop" at the call's end; the visual
-// panel next to the avatar in English and Arabic; and with no avatar room (switch off) nothing reaches the gateway.
+// panel next to the avatar in English and Arabic; every teacher busy (503 at "avs"): the lesson in ENARA's voice, "avs" again after
+// 60 s; and with no avatar room (switch off) nothing reaches the gateway.
 
 interface Line { content?: string; say?: string; s?: number; gesture?: string; audio?: string; said?: number; avatar?: number | string; stopped?: boolean }
 interface GwCall { at: number; method: string; path: string; auth: 'ok' | 'missing' | 'wrong'; status: number; port: number | null; body: null | { room?: string; clip?: string; seq?: number; text?: string; gesture?: string; final?: boolean; audio_mime?: string; audio?: { bytes: number; mp3: boolean } } }
@@ -249,6 +250,73 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     await expect.poll(async () => clips(await gwCalls(page)).map((c) => c.body!.clip), { timeout: 30_000 }).toEqual(['avs', 'avs', 'avx:stop']);
     expect(clips(await gwCalls(page)).at(-1)!.body!.room).toBe(room);
     expect(await page.evaluate(() => (window as unknown as { __e2eRoom: { disconnected: boolean } }).__e2eRoom.disconnected)).toBe(true);
+    await call.context.close();
+  });
+
+  test('every teacher busy (503 at "avs"): the lesson runs in ENARA\'s voice, nothing breaks; "avs" is tried again after 60 s and the room takes over', async ({ browser }) => {
+    test.setTimeout(6 * 60_000);
+    const call = await liveCallSession(browser, { features: { captions: true } });
+    const { page, context } = call;
+    expect((await page.request.post(`${ENARA}/__e2e/avatar-gateway/reset`)).status()).toBe(200);
+    expect((await page.request.post(`${ENARA}/__e2e/avatar-gateway/mode`, { data: { avs: 'busy' } })).status()).toBe(200);
+    const replies: { avatar: boolean; lines: Line[] }[] = [];
+    await context.route(/\/assets\/avatarRoom-[^/]+\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_ROOM }));
+    await context.route(/\/api\/avatar\/session$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const res = await route.fetch({ url: `${ENARA}/__e2e/avatar-live/session` });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...(await res.json()), features: call.features }) });
+    });
+    await context.route(new RegExp(`/api/avatar/session/${SESSION_ID}(/interrupt|/avatar-teacher)?$`), async (route) => {
+      const m = /(\/interrupt|\/avatar-teacher)?$/.exec(new URL(route.request().url()).pathname)![1] ?? '';
+      if (!m && route.request().method() !== 'DELETE') return route.fallback();
+      const res = await route.fetch({ url: `${ENARA}/__e2e/avatar-live/session/${SESSION_ID}${m}` });
+      return route.fulfill({ status: res.status(), body: '' });
+    });
+    await context.route(/\/api\/avatar\/query-stream$/, async (route) => {
+      const body = route.request().postDataJSON() as { kind?: string; avatar?: boolean; messages?: { role: string; content: string }[] };
+      call.queries.push({ kind: body.kind ?? 'turn', messages: body.messages ?? [], at: Date.now() });
+      const res = await route.fetch({ url: `${ENARA}/__e2e/avatar-live/query-stream` });
+      const text = await res.text();
+      replies.push({ avatar: body.avatar === true, lines: text.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Line) });
+      return route.fulfill({ response: res, body: text });
+    });
+    const turnDone = () => expect(page.getByText('Listening…').first()).toBeVisible({ timeout: 30_000 });
+
+    await openCoursePage(call);
+    await startCall(call);
+    await expect.poll(async () => clips(await gwCalls(page)).map((c) => [c.body!.clip, c.status]), { timeout: 30_000 }).toEqual([['avs', 503]]);
+    const firstAvs = clips(await gwCalls(page))[0];
+    // The lesson goes on: the opening and a reply in ENARA's own voice, captions as usual, nothing sent to the room.
+    await expect.poll(() => replies.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(replies[0].avatar).toBe(false);
+    expect(replies[0].lines.filter((l) => typeof l.audio === 'string').length).toBeGreaterThan(0);
+    await expect(page.getByText(/video is on its way/)).toBeVisible({ timeout: 30_000 });
+    await turnDone();
+    await call.learnerSays('Can you show me how plants make food?');
+    await expect.poll(() => replies.length, { timeout: 30_000 }).toBeGreaterThan(1);
+    expect(replies[1].avatar).toBe(false);
+    expect(replies[1].lines.filter((l) => typeof l.audio === 'string').length).toBeGreaterThan(0);
+    await expect(page.getByTestId('live-captions').locator('[data-who="tutor"]').last()).toContainText('What do plants make?', { timeout: 30_000 });
+    await turnDone();
+    expect(sentences(await gwCalls(page))).toEqual([]);
+    await expect(page.getByText(/The AI tutor is temporarily unavailable|Could not start the AI tutor/)).toHaveCount(0);
+
+    // A seat frees up: the next start (no sooner than 60 s after the first) brings the teacher in, and the room takes over.
+    expect((await page.request.post(`${ENARA}/__e2e/avatar-gateway/mode`, { data: { avs: 'ok' } })).status()).toBe(200);
+    await expect.poll(async () => clips(await gwCalls(page)).map((c) => [c.body!.clip, c.status]), { timeout: 90_000, intervals: [2000] }).toEqual([['avs', 503], ['avs', 200]]);
+    const secondAvs = clips(await gwCalls(page))[1];
+    expect(secondAvs.at - firstAvs.at).toBeGreaterThanOrEqual(59_000);
+    expect(secondAvs.body!.room).toBe(firstAvs.body!.room);
+    await page.evaluate(() => (window as unknown as { __e2eRoom: { teacher(r: boolean): void } }).__e2eRoom.teacher(true));
+    await expect(page.getByTestId('live-avatar-room')).toHaveAttribute('data-teacher', 'here');
+    await call.learnerSays('Tell me more about plants please.');
+    await expect.poll(() => replies.length, { timeout: 30_000 }).toBeGreaterThan(2);
+    expect(replies[2].avatar).toBe(true);
+    await expect.poll(async () => sentences(await gwCalls(page)).map((c) => c.body!.seq), { timeout: 30_000 }).toEqual([0, 1, 2, 3]);
+    expect(replies[2].lines.filter((l) => typeof l.audio === 'string')).toEqual([]);
+    await turnDone();
+    await endCall(call);
+    await expect.poll(async () => clips(await gwCalls(page)).map((c) => c.body!.clip), { timeout: 30_000 }).toEqual(['avs', 'avs', 'avx:stop']);
     await call.context.close();
   });
 

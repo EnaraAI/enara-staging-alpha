@@ -41,7 +41,7 @@ the reply stream is a stand-in in the ENARA container, `maintenance/liveGestures
 66 live avatar speaks the tutor's replies (switch avatarLiveTutor: "avs" as the lesson opens, ENARA's voice until the teacher's video
 arrives, each sentence's MP3 and gesture to the gateway in order with seq increasing across replies and final on the last, no audio
 for them in the browser, barge-in -> interrupt before the next reply, a gateway error -> ENARA's voice for that reply, the teacher
-leaving -> "avs" again, "avx:stop" at the end, the visual panel next to the avatar in English and Arabic; no room: nothing sent; the
+leaving -> "avs" again, every teacher busy (503 at "avs") -> ENARA's voice and "avs" again after 60 s, "avx:stop" at the end, the visual panel next to the avatar in English and Arabic; no room: nothing sent; the
 gateway and the call's server side are stand-ins in the ENARA container, `maintenance/avatarLiveMock.ts`, built from the live call's
 own parts, and the page's LiveKit room module is replaced by a stand-in the test drives).
 

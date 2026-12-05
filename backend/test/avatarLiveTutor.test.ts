@@ -16,7 +16,7 @@ const TOKEN = 'factory-token-for-tests-only';
 // ---------------------------------------------------------------------------------------------------------------------
 // The gateway stand-in.
 type GwCall = { method: string; path: string; auth: string | undefined; body: Record<string, unknown> | null; at: number; port: number | undefined };
-const gw = { calls: [] as GwCall[], mode: 'ok' as 'ok' | 'error' | 'slow' | 'down-join', failFromSeq: 0, server: null as http.Server | null, url: '' };
+const gw = { calls: [] as GwCall[], mode: 'ok' as 'ok' | 'error' | 'slow' | 'down-join', avs: 200, failFromSeq: 0, server: null as http.Server | null, url: '' };
 const speaks = () => gw.calls.filter((c) => c.path === '/api/speak' && c.body && 'seq' in c.body);
 const clips = () => gw.calls.filter((c) => c.path === '/api/speak' && c.body?.clip).map((c) => c.body!.clip);
 const startGateway = () => new Promise<void>((resolve) => {
@@ -33,6 +33,8 @@ const startGateway = () => new Promise<void>((resolve) => {
       if (call.auth !== `Bearer ${TOKEN}`) return send(401, { error: 'unauthorized' });
       if (req.url === '/api/interrupt') return send(200, { ok: true });
       if (req.url === '/api/speak') {
+        if (body?.clip === 'avs' && gw.avs === 503) return send(503, { error: 'all 3 teachers are busy' });
+        if (body?.clip === 'avs' && gw.avs === 429) return send(429, { error: 'too many starts' });
         if (body?.clip === 'avs' || body?.clip === 'avx:stop') return send(200, { ok: true });
         const seq = Number(body?.seq);
         const failing = seq >= gw.failFromSeq;
@@ -157,7 +159,7 @@ const MP3_BYTES = 1000;
 const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(MP3_BYTES - 3, 7)]);
 beforeEach(() => {
   vi.clearAllMocks();
-  gw.calls = []; gw.mode = 'ok'; gw.failFromSeq = 0;
+  gw.calls = []; gw.mode = 'ok'; gw.avs = 200; gw.failFromSeq = 0;
   mocks.anamCalls = 0;
   mocks.synth.mockImplementation(async (_t: string, _l: string, _g: string, format = 'pcm_16000') => new ReadableStream<Uint8Array>({
     start(c) {
@@ -337,12 +339,12 @@ describe('the live call with avatarLiveTutor', () => {
     });
   });
 
-  it('the teacher left: the browser asks for it back (the same room, "avs" again), at most once per 15 s; the call\'s end sends "avx:stop"', async () => {
+  it('the teacher left: the browser asks for it back (the same room, "avs" again), at most once per 60 s; the call\'s end sends "avx:stop"', async () => {
     await withSwitch('avatarLiveTutor', async () => {
       const id = (await startCall()).body.session_id;
       await expect.poll(() => clips()).toEqual(['avs']);
       const { AvatarSession } = await import('../src/models/AvatarSession');
-      await AvatarSession.updateOne({ id }, { $set: { avatarStartedAt: new Date(Date.now() - 60_000) } });
+      await AvatarSession.updateOne({ id }, { $set: { avatarStartedAt: new Date(Date.now() - 61_000) } });
       gw.calls = [];
       expect((await request(app).post(`/api/avatar/session/${id}/avatar-teacher`).set('Authorization', await auth())).status).toBe(204);
       await expect.poll(() => gw.calls.map((c) => [c.body, c.auth])).toEqual([[{ room: 'av-0123456789ab', clip: 'avs' }, `Bearer ${TOKEN}`]]);
@@ -351,6 +353,49 @@ describe('the live call with avatarLiveTutor', () => {
       gw.calls = [];
       expect((await request(app).delete(`/api/avatar/session/${id}`).set('Authorization', await auth())).status).toBe(204);
       await expect.poll(() => gw.calls.map((c) => [c.path, c.body])).toEqual([['/api/speak', { room: 'av-0123456789ab', clip: 'avx:stop' }]]);
+    });
+  });
+
+  it('every teacher busy (503 at "avs"): the call starts, runs in ENARA\'s voice, logged once; "avs" again at most every 60 s; a 429 waits 10 minutes', async () => {
+    await withSwitch('avatarLiveTutor', async () => {
+      const { logger } = await import('../src/utils/logging');
+      const warn = vi.spyOn(logger, 'warn');
+      gw.avs = 503;
+      const res = await startCall();
+      expect(res.body.avatar_room).toEqual({ url: 'wss://live.example.test', token: 'viewer-token' });
+      const id = res.body.session_id;
+      const { AvatarSession } = await import('../src/models/AvatarSession');
+      await expect.poll(async () => (await AvatarSession.findOne({ id }).lean())!.avatarTeacher).toBe('busy');
+      // The browser keeps its own voice until the teacher's video arrives: a reply without {avatar} is today's reply.
+      const lines = await turn(id, REPLY, { avatar: false });
+      expect(lines.filter((l) => 'audio' in l).length).toBeGreaterThan(0);
+      expect(speaks()).toEqual([]);
+      // Too soon: refused without asking the gateway. After 60 s: asked again (still busy: not logged again).
+      const askAs = async () => (await request(app).post(`/api/avatar/session/${id}/avatar-teacher`).set('Authorization', await auth())).status;
+      expect(await askAs()).toBe(429);
+      expect(clips()).toEqual(['avs']);
+      await AvatarSession.updateOne({ id }, { $set: { avatarStartedAt: new Date(Date.now() - 61_000) } });
+      expect(await askAs()).toBe(204);
+      await expect.poll(() => clips()).toEqual(['avs', 'avs']);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(warn.mock.calls.filter((c) => c[0] === 'avatar_teacher_unavailable').length).toBe(1);
+      // The room's starts this hour used up (429): the next try waits 10 minutes, not 60 s.
+      gw.avs = 429;
+      await AvatarSession.updateOne({ id }, { $set: { avatarStartedAt: new Date(Date.now() - 61_000) } });
+      expect(await askAs()).toBe(204);
+      await expect.poll(async () => (await AvatarSession.findOne({ id }).lean())!.avatarTeacher).toBe('limited');
+      await AvatarSession.updateOne({ id }, { $set: { avatarStartedAt: new Date(Date.now() - 5 * 60_000) } });
+      expect(await askAs()).toBe(429);
+      await AvatarSession.updateOne({ id }, { $set: { avatarStartedAt: new Date(Date.now() - 11 * 60_000) } });
+      gw.avs = 200;
+      expect(await askAs()).toBe(204);
+      await expect.poll(async () => (await AvatarSession.findOne({ id }).lean())!.avatarTeacher).toBe('ok');
+      expect(clips()).toEqual(['avs', 'avs', 'avs', 'avs']);
+      expect(warn.mock.calls.filter((c) => c[0] === 'avatar_teacher_unavailable').map((c) => (c[1] as { state: string }).state)).toEqual(['busy', 'limited']);
+      // Once the teacher is in, replies go to the room.
+      await turn(id, ['Plants need water.']);
+      expect(speaks().map((c) => c.body!.seq)).toEqual([0]);
+      warn.mockRestore();
     });
   });
 

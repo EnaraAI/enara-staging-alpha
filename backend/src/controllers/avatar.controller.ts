@@ -7,7 +7,7 @@ import { resolveSessionClassId } from '../services/sessionClass';
 import { cachedAssignmentTutorPolicy, policyRule } from '../services/tutorHandoff';
 import { SentenceSplitter } from '../services/sentenceSplitter';
 import { avatarGesturesOn, LiveGestures } from '../services/liveGestures';
-import { avatarLiveTutorOn, gatewayConfig, GatewayError, interruptRoom, joinAvatarRoom, startTeacher, stopRoom, type AvatarRoom, type GatewayConfig } from '../services/avatarGateway';
+import { avatarLiveTutorOn, gatewayConfig, GatewayError, interruptRoom, joinAvatarRoom, startTeacher, stopRoom, teacherState, TEACHER_LIMITED_RETRY_MS, TEACHER_MAX_STARTS, TEACHER_RETRY_MS, type AvatarRoom, type GatewayConfig } from '../services/avatarGateway';
 import { LiveSpeech } from '../services/liveSpeech';
 import { stripMarkdownForSpeech } from '../services/speechText';
 import { avatarSpeakingOn, avatarSpeakingUsesAnamVoice, isWavClip, LATENCY_KEEP, MAX_CLIP_BYTES, pronunciationReady, PRONUNCIATION_NOTE_LINE, SPEAKING_PRACTICE_LINE } from '../services/avatarSpeaking';
@@ -425,20 +425,25 @@ async function nextAvatarSeq(sessionId: string, epoch: number): Promise<number |
   return s ? Math.max(0, (s.avatarSeq ?? 1) - 1) : null;
 }
 
-// The "avs" command (the teacher into the room), logged when the gateway refuses it; the browser keeps ENARA's own voice meanwhile.
+// The "avs" command (the teacher into the room). Refused (all the gateway's teachers busy: 503; the room's starts this hour: 429;
+// anything else): the lesson goes on in ENARA's own voice and the browser asks again later (restartAvatarTeacher). Logged once
+// per change, not on every retry.
 async function bringTeacher(gw: GatewayConfig & { room: string }, sessionId: string): Promise<boolean> {
+  let error: unknown;
   try {
     await startTeacher(gw, gw.room);
-    return true;
-  } catch (error) {
-    logger.warn('avatar_teacher_start_failed', { session: sessionId, reason: error instanceof GatewayError ? error.reason : 'error', status: error instanceof GatewayError ? error.status ?? null : null });
-    return false;
+  } catch (e) {
+    error = e ?? new Error('start failed');
   }
+  const state = teacherState(error);
+  const before = await AvatarSession.findOneAndUpdate({ id: sessionId }, { $set: { avatarTeacher: state } }, { new: false, projection: { avatarTeacher: 1 } }).lean().catch(() => null);
+  if (state !== 'ok' && before?.avatarTeacher !== state) {
+    logger.warn('avatar_teacher_unavailable', { session: sessionId, state, reason: error instanceof GatewayError ? error.reason : 'error', status: error instanceof GatewayError ? error.status ?? null : null });
+  } else if (state === 'ok' && before?.avatarTeacher && before.avatarTeacher !== 'ok') {
+    logger.info('avatar_teacher_back', { session: sessionId, after: before.avatarTeacher });
+  }
+  return state === 'ok';
 }
-// The teacher leaves after 120 s without a command and after 600 s in all; the browser sees it go and asks for it back. Bounded:
-// at most AVATAR_TEACHER_STARTS per call, AVATAR_TEACHER_GAP_MS apart (the gateway allows 40 starts an hour across all rooms).
-export const AVATAR_TEACHER_STARTS = 12;
-export const AVATAR_TEACHER_GAP_MS = 15_000;
 
 // avatarLiveTutor: a room on the avatar gateway with the teacher in it, or null for today's call. Never fails the start.
 async function openAvatarRoom(sessionId: string): Promise<AvatarRoom | null> {
@@ -481,18 +486,31 @@ export const interruptAvatarRoom = asyncHandler(async (req: AuthRequest, res: Re
   res.status(204).end();
 });
 
-// avatarLiveTutor: the teacher left the room (idle or the 10-minute limit): bring it back into the same room. 204 when asked for,
-// 429 when asked too often (the browser keeps ENARA's own voice), 404 when the call has no live avatar room.
+// avatarLiveTutor: the teacher is not in the room (it left: idle or the time limit; or its start was refused: all teachers busy, or
+// the room's starts this hour): bring it into the same room again. The browser asks when the teacher leaves and every 60 s while it
+// is away. 204 when asked for; 429 when too soon (60 s after the last start, 10 minutes after a 429 from the gateway) or after the
+// call's TEACHER_MAX_STARTS (the browser keeps ENARA's own voice); 404 when the call has no live avatar room.
 export const restartAvatarTeacher = asyncHandler(async (req: AuthRequest, res: Response) => {
   const session = await findOwnSession(req);
   const gw = liveAvatarGateway(session);
   if (!gw) throw new AppError('This call has no avatar room', 404, 'NOT_FOUND');
+  const now = Date.now();
   const claimed = await AvatarSession.updateOne(
-    { id: session.id, $and: [{ $or: [{ avatarStarts: { $lt: AVATAR_TEACHER_STARTS } }, { avatarStarts: null }] }, { $or: [{ avatarStartedAt: { $lte: new Date(Date.now() - AVATAR_TEACHER_GAP_MS) } }, { avatarStartedAt: null }] }] },
-    { $inc: { avatarStarts: 1 }, $set: { avatarStartedAt: new Date() } },
+    {
+      id: session.id,
+      $and: [
+        { $or: [{ avatarStarts: { $lt: TEACHER_MAX_STARTS } }, { avatarStarts: null }] },
+        { $or: [
+          { avatarStartedAt: null },
+          { avatarTeacher: 'limited', avatarStartedAt: { $lte: new Date(now - TEACHER_LIMITED_RETRY_MS) } },
+          { avatarTeacher: { $ne: 'limited' }, avatarStartedAt: { $lte: new Date(now - TEACHER_RETRY_MS) } },
+        ] },
+      ],
+    },
+    { $inc: { avatarStarts: 1 }, $set: { avatarStartedAt: new Date(now) } },
   );
   if (!claimed.modifiedCount) throw new AppError('The tutor is already on the way', 429, 'AVATAR_TEACHER_LIMIT');
-  logger.info('avatar_teacher_restart', { session: session.id, starts: (session.avatarStarts ?? 0) + 1 });
+  logger.info('avatar_teacher_restart', { session: session.id, starts: (session.avatarStarts ?? 0) + 1, after: session.avatarTeacher ?? null });
   waitUntil(bringTeacher(gw, session.id));
   res.status(204).end();
 });

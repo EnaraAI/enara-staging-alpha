@@ -116,6 +116,29 @@ export async function startTeacher(cfg: GatewayConfig, room: string, opts: Teach
   await call(cfg, 'POST', '/api/speak', teacherStartBody(room, opts), timeoutMs);
 }
 
+// The teacher start's outcome. The gateway runs a few lessons at once: when all its teachers are busy "avs" gets 503 at once,
+// and a room's 11th start in an hour gets 429. Either way the lesson goes on in ENARA's own voice and the start is tried again:
+// at most every TEACHER_RETRY_MS (a seat may free up), or TEACHER_LIMITED_RETRY_MS after a 429, and at most TEACHER_MAX_STARTS
+// times in a call.
+export type TeacherState = 'ok' | 'busy' | 'limited' | 'failed';
+export const TEACHER_RETRY_MS = 60_000;
+export const TEACHER_LIMITED_RETRY_MS = 10 * 60_000;
+export const TEACHER_MAX_STARTS = 30;
+
+export function teacherState(error?: unknown): TeacherState {
+  if (error === undefined) return 'ok';
+  if (error instanceof GatewayError && error.reason === 'http' && error.status === 503) return 'busy';
+  if (error instanceof GatewayError && error.reason === 'http' && error.status === 429) return 'limited';
+  return 'failed';
+}
+
+/** When the teacher may be started again (ms since epoch), or null when this call has used its starts. */
+export function nextTeacherStartAt(last: { at?: Date | number | null; state?: TeacherState | null; starts?: number | null }): number | null {
+  if ((last.starts ?? 0) >= TEACHER_MAX_STARTS) return null;
+  if (!last.at) return 0;
+  return new Date(last.at).getTime() + (last.state === 'limited' ? TEACHER_LIMITED_RETRY_MS : TEACHER_RETRY_MS);
+}
+
 /** The call is over: the room's session ends and its GPU is freed. */
 export async function stopRoom(cfg: GatewayConfig, room: string, timeoutMs = 5000): Promise<void> {
   if (!ROOM.test(room)) return;
