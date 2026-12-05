@@ -1,7 +1,7 @@
 import { AvatarSession, type IAvatarSession } from '../models/AvatarSession';
 import { runWithCallContext } from '../utils/callContext';
 import { logger, serializeError } from '../utils/logging';
-import { recordAttempt } from './aiGateway';
+import { recordAttempt, settleCost, type AttemptRecord } from './aiGateway';
 import { settleReservationsUnder } from './aiBudget';
 
 // Anam avatar time (4Level1 plan, P0c). One immutable usage_ledger row per
@@ -62,21 +62,22 @@ export async function finalizeAvatarUsage(sessionId: string, now = new Date()): 
   const grounded = seconds !== undefined && s.usageEndBasis !== 'none';
   // The session record is the trusted owner (copied from the authenticated
   // user at start), whoever finalizes it.
-  const stored = await runWithCallContext({ institutionId: s.institutionId, userId: s.userId, studentId: s.studentId, role: s.role }, () =>
-    recordAttempt({
-      operationKey: `avatar:${s!.id}`,
-      attempt: 1,
-      meta: { feature: 'avatar_session', provider: s!.avatarProvider ?? 'anam', modelName: s!.avatarProvider === 'avatar_gateway' ? 'enara-teacher' : s!.avatarId || 'anam-default', institutionId: s!.institutionId, refs: { sessionId: s!.id } },
-      modelName: s!.avatarProvider === 'avatar_gateway' ? 'enara-teacher' : s!.avatarId || 'anam-default',
-      status: 'ok',
-      units: grounded ? { avatarSeconds: seconds } : undefined,
-      unitsBasis: grounded ? (s!.usageEndBasis === 'explicit_end' ? 'server_measured' : 'inferred_from_activity') : undefined,
-    }),
-  );
+  const gateway = s.avatarProvider === 'avatar_gateway';
+  const attempt: AttemptRecord = {
+    operationKey: `avatar:${s.id}`,
+    attempt: 1,
+    meta: { feature: 'avatar_session', provider: s.avatarProvider ?? 'anam', modelName: gateway ? 'enara-teacher' : s.avatarId || 'anam-default', institutionId: s.institutionId, refs: { sessionId: s.id } },
+    modelName: gateway ? 'enara-teacher' : s.avatarId || 'anam-default',
+    status: 'ok',
+    units: grounded ? { avatarSeconds: seconds } : undefined,
+    unitsBasis: grounded ? (s.usageEndBasis === 'explicit_end' ? 'server_measured' : 'inferred_from_activity') : undefined,
+  };
+  const stored = await runWithCallContext({ institutionId: s.institutionId, userId: s.userId, studentId: s.studentId, role: s.role }, () => recordAttempt(attempt));
   if (!stored) return false;
-  // The call's budget reservations (start, language switches and their
-  // test-spend copies) are kept whole: Anam has no price.
-  await settleReservationsUnder(`avatar:${s.id}`, null);
+  // The call's budget reservations (start, language switches and their test-spend copies) are kept whole: Anam has no price. Our own
+  // teacher's room (one reservation, no switches) settles at its metered cost (the configured rate per lesson-hour), which may be
+  // above the small up-front reservation: the reservation is only an up-front hold and never limits or ends the call (OD-1).
+  await settleReservationsUnder(`avatar:${s.id}`, gateway ? settleCost(attempt) : null);
   const finalizedAt = new Date();
   await AvatarSession.updateOne(
     { id: sessionId, usageFinalizedAt: null },

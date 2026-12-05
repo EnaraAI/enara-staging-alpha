@@ -69,6 +69,8 @@ beforeAll(async () => {
     AVATAR_GATEWAY_URL: gw.url, AVATAR_FACTORY_TOKEN: TOKEN,
     // The school's budget is enforced (as the Saudi demo school on lms-test), with no per-call ceilings configured.
     AI_UNPAUSED_SCHOOLS: 'inst-na:5',
+    // The billed rate of our teacher's room per lesson-hour (lms-test: one lesson per card).
+    AVATAR_GATEWAY_USD_PER_HOUR: '2.69',
   });
   (await import('../src/config/env')).resetConfigForTests();
   ({ signAccessToken } = await import('../src/auth/jwt'));
@@ -88,6 +90,7 @@ beforeAll(async () => {
 afterAll(async () => {
   globalThis.fetch = realFetch;
   delete process.env.AI_UNPAUSED_SCHOOLS;
+  delete process.env.AVATAR_GATEWAY_USD_PER_HOUR;
   gw.server?.close();
   await mongoose.disconnect();
   await mongo.stop();
@@ -197,6 +200,43 @@ describe('a live call on a server without Anam', () => {
       expect(res.status).toBe(503);
       expect(res.body.code ?? res.body.error?.code ?? JSON.stringify(res.body)).toContain('AVATAR_UNAVAILABLE');
       expect(await held()).toBe(before);
+      expect(mocks.anamCalls).toBe(0);
+    });
+  });
+});
+
+describe('the up-front reservation never limits a call (OD-1); the call is metered at the configured rate when it ends', () => {
+  it('a 30-minute call goes on past the 0.05 USD reservation, is metered at 2.69 USD per lesson-hour at the end, and the next call still starts', async () => {
+    await withSwitch('avatarLiveTutor', async () => {
+      const id = (await start()).body.session_id as string;
+      expect((await reservation(id))?.amountMicros).toBe(50_000);
+      // Thirty minutes in (0.05 USD at 2.69 USD/hour is about 67 seconds; at 0.91 about 3.3 minutes).
+      const { AvatarSession } = await import('../src/models/AvatarSession');
+      const thirty = new Date(Date.now() - 30 * 60 * 1000);
+      await AvatarSession.collection.updateOne({ id }, { $set: { createdAt: thirty } });
+      expect((await AvatarSession.findOne({ id }).lean())!.createdAt.getTime()).toBeLessThan(Date.now() - 29 * 60 * 1000);
+      // Still live: a turn, the room still speaks, a heartbeat; nothing ends it.
+      mocks.stream.mockImplementationOnce(async function* () { yield 'Still here, still teaching.'; });
+      const turn = await request(app).post('/api/avatar/query-stream').set('Authorization', await auth())
+        .send({ session_id: id, language: 'english', speak: true, avatar: true, messages: [{ role: 'user', content: 'Go on.' }] });
+      expect(turn.status).toBe(200);
+      expect(turn.text).toContain('Still here, still teaching.');
+      expect([200, 204]).toContain((await request(app).post(`/api/avatar/session/${id}/heartbeat`).set('Authorization', await auth())).status);
+      expect((await AvatarSession.findOne({ id }).lean())!.endedAt ?? null).toBeNull();
+      // The learner ends it: metered at the configured rate for the measured time (about 1.345 USD for 30 minutes).
+      expect((await request(app).delete(`/api/avatar/session/${id}`).set('Authorization', await auth())).status).toBe(204);
+      const { UsageLedger } = await import('../src/models/UsageLedger');
+      const row = await UsageLedger.findOne({ operationKey: `avatar:${id}` }).lean();
+      expect(row).toMatchObject({ provider: 'avatar_gateway', costStatus: 'estimated', priceCatalogVersion: 'config:AVATAR_GATEWAY_USD_PER_HOUR=2.69' });
+      expect(row!.units.avatarSeconds).toBeGreaterThanOrEqual(1800);
+      expect(row!.costInternal).toBeCloseTo((row!.units.avatarSeconds! / 3600) * 2.69, 6);
+      expect(row!.costInternal!).toBeGreaterThan(1.34);
+      // The reservation settles at that cost (above the hold), not kept as unknown exposure.
+      const r = await reservation(id);
+      expect(r).toMatchObject({ status: 'settled' });
+      expect(r!.actualMicros).toBe(Math.round(row!.costInternal! * 1_000_000));
+      // And the next call starts.
+      expect((await start()).status).toBe(200);
       expect(mocks.anamCalls).toBe(0);
     });
   });

@@ -84,7 +84,7 @@ test('the flags manifest: the current lms-test set, switches only', () => {
   for (const k of ['LMS_LTI_ENABLED', 'LMS_GRADE_PASSBACK_ENABLED', 'LMS_ROSTER_SYNC_ENABLED', 'LMS_DEEP_LINKING_ENABLED', 'GRADE_LEDGER_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED']) assert.equal(flags[k], 'true', k);
   // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE, KT_METHODS)
   // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
-  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || k === 'AI_UNPAUSED_SCHOOLS' || k === 'MONGO_MAX_POOL_SIZE' || k === 'AVATAR_FACTORY_URL' || k === 'AVATAR_GATEWAY_URL' || v === 'true'));
+  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || k === 'AI_UNPAUSED_SCHOOLS' || k === 'MONGO_MAX_POOL_SIZE' || k === 'AVATAR_FACTORY_URL' || k === 'AVATAR_GATEWAY_URL' || k === 'AVATAR_GATEWAY_USD_PER_HOUR' || v === 'true'));
   // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
   assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO');
   assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);
@@ -154,6 +154,12 @@ test('AVATAR_GATEWAY_URL takes only the avatar gateway\'s https sslip.io address
   assert.equal(manifestFlags(m({ AVATAR_GATEWAY_URL: 'https://avatar.84-13-140-120.sslip.io' })).AVATAR_GATEWAY_URL, 'https://avatar.84-13-140-120.sslip.io');
   for (const bad of ['', 'http://avatar.84-13-140-120.sslip.io', 'https://avatar.84-13-140-120.sslip.io/', 'https://avatar.84-13-140-120.sslip.io/api', 'https://avatar.84-13-140-120.sslip.io.evil.com', 'https://live.84-13-140-120.sslip.io', 'https://avatar.84-13-140-999.sslip.io', 'https://evil.example.com', 'https://u:p@avatar.84-13-140-120.sslip.io']) assert.throws(() => manifestFlags(m({ AVATAR_GATEWAY_URL: bad })), /short plain string/, bad);
   assert.throws(() => manifestFlags(m({ AVATAR_GATEWAY_TOKEN: 'x' })), /not a feature switch/);
+});
+
+test('AVATAR_GATEWAY_USD_PER_HOUR takes a plain positive rate only', () => {
+  const m = (flags) => ({ project: { name: 'enara-lms-test', id: 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', target: 'production' }, features: [{ name: 'avatar rate', flags }] });
+  for (const v of ['2.69', '0.91', '1', '99.9999']) assert.equal(manifestFlags(m({ AVATAR_GATEWAY_USD_PER_HOUR: v })).AVATAR_GATEWAY_USD_PER_HOUR, v);
+  for (const bad of ['', '0', '0.0', '-1', '100', '2.69.1', '1e3', ' 2.69', '2,69', 'x']) assert.throws(() => manifestFlags(m({ AVATAR_GATEWAY_USD_PER_HOUR: bad })), /short plain string/, bad);
 });
 
 test('AI_UNPAUSED_SCHOOLS takes school ids, each with an optional daily cap in USD, nothing else', () => {
