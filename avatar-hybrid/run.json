@@ -1,8 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "factory",
-  "livetest"
+  "livedeploy",
+  "livebodydeploy"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -39,17 +39,7 @@
    "live": null,
    "_comment": "seam smoke 7 (neck line): the pasted neck tone-matched to the edit below the chin; seam check gains neck_band (< 8); one seed, one photo"
   },
-  "ci": [
-   [
-    "build",
-    "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
-    "Salma (test)",
-    "ar",
-    "teacher_f_adult",
-    "6",
-    "4.0"
-   ]
-  ],
+  "ci": [],
   "_comment_ci": "6 Dec owner OK: Salma rebuilt from scratch (neck tone match deployed), cap 4.0 enforced by the factory; watched in short pieces so each step's images come out as soon as they exist"
  },
  "sources": {
@@ -1921,7 +1911,7 @@
  },
  "server": {
   "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only. site_up = publish the static step-1 test page (idle loop + one recorded sentence) at avatar.84-13-140-120.sslip.io through the existing Caddy's /data/enara/*.caddy import; validates before reload and removes the snippet if validation fails.",
-  "action": "",
+  "action": "gw_up",
   "worker_url": "https://enaraai--avatar-live-speak.us-east.modal.run",
   "character_id": "",
   "worker_body_url": "https://enaraai--avatar-live-body-speak.us-east.modal.run"
@@ -2578,9 +2568,9 @@
  },
  "livetest": {
   "entry": "tutor_proof",
-  "args": "--modes body --secs 30",
+  "args": "--modes head,body --secs 30 --fmts mp3,wav --aspects 0,1.148",
   "av_body": "0",
-  "_comment": "6 Dec live tutor proof step 2 (after step 1): the LMS calls against the deployed gateway, 30 s recorded per mode"
+  "_comment": "6 Dec live tutor proof step 2: LMS calls against the deployed gateway (kept-alive), head = MP3 sentences default frame, body = WAV sentences in the 1240:1080 smart-screen panel"
  },
  "live": {
   "logo_pos": "top-right",

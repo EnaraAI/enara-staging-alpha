@@ -9,6 +9,7 @@ POST /api/speak  with audio (6 Dec, the live tutor contract): {room, seq, audio_
                     + Authorization: Bearer <AVATAR_FACTORY_TOKEN> -> the worker plays that audio in seq order
                     -> {ok, seq, duration_s, queue_depth}
 POST /api/interrupt {room} + the same bearer -> drop queued sentences, stop the current one, listen
+"avs" may carry "aspect": the page panel's w/h (0.5-2.0), the stream is cut / padded to it (logo after the cut)
 GET  /api/health -> ok
 The LiveKit key stays here (env from ~/avatar-secrets/livekit.env); only short-lived tokens leave. The bearer is not
 checked here (this server has no copy): it is passed to the Modal worker, which compares it with the Modal secret
@@ -163,10 +164,17 @@ class H(BaseHTTPRequestHandler):
                          **({"gesture": g} if g in GESTURES else {}))
         if clip == "avs":
             _room_worker[room] = WORKER_BODY if (req.get("body") is True and WORKER_BODY) else WORKER
+            try:  # smart screen: the page panel's w/h (0.5-2.0); the worker cuts / pads the stream to it
+                a_ = float(req.get("aspect") or 0)
+                if 0.5 <= a_ <= 2.0:
+                    extra["aspect"] = round(a_, 4)
+            except (TypeError, ValueError):
+                pass
         worker = _room_worker.get(room, WORKER)
         body = json.dumps({"url": URL, "room": room, "token": token("teacher", room, 300, True),
                            "clip": clip, **({"character_id": cid} if cid else {}), **({"auth": bearer} if bearer else {}),
                            **extra}).encode()
+        tw = time.time()
         try:
             st, raw = post(worker, body)
             w = json.loads(raw or b"{}") if st == 200 else {"ok": False, "why": f"worker HTTP {st}"}
@@ -174,6 +182,7 @@ class H(BaseHTTPRequestHandler):
             return self._out(502, {"ok": False, "why": "worker: " + type(e).__name__})
         if clip in ("avq", "avi"):  # the contract's own response, as the worker gives it
             code = int(w.pop("http", 200 if w.get("ok") else 502))
+            w["gw_ms"] = round((time.time() - tw) * 1000)  # this server -> the worker and back (diagnostics)
             return self._out(code, w)
         return self._out(200, {"ok": True, "worker": w})
 

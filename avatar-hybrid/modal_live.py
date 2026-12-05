@@ -307,7 +307,7 @@ HEAD_EXPR = {"praise": "praise", "encourage": "enc", "ask": "curious"}  # head-o
 AUDIO_MAX, AUDIO_PART = 2 * 1024 * 1024, 512 * 1024  # one sentence's audio; queue items stay well under Modal's limit
 AV_CHUNK, AV_WIN = 3200, 6480  # 16 kHz samples: 200 ms of video per chunk; the model reads 405 ms (200 ms look-ahead)
 AV_DELAY = float(os.environ.get("AV_DELAY_S", "0.35"))  # seconds between generating a chunk and showing it
-AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, or 10 minutes in total (cost cap)
+AV_IDLE_END, AV_MAX_S = 120.0, 3720.0  # the session ends after 2 quiet minutes, or 62 minutes in total (6 Dec owner: a lesson is 1 hour)
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
 # stream is shown. AV_LOGO_POS corner (default top-right), AV_LOGO_HEIGHT_1080 px tall at 1080p (default 75), AV_LOGO_MARGIN_1080 from the top and side (default 16),
@@ -392,6 +392,72 @@ class LogoI420:
         return {"logo_frames": len(self.ms), "logo_ms_mean": round(sum(m) / len(m), 3),
                 "logo_ms_p99": round(m[int(0.99 * (len(m) - 1))], 3), "logo_ms_max": round(m[-1], 3),
                 "logo_size": list(self.size), "logo_pos": list(self.pos)}
+
+
+# 6 Dec smart screen: the page's video panel has its own aspect (w/h: ~0.87 desktop column, 1.0 phone, 1240/1080
+# desktop layout). "aspect" on "avs" makes the worker cut each frame to it before LiveKit, or, when the gestures need
+# more width than the cut has, keep their width and pad wall above the head; the logo is burned in after that, in the
+# output's corner. No aspect = today's frame, unchanged.
+BODY_SPAN = (323, 1110)  # x range (1280x720 body stream) of all 8 live gestures: point's arm left, ask's hand right
+BODY_CX = 786  # the teacher's centre at rest
+
+
+def fit_box(w: int, h: int, aspect: float, span=None, cx=None):
+    """(out w, out h, x0, y0, pad_top) of the window cut from a w x h frame for a panel of `aspect`."""
+    ev = lambda v: int(round(v / 2)) * 2  # noqa: E731  (I420: even sizes and offsets)
+    aspect = min(max(float(aspect), 0.5), 2.0)
+    if span is None:  # head-only portrait: cut only (sides for a narrow panel; more from the chest than the top)
+        if aspect <= w / h:
+            w2 = min(w, ev(aspect * h))
+            return w2, h, ev((w - w2) / 2), 0, 0
+        h2 = min(h, ev(w / aspect))
+        return w, h2, 0, ev((h - h2) * 0.25), 0
+    lo, hi = max(0, span[0] - 12), min(w, span[1] + 12)
+    w2 = ev(aspect * h)
+    if w2 >= hi - lo:  # the gestures fit: cut, as centred on the teacher as they allow
+        w2 = min(w2, w)
+        x0 = min(max(cx - w2 / 2, hi - w2), lo)
+        return w2, h, ev(min(max(x0, 0), w - w2)), 0, 0
+    w2 = ev(hi - lo)  # too narrow for the arms: keep their width, pad wall above
+    h2 = ev(w2 / aspect)
+    return w2, h2, ev(min(lo, w - w2)), 0, h2 - h
+
+
+class FitI420:
+    """Cut / pad an I420 frame to the panel's aspect, then the logo in the new frame's corner."""
+
+    def __init__(self, w, h, aspect, span=None, cx=None, logo=True):
+        self.w, self.h = w, h
+        self.ow, self.oh, self.x0, self.y0, self.pad = fit_box(w, h, aspect, span, cx)
+        self.size = (self.ow, self.oh)
+        self.logo = None
+        if logo and os.environ.get("AV_LOGO", "1") != "0":
+            try:
+                self.logo = LogoI420(LOGO_PNG, self.ow, self.oh)
+            except Exception as e:  # noqa: BLE001
+                print("logo (fit) off:", type(e).__name__, e, flush=True)
+
+    def __call__(self, frame):
+        import numpy as np
+
+        w, h, ow, oh, x0, y0, pad = self.w, self.h, self.ow, self.oh, self.x0, self.y0, self.pad
+        b = np.frombuffer(frame, np.uint8)
+        out = np.empty(ow * oh * 3 // 2, np.uint8)
+        planes = ((0, w, h, 0, ow, oh, 1), (w * h, w // 2, h // 2, ow * oh, ow // 2, oh // 2, 2),
+                  (w * h * 5 // 4, w // 2, h // 2, ow * oh * 5 // 4, ow // 2, oh // 2, 2))
+        for off, pw, ph, oo, qw, qh, d in planes:
+            src = b[off:off + pw * ph].reshape(ph, pw)
+            dst = out[oo:oo + qw * qh].reshape(qh, qw)
+            p_, xs, ys = pad // d, x0 // d, y0 // d
+            dst[p_:] = src[ys:ys + qh - p_, xs:xs + qw]
+            if p_:
+                dst[:p_] = src[ys:ys + 1, xs:xs + qw]  # the wall's top row, repeated up
+        out = bytearray(out.tobytes())
+        return self.logo(out) if self.logo else out
+
+    def stats(self) -> dict:
+        return {"fit": {"out": [self.ow, self.oh], "x0": self.x0, "y0": self.y0, "pad_top": self.pad},
+                **(self.logo.stats() if self.logo else {"logo": "off"})}
 
 
 AV_LIVE_RUNNER = r"""
@@ -846,8 +912,8 @@ def published_character(cid: str):
     return None
 
 
-@app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=900, scaledown_window=120,
-         max_containers=1)
+@app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3900, scaledown_window=120,
+         max_containers=1)  # timeout > AV_MAX_S: a call is cut at its timeout
 class TeacherAV:
     @modal.enter()
     def load(self):
@@ -928,7 +994,7 @@ class TeacherAV:
             print("AV LIVE switched to", cid or "default", "in", round(time.time() - t, 1), "s", flush=True)
         return ch or {}
 
-    def _chunk(self, x, expr, reset):  # one 200 ms chunk through the child (about 70 ms), logo burned in
+    def _chunk(self, x, expr, reset, brand=None):  # one 200 ms chunk through the child (about 70 ms), logo burned in
         import json
 
         import numpy as np
@@ -939,9 +1005,9 @@ class TeacherAV:
         self.p.stdin.flush()
         h = self.p.stdout.readline().split()
         buf = self.p.stdout.read(int(h[1]) * fb)
-        return [self.brand(buf[k:k + fb]) for k in range(0, len(buf), fb)]
+        return [(brand or self.brand)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
 
-    def _chunk_body(self, x, expr, reset, fr):  # one 200 ms chunk (5 clip frames) through the body child
+    def _chunk_body(self, x, expr, reset, fr, brand=None):  # one 200 ms chunk (5 clip frames) through the body child
         import json
 
         import numpy as np
@@ -953,7 +1019,7 @@ class TeacherAV:
         h = self.p.stdout.readline().split()
         buf = self.p.stdout.read(int(h[1]) * fb)
         self.body_ms.append(float(h[2]))
-        return [self.brand_body(buf[k:k + fb]) for k in range(0, len(buf), fb)]
+        return [(brand or self.brand_body)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
 
     @modal.method()
     def logo_test(self, secs: float = 10.0, expr: str = "praise") -> dict:
@@ -1053,9 +1119,10 @@ class TeacherAV:
                 "mp4": Path("/tmp/bt.mp4").read_bytes()}
 
     @modal.method()
-    async def session(self, token: str, room_name: str, character_id: str = "") -> dict:
+    async def session(self, token: str, room_name: str, character_id: str = "", aspect: float = 0.0) -> dict:
         """The teacher joins once and stays: silence and speech are one continuous generated stream at 25 fps.
-        character_id: a published factory character (optional; the default is the current teacher)."""
+        character_id: a published factory character (optional; the default is the current teacher). aspect: the
+        page panel's w/h (optional; FitI420), else today's frame."""
         import asyncio
         import json
         import subprocess
@@ -1080,14 +1147,17 @@ class TeacherAV:
         loop = asyncio.get_running_loop()
         body = self.mode == "body"
         VW, VH = (BW, BH) if body else (AV_W, AV_H)
+        fit = FitI420(VW, VH, aspect, BODY_SPAN if body else None, BODY_CX) if aspect else None
+        if fit:
+            VW, VH = fit.size
         sched = BodySched(self.lens) if body else None
         self.body_ms = []
         gest_log = []
 
         def step(x, expr, reset):
             if body:
-                return self._chunk_body(x, expr, reset, sched.next5())
-            return self._chunk(x, expr, reset)
+                return self._chunk_body(x, expr, reset, sched.next5(), fit)
+            return self._chunk(x, expr, reset, fit)
 
         room = rtc.Room()
         await room.connect(LK_URL, token)
@@ -1300,7 +1370,7 @@ class TeacherAV:
                "end": why, **st, "chunks": k, "character": character_id or "default", "mode": self.mode,
                "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
                **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
-               **((getattr(self, "logo_body", None) if body else self.logo).stats()
+               **(fit.stats() if fit else (getattr(self, "logo_body", None) if body else self.logo).stats()
                   if (getattr(self, "logo_body", None) if body else self.logo) else {"logo": "off"})}
         print("AV_SESSION_JSON " + json.dumps(res), flush=True)
         return res
@@ -1469,8 +1539,13 @@ def speak(body: dict) -> dict:
         cid = str(body.get("character_id") or "")[:40]
         if cid and published_character(cid) is None:  # only published factory characters
             return {"ok": False, "why": "character not available"}
-        TeacherAV().session.spawn(tok, str(body.get("room", ""))[:40], cid)
-        return {"ok": True, "mode": "session", "character": cid or "default"}
+        try:  # the page panel's w/h (smart screen); missing / bad = today's frame
+            asp = float(body.get("aspect") or 0)
+            asp = asp if 0.5 <= asp <= 2.0 else 0.0
+        except (TypeError, ValueError):
+            asp = 0.0
+        TeacherAV().session.spawn(tok, str(body.get("room", ""))[:40], cid, asp)
+        return {"ok": True, "mode": "session", "character": cid or "default", **({"aspect": asp} if asp else {})}
     if clip.startswith("avx"):  # say one sentence in the running session; "avx:praise" picks the expression
         import time
         ex = clip.partition(":")[2]
@@ -1695,7 +1770,8 @@ async def av_record(site: str, secs: float = 30.0, character_id: str = "", body:
 
 @app.function(image=img, cpu=2, memory=4096, timeout=900, volumes={"/work": work},
               secrets=[modal.Secret.from_name("avatar-factory-auth")])
-async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float = 1.2) -> dict:
+async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float = 1.2, fmt: str = "wav",
+                   aspect: float = 0.0) -> dict:
     """6 Dec live tutor proof, step 2: a real viewer records the LiveKit stream while this job plays the LMS's part
     with the contract calls: the tutor's sentences (real Gemma replies + real TTS, /work/tutorproof from step 1) are
     POSTed one reply at a time (seq increasing, final on a reply's last sentence) with the bearer from the Modal secret
@@ -1706,6 +1782,7 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     import json
     import subprocess
     import time
+    import urllib.parse
     import urllib.request
 
     import numpy as np
@@ -1714,19 +1791,42 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     auth = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
     sents = json.loads(Path("/work/tutorproof/sentences.json").read_text())
     wavs = [Path("/work/tutorproof/" + x["file"]).read_bytes() for x in sents]
+    mime = "audio/wav"
+    if fmt == "mp3":  # what ElevenLabs gives as mp3_22050_32: about 8x smaller than 16 kHz 16-bit WAV
+        wavs = [subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "22050", "-b:a", "32k",
+                                "-f", "mp3", "-"], input=w_, capture_output=True, check=True).stdout for w_ in wavs]
+        mime = "audio/mpeg"
+    res0 = {"audio_fmt": mime, "audio_bytes": [len(w_) for w_ in wavs]}
     j = json.load(urllib.request.urlopen(site + "/api/join", timeout=20))
     room_name = j["room"]
+    import http.client
+    import threading
+    host = urllib.parse.urlsplit(site).netloc
+    conn = {"c": None}
+    lock = threading.Lock()
 
-    def call(path, b, bearer=True):
-        rq = urllib.request.Request(site + path, data=json.dumps(b).encode(), headers={
-            "Content-Type": "application/json", **({"Authorization": "Bearer " + auth} if bearer else {})})
-        t = time.time()
+    def call(path, b, bearer=True):  # one kept-alive HTTPS connection, as an LMS server's HTTP client keeps
+        data = json.dumps(b).encode()
+        hd = {"Content-Type": "application/json", **({"Authorization": "Bearer " + auth} if bearer else {})}
+        with lock:
+            for attempt in (0, 1):
+                t = time.time()
+                if conn["c"] is None:
+                    conn["c"] = http.client.HTTPSConnection(host, timeout=30)
+                try:
+                    conn["c"].request("POST", path, body=data, headers=hd)
+                    r = conn["c"].getresponse()
+                    raw, code = r.read(), r.status
+                    break
+                except (http.client.HTTPException, OSError):
+                    conn["c"].close()
+                    conn["c"] = None
+                    if attempt:
+                        return {"http": 0, "ms": round((time.time() - t) * 1000), "ok": False, "why": "connection"}
         try:
-            with urllib.request.urlopen(rq, timeout=30) as r:
-                out = json.loads(r.read() or b"{}")
-                code = r.status
-        except urllib.error.HTTPError as e:
-            out, code = {"ok": False}, e.code
+            out = json.loads(raw or b"{}")
+        except ValueError:
+            out = {}
         return {"http": code, "ms": round((time.time() - t) * 1000), **out}
 
     room, st, got = rtc.Room(), {"rec": False, "vf": 0, "size": None}, asyncio.Event()
@@ -1756,11 +1856,12 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
         elif track.kind == rtc.TrackKind.KIND_AUDIO:
             asyncio.ensure_future(areader(track))
 
-    res = {"room": room_name, "mode": "body" if body else "head", "sentences": sents}
+    res = {"room": room_name, "mode": "body" if body else "head", "sentences": sents, **res0}
     await room.connect(j["url"], j["token"])
     t0 = time.time()
     res["start"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avs",
-                                                               **({"body": True} if body else {})})
+                                                               **({"body": True} if body else {}),
+                                                               **({"aspect": aspect} if aspect else {})})
     try:
         await asyncio.wait_for(got.wait(), 420)
     except asyncio.TimeoutError:
@@ -1776,19 +1877,19 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
         idx = [k for k, x in enumerate(sents) if x["reply"] == r_]
         for n_, k in enumerate(idx):
             b = {"room": room_name, "seq": seq, "audio_b64": base64.b64encode(wavs[k]).decode(),
-                 "audio_mime": "audio/wav", "gesture": sents[k]["gesture"], "text": sents[k]["text"],
+                 "audio_mime": mime, "gesture": sents[k]["gesture"], "text": sents[k]["text"],
                  **({"final": True} if n_ == len(idx) - 1 else {})}
             t = time.time()
             r = await asyncio.to_thread(call, "/api/speak", b)
             posts.append({"seq": seq, "reply": r_, "first_of_reply": n_ == 0, "t_post": t, "gesture": sents[k]["gesture"],
-                          "secs": sents[k]["secs"], **{kk: r.get(kk) for kk in ("http", "ms", "ok", "duration_s", "queue_depth", "why")}})
+                          "secs": sents[k]["secs"], **{kk: r.get(kk) for kk in ("http", "ms", "gw_ms", "ok", "duration_s", "queue_depth", "why")}})
             seq += 1
         await asyncio.sleep(sum(sents[k]["secs"] for k in idx) + gap)
     # barge-in: the first reply again (new seq numbers), interrupted 1.5 s into it
     idx = [k for k, x in enumerate(sents) if x["reply"] == replies[0]]
     for n_, k in enumerate(idx):
         r = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "seq": seq, "audio_b64": base64.b64encode(wavs[k]).decode(),
-                                                         "audio_mime": "audio/wav", "gesture": sents[k]["gesture"]})
+                                                         "audio_mime": mime, "gesture": sents[k]["gesture"]})
         posts.append({"seq": seq, "reply": "barge", "first_of_reply": n_ == 0, "t_post": time.time(), "http": r.get("http"),
                       "ok": r.get("ok"), "queue_depth": r.get("queue_depth")})
         seq += 1
@@ -1847,14 +1948,16 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
 
 
 @app.local_entrypoint()
-def tutor_proof(out: str = "out", modes: str = "head", secs: float = 30.0,
+def tutor_proof(out: str = "out", modes: str = "head", secs: float = 30.0, fmts: str = "wav", aspects: str = "",
                 site: str = "https://avatar.84-13-140-120.sslip.io"):
     """The live tutor proof (step 2) for head and / or body mode (ephemeral app; it only watches and calls the
     gateway like the LMS does)."""
     import json
 
     ms = [m for m in modes.split(",") if m in ("head", "body")]
-    hs = {m: av_tutor.spawn(site, m == "body", secs) for m in ms}
+    fl = (fmts.split(",") * len(ms))[:len(ms)]  # per mode, in order
+    al = [float(a or 0) for a in (aspects.split(",") if aspects else [])] + [0.0] * len(ms)
+    hs = {m: av_tutor.spawn(site, m == "body", secs, 1.2, fl[i], al[i]) for i, m in enumerate(ms)}
     od = Path(out)
     od.mkdir(parents=True, exist_ok=True)
     for m, h in hs.items():
