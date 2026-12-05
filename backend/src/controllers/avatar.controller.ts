@@ -945,10 +945,13 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const speech = new LiveSpeech({
     write: (line) => res.write(JSON.stringify(line) + '\n'),
     closed: () => closed,
-    synthesize: async (sentence) => {
+    synthesize: async (sentence, format) => {
       const counted = await AvatarSession.updateOne({ id: session.id, ...speechCharsGuard(sentence.length).filter }, { $inc: speechCharsGuard(sentence.length).inc });
       if (!counted.modifiedCount) return null;
-      return synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender);
+      // The room's sentences as MP3 (avatarLiveTutor); everything else as today (PCM).
+      return format === 'mp3'
+        ? synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'mp3_22050_32')
+        : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender);
     },
     gesture: gestures ? (written) => gestures.next(written) : undefined,
     avatar: avatarGw

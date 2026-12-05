@@ -80,10 +80,13 @@ export async function createTranscriptionToken(refs: { sessionId?: string } = {}
   return token;
 }
 
+// avatarLiveTutor: the avatar room takes MP3 (smaller upload: F measured about 400 ms less per sentence); everything else is PCM.
+export type SpeechFormat = 'pcm_16000' | 'mp3_22050_32';
 export async function synthesizeSpeech(
   text: string,
   language: AvatarLanguage,
   gender?: 'woman' | 'man',
+  format: SpeechFormat = 'pcm_16000',
 ): Promise<ReadableStream<Uint8Array>> {
   const el = await getElevenLabs();
   if (!el) throw new Error('ElevenLabs is not configured');
@@ -96,7 +99,7 @@ export async function synthesizeSpeech(
       el.client.textToSpeech.stream(voiceId, {
         text,
         modelId: el.config.ttsModel,
-        outputFormat: 'pcm_16000',
+        outputFormat: format,
         languageCode: language === 'arabic' ? 'ar' : 'en',
       }),
     );

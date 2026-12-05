@@ -4,11 +4,12 @@
 //
 // avatarLiveTutor (CONTRACT_AVATAR_LIVE_TUTOR.md): while the browser watches the call's avatar room, a sentence's whole audio and
 // its gesture go to the room instead (POST /api/speak with the session's next seq, `final` on the reply's last sentence), and the
-// browser gets {say, s, gesture?, avatar: seconds} and {said} with no audio, so it never plays a second voice. A gateway error or
+// browser gets {say, s, gesture?, avatar: seconds} and {said} with no audio, so it never plays a second voice. The room's audio is
+// MP3 (ElevenLabs mp3_22050_32: a smaller upload than WAV). A gateway error or
 // a wait over 2 s: the reply falls back to the local voice from that sentence on ({avatar: 'fallback'} once, then the usual
 // lines); after a time-out the room is told to stop, since it might still play the sentence late. After a barge-in (the call's
 // /interrupt), nothing more of the interrupted reply is sent anywhere.
-import { GatewayError, interruptRoom, pcmToWav, speakSentence, type GatewayConfig } from './avatarGateway';
+import { GatewayError, interruptRoom, speakSentence, type GatewayConfig } from './avatarGateway';
 import type { Gesture } from './liveGestures';
 import { stripMarkdownForSpeech } from './speechText';
 
@@ -26,8 +27,8 @@ export interface LiveSpeechAvatar {
 export interface LiveSpeechOptions {
   write(line: Record<string, unknown>): void;
   closed(): boolean;
-  /** The sentence's TTS audio (16 kHz 16-bit mono PCM), or null (speech cap reached, voice failed). */
-  synthesize(sentence: string): Promise<ReadableStream<Uint8Array> | null>;
+  /** The sentence's TTS audio, 16 kHz 16-bit mono PCM or (for the room) MP3, or null (speech cap reached, voice failed). */
+  synthesize(sentence: string, format: SpeechFormat): Promise<ReadableStream<Uint8Array> | null>;
   /** The sentence's final gesture (avatarGestures), from the sentence as written. */
   gesture?(written: string): Gesture | null | undefined;
   avatar?: LiveSpeechAvatar | null;
@@ -37,6 +38,9 @@ export interface LiveSpeechOptions {
 }
 
 const AUDIO_LINE_BYTES = 8192;
+export type SpeechFormat = 'pcm' | 'mp3';
+const MP3_BITS_PER_SECOND = 32_000; // ElevenLabs mp3_22050_32
+
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
   const parts: Buffer[] = [];
@@ -54,6 +58,8 @@ export class LiveSpeech {
   private count = 0;
   private ended = false;
   private halted = false;
+  // Sentences voiced as MP3 for the room and not spoken yet: after a fallback each is voiced again as PCM straight away (in parallel).
+  private pendingMp3 = new Map<number, { sentence: string; pcm?: Promise<ReadableStream<Uint8Array> | null> }>();
   private wakeUp: () => void = () => undefined;
   private avatar: LiveSpeechAvatar | null;
   readonly avatarReply: boolean;
@@ -87,11 +93,18 @@ export class LiveSpeech {
     const gesture = this.o.gesture?.(written) ?? undefined;
     const n = this.count++;
     this.wakeUp();
-    const audio = (this.o.closed() ? Promise.resolve(null) : this.o.synthesize(sentence)).catch((error) => {
+    // The room takes MP3 (a smaller upload); the browser's own voice takes PCM.
+    const format: SpeechFormat = this.avatar ? 'mp3' : 'pcm';
+    const audio = this.voice(sentence, format);
+    if (format === 'mp3') this.pendingMp3.set(n, { sentence });
+    this.chain = this.chain.then(() => this.speak(sentence, n, gesture, format, audio)).catch((error) => this.o.onSpeechError?.(error));
+  }
+
+  private voice(sentence: string, format: SpeechFormat): Promise<ReadableStream<Uint8Array> | null> {
+    return (this.o.closed() ? Promise.resolve(null) : this.o.synthesize(sentence, format)).catch((error) => {
       this.o.onSpeechError?.(error);
       return null;
     });
-    this.chain = this.chain.then(() => this.speak(sentence, n, gesture, audio)).catch((error) => this.o.onSpeechError?.(error));
   }
 
   /** The reply has no more sentences: the last one is sent as `final`, then everything is spoken. */
@@ -101,18 +114,18 @@ export class LiveSpeech {
     await this.chain;
   }
 
-  private async speak(sentence: string, n: number, gesture: Gesture | undefined, audio: Promise<ReadableStream<Uint8Array> | null>): Promise<void> {
+  private async speak(sentence: string, n: number, gesture: Gesture | undefined, format: SpeechFormat, voiced: Promise<ReadableStream<Uint8Array> | null>): Promise<void> {
     const { write } = this.o;
     const closed = () => this.halted || this.o.closed();
     if (closed()) return;
-    let pcm: Buffer | null = null;
-    let audioTaken = false;
-    if (this.avatar) {
-      audioTaken = true;
+    let audio = voiced;
+    if (format === 'mp3') {
+      const pending = this.pendingMp3.get(n);
+      this.pendingMp3.delete(n);
       const stream = await audio;
-      pcm = stream ? await readAll(stream).catch((error) => { this.o.onSpeechError?.(error); return null; }) : null;
+      const mp3 = stream ? await readAll(stream).catch((error) => { this.o.onSpeechError?.(error); return null; }) : null;
       if (closed()) return;
-      if (pcm?.length) {
+      if (this.avatar && mp3?.length) {
         // `final` marks the reply's last sentence: wait until the next sentence exists or the reply has ended.
         while (!this.ended && !closed() && this.count === n + 1) await new Promise<void>((resolve) => { this.wakeUp = resolve; });
         if (closed()) return;
@@ -124,10 +137,10 @@ export class LiveSpeech {
             this.halted = true;
             return;
           }
-          const ack = await speakSentence(av.gw, { room: av.room, seq, wav: pcmToWav(pcm), gesture, text: sentence, final }, av.timeoutMs);
+          const ack = await speakSentence(av.gw, { room: av.room, seq, audio: mp3, mime: 'audio/mpeg', gesture, text: sentence, final }, av.timeoutMs);
           this.firstAudioAt ??= Date.now();
           this.avatarSent++;
-          const seconds = Math.round((ack.duration_s && ack.duration_s > 0 ? ack.duration_s : pcm.length / 32000) * 100) / 100;
+          const seconds = Math.round((ack.duration_s && ack.duration_s > 0 ? ack.duration_s : (mp3.length * 8) / MP3_BITS_PER_SECOND) * 100) / 100;
           if (!closed()) write({ say: sentence, s: n, ...(gesture ? { gesture } : {}), avatar: seconds });
           if (!closed()) write({ said: n });
           this.o.afterSentence?.();
@@ -139,16 +152,16 @@ export class LiveSpeech {
           // Timed out: the room might still play it late, so it is stopped (never two voices).
           if (reason === 'timeout') void interruptRoom(av.gw, av.room).catch(() => undefined);
           if (!closed()) write({ avatar: 'fallback', ...(reason === 'timeout' ? { stopped: true } : {}) });
+          for (const p of this.pendingMp3.values()) p.pcm ??= this.voice(p.sentence, 'pcm');
         }
       }
+      if (closed()) return;
+      // Spoken here after all (the room failed, or failed earlier in this reply): the browser plays PCM, so the sentence is voiced
+      // again in that format (only the sentences of a reply that fell back; none when the speech cap was reached).
+      audio = pending?.pcm ?? (mp3?.length ? this.voice(sentence, 'pcm') : Promise.resolve(null));
     }
-    if (closed()) return;
     write({ say: sentence, s: n, ...(gesture ? { gesture } : {}) });
-    if (pcm?.length) {
-      this.firstAudioAt ??= Date.now();
-      for (let i = 0; i < pcm.length && !closed(); i += AUDIO_LINE_BYTES) write({ audio: pcm.subarray(i, i + AUDIO_LINE_BYTES).toString('base64'), s: n });
-    }
-    const stream = audioTaken ? null : await audio;
+    const stream = await audio;
     if (stream) {
       const reader = stream.getReader();
       try {

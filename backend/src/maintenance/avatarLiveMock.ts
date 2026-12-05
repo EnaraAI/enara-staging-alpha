@@ -11,18 +11,20 @@ import { SentenceSplitter } from '../services/sentenceSplitter';
 //
 // /__e2e/avatar-gateway: the avatar gateway (F; CONTRACT_AVATAR_LIVE_TUTOR.md and F's answers A1-A6): GET /api/join (no token),
 //   POST /api/speak ("avs", "avx:stop", or one sentence: bearer required), POST /api/interrupt (bearer required). It records every
-//   request (GET /calls; the audio as its byte count and whether it is a 16 kHz mono 16-bit WAV, never the audio itself) and can be
+//   request (GET /calls; the audio as its byte count and whether it is MP3, never the audio itself; the client's port, to see one
+//   kept-alive connection) and can be
 //   told to fail (POST /mode {mode: "ok" | "error" | "slow", duration_s}).
 //
 // /__e2e/avatar-live: the live call's server side with that gateway, built from the SAME parts as avatar.controller.ts: the gateway
 //   client (services/avatarGateway.ts), the per-sentence speech with its room path and fallback (services/liveSpeech.ts) and the
-//   gesture tags (services/liveGestures.ts). The "model" is a script and each sentence's "TTS" is 0.25 s of silence. POST /session
+//   gesture tags (services/liveGestures.ts). The "model" is a script and each sentence's "TTS" is 0.25 s of silence (PCM for the
+//   browser, a stand-in MP3 for the room). POST /session
 //   (a room joined, the teacher brought in as the lesson opens), /query-stream, /session/:id/interrupt, /session/:id/avatar-teacher,
 //   DELETE /session/:id ("avx:stop").
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The gateway stand-in.
-interface GatewayCall { at: number; method: string; path: string; auth: 'ok' | 'missing' | 'wrong'; body: Record<string, unknown> | null; status: number }
+interface GatewayCall { at: number; method: string; path: string; auth: 'ok' | 'missing' | 'wrong'; body: Record<string, unknown> | null; status: number; port: number | null }
 const gateway = { calls: [] as GatewayCall[], mode: 'ok' as 'ok' | 'error' | 'slow', durationS: 0.5 };
 
 const off = (_req: Request, res: Response, next: () => void) => {
@@ -30,10 +32,10 @@ const off = (_req: Request, res: Response, next: () => void) => {
   next();
 };
 
-function wavInfo(b64: unknown): { bytes: number; wav16kMono: boolean } {
+function audioInfo(b64: unknown): { bytes: number; mp3: boolean } {
   const buf = Buffer.from(typeof b64 === 'string' ? b64 : '', 'base64');
-  const ok = buf.length >= 44 && buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WAVE' && buf.readUInt16LE(20) === 1 && buf.readUInt16LE(22) === 1 && buf.readUInt32LE(24) === 16000 && buf.readUInt16LE(34) === 16;
-  return { bytes: buf.length, wav16kMono: ok };
+  const mp3 = buf.length >= 3 && (buf.subarray(0, 3).toString() === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0));
+  return { bytes: buf.length, mp3 };
 }
 
 export const avatarGatewayMock = Router();
@@ -43,8 +45,8 @@ avatarGatewayMock.all('/api/:op', (req: Request, res: Response) => {
   const header = req.headers.authorization;
   const auth: GatewayCall['auth'] = !header ? 'missing' : expected && header === `Bearer ${expected}` ? 'ok' : 'wrong';
   const raw = (req.body && typeof req.body === 'object' ? req.body : null) as Record<string, unknown> | null;
-  const body = raw && 'audio_b64' in raw ? { ...Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'audio_b64')), audio: wavInfo(raw.audio_b64) } : raw;
-  const call: GatewayCall = { at: Date.now(), method: req.method, path: `/api/${req.params.op}`, auth, body, status: 200 };
+  const body = raw && 'audio_b64' in raw ? { ...Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'audio_b64')), audio: audioInfo(raw.audio_b64) } : raw;
+  const call: GatewayCall = { at: Date.now(), method: req.method, path: `/api/${req.params.op}`, auth, body, status: 200, port: req.socket.remotePort ?? null };
   gateway.calls.push(call);
   const send = (status: number, json: unknown) => { call.status = status; res.status(status).json(json); };
   if (req.params.op === 'join' && req.method === 'GET') return send(200, { url: 'wss://live.e2e.invalid', room: `av-${randomBytes(6).toString('hex')}`, token: 'e2e-viewer-token' });
@@ -81,6 +83,8 @@ const SCRIPTS: Record<'opening' | 'en' | 'ar' | 'long' | 'short', string[]> = {
   short: ['[g:encourage] Good question, let us look again.'],
 };
 const SILENCE_BYTES = 8000; // 0.25 s, 16 kHz 16-bit mono PCM
+// The room's "MP3" (an ID3 tag and padding; the stand-in gateway only checks the format): 1000 bytes = 0.25 s at 32 kbps.
+const FAKE_MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(997)]);
 interface LiveState { gw: GatewayConfig; room: string; seq: number; epoch: number }
 const live = new Map<string, LiveState>();
 
@@ -128,7 +132,13 @@ avatarLiveMock.post('/query-stream', async (req: Request, res: Response) => {
   const speech = new LiveSpeech({
     write: (line) => res.write(JSON.stringify(line) + '\n'),
     closed: () => closed,
-    synthesize: async () => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(SILENCE_BYTES / 2)); c.enqueue(new Uint8Array(SILENCE_BYTES / 2)); c.close(); } }),
+    synthesize: async (_sentence, format) => new ReadableStream<Uint8Array>({
+      start(c) {
+        if (format === 'mp3') c.enqueue(new Uint8Array(FAKE_MP3));
+        else { c.enqueue(new Uint8Array(SILENCE_BYTES / 2)); c.enqueue(new Uint8Array(SILENCE_BYTES / 2)); }
+        c.close();
+      },
+    }),
     gesture: (written) => gestures.next(written),
     avatar: body.avatar === true && state
       ? { gw: state.gw, room: state.room, nextSeq: async () => (state.epoch === epoch ? state.seq++ : null), onFallback: (info: { reason: GatewayError['reason'] | 'error' }) => console.warn('[e2e avatar] fallback', info.reason) }

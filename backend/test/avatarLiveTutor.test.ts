@@ -15,7 +15,7 @@ const TOKEN = 'factory-token-for-tests-only';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The gateway stand-in.
-type GwCall = { method: string; path: string; auth: string | undefined; body: Record<string, unknown> | null; at: number };
+type GwCall = { method: string; path: string; auth: string | undefined; body: Record<string, unknown> | null; at: number; port: number | undefined };
 const gw = { calls: [] as GwCall[], mode: 'ok' as 'ok' | 'error' | 'slow' | 'down-join', failFromSeq: 0, server: null as http.Server | null, url: '' };
 const speaks = () => gw.calls.filter((c) => c.path === '/api/speak' && c.body && 'seq' in c.body);
 const clips = () => gw.calls.filter((c) => c.path === '/api/speak' && c.body?.clip).map((c) => c.body!.clip);
@@ -25,7 +25,7 @@ const startGateway = () => new Promise<void>((resolve) => {
     req.on('data', (d) => { raw += d; });
     req.on('end', () => {
       const body = raw ? JSON.parse(raw) : null;
-      const call: GwCall = { method: req.method!, path: req.url!, auth: req.headers.authorization, body, at: Date.now() };
+      const call: GwCall = { method: req.method!, path: req.url!, auth: req.headers.authorization, body, at: Date.now(), port: req.socket.remotePort };
       gw.calls.push(call);
       const send = (status: number, json: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
       // /api/join takes no token (F, A2); everything else needs it.
@@ -67,16 +67,19 @@ describe('avatarGateway: config and the contract body', () => {
     expect(wav.readUInt16LE(22)).toBe(1);
     expect(wav.readUInt16LE(34)).toBe(16);
     expect(wav.readUInt32LE(40)).toBe(3200);
-    const body = tutorSpeakBody({ room: 'av-abc', seq: 3, wav, gesture: 'ask', text: 'What do plants need?', final: true });
+    const body = tutorSpeakBody({ room: 'av-abc', seq: 3, audio: wav, mime: 'audio/wav', gesture: 'ask', text: 'What do plants need?', final: true });
     expect(Object.keys(body)).toEqual(['room', 'seq', 'audio_b64', 'audio_mime', 'gesture', 'text', 'final']);
     expect(body).toMatchObject({ room: 'av-abc', seq: 3, audio_mime: 'audio/wav', gesture: 'ask', text: 'What do plants need?', final: true });
     expect(Buffer.from(body.audio_b64, 'base64').equals(wav)).toBe(true);
     // No gesture (avatarGestures off) or an unknown one, and not the last sentence: those keys are left out.
-    expect(Object.keys(tutorSpeakBody({ room: 'av-abc', seq: 0, wav, gesture: null }))).toEqual(['room', 'seq', 'audio_b64', 'audio_mime']);
-    expect(tutorSpeakBody({ room: 'av-abc', seq: 0, wav, gesture: 'dance' as never })).not.toHaveProperty('gesture');
-    expect(() => tutorSpeakBody({ room: 'room-1', seq: 0, wav })).toThrow(RangeError);
-    expect(() => tutorSpeakBody({ room: 'av-abc', seq: -1, wav })).toThrow(RangeError);
-    expect(() => tutorSpeakBody({ room: 'av-abc', seq: 0, wav: Buffer.alloc(2 * 1024 * 1024 + 1) })).toThrow(RangeError);
+    // MP3 (what the room gets: F measured about 400 ms less upload per sentence than WAV).
+    expect(tutorSpeakBody({ room: 'av-abc', seq: 4, audio: Buffer.from('ID3xx'), mime: 'audio/mpeg' })).toMatchObject({ audio_mime: 'audio/mpeg', audio_b64: Buffer.from('ID3xx').toString('base64') });
+    expect(Object.keys(tutorSpeakBody({ room: 'av-abc', seq: 0, audio: wav, mime: 'audio/wav', gesture: null }))).toEqual(['room', 'seq', 'audio_b64', 'audio_mime']);
+    expect(tutorSpeakBody({ room: 'av-abc', seq: 0, audio: wav, mime: 'audio/wav', gesture: 'dance' as never })).not.toHaveProperty('gesture');
+    expect(() => tutorSpeakBody({ room: 'room-1', seq: 0, audio: wav, mime: 'audio/wav' })).toThrow(RangeError);
+    expect(() => tutorSpeakBody({ room: 'av-abc', seq: -1, audio: wav, mime: 'audio/wav' })).toThrow(RangeError);
+    expect(() => tutorSpeakBody({ room: 'av-abc', seq: 0, audio: Buffer.alloc(2 * 1024 * 1024 + 1), mime: 'audio/mpeg' })).toThrow(RangeError);
+    expect(() => tutorSpeakBody({ room: 'av-abc', seq: 0, audio: wav, mime: 'audio/ogg' as never })).toThrow(RangeError);
   });
 
   it('the teacher start: {room, clip: "avs"}, with a character ("c_" + 12 hex) and the half-body worker only when asked', () => {
@@ -149,11 +152,19 @@ afterAll(async () => {
 
 // Each sentence's "TTS": 0.25 s of 16 kHz 16-bit PCM in two chunks.
 const PCM_BYTES = 8000;
+// The room's "MP3" (mp3_22050_32): 1000 bytes = 0.25 s at 32 kbps.
+const MP3_BYTES = 1000;
+const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(MP3_BYTES - 3, 7)]);
 beforeEach(() => {
   vi.clearAllMocks();
   gw.calls = []; gw.mode = 'ok'; gw.failFromSeq = 0;
   mocks.anamCalls = 0;
-  mocks.synth.mockImplementation(async () => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(1)); c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(2)); c.close(); } }));
+  mocks.synth.mockImplementation(async (_t: string, _l: string, _g: string, format = 'pcm_16000') => new ReadableStream<Uint8Array>({
+    start(c) {
+      if (format === 'mp3_22050_32') { c.enqueue(new Uint8Array(MP3.subarray(0, 400))); c.enqueue(new Uint8Array(MP3.subarray(400))); } else { c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(1)); c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(2)); }
+      c.close();
+    },
+  }));
 });
 
 let userId: string | undefined;
@@ -219,11 +230,11 @@ describe('the live call with avatarLiveTutor', () => {
         expect(c.auth).toBe(`Bearer ${TOKEN}`);
         expect(Object.keys(c.body!).sort()).toEqual(['audio_b64', 'audio_mime', 'room', 'seq', 'text', 'gesture', ...(c.body!.final ? ['final'] : [])].sort());
         expect(c.body!.room).toBe('av-0123456789ab');
-        expect(c.body!.audio_mime).toBe('audio/wav');
-        const wav = Buffer.from(String(c.body!.audio_b64), 'base64');
-        expect(wav.subarray(0, 4).toString()).toBe('RIFF');
-        expect(wav.length).toBe(44 + PCM_BYTES);
+        expect(c.body!.audio_mime).toBe('audio/mpeg');
+        expect(Buffer.from(String(c.body!.audio_b64), 'base64').equals(MP3)).toBe(true);
       }
+      // One kept-alive connection for the reply's sentences (no new connection per sentence).
+      expect(new Set(sent.map((c) => c.port)).size).toBe(1);
       // No double audio: not one audio line; each sentence is captioned with the room's duration.
       expect(lines.filter((l) => 'audio' in l)).toEqual([]);
       expect(lines.filter((l) => 'say' in l).map((l) => [l.say, l.avatar, l.gesture])).toEqual(SENTENCES.map((s, i) => [s, 1.25, ['explain', 'point', 'ask'][i]]));
@@ -268,6 +279,10 @@ describe('the live call with avatarLiveTutor', () => {
       // Sentences 1 and 2 come with their audio, in full; sentence 0 (the room's) has none.
       const audio = (s: number) => Buffer.concat(lines.filter((l) => l.audio && l.s === s).map((l) => Buffer.from(String(l.audio), 'base64'))).length;
       expect([audio(0), audio(1), audio(2)]).toEqual([0, PCM_BYTES, PCM_BYTES]);
+      // The room's sentences were voiced as MP3; the two spoken here again as PCM (the browser plays PCM).
+      const voiced = (format: string) => mocks.synth.mock.calls.filter((c) => (c[3] ?? 'pcm_16000') === format).map((c) => String(c[0]).replace(/^\[g:\w+\]\s*/, '')).sort(); // (avatarGestures off here: the script's tags stay in the text)
+      expect(voiced('mp3_22050_32')).toEqual([...SENTENCES].sort());
+      expect(voiced('pcm_16000')).toEqual([SENTENCES[1], SENTENCES[2]].sort());
       expect(gw.calls.some((c) => c.path === '/api/interrupt')).toBe(false);
       const { AvatarSession } = await import('../src/models/AvatarSession');
       expect((await AvatarSession.findOne({ id }).lean())!.avatarFallbacks).toBe(1);

@@ -11,14 +11,14 @@ import { shot } from '../lib/state';
 // The LiveKit room is the one piece faked in the browser: the page's room module (assets/avatarRoom-*.js) is replaced by a stand-in
 // the test drives (the teacher's video and voice arrive, leave, come back). Nothing leaves the stack and nothing is paid.
 //
-// Covered: "avs" as the lesson opens; ENARA's voice until the teacher's video and voice arrive; each sentence's audio (16 kHz mono
-// WAV) and gesture to POST /api/speak in order, seq increasing across replies, final on the last; no audio for those sentences in
+// Covered: "avs" as the lesson opens; ENARA's voice until the teacher's video and voice arrive; each sentence's audio (MP3, over
+// one kept-alive connection) and gesture to POST /api/speak in order, seq increasing across replies, final on the last; no audio for those sentences in
 // the browser (never two voices); barge-in -> POST /api/interrupt before the next reply; a gateway error -> that reply in ENARA's
 // voice; the teacher leaving -> "avs" again for the same room, ENARA's voice meanwhile; "avx:stop" at the call's end; the visual
 // panel next to the avatar in English and Arabic; and with no avatar room (switch off) nothing reaches the gateway.
 
 interface Line { content?: string; say?: string; s?: number; gesture?: string; audio?: string; said?: number; avatar?: number | string; stopped?: boolean }
-interface GwCall { at: number; method: string; path: string; auth: 'ok' | 'missing' | 'wrong'; status: number; body: null | { room?: string; clip?: string; seq?: number; text?: string; gesture?: string; final?: boolean; audio_mime?: string; audio?: { bytes: number; wav16kMono: boolean } } }
+interface GwCall { at: number; method: string; path: string; auth: 'ok' | 'missing' | 'wrong'; status: number; port: number | null; body: null | { room?: string; clip?: string; seq?: number; text?: string; gesture?: string; final?: boolean; audio_mime?: string; audio?: { bytes: number; mp3: boolean } } }
 
 // The page's room module, replaced: window.__e2eRoom.teacher(true|false) plays the teacher arriving or leaving.
 const FAKE_ROOM = `
@@ -143,9 +143,11 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
       expect(c.auth).toBe('ok');
       expect(c.status).toBe(200);
       expect(c.body!.room).toBe(room);
-      expect(c.body!.audio_mime).toBe('audio/wav');
-      expect(c.body!.audio).toEqual({ bytes: 44 + 8000, wav16kMono: true });
+      expect(c.body!.audio_mime).toBe('audio/mpeg');
+      expect(c.body!.audio).toEqual({ bytes: 1000, mp3: true });
     }
+    // One kept-alive connection to the gateway for the reply's sentences.
+    expect(new Set(enSent.map((c) => c.port)).size).toBe(1);
     expect(audioLines(en)).toEqual([]);
     expect(said(en).map((l) => l.avatar)).toEqual([0.5, 0.5, 0.5, 0.5]);
     await expect(tutorCaption.last()).toContainText('What do plants make?', { timeout: 30_000 });

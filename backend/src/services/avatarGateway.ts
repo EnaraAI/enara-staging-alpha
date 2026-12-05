@@ -10,6 +10,8 @@
 //   POST /api/interrupt  {room}                  drops queued sentences, stops the current one, back to listen (the session goes on)
 //   POST /api/speak      {room, clip: "avx:stop"}  ends the session at the call's end and frees the GPU
 // The bearer goes on every call (required on sentences and interrupt).
+import http from 'http';
+import https from 'https';
 import { engineV2 } from './engineV2';
 import { isGesture, type Gesture } from './liveGestures';
 
@@ -39,22 +41,54 @@ export const SPEAK_TIMEOUT_MS = 2000; // the contract's fallback limit
 export const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // the contract's limit for one sentence's audio
 const ROOM = /^av-[A-Za-z0-9_-]{1,80}$/;
 
+// One kept-alive connection pool for the gateway: the sentences of a reply (and the next replies) reuse a warm TLS connection
+// instead of a new handshake each (F's proof). Idle sockets close after a minute.
+const agentOptions = { keepAlive: true, keepAliveMsecs: 15_000, maxSockets: 16, maxFreeSockets: 4, timeout: 60_000 };
+const agents = { 'https:': new https.Agent(agentOptions), 'http:': new http.Agent(agentOptions) };
+
 async function call<T>(cfg: GatewayConfig, method: 'GET' | 'POST', path: string, body: unknown, timeoutMs: number): Promise<T> {
-  let res: Response;
+  // A kept-alive socket the gateway closed at the same moment fails at once: tried again once on a fresh one, within the same time
+  // budget (a sentence sent twice is harmless: the gateway drops a seq it already has).
+  const started = Date.now();
   try {
-    res = await fetch(`${cfg.url}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${cfg.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(timeoutMs),
-      redirect: 'error',
-    });
-  } catch (e) {
-    throw new GatewayError((e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError' ? 'timeout' : 'unreachable');
+    return await callOnce<T>(cfg, method, path, body, timeoutMs);
+  } catch (error) {
+    const left = timeoutMs - (Date.now() - started);
+    if (!(error instanceof GatewayError && error.reason === 'unreachable') || left < 200) throw error;
+    return callOnce<T>(cfg, method, path, body, left);
   }
-  const json = (await res.json().catch(() => null)) as T | null;
-  if (!res.ok) throw new GatewayError('http', res.status);
-  if (!json || typeof json !== 'object') throw new GatewayError('bad_answer', res.status);
+}
+
+async function callOnce<T>(cfg: GatewayConfig, method: 'GET' | 'POST', path: string, body: unknown, timeoutMs: number): Promise<T> {
+  const url = new URL(`${cfg.url}${path}`);
+  const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+  const proto = url.protocol === 'https:' ? https : http;
+  const { status, text } = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+    let done = false;
+    const fail = (reason: GatewayError['reason']) => { if (!done) { done = true; reject(new GatewayError(reason)); } };
+    const req = proto.request(url, {
+      method,
+      agent: agents[url.protocol as 'https:' | 'http:'],
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': String(payload.length) } : {}),
+      },
+    }, (res) => {
+      const parts: Buffer[] = [];
+      res.on('data', (d: Buffer) => parts.push(d));
+      res.on('end', () => { if (!done) { done = true; resolve({ status: res.statusCode ?? 0, text: Buffer.concat(parts).toString('utf8') }); } });
+      res.on('error', () => fail('unreachable'));
+    });
+    const timer = setTimeout(() => { fail('timeout'); req.destroy(); }, timeoutMs);
+    req.on('error', () => fail('unreachable'));
+    req.on('close', () => clearTimeout(timer));
+    req.end(payload);
+  });
+  // No redirects are followed (a 3xx is an error like any other non-2xx).
+  if (status < 200 || status >= 300) throw new GatewayError('http', status);
+  let json: T | null = null;
+  try { json = JSON.parse(text) as T; } catch { /* not JSON */ }
+  if (!json || typeof json !== 'object') throw new GatewayError('bad_answer', status);
   return json;
 }
 
@@ -98,19 +132,21 @@ export function pcmToWav(pcm: Buffer, rate = 16000): Buffer {
   return Buffer.concat([h, pcm]);
 }
 
-export interface SpeakSentence { room: string; seq: number; wav: Buffer; gesture?: Gesture | null; text?: string; final?: boolean }
-export interface TutorSpeakBody { room: string; seq: number; audio_b64: string; audio_mime: 'audio/wav'; gesture?: Gesture; text?: string; final?: true }
+export type AudioMime = 'audio/wav' | 'audio/mpeg';
+export interface SpeakSentence { room: string; seq: number; audio: Buffer; mime: AudioMime; gesture?: Gesture | null; text?: string; final?: boolean }
+export interface TutorSpeakBody { room: string; seq: number; audio_b64: string; audio_mime: AudioMime; gesture?: Gesture; text?: string; final?: true }
 
 /** The contract's POST /api/speak body for one sentence (key order as in the contract). */
 export function tutorSpeakBody(s: SpeakSentence): TutorSpeakBody {
   if (!ROOM.test(s.room)) throw new RangeError('room must look like av-...');
   if (!Number.isInteger(s.seq) || s.seq < 0) throw new RangeError('seq must be a whole number from 0');
-  if (s.wav.length > MAX_AUDIO_BYTES) throw new RangeError('audio over 2 MB');
+  if (s.audio.length > MAX_AUDIO_BYTES) throw new RangeError('audio over 2 MB');
+  if (s.mime !== 'audio/wav' && s.mime !== 'audio/mpeg') throw new RangeError('audio must be WAV or MP3');
   return {
     room: s.room,
     seq: s.seq,
-    audio_b64: s.wav.toString('base64'),
-    audio_mime: 'audio/wav',
+    audio_b64: s.audio.toString('base64'),
+    audio_mime: s.mime,
     ...(isGesture(s.gesture) ? { gesture: s.gesture } : {}),
     ...(s.text ? { text: s.text.slice(0, 500) } : {}),
     ...(s.final ? { final: true as const } : {}),
