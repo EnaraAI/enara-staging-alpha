@@ -41,12 +41,12 @@ asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 hwvol = modal.Volume.from_name("avatar-head-work").read_only()
 
 GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix",
-                  "avbody", "avbody2", "gest", "factory", "facsmoke"}, "wan": {"wantest", "clips"},
+                  "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory"}, "tts": {"aura", "gest", "factory"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory"}, "tts": {"aura", "gest", "factory"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
           "silma": {"silma"}, "llm": {"llm", "gest"}, "cmp": {"cmp"}}
 
 
@@ -5491,6 +5491,14 @@ def fac_start(cfg: dict) -> dict:
     head |= (yy_ < fcy) & (np.abs(xx_ - fxw) <= 0.78 * fww)  # hair up to the window top
     neck = (np.abs(xx_ - fxw) <= 0.42 * fww) & (yy_ >= fcy) & (yy_ <= fyw + 1.25 * fhw)
     k2 = cv2.GaussianBlur((head | neck).astype(np.float32), (0, 0), 7)
+    if cfg.get("keep_mode") == "rect":  # the old (pre 5 Dec) rectangle, kept only to prove the seam check
+        k2 = np.zeros_like(keep)
+        k2[:int(min(rect[3] - ab.BAND, fyw + 1.45 * fhw)),
+           int(max(rect[0], fxw - 1.0 * fww)):int(min(rect[2], fxw + 1.0 * fww))] = 1
+        k2 = cv2.GaussianBlur(k2, (0, 0), 10)
+        keep = np.minimum(keep, k2)
+        keep[:int(fyw)] = np.maximum(keep[:int(fyw)], k2[:int(fyw)])
+        k2 = keep
     keep = np.minimum(keep, k2)
     KEEP_BAND = (keep > 0.05) & (keep < 0.95)
     pre = ab.extend_body(pre, alpha, rect)
@@ -5598,6 +5606,169 @@ def fac_judge(photo: str, cands: list, out_jpg: str) -> dict:
     sheet.save(out_jpg, quality=90)
     work.commit()
     return m.done({"cands": out})
+
+
+# ------------------------------------------------------------------------------------------------ live body data
+# 5 Dec live half-body plan: every gesture clip is composed ONCE (matte + clean plate, the preview framing scaled to
+# the 1280x720 stream) and its per-frame LivePortrait source features (crop, keypoints, appearance volume) are stored,
+# so the live server only retargets the face (AVTR-1) onto ready frames.
+LB_W, LB_H = 1280, 720
+LB_CLIPS = ["g_listen", "g_explain", "g_emphasis", "g_count", "g_point", "g_ask", "g_praise", "g_encourage"]
+
+
+@app.function(image=gen_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0,
+              scaledown_window=2)
+def lb_compose(job: dict) -> dict:
+    """job: clips (dir with g_*.mp4, 1280x1088 window at 25 fps), start (window png), plate {c, sigma, x0}, out."""
+    import subprocess
+
+    import cv2
+    import numpy as np
+    import torch
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+    from hyb.matte import Matter
+
+    m = Meter("lb_compose", 8, 64, "L40S")
+    out = Path(job["out"])
+    out.mkdir(parents=True, exist_ok=True)
+    x0 = int(job["plate"]["x0"])
+    plate = torch.from_numpy(ab.plate(np.array(job["plate"]["c"]), job["plate"]["sigma"]).astype(np.float32)).cuda()
+    plate = plate.permute(2, 0, 1)[None]
+    matter = Matter()
+
+    def compose(frames):
+        n, H, W = frames.shape[:3]
+        alpha = matter(frames, batch=8)
+        PW = plate[:, :, :, x0:x0 + W]
+        res, a_prev = np.empty((n, LB_H, LB_W, 3), np.uint8), None
+        for i in range(n):
+            I = torch.from_numpy(frames[i]).cuda().permute(2, 0, 1)[None].float()
+            a = torch.from_numpy(alpha[i]).cuda()[None, None].float() / 255
+            if a_prev is not None:
+                a = torch.where((a - a_prev).abs() < 0.2, 0.5 * (a + a_prev), a)
+            a_prev = a
+            bg = (a < 0.03).float()
+            k = 49
+            blur = lambda x: torch.nn.functional.avg_pool2d(x, k, 1, k // 2, count_include_pad=False)  # noqa: E731
+            ws = blur(bg)
+            B = torch.where(ws > 0.02, blur(I * bg) / ws.clamp_min(1e-3), PW)
+            O = torch.where(a < 0.03, PW, I + (1 - a) * (PW - B))
+            c = plate.clone()
+            c[:, :, :, x0:x0 + W] = O
+            c = c[0, :, 4:1084].permute(1, 2, 0).clamp(0, 255).round().byte().cpu().numpy()
+            res[i] = cv2.resize(c, (LB_W, LB_H), interpolation=cv2.INTER_AREA)
+        return res
+
+    def write(frames, path):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{LB_W}x{LB_H}",
+                        "-r", "25", "-i", "-", "-c:v", "libx264", "-crf", "8", "-preset", "medium", "-pix_fmt",
+                        "yuv444p", str(path)], input=frames.tobytes(), check=True)
+
+    from PIL import Image
+    st = np.asarray(Image.open(job["start"]).convert("RGB"))[None]
+    s0 = compose(st)[0]
+    Image.fromarray(s0).save(out / "start720.png")
+    info = {}
+    for nm in job.get("names", LB_CLIPS):
+        fr = read_mp4(Path(job["clips"]) / f"{nm}.mp4")
+        c = compose(fr)
+        write(c, out / f"{nm}.mp4")
+        d0 = float(np.abs(c[0].astype(np.int16) - s0).mean())
+        d1 = float(np.abs(c[-1].astype(np.int16) - s0).mean())
+        info[nm] = {"frames": len(c), "first_vs_start": round(d0, 2), "last_vs_start": round(d1, 2)}
+        _log(f"lb_compose {nm}: {info[nm]}")
+    (out / "clips.json").write_text(json.dumps(info))
+    work.commit()
+    return m.done({"clips": info, "out": str(out)})
+
+
+LB_RUNNER = r"""
+# Per-frame LivePortrait source features of the composed 1280x720 clips (det, landmarks, 512 crop, appearance volume,
+# keypoints): exactly what the live renderer would otherwise compute per frame.
+import json, sys, time
+from pathlib import Path
+import cv2, imageio_ffmpeg, numpy as np, torch
+from avtr1_renderer.avatar_loader import AvatarLoader, _img_crop_to_bchw256
+from avtr1_renderer.avtr1_artifact_manager import get_artifact_manager
+from avtr1_renderer.components.liveportrait.motion_extractor import extract_motion
+from avtr1_renderer.models.appearance_extractor import AEInput
+
+cfg = json.loads(Path(sys.argv[1]).read_text())
+D = Path(cfg["dir"])
+mgr = get_artifact_manager()
+mgr.ensure_all_artifacts(workers=4)
+LD = AvatarLoader(engine_files={k: mgr.get_artifact_path(k) for k in (
+    "insightface_det", "landmark106", "landmark203", "appearance_extractor", "motion_extractor")},
+    out_h=720, out_w=1280, max_dim=1280)
+KP = ("kp", "exp", "scale", "t", "pitch", "yaw", "roll", "R")
+
+
+def feats(rgb):
+    crop, M, _ = LD._crop_512(rgb.astype(np.float64))
+    t = torch.from_numpy(_img_crop_to_bchw256(crop)).cuda()
+    f_s = LD.appearance(AEInput(image=t.contiguous())).pred
+    kp = extract_motion(t, motion=LD.motion)
+    return f_s, kp, M
+
+
+info = {}
+for nm in ["start720"] + cfg["names"]:
+    t0 = time.perf_counter()
+    if nm == "start720":
+        frames = [cv2.cvtColor(cv2.imread(str(D / "start720.png")), cv2.COLOR_BGR2RGB)]
+    else:
+        rd = imageio_ffmpeg.read_frames(str(D / f"{nm}.mp4"), pix_fmt="rgb24")
+        meta = next(rd)
+        frames = [np.frombuffer(b, np.uint8).reshape(720, 1280, 3) for b in rd]
+    F, K, M, bad, last = [], {k: [] for k in KP}, [], [], None
+    for i, rgb in enumerate(frames):
+        try:
+            f_s, kp, Mc = feats(rgb)
+            last = (f_s, kp, Mc)
+        except Exception as e:  # no face: reuse the previous frame's features (counted)
+            bad.append(i)
+            if last is None:
+                raise
+            f_s, kp, Mc = last
+        F.append(f_s.half().cpu())
+        for k in KP:
+            K[k].append(getattr(kp, k).float().cpu())
+        M.append(torch.from_numpy(np.asarray(Mc, np.float32)))
+    torch.save({"f_s": torch.cat(F), "kp": {k: torch.cat(v) for k, v in K.items()}, "M": torch.stack(M),
+                "bad": bad, "n": len(frames)}, D / f"{nm}.feat.pt")
+    info[nm] = {"frames": len(frames), "bad": len(bad), "s": round(time.perf_counter() - t0, 1)}
+    print(nm, info[nm], flush=True)
+print("LB_JSON " + json.dumps(info), flush=True)
+"""
+
+
+@app.function(image=av_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=2400, retries=0,
+              secrets=AV_HF, scaledown_window=2)
+def lb_feat(job: dict) -> dict:
+    """job: dir (from lb_compose), names. Writes <name>.feat.pt beside each clip."""
+    import subprocess
+
+    m = Meter("lb_feat", 8, 32, "L40S")
+    store = Path("/work/avtr1/L40S")
+    env = {**os.environ, "AVTR1_LOCAL_STORAGE": str(store)}
+    Path("/tmp/lb_cfg.json").write_text(json.dumps({"dir": job["dir"], "names": job.get("names", LB_CLIPS)}))
+    Path("/tmp/lb_runner.py").write_text(LB_RUNNER)
+    pr = subprocess.Popen(AV_PIXI + ["/tmp/lb_runner.py", "/tmp/lb_cfg.json"], cwd="/opt/avtr1", env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail, info = [], None
+    for line in pr.stdout:
+        if line.startswith("LB_JSON "):
+            info = json.loads(line[8:])
+        else:
+            print(line.rstrip()[:300], flush=True)
+            tail = (tail + [line.rstrip()[:300]])[-30:]
+    rc = pr.wait()
+    if rc != 0 or info is None:
+        return m.done({"rc": rc, "error": "\n".join(tail)})
+    work.commit()
+    return m.done({"clips": info, "dir": job["dir"]})
 
 
 # ------------------------------------------------------------------------------------------------ main
@@ -6169,7 +6340,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         she = fc.get("she_of") or {k: fc.get("she", False) for k in ks}
         hs = {k: fac_start.spawn({"photo": f"/work/chars/_smoke/{k}/photo{Path(fc['photos'][k]).suffix}",
                                    "dir": f"/work/chars/_smoke/{k}", "she": bool(she.get(k)),
-                                   "seeds": fc.get("seeds", [13])}) for k in ks}
+                                   "seeds": fc.get("seeds", [13]), "keep_mode": fc.get("keep_mode")}) for k in ks}
         names = {f"_smoke/{kk}/photo_check.jpg" for kk in fc["photos"]}
         res["start"], res["judge"] = {}, {}
         for k, h in hs.items():
@@ -6185,6 +6356,27 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 _log(f"judge {k}: {json.dumps(j)[:1500]}")
             names |= {f"_smoke/{k}/start_frame.jpg"} | {f"_smoke/{k}/{c['name']}.png" for c in r.get("cands", [])}
         save(vol_get.remote({f"factory/{n}": f"/work/chars/{n}" for n in names}))
+    elif stage == "lbprep":  # 5 Dec live half-body: compose the gesture clips at 1280x720 + per-frame face features
+        lc = conf["livebody"]
+        for tgt in lc["targets"]:
+            if tgt == "default":  # the current teacher: today's library
+                job = {"clips": "/work/avbody3/clips", "start": "/work/avbody3/start.png",
+                       "plate": json.loads((HERE / "inputs" / "avbody_start_v2_plate.json").read_text()),
+                       "out": "/work/livebody/default"}
+            else:
+                C = f"/work/chars/{tgt}"
+                job = {"clips": f"{C}/clips", "start": f"{C}/start.png", "out": f"{C}/live720",
+                       "plate": json.loads(Path(f"{C}/plate.json").read_text())}
+            if lc.get("names"):
+                job["names"] = lc["names"]
+            if not lc.get("feat_only"):
+                r = lb_compose.remote(job)
+                res[f"compose_{tgt}"] = r
+                _log(f"compose {tgt}: {json.dumps(r)[:1500]}")
+            f = lb_feat.remote({"dir": job["out"], **({"names": lc["names"]} if lc.get("names") else {})})
+            res[f"feat_{tgt}"] = f
+            _log(f"feat {tgt}: {json.dumps(f)[:1500]}")
+            save(vol_get.remote({f"livebody/{tgt}_start720.png": f"{job['out']}/start720.png"}))
     elif stage == "gest":  # 6 Dec: meaningful, text-driven gestures; arg = plan | smoke | lib | demo
         sys.path.insert(0, str(HERE))
         from hyb import gestures as gp
