@@ -116,6 +116,13 @@ test.describe.serial('64 · Avatar characters (admin only, factory stand-in)', (
     expect(await video.getAttribute('src')).toMatch(/^blob:/);
     await expect(page.getByTestId('avatar-live')).toHaveCount(0);
     await shot(page, 'avatar-64-03-ready-en');
+    // A step picture opens full size (lightbox) and closes again; the preview is shown large.
+    expect((await video.boundingBox())!.width).toBeGreaterThan(300);
+    await page.getByTestId('avatar-step-open-start_frame').click();
+    await expect(page.getByTestId('avatar-lightbox-image')).toBeVisible();
+    await shot(page, 'avatar-64-03b-picture-full-size');
+    await page.getByTestId('avatar-lightbox-close').click();
+    await expect(page.getByTestId('avatar-lightbox')).toHaveCount(0);
 
     // Close it to teachers, then open it again (the switch); the API agrees each time.
     const admin = await login('admin.a');

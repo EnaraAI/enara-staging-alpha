@@ -33,7 +33,7 @@ const TEXT = {
     steps: 'Steps', preview: 'Preview video', published: 'Open to teachers', publishHelp: 'Teachers can choose this character only while it is open.',
     publishBlocked: 'It can be opened once every step has passed.', retry: 'Retry from the failed step', retrying: 'Retrying…', retried: 'Retrying from the failed step.',
     nowPublished: 'Now open to teachers.', nowUnpublished: 'Closed: teachers no longer see this character.', back: 'All characters',
-    live: 'Updating every few seconds while it builds.', failed: 'Something went wrong. Try again.', loading: 'Loading…', picture: (l: string) => `Picture: ${l}`,
+    live: 'Updating every few seconds while it builds.', failed: 'Something went wrong. Try again.', loading: 'Loading…', picture: (l: string) => `Picture: ${l}`, enlarge: (l: string) => `Open the picture full size: ${l}`, close: 'Close', newTab: 'Open in a new tab',
   },
   ar: {
     title: 'شخصيات الأفاتار',
@@ -50,7 +50,7 @@ const TEXT = {
     steps: 'الخطوات', preview: 'فيديو التجربة', published: 'مفتوحة للمعلمين', publishHelp: 'يمكن للمعلمين اختيار هذه الشخصية فقط وهي مفتوحة.',
     publishBlocked: 'يمكن فتحها بعد نجاح كل الخطوات.', retry: 'إعادة من الخطوة التي فشلت', retrying: 'جارٍ الإعادة…', retried: 'تجري الإعادة من الخطوة التي فشلت.',
     nowPublished: 'أصبحت مفتوحة للمعلمين.', nowUnpublished: 'أُغلقت: لن يراها المعلمون بعد الآن.', back: 'كل الشخصيات',
-    live: 'تتحدث الحالة كل بضع ثوانٍ أثناء البناء.', failed: 'حدث خطأ. حاول مرة أخرى.', loading: 'جارٍ التحميل…', picture: (l: string) => `صورة: ${l}`,
+    live: 'تتحدث الحالة كل بضع ثوانٍ أثناء البناء.', failed: 'حدث خطأ. حاول مرة أخرى.', loading: 'جارٍ التحميل…', picture: (l: string) => `صورة: ${l}`, enlarge: (l: string) => `فتح الصورة بالحجم الكامل: ${l}`, close: 'إغلاق', newTab: 'فتح في تبويب جديد',
   },
 };
 type T = (typeof TEXT)['en'];
@@ -107,10 +107,31 @@ const StepIcon: React.FC<{ state: StepState }> = ({ state }) =>
       : state === 'running' ? <Loader2 size={22} className="text-amber-600 shrink-0 animate-spin" aria-hidden />
         : <Circle size={22} className="text-slate-300 shrink-0" aria-hidden />;
 
+// A step picture at full size, over the page (Escape, the button or a click outside closes it); it can also open in a new tab.
+const Lightbox: React.FC<{ src: string; alt: string; close: string; newTab: string; onClose: () => void }> = ({ src, alt, close, newTab, onClose }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/80 p-4" role="dialog" aria-modal="true" aria-label={alt} onClick={onClose} data-testid="avatar-lightbox">
+      <div className="flex max-h-full max-w-full flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+        <img src={src} alt={alt} className="max-h-[80vh] max-w-[90vw] rounded-lg bg-white object-contain" data-testid="avatar-lightbox-image" />
+        <div className="flex gap-2">
+          <a href={src} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100">{newTab}</a>
+          <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100" onClick={onClose} autoFocus data-testid="avatar-lightbox-close">{close}</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const StepRow: React.FC<{ c: Character; s: Step; i: number; t: T; lang: Lang }> = ({ c, s, i, t, lang }) => {
   const label = lang === 'ar' ? s.label_ar : s.label_en;
   const message = lang === 'ar' ? s.message_ar : s.message_en;
   const img = useAuthBlob(s.image ? fileUrl(c.id, s.image) : null, `${s.ended_at ?? ''}${s.state}`);
+  const [big, setBig] = useState(false);
   return (
     <li className={`flex gap-3 rounded-lg border p-3 ${s.state === 'failed' ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200'}`} data-testid={`avatar-step-${s.key}`} data-state={s.state}>
       <StepIcon state={s.state} />
@@ -120,8 +141,11 @@ const StepRow: React.FC<{ c: Character; s: Step; i: number; t: T; lang: Lang }> 
         {(s.started_at || s.ended_at) && <p className="text-xs text-slate-400">{when(s.started_at, lang)}{s.ended_at ? ` – ${when(s.ended_at, lang)}` : ''}</p>}
       </div>
       {s.image && (img
-        ? <img src={img} alt={t.picture(label)} className="h-20 w-20 rounded-md border border-slate-200 object-cover" data-testid={`avatar-step-image-${s.key}`} />
+        ? <button type="button" className="shrink-0 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500" onClick={() => setBig(true)} aria-label={t.enlarge(label)} data-testid={`avatar-step-open-${s.key}`}>
+            <img src={img} alt={t.picture(label)} className="h-20 w-20 cursor-zoom-in rounded-md border border-slate-200 object-cover hover:opacity-90" data-testid={`avatar-step-image-${s.key}`} />
+          </button>
         : <div className="h-20 w-20 rounded-md border border-dashed border-slate-200 bg-slate-50" aria-hidden />)}
+      {big && img && <Lightbox src={img} alt={t.picture(label)} close={t.close} newTab={t.newTab} onClose={() => setBig(false)} />}
     </li>
   );
 };
@@ -132,7 +156,7 @@ const Preview: React.FC<{ c: Character; t: T }> = ({ c, t }) => {
   return (
     <div className="space-y-2">
       <h4 className="text-sm font-semibold text-slate-900">{t.preview}</h4>
-      {src ? <video src={src} controls playsInline className="max-h-[28rem] w-auto max-w-full rounded-lg border border-slate-200 bg-black" data-testid="avatar-preview" aria-label={t.preview} /> : <p className="text-sm text-slate-500">{t.loading}</p>}
+      {src ? <video src={src} controls playsInline className="block h-auto w-full max-w-[640px] rounded-lg border border-slate-200 bg-black" data-testid="avatar-preview" aria-label={t.preview} /> : <p className="text-sm text-slate-500">{t.loading}</p>}
     </div>
   );
 };
