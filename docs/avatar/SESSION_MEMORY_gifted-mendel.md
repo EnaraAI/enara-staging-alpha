@@ -1100,3 +1100,6 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   TUTOR_LLM_ENDPOINT=<URL>/v1, TUTOR_LLM_MODEL=gemma-4-31b, TUTOR_LLM_API_KEY=<proxy id.secret>;
   TUTOR_LLM_FALLBACK_ENDPOINT=<DeepSeek URL>, TUTOR_LLM_FALLBACK_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017,
   TUTOR_LLM_FALLBACK_API_KEY=<same proxy token>. Not switched yet (flags manifest still says deepseek).
+- PR #237: E2E passed, merged into lms-test-live (7b7e8bae590f). Deploy FAILED and rolled back: Vercel said
+  "Your Team exceeded our fair use limits and has been blocked" (not a code fault). Flags are set in the Vercel project,
+  but the running build is the previous one, so the new switches are NOT live yet. Needs the owner (Vercel account).
