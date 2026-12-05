@@ -4488,12 +4488,17 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
     elif stage == "cmp":  # the same scripted lessons on our own model and on the project's current tutor endpoint
         lc = conf["cmp"]
         res["cmp"], own, h = {}, lc["own"], None
-        res["fetch"] = llm_fetch.remote(own["repo"])
-        if res["fetch"].get("rc") == 0:
-            h = cmp_run.spawn(own["repo"], own.get("serve_args", []), lc, own["tag"])
+        if not lc.get("skip_own"):
+            res["fetch"] = llm_fetch.remote(own["repo"])
+            if res["fetch"].get("rc") == 0:
+                h = cmp_run.spawn(own["repo"], own.get("serve_args", []), lc, own["tag"])
         ext, key = lc.get("ext"), os.environ.get("TUTOR_LLM_API_KEY", "")
+        pid, psec = os.environ.get("MODAL_PROXY_TOKEN_ID", ""), os.environ.get("MODAL_PROXY_TOKEN_SECRET", "")
+        if not key and pid and psec:  # the endpoint's own key: "<proxy token id>.<proxy token secret>"
+            key = f"{pid}.{psec}"
         if ext and not key:
-            res["cmp"][ext["tag"]] = {"error": "the secret TUTOR_LLM_API_KEY is not set for this workflow"}
+            res["cmp"][ext["tag"]] = {"error": "no key for the tutor endpoint: set TUTOR_LLM_API_KEY, or MODAL_PROXY_TOKEN_ID "
+                                               f"and MODAL_PROXY_TOKEN_SECRET (id set: {bool(pid)}, secret set: {bool(psec)})"}
         elif ext:  # called from here (the runner), so the key never leaves this machine
             chat, t0 = ext_chat_maker(ext["base"], ext["model"], key), time.time()
             try:

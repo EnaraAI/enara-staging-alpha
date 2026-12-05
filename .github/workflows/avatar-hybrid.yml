@@ -40,6 +40,8 @@ jobs:
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       TUTOR_LLM_API_KEY: ${{ secrets.TUTOR_LLM_API_KEY }}  # the project's tutor endpoint (stage cmp only)
+      MODAL_PROXY_TOKEN_ID: ${{ secrets.MODAL_PROXY_TOKEN_ID }}
+      MODAL_PROXY_TOKEN_SECRET: ${{ secrets.MODAL_PROXY_TOKEN_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - name: Sources of the other avatar branches (pinned, read only)
