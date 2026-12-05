@@ -901,6 +901,9 @@ if os.environ.get("AV_PROFILE") == "1":  # card-load test app only: where one ch
     PR["i420_1"], y_ = _t(lambda: i420(rgb2.clamp(0, 1)))
     PR["to_cpu_5"], _ = _t(lambda: torch.stack([y_] * 5).cpu().numpy().tobytes())
     PR["render_chunk"], _ = _t(lambda: render(SIL, "", False, [[0, j, 1.0] for j in range(5)]), 5)
+    SRM = None  # the same chunk with SPAN off (unsharp only)
+    PR["render_chunk_nospan"], _ = _t(lambda: render(SIL, "", False, [[0, j, 1.0] for j in range(5)]), 5)
+    SRM = _srm
     PR["wp_shape"] = list(wp1.shape)
     Path("/tmp/av_prof.json").write_text(json.dumps(PR))
     print("PROF_JSON " + json.dumps(PR), flush=True)
@@ -2527,6 +2530,149 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
         print("CARD_CASE " + json.dumps(summ), flush=True)
         time.sleep(8)
     (od / "cardload.json").write_text(json.dumps(allc, indent=1))
+
+
+# 6 Dec (owner): the same per-stage profile on bigger cards. Each card needs its own TensorRT engines (tied to the GPU
+# model): built once into /work/avtr1/<card> and kept for reuse. Test app / ephemeral runs only (AV_LOAD=1).
+GPU_RATE = {"L40S": 0.000542, "H100": 0.001097, "H200": 0.001261, "B200": 0.001736}  # Modal list $/s per GPU
+GPU_CPU, GPU_MEM = 8, 32  # cores, GiB (as production): + 8 * 0.0000131 + 32 * 0.00000222 $/s
+
+
+def _gpu_prof_impl(tag: str) -> dict:
+    import json
+    import shutil
+    import subprocess
+    import time
+
+    t_in = time.time()
+    try:
+        livestate.put(f"gpuprof:{tag}", {"started": t_in})
+    except Exception:  # noqa: BLE001
+        pass
+    name = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                          capture_output=True, text=True).stdout.strip()
+    gk = next((k for k in ("B200", "H200", "H100", "L40S") if k in name), tag)
+    store = Path(f"/work/avtr1/{gk}")
+    out = {"gpu": name, "card": gk}
+    work.reload()
+    if not (store / "engines_ok.txt").exists():
+        t = time.time()
+        shutil.copytree("/work/avtr1/dl", store, dirs_exist_ok=True)  # weights are the same for every GPU
+        out["copy_s"] = round(time.time() - t, 1)
+        t = time.time()
+        r = subprocess.run(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "scripts/build_engines.py"],
+                           capture_output=True, text=True, cwd="/opt/avtr1", env={**os.environ, "AVTR1_LOCAL_STORAGE": str(store)})
+        out["build_s"] = round(time.time() - t, 1)
+        if r.returncode != 0:
+            out["error"] = (r.stdout + r.stderr)[-2500:]
+            return out
+        (store / "engines_ok.txt").write_text(name)
+        work.commit()
+    else:
+        out["build_s"] = 0.0
+    t = time.time()
+    Path("/tmp/av_body_runner.py").write_text(AV_BODY_RUNNER)
+    Path("/tmp/av_prof.json").unlink(missing_ok=True)
+    args = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/av_body_runner.py",
+            json.dumps({"dir": BODY_DEFAULT, "names": [f"g_{g}" for g in GESTURES], "presets": AV_EXPR,
+                        "dirs": "/work/avtr1/expr_dirs.json", "head_clamp": 12})]
+    p_ = subprocess.Popen(args, cwd="/opt/avtr1", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          env={**os.environ, "AV_PROFILE": "1", "AVTR1_LOCAL_STORAGE": str(store)})
+    ready = False
+    while True:
+        line = p_.stdout.readline()
+        if not line:
+            break
+        if line.startswith(b"READY"):
+            ready = True
+            break
+    try:
+        p_.stdin.close()
+        p_.wait(timeout=20)
+    except Exception:  # noqa: BLE001
+        p_.kill()
+    out["profile_s"] = round(time.time() - t, 1)
+    pf = Path("/tmp/av_prof.json")
+    if ready and pf.exists():
+        out["prof"] = json.loads(pf.read_text())
+    else:
+        out["error"] = "profile: " + (p_.stderr.read() or b"").decode(errors="replace")[-2500:]
+    out["wall_s"] = round(time.time() - t_in, 1)
+    return out
+
+
+if AV_LOAD:
+    _GPK = dict(image=av_live, volumes={"/work": work}, cpu=GPU_CPU, memory=GPU_MEM * 1024, timeout=3600,
+                scaledown_window=2, retries=0)
+
+    @app.function(gpu="H100", **_GPK)
+    def gpu_prof_h100() -> dict:
+        return _gpu_prof_impl("H100")
+
+    @app.function(gpu="H200", **_GPK)
+    def gpu_prof_h200() -> dict:
+        return _gpu_prof_impl("H200")
+
+    @app.function(gpu="B200", **_GPK)
+    def gpu_prof_b200() -> dict:
+        return _gpu_prof_impl("B200")
+
+    _GP = {"H100": gpu_prof_h100, "H200": gpu_prof_h200, "B200": gpu_prof_b200}
+
+    @app.local_entrypoint()
+    def gpuprof(out: str = "out", cards: str = "H100,H200,B200", cap_usd: float = 2.8, start_wait_s: float = 240.0):
+        """Build the engines (if missing) + the per-stage profile on each card, in order. Stops a card that does not
+        start within start_wait_s, and everything once the list-price spend estimate would reach cap_usd."""
+        import json
+        import time
+
+        od = Path(out)
+        od.mkdir(parents=True, exist_ok=True)
+        spent, res = 0.0, {}
+        for g in [c.strip() for c in cards.split(",") if c.strip()]:
+            rate = GPU_RATE[g] + GPU_CPU * 0.0000131 + GPU_MEM * 0.00000222
+            if spent >= cap_usd:
+                res[g] = {"skipped": f"spend estimate ${spent:.2f} reached the cap"}
+                continue
+            try:
+                livestate.pop(f"gpuprof:{g}")
+            except Exception:  # noqa: BLE001
+                pass
+            t0 = time.time()
+            h = _GP[g].spawn()
+            started, r = None, None
+            while True:
+                try:
+                    r = h.get(timeout=5)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if "Timeout" not in type(e).__name__:
+                        r = {"error": repr(e)[:500]}
+                        break
+                if started is None:
+                    try:
+                        v = livestate.get(f"gpuprof:{g}")
+                        started = v["started"] if v else None
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if started is None and time.time() - t0 > start_wait_s:
+                        h.cancel()
+                        r = {"error": f"not available: no {g} container started within {start_wait_s:.0f} s"}
+                        break
+                if started is not None and spent + (time.time() - started) * rate >= cap_usd:
+                    h.cancel()
+                    r = {"error": f"cancelled: spend estimate reached ${cap_usd}"}
+                    break
+            run_s = time.time() - (started or time.time())
+            usd = run_s * rate
+            spent += usd
+            r = {**(r or {}), "queue_s": round((started or time.time()) - t0, 1), "run_s": round(run_s, 1),
+                 "usd_list": round(usd, 3), "build_usd_list": round((r or {}).get("build_s", 0) * rate, 3),
+                 "rate_per_h": round(rate * 3600, 2)}
+            res[g] = r
+            print(f"GPU_PROF {g} " + json.dumps(r), flush=True)
+            (od / "gpuprof.json").write_text(json.dumps(res, indent=1))
+        print("GPU_PROF_SPENT " + json.dumps({"usd_list": round(spent, 3)}), flush=True)
 
 
 @app.local_entrypoint()

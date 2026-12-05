@@ -102,7 +102,7 @@ jobs:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'livetest')
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 120
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -115,7 +115,7 @@ jobs:
           set -o pipefail
           pip install -q modal
           mkdir -p out
-          export AV_BODY=$(jq -r '.livetest.av_body // "0"' avatar-hybrid/run.json)
+          export AV_BODY=$(jq -r '.livetest.av_body // "0"' avatar-hybrid/run.json); export AV_LOAD=$(jq -r '.livetest.av_load // "0"' avatar-hybrid/run.json)
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json)
           export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.live.delay_s // "0.35"' avatar-hybrid/run.json)
           e=$(jq -r '.livetest.entry // "logo_test"' avatar-hybrid/run.json); a=$(jq -r '.livetest.args // ""' avatar-hybrid/run.json)
