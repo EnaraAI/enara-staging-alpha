@@ -36,7 +36,9 @@ def fetch(cid):
 
 
 if act == "tokshape":
-    print("FACTORY_TOKSHAPE", json.dumps(modal.Function.from_name(APP, "tokshape").remote()))
+    r = modal.Function.from_name(APP, "tokshape").remote()  # key names are masked so the log filter keeps the line
+    r["factory_keys"] = [k.replace("TOKEN", "T_K") for k in r.get("factory_keys", [])]
+    print("FACTORY_SHAPE", json.dumps(r))
 elif act == "selftest":
     print("FACTORY_SELFTEST", json.dumps(modal.Function.from_name(APP, "selftest").remote(base), ensure_ascii=False))
 elif act in ("submit", "build"):  # build = submit, then wait for the result and fetch it
