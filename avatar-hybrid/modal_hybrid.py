@@ -45,7 +45,8 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}, "av": {"avtr"}}
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}, "av": {"avtr"},
+          "silma": {"silma"}, "llm": {"llm"}}
 
 
 def _want(group):
@@ -54,8 +55,10 @@ def _want(group):
 
 gen_image = wan_image = lips_image = flash_image = modal.Image.debian_slim()  # placeholders (remote / not run)
 flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_image = post_image = tts_image = av_image = flash_image
+silma_image = llm_image = flash_image
 if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
-        or _want("lc") or _want("ks") or _want("au") or _want("post") or _want("tts") or _want("av")):
+        or _want("lc") or _want("ks") or _want("au") or _want("post") or _want("tts") or _want("av")
+        or _want("silma") or _want("llm")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -225,6 +228,24 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
         .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/work/hf_tts"})
         .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
     )
+    # SILMA TTS v1 (150M, F5-TTS family; fusha + English; voice cloned from a clip + its text)
+    _silma = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("ffmpeg")
+        .pip_install("silma-tts==1.0.5")
+        .run_commands("python -c \"import silma_tts.api, torch, torchaudio; print(torch.__version__, torchaudio.__version__)\"",
+                      "pip freeze | grep -i -E 'torch|numpy|onnx|transformers|pynini|nemo|catt|vocos'")
+        .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/work/hf_silma"})
+        .add_local_dir(HERE / "inputs", "/root/inputs", ignore=IGN)
+    )
+    # vLLM for the self-hosted LLM test (base image as in the vLLM Gemma 4 Modal recipe)
+    _llm = (
+        modal.Image.from_registry("nvidia/cuda:12.9.0-devel-ubuntu22.04", add_python="3.12")
+        .entrypoint([])
+        .pip_install("vllm==0.34.0", "hf_transfer==0.1.9")
+        .run_commands("pip freeze | grep -i -E '^(torch|transformers|vllm|numpy)='")
+        .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/work/hf_llm", "HF_HUB_ENABLE_HF_TRANSFER": "1"})
+    )
     # SoulX-FlashHead (pinned) on its own torch; xfuser is only used for multi-GPU, so a stub module stands in
     FH_REV = "95eb6daa3fef29601cd72ac57b5dbc25dbc59f8b"
     _flash_base = (
@@ -268,6 +289,8 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     post_image = _post if _want("post") else post_image
     av_image = _av if _want("av") else av_image
     tts_image = _tts if _want("tts") else tts_image
+    silma_image = _silma if _want("silma") else silma_image
+    llm_image = _llm if _want("llm") else llm_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -3302,6 +3325,167 @@ def av_run(image: str, jobs: list, rebuild: bool = False) -> dict:
     return m.done({**out, **info, "chunk_budget_ms": budget, "files": files})
 
 
+@app.function(image=silma_image, gpu="L40S", volumes={"/work": work}, cpu=4, memory=16384, timeout=1800, retries=0,
+              secrets=AV_HF)
+def silma_run(ref: str, ref_t: list, ref_text: str, jobs: list, asr: bool = True) -> dict:
+    """SILMA TTS v1 in the teacher's voice: one wav per job, with generation time, real-time factor and (optionally)
+    what Whisper hears in the result, so wrong words show up as text."""
+    import subprocess
+    import time
+
+    import torch
+    from silma_tts.api import SilmaTTS
+
+    m = Meter("silma", 4, 16, "L40S")
+    out = Path("/work/silma")
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(ref_t[0]), "-t", str(ref_t[1]), "-i", ref,
+                    "-ac", "1", "-ar", "24000", "/tmp/ref.wav"], check=True)
+    t = time.time()
+    tts = SilmaTTS(hf_cache_dir="/work/hf_silma/cp")
+    load_s = round(time.time() - t, 1)
+    t = time.time()
+    tts.infer(ref_file="/tmp/ref.wav", ref_text=ref_text, gen_text="مرحبا بكم.", seed=0)  # warm-up, not counted
+    warm_s, info, files = round(time.time() - t, 2), {}, {"silma/ref.wav": Path("/tmp/ref.wav").read_bytes()}
+    for j in jobs:
+        dst = out / f"{j['name']}.wav"
+        torch.cuda.synchronize()
+        t = time.time()
+        wav, sr, _ = tts.infer(ref_file="/tmp/ref.wav", ref_text=ref_text, gen_text=j["text"], file_wave=str(dst),
+                               seed=j.get("seed", 0), speed=j.get("speed", 1.0), nfe_step=j.get("nfe", 16),
+                               force_tashkeel=j.get("tashkeel", True))
+        torch.cuda.synchronize()
+        g, secs = time.time() - t, len(wav) / sr
+        info[j["name"]] = {"secs": round(secs, 2), "gen_s": round(g, 3), "rtf": round(g / max(secs, 1e-6), 3),
+                           "nfe": j.get("nfe", 16), "text": j["text"]}
+        files[f"silma/{j['name']}.wav"] = dst.read_bytes()
+        print("silma", j["name"], info[j["name"]], flush=True)
+    vram = round(torch.cuda.max_memory_allocated() / 2**30, 2)
+    if asr:
+        for j in jobs:
+            try:
+                info[j["name"]]["heard"] = tts.transcribe(str(out / f"{j['name']}.wav"), j.get("lang"))
+            except Exception as e:  # noqa: BLE001
+                info[j["name"]]["heard"] = "ERR " + repr(e)[:200]
+            print("heard", j["name"], info[j["name"]]["heard"], flush=True)
+    work.commit()
+    return m.done({"load_s": load_s, "warm_s": warm_s, "jobs": info, "vram_gb": vram, "files": files})
+
+
+@app.function(image=llm_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=3600, secrets=AV_HF)
+def llm_fetch(repo: str) -> dict:
+    """Model weights into the HF cache on the volume (CPU)."""
+    import subprocess
+
+    from huggingface_hub import snapshot_download
+
+    m = Meter("llm_fetch", 8, 16)
+    try:
+        d = snapshot_download(repo, token=os.environ.get("HF_TOKEN") or None)
+    except Exception as e:  # noqa: BLE001
+        return m.done({"rc": 1, "log": repr(e)[:1500]})
+    du = subprocess.run(f"du -shL {d}; ls {d}", shell=True, capture_output=True, text=True).stdout
+    work.commit()
+    return m.done({"rc": 0, "dir": d, "du": du[-1500:]})
+
+
+@app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0,
+              secrets=AV_HF)
+def llm_run(repo: str, serve_args: list, system: str, cases: list, schema: dict = None, max_tokens: int = 1500,
+            temperature: float = 0.4) -> dict:
+    """Serves one model with vLLM on this GPU and plays the teacher-brain cases against it one at a time (streamed),
+    measuring time to first token, tokens per second and whether the answer is valid (JSON, expression, SVG)."""
+    import subprocess
+    import time
+    import urllib.request
+    import xml.dom.minidom
+
+    m = Meter("llm", 8, 32, "L40S")
+    log = open("/tmp/vllm.log", "w")
+    t0 = time.time()
+    srv = subprocess.Popen(["vllm", "serve", repo, "--served-model-name", "llm", "--host", "127.0.0.1", "--port",
+                            "8000", *serve_args], stdout=log, stderr=subprocess.STDOUT,
+                           env={**os.environ, "HF_HUB_OFFLINE": "1"})
+
+    def tail(n=3000):
+        return Path("/tmp/vllm.log").read_text(errors="replace")[-n:]
+
+    while True:
+        if srv.poll() is not None:
+            return m.done({"error": "vllm exited", "log": tail(6000)})
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2)
+            break
+        except Exception:  # noqa: BLE001
+            if time.time() - t0 > 1500:
+                srv.kill()
+                return m.done({"error": "vllm start timeout", "log": tail(6000)})
+            time.sleep(3)
+    load_s = round(time.time() - t0, 1)
+    print("vllm ready", load_s, flush=True)
+
+    def chat(msgs):
+        body = {"model": "llm", "messages": msgs, "max_tokens": max_tokens, "temperature": temperature,
+                "stream": True, "stream_options": {"include_usage": True}}
+        if schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "turn", "schema": schema}}
+        rq = urllib.request.Request("http://127.0.0.1:8000/v1/chat/completions", json.dumps(body).encode(),
+                                    {"Content-Type": "application/json"})
+        t, first, say_done, txt, usage = time.time(), None, None, "", {}
+        with urllib.request.urlopen(rq, timeout=600) as r:
+            for line in r:
+                line = line.decode().strip()
+                if not line.startswith("data:") or line.endswith("[DONE]"):
+                    continue
+                d = json.loads(line[5:])
+                usage = d.get("usage") or usage
+                for c in d.get("choices", []):
+                    piece = (c.get("delta") or {}).get("content") or ""
+                    if piece and first is None:
+                        first = time.time() - t
+                    txt += piece
+                    if say_done is None and '"visual"' in txt:  # the spoken part is complete here
+                        say_done = time.time() - t
+        return txt, first, say_done, time.time() - t, usage
+
+    chat([{"role": "user", "content": "hi"}])  # warm-up
+    out, files, exprs = [], {}, {"neutral", "enc", "praise", "curious", "focus", "empathy"}
+    for c in cases:
+        msgs = [{"role": "system", "content": system}] + c["messages"]
+        try:
+            txt, first, say_done, total, usage = chat(msgs)
+        except Exception as e:  # noqa: BLE001
+            out.append({"name": c["name"], "error": repr(e)[:500]})
+            continue
+        n = usage.get("completion_tokens", 0)
+        r = {"name": c["name"], "ttft_s": round(first or -1, 3), "say_done_s": round(say_done or -1, 2),
+             "total_s": round(total, 2), "tokens": n, "prompt_tokens": usage.get("prompt_tokens", 0),
+             "tok_s": round(n / max(total - (first or 0), 1e-6), 1), "raw": txt}
+        try:
+            j = json.loads(txt)
+            r["json_ok"], r["expr_ok"] = True, j.get("expr") in exprs
+            svg = (j.get("visual") or {}).get("svg") if isinstance(j.get("visual"), dict) else None
+            r["has_visual"] = bool(svg)
+            if svg:
+                try:
+                    xml.dom.minidom.parseString(svg.encode())
+                    r["svg_ok"] = True
+                except Exception as e:  # noqa: BLE001
+                    r["svg_ok"], r["svg_err"] = False, repr(e)[:200]
+                files[f"llm/{c['name']}.svg"] = svg.encode()
+        except Exception as e:  # noqa: BLE001
+            r["json_ok"], r["json_err"] = False, repr(e)[:200]
+        out.append(r)
+        print("llm", json.dumps({k: v for k, v in r.items() if k != "raw"}), flush=True)
+    gpu = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"],
+                         capture_output=True, text=True).stdout.strip()
+    srv.terminate()
+    files["llm/answers.json"] = json.dumps(out, ensure_ascii=False, indent=1).encode()
+    files["llm/vllm_tail.txt"] = tail(8000).encode()
+    return m.done({"repo": repo, "load_s": load_s, "gpu_mem": gpu,
+                   "cases": [{k: v for k, v in r.items() if k != "raw"} for r in out], "files": files})
+
+
 @app.function(image=tts_image, gpu="L4", volumes={"/work": work}, cpu=4, memory=16384, timeout=1800, retries=0)
 def tts_run(ref: str, ref_t: list, jobs: list, sets: dict) -> dict:
     """Speech in the teacher's voice (cloned from a few seconds of ref) with different delivery per job, then joined
@@ -3917,6 +4101,34 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                     res["score"] = o
                 except Exception as e:  # noqa: BLE001
                     res["score"] = {"error": repr(e)[:600]}
+    elif stage == "silma":  # SILMA TTS v1 in the teacher's voice: speed + what Whisper hears back
+        sc = conf["silma"]
+        try:
+            o = silma_run.with_options(gpu=sc.get("gpu", "L40S")).remote(sc["ref"], sc["ref_t"], sc["ref_text"],
+                                                                        sc["jobs"], sc.get("asr", True))
+        except Exception as e:  # noqa: BLE001
+            o = {"error": repr(e)[:1500]}
+        f = o.pop("files", None)
+        if f:
+            save(f)
+        res["silma"] = o
+        _log(f"silma: {json.dumps(o, ensure_ascii=False)[:6000]}")
+    elif stage == "llm":  # self-hosted LLM as the teacher brain: speed + valid answers
+        lc = conf["llm"]
+        res["fetch"] = llm_fetch.remote(lc["repo"])
+        _log(f"llm fetch: {json.dumps(res['fetch'])[:3000]}")
+        if res["fetch"].get("rc") == 0:
+            try:
+                o = llm_run.with_options(gpu=lc.get("gpu", "L40S")).remote(
+                    lc["repo"], lc.get("serve_args", []), lc["system"], lc["cases"], lc.get("schema"),
+                    lc.get("max_tokens", 1500), lc.get("temperature", 0.4))
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:1500]}
+            f = o.pop("files", None)
+            if f:
+                save(f)
+            res["llm"] = o
+            _log(f"llm: {json.dumps(o, ensure_ascii=False)[:8000]}")
     elif stage == "dsfetch":  # CPU: list / download public dataset repos
         res["ds"] = ds_fetch.remote(conf["dsfetch"]["jobs"])
         _log(f"dsfetch: {json.dumps(res['ds'], ensure_ascii=False)[:6000]}")

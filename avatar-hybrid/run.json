@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "applogs"
+  "silma",
+  "llm"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -2039,5 +2040,292 @@
     }
    }
   }
+ },
+ "silma": {
+  "_comment": "SILMA TTS v1 smoke: teacher voice cloned from the first two lines of the demo clip; fusha, English, Egyptian.",
+  "gpu": "L40S",
+  "ref": "/root/inputs/demo_m2_v2.wav",
+  "ref_t": [
+   0.5,
+   7.5
+  ],
+  "ref_text": "أهلا بك! سنحل اليوم معا معادلة. هذه هي المعادلة على السبورة.",
+  "asr": true,
+  "jobs": [
+   {
+    "name": "fusha_short",
+    "lang": "arabic",
+    "text": "أحسنت! إجابتك صحيحة تماما."
+   },
+   {
+    "name": "fusha_long",
+    "lang": "arabic",
+    "text": "المعادلة التربيعية هي معادلة من الدرجة الثانية، أي أن أعلى أس فيها هو اثنان. ولحلها نبحث عن قيم المجهول التي تجعل طرفي المعادلة متساويين."
+   },
+   {
+    "name": "fusha_long_nfe8",
+    "lang": "arabic",
+    "nfe": 8,
+    "text": "المعادلة التربيعية هي معادلة من الدرجة الثانية، أي أن أعلى أس فيها هو اثنان. ولحلها نبحث عن قيم المجهول التي تجعل طرفي المعادلة متساويين."
+   },
+   {
+    "name": "en_short",
+    "lang": "english",
+    "text": "Great job! Your answer is exactly right."
+   },
+   {
+    "name": "en_long",
+    "lang": "english",
+    "text": "Photosynthesis is how plants make their own food. They take in sunlight, water and carbon dioxide, and they produce sugar and oxygen."
+   },
+   {
+    "name": "arz_tashkeel",
+    "lang": "arabic",
+    "text": "برافو عليك! الإجابة دي صح. تعالى بقى نشوف المسألة اللي بعدها، وهتلاقيها أسهل من اللي فاتت."
+   },
+   {
+    "name": "arz_plain",
+    "lang": "arabic",
+    "tashkeel": false,
+    "text": "برافو عليك! الإجابة دي صح. تعالى بقى نشوف المسألة اللي بعدها، وهتلاقيها أسهل من اللي فاتت."
+   },
+   {
+    "name": "arz_explain",
+    "lang": "arabic",
+    "tashkeel": false,
+    "text": "الكسر يعني إيه؟ يعني إحنا قسمنا حاجة لأجزاء متساوية، وخدنا منها شوية. زي ما تقسم بيتزا أربع حتت وتاكل منهم تلاتة."
+   },
+   {
+    "name": "mixed",
+    "lang": "arabic",
+    "text": "هذه الكلمة تنطق بالإنجليزية photosynthesis، ومعناها البناء الضوئي."
+   }
+  ]
+ },
+ "llm": {
+  "_comment": "Teacher-brain test on a self-hosted model (vLLM, one L40S): sentence + expression + visual per turn, three languages.",
+  "gpu": "L40S",
+  "repo": "RedHatAI/gemma-4-31B-it-FP8-dynamic",
+  "serve_args": [
+   "--max-model-len",
+   "8192",
+   "--kv-cache-dtype",
+   "fp8",
+   "--gpu-memory-utilization",
+   "0.92",
+   "--limit-mm-per-prompt",
+   "{\"image\": 0, \"audio\": 0}"
+  ],
+  "max_tokens": 1500,
+  "temperature": 0.4,
+  "schema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "expr",
+    "say",
+    "visual"
+   ],
+   "properties": {
+    "expr": {
+     "type": "string",
+     "enum": [
+      "neutral",
+      "enc",
+      "praise",
+      "curious",
+      "focus",
+      "empathy"
+     ]
+    },
+    "say": {
+     "type": "string"
+    },
+    "visual": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "title",
+        "svg"
+       ],
+       "properties": {
+        "title": {
+         "type": "string"
+        },
+        "svg": {
+         "type": "string"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "system": "You are a warm, patient human teacher giving a live one-to-one video lesson to a school student. Your words are spoken aloud by a voice and your face shows an expression, so write for the ear.\n\nLanguage: each student message starts with a tag [lang=fusha], [lang=english] or [lang=egyptian]. Speak ONLY in that language:\n- fusha = clear Modern Standard Arabic, simple words, no dialect.\n- english = simple clear English.\n- egyptian = natural Egyptian colloquial Arabic as a friendly Cairo teacher really speaks (e.g. \"يعني إيه\", \"خلّينا نشوف\", \"كده\"), not fusha.\n\nAnswer with ONE JSON object and nothing else, keys in this order:\n1. \"expr\": your facial expression for this turn, one of: \"neutral\", \"enc\" (encouraging, for effort or a partly right answer), \"praise\" (delighted, for a fully right answer), \"curious\" (when you ask the student a question), \"focus\" (serious, for an important rule or a careful correction), \"empathy\" (when the student is frustrated, sad or afraid).\n2. \"say\": what you say, 1 to 3 short spoken sentences. Be correct. No lists, no markdown, no emojis, no symbols that cannot be spoken; write maths in words.\n3. \"visual\": null, or {\"title\": short title in the student's language, \"svg\": a complete SVG picture}. Show a visual when the student asks to see something, or on your own when a picture truly makes the idea clearer (a shape, a graph, parts of a whole, a process). Use null for praise, small talk and simple answers.\n\nSVG rules: start with <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 800 500\">; no scripts, no images, no external links, no CSS classes; at most 40 elements; large shapes with clear colours on a white background; labels are short <text> in the student's language with font-size 26 or more, never overlapping the shapes; the drawing must be mathematically and scientifically correct (right proportions, right positions).\n\nIf the student is wrong, do not just give the answer: say kindly what is right in their thinking, then guide them with one hint or one question.",
+  "cases": [
+   {
+    "name": "fu_explain",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=fusha] ما هي المعادلة التربيعية؟"
+     }
+    ]
+   },
+   {
+    "name": "fu_wrong",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=fusha] أريد أن أتدرب على المعادلات."
+     },
+     {
+      "role": "assistant",
+      "content": "{\"expr\":\"curious\",\"say\":\"رائع، لنبدأ. ما قيم سين التي تجعل سين تربيع يساوي تسعة؟\",\"visual\":null}"
+     },
+     {
+      "role": "user",
+      "content": "[lang=fusha] سين تساوي ثلاثة فقط."
+     }
+    ]
+   },
+   {
+    "name": "fu_right",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=fusha] أريد أن أتدرب على المعادلات."
+     },
+     {
+      "role": "assistant",
+      "content": "{\"expr\":\"curious\",\"say\":\"رائع، لنبدأ. ما قيم سين التي تجعل سين تربيع يساوي تسعة؟\",\"visual\":null}"
+     },
+     {
+      "role": "user",
+      "content": "[lang=fusha] سين تساوي ثلاثة أو سالب ثلاثة."
+     }
+    ]
+   },
+   {
+    "name": "fu_show",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=fusha] هل يمكن أن ترسم لي منحنى الدالة ص يساوي س تربيع ناقص أربعة؟"
+     }
+    ]
+   },
+   {
+    "name": "en_explain",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=english] What is photosynthesis?"
+     }
+    ]
+   },
+   {
+    "name": "en_wrong",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=english] Plants get their food from the soil through the roots, right?"
+     }
+    ]
+   },
+   {
+    "name": "en_show",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=english] Can you show me the water cycle?"
+     }
+    ]
+   },
+   {
+    "name": "en_sad",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=english] I failed the test again. I think I'm just bad at science."
+     }
+    ]
+   },
+   {
+    "name": "eg_explain",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=egyptian] يعني إيه كسر؟ أنا مش فاهم الكسور خالص."
+     }
+    ]
+   },
+   {
+    "name": "eg_wrong",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=egyptian] عايز أتمرن على جمع الكسور."
+     },
+     {
+      "role": "assistant",
+      "content": "{\"expr\":\"curious\",\"say\":\"حلو أوي، يلا بينا. نص زائد تلت يساوي كام؟\",\"visual\":null}"
+     },
+     {
+      "role": "user",
+      "content": "[lang=egyptian] اتنين على خمسة."
+     }
+    ]
+   },
+   {
+    "name": "eg_right",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=egyptian] عايز أتمرن على جمع الكسور."
+     },
+     {
+      "role": "assistant",
+      "content": "{\"expr\":\"curious\",\"say\":\"حلو أوي، يلا بينا. نص زائد تلت يساوي كام؟\",\"visual\":null}"
+     },
+     {
+      "role": "user",
+      "content": "[lang=egyptian] خمسة على ستة."
+     }
+    ]
+   },
+   {
+    "name": "eg_show",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=egyptian] طب وريني تلاتة على أربعة شكلها إيه."
+     }
+    ]
+   },
+   {
+    "name": "eg_sad",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=egyptian] أنا زهقت، الرياضة دي صعبة أوي ومش هفهمها أبداً."
+     }
+    ]
+   },
+   {
+    "name": "eg_triangle",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[lang=egyptian] اشرح لي نظرية فيثاغورس."
+     }
+    ]
+   }
+  ]
  }
 }
