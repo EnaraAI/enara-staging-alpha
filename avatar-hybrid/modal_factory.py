@@ -484,13 +484,14 @@ def api():
     from fastapi.responses import FileResponse
 
     fx = _sys()
-    TOKEN = os.environ["AVATAR_FACTORY_TOKEN"]
+    TOKEN = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()  # owned by builder B; read only. Empty -> 401 for all
     web = FastAPI(title="avatar-factory", docs_url=None, redoc_url=None, openapi_url=None)
     ID = re.compile(r"^c_[0-9a-f]{12}$")
 
     def check(req: Request):
         h = req.headers.get("authorization", "")
-        if not (h.startswith("Bearer ") and hmac.compare_digest(h[7:].strip().encode(), TOKEN.encode())):
+        if not (len(TOKEN) >= 16 and h.startswith("Bearer ")
+                and hmac.compare_digest(h[7:].strip().encode(), TOKEN.encode())):
             raise HTTPException(401, "unauthorized")
 
     def load(cid):

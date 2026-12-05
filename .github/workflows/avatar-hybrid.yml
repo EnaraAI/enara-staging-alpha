@@ -121,8 +121,8 @@ jobs:
         if: always()
         with: { name: out-livetest, path: out, retention-days: 7, if-no-files-found: ignore }
   factory:
-    # Character factory (modal_factory.py): run.json "factory.ci" rows, in order: ["token"] creates the Modal secret
-    # avatar-factory-auth once (generated here, masked, never printed); ["deploy"] deploys avatar-factory-gpu
+    # Character factory (modal_factory.py): run.json "factory.ci" rows, in order (the Modal secret
+    # avatar-factory-auth is owned by builder B and only read here); ["deploy"] deploys avatar-factory-gpu
     # (modal_hybrid.py, HYB_STAGE=factory) and avatar-factory; any other row runs factory_test.py with those args.
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'factory')
@@ -145,11 +145,7 @@ jobs:
             cmd=$(echo "$row" | jq -r '.[0]')
             echo "=== $row"
             if [ "$cmd" = token ]; then
-              if modal secret list 2>/dev/null | grep -q "avatar-factory-auth"; then echo "secret avatar-factory-auth exists"; else
-                tok=$(python3 -c "import secrets;print(secrets.token_urlsafe(32))"); echo "::add-mask::$tok"
-                modal secret create avatar-factory-auth "AVATAR_FACTORY_TOKEN=$tok" > /dev/null && echo "secret avatar-factory-auth created"
-                unset tok
-              fi
+              echo "refused: the secret avatar-factory-auth is owned by builder B; this workflow never creates or overwrites it"
             elif [ "$cmd" = deploy ]; then
               HYB_APP=avatar-factory-gpu HYB_STAGE=factory modal deploy avatar-hybrid/modal_hybrid.py 2>&1 | grep --line-buffered -viE "token|secret|password" | grep -vE "^\s*(├|└|│)" | tail -15
               modal deploy avatar-hybrid/modal_factory.py 2>&1 | grep --line-buffered -viE "token|secret|password"
