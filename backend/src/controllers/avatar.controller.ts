@@ -30,6 +30,7 @@ import { releaseAiBudget } from '../services/aiBudget';
 import { releaseUsage, reserveUsage, settleUsage } from '../services/creditsService';
 import { describeSnapshot, getLearnerSnapshot } from '../services/learnerSnapshot';
 import { buildTeachingContext } from '../services/learningContext';
+import { currentKeyVerdict } from '../services/languageTeachingContext';
 import { resolveTutorFace } from '../services/tutorFaceService';
 import {
   curriculumFromCourse,
@@ -696,8 +697,24 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // Independent setup runs in parallel: every millisecond here is silence on the call.
   // Student turns are counted so the tutor puts up a new visual only every few
   // turns (seen live: one on every answer); asked-for visuals always draw.
+  // avatarTeach: the call gets the SAME teaching inputs as the text chat (lesson-planner history and verdict, the full method text,
+  // quick check / listen-and-do / task step / reviews due, the textbook line, and the teaching record on the stored reply).
+  const fullTeach = engineV2('avatarTeach') && Boolean(session.studentId);
+  const courseP = loadSessionCourse(session);
+  const storedRawP: Promise<{ role: string; text: string; meta?: unknown }[]> = session.studentId && session.courseId
+    ? (loadTutorMessages({ id: session.id, studentId: session.studentId } as never).catch(() => []) as Promise<{ role: string; text: string; meta?: unknown }[]>)
+    : Promise.resolve([]);
+  const textbookP: Promise<string> = fullTeach && session.lessonId
+    ? import('../saudi/curriculum/curriculum').then(async (m) => { const ref = await m.textbookRef(session.institutionId, session.lessonId); return ref ? m.textbookLine(ref) : ''; }).catch(() => '')
+    : Promise.resolve('');
+  const plannerInputs = async () => {
+    if (!fullTeach || kind !== 'turn' || !engineV2('planner2')) return {};
+    const [c, raw] = await Promise.all([courseP, storedRawP]);
+    const history = languageHistoryFrom(raw); const message = (last?.content ?? '').trim();
+    return { history, currentMessage: message, currentVerdict: await currentKeyVerdict({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, message, history }).catch(() => null) };
+  };
   const [course, learner, reservation, , plan, countedTurn] = await Promise.all([
-    loadSessionCourse(session),
+    courseP,
     session.studentId ? getLearnerSnapshot(session.studentId) : Promise.resolve(undefined),
     session.studentId && kind === 'turn'
       ? reserveUsage({ userId: req.user!.id, studentId: session.studentId, feature: 'voice', sessionId: session.id }).catch(
@@ -718,15 +735,16 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     // logging another decision. Null when adaptive pedagogy is off or no
     // objective applies (the call then teaches as before).
     session.studentId
-      ? buildTeachingContext({
+      ? plannerInputs().then((extra) => buildTeachingContext({
           institutionId: session.institutionId,
-          studentId: session.studentId,
+          studentId: session.studentId as string,
           lessonId: session.lessonId,
           tutorSessionId: session.id,
           channel: 'voice',
-          compact: true,
+          compact: !fullTeach,
           record: kind !== 'nudge',
-        })
+          ...extra,
+        }))
       : Promise.resolve(null),
     kind === 'turn'
       ? AvatarSession.findOneAndUpdate({ id: session.id }, { $inc: { turnCount: 1 } }, { new: true }).select('turnCount').lean()
@@ -737,10 +755,16 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
 
   // Language course: the SAME engine as the text chat (shared pipeline). Null for non-language courses (the call then teaches as before).
   // The engine reads stored turn state, so it gets the stored history (chat and voice turns alike), not the browser's copy.
-  const storedRaw = session.studentId && session.courseId ? ((await loadTutorMessages({ id: session.id, studentId: session.studentId } as never).catch(() => [])) as { role: string; text: string; meta?: unknown }[]) : [];
+  const storedRaw = await storedRawP;
+  const textbook = await textbookP;
   const storedHistory = languageHistoryFrom(storedRaw);
   const languagePrep = session.studentId && course.curriculumId
-    ? await prepareLanguageContext({ institutionId: session.institutionId, curriculumId: course.curriculumId, lessonId: session.lessonId, studentId: session.studentId, sessionId: session.id, courseId: session.courseId, message: last?.content ?? '', history: storedHistory, hintsOnly: tutorPolicy.policy === 'hints_only', masteryStatus: plan?.masteryStatus, planPrimary: plan?.teaching.primary, objectiveId: plan?.teaching.objectiveId, objectiveCode: plan?.objectiveCode }, 'voice').catch((error) => { logger.warn('avatar_language_context_failed', { error: serializeError(error) }); return null; })
+    ? await prepareLanguageContext({ institutionId: session.institutionId, curriculumId: course.curriculumId, lessonId: session.lessonId, studentId: session.studentId, sessionId: session.id, courseId: session.courseId, message: last?.content ?? '', history: storedHistory, hintsOnly: tutorPolicy.policy === 'hints_only', masteryStatus: plan?.masteryStatus, planPrimary: plan?.teaching.primary, objectiveId: plan?.teaching.objectiveId, objectiveCode: plan?.objectiveCode,
+        // avatarTeach: the same lesson-stage inputs the text chat passes (tutor.controller.ts).
+        ...(fullTeach && plan?.lessonStage?.quickCheck ? { quickCheck: true } : {}),
+        ...(fullTeach && plan?.lessonStage?.ladContent && ['listen', 'do', 'chant'].includes(plan.lessonStage.stage) ? { ladStep: true } : {}),
+        ...(fullTeach && plan?.lessonStage?.shape === 'TASK' && ['repeat', 'done'].includes(plan.lessonStage.stage) ? { taskStep: true } : {}),
+        ...(fullTeach && plan?.workOn?.errorIds.length ? { reviewsDue: plan.workOn.errorIds.length } : {}) }, 'voice').catch((error) => { logger.warn('avatar_language_context_failed', { error: serializeError(error) }); return null; })
     : null;
   // liveRolePlay: maths, science, Arabic and social-studies courses run role-play here (language courses inside the language engine above).
   const subjectRolePlay = !languagePrep && session.studentId && course.curriculumId
@@ -950,7 +974,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       mode: 'voice',
       learner: learner ? describeSnapshot(learner) : undefined,
       // liveExpressive, every other subject: the reply opens with the hidden grading line, so its cue follows the verdict.
-      pedagogy: arbitratePedagogy([plan?.prompt, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
+      pedagogy: arbitratePedagogy([plan?.prompt, textbook || undefined, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
       planActive: Boolean(plan),
       ...(languagePrep?.parts ? { languageContextStable: languagePrep.parts.stable, languageContextDynamic: `${languagePrep.parts.dynamic}${speakingLines}${heardLines}` } : { languageContext: languagePrep?.prompt ? `${languagePrep.prompt}${speakingLines}${heardLines}` : languagePrep?.prompt }),
     };
@@ -1102,7 +1126,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     const now = Date.now();
     const turn = [
       ...(last ? [{ id: generateMessageId(), role: 'user' as const, text: last.content, timestamp: new Date(now - 1) }] : []),
-      { id: aiMessageId, role: 'ai' as const, text: spoken.trim(), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag ? { meta: { intent: 'tutor_voice', ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
+      { id: aiMessageId, role: 'ai' as const, text: spoken.trim(), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag || (fullTeach && plan) ? { meta: { intent: 'tutor_voice', ...(fullTeach && plan ? { teaching: plan.teaching } : {}), ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
     ];
     await appendTutorMessages(
       { id: session.id, studentId: session.studentId, institutionId: req.user!.institutionId, courseId: session.courseId, lessonId: session.lessonId },

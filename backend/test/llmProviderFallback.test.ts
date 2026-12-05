@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { _resetFallbackState, _resetReasoningMode, deepseekClient, deepseekReady, fallbackReady, tutorProvider } from '../src/services/llmProvider';
+
+// Main model + fallback (owner, 5 Dec 2026): our own served model first, a second OpenAI-compatible endpoint when it fails.
+const MAIN = { TUTOR_LLM_PROVIDER: 'own', TUTOR_LLM_ENDPOINT: 'https://main.invalid/v1', TUTOR_LLM_MODEL: 'main-model', TUTOR_LLM_API_KEY: 'k1' };
+const FB = { TUTOR_LLM_FALLBACK_ENDPOINT: 'https://fb.invalid/v1', TUTOR_LLM_FALLBACK_MODEL: 'fb-model', TUTOR_LLM_FALLBACK_API_KEY: 'k2' };
+const setEnv = (e: Record<string, string>) => Object.assign(process.env, e);
+afterEach(() => { for (const k of [...Object.keys(MAIN), ...Object.keys(FB), 'TUTOR_LLM_PRIMARY_WAIT_MS']) delete process.env[k]; vi.unstubAllGlobals(); _resetReasoningMode(); _resetFallbackState(); });
+const body = { model: 'x', max_tokens: 50, messages: [{ role: 'user' as const, content: 'Hi' }] };
+const ok = (model: string) => new Response(JSON.stringify({ model, choices: [{ message: { content: `from ${model}` }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
+type Call = { url: string; model?: string; auth?: string };
+function stub(handler: (c: Call) => Response | Promise<Response>) {
+  const calls: Call[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string; headers?: Record<string, string>; signal?: AbortSignal }) => {
+    const c = { url, model: init?.body ? (JSON.parse(init.body) as { model?: string }).model : undefined, auth: init?.headers?.Authorization };
+    calls.push(c);
+    if (url.endsWith('/models')) return new Response('', { status: 503 }); // the background wake-up fails here, so the main model stays skipped
+    const r = handler(c);
+    if (r instanceof Promise) return await Promise.race([r, new Promise<Response>((_, rej) => init?.signal?.addEventListener('abort', () => rej(new Error('aborted'))))]);
+    return r;
+  }));
+  return calls;
+}
+const text = async () => ((await deepseekClient(5000).messages.create(body as never)) as unknown as { content: { text: string }[] }).content[0].text;
+
+describe('tutor LLM main model + fallback', () => {
+  it('"own" is the same adapter; the fallback counts only when fully configured', () => {
+    setEnv(MAIN);
+    expect(tutorProvider()).toBe('deepseek'); expect(deepseekReady()).toBe(true); expect(fallbackReady()).toBe(false);
+    setEnv({ TUTOR_LLM_FALLBACK_ENDPOINT: FB.TUTOR_LLM_FALLBACK_ENDPOINT }); expect(fallbackReady()).toBe(false);
+    setEnv(FB); expect(fallbackReady()).toBe(true);
+  });
+  it('the main model answers: the fallback is not called', async () => {
+    setEnv({ ...MAIN, ...FB });
+    const calls = stub((c) => ok(c.model!));
+    expect(await text()).toBe('from main-model');
+    expect(calls.map((c) => c.url)).toEqual(['https://main.invalid/v1/chat/completions']);
+  });
+  it('the main model fails (503): the fallback answers with its own model and key, and the main model is skipped next turn', async () => {
+    setEnv({ ...MAIN, ...FB });
+    const calls = stub((c) => (c.url.startsWith('https://main') ? new Response('', { status: 503 }) : ok(c.model!)));
+    expect(await text()).toBe('from fb-model');
+    const chat = calls.filter((c) => c.url.endsWith('/chat/completions'));
+    expect(chat.map((c) => [c.model, c.auth])).toEqual([['main-model', 'Bearer k1'], ['fb-model', 'Bearer k2']]);
+    expect(await text()).toBe('from fb-model');
+    expect(calls.filter((c) => c.url === 'https://main.invalid/v1/chat/completions')).toHaveLength(1);
+  });
+  it('the main model does not start answering in time: the fallback takes the turn', async () => {
+    setEnv({ ...MAIN, ...FB, TUTOR_LLM_PRIMARY_WAIT_MS: '30' });
+    stub((c) => (c.url.startsWith('https://main') ? new Promise<Response>(() => undefined) : ok(c.model!)));
+    expect(await text()).toBe('from fb-model');
+  });
+  it('a request error (422) is not retried on the fallback; without fallback settings a failure is an error as before', async () => {
+    setEnv({ ...MAIN, ...FB });
+    const calls = stub(() => new Response('', { status: 422 }));
+    await expect(text()).rejects.toThrow('HTTP 422');
+    expect(calls).toHaveLength(1);
+    for (const k of Object.keys(FB)) delete process.env[k];
+    stub(() => new Response('', { status: 503 }));
+    await expect(text()).rejects.toThrow('HTTP 503');
+  });
+});
