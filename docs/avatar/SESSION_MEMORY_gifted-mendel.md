@@ -919,3 +919,18 @@ Owner approved both ("ابدأ بسلمى وجيم 4"). New stages in `modal_hyb
   - Code-built kinds are fast and right: table 2.8 s (49 tokens), fractions 3.0 s (53 tokens, drawn to scale by code).
   - Free `svg` kind is still slow and weak: 18.7–37.0 s (347–690 tokens); the parabola y = x² − 4 is again wrong (vertex on the x axis); the check flagged 2 of 6 drawings (label on a line / on a shape), which in production means a redo (another 20–30 s) or the text card.
 - Conclusions: (1) the method fixes speed and correctness exactly where code draws; (2) what is missing is more code-drawn kinds: function graph (from a formula), labelled process / cycle (nodes + arrows), labelled parts; (3) LLM speed (19 tokens/s) is still the limit for the spoken turn.
+
+## Code-drawn graph + flow, and LLM speed test (5 Dec, run 47497029555, $0.53 est.)
+- New file `avatar-hybrid/visuals/moreVisuals.ts` (same style as `mathVisuals.ts` on lms-test-live, which is untouched): kind `graph` (one or two formulas in x, parsed by a small own parser with no eval, plotted to scale, axis crossings found numerically) and kind `flow` (3–6 numbered steps as a ring or a row, words in an HTML list under it). `MORE_SPEC_FORMAT` is appended to the repo's format text in `run.json` `llm.visual.format`. Stage `llm` now takes `runs` (several models, one L40S each, side by side).
+- Measured, same 14 cases, one L40S per model (the 41 GB "used" is vLLM's 0.92 pre-allocation, not the need):
+  - **Gemma 4 31B 4-bit QAT (`google/gemma-4-31B-it-qat-w4a16-ct`, 22 GB):** 34.9 tokens/s (FP8 was 19), first token 0.07 s, spoken turn 1.2–3.0 s. Code-drawn visuals 1.6–2.6 s (graph 1.6 s and correct, water cycle as flow 2.6 s, fractions 1.9–2.4 s); free svg still 7–17 s (3 cases). Content right in 14/14; two format glitches (a stray "}" at the end of one sentence; one answer leaked junk text after the sentence inside `say`).
+  - **Gemma 4 12B FP8 (`RedHatAI/gemma-4-12B-it-FP8-Dynamic`, 15 GB):** 45 tokens/s, spoken turn 0.9–2.0 s, but 2 serious faults in 14: told a student with the RIGHT answer (5/6) "close, unify the denominators first", and one answer ran away into 1,500 tokens of newlines (34 s). Also addressed the student as a girl without reason. Not good enough as the teacher.
+- Picture faults still open: the fractions picture for a wrong answer shows the result (5/6) while the teacher is only hinting; Pythagoras was drawn with the repo's `shape: triangle`, which is isosceles, not right-angled; some turns still go to free svg.
+- Tests today: $0.47 + $0.34 + $0.53 = $1.34 (estimate, list prices).
+
+## Cost per student-hour (5 Dec, list prices, L40S $1.95/h)
+- Avatar AVTR-1: 68 ms of compute per 200 ms chunk (measured) = 34% of one L40S. One student per card as built today = $1.95/h. Sharing a card between 2–3 sessions is NOT built: $0.98 (2) or $0.65 (3), estimate.
+- SILMA TTS: 2.84 GB and 0.24–0.70 s per sentence (measured): fits on the avatar card, about 2–3% of its time; no extra card.
+- LLM Gemma 4 31B 4-bit: needs about 22 GB, so its own L40S. One student uses roughly 15–25k output tokens per hour (estimate: 120–180 turns) = about 10 minutes of generation per hour. Dedicated = $1.95/h per student; shared between about 10–20 students with vLLM batching (NOT measured) = $0.10–0.20.
+- LiveKit + gateway: on the owner's server, no extra cost. Modal CPU/RAM beside the GPU: cents per hour.
+- As built today: about $3.90/h per student. With sharing built and proven: about $0.75–1.20/h (estimate).
