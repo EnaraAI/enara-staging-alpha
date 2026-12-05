@@ -5381,6 +5381,7 @@ def fac_photo(path: str, out_dir: str) -> dict:
 def seam_check(pre, raw, keep, band, a_raw, a_pre, a_fin):
     """Where the kept photo pixels meet the edit, inside the person: how much the two disagree (a ghost edge or a
     brightness step), and photo pixels kept where the edited body is wall (a pasted chunk). Numbers + ok."""
+    import numpy as np
     lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
     inside = band & (a_fin > 0.5)
     d = np.abs(lum(pre) - lum(raw))
@@ -5393,6 +5394,7 @@ def seam_check(pre, raw, keep, band, a_raw, a_pre, a_fin):
 
 def halo_check(win, plate, a_fin, o):
     """Ring just outside the person's matte edge vs the clean plate: a light or dark halo shows as a difference."""
+    import numpy as np
     from scipy.ndimage import binary_dilation
     m = a_fin > 0.5
     ring = binary_dilation(m, iterations=6) & ~binary_dilation(m, iterations=2)

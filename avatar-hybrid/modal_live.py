@@ -280,7 +280,9 @@ av_live = (
     .env({"HF_HOME": "/work/hf", "PYTHONUNBUFFERED": "1", "CONDA_OVERRIDE_CUDA": "12.8", "AVTR1_LOCAL_STORAGE": AV_STORE})
     .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
     .pip_install("pillow==11.1.0")
-    .env({"AV_LOGO": os.environ.get("AV_LOGO", "1"),  # "0" at deploy time turns the burned-in logo off
+    .run_commands("python3 -m pip install -q --target /opt/pyextra --no-deps spandrel==0.4.2 einops==0.8.1")
+    .env({"AV_BODY": os.environ.get("AV_BODY", "0"),  # "1" = live half-body (gesture clips); default head-only
+          "AV_LOGO": os.environ.get("AV_LOGO", "1"),  # "0" at deploy time turns the burned-in logo off
           "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55"),  # logo opacity, set at deploy time
           "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75"),  # logo px tall at 1080p
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right")})  # top-left | top-right
@@ -493,6 +495,303 @@ while True:
 """
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Live half-body (5 Dec plan), behind AV_BODY (default off). The 8 gesture clips are composed once at 1280x720 with
+# their per-frame LivePortrait source features (modal_hybrid.py lb_compose / lb_feat); live, each frame of the
+# playing clip gets AVTR-1's lips/face retargeted onto its OWN face (head turn clamped to 12 degrees from the start
+# pose), a light face restore, and the logo. The listen clip loops (ping-pong) between sentences.
+AV_BODY = os.environ.get("AV_BODY", "0") == "1"
+BW, BH = 1280, 720
+GESTURES = ["listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage"]
+BODY_DEFAULT = "/work/livebody/default"
+
+AV_BODY_RUNNER = r"""
+import json, os, sys, time
+out = os.fdopen(os.dup(1), "wb"); os.dup2(2, 1)
+sys.path.insert(0, "/opt/pyextra")
+from pathlib import Path
+import cv2, imageio_ffmpeg, numpy as np, torch
+import torch.nn.functional as F
+from kornia.geometry.conversions import convert_affinematrix_to_homography
+from kornia.geometry.transform.imgwarp import normalize_homography
+from avtr1_renderer.pipeline import Pipeline
+from avtr1_renderer.types import Chunk, RenderOptions
+from avtr1_renderer.avatar_loader import Avatar, _kornia_warp_affine
+from avtr1_renderer.components.liveportrait.motion_stitch import _transform_source
+from avtr1_renderer.components.putback import putback_chunk
+from avtr1_renderer.constants import LIPSYNC_COORDS
+from avtr1_renderer.models.decoder import DecoderInput, DecoderOutput
+from avtr1_renderer.models.stitch import StitchInput
+from avtr1_renderer.models.warp import WarpInput
+
+cfg = json.loads(sys.argv[1])
+D, NAMES, HCL = Path(cfg["dir"]), cfg["names"], float(cfg.get("head_clamp", 12.0))
+presets, dirs_json = cfg["presets"], cfg["dirs"]
+H, W, SR, FPS = 720, 1280, 16000, 25
+t_load = time.time()
+pd = Path("/tmp/avb_portraits"); pd.mkdir(exist_ok=True)
+cv2.imwrite(str(pd / "teacher.png"), cv2.imread(str(D / "start720.png")))
+pipe, reg = Pipeline.from_artifacts(avatar_ids=["teacher"], portraits_dir=pd, background_paths={}, out_size=(H, W))
+av0 = reg["teacher"]
+mg = pipe._motion_generator
+win = (mg.chunk_size + mg.future_size) * mg.frame_len + mg.audio_shift
+from avtr1_renderer.avatar_loader import AvatarLoader
+from avtr1_renderer.avtr1_artifact_manager import get_artifact_manager
+_mgr = get_artifact_manager()
+_LD = AvatarLoader(engine_files={k: _mgr.get_artifact_path(k) for k in (
+    "insightface_det", "landmark106", "landmark203", "appearance_extractor", "motion_extractor")},
+    out_h=H, out_w=W, max_dim=W)
+MASK = torch.from_numpy(_LD._default_mask_hw).float().cuda()[None, None]
+del _LD
+LIP = list(LIPSYNC_COORDS)
+BG = pipe._backgrounds["transparent"]
+OPT = RenderOptions(pixel_format="yuv_i420", bg_id="transparent", stream_frames=True)
+
+
+class KP:  # one frame's KPInfo slice
+    def __init__(self, d, i):
+        for k, v in d.items():
+            setattr(self, k, v[i:i + 1])
+
+
+LIB = []  # per clip: f_s (n, ...) fp16, kp dict, Mg (n, 2, 3), mask (n, 1, H, W) fp16, src uint8 (n, 3, H, W), crops
+for nm in NAMES:
+    ft = torch.load(D / f"{nm}.feat.pt")
+    n = int(ft["n"])
+    rd = imageio_ffmpeg.read_frames(str(D / f"{nm}.mp4"), pix_fmt="rgb24")
+    next(rd)
+    src = torch.stack([torch.from_numpy(np.frombuffer(b, np.uint8).reshape(H, W, 3).copy()) for b in rd])[:n]
+    src = src.cuda().permute(0, 3, 1, 2).contiguous()
+    M = ft["M"].cuda()
+    Mg, masks, crops = [], [], []
+    for i in range(n):
+        Mt = M[i]
+        masks.append(_kornia_warp_affine(MASK, Mt, H, W).clamp(0.0, 1.0).half())
+        M3 = convert_affinematrix_to_homography(Mt[:2, :].unsqueeze(0))
+        Mg.append(torch.linalg.inv(normalize_homography(M3, (512, 512), (H, W)))[:, :2, :].squeeze(0))
+        Mn = ft["M"][i].numpy()
+        c = Mn[:2] @ np.array([256.0, 256.0, 1.0])
+        crops.append((float(c[0]), float(c[1]), float(np.hypot(*Mn[:2, 0]) * 512)))
+    LIB.append({"n": n, "f_s": ft["f_s"].cuda(), "kp": {k: v.cuda() for k, v in ft["kp"].items()},
+                "Mg": torch.stack(Mg).contiguous(), "mask": torch.stack(masks), "src": src, "crops": crops})
+DIRS = json.loads(Path(dirs_json).read_text()) if Path(dirs_json).exists() else {}
+ZERO = torch.zeros((21, 3), dtype=torch.float32, device="cuda")
+
+
+def target(ex):
+    d = ZERO.clone()
+    for i, c, k in ((20, 1, -0.01), (14, 1, -0.02), (17, 1, 0.0065), (17, 2, 0.003), (13, 1, -0.00275),
+                    (16, 1, -0.00275), (3, 1, -0.0035), (7, 1, -0.0035)):
+        d[i, c] += ex.get("smile", 0.0) * k
+    for e, k in (ex.get("mead") or {}).items():
+        if e in DIRS:
+            d = d + k * torch.tensor(DIRS[e]["d"], dtype=torch.float32, device="cuda").view(21, 3)
+    return d
+
+
+TG = {k: target(v) for k, v in presets.items()}
+R0 = av0.kp_info.R.reshape(3, 3).float()
+E0 = (av0.kp_info.exp.view(1, 21, 3) @ av0.kp_info.R.transpose(-1, -2)).reshape(1, 63).clone()
+
+
+def clamp_rot(R):
+    Rm = R.reshape(3, 3).float()
+    Dm = R0.T @ Rm
+    c = ((torch.trace(Dm) - 1) / 2).clamp(-1.0, 1.0)
+    th = torch.arccos(c)
+    deg = float(th) * 57.29578
+    if deg < 1e-3 or HCL <= 0:
+        return R
+    w = torch.stack([Dm[2, 1] - Dm[1, 2], Dm[0, 2] - Dm[2, 0], Dm[1, 0] - Dm[0, 1]]) / (2 * torch.sin(th))
+    th2 = HCL * np.tanh(deg / HCL) / 57.29578
+    K = torch.tensor([[0.0, -float(w[2]), float(w[1])], [float(w[2]), 0.0, -float(w[0])],
+                      [-float(w[1]), float(w[0]), 0.0]], device=Rm.device)
+    D2 = torch.eye(3, device=Rm.device) + np.sin(th2) * K + (1 - np.cos(th2)) * (K @ K)
+    return (R0 @ D2).reshape(R.shape).to(R.dtype)
+
+
+SRM = None  # face restore: span2 (2xNomosUni SPAN) when available, else unsharp only
+try:
+    from spandrel import ModelLoader
+    wf = Path("/work/post/2xNomosUni_span_multijpg.pth")
+    if wf.exists():
+        SRM = ModelLoader().load_from_file(str(wf)); SRM.model.half().cuda().eval()
+except Exception as e:
+    print("restore: span2 off", repr(e)[:200], flush=True)
+yy, xx = torch.meshgrid(torch.arange(H, device="cuda", dtype=torch.float32),
+                        torch.arange(W, device="cuda", dtype=torch.float32), indexing="ij")
+GEN = torch.Generator("cuda").manual_seed(0)
+
+
+def gb(x, s):  # separable gaussian blur per channel
+    k = int(4 * s) * 2 + 1
+    t = torch.arange(k, device=x.device, dtype=x.dtype) - k // 2
+    g = torch.exp(-t ** 2 / (2 * s * s)); g = g / g.sum()
+    c = x.shape[1]
+    x = F.conv2d(F.pad(x, (k // 2, k // 2, 0, 0), mode="replicate"), g.view(1, 1, 1, k).repeat(c, 1, 1, 1), groups=c)
+    return F.conv2d(F.pad(x, (0, 0, k // 2, k // 2), mode="replicate"), g.view(1, 1, k, 1).repeat(c, 1, 1, 1), groups=c)
+
+
+def restore(O, crop, u=0.3):
+    cx, cy, side = crop
+    fs = side / 2.4
+    fy = cy + 0.1 * fs
+    half = int(0.8 * fs) // 2 * 2
+    xa, ya = max(0, int(cx) - half), max(0, int(fy) - half)
+    xb, yb = min(W, int(cx) + half), min(H, int(fy) + half)
+    xb, yb = xa + (xb - xa) // 4 * 4, ya + (yb - ya) // 4 * 4
+    if xb - xa < 32 or yb - ya < 32:
+        return O
+    X = O[:, :, ya:yb, xa:xb]
+    Y = X
+    if SRM is not None:
+        with torch.no_grad():
+            Rr = SRM.model(F.interpolate(X, scale_factor=0.5, mode="area").half()).float().clamp(0, 1)
+        if Rr.shape[-2:] != X.shape[-2:]:
+            Rr = F.interpolate(Rr, size=X.shape[-2:], mode="bilinear", align_corners=False)
+        Y = Rr
+    Y = Y + u * (Y - gb(Y, 1.0))
+    Y = Y + 1.0 / 255 * torch.randn((1, 1, *Y.shape[-2:]), device="cuda", generator=GEN)
+    e = ((xx[ya:yb, xa:xb] - cx) / (0.46 * fs)) ** 2 + ((yy[ya:yb, xa:xb] - fy) / (0.62 * fs)) ** 2
+    mk = ((1.15 - e.sqrt()) / 0.3).clamp(0, 1)[None, None]
+    O = O.clone()
+    O[:, :, ya:yb, xa:xb] = X * (1 - mk) + Y.clamp(0, 1) * mk
+    return O
+
+
+def i420(rgb):  # (1, 3, H, W) in [0, 1] -> I420 bytes (BT.601 limited range)
+    r, g, b = rgb[0, 0], rgb[0, 1], rgb[0, 2]
+    y = 16 + 65.481 * r + 128.553 * g + 24.966 * b
+    u = 128 - 37.797 * r - 74.203 * g + 112.0 * b
+    v = 128 + 112.0 * r - 93.786 * g - 18.214 * b
+    u = F.avg_pool2d(u[None, None], 2)[0, 0]
+    v = F.avg_pool2d(v[None, None], 2)[0, 0]
+    return torch.cat([y.reshape(-1), u.reshape(-1), v.reshape(-1)]).round().clamp(0, 255).byte()
+
+
+# AVTR-1's own neutral on silence (as the offline face path)
+def cut(a, step):
+    n = max(1, (len(a) + step - 1) // step)
+    return [np.pad(a[i * step:i * step + win], (0, max(0, win - len(a[i * step:i * step + win])))) for i in range(n)]
+
+
+step = mg.chunk_size * mg.frame_len
+st0, neu = mg.initial_state(av0), []
+for c in cut(np.zeros(3 * SR, np.float32), step):
+    mo, st0 = mg.generate_chunk(Chunk(audio_speech=c, audio_listen=np.zeros_like(c)), av0, st0, OPT)
+    neu.append(mo.exp)
+neutral = torch.cat(neu)[10:].median(0).values
+SIL = np.zeros(win, np.float32)
+S = {"state": None, "cur": ZERO.clone(), "last": None, "cut_from": None}
+
+
+def render(x, expr, reset, frs):
+    if reset:
+        S.update(state=None, cur=ZERO.clone(), last=None, cut_from=None)
+    if S["state"] is None:
+        S["state"] = mg.initial_state(av0)
+    mo, S["state"] = mg.generate_chunk(Chunk(audio_speech=x, audio_listen=SIL), av0, S["state"], OPT)
+    tgt = TG.get(expr, ZERO)
+    n = min(len(frs), mo.exp.shape[0])
+    xs, xd, fs = [], [], []
+    for j in range(n):
+        ci, fi = int(frs[j][0]), int(frs[j][1])
+        L = LIB[ci]
+        kp = KP(L["kp"], fi)
+        S["cur"] = S["cur"] + (tgt - S["cur"]) * 0.3
+        off = S["cur"].clone(); off[19, :] = 0
+        e = (kp.exp.view(1, 21, 3) @ kp.R.transpose(-1, -2)).reshape(1, 63).clone()
+        e[:, LIP] = E0[:, LIP] + (mo.exp[j] - neutral)
+        e = e.view(1, 21, 3) + off[None]
+        x_s = _transform_source(kp).contiguous()
+        x_d = ((kp.kp.view(1, 21, 3) + e) @ clamp_rot(kp.R)) * kp.scale[..., None]
+        x_d[:, :, 0:2] = x_d[:, :, 0:2] + kp.t[:, None, 0:2]
+        x_d = pipe._stitch(StitchInput(kp_source=x_s, kp_driving=x_d.contiguous())).out
+        xs.append(x_s); xd.append(x_d); fs.append(L["f_s"][fi:fi + 1].float())
+    wp = pipe._warp(WarpInput(feature_3d=torch.cat(fs).contiguous(), kp_source=torch.cat(xs).contiguous(),
+                              kp_driving=torch.cat(xd).contiguous())).out
+    res = []
+    for j in range(n):
+        ci, fi, xf = int(frs[j][0]), int(frs[j][1]), float(frs[j][2])
+        L = LIB[ci]
+        face = torch.empty((1, 3, 512, 512), dtype=torch.float32, device="cuda")
+        pipe._decoder(DecoderInput(feature=wp[j:j + 1]), out=DecoderOutput(output=face))
+        face.clamp_(0.0, 1.0)
+        avk = Avatar(id="f", kp_info=None, f_s=None, M_grid=L["Mg"][fi], mask=L["mask"][fi].float(),
+                     source=L["src"][fi].float().div(255.0), no_matting=True)
+        rgb, _ = putback_chunk(face, avk, BG, matting=pipe._matting)
+        rgb = restore(rgb, L["crops"][fi])
+        if xf < 1.0 and S["last"] is not None:  # a cut between clips: short crossfade from the last frame shown
+            if S["cut_from"] is None:
+                S["cut_from"] = S["last"]
+            rgb = S["cut_from"] * (1 - xf) + rgb * xf
+        else:
+            S["cut_from"] = None
+        S["last"] = rgb
+        res.append(i420(rgb.clamp(0, 1)))
+    return torch.stack(res).cpu().numpy().tobytes(), n
+
+
+# warm-up (TensorRT, allocator)
+for k in range(3):
+    render(SIL, "", k == 0, [[0, k * 5 + j, 1.0] for j in range(5)])
+S.update(state=None, last=None, cut_from=None)
+print("loaded", round(time.time() - t_load, 1), flush=True)
+out.write(("READY " + json.dumps({"clips": [L["n"] for L in LIB]}) + "\n").encode()); out.flush()
+inp = sys.stdin.buffer
+while True:
+    line = inp.readline()
+    if not line:
+        break
+    job = json.loads(line)
+    x = np.frombuffer(inp.read(win * 4), np.float32)
+    torch.cuda.synchronize(); t0 = time.perf_counter()
+    buf, n = render(x, job.get("expr", ""), bool(job.get("reset")), job["fr"])
+    ms = (time.perf_counter() - t0) * 1000
+    out.write(f"CH {n} {ms:.1f}\n".encode()); out.write(buf); out.flush()
+"""
+
+
+def _pct(v, key):
+    import numpy as np
+    if not v:
+        return {}
+    a = np.array(v, np.float64)
+    return {f"{key}_p50": round(float(np.percentile(a, 50)), 1), f"{key}_p95": round(float(np.percentile(a, 95)), 1),
+            f"{key}_max": round(float(a.max()), 1), f"{key}_n": len(v)}
+
+
+class BodySched:
+    """Which clip frame each output frame shows. A sentence starts its gesture at its first audio sample; between
+    sentences the listen clip loops ping-pong. All clips start and end at the shared start pose; a switch that is not
+    at that pose crossfades over 4 frames."""
+    XF = (0.25, 0.5, 0.75, 1.0)
+
+    def __init__(self, lens):
+        self.lens, self.c, self.i, self.d, self.xf = lens, 0, 0, 1, []
+
+    def start(self, gesture):
+        ci = GESTURES.index(gesture) if gesture in GESTURES else 1
+        at_pose = (self.c == 0 and self.i == 0) or (self.c != 0 and self.i >= self.lens[self.c] - 1)
+        self.c, self.i, self.d = ci, 0, 1
+        self.xf = [] if at_pose else list(self.XF)
+
+    def next5(self):
+        fr = []
+        for _ in range(5):
+            xf = self.xf.pop(0) if self.xf else 1.0
+            fr.append([self.c, self.i, xf])
+            if self.c == 0:  # listen: ping-pong
+                if not 0 <= self.i + self.d < self.lens[0]:
+                    self.d = -self.d
+                self.i += self.d
+            else:
+                self.i += 1
+                if self.i >= self.lens[self.c]:  # the gesture is over: back to listening (same pose)
+                    self.c, self.i, self.d = 0, 0, 1
+        return fr
+
+
 CHAR_INDEX = "/work/chars/index.json"  # the character factory's registry (modal_factory.py)
 
 
@@ -532,7 +831,7 @@ class TeacherAV:
         Path("/tmp/av_live_runner.py").write_text(AV_LIVE_RUNNER)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-t", "3", "-i", "/root/inputs/demo_m2_v2.wav",
                         "-ac", "1", "-ar", "16000", "/tmp/warm.wav"], check=True)
-        self.p, self.char = None, None
+        self.p, self.char, self.body_ms = None, None, []
         self._start("", None)
         print("AV LIVE ready in", round(time.time() - t, 1), "s", flush=True)
         self.logo = None
@@ -542,6 +841,13 @@ class TeacherAV:
             except Exception as e:  # noqa: BLE001
                 print("logo off:", type(e).__name__, e, flush=True)
         self.brand = self.logo or (lambda f: f)
+        self.brand_body = (lambda f: f)
+        if self.logo is not None:
+            try:
+                self.logo_body = LogoI420(LOGO_PNG, BW, BH)
+                self.brand_body = self.logo_body
+            except Exception as e:  # noqa: BLE001
+                print("logo (body) off:", type(e).__name__, e, flush=True)
 
     def _start(self, cid, ch):
         """(Re)start the model child on a portrait: the current teacher (cid "") or a published factory character."""
@@ -554,15 +860,28 @@ class TeacherAV:
                 self.p.wait(timeout=10)
             except Exception:  # noqa: BLE001
                 self.p.kill()
-        args = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/av_live_runner.py",
-                ch["portrait"] if ch else "/root/inputs/teacher_m2_portrait_sq.png", "/work/avtr1/expr_dirs.json",
-                json.dumps(AV_EXPR), "/tmp/warm.wav"] + ([json.dumps({"lo": ch["lo"], "hi": ch["hi"]})] if ch else [])
+        bdir = ((ch or {}).get("body") if ch else BODY_DEFAULT) if AV_BODY else None
+        if bdir and not Path(bdir, "g_listen.feat.pt").exists():
+            bdir = None  # no body library for this teacher: head-only
+        if bdir:
+            Path("/tmp/av_body_runner.py").write_text(AV_BODY_RUNNER)
+            args = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/av_body_runner.py",
+                    json.dumps({"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "presets": AV_EXPR,
+                                "dirs": "/work/avtr1/expr_dirs.json", "head_clamp": 12})]
+        else:
+            args = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/av_live_runner.py",
+                    ch["portrait"] if ch else "/root/inputs/teacher_m2_portrait_sq.png", "/work/avtr1/expr_dirs.json",
+                    json.dumps(AV_EXPR), "/tmp/warm.wav"] + ([json.dumps({"lo": ch["lo"], "hi": ch["hi"]})] if ch else [])
         self.p = subprocess.Popen(args, cwd="/opt/avtr1", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         while True:  # anything the launcher itself prints before the model is up is skipped
             line = self.p.stdout.readline()
             if not line:
                 raise RuntimeError("model did not start")
             if line.strip() == b"READY":
+                self.mode, self.lens = "head", None
+                break
+            if line.startswith(b"READY {"):
+                self.mode, self.lens = "body", json.loads(line[6:])["clips"]
                 break
         self.char = cid
 
@@ -593,6 +912,20 @@ class TeacherAV:
         h = self.p.stdout.readline().split()
         buf = self.p.stdout.read(int(h[1]) * fb)
         return [self.brand(buf[k:k + fb]) for k in range(0, len(buf), fb)]
+
+    def _chunk_body(self, x, expr, reset, fr):  # one 200 ms chunk (5 clip frames) through the body child
+        import json
+
+        import numpy as np
+
+        fb = BW * BH * 3 // 2
+        self.p.stdin.write((json.dumps({"expr": expr, "reset": reset, "fr": fr}) + "\n").encode())
+        self.p.stdin.write(x.astype(np.float32).tobytes())
+        self.p.stdin.flush()
+        h = self.p.stdout.readline().split()
+        buf = self.p.stdout.read(int(h[1]) * fb)
+        self.body_ms.append(float(h[2]))
+        return [self.brand_body(buf[k:k + fb]) for k in range(0, len(buf), fb)]
 
     @modal.method()
     def logo_test(self, secs: float = 10.0, expr: str = "praise") -> dict:
@@ -662,9 +995,16 @@ class TeacherAV:
         sp48 = np.frombuffer(subprocess.run(ff + ["-ar", str(SR), "-f", "s16le", "-"], capture_output=True).stdout,
                              np.int16)
         loop = asyncio.get_running_loop()
-        fb = AV_W * AV_H * 3 // 2
+        body = self.mode == "body"
+        VW, VH = (BW, BH) if body else (AV_W, AV_H)
+        sched = BodySched(self.lens) if body else None
+        self.body_ms = []
+        gest_log = []
 
-        step = self._chunk
+        def step(x, expr, reset):
+            if body:
+                return self._chunk_body(x, expr, reset, sched.next5())
+            return self._chunk(x, expr, reset)
 
         def seg(arr, start, a, b, dtype):  # stream samples [a, b): `arr` placed at `start`, silence elsewhere
             o = np.zeros(b - a, dtype)
@@ -677,13 +1017,13 @@ class TeacherAV:
         room = rtc.Room()
         await room.connect(LK_URL, token)
         t_conn = time.time()
-        vs, asrc = rtc.VideoSource(AV_W, AV_H), rtc.AudioSource(SR, 1)
+        vs, asrc = rtc.VideoSource(VW, VH), rtc.AudioSource(SR, 1)
         vt = rtc.LocalVideoTrack.create_video_track("teacher-video", vs)
         at = rtc.LocalAudioTrack.create_audio_track("teacher-audio", asrc)
         lp = room.local_participant
         await lp.publish_track(vt, rtc.TrackPublishOptions(
             source=rtc.TrackSource.SOURCE_CAMERA, simulcast=False,
-            video_encoding=rtc.VideoEncoding(max_framerate=AV_FPS, max_bitrate=2_500_000)))
+            video_encoding=rtc.VideoEncoding(max_framerate=AV_FPS, max_bitrate=3_500_000 if body else 2_500_000)))
         await lp.publish_track(at, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
 
         cmds, stop = [], False
@@ -716,7 +1056,7 @@ class TeacherAV:
                     d = tk + j / AV_FPS - time.time()
                     if d > 0:
                         await asyncio.sleep(d)
-                    vs.capture_frame(rtc.VideoFrame(AV_W, AV_H, rtc.VideoBufferType.I420, f))
+                    vs.capture_frame(rtc.VideoFrame(VW, VH, rtc.VideoBufferType.I420, f))
 
         tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
         t0, k, sp_start, sp_expr, last_cmd, why = time.time(), 0, None, "", time.time(), "idle"
@@ -740,6 +1080,10 @@ class TeacherAV:
                     why = "stop"
                     break
                 sp_start, sp_expr, last_cmd = k * AV_CHUNK, c.get("expr", ""), now
+                if body:  # the gesture starts with the sentence's first audio sample (this chunk's first frame)
+                    g = c.get("gesture") if c.get("gesture") in GESTURES else "explain"
+                    sched.start(g)
+                    gest_log.append(g)
                 st["says"] += 1
                 st["say_lag_ms"].append(round((now - c.get("t", now)) * 1000))
                 await lp.publish_data(json.dumps({"t": "say", "on": True, "expr": sp_expr}).encode(), reliable=True)
@@ -758,7 +1102,9 @@ class TeacherAV:
         await asyncio.sleep(0.2)
         await room.disconnect()
         res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
-               "end": why, **st, "chunks": k, "character": character_id or "default",
+               "end": why, **st, "chunks": k, "character": character_id or "default", "mode": self.mode,
+               "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
+               **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
                **(self.logo.stats() if self.logo else {"logo": "off"})}
         print("AV_SESSION_JSON " + json.dumps(res), flush=True)
         return res
@@ -867,7 +1213,9 @@ def speak(body: dict) -> dict:
     if clip.startswith("avx"):  # say one sentence in the running session; "avx:praise" picks the expression
         import time
         ex = clip.partition(":")[2]
-        cmdq.put({"expr": ex if ex in AV_EXPR else "", "stop": ex == "stop", "t": time.time()},
+        g = str(body.get("gesture") or "").lower()[:16]  # body mode: one of GESTURES; anything else = explain
+        cmdq.put({"expr": ex if ex in AV_EXPR else "", "stop": ex == "stop", "t": time.time(),
+                  "gesture": g if g in GESTURES else "explain"},
                  partition=str(body.get("room", ""))[:40])
         return {"ok": True, "mode": "say"}
     if clip.startswith("av"):  # AVTR-1 on the GPU; "av:praise" picks the expression
