@@ -1566,8 +1566,8 @@ def _cpu_secs():
 
 
 if AV_LOAD:
-    @app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=24, memory=81920, timeout=3600,
-             scaledown_window=60, max_containers=1)
+    @app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=16, memory=65536, timeout=3600,
+             scaledown_window=120, max_containers=1)
     @modal.concurrent(max_inputs=AV_LOAD_SLOTS + 4)
     class TeacherLoad:
         """6 Dec card-load test: up to AV_LOAD_SLOTS lessons at once on ONE L40S, each with its own model child (the
@@ -1605,6 +1605,7 @@ if AV_LOAD:
             threading.Thread(target=sampler, daemon=True).start()
 
             def mk(i):
+                time.sleep(0.5 * (i % 4))  # the children rewrite the same runner file at start: not all at once
                 try:
                     return _Slot(i)
                 except Exception as e:  # noqa: BLE001
@@ -2223,6 +2224,230 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     np.save("/tmp/apts.npy", np.stack([tp - tr, fl]).astype(np.float64))
     res["video_t"] = [round(v - tr, 3) for v in vts[::25]]
     return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes(), "apts": Path("/tmp/apts.npy").read_bytes()}
+
+
+@app.function(image=img, cpu=1, memory=2048, timeout=1200, volumes={"/work": work},
+              secrets=[modal.Secret.from_name("avatar-factory-auth")])
+async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: float = 1.2, idx: int = 0) -> dict:
+    """6 Dec card-load test: one lesson on the shared card (avatar-live-load), driven like the LMS (av_tutor): the
+    gateway's "avs" with "load": true + the bearer, then the tutor's real TTS replies (/work/tutorproof) POSTed one
+    sentence at a time at normal pace for `secs`, then the stop. A real LiveKit viewer receives audio + video the
+    whole time; rec_s > 0 also records the first rec_s seconds of speech. POST -> first sound per reply."""
+    import asyncio
+    import base64
+    import http.client
+    import json
+    import subprocess
+    import threading
+    import time
+    import urllib.parse
+    import urllib.request
+
+    import numpy as np
+    from livekit import rtc
+
+    auth = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
+    sents = json.loads(Path("/work/tutorproof/sentences.json").read_text())
+    wavs = [Path("/work/tutorproof/" + x["file"]).read_bytes() for x in sents]
+    replies = sorted({x["reply"] for x in sents})
+    j = json.load(urllib.request.urlopen(site + "/api/join", timeout=20))
+    room_name = j["room"]
+    host = urllib.parse.urlsplit(site).netloc
+    conn, lock = {"c": None}, threading.Lock()
+
+    def call(path, b):
+        data = json.dumps(b).encode()
+        hd = {"Content-Type": "application/json", "Authorization": "Bearer " + auth}
+        with lock:
+            for attempt in (0, 1):
+                t = time.time()
+                if conn["c"] is None:
+                    conn["c"] = http.client.HTTPSConnection(host, timeout=30)
+                try:
+                    conn["c"].request("POST", path, body=data, headers=hd)
+                    r = conn["c"].getresponse()
+                    raw, code = r.read(), r.status
+                    break
+                except (http.client.HTTPException, OSError):
+                    conn["c"].close()
+                    conn["c"] = None
+                    if attempt:
+                        return {"http": 0, "ms": round((time.time() - t) * 1000), "ok": False, "why": "connection"}
+        try:
+            out = json.loads(raw or b"{}")
+        except ValueError:
+            out = {}
+        return {"http": code, "ms": round((time.time() - t) * 1000), **out}
+
+    room, got = rtc.Room(), asyncio.Event()
+    st = {"rec": False, "vf": 0, "size": None, "vall": 0}
+    vf = open("/tmp/rec.yuv", "wb")
+    pcm, pts, vts, vall = [], [], [], []
+
+    async def vreader(track):
+        async for ev in rtc.VideoStream(track):
+            got.set()
+            vall.append(time.time())
+            if st["rec"]:
+                i4 = ev.frame.convert(rtc.VideoBufferType.I420)
+                st["size"] = (i4.width, i4.height)
+                vf.write(bytes(i4.data))
+                vts.append(time.time())
+                st["vf"] += 1
+
+    async def areader(track):
+        async for ev in rtc.AudioStream(track, sample_rate=48000, num_channels=1):
+            x = np.frombuffer(bytes(ev.frame.data), np.int16)
+            pts.append(time.time())
+            pcm.append(x.copy() if st["rec"] else np.array([int(np.sqrt(np.mean(x.astype(np.float32) ** 2)))], np.int16))
+
+    @room.on("track_subscribed")
+    def _on(track, pub, participant):
+        if track.kind == rtc.TrackKind.KIND_VIDEO:
+            asyncio.ensure_future(vreader(track))
+        elif track.kind == rtc.TrackKind.KIND_AUDIO:
+            asyncio.ensure_future(areader(track))
+
+    res = {"room": room_name, "idx": idx}
+    await room.connect(j["url"], j["token"])
+    t0 = time.time()
+    res["start"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avs", "load": True,
+                                                               "body": True})
+    try:
+        await asyncio.wait_for(got.wait(), 600)
+    except asyncio.TimeoutError:
+        await room.disconnect()
+        return {"res": {**res, "error": "no video within 600 s"}}
+    res["first_video_s"] = round(time.time() - t0, 2)
+    await asyncio.sleep(1.0 + 0.37 * (idx % 8))  # rooms do not all speak on the same beat
+    st["rec"], tr = rec_s > 0, time.time()
+    posts, seq, k = [], 0, idx
+    while time.time() - tr < secs:
+        r_ = replies[k % len(replies)]
+        k += 1
+        ids = [i for i, x in enumerate(sents) if x["reply"] == r_]
+        for n_, i in enumerate(ids):
+            b = {"room": room_name, "seq": seq, "audio_b64": base64.b64encode(wavs[i]).decode(), "audio_mime": "audio/wav",
+                 "gesture": sents[i]["gesture"], "text": sents[i]["text"], **({"final": True} if n_ == len(ids) - 1 else {})}
+            t = time.time()
+            r = await asyncio.to_thread(call, "/api/speak", b)
+            posts.append({"seq": seq, "first_of_reply": n_ == 0, "t_post": t, "http": r.get("http"), "ms": r.get("ms"),
+                          "gw_ms": r.get("gw_ms")})
+            seq += 1
+        await asyncio.sleep(sum(sents[i]["secs"] for i in ids) + gap)
+        if st["rec"] and time.time() - tr > rec_s:
+            st["rec"] = False
+    st["rec"] = False
+    await asyncio.sleep(2.0)
+    res["stop"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avx:stop"})
+    t_end = time.time()
+    await room.disconnect()
+    vf.close()
+    for _ in range(40):
+        try:
+            wr = await livestate.get.aio("res:" + room_name)
+        except Exception:  # noqa: BLE001
+            wr = None
+        if wr:
+            res["worker"] = wr
+            try:
+                await livestate.pop.aio("res:" + room_name)
+            except Exception:  # noqa: BLE001
+                pass
+            break
+        await asyncio.sleep(0.5)
+    rms = np.array([float(x[0]) if len(x) == 1 else float(np.sqrt(np.mean(x.astype(np.float32) ** 2))) for x in pcm])
+    tp = np.array(pts)
+    thr = 300.0
+    lat = []
+    for p_ in posts:
+        if p_["first_of_reply"]:
+            ok = np.nonzero((tp >= p_["t_post"]) & (rms > thr))[0]
+            if len(ok):
+                p_["post_to_sound_ms"] = round((float(tp[ok[0]]) - p_["t_post"]) * 1000)
+                lat.append(p_["post_to_sound_ms"])
+        p_["t_post"] = round(p_["t_post"] - tr, 3)
+    va = np.array([v for v in vall if tr <= v <= t_end])
+    gaps = np.diff(va) if len(va) > 1 else np.zeros(0)
+    res.update(posts=posts, latency_ms=sorted(lat), secs=round(t_end - tr, 1), t_speak0=tr, t_end=t_end,
+               recv_fps=round((len(va) - 1) / max(1e-3, va[-1] - va[0]), 2) if len(va) > 1 else 0,
+               video_gaps_over_200ms=int((gaps > 0.2).sum()), video_gap_max_ms=round(float(gaps.max()) * 1000) if len(gaps) else None,
+               post_http_bad=sum(1 for p_ in posts if p_.get("http") != 200))
+    if not st["vf"]:
+        return {"res": res}
+    w, h = st["size"]
+    a = np.concatenate([x for x in pcm if len(x) > 1]).astype(np.int16)
+    tpr = np.array([t for t, x in zip(pts, pcm) if len(x) > 1])
+    fl0 = next(len(x) for x in pcm if len(x) > 1)
+    Path("/tmp/rec.pcm").write_bytes(a.tobytes())
+    fps = (len(vts) - 1) / max(vts[-1] - vts[0], 1e-3) if len(vts) > 1 else 25.0
+    off = float(tpr[0] - fl0 / 48000) - vts[0]
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}",
+                    "-r", f"{fps:.3f}", "-i", "/tmp/rec.yuv", "-itsoffset", f"{off:.3f}", "-f", "s16le", "-ar", "48000",
+                    "-ac", "1", "-i", "/tmp/rec.pcm", "-c:v", "libx264", "-crf", "20", "-r", "25", "-c:a", "aac",
+                    "-shortest", "/tmp/rec.mp4"], check=True)
+    res.update(rec_fps=round(fps, 2), rec_frames=st["vf"], size=[w, h])
+    return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes()}
+
+
+@app.local_entrypoint()
+def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s: float = 20.0,
+             site: str = "https://avatar.84-13-140-120.sslip.io"):
+    """6 Dec card-load test: for each case n, n lessons at once on ONE L40S (the deployed test app avatar-live-load),
+    each a real LiveKit viewer + the LMS's calls; 2 rooms record rec_s seconds. Then the card's own GPU / CPU samples
+    for the speaking window. Nothing in avatar-live / avatar-live-body is used except the shared gateway."""
+    import json
+    import time
+
+    L = modal.Cls.from_name("avatar-live-load", "TeacherLoad")
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    t = time.time()
+    boot = L().stats.remote()  # wakes the card (all slots start in its enter) before any room asks
+    print("CARD_BOOT " + json.dumps({**boot["boot"], "wall_s": round(time.time() - t, 1)}), flush=True)
+    allc = {"boot": boot["boot"], "cases": []}
+    for n in [int(x) for x in cases.split(",") if x.strip()]:
+        tc = time.time()
+        hs = [av_load_room.spawn(site, secs, rec_s if i < 2 else 0.0, 1.2, i) for i in range(n)]
+        rs = []
+        for i, h in enumerate(hs):
+            try:
+                r = h.get()
+            except Exception as e:  # noqa: BLE001
+                r = {"res": {"idx": i, "error": repr(e)[:300]}}
+            if r.get("mp4"):
+                (od / f"load{n}_room{i}.mp4").write_bytes(r["mp4"])
+            rs.append(r["res"])
+        t0 = max([x.get("t_speak0", 0) for x in rs] + [0])
+        t1 = min([x.get("t_end", time.time()) for x in rs] + [time.time()])
+        sm = L().stats.remote(t0, t1)
+        case = {"n": n, "rooms": rs, "samples": sm["samples"], "wall_s": round(time.time() - tc, 1)}
+        (od / f"load{n}.json").write_text(json.dumps(case, indent=1))
+        ws = [x.get("worker") or {} for x in rs]
+        lat = sorted(v for x in rs for v in x.get("latency_ms", []))
+        p95s = [w.get("chunk_ms_p95") for w in ws if w.get("chunk_ms_p95") is not None]
+        p50s = sorted(w.get("chunk_ms_p50") for w in ws if w.get("chunk_ms_p50") is not None)
+        sv = sm["samples"]
+
+        def pick(key):
+            v = [x[key] for x in sv if x.get(key) is not None]
+            return {"mean": round(sum(v) / len(v), 1), "max": round(max(v), 1)} if v else None
+        summ = {"n": n, "rooms_ok": sum(1 for x in rs if x.get("worker") and not x.get("error")),
+                "errors": [x.get("error") for x in rs if x.get("error")],
+                "chunk_ms_p50_median": p50s[len(p50s) // 2] if p50s else None,
+                "chunk_ms_p95_worst": max(p95s) if p95s else None,
+                "underruns_total": sum(w.get("late", 0) for w in ws), "late_max_ms": max([w.get("late_max_ms", 0) for w in ws] + [0]),
+                "post_to_sound_p50": lat[len(lat) // 2] if lat else None,
+                "post_to_sound_p95": lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else None,
+                "recv_fps_min": min([x.get("recv_fps", 0) for x in rs] + [99]),
+                "video_gaps_over_200ms": sum(x.get("video_gaps_over_200ms", 0) for x in rs),
+                "gpu_util": pick("gpu_util"), "gpu_mem_mb": pick("gpu_mem_mb"), "cpu_cores": pick("cores"),
+                "load1": pick("load1"),
+                "post_http_bad": sum(x.get("post_http_bad", 0) for x in rs)}
+        allc["cases"].append(summ)
+        print("CARD_CASE " + json.dumps(summ), flush=True)
+        time.sleep(8)
+    (od / "cardload.json").write_text(json.dumps(allc, indent=1))
 
 
 @app.local_entrypoint()

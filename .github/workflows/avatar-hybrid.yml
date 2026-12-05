@@ -28,7 +28,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo" and . != "factory" and . != "livebodydeploy")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo" and . != "factory" and . != "livebodydeploy" and . != "liveload")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -258,6 +258,35 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal
+          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
+          modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
+  liveload:
+    # 6 Dec card-load TEST: a separate app "avatar-live-load" (AV_BODY=1, AV_LOAD=1: N lessons on ONE L40S). The
+    # gateway sends it only sessions that ask "load": true with the bearer; avatar-live / avatar-live-body untouched.
+    # run.json load.action: deploy | stop (stop = modal app stop, nothing left running)
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'liveload')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      AV_APP_NAME: avatar-live-load
+      AV_BODY: "1"
+      AV_LOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          if [ "$(jq -r '.load.action // "deploy"' avatar-hybrid/run.json)" = stop ]; then
+            modal app stop avatar-live-load 2>&1 | grep --line-buffered -viE "token|secret|password" || true
+            modal container list 2>&1 | grep --line-buffered -viE "token|secret|password" || true
+            exit 0
+          fi
+          export AV_LOAD_SLOTS=$(jq -r '.load.slots // "12"' avatar-hybrid/run.json)
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   llm:
