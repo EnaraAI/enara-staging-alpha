@@ -41,18 +41,19 @@
   },
   "ci": [
    [
-    "containers"
+    "guard",
+    "c_43fe304b288c",
+    "40"
    ],
    [
-    "fetch",
-    "c_1d07e30a5f40"
+    "containers"
    ],
    [
     "fetch",
     "c_43fe304b288c"
    ]
   ],
-  "_comment_ci": "6 Dec owner OK (via main): Salma restarted from scratch with cap 3.25 (soft side copy + straight_px check deployed; smoke s14 clean); watched in short pieces, stop on cost cap, no retry"
+  "_comment_ci": "6 Dec main (A): Salma c_43fe304b288c spends nothing past the gestures generation already running: once its clip check is charged, every new avatar-factory-gpu container is stopped (no in-step retry, no preview); passed clips kept"
  },
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"

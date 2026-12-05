@@ -155,6 +155,20 @@ jobs:
               for p in $(echo "$row" | jq -r '.[1:][]'); do modal volume get avatar-hybrid-work "$p" out/ --force 2>&1 | grep --line-buffered -viE "token|secret|password"; done
             elif [ "$cmd" = containers ]; then  # running containers of the factory apps (ids, start times)
               for a in avatar-factory avatar-factory-gpu; do modal container list --json 2>/dev/null | jq -c --arg a "$a" '.[] | select((.["App Name"] // .app_name // "") == $a)' || true; done
+            elif [ "$cmd" = guard ]; then  # ["guard", id, mins]: once the build's clip check is charged, stop every avatar-factory-gpu container (no in-step retry, no preview spend; the loop records the step as failed, passed clips kept)
+              id=$(echo "$row" | jq -r '.[1]'); mins=$(echo "$row" | jq -r '.[2] // "30"'); end=$(( $(date +%s) + mins * 60 )); armed=0
+              while [ "$(date +%s)" -lt "$end" ]; do
+                modal volume get avatar-hybrid-work "chars/$id/meta.json" /tmp/gmeta.json --force </dev/null >/dev/null 2>&1 || true
+                st=$(jq -r '.state // ""' /tmp/gmeta.json 2>/dev/null || true); nck=$(jq '[.spend[]? | select(.what == "gestures check")] | length' /tmp/gmeta.json 2>/dev/null || echo 0)
+                if [ "$armed" = 0 ] && [ "${nck:-0}" -ge 1 ]; then armed=1; echo "$(date -u +%T) armed: clip check charged; spend $(jq -c '[.spend[]|[.what,.usd]]' /tmp/gmeta.json)"; fi
+                if [ "$armed" = 1 ]; then
+                  for c in $(modal container list --json </dev/null 2>/dev/null | jq -r '.[] | select((.["App Name"] // .app_name // "") == "avatar-factory-gpu") | (.["Container ID"] // .container_id // .id)'); do
+                    echo "$(date -u +%T) stop avatar-factory-gpu $c"; echo y | modal container stop "$c" 2>&1 | grep -viE "token|secret|password" || true
+                  done
+                fi
+                if [ -n "$st" ] && [ "$st" != running ] && [ "$st" != queued ]; then echo "$(date -u +%T) build $st: $(jq -c '{cost_usd, spend, steps: [.steps[]|[.key,.state,.message_en]], gest: .checks.gestures}' /tmp/gmeta.json)"; break; fi
+                sleep 8
+              done
             elif [ "$cmd" = stopbuild ]; then  # stop a running build: every container of the two factory apps (the API restarts on its next call)
               for a in avatar-factory-gpu avatar-factory; do
                 for c in $(modal container list --json 2>/dev/null | jq -r --arg a "$a" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)'); do
