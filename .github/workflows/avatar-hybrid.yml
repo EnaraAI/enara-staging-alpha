@@ -118,6 +118,7 @@ jobs:
           export AV_BODY=$(jq -r '.livetest.av_body // "0"' avatar-hybrid/run.json); export AV_LOAD=$(jq -r '.livetest.av_load // "0"' avatar-hybrid/run.json)
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json)
           export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.live.delay_s // "0.35"' avatar-hybrid/run.json)
+          export AV_APP_NAME=$(jq -r '.livetest.app // "avatar-hybrid-livetest"' avatar-hybrid/run.json)
           e=$(jq -r '.livetest.entry // "logo_test"' avatar-hybrid/run.json); a=$(jq -r '.livetest.args // ""' avatar-hybrid/run.json)
           modal run avatar-hybrid/$(jq -r '.livetest.file // "modal_live.py"' avatar-hybrid/run.json)::$e --out out $a 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
       - uses: actions/upload-artifact@v4
@@ -281,8 +282,9 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal
+          export AV_APP_NAME=$(jq -r '.load.app // "avatar-live-load"' avatar-hybrid/run.json)
           if [ "$(jq -r '.load.action // "deploy"' avatar-hybrid/run.json)" = stop ]; then
-            modal app stop -y avatar-live-load 2>&1 | grep --line-buffered -viE "token|secret|password" || true
+            modal app stop -y "$AV_APP_NAME" 2>&1 | grep --line-buffered -viE "token|secret|password" || true
             for c in $(jq -r '.load.kill // [] | .[]' avatar-hybrid/run.json); do echo "stop container $c"; echo y | modal container stop "$c" 2>&1 | grep --line-buffered -viE "token|secret|password" || true; done
             sleep 20
             modal container list --json 2>/dev/null | jq -c '.[]' || true
@@ -298,6 +300,7 @@ jobs:
             exit 0
           fi
           export AV_LOAD_SLOTS=$(jq -r '.load.slots // "12"' avatar-hybrid/run.json); export AV_LOAD_PROFILE=$(jq -r '.load.profile // "0"' avatar-hybrid/run.json)
+          eval "$(jq -r '.load.env // {} | to_entries[] | "export \(.key)=\(.value | tostring | @sh)"' avatar-hybrid/run.json)"
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   llm:

@@ -20,7 +20,13 @@ LAND_S = 5.875  # idle loop time that matches the end of speech best (cond3 step
 # unset everywhere else, so the production apps' images and classes are unchanged
 AV_LOAD = os.environ.get("AV_LOAD", "0") == "1"
 AV_LOAD_SLOTS = int(os.environ.get("AV_LOAD_SLOTS", "12"))
-_LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS),
+AV_LOAD_SHARED = os.environ.get("AV_LOAD_SHARED", "0") == "1"  # multi-lesson card: one model process for all slots
+AV_LOAD_CPU, AV_LOAD_MEM = float(os.environ.get("AV_LOAD_CPU", "16")), int(os.environ.get("AV_LOAD_MEM", "65536"))
+AV_LOAD_SCALEDOWN = int(os.environ.get("AV_LOAD_SCALEDOWN", "120"))
+_LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHARED": "1" if AV_LOAD_SHARED else "0",
+              "AV_LOAD_CPU": str(AV_LOAD_CPU), "AV_LOAD_MEM": str(AV_LOAD_MEM),
+              "AV_LOAD_SCALEDOWN": str(AV_LOAD_SCALEDOWN),
+              "AV_SPAN": os.environ.get("AV_SPAN", "1"), "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "25"),
               "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0")} if AV_LOAD else {})
 
 img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg")
@@ -719,6 +725,10 @@ try:
         SRM = ModelLoader().load_from_file(str(wf)); SRM.model.half().cuda().eval()
 except Exception as e:
     print("restore: span2 off", repr(e)[:200], flush=True)
+if os.environ.get("AV_SPAN", "1") == "0":  # setting: SPAN face restore off (unsharp only)
+    SRM = None
+FPS_OUT = 20 if os.environ.get("AV_FPS_OUT", "25") == "20" else 25  # setting: frames per 200 ms chunk 5 (25) / 4 (20)
+KEEP = [0, 1, 2, 4] if FPS_OUT == 20 else [0, 1, 2, 3, 4]
 yy, xx = torch.meshgrid(torch.arange(H, device="cuda", dtype=torch.float32),
                         torch.arange(W, device="cuda", dtype=torch.float32), indexing="ij")
 GEN = torch.Generator("cuda").manual_seed(0)
@@ -784,16 +794,21 @@ for c in cut(np.zeros(3 * SR, np.float32), step):
 neutral = torch.cat(neu)[10:].median(0).values
 SIL = np.zeros(win, np.float32)
 S = {"state": None, "cur": ZERO.clone(), "last": None, "cut_from": None}
+SS = {0: S}  # one state per lesson (sid): several lessons can share this process and its models / clips
 
 
-def render(x, expr, reset, frs):
+def render(x, expr, reset, frs, sid=0):
+    global S
+    S = SS.setdefault(sid, {"state": None, "cur": ZERO.clone(), "last": None, "cut_from": None})
+    frs = [frs[i] for i in KEEP if i < len(frs)]
     if reset:
         S.update(state=None, cur=ZERO.clone(), last=None, cut_from=None)
     if S["state"] is None:
         S["state"] = mg.initial_state(av0)
     mo, S["state"] = mg.generate_chunk(Chunk(audio_speech=x, audio_listen=SIL), av0, S["state"], OPT)
     tgt = TG.get(expr, ZERO)
-    n = min(len(frs), mo.exp.shape[0])
+    mexp = mo.exp[[i for i in KEEP if i < mo.exp.shape[0]]]
+    n = min(len(frs), mexp.shape[0])
     xs, xd, fs = [], [], []
     for j in range(n):
         ci, fi = int(frs[j][0]), int(frs[j][1])
@@ -802,7 +817,7 @@ def render(x, expr, reset, frs):
         S["cur"] = S["cur"] + (tgt - S["cur"]) * 0.3
         off = S["cur"].clone(); off[19, :] = 0
         e = (kp.exp.view(1, 21, 3) @ kp.R.transpose(-1, -2)).reshape(1, 63).clone()
-        e[:, LIP] = E0[:, LIP] + (mo.exp[j] - neutral)
+        e[:, LIP] = E0[:, LIP] + (mexp[j] - neutral)
         e = e.view(1, 21, 3) + off[None]
         x_s = _transform_source(kp).contiguous()
         x_d = ((kp.kp.view(1, 21, 3) + e) @ clamp_rot(kp.R)) * kp.scale[..., None]
@@ -921,7 +936,7 @@ while True:
     _srm_keep = SRM
     if job.get("nospan"):  # offline comparison only: this chunk with SPAN off (unsharp only)
         SRM = None
-    buf, n = render(x, job.get("expr", ""), bool(job.get("reset")), job["fr"])
+    buf, n = render(x, job.get("expr", ""), bool(job.get("reset")), job["fr"], int(job.get("sid", 0)))
     SRM = _srm_keep
     ms = (time.perf_counter() - t0) * 1000
     out.write(f"CH {n} {ms:.1f}\n".encode()); out.write(buf); out.flush()
@@ -1070,13 +1085,16 @@ def _child_chunk_body(self, x, expr, reset, fr, brand=None):  # one 200 ms chunk
 
     import numpy as np
 
+    import contextlib
+
     fb = BW * BH * 3 // 2
-    self.p.stdin.write((json.dumps({"expr": expr, "reset": reset, "fr": fr,
-                                    **({"nospan": True} if getattr(self, "nospan", False) else {})}) + "\n").encode())
-    self.p.stdin.write(x.astype(np.float32).tobytes())
-    self.p.stdin.flush()
-    h = self.p.stdout.readline().split()
-    buf = self.p.stdout.read(int(h[1]) * fb)
+    with (getattr(self, "plock", None) or contextlib.nullcontext()):  # a child shared by several lessons
+        self.p.stdin.write((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0),
+                                        **({"nospan": True} if getattr(self, "nospan", False) else {})}) + "\n").encode())
+        self.p.stdin.write(x.astype(np.float32).tobytes())
+        self.p.stdin.flush()
+        h = self.p.stdout.readline().split()
+        buf = self.p.stdout.read(int(h[1]) * fb)
     self.body_ms.append(float(h[2]))
     return [(brand or self.brand_body)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
 
@@ -1479,7 +1497,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                 st["late"] += 1; st["late_max_ms"] = max(st["late_max_ms"], round(-d * 1000))
             asyncio.ensure_future(asrc.capture_frame(rtc.AudioFrame(pcm.tobytes(), SR, 1, len(pcm))))
             for j, f in enumerate(frames):
-                d = tk + j / AV_FPS - time.time()
+                d = tk + j * 0.2 / max(1, len(frames)) - time.time()
                 if d > 0:
                     await asyncio.sleep(d)
                 vs.capture_frame(rtc.VideoFrame(VW, VH, rtc.VideoBufferType.I420, f))
@@ -1608,8 +1626,9 @@ class _Slot:
     logo as TeacherAV, so _session_run drives it exactly like a production container)."""
     _start, _use, _chunk, _chunk_body = _child_start, _child_use, _child_chunk, _child_chunk_body
 
-    def __init__(self, i):
+    def __init__(self, i, share=None):
         self.i, self.p, self.char, self.body_ms, self.busy = i, None, None, [], False
+        self.sid = i
         self.logo = self.logo_body = None
         try:
             self.logo = LogoI420(LOGO_PNG, AV_W, AV_H)
@@ -1618,7 +1637,12 @@ class _Slot:
             print("logo off:", type(e).__name__, e, flush=True)
         self.brand = self.logo or (lambda f: f)
         self.brand_body = self.logo_body or (lambda f: f)
-        self._start("", None)
+        if share is not None:  # AV_LOAD_SHARED: this lesson uses the first slot's child (models + clips loaded once)
+            import threading
+            share.plock = share.__dict__.get("plock") or threading.Lock()
+            self.p, self.char, self.mode, self.lens, self.plock = share.p, share.char, share.mode, share.lens, share.plock
+        else:
+            self._start("", None)
 
 
 def _gpu_now():
@@ -1646,8 +1670,8 @@ def _cpu_secs():
 
 
 if AV_LOAD:
-    @app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=16, memory=65536, timeout=3600,
-             scaledown_window=120, max_containers=1)
+    @app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=AV_LOAD_CPU, memory=AV_LOAD_MEM, timeout=3600,
+             scaledown_window=AV_LOAD_SCALEDOWN, max_containers=1)
     @modal.concurrent(max_inputs=AV_LOAD_SLOTS + 4)
     class TeacherLoad:
         """6 Dec card-load test: up to AV_LOAD_SLOTS lessons at once on ONE L40S, each with its own model child (the
@@ -1693,10 +1717,16 @@ if AV_LOAD:
                 except Exception as e:  # noqa: BLE001
                     print("slot", i, "failed:", type(e).__name__, str(e)[:200], flush=True)
                     return None
-            with ThreadPoolExecutor(4) as ex:  # 4 at a time: the children load their models in parallel
-                got = list(ex.map(mk, range(AV_LOAD_SLOTS)))
+            if AV_LOAD_SHARED:  # one child for all lessons (the multi-lesson card): settings AV_SPAN, AV_FPS_OUT
+                s0 = mk(0)
+                got = [s0] + ([_Slot(i, share=s0) for i in range(1, AV_LOAD_SLOTS)] if s0 is not None else [])
+            else:
+                with ThreadPoolExecutor(4) as ex:  # 4 at a time: the children load their models in parallel
+                    got = list(ex.map(mk, range(AV_LOAD_SLOTS)))
             self.slots = [s_ for s_ in got if s_ is not None]
             self.boot.update(slots=len(self.slots), wanted=AV_LOAD_SLOTS, boot_s=round(time.time() - t, 1),
+                             shared=AV_LOAD_SHARED, span=os.environ.get("AV_SPAN", "1"),
+                             fps=os.environ.get("AV_FPS_OUT", "25"),
                              gpu_after=_gpu_now(), mode=self.slots[0].mode if self.slots else None)
             print("LOAD_BOOT", json.dumps(self.boot), flush=True)
 
@@ -2484,14 +2514,14 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
 
 @app.local_entrypoint()
 def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s: float = 20.0,
-             site: str = "https://avatar.84-13-140-120.sslip.io"):
+             site: str = "https://avatar.84-13-140-120.sslip.io", app_name: str = "avatar-live-load"):
     """6 Dec card-load test: for each case n, n lessons at once on ONE L40S (the deployed test app avatar-live-load),
     each a real LiveKit viewer + the LMS's calls; 2 rooms record rec_s seconds. Then the card's own GPU / CPU samples
     for the speaking window. Nothing in avatar-live / avatar-live-body is used except the shared gateway."""
     import json
     import time
 
-    L = modal.Cls.from_name("avatar-live-load", "TeacherLoad")
+    L = modal.Cls.from_name(app_name, "TeacherLoad")
     od = Path(out)
     od.mkdir(parents=True, exist_ok=True)
     t = time.time()
