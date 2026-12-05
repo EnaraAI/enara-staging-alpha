@@ -119,7 +119,7 @@ jobs:
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json)
           export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.live.delay_s // "0.35"' avatar-hybrid/run.json)
           e=$(jq -r '.livetest.entry // "logo_test"' avatar-hybrid/run.json); a=$(jq -r '.livetest.args // ""' avatar-hybrid/run.json)
-          modal run avatar-hybrid/modal_live.py::$e --out out $a 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
+          modal run avatar-hybrid/$(jq -r '.livetest.file // "modal_live.py"' avatar-hybrid/run.json)::$e --out out $a 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: out-livetest, path: out, retention-days: 7, if-no-files-found: ignore }
