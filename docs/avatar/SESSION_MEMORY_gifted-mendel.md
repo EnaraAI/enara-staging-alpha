@@ -910,3 +910,12 @@ Owner approved both ("ابدأ بسلمى وجيم 4"). New stages in `modal_hyb
 - **Decision: the avatar graphics layer reuses this method** instead of free SVG. My first Gemma 4 test (free SVG in the answer) did not use it: I had not looked at other branches. Its two findings (slow drawings 12-29 s, wrong parabola) are the problems this method was built for.
 - Gap to check: no `graph` (function plot) shape in `MATH_SPEC_FORMAT`; a parabola still goes through free `svg`.
 - Next: rerun the Gemma 4 cases with `VISUAL_SPEC_FORMAT`, render with the same TS code (read-only use of that branch), compare speed and correctness.
+
+## Gemma 4 31B with the repo's visual method (5 Dec, run 47496104145, $0.34 est.)
+- `llm_run` got a `visual` option: the turn call returns only `expr` + `say`; a second call uses the repo's prompt + `VISUAL_SPEC_FORMAT` + `VISUAL_RULES_EXTRA` (texts copied from `lms-test-live` into `run.json` `llm.visual`). Results rendered locally with the repo's own TS code (bundle in the scratchpad: `parseVisualSpec`, `fixSvgLayout`, `svgProblems`, `contentProblems`, `renderVisualSpec`); the redo step was not run.
+- Measured, same 14 cases, one L40S, 19 tokens/s:
+  - Spoken turn (expr + say only): 1.4–4.2 s, 26–78 tokens. 14/14 valid; the earlier maths slip did not recur. One bad line: on "draw me the curve" the teacher said "I cannot draw directly" (prompt wording to fix).
+  - Visual decision: "none" in 6 cases at 0.53 s each (praise, sad, small answers) — sensible.
+  - Code-built kinds are fast and right: table 2.8 s (49 tokens), fractions 3.0 s (53 tokens, drawn to scale by code).
+  - Free `svg` kind is still slow and weak: 18.7–37.0 s (347–690 tokens); the parabola y = x² − 4 is again wrong (vertex on the x axis); the check flagged 2 of 6 drawings (label on a line / on a shape), which in production means a redo (another 20–30 s) or the text card.
+- Conclusions: (1) the method fixes speed and correctness exactly where code draws; (2) what is missing is more code-drawn kinds: function graph (from a formula), labelled process / cycle (nodes + arrows), labelled parts; (3) LLM speed (19 tokens/s) is still the limit for the spoken turn.
