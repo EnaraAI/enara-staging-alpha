@@ -4299,8 +4299,12 @@ def ab_prep(cfg: dict) -> dict:
 
     m = Meter("ab_prep", 4, 16)
     pick = cfg["pick"]
-    Image.open(AB / "frame" / f"{pick}.png").save(AB / "start.png")
-    pj = json.loads((AB / "frame" / f"{pick}_plate.json").read_text())
+    if pick == "inputs":  # made on CPU by tools/avbody_start.py from a frame-stage edit (aligned + real head kept)
+        Image.open("/root/inputs/avbody_start.png").convert("RGB").save(AB / "start.png")
+        pj = json.loads(Path("/root/inputs/avbody_start_plate.json").read_text())
+    else:
+        Image.open(AB / "frame" / f"{pick}.png").save(AB / "start.png")
+        pj = json.loads((AB / "frame" / f"{pick}_plate.json").read_text())
     Image.fromarray(ab.plate(np.array(pj["c"]), pj["sigma"]).round().astype(np.uint8)).save(AB / "plate.png")
 
     def pcm(src, t0, t1):
