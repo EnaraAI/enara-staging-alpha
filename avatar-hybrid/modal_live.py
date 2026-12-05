@@ -2018,7 +2018,7 @@ async def av_watch(site: str, character_id: str = "", body: bool = False) -> dic
 
 @app.function(image=img, cpu=2, memory=4096, timeout=900)
 async def av_record(site: str, secs: float = 30.0, character_id: str = "", body: bool = True,
-                    script: list | None = None) -> dict:
+                    script: list | None = None, aspect: float = 0.0) -> dict:
     """A real viewer records `secs` of the live stream (video + audio, as received from LiveKit) while a script of
     sentences with gestures is sent through the gateway. No secret is used or printed."""
     import asyncio
@@ -2040,6 +2040,8 @@ async def av_record(site: str, secs: float = 30.0, character_id: str = "", body:
             b["character_id"] = character_id
         if body and clip == "avs":
             b["body"] = True
+        if aspect and clip == "avs":  # the smart-screen panel's w/h
+            b["aspect"] = aspect
         rq = urllib.request.Request(site + "/api/speak", data=json.dumps(b).encode(),
                                     headers={"Content-Type": "application/json"})
         try:
@@ -2747,12 +2749,12 @@ def tutor_proof(out: str = "out", modes: str = "head", secs: float = 30.0, fmts:
 
 @app.local_entrypoint()
 def record(out: str = "out", secs: float = 30.0, character_id: str = "", body: bool = True,
-           site: str = "https://avatar.84-13-140-120.sslip.io", script: str = ""):
+           site: str = "https://avatar.84-13-140-120.sslip.io", script: str = "", aspect: float = 0.0):
     """30 s recording of the real LiveKit stream with mixed gestures (ephemeral app; it only watches). script: JSON
     [[t, gesture, expr, secs], ...] (default BODY_SCRIPT)."""
     import json
 
-    r = av_record.remote(site, secs, character_id, body, json.loads(script) if script else None)
+    r = av_record.remote(site, secs, character_id, body, json.loads(script) if script else None, aspect)
     od = Path(out)
     od.mkdir(parents=True, exist_ok=True)
     tag = f"{'body' if body else 'head'}_{character_id or 'default'}"

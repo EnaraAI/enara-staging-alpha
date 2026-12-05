@@ -25,6 +25,7 @@ KEY, SEC, URL = os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"],
 WORKER = os.environ.get("AVATAR_WORKER_URL", "")
 WORKER_BODY = os.environ.get("AVATAR_WORKER_BODY_URL", "")  # the half-body test worker (sessions that ask "body": true)
 GESTURES = {"listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage"}
+BODY_DEFAULT = os.environ.get("AVATAR_BODY_DEFAULT", "0") == "1"  # 6 Dec owner: half-body for everyone ("body": false = head)
 WORKER_LOAD = os.environ.get("AVATAR_WORKER_LOAD_URL", "")  # card-load test app (sessions that ask "load": true + bearer)
 _room_worker = {}
 MAX_SPEAKS_HOUR = int(os.environ.get("AVATAR_MAX_SPEAKS_HOUR", "40"))  # GPU starts, all rooms (cost cap, test link)
@@ -189,7 +190,8 @@ class H(BaseHTTPRequestHandler):
                          **({"gesture": g} if g in GESTURES else {}))
         if clip == "avs":
             _room_worker[room] = (WORKER_LOAD if load else
-                                  WORKER_BODY if (req.get("body") is True and WORKER_BODY) else WORKER)
+                                  WORKER_BODY if ((req.get("body") is True or (BODY_DEFAULT and req.get("body") is None))
+                                                  and WORKER_BODY) else WORKER)
             try:  # smart screen: the page panel's w/h (0.5-2.0); the worker cuts / pads the stream to it
                 a_ = float(req.get("aspect") or 0)
                 if 0.5 <= a_ <= 2.0:
