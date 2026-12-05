@@ -70,3 +70,75 @@ def check(frames, start):
     bad = [int(t) for t in range(len(frames)) if miss[t] > MISS_MAX or dip[t] < DIP_MIN]
     return {"bad": bad, "miss_max": round(float(miss.max()), 3), "dip_min": round(float(dip.min()), 2),
             "area_start": int(A[0]), "area_max": int(A.max())}
+
+
+# --- ghost of the rest-pose hands (5 Dec) ---------------------------------------------------------------------------
+# The default teacher's g_praise left a faint dark copy of the resting right hand on the jacket while both hands were
+# up (Wan kept a little of the start frame's hands). While the hands are away from their rest place, a pixel where
+# they rested should look like the clothes around it; a ghost is a mix of clothes and skin: in Lab it sits on the line
+# from a clothes colour (3 clusters of the ring around the rest place, this frame) toward the start frame's hand
+# colour, 12-85 % of the way, within 5 Lab units of that line, and not within 6 of a clothes colour. The biggest such
+# blob (after a small opening) over the rest-hand area is the frame's score. On the 8 default clips (half size):
+# g_praise 0.14-0.18 in 31 of its 33 hands-up frames, every other clip <= 0.025.
+GHOST_MIN = 0.06  # blob share of the rest-hand area
+GHOST_FRAMES = 3  # frames over GHOST_MIN that fail a clip
+
+
+def _lab(f):
+    L = cv2.cvtColor(np.ascontiguousarray(f), cv2.COLOR_RGB2LAB).astype(np.float32)
+    L[..., 1:] -= 128
+    L[..., 0] *= 100 / 255
+    return L
+
+
+def rest_ghost(frames, start):
+    """frames (n,H,W,3) RGB and the start frame; best at about 640 px wide. Returns {bad, score_max, frames_up,
+    rest_px} (bad = hands-up frames whose ghost blob is >= GHOST_MIN of the rest-hand area; a clip fails with
+    GHOST_FRAMES or more), or {skipped} when the start frame has no hands in its lower half."""
+    st = start
+    if st.shape[:2] != frames.shape[1:3]:
+        st = cv2.resize(st, (frames.shape[2], frames.shape[1]), interpolation=cv2.INTER_AREA)
+    H = st.shape[0]
+    head = head_mask(st)
+    sk0 = skin(st) & ~head
+    sk0[: int(H * 0.5)] = False
+    A0 = int(sk0.sum())
+    if A0 < 0.002 * st.shape[0] * st.shape[1]:
+        return {"skipped": "no resting hands found in the start frame", "bad": []}
+    ell = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))  # noqa: E731
+    r = max(2, H // 90)
+    s8 = sk0.astype(np.uint8)
+    zone = cv2.dilate(s8, ell(r)) > 0
+    ring = (cv2.dilate(s8, ell(5 * r)) > 0) & ~(cv2.dilate(s8, ell(2 * r)) > 0)
+    s_mean = _lab(st)[sk0].mean(0)
+    scores, bad = [], []
+    for t, f in enumerate(frames):
+        sk = skin(f) & ~head
+        if (sk & zone).sum() / A0 > 0.15:  # hands (partly) at rest: nothing to judge
+            continue
+        L = _lab(f)
+        rp = L[ring & ~sk]
+        sel = zone & ~sk
+        if len(rp) < 50 or not sel.any():
+            continue
+        _, _, cen = cv2.kmeans(rp, 3, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5), 3,
+                               cv2.KMEANS_PP_CENTERS)
+        P = L[sel]
+        g, clean = np.zeros(len(P), bool), np.zeros(len(P), bool)
+        for c in cen:
+            d = s_mean - c
+            n2 = max(float(d @ d), 1.0)
+            a = ((P - c) @ d) / n2
+            res = np.linalg.norm(P - c - a[:, None] * d, axis=1)
+            clean |= np.linalg.norm(P - c, axis=1) < 6
+            g |= (a > 0.12) & (a < 0.85) & (res < 5)
+        m = np.zeros(zone.shape, np.uint8)
+        m[sel] = g & ~clean
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ell(max(1, r // 2)))
+        k, _, stt, _ = cv2.connectedComponentsWithStats(m)
+        b = float(stt[1:, 4].max()) / A0 if k > 1 else 0.0
+        scores.append(b)
+        if b >= GHOST_MIN:
+            bad.append(int(t))
+    return {"bad": bad if len(bad) >= GHOST_FRAMES else [], "frames_over": len(bad), "frames_up": len(scores),
+            "score_max": round(max(scores), 3) if scores else 0.0, "rest_px": A0}

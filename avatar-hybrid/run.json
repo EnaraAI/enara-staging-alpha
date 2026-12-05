@@ -1,22 +1,20 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "facsmoke"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
   "smoke": {
    "photos": {
     "f_neck": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
-    "f_face": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
     "m_neck": "avatar-hybrid/inputs/test_chars/teacher_m_front.jpg",
-    "m_face": "avatar-hybrid/inputs/test_chars/teacher_m_front.jpg",
     "f_old": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg"
    },
    "start": [
-    "m_face",
-    "f_neck",
-    "f_face"
+    "f_old",
+    "m_neck",
+    "f_neck"
    ],
    "she_of": {
     "f_neck": true,
@@ -33,10 +31,11 @@
     "m_neck": [
      14
     ],
-    "m_face": [
+    "f_old": [
      14
     ],
-    "f_old": [
+    "f_neck": [
+     13,
      14
     ]
    },
@@ -48,13 +47,7 @@
     "f_old": "rect"
    },
    "live": null,
-   "_comment": "seam calibration set: head+neck keep (matte-gated below the chin) vs inner-face-only keep (variant B), both photos; the OLD rectangle on Salma seed 14 must fail",
-   "also_fetch": [
-    "_smoke/f_old/start_s14.png",
-    "_smoke/f_old/start_s14_dbg.npz",
-    "_smoke/m_neck/start_s14.png",
-    "_smoke/m_neck/start_s14_dbg.npz"
-   ]
+   "_comment": "seam smoke 6: the edit lined up on the photo face (ECC) before the head+neck paste; old rectangle (f_old, no line-up) must fail"
   },
   "ci": [
    [

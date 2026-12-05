@@ -5379,22 +5379,55 @@ def fac_photo(path: str, out_dir: str) -> dict:
 
 
 def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin):
-    """Below the chin, what the final frame shows where the kept photo meets the edit: a ghost (kept photo pixels
-    that differ visibly from the edit), and kept pixels where photo and edit disagree on person vs wall (a pasted
-    chunk, or photo wall over the edited jacket). Pixel counts at the 1088 window + ok."""
+    """Where the kept photo meets the edit, what the final frame shows: a ghost (inside the person, in the feather
+    band, a double image: 2 min(k, 1-k) |photo - edit| over SEAM_GHOST_STEP grey levels), and a chunk (kept pixels
+    where photo and edit disagree on person vs wall: a pasted piece of collar or lapel, or photo wall over the
+    edited jacket). Pixel counts at the 1088 window + ok. Calibrated 5 Dec on 7 start frames (2 photos x head+neck
+    / inner face / the old rectangle, with and without the edit lined up): the visibly bad ones have chunk >= 1787
+    or ghost >= 1822, the clean ones chunk <= 388 and ghost <= 1192."""
     import numpy as np
     lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
-    R = np.zeros(keep.shape, bool)
-    R[chin:] = True
-    R |= (keep > 0.05) & (keep < 0.95)  # the feather band wherever it is (inside the face for the face-only keep)
-    R &= a_fin > 0.3
-    ghost = R & (keep * np.abs(lum(pre) - lum(raw)) > SEAM_GHOST_STEP)
-    chunk = R & (keep > 0.3) & (((a_pre > 0.5) & (a_raw < 0.2)) | ((a_pre < 0.2) & (a_raw > 0.5)))
+    band = (keep > 0.05) & (keep < 0.95)
+    person = (a_fin > 0.3) & (a_pre > 0.5) & (a_raw > 0.5)
+    vis = 2 * np.minimum(keep, 1 - keep) * np.abs(lum(pre) - lum(raw))
+    ghost = band & person & (vis > SEAM_GHOST_STEP)
+    chunk = (keep > 0.3) & (a_fin > 0.3) & (((a_pre > 0.5) & (a_raw < 0.2)) | ((a_pre < 0.2) & (a_raw > 0.5)))
     g, c = int(ghost.sum()), int(chunk.sum())
     return {"ghost_px": g, "chunk_px": c, "ok": bool(g < SEAM_GHOST_MAX and c < SEAM_CHUNK_MAX)}
 
 
-SEAM_GHOST_STEP, SEAM_GHOST_MAX, SEAM_CHUNK_MAX = 18.0, 400, 150  # first guess; calibrated on the smoke arrays
+SEAM_GHOST_STEP, SEAM_GHOST_MAX, SEAM_CHUNK_MAX = 18.0, 1500, 600  # see seam_check
+
+
+def register_edit(pre, raw, keep):
+    """5 Dec: Qwen's edit comes back slightly zoomed or shifted (Salma: 0.90x, or 28 px), so the kept photo head sat
+    on a neck and collar that did not line up (the shoulder seam). Affine fit (OpenCV ECC) of the edit onto the
+    photo on the kept face area at half size; the edit is warped onto the photo. Skipped (edit unchanged) when ECC
+    fails or the fit is implausible (scale outside 0.8-1.25, shift over 80 px)."""
+    import cv2
+    import numpy as np
+    lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
+    a = cv2.GaussianBlur(lum(pre), (0, 0), 2)[::2, ::2]
+    b = cv2.GaussianBlur(lum(raw), (0, 0), 2)[::2, ::2]
+    m = (keep > 0.6).astype(np.uint8)[::2, ::2]
+    W = np.eye(2, 3, dtype=np.float32)
+    try:
+        _, W = cv2.findTransformECC(a, b, W, cv2.MOTION_AFFINE,
+                                    (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-6), m, 5)
+    except cv2.error as e:
+        return raw, {"skipped": repr(e)[:120]}
+    W[:, 2] *= 2
+    sc = float(np.sqrt(abs(np.linalg.det(W[:, :2]))))
+    info = {"scale": round(sc, 3), "shift": [round(float(W[0, 2]), 1), round(float(W[1, 2]), 1)]}
+    if not (0.8 < sc < 1.25) or np.abs(W[:, 2]).max() > 80:
+        return raw, {**info, "skipped": "implausible fit"}
+    d0 = float(np.abs(lum(pre) - lum(raw))[keep > 0.6].mean())
+    out = cv2.warpAffine(raw, W, (raw.shape[1], raw.shape[0]), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                         borderMode=cv2.BORDER_REPLICATE)
+    d1 = float(np.abs(lum(pre) - lum(out))[keep > 0.6].mean())
+    if d1 >= d0:
+        return raw, {**info, "skipped": "no better", "face_diff": [round(d0, 1), round(d1, 1)]}
+    return out, {**info, "face_diff": [round(d0, 1), round(d1, 1)]}
 
 
 def halo_check(win, plate, a_fin, o):
@@ -5546,6 +5579,9 @@ def fac_start(cfg: dict) -> dict:
         out = pipe(image=[pre_img], prompt=prompt, negative_prompt=neg, true_cfg_scale=4.0, num_inference_steps=40,
                    height=ab.WS, width=ab.WS, generator=g).images[0]
         raw = np.asarray(out.convert("RGB").resize((ab.WS, ab.WS), Image.LANCZOS), np.float32)
+        reg = {"skipped": "old rectangle"}
+        if cfg.get("keep_mode") != "rect":  # the edit drifts a little (size, place): line it up on the face
+            raw, reg = register_edit(pre, raw, keep)
         a_raw = matter(raw)[0].astype(np.float32) / 255
         a_pre = matter(pre.round().clip(0, 255).astype(np.uint8))[0].astype(np.float32) / 255
         kk = keep.copy()
@@ -5580,7 +5616,7 @@ def fac_start(cfg: dict) -> dict:
         rep = ab.sharp_report(start)
         seam.update(halo_ring_diff=halo_check(start, plate, fa, o))
         seam["ok"] = seam["ok"] and seam["halo_ring_diff"] < 8.0
-        cands.append({"name": name, "seed": seed, "s": round(time.time() - t, 1), "seam": seam,
+        cands.append({"name": name, "seed": seed, "s": round(time.time() - t, 1), "seam": seam, "register": reg,
                       "face_over_body": rep.get("face_over_body"), "sharp": rep, "match_steps": steps[-1:]})
         _log(f"fac_start {name}: {json.dumps(cands[-1])[:600]}")
     import gc
