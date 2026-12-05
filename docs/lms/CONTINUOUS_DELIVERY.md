@@ -1,5 +1,15 @@
 # Continuous delivery to lms-test.enara.app
 
+> **Since 5 Dec 2026: the KSA server, not Vercel.** lms-test.enara.app and saudi.enara.app are served by the ENARA KSA server (Riyadh). Vercel is no longer used by this pipeline: no Vercel token, no `vercel deploy`, no Vercel API call is left.
+>
+> - **The server deploys.** Every 2 minutes it reads the head of `lms-test-live`. On a new commit it builds the image, runs the staging guard offline, applies `deploy/lms-test.flags.json` to its own env file (validated by `manifestFlags`, never removes), starts the new version next to the old one, switches traffic after `/ready` answers, runs the migrations (`node dist/scripts/migrate.js`, none may stay pending), and switches back by itself on any failure. A commit that failed is not retried until a newer one arrives.
+> - **It publishes** `https://lms-test.enara.app/__enara/deploy.json`: `{project, branch, commit, deployedAt, attempt: {commit, result, at}}`, where `result` is `deploying`, `deployed`, `failed` or `rolled_back`. Commits and results only, never a reason or a secret.
+> - **The workflow** (`.github/workflows/lms-deploy.yml`) checks that marker (guard), merges the PR, then `wait-server` waits until the server serves the merge (or a newer head containing it) and fails at once if the server rolled it back.
+> - **The site checks after it are advisory for now.** The server's database is not on an `enara-lms-test.*` cluster, so the maintenance routes answer 404 (`backend/src/maintenance/guards.ts`); LMS keys are off without `LMS_KEK`. Each failure is a warning in the run summary.
+> - **Secrets:** `VERCEL_TOKEN_NEW` is no longer read and can be deleted. `LMSTEST_MAINTENANCE_TOKEN` must equal `MAINTENANCE_CI_TOKEN` on the server.
+>
+> The rest of this page describes the Vercel pipeline it replaced and is kept for history.
+
 Status: built and tested locally on branch `claude/lms-cd` (2026-11-18). Not merged, never run against Vercel or lms-test yet. It starts working once the owner has merged it into `lms-test-live`, created the secrets below, and the E2E workflow calls it.
 
 > **Standing rule: test.enara.app (real data) is FROZEN.** This pipeline cannot deploy to it, read it or change it. It talks to exactly one Vercel project (`enara-lms-test`) and one site (`https://lms-test.enara.app`). Both are constants in the code, and the guards below stop the run before anything happens if either one is wrong.

@@ -2,25 +2,27 @@
 // shared by cli.mjs and its tests. docs/lms/CONTINUOUS_DELIVERY.md.
 //
 // HARD RULE: test.enara.app (real data) is frozen. Nothing in this pipeline may
-// deploy to it, read it or change it. Every target below is a constant; the
-// guard refuses to go on unless the Vercel project is exactly enara-lms-test
-// and its domains are exactly what we expect.
+// deploy to it, read it or change it. Every target below is a constant.
+//
+// Since 5 Dec 2026 lms-test.enara.app runs on the ENARA KSA server (Riyadh), not
+// Vercel. The server pulls lms-test-live itself (build, staging guard, blue/green
+// switch, migrations, automatic rollback) and publishes what it serves at
+// https://lms-test.enara.app/__enara/deploy.json; this pipeline only merges and
+// then watches that file. No Vercel call is left here.
 
+/** The flags manifest's project identity (deploy/lms-test.flags.json `project`); kept as the manifest's own check. */
 export const PROJECT_ID = 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn';
-// The new Vercel team since the 24 Nov 2026 move (Vercel project transfer: same project id, domains, variables and deployments).
-export const TEAM_ID = 'team_fHEDYVPWJ218PaXEBwnBMFvk';
-/** The old team, blocked by Vercel; never deployed to again. */
-export const OLD_TEAM_ID = 'team_xbSucLT1roYt4njeB4tRPfKQ';
 export const PROJECT_NAME = 'enara-lms-test';
 export const SITE_HOST = 'lms-test.enara.app';
 export const SITE = `https://${SITE_HOST}`;
 export const LIVE_BRANCH = 'lms-test-live';
-export const VERCEL_CLI_VERSION = '65.9.0';
 /** Hosts the pipeline must never touch. Compared exactly (lms-test.enara.app ends with "test.enara.app"). */
 export const FROZEN_HOSTS = ['test.enara.app', 'www.test.enara.app'];
 /** Extra domains the project may carry (owner, 30 Nov 2026: saudi.enara.app serves the same lms-test deployment; Saudi work
  *  is separated per school). Allowed, not required: the guard passes before and after it is added. Site calls stay lms-test only. */
 export const EXTRA_HOSTS = ['saudi.enara.app'];
+/** What the KSA server publishes about its deploys (commit and result only). */
+export const SERVER_MARKER_PATH = '/__enara/deploy.json';
 
 export class GuardError extends Error {
   constructor(message) {
@@ -29,14 +31,6 @@ export class GuardError extends Error {
   }
 }
 
-const hostOf = (value) => {
-  try {
-    return new URL(/^https?:\/\//.test(value) ? value : `https://${value}`).host.toLowerCase();
-  } catch {
-    return '';
-  }
-};
-
 /** Throws unless the URL is on lms-test.enara.app (https). Every site call goes through this. */
 export function assertSiteUrl(url) {
   const u = new URL(url);
@@ -44,34 +38,6 @@ export function assertSiteUrl(url) {
   if (FROZEN_HOSTS.includes(host)) throw new GuardError(`refusing ${host}: test.enara.app is frozen`);
   if (u.protocol !== 'https:' || host !== SITE_HOST) throw new GuardError(`refusing ${host}: the pipeline only talks to ${SITE_HOST}`);
   return u.toString();
-}
-
-/**
- * The project guard. `project` is GET /v9/projects/:id, `domains` the names from
- * GET /v9/projects/:id/domains. Returns the list of problems (empty = go).
- */
-export function projectProblems(project, domains) {
-  const problems = [];
-  if (!project || project.id !== PROJECT_ID) problems.push(`project id is not ${PROJECT_ID}`);
-  if (!project || project.name !== PROJECT_NAME) problems.push(`project name is "${project?.name ?? 'unknown'}", expected ${PROJECT_NAME}`);
-  if (project?.accountId && project.accountId !== TEAM_ID) problems.push('project belongs to another team');
-  const names = (domains ?? []).map((d) => String(typeof d === 'string' ? d : d?.name).toLowerCase());
-  for (const frozen of FROZEN_HOSTS) if (names.includes(frozen)) problems.push(`project has the frozen domain ${frozen}`);
-  if (!names.includes(SITE_HOST)) problems.push(`project does not have the domain ${SITE_HOST}`);
-  const unexpected = names.filter((n) => n !== SITE_HOST && !EXTRA_HOSTS.includes(n) && !FROZEN_HOSTS.includes(n) && !n.endsWith('.vercel.app'));
-  if (unexpected.length) problems.push(`project has unexpected domains: ${unexpected.join(', ')}`);
-  return problems;
-}
-
-/** A deployment we may act on: this project, production. */
-export function deploymentProblems(dep) {
-  const problems = [];
-  if (!dep) return ['deployment not found'];
-  if (dep.projectId !== PROJECT_ID) problems.push('deployment belongs to another project');
-  if (dep.target !== 'production') problems.push(`deployment target is ${dep.target ?? 'preview'}, expected production`);
-  const aliases = [...(dep.alias ?? []), dep.url].filter(Boolean).map(hostOf);
-  for (const frozen of FROZEN_HOSTS) if (aliases.includes(frozen)) problems.push(`deployment is aliased to the frozen ${frozen}`);
-  return problems;
 }
 
 // ------------------------------------------------------------------ flags
@@ -146,33 +112,28 @@ export function manifestFlags(manifest) {
   return out;
 }
 
-const targets = (e) => (Array.isArray(e.target) ? e.target : [e.target]).filter(Boolean);
-const LOCKED_TYPES = ['sensitive', 'secret'];
+// ----------------------------------------------------------- KSA server
 
 /**
- * What to do for each manifest flag, given the project's env list
- * (GET /v9/projects/:id/env; `value` already readable for plain/encrypted).
- * Only the Production target. Never removes, never touches Sensitive vars.
- * Returns [{key, action: create|update|unchanged|skip_sensitive|skip_unreadable, envId?, value}].
+ * Reads the server's /__enara/deploy.json against the commit this run waits for.
+ * `covers(commit)` says whether a deployed/attempted commit contains `want` (the same commit or a newer
+ * lms-test-live head). Returns {state: 'deployed'|'failed'|'waiting', detail}.
  */
-export function planFlags(flags, envs) {
-  const plan = [];
-  for (const [key, value] of Object.entries(flags)) {
-    const prod = (envs ?? []).filter((e) => e.key === key && targets(e).includes('production') && !e.gitBranch);
-    if (prod.some((e) => LOCKED_TYPES.includes(e.type))) {
-      plan.push({ key, value, action: 'skip_sensitive' });
-      continue;
-    }
-    if (!prod.length) {
-      plan.push({ key, value, action: 'create' });
-      continue;
-    }
-    const e = prod[0];
-    if (typeof e.value !== 'string') plan.push({ key, value, action: 'skip_unreadable', envId: e.id });
-    else if (e.value === value) plan.push({ key, value, action: 'unchanged', envId: e.id });
-    else plan.push({ key, value, action: 'update', envId: e.id, sharedWith: targets(e).filter((t) => t !== 'production') });
+export function serverDeployState(marker, want, covers) {
+  if (!marker || typeof marker !== 'object') return { state: 'waiting', detail: 'no deploy marker yet' };
+  if (marker.project !== PROJECT_NAME || marker.branch !== LIVE_BRANCH) {
+    throw new GuardError(`the server marker is for ${marker.project ?? '?'}@${marker.branch ?? '?'}, not ${PROJECT_NAME}@${LIVE_BRANCH}`);
   }
-  return plan;
+  const sha = (v) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : '');
+  const live = sha(marker.commit);
+  if (live && (live === want || covers(live))) return { state: 'deployed', detail: live };
+  const at = sha(marker.attempt?.commit);
+  if (at && (at === want || covers(at))) {
+    const r = marker.attempt.result;
+    if (r === 'failed' || r === 'rolled_back') return { state: 'failed', detail: `${at.slice(0, 7)} ${r === 'rolled_back' ? 'rolled back' : 'failed'} on the server (details: /var/log/enara-deploy.log)` };
+    return { state: 'waiting', detail: `server is deploying ${at.slice(0, 7)}` };
+  }
+  return { state: 'waiting', detail: live ? `server still serves ${live.slice(0, 7)}` : 'nothing deployed yet' };
 }
 
 // ---------------------------------------------------------------- results

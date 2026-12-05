@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  COMMENT_FOOTER, EXTRA_HOSTS, PROJECT_ID, PROJECT_NAME, TEAM_ID, assertSiteUrl, cleanReason, commentBody, deploymentProblems, healthFailure,
-  manifestFlags, planFlags, projectProblems, resultLine,
+  COMMENT_FOOTER, LIVE_BRANCH, PROJECT_NAME, assertSiteUrl, cleanReason, commentBody, healthFailure,
+  manifestFlags, resultLine, serverDeployState,
 } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -20,42 +20,12 @@ test('vercel.json: every functions.*.includeFiles fits Vercel\'s 256-character l
   assert.ok(entries.length > 0);
   for (const [name, f] of entries) assert.ok(f.includeFiles.length <= 256, `${name}: includeFiles is ${f.includeFiles.length} characters (Vercel allows 256)`);
 });
-const project = { id: PROJECT_ID, name: PROJECT_NAME, accountId: TEAM_ID };
 
 test('site calls: only https://lms-test.enara.app; test.enara.app is refused', () => {
   assert.equal(assertSiteUrl('https://lms-test.enara.app/ready'), 'https://lms-test.enara.app/ready');
   for (const bad of ['https://test.enara.app/ready', 'https://www.test.enara.app/', 'http://lms-test.enara.app/ready', 'https://lms-test.enara.app.evil.com/', 'https://enara.app/']) {
     assert.throws(() => assertSiteUrl(bad), /refusing/);
   }
-});
-
-test('project guard: exactly enara-lms-test with lms-test.enara.app; any sign of test.enara.app stops everything', () => {
-  assert.deepEqual(projectProblems(project, ['lms-test.enara.app', 'enara-lms-test.vercel.app']), []);
-  assert.match(projectProblems(project, ['lms-test.enara.app', 'test.enara.app']).join(), /frozen domain test\.enara\.app/);
-  assert.match(projectProblems({ ...project, name: 'enara-staging' }, ['lms-test.enara.app']).join(), /expected enara-lms-test/);
-  assert.match(projectProblems({ ...project, id: 'prj_other' }, ['lms-test.enara.app']).join(), /project id/);
-  assert.match(projectProblems(project, ['enara-lms-test.vercel.app']).join(), /does not have the domain lms-test\.enara\.app/);
-  assert.match(projectProblems(project, ['lms-test.enara.app', 'app.enara.app']).join(), /unexpected domains: app\.enara\.app/);
-  assert.match(projectProblems({ ...project, accountId: 'team_other' }, ['lms-test.enara.app']).join(), /another team/);
-  assert.notEqual(projectProblems(null, []).length, 0);
-});
-
-test('project guard: saudi.enara.app is an allowed extra domain, not a required one', () => {
-  assert.deepEqual(EXTRA_HOSTS, ['saudi.enara.app']);
-  assert.deepEqual(projectProblems(project, ['lms-test.enara.app', 'saudi.enara.app', 'enara-lms-test.vercel.app']), []);
-  assert.deepEqual(projectProblems(project, ['lms-test.enara.app']), []);
-  assert.match(projectProblems(project, ['lms-test.enara.app', 'saudi.enara.app', 'some-other.enara.app']).join(), /unexpected domains: some-other\.enara\.app/);
-  assert.match(projectProblems(project, ['lms-test.enara.app', 'saudi.enara.app', 'test.enara.app']).join(), /frozen domain test\.enara\.app/);
-  assert.match(projectProblems(project, ['saudi.enara.app']).join(), /does not have the domain lms-test\.enara\.app/);
-  assert.throws(() => assertSiteUrl('https://saudi.enara.app/ready'), /only talks to lms-test\.enara\.app/);
-});
-
-test('deployment guard: this project, production, never aliased to test.enara.app', () => {
-  const dep = { projectId: PROJECT_ID, target: 'production', url: 'enara-lms-test-abc.vercel.app', alias: ['lms-test.enara.app'] };
-  assert.deepEqual(deploymentProblems(dep), []);
-  assert.match(deploymentProblems({ ...dep, projectId: 'prj_x' }).join(), /another project/);
-  assert.match(deploymentProblems({ ...dep, target: null }).join(), /expected production/);
-  assert.match(deploymentProblems({ ...dep, alias: ['lms-test.enara.app', 'test.enara.app'] }).join(), /frozen/);
 });
 
 test('the flags manifest accepts PARENT_* switches (Parents P1) and still refuses secret-looking names', () => {
@@ -129,23 +99,23 @@ test('the flags manifest: the current lms-test set, switches only', () => {
   assert.throws(() => manifestFlags({ ...m, project: { ...m.project, target: 'preview' } }), /production/);
 });
 
-test('flag plan: Production only; creates, updates, leaves equal ones; never touches Sensitive; never removes', () => {
-  const flags = { LMS_A_ENABLED: 'true', LMS_B_ENABLED: 'true', LMS_C_ENABLED: 'true', LMS_D_ENABLED: 'true', LMS_E_ENABLED: 'true' };
-  const envs = [
-    { id: 'e1', key: 'LMS_A_ENABLED', type: 'plain', target: ['production'], value: 'true' },
-    { id: 'e2', key: 'LMS_B_ENABLED', type: 'plain', target: ['production', 'preview'], value: 'false' },
-    { id: 'e3', key: 'LMS_C_ENABLED', type: 'sensitive', target: ['production'] },
-    { id: 'e4', key: 'LMS_D_ENABLED', type: 'plain', target: ['preview'], value: 'true' },
-    { id: 'e5', key: 'OTHER_VAR', type: 'plain', target: ['production'], value: 'x' },
-    { id: 'e6', key: 'LMS_E_ENABLED', type: 'encrypted', target: ['production'] },
-  ];
-  const plan = Object.fromEntries(planFlags(flags, envs).map((p) => [p.key, p]));
-  assert.equal(plan.LMS_A_ENABLED.action, 'unchanged');
-  assert.deepEqual([plan.LMS_B_ENABLED.action, plan.LMS_B_ENABLED.envId, plan.LMS_B_ENABLED.sharedWith], ['update', 'e2', ['preview']]);
-  assert.equal(plan.LMS_C_ENABLED.action, 'skip_sensitive');
-  assert.equal(plan.LMS_D_ENABLED.action, 'create'); // a preview-only entry is not Production
-  assert.equal(plan.LMS_E_ENABLED.action, 'skip_unreadable');
-  assert.equal(Object.keys(plan).length, 5); // nothing about OTHER_VAR: never removed, never touched
+test('KSA server marker: deployed when it serves the commit or a newer head containing it; failed at once on a rollback of it', () => {
+  const want = 'a'.repeat(40);
+  const newer = 'b'.repeat(40);
+  const older = 'c'.repeat(40);
+  const covers = (c) => c === newer;
+  const m = (extra) => ({ project: PROJECT_NAME, branch: LIVE_BRANCH, ...extra });
+  assert.equal(serverDeployState(null, want, covers).state, 'waiting');
+  assert.deepEqual(serverDeployState(m({ commit: want }), want, covers), { state: 'deployed', detail: want });
+  assert.deepEqual(serverDeployState(m({ commit: newer }), want, covers), { state: 'deployed', detail: newer });
+  assert.equal(serverDeployState(m({ commit: older, attempt: { commit: want, result: 'deploying' } }), want, covers).state, 'waiting');
+  assert.equal(serverDeployState(m({ commit: older, attempt: { commit: older, result: 'failed' } }), want, covers).state, 'waiting'); // an older failure is not this one
+  const rb = serverDeployState(m({ commit: older, attempt: { commit: want, result: 'rolled_back' } }), want, covers);
+  assert.equal(rb.state, 'failed');
+  assert.match(rb.detail, /rolled back on the server/);
+  assert.equal(serverDeployState(m({ commit: older, attempt: { commit: newer, result: 'failed' } }), want, covers).state, 'failed');
+  assert.equal(serverDeployState(m({ commit: 'not-a-sha', attempt: { commit: 'x', result: 'failed' } }), want, () => true).state, 'waiting');
+  assert.throws(() => serverDeployState({ project: 'enara-staging-alpha', branch: 'main', commit: want }, want, covers), /not enara-lms-test@lms-test-live/);
 });
 
 test('result line and PR comment', () => {
