@@ -14,8 +14,6 @@
     "f_old": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg"
    },
    "start": [
-    "f_old",
-    "m_neck",
     "m_face",
     "f_neck",
     "f_face"
@@ -50,7 +48,13 @@
     "f_old": "rect"
    },
    "live": null,
-   "_comment": "seam calibration set: head+neck keep (matte-gated below the chin) vs inner-face-only keep (variant B), both photos; the OLD rectangle on Salma seed 14 must fail"
+   "_comment": "seam calibration set: head+neck keep (matte-gated below the chin) vs inner-face-only keep (variant B), both photos; the OLD rectangle on Salma seed 14 must fail",
+   "also_fetch": [
+    "_smoke/f_old/start_s14.png",
+    "_smoke/f_old/start_s14_dbg.npz",
+    "_smoke/m_neck/start_s14.png",
+    "_smoke/m_neck/start_s14_dbg.npz"
+   ]
   },
   "ci": [
    [

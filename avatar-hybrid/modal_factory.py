@@ -35,7 +35,7 @@ img = (modal.Image.debian_slim(python_version="3.11")
 # list prices per second (as modal_hybrid.Meter), per GPU function shape; wall time of each call is charged
 RATE = {"H100": 0.001097 + 8 * 0.0000131 + 64 * 0.00000222, "L40S": 0.000542 + 8 * 0.0000131 + 64 * 0.00000222,
         "L4": 0.000222 + 8 * 0.0000131 + 64 * 0.00000222, "CPU": 8 * 0.0000131 + 16 * 0.00000222}
-EST = {"start_frame": 0.45, "face_live": 0.08, "gestures": 1.9, "preview": 0.45}  # worst-case-ish, before the step
+EST = {"start_frame": 0.45, "face_live": 0.08, "gestures": 1.9, "preview": 0.55}  # worst-case-ish, before the step
 
 
 def reload():
@@ -110,7 +110,7 @@ class Build:
         self.need(self.fx_est("start_frame"))
         r = self.call("H100", "start_frame", self.gpu("fac_start").remote,
                       {"photo": self.meta["photo"], "dir": str(self.D), "she": self.meta["gender"] == "female",
-                       "seeds": [13, 14]})
+                       "seeds": [13, 14], "keep_mode": self.fx.KEEP_MODE})
         if r.get("error") or not r.get("cands"):
             raise StepFail("error", r.get("error", "no candidate"))
         cands = [{**c, "path": str(self.D / f"{c['name']}.png")} for c in r["cands"]]
@@ -352,6 +352,17 @@ class Build:
             bad.append(f"face missing in {f.get('failed_frames')} frames")
         if bad:
             raise StepFail("preview", "; ".join(bad))
+        # live half-body data (5 Dec plan): the 8 clips composed at 1280x720 + per-frame face features
+        try:
+            lb = {"clips": str(self.D / "clips"), "start": str(self.D / "start.png"), "out": str(self.D / "live720"),
+                  "plate": pj}
+            self.call("L40S", "live body compose", self.gpu("lb_compose").remote, lb)
+            lf = self.call("L40S", "live body features", self.gpu("lb_feat").remote, {"dir": lb["out"]})
+            if not lf.get("error"):
+                self.meta.setdefault("live", {})["body"] = lb["out"]
+            self.meta.setdefault("checks", {})["live_body"] = lf.get("clips") or lf.get("error")
+        except Exception as e:  # noqa: BLE001  (head-only live still works without it)
+            self.meta.setdefault("checks", {})["live_body"] = repr(e)[:300]
         return "preview.jpg", f"identity {res.get('id_cos_mean')}, sync {res.get('sync')}"
 
     # ------------------------------------------------------------------ helpers

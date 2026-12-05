@@ -611,6 +611,16 @@ def clamp_rot(R):
 
 
 SRM = None  # face restore: span2 (2xNomosUni SPAN) when available, else unsharp only
+try:  # the renderer env has no torchvision; spandrel imports it only for LaMa / RestoreFormer, never for SPAN
+    import torchvision  # noqa: F401
+except ImportError:
+    import types
+    _tv, _tvt, _tvf = (types.ModuleType(n) for n in ("torchvision", "torchvision.transforms",
+                                                     "torchvision.transforms.functional"))
+    _tvf.InterpolationMode = type("InterpolationMode", (), {})
+    _tvf.rotate = _tvf.normalize = lambda *a, **k: None
+    _tv.transforms, _tvt.functional = _tvt, _tvf
+    sys.modules.update({"torchvision": _tv, "torchvision.transforms": _tvt, "torchvision.transforms.functional": _tvf})
 try:
     from spandrel import ModelLoader
     wf = Path("/work/post/2xNomosUni_span_multijpg.pth")

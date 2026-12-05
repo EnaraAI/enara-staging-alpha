@@ -5410,6 +5410,9 @@ def halo_check(win, plate, a_fin, o):
     return round(float(np.abs(w - p).mean(axis=-1)[ring].mean()), 2)
 
 
+_FAC_PIPE = None
+
+
 @app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
               scaledown_window=2, retries=0)
 def fac_start(cfg: dict) -> dict:
@@ -5515,8 +5518,14 @@ def fac_start(cfg: dict) -> dict:
     pre_img = Image.fromarray(pre.round().clip(0, 255).astype(np.uint8))
     from diffusers import QwenImageEditPlusPipeline
     t = time.time()
-    pipe = QwenImageEditPlusPipeline.from_pretrained(QWEN_EDIT[0], revision=QWEN_EDIT[1],
-                                                     torch_dtype=torch.bfloat16).to("cuda")
+    global _FAC_PIPE  # one copy per warm container: a second load on a reused container ran out of GPU memory
+    if _FAC_PIPE is None:
+        import gc
+        gc.collect()
+        torch.cuda.empty_cache()
+        _FAC_PIPE = QwenImageEditPlusPipeline.from_pretrained(QWEN_EDIT[0], revision=QWEN_EDIT[1],
+                                                              torch_dtype=torch.bfloat16).to("cuda")
+    pipe = _FAC_PIPE
     log["qwen_load_s"] = round(time.time() - t, 1)
     who, pos = ("woman", "her") if cfg.get("she") else ("man", "his")
     prompt = (f"Make the lower part of this photo natural and photorealistic: the same {who} seen from the waist up, "
@@ -5574,6 +5583,9 @@ def fac_start(cfg: dict) -> dict:
         cands.append({"name": name, "seed": seed, "s": round(time.time() - t, 1), "seam": seam,
                       "face_over_body": rep.get("face_over_body"), "sharp": rep, "match_steps": steps[-1:]})
         _log(f"fac_start {name}: {json.dumps(cands[-1])[:600]}")
+    import gc
+    gc.collect()
+    torch.cuda.empty_cache()
     work.commit()
     return m.done({"log": log, "cands": cands})
 
@@ -6377,6 +6389,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 _log(f"judge {k}: {json.dumps(j)[:1500]}")
             names |= {f"_smoke/{k}/start_frame.jpg"} | {f"_smoke/{k}/{c['name']}.png" for c in r.get("cands", [])} \
                 | {f"_smoke/{k}/{c['name']}_dbg.npz" for c in r.get("cands", [])}
+        names |= set(fc.get("also_fetch") or [])  # arrays of an earlier run of this smoke (same volume paths)
         save(vol_get.remote({f"factory/{n}": f"/work/chars/{n}" for n in names}))
     elif stage == "lbprep":  # 5 Dec live half-body: compose the gesture clips at 1280x720 + per-frame face features
         lc = conf["livebody"]

@@ -79,6 +79,7 @@ CLIP_OF = {g: f"g_{g}" for g in ("listen", "explain", "emphasis", "count", "poin
 FRAMES16 = {"g_point": 65, "_default": 49}
 FRAMES25 = {"g_point": 101, "_default": 76}
 HEAD_CLAMP = 12
+KEEP_MODE = "neck"  # start frame: which photo pixels stay ("neck" = head + neck, "face" = inner face only)
 
 
 def now():
