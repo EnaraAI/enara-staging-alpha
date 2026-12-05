@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "liveload"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -1920,7 +1920,7 @@
  },
  "server": {
   "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only. site_up = publish the static step-1 test page (idle loop + one recorded sentence) at avatar.84-13-140-120.sslip.io through the existing Caddy's /data/enara/*.caddy import; validates before reload and removes the snippet if validation fails.",
-  "action": "gw_up",
+  "action": "",
   "worker_url": "https://enaraai--avatar-live-speak.us-east.modal.run",
   "character_id": "",
   "worker_body_url": "https://enaraai--avatar-live-body-speak.us-east.modal.run",
@@ -2579,8 +2579,8 @@
  },
  "livetest": {
   "entry": "cardload",
-  "app": "avatar-hybrid-load3f",
-  "args": "--cases 3 --secs 600 --rec-s 20 --app-name avatar-live-load3f",
+  "app": "avatar-hybrid-load4f",
+  "args": "--cases 4 --secs 180 --rec-s 20 --app-name avatar-live-load4f",
   "av_body": "1",
   "av_load": "1",
   "file": "modal_live.py",
