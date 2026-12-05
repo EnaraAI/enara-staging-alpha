@@ -58,6 +58,17 @@ describe('the switch and what Mishkat7B grades', () => {
     expect(M.mishkat7bTarget({ ...essay, domain: 'listening' })).toBeNull();
     expect(M.mishkat7bTarget({ ...essay, domain: 'humanities', source: 'نص القراءة' })).toBeNull();
   });
+  it('source-grounded items only with sources on (switch mishkat7bSource), and then with the source: passage or transcript', () => {
+    const hum = { ...essay, domain: 'humanities' as const, source: '  نص القراءة  ' };
+    const lis = { ...essay, type: 'short_answer' as const, domain: 'listening' as const, source: 'نص التسجيل' };
+    expect(M.mishkat7bTarget(hum)).toBeNull();
+    expect(M.mishkat7bTarget(lis)).toBeNull();
+    expect(M.mishkat7bTarget(hum, { sources: true })).toEqual({ type: 'essay', source: { kind: 'passage', text: 'نص القراءة' } });
+    expect(M.mishkat7bTarget(lis, { sources: true })).toEqual({ type: 'short_answer', source: { kind: 'transcript', text: 'نص التسجيل' } });
+    expect(M.mishkat7bTarget({ ...lis, source: undefined }, { sources: true })).toBeNull(); // no transcript: never sent
+    expect(M.mishkat7bTarget(essay, { sources: true })).toEqual({ type: 'essay' }); // no source: no source field
+    expect(M.mishkat7bTarget({ ...hum, spoken: true }, { sources: true })).toBeNull();
+  });
   it('the request rubric: id, title, levels as points + descriptor', () => {
     const r = M.rubricForMishkat7b(rub);
     expect(r[0]).toEqual({ id: rub[0].id, title: rub[0].title, levels: rub[0].levels.map((l) => ({ points: l.points, descriptor: l.description })) });
@@ -255,6 +266,28 @@ describe('in the engine (gradeOpenAnswer)', () => {
     const g = await grade({ modelReady: false });
     expect(calls).toHaveLength(0);
     expect(g).toMatchObject({ points: 6, flagged: true, flagReasons: ['model_unavailable'], engine: 'mishkat@r3', feedback: '' });
+  });
+  it('a humanities essay: not sent with mishkat7b alone; with mishkat7bSource the passage goes with the request', async () => {
+    const hum = { ...essay, domain: 'humanities' as const, source: 'افتتحت قناة السويس عام ١٨٦٩.' };
+    process.env.ENARA_ENGINE_V2 = 'assessGrading,mishkat7b';
+    replies = [reply(), reply()];
+    await grade({ item: hum });
+    expect(fetchMock).not.toHaveBeenCalled();
+    process.env.ENARA_ENGINE_V2 = 'assessGrading,mishkat7b,mishkat7bSource';
+    fetchMock.mockResolvedValue(allam({ task_completion: 2, grammar_accuracy: 1, vocabulary_range: 1, organisation: 1, mechanics: 1 }));
+    replies = [reply(), reply()];
+    const g = await grade({ item: hum });
+    expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body)).source).toEqual({ kind: 'passage', text: hum.source });
+    expect(g.engine).toBe('mishkat@r3');
+  });
+  it('the source switch is named only, and pre-warm counts source items only with it on', () => {
+    process.env.ENARA_ENGINE_V2 = 'all';
+    expect(engineV2('mishkat7bSource')).toBe(false);
+    const q = { type: 'engine', engine: { type: 'short_answer', domain: 'listening', audio: { transcript: 'نص' } } };
+    process.env.ENARA_ENGINE_V2 = 'mishkat7b';
+    expect(W.gradedByMishkat7b(q)).toBe(false);
+    process.env.ENARA_ENGINE_V2 = 'mishkat7b,mishkat7bSource';
+    expect(W.gradedByMishkat7b(q)).toBe(true);
   });
   it('switch on but no rubric given, or an item it does not grade: no Mishkat7B call', async () => {
     process.env.ENARA_ENGINE_V2 = 'assessGrading,mishkat7b';

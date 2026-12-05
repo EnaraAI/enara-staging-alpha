@@ -148,7 +148,7 @@ const gradeLevelOf = (g: string | undefined): string | number => { const s = (g 
 
 /** Starts the Mishkat7B call for an eligible item and returns the step that merges its reply into v3b's grade; null when not eligible. */
 function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0]): ((v3b: OpenGrade) => Promise<OpenGrade>) | null {
-  const target = mishkat7bTarget(p.item);
+  const target = mishkat7bTarget(p.item, { sources: engineV2('mishkat7bSource') });
   if (!target) return null;
   const rubric = rubricForMishkat7b(p.rubric ?? []);
   if (!rubric.length) return null;
@@ -159,7 +159,7 @@ function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0]): ((v3b: OpenGr
   let ms: number | undefined;
   const call: Promise<Mishkat7bResult> = gradeWithMishkat7b({
     lang, type: target.type, subject: (p.context?.subject ?? '').slice(0, 100), grade_level: gradeLevelOf(p.context?.gradeLevel),
-    question: p.item.stem ?? '', ...(p.item.solution ? { model_answer: p.item.solution } : {}), rubric, answer: String(p.answer ?? ''),
+    question: p.item.stem ?? '', ...(p.item.solution ? { model_answer: p.item.solution } : {}), ...(target.source ? { source: target.source } : {}), rubric, answer: String(p.answer ?? ''),
   }).catch(() => ({ status: 'unavailable' as const, reason: 'network_error' as const })).then((r) => { ms = Date.now() - started; return r; });
   return async (v3b) => {
     const m = await call;

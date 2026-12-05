@@ -16,7 +16,7 @@ export function gradedByMishkat7b(q: { type?: string; engine?: { type?: string; 
   if (q.type !== 'engine' || !q.engine) return false;
   const e = q.engine;
   const spoken = e.domain === 'language' && e.flags?.spoken === true;
-  return !!mishkat7bTarget({ type: e.type as never, spoken, domain: e.domain as never, source: e.source ?? e.audio?.transcript });
+  return !!mishkat7bTarget({ type: e.type as never, spoken, domain: e.domain as never, source: e.source ?? e.audio?.transcript }, { sources: engineV2('mishkat7bSource') });
 }
 
 /** Sends one warm-up when the questions include a Mishkat7B item and the last one from this instance was over WARM_EVERY_MS ago.

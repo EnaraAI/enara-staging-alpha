@@ -39,14 +39,18 @@ export interface Mishkat7bLog {
   v3bMissing?: boolean;
 }
 
-/** Mishkat7B's request type for an item, or null when it must not be asked: written essays and short answers in any domain with an
- *  open rubric; never maths steps, spoken answers, closed items, or an answer judged against a source text (a listening transcript,
- *  a humanities passage), which the service does not receive. */
-export function mishkat7bTarget(item: Pick<OpenItem, 'type' | 'spoken' | 'domain' | 'source'>): { type: Mishkat7bType } | null {
+/** Mishkat7B's request for an item, or null when it must not be asked: written essays and short answers in any domain with an open
+ *  rubric; never maths steps, spoken answers or closed items. An answer judged against a source text (a listening transcript, a
+ *  humanities passage) only with `sources` on (switch mishkat7bSource, off until the source-grounded model passes its bar), and then the
+ *  source goes with the request: kind 'transcript' for listening, 'passage' otherwise. */
+export function mishkat7bTarget(item: Pick<OpenItem, 'type' | 'spoken' | 'domain' | 'source'>, opts: { sources?: boolean } = {}): { type: Mishkat7bType; source?: { kind: 'passage' | 'transcript'; text: string } } | null {
   if (item.spoken === true) return null;
   if (item.type !== 'essay' && item.type !== 'short_answer') return null;
-  if (item.domain === 'listening' || (typeof item.source === 'string' && item.source.trim())) return null;
-  return { type: item.type };
+  const text = typeof item.source === 'string' ? item.source.trim() : '';
+  const grounded = item.domain === 'listening' || !!text;
+  if (!grounded) return { type: item.type };
+  if (!opts.sources || !text) return null; // a listening item without its transcript is never sent
+  return { type: item.type, source: { kind: item.domain === 'listening' ? 'transcript' : 'passage', text } };
 }
 
 /** The request's rubric from the question's rubric (criterion id, title, levels as points + descriptor). */

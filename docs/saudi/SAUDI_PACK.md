@@ -307,6 +307,7 @@ At 30 answers at once, the first simulation run got 822 HTTP 429s from the model
   - A criterion with confidence below 0.5, or with no readable level (`null`): v3b's level, reason `mishkat_low_conf` or `mishkat_missing`.
   - 2 or more levels apart: flagged `graders_disagree` (the teacher's queue).
   - v3b unavailable (rate-limited or paused): Mishkat7B's confident levels stand and the answer stays flagged for the teacher, who writes the feedback.
+- **Source-grounded items (switch `mishkat7bSource`):** humanities answers judged against a passage and listening answers judged against a transcript. Kept off until the Tutor session confirms the source-grounded model (round 4) passed its bar. When on, these items go to Mishkat7B with `source: {kind: "passage" | "transcript", text}`, the same text v3b uses, and the same fallback and flags apply. When off, v3b grades them.
 - **Pre-warm:** opening an assignment or assessment with such items sends `POST /warm`, fire-and-forget and at most once per 5 minutes per server instance.
 - **Old Mishkat:** while `mishkat7b` is on, the CAMeLBERT split (`mishkatSplit`) does not run. Its code stays.
 - **Teacher review:** unchanged, including the Saudi rule that the teacher approves before release. Changing a Mishkat7B score needs a reason code, as for v3b.
