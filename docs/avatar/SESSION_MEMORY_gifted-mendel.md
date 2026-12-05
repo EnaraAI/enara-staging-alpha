@@ -1121,3 +1121,11 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   (needs a student login; SEED_USER_PASSWORD is not available to this session). Asked the owner to send one message.
   If turns fail: check the server's TUTOR_LLM_API_KEY is the Modal workspace proxy token; switch back by setting
   TUTOR_LLM_PROVIDER=deepseek + DeepSeek endpoint/model in deploy/lms-test.flags.json.
+- Read (5 Dec) the owner's latest avatar update on branch claude/avatar-avtr-body (another session, read only):
+  waist-up teacher (avbody / avbody2: real portrait kept, body generated, AVTR-1 face on top; offline demo, not live),
+  then "gest": a library of 8 named gestures (listen, explain, emphasis, count, point, ask, praise, encourage) and a
+  planner hyb/gestures.py: one gesture per sentence of the tutor reply = LLM label (from the tutor model, Gemma) +
+  code rules (question -> ask, enumeration -> count, board reference -> point, praise words -> praise; point only
+  if a board / picture is referred to; no repeat; short sentence -> explain) + TTS segment timing.
+  GESTURE_INSTRUCTION is worded so the tutor's own system prompt can carry it. Open there: hand break-ups in fast
+  gestures, head yaw on point. Avatar work on my side stays paused.
