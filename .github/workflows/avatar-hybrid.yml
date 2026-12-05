@@ -286,6 +286,14 @@ jobs:
             for c in $(jq -r '.load.kill // [] | .[]' avatar-hybrid/run.json); do echo "stop container $c"; modal container stop "$c" 2>&1 | grep --line-buffered -viE "token|secret|password" || true; done
             sleep 20
             modal container list --json 2>/dev/null | jq -c '.[]' || true
+            python3 -c "
+          import modal, time
+          d = modal.Dict.from_name('avatar-live-state')
+          now = time.time()
+          for k, v in d.items():
+              if str(k).startswith(('seat:', 'res:')) or isinstance(v, (int, float)):
+                  print('STATE', k, {a: (round(now - b) if a == 't' else b) for a, b in v.items()} if isinstance(v, dict) and str(k).startswith('seat:') else (v if not isinstance(v, dict) else 'res'))
+          " 2>&1 | grep -viE "token|secret|password" || true
             exit 0
           fi
           export AV_LOAD_SLOTS=$(jq -r '.load.slots // "12"' avatar-hybrid/run.json); export AV_LOAD_PROFILE=$(jq -r '.load.profile // "0"' avatar-hybrid/run.json)
