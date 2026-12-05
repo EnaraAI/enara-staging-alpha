@@ -1116,3 +1116,8 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   DeepSeek as TUTOR_LLM_FALLBACK_*; the fallback key defaults to TUTOR_LLM_API_KEY (no new secret). Assumes the
   server's TUTOR_LLM_API_KEY is the workspace proxy token (it is what DeepSeek uses today). After deploy: check a real
   tutor turn and the logs for `tutor_llm_fallback`.
+- PR #239 merged (E2E passed). MEASURED (sitecheck): lms-test serves cfc216b8d09f, "deployed" 13:07:42 UTC, /ready 200.
+  So lms-test now has Gemma as the main tutor model with DeepSeek as the fallback. NOT yet checked: a real tutor turn
+  (needs a student login; SEED_USER_PASSWORD is not available to this session). Asked the owner to send one message.
+  If turns fail: check the server's TUTOR_LLM_API_KEY is the Modal workspace proxy token; switch back by setting
+  TUTOR_LLM_PROVIDER=deepseek + DeepSeek endpoint/model in deploy/lms-test.flags.json.
