@@ -108,4 +108,16 @@ describe('notes and reports (in-memory database)', () => {
     expect((await request(app).get('/api/sa/behaviour/catalog').set('Authorization', `Bearer ${token}`)).status).toBe(200);
     expect((await buildReport(SAUDI_SCHOOL_ID, 'STU-SA-001')).behaviour).toMatchObject({ positive: 2, followUp: 1, mark: 82, max: 100, highlights: expect.arrayContaining(['مشاركة فاعلة في الحصة']) });
   });
+
+  it('the parent report window ends on the Riyadh day: a note at 21:30 UTC (already tomorrow in Riyadh) is in that day\'s report', async () => {
+    const { buildReport } = await import('../src/saudi/parentReport/report');
+    const { riyadhDay } = await import('../src/saudi/day');
+    const now = new Date(); now.setUTCHours(21, 30, 0, 0);
+    const day = riyadhDay(now);
+    expect(day).not.toBe(now.toISOString().slice(0, 10)); // the boundary: Riyadh is a day ahead of UTC here
+    await mongoose.connection.collection('sa_behaviour_notes').insertOne({ id: 'sab_boundary', institutionId: SAUDI_SCHOOL_ID, studentId: 'STU-SA-002', teacherId: math.id, kind: 'positive', type: 'participation', date: day, createdAt: now, updatedAt: now });
+    const r = await buildReport(SAUDI_SCHOOL_ID, 'STU-SA-002', now);
+    expect(r.period.to).toBe(day);
+    expect(r.behaviour).toMatchObject({ positive: 1, highlights: expect.arrayContaining(['مشاركة فاعلة في الحصة']) });
+  });
 });

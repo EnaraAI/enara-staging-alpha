@@ -5,6 +5,7 @@ import { User } from '../../models/User';
 import { classify, loadSaConfig, SA_SOURCES, type SaBehaviourSettings } from '../config';
 import { SaBehaviourNote } from '../models';
 import { studentsInScope } from '../parentReport/report';
+import { riyadhDay } from '../day';
 
 // Behaviour notes (Saudi pack PR 6, docs/saudi/SAUDI_PACK.md). A teacher logs a quick note about a learner of their classes from a
 // fixed list. No free text about health or family: the optional comment is at most 140 characters and refused when it mentions
@@ -77,7 +78,6 @@ export async function behaviourCatalog(actor: Actor, institutionId: string) {
   return { types: BEHAVIOUR_TYPES, settings: { ...config.behaviour, counsellorIds: undefined }, note: SA_SOURCES.behaviour.note, wholeSchool: await seesWholeSchool(actor, institutionId), canWrite: actor.role === 'teacher' || actor.role === 'admin' };
 }
 
-const riyadhDay = (d = new Date()) => new Date(d.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
 
 export async function addNote(actor: Actor, institutionId: string, raw: Record<string, unknown>) {
   const t = typeof raw.type === 'string' ? typeOf(raw.type) : undefined;
