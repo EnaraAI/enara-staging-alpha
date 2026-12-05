@@ -31,6 +31,7 @@ import { releaseUsage, reserveUsage, settleUsage } from '../services/creditsServ
 import { describeSnapshot, getLearnerSnapshot } from '../services/learnerSnapshot';
 import { buildTeachingContext } from '../services/learningContext';
 import { currentKeyVerdict } from '../services/languageTeachingContext';
+import { registerName, replyRegister } from '../services/arabicRegister';
 import { resolveTutorFace } from '../services/tutorFaceService';
 import {
   curriculumFromCourse,
@@ -892,7 +893,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     : sceneActive
     ? (subjectRolePlay!.lang === 'ar' ? '(Reply only in formal Arabic (fusha), whatever language earlier turns used.)' : '(Reply only in English.)')
     : spokenLanguage
-    ? `(Reply only in ${spokenLanguage === 'arabic' ? 'Egyptian Arabic' : 'English'}, whatever language earlier turns used.)`
+    ? `(Reply only in ${spokenLanguage === 'arabic' ? (engineV2('arabicRegister') ? registerName(replyRegister(last?.content ?? '', messages.filter((m) => m.role === 'user').map((m) => m.content))) : 'Egyptian Arabic') : 'English'}, whatever language earlier turns used.)`
     : '';
   const query = [
     !curriculum && lessonTitle ? `Current lesson: ${lessonTitle}` : '',
