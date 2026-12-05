@@ -6,6 +6,7 @@ import { DEMO_LIMITS, isDemoSessionInstitution } from '../config/demo';
 import { resolveSessionClassId } from '../services/sessionClass';
 import { cachedAssignmentTutorPolicy, policyRule } from '../services/tutorHandoff';
 import { SentenceSplitter } from '../services/sentenceSplitter';
+import { avatarGesturesOn, LiveGestures } from '../services/liveGestures';
 import { stripMarkdownForSpeech } from '../services/speechText';
 import { avatarSpeakingOn, avatarSpeakingUsesAnamVoice, isWavClip, LATENCY_KEEP, MAX_CLIP_BYTES, pronunciationReady, PRONUNCIATION_NOTE_LINE, SPEAKING_PRACTICE_LINE } from '../services/avatarSpeaking';
 import { assessPronunciation } from '../services/pronunciation';
@@ -829,6 +830,11 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // its audio requested as soon as the sentence is complete; sentences are
   // sent in order as {say}, then its audio as base64 {audio} lines, then {said}.
   const splitter = new SentenceSplitter();
+  // avatarGestures: the model tags each spoken sentence ([g:explain]); the tags are removed from every model stream below
+  // (before the hidden-line filters, the [SHOW] check, the guards, the text sent, the speech and the stored reply) and the
+  // final gesture goes with each spoken sentence ({"say", "gesture"}) for the live avatar (services/liveGestures.ts).
+  const gestures = avatarGesturesOn() ? new LiveGestures(last?.content ?? '') : null;
+  const tutorStream = (p: Parameters<typeof streamDirectTutorModel>[0]) => (gestures ? gestures.wrap(streamDirectTutorModel(p)) : streamDirectTutorModel(p));
   let speechChain: Promise<void> = Promise.resolve();
   let sentenceNo = 0;
   let firstTextAt: number | undefined;
@@ -839,6 +845,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     // Spoken words only: no Markdown symbols, citation markers or LaTeX (the written reply keeps them).
     const sentence = stripMarkdownForSpeech(written);
     if (!sentence) return;
+    const gesture = gestures?.next(written);
     const n = sentenceNo++;
     const audio = (async () => {
       if (closed) return null;
@@ -852,7 +859,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     });
     speechChain = speechChain.then(async () => {
       if (closed) return;
-      res.write(JSON.stringify({ say: sentence, s: n }) + '\n');
+      res.write(JSON.stringify({ say: sentence, s: n, ...(gesture ? { gesture } : {}) }) + '\n');
       const stream = await audio;
       if (stream) {
         const reader = stream.getReader();
@@ -977,9 +984,10 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       // liveExpressive, every other subject: the reply opens with the hidden grading line, so its cue follows the verdict.
       pedagogy: arbitratePedagogy([plan?.prompt, textbook || undefined, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
       planActive: Boolean(plan),
+      ...(gestures ? { gestureTags: true } : {}),
       ...(languagePrep?.parts ? { languageContextStable: languagePrep.parts.stable, languageContextDynamic: `${languagePrep.parts.dynamic}${speakingLines}${heardLines}` } : { languageContext: languagePrep?.prompt ? `${languagePrep.prompt}${speakingLines}${heardLines}` : languagePrep?.prompt }),
     };
-    const modelStream = streamDirectTutorModel(modelParams);
+    const modelStream = tutorStream(modelParams);
     // liveExpressive, an Arabic-medium call in another subject: the simulation saw replies open in English after the hidden
     // grading line (never with the switch off). If the first words are English, the reply is made again with today's prompt
     // (no hidden line, so no verdict: a neutral cue).
@@ -992,7 +1000,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
         let { a: answer, f: filter } = await read(modelStream);
         const note = closed ? undefined : rolePlayRegenNote({ rolePlay: subjectRolePlay }, answer.trim());
         if (note) {
-          const again = await read(streamDirectTutorModel({ ...modelParams, pedagogy: [modelParams.pedagogy, note].filter(Boolean).join('\n\n') }));
+          const again = await read(tutorStream({ ...modelParams, pedagogy: [modelParams.pedagogy, note].filter(Boolean).join('\n\n') }));
           if (again.a.trim() && rolePlayDraftUsable({ rolePlay: subjectRolePlay }, again.a.trim())) { answer = again.a; filter = again.f; }
         }
         if (cueCall) languageMarker ??= filterSummary(filter, answer);
@@ -1010,7 +1018,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
           logger.info('live_expressive_language_retry', { session: session.id });
           languageMarker = undefined;
           const f2 = new AssessmentMarkerFilter();
-          for await (const d2 of streamDirectTutorModel({ ...modelParams, pedagogy: modelParams.pedagogy?.replace(`\n\n${subjectCue}`, '').replace(subjectCue!, '') || undefined })) { if (closed) break; const v2 = f2.push(d2); if (v2) yield v2; }
+          for await (const d2 of tutorStream({ ...modelParams, pedagogy: modelParams.pedagogy?.replace(`\n\n${subjectCue}`, '').replace(subjectCue!, '') || undefined })) { if (closed) break; const v2 = f2.push(d2); if (v2) yield v2; }
           const tail2 = f2.end();
           if (tail2) yield tail2;
         }
@@ -1066,7 +1074,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       const sceneNote = closed ? undefined : rolePlayRegenNote(languagePrep.context, answer.trim());
       if (sceneNote) {
         const f2 = new AssessmentMarkerFilter(); let a2 = '';
-        for await (const d of streamDirectTutorModel({ ...modelParams, pedagogy: [modelParams.pedagogy, sceneNote].filter(Boolean).join('\n\n') })) { if (closed) break; const v = f2.push(d); if (v) a2 += v; }
+        for await (const d of tutorStream({ ...modelParams, pedagogy: [modelParams.pedagogy, sceneNote].filter(Boolean).join('\n\n') })) { if (closed) break; const v = f2.push(d); if (v) a2 += v; }
         const t2 = f2.end(); if (t2) a2 += t2;
         if (a2.trim() && rolePlayDraftUsable(languagePrep.context, a2.trim())) { answer = a2; filter = f2; }
       }
@@ -1127,7 +1135,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     const now = Date.now();
     const turn = [
       ...(last ? [{ id: generateMessageId(), role: 'user' as const, text: last.content, timestamp: new Date(now - 1) }] : []),
-      { id: aiMessageId, role: 'ai' as const, text: spoken.trim(), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag || (fullTeach && plan) ? { meta: { intent: 'tutor_voice', ...(fullTeach && plan ? { teaching: plan.teaching } : {}), ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
+      { id: aiMessageId, role: 'ai' as const, text: spoken.trim(), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag || (fullTeach && plan) || gestures?.decisions.length ? { meta: { intent: 'tutor_voice', ...(gestures?.decisions.length ? { gestures: gestures.decisions.map((d) => d.gesture) } : {}), ...(fullTeach && plan ? { teaching: plan.teaching } : {}), ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
     ];
     await appendTutorMessages(
       { id: session.id, studentId: session.studentId, institutionId: req.user!.institutionId, courseId: session.courseId, lessonId: session.lessonId },

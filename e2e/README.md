@@ -34,7 +34,10 @@ captions (off by default and remembered; tutor and learner lines as clean text; 
 calls used and left today (`GET /api/me/tutor/live-usage`, read only; course page, call start screen, in the call, the warning
 before the maximum length, the kids app's tutor; "no calls left" on the start buttons), …, 64 avatar characters (admins only on every route: no session 401, teacher, student and parent 403; the
 school admin uploads a photo and sees the six steps run with their pictures, the preview video, the publish switch and Retry, in
-English and Arabic; the factory is a stand-in in the ENARA container, `maintenance/avatarFactoryMock.ts`; "factory not configured").
+English and Arabic; the factory is a stand-in in the ENARA container, `maintenance/avatarFactoryMock.ts`; "factory not configured"),
+65 live avatar gesture tags (switch avatarGestures: the tutor's [g:explain] tags, cut mid-way across chunks, never reach a caption, the
+page, a spoken sentence or the call's history, in English and Arabic; each spoken sentence carries its final gesture by the code rules;
+the reply stream is a stand-in in the ENARA container, `maintenance/liveGesturesMock.ts`, running the live call's own gesture code).
 
 ## CI
 
