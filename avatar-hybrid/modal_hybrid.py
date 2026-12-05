@@ -3602,6 +3602,7 @@ def _read_grade(text):
 def _norm(s):
     import re
     s = s.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩أإآىة", "0123456789اااية")).lower()
+    s = re.sub(r"(?<!\d)[./]|[./](?!\d)", " ", s)  # a dot or slash counts only inside a number
     return " ".join(re.sub(r"[^\w./ ]+", " ", s).split())
 
 
@@ -3611,7 +3612,9 @@ def _reply_problems(reply, g, lang, learner, task):
     exp = _norm(g["expected"]) if g and g.get("expected") else ""
     if g and g["next"] == "SAME_ITEM" and len(exp) >= 2 and not re.fullmatch(r"yes|no|true|false|[a-d]|in|on|at", exp):
         there = f" {exp} " in f" {_norm(learner)} " or f" {exp} " in f" {_norm(task)} "
-        if f" {exp} " in f" {_norm(reply)} " and not there:
+        num = re.match(r"-?\d+(?:[./]\d+)?", exp)  # the bare number of "70 square centimetres" gives it away too
+        num = num.group(0) if num and f" {num.group(0)} " not in f" {_norm(learner)} {_norm(task)} " else None
+        if (f" {exp} " in f" {_norm(reply)} " and not there) or (num and f" {num} " in f" {_norm(reply)} "):
             out.append("You gave the correct answer away, but they must try again: give a hint that points at the mistake, "
                        "never the answer.")
     if g and g["next"] in ("NEW_ITEM", "SAME_ITEM"):
@@ -3669,7 +3672,7 @@ def _tutor_cmp(chat, lc, tag):
                     a, e = _num(g["answer"] or said), _num(g["expected"])
                     if a and e:  # numbers are compared by code, which overrides the model
                         if abs(a[0] - e[0]) > 1e-6 * max(1, abs(e[0])):
-                            v, note_c = "INCORRECT", f"the value is wrong: {g['answer'] or said} is not {g['expected']}"
+                            v, note_c = "INCORRECT", "the value they gave is wrong (find which step went wrong)"
                         elif e[1] and not a[1]:
                             v, note_c = "PARTIALLY_CORRECT", f"the number is right but the unit ({e[1]}) is missing"
                         else:
@@ -3680,7 +3683,11 @@ def _tutor_cmp(chat, lc, tag):
                             g["next"] = ("NEW_ITEM" if g["next"] == "SAME_ITEM" else g["next"]) if v == "CORRECT" else \
                                 ("SAME_ITEM" if g["next"] == "NEW_ITEM" else g["next"])
                 graded = g["verdict"] != "NOT_EVALUATED" and g["relevance"] != "NO_ACTIVE_ITEM"
-                fails = fails + 1 if (graded and g["verdict"] in _FAIL) else (0 if graded else fails)
+                real = not re.search(r"[?؟]|مش عارف|لا أعرف|لا اعرف|مش فاهم|don'?t (know|get|understand)", said, re.I)
+                if graded and g["verdict"] in _FAIL:
+                    fails += 1 if real else 0  # a question about the task is not a second miss
+                elif graded:
+                    fails = 0
                 stuck = fails >= 2 and graded
                 if stuck and g["verdict"] == "INCORRECT" and g["next"] == "SAME_ITEM":
                     g["next"], r["released"], fails = "NEW_ITEM", True, 0  # research: release the answer after two misses
@@ -3701,10 +3708,12 @@ def _tutor_cmp(chat, lc, tag):
                                      "in two or three short steps.")
                     elif g["next"] == "SAME_ITEM":
                         lines.append(f"- The correct answer is \"{g['expected']}\". Do NOT say it or spell it out: they must "
-                                     "try again. Give a hint that points at the mistake.")
+                                     "try again. Give a hint that points at the mistake, without the missing word, letters or number.")
                     else:
                         lines.append(f"- The correct answer is \"{g['expected']}\".")
-                lines.append("- End with ONE new task." if g["next"] == "NEW_ITEM" else
+                if graded and g["verdict"] in _RIGHT:
+                    lines.append("- After the praise, say in one short sentence the rule or idea they just used.")
+                lines.append("- End with ONE new task. Its wording must not contain its own answer." if g["next"] == "NEW_ITEM" else
                              "- End by asking them to try the same task again." if g["next"] == "SAME_ITEM" else
                              "- End with one short question or task only if it fits.")
                 sad = bool(re.search(_SAD, said, re.I))
@@ -4496,6 +4505,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         pid, psec = os.environ.get("MODAL_PROXY_TOKEN_ID", ""), os.environ.get("MODAL_PROXY_TOKEN_SECRET", "")
         if not key and pid and psec:  # the endpoint's own key: "<proxy token id>.<proxy token secret>"
             key = f"{pid}.{psec}"
+        if lc.get("skip_ext"):
+            ext = None
         if ext and not key:
             res["cmp"][ext["tag"]] = {"error": "no key for the tutor endpoint: set TUTOR_LLM_API_KEY, or MODAL_PROXY_TOKEN_ID "
                                                f"and MODAL_PROXY_TOKEN_SECRET (id set: {bool(pid)}, secret set: {bool(psec)})"}
