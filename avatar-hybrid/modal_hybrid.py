@@ -4136,20 +4136,26 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         _log(f"silma: {json.dumps(o, ensure_ascii=False)[:6000]}")
     elif stage == "llm":  # self-hosted LLM as the teacher brain: speed + valid answers
         lc = conf["llm"]
-        res["fetch"] = llm_fetch.remote(lc["repo"])
-        _log(f"llm fetch: {json.dumps(res['fetch'])[:3000]}")
-        if res["fetch"].get("rc") == 0:
+        runs = lc.get("runs") or [{"repo": lc["repo"], "serve_args": lc.get("serve_args", [])}]
+        res["fetch"], res["llm"], hs = {}, {}, []
+        for r in runs:  # CPU downloads first, then one GPU per model side by side
+            tag = r.get("tag", r["repo"].split("/")[-1])
+            res["fetch"][tag] = llm_fetch.remote(r["repo"])
+            _log(f"llm fetch {tag}: {json.dumps(res['fetch'][tag])[:1500]}")
+            if res["fetch"][tag].get("rc") == 0:
+                hs.append((tag, llm_run.with_options(gpu=r.get("gpu", lc.get("gpu", "L40S"))).spawn(
+                    r["repo"], r.get("serve_args", []), lc["system"], lc["cases"], lc.get("schema"),
+                    lc.get("max_tokens", 1500), lc.get("temperature", 0.4), lc.get("visual"))))
+        for tag, h in hs:
             try:
-                o = llm_run.with_options(gpu=lc.get("gpu", "L40S")).remote(
-                    lc["repo"], lc.get("serve_args", []), lc["system"], lc["cases"], lc.get("schema"),
-                    lc.get("max_tokens", 1500), lc.get("temperature", 0.4), lc.get("visual"))
+                o = h.get()
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:1500]}
             f = o.pop("files", None)
             if f:
-                save(f)
-            res["llm"] = o
-            _log(f"llm: {json.dumps(o, ensure_ascii=False)[:8000]}")
+                save({n.replace("llm/", f"llm/{tag}/", 1): b for n, b in f.items()})
+            res["llm"][tag] = o
+            _log(f"llm {tag}: {json.dumps(o, ensure_ascii=False)[:6000]}")
     elif stage == "dsfetch":  # CPU: list / download public dataset repos
         res["ds"] = ds_fetch.remote(conf["dsfetch"]["jobs"])
         _log(f"dsfetch: {json.dumps(res['ds'], ensure_ascii=False)[:6000]}")
