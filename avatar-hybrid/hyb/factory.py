@@ -38,6 +38,22 @@ MSG = {  # reason -> (ar, en)
     "error": ("حصل خطأ في الخطوة دي", "This step failed with an error"),
 }
 
+# The logo, the same in the live stream (modal_live.py AV_LOGO_*), the factory's logo step and its preview videos.
+# Owner's final choice (5 Dec): top-right, 75 px tall at 1080p, opacity 0.55; the margins keep the first demo's
+# ratio (48 px side / 40 px top for a 110 px logo).
+def logo_spec():
+    def num(k, d, lo, hi):
+        try:
+            return min(hi, max(lo, float(os.environ.get(k, d))))
+        except ValueError:
+            return float(d)
+    h = num("AV_LOGO_HEIGHT_1080", "75", 30, 200)
+    pos = os.environ.get("AV_LOGO_POS", "top-right")
+    return {"png": "/root/inputs/brand/enara-logo.png", "pos": pos if pos in ("top-left", "top-right") else "top-right",
+            "h_1080": h, "side_1080": 48 * h / 110, "top_1080": 40 * h / 110,
+            "opacity": num("AV_LOGO_ALPHA", "0.55", 0.05, 1.0)}
+
+
 # Voices: the teacher voice references that already exist (no upload, no new cloning source).
 VOICES = [
     {"voice_id": "teacher_m_adult", "label_ar": "مدرّس (راجل)", "label_en": "Teacher (man)", "gender": "male",

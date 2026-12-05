@@ -282,7 +282,8 @@ av_live = (
     .pip_install("pillow==11.1.0")
     .env({"AV_LOGO": os.environ.get("AV_LOGO", "1"),  # "0" at deploy time turns the burned-in logo off
           "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55"),  # logo opacity, set at deploy time
-          "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75")})  # logo px tall at 1080p
+          "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75"),  # logo px tall at 1080p
+          "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right")})  # top-left | top-right
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
@@ -302,7 +303,7 @@ AV_DELAY = 0.35  # seconds between generating a chunk and showing it
 AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, or 10 minutes in total (cost cap)
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
-# stream is shown. Top-left, AV_LOGO_HEIGHT_1080 px tall at 1080p (default 75; demo 110 px at 48/40, offsets scale),
+# stream is shown. AV_LOGO_POS corner (default top-right), AV_LOGO_HEIGHT_1080 px tall at 1080p (default 75; demo 110 px at 48/40, offsets scale),
 # opacity AV_LOGO_ALPHA (default 0.55; the demo used 0.92), scaled by the stream height. Pre-blended once (alpha and alpha*colour per I420 plane); per frame one
 # integer blend on the logo's box only.
 LOGO_PNG = "/root/inputs/brand/enara-logo.png"
@@ -321,8 +322,9 @@ def _logo_h() -> float:
 
 
 # the demo's 110 px logo sat 48 px from the left and 40 px from the top; the offsets keep that ratio to the height
+# (x is the side margin: from the left edge for top-left, from the right edge for top-right)
 LOGO_REF = {"h": _logo_h(), "x": 48 * _logo_h() / 110, "y": 40 * _logo_h() / 110, "opacity": _logo_alpha(),
-            "ref_h": 1080}
+            "ref_h": 1080, "pos": "top-left" if os.environ.get("AV_LOGO_POS", "top-right") == "top-left" else "top-right"}
 
 
 class LogoI420:
@@ -336,6 +338,8 @@ class LogoI420:
         lh = ev(ref["h"] * s)
         lw = ev(im.width * lh / im.height)
         x0, y0 = ev(ref["x"] * s), ev(ref["y"] * s)
+        if ref.get("pos", "top-right") == "top-right":
+            x0 = w - lw - x0  # same margin from the right edge (all even, so chroma stays aligned)
         rgba = np.asarray(im.convert("RGBa").resize((lw, lh), Image.LANCZOS).convert("RGBA"), np.float32) / 255.0
         a = rgba[..., 3] * ref["opacity"]
         r, g, b = rgba[..., 0], rgba[..., 1], rgba[..., 2]

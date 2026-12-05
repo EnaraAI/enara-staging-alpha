@@ -242,8 +242,9 @@ class Build:
         a = self.logo_on(canvas)
         sq = Image.open(self.D / "portrait_sq.png").convert("RGB")
         b = self.logo_on(sq)
-        da = np.abs(np.asarray(a, np.int16) - np.asarray(canvas, np.int16))[:200, :400].mean()
-        db = np.abs(np.asarray(b, np.int16) - np.asarray(sq, np.int16))[:160, :300].mean()
+        cols = (lambda w, n: slice(w - n, w)) if self.fx.logo_spec()["pos"] == "top-right" else (lambda w, n: slice(0, n))
+        da = np.abs(np.asarray(a, np.int16) - np.asarray(canvas, np.int16))[:140, cols(a.width, 300)].mean()
+        db = np.abs(np.asarray(b, np.int16) - np.asarray(sq, np.int16))[:110, cols(b.width, 230)].mean()
         h = 420
         wa = int(a.width * h / a.height)
         sh = Image.new("RGB", (wa + h + 10, h), "white")
@@ -252,10 +253,9 @@ class Build:
         sh.save(self.P / "logo.jpg", quality=90)
         self.meta.setdefault("checks", {})["logo"] = {"changed_1080": round(float(da), 2),
                                                       "changed_live": round(float(db), 2)}
-        if da < 1 or db < 1:
+        if da < 0.5 or db < 0.5:
             raise StepFail("logo", f"{da:.2f} {db:.2f}")
-        self.meta["logo"] = {"png": "/root/inputs/brand/enara-logo.png", "h_1080": 110, "x": 48, "y": 40,
-                             "opacity": 0.92}
+        self.meta["logo"] = self.fx.logo_spec()
         return "logo.jpg", "on every frame (videos and the live stream)"
 
     def preview(self):
@@ -353,27 +353,34 @@ class Build:
         return Image.fromarray(np.clip(p, 0, 255).astype(np.uint8)[4:1084])
 
     def logo_on(self, im):
-        """Top-left logo: 110 px tall at 1080 (scaled by the image height), 48 / 40 px in, opacity 0.92."""
+        """The logo (hyb.factory.logo_spec: corner, height at 1080p scaled by the image height, opacity)."""
         from PIL import Image
-        lg = Image.open("/root/inputs/brand/enara-logo.png").convert("RGBA")
+        L = self.fx.logo_spec()
+        lg = Image.open(L["png"]).convert("RGBA")
         k = im.height / 1080
-        h = max(2, round(110 * k))
+        h = max(2, round(L["h_1080"] * k))
         lg = lg.resize((round(lg.width * h / lg.height), h), Image.LANCZOS)
-        a = lg.getchannel("A").point(lambda v: int(v * 0.92))
-        lg.putalpha(a)
+        lg.putalpha(lg.getchannel("A").point(lambda v: int(v * L["opacity"])))
+        side, top = round(L["side_1080"] * k), round(L["top_1080"] * k)
         out = im.convert("RGBA")
-        out.alpha_composite(lg, (round(48 * k), round(40 * k)))
+        out.alpha_composite(lg, (im.width - lg.width - side if L["pos"] == "top-right" else side, top))
         return out.convert("RGB")
 
     def burn_logo(self, src, dst):
         from PIL import Image
-        logo = Image.open("/root/inputs/brand/enara-logo.png").convert("RGBA")
-        h = 110
+        L = self.fx.logo_spec()
+        vh = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height",
+                                 "-of", "csv=p=0", str(src)], capture_output=True, text=True, check=True).stdout.split()[0])
+        k = vh / 1080
+        h = max(2, round(L["h_1080"] * k))
+        logo = Image.open(L["png"]).convert("RGBA")
         logo = logo.resize((round(logo.width * h / logo.height), h), Image.LANCZOS)
-        logo.putalpha(logo.getchannel("A").point(lambda v: int(v * 0.92)))
-        logo.save("/tmp/logo110.png")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-i", "/tmp/logo110.png", "-filter_complex",
-                        "[0:v][1:v]overlay=48:40:format=auto,format=yuv420p", "-c:v", "libx264", "-crf", "18",
+        logo.putalpha(logo.getchannel("A").point(lambda v: int(v * L["opacity"])))
+        logo.save("/tmp/logo_burn.png")
+        side, top = round(L["side_1080"] * k), round(L["top_1080"] * k)
+        x = f"W-w-{side}" if L["pos"] == "top-right" else str(side)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-i", "/tmp/logo_burn.png", "-filter_complex",
+                        f"[0:v][1:v]overlay={x}:{top}:format=auto,format=yuv420p", "-c:v", "libx264", "-crf", "18",
                         "-preset", "medium", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(dst)],
                        check=True)
 
