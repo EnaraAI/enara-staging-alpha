@@ -1,8 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livedeploy",
-  "livebodydeploy"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -1925,7 +1924,7 @@
  },
  "server": {
   "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only. site_up = publish the static step-1 test page (idle loop + one recorded sentence) at avatar.84-13-140-120.sslip.io through the existing Caddy's /data/enara/*.caddy import; validates before reload and removes the snippet if validation fails.",
-  "action": "gw_up",
+  "action": "",
   "worker_url": "https://enaraai--avatar-live-speak.us-east.modal.run",
   "character_id": "",
   "worker_body_url": "https://enaraai--avatar-live-body-speak.us-east.modal.run"
@@ -2581,11 +2580,11 @@
   ]
  },
  "livetest": {
-  "entry": "main",
-  "args": "",
+  "entry": "rooms",
+  "args": "--n 3 --extra-after-s 30",
   "av_body": "0",
   "_comment": "6 Dec live tutor proof step 2: LMS calls against the deployed gateway (kept-alive), head = MP3 sentences default frame, body = WAV sentences in the 1240:1080 smart-screen panel",
-  "file": "region_probe.py"
+  "file": "modal_live.py"
  },
  "live": {
   "logo_pos": "top-right",
