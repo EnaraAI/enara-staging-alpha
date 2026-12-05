@@ -1731,7 +1731,7 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
 
     room, st, got = rtc.Room(), {"rec": False, "vf": 0, "size": None}, asyncio.Event()
     vf = open("/tmp/rec.yuv", "wb")
-    pcm, pts = [], []  # received audio (48 kHz) and each frame's arrival time
+    pcm, pts, vts = [], [], []  # received audio (48 kHz), each audio / video frame's arrival time
 
     async def vreader(track):
         async for ev in rtc.VideoStream(track):
@@ -1740,6 +1740,7 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
                 i4 = ev.frame.convert(rtc.VideoBufferType.I420)
                 st["size"] = (i4.width, i4.height)
                 vf.write(bytes(i4.data))
+                vts.append(time.time())
                 st["vf"] += 1
 
     async def areader(track):
@@ -1803,7 +1804,6 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     # first sound after each POST (sentences start 50 ms after their own beginning: TTS lead kept)
     a = np.concatenate(pcm).astype(np.float32) if pcm else np.zeros(0, np.float32)
     fl = np.array([len(x) for x in pcm])
-    ends = np.cumsum(fl)
     rms = np.array([float(np.sqrt(np.mean(x.astype(np.float32) ** 2))) for x in pcm]) if pcm else np.zeros(0)
     tp = np.array(pts)
     thr = 300.0
@@ -1831,14 +1831,18 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     if not st["vf"]:
         return {"res": res}
     w, h = st["size"]
-    dur = float(ends[-1]) / 48000 if len(ends) else secs
     Path("/tmp/rec.pcm").write_bytes(a.astype(np.int16).tobytes())
-    fps = st["vf"] / max(dur, 1e-3)
+    # the video's own frame rate from its arrival times, and the audio shifted so both start where they arrived
+    fps = (len(vts) - 1) / max(vts[-1] - vts[0], 1e-3) if len(vts) > 1 else 25.0
+    a0 = float(tp[0] - fl[0] / 48000) if len(tp) else vts[0]
+    off = a0 - vts[0]
+    res.update(recv_fps=round(fps, 2), audio_minus_video_start_ms=round(off * 1000))
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}",
-                    "-r", f"{fps:.3f}", "-i", "/tmp/rec.yuv", "-f", "s16le", "-ar", "48000", "-ac", "1", "-i",
-                    "/tmp/rec.pcm", "-c:v", "libx264", "-crf", "18", "-r", "25", "-c:a", "aac", "-shortest",
-                    "/tmp/rec.mp4"], check=True)
+                    "-r", f"{fps:.3f}", "-i", "/tmp/rec.yuv", "-itsoffset", f"{off:.3f}", "-f", "s16le", "-ar", "48000",
+                    "-ac", "1", "-i", "/tmp/rec.pcm", "-c:v", "libx264", "-crf", "18", "-r", "25", "-c:a", "aac",
+                    "-shortest", "/tmp/rec.mp4"], check=True)
     np.save("/tmp/apts.npy", np.stack([tp - tr, fl]).astype(np.float64))
+    res["video_t"] = [round(v - tr, 3) for v in vts[::25]]
     return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes(), "apts": Path("/tmp/apts.npy").read_bytes()}
 
 
