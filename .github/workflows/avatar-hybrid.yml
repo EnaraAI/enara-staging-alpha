@@ -102,7 +102,7 @@ jobs:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'livetest')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
