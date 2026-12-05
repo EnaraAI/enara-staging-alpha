@@ -15,7 +15,7 @@ import { INIT, login, openCallScreen, speech, tts } from '../expressive/shots.mj
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = process.env.EXPR_OUT || join(HERE, 'out');
 const LIMIT_MS = 170_000; // the call is ended by then, whatever happened
-const LEARNERS = ['farida.fahmy@school.enara.app', 'noha.kim@school.enara.app'];
+const LEARNERS = ['farida.fahmy@school.enara.app', 'noha.kim@school.enara.app', 'hassan.shaker@school.enara.app', 'lina.haddad@school.enara.app'];
 mkdirSync(join(OUT, 'shots'), { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const summary = (s) => { console.log(s); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${s}\n`); };
@@ -30,7 +30,7 @@ async function main() {
     if (auth.token) { result.learner = email.split('@')[0]; break; }
     result.notes.push(`login ${email.split('@')[0]} ${auth.status} ${auth.code}`);
   }
-  if (!auth?.token) throw new Error('no learner could sign in');
+  if (!auth?.token) throw new Error(`no learner could sign in: ${result.notes.join('; ')}`);
   await fetch(assertSiteUrl(`${SITE}/api/auth/tour/complete`), { method: 'POST', headers: { Authorization: `Bearer ${auth.token}` } }).catch(() => undefined);
 
   const { chromium } = await import('playwright');
