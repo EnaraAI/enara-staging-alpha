@@ -286,6 +286,7 @@ jobs:
             for c in $(jq -r '.load.kill // [] | .[]' avatar-hybrid/run.json); do echo "stop container $c"; modal container stop "$c" 2>&1 | grep --line-buffered -viE "token|secret|password" || true; done
             sleep 20
             modal container list --json 2>/dev/null | jq -c '.[]' || true
+            for d in $(jq -r '.load.ls // [] | .[]' avatar-hybrid/run.json); do echo "LS $d"; modal volume ls avatar-hybrid-work "$d" 2>&1 | grep -viE "token|secret|password" || true; done
             python3 -c "
           import modal, time
           d = modal.Dict.from_name('avatar-live-state')
