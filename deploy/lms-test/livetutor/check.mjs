@@ -16,7 +16,8 @@ import { INIT, openCallScreen, speech, tts } from '../expressive/shots.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = process.env.EXPR_OUT || join(HERE, 'out');
 const LIMIT_MS = 170_000; // the call is ended by then, whatever happened
-const LEARNERS = ['farida.fahmy@school.enara.app', 'noha.kim@school.enara.app', 'hassan.shaker@school.enara.app', 'lina.haddad@school.enara.app'];
+// Seed learners, in order of preference: the full seed, the lms-test seed (lms-test.example), the Saudi school.
+const LEARNERS = ['farida.fahmy@school.enara.app', 'noha.kim@school.enara.app', 'lt-s-a03@lms-test.example', 'lt-s-a06@lms-test.example', 'lt-s-a01@lms-test.example', 'lt-s-b01@lms-test.example', 'student01@riyadh.school.enara.app', 'student02@riyadh.school.enara.app'];
 mkdirSync(join(OUT, 'shots'), { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const summary = (s) => { console.log(s); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${s}\n`); };
@@ -35,6 +36,19 @@ async function testSession(email) {
   const me = await fetch(assertSiteUrl(`${SITE}/api/auth/session`), { headers: { Authorization: `Bearer ${j.token}` }, signal: AbortSignal.timeout(30_000) });
   const body = await me.json().catch(() => ({}));
   return me.ok ? { token: j.token, user: body.user ?? body } : { status: me.status, code: 'SESSION_READ_FAILED' };
+}
+
+// Any seed school: My learning -> the first English course -> its Live AI Tutor (no lesson needed).
+async function openSimple(page) {
+  const click = async (loc, timeout = 60_000) => { const el = loc.first(); if (!(await el.waitFor({ state: 'visible', timeout }).then(() => true, () => false))) return false; await el.click(); return true; };
+  await page.goto(`${SITE}/`, { waitUntil: 'networkidle', timeout: 90_000 }).catch(() => undefined);
+  const tour = page.getByRole('button', { name: /Skip tour|تخطّ/ });
+  if (await tour.first().waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) await tour.first().dispatchEvent('click');
+  if (!(await click(page.getByRole('button', { name: 'My learning', exact: true })))) return false;
+  if (!(await click(page.getByRole('button', { name: /English/ }), 90_000))) return false;
+  if (!(await click(page.getByRole('button', { name: /Live AI Tutor/ })))) return false;
+  await click(page.getByRole('button', { name: /Skip for now/ }), 4000);
+  return page.getByRole('button', { name: 'Start call' }).waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
 }
 
 async function main() {
@@ -86,7 +100,7 @@ async function main() {
   const left = () => LIMIT_MS - (Date.now() - t0);
   const shot = (name) => page.screenshot({ path: join(OUT, 'shots', `${name}.png`) }).catch(() => undefined);
   try {
-    if (!(await openCallScreen(page, 'live-tutor', 'standard', 'english')) && !(await openCallScreen(page, 'live-tutor-retry', 'standard', 'english'))) throw new Error('no Start call button');
+    if (!(await openCallScreen(page, 'live-tutor', 'standard', 'english')) && !(await openSimple(page))) throw new Error('no Start call button');
     await page.getByRole('button', { name: 'Start call' }).click();
     t0 = Date.now();
     const toggle = page.getByTestId('live-captions-toggle');
