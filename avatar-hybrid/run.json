@@ -1,8 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "facsmoke",
-  "billing"
+  "lbprep"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2596,5 +2595,11 @@
   "logo_height_1080": 75,
   "logo_alpha": 0.55,
   "_comment_logo": "5 Dec owner's final logo: top-right, 75 px at 1080p, opacity 0.55 (live stream, factory logo step, previews)"
+ },
+ "livebody": {
+  "targets": [
+   "default"
+  ],
+  "_comment": "5 Dec live half-body: compose the 8 gesture clips at 1280x720 + per-frame face features (default = /work/avbody3 library)"
  }
 }
