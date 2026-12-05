@@ -155,6 +155,12 @@ jobs:
               for p in $(echo "$row" | jq -r '.[1:][]'); do modal volume get avatar-hybrid-work "$p" out/ --force 2>&1 | grep --line-buffered -viE "token|secret|password"; done
             elif [ "$cmd" = containers ]; then  # running containers of the factory apps (ids, start times)
               for a in avatar-factory avatar-factory-gpu; do modal container list --json 2>/dev/null | jq -c --arg a "$a" '.[] | select((.["App Name"] // .app_name // "") == $a)' || true; done
+            elif [ "$cmd" = stopbuild ]; then  # stop a running build: every container of the two factory apps (the API restarts on its next call)
+              for a in avatar-factory-gpu avatar-factory; do
+                for c in $(modal container list --json 2>/dev/null | jq -r --arg a "$a" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)'); do
+                  echo "stop $a $c"; modal container stop "$c" 2>&1 | grep -viE "token|secret|password" || true
+                done
+              done
             elif [ "$cmd" = deploy ]; then
               HYB_APP=avatar-factory-gpu HYB_STAGE=factory modal deploy avatar-hybrid/modal_hybrid.py 2>&1 | grep --line-buffered -viE "token|secret|password" | grep --line-buffered -vE "^\s*(├|└|│)"
               modal deploy avatar-hybrid/modal_factory.py 2>&1 | grep --line-buffered -viE "token|secret|password"
