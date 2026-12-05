@@ -1,0 +1,39 @@
+# The full seed on the KSA lms-test server, once (owner, 5 Dec 2026; deploy/lms-test/seed/run.mjs) through the staging seed routes
+# (backend/src/maintenance/stagingSeed.ts). Passwords are the server's own SEED_USER_PASSWORD: nothing is sent. Runs on a push to
+# the run branch below. lms-test.enara.app only; test.enara.app is frozen. Secrets and tokens are never printed.
+name: lms-test KSA seed
+on:
+  push:
+    branches: ['claude/lms-ksa-seed-run']
+    paths: ['deploy/lms-test/seed/**', '.github/workflows/lms-test-ksa-seed.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-ksa-seed
+  cancel-in-progress: false
+jobs:
+  seed:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: deploy/lms-test/seed
+    env:
+      SEED_OUT: ${{ github.workspace }}/seed-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Seed, counts, env-check
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node run.mjs
+      - name: Artifact (results)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksa-seed-${{ github.run_id }}
+          path: ${{ github.workspace }}/seed-out/results.json
+          retention-days: 14
