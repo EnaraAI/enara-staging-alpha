@@ -78,9 +78,10 @@ def check(frames, start):
 # they rested should look like the clothes around it; a ghost is a mix of clothes and skin: in Lab it sits on the line
 # from a clothes colour (3 clusters of the ring around the rest place, this frame) toward the start frame's hand
 # colour, 12-85 % of the way, within 5 Lab units of that line, and not within 6 of a clothes colour. The biggest such
-# blob (after a small opening) over the rest-hand area is the frame's score. On the 8 default clips (half size):
-# g_praise 0.14-0.18 in 31 of its 33 hands-up frames, every other clip <= 0.025.
-GHOST_MIN = 0.06  # blob share of the rest-hand area
+# blob (after a small opening) over that hand's rest area is the frame's score; each hand is judged on its own while
+# it is away. On the 8 default clips + the new g_praise_v2 (half size): old g_praise 0.36 in 32 of 34 frames, every
+# other clip <= 0.063.
+GHOST_MIN = 0.10  # blob share of one hand's rest area
 GHOST_FRAMES = 3  # frames over GHOST_MIN that fail a clip
 
 
@@ -92,8 +93,9 @@ def _lab(f):
 
 
 def rest_ghost(frames, start):
-    """frames (n,H,W,3) RGB and the start frame; best at about 640 px wide. Returns {bad, score_max, frames_up,
-    rest_px} (bad = hands-up frames whose ghost blob is >= GHOST_MIN of the rest-hand area; a clip fails with
+    """frames (n,H,W,3) RGB and the start frame; best at about 640 px wide. Each resting hand (left / right half of
+    the rest area) is judged on its own in the frames where it has left its place. Returns {bad, score_max,
+    frames_up, rest_px} (bad = frames whose ghost blob is >= GHOST_MIN of that side's rest area; a clip fails with
     GHOST_FRAMES or more), or {skipped} when the start frame has no hands in its lower half."""
     st = start
     if st.shape[:2] != frames.shape[1:3]:
@@ -111,32 +113,46 @@ def rest_ghost(frames, start):
     zone = cv2.dilate(s8, ell(r)) > 0
     ring = (cv2.dilate(s8, ell(5 * r)) > 0) & ~(cv2.dilate(s8, ell(2 * r)) > 0)
     s_mean = _lab(st)[sk0].mean(0)
+    cx = int(np.nonzero(sk0)[1].mean())
+    sides = []
+    for lo, hi in ((0, cx), (cx, st.shape[1])):
+        z = np.zeros_like(zone)
+        z[:, lo:hi] = zone[:, lo:hi]
+        a = int((sk0[:, lo:hi]).sum())
+        if a > 0.1 * A0:
+            sides.append((z, a))
     scores, bad = [], []
     for t, f in enumerate(frames):
         sk = skin(f) & ~head
-        if (sk & zone).sum() / A0 > 0.15:  # hands (partly) at rest: nothing to judge
+        up = [(z, a) for z, a in sides if (sk & z).sum() / a <= 0.15]  # this hand has left its place
+        if not up:
             continue
         L = _lab(f)
         rp = L[ring & ~sk]
-        sel = zone & ~sk
-        if len(rp) < 50 or not sel.any():
+        if len(rp) < 50:
             continue
         _, _, cen = cv2.kmeans(rp, 3, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5), 3,
                                cv2.KMEANS_PP_CENTERS)
-        P = L[sel]
-        g, clean = np.zeros(len(P), bool), np.zeros(len(P), bool)
-        for c in cen:
-            d = s_mean - c
-            n2 = max(float(d @ d), 1.0)
-            a = ((P - c) @ d) / n2
-            res = np.linalg.norm(P - c - a[:, None] * d, axis=1)
-            clean |= np.linalg.norm(P - c, axis=1) < 6
-            g |= (a > 0.12) & (a < 0.85) & (res < 5)
-        m = np.zeros(zone.shape, np.uint8)
-        m[sel] = g & ~clean
-        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ell(max(1, r // 2)))
-        k, _, stt, _ = cv2.connectedComponentsWithStats(m)
-        b = float(stt[1:, 4].max()) / A0 if k > 1 else 0.0
+        b = 0.0
+        for z, a_side in up:
+            sel = z & ~sk
+            if not sel.any():
+                continue
+            P = L[sel]
+            g, clean = np.zeros(len(P), bool), np.zeros(len(P), bool)
+            for c in cen:
+                d = s_mean - c
+                n2 = max(float(d @ d), 1.0)
+                al = ((P - c) @ d) / n2
+                res = np.linalg.norm(P - c - al[:, None] * d, axis=1)
+                clean |= np.linalg.norm(P - c, axis=1) < 6
+                g |= (al > 0.12) & (al < 0.85) & (res < 5)
+            m = np.zeros(zone.shape, np.uint8)
+            m[sel] = g & ~clean
+            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ell(max(1, r // 2)))
+            k, _, stt, _ = cv2.connectedComponentsWithStats(m)
+            if k > 1:
+                b = max(b, float(stt[1:, 4].max()) / a_side)
         scores.append(b)
         if b >= GHOST_MIN:
             bad.append(int(t))

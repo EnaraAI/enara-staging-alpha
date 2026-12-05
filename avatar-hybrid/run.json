@@ -1,6 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
+  "lbprep",
   "gest:ghost"
  ],
  "factory": {
@@ -2602,7 +2603,13 @@
   "targets": [
    "default"
   ],
-  "_comment": "5 Dec live half-body: compose the 8 gesture clips at 1280x720 + per-frame face features (default = /work/avbody3 library)"
+  "names": [
+   "g_praise"
+  ],
+  "src_of": {
+   "g_praise": "g_praise_v2"
+  },
+  "_comment": "5 Dec: default g_praise replaced by g_praise_v2 (no resting-hands ghost) in the live-body library only; /work/avbody3 untouched"
  },
  "gest": {
   "_comment": "5 Dec: regenerate the default teacher's g_praise (resting-hands ghost on the jacket) as g_praise_v2 (16 fps original, RIFE, hand + ghost checks, one retry with seed+100); ghost scan of the default library and Salma's clips. Live-body budget.",
@@ -2630,7 +2637,8 @@
      "g_point",
      "g_ask",
      "g_praise",
-     "g_encourage"
+     "g_encourage",
+     "g_praise_v2"
     ]
    },
    {

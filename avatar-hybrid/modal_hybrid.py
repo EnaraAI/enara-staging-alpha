@@ -5777,9 +5777,9 @@ def lb_compose(job: dict) -> dict:
     st = np.asarray(Image.open(job["start"]).convert("RGB"))[None]
     s0 = compose(st)[0]
     Image.fromarray(s0).save(out / "start720.png")
-    info = {}
-    for nm in job.get("names", LB_CLIPS):
-        fr = read_mp4(Path(job["clips"]) / f"{nm}.mp4")
+    info = json.loads((out / "clips.json").read_text()) if (out / "clips.json").exists() else {}
+    for nm in job.get("names", LB_CLIPS):  # src_of: a replacement clip under another name (g_praise <- g_praise_v2)
+        fr = read_mp4(Path(job["clips"]) / f"{(job.get('src_of') or {}).get(nm, nm)}.mp4")
         c = compose(fr)
         write(c, out / f"{nm}.mp4")
         d0 = float(np.abs(c[0].astype(np.int16) - s0).mean())
@@ -6479,6 +6479,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                        "plate": json.loads(Path(f"{C}/plate.json").read_text())}
             if lc.get("names"):
                 job["names"] = lc["names"]
+            if lc.get("src_of"):
+                job["src_of"] = lc["src_of"]
             if not lc.get("feat_only"):
                 r = lb_compose.remote(job)
                 res[f"compose_{tgt}"] = r
