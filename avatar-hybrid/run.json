@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "lbfeat"
+  "factory"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -41,15 +41,12 @@
   },
   "ci": [
    [
-    "volget",
-    "chars/c_43fe304b288c/meta.json",
-    "chars/c_43fe304b288c/public/preview.mp4",
-    "chars/c_43fe304b288c/public/preview.jpg",
-    "chars/c_43fe304b288c/public/start_frame.jpg",
-    "chars/c_43fe304b288c/public/logo.jpg"
+    "publish",
+    "c_43fe304b288c"
    ],
    [
-    "containers"
+    "fetch",
+    "c_43fe304b288c"
    ]
   ],
   "_comment_ci": "cancel smoke 2: cancel a test build while its start frame runs on the H100 (the first smoke stopped on its cap before the GPU call); the old Salma build marked cancelled (the first try reached an API container still on the old code)"

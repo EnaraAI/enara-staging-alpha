@@ -2475,11 +2475,12 @@ def tutor_proof(out: str = "out", modes: str = "head", secs: float = 30.0, fmts:
 
 @app.local_entrypoint()
 def record(out: str = "out", secs: float = 30.0, character_id: str = "", body: bool = True,
-           site: str = "https://avatar.84-13-140-120.sslip.io"):
-    """30 s recording of the real LiveKit stream with mixed gestures (ephemeral app; it only watches)."""
+           site: str = "https://avatar.84-13-140-120.sslip.io", script: str = ""):
+    """30 s recording of the real LiveKit stream with mixed gestures (ephemeral app; it only watches). script: JSON
+    [[t, gesture, expr, secs], ...] (default BODY_SCRIPT)."""
     import json
 
-    r = av_record.remote(site, secs, character_id, body)
+    r = av_record.remote(site, secs, character_id, body, json.loads(script) if script else None)
     od = Path(out)
     od.mkdir(parents=True, exist_ok=True)
     tag = f"{'body' if body else 'head'}_{character_id or 'default'}"
