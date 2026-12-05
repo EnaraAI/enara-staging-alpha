@@ -283,7 +283,9 @@ jobs:
           pip install -q modal
           if [ "$(jq -r '.load.action // "deploy"' avatar-hybrid/run.json)" = stop ]; then
             modal app stop -y avatar-live-load 2>&1 | grep --line-buffered -viE "token|secret|password" || true
-            modal container list 2>&1 | grep --line-buffered -viE "token|secret|password" || true
+            for c in $(jq -r '.load.kill // [] | .[]' avatar-hybrid/run.json); do echo "stop container $c"; modal container stop "$c" 2>&1 | grep --line-buffered -viE "token|secret|password" || true; done
+            sleep 20
+            modal container list --json 2>/dev/null | jq -c '.[]' || true
             exit 0
           fi
           export AV_LOAD_SLOTS=$(jq -r '.load.slots // "12"' avatar-hybrid/run.json); export AV_LOAD_PROFILE=$(jq -r '.load.profile // "0"' avatar-hybrid/run.json)
