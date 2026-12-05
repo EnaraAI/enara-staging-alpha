@@ -90,14 +90,14 @@ const POOL_SIZE_VALUE = /^(100|[1-9][0-9]?)$/;
 const TUTOR_LLM_VALUES = {
   TUTOR_LLM_PROVIDER: /^(anthropic|deepseek|own)$/,
   TUTOR_LLM_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
-  TUTOR_LLM_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct\/v1$/,
+  TUTOR_LLM_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.(direct|run)\/v1$/,
   TUTOR_LLM_PRICE_IN: /^\d{1,3}(\.\d{1,4})?$/,
   TUTOR_LLM_PRICE_OUT: /^\d{1,3}(\.\d{1,4})?$/,
   TUTOR_LLM_GRADE_REASONING: /^(none|low|high)$/,
   TUTOR_LLM_WARM_MIN: /^([1-9]|[12]\d|30)$/,
   // Main model + fallback (owner, 5 Dec 2026): a second approved Modal address; its key TUTOR_LLM_FALLBACK_API_KEY is Sensitive, set by hand.
   TUTOR_LLM_FALLBACK_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
-  TUTOR_LLM_FALLBACK_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct\/v1$/,
+  TUTOR_LLM_FALLBACK_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.(direct|run)\/v1$/,
   TUTOR_LLM_PRIMARY_WAIT_MS: /^\d{3,5}$/,
   TUTOR_LLM_PRIMARY_RETRY_S: /^\d{1,4}$/,
 };
