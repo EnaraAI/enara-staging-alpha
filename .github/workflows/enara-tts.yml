@@ -1,0 +1,55 @@
+# enara-tts: deploy ENARA's own TTS (SILMA, deploy/modal/enara-tts) to Modal and smoke-test it.
+# The endpoint scales to zero (no warm container is kept), so the only cost is the smoke test itself.
+# Secrets: MODAL_TOKEN_ID / MODAL_TOKEN_SECRET (deploy), ENARA_TTS_TOKEN (the endpoint's Bearer token). None is printed.
+name: enara-tts
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/enara-tts']
+    paths: ['deploy/modal/enara-tts/**', '.github/workflows/enara-tts.yml']
+permissions:
+  contents: read
+concurrency:
+  group: enara-tts
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      ENARA_TTS_TOKEN: ${{ secrets.ENARA_TTS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: Endpoint token into the Modal secret (from the environment, not echoed)
+        run: |
+          test ${#ENARA_TTS_TOKEN} -ge 32 || { echo "ENARA_TTS_TOKEN missing or short"; exit 1; }
+          python - <<'EOF'
+          import os, subprocess
+          env = {**os.environ}
+          subprocess.run(["modal", "secret", "create", "enara-tts-auth", "--force",
+                          "ENARA_TTS_TOKEN=" + os.environ["ENARA_TTS_TOKEN"]],
+                         check=True, stdout=subprocess.DEVNULL, env=env)
+          print("secret enara-tts-auth set")
+          EOF
+      - name: Deploy
+        run: |
+          set -o pipefail
+          modal deploy deploy/modal/enara-tts/app.py 2>&1 | tee deploy.log | grep -viE "token|secret"
+          url=$(grep -oE 'https://[a-z0-9-]+\.modal\.run' deploy.log | head -1)
+          test -n "$url"
+          echo "ENARA_TTS_URL=$url" >> "$GITHUB_ENV"
+          echo "endpoint: $url"
+      - name: Smoke test (cold start, both voices, ar + en)
+        run: python deploy/modal/enara-tts/smoke.py out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: enara-tts-smoke
+          path: out/
+          retention-days: 14
