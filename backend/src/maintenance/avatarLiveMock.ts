@@ -214,7 +214,8 @@ avatarLiveMock.post('/board-stream', async (req: Request, res: Response) => {
     // The first sentence of a drawn reply plays 4 s (the board's page arrives meanwhile), the others 1.5 s: 16 kHz 16-bit mono.
     synthesize: async () => {
       const seconds = script.spec && n++ === 0 ? 4 : 1.5;
-      return new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(Math.round(seconds * 32000))); c.close(); } });
+      // In 0.1 s chunks: the browser paces a sentence by the audio it has already sent, so the next sentence starts on time.
+      return new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < Math.round(seconds * 10); i++) c.enqueue(new Uint8Array(3200)); c.close(); } });
     },
     board: (written) => board.next(written),
     avatar: null,
