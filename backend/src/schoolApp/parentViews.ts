@@ -7,12 +7,11 @@ import { announcementFilter, whoIs } from './audience';
 import type { Section } from './flags';
 import { feesSummary } from './fees';
 import { busSummary } from './buses';
+import { localDate, localWeekday, schoolZone } from './schoolTime';
 
 // Parents school app (a): what a parent sees for ONE child. Every function takes the LearnerContext from parents/service.requireLearner
 // (active link, child still at the link's school, school parent access on), so a parent can only ever read their own child's data.
 // Each answer names its source and when it was last updated (the screens and, later, the chatbot show it).
-const cairoDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-const cairoDay = (d = new Date()) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(d));
 const schoolOf = (ctx: LearnerContext) => ctx.link.institutionId ?? ctx.student.institutionId;
 
 async function gate(ctx: LearnerContext, s: Section) {
@@ -28,7 +27,8 @@ const sourceOf = (rows: { source?: { kind?: string; at?: Date }; updatedAt?: Dat
 export async function schoolOverview(ctx: LearnerContext, now = new Date()) {
   const sections = await schoolSections(schoolOf(ctx));
   const who = await whoIs(ctx.student.id);
-  const today = cairoDate(now), day = cairoDay(now);
+  const tz = await schoolZone(schoolOf(ctx));
+  const today = localDate(now, tz), day = localWeekday(now, tz);
   const out: Record<string, unknown> = { sections, today };
   if (sections.attendance) {
     const t = await SchoolDailyAttendance.find({ institutionId: schoolOf(ctx), studentId: ctx.student.id, date: today }).sort({ period: 1 }).lean();
@@ -65,7 +65,7 @@ export async function timetable(ctx: LearnerContext) {
 
 export async function attendance(ctx: LearnerContext, month?: unknown, now = new Date()) {
   await gate(ctx, 'attendance');
-  const m = typeof month === 'string' && /^\d{4}-\d{2}$/.test(month) ? month : cairoDate(now).slice(0, 7);
+  const m = typeof month === 'string' && /^\d{4}-\d{2}$/.test(month) ? month : localDate(now, await schoolZone(schoolOf(ctx))).slice(0, 7);
   const rows = await SchoolDailyAttendance.find({ institutionId: schoolOf(ctx), studentId: ctx.student.id, date: { $gte: `${m}-01`, $lte: `${m}-31` } }).sort({ date: 1, period: 1 }).lean();
   const counts = { present: 0, absent: 0, late: 0, excused: 0 } as Record<string, number>;
   for (const r of rows) counts[r.status]++;
