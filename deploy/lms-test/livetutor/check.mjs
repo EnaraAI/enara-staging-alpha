@@ -5,7 +5,7 @@
 //   1. the call has an avatar room and the teacher arrives (its start, "avs", went through: the teacher only joins after it);
 //   2. the teacher's video and audio tracks play in the call;
 //   3. no double voice: a reply sent to the room carries no audio for the browser (and asked for the room);
-//   4. the call's end stops the teacher ("avx:stop"): watched from the room afterwards with the call's own viewer token.
+//   4. the call's end stops the teacher ("avx:stop"): watched from the room afterwards with the call's own viewer token. Re-run 5 Dec (token synced).
 // 2-3 screenshots are saved. lms-test.enara.app only (assertSiteUrl); test.enara.app is frozen. Tokens are never printed.
 import { writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
