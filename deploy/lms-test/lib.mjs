@@ -53,7 +53,7 @@ const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MO
 const POOL_SIZE_VALUE = /^(100|[1-9][0-9]?)$/;
 // AVATAR_FACTORY_URL (avatar characters, owner go 5 Dec 2026): only the ENARA Modal avatar-factory web address, allowed by name
 // despite 'URL'. Its key AVATAR_FACTORY_TOKEN is Sensitive and set by hand on the server, never here.
-const AVATAR_FACTORY_URL_VALUE = /^https:\/\/enaraai--avatar-factory[a-z0-9-]{0,60}\.modal\.run$/;
+const AVATAR_FACTORY_URL_VALUE = /^https:\/\/enaraai--avatar-factory[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
 // Tutor provider switch (owner, 21 Nov 2026): exact values only. The endpoint is the one approved Modal address (not a secret; the key
 // TUTOR_LLM_API_KEY is Sensitive and set by hand, never here). TUTOR_LLM_ENDPOINT is allowed despite 'URL'-like content, by name only.
 const TUTOR_LLM_VALUES = {

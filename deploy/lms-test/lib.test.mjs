@@ -144,8 +144,8 @@ test('tutor provider switch: exact names and values only; the API key can never 
 
 test('AVATAR_FACTORY_URL takes only the ENARA Modal avatar-factory address; its token can never be set from the manifest', () => {
   const m = (flags) => ({ project: { name: 'enara-lms-test', id: 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', target: 'production' }, features: [{ name: 'avatar', flags }] });
-  for (const v of ['https://enaraai--avatar-factory-web.modal.run', 'https://enaraai--avatar-factory-api.modal.run']) assert.equal(manifestFlags(m({ AVATAR_FACTORY_URL: v })).AVATAR_FACTORY_URL, v);
-  for (const bad of ['', 'http://enaraai--avatar-factory-web.modal.run', 'https://evil.example.com', 'https://enaraai--tutor-gemma-serve.modal.run', 'https://enaraai--avatar-factory-web.modal.run/x', 'https://enaraai--avatar-factory-web.modal.run.evil.com']) assert.throws(() => manifestFlags(m({ AVATAR_FACTORY_URL: bad })), /short plain string/);
+  for (const v of ['https://enaraai--avatar-factory-web.modal.run', 'https://enaraai--avatar-factory-api.us-east.modal.run']) assert.equal(manifestFlags(m({ AVATAR_FACTORY_URL: v })).AVATAR_FACTORY_URL, v);
+  for (const bad of ['', 'http://enaraai--avatar-factory-web.modal.run', 'https://evil.example.com', 'https://enaraai--tutor-gemma-serve.modal.run', 'https://enaraai--avatar-factory-web.modal.run/x', 'https://enaraai--avatar-factory-web.modal.run.evil.com', 'https://enaraai--avatar-factory-api.evil.com.modal.run.x', 'https://enaraai--avatar-factory-api.a.b.modal.run']) assert.throws(() => manifestFlags(m({ AVATAR_FACTORY_URL: bad })), /short plain string/);
   assert.throws(() => manifestFlags(m({ AVATAR_FACTORY_TOKEN: 'x' })), /not a feature switch/);
 });
 
