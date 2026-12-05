@@ -102,13 +102,16 @@ export async function joinAvatarRoom(cfg: GatewayConfig, opts: { timeoutMs?: num
   return room;
 }
 
-export interface TeacherOptions { characterId?: string | null; body?: boolean }
+// aspect (smartScreen): the teacher video's shape for the call's layout, "W:H" (a phone's square tile: "1:1"); the worker frames
+// the teacher and keeps its corner mark inside that shape. Left out: the gateway's default (1240:1080).
+export interface TeacherOptions { characterId?: string | null; body?: boolean; aspect?: string | null }
 const CHARACTER = /^c_[0-9a-f]{12}$/;
+const ASPECT = /^[1-9]\d{0,3}:[1-9]\d{0,3}$/;
 
 /** The "avs" call: the teacher into the room (a character "c_" + 12 hex, else the default; body: the half-body worker). */
-export function teacherStartBody(room: string, opts: TeacherOptions = {}): { room: string; clip: 'avs'; character_id?: string; body?: true } {
+export function teacherStartBody(room: string, opts: TeacherOptions = {}): { room: string; clip: 'avs'; character_id?: string; body?: true; aspect?: string } {
   if (!ROOM.test(room)) throw new RangeError('room must look like av-...');
-  return { room, clip: 'avs', ...(opts.characterId && CHARACTER.test(opts.characterId) ? { character_id: opts.characterId } : {}), ...(opts.body === true ? { body: true as const } : {}) };
+  return { room, clip: 'avs', ...(opts.characterId && CHARACTER.test(opts.characterId) ? { character_id: opts.characterId } : {}), ...(opts.body === true ? { body: true as const } : {}), ...(opts.aspect && ASPECT.test(opts.aspect) ? { aspect: opts.aspect } : {}) };
 }
 
 /** Brings the teacher into the room. Returns once the gateway took the command (a cold GPU then needs about 43 s). */

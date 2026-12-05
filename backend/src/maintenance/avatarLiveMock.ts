@@ -5,6 +5,7 @@ import { GatewayError, gatewayConfig, interruptRoom, joinAvatarRoom, nextTeacher
 import { LiveGestures } from '../services/liveGestures';
 import { LiveSpeech } from '../services/liveSpeech';
 import { SentenceSplitter } from '../services/sentenceSplitter';
+import { LiveBoard, renderBoardSpec, type BoardSpec } from '../services/smartBoard';
 
 // E2E only (scenario 66, switch avatarLiveTutor): two stand-ins in this same container. Like the other stand-ins they exist only
 // with LMS_E2E_MOCK_AI=true AND a local test database (*.local), so they can never run on lms-test. Nothing leaves the stack.
@@ -163,6 +164,66 @@ avatarLiveMock.post('/query-stream', async (req: Request, res: Response) => {
   const splitter = new SentenceSplitter();
   async function* model() { for (const piece of script) { await new Promise((r) => setTimeout(r, 30)); yield piece; } }
   for await (const text of gestures.wrap(model())) {
+    res.write(JSON.stringify({ content: text }) + '\n');
+    for (const sentence of splitter.push(text)) speech.say(sentence);
+  }
+  for (const sentence of splitter.flush()) speech.say(sentence);
+  await speech.end();
+  res.end();
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// smartScreen (scenario 67): the board's reply stream, with the graphics generator mocked. The tutor's board tags, their removal
+// and each sentence's reveal are the REAL ones (services/smartBoard.ts LiveBoard, services/liveSpeech.ts); the drawing is a fixed
+// spec rendered by the REAL board page (renderBoardSpec) instead of the tutor model. POST /board-stream answers like /query-stream
+// (ENARA's own voice, inline audio); GET /board-artifact is the session's drawing (as GET /api/avatar/artifact/:id).
+const BOARD_SCRIPTS: Record<'en' | 'ar' | 'answer' | 'opening', { text: string[]; spec?: BoardSpec }> = {
+  opening: { text: ['Hello! Today we learn about the world around us. ', 'What would you like to see?'] },
+  en: {
+    spec: { kind: 'steps', title: 'The water cycle', rtl: false, items: ['The sun heats the sea', 'Water vapour rises', 'Vapour cools into clouds', 'Rain falls back down'] } as BoardSpec,
+    text: ['Good question, let me draw it for you. ', '[b:next] First, the sun heats the water in the sea. ', '[b:next] The water ', 'turns into vapour and rises. ', '[b:next] High up, the vapour cools into clouds. ', '[b:next] Then the rain falls back down. ', 'Can you tell me the first step?'],
+  },
+  ar: {
+    spec: { kind: 'timeline', title: 'الحملة الفرنسية على مصر', rtl: true, items: [{ when: '١٧٩٨', text: 'وصول الحملة إلى الإسكندرية' }, { when: '١٧٩٩', text: 'عودة نابليون إلى فرنسا' }, { when: '١٨٠١', text: 'خروج الحملة من مصر' }] } as BoardSpec,
+    text: ['سؤال جميل، سأرسم لك خطًّا زمنيًّا. ', '[b:next] في عام ١٧٩٨ وصلت الحملة الفرنسية إلى الإسكندرية. ', 'انظر إلى السبورة لترى العام التالي. ', '[b:next] ثم خرجت الحملة من مصر عام ١٨٠١. ', 'ما العام الذي وصلت فيه الحملة؟'],
+  },
+  answer: { text: ['Well done, that is right! ', 'The sun heats the water first.'] },
+};
+let boardHtml: string | null = null;
+avatarLiveMock.get('/board-artifact', (_req: Request, res: Response) => { res.json({ html: boardHtml }); });
+avatarLiveMock.post('/board-reset', (_req: Request, res: Response) => { boardHtml = null; res.status(204).end(); });
+avatarLiveMock.post('/board-stream', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { kind?: string; messages?: { role?: string; content?: string }[] };
+  const last = [...(Array.isArray(body.messages) ? body.messages : [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
+  const script = body.kind === 'opening' ? BOARD_SCRIPTS.opening : /[؀-ۿ]/.test(last) ? BOARD_SCRIPTS.ar : /rain|water/i.test(last) ? BOARD_SCRIPTS.en : BOARD_SCRIPTS.answer;
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Enara-Speech', 'inline');
+  res.flushHeaders();
+  let closed = false;
+  if (script.spec) {
+    // The generator, mocked: the drawing is ready at once; the board's polling picks it up while the first sentence plays.
+    boardHtml = renderBoardSpec(script.spec, (svg) => svg, { pictures: new Map() }).html;
+    res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+  }
+  const board = new LiveBoard();
+  let n = 0;
+  const speech = new LiveSpeech({
+    write: (line) => res.write(JSON.stringify(line) + '\n'),
+    closed: () => closed,
+    // The first sentence of a drawn reply plays 4 s (the board's page arrives meanwhile), the others 1.5 s: 16 kHz 16-bit mono.
+    synthesize: async () => {
+      const seconds = script.spec && n++ === 0 ? 4 : 1.5;
+      // In 0.1 s chunks: the browser paces a sentence by the audio it has already sent, so the next sentence starts on time.
+      return new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < Math.round(seconds * 10); i++) c.enqueue(new Uint8Array(3200)); c.close(); } });
+    },
+    board: (written) => board.next(written),
+    avatar: null,
+  });
+  res.on('close', () => { closed = true; speech.wake(); });
+  const splitter = new SentenceSplitter();
+  async function* model() { for (const piece of script.text) { await new Promise((r) => setTimeout(r, 30)); yield piece; } }
+  for await (const text of board.wrap(model())) {
     res.write(JSON.stringify({ content: text }) + '\n');
     for (const sentence of splitter.push(text)) speech.say(sentence);
   }

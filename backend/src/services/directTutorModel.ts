@@ -159,6 +159,9 @@ export interface TutorRequestParams {
   // Live avatar body gestures (switch avatarGestures, voice only): each spoken sentence starts with a [g:NAME] tag, removed by
   // the caller before anything is shown, stored or spoken (services/liveGestures.ts).
   gestureTags?: boolean;
+  // smartScreen (voice only): this turn's board instruction (services/smartBoard.ts boardPrompt); its [b:next] tags are removed by
+  // the caller like the gesture tags.
+  boardPrompt?: string;
 }
 
 // Shown to the student's own tutor in every mode: checks understanding and
@@ -254,6 +257,9 @@ export async function buildTutorRequest(params: TutorRequestParams) {
   }
   if (params.gestureTags && params.mode === 'voice') {
     system.push({ type: 'text', text: GESTURE_PROMPT });
+  }
+  if (params.boardPrompt && params.mode === 'voice') {
+    system.push({ type: 'text', text: params.boardPrompt });
   }
   // Lesson materials go in a fixed opening turn, cached together with the
   // system prompt, so later turns don't pay to re-read them.
