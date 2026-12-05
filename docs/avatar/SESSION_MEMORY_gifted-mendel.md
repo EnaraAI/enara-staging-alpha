@@ -1078,3 +1078,8 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   loadCaps, avatarSentences. Prepared (local commit, NOT pushed): docs/avatar/patches/0003-lms-test-switches-on.patch
   turns them on plus avatarTeach and arabicRegister in deploy/lms-test.flags.json and e2e/docker-compose.yml.
   Waiting for the owner: open a PR (needed for deploy) or not.
+- PR https://github.com/EnaraAI/enara-staging-alpha/pull/236 (base lms-test-live, head claude/teaching-switches-on): turns the
+  teaching switches on for lms-test; owner asked for it. Subscribed to its activity.
+- Owner: Gemma runs only while called (chat, avatar, any other call). Added avatar-hybrid/modal_llm.py (Modal app
+  "tutor-gemma": vLLM, L40S, min_containers=0, stops 300 s after the last call, proxy-token auth) and workflow job
+  `llmdeploy` (deploy + one smoke call). run.json jobs = ["llmdeploy"].

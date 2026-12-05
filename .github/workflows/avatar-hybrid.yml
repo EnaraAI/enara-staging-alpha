@@ -28,7 +28,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -114,6 +114,43 @@ jobs:
           set -o pipefail
           pip install -q modal
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
+  llm:
+    # Deploy the tutor's main model "tutor-gemma" on Modal (no container while idle). Prints its URL, then one smoke call if a key was given.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'llmdeploy')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: One-off tutor key (masked)
+        run: |
+          k=$(python3 -c "import json,os;print((json.load(open(os.environ['GITHUB_EVENT_PATH'])).get('inputs') or {}).get('tutor_key') or '')")
+          if [ -n "$k" ]; then echo "::add-mask::$k"; echo "TUTOR_LLM_API_KEY=$k" >> "$GITHUB_ENV"; fi
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          modal deploy avatar-hybrid/modal_llm.py 2>&1 | grep --line-buffered -viE "token|secret|password" | tee deploy.txt
+      - name: Smoke call (one short reply; starts the GPU once, about 4 minutes)
+        run: |
+          url=$(grep -oE "https://[a-z0-9.-]+\.modal\.run" deploy.txt | head -1)
+          echo "URL $url"
+          if [ -z "$TUTOR_LLM_API_KEY" ] || [ -z "$url" ]; then echo "no key or URL: smoke call skipped"; exit 0; fi
+          id="${TUTOR_LLM_API_KEY%%.*}"; sec="${TUTOR_LLM_API_KEY#*.}"
+          t0=$(date +%s)
+          code=$(curl -s -o r.json -w "%{http_code}" --max-time 1200 -H "Modal-Key: $id" -H "Modal-Secret: $sec" -H "Content-Type: application/json" \
+            -d '{"model":"gemma-4-31b","max_tokens":20,"messages":[{"role":"user","content":"Say hello in five words."}]}' "$url/v1/chat/completions")
+          echo "HTTP $code after $(( $(date +%s) - t0 )) s"
+          python3 -c "import json;d=json.load(open('r.json'));print('REPLY', d['choices'][0]['message']['content'][:200]);print('USAGE', d.get('usage'))" || head -c 400 r.json
+          t1=$(date +%s)
+          curl -s -o r2.json --max-time 120 -H "Modal-Key: $id" -H "Modal-Secret: $sec" -H "Content-Type: application/json" \
+            -d '{"model":"gemma-4-31b","max_tokens":20,"messages":[{"role":"user","content":"Say hello in five words."}]}' "$url/v1/chat/completions"
+          echo "WARM call $(( $(date +%s) - t1 )) s"
+          nok=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$url/v1/models"); echo "WITHOUT KEY: HTTP $nok (must be 401)"
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
     needs: [cfg, run]
