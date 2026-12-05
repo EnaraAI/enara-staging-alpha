@@ -2532,30 +2532,32 @@
    "target_ratio": 2.0,
    "edits": [
     {
-     "name": "inp",
-     "mode": "inpaint",
-     "seeds": [
-      11,
-      12
-     ],
-     "strength": 1.0,
-     "steps": 40,
-     "cfg": 4.0,
-     "prompt": "Complete the photo: the same man is shown from the waist up, standing straight and relaxed, facing the camera. His arms hang naturally and both hands are visible, resting loosely together in front of his stomach, fingers relaxed. He wears the same open navy blue blazer with the same fabric texture over the same beige crew-neck T-shirt. Plain light grey studio wall, the same soft even studio light and colours as the photo, photorealistic, sharp natural detail, real photograph.",
-     "negative": "blurry, soft focus, smooth plastic texture, painting, illustration, CGI, 3d render, extra hands, extra fingers, missing fingers, deformed hands, fused fingers, extra arms, crossed arms, hands in pockets, holding objects, text, watermark, logo, frame border, vignette, dark shadow on the wall, different clothes, different person"
-    },
-    {
-     "name": "plus",
+     "name": "ext_plus",
      "mode": "plus",
      "seeds": [
-      11
+      13,
+      14
      ],
      "steps": 40,
      "cfg": 4.0,
-     "prompt": "Extend the photo downward into the empty grey area at the bottom and sides. Complete the photo: the same man is shown from the waist up, standing straight and relaxed, facing the camera. His arms hang naturally and both hands are visible, resting loosely together in front of his stomach, fingers relaxed. He wears the same open navy blue blazer with the same fabric texture over the same beige crew-neck T-shirt. Plain light grey studio wall, the same soft even studio light and colours as the photo, photorealistic, sharp natural detail, real photograph. Keep his head, face, hair, neck and shoulders exactly as they are.",
-     "negative": "blurry, soft focus, smooth plastic texture, painting, illustration, CGI, 3d render, extra hands, extra fingers, missing fingers, deformed hands, fused fingers, extra arms, crossed arms, hands in pockets, holding objects, text, watermark, logo, frame border, vignette, dark shadow on the wall, different clothes, different person"
+     "prompt": "Make the lower part of this photo natural and photorealistic: the same man seen from the waist up, standing straight and relaxed, facing the camera, his arms hanging naturally close to his body, both hands visible at the bottom of the picture, resting loosely together in front of his waist. The same open navy blue blazer with the same fabric texture over the same beige crew-neck T-shirt, the blazer hangs open naturally. Plain light grey studio wall, the same soft even studio light and colours, sharp natural detail, real photograph. Keep the framing, the camera distance, his size and position, and everything above his chest exactly the same; do not zoom out.",
+     "negative": "blurry, soft focus, smooth plastic texture, painting, illustration, CGI, 3d render, extra hands, extra fingers, missing fingers, deformed hands, fused fingers, extra arms, crossed arms, hands in pockets, holding objects, text, watermark, logo, frame border, vignette, dark shadow on the wall, different clothes, different person, zoomed out, full body, legs, trousers, smaller person, wide shot"
+    },
+    {
+     "name": "ext_inp",
+     "mode": "inpaint",
+     "seeds": [
+      13,
+      14
+     ],
+     "strength": 0.85,
+     "steps": 40,
+     "cfg": 4.0,
+     "prompt": "Make the lower part of this photo natural and photorealistic: the same man seen from the waist up, standing straight and relaxed, facing the camera, his arms hanging naturally close to his body, both hands visible at the bottom of the picture, resting loosely together in front of his waist. The same open navy blue blazer with the same fabric texture over the same beige crew-neck T-shirt, the blazer hangs open naturally. Plain light grey studio wall, the same soft even studio light and colours, sharp natural detail, real photograph.",
+     "negative": "blurry, soft focus, smooth plastic texture, painting, illustration, CGI, 3d render, extra hands, extra fingers, missing fingers, deformed hands, fused fingers, extra arms, crossed arms, hands in pockets, holding objects, text, watermark, logo, frame border, vignette, dark shadow on the wall, different clothes, different person, zoomed out, full body, legs, trousers, smaller person, wide shot"
     }
-   ]
+   ],
+   "prefill": "ext"
   },
   "pick": "inp_s11",
   "audio": [
@@ -2622,6 +2624,7 @@
    "b_explain",
    "b_idle2"
   ],
-  "speed_seed": 5
+  "speed_seed": 5,
+  "_comment_frame1": "run 47512417181 ($0.23): inpaint on an empty wall area kept it wall (no body); the plain edit zoomed out to a smaller full-length man (not alignable). Round 2: a crude body continuation (mirrored torso, repeated edge columns) for the model to redraw, plain edit + inpaint at strength 0.85."
  }
 }

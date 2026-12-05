@@ -78,6 +78,26 @@ def place(portrait, matte):
     return pre, known, alpha, c, rect, sig
 
 
+def extend_body(pre, alpha, rect, side=70):
+    """Crude continuation of the body so the image looks complete to the edit model (it keeps an empty wall area
+    empty): the torso mirrored below the portrait's bottom edge, and the portrait's edge columns repeated ~70 px
+    outward where they are body (the arms). The edit then redraws this area."""
+    x0, y0, x1, y1 = rect
+    out = pre.copy()
+    nb = WS - y1
+    if nb > 0:
+        out[y1:, x0:x1] = pre[y1 - nb:y1][::-1][:, x0:x1]
+        al = np.concatenate([alpha[:y1], alpha[y1 - nb:y1][::-1]], 0)
+    else:
+        al = alpha
+    for xe, xs in ((x0, slice(max(0, x0 - side), x0)), (x1 - 1, slice(x1, min(WS, x1 + side)))):
+        rows = np.nonzero(al[:, xe] > 0.5)[0]
+        if len(rows):
+            r0 = rows.min() + 40  # below the shoulder line
+            out[r0:, xs] = out[r0:, xe:xe + 1]
+    return out
+
+
 def masks(rect):
     """inpaint = 1 where the model paints (everything but the portrait shrunk by BAND on the sides / bottom);
     keep = soft weight of the real pixels in the final frame."""

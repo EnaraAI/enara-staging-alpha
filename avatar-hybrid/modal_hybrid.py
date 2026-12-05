@@ -4206,6 +4206,8 @@ def ab_frame_fn(cfg: dict) -> dict:
     matter = Matter()
     pre, known, alpha, wc, rect, sig = ab.place(por, matter(por)[0])
     inp, keep = ab.masks(rect)
+    if cfg.get("prefill") == "ext":  # an empty wall area stays empty in Qwen's hands: give it a crude body to redraw
+        pre = ab.extend_body(pre, alpha, rect)
     log = {"rect": rect, "grain_sigma": round(sig, 2), "scale": ab.S, "window_x0": ab.X0,
            "photo_native": ab.sharp_report(por)}
     _log(f"placed: {log}")
