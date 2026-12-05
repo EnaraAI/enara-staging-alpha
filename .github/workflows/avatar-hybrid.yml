@@ -142,14 +142,19 @@ jobs:
           if [ -z "$TUTOR_LLM_API_KEY" ] || [ -z "$url" ]; then echo "no key or URL: smoke call skipped"; exit 0; fi
           id="${TUTOR_LLM_API_KEY%%.*}"; sec="${TUTOR_LLM_API_KEY#*.}"
           t0=$(date +%s)
-          code=$(curl -s -o r.json -w "%{http_code}" --max-time 1200 -H "Modal-Key: $id" -H "Modal-Secret: $sec" -H "Content-Type: application/json" \
+          code=$(curl -sL -o r.json -w "%{http_code}" --max-time 1200 -H "Modal-Key: $id" -H "Modal-Secret: $sec" -H "Content-Type: application/json" \
             -d '{"model":"gemma-4-31b","max_tokens":20,"messages":[{"role":"user","content":"Say hello in five words."}]}' "$url/v1/chat/completions")
           echo "HTTP $code after $(( $(date +%s) - t0 )) s"
           python3 -c "import json;d=json.load(open('r.json'));print('REPLY', d['choices'][0]['message']['content'][:200]);print('USAGE', d.get('usage'))" || head -c 400 r.json
           t1=$(date +%s)
-          curl -s -o r2.json --max-time 120 -H "Modal-Key: $id" -H "Modal-Secret: $sec" -H "Content-Type: application/json" \
+          curl -sL -o r2.json -w "WARM HTTP %{http_code} " --max-time 600 -H "Modal-Key: $id" -H "Modal-Secret: $sec" -H "Content-Type: application/json" \
             -d '{"model":"gemma-4-31b","max_tokens":20,"messages":[{"role":"user","content":"Say hello in five words."}]}' "$url/v1/chat/completions"
           echo "WARM call $(( $(date +%s) - t1 )) s"
+          t2=$(date +%s%N)
+          curl -sL -o r3.json --max-time 120 -H "Modal-Key: $id" -H "Modal-Secret: $sec" -H "Content-Type: application/json" \
+            -d '{"model":"gemma-4-31b","max_tokens":60,"messages":[{"role":"user","content":"اشرح لي الكسور في جملة واحدة بالمصري."}]}' "$url/v1/chat/completions"
+          echo "THIRD call $(( ($(date +%s%N) - t2) / 1000000 )) ms"
+          python3 -c "import json;d=json.load(open('r3.json'));print('REPLY3', d['choices'][0]['message']['content'][:300]);print('USAGE3', d.get('usage'))" || head -c 400 r3.json
           nok=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$url/v1/models"); echo "WITHOUT KEY: HTTP $nok (must be 401)"
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
