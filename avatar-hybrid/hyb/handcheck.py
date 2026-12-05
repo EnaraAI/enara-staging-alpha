@@ -134,8 +134,9 @@ def rest_ghost(frames, start):
         _, _, cen = cv2.kmeans(rp, 3, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5), 3,
                                cv2.KMEANS_PP_CENTERS)
         b = 0.0
+        near = cv2.dilate(sk.astype(np.uint8), ell(3 * r)) > 0  # a real hand's soft, shaded edge is not a ghost
         for z, a_side in up:
-            sel = z & ~sk
+            sel = z & ~near
             if not sel.any():
                 continue
             P = L[sel]
