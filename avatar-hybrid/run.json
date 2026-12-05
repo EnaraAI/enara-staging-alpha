@@ -2762,8 +2762,10 @@
   "action": "stop",
   "slots": "1",
   "profile": "1",
-  "_comment": "card profiles ended (combined cap): stop test app, list containers, list engine folders",
-  "kill": [],
+  "_comment": "stop the H100 profile container left after its run was cancelled",
+  "kill": [
+   "ta-01M93Z34VY42EQG7TXFEZEV9FR"
+  ],
   "ls": [
    "avtr1",
    "avtr1/H100",
