@@ -880,3 +880,12 @@ Plan proposed to the owner:
 ## 5 Dec — owner's definition of the graphics
 - Role: let the student SEE the concept / the lesson / a part of the lesson as a picture in front of him, either on the teacher's own initiative or when the student asks. Generated on the fly (decided earlier). The board is out of scope for now.
 - My reading given to the owner: two kinds of visual. (1) Drawn by code (SVG / HTML written by the LLM: diagrams, steps, labelled shapes, charts, equations): about 1–3 s, sharp, correct Arabic text, almost free. (2) Picture from an image model (a realistic heart, a volcano): about 5–15 s, Arabic text inside pictures is unreliable, so labels are drawn by the page on top. The teacher keeps talking while the visual loads. Trigger = the lesson brain (LLM) or the student's request. Blocking decisions still open: which LLM (no Anthropic API spending is a standing rule), which TTS.
+
+## 5 Dec — owner: self-host BOTH the LLM and the TTS ("go, start"). Model search (web, 5 Dec; HF not reachable from this session, GitHub READMEs read)
+- **TTS shortlist:**
+  - **SILMA TTS v1** (github SILMA-AI/silma-tts, HF silma-ai/silma-tts): 150M, F5-TTS family, Arabic MSA + English, voice cloning from a reference clip (+ its text), tashkeel support (diacritizer inside), `pip install silma-tts`, `SilmaTTS().infer(ref_file, ref_text, gen_text, ...)`, README claims RTF ~0.12 on RTX 4090. Not streaming: one sentence at a time. First to test.
+  - NVIDIA Magpie TTS Multilingual 357M (HF nvidia/magpie_tts_multilingual_357m, NeMo): MSA, vendor claims first audio 32–79 ms; five built-in voices, no cloning found.
+  - Audar-TTS-V1 Flash (553M) / Turbo (1.64B): Arabic-first, cloning from 5–15 s, 8 expression tags; a third-party test reports 12–15 s per clip on an RTX 5090, so too slow for live as is.
+  - Chatterbox multilingual 0.1.7: already run here on L4 (cloned teacher voice).
+- **LLM shortlist (Arabic):** Gemma 4 31B Instruct (top open-weights model on Stanford HELM Arabic, May 2026, mean 0.738); Qwen3-8B (best 8B class there); Falcon-H1 Arabic 7B / 34B and Jais 3 (Arabic-native; scores from their makers or blogs). None of the sources test tutoring or SVG writing: needs our own test.
+- Not started: asked the owner to approve running SILMA TTS (third-party code).
