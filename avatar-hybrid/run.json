@@ -2561,7 +2561,7 @@
    "en_sci"
   ],
   "per_reply": 4,
-  "standin": {"repo": "Qwen/Qwen2.5-7B-Instruct", "serve_args": ["--max-model-len", "4096", "--gpu-memory-utilization", "0.92", "--enforce-eager"], "_comment": "coordinator 6 Dec: LLM label stand-in while the repo has no tutor endpoint key; DeepSeek is used automatically once TUTOR_LLM_API_KEY or MODAL_PROXY_TOKEN_ID/SECRET exist"},
+  "standin": {"repo": "google/gemma-4-31B-it-qat-w4a16-ct", "label": "Gemma 4 31B (our tutor model)", "serve_args": ["--max-model-len", "8192", "--gpu-memory-utilization", "0.92", "--limit-mm-per-prompt", "{\"image\": 0, \"audio\": 0}"], "_comment": "owner 6 Dec: labels from OUR tutor model (lms-test TUTOR_LLM_PROVIDER=own, gemma-4-31b), started here from the cached weights; the live tutor-gemma app is not called. The DeepSeek path is used instead if TUTOR_LLM_API_KEY or MODAL_PROXY_TOKEN_ID/SECRET ever exist."},
   "quota": {
    "ar": 18,
    "en": 12

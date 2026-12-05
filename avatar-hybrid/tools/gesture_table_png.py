@@ -50,7 +50,7 @@ def main(src, out):
     n = sum(len(rows) for _, rows in groups[:-1])
     d.text((20, 18), f"Gesture planner: {n} real tutor sentences (LLM label, then code rules, start = first word in "
                      f"the TTS audio)", font=ImageFont.truetype(FONTB, 26), fill=(0, 0, 0))
-    d.text((20, 84), f"LLM label = {data.get('llm_source', '?')}", font=fs, fill=(0, 0, 150))
+    d.text((20, 84), f"LLM = {data.get('llm_source', '?')}", font=fs, fill=(0, 0, 150))
     d.text((20, 60), "red row = the code changed the LLM's label.  rules: ? -> ask | enumeration -> count | board "
                      "reference -> point | praise words -> praise | no count/point twice in a row | < 1.2 s -> explain",
            font=fs, fill=(90, 90, 90))

@@ -3497,15 +3497,16 @@ def llm_fetch(repo: str) -> dict:
     return m.done({"rc": 0, "dir": d, "du": du[-1500:]})
 
 
-@app.function(image=llm_image, gpu="L4", volumes={"/work": work}, cpu=4, memory=32768, timeout=1500, retries=0,
+@app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0,
               secrets=AV_HF)
 def gest_label(repo: str, serve_args: list, asks: list) -> dict:
-    """6 Dec gesture planner stand-in: serves an open instruct model with vLLM on one L4 and returns the raw JSON
-    answer for each ask {msgs, max_tokens} (greedy, JSON mode). Used only while the tutor endpoint has no key."""
+    """6 Dec gesture labels from OUR tutor model (Gemma 4 31B 4-bit, the weights cached on this volume, the same vLLM
+    and args as modal_llm.py's tutor-gemma app, which is not touched): one container, one batch, then it stops.
+    Returns the raw JSON answer for each ask {msgs, max_tokens} (greedy, JSON mode)."""
     import subprocess
     import urllib.request
 
-    m = Meter("gest_label", 4, 32, "L4")
+    m = Meter("gest_label", 8, 32, "L40S")
     log = open("/tmp/vllm.log", "w")
     t0 = time.time()
     srv = subprocess.Popen(["vllm", "serve", repo, "--served-model-name", "llm", "--host", "127.0.0.1", "--port",
@@ -5819,11 +5820,13 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             if chat is None:
                 return [None] * len(sents), "no key for the tutor endpoint", 0.0
             t = time.time()
-            raw = chat(gp.llm_messages(sents, context), 60 + 25 * len(sents), 0.0, True)[0]
+            raw = chat(gp.llm_messages(sents, context), 80 + 90 * len(sents), 0.0, True)[0]
             return gp.parse_llm(raw, len(sents)), raw, round(time.time() - t, 2)
 
         if arg == "plan":
             try:
+                if gc.get("label_with") != "deepseek":
+                    raise RuntimeError("labels from our tutor model (label_with != deepseek)")
                 chat = tutor_chat()
                 t = time.time()
                 chat([{"role": "user", "content": "hi"}], 8, 0.0, False)
@@ -5871,20 +5874,18 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             groups, raw_all = [], []
             asks = [(rp["use"], f"The student just said: {rp['student']}") for rp in replies] + [
                 (demo_sents, "A short lesson: solving a first-degree equation.")]
-            if chat is not None:  # the project's tutor endpoint (DeepSeek), when the repo secrets exist
+            if chat is not None and gc.get("label_with") == "deepseek":  # the old tutor endpoint, if keyed
                 lab_out = [label(chat, se, cx) for se, cx in asks]
                 src_llm = f"DeepSeek ({conf['cmp']['ext']['model']}, the tutor endpoint)"
-            else:  # stand-in: an open instruct model on our own GPU, same prompt, same JSON, same 8 labels
+            else:  # our tutor model (Gemma 4 31B) in this job's own container: same prompt, JSON, 8 labels
                 sm = gc["standin"]
-                fr = llm_fetch.remote(sm["repo"])
-                res["standin_fetch"] = {k: v for k, v in fr.items() if k != "du"}
                 out = gest_label.remote(sm["repo"], sm.get("serve_args", []),
-                                        [{"msgs": gp.llm_messages(se, cx), "max_tokens": 60 + 25 * len(se)}
+                                        [{"msgs": gp.llm_messages(se, cx), "max_tokens": 80 + 90 * len(se)}
                                          for se, cx in asks])
                 res["standin"] = {k: v for k, v in out.items() if k != "texts"}
                 lab_out = [(gp.parse_llm(t_, len(se)), t_, out.get("secs", [0] * len(asks))[k])
                            for k, ((se, _), t_) in enumerate(zip(asks, out.get("texts") or [""] * len(asks)))]
-                src_llm = f"{sm['repo']} stand-in (vLLM on our L4); DeepSeek once the repo secrets exist"
+                src_llm = sm.get("label", sm["repo"])
             for r_, rp in enumerate(replies):
                 tl = [[a, b] for _, a, b in tts["sets"][f"g3_r{r_}"]["timeline"]]
                 labs, raw, ls = lab_out[r_]
@@ -5896,7 +5897,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             demo_rows = gp.plan(demo_sents, labs, tl)
             raw_all.append({"reply": "demo", "llm_raw": raw, "llm_s": ls})
             n30 = sum(len(r) for _, r in groups)
-            md = (f"# Gesture planner: {n30} real tutor sentences\n\n**LLM label = {src_llm}.**\n\n"
+            md = (f"# Gesture planner: {n30} real tutor sentences\n\n**LLM = {src_llm}** (vLLM 0.34 on one L40S in this job, weights from the volume; the live tutor app is not called).\n\n"
                   f"Replies come from the tutor endpoint "
                   f"({conf['cmp']['ext']['model']}, cmp system prompt, fixed student lines); start = where the "
                   f"sentence's first word starts in that reply's TTS audio (Chatterbox, 0.4 s gap before each "

@@ -80,15 +80,22 @@ def rule_label(sentence):
     return None, None
 
 
+# The instruction is worded so the tutor's own system prompt can carry it in production (the tutor then tags the
+# sentences of the reply it is writing); offline the same model gets the finished reply and returns only the tags.
+GESTURE_INSTRUCTION = (
+    "Body gestures for the video avatar: your reply is spoken by a teacher avatar whose hands move. Tag every "
+    "sentence of your spoken reply with exactly ONE gesture from this list, and nothing else:\n" +
+    "\n".join(f"- {g}: {MEANING[g]}" for g in GESTURES) +
+    "\nPick by what the sentence does for the student. Give the tags as JSON only: "
+    "{\"items\": [{\"n\": 1, \"sentence\": \"...\", \"gesture\": \"...\"}, ...]}, one item per sentence, in order, "
+    "sentence text copied unchanged.")
+
+
 def llm_messages(sentences, context=""):
     lines = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(sentences))
-    sysm = ("You choose body gestures for a video teacher avatar. For each numbered sentence of the teacher's spoken "
-            "reply, pick exactly ONE gesture label from this list and nothing else:\n" +
-            "\n".join(f"- {g}: {MEANING[g]}" for g in GESTURES) +
-            "\nAnswer with JSON only: {\"items\": [{\"n\": 1, \"sentence\": \"...\", \"gesture\": \"...\"}, ...]}, one "
-            "item per sentence, in order, sentence text copied unchanged.")
-    user = (f"Context: {context}\n" if context else "") + f"Sentences:\n{lines}"
-    return [{"role": "system", "content": sysm}, {"role": "user", "content": user}]
+    user = (f"Context: {context}\n" if context else "") + f"Your spoken reply, one sentence per line:\n{lines}\n\n" \
+        "Now give only the gesture tags as JSON."
+    return [{"role": "system", "content": GESTURE_INSTRUCTION}, {"role": "user", "content": user}]
 
 
 def parse_llm(text, n):
