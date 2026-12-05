@@ -1,4 +1,4 @@
-From cfc8b8274c327bafec8ca2836e3f87d0db3e9480 Mon Sep 17 00:00:00 2001
+From a1ec9b73436aa319713d340556a646f5cb32f5ef Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 5 Dec 2026 11:53:16 +0000
 Subject: [PATCH] lms-test: turn on the teaching systems for the tutor and the
@@ -10,8 +10,10 @@ avatarTeach, arabicRegister.
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01LDYo8q3c97Cnhg1ry3GyLJ
 ---
- deploy/lms-test.flags.json | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ deploy/lms-test.flags.json   | 2 +-
+ deploy/lms-test/lib.test.mjs | 2 +-
+ e2e/docker-compose.yml       | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/deploy/lms-test.flags.json b/deploy/lms-test.flags.json
 index 7358ef3c9..a35510c43 100644
@@ -26,6 +28,32 @@ index 7358ef3c9..a35510c43 100644
      { "name": "Tutor provider switch: DeepSeek V4.1 Flash on Modal until the new Anthropic key (owner, 21 Nov 2026). TUTOR_LLM_API_KEY is Sensitive and set by hand. Switch back: TUTOR_LLM_PROVIDER=anthropic.", "docs": "backend/src/services/llmProvider.ts", "flags": { "TUTOR_LLM_PROVIDER": "deepseek", "TUTOR_LLM_ENDPOINT": "https://enaraai--ep-deepseek-v4-1-flash-1017-server.us-west.modal.direct/v1", "TUTOR_LLM_MODEL": "deepseek-ai/DeepSeek-V4.1-Flash-1017" } },
      { "name": "Test-site maintenance routes (migrations and the deploy health check)", "docs": "docs/lms/CONTINUOUS_DELIVERY.md", "flags": { "MAINTENANCE_ENDPOINTS_ENABLED": "true" } },
      {
+diff --git a/deploy/lms-test/lib.test.mjs b/deploy/lms-test/lib.test.mjs
+index 76560b1cd..811eb53bb 100644
+--- a/deploy/lms-test/lib.test.mjs
++++ b/deploy/lms-test/lib.test.mjs
+@@ -103,7 +103,7 @@ test('the flags manifest accepts exactly ENARA_ENGINE_V2 (tutor engine, comma li
+   // Owner "go" for LIT_REVIEW_GAP_PLAN (20 Nov): switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,modelFallback,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck on after its PR passed E2E.
+   // Brought up to date with the manifest (30 Nov 2026): modelFallback off (owner, 23 Nov, ae8910d02); assess*, mishkatSplit,
+   // anamNoRecording and live* switched on by their own PRs after E2E.
+-  assert.equal(real, 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,mishkatSplit,mishkat7b,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive');
++  assert.equal(real, 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,mishkatSplit,mishkat7b,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister');
+   for (const off of ['kidsPack', 'all', 'graderV2']) assert.ok(!real.split(',').includes(off), off);
+ });
+ 
+diff --git a/e2e/docker-compose.yml b/e2e/docker-compose.yml
+index e40bf748d..803d66b32 100644
+--- a/e2e/docker-compose.yml
++++ b/e2e/docker-compose.yml
+@@ -170,7 +170,7 @@ services:
+       PARENT_CODE_TOOLS_ENABLED: "true"
+       # Tutor engine switches as on lms-test (deploy/lms-test.flags.json): scenario 15 checks learner memory phase 1
+       # (errors to work on). AI stays paused; nothing here calls a model.
+-      ENARA_ENGINE_V2: wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,liveMute,liveCaptions,liveTimeUsed,mishkat7b
++      ENARA_ENGINE_V2: wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,liveMute,liveCaptions,liveTimeUsed,mishkat7b,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister
+       # Knowledge tracing as on lms-test (deploy/lms-test.flags.json): shadow everywhere, on for the test school (scenario 46).
+       KT_ENGINE: shadow
+       KT_ENGINE_ON_SCHOOLS: LT-SCHOOL-A
 -- 
 2.43.0
 
