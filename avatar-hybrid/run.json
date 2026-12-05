@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "factory"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2577,11 +2577,11 @@
   ]
  },
  "livetest": {
-  "entry": "cardload",
-  "args": "--cases 1,2,3,4 --secs 150 --rec-s 20",
+  "entry": "record",
+  "args": "--secs 20 --character-id c_43fe304b288c --script [[0.6,\"explain\",\"\",3.2],[5.0,\"encourage\",\"enc\",2.6],[9.4,\"praise\",\"praise\",2.8],[14.0,\"encourage\",\"enc\",2.6]]",
   "av_body": "1",
   "file": "modal_live.py",
-  "_comment": "6 Dec card-load test: N lessons on one L40S (deployed test app avatar-live-load), driven through the gateway like the LMS"
+  "_comment": "Salma half-body smoke on avatar-live-body: 20 s, encourage (alias -> praise)"
  },
  "live": {
   "logo_pos": "top-right",
