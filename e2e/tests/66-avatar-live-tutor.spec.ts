@@ -223,7 +223,9 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     // replies are ENARA's own voice; when it is back, the room speaks again.
     await page.evaluate(() => (window as unknown as { __e2eRoom: { teacher(r: boolean): void } }).__e2eRoom.teacher(false));
     await expect(page.getByText(/video is on its way/)).toBeVisible();
-    await expect.poll(async () => clips(await gwCalls(page)).map((c) => c.body!.clip), { timeout: 30_000 }).toEqual(['avs', 'avs']);
+    // (A start goes out at most every 60 s: in a real lesson the teacher leaves 120 s or more after the last command, so it is asked
+    // back at once; this test is quicker than that, so it can take until the browser's next 60-second ask.)
+    await expect.poll(async () => clips(await gwCalls(page)).map((c) => c.body!.clip), { timeout: 90_000, intervals: [2000] }).toEqual(['avs', 'avs']);
     expect(clips(await gwCalls(page)).map((c) => c.body!.room)).toEqual([room, room]);
     expect(browserToServer).toContain('POST /avatar-teacher');
     const whileAway = sentences(await gwCalls(page)).length;
