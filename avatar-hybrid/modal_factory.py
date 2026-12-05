@@ -626,7 +626,7 @@ def selftest(base: str) -> dict:
         except urllib.error.HTTPError as e:
             return e.code, e.read()[:300].decode(errors="replace")
 
-    return {"no_token_voices": req("/voices", auth_=False)[0], "voices": req("/voices"),
+    return {"no_auth_voices": req("/voices", auth_=False)[0], "voices": req("/voices"),
             "list": req("/characters")[0], "bad_id": req("/characters/zz")[0],
             "unknown": req("/characters/c_000000000000")[0]}
 

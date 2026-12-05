@@ -37,13 +37,16 @@ def fetch(cid):
 
 if act == "selftest":
     print("FACTORY_SELFTEST", json.dumps(modal.Function.from_name(APP, "selftest").remote(base), ensure_ascii=False))
-elif act == "submit":
+elif act in ("submit", "build"):  # build = submit, then wait for the result and fetch it
     p = Path(sys.argv[2])
     r = modal.Function.from_name(APP, "submit").remote(base, p.read_bytes(), p.name, sys.argv[3], sys.argv[4],
                                                        sys.argv[5], "factory-test")
     print("FACTORY_SUBMIT", json.dumps(r), flush=True)
-    (out / "submit.json").write_text(json.dumps(r))
-elif act in ("wait", "fetch"):
+    (out / f"submit_{r['id']}.json").write_text(json.dumps(r))
+    if act == "build":
+        sys.argv = [sys.argv[0], "wait", r["id"], sys.argv[6] if len(sys.argv) > 6 else "90"]
+        act = "wait"
+if act in ("wait", "fetch"):
     cid = sys.argv[2]
     if act == "wait":
         mins = float(sys.argv[3]) if len(sys.argv) > 3 else 80
