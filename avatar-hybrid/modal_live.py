@@ -1373,6 +1373,10 @@ class TeacherAV:
                **(fit.stats() if fit else (getattr(self, "logo_body", None) if body else self.logo).stats()
                   if (getattr(self, "logo_body", None) if body else self.logo) else {"logo": "off"})}
         print("AV_SESSION_JSON " + json.dumps(res), flush=True)
+        try:  # for the proof recorder: the worker's own numbers (late chunks, queue -> air); it pops them
+            await livestate.put.aio("res:" + room_name, res)
+        except Exception:  # noqa: BLE001
+            pass
         return res
 
     @modal.method()
@@ -1902,6 +1906,19 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     res["stop"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avx:stop"})
     await room.disconnect()
     vf.close()
+    for _ in range(30):  # the session's own result (late chunks = underruns, queue -> air per sentence)
+        try:
+            wr = await livestate.get.aio("res:" + room_name)
+        except Exception:  # noqa: BLE001
+            wr = None
+        if wr:
+            res["worker"] = wr
+            try:
+                await livestate.pop.aio("res:" + room_name)
+            except Exception:  # noqa: BLE001
+                pass
+            break
+        await asyncio.sleep(0.5)
     # first sound after each POST (sentences start 50 ms after their own beginning: TTS lead kept)
     a = np.concatenate(pcm).astype(np.float32) if pcm else np.zeros(0, np.float32)
     fl = np.array([len(x) for x in pcm])

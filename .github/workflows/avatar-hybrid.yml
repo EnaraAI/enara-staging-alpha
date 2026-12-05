@@ -229,7 +229,7 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal
-          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.live.delay_s // "0.35"' avatar-hybrid/run.json)
+          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   llm:
     # Deploy the tutor's main model "tutor-gemma" on Modal (no container while idle). Prints its URL, then one smoke call if a key was given.
