@@ -164,7 +164,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
-          curl -sS --max-time 30 https://lms-test.enara.app/__enara/deploy.json | head -c 800; echo
+          head=$(git ls-remote https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} refs/heads/lms-test-live | cut -c1-40)
+          echo "lms-test-live head $head"
+          for i in $(seq 1 40); do
+            m=$(curl -sS --max-time 30 https://lms-test.enara.app/__enara/deploy.json || true)
+            case "$m" in *"\"commit\": \"$head\""*) break;; esac
+            sleep 15
+          done
+          echo "$m" | head -c 800; echo
           curl -sS -o /dev/null -w "ready HTTP %{http_code}\n" --max-time 30 https://lms-test.enara.app/ready || true
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
