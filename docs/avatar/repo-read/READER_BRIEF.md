@@ -37,3 +37,16 @@ avatar, connected to the database, and (2) swap the tutor's AI model for a self-
 could not read fully and why.
 
 Your final reply to me: only the `## Slice summary` text plus the count "files read fully: N of M".
+
+## Resuming
+If your notes file already exists, read it first. Every path that already has a `### <path>` entry there is DONE: skip
+it and continue with the remaining paths of your slice, appending in the same form. Then write the `## Slice summary`
+at the top covering the whole slice (use the existing notes for the files you did not read yourself, and say which
+those were).
+
+## LIGHT MODE (owner's order, overrides "read every file fully")
+Spend less. For each file: if a summary exists (header comment, README, doc in the same folder, an existing notes
+entry) use it and only skim the file (first 60 lines + grep for exports). Read a file fully ONLY if it touches
+teaching: tutor / avatar / prompts / methods / lesson plan / kids / rule bank / learner memory / errors / mastery /
+language handling / model calls / feature switches. Tests, emails, UI styling, LMS plumbing, scripts, data: one line
+each from the name and header. Keep notes short. In the slice summary say how many files were skimmed.
