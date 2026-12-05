@@ -126,9 +126,15 @@ function describeCurriculum(c: TutorCurriculum): string {
   return lines.join('\n');
 }
 
+/** The tutor model is ready: our own served model / DeepSeek (llmProvider.ts deepseekReady: TUTOR_LLM_PROVIDER own or deepseek with
+ *  its endpoint, key and model; that path never builds or calls an Anthropic client), or an Anthropic key. Owner rule (5 Dec 2026):
+ *  no Anthropic spending on lms-test, so the KSA server has no Anthropic key and the tutor runs on the served model alone. */
 export function isDirectTutorModelConfigured(): boolean {
-  return Boolean(getConfig().anthropicApiKey);
+  return deepseekReady() || Boolean(getConfig().anthropicApiKey);
 }
+
+/** The key for the modelFallback retry (which always goes to Anthropic), or undefined: then there is no fallback retry at all. */
+const anthropicFallbackKey = (): string | undefined => fallbackKey() ?? getConfig().anthropicApiKey;
 
 export interface TutorRequestParams {
   query: string;
@@ -311,7 +317,7 @@ export async function queryDirectTutorModel(
   params: TutorRequestParams,
 ): Promise<{ answer: string; intent: string; context_found: number; version: string } | null> {
   const config = getConfig();
-  if (!config.anthropicApiKey) return null;
+  if (!isDirectTutorModelConfigured()) return null;
 
   try {
     const { body, materialsCount, bound } = await buildTutorRequest(params);
@@ -320,11 +326,16 @@ export async function queryDirectTutorModel(
     const feature = params.mode === 'voice' ? 'tutor_voice' : 'tutor_chat';
     // modelFallback: one more try with the fallback key and/or model after an auth, rate-limit or server failure (metered like any attempt).
     const fbBody = { ...body, model: fallbackModel() ?? anthropicModel }; // a fallback always goes to Anthropic
-    const response = await withFallback(
-      () => meteredMessage({ feature, modelName: body.model, maxAttempts: 2, bound }, () => getClient(config.anthropicApiKey!).beta.messages.create(body)),
-      () => meteredMessage({ feature, modelName: fbBody.model, maxAttempts: 1, bound }, () => clientFor(fallbackKey() ?? config.anthropicApiKey!, 25_000).beta.messages.create(fbBody)),
-      (status) => logger.warn('tutor_model_fallback', { status: status ?? null, fallbackKey: Boolean(fallbackKey()), fallbackModel: Boolean(fallbackModel()) }),
-    );
+    const primary = () => meteredMessage({ feature, modelName: body.model, maxAttempts: 2, bound }, () => getClient(config.anthropicApiKey ?? '').beta.messages.create(body));
+    // Without an Anthropic key (the served model alone) there is no Anthropic fallback: the primary's error stands.
+    const fbKey = anthropicFallbackKey();
+    const response = fbKey
+      ? await withFallback(
+          primary,
+          () => meteredMessage({ feature, modelName: fbBody.model, maxAttempts: 1, bound }, () => clientFor(fbKey, 25_000).beta.messages.create(fbBody)),
+          (status) => logger.warn('tutor_model_fallback', { status: status ?? null, fallbackKey: Boolean(fallbackKey()), fallbackModel: Boolean(fallbackModel()) }),
+        )
+      : await primary();
 
     if (response.stop_reason === 'refusal') {
       logger.warn('direct_tutor_model_refused', { category: response.stop_details?.category ?? null });
@@ -352,7 +363,7 @@ export interface StreamStatus { refused?: boolean; failed?: boolean; model?: str
 
 export async function* streamDirectTutorModel(params: TutorRequestParams, status: StreamStatus = {}): AsyncGenerator<string> {
   const config = getConfig();
-  if (!config.anthropicApiKey) return;
+  if (!isDirectTutorModelConfigured()) return;
 
   const feature = params.mode === 'voice' ? 'tutor_voice' : 'tutor_chat';
   try {
@@ -360,7 +371,7 @@ export async function* streamDirectTutorModel(params: TutorRequestParams, status
     const anthropicModel = body.model;
     if (deepseekReady()) (body as { model: string }).model = tutorModel()!;
     status.contextFound = (params.curriculum ? 1 : 0) + materialsCount;
-    const client = getClient(config.anthropicApiKey);
+    const client = getClient(config.anthropicApiKey ?? '');
     // The gateway logs ai_calls and meters each attempt; a consumer that stops
     // reading early aborts the stream.
     const out: { final?: Anthropic.Beta.BetaMessage } = {};
@@ -374,10 +385,11 @@ export async function* streamDirectTutorModel(params: TutorRequestParams, status
       }
     } catch (error) {
       // modelFallback: only before any text reached the learner (otherwise the reply would be mixed from two calls).
-      if (sent || !modelFallbackOn() || !hasFallback() || !shouldFallBack(error)) throw error;
+      const fbKey = anthropicFallbackKey();
+      if (sent || !fbKey || !modelFallbackOn() || !hasFallback() || !shouldFallBack(error)) throw error;
       logger.warn('tutor_model_fallback', { stream: true, status: (error as { status?: number }).status ?? null, fallbackKey: Boolean(fallbackKey()), fallbackModel: Boolean(fallbackModel()) });
       const fbBody = { ...body, model: fallbackModel() ?? anthropicModel }; // a fallback always goes to Anthropic
-      for await (const event of meteredStream({ feature, modelName: fbBody.model, maxAttempts: 1, bound }, () => clientFor(fallbackKey() ?? config.anthropicApiKey!, 25_000).beta.messages.stream(fbBody), out)) {
+      for await (const event of meteredStream({ feature, modelName: fbBody.model, maxAttempts: 1, bound }, () => clientFor(fbKey, 25_000).beta.messages.stream(fbBody), out)) {
         if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') yield event.delta.text;
       }
     }
