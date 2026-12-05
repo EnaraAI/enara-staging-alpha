@@ -155,6 +155,19 @@ jobs:
               for p in $(echo "$row" | jq -r '.[1:][]'); do modal volume get avatar-hybrid-work "$p" out/ --force 2>&1 | grep --line-buffered -viE "token|secret|password"; done
             elif [ "$cmd" = containers ]; then  # running containers of the factory apps (ids, start times)
               for a in avatar-factory avatar-factory-gpu; do modal container list --json 2>/dev/null | jq -c --arg a "$a" '.[] | select((.["App Name"] // .app_name // "") == $a)' || true; done
+            elif [ "$cmd" = spendguard ]; then  # ["spendguard", id, ledger_limit_usd, mins]: cancel the build once its ledger reaches the limit (6 Dec: the owner's all-in cap for a step)
+              id=$(echo "$row" | jq -r '.[1]'); lim=$(echo "$row" | jq -r '.[2]'); mins=$(echo "$row" | jq -r '.[3] // "30"'); end=$(( $(date +%s) + mins * 60 )); seen=0
+              while [ "$(date +%s)" -lt "$end" ]; do
+                modal volume get avatar-hybrid-work "chars/$id/meta.json" /tmp/smeta.json --force </dev/null >/dev/null 2>&1 || true
+                st=$(jq -r '.state // ""' /tmp/smeta.json 2>/dev/null || true); cost=$(jq -r '.cost_usd // 0' /tmp/smeta.json 2>/dev/null || echo 0)
+                if [ "$st" = running ] || [ "$st" = queued ]; then seen=1; fi
+                echo "$(date -u +%T) $st ledger \$$cost $(jq -c '[.steps[]|[.key,.state]]' /tmp/smeta.json 2>/dev/null)"
+                if python3 -c "import sys; sys.exit(0 if float('$cost') >= float('$lim') else 1)"; then
+                  echo "$(date -u +%T) ledger \$$cost >= \$$lim: cancel"; python3 avatar-hybrid/factory_test.py "[\"cancel\", \"$id\", \"2\"]" </dev/null 2>&1 | grep -viE "token|secret|password" || true; break
+                fi
+                if [ "$seen" = 1 ] && [ "$st" != running ] && [ "$st" != queued ]; then echo "$(date -u +%T) build $st"; break; fi
+                sleep 8
+              done
             elif [ "$cmd" = guard ]; then  # ["guard", id, mins]: once the build's clip check is charged, stop every avatar-factory-gpu container (no in-step retry, no preview spend; the loop records the step as failed, passed clips kept)
               id=$(echo "$row" | jq -r '.[1]'); mins=$(echo "$row" | jq -r '.[2] // "30"'); end=$(( $(date +%s) + mins * 60 )); armed=0
               while [ "$(date +%s)" -lt "$end" ]; do
