@@ -23,7 +23,7 @@ jobs:
       - name: Probe (read only)
         run: |
           mkdir -p out
-          bash deploy/lms-test/avatar-factory/probe.sh > out/probe.txt 2>&1 || echo "exit $?" >> out/probe.txt
+          bash deploy/lms-test/avatar-factory/probe2.sh > out/probe.txt 2>&1 || echo "exit $?" >> out/probe.txt
           # Belt and braces: nothing that looks like an assignment of a secret-looking name leaves the job.
           grep -viE '(token|secret|key|password|uri)=[^*]' out/probe.txt > out/probe.safe.txt || true
           cat out/probe.safe.txt
