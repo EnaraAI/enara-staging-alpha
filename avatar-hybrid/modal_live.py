@@ -1181,7 +1181,8 @@ class TeacherAV:
                "end": why, **st, "chunks": k, "character": character_id or "default", "mode": self.mode,
                "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
                **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
-               **(self.logo.stats() if self.logo else {"logo": "off"})}
+               **((getattr(self, "logo_body", None) if body else self.logo).stats()
+                  if (getattr(self, "logo_body", None) if body else self.logo) else {"logo": "off"})}
         print("AV_SESSION_JSON " + json.dumps(res), flush=True)
         return res
 
