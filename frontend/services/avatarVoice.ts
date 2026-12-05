@@ -74,6 +74,10 @@ export class AvatarVoice {
   // liveMute: the learner turned the microphone off. No transcription session
   // is open meanwhile (nothing is sent), and none reconnects until it is on again.
   private micMuted = false;
+  // avatarLiveTutor: sentences the avatar room speaks (its own audio track) take their time in the queue without
+  // playing anything here; cancelRemote() ends those waits (the room stopped, or the teacher left).
+  private remoteEpoch = 0;
+  private remoteWake: (() => void) | null = null;
 
   constructor(
     private readonly sessionId: string,
@@ -266,6 +270,42 @@ export class AvatarVoice {
     return queue;
   }
 
+  // avatarLiveTutor: a sentence the avatar room speaks for about `seconds`. Nothing is played here (never two voices), but it
+  // counts as the tutor speaking: captions, talking over it (barge-in), echo filtering and the end of the turn all follow it.
+  sayRemote(text: string, seconds: number): void {
+    const clean = text.trim();
+    if (!clean || this.stopped) return;
+    const generation = this.generation;
+    const remote = this.remoteEpoch;
+    this.spokenText += ` ${clean}`;
+    const ms = Math.max(0, Math.min(60, Number.isFinite(seconds) ? seconds : 0)) * 1000;
+    this.playback = this.playback
+      .then(async () => {
+        if (this.stopped || generation !== this.generation || remote !== this.remoteEpoch) return;
+        try {
+          this.callbacks.onSpeaking?.(clean);
+        } catch {
+          // captions never stop the voice
+        }
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            if (this.remoteWake === done) this.remoteWake = null;
+            resolve();
+          };
+          const timer = setTimeout(done, ms);
+          this.remoteWake = done;
+        });
+      })
+      .catch(() => {});
+  }
+
+  // avatarLiveTutor: the room's queued sentences will not be spoken (it was stopped, or the teacher left).
+  cancelRemote(): void {
+    this.remoteEpoch += 1;
+    this.remoteWake?.();
+  }
+
   // Resolves once everything queued has been spoken; then ends Anam's turn.
   async finishTurn(): Promise<void> {
     const generation = this.generation;
@@ -281,6 +321,7 @@ export class AvatarVoice {
 
   interrupt(): void {
     this.generation += 1;
+    this.cancelRemote();
     this.playback = Promise.resolve();
     this.rememberSpoken();
     try {

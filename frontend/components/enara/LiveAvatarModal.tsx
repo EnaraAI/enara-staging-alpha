@@ -21,6 +21,7 @@ import { notCaughtLine } from '../../services/voiceText';
 import { SpeechChunkCleaner, stripMarkdownForSpeech } from '../../services/speechText';
 import { cueAtSeconds, cueTag, isExpressiveCue } from '../../services/expressiveCues';
 import { WebAudioSink } from '../../services/webAudioSink';
+import type { AvatarRoomHandle, AvatarRoomInfo } from '../../services/avatarRoom';
 import { classifyMicError, isInFrame, micMessage } from '../../services/micCheck';
 import { MicProblemNotice, useMicGate, type MicProblem } from '../MicCheck';
 import { LiveUsageLine, NO_CALLS_LEFT, clock, noCallsLeft, useLiveUsage } from './LiveUsage';
@@ -58,6 +59,9 @@ type AvatarSessionResponse = {
   features?: LiveCallFeatures;
   // liveExpressive: this call's face takes cues; a drawing's panel pulses when it opens, on the side the face is turned to.
   expressive?: { panel?: 'left' | 'right' };
+  // avatarLiveTutor: the call's avatar room (LiveKit address and a subscribe-only viewer token). ENARA listens and speaks; the
+  // room shows the teacher and carries its voice once it arrives (until then, and whenever it is away, ENARA's voice plays here).
+  avatar_room?: AvatarRoomInfo;
 };
 
 // The server's live call switches (ENARA_ENGINE_V2 liveMute, ...): off means the call looks as before.
@@ -186,6 +190,16 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const micMutedRef = useRef(false);
   const voiceMutedRef = useRef(false);
   const voiceSinkRef = useRef<WebAudioSink | null>(null);
+  // avatarLiveTutor: the room handle, whether the teacher's video and voice are here now (replies then go to the room) and
+  // have been at least once, the box its video goes into, and a barge-in still being passed on to the room.
+  const avatarRoomRef = useRef<AvatarRoomHandle | null>(null);
+  const teacherReadyRef = useRef(false);
+  const teacherSeenRef = useRef(false);
+  const roomBoxRef = useRef<HTMLDivElement | null>(null);
+  const roomInterruptRef = useRef<Promise<void> | null>(null);
+  const teacherRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [roomOn, setRoomOn] = useState(false);
+  const [roomTeacher, setRoomTeacher] = useState(false);
   // liveCaptions: off until the learner turns them on; the choice is remembered in this browser.
   const [captionsOn, setCaptionsOn] = useState(readCaptionsChoice);
   const [captions, setCaptions] = useState<CaptionLine[]>([]);
@@ -276,6 +290,13 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     voiceRef.current?.stop();
     voiceRef.current = null;
     voiceSinkRef.current = null;
+    avatarRoomRef.current?.disconnect();
+    avatarRoomRef.current = null;
+    teacherReadyRef.current = false;
+    teacherSeenRef.current = false;
+    roomInterruptRef.current = null;
+    if (teacherRetryRef.current) clearTimeout(teacherRetryRef.current);
+    teacherRetryRef.current = null;
     clipRecorderRef.current?.stop();
     clipRecorderRef.current = null;
     const client = anamClientRef.current;
@@ -304,6 +325,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     setExpressiveUi(null);
     voiceSwitchedRef.current = false;
     setProvider(null);
+    setRoomOn(false);
+    setRoomTeacher(false);
     setTavusUrl(null);
     setArtifactHtml(null);
     setScene(null);
@@ -506,9 +529,19 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     };
     let voiceDown = false;
     try {
+      // avatarLiveTutor: a barge-in reaches the room before the next reply starts (at most 1.5 s), so the new reply is never
+      // dropped with the old one.
+      const roomInterrupt = roomInterruptRef.current;
+      if (roomInterrupt) {
+        await Promise.race([roomInterrupt, new Promise((r) => setTimeout(r, 1500))]);
+        if (roomInterruptRef.current === roomInterrupt) roomInterruptRef.current = null;
+        if (!current()) return;
+      }
+      // avatarLiveTutor: the reply's speech goes to the room only while the teacher's video and voice are here.
+      const toRoom = teacherReadyRef.current;
       const res = await avatarFetch('/query-stream', {
         method: 'POST',
-        body: { session_id: sessionId, messages, language, kind, speak: true },
+        body: { session_id: sessionId, messages, language, kind, speak: true, ...(toRoom ? { avatar: true } : {}) },
       });
       if (!res.ok || !res.body) throw new Error(`ENARA query failed (${res.status})`);
       // An older server sends text only: the browser then speaks each sentence itself.
@@ -537,13 +570,17 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           if (!inline) for (const sentence of splitter.push(data.content)) voice.say(sentence);
         }
         if (inline && typeof data.say === 'string') {
-          inlineSentences.set(data.s, voice.sayInline(data.say));
+          // avatarLiveTutor: the room speaks this one (its own audio track): nothing plays here, the time still counts.
+          if (typeof data.avatar === 'number') voice.sayRemote(data.say, data.avatar);
+          else inlineSentences.set(data.s, voice.sayInline(data.say));
           // avatarGestures: the sentence's body gesture (the server removed the model's tags; never shown or spoken). Recorded on the
           // video's frame; the body avatar's /api/speak takes it as `gesture` next to its clip once that avatar is connected here.
           if (typeof data.gesture === 'string') markExpression('gestureSent', data.gesture);
         }
         if (inline && typeof data.audio === 'string') inlineSentences.get(data.s)?.push(decodeBase64(data.audio));
         if (data.voice === 'unavailable') voiceDown = true;
+        // avatarLiveTutor: the room failed this reply: ENARA's voice plays the rest here; a stopped room speaks nothing more of it.
+        if (data.avatar === 'fallback' && data.stopped) voice.cancelRemote();
         if (inline && typeof data.said === 'number') {
           inlineSentences.get(data.said)?.end();
           inlineSentences.delete(data.said);
@@ -666,8 +703,76 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     setProvider('voice');
     setLoading(false);
     setStatus('Voice only');
-    startVoice(sink, () => sink.stopPlayback());
+    startVoice(sink, () => {
+      sink.stopPlayback();
+      // avatarLiveTutor: the learner talked over the tutor: the room stops too (the server drops the rest of the reply).
+      const sessionId = sessionIdRef.current;
+      if (avatarRoomRef.current && sessionId) {
+        roomInterruptRef.current = avatarFetch(`/session/${sessionId}/interrupt`, { method: 'POST' }).then(() => undefined, () => undefined);
+      }
+    });
   }, [startVoice, stopAnam]);
+
+  // avatarLiveTutor: the teacher left the room (idle, or its 10-minute limit): ask for it back; asked too soon, try again shortly.
+  const requestTeacher = useCallback((sessionId: string, tries = 0) => {
+    if (teacherRetryRef.current) clearTimeout(teacherRetryRef.current);
+    teacherRetryRef.current = null;
+    if (sessionIdRef.current !== sessionId || closingRef.current || teacherReadyRef.current || !avatarRoomRef.current) return;
+    void avatarFetch(`/session/${sessionId}/avatar-teacher`, { method: 'POST' })
+      .then((res) => {
+        if (res.status === 429 && tries < 3) teacherRetryRef.current = setTimeout(() => requestTeacher(sessionId, tries + 1), 16_000);
+      })
+      .catch(() => {});
+  }, []);
+
+  // avatarLiveTutor: the call goes on as a voice call (ENARA listens and speaks; the visual panel, captions and controls as
+  // always) and the room is joined next to it. Its teacher replaces the voice card once its video and voice arrive.
+  const startAvatarRoom = useCallback(async (info: AvatarRoomInfo) => {
+    const sessionId = sessionIdRef.current;
+    if (!sessionId) return;
+    setRoomOn(true);
+    try {
+      const { joinAvatarRoom } = await import('../../services/avatarRoom');
+      if (sessionIdRef.current !== sessionId || closingRef.current) return;
+      const handle = await joinAvatarRoom(info, () => roomBoxRef.current, {
+        onTeacher: (ready) => {
+          if (sessionIdRef.current !== sessionId) return;
+          teacherReadyRef.current = ready;
+          setRoomTeacher(ready);
+          if (ready) {
+            teacherSeenRef.current = true;
+            return;
+          }
+          // Anything the room still had queued will not be heard: ENARA's voice takes over until the teacher is back.
+          voiceRef.current?.cancelRemote();
+          if (teacherSeenRef.current) requestTeacher(sessionId);
+        },
+        onDisconnected: () => {
+          teacherReadyRef.current = false;
+          setRoomTeacher(false);
+          voiceRef.current?.cancelRemote();
+        },
+      });
+      if (sessionIdRef.current !== sessionId || closingRef.current) {
+        handle.disconnect();
+        return;
+      }
+      handle.setMuted(voiceMutedRef.current);
+      avatarRoomRef.current = handle;
+      // Usage metering evidence while the room is open (no content is sent).
+      const beat = () => {
+        if (sessionIdRef.current !== sessionId || avatarRoomRef.current !== handle) return;
+        void avatarFetch(`/session/${sessionId}/heartbeat`, { method: 'POST', body: {} }).catch(() => {});
+      };
+      if (heartbeatRef.current) clearInterval(heartbeatRef.current);
+      beat();
+      heartbeatRef.current = setInterval(beat, 60_000);
+    } catch (e) {
+      console.error('[AVATAR] avatar room failed', e);
+      // The call goes on by voice, as before.
+      if (sessionIdRef.current === sessionId) setRoomOn(false);
+    }
+  }, [requestTeacher]);
 
   useEffect(() => {
     startVoiceOnlyRef.current = startVoiceOnly;
@@ -913,6 +1018,12 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         rec.start().then(() => { clipRecorderRef.current = rec; }, () => rec.stop());
       }
 
+      if (data.avatar_room && speechModeRef.current === 'elevenlabs') {
+        await startVoiceOnly();
+        void startAvatarRoom(data.avatar_room);
+        return;
+      }
+
       if ((data.provider === 'video' || data.provider === 'anam') && data.session_token) {
         setProvider('anam');
         try {
@@ -941,7 +1052,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       setError('Could not start the AI tutor. Please try again.');
       setLoading(false);
     }
-  }, [courseId, endServerSession, isStudent, lessonId, lessonTitle, startAnam, startPolling, startVoiceOnly, stopAnam, stopPolling, subject, switchToTavus]);
+  }, [courseId, endServerSession, isStudent, lessonId, lessonTitle, startAnam, startAvatarRoom, startPolling, startVoiceOnly, stopAnam, stopPolling, subject, switchToTavus]);
 
   useEffect(() => {
     restartRef.current = async () => {
@@ -997,6 +1108,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     voiceMutedRef.current = muted;
     setVoiceMuted(muted);
     voiceSinkRef.current?.setMuted(muted);
+    avatarRoomRef.current?.setMuted(muted);
   }, []);
 
   // liveCaptions: on/off, remembered in this browser.
@@ -1345,7 +1457,11 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           >
             {/* liveRolePlay: the scene card, in a corner of the tutor's video (never over the Visual Aid; collapsed on a phone). */}
             <RolePlaySceneCard card={scene} defaultLang={languageChoice === 'arabic' ? 'ar' : 'en'} />
-            {provider === 'voice' && (
+            {/* avatarLiveTutor: the room's teacher (video and voice), over the voice card once both have arrived. */}
+            {provider === 'voice' && roomOn && (
+              <div ref={roomBoxRef} data-testid="live-avatar-room" data-teacher={roomTeacher ? 'here' : 'away'} className={`absolute inset-0 bg-black ${roomTeacher ? '' : 'hidden'}`} />
+            )}
+            {provider === 'voice' && !(roomOn && roomTeacher) && (
               <div className="w-full h-full flex flex-col items-center justify-center gap-4 bg-slate-900 text-center px-6">
                 {myTutor?.current?.imageUrl ? (
                   <img src={myTutor.current.imageUrl} alt="" className="w-28 h-28 rounded-full object-cover border border-teal-400/40" />
@@ -1356,7 +1472,9 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
                 )}
                 <p className="text-white font-bold">{myTutor?.current?.name || 'Enara tutor'} · voice</p>
                 <p className="text-slate-300 text-sm max-w-xs">
-                  The video avatar can't connect right now, so your tutor is talking without a face. Everything else works as usual.
+                  {roomOn
+                    ? 'Your tutor’s video is on its way. Until it arrives, your tutor talks by voice. Everything else works as usual.'
+                    : "The video avatar can't connect right now, so your tutor is talking without a face. Everything else works as usual."}
                 </p>
               </div>
             )}
