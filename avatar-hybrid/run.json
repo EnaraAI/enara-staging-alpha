@@ -8,18 +8,24 @@
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
   "smoke": {
    "photos": {
-    "f": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
-    "m": "avatar-hybrid/inputs/test_chars/teacher_m_front.jpg",
+    "f_neck": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
+    "f_face": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
+    "m_neck": "avatar-hybrid/inputs/test_chars/teacher_m_front.jpg",
+    "m_face": "avatar-hybrid/inputs/test_chars/teacher_m_front.jpg",
     "f_old": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg"
    },
    "start": [
-    "f",
-    "m",
+    "f_neck",
+    "f_face",
+    "m_neck",
+    "m_face",
     "f_old"
    ],
    "she_of": {
-    "f": true,
-    "m": false,
+    "f_neck": true,
+    "f_face": true,
+    "m_neck": false,
+    "m_face": false,
     "f_old": true
    },
    "seeds": [
@@ -27,15 +33,25 @@
     14
    ],
    "seeds_of": {
+    "m_neck": [
+     14
+    ],
+    "m_face": [
+     14
+    ],
     "f_old": [
      14
     ]
    },
    "keep_of": {
+    "f_neck": "neck",
+    "f_face": "face",
+    "m_neck": "neck",
+    "m_face": "face",
     "f_old": "rect"
    },
    "live": null,
-   "_comment": "new head+neck keep mask on both test photos (2 seeds) + the OLD rectangle on Salma seed 14 (her flawed start), which the seam check must fail"
+   "_comment": "seam calibration set: head+neck keep (matte-gated below the chin) vs inner-face-only keep (variant B), both photos; the OLD rectangle on Salma seed 14 must fail"
   },
   "ci": [
    [

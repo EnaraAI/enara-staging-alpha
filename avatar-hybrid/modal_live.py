@@ -761,6 +761,11 @@ def _pct(v, key):
             f"{key}_max": round(float(a.max()), 1), f"{key}_n": len(v)}
 
 
+# the test script: (time s, gesture, expression preset, sentence seconds)
+BODY_SCRIPT = [[0.6, "explain", "", 3.2], [5.0, "point", "", 3.0], [9.4, "count", "", 3.2], [14.0, "praise", "praise", 2.8],
+               [18.4, "ask", "curious", 3.0], [22.8, "emphasis", "", 3.0], [27.0, "encourage", "enc", 2.6]]
+
+
 class BodySched:
     """Which clip frame each output frame shows. A sentence starts its gesture at its first audio sample; between
     sentences the listen clip loops ping-pong. All clips start and end at the shared start pose; a switch that is not
@@ -970,6 +975,61 @@ class TeacherAV:
                 "mp4": Path("/tmp/lt.mp4").read_bytes(), **stills}
 
     @modal.method()
+    def body_test(self, secs: float = 30.0, character_id: str = "", script: list | None = None) -> dict:
+        """Offline replay of the session's body path (same child, scheduler, chunking, logo), no LiveKit: sentences
+        with gestures at the script's times; returns an mp4 (with the audio) and the timings."""
+        import subprocess
+        import time
+
+        import numpy as np
+
+        t_in = time.time()
+        ch = self._use(character_id or "")
+        if ch is None or self.mode != "body":
+            return {"error": f"body mode not available (mode {getattr(self, 'mode', None)})"}
+        ttl = time.time() - t_in
+        src, t0s = (ch["demo_wav"], 0.4) if ch.get("demo_wav") else ("/root/inputs/demo_m2_v2.wav", 0.5)
+        sp16 = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(t0s), "-t", str(SPEECH_S),
+                                             "-i", src, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                                            capture_output=True).stdout, np.float32)
+        script = script or BODY_SCRIPT
+        n = int(secs * 5)
+        a = np.zeros(n * AV_CHUNK + AV_WIN, np.float32)
+        starts = {}
+        for t, g, ex, ln in script:
+            k = int(round(t * 5))
+            L = min(len(sp16), int(ln * 16000))
+            if k < n:
+                a[k * AV_CHUNK:k * AV_CHUNK + L] = sp16[:L][:len(a) - k * AV_CHUNK]
+                starts[k] = (g, ex, L)
+        sched = BodySched(self.lens)
+        self.body_ms, wall, frames, expr, end = [], [], [], "", -1
+        t_first = None
+        for k in range(n):
+            if k in starts:
+                g, expr, L = starts[k]
+                sched.start(g)
+                end = k * AV_CHUNK + L
+            elif k * AV_CHUNK >= end:
+                expr = ""
+            tw = time.time()
+            frames += self._chunk_body(a[k * AV_CHUNK:k * AV_CHUNK + AV_WIN], expr, k == 0, sched.next5())
+            wall.append((time.time() - tw) * 1000)
+            if t_first is None:
+                t_first = time.time() - t_in
+        raw = b"".join(bytes(f) for f in frames)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", "16000", "-ac", "1", "-i", "-",
+                        "/tmp/bt.wav"], input=a[:n * AV_CHUNK].tobytes(), check=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s",
+                        f"{BW}x{BH}", "-r", str(AV_FPS), "-i", "-", "-i", "/tmp/bt.wav", "-c:v", "libx264", "-crf",
+                        "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "/tmp/bt.mp4"], input=raw, check=True)
+        return {"frames": len(frames), "size": [BW, BH], "switch_s": round(ttl, 1),
+                "first_chunk_s": round(t_first, 2), **_pct(self.body_ms[3:], "child_ms"),
+                **_pct(wall[3:], "chunk_ms_with_logo"), "script": script,
+                **(self.logo_body.stats() if getattr(self, "logo_body", None) else {}),
+                "mp4": Path("/tmp/bt.mp4").read_bytes()}
+
+    @modal.method()
     async def session(self, token: str, room_name: str, character_id: str = "") -> dict:
         """The teacher joins once and stays: silence and speech are one continuous generated stream at 25 fps.
         character_id: a published factory character (optional; the default is the current teacher)."""
@@ -1058,6 +1118,7 @@ class TeacherAV:
                         await asyncio.sleep(d)
                     vs.capture_frame(rtc.VideoFrame(VW, VH, rtc.VideoBufferType.I420, f))
 
+        sp_len = len(sp16)
         tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
         t0, k, sp_start, sp_expr, last_cmd, why = time.time(), 0, None, "", time.time(), "idle"
         while True:
@@ -1070,7 +1131,7 @@ class TeacherAV:
                 break
             if now - last_cmd > AV_IDLE_END and sp_start is None:
                 break
-            if sp_start is not None and k * AV_CHUNK >= sp_start + len(sp16):  # the sentence is over
+            if sp_start is not None and k * AV_CHUNK >= sp_start + sp_len:  # the sentence is over
                 sp_start, sp_expr = None, ""
                 await lp.publish_data(json.dumps({"t": "say", "on": False}).encode(), reliable=True)
             if cmds and sp_start is None:
@@ -1080,6 +1141,10 @@ class TeacherAV:
                     why = "stop"
                     break
                 sp_start, sp_expr, last_cmd = k * AV_CHUNK, c.get("expr", ""), now
+                try:  # optional sentence length (test scripts); the default is the whole demo sentence
+                    sp_len = min(len(sp16), int(max(1.0, float(c.get("secs") or SPEECH_S)) * 16000))
+                except (TypeError, ValueError):
+                    sp_len = len(sp16)
                 if body:  # the gesture starts with the sentence's first audio sample (this chunk's first frame)
                     g = c.get("gesture") if c.get("gesture") in GESTURES else "explain"
                     sched.start(g)
@@ -1089,10 +1154,11 @@ class TeacherAV:
                 await lp.publish_data(json.dumps({"t": "say", "on": True, "expr": sp_expr}).encode(), reliable=True)
             a = k * AV_CHUNK
             tg = time.time()
-            frames = await loop.run_in_executor(None, step, seg(sp16 if sp_start is not None else None, sp_start or 0,
+            frames = await loop.run_in_executor(None, step, seg(sp16[:sp_len] if sp_start is not None else None, sp_start or 0,
                                                                 a, a + AV_WIN, np.float32), sp_expr, k == 0)
             st["gen_ms_max"] = max(st["gen_ms_max"], round((time.time() - tg) * 1000)) if k > 2 else 0
-            pcm = seg(sp48 if sp_start is not None else None, (sp_start or 0) * 3, a * 3, (a + AV_CHUNK) * 3, np.int16)
+            pcm = seg(sp48[:sp_len * 3] if sp_start is not None else None, (sp_start or 0) * 3, a * 3, (a + AV_CHUNK) * 3,
+                      np.int16)
             pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, pcm))
             k += 1
         stop = True
@@ -1215,7 +1281,7 @@ def speak(body: dict) -> dict:
         ex = clip.partition(":")[2]
         g = str(body.get("gesture") or "").lower()[:16]  # body mode: one of GESTURES; anything else = explain
         cmdq.put({"expr": ex if ex in AV_EXPR else "", "stop": ex == "stop", "t": time.time(),
-                  "gesture": g if g in GESTURES else "explain"},
+                  "gesture": g if g in GESTURES else "explain", "secs": body.get("secs")},
                  partition=str(body.get("room", ""))[:40])
         return {"ok": True, "mode": "say"}
     if clip.startswith("av"):  # AVTR-1 on the GPU; "av:praise" picks the expression
@@ -1243,6 +1309,20 @@ def logo_test(out: str = "out", secs: float = 10.0):
     (od / "logo_test.json").write_text(json.dumps(r, indent=1))
     print("LOGO_TEST_JSON " + json.dumps(r))
 
+
+
+@app.local_entrypoint()
+def body_test(out: str = "out", secs: float = 30.0, character_id: str = ""):
+    """Offline half-body replay through the live code path (ephemeral app; deploy-time AV_BODY=1)."""
+    import json
+
+    r = TeacherAV().body_test.remote(secs, character_id)
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    if r.get("mp4"):
+        (od / f"body_test_{character_id or 'default'}.mp4").write_bytes(r.pop("mp4"))
+    (od / f"body_test_{character_id or 'default'}.json").write_text(json.dumps(r, indent=1))
+    print("BODY_TEST_JSON " + json.dumps(r))
 
 
 @app.function(image=img, cpu=1, memory=2048, timeout=900)
@@ -1315,6 +1395,121 @@ async def av_watch(site: str, character_id: str = "") -> dict:
     res["frames_total"] = latest.get("n", 0)
     await room.disconnect()
     return {"res": res, "shots": shots}
+
+
+@app.function(image=img, cpu=2, memory=4096, timeout=900)
+async def av_record(site: str, secs: float = 30.0, character_id: str = "", body: bool = True,
+                    script: list | None = None) -> dict:
+    """A real viewer records `secs` of the live stream (video + audio, as received from LiveKit) while a script of
+    sentences with gestures is sent through the gateway. No secret is used or printed."""
+    import asyncio
+    import json
+    import subprocess
+    import time
+    import urllib.request
+
+    import numpy as np
+    from livekit import rtc
+
+    script = script or BODY_SCRIPT
+    j = json.load(urllib.request.urlopen(site + "/api/join", timeout=20))
+    room_name = j["room"]
+
+    def say(clip, **kw):
+        b = {"room": room_name, "clip": clip, **kw}
+        if character_id and clip == "avs":
+            b["character_id"] = character_id
+        if body and clip == "avs":
+            b["body"] = True
+        rq = urllib.request.Request(site + "/api/speak", data=json.dumps(b).encode(),
+                                    headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(rq, timeout=30) as r:
+                return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "http": e.code}
+
+    room, st, got = rtc.Room(), {"rec": False, "vf": 0, "size": None}, asyncio.Event()
+    vf = open("/tmp/rec.yuv", "wb")
+    pcm = []
+
+    async def vreader(track):
+        async for ev in rtc.VideoStream(track):
+            f = ev.frame
+            got.set()
+            if st["rec"]:
+                i4 = f.convert(rtc.VideoBufferType.I420)
+                st["size"] = (i4.width, i4.height)
+                vf.write(bytes(i4.data))
+                st["vf"] += 1
+
+    async def areader(track):
+        async for ev in rtc.AudioStream(track, sample_rate=48000, num_channels=1):
+            if st["rec"]:
+                pcm.append(bytes(ev.frame.data))
+
+    @room.on("track_subscribed")
+    def _on(track, pub, participant):
+        if track.kind == rtc.TrackKind.KIND_VIDEO:
+            asyncio.ensure_future(vreader(track))
+        elif track.kind == rtc.TrackKind.KIND_AUDIO:
+            asyncio.ensure_future(areader(track))
+
+    res = {"room": room_name}
+    await room.connect(j["url"], j["token"])
+    t0 = time.time()
+    res["start"] = await asyncio.to_thread(say, "avs")
+    try:
+        await asyncio.wait_for(got.wait(), 420)
+    except asyncio.TimeoutError:
+        await room.disconnect()
+        return {"res": {**res, "error": "no video within 420 s"}}
+    res["first_video_s"] = round(time.time() - t0, 2)
+    await asyncio.sleep(1.0)
+    st["rec"], tr = True, time.time()
+    sent = []
+    for t, g, ex, ln in script:
+        d = tr + t - time.time()
+        if d > 0:
+            await asyncio.sleep(d)
+        r = await asyncio.to_thread(say, f"avx:{ex}" if ex else "avx", gesture=g, secs=ln)
+        sent.append({"t": round(time.time() - tr, 2), "gesture": g, "ok": r.get("ok")})
+    d = tr + secs - time.time()
+    if d > 0:
+        await asyncio.sleep(d)
+    st["rec"] = False
+    res["stop"] = await asyncio.to_thread(say, "avx:stop")
+    await room.disconnect()
+    vf.close()
+    w, h = st["size"] or (0, 0)
+    dur = time.time() - tr
+    res.update(sent=sent, video_frames=st["vf"], size=[w, h], rec_s=round(dur, 1),
+               recv_fps=round(st["vf"] / max(1e-3, secs), 1))
+    if not st["vf"]:
+        return {"res": res}
+    Path("/tmp/rec.pcm").write_bytes(b"".join(pcm))
+    fps = st["vf"] / secs
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}",
+                    "-r", f"{fps:.3f}", "-i", "/tmp/rec.yuv", "-f", "s16le", "-ar", "48000", "-ac", "1", "-i",
+                    "/tmp/rec.pcm", "-c:v", "libx264", "-crf", "18", "-r", "25", "-c:a", "aac", "-shortest",
+                    "/tmp/rec.mp4"], check=True)
+    return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes()}
+
+
+@app.local_entrypoint()
+def record(out: str = "out", secs: float = 30.0, character_id: str = "", body: bool = True,
+           site: str = "https://avatar.84-13-140-120.sslip.io"):
+    """30 s recording of the real LiveKit stream with mixed gestures (ephemeral app; it only watches)."""
+    import json
+
+    r = av_record.remote(site, secs, character_id, body)
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    tag = f"{'body' if body else 'head'}_{character_id or 'default'}"
+    if r.get("mp4"):
+        (od / f"stream_{tag}_{secs:g}s.mp4").write_bytes(r["mp4"])
+    (od / f"stream_{tag}.json").write_text(json.dumps(r["res"], indent=1))
+    print("RECORD_JSON " + json.dumps(r["res"]))
 
 
 @app.local_entrypoint()

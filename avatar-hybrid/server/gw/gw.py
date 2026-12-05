@@ -2,7 +2,9 @@
 
 GET  /api/join   -> a LiveKit room name + a viewer token (subscribe only, 1 hour)
 POST /api/speak  -> asks the GPU worker on Modal to speak in that room (it gets a short publish-only token);
-                    optional character_id = a published factory character (default: the current teacher)
+                    optional character_id = a published factory character (default: the current teacher);
+                    per sentence (clip "avx[:expr]") optional gesture = listen|explain|emphasis|count|point|ask|praise|
+                    encourage (missing/unknown = explain); "body": true on "avs" uses the half-body test worker
 GET  /api/health -> ok
 The LiveKit key stays here (env from ~/avatar-secrets/livekit.env); only short-lived tokens leave.
 """
@@ -11,6 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY, SEC, URL = os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"], os.environ["LIVEKIT_URL"]
 WORKER = os.environ.get("AVATAR_WORKER_URL", "")
+WORKER_BODY = os.environ.get("AVATAR_WORKER_BODY_URL", "")  # the half-body test worker (sessions that ask "body": true)
+GESTURES = {"listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage"}
+_room_worker = {}
 MAX_SPEAKS_HOUR = int(os.environ.get("AVATAR_MAX_SPEAKS_HOUR", "40"))  # cost cap for the open test link
 _lock, _speaks, _says, _rooms = threading.Lock(), [], [], {}
 
@@ -75,10 +80,23 @@ class H(BaseHTTPRequestHandler):
             if len(lst) >= cap:
                 return self._out(429, {"ok": False, "why": "hourly test limit reached"})
             lst.append(now)
+        extra = {}
+        if say:  # per sentence: the gesture (unknown or missing = explain, decided by the worker) + optional length
+            g = str(req.get("gesture") or "").lower()[:16]
+            if g in GESTURES:
+                extra["gesture"] = g
+            try:
+                if req.get("secs") is not None:
+                    extra["secs"] = min(8.0, max(1.0, float(req["secs"])))
+            except (TypeError, ValueError):
+                pass
+        if clip == "avs":
+            _room_worker[room] = WORKER_BODY if (req.get("body") is True and WORKER_BODY) else WORKER
+        worker = _room_worker.get(room, WORKER)
         body = json.dumps({"url": URL, "room": room, "token": token("teacher", room, 300, True),
-                           "clip": clip, **({"character_id": cid} if cid else {})}).encode()
+                           "clip": clip, **({"character_id": cid} if cid else {}), **extra}).encode()
         try:
-            rq = urllib.request.Request(WORKER, data=body, headers={"Content-Type": "application/json"})
+            rq = urllib.request.Request(worker, data=body, headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(rq, timeout=20) as r:
                 return self._out(200, {"ok": True, "worker": json.loads(r.read() or b"{}")})
         except Exception as e:

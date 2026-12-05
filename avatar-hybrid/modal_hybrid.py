@@ -5378,18 +5378,22 @@ def fac_photo(path: str, out_dir: str) -> dict:
     return m.done(res)
 
 
-def seam_check(pre, raw, keep, band, a_raw, a_pre, a_fin):
-    """Where the kept photo pixels meet the edit, inside the person: how much the two disagree (a ghost edge or a
-    brightness step), and photo pixels kept where the edited body is wall (a pasted chunk). Numbers + ok."""
+def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin):
+    """Below the chin, what the final frame shows where the kept photo meets the edit: a ghost (kept photo pixels
+    that differ visibly from the edit), and kept pixels where photo and edit disagree on person vs wall (a pasted
+    chunk, or photo wall over the edited jacket). Pixel counts at the 1088 window + ok."""
     import numpy as np
     lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
-    inside = band & (a_fin > 0.5)
-    d = np.abs(lum(pre) - lum(raw))
-    dis = float(d[inside].mean()) if inside.sum() > 50 else 0.0
-    dis_hi = float((d[inside] > 30).mean()) if inside.sum() > 50 else 0.0
-    chunk = int(((keep > 0.3) & (a_pre > 0.5) & (a_raw < 0.2)).sum())
-    ok = dis < 14.0 and dis_hi < 0.12 and chunk < 250
-    return {"join_diff": round(dis, 2), "join_hi_frac": round(dis_hi, 3), "chunk_px": chunk, "ok": bool(ok)}
+    R = np.zeros(keep.shape, bool)
+    R[chin:] = True
+    R &= a_fin > 0.3
+    ghost = R & (keep * np.abs(lum(pre) - lum(raw)) > SEAM_GHOST_STEP)
+    chunk = R & (keep > 0.3) & (((a_pre > 0.5) & (a_raw < 0.2)) | ((a_pre < 0.2) & (a_raw > 0.5)))
+    g, c = int(ghost.sum()), int(chunk.sum())
+    return {"ghost_px": g, "chunk_px": c, "ok": bool(g < SEAM_GHOST_MAX and c < SEAM_CHUNK_MAX)}
+
+
+SEAM_GHOST_STEP, SEAM_GHOST_MAX, SEAM_CHUNK_MAX = 18.0, 400, 150  # first guess; calibrated on the smoke arrays
 
 
 def halo_check(win, plate, a_fin, o):
@@ -5489,10 +5493,14 @@ def fac_start(cfg: dict) -> dict:
     # over the head + a neck column narrower than the shoulders, ending above the collar; the edit draws the rest.
     yy_, xx_ = np.mgrid[0:keep.shape[0], 0:keep.shape[1]].astype(np.float32)
     fcy = fyw + 0.5 * fhw
-    head = (((xx_ - fxw) / (0.78 * fww)) ** 2 + ((yy_ - fcy) / (0.95 * fhw)) ** 2) <= 1.0
-    head |= (yy_ < fcy) & (np.abs(xx_ - fxw) <= 0.78 * fww)  # hair up to the window top
-    neck = (np.abs(xx_ - fxw) <= 0.42 * fww) & (yy_ >= fcy) & (yy_ <= fyw + 1.25 * fhw)
-    k2 = cv2.GaussianBlur((head | neck).astype(np.float32), (0, 0), 7)
+    CHIN = fyw + 1.05 * fhw
+    head = (((xx_ - fxw) / (0.72 * fww)) ** 2 + ((yy_ - fcy) / (0.62 * fhw)) ** 2) <= 1.0
+    head |= (yy_ < fcy) & (np.abs(xx_ - fxw) <= 0.72 * fww)  # hair up to the window top
+    neck = (np.abs(xx_ - fxw) <= 0.30 * fww) & (yy_ >= fcy) & (yy_ <= CHIN + 0.22 * fhw)
+    k2 = cv2.GaussianBlur((head | neck).astype(np.float32), (0, 0), 6)
+    if cfg.get("keep_mode") == "face":  # variant B: only the inner face (brows to chin, cheek to cheek), wide feather
+        inner = (((xx_ - fxw) / (0.36 * fww)) ** 2 + ((yy_ - (fyw + 0.58 * fhw)) / (0.44 * fhw)) ** 2) <= 1.0
+        k2 = cv2.GaussianBlur(inner.astype(np.float32), (0, 0), 8)
     if cfg.get("keep_mode") == "rect":  # the old (pre 5 Dec) rectangle, kept only to prove the seam check
         k2 = np.zeros_like(keep)
         k2[:int(min(rect[3] - ab.BAND, fyw + 1.45 * fhw)),
@@ -5502,7 +5510,6 @@ def fac_start(cfg: dict) -> dict:
         keep[:int(fyw)] = np.maximum(keep[:int(fyw)], k2[:int(fyw)])
         k2 = keep
     keep = np.minimum(keep, k2)
-    KEEP_BAND = (keep > 0.05) & (keep < 0.95)
     pre = ab.extend_body(pre, alpha, rect)
     pre_img = Image.fromarray(pre.round().clip(0, 255).astype(np.uint8))
     from diffusers import QwenImageEditPlusPipeline
@@ -5529,12 +5536,22 @@ def fac_start(cfg: dict) -> dict:
         out = pipe(image=[pre_img], prompt=prompt, negative_prompt=neg, true_cfg_scale=4.0, num_inference_steps=40,
                    height=ab.WS, width=ab.WS, generator=g).images[0]
         raw = np.asarray(out.convert("RGB").resize((ab.WS, ab.WS), Image.LANCZOS), np.float32)
-        comb = pre * keep[..., None] + raw * (1 - keep[..., None])
+        a_raw = matter(raw)[0].astype(np.float32) / 255
+        a_pre = matter(pre.round().clip(0, 255).astype(np.uint8))[0].astype(np.float32) / 255
+        kk = keep.copy()
+        if cfg.get("keep_mode") in (None, "", "neck"):  # below the chin: photo only where photo AND edit show the person
+            below = cv2.GaussianBlur((yy_ > CHIN).astype(np.float32), (0, 0), 4)
+            both = cv2.GaussianBlur(np.minimum(a_raw, a_pre), (0, 0), 2)
+            kk = keep * (1 - below) + keep * below * both
+        comb = pre * kk[..., None] + raw * (1 - kk[..., None])
         gen = 1 - keep
-        final, steps = ab.match_sharp(comb, gen, sig, 2.0)
+        final, steps = ab.match_sharp(comb, 1 - kk, sig, 2.0)
         fa = matter(final)[0].astype(np.float32) / 255
-        seam = seam_check(pre, raw, keep, KEEP_BAND, matter(raw)[0].astype(np.float32) / 255,
-                          matter(pre.round().clip(0, 255).astype(np.uint8))[0].astype(np.float32) / 255, fa)
+        seam = seam_check(pre, raw, kk, a_raw, a_pre, fa, int(CHIN))
+        np.savez_compressed(D / f"start_s{seed}_dbg.npz", pre=pre.round().clip(0, 255).astype(np.uint8),
+                            raw=raw.round().clip(0, 255).astype(np.uint8), keep=kk.astype(np.float16),
+                            a_raw=(a_raw * 255).astype(np.uint8), a_pre=(a_pre * 255).astype(np.uint8),
+                            fa=(fa * 255).astype(np.uint8), chin=np.array([int(CHIN)]))
         wall = binary_erosion(fa < 0.02, iterations=16)
         c2 = ab.wall_fit(final.astype(np.float32), wall)  # canvas coordinates (window at X0 580)
         X0V2, WW = 388, 1280
@@ -6357,7 +6374,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                                      f"{D}/start_frame.jpg")
                 res["judge"][k] = j
                 _log(f"judge {k}: {json.dumps(j)[:1500]}")
-            names |= {f"_smoke/{k}/start_frame.jpg"} | {f"_smoke/{k}/{c['name']}.png" for c in r.get("cands", [])}
+            names |= {f"_smoke/{k}/start_frame.jpg"} | {f"_smoke/{k}/{c['name']}.png" for c in r.get("cands", [])} \
+                | {f"_smoke/{k}/{c['name']}_dbg.npz" for c in r.get("cands", [])}
         save(vol_get.remote({f"factory/{n}": f"/work/chars/{n}" for n in names}))
     elif stage == "lbprep":  # 5 Dec live half-body: compose the gesture clips at 1280x720 + per-frame face features
         lc = conf["livebody"]
