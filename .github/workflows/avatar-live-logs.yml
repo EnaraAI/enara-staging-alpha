@@ -22,5 +22,5 @@ jobs:
           echo "=== apps (avatar)"; modal app list 2>&1 | grep -iE "avatar|State|App ID" | head -20
           for a in avatar-live; do
             echo "=== containers $a"; modal container list --json 2>/dev/null | jq -c '.[]' | grep -i "$a" | head || true
-            echo "=== logs $a (last ~45 s stream)"; timeout 45 modal app logs "$a" 2>&1 | grep -viE "token|secret|password|api_key" | tail -120 || true
+            echo "=== logs $a (last ~45 s stream)"; timeout 60 modal app logs "$a" 2>&1 | grep -viE "token|secret|password|api_key" | grep -v "libwebrtc" | tail -150 || true
           done
