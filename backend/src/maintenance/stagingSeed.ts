@@ -1,0 +1,143 @@
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import mongoose from 'mongoose';
+import { getConfig } from '../config/env';
+import { isStagingMode, stagingProblems } from '../config/stagingGuard';
+import { logger } from '../utils/logging';
+import { maintenanceAllowed, maintenanceAuthorised, maintenanceTokens } from './guards';
+import { productionMarker } from './testSession';
+import { seedLmsTest } from './lmsTestSeed';
+import { REGISTRY, SeedRefused, ensureSaudiSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, saudiBatches, seedPassword } from './fullSeed/run';
+import { runEnvCheck } from './envCheck';
+import { CourseInstance } from '../models/CourseInstance';
+import { Curriculum } from '../models/Curriculum';
+import { Institution } from '../models/Institution';
+import { LearningEvent } from '../models/LearningEvent';
+import { User } from '../models/User';
+
+// The seed data on an ISOLATED STAGING server whose database is not on the enara-lms-test.* cluster (the KSA lms-test server),
+// where the shared maintenance guard (guards.ts) answers 404. Owner (5 Dec 2026): the full seed on the KSA lms-test, the same as the
+// old lms-test. Only these routes, and only when ALL of these hold, or the request falls through to the shared maintenance router
+// unchanged (on the test cluster that router serves them as before; anywhere else it answers 404):
+//   1. the shared guard does NOT pass (on the test cluster nothing here runs: the old routes answer as they always did);
+//   2. MAINTENANCE_ENDPOINTS_ENABLED=true and a maintenance token configured (as guards.ts);
+//   3. ENARA_STAGING=true and stagingProblems() empty (database enara_staging_alpha, staging-only secrets, staging buckets, no
+//      production origin; config/stagingGuard.ts);
+//   4. no production marker (NODE_ENV=production without ENARA_STAGING, or a production/frozen site in FRONTEND_URL or CORS);
+// then 401 without the maintenance Bearer token.
+// Seed passwords: only the server's own SEED_USER_PASSWORD, read on the server. A password in the body is refused (never used, never
+// logged). Removing seed data, the family seed with its own password and every other maintenance route are NOT served here.
+//   POST /seed-lms-test            the E2E and health-check accounts (LT-SCHOOL-A/B, @lms-test.example)
+//   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | status | family-status | saudi-status
+//   GET  /seed-counts              users per role, schools, courses and the weeks of history (counts only, no names or emails)
+//   POST /env-check                read-only check of every environment variable (names and states only)
+
+export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'status', 'family-status', 'saudi-status'] as const;
+
+/** The routes here exist: not the test cluster, switched on, a token configured, an isolated staging server, no production marker. */
+export function stagingSeedAllowed(env: NodeJS.ProcessEnv, mongoUri: string): boolean {
+  if (maintenanceAllowed(env, mongoUri)) return false; // the test cluster keeps the shared routes, unchanged
+  if (env.MAINTENANCE_ENDPOINTS_ENABLED !== 'true') return false;
+  if (!maintenanceTokens(env).length) return false;
+  if (productionMarker(env)) return false;
+  return isStagingMode(env) && stagingProblems(env).length === 0;
+}
+
+const hasBodyPassword = (req: Request): boolean => (req.body as { password?: unknown } | undefined)?.password !== undefined;
+
+/** Users per role, schools, courses and the history span. Counts only. */
+export async function seedCounts(now = new Date()) {
+  const db = mongoose.connection.db!;
+  const byRole = async (match: Record<string, unknown>) =>
+    Object.fromEntries(
+      (await User.collection.aggregate<{ _id: string; n: number }>([{ $match: match }, { $group: { _id: '$role', n: { $sum: 1 } } }, { $sort: { _id: 1 } }]).toArray()).map((r) => [r._id ?? 'none', r.n]),
+    );
+  const seededIds = (await db.collection(REGISTRY).find({ collection: User.collection.collectionName }, { projection: { ref: 1 } }).toArray()).map((r) => r.ref);
+  const oldest = await LearningEvent.collection.find({}, { projection: { at: 1 } }).sort({ at: 1 }).limit(1).next();
+  const weeks = oldest?.at instanceof Date ? Math.round(((now.getTime() - oldest.at.getTime()) / (7 * 86_400_000)) * 10) / 10 : 0;
+  return {
+    users: await byRole({}),
+    seedUsers: await byRole({ $or: [{ _id: { $in: seededIds } }, { email: /@lms-test\.example$/ }] }),
+    usersByStatus: Object.fromEntries((await User.collection.aggregate<{ _id: string; n: number }>([{ $group: { _id: '$status', n: { $sum: 1 } } }]).toArray()).map((r) => [r._id ?? 'none', r.n])),
+    schools: await Institution.collection.countDocuments(),
+    courses: await CourseInstance.collection.countDocuments(),
+    curricula: await Curriculum.collection.countDocuments(),
+    learningEvents: await LearningEvent.collection.countDocuments(),
+    historyWeeks: weeks,
+    registryRows: await db.collection(REGISTRY).countDocuments(),
+  };
+}
+
+const router = Router();
+
+router.use((_req: Request, _res: Response, next: NextFunction) => {
+  if (!stagingSeedAllowed(process.env, getConfig().mongoUri)) return next('router');
+  next();
+});
+
+router.use((req: Request, res: Response, next: NextFunction) => {
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check'].includes(req.path)) return next('router');
+  if (!maintenanceAuthorised(req.headers.authorization)) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  next();
+});
+
+router.post('/seed-lms-test', async (req, res, next) => {
+  try {
+    if (hasBodyPassword(req)) { res.status(400).json({ error: "this server seeds with its own SEED_USER_PASSWORD; don't send a password" }); return; }
+    const password = seedPassword();
+    if (password.length < 12) { res.status(409).json({ error: 'SEED_USER_PASSWORD is shorter than the 12 characters this seed needs; nothing was created' }); return; }
+    const result = await seedLmsTest(password);
+    logger.info('maintenance_seed', { ...(result as unknown as Record<string, unknown>), server: 'staging' });
+    res.json({ seeded: result });
+  } catch (e) {
+    if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; }
+    next(e);
+  }
+});
+
+router.post('/full-seed', async (req, res, next) => {
+  try {
+    const action = (req.body as { action?: unknown } | undefined)?.action;
+    if (!STAGING_SEED_ACTIONS.includes(action as (typeof STAGING_SEED_ACTIONS)[number])) {
+      res.status(400).json({ error: `on this server action must be one of: ${STAGING_SEED_ACTIONS.join(', ')}` });
+      return;
+    }
+    if (hasBodyPassword(req)) { res.status(400).json({ error: "this server seeds with its own SEED_USER_PASSWORD; don't send a password" }); return; }
+    if (action === 'status') { res.json(await fullSeedStatus()); return; }
+    if (action === 'family-status') { const { FAMILY_BATCH } = await import('./fullSeed/familyPlan'); res.json(await fullSeedStatus(FAMILY_BATCH)); return; }
+    if (action === 'saudi-status') { const all = await Promise.all((await saudiBatches()).map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
+    let out: { total?: number; counts?: Record<string, number> };
+    if (action === 'run') out = await runFullSeed();
+    else if (action === 'run-school-app') out = await runSchoolAppSeed();
+    else if (action === 'run-family') out = await runFamilySeed(seedPassword());
+    else if (action === 'run-saudi') out = await runSaudiSeed();
+    else out = await ensureSaudiSeed();
+    logger.info('maintenance_full_seed_staging', { action, total: out.total ?? null });
+    res.json(out);
+  } catch (e) {
+    if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; }
+    next(e);
+  }
+});
+
+router.get('/seed-counts', async (_req, res, next) => {
+  try {
+    res.json(await seedCounts());
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/env-check', async (_req, res, next) => {
+  try {
+    const out = await runEnvCheck();
+    logger.info('maintenance_env_check', { ok: out.ok, server: 'staging', notOk: out.checks.filter((c) => c.state !== 'ok').map((c) => `${c.name}:${c.state}`).join(',') });
+    res.json(out);
+  } catch (e) {
+    next(e);
+  }
+});
+
+export default router;

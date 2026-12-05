@@ -79,33 +79,41 @@ export const GESTURE_PROMPT =
 // ---------------------------------------------------------------------------------------------------------------------
 // 1. The stream filter.
 
-const OPEN = /\[\s*[gG]\s*:/; // a tag starts here
 const MAX_TAG = 40; // longest text held back while a tag may still be completing
 // What may follow "[g:" inside a tag: spaces and the name's letters (a broken tag ends at anything else).
 const NAME = /^\s*([\p{L}\p{M}_-]{0,20})\s*(\])?/u;
-// The text at the end of the buffer could be the start of a tag: "[", "[ g", "[g", "[g :" ...
-const PREFIX = /\[\s*(?:[gG]\s*)?$/;
+// One tag letter's patterns: where a tag starts ("[g:"), the start of one at the very end of the buffer ("[", "[ g", "[g"), and an
+// unfinished "[g" (smartScreen's board tags use the same filter with the letter b: [b:next]).
+const tagPatterns = (letter: string) => {
+  const l = `[${letter.toLowerCase()}${letter.toUpperCase()}]`;
+  return { open: new RegExp(`\\[\\s*${l}\\s*:`), prefix: new RegExp(`\\[\\s*(?:${l}\\s*)?$`), bare: new RegExp(`^\\[\\s*${l}\\s*$`) };
+};
 
-export interface GestureTag { at: number; label: Gesture | null }
+export interface GestureTag<L extends string = Gesture> { at: number; label: L | null }
 
 /**
  * Removes [g:NAME] tags from streamed text. push() returns the text that is safe to pass on now; end() returns what was
  * held back (minus any tag). `clean` is everything passed on so far; `tags` records where each tag stood in it.
  */
-export class GestureTagFilter {
+export class GestureTagFilter<L extends string = Gesture> {
   private held = '';
   clean = '';
-  readonly tags: GestureTag[] = [];
+  readonly tags: GestureTag<L>[] = [];
+  private readonly re: ReturnType<typeof tagPatterns>;
+
+  constructor(letter = 'g', private readonly valid: (name: string) => boolean = isGesture) {
+    this.re = tagPatterns(letter);
+  }
 
   push(chunk: string): string {
     let text = this.held + chunk;
     this.held = '';
     let out = '';
     for (;;) {
-      const m = OPEN.exec(text);
+      const m = this.re.open.exec(text);
       if (!m) {
         // Hold back a possible tag start at the very end ("[" or "[g").
-        const p = PREFIX.exec(text);
+        const p = this.re.prefix.exec(text);
         if (p && text.length - p.index <= MAX_TAG) { out += text.slice(0, p.index); this.held = text.slice(p.index); }
         else out += text;
         break;
@@ -131,14 +139,14 @@ export class GestureTagFilter {
     const h = this.held;
     this.held = '';
     if (!h) return '';
-    if (OPEN.test(h)) { this.record('', null); return ''; }
-    if (/^\[\s*[gG]\s*$/.test(h)) return ''; // "[g" at the very end: an unfinished tag
+    if (this.re.open.test(h)) { this.record('', null); return ''; }
+    if (this.re.bare.test(h)) return ''; // "[g" at the very end: an unfinished tag
     this.clean += h;
     return h;
   }
 
   private record(pending: string, name: string | null) {
-    const label = name && isGesture(name.toLowerCase()) ? (name.toLowerCase() as Gesture) : null;
+    const label = name && this.valid(name.toLowerCase()) ? (name.toLowerCase() as L) : null;
     this.tags.push({ at: this.clean.length + pending.length, label });
   }
 }

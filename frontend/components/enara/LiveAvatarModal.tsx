@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RolePlaySceneCard, type SceneCardData } from './RolePlaySceneCard';
+import { ALL_PARTS, SmartScreen } from './SmartScreen';
 import { EnaraMark } from '../brand/EnaraLogo';
 import { X, Loader2, AlertCircle, RefreshCw, Mic, MicOff, Volume2, VolumeX, Captions, CaptionsOff, Clock } from 'lucide-react';
 import { createClient, AnamEvent } from '@anam-ai/js-sdk';
@@ -65,7 +66,8 @@ type AvatarSessionResponse = {
 };
 
 // The server's live call switches (ENARA_ENGINE_V2 liveMute, ...): off means the call looks as before.
-type LiveCallFeatures = { mute?: boolean; captions?: boolean; timeUsed?: boolean };
+// smartScreen: the board next to the tutor (in place of the Visual Aid panel), changing with each sentence.
+type LiveCallFeatures = { mute?: boolean; captions?: boolean; timeUsed?: boolean; smartScreen?: boolean };
 
 // liveTimeUsed: the warning shows this long before the call's maximum length.
 const CALL_END_WARNING_SECONDS = 120;
@@ -112,6 +114,10 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [artifactHtml, setArtifactHtml] = useState<string | null>(null);
+  // smartScreen: how many parts of the board's drawing the tutor has revealed, and the sentences still waiting to start that reveal
+  // the next one (the server marks them board: 'next'; each takes effect as its sentence starts).
+  const [boardRevealed, setBoardRevealed] = useState(0);
+  const pendingRevealsRef = useRef<string[]>([]);
   // liveRolePlay: the scene card ({ scene } from /query-stream; null outside a scene).
   const [scene, setScene] = useState<SceneCardData | null>(null);
   const [status, setStatus] = useState('');
@@ -512,6 +518,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     if (kind === 'turn') nudgesRef.current = 0;
     const turn = ++voiceTurnRef.current;
     const current = () => turn === voiceTurnRef.current && !closingRef.current;
+    // smartScreen: an unfinished reply's reveals go with it.
+    pendingRevealsRef.current = [];
     caption('tutor', '', 'close');
     setStatus(kind !== 'turn' ? 'Speaking…' : language === 'arabic' ? 'Thinking… (Arabic)' : 'Thinking… (English)');
 
@@ -553,7 +561,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       const handleLine = (line: string) => {
         if (!line.trim()) return;
         const data = JSON.parse(line);
-        if (data.visual === 'drawing') setArtifactHtml(DRAWING_PLACEHOLDER);
+        if (data.visual === 'drawing') { setArtifactHtml(DRAWING_PLACEHOLDER); setBoardRevealed(0); } // smartScreen: a new drawing builds up from nothing
         if ('scene' in data) setScene(data.scene ?? null);
         // liveExpressive: ENARA speaks, so the cue goes to the face over the data channel, timed from the turn's start.
         if (isExpressiveCue(data.cue)) {
@@ -576,6 +584,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           // avatarGestures: the sentence's body gesture (the server removed the model's tags; never shown or spoken). Recorded on the
           // video's frame; the body avatar's /api/speak takes it as `gesture` next to its clip once that avatar is connected here.
           if (typeof data.gesture === 'string') markExpression('gestureSent', data.gesture);
+          // smartScreen: this sentence reveals the board's next part (the server took the tag out of the tutor's text) as it starts.
+          if (data.board === 'next') pendingRevealsRef.current.push(data.say);
         }
         if (inline && typeof data.audio === 'string') inlineSentences.get(data.s)?.push(decodeBase64(data.audio));
         if (data.voice === 'unavailable') voiceDown = true;
@@ -611,6 +621,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       if (!inline) for (const sentence of splitter.flush()) voice.say(sentence);
       if (reply) voiceHistoryRef.current = [...messages, { role: 'assistant' as const, content: reply }].slice(-12);
       await voice.finishTurn();
+      // smartScreen: the reply is over: the whole drawing stays on the board (parts the tutor did not get to included).
+      if (current()) { pendingRevealsRef.current = []; setBoardRevealed(ALL_PARTS); }
       // Ended on a question: if the student stays quiet, help them along.
       // One nudge per student turn, after a longer pause: thinking time first.
       if (current() && /[?؟]\s*$/.test(reply) && nudgesRef.current < 1 && !micMutedRef.current) {
@@ -637,6 +649,16 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   useEffect(() => {
     answerSpokenTurnRef.current = answerSpokenTurn;
   }, [answerSpokenTurn]);
+
+  // smartScreen: a written answer reaches the tutor like something said (and, said over the tutor, stops its reply).
+  const answerTyped = useCallback((text: string) => {
+    const voice = voiceRef.current;
+    if (!voice) return;
+    voice.answerTyped();
+    caption('learner', text, 'replace');
+    caption('learner', '', 'close');
+    void answerSpokenTurn(text, languageOfText(text));
+  }, [answerSpokenTurn, caption]);
 
   // ElevenLabs listening and speaking, into either Anam (lip-sync) or the browser.
   const startVoice = useCallback((sink: import('../../services/avatarVoice').AudioSink, interrupt: () => void) => {
@@ -666,7 +688,16 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       // The student is talking: no nudge.
       onHearing: (text) => { clearSilenceTimer(); hearingSinceRef.current ??= Date.now(); caption('learner', text, 'replace'); },
       // liveCaptions: each sentence as its audio starts.
-      onSpeaking: (text) => caption('tutor', text, 'append'),
+      onSpeaking: (text) => {
+        caption('tutor', text, 'append');
+        // smartScreen: the next part appears as its sentence starts (with any earlier one whose sentence was skipped).
+        const pending = pendingRevealsRef.current;
+        const at = pending.indexOf(text);
+        if (at >= 0) {
+          const due = pending.splice(0, at + 1).length;
+          setBoardRevealed((n) => Math.min(ALL_PARTS, n + due));
+        }
+      },
       onInterrupt: interrupt,
       onVoiceUnavailable: () => switchToAvatarVoice(),
       onError: (message) => setError(message),
@@ -966,7 +997,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     switchingLanguageRef.current = false;
     setLoading(true);
     setError(null);
-    if (!reconnect) { setArtifactHtml(null); setScene(null); }
+    if (!reconnect) { setArtifactHtml(null); setScene(null); setBoardRevealed(0); pendingRevealsRef.current = []; }
     setTavusUrl(null);
     setProvider(null);
     setStatus(reconnect ? 'Reconnecting…' : 'Starting session…');
@@ -990,6 +1021,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           subject,
           lesson_title: lessonTitle,
           preferred_language: preferredLanguage,
+          // smartScreen: a phone-sized screen gets the small square teacher tile (the server asks the room for that shape).
+          ...(typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches ? { screen: 'narrow' } : {}),
         },
       });
 
@@ -1221,6 +1254,14 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const callsLeft = callUsage ? Math.max(0, callUsage.callsLeftToday - (callUnderway ? 1 : 0)) : null;
   const endsIn = callUsage?.maxCallSeconds ? callUsage.maxCallSeconds - callSeconds : null;
   const showEnding = !!features.timeUsed && callUnderway && endsIn !== null && endsIn <= CALL_END_WARNING_SECONDS;
+  // smartScreen: the board takes the Visual Aid's place for the whole call: on the left of the tutor (the tutor points
+  // that way), below a small tutor on a phone. The tutor's video keeps the room's shape (desktop 1240:1080, phone square).
+  const smart = !!features.smartScreen && (provider === 'voice' || provider === 'anam');
+  const board = {
+    html: artifactHtml && artifactHtml !== DRAWING_PLACEHOLDER ? artifactHtml : null,
+    drawing: artifactHtml === DRAWING_PLACEHOLDER,
+    revealed: boardRevealed,
+  };
 
   return (
     <>
@@ -1239,11 +1280,12 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         }}
       />
     )}
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="relative w-full max-w-7xl h-[90vh] bg-slate-900 rounded-3xl overflow-hidden shadow-2xl border border-white/10 flex flex-col">
+    <div className={`fixed inset-0 z-[120] flex items-center justify-center ${smart ? 'p-0 sm:p-4' : 'p-4'} bg-black/70 backdrop-blur-sm`}>
+      {/* smartScreen: the whole phone screen (the board needs the room). */}
+      <div className={`relative w-full max-w-7xl ${smart ? 'h-full sm:h-[90vh] sm:rounded-3xl' : 'h-[90vh] rounded-3xl'} bg-slate-900 overflow-hidden shadow-2xl border border-white/10 flex flex-col`}>
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
+        <div className={`flex items-center justify-between px-5 ${smart ? 'py-2 sm:py-4' : 'py-4'} border-b border-white/10 shrink-0`}>
           <div>
             <p className="text-white font-bold text-sm">Enara AI Tutor</p>
             <p className="text-slate-400 text-xs">
@@ -1262,7 +1304,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
 
         {/* Call controls, each behind its own switch (video or voice-only call; the backup video has its own) */}
         {(features.mute || features.captions || features.timeUsed) && (provider === 'anam' || provider === 'voice') && (
-          <div className="flex flex-wrap items-center gap-2 px-5 py-2 border-b border-white/10 shrink-0" role="group" aria-label="Call controls · أدوات المكالمة">
+          <div className={`flex flex-wrap items-center gap-2 ${smart ? 'px-3 sm:px-5 py-1.5 sm:py-2' : 'px-5 py-2'} border-b border-white/10 shrink-0`} role="group" aria-label="Call controls · أدوات المكالمة">
             {features.mute && (<>
             <button
               type="button"
@@ -1277,8 +1319,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
               }`}
             >
               {micMuted ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
-              <span>{micMuted ? 'Microphone off' : 'Microphone on'}</span>
-              <span lang="ar" dir="rtl">{micMuted ? 'الميكروفون مُغلَق' : 'الميكروفون يعمل'}</span>
+              <span className={smart ? 'hidden sm:inline' : undefined}>{micMuted ? 'Microphone off' : 'Microphone on'}</span>
+              <span lang="ar" dir="rtl" className={smart ? 'hidden sm:inline' : undefined}>{micMuted ? 'الميكروفون مُغلَق' : 'الميكروفون يعمل'}</span>
             </button>
             <button
               type="button"
@@ -1293,8 +1335,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
               }`}
             >
               {voiceMuted ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}
-              <span>{voiceMuted ? 'Tutor voice off' : 'Tutor voice on'}</span>
-              <span lang="ar" dir="rtl">{voiceMuted ? 'صوت المعلّم مكتوم' : 'صوت المعلّم يعمل'}</span>
+              <span className={smart ? 'hidden sm:inline' : undefined}>{voiceMuted ? 'Tutor voice off' : 'Tutor voice on'}</span>
+              <span lang="ar" dir="rtl" className={smart ? 'hidden sm:inline' : undefined}>{voiceMuted ? 'صوت المعلّم مكتوم' : 'صوت المعلّم يعمل'}</span>
             </button>
             </>)}
             {features.captions && (
@@ -1311,8 +1353,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
                 }`}
               >
                 {captionsOn ? <Captions size={16} aria-hidden="true" /> : <CaptionsOff size={16} aria-hidden="true" />}
-                <span>{captionsOn ? 'Captions on' : 'Captions off'}</span>
-                <span lang="ar" dir="rtl">{captionsOn ? 'التسميات التوضيحية مُفعَّلة' : 'التسميات التوضيحية مُتوقِّفة'}</span>
+                <span className={smart ? 'hidden sm:inline' : undefined}>{captionsOn ? 'Captions on' : 'Captions off'}</span>
+                <span lang="ar" dir="rtl" className={smart ? 'hidden sm:inline' : undefined}>{captionsOn ? 'التسميات التوضيحية مُفعَّلة' : 'التسميات التوضيحية مُتوقِّفة'}</span>
               </button>
             )}
             {features.timeUsed && (
@@ -1351,7 +1393,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         )}
 
         {/* Body */}
-        <div className={`flex-1 relative bg-black flex flex-col ${expressiveUi?.panel === 'left' ? 'lg:flex-row-reverse' : 'lg:flex-row'} overflow-hidden`}>
+        <div className={`flex-1 relative flex flex-col ${smart ? 'bg-[#071530] lg:flex-row-reverse' : `bg-black ${expressiveUi?.panel === 'left' ? 'lg:flex-row-reverse' : 'lg:flex-row'}`} overflow-hidden`}>
 
           {!languageChoice && !loading && !error && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 text-white z-20 bg-black">
@@ -1450,10 +1492,17 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           <div
             ref={videoFrameRef}
             data-testid="live-avatar-frame"
+            data-layout={smart ? 'smart-screen' : undefined}
             className={`relative transition-all duration-500 shrink-0 ${
-              artifactHtml ? 'h-[38%] lg:h-full w-full lg:w-[34%]' : 'h-full w-full'
+              smart ? 'flex flex-row lg:flex-col gap-2 lg:gap-3 p-2 lg:p-3 lg:ps-0 h-[148px] lg:h-full w-full lg:w-[34%]'
+                : artifactHtml ? 'h-[38%] lg:h-full w-full lg:w-[34%]' : 'h-full w-full'
             }`}
           >
+            {/* smartScreen: the tutor's video in its own box (the room's shape); otherwise this wrapper adds nothing. */}
+            <div
+              data-testid={smart ? 'live-avatar-video' : undefined}
+              className={smart ? 'relative shrink-0 h-full aspect-square lg:h-auto lg:w-full lg:aspect-[1240/1080] rounded-xl overflow-hidden bg-slate-900' : 'contents'}
+            >
             {/* liveRolePlay: the scene card, in a corner of the tutor's video (never over the Visual Aid; collapsed on a phone). */}
             <RolePlaySceneCard card={scene} defaultLang={languageChoice === 'arabic' ? 'ar' : 'en'} />
             {/* avatarLiveTutor: the room's teacher (video and voice), over the voice card once both have arrived. */}
@@ -1461,16 +1510,16 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
               <div ref={roomBoxRef} data-testid="live-avatar-room" data-teacher={roomTeacher ? 'here' : 'away'} className={`absolute inset-0 bg-black ${roomTeacher ? '' : 'hidden'}`} />
             )}
             {provider === 'voice' && !(roomOn && roomTeacher) && (
-              <div className="w-full h-full flex flex-col items-center justify-center gap-4 bg-slate-900 text-center px-6">
+              <div className={`w-full h-full flex flex-col items-center justify-center bg-slate-900 text-center ${smart ? 'gap-2 px-2' : 'gap-4 px-6'}`}>
                 {myTutor?.current?.imageUrl ? (
-                  <img src={myTutor.current.imageUrl} alt="" className="w-28 h-28 rounded-full object-cover border border-teal-400/40" />
+                  <img src={myTutor.current.imageUrl} alt="" className={`${smart ? 'w-16 h-16 lg:w-24 lg:h-24' : 'w-28 h-28'} rounded-full object-cover border border-teal-400/40`} />
                 ) : (
-                  <div className="w-28 h-28 rounded-full bg-teal-600/20 border border-teal-400/40 grid place-items-center">
+                  <div className={`${smart ? 'w-16 h-16 lg:w-24 lg:h-24' : 'w-28 h-28'} rounded-full bg-teal-600/20 border border-teal-400/40 grid place-items-center`}>
                     <EnaraMark className="w-12 h-12 text-teal-300" />
                   </div>
                 )}
-                <p className="text-white font-bold">{myTutor?.current?.name || 'Enara tutor'} · voice</p>
-                <p className="text-slate-300 text-sm max-w-xs">
+                <p className={`text-white font-bold ${smart ? 'hidden lg:block' : ''}`}>{myTutor?.current?.name || 'Enara tutor'} · voice</p>
+                <p className={`text-slate-300 text-sm max-w-xs ${smart ? 'hidden lg:block' : ''}`}>
                   {roomOn
                     ? 'Your tutor’s video is on its way. Until it arrives, your tutor talks by voice. Everything else works as usual.'
                     : "The video avatar can't connect right now, so your tutor is talking without a face. Everything else works as usual."}
@@ -1488,7 +1537,10 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             )}
 
 
-            {/* liveCaptions: the last few lines, inside the tutor's pane (never over the visual aid), in the call's language. */}
+            </div>
+
+            {/* liveCaptions: the last few lines, inside the tutor's pane (never over the visual aid), in the call's language.
+                smartScreen: under the tutor's video (next to it on a phone), not over it. */}
             {features.captions && captionsOn && (provider === 'anam' || provider === 'voice') && (() => {
               const lead = [...captions].reverse().find((l) => l.who === 'tutor') ?? captions[captions.length - 1];
               const arabic = !!lead && languageOfText(lead.text) === 'arabic';
@@ -1500,7 +1552,10 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
                   aria-label={arabic ? 'التسميات التوضيحية' : 'Captions'}
                   dir={arabic ? 'rtl' : 'ltr'}
                   lang={arabic ? 'ar' : 'en'}
-                  className="absolute inset-x-2 bottom-2 sm:inset-x-6 sm:bottom-4 z-10 max-h-[60%] overflow-hidden flex flex-col justify-end gap-1 rounded-xl bg-black/75 px-3 py-2 text-white text-sm sm:text-base leading-snug pointer-events-none"
+                  className={`${smart
+                    ? "relative flex-1 min-h-0 min-w-0 bg-[#0b1f42] px-3 py-2 lg:px-4 lg:py-3 text-[13px] lg:text-base before:content-[''] before:absolute before:inset-x-0 before:top-0 before:h-[2.8em] before:z-[1] before:rounded-t-xl before:bg-gradient-to-b before:from-[#0b1f42] before:via-[#0b1f42]/80 before:to-transparent"
+                    : 'absolute inset-x-2 bottom-2 sm:inset-x-6 sm:bottom-4 z-10 max-h-[60%] bg-black/75 px-3 py-2 text-sm sm:text-base'
+                  } overflow-hidden flex flex-col justify-end gap-1 rounded-xl text-white leading-snug pointer-events-none`}
                 >
                   {captions.length === 0 ? (
                     <p className="m-0 text-xs text-slate-300">Captions will appear here · <span lang="ar" dir="rtl">ستظهر التسميات التوضيحية هنا</span></p>
@@ -1531,8 +1586,19 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             )}
           </div>
 
+          {/* smartScreen: the board (a drawing goes onto it instead of the Visual Aid panel). */}
+          {smart && (
+            <SmartScreen
+              board={board}
+              lang={anamLanguageRef.current === 'arabic' ? 'ar' : 'en'}
+              listening={status === 'Listening…' && !micMuted}
+              onAnswer={answerTyped}
+              className="flex-1 m-2 mt-0 lg:m-3"
+            />
+          )}
+
           {/* Visual artifact panel */}
-          {artifactHtml && (
+          {artifactHtml && !smart && (
             <div
               data-testid="visual-aid-panel"
               data-panel-side={expressiveUi?.panel ?? 'right'}

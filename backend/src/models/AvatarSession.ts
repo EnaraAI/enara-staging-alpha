@@ -69,6 +69,12 @@ export interface IAvatarSession extends Document {
   avatarStartedAt?: Date;
   // The last teacher start's outcome ('busy': all the gateway's teachers were in lessons; 'limited': the room's starts this hour).
   avatarTeacher?: 'ok' | 'busy' | 'limited' | 'failed';
+  // smartScreen: the teacher video's shape asked for this call ("1:1" on a phone), sent again with every restart.
+  avatarAspect?: string;
+  // smartScreen proof lessons: this call has the board although the switch is off (ciSmartScreenOverride), and its last drawing's
+  // record (which model drew it and how long it took), shown to that test call only.
+  smartScreenTest?: boolean;
+  boardLog?: { model: string; by: 'primary' | 'fallback'; ms: number; kind: string; parts: number };
   avatarFallbacks?: number;
   createdAt: Date;
 }
@@ -114,6 +120,9 @@ const avatarSessionSchema = new Schema<IAvatarSession>(
     avatarStarts: Number,
     avatarStartedAt: Date,
     avatarTeacher: { type: String, enum: ['ok', 'busy', 'limited', 'failed'] },
+    avatarAspect: String,
+    smartScreenTest: Boolean,
+    boardLog: { type: Object, default: undefined },
     avatarFallbacks: Number,
   },
   { timestamps: true }

@@ -3,6 +3,7 @@ import { meteredMessage } from './aiGateway';
 import { textTokenBound } from './priceCatalog';
 import { getConfig } from '../config/env';
 import { deepseekClient, deepseekReady, tutorModel } from './llmProvider';
+import { BOARD_FORMAT, renderBoardSpec } from './smartBoard';
 import { logger } from '../utils/logging';
 import { parseVisualSpec, renderVisualSpec, VISUAL_SPEC_FORMAT, type VisualSpec } from './visualSpec';
 import { VISUAL_RULES_EXTRA, contentProblems, fixSvgLayout, svgProblems } from './visualCheck';
@@ -259,6 +260,60 @@ async function writeVisualPage(params: Parameters<typeof generateVisualAid>[0]):
     return html.includes('<') ? html : null;
   } catch (error) {
     logger.warn('avatar_visual_failed', { message: (error as Error).message });
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// smartScreen: the board's drawing for the live call (services/smartBoard.ts). The same spec kinds, layout checks and Arabic equation
+// isolation as the Visual Aid, with parts to build up while the tutor talks. Drawn ONLY by the tutor's own model through the
+// OpenAI-compatible adapter (llmProvider.ts: the main model, then its fallback when the main one is down or slow): with that adapter not
+// configured there is no board drawing at all. This path never builds or calls an Anthropic client.
+let boardClient: Anthropic | undefined;
+export interface BoardDrawing { html: string; parts: number; kind: string; model: string; fallback: boolean; ms: number; redo: boolean }
+export async function generateBoard(params: { question: string; context?: string }): Promise<BoardDrawing | null> {
+  if (!deepseekReady()) return null;
+  const started = Date.now();
+  const client = (boardClient ??= deepseekClient(40_000));
+  const model = tutorModel()!;
+  const { question, context } = params;
+  const conversation = [context, question].filter(Boolean).join('\n');
+  let served = model;
+  const ask = async (note?: string): Promise<VisualSpec | null> => {
+    const bound = { inputTokens: textTokenBound(question, context, BOARD_FORMAT, VISUAL_RULES_EXTRA, note ?? '') + 1500, outputTokens: 3000 };
+    const response = await meteredMessage({ feature: 'avatar_visual', modelName: model, bound }, () => client.messages.create({
+      model,
+      max_tokens: 3000,
+      messages: [{ role: 'user', content: visualPrompt({ question, context, requested: true }) + BOARD_FORMAT + '\n' + VISUAL_RULES_EXTRA + (note ? `\n\n${note}` : '') }],
+    }));
+    served = response.model || served;
+    if (response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens') return null;
+    const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
+    const spec = parseVisualSpec(text);
+    if (!spec) logger.warn('smart_board_spec_unusable', { chars: text.length });
+    return spec;
+  };
+  try {
+    let spec = await ask();
+    if (!spec || spec.kind === 'none') return null;
+    let checked = checkVisual(spec, conversation);
+    let redo = false;
+    if (checked.problems.length) {
+      redo = true;
+      spec = await ask(`YOUR LAST VISUAL WAS REJECTED. Fix this and keep it simple:\n${checked.problems.map((x) => `- ${x}`).join('\n')}`);
+      if (spec && spec.kind !== 'none') {
+        const again = checkVisual(spec, conversation);
+        if (again.problems.length < checked.problems.length) checked = again;
+      }
+    }
+    const hard = checked.problems.filter((x) => !x.startsWith('a small '));
+    const shown = hard.length ? fallbackCard(checked.spec) : checked.spec;
+    if (!shown) return null;
+    const board = renderBoardSpec(shown, sanitizeVisualHtml, { isolate: isolateEquations });
+    const fallbackModel = process.env.TUTOR_LLM_FALLBACK_MODEL?.trim();
+    return { ...board, kind: shown.kind, model: served, fallback: Boolean(fallbackModel && served === fallbackModel && served !== model), ms: Date.now() - started, redo };
+  } catch (error) {
+    logger.warn('smart_board_failed', { message: (error as Error).message });
     return null;
   }
 }
