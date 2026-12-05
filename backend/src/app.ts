@@ -67,6 +67,7 @@ import { piggybackDrain } from './integrations/lms/core/drain';
 import './integrations/lms/core/lmsEmailEvents';
 import maintenanceRoutes from './maintenance/routes';
 import maintenanceTestSession from './maintenance/testSession';
+import maintenanceStagingSeed from './maintenance/stagingSeed';
 import mishkat7bMock from './maintenance/mishkat7bMock';
 import avatarFactoryMock from './maintenance/avatarFactoryMock';
 import liveGesturesMock from './maintenance/liveGesturesMock';
@@ -398,6 +399,9 @@ export function createApp() {
   // Test-deployment maintenance: 404 unless switched on AND pointed at the test cluster (maintenance/routes.ts).
   // A short-lived session for one seed learner (automated checks): its own guard, test cluster or isolated staging (maintenance/testSession.ts).
   app.use('/api/maintenance/test-session', maintenanceTestSession);
+  // The seed routes, seed counts and env check on an isolated staging server off the test cluster (KSA lms-test): its own strict
+  // guard; on the test cluster it steps aside and the shared routes answer as before (maintenance/stagingSeed.ts).
+  app.use('/api/maintenance', maintenanceStagingSeed);
   app.use('/api/maintenance', maintenanceRoutes);
   // E2E only: the Mishkat7B stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/mishkat7bMock.ts).
   app.use('/__e2e/mishkat7b', mishkat7bMock);
