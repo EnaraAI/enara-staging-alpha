@@ -46,7 +46,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr"}, "la": {"whole"}, "lc": {"longcat"},
           "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}, "av": {"avtr"},
-          "silma": {"silma"}, "llm": {"llm"}}
+          "silma": {"silma"}, "llm": {"llm"}, "cmp": {"cmp"}}
 
 
 def _want(group):
@@ -58,7 +58,7 @@ flashs_image = flash8_image = lp_image = la_image = lc_image = ks_image = au_ima
 silma_image = llm_image = flash_image
 if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp") or _want("la")
         or _want("lc") or _want("ks") or _want("au") or _want("post") or _want("tts") or _want("av")
-        or _want("silma") or _want("llm")):
+        or _want("silma") or _want("llm") or _want("cmp")):
     _gen = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -290,7 +290,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
     av_image = _av if _want("av") else av_image
     tts_image = _tts if _want("tts") else tts_image
     silma_image = _silma if _want("silma") else silma_image
-    llm_image = _llm if _want("llm") else llm_image
+    llm_image = _llm if (_want("llm") or _want("cmp")) else llm_image
     flash_image = _flash if _want("flash") else flash_image
     flashs_image = _flashs if _want("flashs") else flashs_image
     flash8_image = _flash8 if _want("flash8") else flash8_image
@@ -3507,6 +3507,335 @@ def llm_run(repo: str, serve_args: list, system: str, cases: list, schema: dict 
                    "files": files})
 
 
+# ---- teacher-brain comparison (stage cmp): the same scripted lessons played by two models with the repo's method ----
+# Python port of the pieces of lms-test-live that shape a tutor turn: grade first as JSON (deepseekTutor.ts
+# GRADE_INSTRUCTION_SHORT / readGrade / answerCheck / decisionNote / replyProblems + one regeneration), the expression
+# chosen by code from the verdict (liveExpressive.ts cuesForTurn), plus this branch's fusha / Egyptian / English detection.
+_EG = ("مش|عايز|عايزة|عاوز|عاوزة|ازاي|إزاي|ليه|ده|دي|دول|كده|كدا|بتاع|بتاعت|ايه|إيه|عشان|علشان|دلوقتي|لسه|طب|أوي|اوي|بص|مفيش|"
+       "فين|امتى|إمتى|برضه|برضو|اللي|كويس|يلا|تاني|معلش|شوية|احنا|إحنا|هنا ده|بقى كده|ممكن ت")
+_EG_RE = None
+_SAD = r"غبي|غبية|مش هفهم|لن أفهم|مش هعرف|زهقت|تعبت|فاشل|مستحيل|stupid|give up|i can'?t do|hopeless|dumb"
+_RIGHT = {"CORRECT", "CORRECT_WITH_EQUIVALENT_FORMULATION"}
+_FAIL = {"INCORRECT", "PARTIALLY_CORRECT"}
+_GRADE_SHORT = (
+    "GRADING ONLY - do not reply to the student. Grade the STUDENT's message above (the hidden grading line rules) and "
+    "return ONLY this JSON:\n"
+    '{"verdict":"CORRECT|CORRECT_WITH_EQUIVALENT_FORMULATION|PARTIALLY_CORRECT|INCORRECT|AMBIGUOUS|NOT_EVALUATED",'
+    '"relevance":"ACTIVE_ITEM|OTHER_ITEM|UNRELATED|NO_ACTIVE_ITEM","next":"NEW_ITEM|SAME_ITEM|NONE","criteria":[],"item":"",'
+    '"focus":"","pics":"","expected":"correct answer, short","answer":"their answer","mistake":"the one exact mistake, few words"}\n'
+    "Spelling, letter, unit or step errors are mistakes. Not an answer (question, greeting, new topic) = NOT_EVALUATED + "
+    "NO_ACTIVE_ITEM. Leave unknown fields empty.")
+_NOTE_MARK = "[NOTE FOR THE TUTOR - added by the system, not written by the student]"
+_LANG_LINE = {
+    "fusha": "LANGUAGE: the student speaks formal Arabic. Reply in clear Modern Standard Arabic (fusha).",
+    "egyptian": "LANGUAGE: the student speaks Egyptian Arabic. Reply in natural spoken Egyptian Arabic, the way a friendly "
+                "teacher in Cairo talks (مش، ده، كده، عشان، إزاي). Do not reply in formal Arabic.",
+    "english": "LANGUAGE: the student speaks English. Reply in English.",
+    "lesson_en": "LANGUAGE: this is an English-language lesson. Reply in simple English, whatever language the student uses.",
+}
+
+
+def _eg_hits(text):
+    import re
+    global _EG_RE
+    if _EG_RE is None:
+        _EG_RE = re.compile(r"(?<![ء-ي])(" + _EG + r")(?![ء-ي])")
+    return len(_EG_RE.findall(text))
+
+
+def detect_lang(text, prev):
+    """fusha / egyptian / english from the student's words; a short answer (a number, one word) keeps the last one."""
+    import re
+    ar = re.findall(r"[ء-ي]{2,}", text)
+    la = re.findall(r"[A-Za-z]{2,}", text)
+    if _eg_hits(text):
+        return "egyptian"
+    if len(ar) >= 3 and len(ar) >= len(la):
+        return "fusha"
+    if len(la) >= 2 and len(la) > len(ar):
+        return "english"
+    return prev
+
+
+def _num(raw):
+    """A number out of '7', 'س = 7', 'x=4', '5/6', '٢٤ سم'; (value, unit) or None."""
+    import re
+    s = raw.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")).strip().lower()
+    s = re.sub(r"^(the answer is|answer:|it is|it's|الإجابة|الاجابة|الناتج)\s*", "", s)
+    s = re.sub(r"^[a-zء-ي]\s*=\s*", "", s).rstrip(".")
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?)(?:\s*/\s*(\d+(?:\.\d+)?))?\s*(%|[a-zء-ي°²³ ]+)?", s)
+    if not m:
+        return None
+    v = float(m.group(1))
+    if m.group(2):
+        if float(m.group(2)) == 0:
+            return None
+        v /= float(m.group(2))
+    unit = (m.group(3) or "").strip()
+    if unit == "%":
+        v, unit = v / 100, ""
+    return v, unit
+
+
+def _read_grade(text):
+    import re
+    m = re.search(r"\{[\s\S]*\}", text)
+    if not m:
+        return None
+    try:
+        j = json.loads(m.group(0))
+    except Exception:  # noqa: BLE001
+        return None
+
+    def pick(allowed, v, d):
+        u = str(v or "").strip().upper()
+        return u if u in allowed else d
+
+    def st(v):
+        return v.strip()[:200] if isinstance(v, str) and v.strip() else ""
+    return {"verdict": pick(_RIGHT | _FAIL | {"AMBIGUOUS", "NOT_EVALUATED"}, j.get("verdict"), "NOT_EVALUATED"),
+            "relevance": pick({"ACTIVE_ITEM", "OTHER_ITEM", "UNRELATED", "NO_ACTIVE_ITEM"}, j.get("relevance"), "NO_ACTIVE_ITEM"),
+            "next": pick({"NEW_ITEM", "SAME_ITEM", "NONE"}, j.get("next"), "NONE"),
+            "expected": st(j.get("expected")), "answer": st(j.get("answer")), "mistake": st(j.get("mistake"))}
+
+
+def _norm(s):
+    import re
+    s = s.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩أإآىة", "0123456789اااية")).lower()
+    return " ".join(re.sub(r"[^\w./ ]+", " ", s).split())
+
+
+def _reply_problems(reply, g, lang, learner, task):
+    import re
+    out = []
+    exp = _norm(g["expected"]) if g and g.get("expected") else ""
+    if g and g["next"] == "SAME_ITEM" and len(exp) >= 2 and not re.fullmatch(r"yes|no|true|false|[a-d]|in|on|at", exp):
+        there = f" {exp} " in f" {_norm(learner)} " or f" {exp} " in f" {_norm(task)} "
+        if f" {exp} " in f" {_norm(reply)} " and not there:
+            out.append("You gave the correct answer away, but they must try again: give a hint that points at the mistake, "
+                       "never the answer.")
+    if g and g["next"] in ("NEW_ITEM", "SAME_ITEM"):
+        tail = " ".join([x for x in reply.strip().split("\n") if x.strip()][-2:])
+        if not re.search(r"[?؟]|_{2,}|…|\.\.\.|:\s*$|\b(write|try|complete|correct|answer|choose|find|work out|calculate|solve|"
+                         r"say|tell me|read|fill|name|draw|explain)\b|اكتب|حاول|أجب|اجب|اختر|احسب|أكمل|اكمل|اذكر|جرب|جرّب|قل|قول|هل",
+                         tail, re.I):
+            out.append("End with ONE clear task for them (a question or an instruction).")
+    if len(reply.split()) > 95:
+        out.append("Too long for a spoken reply: keep it under about 80 words.")
+    letters = re.findall(r"[^\W\d_]", reply)
+    ar = sum(1 for c in letters if "ء" <= c <= "ي") / max(len(letters), 1)
+    if lang in ("english", "lesson_en") and ar > 0.5:
+        out.append("Reply in English.")
+    elif lang in ("fusha", "egyptian") and ar < 0.4:
+        out.append("The student speaks Arabic: reply in Arabic.")
+    elif lang == "egyptian" and _eg_hits(reply) == 0:
+        out.append("Reply in spoken Egyptian Arabic, not formal Arabic.")
+    elif lang == "fusha" and _eg_hits(reply) >= 2:
+        out.append("Reply in Modern Standard Arabic (fusha), not in dialect.")
+    if re.search(r"[*#`]|\\\(|\\frac|\$", reply):
+        out.append("No Markdown or LaTeX: this is spoken aloud. Say formulas in words.")
+    return out
+
+
+def _tutor_cmp(chat, lc, tag):
+    """Plays every script (fixed student lines) against one model. chat(msgs, max_tokens, temperature, json_mode) ->
+    (text, first_token_s, total_s, usage). Returns the turns with timings, the grade, the expression and the checks."""
+    import re
+    import time
+    out = []
+    for sc in lc["scripts"]:
+        hist, prev, fails = list(sc.get("history", [])), sc.get("lang0", "fusha"), 0
+        for i, tu in enumerate(sc["turns"]):
+            said = tu["say"]
+            lang = "lesson_en" if sc.get("lesson") == "english" else detect_lang(said, prev)
+            prev = lang if lang != "lesson_en" else prev
+            task = next((m["content"] for m in reversed(hist) if m["role"] == "assistant"), "")
+            msgs = [{"role": "system", "content": lc["system"]}] + hist
+            r = {"script": sc["name"], "turn": i, "student": said, "lang": lang, "want": tu.get("want")}
+            t0 = time.time()
+            try:
+                g, gs = None, 0.0
+                if task.strip():
+                    gt, _, gs, gu = chat(msgs + [{"role": "user", "content": f"{said}\n\n{_NOTE_MARK}\n{_GRADE_SHORT}"}],
+                                         200, 0.0, True)
+                    g = _read_grade(gt)
+                    r.update(grade_raw=gt, grade_s=round(gs, 2), grade_tokens=gu.get("completion_tokens", 0))
+                if g is None:
+                    g = {"verdict": "NOT_EVALUATED", "relevance": "NO_ACTIVE_ITEM", "next": "NONE", "expected": "",
+                         "answer": "", "mistake": ""}
+                    r["grade_missing"] = bool(task.strip())
+                note_c = ""
+                if g["relevance"] == "ACTIVE_ITEM" and g["verdict"] != "NOT_EVALUATED" and g["expected"]:
+                    a, e = _num(g["answer"] or said), _num(g["expected"])
+                    if a and e:  # numbers are compared by code, which overrides the model
+                        if abs(a[0] - e[0]) > 1e-6 * max(1, abs(e[0])):
+                            v, note_c = "INCORRECT", f"the value is wrong: {g['answer'] or said} is not {g['expected']}"
+                        elif e[1] and not a[1]:
+                            v, note_c = "PARTIALLY_CORRECT", f"the number is right but the unit ({e[1]}) is missing"
+                        else:
+                            v = "CORRECT"
+                        if v != g["verdict"] and not (v == "CORRECT" and g["verdict"] in _RIGHT):
+                            r["code_override"] = f"{g['verdict']}->{v}"
+                            g["verdict"] = v
+                            g["next"] = ("NEW_ITEM" if g["next"] == "SAME_ITEM" else g["next"]) if v == "CORRECT" else \
+                                ("SAME_ITEM" if g["next"] == "NEW_ITEM" else g["next"])
+                graded = g["verdict"] != "NOT_EVALUATED" and g["relevance"] != "NO_ACTIVE_ITEM"
+                fails = fails + 1 if (graded and g["verdict"] in _FAIL) else (0 if graded else fails)
+                stuck = fails >= 2 and graded
+                if stuck and g["verdict"] == "INCORRECT" and g["next"] == "SAME_ITEM":
+                    g["next"], r["released"], fails = "NEW_ITEM", True, 0  # research: release the answer after two misses
+                lines = ["THE GRADING IS ALREADY DONE (follow it; do NOT write the hidden [[assess]] line, write only the "
+                         "visible reply):"]
+                if not graded:
+                    lines.append("- Their last message is not an answer to a task: respond to what they said.")
+                else:
+                    lines.append("- Their answer is " + ("RIGHT" if g["verdict"] in _RIGHT else "PARTLY RIGHT" if
+                                 g["verdict"] == "PARTIALLY_CORRECT" else "WRONG" if g["verdict"] == "INCORRECT" else
+                                 "UNCLEAR") + ".")
+                mistake = note_c or g["mistake"]
+                if mistake and graded and g["verdict"] not in _RIGHT:
+                    lines.append(f"- The exact mistake (name THIS one, nothing else): {mistake}.")
+                if g["expected"]:
+                    if r.get("released"):
+                        lines.append(f"- They missed twice. The correct answer is \"{g['expected']}\": now show how to reach it "
+                                     "in two or three short steps.")
+                    elif g["next"] == "SAME_ITEM":
+                        lines.append(f"- The correct answer is \"{g['expected']}\". Do NOT say it or spell it out: they must "
+                                     "try again. Give a hint that points at the mistake.")
+                    else:
+                        lines.append(f"- The correct answer is \"{g['expected']}\".")
+                lines.append("- End with ONE new task." if g["next"] == "NEW_ITEM" else
+                             "- End by asking them to try the same task again." if g["next"] == "SAME_ITEM" else
+                             "- End with one short question or task only if it fits.")
+                sad = bool(re.search(_SAD, said, re.I))
+                if sad:
+                    lines.append("- The student sounds discouraged: first one warm sentence that shows you understand, then one "
+                                 "very small easy step.")
+                note = _LANG_LINE[lang] + "\n\n" + "\n".join(lines)
+
+                def write(extra=""):
+                    n = note + (f"\n\nYOUR LAST DRAFT WAS REJECTED. Fix this and change nothing else:\n{extra}" if extra else "")
+                    return chat(msgs + [{"role": "user", "content": f"{said}\n\n{_NOTE_MARK}\n{n}"}],
+                                lc.get("max_tokens", 400), lc.get("temperature", 0.3), False)
+                txt, first, tot, u = write()
+                txt = re.sub(r"^\s*\[\[assess\b[^\]]*\]\]\s*", "", txt).strip()
+                probs = _reply_problems(txt, g if graded else None, lang, said, task)
+                r.update(first_s=round(first or -1, 2), reply_s=round(tot, 2), reply_tokens=u.get("completion_tokens", 0),
+                         prompt_tokens=u.get("prompt_tokens", 0),
+                         tok_s=round(u.get("completion_tokens", 0) / max(tot - (first or 0), 1e-6), 1),
+                         to_first_word_s=round(gs + (first or 0), 2), draft_problems=probs)
+                if probs:
+                    r["draft"] = txt
+                    txt2, _, tot2, _ = write("\n".join("- " + p for p in probs))
+                    txt2 = re.sub(r"^\s*\[\[assess\b[^\]]*\]\]\s*", "", txt2).strip()
+                    r.update(regen_s=round(tot2, 2), final_problems=_reply_problems(txt2, g if graded else None, lang, said, task))
+                    txt = txt2
+                asks = bool(re.search(r"[?؟]", txt))
+                expr = (["empathy", "enc"] if sad or stuck else
+                        ["praise"] + (["curious"] if g["next"] == "NEW_ITEM" else []) if graded and g["verdict"] in _RIGHT else
+                        ["enc"] if graded and g["verdict"] in _FAIL else ["curious"] if g["next"] == "NEW_ITEM" or asks
+                        else ["neutral"])
+                r.update(grade=g, expr=expr, reply=txt, words=len(txt.split()), turn_s=round(time.time() - t0, 2),
+                         verdict_ok=(None if not tu.get("want") else g["verdict"] in tu["want"].split("|")))
+            except Exception as e:  # noqa: BLE001
+                r["error"] = repr(e)[:600]
+                txt = ""
+            out.append(r)
+            print("cmp", tag, json.dumps({k: v for k, v in r.items() if k not in ("grade_raw", "draft")},
+                                         ensure_ascii=False)[:1500], flush=True)
+            hist += [{"role": "user", "content": said}, {"role": "assistant", "content": txt or "..."}]
+    return out
+
+
+def _sse_chat(url, headers, body, timeout=900):
+    """One streamed chat completion: (text, first-token seconds, total seconds, usage)."""
+    import time
+    import urllib.request
+    rq = urllib.request.Request(url, json.dumps({**body, "stream": True, "stream_options": {"include_usage": True}}).encode(),
+                                {"Content-Type": "application/json", **headers})
+    t, first, txt, usage = time.time(), None, "", {}
+    with urllib.request.urlopen(rq, timeout=timeout) as r:
+        for line in r:
+            line = line.decode().strip()
+            if not line.startswith("data:") or line.endswith("[DONE]"):
+                continue
+            d = json.loads(line[5:])
+            usage = d.get("usage") or usage
+            for c in d.get("choices", []):
+                piece = (c.get("delta") or {}).get("content") or ""
+                if piece and first is None:
+                    first = time.time() - t
+                txt += piece
+    return txt, first, time.time() - t, usage
+
+
+def ext_chat_maker(base, model, key):
+    """Chat with an outside OpenAI-compatible server the way lms-test-live's llmProvider.ts does: Bearer key (or the key
+    split into Modal-Key / Modal-Secret when refused), reasoning switched off in the spelling the server accepts."""
+    import urllib.error
+    st = {"auth": 0, "mode": 0}
+    modes = [{"reasoning_effort": "none"}, {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}}, {}]
+
+    def chat(msgs, max_tokens, temperature, json_mode):
+        while True:
+            dot = key.find(".")
+            hd = {"Authorization": f"Bearer {key}"} if st["auth"] == 0 or dot <= 0 else \
+                {"Modal-Key": key[:dot], "Modal-Secret": key[dot + 1:]}
+            body = {"model": model, "messages": msgs, "max_tokens": max_tokens, "temperature": temperature, **modes[st["mode"]]}
+            if json_mode:
+                body["response_format"] = {"type": "json_object"}
+            try:
+                return _sse_chat(base.rstrip("/") + "/chat/completions", hd, body)
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403) and st["auth"] == 0 and dot > 0:
+                    st["auth"] = 1
+                elif e.code == 400 and st["mode"] < len(modes) - 1:
+                    st["mode"] += 1
+                else:
+                    raise RuntimeError(f"HTTP {e.code}: {e.read()[:300]!r}") from None
+    chat.state = st
+    return chat
+
+
+@app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0,
+              secrets=AV_HF)
+def cmp_run(repo: str, serve_args: list, lc: dict, tag: str) -> dict:
+    """Serves one model with vLLM on this GPU and plays the comparison scripts against it."""
+    import subprocess
+    import time
+    import urllib.request
+
+    m = Meter("cmp", 8, 32, "L40S")
+    log = open("/tmp/vllm.log", "w")
+    t0 = time.time()
+    srv = subprocess.Popen(["vllm", "serve", repo, "--served-model-name", "llm", "--host", "127.0.0.1", "--port",
+                            "8000", *serve_args], stdout=log, stderr=subprocess.STDOUT,
+                           env={**os.environ, "HF_HUB_OFFLINE": "1"})
+    while True:
+        if srv.poll() is not None:
+            return m.done({"error": "vllm exited", "log": Path("/tmp/vllm.log").read_text(errors="replace")[-6000:]})
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2)
+            break
+        except Exception:  # noqa: BLE001
+            if time.time() - t0 > 1500:
+                srv.kill()
+                return m.done({"error": "vllm start timeout"})
+            time.sleep(3)
+    load_s = round(time.time() - t0, 1)
+
+    def chat(msgs, max_tokens, temperature, json_mode):
+        body = {"model": "llm", "messages": msgs, "max_tokens": max_tokens, "temperature": temperature}
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        return _sse_chat("http://127.0.0.1:8000/v1/chat/completions", {}, body)
+
+    chat([{"role": "user", "content": "hi"}], 8, 0.0, False)  # warm-up
+    turns = _tutor_cmp(chat, lc, tag)
+    srv.terminate()
+    return m.done({"repo": repo, "load_s": load_s, "turns": turns})
+
+
 @app.function(image=tts_image, gpu="L4", volumes={"/work": work}, cpu=4, memory=16384, timeout=1800, retries=0)
 def tts_run(ref: str, ref_t: list, jobs: list, sets: dict) -> dict:
     """Speech in the teacher's voice (cloned from a few seconds of ref) with different delivery per job, then joined
@@ -4156,6 +4485,33 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 save({n.replace("llm/", f"llm/{tag}/", 1): b for n, b in f.items()})
             res["llm"][tag] = o
             _log(f"llm {tag}: {json.dumps(o, ensure_ascii=False)[:6000]}")
+    elif stage == "cmp":  # the same scripted lessons on our own model and on the project's current tutor endpoint
+        lc = conf["cmp"]
+        res["cmp"], own, h = {}, lc["own"], None
+        res["fetch"] = llm_fetch.remote(own["repo"])
+        if res["fetch"].get("rc") == 0:
+            h = cmp_run.spawn(own["repo"], own.get("serve_args", []), lc, own["tag"])
+        ext, key = lc.get("ext"), os.environ.get("TUTOR_LLM_API_KEY", "")
+        if ext and not key:
+            res["cmp"][ext["tag"]] = {"error": "the secret TUTOR_LLM_API_KEY is not set for this workflow"}
+        elif ext:  # called from here (the runner), so the key never leaves this machine
+            import time
+            chat, t0 = ext_chat_maker(ext["base"], ext["model"], key), time.time()
+            try:
+                chat([{"role": "user", "content": "hi"}], 8, 0.0, False)  # wakes the server if it sleeps
+                o = {"wake_s": round(time.time() - t0, 1), "model": ext["model"]}
+                o["turns"] = _tutor_cmp(chat, lc, ext["tag"])
+                o["state"] = dict(chat.state)
+            except Exception as e:  # noqa: BLE001
+                o = {"error": repr(e)[:800]}
+            res["cmp"][ext["tag"]] = o
+        if h is not None:
+            try:
+                res["cmp"][own["tag"]] = h.get()
+            except Exception as e:  # noqa: BLE001
+                res["cmp"][own["tag"]] = {"error": repr(e)[:1500]}
+        save({"cmp/turns.json": json.dumps(res["cmp"], ensure_ascii=False, indent=1).encode()})
+        _log(f"cmp: {json.dumps({k: {x: y for x, y in v.items() if x != 'turns'} for k, v in res['cmp'].items()})[:3000]}")
     elif stage == "dsfetch":  # CPU: list / download public dataset repos
         res["ds"] = ds_fetch.remote(conf["dsfetch"]["jobs"])
         _log(f"dsfetch: {json.dumps(res['ds'], ensure_ascii=False)[:6000]}")

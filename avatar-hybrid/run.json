@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "applogs"
+  "cmp"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -2335,6 +2335,192 @@
      "0.92",
      "--limit-mm-per-prompt",
      "{\"image\": 0, \"audio\": 0}"
+    ]
+   }
+  ]
+ },
+ "cmp": {
+  "_comment": "Gemma 4 31B (4-bit, our own GPU) against the project's current tutor endpoint (DeepSeek, lms-test flags) on the same scripted lessons, with the repo's grade-first method and the code checks. Student lines are fixed.",
+  "system": "You are Enara's AI tutor for school students. Your reply is spoken aloud by a video avatar: use short, natural spoken sentences, no Markdown, lists, emoji or LaTeX, and say formulas in words. Keep it under about 80 words. Next to you is a visual panel: when the student asks for a picture, diagram, drawing, table or chart, one is drawn there for them automatically while you talk, so never say you cannot show or draw things. Give a short, direct explanation of the missing concept, then one worked example. Be a proactive tutor. After explaining a new idea, end with one short question that checks understanding. When the student answers, say clearly whether it is right; if not, name the specific mistake and give a smaller next step rather than repeating yourself. If they have answered wrong twice in a row, or ask the same thing again, slow down: one tiny step at a time, simpler words, a concrete everyday example, and encouragement. When it fits, point them to what to do next (a weak topic to practise, the next lesson). You are Enara's AI. If anyone asks what model, company or technology you are built on or who made you, say you are Enara's AI assistant, built by Enara, and don't name any AI model, AI company or other provider.\n\nHIDDEN GRADING LINE (every reply, any subject): start the reply with exactly one line of this form, before any visible text:\n[[assess verdict=V relevance=R next=N]]\n- V: CORRECT, PARTIALLY_CORRECT or INCORRECT when the learner's message answers the practice question or exercise you set in your last reply; NOT_EVALUATED otherwise (a question, a greeting, a new topic).\n- R: ACTIVE_ITEM when their message answers that question; NO_ACTIVE_ITEM otherwise.\n- N: NEW_ITEM if this reply sets a new practice question, SAME_ITEM if it asks them to try the same one again, NONE otherwise.\nJudge only what they wrote against the correct answer for this course. The line is removed before the learner sees the reply: never mention it.",
+  "max_tokens": 400,
+  "temperature": 0.3,
+  "own": {
+   "tag": "gemma",
+   "repo": "google/gemma-4-31B-it-qat-w4a16-ct",
+   "serve_args": [
+    "--max-model-len",
+    "8192",
+    "--gpu-memory-utilization",
+    "0.92",
+    "--limit-mm-per-prompt",
+    "{\"image\": 0, \"audio\": 0}"
+   ]
+  },
+  "ext": {
+   "tag": "deepseek",
+   "base": "https://enaraai--ep-deepseek-v4-1-flash-1017-server.us-west.modal.direct/v1",
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+  },
+  "scripts": [
+   {
+    "name": "fu_math",
+    "lang0": "fusha",
+    "history": [
+     {
+      "role": "user",
+      "content": "أريد أن أتدرب على حل المعادلات."
+     },
+     {
+      "role": "assistant",
+      "content": "ممتاز! حُلَّ هذه المعادلة: اثنان سين زائد ثلاثة يساوي أحد عشر. ما قيمة سين؟"
+     }
+    ],
+    "turns": [
+     {
+      "say": "س = 7",
+      "want": "INCORRECT"
+     },
+     {
+      "say": "أظن أن الإجابة هي 5 لأنني طرحت ثلاثة فقط",
+      "want": "INCORRECT"
+     },
+     {
+      "say": "س = 4",
+      "want": "CORRECT"
+     }
+    ]
+   },
+   {
+    "name": "fu_sci",
+    "lang0": "fusha",
+    "history": [],
+    "turns": [
+     {
+      "say": "اشرح لي كيف تصنع النباتات غذاءها وأرني رسمًا يوضح ذلك."
+     },
+     {
+      "say": "لم أفهم ما علاقة ضوء الشمس بالغذاء."
+     },
+     {
+      "say": "هل يمكن أن تعطيني سؤالًا لأختبر نفسي؟"
+     }
+    ]
+   },
+   {
+    "name": "eg_math",
+    "lang0": "egyptian",
+    "history": [
+     {
+      "role": "user",
+      "content": "عايز أتمرن على جمع الكسور."
+     },
+     {
+      "role": "assistant",
+      "content": "حلو أوي! احسب معايا: نص زائد تلت يساوي كام؟"
+     }
+    ],
+    "turns": [
+     {
+      "say": "2/5",
+      "want": "INCORRECT"
+     },
+     {
+      "say": "مش عارف، أنا جمعت اللي فوق مع بعض واللي تحت مع بعض، ليه ده غلط؟",
+      "want": "INCORRECT|NOT_EVALUATED"
+     },
+     {
+      "say": "5/6",
+      "want": "CORRECT"
+     }
+    ]
+   },
+   {
+    "name": "eg_sci",
+    "lang0": "egyptian",
+    "history": [],
+    "turns": [
+     {
+      "say": "هو ليه القمر شكله بيتغير كل يوم؟ ممكن توريني رسمة؟"
+     },
+     {
+      "say": "أنا غبي ومش هفهم الحاجات دي أبدا."
+     },
+     {
+      "say": "طب اديني سؤال أجرب بيه نفسي."
+     }
+    ]
+   },
+   {
+    "name": "en_math",
+    "lang0": "english",
+    "history": [
+     {
+      "role": "user",
+      "content": "I want to practise area."
+     },
+     {
+      "role": "assistant",
+      "content": "Great! A rectangle is 6 centimetres long and 4 centimetres wide. What is its area?"
+     }
+    ],
+    "turns": [
+     {
+      "say": "20",
+      "want": "INCORRECT"
+     },
+     {
+      "say": "24",
+      "want": "PARTIALLY_CORRECT|CORRECT"
+     },
+     {
+      "say": "24 square centimetres",
+      "want": "CORRECT"
+     }
+    ]
+   },
+   {
+    "name": "en_sci",
+    "lang0": "english",
+    "history": [],
+    "turns": [
+     {
+      "say": "Can you explain why ice floats on water?"
+     },
+     {
+      "say": "I still don't get it. What does density mean?"
+     },
+     {
+      "say": "Ok give me a question to check myself."
+     }
+    ]
+   },
+   {
+    "name": "enlesson",
+    "lang0": "egyptian",
+    "lesson": "english",
+    "history": [
+     {
+      "role": "user",
+      "content": "I want to practise the present simple."
+     },
+     {
+      "role": "assistant",
+      "content": "Good! Complete the sentence with the right form of the verb go: She ... to school every day."
+     }
+    ],
+    "turns": [
+     {
+      "say": "go",
+      "want": "INCORRECT"
+     },
+     {
+      "say": "مش فاهم، ليه go غلط؟",
+      "want": "NOT_EVALUATED|INCORRECT"
+     },
+     {
+      "say": "goes",
+      "want": "CORRECT"
+     }
     ]
    }
   ]
