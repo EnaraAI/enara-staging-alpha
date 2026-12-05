@@ -4211,6 +4211,17 @@ def post_run(tag: str, src: str, scale_to: int = 1152, sr_kind: str = "general",
                    "videos": outs, "files": files})
 
 
+@app.function(image=lp_image, volumes={"/work": work}, cpu=2, memory=4096, timeout=600)
+def vol_get(paths: dict, max_mb: float = 40) -> dict:
+    """CPU: small files from the volume as bytes {artifact name: volume path} (skips missing / too big)."""
+    out = {}
+    for name, p in paths.items():
+        f = Path(p)
+        if f.exists() and f.stat().st_size <= max_mb * 1e6:
+            out[name] = f.read_bytes()
+    return out
+
+
 @app.function(image=lp_image, volumes={"/work": work}, cpu=4, memory=8192, timeout=900)
 def vol_cut(cuts: list) -> dict:
     """CPU: cut pieces of videos on the volume (re-encoded, with audio) to /work/whole/cut_<name>.mp4."""
@@ -4605,6 +4616,31 @@ gain, no19, nmax = float(cfg.get("gain", 1.0)), bool(cfg.get("no19", True)), int
 LIPB = cfg.get("lip_base", "frame")
 E0 = (av0.kp_info.exp.view(1, 21, 3) @ av0.kp_info.R.transpose(-1, -2)).reshape(1, 63).clone()
 info["lip_base"] = LIPB
+# 6 Dec: head clamp. The driving rotation is the clip frame's, pulled toward the start frame's so the total head turn
+# from the start pose stays under HCL degrees (soft: HCL * tanh(angle / HCL)); the eyes come from the start frame's
+# expression, so the face keeps looking at the camera while the hands move. 0 = off (the clip's own rotation).
+HCL = float(cfg.get("head_clamp_deg", 0) or 0)
+R0 = av0.kp_info.R.reshape(3, 3).float()
+HANG = []
+
+
+def clamp_rot(R):
+    Rm = R.reshape(3, 3).float()
+    D = R0.T @ Rm  # row vectors: x @ R = (x @ R0) @ D
+    c = ((torch.trace(D) - 1) / 2).clamp(-1.0, 1.0)
+    th = torch.arccos(c)
+    deg = float(th) * 57.29578
+    HANG.append(round(deg, 2))
+    if deg < 1e-3:
+        return R
+    w = torch.stack([D[2, 1] - D[1, 2], D[0, 2] - D[2, 0], D[1, 0] - D[0, 1]]) / (2 * torch.sin(th))
+    th2 = HCL * np.tanh(deg / HCL) / 57.29578
+    K = torch.tensor([[0.0, -float(w[2]), float(w[1])], [float(w[2]), 0.0, -float(w[0])],
+                      [-float(w[1]), float(w[0]), 0.0]], device=Rm.device)
+    D2 = torch.eye(3, device=Rm.device) + np.sin(th2) * K + (1 - np.cos(th2)) * (K @ K)
+    return (R0 @ D2).reshape(R.shape).to(R.dtype)
+
+
 cur, n, fails, ms, lipd, last = None, 0, 0, [], [], start
 state = mg.initial_state(av0)
 for c in cut(a):
@@ -4639,7 +4675,8 @@ for c in cut(a):
             e[:, LIP] = (E0[:, LIP] if LIPB == "start" else e[:, LIP]) + dl
             e = e.view(1, 21, 3) + off[None]
             x_s = _transform_source(kp).contiguous()
-            x_d = ((kp.kp.view(1, 21, 3) + e) @ kp.R) * kp.scale[..., None]
+            Rd = kp.R if HCL <= 0 else clamp_rot(kp.R)
+            x_d = ((kp.kp.view(1, 21, 3) + e) @ Rd) * kp.scale[..., None]
             x_d[:, :, 0:2] = x_d[:, :, 0:2] + kp.t[:, None, 0:2]
             x_d = pipe._stitch(StitchInput(kp_source=x_s, kp_driving=x_d.contiguous())).out
             wp = pipe._warp(WarpInput(feature_3d=avk.f_s.contiguous(), kp_source=x_s,
@@ -4664,6 +4701,8 @@ wr.close()
 Path(cfg["out"] + ".crops.json").write_text(json.dumps(CROPS))
 info.update(frames=n, failed_frames=fails, ms_per_frame_p50=round(float(np.median(ms)), 1),
             ms_per_frame_max=round(float(np.max(ms)), 1), lip_delta_mean=round(float(np.mean(lipd)), 5) if lipd else None,
+            head_clamp_deg=HCL, head_turn_from_start_max=max(HANG) if HANG else None,
+            head_turn_from_start_p90=round(float(np.percentile(HANG, 90)), 2) if HANG else None,
             gpu_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2))
 print("AVB_JSON " + json.dumps(info), flush=True)
 """
@@ -5940,7 +5979,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                     else:
                         save(c.pop("files", None) or {})
                     j = ok.get(nm, {})
-                    hard = list(c.get("hard", []))
+                    hard = [h for h in c.get("hard", []) if gc.get("yaw_hard", True) or not h.startswith("head yaw")]
                     if j and not j.get("ok16"):
                         hard.append(f"hands break in the 16 fps original at {j['hands16']['bad'][:8]}")
                     if j and not j.get("ok25"):
@@ -5965,6 +6004,23 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 res["retried"] = redo
                 got = gen(redo)
                 res["checks"]["retry"] = rife_check(got) if got else {}
+        elif arg == "clamp":  # smoke of the AVTR-1 head clamp on the g_point clip (one L40S, 4 s)
+            out = {}
+            for hcl in (0, gc.get("head_clamp_deg", 12)):
+                o = str(R3 / f"clamp{hcl}_g_point.mp4")
+                f = ab_face.remote({"body": str(R3 / "clips" / "g_point.mp4"), "wav": "/work/avbody2/demo.wav", "t0": 0.0,
+                                    "secs": 4.04, "tl": [[0.0, pre["focus"]]], "out": o, "frames": 101,
+                                    "lip_base": "start", "start": start, "head_clamp_deg": hcl})
+                out[hcl] = f
+                _log(f"clamp {hcl}: {json.dumps(f)[:1500]}")
+            res["faces"] = out
+            jobs = [(f["out"], start, "frontal", "avbody3") for f in out.values() if f.get("out")]
+            for c in ab_check.starmap(jobs, return_exceptions=True):
+                if not isinstance(c, Exception):
+                    save(c.pop("files", None) or {})
+                    res.setdefault("checks", []).append(c)
+                    _log(f"check: {json.dumps(c)[:800]}")
+            save(vol_get.remote({f"avbody3/{Path(f['out']).name}": f["out"] for f in out.values() if f.get("out")}))
         elif arg == "demo":
             dp = gc["demo_plan"]  # the plan stage's demo rows (copied into run.json after the owner saw the table)
             wav = "/work/tts/g3_demo.wav"
@@ -5975,7 +6031,10 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             res["prep"] = r
             n_total = r["n_frames"]
             tl = [[t_, pre[x]] for t_, x in r["tl"]]
-            L = int(gc.get("clip_frames25", 101))
+            cf = gc.get("clip_frames25", 101)
+
+            def Lc(nm):
+                return int(cf.get(nm, cf.get("_default", 76))) if isinstance(cf, dict) else int(cf)
             plan, t_ = [], 0
             starts = [int(round(x["start"] * 25)) for x in dp] + [n_total]
             gname = gc["clip_of"]  # gesture label -> clip name
@@ -5983,12 +6042,15 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             def fill(upto):
                 nonlocal t_
                 while upto - t_ > 2:
-                    k = min(L, upto - t_ + (0 if not plan else 1))
+                    k = min(Lc(gname["listen"]), upto - t_ + (0 if not plan else 1))
                     plan.append({"clip": gname["listen"], "n": k, "label": "listen (gap)", "sentence": None})
                     t_ += k - (1 if len(plan) > 1 else 0)
             for i, x in enumerate(dp):
                 fill(starts[i])
+                L = Lc(gname[x["final"]])
                 k = min(L, starts[i + 1] - t_ + (0 if not plan else 1))
+                if k < 3:
+                    continue
                 plan.append({"clip": gname[x["final"]], "n": k, "label": x["final"], "sentence": i + 1,
                              "cut": k < L})
                 t_ += k - (1 if len(plan) > 1 else 0)
@@ -6013,7 +6075,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             pj = json.loads((HERE / "inputs" / "avbody_start_v2_plate.json").read_text())
             fh = {nm: ab_face.spawn({"body": str(R3 / f"body_{nm}.mp4"), "wav": str(R3 / "demo.wav"), "tl": tl,
                                      "out": str(R3 / f"face_{nm}.mp4"), "frames": n_total,
-                                     "lip_base": "start", "start": str(R3 / "start.png")})
+                                     "lip_base": "start", "start": str(R3 / "start.png"),
+                                     "head_clamp_deg": gc.get("head_clamp_deg", 0) if nm == "planned" else 0})
                   for nm in ("planned", "random")}
             cps = {}
             for nm, h in fh.items():

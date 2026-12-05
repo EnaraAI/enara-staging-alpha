@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "gest:plan"
+  "gest:clamp",
+  "gest:lib"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -2528,7 +2529,10 @@
  "gest": {
   "_comment": "6 Dec, owner GO: meaningful text-driven gestures instead of the random clip order (plan: PLAN_AVATAR_MEANINGFUL_GESTURES). Library of 8 named FLF gestures (CLIPS_B3, 65 frames at 16 fps, 1280x1088 on the v2 start frame), 16 fps originals kept (clips16/), 25 fps by RIFE v4.26 (ab_rife, not the RAFT morph), hand integrity check (hyb/handcheck.py) on the original and the 25 fps clip + the ab_check checks with a 15 deg head-yaw limit on every clip; at most one regeneration. Planner: hyb/gestures.py (LLM label from the tutor endpoint + code rules + TTS timing). Budget $4 real.",
   "start": "/work/avbody2/start.png",
-  "frames": 65,
+  "frames": 49,
+ "_comment_frames": "g_point was made at 65 frames (smoke); the other 7 at 49 (3 s) to stay inside the $4",
+ "yaw_hard": false,
+ "head_clamp_deg": 12,
   "clips": {
    "g_point": 41,
    "g_count": 42,
@@ -2540,10 +2544,10 @@
    "g_listen": 48
   },
   "smoke": "g_point",
-  "have": [],
-  "retried": [],
-  "max_retries": 2,
-  "clip_frames25": 101,
+  "have": ["g_point"],
+  "retried": ["g_point"],
+  "max_retries": 1,
+  "clip_frames25": {"g_point": 101, "_default": 76},
   "clip_of": {
    "listen": "g_listen",
    "explain": "g_explain",
