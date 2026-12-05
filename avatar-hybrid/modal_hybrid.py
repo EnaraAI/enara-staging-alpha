@@ -5453,6 +5453,15 @@ def fac_start(cfg: dict) -> dict:
     matter = Matter()
     pre, known, alpha, wc, rect, sig = ab.place(por, matter(por)[0])
     inp, keep = ab.masks(rect)
+    # keep the REAL pixels of the head, neck and collar only (any photo's arms may cross the portrait's edges, which
+    # left a hard seam on the shoulders); the edit redraws the rest and its unedited parts stay close to the photo
+    fxw, fyw = ab.PX + ab.S * (fr[0] + fr[2] / 2), ab.PY + ab.S * fr[1]
+    fww, fhw = ab.S * fr[2], ab.S * fr[3]
+    k2 = np.zeros_like(keep)
+    k2[:int(min(rect[3] - ab.BAND, fyw + 1.45 * fhw)), int(max(rect[0], fxw - 1.0 * fww)):int(min(rect[2], fxw + 1.0 * fww))] = 1
+    k2 = cv2.GaussianBlur(k2, (0, 0), 10)
+    keep = np.minimum(keep, k2)
+    keep[:int(fyw)] = np.maximum(keep[:int(fyw)], k2[:int(fyw)])
     pre = ab.extend_body(pre, alpha, rect)
     pre_img = Image.fromarray(pre.round().clip(0, 255).astype(np.uint8))
     from diffusers import QwenImageEditPlusPipeline

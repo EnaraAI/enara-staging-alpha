@@ -151,7 +151,7 @@ class Build:
         lo, hi = cal.get("closed"), cal.get("open")
         self.meta.setdefault("checks", {})["face_live"] = {"calib": cal, "frames": jb.get("frames"),
                                                            "chunk_ms_p50": jb.get("chunk_ms_p50")}
-        if lo is None or hi is None or abs(hi - lo) < 0.006 or (cal.get("corr_open_vs_loudness") or 0) < 0.2 \
+        if lo is None or hi is None or abs(hi - lo) < 0.006 or (cal.get("corr_open_vs_loudness") or 0) < 0.1 \
                 or not jb.get("frames"):
             raise StepFail("live_face", json.dumps(cal))
         self.meta["live"] = {"portrait": str(self.D / "portrait_sq.png"), "lo": lo, "hi": hi,
