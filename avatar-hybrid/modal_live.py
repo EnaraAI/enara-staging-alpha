@@ -285,6 +285,7 @@ av_live = (
           "AV_LOGO": os.environ.get("AV_LOGO", "1"),  # "0" at deploy time turns the burned-in logo off
           "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55"),  # logo opacity, set at deploy time
           "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75"),  # logo px tall at 1080p
+          "AV_LOGO_MARGIN_1080": os.environ.get("AV_LOGO_MARGIN_1080", "16"),  # top and side margin, px at 1080p
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right")})  # top-left | top-right
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -305,7 +306,7 @@ AV_DELAY = 0.35  # seconds between generating a chunk and showing it
 AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, or 10 minutes in total (cost cap)
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
-# stream is shown. AV_LOGO_POS corner (default top-right), AV_LOGO_HEIGHT_1080 px tall at 1080p (default 75; demo 110 px at 48/40, offsets scale),
+# stream is shown. AV_LOGO_POS corner (default top-right), AV_LOGO_HEIGHT_1080 px tall at 1080p (default 75), AV_LOGO_MARGIN_1080 from the top and side (default 16),
 # opacity AV_LOGO_ALPHA (default 0.55; the demo used 0.92), scaled by the stream height. Pre-blended once (alpha and alpha*colour per I420 plane); per frame one
 # integer blend on the logo's box only.
 LOGO_PNG = "/root/inputs/brand/enara-logo.png"
@@ -323,9 +324,17 @@ def _logo_h() -> float:
         return 75.0
 
 
-# the demo's 110 px logo sat 48 px from the left and 40 px from the top; the offsets keep that ratio to the height
-# (x is the side margin: from the left edge for top-left, from the right edge for top-right)
-LOGO_REF = {"h": _logo_h(), "x": 48 * _logo_h() / 110, "y": 40 * _logo_h() / 110, "opacity": _logo_alpha(),
+def _logo_margin() -> float:
+    try:
+        return min(200.0, max(0.0, float(os.environ.get("AV_LOGO_MARGIN_1080", "16"))))
+    except ValueError:
+        return 16.0
+
+
+# 6 Dec (owner): the logo sits up in the corner, AV_LOGO_MARGIN_1080 px (default 16) from the top and from the side
+# at 1080p, scaled with the stream height (x is the side margin: from the left edge for top-left, from the right
+# edge for top-right). Before: the demo's ratio (48 / 40 px for a 110 px logo, ~33 / 27 px at 75 px).
+LOGO_REF = {"h": _logo_h(), "x": _logo_margin(), "y": _logo_margin(), "opacity": _logo_alpha(),
             "ref_h": 1080, "pos": "top-left" if os.environ.get("AV_LOGO_POS", "top-right") == "top-left" else "top-right"}
 
 

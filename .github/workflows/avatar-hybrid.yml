@@ -117,7 +117,7 @@ jobs:
           mkdir -p out
           export AV_BODY=$(jq -r '.livetest.av_body // "0"' avatar-hybrid/run.json)
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json)
-          export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json)
+          export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json)
           e=$(jq -r '.livetest.entry // "logo_test"' avatar-hybrid/run.json); a=$(jq -r '.livetest.args // ""' avatar-hybrid/run.json)
           modal run avatar-hybrid/modal_live.py::$e --out out $a 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
       - uses: actions/upload-artifact@v4
@@ -201,8 +201,8 @@ jobs:
           set -o pipefail
           pip install -q modal
           bash avatar-hybrid/server/live_guard.sh  # refuses unless the deployed commit is an ancestor of this one
-          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json)
-          echo "logo $AV_LOGO_POS, opacity $AV_LOGO_ALPHA, height $AV_LOGO_HEIGHT_1080 px at 1080p"
+          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json)
+          echo "logo $AV_LOGO_POS, opacity $AV_LOGO_ALPHA, height $AV_LOGO_HEIGHT_1080 px, margin $AV_LOGO_MARGIN_1080 px at 1080p"
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   livebody:
     # The half-body TEST worker: a separate app "avatar-live-body" (AV_BODY=1). The gateway sends it only sessions
@@ -223,7 +223,7 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal
-          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json)
+          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json)
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   llm:
     # Deploy the tutor's main model "tutor-gemma" on Modal (no container while idle). Prints its URL, then one smoke call if a key was given.
