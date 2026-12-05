@@ -6662,9 +6662,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             res["ghost"] = {}
             for lib in gc["ghost_libs"]:
                 r = ghost_scan.remote(lib)
+                save(r.pop("files", None) or {})
                 res["ghost"][lib["tag"]] = r
                 _log(f"ghost {lib['tag']}: {json.dumps(r)[:2500]}")
-                save(r.pop("files", None) or {})
         elif arg == "clamp":  # smoke of the AVTR-1 head clamp on the g_point clip (one L40S, 4 s)
             out = {}
             for hcl in (0, gc.get("head_clamp_deg", 12)):
