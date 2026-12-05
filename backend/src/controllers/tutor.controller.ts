@@ -6,6 +6,7 @@ import { assignmentTutorPolicy, policyRule } from '../services/tutorHandoff';
 import { isFeatureEnabled, isShadowMode } from '../services/featureFlags';
 import { citationsIn, retrieveCurriculumSources, sourcesPrompt, type RetrievedSource } from '../services/curriculumRetrieval';
 import { buildTeachingContext, type ObjectiveContext } from '../services/learningContext';
+import { registerLine, replyRegister } from '../services/arabicRegister';
 import { currentKeyVerdict, independentSuccessItem, type LanguageTeachingContext, type LanguageTurnEvidence } from '../services/languageTeachingContext';
 import { engineV2 } from '../services/engineV2';
 import { kidsAudioVisualOn, pictureChoices } from '../services/kidsPictures';
@@ -411,7 +412,7 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
       history,
       teachingMethod: method,
       curriculum,
-      pedagogy: arbitratePedagogy([turn.plan?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? OUT_OF_SCOPE_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
+      pedagogy: arbitratePedagogy([turn.plan?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? OUT_OF_SCOPE_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, engineV2('arabicRegister') && !turn.language ? registerLine(replyRegister(turn.text, (earlier as { role: string; text: string }[]).filter((m) => m.role === 'user').map((m) => m.text))) : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
       planActive: Boolean(turn.plan),
       sourcesPrompt: turn.sources.length ? sourcesPrompt(turn.sources) : undefined,
       ...(engineV2('cache') && turn.language?.parts ? { languageContextStable: turn.language.parts.stable, languageContextDynamic: turn.language.parts.dynamic } : { languageContext: turn.language?.prompt }),
