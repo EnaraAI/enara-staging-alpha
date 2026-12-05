@@ -1,7 +1,9 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "factory"
+  "facsmoke",
+  "factory",
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -25,6 +27,7 @@
    ],
    "seeds_of": {
     "f_neck": [
+     13,
      14
     ]
    },
@@ -36,21 +39,14 @@
     "f_old": "rect"
    },
    "live": null,
-   "_comment": "seam smoke 7 (neck line): the pasted neck tone-matched to the edit below the chin; seam check gains neck_band (< 8); one seed, one photo"
+   "_comment": "seam smoke 8 (Salma sleeve): extend_body soft side copy (no straight edge at +-70 px); seam check gains straight_px (< 60); Salma photo, both seeds"
   },
   "ci": [
    [
     "containers"
    ],
    [
-    "stopbuild"
-   ],
-   [
-    "containers"
-   ],
-   [
-    "fetch",
-    "c_1d07e30a5f40"
+    "deploy"
    ]
   ],
   "_comment_ci": "6 Dec owner OK: Salma rebuilt from scratch (neck tone match deployed), cap 4.0 enforced by the factory; watched in short pieces so each step's images come out as soon as they exist"

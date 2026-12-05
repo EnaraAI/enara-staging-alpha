@@ -78,10 +78,12 @@ def place(portrait, matte):
     return pre, known, alpha, c, rect, sig
 
 
-def extend_body(pre, alpha, rect, side=70):
+def extend_body(pre, alpha, rect, side=70, soft=False):
     """Crude continuation of the body so the image looks complete to the edit model (it keeps an empty wall area
     empty): the torso mirrored below the portrait's bottom edge, and the portrait's edge columns repeated ~70 px
-    outward where they are body (the arms). The edit then redraws this area."""
+    outward where they are body (the arms). The edit then redraws this area.
+    soft (6 Dec, Salma's sleeve): the repeated columns fade into what was there over the band instead of stopping
+    dead at side px; the hard stop was a perfectly straight vertical edge that the edit kept as the sleeve's outline."""
     x0, y0, x1, y1 = rect
     out = pre.copy()
     nb = WS - y1
@@ -94,7 +96,14 @@ def extend_body(pre, alpha, rect, side=70):
         rows = np.nonzero(al[:, xe] > 0.5)[0]
         if len(rows):
             r0 = rows.min() + 40  # below the shoulder line
-            out[r0:, xs] = out[r0:, xe:xe + 1]
+            if not soft:
+                out[r0:, xs] = out[r0:, xe:xe + 1]
+                continue
+            n = xs.stop - xs.start
+            d = np.arange(n, dtype=np.float32) + 1  # distance from the portrait's edge
+            d = d if xe == x1 - 1 else d[::-1]
+            w = np.clip(1 - d / n, 0, 1) ** 2  # 1 at the edge -> 0 at the band's end, no step anywhere
+            out[r0:, xs] = w[None, :, None] * out[r0:, xe:xe + 1] + (1 - w[None, :, None]) * out[r0:, xs]
     return out
 
 

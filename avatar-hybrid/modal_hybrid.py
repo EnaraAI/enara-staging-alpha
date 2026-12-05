@@ -5470,6 +5470,33 @@ def neck_tone_match(pre, raw, keep, chin):
     return pre + corr * w[..., None]
 
 
+def straight_edge(img, alpha, thr=40.0):
+    """6 Dec (Salma's sleeve): the longest run, in px, of a body/wall edge that stays in exactly one column (vertical)
+    or one row (horizontal): a paste or canvas boundary. Edge = a local maximum of the brightness step (over thr grey
+    levels, within 3 px) inside the matte's soft band. Real contours wander off a column within 46 px (male default
+    teacher 46, test frames 29-44); Salma's sleeve 71 (x=888), her s13 121 (x=398): the ends of extend_body's 70 px
+    column copy."""
+    import cv2
+    import numpy as np
+    img = np.asarray(img, np.float32)
+    lum = cv2.GaussianBlur(0.299 * img[..., 0] + 0.587 * img[..., 1] + 0.114 * img[..., 2], (0, 0), 1)
+    band = (alpha > 0.05) & (alpha < 0.95)
+    band = cv2.dilate(band.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    band[:4] = band[-4:] = False
+    band[:, :4] = band[:, -4:] = False
+    out = {}
+    for name, ax in (("vertical_px", 1), ("horizontal_px", 0)):
+        g = np.abs(np.roll(lum, -1, ax) - np.roll(lum, 1, ax))
+        loc = (g >= cv2.dilate(g, np.ones((1, 7) if ax == 1 else (7, 1), np.float32))) & (g > thr) & band
+        m = loc if ax == 1 else loc.T
+        run, best = np.zeros(m.shape[1], np.int32), 0
+        for row in m:
+            run = np.where(row, run + 1, 0)
+            best = max(best, int(run.max()))
+        out[name] = best
+    return out
+
+
 def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin, final=None):
     """Where the kept photo meets the edit, what the final frame shows: a ghost (inside the person, in the feather
     band, a double image: 2 min(k, 1-k) |photo - edit| over SEAM_GHOST_STEP grey levels), and a chunk (kept pixels
@@ -5489,11 +5516,14 @@ def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin, final=None):
     r = {"ghost_px": g, "chunk_px": c, "ok": bool(g < SEAM_GHOST_MAX and c < SEAM_CHUNK_MAX)}
     if final is not None:
         r["neck_band"] = neck_band(final, raw, keep, chin)
-        r["ok"] = r["ok"] and r["neck_band"] < SEAM_NECK_MAX
+        se = straight_edge(final, a_fin)
+        r["straight_px"] = max(se.values())
+        r["ok"] = r["ok"] and r["neck_band"] < SEAM_NECK_MAX and r["straight_px"] < SEAM_STRAIGHT_MAX
     return r
 
 
 SEAM_GHOST_STEP, SEAM_GHOST_MAX, SEAM_CHUNK_MAX, SEAM_NECK_MAX = 18.0, 1500, 600, 8.0  # see seam_check
+SEAM_STRAIGHT_MAX = 60  # px, see straight_edge
 
 
 def register_edit(pre, raw, keep):
@@ -5644,7 +5674,7 @@ def fac_start(cfg: dict) -> dict:
         keep[:int(fyw)] = np.maximum(keep[:int(fyw)], k2[:int(fyw)])
         k2 = keep
     keep = np.minimum(keep, k2)
-    pre = ab.extend_body(pre, alpha, rect)
+    pre = ab.extend_body(pre, alpha, rect, soft=cfg.get("keep_mode") != "rect")  # soft: no straight sleeve edge
     pre_img = Image.fromarray(pre.round().clip(0, 255).astype(np.uint8))
     from diffusers import QwenImageEditPlusPipeline
     t = time.time()
