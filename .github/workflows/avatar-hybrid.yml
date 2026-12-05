@@ -158,7 +158,7 @@ jobs:
             elif [ "$cmd" = stopbuild ]; then  # stop a running build: every container of the two factory apps (the API restarts on its next call)
               for a in avatar-factory-gpu avatar-factory; do
                 for c in $(modal container list --json 2>/dev/null | jq -r --arg a "$a" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)'); do
-                  echo "stop $a $c"; modal container stop "$c" 2>&1 | grep -viE "token|secret|password" || true
+                  echo "stop $a $c"; echo y | modal container stop "$c" 2>&1 | grep -viE "token|secret|password" || true
                 done
               done
             elif [ "$cmd" = deploy ]; then
