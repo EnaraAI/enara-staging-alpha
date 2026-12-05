@@ -68,7 +68,7 @@ if [ "$mode" = factory ]; then
     const u = process.env.AVATAR_FACTORY_URL, t = process.env.AVATAR_FACTORY_TOKEN;
     if (!u || !t) { console.log("not configured"); process.exit(0); }
     fetch(u.replace(/\/+$/, "") + "/voices", { headers: { Authorization: "Bearer " + t }, signal: AbortSignal.timeout(60000) })
-      .then(async (r) => { const j = await r.json().catch(() => null); console.log(r.status, "voices=" + (Array.isArray(j && j.voices) ? j.voices.length : "-")); })
+      .then(async (r) => { const j = await r.json().catch(() => null); console.log(r.status, Array.isArray(j) ? "array of " + j.length + (j[0] ? ", fields " + Object.keys(j[0]).sort().join(",") : "") : "object keys " + Object.keys(j || {}).join(",")); })
       .catch((e) => console.log("error", String(e && e.name)));'; }
   r=$(probe); echo "container $c: factory GET /voices -> $r"
   case "$r" in 401*|403*) echo "waiting 5 min for old factory containers to idle out"; sleep 300; r=$(probe); echo "container $c: factory GET /voices (retry) -> $r";; esac
