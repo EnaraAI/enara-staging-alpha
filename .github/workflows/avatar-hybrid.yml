@@ -282,7 +282,7 @@ jobs:
           set -o pipefail
           pip install -q modal
           if [ "$(jq -r '.load.action // "deploy"' avatar-hybrid/run.json)" = stop ]; then
-            modal app stop avatar-live-load 2>&1 | grep --line-buffered -viE "token|secret|password" || true
+            modal app stop -y avatar-live-load 2>&1 | grep --line-buffered -viE "token|secret|password" || true
             modal container list 2>&1 | grep --line-buffered -viE "token|secret|password" || true
             exit 0
           fi
