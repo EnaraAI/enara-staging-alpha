@@ -28,7 +28,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -97,6 +97,46 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: out-server, path: out, retention-days: 7, if-no-files-found: ignore }
+  livetest:
+    # Offline test of the live worker's frame path (ephemeral app "avatar-hybrid-livetest"; the deployed app is not touched).
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'livetest')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      AV_APP_NAME: avatar-hybrid-livetest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          mkdir -p out
+          modal run avatar-hybrid/modal_live.py::logo_test --out out 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-livetest, path: out, retention-days: 7, if-no-files-found: ignore }
+  liveinfo:
+    # Read only: which commit each recent deploy of "avatar-live" came from, and the deploy guard's verdict for this commit.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'liveinfo')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          modal app history avatar-live 2>&1 | grep -viE "token|secret" | head -15
+          bash avatar-hybrid/server/live_guard.sh || true
   live:
     # Deploy the live worker app "avatar-live" on Modal (scale to zero; costs nothing while idle). Prints its URL.
     needs: cfg
@@ -108,11 +148,13 @@ jobs:
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: |
           set -o pipefail
           pip install -q modal
+          bash avatar-hybrid/server/live_guard.sh  # refuses unless the deployed commit is an ancestor of this one
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   llm:
     # Deploy the tutor's main model "tutor-gemma" on Modal (no container while idle). Prints its URL, then one smoke call if a key was given.
@@ -176,7 +218,7 @@ jobs:
           curl -sS -o /dev/null -w "ready HTTP %{http_code}\n" --max-time 30 https://lms-test.enara.app/ready || true
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
-    needs: [cfg, run]
+    needs: [cfg, run, livetest]
     if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'billing')
     runs-on: ubuntu-latest
     timeout-minutes: 10

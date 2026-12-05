@@ -4,11 +4,12 @@ Step 2a: transport only. The gateway on the owner's server POSTs a short-lived p
 joins that room and plays a recorded clip as real-time video + audio tracks. No GPU yet. The LiveKit address is fixed
 here, so a caller can only make the worker talk to the owner's LiveKit with a token minted by the owner's gateway.
 """
+import os
 from pathlib import Path
 
 import modal
 
-app = modal.App("avatar-live")
+app = modal.App(os.environ.get("AV_APP_NAME", "avatar-live"))  # tests run as a separate ephemeral app name
 LK_URL = "wss://live.84-13-140-120.sslip.io"
 W = H = 576
 FPS, SR = 16, 48000
@@ -278,6 +279,9 @@ av_live = (
                   f"onnxruntime.__version__)'")
     .env({"HF_HOME": "/work/hf", "PYTHONUNBUFFERED": "1", "CONDA_OVERRIDE_CUDA": "12.8", "AVTR1_LOCAL_STORAGE": AV_STORE})
     .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
+    .pip_install("pillow==11.1.0")
+    .env({"AV_LOGO": os.environ.get("AV_LOGO", "1")})  # "0" at deploy time turns the burned-in logo off
+    .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
 )
@@ -294,6 +298,64 @@ cmdq = modal.Queue.from_name("avatar-live-cmd", create_if_missing=True)
 AV_CHUNK, AV_WIN = 3200, 6480  # 16 kHz samples: 200 ms of video per chunk; the model reads 405 ms (200 ms look-ahead)
 AV_DELAY = 0.35  # seconds between generating a chunk and showing it
 AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, or 10 minutes in total (cost cap)
+
+# The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
+# stream is shown. Placement from the 1080p demo: top-left, 110 px tall, 48 px from the left, 40 px from the top,
+# opacity 0.92, scaled by the stream height. Pre-blended once (alpha and alpha*colour per I420 plane); per frame one
+# integer blend on the logo's box only.
+LOGO_PNG = "/root/inputs/brand/enara-logo.png"
+LOGO_REF = {"h": 110, "x": 48, "y": 40, "opacity": 0.92, "ref_h": 1080}
+
+
+class LogoI420:
+    def __init__(self, png: str, w: int, h: int, ref: dict = LOGO_REF):
+        import numpy as np
+        from PIL import Image
+
+        s = h / ref["ref_h"]
+        ev = lambda v: max(2, int(round(v / 2)) * 2)  # even sizes and offsets keep the 2x2 chroma blocks aligned
+        im = Image.open(png).convert("RGBA")
+        lh = ev(ref["h"] * s)
+        lw = ev(im.width * lh / im.height)
+        x0, y0 = ev(ref["x"] * s), ev(ref["y"] * s)
+        rgba = np.asarray(im.convert("RGBa").resize((lw, lh), Image.LANCZOS).convert("RGBA"), np.float32) / 255.0
+        a = rgba[..., 3] * ref["opacity"]
+        r, g, b = rgba[..., 0], rgba[..., 1], rgba[..., 2]
+        yy = 16 + 219 * (0.299 * r + 0.587 * g + 0.114 * b)  # BT.601 limited range
+        uu = 128 + 224 * (-0.168736 * r - 0.331264 * g + 0.5 * b)
+        vv = 128 + 224 * (0.5 * r - 0.418688 * g - 0.081312 * b)
+        half = lambda m: m.reshape(lh // 2, 2, lw // 2, 2).mean(axis=(1, 3))
+        a2 = half(a)
+        c2 = lambda c: half(c * a) / np.maximum(a2, 1e-6)  # colour under the averaged alpha
+        self.boxes = []  # plane offset, plane width, top, left, box h, box w, (256 - alpha*256), colour*alpha*256 + 128
+        for off, pw, ys, xs, al, col in ((0, w, y0, x0, a, yy),
+                                        (w * h, w // 2, y0 // 2, x0 // 2, a2, c2(uu)),
+                                        (w * h * 5 // 4, w // 2, y0 // 2, x0 // 2, a2, c2(vv))):
+            a256 = np.round(al * 256).astype(np.uint16)
+            self.boxes.append((off, pw, ys, xs, al.shape[0], al.shape[1], (256 - a256).astype(np.uint16),
+                               (np.round(col * a256) + 128).astype(np.uint16)))
+        self.size, self.pos, self.ms = (lw, lh), (x0, y0), []
+
+    def __call__(self, frame) -> bytearray:
+        import time
+
+        import numpy as np
+
+        t = time.perf_counter()
+        out = bytearray(frame)
+        buf = np.frombuffer(out, np.uint8)
+        for off, pw, ys, xs, bh, bw, inv, pre in self.boxes:
+            v = buf[off + ys * pw:off + (ys + bh) * pw].reshape(bh, pw)[:, xs:xs + bw]
+            v[:] = (v * inv + pre) >> 8
+        self.ms.append((time.perf_counter() - t) * 1000)
+        return out
+
+    def stats(self) -> dict:
+        m = sorted(self.ms[-20000:]) or [0.0]
+        return {"logo_frames": len(self.ms), "logo_ms_mean": round(sum(m) / len(m), 3),
+                "logo_ms_p99": round(m[int(0.99 * (len(m) - 1))], 3), "logo_ms_max": round(m[-1], 3),
+                "logo_size": list(self.size), "logo_pos": list(self.pos)}
+
 
 AV_LIVE_RUNNER = r"""
 import json, os, sys, time
@@ -430,6 +492,67 @@ class TeacherAV:
             if line.strip() == b"READY":
                 break
         print("AV LIVE ready in", round(time.time() - t, 1), "s", flush=True)
+        self.logo = None
+        if os.environ.get("AV_LOGO", "1") != "0":
+            try:  # never let the logo stop the teacher from starting
+                self.logo = LogoI420(LOGO_PNG, AV_W, AV_H)
+            except Exception as e:  # noqa: BLE001
+                print("logo off:", type(e).__name__, e, flush=True)
+        self.brand = self.logo or (lambda f: f)
+
+    def _chunk(self, x, expr, reset):  # one 200 ms chunk through the child (about 70 ms), logo burned in
+        import json
+
+        import numpy as np
+
+        fb = AV_W * AV_H * 3 // 2
+        self.p.stdin.write((json.dumps({"chunk": 1, "expr": expr, "reset": reset}) + "\n").encode())
+        self.p.stdin.write(x.astype(np.float32).tobytes())
+        self.p.stdin.flush()
+        h = self.p.stdout.readline().split()
+        buf = self.p.stdout.read(int(h[1]) * fb)
+        return [self.brand(buf[k:k + fb]) for k in range(0, len(buf), fb)]
+
+    @modal.method()
+    def logo_test(self, secs: float = 10.0, expr: str = "praise") -> dict:
+        """Offline: the session's chunk path (speech, then silence) for `secs`, frames to an mp4; no LiveKit."""
+        import subprocess
+        import time
+
+        import numpy as np
+
+        ff = ["ffmpeg", "-loglevel", "error", "-ss", "0.5", "-t", str(SPEECH_S), "-i", "/root/inputs/demo_m2_v2.wav",
+              "-ac", "1"]
+        sp16 = np.frombuffer(subprocess.run(ff + ["-ar", "16000", "-f", "f32le", "-"], capture_output=True).stdout,
+                             np.float32)
+        n = int(secs * 5)
+        a = np.zeros(n * AV_CHUNK + AV_WIN, np.float32)
+        a[AV_CHUNK * 2:AV_CHUNK * 2 + len(sp16)] = sp16[:len(a) - AV_CHUNK * 2]  # 0.4 s quiet, speech, quiet
+        if self.logo:
+            self.logo.ms.clear()
+        frames, gen = [], []
+        for k in range(n):
+            t = time.time()
+            frames += self._chunk(a[k * AV_CHUNK:k * AV_CHUNK + AV_WIN], expr if k >= 2 else "", k == 0)
+            gen.append(round((time.time() - t) * 1000))
+        raw = b"".join(bytes(f) for f in frames)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "16000", "-ac", "1", "-i", "-",
+                        "/tmp/lt.wav"], input=(np.clip(a[:n * AV_CHUNK], -1, 1) * 32767).astype(np.int16).tobytes(),
+                       check=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s",
+                        f"{AV_W}x{AV_H}", "-r", str(AV_FPS), "-i", "-", "-i", "/tmp/lt.wav", "-c:v", "libx264", "-crf",
+                        "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "/tmp/lt.mp4"], input=raw, check=True)
+        stills = {}
+        fb = AV_W * AV_H * 3 // 2
+        for name, i in (("still_speaking", min(len(frames) - 1, 3 * AV_FPS)), ("still_idle", len(frames) - 1)):
+            stills[name] = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p",
+                                           "-s", f"{AV_W}x{AV_H}", "-i", "-", "-frames:v", "1", "-f", "image2",
+                                           "-c:v", "png", "-"], input=raw[i * fb:(i + 1) * fb],
+                                          capture_output=True).stdout
+        y = np.frombuffer(raw[:AV_W * AV_H], np.uint8)
+        return {"frames": len(frames), "gen_ms_max": max(gen[2:] or [0]), "y_range_first_frame": [int(y.min()), int(y.max())],
+                **(self.logo.stats() if self.logo else {"logo": "off"}),
+                "mp4": Path("/tmp/lt.mp4").read_bytes(), **stills}
 
     @modal.method()
     async def session(self, token: str, room_name: str) -> dict:
@@ -452,13 +575,7 @@ class TeacherAV:
         loop = asyncio.get_running_loop()
         fb = AV_W * AV_H * 3 // 2
 
-        def step(x, expr, reset):  # one chunk through the child (about 70 ms)
-            self.p.stdin.write((json.dumps({"chunk": 1, "expr": expr, "reset": reset}) + "\n").encode())
-            self.p.stdin.write(x.astype(np.float32).tobytes())
-            self.p.stdin.flush()
-            h = self.p.stdout.readline().split()
-            buf = self.p.stdout.read(int(h[1]) * fb)
-            return [buf[k:k + fb] for k in range(0, len(buf), fb)]
+        step = self._chunk
 
         def seg(arr, start, a, b, dtype):  # stream samples [a, b): `arr` placed at `start`, silence elsewhere
             o = np.zeros(b - a, dtype)
@@ -552,7 +669,7 @@ class TeacherAV:
         await asyncio.sleep(0.2)
         await room.disconnect()
         res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
-               "end": why, **st, "chunks": k}
+               "end": why, **st, "chunks": k, **(self.logo.stats() if self.logo else {"logo": "off"})}
         print("AV_SESSION_JSON " + json.dumps(res), flush=True)
         return res
 
@@ -585,7 +702,7 @@ class TeacherAV:
                     return
                 buf, now = self.p.stdout.read(int(h[1]) * fb), time.time()
                 for k in range(0, len(buf), fb):
-                    loop.call_soon_threadsafe(q.put_nowait, ("f", buf[k:k + fb], now))
+                    loop.call_soon_threadsafe(q.put_nowait, ("f", self.brand(buf[k:k + fb]), now))
 
         rd = loop.run_in_executor(None, reader)
         room = rtc.Room()
@@ -637,7 +754,8 @@ class TeacherAV:
         cm = st.pop("chunk_ms")
         res = {"first_frame_s": round(t_first - t_in, 2), "connect_s": round(t_conn - t_in, 2),
                "start_play_s": round(t0 - t_in, 2), "expr": expr, **st, "chunks": len(cm),
-               "chunk_ms_first": cm[:1], "chunk_ms_max_rest": max(cm[1:] or [0])}
+               "chunk_ms_first": cm[:1], "chunk_ms_max_rest": max(cm[1:] or [0]),
+               **(self.logo.stats() if self.logo else {"logo": "off"})}
         print("AV_LIVE_JSON " + json.dumps(res), flush=True)
         return res
 
@@ -668,3 +786,18 @@ def speak(body: dict) -> dict:
         return {"ok": True, "mode": "live"}
     speak_clip.spawn(tok, str(body.get("clip", "1"))[:16])
     return {"ok": True, "mode": "clip"}
+
+
+@app.local_entrypoint()
+def logo_test(out: str = "out", secs: float = 10.0):
+    """Offline logo check through the live chunk path (ephemeral app; the deployed app is not touched)."""
+    import json
+
+    r = TeacherAV().logo_test.remote(secs)
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    for k in ("mp4", "still_speaking", "still_idle"):
+        (od / (f"logo_test_{secs:g}s.mp4" if k == "mp4" else f"logo_{k}.png")).write_bytes(r.pop(k))
+    (od / "logo_test.json").write_text(json.dumps(r, indent=1))
+    print("LOGO_TEST_JSON " + json.dumps(r))
+
