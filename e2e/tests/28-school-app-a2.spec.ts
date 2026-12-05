@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { enaraApi, login } from '../lib/enara';
 import { ENARA } from '../lib/env';
 import { shot } from '../lib/state';
+import { clearOfMidnight, schoolToday } from '../lib/schoolClock';
 
 // Scenario 28 (docs/lms/PARENTS_SCHOOL_APP_PLAN.md, step a2): the parent school screens, on a phone (390 px).
 //   1. A parent links with a code; then the school imports today's timetable, an absence and a school-wide announcement.
@@ -10,14 +11,15 @@ import { shot } from '../lib/state';
 //   3. Arabic: right-to-left, Arabic labels, no sideways scroll.
 //   4. The school turns every section off: the School tab, the bell and the Home card disappear.
 const RUN = Date.now();
-const now = new Date();
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'long' }).format(now);
 const csv = (rows: string[][]) => rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
 const ALL_ON = { timetable: true, announcements: true, attendance: true, notifications: true };
 
 test.describe.serial('28 · Parents school app (a2): parent screens', () => {
   test('phone: Home card, bell, timetable, attendance, announcements, notifications; Arabic RTL; sections off hide it all', async ({ browser }) => {
+    // The school's day (Cairo for School A) when the test runs, never straddling its midnight (lib/schoolClock.ts).
+    test.setTimeout(6 * 60_000);
+    await clearOfMidnight();
+    const { date: today, weekday } = schoolToday();
     const admin = await login('admin.a');
     await enaraApi.put('/api/school-app/sections', admin, ALL_ON);
     const roster = await enaraApi.get('/api/school-app/roster', admin);
@@ -41,7 +43,7 @@ test.describe.serial('28 · Parents school app (a2): parent screens', () => {
       expect(p.counts.rejected, `${section} rows rejected`).toBe(0);
       await enaraApi.post(`/api/school-app/imports/${p.importId}/confirm`, admin, {});
     };
-    await imp('timetable', [['Class', 'Day', 'Period', 'Start', 'End', 'Subject', 'Teacher', 'Room'], [g!.name, weekday, '1', '00:00', '23:58', `Science ${RUN}`, 'Ms Mona', '12']]);
+    await imp('timetable', [['Class', 'Day', 'Period', 'Start', 'End', 'Subject', 'Teacher', 'Room'], [g!.name, weekday, '1', '00:00', '23:59', `Science ${RUN}`, 'Ms Mona', '12']]);
     await imp('attendance', [['Date', 'Student ID', 'Status', 'Note'], [today, student, 'absent', `note ${RUN}`]]);
     await enaraApi.post('/api/school-app/announcements', admin, { audience: 'school', title: `Sports day ${RUN}`, body: 'Wear the sports uniform.' });
 

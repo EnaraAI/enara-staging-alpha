@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { enaraApi, enaraUiSession, login } from '../lib/enara';
 import { ENARA } from '../lib/env';
 import { shot } from '../lib/state';
+import { clearOfMidnight } from '../lib/schoolClock';
 
 // Scenario 42: the live bus map (owner "go" 25 Nov 2026: the supervisor's phone shares the position during a trip).
 //   1. School admin, "Bus supervisors" tab: turns the live map on, adds a supervisor for the route, creates a one-time sign-in code.
@@ -17,7 +18,9 @@ const START = { latitude: 30.0600, longitude: 31.2500 };
 
 test.describe.serial('42 · Live bus map: supervisor phone, school tab, parent map', () => {
   test('school sets it up, the supervisor shares a trip, the parent sees the bus live', async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(360_000);
+    // Trip hours are 00:00-23:59 on the school's clock (Cairo for School A): never start right before its midnight.
+    await clearOfMidnight();
     const admin = await login('admin.a');
     await enaraApi.put('/api/school-app/sections', admin, { buses: true, notifications: true, timetable: true, attendance: true, announcements: true });
     const roster = await enaraApi.get('/api/school-app/roster', admin);
