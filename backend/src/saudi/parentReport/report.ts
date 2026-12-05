@@ -18,6 +18,7 @@ import { SchoolDailyAttendance } from '../../schoolApp/models';
 import { classify, loadSaConfig } from '../config';
 import { saFeatureOn } from '../flags';
 import { SaReportShare } from '../models';
+import { riyadhDay } from '../day';
 
 // A learner's report for their parents (Saudi pack PR 5, docs/saudi/SAUDI_PACK.md): strengths, skills that need support (from mastery
 // and the teacher's approved plans), home recommendations (the parents app's own code-written suggestions, parents/recommendations),
@@ -91,17 +92,17 @@ export async function buildReport(institutionId: string, studentId: string, now 
     ...strengths.slice(0, 1).map((x) => rec({ kind: 'celebrate', topic: x.title, score: x.pct }, x.subject)),
   ];
   const results = attempts.slice(0, 6).map((a) => ({ title: a.assessmentTitle ?? '', subject: a.subject ?? '', score: a.score ?? null, level: typeof a.score === 'number' ? classify(a.score, config.classificationLevels).label : null }));
-  const days = await SchoolDailyAttendance.find({ institutionId, studentId, date: { $gte: from.toISOString().slice(0, 10) } }).select('status').lean();
+  const days = await SchoolDailyAttendance.find({ institutionId, studentId, date: { $gte: riyadhDay(from) } }).select('status').lean();
   const attendance = days.length ? { days: days.length, present: days.filter((d) => d.status === 'present').length, absent: days.filter((d) => d.status === 'absent').length, late: days.filter((d) => d.status === 'late').length, excused: days.filter((d) => d.status === 'excused').length } : null;
   return {
     school: { name: school?.name ?? '', logoDataUrl: config.logoDataUrl ?? null },
     student: { firstName: first, name: s.name, grade: s.grade ?? '', className: batch?.name ?? '' },
-    period: { from: from.toISOString().slice(0, 10), to: now.toISOString().slice(0, 10) },
+    period: { from: riyadhDay(from), to: riyadhDay(now) },
     strengths, support, recommendations, results, attendance,
     // PR 6: behaviour over the same period, only when behaviour notes are on for the school (hidden otherwise).
     behaviour: saFeatureOn('behaviour', institutionId) ? await (async () => {
       const { behaviourSummary } = await import('../behaviour/notes');
-      const b = await behaviourSummary(institutionId, studentId, from.toISOString().slice(0, 10), now.toISOString().slice(0, 10));
+      const b = await behaviourSummary(institutionId, studentId, riyadhDay(from), riyadhDay(now));
       return { positive: b.positive, followUp: b.followUp, mark: b.mark, max: b.max, highlights: b.highlights } as Record<string, unknown>;
     })() : null,
   };
