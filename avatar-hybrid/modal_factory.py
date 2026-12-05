@@ -203,7 +203,18 @@ class Build:
                 rows[n] = {"ok": not hard, "hard": hard, "strip": fl.get(f"avbody3/clips/{n}_strip.jpg"),
                            "yaw_max_dev": c.get("yaw_max_dev"), "seed": seeds[n]}
 
-        got, outs = gen(list(seeds))
+        # a retry keeps the clips that already passed and makes only the failed ones again, each with a new seed
+        prev = (self.meta.get("checks") or {}).get("gestures") or {}
+        keep = [n for n in seeds if (prev.get(n) or {}).get("ok") and (self.D / "clips" / f"{n}.mp4").exists()]
+        for n in keep:
+            rows[n] = {**prev[n], "kept": True}
+        for n in seeds:
+            if n not in keep and (prev.get(n) or {}).get("seed"):
+                seeds[n] = int(prev[n]["seed"]) + 100
+        todo = [n for n in seeds if n not in keep]
+        if keep:
+            self.need(0.35 * len(todo))
+        got, outs = gen(todo)
         for o in outs:
             if o.get("error"):
                 rows[o["name"]] = {"ok": False, "hard": [o["error"][:200]], "seed": seeds.get(o["name"])}
@@ -414,7 +425,15 @@ class Build:
         for n in self.fx.CLIPS:
             r = rows.get(n, {})
             lab = f"{n}  seed {r.get('seed')}  {'OK' if r.get('ok') else 'FAIL: ' + '; '.join(r.get('hard', []))[:90]}" \
-                  + ("  (retried)" if n in retried else "")
+                  + ("  (retried)" if n in retried else "") + ("  (kept)" if r.get("kept") else "")
+            if not r.get("strip") and (self.D / "clips" / f"{n}.mp4").exists():  # a clip kept from the first pass
+                try:
+                    r["strip"] = subprocess.run(
+                        ["ffmpeg", "-v", "error", "-i", str(self.D / "clips" / f"{n}.mp4"), "-vf",
+                         "select='not(mod(n\\,10))',scale=160:-2,tile=8x1", "-frames:v", "1", "-f", "image2",
+                         "-c:v", "mjpeg", "-"], capture_output=True, check=True).stdout
+                except Exception:  # noqa: BLE001
+                    pass
             st = Image.open(io.BytesIO(r["strip"])).convert("RGB") if r.get("strip") else Image.new("RGB", (1280, 136),
                                                                                                      "grey")
             st = st.resize((1280, int(st.height * 1280 / st.width)))
@@ -711,6 +730,20 @@ def submit(base: str, data: bytes, fname: str, name: str, lang: str, voice_id: s
                                         "Content-Type": f"multipart/form-data; boundary={b}"})
     with urllib.request.urlopen(r, timeout=120) as x:
         return json.loads(x.read())
+
+
+@app.function(image=img, secrets=[auth], cpu=0.25, memory=256, timeout=120)
+def post(base: str, path: str) -> dict:
+    """One authenticated POST through the public API (retry / publish / unpublish), as the LMS will."""
+    import urllib.error
+    import urllib.request
+    tok = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
+    r = urllib.request.Request(base + path, data=b"", method="POST", headers={"Authorization": f"Bearer {tok}"})
+    try:
+        with urllib.request.urlopen(r, timeout=60) as x:
+            return {"status": x.status, "body": json.loads(x.read())}
+    except urllib.error.HTTPError as e:
+        return {"status": e.code, "body": e.read()[:300].decode(errors="replace")}
 
 
 @app.function(image=img, volumes={"/work": work}, secrets=[auth], cpu=1, memory=2048, timeout=600)

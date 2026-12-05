@@ -39,6 +39,12 @@ if act == "tokshape":
     r = modal.Function.from_name(APP, "tokshape").remote()  # key names are masked so the log filter keeps the line
     r["factory_keys"] = [k.replace("TOKEN", "T_K") for k in r.get("factory_keys", [])]
     print("FACTORY_SHAPE", json.dumps(r))
+elif act in ("retry", "publish", "unpublish"):  # then wait for the result, like build
+    r = modal.Function.from_name(APP, "post").remote(base, f"/characters/{sys.argv[2]}/{act}")
+    print("FACTORY_POST", act, json.dumps(r, ensure_ascii=False), flush=True)
+    if act == "retry":
+        sys.argv = [sys.argv[0], "wait", sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "60"]
+        act = "wait"
 elif act == "authprobe":
     print("FACTORY_PROBE", json.dumps(modal.Function.from_name(APP, "authprobe").remote(base)))
 elif act == "selftest":
@@ -59,7 +65,12 @@ if act in ("wait", "fetch"):
         t0, seen = time.time(), {}
         f = modal.Function.from_name(APP, "fetch")
         while time.time() - t0 < mins * 60:
-            rec = f.remote(base, cid, False)["record"]
+            try:
+                rec = f.remote(base, cid, False)["record"]
+            except Exception as e:  # noqa: BLE001  (a transient API error must not end the watch)
+                print("fetch error", repr(e)[:200], flush=True)
+                time.sleep(30)
+                continue
             for s in rec["steps"]:
                 if seen.get(s["key"]) != s["state"]:
                     seen[s["key"]] = s["state"]
