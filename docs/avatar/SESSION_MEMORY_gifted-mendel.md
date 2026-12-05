@@ -1129,3 +1129,36 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   if a board / picture is referred to; no repeat; short sentence -> explain) + TTS segment timing.
   GESTURE_INSTRUCTION is worded so the tutor's own system prompt can carry it. Open there: hand break-ups in fast
   gestures, head yaw on point. Avatar work on my side stays paused.
+
+## Avatar research pass 2 (5 Dec, about 6:10 PM Cairo) — read only, no avatar code changed
+
+Read from other sessions' branches and PRs. Nothing here was run by me.
+
+1. **Character factory is on lms-test (PR 240, merged 15:38 UTC).** Admin page "Avatar characters / شخصيات الأفاتار",
+   API `/api/admin/avatar-characters` (`routes/adminAvatarCharacters.routes.ts`, `services/avatarFactory.ts`,
+   `pages/AvatarCharacters.tsx`). Admin uploads one photo + name + language + voice; Modal app `avatar-factory`
+   (`avatar-hybrid/modal_factory.py`, GPU part `avatar-factory-gpu`) builds it in six steps:
+   photo_check, start_frame (waist up), face_live, gestures (library of 8), logo, preview (10 s).
+   One build at a time, cap $4 per character (list price x 1.2), publish only when every step passed, retry keeps
+   the gesture clips that passed. Storage: volume `avatar-hybrid-work`, `/work/chars/{id}/`.
+   Config: `AVATAR_FACTORY_URL` (flags manifest), `AVATAR_FACTORY_TOKEN` (server env, by hand). E2E scenario 64.
+2. **Live half-body mode exists in the worker, off by default** (`claude/avatar-live-factory`, `modal_live.py`,
+   `AV_BODY=1`): the 8 gesture clips are precomputed at 1280x720 with per-frame face features; live, AVTR-1 puts
+   the lips/face on each clip frame (head turn clamped to 12 degrees), light face restore, logo. `listen` loops
+   between sentences. Class `TeacherAV` (L40S), `BodySched`, tests `body_test`, `av_record`, `av_watch`.
+   Session accepts `character_id` of a published factory character.
+3. **Say command now carries a gesture**: gateway/worker `clip="avx[:expr]"` + `gesture` (one of the 8; anything
+   else = explain) + `secs`.
+4. **Gesture tags from the tutor: PR 241 open, not merged** (`claude/lms-avatar-gesture-tags`), switch
+   `avatarGestures` (off). The tutor model starts each spoken sentence with `[g:…]`; `services/liveGestures.ts`
+   strips the tag and applies the code rules; each `say` line carries `gesture`; `meta.gestures` stored. E2E 65.
+   This is the "gesture per sentence from the backend" step from my plan; I do not need to build it.
+5. **Logo final**: top-right, 75 px at 1080p, opacity 0.55.
+6. **Factory start frame fix**: keeps only head + neck from the photo, with a seam/halo check that fails the step.
+   First character followed: `c_e0d432dde385`.
+
+**Still missing for a real lesson (as of this read):** the live session still speaks a recorded demo wav
+(`demo_m2_v2.wav` or the character's `demo_wav`). No live TTS, no listening (speech to text), and no link from the
+worker to the tutor brain (`/api/avatar/query-stream` → our worker). The backend avatar path still targets the
+Anam provider. Known open quality points from the body work: hand break-ups, 12-degree head clamp.
+No written results/measurements file for the live body mode was found on the branch (fps, delay, cost per hour: unknown).
