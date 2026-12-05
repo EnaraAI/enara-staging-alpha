@@ -210,7 +210,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   // liveExpressive: the last cue sent and the video tutor's own confirmations, as data attributes on the video's frame
   // (read by the screenshot run; nothing is shown).
   const videoFrameRef = useRef<HTMLDivElement | null>(null);
-  const markExpression = (key: 'cueSent' | 'cueApplied' | 'personaTurn' | 'personaDone', value: string) => {
+  const markExpression = (key: 'cueSent' | 'cueApplied' | 'personaTurn' | 'personaDone' | 'gestureSent', value: string) => {
     const el = videoFrameRef.current;
     if (el) el.dataset[key] = `${value}@${Date.now()}`;
   };
@@ -536,7 +536,12 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           reply += data.content;
           if (!inline) for (const sentence of splitter.push(data.content)) voice.say(sentence);
         }
-        if (inline && typeof data.say === 'string') inlineSentences.set(data.s, voice.sayInline(data.say));
+        if (inline && typeof data.say === 'string') {
+          inlineSentences.set(data.s, voice.sayInline(data.say));
+          // avatarGestures: the sentence's body gesture (the server removed the model's tags; never shown or spoken). Recorded on the
+          // video's frame; the body avatar's /api/speak takes it as `gesture` next to its clip once that avatar is connected here.
+          if (typeof data.gesture === 'string') markExpression('gestureSent', data.gesture);
+        }
         if (inline && typeof data.audio === 'string') inlineSentences.get(data.s)?.push(decodeBase64(data.audio));
         if (data.voice === 'unavailable') voiceDown = true;
         if (inline && typeof data.said === 'number') {

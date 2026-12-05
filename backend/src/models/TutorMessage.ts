@@ -59,6 +59,8 @@ export interface ITutorMessageDoc extends Document {
     expressive?: { cues: string[]; verdict?: string; stuck?: boolean };
     // liveRolePlay (other subjects; language courses keep it in languageTurn): the scene tag, ids and codes only.
     rolePlay?: { scene: string; phase: string; beat?: number; tries?: number; errs?: string[]; err?: string; via?: string; help?: string; closing?: boolean };
+    // avatarGestures: the live avatar's final gesture per spoken sentence (labels only).
+    gestures?: string[];
   };
 }
 
@@ -104,6 +106,7 @@ const tutorMessageDocSchema = new Schema<ITutorMessageDoc>(
       outOfScope: Boolean,
       repaired: Boolean,
       injection: { type: String, enum: ['learner', 'passage'] },
+      gestures: { type: [String], default: undefined },
       rolePlay: { type: { scene: String, phase: String, beat: Number, tries: Number, errs: { type: [String], default: undefined }, err: String, via: String, help: String, closing: Boolean, _id: false }, default: undefined },
       practiceTurn: {
         type: { assessment: { type: { verdict: String, _id: false } }, answeringCheck: Boolean, objectiveId: String, lessonId: String, next: String, _id: false },

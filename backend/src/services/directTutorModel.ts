@@ -12,6 +12,7 @@ import { getCallContext } from '../utils/callContext';
 import { BUDGET_ERROR_CODES } from './aiBudget';
 import { textTokenBound } from './priceCatalog';
 import type { ChatHistoryItem, TeachingMethod } from './enaraOrchestrator';
+import { GESTURE_PROMPT } from './liveGestures';
 
 // Backup for tutor replies when the Enara orchestrator is unavailable: asks Claude
 // directly, grounded in the student's curriculum (course outline, current lesson
@@ -155,6 +156,9 @@ export interface TutorRequestParams {
   // v2 cache layout: the language context split into a part that is identical every turn (placed early, with the cache breakpoint) and a per-turn part (placed last).
   languageContextStable?: string;
   languageContextDynamic?: string;
+  // Live avatar body gestures (switch avatarGestures, voice only): each spoken sentence starts with a [g:NAME] tag, removed by
+  // the caller before anything is shown, stored or spoken (services/liveGestures.ts).
+  gestureTags?: boolean;
 }
 
 // Shown to the student's own tutor in every mode: checks understanding and
@@ -247,6 +251,9 @@ export async function buildTutorRequest(params: TutorRequestParams) {
   }
   if (params.sourcesPrompt) {
     system.push({ type: 'text', text: params.sourcesPrompt });
+  }
+  if (params.gestureTags && params.mode === 'voice') {
+    system.push({ type: 'text', text: GESTURE_PROMPT });
   }
   // Lesson materials go in a fixed opening turn, cached together with the
   // system prompt, so later turns don't pay to re-read them.
