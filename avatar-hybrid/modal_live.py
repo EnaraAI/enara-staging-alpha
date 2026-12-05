@@ -20,7 +20,8 @@ LAND_S = 5.875  # idle loop time that matches the end of speech best (cond3 step
 # unset everywhere else, so the production apps' images and classes are unchanged
 AV_LOAD = os.environ.get("AV_LOAD", "0") == "1"
 AV_LOAD_SLOTS = int(os.environ.get("AV_LOAD_SLOTS", "12"))
-_LOAD_ENV = {"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS)} if AV_LOAD else {}
+_LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS),
+              "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0")} if AV_LOAD else {})
 
 img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg")
        .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12"))
@@ -836,6 +837,74 @@ def render(x, expr, reset, frs):
 for k in range(3):
     render(SIL, "", k == 0, [[0, k * 5 + j, 1.0] for j in range(5)])
 S.update(state=None, last=None, cut_from=None)
+if os.environ.get("AV_PROFILE") == "1":  # card-load test app only: where one chunk's GPU time goes, + batch sizes
+    def _t(fn, reps=10):
+        torch.cuda.synchronize(); t0 = time.perf_counter()
+        for _ in range(reps):
+            r_ = fn()
+        torch.cuda.synchronize()
+        return round((time.perf_counter() - t0) * 1000 / reps, 2), r_
+    PR = {}
+    L0 = LIB[0]
+    st_ = mg.initial_state(av0)
+    PR["motion_chunk"], _ = _t(lambda: mg.generate_chunk(Chunk(audio_speech=SIL, audio_listen=SIL), av0, st_, OPT))
+    mo, _s = mg.generate_chunk(Chunk(audio_speech=SIL, audio_listen=SIL), av0, st_, OPT)
+    kp = KP(L0["kp"], 0)
+    x_s = _transform_source(kp).contiguous()
+    x_d0 = ((kp.kp.view(1, 21, 3) + E0.view(1, 21, 3)) @ kp.R) * kp.scale[..., None]
+    PR["stitch_1"], x_d = _t(lambda: pipe._stitch(StitchInput(kp_source=x_s, kp_driving=x_d0.contiguous())).out)
+    for b in (2, 5, 10):
+        try:
+            PR[f"stitch_{b}"], _ = _t(lambda: pipe._stitch(StitchInput(kp_source=x_s.repeat(b, 1, 1).contiguous(),
+                                                                     kp_driving=x_d0.repeat(b, 1, 1).contiguous())).out)
+        except Exception as e:
+            PR[f"stitch_{b}"] = "fail " + repr(e)[:120]
+    f1 = L0["f_s"][0:1].float()
+    for b in (1, 5, 10, 20, 40):
+        try:
+            PR[f"warp_{b}"], wp = _t(lambda: pipe._warp(WarpInput(feature_3d=f1.repeat(b, 1, 1, 1, 1).contiguous(),
+                                                                kp_source=x_s.repeat(b, 1, 1).contiguous(),
+                                                                kp_driving=x_d.repeat(b, 1, 1).contiguous())).out)
+        except Exception as e:
+            PR[f"warp_{b}"] = "fail " + repr(e)[:120]
+    wp1 = pipe._warp(WarpInput(feature_3d=f1, kp_source=x_s, kp_driving=x_d)).out
+    for b in (1, 2, 5, 10):
+        try:
+            fo = torch.empty((b, 3, 512, 512), dtype=torch.float32, device="cuda")
+            wb = wp1.repeat(b, *([1] * (wp1.dim() - 1))).contiguous()
+            PR[f"decoder_{b}"], _ = _t(lambda: pipe._decoder(DecoderInput(feature=wb), out=DecoderOutput(output=fo)))
+        except Exception as e:
+            PR[f"decoder_{b}"] = "fail " + repr(e)[:120]
+    face = torch.rand((1, 3, 512, 512), dtype=torch.float32, device="cuda")
+    avk = Avatar(id="f", kp_info=None, f_s=None, M_grid=L0["Mg"][0], mask=L0["mask"][0].float(),
+                 source=L0["src"][0].float().div(255.0), no_matting=True)
+    PR["putback_1"], rgb = _t(lambda: putback_chunk(face, avk, BG, matting=pipe._matting)[0])
+    PR["restore_1"], rgb2 = _t(lambda: restore(rgb, L0["crops"][0]))
+    # quality variants on a REAL face (this chunk's decoder output), each as a face crop png
+    fr_ = torch.empty((1, 3, 512, 512), dtype=torch.float32, device="cuda")
+    pipe._decoder(DecoderInput(feature=wp1), out=DecoderOutput(output=fr_)); fr_.clamp_(0.0, 1.0)
+    base_ = putback_chunk(fr_, avk, BG, matting=pipe._matting)[0]
+    _srm = SRM
+    SRM = None
+    PR["restore_unsharp_only_1"], v_uns = _t(lambda: restore(base_, L0["crops"][0]))
+    SRM = _srm
+    v_full = restore(base_, L0["crops"][0])
+    v_half = F.interpolate(F.interpolate(v_full, scale_factor=0.75, mode="area"), size=(H, W), mode="bilinear",
+                           align_corners=False)
+    cx_, cy_, sd_ = L0["crops"][0]
+    hh_ = int(sd_ * 0.45)
+    ya_, yb_, xa_, xb_ = max(0, int(cy_) - hh_), min(H, int(cy_) + hh_), max(0, int(cx_) - hh_), min(W, int(cx_) + hh_)
+    for nm_, v_ in (("full", v_full), ("unsharp_only", v_uns), ("no_restore", base_), ("res_960x540", v_half)):
+        a_ = (v_[0, :, ya_:yb_, xa_:xb_].clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).round().astype(np.uint8)
+        a_ = cv2.resize(a_, (a_.shape[1] * 2, a_.shape[0] * 2), interpolation=cv2.INTER_NEAREST)
+        cv2.imwrite(f"/tmp/prof_{nm_}.png", cv2.cvtColor(a_, cv2.COLOR_RGB2BGR))
+    PR["i420_1"], y_ = _t(lambda: i420(rgb2.clamp(0, 1)))
+    PR["to_cpu_5"], _ = _t(lambda: torch.stack([y_] * 5).cpu().numpy().tobytes())
+    PR["render_chunk"], _ = _t(lambda: render(SIL, "", False, [[0, j, 1.0] for j in range(5)]), 5)
+    PR["wp_shape"] = list(wp1.shape)
+    Path("/tmp/av_prof.json").write_text(json.dumps(PR))
+    print("PROF_JSON " + json.dumps(PR), flush=True)
+    S.update(state=None, last=None, cut_from=None)
 print("loaded", round(time.time() - t_load, 1), flush=True)
 out.write(("READY " + json.dumps({"clips": [L["n"] for L in LIB]}) + "\n").encode()); out.flush()
 inp = sys.stdin.buffer
@@ -1582,6 +1651,8 @@ if AV_LOAD:
             from concurrent.futures import ThreadPoolExecutor
 
             t = time.time()
+            if os.environ.get("AV_LOAD_PROFILE") == "1":  # the children profile one chunk at start (test app only)
+                os.environ["AV_PROFILE"] = "1"
             Path("/tmp/av_live_runner.py").write_text(AV_LIVE_RUNNER)
             try:
                 import subprocess
@@ -1635,6 +1706,13 @@ if AV_LOAD:
             finally:
                 slot.body_ms = []
                 slot.busy = False
+
+        @modal.method()
+        def profile(self) -> dict:
+            import json
+            p_ = Path("/tmp/av_prof.json")
+            return {"boot": self.boot, "prof": json.loads(p_.read_text()) if p_.exists() else None,
+                    "crops": {q.stem: q.read_bytes() for q in Path("/tmp").glob("prof_*.png")}}
 
         @modal.method()
         def stats(self, t0: float = 0.0, t1: float = 0.0) -> dict:
@@ -2449,6 +2527,21 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
         print("CARD_CASE " + json.dumps(summ), flush=True)
         time.sleep(8)
     (od / "cardload.json").write_text(json.dumps(allc, indent=1))
+
+
+@app.local_entrypoint()
+def cardprof(out: str = "out"):
+    """6 Dec: one lesson's 200 ms chunk, stage by stage, + batch sizes + quality-variant face crops (the test app
+    avatar-live-load deployed with AV_LOAD_PROFILE=1; production untouched)."""
+    import json
+
+    r = modal.Cls.from_name("avatar-live-load", "TeacherLoad")().profile.remote()
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    for k, v in (r.pop("crops") or {}).items():
+        (od / f"{k}.png").write_bytes(v)
+    (od / "cardprof.json").write_text(json.dumps(r, indent=1))
+    print("CARD_PROF " + json.dumps(r))
 
 
 @app.local_entrypoint()
