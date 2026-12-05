@@ -25,9 +25,9 @@ if [ "$mode" = set ]; then
   docker run --rm -e MODAL_TOKEN_ID -e MODAL_TOKEN_SECRET -e AVATAR_FACTORY_TOKEN python:3.12-slim sh -c '
     set -eu
     pip install -q --disable-pip-version-check --root-user-action=ignore modal >/dev/null 2>&1
-    umask 077; printf "AVATAR_FACTORY_TOKEN=%s\n" "$AVATAR_FACTORY_TOKEN" > /tmp/s.env
-    modal secret create avatar-factory-auth --from-dotenv /tmp/s.env --force >/dev/null
-    rm -f /tmp/s.env
+    umask 077; printf "{\"AVATAR_FACTORY_TOKEN\": \"%s\"}" "$AVATAR_FACTORY_TOKEN" > /tmp/s.json
+    modal secret create avatar-factory-auth --from-json /tmp/s.json --force >/dev/null
+    rm -f /tmp/s.json
     if modal secret list 2>/dev/null | grep -q "avatar-factory-auth"; then echo "modal secret avatar-factory-auth: present"; else echo "modal secret avatar-factory-auth: NOT FOUND"; exit 1; fi'
   # 2. app.env: backup (mode and owner kept), then only the AVATAR_FACTORY_TOKEN line added; root:root 600; atomic rename.
   docker run --rm --network none -e AVATAR_FACTORY_TOKEN -v "$DIR:/d" "$IMG" sh -c '
