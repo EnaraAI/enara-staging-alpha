@@ -52,6 +52,11 @@ export const SPEAKING_EXAM_FEATURES = new Set(['speaking_exam_stt', 'speaking_ex
 const TEST_SPEND_EXEMPT = new Set([...LIVE_AVATAR_FEATURES, ...SPEAKING_EXAM_FEATURES]);
 // Operations with no catalogue price or reported usage (P0c).
 export const UNKNOWN_PRICED_TOOLS = ['anam:avatar_session', 'elevenlabs:stt', 'elevenlabs:speaking_exam_stt', 'orchestrator:tutor_chat', 'ingestion_engine:curriculum_ingestion'];
+/** Per-call ceilings that apply when the school configured none for the tool. Our own avatar room (the avatar gateway, no Anam)
+ *  has no provider price per minute: its voice and its tutor model are metered on their own rows, so the room itself holds only a
+ *  small ceiling (a school can still set its own `avatar_gateway:avatar_session`). */
+export const DEFAULT_PER_CALL_BOUNDS: Readonly<Record<string, number>> = { 'avatar_gateway:avatar_session': 0.05 };
+const perCallBound = (bounds: Record<string, number> | undefined, tool: string): number | undefined => bounds?.[tool] ?? DEFAULT_PER_CALL_BOUNDS[tool];
 export const ALERT_THRESHOLDS = [50, 80, 100] as const;
 const DEFAULT_RESERVATION_TTL_MS = 30 * 60 * 1000;
 const CONFIG_CACHE_MS = 15_000;
@@ -331,7 +336,7 @@ async function reserveTestSpend(input: ReserveInput): Promise<string | undefined
   try {
     if (bound === undefined && input.institutionId) {
       const school = await schoolConfig(input.institutionId);
-      bound = school.value?.maxReservationUsdPerCall[`${input.provider}:${input.feature}`];
+      bound = perCallBound(school.value?.maxReservationUsdPerCall, `${input.provider}:${input.feature}`);
     }
     const amount = bound === undefined ? 0 : toMicros(bound);
     // A call without a positive bound cannot be held under the cap.
@@ -393,7 +398,7 @@ async function reserveDemoSpend(input: ReserveInput): Promise<string | undefined
   try {
     if (bound === undefined && input.institutionId) {
       const school = await schoolConfig(input.institutionId);
-      bound = school.value?.maxReservationUsdPerCall[`${input.provider}:${input.feature}`];
+      bound = perCallBound(school.value?.maxReservationUsdPerCall, `${input.provider}:${input.feature}`);
     }
     const amount = bound === undefined ? 0 : toMicros(bound);
     if (amount <= 0) {
@@ -485,7 +490,7 @@ async function reserveSchoolBudget(input: ReserveInput): Promise<BudgetTicket> {
     : school.value;
   if (!inst || !cfg?.enforcementEnabled) return none;
 
-  const bound = typeof input.upperBoundUsd === 'number' && Number.isFinite(input.upperBoundUsd) ? input.upperBoundUsd : cfg.maxReservationUsdPerCall[`${input.provider}:${input.feature}`];
+  const bound = typeof input.upperBoundUsd === 'number' && Number.isFinite(input.upperBoundUsd) ? input.upperBoundUsd : perCallBound(cfg.maxReservationUsdPerCall, `${input.provider}:${input.feature}`);
   if (bound === undefined) {
     if (!grading) {
       logger.warn('ai_budget_policy_missing', { institutionId: inst, tool: `${input.provider}:${input.feature}` });

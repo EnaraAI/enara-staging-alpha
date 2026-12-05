@@ -66,8 +66,8 @@ export async function finalizeAvatarUsage(sessionId: string, now = new Date()): 
     recordAttempt({
       operationKey: `avatar:${s!.id}`,
       attempt: 1,
-      meta: { feature: 'avatar_session', provider: 'anam', modelName: s!.avatarId || 'anam-default', institutionId: s!.institutionId, refs: { sessionId: s!.id } },
-      modelName: s!.avatarId || 'anam-default',
+      meta: { feature: 'avatar_session', provider: s!.avatarProvider ?? 'anam', modelName: s!.avatarProvider === 'avatar_gateway' ? 'enara-teacher' : s!.avatarId || 'anam-default', institutionId: s!.institutionId, refs: { sessionId: s!.id } },
+      modelName: s!.avatarProvider === 'avatar_gateway' ? 'enara-teacher' : s!.avatarId || 'anam-default',
       status: 'ok',
       units: grounded ? { avatarSeconds: seconds } : undefined,
       unitsBasis: grounded ? (s!.usageEndBasis === 'explicit_end' ? 'server_measured' : 'inferred_from_activity') : undefined,

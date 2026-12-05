@@ -52,9 +52,11 @@ function tutorProviderConfigured(): boolean {
   return isDirectTutorModelConfigured() || Boolean(c.enaraOrchestratorUrl && c.enaraApiKey && c.enaraDefaultCourseId);
 }
 
-/** The live avatar needs Anam (the face and voice) and the direct tutor model (the answers). */
+/** The live avatar needs a face or a voice (Anam, or ENARA's own voice: our teacher's room or a voice-only lesson; the same gate as
+ *  starting a call) and the direct tutor model (the answers). */
 function avatarProviderConfigured(): boolean {
-  return Boolean(getConfig().anam) && isDirectTutorModelConfigured();
+  const c = getConfig();
+  return Boolean(c.anam || c.elevenlabs) && isDirectTutorModelConfigured();
 }
 
 /** AI paused for this school: the server switch, the global control or the school's budget. Unknown counts as not paused (the AI call itself still checks). */
