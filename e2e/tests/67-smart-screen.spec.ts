@@ -154,8 +154,10 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     const { page } = call;
     await smartCall(page, call);
     await openCoursePage(call);
-    // The phone size from the course page on (the desktop navigation reaches the course; the call is what this checks).
+    // The phone size from the course page on (the desktop navigation reaches the course; the call is what this checks). On a
+    // phone the tutor panel is folded away until the learner taps "Tutor".
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Tutor', exact: true }).click();
     await startCall(call);
     const screen = page.getByTestId('smart-screen');
     await expect(screen).toBeVisible({ timeout: 30_000 });
