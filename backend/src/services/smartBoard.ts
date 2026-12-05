@@ -12,13 +12,34 @@
 //      board on screen, starts one).
 // The board page runs in a sandboxed frame (scripts allowed, no same-origin: no access to the app). Its only script is ours: it
 // shows parts up to the step the app posts. Model text is escaped; the model's SVG is sanitised.
+import { timingSafeEqual } from 'crypto';
 import { engineV2 } from './engineV2';
+import { getConfig } from '../config/env';
+import { seedLearner, testSessionAllowed } from '../maintenance/testSession';
 import { GestureTagFilter, refersToBoard } from './liveGestures';
 import { drawMath } from './mathVisuals';
 import { pictureIndex } from './kidsPictures';
 import { VISUAL_SPEC_FORMAT, type VisualSpec } from './visualSpec';
 
 export const smartScreenOn = (): boolean => engineV2('smartScreen');
+
+// The proof lessons on lms-test (owner: the switch stays off; the board on only for a test learner's calls). A call starts with the
+// board when ALL of these hold: X-Enara-Smart-Screen: on; X-Enara-Ci-Token equal to MAINTENANCE_CI_TOKEN (constant time); the
+// test-session guard (maintenance/testSession.ts: maintenance switch, the test cluster or an isolated staging server, no production
+// marker); and the signed-in account is an unchanged seed learner (seedLearner). Anything else: no override.
+export const SMART_SCREEN_TEST_HEADER = 'x-enara-smart-screen';
+export const SMART_SCREEN_CI_HEADER = 'x-enara-ci-token';
+export async function ciSmartScreenOverride(headers: Record<string, unknown>, email: string | undefined, env: NodeJS.ProcessEnv = process.env, mongoUri?: string): Promise<boolean> {
+  if (headers[SMART_SCREEN_TEST_HEADER] !== 'on' || !email) return false;
+  const token = env.MAINTENANCE_CI_TOKEN;
+  if (typeof token !== 'string' || token.length < 32) return false;
+  const given = Buffer.from(typeof headers[SMART_SCREEN_CI_HEADER] === 'string' ? (headers[SMART_SCREEN_CI_HEADER] as string) : '');
+  const expected = Buffer.from(token);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return false;
+  try { mongoUri ??= getConfig().mongoUri; } catch { return false; }
+  if (!testSessionAllowed(env, mongoUri)) return false;
+  return seedLearner(email).then(() => true, () => false);
+}
 
 export type BoardSpec = Exclude<VisualSpec, { kind: 'none' }>;
 

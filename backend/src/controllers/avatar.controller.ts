@@ -49,7 +49,7 @@ import { logger, serializeError } from '../utils/logging';
 import { waitUntil } from '@vercel/functions';
 import { detectLanguage, detectLanguageSwitch } from '../services/avatarLanguage';
 import { generateBoard, generateVisualAid, isVisualRequest } from '../services/avatarVisuals';
-import { boardPrompt, LiveBoard, smartScreenOn } from '../services/smartBoard';
+import { boardPrompt, ciSmartScreenOverride, LiveBoard, smartScreenOn } from '../services/smartBoard';
 import {
   createTranscriptionToken,
   elevenLabsSttModel,
@@ -342,6 +342,9 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   // avatarSpeaking (owner go 21 Nov 2026): the avatar uses Anam's own speech-to-text and voice; ElevenLabs is not used for it.
   const serverVoice = avatarRoom ? true : avatarSpeakingUsesAnamVoice() ? false : await isElevenLabsVoiceUsable();
   // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test). Not for the avatar room.
+  // smartScreen: the switch, or (proof lessons on lms-test) this call only, for a seed learner with the CI token.
+  const smartTest = !smartScreenOn() && (await ciSmartScreenOverride(req.headers as Record<string, unknown>, req.user!.email));
+  const smartCall = smartScreenOn() || smartTest;
   const expressive: ExpressiveCall & { test?: boolean } = avatarRoom ? { on: false } : await startExpressiveCall({ headers: req.headers as Record<string, unknown>, institutionId: req.user!.institutionId, studentId: req.user!.studentId, avatarId: face?.avatarId || requireAnam().avatarId });
   let sessionToken: string | undefined;
   let expressiveApplied: ExpressiveApplied = { applied: false, speed: false, voice: null };
@@ -377,7 +380,8 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     ...(expressive.on ? { expressive: { on: true, band: expressive.band, cara4: expressiveApplied.applied } } : {}),
     ...(avatarRoom ? { avatarRoom: avatarRoom.room, avatarSeq: 0, avatarEpoch: 0, avatarStarts: 1, avatarStartedAt: now } : {}),
     // smartScreen on a phone: the teacher's video is made square for the tile (its corner mark stays inside).
-    ...(avatarRoom && body.screen === 'narrow' && engineV2('smartScreen') ? { avatarAspect: '1:1' } : {}),
+    ...(avatarRoom && body.screen === 'narrow' && smartCall ? { avatarAspect: '1:1' } : {}),
+    ...(smartTest ? { smartScreenTest: true } : {}),
   });
   // avatarLiveTutor: the teacher is brought in as the lesson opens (a cold GPU takes about 43 s); the browser uses ENARA's own
   // voice until the teacher's video arrives in the room.
@@ -415,7 +419,7 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     // avatarSpeaking: record short sentence clips for pronunciation feedback (adults only, provider ready).
     pronunciation: await pronunciationClipsFor(session.studentId),
     // Live call controls the browser may show (each its own switch); absent when none is on.
-    ...liveCallFeatures(),
+    ...liveCallFeatures({ smartScreen: smartTest }),
     // The CI screenshot run only (per-call test override): what the call was started with. Names and numbers, no ids.
     // liveExpressive: the browser pulses a drawing's panel when it opens, on the side the face is turned to.
     ...(expressive.on && expressiveApplied.applied ? { expressive: { panel: panelSide(face?.avatarId || requireAnam().avatarId) } } : {}),
@@ -521,12 +525,12 @@ export const restartAvatarTeacher = asyncHandler(async (req: AuthRequest, res: R
 });
 
 // Live call controls (ENARA_ENGINE_V2 named switches, off by default): only the ones that are on are listed.
-export function liveCallFeatures(): { features?: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true } } {
+export function liveCallFeatures(test: { smartScreen?: boolean } = {}): { features?: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true } } {
   const features: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true } = {};
   if (engineV2('liveMute')) features.mute = true;
   if (engineV2('liveCaptions')) features.captions = true;
   if (engineV2('liveTimeUsed')) features.timeUsed = true;
-  if (engineV2('smartScreen')) features.smartScreen = true;
+  if (engineV2('smartScreen') || test.smartScreen) features.smartScreen = true;
   return Object.keys(features).length ? { features } : {};
 }
 
@@ -730,7 +734,8 @@ export const avatarFallback = asyncHandler(async (_req: AuthRequest, _res: Respo
 // The browser polls this for the side panel's visual aid.
 export const getAvatarArtifact = asyncHandler(async (req: AuthRequest, res: Response) => {
   const session = await findOwnSession(req);
-  res.json({ html: session.artifactHtml || null });
+  // smartScreen proof lessons only: which model drew the board and how long it took.
+  res.json({ html: session.artifactHtml || null, ...(session.smartScreenTest && session.boardLog && session.artifactHtml ? { board: session.boardLog } : {}) });
 });
 
 // The tutor announcing a visual in its own words ("I'm putting a table on the screen").
@@ -907,7 +912,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   let visualStarted = false;
   // smartScreen (voice calls): the drawing goes on the board next to the tutor, built up while the tutor talks; drawn by the
   // tutor's own model only (generateBoard).
-  const smart = smartScreenOn() && body.speak === true;
+  const smart = (smartScreenOn() || session.smartScreenTest === true) && body.speak === true;
   const boardOnScreen = Boolean(session.artifactHtml);
   // Doesn't hold up the spoken answer: the drawing and its bookkeeping run
   // alongside it.
@@ -929,6 +934,10 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       ? generateBoard({ question, context }).then((board) => {
           if (board) logger.info('smart_board_drawn', { session: session.id, kind: board.kind, parts: board.parts, model: board.model, fallback: board.fallback, ms: board.ms, redo: board.redo });
           else logger.warn('smart_board_none', { session: session.id, ms: Date.now() - turnStartedAt });
+          if (board && session.smartScreenTest) {
+            const boardLog = { model: board.model, by: board.fallback ? ('fallback' as const) : ('primary' as const), ms: board.ms, kind: board.kind, parts: board.parts };
+            waitUntil(AvatarSession.updateOne({ id: session.id }, { $set: { boardLog } }).catch(() => undefined));
+          }
           return board?.html ?? null;
         })
       : generateVisualAid({ question, context, requested: true });
