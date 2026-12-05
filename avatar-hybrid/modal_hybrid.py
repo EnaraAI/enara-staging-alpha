@@ -46,8 +46,8 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory"}, "tts": {"aura", "gest", "factory"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
-          "silma": {"silma"}, "llm": {"llm", "gest"}, "cmp": {"cmp"}}
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
+          "silma": {"silma"}, "llm": {"llm", "gest", "tutorproof"}, "cmp": {"cmp"}}
 
 
 def _want(group):
@@ -3511,7 +3511,7 @@ def llm_fetch(repo: str) -> dict:
 
 @app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0,
               secrets=AV_HF)
-def gest_label(repo: str, serve_args: list, asks: list) -> dict:
+def gest_label(repo: str, serve_args: list, asks: list, json_mode: bool = True) -> dict:
     """6 Dec gesture labels from OUR tutor model (Gemma 4 31B 4-bit, the weights cached on this volume, the same vLLM
     and args as modal_llm.py's tutor-gemma app, which is not touched): one container, one batch, then it stops.
     Returns the raw JSON answer for each ask {msgs, max_tokens} (greedy, JSON mode)."""
@@ -3539,8 +3539,8 @@ def gest_label(repo: str, serve_args: list, asks: list) -> dict:
     texts, secs = [], []
     for a in asks:
         t = time.time()
-        body = {"model": "llm", "messages": a["msgs"], "max_tokens": a["max_tokens"], "temperature": 0.0,
-                "response_format": {"type": "json_object"}}
+        body = {"model": "llm", "messages": a["msgs"], "max_tokens": a["max_tokens"], "temperature": a.get("temperature", 0.0),
+                **({"response_format": {"type": "json_object"}} if json_mode else {})}
         try:
             texts.append(_sse_chat("http://127.0.0.1:8000/v1/chat/completions", {}, body)[0])
         except Exception as e:  # noqa: BLE001
@@ -6525,6 +6525,61 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 | {f"_smoke/{k}/{c['name']}_dbg.npz" for c in r.get("cands", [])}
         names |= set(fc.get("also_fetch") or [])  # arrays of an earlier run of this smoke (same volume paths)
         save(vol_get.remote({f"factory/{n}": f"/work/chars/{n}" for n in names}))
+    elif stage == "tutorproof":  # 6 Dec live tutor proof, step 1: real tutor replies (our Gemma 4 31B, the tutor's
+        # gesture prompt from lms-test-live liveGestures.ts) + real TTS (Chatterbox, the teacher's cloned voice) per
+        # sentence as 16 kHz mono 16-bit WAV (what the LMS posts); step 2 is modal_live.py::tutor_proof
+        import re
+        import wave
+        tc = conf["tutorproof"]
+        sm = tc["llm"]
+        sysmsg = tc["system"] + "\n\n" + tc["gesture_prompt"]
+        lo = gest_label.remote(sm["repo"], sm.get("serve_args", []),
+                                [{"msgs": [{"role": "system", "content": sysmsg}, {"role": "user", "content": u}],
+                                  "max_tokens": 400, "temperature": 0.3} for u in tc["students"]], False)
+        res["llm"] = {k: v for k, v in lo.items() if k != "texts"}
+        G8 = {"listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage"}
+        sents = []
+        for r_, txt in enumerate(lo.get("texts") or []):
+            _log(f"reply {r_}: {txt[:600]}")
+            parts = re.split(r"\[\s*[gG]\s*:\s*([A-Za-z_-]{0,20})\s*\]", txt)
+            pairs = [("explain", parts[0])] + [(parts[i].lower(), parts[i + 1]) for i in range(1, len(parts) - 1, 2)]
+            got = []
+            for g, t_ in pairs:
+                t_ = re.sub(r"\s+", " ", t_.replace("*", "")).strip()
+                if len(t_.split()) < 2:
+                    continue
+                tag = g
+                g = "ask" if re.search(r"[?\u061f][\"')\]\u00bb]*$", t_) else (g if g in G8 else "explain")
+                got.append({"reply": r_, "gesture": g, "text": t_, "model_tag": tag})
+            sents += got[:tc.get("per_reply", 2)]
+        res["sentences"] = sents
+        if not sents:
+            res["error"] = "no sentences"
+        else:
+            tq = conf["aura"]["tts_done"]
+            tts = tts_run.remote(tq["ref"], tq["ref_t"], [{"name": f"s{k}", "lang": tc.get("lang", "ar"), "exag": 0.5,
+                                                          "cfg": 0.5, "text": x["text"]} for k, x in enumerate(sents)],
+                                 {f"tp{k}": [f"s{k}"] for k in range(len(sents))})
+            files = tts.pop("files", {})
+            res["tts"] = {k: v for k, v in tts.items() if k != "sets"}
+            od = dst / "tutorproof"
+            od.mkdir(parents=True, exist_ok=True)
+            for k, x in enumerate(sents):  # the TTS set has 0.4 s of silence at each end: keep 0.05 s
+                (od / "raw.wav").write_bytes(files[f"tts/tp{k}.wav"])
+                with wave.open(str(od / "raw.wav")) as w:
+                    fr, sw, nf = w.getframerate(), w.getsampwidth(), w.getnframes()
+                    pcm = w.readframes(nf)
+                cut = int(0.35 * fr) * sw
+                with wave.open(str(od / f"s{k}.wav"), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(sw); w.setframerate(fr)
+                    w.writeframes(pcm[cut:len(pcm) - cut])
+                x.update(file=f"s{k}.wav", secs=round((len(pcm) - 2 * cut) / sw / fr, 2), lead_s=0.05, rate=fr)
+            (od / "raw.wav").unlink()
+            (od / "sentences.json").write_text(json.dumps(sents, ensure_ascii=False, indent=1))
+            with work.batch_upload(force=True) as up:
+                for f_ in od.iterdir():
+                    up.put_file(str(f_), f"/tutorproof/{f_.name}")
+            _log(f"tutorproof: {json.dumps(sents, ensure_ascii=False)[:3000]}")
     elif stage == "lbprep":  # 5 Dec live half-body: compose the gesture clips at 1280x720 + per-frame face features
         lc = conf["livebody"]
         for tgt in lc["targets"]:

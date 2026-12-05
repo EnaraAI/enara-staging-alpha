@@ -1,8 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest",
-  "factory"
+  "tutorproof",
+  "livebodydeploy"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -1914,7 +1914,7 @@
  },
  "server": {
   "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only. site_up = publish the static step-1 test page (idle loop + one recorded sentence) at avatar.84-13-140-120.sslip.io through the existing Caddy's /data/enara/*.caddy import; validates before reload and removes the snippet if validation fails.",
-  "action": "",
+  "action": "gw_up",
   "worker_url": "https://enaraai--avatar-live-speak.us-east.modal.run",
   "character_id": "",
   "worker_body_url": "https://enaraai--avatar-live-body-speak.us-east.modal.run"
@@ -2570,10 +2570,10 @@
   ]
  },
  "livetest": {
-  "entry": "watch",
-  "args": "--modes head,body",
+  "entry": "tutor_proof",
+  "args": "--modes body --secs 30",
   "av_body": "0",
-  "_comment": "6 Dec: screenshots from the real stream after the logo move (head-only teacher + body test worker)"
+  "_comment": "6 Dec live tutor proof step 2 (after step 1): the LMS calls against the deployed gateway, 30 s recorded per mode"
  },
  "live": {
   "logo_pos": "top-right",
@@ -2639,5 +2639,29 @@
     ]
    }
   ]
+ },
+ "tutorproof": {
+  "_comment": "6 Dec live tutor proof step 1: our Gemma 4 31B (vLLM in this job, tutor-gemma untouched) answers 3 student turns as a voice tutor with the LMS's gesture prompt (lms-test-live liveGestures.ts GESTURE_PROMPT, verbatim); 2 sentences per reply -> Chatterbox TTS in the teacher's voice, one 16 kHz WAV per sentence on the volume (/work/tutorproof)",
+  "llm": {
+   "repo": "google/gemma-4-31B-it-qat-w4a16-ct",
+   "label": "Gemma 4 31B (our tutor model)",
+   "serve_args": [
+    "--max-model-len",
+    "8192",
+    "--gpu-memory-utilization",
+    "0.92",
+    "--limit-mm-per-prompt",
+    "{\"image\": 0, \"audio\": 0}"
+   ]
+  },
+  "system": "أنت معلم رياضيات ودود لطلاب المرحلة الابتدائية، وردودك تُقرأ بصوت عالٍ. أجب بالعربية الفصحى في جملتين قصيرتين فقط، بلا أرقام بالرموز ولا تنسيق ولا رموز تعبيرية.",
+  "gesture_prompt": "Body gestures: your spoken reply is acted out by a teacher avatar whose hands move. Start EVERY spoken sentence with exactly one gesture tag in square brackets, [g:NAME], where NAME is one of these 8 and nothing else:\n- listen: silent / listening: the student is talking, or you invite the student to speak\n- explain: calm explanation, the normal case\n- emphasis: an important rule, a warning, a key point to remember\n- count: an enumeration: first / second / third, steps 1-2-3\n- point: refers to something on the board or panel: an equation, a picture, a diagram, \"look here\"\n- ask: asks the student a question\n- praise: the student's answer was right: praise\n- encourage: the answer was wrong or the student hesitates: encourage, \"try again\", \"no problem\"\nPick by what the sentence does for the student. Example: \"[g:explain] Plants make their food from sunlight. [g:ask] What else do they need?\" The tags are removed before the student sees or hears anything: never mention them, never translate NAME, put nothing else in square brackets, and keep any hidden line or marker exactly as you were told (a tag goes only before a spoken sentence).",
+  "students": [
+   "ما ناتج ثلاثة في أربعة؟ أظن أنه اثنا عشر.",
+   "لم أفهم كيف أحل المعادلة: س زائد خمسة يساوي اثني عشر.",
+   "هل الجواب تسعة؟ لست متأكداً."
+  ],
+  "per_reply": 2,
+  "lang": "ar"
  }
 }

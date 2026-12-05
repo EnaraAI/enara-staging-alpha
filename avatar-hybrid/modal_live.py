@@ -286,6 +286,7 @@ av_live = (
           "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55"),  # logo opacity, set at deploy time
           "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75"),  # logo px tall at 1080p
           "AV_LOGO_MARGIN_1080": os.environ.get("AV_LOGO_MARGIN_1080", "16"),  # top and side margin, px at 1080p
+          "AV_DELAY_S": os.environ.get("AV_DELAY_S", "0.35"),  # generate -> show slack per chunk (latency vs safety)
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right")})  # top-left | top-right
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -301,8 +302,11 @@ AV_EXPR = {
 AV_OUT = int(SPEECH_S * AV_FPS) + 10  # fade to the idle loop 0.4 s into the silent tail
 # session mode: the teacher stays in the room; commands arrive on a queue (one partition per room)
 cmdq = modal.Queue.from_name("avatar-live-cmd", create_if_missing=True)
+livestate = modal.Dict.from_name("avatar-live-state", create_if_missing=True)  # room -> sentences queued or on air
+HEAD_EXPR = {"praise": "praise", "encourage": "enc", "ask": "curious"}  # head-only: a face for the sentence's gesture
+AUDIO_MAX, AUDIO_PART = 2 * 1024 * 1024, 512 * 1024  # one sentence's audio; queue items stay well under Modal's limit
 AV_CHUNK, AV_WIN = 3200, 6480  # 16 kHz samples: 200 ms of video per chunk; the model reads 405 ms (200 ms look-ahead)
-AV_DELAY = 0.35  # seconds between generating a chunk and showing it
+AV_DELAY = float(os.environ.get("AV_DELAY_S", "0.35"))  # seconds between generating a chunk and showing it
 AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, or 10 minutes in total (cost cap)
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
@@ -1085,14 +1089,6 @@ class TeacherAV:
                 return self._chunk_body(x, expr, reset, sched.next5())
             return self._chunk(x, expr, reset)
 
-        def seg(arr, start, a, b, dtype):  # stream samples [a, b): `arr` placed at `start`, silence elsewhere
-            o = np.zeros(b - a, dtype)
-            if arr is not None:
-                lo, hi = max(a, start), min(b, start + len(arr))
-                if hi > lo:
-                    o[lo - a:hi - a] = arr[lo - start:hi - start]
-            return o
-
         room = rtc.Room()
         await room.connect(LK_URL, token)
         t_conn = time.time()
@@ -1105,26 +1101,88 @@ class TeacherAV:
             video_encoding=rtc.VideoEncoding(max_framerate=AV_FPS, max_bitrate=3_500_000 if body else 2_500_000)))
         await lp.publish_track(at, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
 
-        cmds, stop = [], False
+        # 6 Dec (live tutor contract): sentences of the tutor's own TTS audio ("audio" items, in parts) play in seq
+        # order on a sample timeline (the next one starts where the last ended, so a reply flows), with the lips
+        # driven by that audio and the same audio on the track; "interrupt" drops what is queued and mutes what is
+        # already generated; "stop" ends the session at once. The demo's "avx" sentences still play the demo wav.
+        cmds, pending, parts, segs = [], {}, {}, []
+        ctl = {"stop": False, "epoch": 0, "intr": 0, "last_seq": -1, "last_cmd": time.time(), "depth": None}
 
-        async def poll():  # commands from the web endpoint
-            while not stop:
+        def decode(data):  # any wav / mp3 -> 16 kHz float (the lips) + SR int16 (the track), sample-aligned
+            ff = ["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1"]
+            p16 = subprocess.Popen(ff + ["-ar", "16000", "-f", "f32le", "-"], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE)
+            o48 = subprocess.run(ff + ["-ar", str(SR), "-f", "s16le", "-"], input=data, capture_output=True).stdout
+            o16 = p16.communicate(data)[0]
+            a16, a48 = np.frombuffer(o16, np.float32), np.frombuffer(o48, np.int16)
+            n = min(len(a16), len(a48) // (SR // 16000))
+            return a16[:n].copy(), a48[:n * (SR // 16000)].copy()
+
+        def put_depth():
+            dep = len(pending) + sum(1 for s in segs if s.get("seq") is not None)
+            if dep != ctl["depth"]:
+                ctl["depth"] = dep
+                asyncio.ensure_future(livestate.put.aio(room_name, dep))
+
+        async def poll():  # commands from the web endpoint (blocking get: a sentence is seen as soon as it is queued)
+            while not ctl["stop"]:
                 try:
-                    got = await cmdq.get_many.aio(8, block=False, partition=room_name)
+                    got = await cmdq.get_many.aio(16, block=True, timeout=1.0, partition=room_name)
                 except Exception:  # noqa: BLE001
                     got = []
-                cmds.extend(got or [])
-                await asyncio.sleep(0.12)
+                    await asyncio.sleep(0.05)
+                for c in got or []:
+                    if c.get("t", 0) < t_in - 5:  # left in this room's queue by an earlier session
+                        continue
+                    ctl["last_cmd"] = time.time()
+                    kind = c.get("kind")
+                    if kind == "interrupt":
+                        ctl["intr"] += 1
+                        ctl["epoch"] += 1  # mutes the audio already generated for the stopped sentence
+                        pending.clear()
+                        cmds.clear()
+                        st["interrupts"] += 1
+                    elif kind == "audio":
+                        P = parts.setdefault(c["id"], {})
+                        P[c["i"]] = c["data"]
+                        if len(P) < c["n"]:
+                            continue
+                        data = b"".join(P[i] for i in range(c["n"]))
+                        del parts[c["id"]]
+                        seq = int(c["seq"])
+                        if seq <= ctl["last_seq"]:
+                            st["stale"] += 1
+                            continue
+                        try:
+                            a16, a48 = await loop.run_in_executor(None, decode, data)
+                        except Exception as e:  # noqa: BLE001
+                            print("sentence decode failed:", type(e).__name__, flush=True)
+                            a16 = []
+                        if len(a16) < 800:
+                            st["bad_audio"] += 1
+                            continue
+                        pending[seq] = {"seq": seq, "a16": a16, "a48": a48, "gesture": c.get("gesture") or "",
+                                        "final": bool(c.get("final")), "t_post": c.get("t", time.time()),
+                                        "t_ready": time.time(), "intr": ctl["intr"]}
+                        put_depth()
+                    elif c.get("stop"):
+                        ctl["stop"] = True
+                        ctl["epoch"] += 1
+                    else:
+                        cmds.append(c)
 
         pq: asyncio.Queue = asyncio.Queue()
-        st = {"late": 0, "late_max_ms": 0, "chunks": 0, "gen_ms_max": 0, "says": 0, "say_lag_ms": []}
+        st = {"late": 0, "late_max_ms": 0, "chunks": 0, "gen_ms_max": 0, "says": 0, "say_lag_ms": [], "sentences": [],
+              "interrupts": 0, "stale": 0, "bad_audio": 0}
 
         async def publish():  # each chunk: 200 ms of audio + 5 frames, at their own times
             while True:
                 item = await pq.get()
                 if item is None:
                     return
-                tk, frames, pcm = item
+                tk, frames, pcm, ep = item
+                if ep != ctl["epoch"]:  # interrupted or stopped after this chunk was made: its sound is cut
+                    pcm = np.zeros_like(pcm)
                 d = tk - time.time()
                 if d > 0:
                     await asyncio.sleep(d)
@@ -1137,53 +1195,105 @@ class TeacherAV:
                         await asyncio.sleep(d)
                     vs.capture_frame(rtc.VideoFrame(VW, VH, rtc.VideoBufferType.I420, f))
 
-        sp_len = len(sp16)
+        def mix(a, b, key, r):  # the timeline's samples [a, b) (16 kHz units), r = samples per 16 kHz sample
+            o = np.zeros((b - a) * r, np.float32 if key == "a16" else np.int16)
+            for s in segs:
+                lo, hi = max(a, s["start"]), min(b, s["start"] + s["n"])
+                if hi > lo:
+                    o[(lo - a) * r:(hi - a) * r] = s[key][(lo - s["start"]) * r:(hi - s["start"]) * r]
+            return o
+
+        R48 = SR // 16000
         tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
-        t0, k, sp_start, sp_expr, last_cmd, why = time.time(), 0, None, "", time.time(), "idle"
+        t0, k, why, intr_seen, talking = time.time(), 0, "idle", 0, False
         while True:
             d = t0 + k * 0.2 - time.time()
             if d > 0:
                 await asyncio.sleep(d)
             now = time.time()
+            a = k * AV_CHUNK
             if now - t0 > AV_MAX_S:
                 why = "max"
                 break
-            if now - last_cmd > AV_IDLE_END and sp_start is None:
+            if ctl["stop"]:
+                why = "stop"
                 break
-            if sp_start is not None and k * AV_CHUNK >= sp_start + sp_len:  # the sentence is over
-                sp_start, sp_expr = None, ""
-                await lp.publish_data(json.dumps({"t": "say", "on": False}).encode(), reliable=True)
-            if cmds and sp_start is None:
-                c = cmds.pop(0)
-                cmds.clear()
-                if c.get("stop"):
-                    why = "stop"
+            if ctl["intr"] != intr_seen:  # barge-in: drop the sentence on air, back to listening
+                intr_seen = ctl["intr"]
+                segs.clear()
+                if body:
+                    sched.start("listen")
+            segs[:] = [s for s in segs if s["start"] + s["n"] > a]
+            tail = max((s["start"] + s["n"] for s in segs), default=a)
+            if now - ctl["last_cmd"] > AV_IDLE_END and not segs and not pending:
+                break
+            new = None
+            if tail < a + AV_CHUNK:  # nothing on air past this chunk: the next sentence may start in it
+                for s_ in sorted(pending):
+                    it = pending[s_]
+                    if it["intr"] != intr_seen:
+                        pending.pop(s_)
+                        continue
+                    if s_ <= ctl["last_seq"]:
+                        pending.pop(s_)
+                        st["stale"] += 1
+                        continue
+                    if s_ != ctl["last_seq"] + 1 and now - it["t_ready"] < 0.3:  # a gap: give the missing one 0.3 s
+                        break
+                    new = pending.pop(s_)
                     break
-                sp_start, sp_expr, last_cmd = k * AV_CHUNK, c.get("expr", ""), now
-                try:  # optional sentence length (test scripts); the default is the whole demo sentence
-                    sp_len = min(len(sp16), int(max(1.0, float(c.get("secs") or SPEECH_S)) * 16000))
-                except (TypeError, ValueError):
-                    sp_len = len(sp16)
-                if body:  # the gesture starts with the sentence's first audio sample (this chunk's first frame)
-                    g = c.get("gesture") if c.get("gesture") in GESTURES else "explain"
+                if new is None and cmds:  # the demo shape: one slice of the demo wav
+                    c = cmds.pop(0)
+                    cmds.clear()
+                    try:  # optional sentence length (test scripts); the default is the whole demo sentence
+                        ln = min(len(sp16), int(max(1.0, float(c.get("secs") or SPEECH_S)) * 16000))
+                    except (TypeError, ValueError):
+                        ln = len(sp16)
+                    ln = min(ln, len(sp48) // R48)
+                    new = {"seq": None, "a16": sp16[:ln], "a48": sp48[:ln * R48], "gesture": c.get("gesture") or "",
+                           "expr": c.get("expr", ""), "t_post": c.get("t", now), "t_ready": now, "final": True}
+            if new is not None:
+                start = max(a, tail)
+                new.update(start=start, n=len(new["a16"]))
+                if new["seq"] is not None:
+                    new["expr"] = HEAD_EXPR.get(new["gesture"], "")
+                segs.append(new)
+                if new["seq"] is not None:
+                    ctl["last_seq"] = new["seq"]
+                if body:  # the gesture starts with the sentence's first audio (the chunk it starts in)
+                    g = new["gesture"] if new["gesture"] in GESTURES else "explain"
                     sched.start(g)
                     gest_log.append(g)
+                on_air = t0 + AV_DELAY + start / 16000
                 st["says"] += 1
-                st["say_lag_ms"].append(round((now - c.get("t", now)) * 1000))
-                await lp.publish_data(json.dumps({"t": "say", "on": True, "expr": sp_expr}).encode(), reliable=True)
-            a = k * AV_CHUNK
+                st["say_lag_ms"].append(round((on_air - new["t_post"]) * 1000))
+                if new["seq"] is not None:
+                    st["sentences"].append({"seq": new["seq"], "s": round(new["n"] / 16000, 2), "gesture": new["gesture"],
+                                            "final": new["final"],
+                                            "queued_to_ready_ms": round((new["t_ready"] - new["t_post"]) * 1000),
+                                            "queued_to_air_ms": round((on_air - new["t_post"]) * 1000)})
+                await lp.publish_data(json.dumps({"t": "say", "on": True, "seq": new["seq"], "expr": new["expr"],
+                                                  "gesture": new["gesture"] if body else ""}).encode(), reliable=True)
+                talking = True
+            elif talking and not segs and not pending:
+                talking = False
+                await lp.publish_data(json.dumps({"t": "say", "on": False}).encode(), reliable=True)
+            put_depth()
+            cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
             tg = time.time()
-            frames = await loop.run_in_executor(None, step, seg(sp16[:sp_len] if sp_start is not None else None, sp_start or 0,
-                                                                a, a + AV_WIN, np.float32), sp_expr, k == 0)
+            frames = await loop.run_in_executor(None, step, mix(a, a + AV_WIN, "a16", 1), cur["expr"] if cur else "",
+                                                k == 0)
             st["gen_ms_max"] = max(st["gen_ms_max"], round((time.time() - tg) * 1000)) if k > 2 else 0
-            pcm = seg(sp48[:sp_len * 3] if sp_start is not None else None, (sp_start or 0) * 3, a * 3, (a + AV_CHUNK) * 3,
-                      np.int16)
-            pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, pcm))
+            pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, mix(a, a + AV_CHUNK, "a48", R48), ctl["epoch"]))
             k += 1
-        stop = True
+        ctl["stop"] = True
         pq.put_nowait(None)
         await tpub
         tp.cancel()
+        try:
+            await livestate.pop.aio(room_name)
+        except Exception:  # noqa: BLE001
+            pass
         await asyncio.sleep(0.2)
         await room.disconnect()
         res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
@@ -1283,13 +1393,78 @@ class TeacherAV:
         return res
 
 
-@app.function(image=img, cpu=0.25, max_containers=2, volumes={"/work": work})
+def _authed(body: dict) -> bool:
+    """The live tutor's bearer (passed on by the gateway) against the Modal secret avatar-factory-auth (owned by
+    builder B; read only). Empty secret -> nobody is let in."""
+    import hmac
+
+    want = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
+    got = str(body.get("auth") or "").strip()
+    return bool(want) and bool(got) and hmac.compare_digest(got.encode(), want.encode())
+
+
+def _duration(data: bytes, mime: str) -> float:
+    import io
+    import subprocess
+    import wave
+
+    if mime == "audio/wav":
+        try:
+            with wave.open(io.BytesIO(data)) as w:
+                return w.getnframes() / float(w.getframerate())
+        except Exception:  # noqa: BLE001  (not plain PCM: decode it)
+            pass
+    try:
+        out = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", "8000", "-f", "s16le",
+                              "-"], input=data, capture_output=True, timeout=10).stdout
+        return len(out) / 16000.0
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+@app.function(image=img, cpu=0.25, max_containers=2, volumes={"/work": work}, scaledown_window=300,
+              secrets=[modal.Secret.from_name("avatar-factory-auth")])
+@modal.concurrent(max_inputs=16)
 @modal.fastapi_endpoint(method="POST")
 def speak(body: dict) -> dict:
     tok = str(body.get("token", ""))
     if not 20 < len(tok) < 2000:
         return {"ok": False}
     clip = str(body.get("clip", "1"))
+    if clip in ("avq", "avi"):  # 6 Dec live tutor contract: a sentence of the tutor's TTS audio / an interrupt
+        import base64
+        import time
+        import uuid
+
+        if not _authed(body):
+            return {"ok": False, "http": 401, "why": "unauthorized"}
+        room = str(body.get("room", ""))[:40]
+        if clip == "avi":
+            cmdq.put({"kind": "interrupt", "t": time.time()}, partition=room)
+            return {"ok": True, "interrupted": True}
+        try:
+            seq = int(body.get("seq"))
+            data = base64.b64decode(str(body.get("audio_b64") or ""), validate=True)
+        except (TypeError, ValueError):
+            return {"ok": False, "http": 400, "why": "bad seq or audio_b64"}
+        mime = "audio/mpeg" if str(body.get("audio_mime")) == "audio/mpeg" else "audio/wav"
+        if not data:
+            return {"ok": False, "http": 400, "why": "empty audio"}
+        if len(data) > AUDIO_MAX:
+            return {"ok": False, "http": 413, "why": "audio over 2 MB"}
+        g = str(body.get("gesture") or "").lower()[:16]
+        t, sid = time.time(), uuid.uuid4().hex[:12]
+        n = (len(data) + AUDIO_PART - 1) // AUDIO_PART
+        cmdq.put_many([{"kind": "audio", "id": sid, "i": i, "n": n, "seq": seq, "mime": mime, "t": t,
+                        "gesture": g if g in GESTURES else "", "final": body.get("final") is True,
+                        "data": data[i * AUDIO_PART:(i + 1) * AUDIO_PART]} for i in range(n)], partition=room)
+        print(f"sentence {room} seq {seq} {len(data)} B {mime} gesture {g or '-'} final {body.get('final') is True} "
+              f"text {str(body.get('text') or '')[:160]!r}", flush=True)
+        try:
+            depth = int(livestate.get(room, 0) or 0) + 1
+        except Exception:  # noqa: BLE001
+            depth = None
+        return {"ok": True, "seq": seq, "duration_s": round(_duration(data, mime), 2), "queue_depth": depth}
     if clip == "avs":  # AVTR-1 session: the teacher joins the room and stays
         cid = str(body.get("character_id") or "")[:40]
         if cid and published_character(cid) is None:  # only published factory characters
@@ -1516,6 +1691,175 @@ async def av_record(site: str, secs: float = 30.0, character_id: str = "", body:
                     "/tmp/rec.pcm", "-c:v", "libx264", "-crf", "18", "-r", "25", "-c:a", "aac", "-shortest",
                     "/tmp/rec.mp4"], check=True)
     return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes()}
+
+
+@app.function(image=img, cpu=2, memory=4096, timeout=900, volumes={"/work": work},
+              secrets=[modal.Secret.from_name("avatar-factory-auth")])
+async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float = 1.2) -> dict:
+    """6 Dec live tutor proof, step 2: a real viewer records the LiveKit stream while this job plays the LMS's part
+    with the contract calls: the tutor's sentences (real Gemma replies + real TTS, /work/tutorproof from step 1) are
+    POSTed one reply at a time (seq increasing, final on a reply's last sentence) with the bearer from the Modal secret
+    avatar-factory-auth (read only, never printed), then one barge-in (/api/interrupt) and the stop. Latency = POST ->
+    the sentence's first sound at this viewer (audio and video leave the worker in the same chunk)."""
+    import asyncio
+    import base64
+    import json
+    import subprocess
+    import time
+    import urllib.request
+
+    import numpy as np
+    from livekit import rtc
+
+    auth = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
+    sents = json.loads(Path("/work/tutorproof/sentences.json").read_text())
+    wavs = [Path("/work/tutorproof/" + x["file"]).read_bytes() for x in sents]
+    j = json.load(urllib.request.urlopen(site + "/api/join", timeout=20))
+    room_name = j["room"]
+
+    def call(path, b, bearer=True):
+        rq = urllib.request.Request(site + path, data=json.dumps(b).encode(), headers={
+            "Content-Type": "application/json", **({"Authorization": "Bearer " + auth} if bearer else {})})
+        t = time.time()
+        try:
+            with urllib.request.urlopen(rq, timeout=30) as r:
+                out = json.loads(r.read() or b"{}")
+                code = r.status
+        except urllib.error.HTTPError as e:
+            out, code = {"ok": False}, e.code
+        return {"http": code, "ms": round((time.time() - t) * 1000), **out}
+
+    room, st, got = rtc.Room(), {"rec": False, "vf": 0, "size": None}, asyncio.Event()
+    vf = open("/tmp/rec.yuv", "wb")
+    pcm, pts = [], []  # received audio (48 kHz) and each frame's arrival time
+
+    async def vreader(track):
+        async for ev in rtc.VideoStream(track):
+            got.set()
+            if st["rec"]:
+                i4 = ev.frame.convert(rtc.VideoBufferType.I420)
+                st["size"] = (i4.width, i4.height)
+                vf.write(bytes(i4.data))
+                st["vf"] += 1
+
+    async def areader(track):
+        async for ev in rtc.AudioStream(track, sample_rate=48000, num_channels=1):
+            if st["rec"]:
+                pcm.append(np.frombuffer(bytes(ev.frame.data), np.int16).copy())
+                pts.append(time.time())
+
+    @room.on("track_subscribed")
+    def _on(track, pub, participant):
+        if track.kind == rtc.TrackKind.KIND_VIDEO:
+            asyncio.ensure_future(vreader(track))
+        elif track.kind == rtc.TrackKind.KIND_AUDIO:
+            asyncio.ensure_future(areader(track))
+
+    res = {"room": room_name, "mode": "body" if body else "head", "sentences": sents}
+    await room.connect(j["url"], j["token"])
+    t0 = time.time()
+    res["start"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avs",
+                                                               **({"body": True} if body else {})})
+    try:
+        await asyncio.wait_for(got.wait(), 420)
+    except asyncio.TimeoutError:
+        await room.disconnect()
+        return {"res": {**res, "error": "no video within 420 s"}}
+    res["first_video_s"] = round(time.time() - t0, 2)
+    res["unauth"] = await asyncio.to_thread(call, "/api/interrupt", {"room": room_name}, False)  # must be 401
+    await asyncio.sleep(1.5)
+    st["rec"], tr = True, time.time()
+    posts, seq = [], 0
+    replies = sorted({x["reply"] for x in sents})
+    for r_ in replies:
+        idx = [k for k, x in enumerate(sents) if x["reply"] == r_]
+        for n_, k in enumerate(idx):
+            b = {"room": room_name, "seq": seq, "audio_b64": base64.b64encode(wavs[k]).decode(),
+                 "audio_mime": "audio/wav", "gesture": sents[k]["gesture"], "text": sents[k]["text"],
+                 **({"final": True} if n_ == len(idx) - 1 else {})}
+            t = time.time()
+            r = await asyncio.to_thread(call, "/api/speak", b)
+            posts.append({"seq": seq, "reply": r_, "first_of_reply": n_ == 0, "t_post": t, "gesture": sents[k]["gesture"],
+                          "secs": sents[k]["secs"], **{kk: r.get(kk) for kk in ("http", "ms", "ok", "duration_s", "queue_depth", "why")}})
+            seq += 1
+        await asyncio.sleep(sum(sents[k]["secs"] for k in idx) + gap)
+    # barge-in: the first reply again (new seq numbers), interrupted 1.5 s into it
+    idx = [k for k, x in enumerate(sents) if x["reply"] == replies[0]]
+    for n_, k in enumerate(idx):
+        r = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "seq": seq, "audio_b64": base64.b64encode(wavs[k]).decode(),
+                                                         "audio_mime": "audio/wav", "gesture": sents[k]["gesture"]})
+        posts.append({"seq": seq, "reply": "barge", "first_of_reply": n_ == 0, "t_post": time.time(), "http": r.get("http"),
+                      "ok": r.get("ok"), "queue_depth": r.get("queue_depth")})
+        seq += 1
+    await asyncio.sleep(1.5)
+    t_int = time.time()
+    res["interrupt"] = await asyncio.to_thread(call, "/api/interrupt", {"room": room_name})
+    d = max(tr + secs, time.time() + 2.5) - time.time()
+    await asyncio.sleep(d)
+    st["rec"] = False
+    res["stop"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avx:stop"})
+    await room.disconnect()
+    vf.close()
+    # first sound after each POST (sentences start 50 ms after their own beginning: TTS lead kept)
+    a = np.concatenate(pcm).astype(np.float32) if pcm else np.zeros(0, np.float32)
+    fl = np.array([len(x) for x in pcm])
+    ends = np.cumsum(fl)
+    rms = np.array([float(np.sqrt(np.mean(x.astype(np.float32) ** 2))) for x in pcm]) if pcm else np.zeros(0)
+    tp = np.array(pts)
+    thr = 300.0
+
+    def onset(t_from):
+        ok = np.nonzero((tp >= t_from) & (rms > thr))[0]
+        return float(tp[ok[0]]) if len(ok) else None
+
+    lat = []
+    for p_ in posts:
+        if p_["first_of_reply"] and p_["reply"] != "barge":
+            o = onset(p_["t_post"])
+            p_["post_to_sound_ms"] = round((o - p_["t_post"]) * 1000) if o else None
+            if o:
+                lat.append(p_["post_to_sound_ms"])
+    q = np.nonzero((tp >= t_int) & (rms > thr))[0]
+    quiet = np.nonzero((tp >= t_int) & (rms <= thr))[0]
+    res["interrupt_to_silence_ms"] = round((float(tp[quiet[0]]) - t_int) * 1000) if len(quiet) else None
+    res["sound_after_interrupt_ms"] = round((float(tp[q[-1]]) - t_int) * 1000) if len(q) else 0
+    for p_ in posts:
+        p_["t_post"] = round(p_["t_post"] - tr, 3)
+    res.update(posts=posts, latency_ms=sorted(lat), latency_p50_ms=(sorted(lat)[len(lat) // 2] if lat else None),
+               video_frames=st["vf"], size=list(st["size"] or (0, 0)), rec_s=round(time.time() - tr, 1),
+               t_interrupt=round(t_int - tr, 3), audio_frames=len(pcm), rms_thr=thr)
+    if not st["vf"]:
+        return {"res": res}
+    w, h = st["size"]
+    dur = float(ends[-1]) / 48000 if len(ends) else secs
+    Path("/tmp/rec.pcm").write_bytes(a.astype(np.int16).tobytes())
+    fps = st["vf"] / max(dur, 1e-3)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}",
+                    "-r", f"{fps:.3f}", "-i", "/tmp/rec.yuv", "-f", "s16le", "-ar", "48000", "-ac", "1", "-i",
+                    "/tmp/rec.pcm", "-c:v", "libx264", "-crf", "18", "-r", "25", "-c:a", "aac", "-shortest",
+                    "/tmp/rec.mp4"], check=True)
+    np.save("/tmp/apts.npy", np.stack([tp - tr, fl]).astype(np.float64))
+    return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes(), "apts": Path("/tmp/apts.npy").read_bytes()}
+
+
+@app.local_entrypoint()
+def tutor_proof(out: str = "out", modes: str = "head", secs: float = 30.0,
+                site: str = "https://avatar.84-13-140-120.sslip.io"):
+    """The live tutor proof (step 2) for head and / or body mode (ephemeral app; it only watches and calls the
+    gateway like the LMS does)."""
+    import json
+
+    ms = [m for m in modes.split(",") if m in ("head", "body")]
+    hs = {m: av_tutor.spawn(site, m == "body", secs) for m in ms}
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    for m, h in hs.items():
+        r = h.get()
+        if r.get("mp4"):
+            (od / f"tutor_{m}_{secs:g}s.mp4").write_bytes(r["mp4"])
+            (od / f"tutor_{m}_apts.npy").write_bytes(r["apts"])
+        (od / f"tutor_{m}.json").write_text(json.dumps(r["res"], indent=1, ensure_ascii=False))
+        print("TUTOR_PROOF_JSON " + json.dumps({k: v for k, v in r["res"].items() if k != "sentences"}, ensure_ascii=False))
 
 
 @app.local_entrypoint()
