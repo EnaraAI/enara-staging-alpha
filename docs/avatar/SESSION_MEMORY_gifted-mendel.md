@@ -1090,3 +1090,4 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
 - Found: our live worker (modal_live.py TeacherAV.session) speaks ONE fixed demo wav; it has no text-to-speech, no
   listening and no brain. Linking it to the backend needs: live TTS in the worker, an "own" avatar provider in the
   backend session start (today it always asks Anam for a token), and the call page speaking LiveKit instead of Anam.
+- Owner (5 Dec): STOP all work on our avatar for now; he is updating it to a full body. Do not touch modal_live.py, av.html, the worker, or the backend 'own avatar' link until he says so. Chat + Gemma work continues.
