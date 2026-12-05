@@ -5417,13 +5417,67 @@ def fac_photo(path: str, out_dir: str) -> dict:
     return m.done(res)
 
 
-def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin):
+def _paste_edge(keep, chin):
+    """Per column: the first row below the chin where the kept photo falls under half (the paste's lower edge on
+    the neck), -1 where the column has no paste below the chin."""
+    import numpy as np
+    sub = keep[chin:] < 0.5
+    has = (keep[chin:] >= 0.9).any(0) & sub.any(0)
+    return np.where(has, chin + sub.argmax(0), -1)
+
+
+def neck_band(final, raw, keep, chin, d=14):
+    """5 Dec (Salma's neck line): a horizontal tone step across the neck where the pasted photo ends. Per neck
+    column, the brightness step from d px above to d px below the paste edge in the final frame minus the edit's own
+    step there (light falling off down a neck is not a seam); skin on both sides in photo-ish and edit. Median |step|
+    in grey levels (0 when under 10 columns). Salma s13/s14 19.5/18.4, the male test 13.0 (both visible lines);
+    tone-matched 3.0-4.7."""
+    import cv2
+    import numpy as np
+    from hyb import handcheck as hc
+    lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
+    u8 = lambda x: np.asarray(x).clip(0, 255).astype(np.uint8)  # noqa: E731
+    H = keep.shape[0]
+    Lf, Le = cv2.GaussianBlur(lum(final), (0, 0), 2), cv2.GaussianBlur(lum(raw), (0, 0), 2)
+    sk = hc.skin(u8(raw)) & hc.skin(u8(final))
+    ye = _paste_edge(keep, chin)
+    xs = np.nonzero((ye - d >= 0) & (ye + d < H))[0]
+    xs = xs[sk[ye[xs] - d, xs] & sk[ye[xs] + d, xs]]
+    if len(xs) < 10:
+        return 0.0
+    st = (Lf[ye[xs] + d, xs] - Lf[ye[xs] - d, xs]) - (Le[ye[xs] + d, xs] - Le[ye[xs] - d, xs])
+    return round(float(np.median(np.abs(st))), 1)
+
+
+def neck_tone_match(pre, raw, keep, chin):
+    """5 Dec (Salma's neck line): the photo's neck was ~25 grey levels darker than the edit's, and the paste fades
+    out over ~20 px, so a band showed across the neck. Below the chin, the kept photo's low frequencies (blur 10 px,
+    skin in both only) are shifted onto the edit's, fading in from 0 at the chin to full at the paste edge; the
+    face and the skin texture (high frequencies) stay the photo's."""
+    import cv2
+    import numpy as np
+    from hyb import handcheck as hc
+    u8 = lambda x: np.asarray(x).clip(0, 255).astype(np.uint8)  # noqa: E731
+    H, W = keep.shape
+    sk = (hc.skin(u8(pre)) & hc.skin(u8(raw))).astype(np.float32)
+    num = cv2.GaussianBlur((raw - pre) * sk[..., None], (0, 0), 10)
+    den = cv2.GaussianBlur(sk, (0, 0), 10)[..., None]
+    corr = num / np.maximum(den, 1e-3) * (den > 0.05)
+    ye = _paste_edge(keep, chin)
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    w = np.where(ye[None] > chin, np.clip((yy - chin) / np.maximum(ye[None] - chin, 1), 0, 1), 0).astype(np.float32)
+    w = cv2.GaussianBlur(w, (0, 0), 3)
+    return pre + corr * w[..., None]
+
+
+def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin, final=None):
     """Where the kept photo meets the edit, what the final frame shows: a ghost (inside the person, in the feather
     band, a double image: 2 min(k, 1-k) |photo - edit| over SEAM_GHOST_STEP grey levels), and a chunk (kept pixels
     where photo and edit disagree on person vs wall: a pasted piece of collar or lapel, or photo wall over the
     edited jacket). Pixel counts at the 1088 window + ok. Calibrated 5 Dec on 7 start frames (2 photos x head+neck
     / inner face / the old rectangle, with and without the edit lined up): the visibly bad ones have chunk >= 1787
-    or ghost >= 1822, the clean ones chunk <= 388 and ghost <= 1192."""
+    or ghost >= 1822, the clean ones chunk <= 388 and ghost <= 1192. With final: also the neck band (a tone step
+    across the neck at the paste's lower edge, see neck_band), under SEAM_NECK_MAX."""
     import numpy as np
     lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
     band = (keep > 0.05) & (keep < 0.95)
@@ -5432,10 +5486,14 @@ def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin):
     ghost = band & person & (vis > SEAM_GHOST_STEP)
     chunk = (keep > 0.3) & (a_fin > 0.3) & (((a_pre > 0.5) & (a_raw < 0.2)) | ((a_pre < 0.2) & (a_raw > 0.5)))
     g, c = int(ghost.sum()), int(chunk.sum())
-    return {"ghost_px": g, "chunk_px": c, "ok": bool(g < SEAM_GHOST_MAX and c < SEAM_CHUNK_MAX)}
+    r = {"ghost_px": g, "chunk_px": c, "ok": bool(g < SEAM_GHOST_MAX and c < SEAM_CHUNK_MAX)}
+    if final is not None:
+        r["neck_band"] = neck_band(final, raw, keep, chin)
+        r["ok"] = r["ok"] and r["neck_band"] < SEAM_NECK_MAX
+    return r
 
 
-SEAM_GHOST_STEP, SEAM_GHOST_MAX, SEAM_CHUNK_MAX = 18.0, 1500, 600  # see seam_check
+SEAM_GHOST_STEP, SEAM_GHOST_MAX, SEAM_CHUNK_MAX, SEAM_NECK_MAX = 18.0, 1500, 600, 8.0  # see seam_check
 
 
 def register_edit(pre, raw, keep):
@@ -5628,12 +5686,13 @@ def fac_start(cfg: dict) -> dict:
             below = cv2.GaussianBlur((yy_ > CHIN).astype(np.float32), (0, 0), 4)
             both = cv2.GaussianBlur(np.minimum(a_raw, a_pre), (0, 0), 2)
             kk = keep * (1 - below) + keep * below * both
-        comb = pre * kk[..., None] + raw * (1 - kk[..., None])
-        gen = 1 - keep
+        pk = pre if cfg.get("keep_mode") == "rect" else neck_tone_match(pre, raw, kk, int(CHIN))  # the neck line
+        comb = pk * kk[..., None] + raw * (1 - kk[..., None])
         final, steps = ab.match_sharp(comb, 1 - kk, sig, 2.0)
         fa = matter(final)[0].astype(np.float32) / 255
-        seam = seam_check(pre, raw, kk, a_raw, a_pre, fa, int(CHIN))
-        np.savez_compressed(D / f"start_s{seed}_dbg.npz", pre=pre.round().clip(0, 255).astype(np.uint8),
+        seam = seam_check(pk, raw, kk, a_raw, a_pre, fa, int(CHIN), final=final)
+        np.savez_compressed(D / f"start_s{seed}_dbg.npz", pre=pk.round().clip(0, 255).astype(np.uint8),
+                            pre0=pre.round().clip(0, 255).astype(np.uint8),
                             raw=raw.round().clip(0, 255).astype(np.uint8), keep=kk.astype(np.float16),
                             a_raw=(a_raw * 255).astype(np.uint8), a_pre=(a_pre * 255).astype(np.uint8),
                             fa=(fa * 255).astype(np.uint8), chin=np.array([int(CHIN)]))
