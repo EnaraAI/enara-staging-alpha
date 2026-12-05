@@ -3545,7 +3545,10 @@ _LANG_LINE = {
     "egyptian": "LANGUAGE: the student speaks Egyptian Arabic. Reply in natural spoken Egyptian Arabic, the way a friendly "
                 "teacher in Cairo talks (مش، ده، كده، عشان، إزاي). Do not reply in formal Arabic.",
     "english": "LANGUAGE: the student speaks English. Reply in English.",
-    "lesson_en": "LANGUAGE: this is an English-language lesson. Reply in simple English, whatever language the student uses.",
+    "lesson_en": "LANGUAGE: this is an English-language lesson. Reply in simple English, whatever language the student uses. "
+                 "No grammar terms (say 'with he, she or it', not 'third person'). Never say which letters or ending to add. "
+                 "A task is a sentence with a gap (say 'blank') or a wrong sentence to fix: never say the finished correct "
+                 "sentence as the task.",
 }
 
 
@@ -3641,8 +3644,18 @@ def _reply_problems(reply, g, lang, learner, task):
                          r"say|tell me|read|fill|name|draw|explain)\b|اكتب|حاول|أجب|اجب|اختر|احسب|أكمل|اكمل|اذكر|جرب|جرّب|قل|قول|هل",
                          tail, re.I):
             out.append("End with ONE clear task for them (a question or an instruction).")
-    if len(reply.split()) > 95:
-        out.append("Too long for a spoken reply: keep it under about 80 words.")
+    if len(reply.split()) > 80:
+        out.append("Too long for a spoken reply: at most 60 words.")
+    if re.search(r"\bI (just )?gave (you )?the answer|\bwait,|\boops\b|أعطيتك الإجابة|قلت لك الإجابة|قلتلك الإجابة", reply, re.I):
+        out.append("You corrected yourself aloud. Write the reply again cleanly, with a task that does not contain its answer.")
+    if lang == "lesson_en":
+        if g and g["next"] == "SAME_ITEM" and re.search(
+                r"\b(add|adds|adding|missing|need|needs|put|use)\b[^.?!]{0,40}\b(an? |the )?(third person |letter )?(s|es|ed|ing)\b",
+                reply, re.I):
+            out.append("You named the ending. Do not say which letters to add: compare with another verb (I play, he ...) and "
+                       "let them find it.")
+        if g and g["next"] == "NEW_ITEM" and not re.search(r"\.\.\.|…|_{2,}|\bblank\b|\bfix\b|\bcorrect (this|the)\b", reply, re.I):
+            out.append("The new task must be a sentence with a gap (say 'blank') or a wrong sentence to fix.")
     letters = re.findall(r"[^\W\d_]", reply)
     ar = sum(1 for c in letters if "ء" <= c <= "ي") / max(len(letters), 1)
     if lang in ("english", "lesson_en") and ar > 0.5:
@@ -3731,7 +3744,8 @@ def _tutor_cmp(chat, lc, tag):
                 same = same + 1 if g["next"] == "SAME_ITEM" else 0
                 if not graded and g["next"] != "SAME_ITEM":
                     lines.append("- If you explain an idea, close the explanation with one short sentence that sums it up, then "
-                                 "ask one check question whose answer you have not just said.")
+                                 "ask one check question that makes them apply the idea or say why (not yes/no). Its answer "
+                                 "must not appear anywhere in your reply.")
                 if g["expected"]:
                     if r.get("released"):
                         lines.append(f"- They missed twice. The correct answer is \"{g['expected']}\": now show how to reach it "
@@ -3750,6 +3764,7 @@ def _tutor_cmp(chat, lc, tag):
                 if sad:
                     lines.append("- The student sounds discouraged: first one warm sentence that shows you understand, then one "
                                  "very small easy step.")
+                lines.append("- At most 60 words. Say that an answer is right or wrong once only.")
                 note = _LANG_LINE[lang] + "\n\n" + "\n".join(lines)
 
                 def write(extra=""):
