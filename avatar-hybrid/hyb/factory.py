@@ -37,6 +37,7 @@ MSG = {  # reason -> (ar, en)
     "logo": ("اللوجو ما اتحطش", "The logo was not applied"),
     "preview": ("فيديو التجربة فيه مشكلة", "The preview video failed its checks"),
     "cost cap": ("وصلنا للحد الأقصى للتكلفة", "cost cap"),
+    "cancelled": ("الشخصية دي اتلغت", "Cancelled"),
     "error": ("حصل خطأ في الخطوة دي", "This step failed with an error"),
 }
 

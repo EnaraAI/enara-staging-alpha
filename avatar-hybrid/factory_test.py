@@ -4,6 +4,7 @@
     python avatar-hybrid/factory_test.py submit <photo> <name> <lang> <voice_id>
     python avatar-hybrid/factory_test.py wait <id> [minutes]     # prints each step as it changes, then fetches
     python avatar-hybrid/factory_test.py fetch <id>
+    python avatar-hybrid/factory_test.py cancel <id> [minutes]   # stop a build for good, then wait until it says so
 Outputs go to ./out.
 """
 import json
@@ -21,6 +22,10 @@ print("API", base, flush=True)
 if sys.argv[1].startswith("["):  # one run.json row: ["build", photo, name, lang, voice, mins, cap?] / ["retry", id, mins, cap?]
     sys.argv = [sys.argv[0]] + [str(x) for x in json.loads(sys.argv[1])]
 act = sys.argv[1]
+if len(sys.argv) > 2 and sys.argv[2] == "last":  # the id of this job's last submit
+    sys.argv[2] = json.loads(sorted(out.glob("submit_*.json"), key=lambda p: p.stat().st_mtime)[-1].read_text())["id"]
+if act == "sleep":
+    time.sleep(float(sys.argv[2]))
 
 
 def fetch(cid):
@@ -39,6 +44,11 @@ if act == "tokshape":
     r = modal.Function.from_name(APP, "tokshape").remote()  # key names are masked so the log filter keeps the line
     r["factory_keys"] = [k.replace("TOKEN", "T_K") for k in r.get("factory_keys", [])]
     print("FACTORY_SHAPE", json.dumps(r))
+elif act == "cancel":  # stop a build for good (the build loop cancels its GPU calls; /retry refuses it)
+    r = modal.Function.from_name(APP, "post").remote(base, f"/characters/{sys.argv[2]}/cancel")
+    print("FACTORY_POST cancel", json.dumps(r, ensure_ascii=False), flush=True)
+    sys.argv = [sys.argv[0], "wait", sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "2"]
+    act = "wait"
 elif act in ("retry", "publish", "unpublish"):  # then wait for the result, like build
     q = f"?cap_usd={float(sys.argv[4])}" if act == "retry" and len(sys.argv) > 4 else ""  # explicit cap raise
     r = modal.Function.from_name(APP, "post").remote(base, f"/characters/{sys.argv[2]}/{act}{q}")
@@ -77,7 +87,7 @@ if act in ("wait", "fetch"):
                 if seen.get(s["key"]) != s["state"]:
                     seen[s["key"]] = s["state"]
                     print(f"{time.strftime('%H:%M:%S')} {s['key']} {s['state']} {s['message_en'][:160]}", flush=True)
-            if rec["state"] in ("ready", "failed"):
+            if rec["state"] in ("ready", "failed", "cancelled"):
                 break
             time.sleep(30)
     fetch(cid)

@@ -1,7 +1,10 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "livedeploy",
+  "livebodydeploy",
+  "factory",
+  "billing"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -41,19 +44,41 @@
   },
   "ci": [
    [
-    "guard",
-    "c_43fe304b288c",
-    "40"
+    "deploy"
+   ],
+   [
+    "cancel",
+    "c_1d07e30a5f40",
+    "1"
+   ],
+   [
+    "submit",
+    "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
+    "cancel test",
+    "ar",
+    "teacher_f_adult",
+    "0",
+    "0.5"
+   ],
+   [
+    "sleep",
+    "45"
+   ],
+   [
+    "cancel",
+    "last",
+    "3"
+   ],
+   [
+    "retry",
+    "last",
+    "1"
    ],
    [
     "containers"
-   ],
-   [
-    "fetch",
-    "c_43fe304b288c"
    ]
   ],
-  "_comment_ci": "6 Dec main (A): Salma c_43fe304b288c spends nothing past the gestures generation already running: once its clip check is charged, every new avatar-factory-gpu container is stopped (no in-step retry, no preview); passed clips kept"
+  "_comment_ci": "6 Dec main: cancel feature deployed after Salma's build ended; the old Salma build marked cancelled; smoke: a cheap test build cancelled during its start frame (GPU call cancelled, state cancelled, /retry refused); Salma c_43fe304b288c untouched (owner decides)"
  },
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -2668,5 +2693,8 @@
   ],
   "per_reply": 2,
   "lang": "ar"
+ },
+ "billing": {
+  "resolution": "h"
  }
 }

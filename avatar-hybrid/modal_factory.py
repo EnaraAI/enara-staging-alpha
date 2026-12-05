@@ -39,6 +39,8 @@ EST = {"start_frame": 0.45, "face_live": 0.08, "gestures": 2.5, "preview": 0.55}
 # gestures = 8 clips (about 1.45 list) + the in-step retry of the usual 2-4 failed clips. The retry itself is checked
 # again before it runs (GEST_RETRY_PER_CLIP each): when it would pass the cap the build stops with the passed clips
 # kept, and only an explicit /retry with a raised cap continues (5 Dec: Salma's retry of 4 clips cost $1.20 real).
+CANCEL = "cancel.json"  # marker beside meta.json, written by POST /characters/{id}/cancel; the build loop never
+# overwrites it (it keeps meta in memory and rewrites meta.json on every charge), so a cancel always holds
 GEST_RETRY_PER_CLIP = 0.32  # list $ per regenerated clip incl. RIFE + checks (4 clips: 1.0 list measured)
 
 
@@ -86,15 +88,49 @@ class Build:
         self.meta.setdefault("spend", []).append({"what": what, "usd": round(usd * self.fx.REAL_X, 4)})
         self.save()
 
+    def cancelled(self):
+        reload()
+        return (self.D / CANCEL).exists()
+
+    def wait(self, calls):
+        """get() each spawned call, checking the cancel marker every 10 s; on cancel every call is cancelled (its
+        container stops) and the step ends as "cancelled". Returns [(ok, result_or_exception)]."""
+        fte = getattr(modal.exception, "FunctionTimeoutError", ())
+        outs = []
+        for c in calls:
+            while True:
+                try:
+                    outs.append((True, c.get(timeout=10)))
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if (fte and isinstance(e, fte)) or "Timeout" not in type(e).__name__:
+                        outs.append((False, e))  # the call itself failed (its own timeout included)
+                        break
+                    if self.cancelled():  # still running and the build was cancelled
+                        for c2 in calls:
+                            try:
+                                c2.cancel()
+                            except Exception:  # noqa: BLE001
+                                pass
+                        raise StepFail("cancelled")
+        return outs
+
     def need(self, usd):
+        if self.cancelled():
+            raise StepFail("cancelled")
         if self.meta.get("cost_usd", 0.0) + usd * self.fx.REAL_X > self.meta.get("cap_usd", self.fx.CAP_USD):
             raise StepFail("cost cap")
 
     def call(self, kind, what, fn, *a, **k):
-        """A remote call, charged by its wall time (cold start included)."""
+        """A remote call (a Function, spawned), charged by its wall time (cold start included); a cancel stops it."""
+        if self.cancelled():
+            raise StepFail("cancelled")
         t = time.time()
         try:
-            return fn(*a, **k)
+            ok, r = self.wait([fn.spawn(*a, **k)])[0]
+            if not ok:
+                raise r
+            return r
         finally:
             self.charge((time.time() - t) * RATE[kind], what)
 
@@ -103,7 +139,7 @@ class Build:
 
     # ------------------------------------------------------------------ steps
     def photo_check(self):
-        r = self.call("CPU", "photo_check", self.gpu("fac_photo").remote, self.meta["photo"], str(self.P))
+        r = self.call("CPU", "photo_check", self.gpu("fac_photo"), self.meta["photo"], str(self.P))
         self.meta.setdefault("checks", {})["photo"] = r
         if not r.get("ok"):
             raise StepFail(r.get("why") or "error", json.dumps({k: r.get(k) for k in ("faces", "face_px", "yaw",
@@ -112,13 +148,13 @@ class Build:
 
     def start_frame(self):
         self.need(self.fx_est("start_frame"))
-        r = self.call("H100", "start_frame", self.gpu("fac_start").remote,
+        r = self.call("H100", "start_frame", self.gpu("fac_start"),
                       {"photo": self.meta["photo"], "dir": str(self.D), "she": self.meta["gender"] == "female",
                        "seeds": [13, 14], "keep_mode": self.fx.KEEP_MODE})
         if r.get("error") or not r.get("cands"):
             raise StepFail("error", r.get("error", "no candidate"))
         cands = [{**c, "path": str(self.D / f"{c['name']}.png")} for c in r["cands"]]
-        j = self.call("CPU", "start_judge", self.gpu("fac_judge").remote, self.meta["photo"], cands,
+        j = self.call("CPU", "start_judge", self.gpu("fac_judge"), self.meta["photo"], cands,
                       str(self.P / "start_frame.jpg"))
         seams = {c["name"]: c.get("seam") or {} for c in r["cands"]}
         for c in j["cands"]:
@@ -145,7 +181,7 @@ class Build:
         self.need(self.fx_est("face_live"))
         v = self.fx.VOICE[self.meta["voice_id"]]
         name = f"fac_{self.cid}_live"
-        r = self.call("L40S", "face_live", self.gpu("av_run").remote, str(self.D / "portrait_sq.png"),
+        r = self.call("L40S", "face_live", self.gpu("av_run"), str(self.D / "portrait_sq.png"),
                       [{"name": name, "audio": v["ref"], "t0": v["ref_t"][0], "secs": min(6.0, v["ref_t"][1]),
                         "calib": True}], False)
         if r.get("error"):
@@ -180,21 +216,24 @@ class Build:
                     for n in names]
             parts = [p for p in (jobs[0::2], jobs[1::2]) if p]
             t = time.time()
+            if self.cancelled():
+                raise StepFail("cancelled")
             calls = [Wan().gen_f.spawn(p, start, root, she) for p in parts]
             outs = []
-            for c in calls:
-                try:
-                    outs += c.get()
-                except Exception as e:  # noqa: BLE001
-                    outs.append({"name": "?", "error": repr(e)[:400]})
-            self.charge((time.time() - t) * RATE["H100"] * len(parts), f"gestures gen {len(names)}")
+            try:
+                for ok, r in self.wait(calls):
+                    outs += r if ok else [{"name": "?", "error": repr(r)[:400]}]
+            finally:
+                self.charge((time.time() - t) * RATE["H100"] * len(parts), f"gestures gen {len(names)}")
             return [o["name"] for o in outs if not o.get("error")], outs
 
         def check(names):
-            rr = self.call("L4", "gestures rife", self.gpu("ab_rife").remote, [{"name": n} for n in names], root,
+            rr = self.call("L4", "gestures rife", self.gpu("ab_rife"), [{"name": n} for n in names], root,
                            start)[0]
             fl = rr.get("files", {})
             jobs = [(str(self.D / "clips" / f"{n}.mp4"), start, "frontal", "chars") for n in names]
+            if self.cancelled():
+                raise StepFail("cancelled")
             t = time.time()
             cks = list(self.gpu("ab_check").starmap(jobs, return_exceptions=True))
             self.charge((time.time() - t) * RATE["CPU"], "gestures check")
@@ -294,7 +333,7 @@ class Build:
         sents = fx.PREVIEW_TEXT[lang]
         setn = f"fac_{self.cid}"
         jobs = [{"name": f"{setn}_{k}", "lang": lang, "exag": 0.5, "cfg": 0.5, "text": s} for k, s in enumerate(sents)]
-        tts = self.call("L4", "preview tts", self.gpu("tts_run").remote, v["ref"], v["ref_t"], jobs,
+        tts = self.call("L4", "preview tts", self.gpu("tts_run"), v["ref"], v["ref_t"], jobs,
                         {setn: [j["name"] for j in jobs]})
         ts = tts["sets"][setn]
         wav = ts["path"]
@@ -326,16 +365,16 @@ class Build:
               for i, r in enumerate(rows)]
         root = str(self.D)
         body = str(self.D / "body_preview.mp4")
-        self.call("L4", "preview chain", self.gpu("ab_chain3").remote, plan, n_total, root, str(self.D / "clips"),
+        self.call("L4", "preview chain", self.gpu("ab_chain3"), plan, n_total, root, str(self.D / "clips"),
                   wav, body)
-        f = self.call("L40S", "preview face", self.gpu("ab_face").remote,
+        f = self.call("L40S", "preview face", self.gpu("ab_face"),
                       {"body": body, "wav": wav, "tl": tl, "out": str(self.D / "face_preview.mp4"),
                        "frames": n_total, "lip_base": "start", "start": str(self.D / "start.png"),
                        "head_clamp_deg": fx.HEAD_CLAMP})
         if not f.get("out"):
             raise StepFail("preview", str(f.get("error"))[-400:])
         pj = json.loads((self.D / "plate.json").read_text())
-        cp = self.call("L40S", "preview compose", self.gpu("ab_compose2").remote,
+        cp = self.call("L40S", "preview compose", self.gpu("ab_compose2"),
                        {"root": root, "face": f["out"], "x0": pj["x0"], "plate": pj, "tag": "preview",
                         "body": body, "start": str(self.D / "start.png"), "wav": wav, "target": [1.0, 1.3]})
         src = cp["demo"]
@@ -343,7 +382,7 @@ class Build:
         out = self.P / "preview.mp4"
         self.burn_logo(src, out)
         work.commit()
-        sc = self.call("L4", "preview score", self.gpu("whole_score").remote, {"preview": str(out)},
+        sc = self.call("L4", "preview score", self.gpu("whole_score"), {"preview": str(out)},
                        str(self.D / "start.png"))
         res = (sc.get("results") or {}).get("preview", {})
         self.sheet_from_video(out, self.P / "preview.jpg", 4, 300, f"preview {secs:.1f} s: gestures "
@@ -366,8 +405,8 @@ class Build:
         try:
             lb = {"clips": str(self.D / "clips"), "start": str(self.D / "start.png"), "out": str(self.D / "live720"),
                   "plate": pj}
-            self.call("L40S", "live body compose", self.gpu("lb_compose").remote, lb)
-            lf = self.call("L40S", "live body features", self.gpu("lb_feat").remote, {"dir": lb["out"]})
+            self.call("L40S", "live body compose", self.gpu("lb_compose"), lb)
+            lf = self.call("L40S", "live body features", self.gpu("lb_feat"), {"dir": lb["out"]})
             if not lf.get("error"):
                 self.meta.setdefault("live", {})["body"] = lb["out"]
             self.meta.setdefault("checks", {})["live_body"] = lf.get("clips") or lf.get("error")
@@ -478,6 +517,10 @@ class Build:
         fx = self.fx
         keys = fx.KEYS
         i0 = keys.index(first) if first else 0
+        if self.cancelled():
+            self.meta["state"] = "cancelled"
+            self.save()
+            return self.meta
         self.meta["state"] = "running"
         self.save()
         for key in keys[i0:]:
@@ -495,10 +538,10 @@ class Build:
                 ar, en = fx.MSG.get(why, fx.MSG["error"])
                 img_ = {"photo_check": "photo_check.jpg", "start_frame": "start_frame.jpg",
                         "face_live": "face_live.jpg", "gestures": "gestures.jpg"}.get(key)
-                s.update(state="failed", message_ar=ar, message_en=en if why != "cost cap" else "cost cap",
-                         detail=detail, ended_at=fx.now(),
+                s.update(state="cancelled" if why == "cancelled" else "failed", message_ar=ar,
+                         message_en=en if why != "cost cap" else "cost cap", detail=detail, ended_at=fx.now(),
                          image=img_ if img_ and (self.P / img_).exists() else None)
-                self.meta["state"] = "failed"
+                self.meta["state"] = "cancelled" if why == "cancelled" else "failed"
                 self.save()
                 print(f"FACTORY {self.cid} {key} FAILED {why} {detail[:300]}", flush=True)
                 return self.meta
@@ -649,6 +692,20 @@ def api():
     def unpublish(cid: str):
         return set_pub(cid, False)
 
+    @web.post("/characters/{cid}/cancel", dependencies=[Depends(check)])
+    def cancel(cid: str):
+        """Stops a build for good: the marker makes the build loop cancel its GPU calls within about 10 s and end as
+        "cancelled"; a cancelled build is never resumed (/retry refuses it, a queued build exits at once)."""
+        m = load(cid)
+        d = fx.cdir(cid)
+        fx.write_json(d / CANCEL, {"at": fx.now(), "state_before": m["state"]})
+        if m["state"] not in ("queued", "running"):  # nothing running: the record says so now
+            m["state"], m["published"] = "cancelled", False
+            fx.write_json(d / "meta.json", m)
+            fx.rebuild_index()
+        work.commit()
+        return {"id": cid, "state": "cancelled" if m["state"] == "cancelled" else "cancelling"}
+
     @web.post("/characters/{cid}/retry", dependencies=[Depends(check)])
     def retry(cid: str, cap_usd: float | None = None):
         """cap_usd (optional): the build's new cost cap, the explicit OK to spend more after a "cost cap" stop
@@ -656,6 +713,8 @@ def api():
         m = load(cid)
         if m["state"] in ("queued", "running"):
             raise HTTPException(409, "already building")
+        if m["state"] == "cancelled" or (fx.cdir(cid) / CANCEL).exists():
+            raise HTTPException(409, "cancelled: a cancelled build is never resumed")
         if cap_usd is not None:
             if not (m.get("cost_usd", 0.0) <= cap_usd <= fx.CAP_MAX_USD):
                 raise HTTPException(400, f"cap_usd must be between the cost so far and {fx.CAP_MAX_USD}")

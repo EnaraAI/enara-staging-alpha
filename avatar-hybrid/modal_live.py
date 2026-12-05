@@ -1121,7 +1121,8 @@ class TeacherAV:
                 "mp4": Path("/tmp/bt.mp4").read_bytes()}
 
     @modal.method()
-    async def session(self, token: str, room_name: str, character_id: str = "", aspect: float = 0.0) -> dict:
+    async def session(self, token: str, room_name: str, character_id: str = "", aspect: float = 0.0,
+                      seat: int = -1) -> dict:
         """The teacher joins once and stays: silence and speech are one continuous generated stream at 25 fps.
         character_id: a published factory character (optional; the default is the current teacher). aspect: the
         page panel's w/h (optional; FitI420), else today's frame."""
@@ -1134,19 +1135,28 @@ class TeacherAV:
         from livekit import rtc
 
         t_in = time.time()
-        try:  # this room holds one of the AV_SESSIONS seats (the endpoint counts them before it starts a session)
-            await livestate.put.aio("sess:" + room_name, {"t": t_in, "state": "live"})
-        except Exception:  # noqa: BLE001
-            pass
+        seat_key = f"seat:{seat}" if 0 <= seat < AV_SESSIONS else ""  # claimed by the endpoint (_claim_seat)
+
+        def beat():  # the seat's heartbeat: "live", this room
+            if seat_key:
+                asyncio.ensure_future(livestate.put.aio(seat_key, {"room": room_name, "t": time.time(), "state": "live"}))
+
+        async def free_seat():  # only if the seat is still this room's (a stale seat may have been reclaimed)
+            if not seat_key:
+                return
+            try:
+                v = await livestate.get.aio(seat_key)
+                if isinstance(v, dict) and v.get("room") == room_name:
+                    await livestate.pop.aio(seat_key)
+            except Exception:  # noqa: BLE001
+                pass
+        beat()
         loop0 = asyncio.get_running_loop()
         ch = await loop0.run_in_executor(None, self._use, character_id or "")
         if ch is None:
             print("AV_SESSION_JSON " + json.dumps({"error": "character not available", "character_id": character_id}),
                   flush=True)
-            try:
-                await livestate.pop.aio("sess:" + room_name)
-            except Exception:  # noqa: BLE001
-                pass
+            await free_seat()
             return {"error": "character not available"}
         src, t0s = (ch["demo_wav"], 0.4) if ch.get("demo_wav") else ("/root/inputs/demo_m2_v2.wav", 0.5)
         ff = ["ffmpeg", "-loglevel", "error", "-ss", str(t0s), "-t", str(SPEECH_S), "-i", src, "-ac", "1"]
@@ -1360,7 +1370,7 @@ class TeacherAV:
                 await lp.publish_data(json.dumps({"t": "say", "on": False}).encode(), reliable=True)
             put_depth()
             if k % 50 == 0:  # the seat's heartbeat (10 s)
-                asyncio.ensure_future(livestate.put.aio("sess:" + room_name, {"t": time.time(), "state": "live"}))
+                beat()
             cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
             tg = time.time()
             frames = await loop.run_in_executor(None, step, mix(a, a + AV_WIN, "a16", 1), cur["expr"] if cur else "",
@@ -1372,11 +1382,11 @@ class TeacherAV:
         pq.put_nowait(None)
         await tpub
         tp.cancel()
-        for key in (room_name, "sess:" + room_name):
-            try:
-                await livestate.pop.aio(key)
-            except Exception:  # noqa: BLE001
-                pass
+        try:
+            await livestate.pop.aio(room_name)
+        except Exception:  # noqa: BLE001
+            pass
+        await free_seat()
         await asyncio.sleep(0.2)
         await room.disconnect()
         res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
@@ -1491,18 +1501,35 @@ def _authed(body: dict) -> bool:
     return bool(want) and bool(got) and hmac.compare_digest(got.encode(), want.encode())
 
 
-def _seats(now: float):
-    """Rooms holding a session seat: starting (the endpoint spawned it; a cold start takes about 30 s) or live
-    (heartbeat every 10 s). None when the state cannot be read (then nothing is refused)."""
-    rooms = {}
-    try:
-        for k, v in livestate.items():
-            if isinstance(k, str) and k.startswith("sess:") and isinstance(v, dict):
-                if now - float(v.get("t", 0)) < (180.0 if v.get("state") == "starting" else 40.0):
-                    rooms[k[5:]] = v.get("state")
-    except Exception:  # noqa: BLE001
-        return None
-    return rooms
+SEAT_STARTING_S, SEAT_LIVE_S = 180.0, 40.0  # a seat with no heartbeat for this long is free (cold start ~30 s)
+
+
+def _seat_fresh(v, now):
+    return isinstance(v, dict) and now - float(v.get("t", 0)) < (
+        SEAT_STARTING_S if v.get("state") == "starting" else SEAT_LIVE_S)
+
+
+def _claim_seat(d, room: str, now: float, n: int = AV_SESSIONS):
+    """Atomic seat claim on the shared state d (a modal.Dict): seats "seat:0".."seat:{n-1}", one lesson each.
+    Returns (seat, "already") when this room holds one, (seat, None) when it got a free one, (None, None) when all
+    are busy. A free seat is taken with put(skip_if_exists=True), so two rooms never get the same seat; a stale seat
+    (no heartbeat) is reclaimed by exactly one caller, the one that wins the lock key of that stale holder."""
+    seats = [d.get(f"seat:{i}") for i in range(n)]
+    for i, v in enumerate(seats):
+        if _seat_fresh(v, now) and v.get("room") == room:
+            return i, "already"
+    mine = {"room": room, "t": now, "state": "starting"}
+    for i, v in enumerate(seats):
+        key = f"seat:{i}"
+        if v is None:
+            if d.put(key, mine, skip_if_exists=True):
+                return i, None
+            v = d.get(key)  # taken a moment ago by another room
+        if v is not None and not _seat_fresh(v, now):
+            if d.put(f"{key}:reclaim:{v.get('room')}:{v.get('t')}", now, skip_if_exists=True):
+                d.put(key, mine)
+                return i, None
+    return None, None
 
 
 def _duration(data: bytes, mime: str) -> float:
@@ -1578,17 +1605,17 @@ def speak(body: dict) -> dict:
             asp = 0.0
         import time
         room = str(body.get("room", ""))[:40]
-        seats = _seats(time.time())
-        if seats is not None and room in seats:  # this room already has its teacher: no second GPU
-            return {"ok": True, "mode": "session", "already": seats[room], "character": cid or "default"}
-        if seats is not None and len(seats) >= AV_SESSIONS:  # never queue a lesson behind a running one
-            return {"ok": False, "http": 503, "why": f"all {AV_SESSIONS} teachers are busy", "busy": len(seats)}
         try:
-            livestate.put("sess:" + room, {"t": time.time(), "state": "starting"})
-        except Exception:  # noqa: BLE001
-            pass
-        TeacherAV().session.spawn(tok, room, cid, asp)
-        return {"ok": True, "mode": "session", "seats_busy": (len(seats) + 1) if seats is not None else None, "character": cid or "default", **({"aspect": asp} if asp else {})}
+            seat, already = _claim_seat(livestate, room, time.time())
+        except Exception as e:  # noqa: BLE001  (the shared state cannot be read: start anyway, unseated)
+            print("seat claim failed:", type(e).__name__, flush=True)
+            seat, already = -1, None
+        if already:  # this room already has its teacher: no second GPU
+            return {"ok": True, "mode": "session", "already": True, "seat": seat, "character": cid or "default"}
+        if seat is None:  # all seats busy: never queue a lesson behind a running one
+            return {"ok": False, "http": 503, "why": f"all {AV_SESSIONS} teachers are busy", "busy": AV_SESSIONS}
+        TeacherAV().session.spawn(tok, room, cid, asp, seat)
+        return {"ok": True, "mode": "session", "seat": seat, "character": cid or "default", **({"aspect": asp} if asp else {})}
     if clip.startswith("avx"):  # say one sentence in the running session; "avx:praise" picks the expression
         import time
         ex = clip.partition(":")[2]
