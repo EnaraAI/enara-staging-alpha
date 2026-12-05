@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "gest:ghost"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2582,9 +2582,10 @@
   ]
  },
  "livetest": {
-  "entry": "body_test",
+  "entry": "record",
   "args": "--secs 30",
-  "av_body": "1"
+  "av_body": "0",
+  "_comment": "5 Dec: 30 s from the real LiveKit stream, body session (avs body:true -> avatar-live-body), mixed gestures"
  },
  "live": {
   "logo_pos": "top-right",
