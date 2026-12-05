@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "billing"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2578,12 +2578,12 @@
   ]
  },
  "livetest": {
-  "entry": "gpuprof",
-  "args": "--cards H200 --cap-usd 1.55 --card-cap 1.5",
+  "entry": "spancmp",
+  "args": "--secs 15 --script [[0.6,\"explain\",\"\",3.2],[5.0,\"point\",\"\",3.0],[9.4,\"count\",\"\",3.0],[12.8,\"praise\",\"praise\",2.0]]",
   "av_body": "1",
-  "av_load": "1",
+  "av_load": "0",
   "file": "modal_live.py",
-  "_comment": "owner option b: H100 then H200 one at a time, $1.6 list for both; engines left by the stopped builds are reused only if TensorRT loads them on the card"
+  "_comment": "owner: 25 fps SPAN vs SPAN off (20 fps made from the SPAN-off frames); one L40S, ephemeral; $0.30 real"
  },
  "live": {
   "logo_pos": "top-right",

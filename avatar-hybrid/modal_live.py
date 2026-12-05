@@ -918,7 +918,11 @@ while True:
     job = json.loads(line)
     x = np.frombuffer(inp.read(win * 4), np.float32)
     torch.cuda.synchronize(); t0 = time.perf_counter()
+    _srm_keep = SRM
+    if job.get("nospan"):  # offline comparison only: this chunk with SPAN off (unsharp only)
+        SRM = None
     buf, n = render(x, job.get("expr", ""), bool(job.get("reset")), job["fr"])
+    SRM = _srm_keep
     ms = (time.perf_counter() - t0) * 1000
     out.write(f"CH {n} {ms:.1f}\n".encode()); out.write(buf); out.flush()
 """
@@ -1067,7 +1071,8 @@ def _child_chunk_body(self, x, expr, reset, fr, brand=None):  # one 200 ms chunk
     import numpy as np
 
     fb = BW * BH * 3 // 2
-    self.p.stdin.write((json.dumps({"expr": expr, "reset": reset, "fr": fr}) + "\n").encode())
+    self.p.stdin.write((json.dumps({"expr": expr, "reset": reset, "fr": fr,
+                                    **({"nospan": True} if getattr(self, "nospan", False) else {})}) + "\n").encode())
     self.p.stdin.write(x.astype(np.float32).tobytes())
     self.p.stdin.flush()
     h = self.p.stdout.readline().split()
@@ -1154,7 +1159,8 @@ class TeacherAV:
                 "mp4": Path("/tmp/lt.mp4").read_bytes(), **stills}
 
     @modal.method()
-    def body_test(self, secs: float = 30.0, character_id: str = "", script: list | None = None) -> dict:
+    def body_test(self, secs: float = 30.0, character_id: str = "", script: list | None = None,
+                  nospan: bool = False) -> dict:
         """Offline replay of the session's body path (same child, scheduler, chunking, logo), no LiveKit: sentences
         with gestures at the script's times; returns an mp4 (with the audio) and the timings."""
         import subprocess
@@ -1167,6 +1173,7 @@ class TeacherAV:
         if ch is None or self.mode != "body":
             return {"error": f"body mode not available (mode {getattr(self, 'mode', None)})"}
         ttl = time.time() - t_in
+        self.nospan = bool(nospan)
         src, t0s = (ch["demo_wav"], 0.4) if ch.get("demo_wav") else ("/root/inputs/demo_m2_v2.wav", 0.5)
         sp16 = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(t0s), "-t", str(SPEECH_S),
                                              "-i", src, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
@@ -1196,6 +1203,7 @@ class TeacherAV:
             wall.append((time.time() - tw) * 1000)
             if t_first is None:
                 t_first = time.time() - t_in
+        self.nospan = False
         raw = b"".join(bytes(f) for f in frames)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", "16000", "-ac", "1", "-i", "-",
                         "/tmp/bt.wav"], input=a[:n * AV_CHUNK].tobytes(), check=True)
@@ -2804,6 +2812,24 @@ if AV_LOAD:
             print(f"GPU_PROF {g} " + json.dumps(r), flush=True)
             (od / "gpuprof.json").write_text(json.dumps(res, indent=1))
         print("GPU_PROF_SPENT " + json.dumps({"usd_list": round(spent, 3)}), flush=True)
+
+
+@app.local_entrypoint()
+def spancmp(out: str = "out", secs: float = 15.0, script: str = ""):
+    """The same sentences and audio through the live body path twice on one L40S container: today's quality (SPAN
+    restore) and SPAN off (unsharp only). Ephemeral app: its container stops when this returns."""
+    import json
+
+    sc = json.loads(script) if script else None
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    t = TeacherAV()
+    for tag, ns in (("span", False), ("nospan", True)):
+        r = t.body_test.remote(secs, "", sc, ns)
+        if r.get("mp4"):
+            (od / f"cmp_{tag}.mp4").write_bytes(r.pop("mp4"))
+        (od / f"cmp_{tag}.json").write_text(json.dumps(r, indent=1))
+        print(f"SPANCMP {tag} " + json.dumps({k: v for k, v in r.items() if k != "script"}), flush=True)
 
 
 @app.local_entrypoint()
