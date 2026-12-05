@@ -280,7 +280,8 @@ av_live = (
     .env({"HF_HOME": "/work/hf", "PYTHONUNBUFFERED": "1", "CONDA_OVERRIDE_CUDA": "12.8", "AVTR1_LOCAL_STORAGE": AV_STORE})
     .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
     .pip_install("pillow==11.1.0")
-    .env({"AV_LOGO": os.environ.get("AV_LOGO", "1")})  # "0" at deploy time turns the burned-in logo off
+    .env({"AV_LOGO": os.environ.get("AV_LOGO", "1"),  # "0" at deploy time turns the burned-in logo off
+          "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55")})  # logo opacity, set at deploy time
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
@@ -301,10 +302,17 @@ AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, 
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
 # stream is shown. Placement from the 1080p demo: top-left, 110 px tall, 48 px from the left, 40 px from the top,
-# opacity 0.92, scaled by the stream height. Pre-blended once (alpha and alpha*colour per I420 plane); per frame one
+# opacity AV_LOGO_ALPHA (default 0.55; the demo used 0.92), scaled by the stream height. Pre-blended once (alpha and alpha*colour per I420 plane); per frame one
 # integer blend on the logo's box only.
 LOGO_PNG = "/root/inputs/brand/enara-logo.png"
-LOGO_REF = {"h": 110, "x": 48, "y": 40, "opacity": 0.92, "ref_h": 1080}
+def _logo_alpha() -> float:
+    try:
+        return min(1.0, max(0.05, float(os.environ.get("AV_LOGO_ALPHA", "0.55"))))
+    except ValueError:
+        return 0.55
+
+
+LOGO_REF = {"h": 110, "x": 48, "y": 40, "opacity": _logo_alpha(), "ref_h": 1080}
 
 
 class LogoI420:
