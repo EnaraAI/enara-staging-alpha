@@ -4492,6 +4492,9 @@ wr = imageio_ffmpeg.write_frames(cfg["out"], size=(W, H), fps=FPS, codec="libx26
 wr.send(None)
 tl = [(int(round(t * FPS)), expr_delta(x)) for t, x in (cfg.get("tl") or [[0.0, {}]])]
 gain, no19, nmax = float(cfg.get("gain", 1.0)), bool(cfg.get("no19", True)), int(cfg["frames"])
+LIPB = cfg.get("lip_base", "frame")
+E0 = (av0.kp_info.exp.view(1, 21, 3) @ av0.kp_info.R.transpose(-1, -2)).reshape(1, 63).clone()
+info["lip_base"] = LIPB
 cur, n, fails, ms, lipd, last = None, 0, 0, [], [], start
 state = mg.initial_state(av0)
 for c in cut(a):
@@ -4520,7 +4523,9 @@ for c in cut(a):
             lipd.append(float(dl.abs().mean()))
             # the frame's own expression in the canonical frame; (kp + e) @ R reproduces the source exactly
             e = (kp.exp.view(1, 21, 3) @ kp.R.transpose(-1, -2)).reshape(1, 63).clone()
-            e[:, LIP] = e[:, LIP] + dl
+            # lip_base "start": the 39 coordinates come from the start frame (+ AVTR-1's change), so any mouth or eye
+            # motion the video model drew on the clip is replaced; "frame" adds the change to the clip's own
+            e[:, LIP] = (E0[:, LIP] if LIPB == "start" else e[:, LIP]) + dl
             e = e.view(1, 21, 3) + off[None]
             x_s = _transform_source(kp).contiguous()
             x_d = ((kp.kp.view(1, 21, 3) + e) @ kp.R) * kp.scale[..., None]
@@ -5079,7 +5084,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 sm = abc["smoke"]
                 f = ab_face.remote({"body": str(AB / "clips" / f"{sm['clip']}.mp4"), "wav": str(AB / "demo.wav"),
                                     "t0": 0.0, "secs": sm["secs"], "tl": tl, "out": str(AB / "smoke_face.mp4"),
-                                    "frames": int(sm["secs"] * 25)})
+                                    "frames": int(sm["secs"] * 25), "lip_base": abc.get("lip_base", "frame")})
                 res["face"] = f
                 _log(f"face: {json.dumps(f)[:3000]}")
                 if f.get("out"):
@@ -5095,7 +5100,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 res["chain"] = ch
                 _log(f"chain: {json.dumps(ch)[:3000]}")
                 fc = ab_face.spawn({"body": str(AB / "body_win.mp4"), "wav": str(AB / "demo.wav"), "tl": tl,
-                                    "out": str(AB / "face_win.mp4"), "frames": r["n_frames"]})
+                                    "out": str(AB / "face_win.mp4"), "frames": r["n_frames"],
+                                    "lip_base": abc.get("lip_base", "frame")})
                 ho = av_run.with_options(gpu="L40S").spawn(
                     "/root/inputs/teacher_m2_portrait_sq.png",
                     [{"name": "ab_headonly", "audio": str(AB / "demo.wav"), "t0": 0.0, "secs": r["secs"], "tl": tl,

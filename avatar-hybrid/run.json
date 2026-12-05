@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "avbody:smoke",
+  "avbody:demo",
   "billing"
  ],
  "sources": {
@@ -2625,6 +2625,8 @@
    "b_idle2"
   ],
   "speed_seed": 5,
+  "lip_base": "start",
+  "_comment_lip": "smoke 47513898762 used lip_base frame (AVTR-1 change added to the clip's own lips/eyes, and Wan opens the mouth in b_explain); the demo takes the 39 coords from the start frame + AVTR-1's change",
   "_comment_frame1": "run 47512417181 ($0.23): inpaint on an empty wall area kept it wall (no body); the plain edit zoomed out to a smaller full-length man (not alignable). Round 2: a crude body continuation (mirrored torso, repeated edge columns) for the model to redraw, plain edit + inpaint at strength 0.85.",
   "_comment_frame2": "run 47512882595 ($0.27): the plain edit of the crude continuation gave a natural body (hands together at the waist) but re-framed ~2%; inpaint at 0.85 kept the crude fill. Start frame = ext_plus_s14 aligned on CPU (tools/avbody_start.py 600 24), real head/neck/shoulders kept down to window y 600, tone-fitted. Sharpness (Laplacian var): face 143, generated body 146 (ratio 0.98); real photo native face 142 / jacket 242."
  }
