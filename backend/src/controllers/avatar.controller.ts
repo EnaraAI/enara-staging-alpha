@@ -48,7 +48,8 @@ import { buildCourseTree } from '../services/studentCourseService';
 import { logger, serializeError } from '../utils/logging';
 import { waitUntil } from '@vercel/functions';
 import { detectLanguage, detectLanguageSwitch } from '../services/avatarLanguage';
-import { generateVisualAid, isVisualRequest } from '../services/avatarVisuals';
+import { generateBoard, generateVisualAid, isVisualRequest } from '../services/avatarVisuals';
+import { boardPrompt, LiveBoard, smartScreenOn } from '../services/smartBoard';
 import {
   createTranscriptionToken,
   elevenLabsSttModel,
@@ -297,6 +298,8 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     lesson_title: optionalText(raw.lesson_title, 200),
     subject: optionalText(raw.subject, 100),
     preferred_language: optionalText(raw.preferred_language, 20),
+    // smartScreen: the call's layout on this screen ('narrow': a phone, the teacher in a small square tile).
+    screen: raw.screen === 'narrow' ? ('narrow' as const) : undefined,
   };
   const isStudent = req.user!.role === 'student';
   // The daily limit counts calls that actually got going (the video connected,
@@ -373,11 +376,13 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     speech: serverVoice ? 'server' : 'avatar',
     ...(expressive.on ? { expressive: { on: true, band: expressive.band, cara4: expressiveApplied.applied } } : {}),
     ...(avatarRoom ? { avatarRoom: avatarRoom.room, avatarSeq: 0, avatarEpoch: 0, avatarStarts: 1, avatarStartedAt: now } : {}),
+    // smartScreen on a phone: the teacher's video is made square for the tile (its corner mark stays inside).
+    ...(avatarRoom && body.screen === 'narrow' && engineV2('smartScreen') ? { avatarAspect: '1:1' } : {}),
   });
   // avatarLiveTutor: the teacher is brought in as the lesson opens (a cold GPU takes about 43 s); the browser uses ENARA's own
   // voice until the teacher's video arrives in the room.
   const roomGw = avatarRoom ? liveAvatarGateway(session) : null;
-  if (roomGw) waitUntil(bringTeacher(roomGw, session.id));
+  if (roomGw) waitUntil(bringTeacher(roomGw, session.id, session.avatarAspect));
 
   // Students' calls are kept as a transcript with their tutor chats.
   if (req.user!.studentId) {
@@ -428,10 +433,10 @@ async function nextAvatarSeq(sessionId: string, epoch: number): Promise<number |
 // The "avs" command (the teacher into the room). Refused (all the gateway's teachers busy: 503; the room's starts this hour: 429;
 // anything else): the lesson goes on in ENARA's own voice and the browser asks again later (restartAvatarTeacher). Logged once
 // per change, not on every retry.
-async function bringTeacher(gw: GatewayConfig & { room: string }, sessionId: string): Promise<boolean> {
+async function bringTeacher(gw: GatewayConfig & { room: string }, sessionId: string, aspect?: string | null): Promise<boolean> {
   let error: unknown;
   try {
-    await startTeacher(gw, gw.room);
+    await startTeacher(gw, gw.room, { aspect });
   } catch (e) {
     error = e ?? new Error('start failed');
   }
@@ -511,16 +516,17 @@ export const restartAvatarTeacher = asyncHandler(async (req: AuthRequest, res: R
   );
   if (!claimed.modifiedCount) throw new AppError('The tutor is already on the way', 429, 'AVATAR_TEACHER_LIMIT');
   logger.info('avatar_teacher_restart', { session: session.id, starts: (session.avatarStarts ?? 0) + 1, after: session.avatarTeacher ?? null });
-  waitUntil(bringTeacher(gw, session.id));
+  waitUntil(bringTeacher(gw, session.id, session.avatarAspect));
   res.status(204).end();
 });
 
 // Live call controls (ENARA_ENGINE_V2 named switches, off by default): only the ones that are on are listed.
-export function liveCallFeatures(): { features?: { mute?: true; captions?: true; timeUsed?: true } } {
-  const features: { mute?: true; captions?: true; timeUsed?: true } = {};
+export function liveCallFeatures(): { features?: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true } } {
+  const features: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true } = {};
   if (engineV2('liveMute')) features.mute = true;
   if (engineV2('liveCaptions')) features.captions = true;
   if (engineV2('liveTimeUsed')) features.timeUsed = true;
+  if (engineV2('smartScreen')) features.smartScreen = true;
   return Object.keys(features).length ? { features } : {};
 }
 
@@ -899,6 +905,10 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const turnNo = kind === 'turn' ? (countedTurn?.turnCount ?? 1) : (session.turnCount ?? 0);
   const tutorMayShow = turnNo - (session.lastVisualTurn ?? -VISUAL_GAP_TURNS) >= VISUAL_GAP_TURNS;
   let visualStarted = false;
+  // smartScreen (voice calls): the drawing goes on the board next to the tutor, built up while the tutor talks; drawn by the
+  // tutor's own model only (generateBoard).
+  const smart = smartScreenOn() && body.speak === true;
+  const boardOnScreen = Boolean(session.artifactHtml);
   // Doesn't hold up the spoken answer: the drawing and its bookkeeping run
   // alongside it.
   const startVisual = (question: string) => {
@@ -915,7 +925,13 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       { $unset: { artifactHtml: 1 }, $inc: { visualsShown: 1, visualSeq: 1 }, $set: { lastVisualTurn: turnNo } },
       { new: true },
     ).select('visualSeq').lean();
-    const drawn = generateVisualAid({ question, context, requested: true });
+    const drawn = smart
+      ? generateBoard({ question, context }).then((board) => {
+          if (board) logger.info('smart_board_drawn', { session: session.id, kind: board.kind, parts: board.parts, model: board.model, fallback: board.fallback, ms: board.ms, redo: board.redo });
+          else logger.warn('smart_board_none', { session: session.id, ms: Date.now() - turnStartedAt });
+          return board?.html ?? null;
+        })
+      : generateVisualAid({ question, context, requested: true });
     waitUntil(
       Promise.all([started, drawn])
         .then(([row, html]) => (html ? AvatarSession.updateOne({ id: session.id, visualSeq: row?.visualSeq ?? 0 }, { artifactHtml: html }) : undefined))
@@ -954,7 +970,12 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // (before the hidden-line filters, the [SHOW] check, the guards, the text sent, the speech and the stored reply) and the
   // final gesture goes with each spoken sentence ({"say", "gesture"}) for the live avatar (services/liveGestures.ts).
   const gestures = avatarGesturesOn() ? new LiveGestures(last?.content ?? '') : null;
-  const tutorStream = (p: Parameters<typeof streamDirectTutorModel>[0]) => (gestures ? gestures.wrap(streamDirectTutorModel(p)) : streamDirectTutorModel(p));
+  // smartScreen: the board tags ([b:next]) are removed the same way, and each spoken sentence says whether it reveals the board's next part.
+  const board = smart ? new LiveBoard() : null;
+  const tutorStream = (p: Parameters<typeof streamDirectTutorModel>[0]) => {
+    const raw = board ? board.wrap(streamDirectTutorModel(p)) : streamDirectTutorModel(p);
+    return gestures ? gestures.wrap(raw) : raw;
+  };
   let firstTextAt: number | undefined;
   let voiceRefused = false;
   let voiceRefusalSent = false;
@@ -972,6 +993,17 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
         : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender);
     },
     gesture: gestures ? (written) => gestures.next(written) : undefined,
+    board: board
+      ? (written) => {
+          const reveal = board.next(written);
+          // "Look at the board" never comes without a board item: with nothing on the board, a drawing is started now.
+          if (reveal && !visualStarted && !boardOnScreen && !closed) {
+            startVisual(last?.content ?? written);
+            res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+          }
+          return reveal;
+        }
+      : undefined,
     avatar: avatarGw
       ? {
           gw: avatarGw,
@@ -1097,6 +1129,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       pedagogy: arbitratePedagogy([plan?.prompt, textbook || undefined, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
       planActive: Boolean(plan),
       ...(gestures ? { gestureTags: true } : {}),
+      ...(board ? { boardPrompt: boardPrompt(visualStarted ? 'new' : boardOnScreen ? 'shown' : 'none') } : {}),
       ...(languagePrep?.parts ? { languageContextStable: languagePrep.parts.stable, languageContextDynamic: `${languagePrep.parts.dynamic}${speakingLines}${heardLines}` } : { languageContext: languagePrep?.prompt ? `${languagePrep.prompt}${speakingLines}${heardLines}` : languagePrep?.prompt }),
     };
     const modelStream = tutorStream(modelParams);

@@ -31,6 +31,8 @@ export interface LiveSpeechOptions {
   synthesize(sentence: string, format: SpeechFormat): Promise<ReadableStream<Uint8Array> | null>;
   /** The sentence's final gesture (avatarGestures), from the sentence as written. */
   gesture?(written: string): Gesture | null | undefined;
+  /** smartScreen: whether the sentence reveals the board's next part (its [b:next] tag, or a "look at the board"). */
+  board?(written: string): boolean;
   avatar?: LiveSpeechAvatar | null;
   /** After each sentence's {said}. */
   afterSentence?(): void;
@@ -91,13 +93,14 @@ export class LiveSpeech {
     const sentence = stripMarkdownForSpeech(written);
     if (!sentence) return;
     const gesture = this.o.gesture?.(written) ?? undefined;
+    const board = this.o.board?.(written) ? ('next' as const) : undefined;
     const n = this.count++;
     this.wakeUp();
     // The room takes MP3 (a smaller upload); the browser's own voice takes PCM.
     const format: SpeechFormat = this.avatar ? 'mp3' : 'pcm';
     const audio = this.voice(sentence, format);
     if (format === 'mp3') this.pendingMp3.set(n, { sentence });
-    this.chain = this.chain.then(() => this.speak(sentence, n, gesture, format, audio)).catch((error) => this.o.onSpeechError?.(error));
+    this.chain = this.chain.then(() => this.speak(sentence, n, gesture, format, audio, board)).catch((error) => this.o.onSpeechError?.(error));
   }
 
   private voice(sentence: string, format: SpeechFormat): Promise<ReadableStream<Uint8Array> | null> {
@@ -114,7 +117,7 @@ export class LiveSpeech {
     await this.chain;
   }
 
-  private async speak(sentence: string, n: number, gesture: Gesture | undefined, format: SpeechFormat, voiced: Promise<ReadableStream<Uint8Array> | null>): Promise<void> {
+  private async speak(sentence: string, n: number, gesture: Gesture | undefined, format: SpeechFormat, voiced: Promise<ReadableStream<Uint8Array> | null>, board?: 'next'): Promise<void> {
     const { write } = this.o;
     const closed = () => this.halted || this.o.closed();
     if (closed()) return;
@@ -141,7 +144,7 @@ export class LiveSpeech {
           this.firstAudioAt ??= Date.now();
           this.avatarSent++;
           const seconds = Math.round((ack.duration_s && ack.duration_s > 0 ? ack.duration_s : (mp3.length * 8) / MP3_BITS_PER_SECOND) * 100) / 100;
-          if (!closed()) write({ say: sentence, s: n, ...(gesture ? { gesture } : {}), avatar: seconds });
+          if (!closed()) write({ say: sentence, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}), avatar: seconds });
           if (!closed()) write({ said: n });
           this.o.afterSentence?.();
           return;
@@ -160,7 +163,7 @@ export class LiveSpeech {
       // again in that format (only the sentences of a reply that fell back; none when the speech cap was reached).
       audio = pending?.pcm ?? (mp3?.length ? this.voice(sentence, 'pcm') : Promise.resolve(null));
     }
-    write({ say: sentence, s: n, ...(gesture ? { gesture } : {}) });
+    write({ say: sentence, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}) });
     const stream = await audio;
     if (stream) {
       const reader = stream.getReader();

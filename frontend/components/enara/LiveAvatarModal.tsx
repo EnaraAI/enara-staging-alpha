@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RolePlaySceneCard, type SceneCardData } from './RolePlaySceneCard';
-import { SmartScreen } from './SmartScreen';
-import { applyBoardOps, EMPTY_BOARD, type Board, type BoardOp } from '../../services/smartBoard';
+import { ALL_PARTS, SmartScreen } from './SmartScreen';
 import { EnaraMark } from '../brand/EnaraLogo';
 import { X, Loader2, AlertCircle, RefreshCw, Mic, MicOff, Volume2, VolumeX, Captions, CaptionsOff, Clock } from 'lucide-react';
 import { createClient, AnamEvent } from '@anam-ai/js-sdk';
@@ -115,9 +114,10 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [artifactHtml, setArtifactHtml] = useState<string | null>(null);
-  // smartScreen: every board of this call (the learner can step back), and the boards still waiting for their sentence to start.
-  const [boards, setBoards] = useState<Board[]>([EMPTY_BOARD]);
-  const pendingBoardsRef = useRef<{ text: string; ops: BoardOp[] }[]>([]);
+  // smartScreen: how many parts of the board's drawing the tutor has revealed, and the sentences still waiting to start that reveal
+  // the next one (the server marks them board: 'next'; each takes effect as its sentence starts).
+  const [boardRevealed, setBoardRevealed] = useState(0);
+  const pendingRevealsRef = useRef<string[]>([]);
   // liveRolePlay: the scene card ({ scene } from /query-stream; null outside a scene).
   const [scene, setScene] = useState<SceneCardData | null>(null);
   const [status, setStatus] = useState('');
@@ -518,8 +518,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     if (kind === 'turn') nudgesRef.current = 0;
     const turn = ++voiceTurnRef.current;
     const current = () => turn === voiceTurnRef.current && !closingRef.current;
-    // smartScreen: an unfinished reply's board steps go with it.
-    pendingBoardsRef.current = [];
+    // smartScreen: an unfinished reply's reveals go with it.
+    pendingRevealsRef.current = [];
     caption('tutor', '', 'close');
     setStatus(kind !== 'turn' ? 'Speaking…' : language === 'arabic' ? 'Thinking… (Arabic)' : 'Thinking… (English)');
 
@@ -561,7 +561,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       const handleLine = (line: string) => {
         if (!line.trim()) return;
         const data = JSON.parse(line);
-        if (data.visual === 'drawing') setArtifactHtml(DRAWING_PLACEHOLDER);
+        if (data.visual === 'drawing') { setArtifactHtml(DRAWING_PLACEHOLDER); setBoardRevealed(0); } // smartScreen: a new drawing builds up from nothing
         if ('scene' in data) setScene(data.scene ?? null);
         // liveExpressive: ENARA speaks, so the cue goes to the face over the data channel, timed from the turn's start.
         if (isExpressiveCue(data.cue)) {
@@ -584,8 +584,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           // avatarGestures: the sentence's body gesture (the server removed the model's tags; never shown or spoken). Recorded on the
           // video's frame; the body avatar's /api/speak takes it as `gesture` next to its clip once that avatar is connected here.
           if (typeof data.gesture === 'string') markExpression('gestureSent', data.gesture);
-          // smartScreen: the sentence's board steps (the server took them out of the tutor's text) wait until it starts.
-          if (Array.isArray(data.board) && data.board.length) pendingBoardsRef.current.push({ text: data.say, ops: data.board as BoardOp[] });
+          // smartScreen: this sentence reveals the board's next part (the server took the tag out of the tutor's text) as it starts.
+          if (data.board === 'next') pendingRevealsRef.current.push(data.say);
         }
         if (inline && typeof data.audio === 'string') inlineSentences.get(data.s)?.push(decodeBase64(data.audio));
         if (data.voice === 'unavailable') voiceDown = true;
@@ -621,6 +621,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       if (!inline) for (const sentence of splitter.flush()) voice.say(sentence);
       if (reply) voiceHistoryRef.current = [...messages, { role: 'assistant' as const, content: reply }].slice(-12);
       await voice.finishTurn();
+      // smartScreen: the reply is over: the whole drawing stays on the board (parts the tutor did not get to included).
+      if (current()) { pendingRevealsRef.current = []; setBoardRevealed(ALL_PARTS); }
       // Ended on a question: if the student stays quiet, help them along.
       // One nudge per student turn, after a longer pause: thinking time first.
       if (current() && /[?؟]\s*$/.test(reply) && nudgesRef.current < 1 && !micMutedRef.current) {
@@ -688,12 +690,12 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       // liveCaptions: each sentence as its audio starts.
       onSpeaking: (text) => {
         caption('tutor', text, 'append');
-        // smartScreen: the board changes as the sentence it belongs to starts (and any earlier one that was skipped).
-        const pending = pendingBoardsRef.current;
-        const at = pending.findIndex((p) => p.text === text);
+        // smartScreen: the next part appears as its sentence starts (with any earlier one whose sentence was skipped).
+        const pending = pendingRevealsRef.current;
+        const at = pending.indexOf(text);
         if (at >= 0) {
-          const due = pending.splice(0, at + 1);
-          setBoards((all) => [...all, due.reduce((board, p) => applyBoardOps(board, p.ops), all[all.length - 1])]);
+          const due = pending.splice(0, at + 1).length;
+          setBoardRevealed((n) => Math.min(ALL_PARTS, n + due));
         }
       },
       onInterrupt: interrupt,
@@ -995,7 +997,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     switchingLanguageRef.current = false;
     setLoading(true);
     setError(null);
-    if (!reconnect) { setArtifactHtml(null); setScene(null); setBoards([EMPTY_BOARD]); pendingBoardsRef.current = []; }
+    if (!reconnect) { setArtifactHtml(null); setScene(null); setBoardRevealed(0); pendingRevealsRef.current = []; }
     setTavusUrl(null);
     setProvider(null);
     setStatus(reconnect ? 'Reconnecting…' : 'Starting session…');
@@ -1019,6 +1021,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           subject,
           lesson_title: lessonTitle,
           preferred_language: preferredLanguage,
+          // smartScreen: a phone-sized screen gets the small square teacher tile (the server asks the room for that shape).
+          ...(typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches ? { screen: 'narrow' } : {}),
         },
       });
 
@@ -1253,9 +1257,11 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   // smartScreen: the board takes the Visual Aid's place for the whole call: on the left of the tutor (the tutor points
   // that way), below a small tutor on a phone. The tutor's video keeps the room's shape (desktop 1240:1080, phone square).
   const smart = !!features.smartScreen && (provider === 'voice' || provider === 'anam');
-  const shownBoards = smart && artifactHtml
-    ? [...boards.slice(0, -1), applyBoardOps(boards[boards.length - 1], [{ op: 'html', html: artifactHtml, alt: 'Drawing' }])]
-    : boards;
+  const board = {
+    html: artifactHtml && artifactHtml !== DRAWING_PLACEHOLDER ? artifactHtml : null,
+    drawing: artifactHtml === DRAWING_PLACEHOLDER,
+    revealed: boardRevealed,
+  };
 
   return (
     <>
@@ -1547,7 +1553,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
                   dir={arabic ? 'rtl' : 'ltr'}
                   lang={arabic ? 'ar' : 'en'}
                   className={`${smart
-                    ? 'relative flex-1 min-h-0 min-w-0 bg-[#0b1f42] px-3 py-2 lg:px-4 lg:py-3 text-[13px] lg:text-base'
+                    ? "relative flex-1 min-h-0 min-w-0 bg-[#0b1f42] px-3 py-2 lg:px-4 lg:py-3 text-[13px] lg:text-base before:content-[''] before:absolute before:inset-x-0 before:top-0 before:h-[2.8em] before:z-[1] before:rounded-t-xl before:bg-gradient-to-b before:from-[#0b1f42] before:via-[#0b1f42]/80 before:to-transparent"
                     : 'absolute inset-x-2 bottom-2 sm:inset-x-6 sm:bottom-4 z-10 max-h-[60%] bg-black/75 px-3 py-2 text-sm sm:text-base'
                   } overflow-hidden flex flex-col justify-end gap-1 rounded-xl text-white leading-snug pointer-events-none`}
                 >
@@ -1583,7 +1589,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           {/* smartScreen: the board (a drawing goes onto it instead of the Visual Aid panel). */}
           {smart && (
             <SmartScreen
-              boards={shownBoards}
+              board={board}
+              lang={anamLanguageRef.current === 'arabic' ? 'ar' : 'en'}
               listening={status === 'Listening…' && !micMuted}
               onAnswer={answerTyped}
               className="flex-1 m-2 mt-0 lg:m-3"

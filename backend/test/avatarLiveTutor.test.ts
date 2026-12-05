@@ -88,6 +88,9 @@ describe('avatarGateway: config and the contract body', () => {
     expect(teacherStartBody('av-abc')).toEqual({ room: 'av-abc', clip: 'avs' });
     expect(teacherStartBody('av-abc', { characterId: 'c_0123456789ab', body: true })).toEqual({ room: 'av-abc', clip: 'avs', character_id: 'c_0123456789ab', body: true });
     expect(teacherStartBody('av-abc', { characterId: 'c_xyz', body: false })).toEqual({ room: 'av-abc', clip: 'avs' });
+    // smartScreen on a phone: the square tile's shape; anything else is left out.
+    expect(teacherStartBody('av-abc', { aspect: '1:1' })).toEqual({ room: 'av-abc', clip: 'avs', aspect: '1:1' });
+    expect(teacherStartBody('av-abc', { aspect: 'square' })).toEqual({ room: 'av-abc', clip: 'avs' });
     expect(() => teacherStartBody('abc')).toThrow(RangeError);
   });
 });

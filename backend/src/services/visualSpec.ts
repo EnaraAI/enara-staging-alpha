@@ -8,7 +8,7 @@ export type VisualSpec =
   | { kind: 'none' }
   | ({ title?: string; note?: string; rtl?: boolean } & (
       | { kind: 'table'; headers: string[]; rows: string[][] }
-      | { kind: 'list'; items: { term: string; detail?: string }[] }
+      | { kind: 'list'; items: { term: string; detail?: string; picture?: string }[] }
       | { kind: 'steps'; items: string[] }
       | { kind: 'dialogue'; lines: { speaker: string; text: string }[] }
       | { kind: 'timeline'; items: { when: string; text: string }[] }
@@ -59,7 +59,7 @@ export function parseVisualSpec(text: string): VisualSpec | null {
       return rows.length ? { ...base, kind: 'table', headers, rows } : null;
     }
     case 'list': {
-      const items = arr<Record<string, unknown>>(raw.items).map((i) => ({ term: str(i?.term ?? i, 120), detail: str(i?.detail, 200) || undefined })).filter((i) => i.term);
+      const items = arr<Record<string, unknown>>(raw.items).map((i) => ({ term: str(i?.term ?? i, 120), detail: str(i?.detail, 200) || undefined, ...(str(i?.picture, 40) ? { picture: str(i?.picture, 40) } : {}) })).filter((i) => i.term);
       return items.length ? { ...base, kind: 'list', items } : null;
     }
     case 'steps': {

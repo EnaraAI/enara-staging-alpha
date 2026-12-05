@@ -1,140 +1,112 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EnaraLogo } from '../brand/EnaraLogo';
-import { boardStep, type Board, type BoardItem } from '../../services/smartBoard';
 
-// smartScreen: the live tutor's board, next to the tutor (it replaces the Visual Aid panel). It changes as the tutor talks
-// (each sentence's board steps apply when that sentence starts); the learner can step back, zoom, and write an answer, which
+// smartScreen: the live tutor's board, next to the tutor (in place of the Visual Aid panel), for every subject. The server draws it
+// with the tutor's own model (backend services/smartBoard.ts) as a page whose parts are marked data-step 1..n; the page runs in a
+// sandboxed frame whose only script shows the parts up to the step posted here. Each sentence that starts with a board tag reveals
+// the next part as it starts (`revealed` counts them); the learner can step back and forward, zoom, and write an answer, which
 // reaches the tutor like something said.
+
+export type BoardLang = 'ar' | 'en';
+
+/** Everything the board shows: the page, and how far the tutor has built it up. */
+export interface BoardState {
+  html: string | null;
+  drawing: boolean;
+  revealed: number;
+}
+export const EMPTY_BOARD: BoardState = { html: null, drawing: false, revealed: 0 };
+/** Reveal everything (the turn ended with parts never mentioned). */
+export const ALL_PARTS = 99;
 
 const TEXT = {
   ar: {
     title: 'السبورة الذكية',
-    fresh: 'درس جديد',
+    fresh: 'السبورة',
     step: (at: number, of: number) => `الخطوة ${num(at, 'ar')} من ${num(of, 'ar')}`,
-    prev: '‹ السابقة',
-    next: 'التالية ›',
+    prev: 'السابقة',
+    next: 'التالية',
     zoomIn: 'تكبير +',
     zoomOut: 'تصغير −',
     now: 'العودة إلى الآن',
     write: '✎ اكتب إجابتك هنا…',
     send: 'إرسال',
     turn: '🎤 دورك، المعلّم يستمع إليك',
-    remember: 'تذكّر:',
-    empty: 'سيكتب المعلّم هنا وهو يشرح.',
+    empty: 'سيرسم المعلّم هنا وهو يشرح.',
+    drawing: 'يرسم المعلّم على السبورة…',
     label: 'إجابتك',
   },
   en: {
     title: 'Smart Board',
-    fresh: 'New lesson',
+    fresh: 'Board',
     step: (at: number, of: number) => `Step ${at} of ${of}`,
-    prev: '‹ Previous',
-    next: 'Next ›',
+    prev: 'Previous',
+    next: 'Next',
     zoomIn: 'Zoom +',
     zoomOut: 'Zoom −',
     now: 'Back to now',
     write: '✎ Type your answer here…',
     send: 'Send',
     turn: '🎤 Your turn: your tutor is listening',
-    remember: 'Remember:',
-    empty: 'Your tutor writes here while explaining.',
+    empty: 'Your tutor draws here while explaining.',
+    drawing: 'Your tutor is drawing on the board…',
     label: 'Your answer',
   },
 } as const;
 
-function num(n: number, lang: Board['lang']): string {
+function num(n: number, lang: BoardLang): string {
   return lang === 'ar' ? n.toLocaleString('ar-EG') : String(n);
 }
 
-function Marked({ text, mark }: { text: string; mark?: string }) {
-  const at = mark ? text.indexOf(mark) : -1;
-  if (!mark || at < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, at)}
-      <span data-testid="smart-mark" className="rounded-lg bg-[#f8e3c8] px-2 text-[#8a4a04]">{mark}</span>
-      {text.slice(at + mark.length)}
-    </>
-  );
-}
-
-function Item({ item, focused, lang }: { item: BoardItem; focused: boolean; lang: Board['lang'] }) {
-  if (item.kind === 'step') {
-    const ok = item.state === 'ok';
-    return (
-      <div data-testid="smart-step" data-state={ok ? 'ok' : focused ? 'now' : item.state ?? 'done'}>
-        <div
-          className={`relative z-[1] flex items-center gap-3 sm:gap-5 rounded-2xl px-3 sm:px-4 py-1 font-[Noto_Naskh_Arabic,IBM_Plex_Sans_Arabic,sans-serif] text-[1.7em] ${
-            ok ? 'bg-[#ecfdf3] outline outline-2 outline-[#15803d]'
-              : focused ? 'bg-white outline outline-2 outline-[#0056D2] shadow-[0_18px_34px_-22px_rgba(7,21,48,.55)]' : ''
-          }`}
-        >
-          <span
-            className={`grid h-7 w-7 flex-none place-items-center rounded-full font-[IBM_Plex_Sans_Arabic,sans-serif] text-sm font-semibold text-white ${
-              ok ? 'bg-[#15803d]' : focused ? 'bg-[#0056D2]' : 'bg-[#5b8fe6]'
-            }`}
-          >
-            {num(item.n, lang)}
-          </span>
-          <span dir="auto">
-            <Marked text={item.text} mark={item.mark} />
-            {ok && <span className="ms-3 font-[IBM_Plex_Sans_Arabic,sans-serif] text-[0.65em] font-bold text-[#15803d]">✓</span>}
-          </span>
-        </div>
-        {item.note && <p className="relative z-[1] m-0 ms-12 sm:ms-[52px] text-[0.75em] font-medium text-[#0056D2]">{item.note}</p>}
-      </div>
-    );
-  }
-  if (item.kind === 'rule') {
-    return (
-      <div data-testid="smart-rule" className="relative z-[1] mt-1 flex items-center gap-2.5 rounded-2xl bg-[#071530] px-4 py-2.5 text-[0.85em] text-white">
-        <span aria-hidden="true">💡</span>
-        <span><b className="text-[#fbbf24]">{TEXT[lang].remember}</b> {item.text}</span>
-      </div>
-    );
-  }
-  if (item.kind === 'point') {
-    return (
-      <div data-testid="smart-point" className={`relative z-[1] flex items-start gap-3 rounded-xl px-3 py-1 text-[1.05em] ${focused ? 'bg-white outline outline-2 outline-[#0056D2]' : ''}`}>
-        <span className="mt-[0.55em] h-2.5 w-2.5 flex-none rounded-full bg-[#d97706]" aria-hidden="true" />
-        <span>{item.text}</span>
-      </div>
-    );
-  }
-  if (item.kind === 'image') {
-    return <img data-testid="smart-image" src={item.src} alt={item.alt} className="relative z-[1] max-h-[55%] max-w-full self-center rounded-xl bg-white object-contain" />;
-  }
-  return (
-    <iframe data-testid="smart-html" srcDoc={item.html} sandbox="" title={item.alt || 'Drawing'} className="relative z-[1] min-h-[240px] w-full flex-1 rounded-xl border-0 bg-white" />
-  );
-}
+/** The board page's language: Arabic when its root is right-to-left. */
+export const boardLang = (html: string | null, fallback: BoardLang): BoardLang => (html ? (/<html[^>]*\sdir="rtl"/.test(html) ? 'ar' : 'en') : fallback);
 
 export const SmartScreen: React.FC<{
-  // Every board so far in this call, oldest first (the last one is "now").
-  boards: Board[];
+  board: BoardState;
+  // The call's language, until a board says otherwise.
+  lang: BoardLang;
   // The tutor has finished and is listening: the learner's turn.
   listening: boolean;
   onAnswer: (text: string) => void;
   className?: string;
-}> = ({ boards, listening, onAnswer, className = '' }) => {
+}> = ({ board, lang: callLang, listening, onAnswer, className = '' }) => {
+  const { html, drawing, revealed } = board;
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [parts, setParts] = useState(0);
+  const [ready, setReady] = useState(false);
   const [view, setView] = useState<number | null>(null);
   const [zoom, setZoom] = useState(false);
   const [answer, setAnswer] = useState('');
-  const latest = boards.length - 1;
-  const at = view === null ? latest : Math.min(view, latest);
-  const board: Board = boards[at] ?? { items: [], lang: 'en' };
-  const lang = board.lang;
+  const lang = boardLang(html, callLang);
   const t = TEXT[lang];
-  const step = boardStep(board);
-  const boardRef = useRef<HTMLDivElement>(null);
+  const live = Math.min(revealed, parts);
+  const at = view === null ? live : Math.min(view, live);
 
-  // A new board while looking back: stay where the learner is (the "Back to now" button shows).
+  // A new drawing: back to "now", wait for its page to count its parts.
   useEffect(() => {
-    if (view !== null && view >= latest) setView(null);
-  }, [latest, view]);
+    setReady(false);
+    setParts(0);
+    setView(null);
+  }, [html]);
   useEffect(() => {
-    const el = boardRef.current;
-    if (el && view === null) el.scrollTop = el.scrollHeight;
-  }, [board, view]);
+    const onMessage = (e: MessageEvent) => {
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
+      const d = e.data as { board?: string; parts?: number };
+      if (d?.board === 'ready') {
+        setParts(Math.max(0, Math.min(20, Number(d.parts) || 0)));
+        setReady(true);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+  const post = useCallback(() => {
+    // The frame is sandboxed (an opaque origin), so the message cannot name it; it carries only step numbers.
+    frameRef.current?.contentWindow?.postMessage({ board: 'show', upto: at, focus: view === null ? at : view, zoom }, '*');
+  }, [at, view, zoom]);
+  useEffect(() => {
+    if (ready) post();
+  }, [ready, post]);
 
   const send = () => {
     const text = answer.trim();
@@ -142,13 +114,17 @@ export const SmartScreen: React.FC<{
     onAnswer(text);
     setAnswer('');
   };
-  const nextLabel = <><span className="sm:hidden" aria-hidden="true">{lang === 'ar' ? '‹' : '›'}</span><span className="hidden sm:inline">{t.next}</span></>;
   const button = 'h-8 min-w-8 rounded-lg border border-[#e3e9f3] bg-white px-3 text-[13px] text-[#071530] hover:bg-[#eef4ff] disabled:opacity-40 disabled:hover:bg-white';
+  const [back, fwd] = lang === 'ar' ? ['›', '‹'] : ['‹', '›'];
+  const dir = lang === 'ar' ? 'rtl' : 'ltr';
 
   return (
     <section
       data-testid="smart-screen"
       data-lang={lang}
+      data-parts={parts}
+      data-step={at}
+      data-state={html ? 'board' : drawing ? 'drawing' : 'empty'}
       lang={lang}
       aria-label={t.title}
       className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-white font-[IBM_Plex_Sans_Arabic,Source_Sans_3,sans-serif] text-[#0d1a33] ${className}`}
@@ -156,23 +132,22 @@ export const SmartScreen: React.FC<{
       <div className="h-[5px] shrink-0 bg-[linear-gradient(90deg,#0056D2,#5b8fe6_70%,#d97706)]" aria-hidden="true" />
       {/* Header: the tools on the left, the board's name and the Enara logo at the top right (in both languages). */}
       <div dir="ltr" className="flex shrink-0 items-center justify-between gap-2 border-b border-[#e3e9f3] px-3 py-2 sm:px-5">
-        <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="flex flex-wrap gap-1.5 sm:gap-2" role="group" aria-label={t.title}>
-          <button type="button" data-testid="smart-prev" aria-label={t.prev.replace(/[‹›]/g, '').trim()} className={button} disabled={at <= 0} onClick={() => setView(Math.max(0, at - 1))}>
-            <span className="sm:hidden" aria-hidden="true">{lang === 'ar' ? '›' : '‹'}</span><span className="hidden sm:inline">{t.prev}</span>
+        <div dir={dir} className="flex flex-nowrap gap-1.5 sm:gap-2" role="group" aria-label={t.title}>
+          <button type="button" data-testid="smart-prev" aria-label={t.prev} className={button} disabled={at <= 1} onClick={() => setView(Math.max(1, at - 1))}>
+            <span aria-hidden="true">{back}</span><span className="hidden sm:inline"> {t.prev}</span>
           </button>
-          <button type="button" data-testid="smart-zoom" data-state={zoom ? 'on' : 'off'} className={`${button} hidden sm:block`} onClick={() => setZoom((z) => !z)}>{zoom ? t.zoomOut : t.zoomIn}</button>
-          {view === null ? (
-            <button type="button" data-testid="smart-next" aria-label={t.next.replace(/[‹›]/g, '').trim()} className={button} disabled>{nextLabel}</button>
-          ) : (
-            <button type="button" data-testid="smart-next" aria-label={t.next.replace(/[‹›]/g, '').trim()} className={button} onClick={() => setView(at + 1 >= latest ? null : at + 1)}>{nextLabel}</button>
-          )}
+          <button type="button" data-testid="smart-zoom" data-state={zoom ? 'on' : 'off'} className={`${button} whitespace-nowrap`} onClick={() => setZoom((z) => !z)}>
+            <span className="sm:hidden" aria-hidden="true">{zoom ? '−' : '+'}</span><span className="hidden sm:inline">{zoom ? t.zoomOut : t.zoomIn}</span>
+          </button>
+          <button type="button" data-testid="smart-next" aria-label={t.next} className={button} disabled={view === null} onClick={() => setView(at + 1 >= live ? null : at + 1)}>
+            <span className="hidden sm:inline">{t.next} </span><span aria-hidden="true">{fwd}</span>
+          </button>
         </div>
         <div className="flex items-center gap-3 sm:gap-3.5">
-          <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className={lang === 'ar' ? 'text-right' : 'text-left'}>
+          <div dir={dir} className={lang === 'ar' ? 'text-right' : 'text-left'}>
             <h2 className="m-0 whitespace-nowrap text-[15px] font-bold leading-tight text-[#071530] sm:text-[17px]">{t.title}</h2>
             <small data-testid="smart-step-no" className="whitespace-nowrap text-[12px] text-[#55647d] sm:text-[13px]">
-              {view !== null && latest > 0 ? `${num(at + 1, lang)} / ${num(latest + 1, lang)} · ` : ''}
-              {step ? t.step(step.at, step.of) : t.fresh}
+              {at > 0 && parts > 0 ? t.step(at, parts) : t.fresh}
             </small>
           </div>
           <span className="h-7 w-px bg-[#e3e9f3] sm:h-[30px]" aria-hidden="true" />
@@ -180,27 +155,29 @@ export const SmartScreen: React.FC<{
         </div>
       </div>
 
-      {/* The board itself: dotted paper, written in the lesson's language. */}
+      {/* The board: dotted paper; the drawing is built up inside its own sandboxed frame. */}
       <div
-        ref={boardRef}
-        dir={lang === 'ar' ? 'rtl' : 'ltr'}
+        dir={dir}
         data-testid="smart-board"
-        className={`relative flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto bg-[#f5f7fa] px-3.5 py-4 sm:px-9 sm:py-5 bg-[radial-gradient(rgba(0,86,210,.16)_1px,transparent_1.4px)] bg-[length:26px_26px] ${
-          zoom ? 'text-[24px] sm:text-[28px]' : 'text-[16px] sm:text-[20px]'
-        }`}
+        className="relative flex min-h-0 flex-1 flex-col bg-[#f5f7fa] bg-[radial-gradient(rgba(0,86,210,.16)_1px,transparent_1.4px)] bg-[length:26px_26px] px-2 py-2 sm:px-5 sm:py-3"
       >
-        {board.praise && (
-          <div data-testid="smart-praise" className="absolute end-4 top-4 z-[2] rounded-full bg-[#15803d] px-4 py-1.5 text-[17px] font-bold text-white sm:end-7">
-            {board.praise}
-          </div>
+        {html ? (
+          <iframe
+            ref={frameRef}
+            data-testid="smart-board-frame"
+            srcDoc={html}
+            // Its own script only (the server's page: the model's text escaped, its drawing sanitised); no access to this page.
+            sandbox="allow-scripts"
+            title={t.title}
+            className="min-h-0 w-full flex-1 border-0 bg-transparent"
+          />
+        ) : (
+          <p data-testid="smart-board-empty" className="m-auto px-4 text-center text-[15px] text-[#55647d]">
+            {drawing ? <span className="animate-pulse">{t.drawing}</span> : t.empty}
+          </p>
         )}
-        {board.title && <p className="m-0 text-[0.95em] font-medium text-[#55647d]">{board.title}</p>}
-        {board.items.length === 0 && !board.title && <p className="m-auto text-[0.85em] text-[#55647d]">{t.empty}</p>}
-        {board.items.map((item, i) => (
-          <Item key={i} item={item} focused={board.focus === i} lang={lang} />
-        ))}
         {view !== null && (
-          <button type="button" data-testid="smart-now" onClick={() => setView(null)} className="sticky bottom-0 z-[3] mt-auto self-center rounded-full bg-[#0056D2] px-4 py-1.5 text-[13px] font-semibold text-white shadow">
+          <button type="button" data-testid="smart-now" onClick={() => setView(null)} className="absolute bottom-3 left-1/2 z-[3] -translate-x-1/2 rounded-full bg-[#0056D2] px-4 py-1.5 text-[13px] font-semibold text-white shadow">
             {t.now}
           </button>
         )}
@@ -208,7 +185,7 @@ export const SmartScreen: React.FC<{
 
       {/* The learner's answer: sent to the tutor like something said. */}
       <form
-        dir={lang === 'ar' ? 'rtl' : 'ltr'}
+        dir={dir}
         className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[#e3e9f3] px-3 py-2.5 sm:flex-nowrap sm:gap-3 sm:px-5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -224,12 +201,10 @@ export const SmartScreen: React.FC<{
           data-testid="smart-answer"
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          placeholder={board.prompt ? `✎ ${board.prompt}` : t.write}
-          aria-label={board.prompt || t.label}
+          placeholder={t.write}
+          aria-label={t.label}
           dir="auto"
-          className={`h-11 min-w-0 flex-1 rounded-xl px-4 text-[15px] placeholder:text-[#55647d] focus:outline-none focus:ring-2 focus:ring-[#0056D2] ${
-            board.prompt ? 'border-2 border-[#0056D2] bg-white placeholder:font-semibold placeholder:text-[#0056D2]' : 'border-[1.5px] border-dashed border-[#bcd3f7] bg-[#eef4ff]'
-          }`}
+          className="h-11 min-w-0 flex-1 rounded-xl border-[1.5px] border-dashed border-[#bcd3f7] bg-[#eef4ff] px-4 text-[15px] placeholder:text-[#55647d] focus:outline-none focus:ring-2 focus:ring-[#0056D2]"
         />
         <button type="submit" data-testid="smart-send" className="h-11 rounded-xl bg-[#0056D2] px-5 text-[15px] font-semibold text-white hover:bg-[#00419e]">
           {t.send}
