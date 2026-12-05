@@ -2620,7 +2620,8 @@ if AV_LOAD:
     _GP = {"H100": gpu_prof_h100, "H200": gpu_prof_h200, "B200": gpu_prof_b200}
 
     @app.local_entrypoint()
-    def gpuprof(out: str = "out", cards: str = "H100,H200,B200", cap_usd: float = 2.8, start_wait_s: float = 240.0):
+    def gpuprof(out: str = "out", cards: str = "H100,H200,B200", cap_usd: float = 2.8, start_wait_s: float = 240.0,
+                shared: bool = False):
         """Build the engines (if missing) + the per-stage profile on each card, in order. Stops a card that does not
         start within start_wait_s, and everything once the list-price spend estimate would reach cap_usd."""
         import json
@@ -2629,15 +2630,36 @@ if AV_LOAD:
         od = Path(out)
         od.mkdir(parents=True, exist_ok=True)
         spent, res = 0.0, {}
+
+        def others(mine):  # shared=True: the cards measured in parallel share one cap (their estimates, via livestate)
+            if not shared:
+                return 0.0
+            tot = 0.0
+            for c_ in GPU_RATE:
+                if c_ in (mine, "L40S"):
+                    continue
+                try:
+                    v_ = livestate.get(f"gpuprof_spend:{c_}")
+                    if v_ is not None:
+                        tot += float(v_["usd"])
+                        continue
+                    st_ = livestate.get(f"gpuprof:{c_}")  # a card run by an older driver: from its start, max 30 min
+                    if st_:
+                        r_ = GPU_RATE[c_] + GPU_CPU * 0.0000131 + GPU_MEM * 0.00000222
+                        tot += min(time.time() - st_["started"], 1800) * r_
+                except Exception:  # noqa: BLE001
+                    pass
+            return tot
         for g in [c.strip() for c in cards.split(",") if c.strip()]:
             rate = GPU_RATE[g] + GPU_CPU * 0.0000131 + GPU_MEM * 0.00000222
             if spent >= cap_usd:
                 res[g] = {"skipped": f"spend estimate ${spent:.2f} reached the cap"}
                 continue
-            try:
-                livestate.pop(f"gpuprof:{g}")
-            except Exception:  # noqa: BLE001
-                pass
+            for k_ in (f"gpuprof:{g}", f"gpuprof_spend:{g}"):
+                try:
+                    livestate.pop(k_)
+                except Exception:  # noqa: BLE001
+                    pass
             t0 = time.time()
             h = _GP[g].spawn()
             started, r = None, None
@@ -2659,13 +2681,24 @@ if AV_LOAD:
                         h.cancel()
                         r = {"error": f"not available: no {g} container started within {start_wait_s:.0f} s"}
                         break
-                if started is not None and spent + (time.time() - started) * rate >= cap_usd:
+                mine = spent + ((time.time() - started) * rate if started is not None else 0.0)
+                if shared:
+                    try:
+                        livestate.put(f"gpuprof_spend:{g}", {"usd": mine, "t": time.time()})
+                    except Exception:  # noqa: BLE001
+                        pass
+                if started is not None and mine + others(g) >= cap_usd:
                     h.cancel()
-                    r = {"error": f"cancelled: spend estimate reached ${cap_usd}"}
+                    r = {"error": f"cancelled: combined spend estimate reached ${cap_usd}"}
                     break
             run_s = time.time() - (started or time.time())
             usd = run_s * rate
             spent += usd
+            if shared:
+                try:
+                    livestate.put(f"gpuprof_spend:{g}", {"usd": spent, "t": time.time(), "done": True})
+                except Exception:  # noqa: BLE001
+                    pass
             r = {**(r or {}), "queue_s": round((started or time.time()) - t0, 1), "run_s": round(run_s, 1),
                  "usd_list": round(usd, 3), "build_usd_list": round((r or {}).get("build_s", 0) * rate, 3),
                  "rate_per_h": round(rate * 3600, 2)}
