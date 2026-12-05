@@ -302,6 +302,9 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     expect(turns()[0].avatar).toBe(false);
     expect(turns()[0].lines.filter((l) => typeof l.audio === 'string').length).toBeGreaterThan(0);
     await expect(page.getByText(/video is on its way/)).toBeVisible({ timeout: 30_000 });
+    const toggle = page.getByTestId('live-captions-toggle');
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+    if ((await toggle.getAttribute('data-state')) !== 'on') await toggle.click();
     await turnDone();
     await call.learnerSays('Can you show me how plants make food?');
     await expect.poll(() => turns().length, { timeout: 30_000 }).toBeGreaterThan(1);
