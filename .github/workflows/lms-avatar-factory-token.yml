@@ -1,0 +1,32 @@
+# Avatar characters (CONTRACT_AVATAR_FACTORY.md): the factory token, with no person and no hand-off. Runs on a push to its own
+# branch only, on the owner's KSA server runner "avatar-server" (the server that serves lms-test.enara.app).
+#   probe  read only: can this runner write the lms-test backend's env file and restart it? Names, owners and yes/no only.
+# Never prints a value from any env file, unit or container. test.enara.app is frozen and never touched.
+name: lms-test avatar factory token
+on:
+  push:
+    branches: ['claude/lms-avatar-factory-token']
+permissions:
+  contents: read
+concurrency:
+  group: lms-avatar-factory-token
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: [self-hosted, avatar-server]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Probe (read only)
+        run: |
+          mkdir -p out
+          bash deploy/lms-test/avatar-factory/probe.sh > out/probe.txt 2>&1 || echo "exit $?" >> out/probe.txt
+          # Belt and braces: nothing that looks like an assignment of a secret-looking name leaves the job.
+          grep -viE '(token|secret|key|password|uri)=[^*]' out/probe.txt > out/probe.safe.txt || true
+          cat out/probe.safe.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe, path: out/probe.safe.txt, retention-days: 3, if-no-files-found: ignore }
