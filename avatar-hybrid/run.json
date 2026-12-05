@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "applogs"
+  "avbody:frame",
+  "billing"
  ],
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
@@ -2524,5 +2525,103 @@
     ]
    }
   ]
+ },
+ "avbody": {
+  "_comment": "5 Dec, owner: 'do it and show me a demo, not live'. AVTR-1 face on a waist-up teacher whose hands and body move. Budget ~$5. frame = start frame from the REAL portrait (head/neck/shoulders kept, rest inpainted by Qwen-Image-Edit-2511, sharpness matched); smoke = one Wan A14B Lightning FLF clip + AVTR-1 on its own face (5 s); demo = remaining clips, chain, AVTR-1, compose 1080p, head-only side-by-side, scores.",
+  "frame": {
+   "target_ratio": 2.0,
+   "edits": [
+    {
+     "name": "inp",
+     "mode": "inpaint",
+     "seeds": [
+      11,
+      12
+     ],
+     "strength": 1.0,
+     "steps": 40,
+     "cfg": 4.0,
+     "prompt": "Complete the photo: the same man is shown from the waist up, standing straight and relaxed, facing the camera. His arms hang naturally and both hands are visible, resting loosely together in front of his stomach, fingers relaxed. He wears the same open navy blue blazer with the same fabric texture over the same beige crew-neck T-shirt. Plain light grey studio wall, the same soft even studio light and colours as the photo, photorealistic, sharp natural detail, real photograph.",
+     "negative": "blurry, soft focus, smooth plastic texture, painting, illustration, CGI, 3d render, extra hands, extra fingers, missing fingers, deformed hands, fused fingers, extra arms, crossed arms, hands in pockets, holding objects, text, watermark, logo, frame border, vignette, dark shadow on the wall, different clothes, different person"
+    },
+    {
+     "name": "plus",
+     "mode": "plus",
+     "seeds": [
+      11
+     ],
+     "steps": 40,
+     "cfg": 4.0,
+     "prompt": "Extend the photo downward into the empty grey area at the bottom and sides. Complete the photo: the same man is shown from the waist up, standing straight and relaxed, facing the camera. His arms hang naturally and both hands are visible, resting loosely together in front of his stomach, fingers relaxed. He wears the same open navy blue blazer with the same fabric texture over the same beige crew-neck T-shirt. Plain light grey studio wall, the same soft even studio light and colours as the photo, photorealistic, sharp natural detail, real photograph. Keep his head, face, hair, neck and shoulders exactly as they are.",
+     "negative": "blurry, soft focus, smooth plastic texture, painting, illustration, CGI, 3d render, extra hands, extra fingers, missing fingers, deformed hands, fused fingers, extra arms, crossed arms, hands in pockets, holding objects, text, watermark, logo, frame border, vignette, dark shadow on the wall, different clothes, different person"
+    }
+   ]
+  },
+  "pick": "inp_s11",
+  "audio": [
+   {
+    "src": "/root/inputs/demo_m2_v2.wav",
+    "t0": 0.5,
+    "t1": 8.0,
+    "sentences": [
+     [
+      0.72,
+      4.32,
+      "enc"
+     ],
+     [
+      5.02,
+      7.81,
+      "focus"
+     ]
+    ]
+   },
+   {
+    "src": "/work/tts/ar3.wav",
+    "t0": 0.0,
+    "t1": null,
+    "sentences": [
+     [
+      0.4,
+      9.28,
+      "praise"
+     ],
+     [
+      9.68,
+      17.8,
+      "focus"
+     ],
+     [
+      18.2,
+      24.92,
+      "curious"
+     ]
+    ]
+   }
+  ],
+  "gap": 0.3,
+  "smoke": {
+   "clip": "b_explain",
+   "seed": 21,
+   "secs": 5.0
+  },
+  "clips": {
+   "b_explain": 21,
+   "b_explain2": 22,
+   "b_count": 23,
+   "b_idle": 24,
+   "b_idle2": 25,
+   "b_point_left": 26
+  },
+  "seq": [
+   "b_explain",
+   "b_point_left",
+   "b_explain2",
+   "b_idle",
+   "b_count",
+   "b_explain",
+   "b_idle2"
+  ],
+  "speed_seed": 5
  }
 }

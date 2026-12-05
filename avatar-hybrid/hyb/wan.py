@@ -84,7 +84,39 @@ CLIPS_M = {
 }
 
 
+# 5 Dec: waist-up teacher from the REAL photo (plain light-grey studio wall), for the AVTR-1 face. Lightning overacted
+# before, so every prompt asks for calm, small, natural motion and a closed mouth (the face layer does the talking).
+WHO_B = "a man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt"
+SCENE_B = ("Real video, waist-up medium shot of {who}, standing in front of a plain light grey studio wall, facing "
+           "the camera, soft even studio light. ")
+COMMON_B = ("Calm, natural, subtle and unhurried movement at normal speed, small natural head motion, natural blinks "
+            "and breathing. His lips stay closed and relaxed, he does not talk. He stays on the same spot. At the end "
+            "he is back in exactly the same relaxed pose as at the start, hands resting together in front of his "
+            "waist, facing the camera. Same person, same face, same clothes, same plain wall, static locked-off "
+            "camera, no camera movement, no zoom, no cuts, photorealistic.")
+NEGATIVE_B = (NEGATIVE + ", talking, speaking, mouth moving, open mouth, lip movement, exaggerated gestures, fast "
+              "movement, big arm movements, dramatic acting, waving, jumping, leaning out of frame, hands out of frame, "
+              "deformed hands, blurry hands")
+CLIPS_B = {
+    "b_explain": "He calmly explains something to the viewer with small, natural hand gestures in front of his chest, "
+                 "palms slightly open, then his hands come back to rest together in front of his waist.",
+    "b_explain2": "He makes a gentle open-palm gesture with both hands at chest height as if offering an idea, nods "
+                  "slightly once, then lowers his hands back to rest together in front of his waist.",
+    "b_count": "He calmly counts on the fingers of his left hand at chest height with his right index finger, one, "
+               "two, three, looking at the camera, then lowers his hands to rest together in front of his waist.",
+    "b_idle": "He stands still and relaxed, breathing calmly, blinking, a very small shift of his weight, hands "
+              "resting together in front of his waist, looking at the camera.",
+    "b_idle2": "He stands relaxed, shifts his weight slowly from one leg to the other, his shoulders move a little "
+               "as he breathes, hands loosely together in front of his waist, looking at the camera.",
+    "b_point_left": "He makes a light, relaxed gesture with his right hand toward the empty space on the left side of "
+                    "the frame, as if showing something on a screen beside him, glances briefly in that direction, "
+                    "then looks back at the camera and brings his hand back to rest in front of his waist.",
+}
+
+
 def prompt_for(clip):
+    if clip in CLIPS_B:
+        return SCENE_B.format(who=WHO_B) + CLIPS_B[clip] + " " + COMMON_B
     if clip in CLIPS_M:
         return SCENE_M.format(who=WHO) + CLIPS_M[clip] + " " + COMMON_M
     return SCENE.format(who=WHO) + CLIPS[clip] + " " + COMMON
@@ -173,12 +205,14 @@ class WanBig:
             self.pipe.to("cuda")
         self.torch = torch
 
-    def gen(self, img, prompt, seed, w, h, frames=81, steps=4, guidance=1.0, negative=NEGATIVE):
+    def gen(self, img, prompt, seed, w, h, frames=81, steps=4, guidance=1.0, negative=NEGATIVE, last=None):
         torch = self.torch
         kw = dict(guidance_scale=guidance, guidance_scale_2=guidance) if self.lightning else dict(
             guidance_scale=3.5, guidance_scale_2=3.5)
         if not self.lightning:
             steps = max(steps, 40)
+        if last is not None:  # first-last-frame: the clip ends on this image (diffusers Wan I2V `last_image`)
+            kw["last_image"] = last
         out = self.pipe(image=img, prompt=prompt, negative_prompt=negative, height=h, width=w, num_frames=frames,
                         num_inference_steps=steps, output_type="np",
                         generator=torch.Generator("cuda").manual_seed(int(seed)), **kw).frames[0]
