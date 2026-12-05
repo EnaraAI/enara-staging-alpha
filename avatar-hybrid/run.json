@@ -1,6 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
+  "gest:smoke",
+  "gest:plan",
   "billing"
  ],
  "sources": {
@@ -2524,6 +2526,57 @@
     ]
    }
   ]
+ },
+ "gest": {
+  "_comment": "6 Dec, owner GO: meaningful text-driven gestures instead of the random clip order (plan: PLAN_AVATAR_MEANINGFUL_GESTURES). Library of 8 named FLF gestures (CLIPS_B3, 65 frames at 16 fps, 1280x1088 on the v2 start frame), 16 fps originals kept (clips16/), 25 fps by RIFE v4.26 (ab_rife, not the RAFT morph), hand integrity check (hyb/handcheck.py) on the original and the 25 fps clip + the ab_check checks with a 15 deg head-yaw limit on every clip; at most one regeneration. Planner: hyb/gestures.py (LLM label from the tutor endpoint + code rules + TTS timing). Budget $4 real.",
+  "start": "/work/avbody2/start.png",
+  "frames": 65,
+  "clips": {
+   "g_point": 41,
+   "g_count": 42,
+   "g_explain": 43,
+   "g_emphasis": 44,
+   "g_ask": 45,
+   "g_praise": 46,
+   "g_encourage": 47,
+   "g_listen": 48
+  },
+  "smoke": "g_point",
+  "have": [],
+  "retried": [],
+  "max_retries": 2,
+  "clip_frames25": 101,
+  "clip_of": {
+   "listen": "g_listen",
+   "explain": "g_explain",
+   "emphasis": "g_emphasis",
+   "count": "g_count",
+   "point": "g_point",
+   "ask": "g_ask",
+   "praise": "g_praise",
+   "encourage": "g_encourage"
+  },
+  "sources": [
+   "fu_math",
+   "fu_sci",
+   "en_math",
+   "en_sci"
+  ],
+  "quota": {
+   "ar": 18,
+   "en": 12
+  },
+  "demo_text": [
+   "اليوم سنتعلّم كيف نحلّ معادلة بسيطة.",
+   "انظر إلى المعادلة على السبورة: ثلاثة س زائد اثنين يساوي أحد عشر.",
+   "أولًا نطرح اثنين، ثانيًا نقسم على ثلاثة.",
+   "تذكّر: ما نفعله في طرف نفعله في الطرف الآخر.",
+   "إذن، كم تساوي س في رأيك؟",
+   "أحسنت، إجابتك صحيحة تمامًا.",
+   "لا بأس إن أخطأت، حاول مرة أخرى.",
+   "والآن دورك، أنا أستمع إليك."
+  ],
+  "demo_plan": []
  },
  "avbody2": {
   "_comment": "v2 (owner fix list, 5 Dec): start frame v2 (tools/avbody_start_v2.py: seam cut, decontaminated matte on one clean plate, 1280x1088 window at canvas x 388), all clips regenerated (CLIPS_B2 prompts, per-frame checks, at most one retry), compose2 = BiRefNet matte onto the plate + span2 face detail restore calibrated to face/body 1.0-1.3. Same audio + timeline as v1 (avbody.audio); head-only = v1's fresh run on the same audio.",

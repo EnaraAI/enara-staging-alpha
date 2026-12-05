@@ -291,6 +291,42 @@ def chain(clips, seq, n_total, retime_fn):
     return out, segs, {"joins": joins, "step_median": round(med, 3), "deglitched": deg}
 
 
+def chain_plan(clips, plan, n_total, fl=None):
+    """6 Dec: clips {name: (N, H, W, 3) uint8 at 25 fps}; plan [{"clip", "n"}]: each segment plays the first n frames
+    of its clip (frame 0 skipped after the first segment: it is the previous clip's last frame, the start pose).
+    A segment cut before its end morphs into the next clip's frame 0 over MC frames; a full one over M. No deglitch
+    (the RAFT morph smeared blobs on the wall; the hand check + RIFE now handle bad frames before this)."""
+    MC = 10
+    H, W = next(iter(clips.values())).shape[1:3]
+    fl = fl or Flow(H, W)
+    parts, segs, t = [], [], 0
+    for k, p in enumerate(plan):
+        fr = clips[p["clip"]][: int(p["n"])]
+        if k > 0:
+            fr = fr[1:]
+        full = int(p["n"]) >= len(clips[p["clip"]])
+        segs.append({"clip": p["clip"], "t0": t, "len": int(len(fr)), "t0_s": round(t / FPS, 2), "full": full,
+                     **{x: p[x] for x in p if x not in ("clip", "n")}})
+        parts.append(fr)
+        t += len(fr)
+    out, joins = [], []
+    for k, fr in enumerate(parts):
+        fr = fr.copy()
+        if k + 1 < len(parts):
+            nxt = clips[segs[k + 1]["clip"]][0]
+            mj = min(M if segs[k]["full"] else MC, len(fr) - 1)
+            cut = float(np.abs(fr[-1].astype(np.float32) - nxt.astype(np.float32)).mean())
+            for i in range(mj):
+                fr[len(fr) - mj + i] = fl.morph(fr[len(fr) - mj + i], nxt, (i + 1) / (mj + 1))
+            joins.append({"t_s": round((segs[k]["t0"] + segs[k]["len"]) / FPS, 2), "from": segs[k]["clip"],
+                          "to": segs[k + 1]["clip"], "cut_mad": round(cut, 2), "morph_frames": mj})
+        out.append(fr)
+    out = np.concatenate(out)[:n_total]
+    if len(out) < n_total:
+        out = np.concatenate([out, np.repeat(out[-1:], n_total - len(out), 0)])
+    return out, segs, {"joins": joins}
+
+
 def repetition(segs, window_s=90.0):
     """Share of segments whose clip already played in the previous window_s seconds."""
     rep = 0

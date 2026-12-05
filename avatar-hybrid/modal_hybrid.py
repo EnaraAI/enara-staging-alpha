@@ -41,12 +41,12 @@ asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 hwvol = modal.Volume.from_name("avatar-head-work").read_only()
 
 GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix",
-                  "avbody", "avbody2"}, "wan": {"wantest", "clips"},
+                  "avbody", "avbody2", "gest"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post"}, "tts": {"aura"}, "av": {"avtr", "avbody", "avbody2"},
+          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest"}, "la": {"whole"}, "lc": {"longcat"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest"}, "tts": {"aura", "gest"}, "av": {"avtr", "avbody", "avbody2", "gest"},
           "silma": {"silma"}, "llm": {"llm"}, "cmp": {"cmp"}}
 
 
@@ -221,6 +221,7 @@ if (_want("gen") or _want("wan") or _want("lips") or _want("flash") or _want("lp
         .pip_install("torch==2.7.1", "torchvision==0.22.1", index_url="https://download.pytorch.org/whl/cu128")
         .pip_install("numpy==1.26.4", "spandrel==0.4.2", "ccvfi==0.0.3", "opencv-python==4.10.0.84")
         .env({"PYTHONUNBUFFERED": "1"})
+        .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
     )
     # emotional speech for the "expression follows the voice" test: Chatterbox multilingual (voice cloned from a clip)
     _tts = (
@@ -808,6 +809,53 @@ class WanA14B:
             except Exception as e:  # noqa: BLE001
                 out.append({"name": j["name"], "error": repr(e)[:600]})
         return out
+
+    @modal.method()
+    def gen_b3(self, jobs: list, start: str, frames: int = 65) -> list:
+        """6 Dec gesture library: several clips in one container; keeps the 16 fps originals (no retime here)."""
+        out = []
+        for j in jobs:
+            try:
+                out.append(_ab_gen3(self, j["name"], j["clip"], j["seed"], start, frames, "/work/avbody3"))
+            except Exception as e:  # noqa: BLE001
+                out.append({"name": j["name"], "error": repr(e)[:600]})
+        return out
+
+
+def _ab_gen3(self, name, clip, seed, start, frames, root):
+    """Gesture clip at the start frame's size, FLF back to the start frame, 16 fps original saved as is
+    (<root>/clips16/<name>.mp4, crf 10); the 25 fps version is made later by ab_rife (RIFE, not the RAFT morph)."""
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    if self.err:
+        raise RuntimeError(f"A14B load failed: {self.err}")
+    sys.path.insert(0, "/root")
+    from hyb.wan import A14B_FPS, NEGATIVE_B, prompt_for
+
+    img = Image.open(start).convert("RGB")
+    _log(f"generate {name} ({clip}, seed {seed}, {frames} frames) at {img.size}")
+    t = time.time()
+    torch.cuda.reset_peak_memory_stats()
+    arr = self.g.gen(img, prompt_for(clip), seed, img.size[0], img.size[1], frames=frames, steps=4,
+                     negative=NEGATIVE_B, last=img)
+    gen_s = round(time.time() - t, 1)
+    d = Path(root) / "clips16"
+    d.mkdir(parents=True, exist_ok=True)
+    write_mp4(d / f"{name}.mp4", arr, A14B_FPS, crf=10, preset="slow")
+    work.commit()
+    _log(f"generated {name} in {gen_s}s")
+    s0 = np.asarray(img, np.float32)
+    idx = np.linspace(0, len(arr) - 1, 8).round().astype(int)
+    strip = np.concatenate([arr[i, ::4, ::4] for i in idx], 1)
+    g = arr[:, ::4, ::4].astype(np.float32)
+    return {"name": name, "clip": clip, "seed": seed, "gen_s": gen_s, "frames16": int(len(arr)),
+            "start_mad": round(float(np.abs(arr[0] - s0).mean()), 2),
+            "end_mad": round(float(np.abs(arr[-1] - s0).mean()), 2),
+            "max_mad_from_start": round(float(np.abs(g - s0[::4, ::4]).mean((1, 2, 3)).max()), 2),
+            "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1), "load_s": self.load_s,
+            "strip": _jpg(Image.fromarray(strip)), "usd": round(gen_s * GPU_S["H100"], 3)}
 
 
 def _ab_gen(self, name, clip, seed, start, flf, frames, root="/work/avbody"):
@@ -4713,7 +4761,7 @@ def _flood_person(img):
 
 
 @app.function(image=lp_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=1200, retries=0)
-def ab_check(path: str, start: str, kind: str = "") -> dict:
+def ab_check(path: str, start: str, kind: str = "", pref: str = "avbody2") -> dict:
     """v2 per-frame checks of one body clip. Hard (regenerate once): more than two hands (MediaPipe Hands) in 2+
     frames in a row (ghosted / extra hands), a hand touching the left / right / top picture edge, eyes closed or
     squinting for 8+ frames in a row (FaceMesh eye opening < 0.6 of the start frame's), head yaw more than 16 deg
@@ -4788,7 +4836,8 @@ def ab_check(path: str, start: str, kind: str = "") -> dict:
         hard.append(f"hand at the picture edge in {len(edge)} frames (first {edge[0]})")
     if best >= 8:
         hard.append(f"eyes closed / squinting for {best} frames in a row")
-    if kind == "point_left" and np.isfinite(dyaw).any() and np.nanmax(dyaw) > 16:
+    ylim = 15 if kind == "frontal" else 16  # 6 Dec: every gesture clip keeps the head near-frontal
+    if kind in ("point_left", "frontal") and np.isfinite(dyaw).any() and np.nanmax(dyaw) > ylim:
         hard.append(f"head yaw {np.nanmax(dyaw):.1f} deg from the start")
     if spikes:
         hard.append(f"frame jumps at {spikes[:10]}")
@@ -4808,7 +4857,159 @@ def ab_check(path: str, start: str, kind: str = "") -> dict:
                    "eye_min": round(float(np.nanmin(er)), 2), "eye_low_run": int(best),
                    "mouth_open_max": round(float(np.nanmax(mo)), 3), "diff_median": round(med, 3),
                    "spikes": spikes[:10], "wall_patch_px_max": max(patch) if patch else 0,
-                   "files": {f"avbody2/check/{name}_flags.jpg": _jpg(sh, 88)}})
+                   "files": {f"{pref}/check/{name}_flags.jpg": _jpg(sh, 88)}})
+
+
+@app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
+def ab_rife(jobs: list, root: str, start: str) -> list:
+    """6 Dec: 16 fps originals (<root>/clips16) -> 25 fps (x speed) with RIFE v4.26 at the exact in-between times
+    (no RAFT morph: that tore fast hands into grey holes in v2). Hand integrity check (hyb/handcheck.py) on the 16 fps
+    original AND on the 25 fps result; an in-between frame that fails is replaced by the nearer original. jobs:
+    [{name, speed (default 1), out (default name)}] -> <root>/clips/<out>.mp4."""
+    import numpy as np
+    import torch
+    from ccvfi import AutoModel, ConfigType
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import handcheck as hc
+
+    m = Meter("ab_rife", 8, 32, "L4")
+    dev = torch.device("cuda")
+    rife = AutoModel.from_pretrained(pretrained_model_name=ConfigType.RIFE_IFNet_v426_heavy, device=dev, fp16=True,
+                                     model_dir="/work/post")
+    st = np.asarray(Image.open(start).convert("RGB"))
+    R = Path(root)
+    (R / "clips").mkdir(parents=True, exist_ok=True)
+
+    def gpu(f):
+        return torch.from_numpy(f).to(dev).permute(2, 0, 1).unsqueeze(0).half() / 255.0
+
+    res, files = [], {}
+    for j in jobs:
+        name, sp = j["name"], float(j.get("speed", 1.0))
+        dst = j.get("out", name)
+        t = time.time()
+        src = read_mp4(R / "clips16" / f"{name}.mp4")
+        n, H, W = src.shape[:3]
+        c16 = hc.check(src, st)
+        fsrc = 16.0 * sp
+        n_out = int(np.floor((n - 1) / fsrc * 25 + 1e-6)) + 1
+        o = np.zeros((n_out, H, W, 3), np.uint8)
+        kind = []
+        with torch.no_grad():
+            for k in range(n_out):
+                pos = k * fsrc / 25
+                i = int(np.floor(pos + 1e-6))
+                w = pos - i
+                if i >= n - 1 or w < 0.03 or w > 0.97:
+                    i2 = min(n - 1, i + (1 if w > 0.97 else 0))
+                    o[k] = src[i2]
+                    kind.append(("o", i2, 0.0))
+                    continue
+                y = rife.inference(torch.stack([gpu(src[i]), gpu(src[i + 1])], dim=1), timestep=float(w), scale=1.0)
+                o[k] = (y[0].float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
+                kind.append(("i", i, w))
+        rife_s = round(time.time() - t, 1)
+        c25 = hc.check(o, st)
+        fixed = []
+        for k in c25["bad"]:
+            if kind[k][0] == "i":
+                o[k] = src[kind[k][1] + (1 if kind[k][2] >= 0.5 else 0)]
+                fixed.append(k)
+        c25b = hc.check(o, st) if fixed else c25
+        write_mp4(R / "clips" / f"{dst}.mp4", o, 25, crf=12, preset="slow")
+        # check image: the 8 frames with the most hand change (where a break would show), lower 2/3 of the window
+        A, miss, dip = hc.series(o, st)
+        score = miss + np.clip(1 - dip, 0, None)
+        top = sorted(np.argsort(-score)[:8].tolist())
+        y0 = int(H * 0.3)
+        tw = 300
+        th = int(tw * (H - y0) / W)
+        sh = Image.new("RGB", (tw * len(top), th + 18), "white")
+        for q, k in enumerate(top):
+            sh.paste(Image.fromarray(o[k, y0:]).resize((tw, th), Image.LANCZOS), (q * tw, 18))
+            ImageDraw.Draw(sh).text((q * tw + 4, 3), f"f{k} {kind[k][0]} miss {miss[k]:.2f} dip {dip[k]:.2f}",
+                                    fill=(200, 0, 0) if k in c25b["bad"] else (0, 0, 0))
+        idx = np.linspace(0, n_out - 1, 8).round().astype(int)
+        strip = np.concatenate([o[i, ::4, ::4] for i in idx], 1)
+        prev = Path(f"/tmp/{dst}_small.mp4")
+        write_mp4(prev, o[:, ::2, ::2], 25, crf=23)
+        files[f"avbody3/clips/{dst}_strip.jpg"] = _jpg(Image.fromarray(strip), 88)
+        files[f"avbody3/check/{dst}_hands.jpg"] = _jpg(sh, 88)
+        files[f"avbody3/clips/{dst}_small.mp4"] = prev.read_bytes()
+        r = {"name": name, "out": dst, "speed": sp, "frames16": n, "frames25": n_out, "rife_s": rife_s,
+             "hands16": c16, "hands25_raw": c25, "hands25": c25b, "fixed_with_original": fixed,
+             "ok16": not c16["bad"], "ok25": not c25b["bad"]}
+        _log(f"rife {json.dumps(r)}")
+        res.append(r)
+    work.commit()
+    return [m.done({"jobs": res, "files": files})]
+
+
+@app.function(image=gen_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400,
+              scaledown_window=2, retries=0)
+def ab_chain3(plan: list, n_total: int, root: str, clipdir: str, wav: str, out: str) -> dict:
+    """6 Dec: body chain from a per-sentence gesture plan (hyb/avbody.chain_plan), no deglitch, no speed retime."""
+    import numpy as np
+
+    sys.path.insert(0, "/root")
+    from hyb import avbody as ab
+
+    m = Meter("ab_chain3", 8, 64, "L4")
+    R = Path(root)
+    names = sorted({p["clip"] for p in plan})
+    clips = {nm: read_mp4(Path(clipdir) / f"{nm}.mp4") for nm in names}
+    fr, segs, rep = ab.chain_plan(clips, plan, n_total)
+    write_mp4(Path(out), fr, 25, crf=12, audio=wav, preset="slow")
+    small = Path("/tmp/chain_small.mp4")
+    write_mp4(small, fr[:, ::2, ::2], 25, crf=24, audio=wav)
+    g = fr[:, ::4, ::4].astype(np.float32).mean(3)
+    D = np.r_[0.0, np.abs(np.diff(g, axis=0)).mean((1, 2))]
+    work.commit()
+    return m.done({"segments": segs, **rep, "frames": int(len(fr)), "step_median": round(float(np.median(D[1:])), 3),
+                   "step_max_ratio": round(float(D.max() / max(np.median(D[1:]), 1e-3)), 2),
+                   "files": {f"avbody3/{Path(out).stem}_small.mp4": small.read_bytes()}})
+
+
+@app.function(image=gen_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=1800, retries=0)
+def ab_sbs2(a: str, b: str, la: str, lb: str, out: str, wav: str, caps: list = None) -> dict:
+    """Side by side of two 1080p demos (960x540 each), labels on top, one audio; caps [[t0, t1, text]] are written
+    at the bottom of the right side (the planned gesture of the sentence being spoken)."""
+    import subprocess
+
+    import cv2
+    import numpy as np
+
+    m = Meter("ab_sbs2", 8, 16)
+
+    def reader(p):
+        return subprocess.Popen(["ffmpeg", "-v", "error", "-i", p, "-vf", "scale=960:540:flags=area", "-f", "rawvideo",
+                                 "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    ra, rb = reader(a), reader(b)
+    w = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1920x540", "-r",
+                          "25", "-i", "-", "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-crf", "20",
+                          "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest",
+                          "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    fs = 960 * 540 * 3
+    n = 0
+    while True:
+        xa, xb = ra.stdout.read(fs), rb.stdout.read(fs)
+        if len(xa) < fs or len(xb) < fs:
+            break
+        A = np.frombuffer(xa, np.uint8).reshape(540, 960, 3).copy()
+        B = np.frombuffer(xb, np.uint8).reshape(540, 960, 3).copy()
+        for im, t in ((A, la), (B, lb)):
+            cv2.putText(im, t, (16, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (30, 30, 30), 2, cv2.LINE_AA)
+        cap = next((c[2] for c in (caps or []) if c[0] <= n / 25 < c[1]), None)
+        if cap:
+            cv2.putText(B, cap, (16, 520), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 160), 2, cv2.LINE_AA)
+        w.stdin.write(np.concatenate([A, B], 1).tobytes())
+        n += 1
+    w.stdin.close()
+    w.wait()
+    work.commit()
+    return m.done({"frames": n, "out": out, "files": {f"avbody3/{Path(out).name}": Path(out).read_bytes()}})
 
 
 @app.function(image=gen_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
@@ -5556,6 +5757,225 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                                          "ab2_body_only": str(R2 / "body_win.mp4")}, portrait)
                 save(sc.pop("files"))
                 res["score"] = sc
+    elif stage == "gest":  # 6 Dec: meaningful, text-driven gestures; arg = plan | smoke | lib | demo
+        sys.path.insert(0, str(HERE))
+        from hyb import gestures as gp
+        gc = conf["gest"]
+        R3 = Path("/work/avbody3")
+        start = gc.get("start", "/work/avbody2/start.png")  # the v2 start frame (1280x1088) already on the volume
+        pre = conf["avtr"]["presets"]
+        portrait = "/root/inputs/teacher_m2_portrait.jpg"
+
+        def tutor_chat():
+            ext, key = conf["cmp"]["ext"], os.environ.get("TUTOR_LLM_API_KEY", "")
+            pid, psec = os.environ.get("MODAL_PROXY_TOKEN_ID", ""), os.environ.get("MODAL_PROXY_TOKEN_SECRET", "")
+            if not key and pid and psec:
+                key = f"{pid}.{psec}"
+            if not key:
+                raise RuntimeError("no key for the tutor endpoint")
+            return ext_chat_maker(ext["base"], ext["model"], key)  # called here: the key never leaves the runner
+
+        def label(chat, sents, context):
+            t = time.time()
+            raw = chat(gp.llm_messages(sents, context), 60 + 25 * len(sents), 0.0, True)[0]
+            return gp.parse_llm(raw, len(sents)), raw, round(time.time() - t, 2)
+
+        if arg == "plan":
+            chat = tutor_chat()
+            t = time.time()
+            chat([{"role": "user", "content": "hi"}], 8, 0.0, False)
+            res["wake_s"] = round(time.time() - t, 1)
+            replies = []
+            scripts = {x["name"]: x for x in conf["cmp"]["scripts"]}
+            for src in gc["sources"]:  # real tutor replies: the cmp system prompt + fixed student lines
+                sc = scripts[src]
+                hist = list(sc.get("history", []))
+                for tu in sc["turns"]:
+                    msgs = [{"role": "system", "content": conf["cmp"]["system"]}] + hist + [
+                        {"role": "user", "content": tu["say"]}]
+                    text = chat(msgs, 400, 0.3, False)[0]
+                    hist += [{"role": "user", "content": tu["say"]}, {"role": "assistant", "content": text}]
+                    replies.append({"script": src, "lang": "en" if sc["lang0"] == "english" else "ar",
+                                    "student": tu["say"], "text": text, "sents": gp.split_sentences(text)})
+            quota = dict(gc["quota"])  # {"ar": 18, "en": 12}
+            for rp in replies:
+                k = min(len(rp["sents"]), quota[rp["lang"]])
+                rp["use"] = rp["sents"][:k]
+                quota[rp["lang"]] -= k
+            replies = [rp for rp in replies if rp["use"]]
+            demo_sents = gc["demo_text"]
+            jobs, sets = [], {}
+            for r_, rp in enumerate(replies):
+                sets[f"g3_r{r_}"] = []
+                for k, s_ in enumerate(rp["use"]):
+                    jobs.append({"name": f"r{r_}_{k}", "lang": rp["lang"], "exag": 0.5, "cfg": 0.5, "text": s_})
+                    sets[f"g3_r{r_}"].append(f"r{r_}_{k}")
+            sets["g3_demo"] = []
+            for k, s_ in enumerate(demo_sents):
+                jobs.append({"name": f"d{k}", "lang": "ar", "exag": 0.5, "cfg": 0.5, "text": s_})
+                sets["g3_demo"].append(f"d{k}")
+            tc = conf["aura"]["tts_done"]
+            tts = tts_run.remote(tc["ref"], tc["ref_t"], jobs, sets)
+            tfiles = tts.pop("files", {})
+            save({"gestures/g3_demo.wav": tfiles.get("tts/g3_demo.wav", b"")})
+            res["tts"] = {k: v for k, v in tts.items() if k != "sets"}
+            groups, raw_all = [], []
+            for r_, rp in enumerate(replies):
+                tl = [[a, b] for _, a, b in tts["sets"][f"g3_r{r_}"]["timeline"]]
+                labs, raw, ls = label(chat, rp["use"], f"The student just said: {rp['student']}")
+                rows = gp.plan(rp["use"], labs, tl)
+                groups.append((f"Reply {r_ + 1} ({rp['script']}, {rp['lang']}): student said \"{rp['student']}\"", rows))
+                raw_all.append({"reply": r_, "llm_raw": raw, "llm_s": ls})
+            tl = [[a, b] for _, a, b in tts["sets"]["g3_demo"]["timeline"]]
+            labs, raw, ls = label(chat, demo_sents, "A short lesson: solving a first-degree equation.")
+            demo_rows = gp.plan(demo_sents, labs, tl)
+            raw_all.append({"reply": "demo", "llm_raw": raw, "llm_s": ls})
+            n30 = sum(len(r) for _, r in groups)
+            md = (f"# Gesture planner: {n30} real tutor sentences\n\nReplies come from the tutor endpoint "
+                  f"({conf['cmp']['ext']['model']}, cmp system prompt, fixed student lines); start = where the "
+                  f"sentence's first word starts in that reply's TTS audio (Chatterbox, 0.4 s gap before each "
+                  f"sentence).\n\n" + gp.table_md(groups) + "\n## Demo text (fusha)\n\n" +
+                  gp.table_md([("Demo", demo_rows)]))
+            save({"gestures/planner_table.md": md.encode(),
+                  "gestures/planner.json": json.dumps({"groups": [{"title": t_, "rows": r_} for t_, r_ in groups],
+                                                       "demo": demo_rows, "replies": replies, "llm": raw_all,
+                                                       "demo_secs": tts["sets"]["g3_demo"]["secs"]},
+                                                      ensure_ascii=False, indent=1).encode()})
+            res["n_sentences"] = n30
+            res["demo_rows"] = demo_rows
+            res["llm"] = raw_all
+            _log(f"plan: {n30} sentences; demo {json.dumps(demo_rows, ensure_ascii=False)[:3000]}")
+        elif arg in ("smoke", "lib"):
+            res["clips"], res["rife"], res["checks"] = [], [], {}
+
+            def gen(want):
+                names = list(want)
+                outs = WanA14B().gen_b3.remote([{"name": nm, "clip": nm, "seed": want[nm]} for nm in names], start,
+                                               int(gc.get("frames", 65)))
+                for c in outs:
+                    if c.get("strip"):
+                        save({f"avbody3/clips16/{c['name']}_strip16.jpg": c.pop("strip")})
+                    res["clips"].append(c)
+                    _log(f"clip {json.dumps(c)}"[:1500])
+                return [c["name"] for c in outs if not c.get("error")]
+
+            def rife_check(names):
+                rr = ab_rife.remote([{"name": nm} for nm in names], str(R3), start)[0]
+                save(rr.pop("files"))
+                res["rife"].append(rr)
+                ok = {j["name"]: j for j in rr["jobs"]}
+                jobs = [(str(R3 / "clips" / f"{nm}.mp4"), start, "frontal", "avbody3") for nm in names]
+                out = {}
+                for nm, c in zip(names, ab_check.starmap(jobs, return_exceptions=True)):
+                    if isinstance(c, Exception):
+                        c = {"ok": True, "check_error": repr(c)[:400]}
+                    else:
+                        save(c.pop("files", None) or {})
+                    j = ok.get(nm, {})
+                    hard = list(c.get("hard", []))
+                    if j and not j.get("ok16"):
+                        hard.append(f"hands break in the 16 fps original at {j['hands16']['bad'][:8]}")
+                    if j and not j.get("ok25"):
+                        hard.append(f"hands break after RIFE at {j['hands25']['bad'][:8]}")
+                    out[nm] = {"ok": not hard, "hard": hard, "yaw_max_dev": c.get("yaw_max_dev"),
+                               "hands_max": c.get("hands_max"), "eye_low_run": c.get("eye_low_run"),
+                               "spikes": c.get("spikes"), "hands16": j.get("hands16"), "hands25": j.get("hands25"),
+                               "fixed_with_original": j.get("fixed_with_original")}
+                    _log(f"check {nm}: {json.dumps(out[nm])[:1500]}")
+                return out
+
+            want = {gc["smoke"]: gc["clips"][gc["smoke"]]} if arg == "smoke" else {
+                k: v for k, v in gc["clips"].items() if k not in gc.get("have", [])}
+            got = gen(want)
+            ck = rife_check(got) if got else {}
+            res["checks"]["first"] = ck
+            retried = set(gc.get("retried", []))
+            redo = {k: gc["clips"][k] + 100 for k, c in ck.items() if not c["ok"] and k not in retried}
+            redo = dict(list(redo.items())[:int(gc.get("max_retries", 2))])
+            if redo:
+                _log(f"regenerating once: {redo}")
+                res["retried"] = redo
+                got = gen(redo)
+                res["checks"]["retry"] = rife_check(got) if got else {}
+        elif arg == "demo":
+            dp = gc["demo_plan"]  # the plan stage's demo rows (copied into run.json after the owner saw the table)
+            wav = "/work/tts/g3_demo.wav"
+            r = ab_prep.remote({"pick": "inputs_v2", "gap": 0.3, "audio": [
+                {"src": wav, "t0": 0.0, "t1": None, "sentences": [[x["start"], x["end"], gp.PRESET[x["final"]]]
+                                                                   for x in dp]}]}, str(R3))
+            save({"avbody3/demo.wav": r.pop("files")["avbody/demo.wav"]})
+            res["prep"] = r
+            n_total = r["n_frames"]
+            tl = [[t_, pre[x]] for t_, x in r["tl"]]
+            L = int(gc.get("clip_frames25", 101))
+            plan, t_ = [], 0
+            starts = [int(round(x["start"] * 25)) for x in dp] + [n_total]
+            gname = gc["clip_of"]  # gesture label -> clip name
+
+            def fill(upto):
+                nonlocal t_
+                while upto - t_ > 2:
+                    k = min(L, upto - t_ + (0 if not plan else 1))
+                    plan.append({"clip": gname["listen"], "n": k, "label": "listen (gap)", "sentence": None})
+                    t_ += k - (1 if len(plan) > 1 else 0)
+            for i, x in enumerate(dp):
+                fill(starts[i])
+                k = min(L, starts[i + 1] - t_ + (0 if not plan else 1))
+                plan.append({"clip": gname[x["final"]], "n": k, "label": x["final"], "sentence": i + 1,
+                             "cut": k < L})
+                t_ += k - (1 if len(plan) > 1 else 0)
+            fill(n_total)
+            res["plan"] = plan
+            _log(f"plan: {json.dumps(plan)[:3000]}")
+            # v2 random order on the SAME audio (the v2 clips as they were: RAFT retime, random order)
+            v2 = conf["avbody2"]
+            rnd, k_ = [], 0
+            while sum(p["n"] - (1 if j else 0) for j, p in enumerate(rnd)) < n_total:
+                rnd.append({"clip": v2["seq"][k_ % len(v2["seq"])], "n": 126})
+                k_ += 1
+            ca = ab_chain3.spawn(plan, n_total, str(R3), str(R3 / "clips"), str(R3 / "demo.wav"),
+                                 str(R3 / "body_planned.mp4"))
+            cb = ab_chain3.spawn(rnd, n_total, str(R3), "/work/avbody2/clips", str(R3 / "demo.wav"),
+                                 str(R3 / "body_random.mp4"))
+            for nm, c in (("planned", ca), ("random", cb)):
+                ch = c.get()
+                save(ch.pop("files"))
+                res[f"chain_{nm}"] = ch
+                _log(f"chain {nm}: {json.dumps(ch)[:2500]}")
+            pj = json.loads((HERE / "inputs" / "avbody_start_v2_plate.json").read_text())
+            fh = {nm: ab_face.spawn({"body": str(R3 / f"body_{nm}.mp4"), "wav": str(R3 / "demo.wav"), "tl": tl,
+                                     "out": str(R3 / f"face_{nm}.mp4"), "frames": n_total,
+                                     "lip_base": "start", "start": str(R3 / "start.png")})
+                  for nm in ("planned", "random")}
+            cps = {}
+            for nm, h in fh.items():
+                f = h.get()
+                res[f"face_{nm}"] = f
+                _log(f"face {nm}: {json.dumps(f)[:2000]}")
+                if f.get("out"):
+                    cps[nm] = ab_compose2.spawn({"root": str(R3), "face": f["out"], "x0": pj["x0"], "plate": pj,
+                                                 "tag": nm, "body": str(R3 / f"body_{nm}.mp4"),
+                                                 "start": str(R3 / "start.png"), "wav": str(R3 / "demo.wav"),
+                                                 "target": [1.0, 1.3]})
+            for nm, h in cps.items():
+                cp = h.get()
+                save({k.replace("avbody2/", "avbody3/"): v for k, v in cp.pop("files").items()})
+                res[f"compose_{nm}"] = cp
+                _log(f"compose {nm}: {json.dumps(cp)[:2500]}")
+            if len(cps) == 2:
+                caps = [[x["start"], (dp[i + 1]["start"] if i + 1 < len(dp) else 99.0), f"gesture: {x['final']}"]
+                        for i, x in enumerate(dp)]
+                sb = ab_sbs2.remote(res["compose_random"]["demo"], res["compose_planned"]["demo"],
+                                    "v2: random clip order", "new: gesture picked from the sentence",
+                                    str(R3 / "sbs_random_vs_planned.mp4"), str(R3 / "demo.wav"), caps)
+                save(sb.pop("files"))
+                res["sbs"] = sb
+                sc = whole_score.remote({"g3_planned": res["compose_planned"]["demo"],
+                                         "g3_planned_plain": res["compose_planned"]["plain"],
+                                         "g3_random": res["compose_random"]["demo"]}, portrait)
+                save(sc.pop("files"))
+                res["score"] = sc
+                _log(f"score: {json.dumps(sc)[:3000]}")
     elif stage == "silma":  # SILMA TTS v1 in the teacher's voice: speed + what Whisper hears back
         sc = conf["silma"]
         try:

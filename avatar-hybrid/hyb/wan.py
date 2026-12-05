@@ -144,7 +144,48 @@ CLIPS_B2 = {
 }
 
 
+# 6 Dec, gesture library: 8 named gestures, 65 frames (4 s), each starts and ends on the start frame (FLF). Calm,
+# small, purposeful hand motion; the head keeps facing the camera in EVERY clip (Wan turned it ~25-45 deg in v2).
+COMMON_B3 = ("Calm, natural and unhurried movement at normal speed, small and purposeful hand motion close to his "
+             "body. His head stays still and keeps facing the camera the whole time; he keeps looking straight into "
+             "the lens; only his arms and hands move. His eyes stay open and relaxed, with only a rare natural blink; "
+             "no squinting, no frowning. His lips stay closed and relaxed, he does not talk. Both hands stay fully "
+             "inside the picture at all times, solid and clearly visible with five fingers, never blurred. He stays "
+             "on the same spot. At the end he is back in exactly the same relaxed pose as at the start, hands "
+             "resting together in front of his waist. Same person, same face, same clothes, evenly lit plain light "
+             "grey wall with no shadows on it, static locked-off camera, no camera movement, no zoom, no cuts, "
+             "photorealistic, sharp, in focus.")
+CLIPS_B3 = {
+    "g_listen": "He stands still and listens attentively to someone, relaxed, breathing calmly, a very small nod, "
+                "hands resting together in front of his waist.",
+    "g_explain": "He calmly explains something with one small, gentle open-palm gesture of both hands in front of "
+                 "his chest, close to his body, then his hands come back to rest together in front of his waist.",
+    "g_emphasis": "He makes one firm, small downward beat with his right hand at chest height, palm down, to stress "
+                  "an important point, his left hand staying at his waist, then he brings his right hand back to "
+                  "rest together with the left in front of his waist.",
+    "g_count": "He raises his right hand to chest height in front of his body and counts on his fingers slowly and "
+               "clearly: first one finger up, then two fingers, then three fingers, palm facing the camera, his left "
+               "hand staying at his waist; then he lowers his right hand back to rest together with the left in "
+               "front of his waist.",
+    "g_point": "He raises his right arm and points with his open right hand toward the empty wall on the left side "
+               "of the picture at chest height, as if showing something on a board beside him, his hand staying well "
+               "inside the picture; his head does not turn, he keeps facing and looking at the camera; then he "
+               "brings his hand back to rest in front of his waist.",
+    "g_ask": "He asks the viewer a question: he opens both hands slightly toward the camera at waist height, palms "
+             "up, and tilts his head a tiny bit, still facing the camera, waiting for an answer; then his hands come "
+             "back to rest together in front of his waist.",
+    "g_praise": "He gives a warm, approving gesture: he raises his right hand to chest height with a small thumbs-up "
+                "toward the camera and a slight nod, still facing the camera, then lowers his hand back to rest "
+                "together with the left in front of his waist.",
+    "g_encourage": "He gives a gentle, reassuring gesture: both hands open slightly forward at waist height, palms "
+                   "up, a small calm nod, still facing the camera, then his hands come back to rest together in "
+                   "front of his waist.",
+}
+
+
 def prompt_for(clip):
+    if clip in CLIPS_B3:
+        return SCENE_B.format(who=WHO_B) + CLIPS_B3[clip] + " " + COMMON_B3
     if clip in CLIPS_B2:
         return SCENE_B.format(who=WHO_B) + CLIPS_B2[clip] + " " + COMMON_B2
     if clip in CLIPS_B:
