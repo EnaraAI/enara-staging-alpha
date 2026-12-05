@@ -324,7 +324,7 @@ jobs:
         run: |
           pip install -q -U modal
           res=$(jq -r '.billing.resolution // "d"' avatar-hybrid/run.json 2>/dev/null || echo d)
-          modal billing report --for today --resolution "$res" --json > bill.json 2> bill.err || modal billing report --for today --json > bill.json 2>> bill.err || true
+          modal billing report --for today --resolution "$res" $( [ "$(jq -r '.billing.resources // false' avatar-hybrid/run.json 2>/dev/null)" = true ] && echo --show-resources ) --json > bill.json 2> bill.err || modal billing report --for today --json > bill.json 2>> bill.err || true
           sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -20
           python - <<'PY'
           import json, collections
@@ -350,7 +350,7 @@ jobs:
               name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
               when = str(r.get("interval_start") or r.get("interval") or r.get("start") or r.get("timestamp") or "")
               if "avatar-" in name:
-                  hr[(when, name)] += float(r.get("cost") or 0)
+                  hr[(when, name + (" " + str(r.get("resource") or r.get("resource_type") or "") if any(k.startswith("resource") for k in r) else ""))] += float(r.get("cost") or 0)
           for (w, n), v in sorted(hr.items()):
               print(f"BILL {w} {v:8.3f}  {n}")
           print(f"TOTAL avatar-hybrid today: ${tot:.2f}")
