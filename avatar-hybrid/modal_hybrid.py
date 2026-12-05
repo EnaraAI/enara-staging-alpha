@@ -3641,7 +3641,7 @@ def _reply_problems(reply, g, lang, learner, task):
     if g and g["next"] in ("NEW_ITEM", "SAME_ITEM"):
         tail = " ".join([x for x in reply.strip().split("\n") if x.strip()][-2:])
         if not re.search(r"[?؟]|_{2,}|…|\.\.\.|:\s*$|\b(write|try|complete|correct|answer|choose|find|work out|calculate|solve|"
-                         r"say|tell me|read|fill|name|draw|explain)\b|اكتب|حاول|أجب|اجب|اختر|احسب|أكمل|اكمل|اذكر|جرب|جرّب|قل|قول|هل",
+                         r"say|tell me|read|fill|name|draw|explain|use|fix)\b|اكتب|حاول|أجب|اجب|اختر|احسب|أكمل|اكمل|اذكر|جرب|جرّب|قل|قول|هل",
                          tail, re.I):
             out.append("End with ONE clear task for them (a question or an instruction).")
     if len(reply.split()) > 80:
