@@ -25,6 +25,7 @@ KEY, SEC, URL = os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"],
 WORKER = os.environ.get("AVATAR_WORKER_URL", "")
 WORKER_BODY = os.environ.get("AVATAR_WORKER_BODY_URL", "")  # the half-body test worker (sessions that ask "body": true)
 GESTURES = {"listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage"}
+WORKER_LOAD = os.environ.get("AVATAR_WORKER_LOAD_URL", "")  # card-load test app (sessions that ask "load": true + bearer)
 _room_worker = {}
 MAX_SPEAKS_HOUR = int(os.environ.get("AVATAR_MAX_SPEAKS_HOUR", "40"))  # GPU starts, all rooms (cost cap, test link)
 ROOM_STARTS_HOUR = 10    # GPU starts per room per hour (a lesson needs one; reconnects need a few)
@@ -139,6 +140,9 @@ class H(BaseHTTPRequestHandler):
         if cid and not re.fullmatch(r"c_[0-9a-f]{12}", cid):  # a factory character (the worker checks it is published)
             return self._out(400, {"ok": False, "why": "bad character_id"})
         say = clip.startswith(("avx", "avq", "avi"))  # inside a running session: no new GPU, a separate larger limit
+        load = clip == "avs" and req.get("load") is True and bool(WORKER_LOAD)
+        if load and not bearer:  # the card-load test: bearer only, never from the public page
+            return self._out(401, {"ok": False, "why": "unauthorized"})
         with _lock:
             now = time.time()
             for d in (_says, _starts):  # forget rooms quiet for an hour
@@ -154,10 +158,11 @@ class H(BaseHTTPRequestHandler):
                 _speaks[:] = [t for t in _speaks if now - t < 3600]
                 lst = _starts.setdefault(room, [])
                 lst[:] = [t for t in lst if now - t < 3600]
-                if len(lst) >= ROOM_STARTS_HOUR or len(_speaks) >= MAX_SPEAKS_HOUR:
+                if len(lst) >= ROOM_STARTS_HOUR or (not load and len(_speaks) >= MAX_SPEAKS_HOUR):
                     return self._out(429, {"ok": False, "why": "hourly test limit reached"})
                 lst.append(now)
-                _speaks.append(now)
+                if not load:  # the load test's starts all go to one capped card (max_containers=1)
+                    _speaks.append(now)
         extra = {}
         if say:  # per sentence: the gesture (unknown or missing = explain, decided by the worker) + optional length
             g = str(req.get("gesture") or "").lower()[:16]
@@ -183,7 +188,8 @@ class H(BaseHTTPRequestHandler):
             extra.update(audio_b64=a64, audio_mime=mime, final=req.get("final") is True, text=str(req.get("text") or "")[:500],
                          **({"gesture": g} if g in GESTURES else {}))
         if clip == "avs":
-            _room_worker[room] = WORKER_BODY if (req.get("body") is True and WORKER_BODY) else WORKER
+            _room_worker[room] = (WORKER_LOAD if load else
+                                  WORKER_BODY if (req.get("body") is True and WORKER_BODY) else WORKER)
             try:  # smart screen: the page panel's w/h (0.5-2.0); the worker cuts / pads the stream to it
                 a_ = float(req.get("aspect") or 0)
                 if 0.5 <= a_ <= 2.0:

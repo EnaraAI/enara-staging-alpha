@@ -78,6 +78,26 @@ PRESETS = {"enc": {"smile": 0.5}, "praise": {"mead": {"happy/level_3": 0.7, "sur
 CLIPS = {"g_listen": 48, "g_explain": 43, "g_emphasis": 44, "g_count": 42, "g_point": 41, "g_ask": 45,
          "g_praise": 46, "g_encourage": 47}  # name -> seed (the seeds of the first library)
 CLIP_OF = {g: f"g_{g}" for g in ("listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage")}
+# 6 Dec (owner, Salma): a per-character gesture alias, e.g. {"encourage": "praise"}: that gesture plays another
+# gesture's clip and its own clip is not built. Kept in meta["gesture_alias"] and meta["live"]["gesture_alias"].
+# Characters without one need all 8 clips (the hand check is the same for every clip that is built).
+
+
+def gesture_alias(meta):
+    al = (meta or {}).get("gesture_alias") or {}
+    return {g: t for g, t in al.items() if g in CLIP_OF and t in CLIP_OF and g != t and t not in al}
+
+
+def built_clips(meta):
+    """The clips this character's library has (all 8 unless an alias stands in for one)."""
+    al = gesture_alias(meta)
+    return [n for n in CLIPS if n[2:] not in al]
+
+
+def clip_of(meta, g):
+    return CLIP_OF[gesture_alias(meta).get(g, g)]
+
+
 FRAMES16 = {"g_point": 65, "_default": 49}
 FRAMES25 = {"g_point": 101, "_default": 76}
 HEAD_CLAMP = 12

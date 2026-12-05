@@ -10,6 +10,7 @@ NET=$(docker inspect stack-caddy-1 -f '{{range $k,$v := .NetworkSettings.Network
 echo "caddy network: $NET"
 W=$(python3 -c "import json;print(json.load(open('$HERE/../run.json'))['server'].get('worker_url',''))")
 WB=$(python3 -c "import json;print(json.load(open('$HERE/../run.json'))['server'].get('worker_body_url',''))")
+WL=$(python3 -c "import json;print(json.load(open('$HERE/../run.json'))['server'].get('worker_load_url',''))")
 # Caddy on the host network -> the gateway listens on the host's loopback only (not reachable from outside);
 # Caddy on a docker network -> the gateway joins it and is reached by name.
 if [ "$NET" = host ]; then BIND=127.0.0.1; export GW_UPSTREAM=127.0.0.1:8787; else BIND=0.0.0.0; export GW_UPSTREAM=avatar-gw:8787; fi
@@ -17,7 +18,7 @@ docker rm -f avatar-gw >/dev/null 2>&1
 # 6 Dec: the gateway uploads each sentence's audio to the worker across the world on kept-alive connections; this
 # container-only sysctl stops Linux from shrinking their send window after each pause (no effect outside the container)
 RUN=(--name avatar-gw --restart unless-stopped --network "$NET" --memory 256m --cpus 0.5 \
-  --env-file "$ENVF" -e AVATAR_WORKER_URL="$W" -e AVATAR_WORKER_BODY_URL="$WB" -e AVATAR_BIND="$BIND" -v "$HOME/avatar-gw":/app:ro)
+  --env-file "$ENVF" -e AVATAR_WORKER_URL="$W" -e AVATAR_WORKER_BODY_URL="$WB" -e AVATAR_WORKER_LOAD_URL="$WL" -e AVATAR_BIND="$BIND" -v "$HOME/avatar-gw":/app:ro)
 if [ "$NET" != host ] && docker run -d --sysctl net.ipv4.tcp_slow_start_after_idle=0 "${RUN[@]}" python:3.12-alpine python -u /app/gw.py >/dev/null 2>&1; then
   echo "gateway: slow start after idle off (container only)"
 else

@@ -208,7 +208,7 @@ class Build:
         start, root = str(self.D / "start.png"), str(self.D)
         she = self.meta["gender"] == "female"
         Wan = modal.Cls.from_name(GPU_APP, "WanA14B")
-        seeds = dict(fx.CLIPS)
+        seeds = {n: s for n, s in fx.CLIPS.items() if n in fx.built_clips(self.meta)}  # an aliased gesture: not built
         rows = {}
 
         def gen(names):
@@ -293,7 +293,9 @@ class Build:
         still = [n for n in seeds if not rows.get(n, {}).get("ok")]
         if still:
             raise StepFail("gestures", ", ".join(still))
-        return "gestures.jpg", f"8/8 ok, retried {retried or 'none'}"
+        al = fx.gesture_alias(self.meta)
+        return "gestures.jpg", (f"{len(seeds)}/{len(seeds)} ok, retried {retried or 'none'}"
+                                + (f", alias {al}" if al else ""))
 
     def logo(self):
         import numpy as np
@@ -354,7 +356,7 @@ class Build:
                 t_ += k - (1 if len(plan) > 1 else 0)
         for i, r in enumerate(rows):
             fill(starts[i])
-            nm = fx.CLIP_OF[r["final"]]
+            nm = fx.clip_of(self.meta, r["final"])
             k = min(L(nm), starts[i + 1] - t_ + (0 if not plan else 1))
             if k < 3:
                 continue
@@ -404,11 +406,13 @@ class Build:
         # live half-body data (5 Dec plan): the 8 clips composed at 1280x720 + per-frame face features
         try:
             lb = {"clips": str(self.D / "clips"), "start": str(self.D / "start.png"), "out": str(self.D / "live720"),
-                  "plate": pj}
+                  "plate": pj, "names": fx.built_clips(self.meta)}
             self.call("L40S", "live body compose", self.gpu("lb_compose"), lb)
-            lf = self.call("L40S", "live body features", self.gpu("lb_feat"), {"dir": lb["out"]})
+            lf = self.call("L40S", "live body features", self.gpu("lb_feat"), {"dir": lb["out"], "names": lb["names"]})
             if not lf.get("error"):
                 self.meta.setdefault("live", {})["body"] = lb["out"]
+                if fx.gesture_alias(self.meta):  # the live worker plays the alias's clip for that gesture
+                    self.meta["live"]["gesture_alias"] = fx.gesture_alias(self.meta)
             self.meta.setdefault("checks", {})["live_body"] = lf.get("clips") or lf.get("error")
         except Exception as e:  # noqa: BLE001  (head-only live still works without it)
             self.meta.setdefault("checks", {})["live_body"] = repr(e)[:300]
@@ -486,7 +490,7 @@ class Build:
         import io
         from PIL import Image, ImageDraw
         tiles = []
-        for n in self.fx.CLIPS:
+        for n in self.fx.built_clips(self.meta):
             r = rows.get(n, {})
             lab = f"{n}  seed {r.get('seed')}  {'OK' if r.get('ok') else 'FAIL: ' + '; '.join(r.get('hard', []))[:90]}" \
                   + ("  (retried)" if n in retried else "") + ("  (kept)" if r.get("kept") else "")

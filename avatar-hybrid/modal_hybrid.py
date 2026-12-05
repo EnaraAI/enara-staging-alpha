@@ -46,7 +46,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "fixhands"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory", "fixhands"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory", "fixhands", "galias"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
           "silma": {"silma"}, "llm": {"llm", "gest", "tutorproof"}, "cmp": {"cmp"}}
 
 
@@ -5147,6 +5147,73 @@ def fix_hands_record(cid: str, rows: dict, sheet: bytes, note: str, usd: float) 
     return {"ok": True, "cost_usd": m["cost_usd"], "steps": [[x["key"], x["state"]] for x in m["steps"]]}
 
 
+@app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=2048, timeout=300, retries=0)
+def gesture_alias_record(cid: str, alias: dict, rows: dict, note: str, usd: float) -> dict:
+    """6 Dec owner (Salma, option A): ship with the clips that pass and a per-character gesture alias (e.g. encourage
+    plays the praise clip). The aliased gesture's clip leaves the build (kept under excluded/), the check rows of the
+    built clips are updated, the gestures step is ok only if every BUILT clip passed, the gestures sheet shows the
+    built clips + the alias, the repair's cost goes into the ledger. Only for a build that is not running."""
+    import shutil
+    import subprocess
+
+    sys.path.insert(0, "/root")
+    from hyb import factory as fx
+
+    work.reload()
+    m = fx.read_meta(cid)
+    if m is None or m["state"] in ("queued", "running"):
+        return {"error": "unknown or running build"}
+    m["gesture_alias"] = alias
+    al = fx.gesture_alias(m)
+    if al != alias:
+        return {"error": f"bad alias {alias}"}
+    D = fx.cdir(cid)
+    g = m.setdefault("checks", {}).setdefault("gestures", {})
+    for n, r in rows.items():
+        g[n] = {**g.get(n, {}), **r}
+    built = fx.built_clips(m)
+    bad = [n for n in built if not (g.get(n) or {}).get("ok") or not (D / "clips" / f"{n}.mp4").exists()]
+    if bad:
+        return {"error": f"built clips not ok: {bad}", "rows": g}
+    moved = {}
+    (D / "excluded").mkdir(exist_ok=True)
+    for ga, gt in al.items():
+        n = f"g_{ga}"
+        src16 = D / "clips16" / f"{n}_orig.mp4"
+        if src16.exists():  # the original generated clip (16 fps), untouched
+            shutil.copy2(src16, D / "excluded" / f"{n}_orig.mp4")
+            moved[str(src16)] = str(D / "excluded" / f"{n}_orig.mp4")
+        if (D / "clips" / f"{n}.mp4").exists():  # the last repair attempt (25 fps): out of the build
+            shutil.move(str(D / "clips" / f"{n}.mp4"), str(D / "excluded" / f"{n}_repair_try.mp4"))
+            moved[str(D / "clips" / f"{n}.mp4")] = str(D / "excluded" / f"{n}_repair_try.mp4")
+        g[n] = {**g.get(n, {}), "ok": False, "excluded": True, "alias": f"g_{gt}",
+                "kept_as": str(D / "excluded" / f"{n}_orig.mp4")}
+    strips, labels = {}, {}
+    for n in built:
+        strips[n] = subprocess.run(["ffmpeg", "-v", "error", "-i", str(D / "clips" / f"{n}.mp4"), "-vf",
+                                    "select='not(mod(n\\,10))',scale=160:-2,tile=8x1", "-frames:v", "1", "-f",
+                                    "image2", "-c:v", "mjpeg", "-"], capture_output=True).stdout
+        r = g[n]
+        labels[n] = ("OK" + (f"  (repaired frames {r['repaired']})" if r.get("repaired") else ""), True)
+    for ga, gt in al.items():
+        labels[f"g_{ga}"] = (f"not built: plays g_{gt} (alias); original kept as excluded/g_{ga}_orig.mp4", True)
+    sheet = fix_sheet.local(strips, labels, built + [f"g_{ga}" for ga in al])
+    (D / "public" / "gestures.jpg").write_bytes(sheet)
+    if m.get("live"):
+        m["live"]["gesture_alias"] = al
+    s = next(x for x in m["steps"] if x["key"] == "gestures")
+    s.update(state="ok", image="gestures.jpg", message_ar=fx.MSG["ok"][0] + f" ({note})",
+             message_en=fx.MSG["ok"][1] + f" ({note})", ended_at=fx.now())
+    s.pop("detail", None)
+    m["cost_usd"] = round(m.get("cost_usd", 0.0) + usd * fx.REAL_X, 4)
+    m.setdefault("spend", []).append({"what": "gestures repair (hand frames, 2 runs)", "usd": round(usd * fx.REAL_X, 4)})
+    fx.write_json(D / "meta.json", m)
+    fx.rebuild_index()
+    work.commit()
+    return {"ok": True, "cost_usd": m["cost_usd"], "moved": moved, "built": built, "alias": al, "sheet": sheet,
+            "steps": [[x["key"], x["state"]] for x in m["steps"]]}
+
+
 @app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
 def ab_rife(jobs: list, root: str, start: str) -> list:
     """6 Dec: 16 fps originals (<root>/clips16) -> 25 fps (x speed) with RIFE v4.26 at the exact in-between times
@@ -6763,6 +6830,12 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 f"{n} {rows[n]['repaired']}" for n in rows if rows[n].get("repaired"))
             res["record"] = fix_hands_record.remote(cid, rows, sheet, note, r["usd"])
         _log(f"fixhands: {json.dumps(res, ensure_ascii=False)[:3000]}")
+    elif stage == "galias":  # 6 Dec owner option A: a per-character gesture alias, no clip regenerated (CPU only)
+        ga = conf["galias"]
+        r = gesture_alias_record.remote(ga["cid"], ga["alias"], ga.get("rows", {}), ga["note"], float(ga["usd"]))
+        if r.get("sheet"):
+            save({"galias/gestures.jpg": r.pop("sheet")})
+        _log(f"galias: {json.dumps(r, ensure_ascii=False)[:3000]}")
     elif stage == "tutorproof":  # 6 Dec live tutor proof, step 1: real tutor replies (our Gemma 4 31B, the tutor's
         # gesture prompt from lms-test-live liveGestures.ts) + real TTS (Chatterbox, the teacher's cloned voice) per
         # sentence as 16 kHz mono 16-bit WAV (what the LMS posts); step 2 is modal_live.py::tutor_proof
