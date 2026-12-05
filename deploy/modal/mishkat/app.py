@@ -35,7 +35,8 @@ app = modal.App('mishkat', image=image)
 # (Cairo, Sunday-Thursday, 8 am - 4 pm) by the two scheduled functions at the bottom; outside them nothing runs while idle.
 @app.function(
     volumes={'/bundles': bundles},
-    secrets=[modal.Secret.from_name('mishkat-auth')],  # key MISHKAT_TOKEN
+    # key MISHKAT_TOKEN (lms-test) + key MISHKAT_TOKEN_SERVER (owner's own server, 5 Dec 2026; revocable on its own)
+    secrets=[modal.Secret.from_name('mishkat-auth'), modal.Secret.from_name('mishkat-auth-server')],
     gpu='A10G' if MISHKAT_GPU else None,
     cpu=2.0, memory=6144, timeout=300,   # per request; the first answer in a new container loads both encoders
     min_containers=0, max_containers=10,
@@ -65,7 +66,8 @@ def web():
 
     @api.post('/score')
     async def score(request: Request):
-        if not scorer.authorized(request.headers.get('authorization'), os.environ.get('MISHKAT_TOKEN')):
+        _h = request.headers.get('authorization')
+        if not any(scorer.authorized(_h, os.environ.get(k)) for k in ('MISHKAT_TOKEN', 'MISHKAT_TOKEN_SERVER')):
             return JSONResponse({'error': 'unauthorized'}, status_code=401)
         try: payload = await request.json()
         except Exception: payload = None

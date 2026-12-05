@@ -3,7 +3,7 @@
 # Auth: Authorization: Bearer <MISHKAT7B_TOKEN> from the Modal secret "mishkat-allam-auth" (never printed).
 # vLLM on one L40S per container, scale-to-zero (5 min after the last request). Base weights and the adapter come from the volumes the
 # fine-tune wrote (mishkat-7b-hf, mishkat-7b-ft); the old "mishkat" app is separate and untouched.
-import json, math, os, time, uuid
+import hmac, json, math, os, time, uuid
 import modal
 
 MODEL, REV, ADAPTER = 'humain-ai/ALLaM-7B-Instruct-preview', 'a28dd1e67420cde72d3629c8633a974cf7d9c366', 'r3'
@@ -71,7 +71,7 @@ def read_output(out, maps):
                     'confidence': conf if li is not None else 0.0})
     return res
 
-@app.cls(gpu='L40S', volumes={'/hf': hf, '/ft': ft}, secrets=[modal.Secret.from_name('mishkat-allam-auth')], timeout=600,
+@app.cls(gpu='L40S', volumes={'/hf': hf, '/ft': ft}, secrets=[modal.Secret.from_name('mishkat-allam-auth'), modal.Secret.from_name('mishkat-allam-auth-server')], timeout=600,
          scaledown_window=300, min_containers=0, max_containers=3)
 @modal.concurrent(max_inputs=32)
 class Mishkat:
@@ -113,8 +113,11 @@ class Mishkat:
         import asyncio
         from fastapi import FastAPI, Request
         from fastapi.responses import JSONResponse
-        api = FastAPI(); TOKEN = os.environ['MISHKAT7B_TOKEN']
-        def authed(r): return r.headers.get('authorization', '') == f'Bearer {TOKEN}'
+        # MISHKAT7B_TOKEN (lms-test) + MISHKAT7B_TOKEN_SERVER (owner's own server, 5 Dec 2026; revocable on its own)
+        api = FastAPI(); TOKENS = [os.environ['MISHKAT7B_TOKEN']] + [t for t in [os.environ.get('MISHKAT7B_TOKEN_SERVER')] if t]
+        def authed(r):
+            h = r.headers.get('authorization', '').encode()
+            return any(hmac.compare_digest(h, f'Bearer {t}'.encode()) for t in TOKENS)
         def valid(x):
             if isinstance(x, dict) and x.get('source') is not None and not (isinstance(x['source'], dict) and x['source'].get('kind') in ('passage', 'transcript') and isinstance(x['source'].get('text'), str)): return False
             return isinstance(x, dict) and isinstance(x.get('answer'), str) and isinstance(x.get('rubric'), list) and x['rubric'] and \

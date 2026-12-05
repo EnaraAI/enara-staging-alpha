@@ -1,0 +1,58 @@
+# Owner, 5 Dec 2026 ("ابدأ"): a SECOND token for each Mishkat service, for the owner's own server, so lms-test keeps its token and
+# never stops. New Modal secrets "mishkat-auth-server" (MISHKAT_TOKEN_SERVER) and "mishkat-allam-auth-server" (MISHKAT7B_TOKEN_SERVER).
+# The values are masked and never printed; the only copy leaves the run encrypted to a public key whose private half stays in the Claude
+# session, which hands the owner a file. Vercel and test.enara.app are not touched. Revoke: delete the two "-server" Modal secrets' values
+# (or re-run with a new run.txt to rotate them).
+name: Mishkat server token
+on:
+  push:
+    branches: ['claude/mishkat-server-token']
+    paths: ['deploy/modal/mishkat-server-token/run.txt']
+permissions:
+  contents: read
+concurrency: { group: mishkat-deploy, cancel-in-progress: false }
+jobs:
+  token:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: New server tokens into Modal secrets, plus an encrypted copy (values masked, never printed)
+        run: |
+          set -euo pipefail
+          pip install -q modal
+          T1=$(openssl rand -hex 32); T2=$(openssl rand -hex 32); echo "::add-mask::$T1"; echo "::add-mask::$T2"
+          modal secret create mishkat-auth-server "MISHKAT_TOKEN_SERVER=$T1" --force > /dev/null && echo "Modal secret mishkat-auth-server: set"
+          modal secret create mishkat-allam-auth-server "MISHKAT7B_TOKEN_SERVER=$T2" --force > /dev/null && echo "Modal secret mishkat-allam-auth-server: set"
+          printf 'MISHKAT_TOKEN=%s\nMISHKAT7B_TOKEN=%s\n' "$T1" "$T2" \
+            | openssl pkeyutl -encrypt -pubin -inkey deploy/modal/mishkat-server-token/session_pub.pem \
+                -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0 > enc.b64
+          echo "ENC_BEGIN $(cat enc.b64) ENC_END"
+          echo "$T1" > "$RUNNER_TEMP/t1"; echo "$T2" > "$RUNNER_TEMP/t2"
+      - name: Deploy both services (same code as live + the second token)
+        run: |
+          set -euo pipefail
+          modal deploy deploy/modal/mishkat/app.py 2>&1 | grep -vE "MODAL_TOKEN" | tail -6
+          modal deploy deploy/modal/mishkat-allam/app.py 2>&1 | grep -vE "MODAL_TOKEN" | tail -6
+      - name: Check (HTTP codes only; 401 = refused)
+        run: |
+          set -uo pipefail
+          U1=https://enaraai--mishkat-web.us-east.modal.run
+          U2=$(python3 -c "import modal; print(modal.Cls.from_name('mishkat-allam', 'Mishkat')().web.get_web_url())")
+          echo "hosts: ${U1#https://} ${U2#https://}"
+          c(){ curl -s -o /dev/null -w '%{http_code}' --max-time 600 "$@" || true; }
+          for i in $(seq 1 30); do curl -sf --max-time 60 "$U1/health" > /dev/null && break; sleep 10; done
+          J='Content-Type: application/json'; D='{"lang":"en","type":"essay","text":"This is a short test answer about the water cycle."}'
+          a=$(c -X POST "$U1/score" -H "$J" -d "$D")
+          b=$(c -X POST "$U1/score" -H "$J" -d "$D" -H "Authorization: Bearer $(cat $RUNNER_TEMP/t1)")
+          x=$(c -X POST "$U2/warm")
+          y=$(c -X POST "$U2/warm" -H "Authorization: Bearer $(cat $RUNNER_TEMP/t2)")
+          echo "mishkat   no token: $a | server token: $b"
+          echo "mishkat7b no token: $x | server token: $y"
+          [ "$a" = 401 ] && [ "$x" = 401 ] && [ "$b" != 401 ] && [ "$b" != 000 ] && [ "$y" = 200 ]
