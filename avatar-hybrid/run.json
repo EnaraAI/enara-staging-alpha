@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "facsmoke"
+  "gest:ghost",
+  "gest:lib"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2599,5 +2600,51 @@
    "default"
   ],
   "_comment": "5 Dec live half-body: compose the 8 gesture clips at 1280x720 + per-frame face features (default = /work/avbody3 library)"
+ },
+ "gest": {
+  "_comment": "5 Dec: regenerate the default teacher's g_praise (resting-hands ghost on the jacket) as g_praise_v2 (16 fps original, RIFE, hand + ghost checks, one retry with seed+100); ghost scan of the default library and Salma's clips. Live-body budget.",
+  "start": "/work/avbody2/start.png",
+  "frames": 65,
+  "clips": {
+   "g_praise_v2": {
+    "clip": "g_praise",
+    "seed": 246
+   }
+  },
+  "have": [],
+  "retried": [],
+  "max_retries": 1,
+  "ghost_libs": [
+   {
+    "tag": "default",
+    "clips": "/work/avbody3/clips",
+    "start": "/work/avbody2/start.png",
+    "names": [
+     "g_listen",
+     "g_explain",
+     "g_emphasis",
+     "g_count",
+     "g_point",
+     "g_ask",
+     "g_praise",
+     "g_encourage"
+    ]
+   },
+   {
+    "tag": "salma",
+    "clips": "/work/chars/c_e0d432dde385/clips",
+    "start": "/work/chars/c_e0d432dde385/start.png",
+    "names": [
+     "g_listen",
+     "g_explain",
+     "g_emphasis",
+     "g_count",
+     "g_point",
+     "g_ask",
+     "g_praise",
+     "g_encourage"
+    ]
+   }
+  ]
  }
 }

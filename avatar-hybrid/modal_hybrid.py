@@ -4952,6 +4952,44 @@ def ab_check(path: str, start: str, kind: str = "", pref: str = "avbody2") -> di
                    "files": {f"{pref}/check/{name}_flags.jpg": _jpg(sh, 88)}})
 
 
+@app.function(image=post_image, volumes={"/work": work}, cpu=8, memory=32768, timeout=1200, retries=0)
+def ghost_scan(lib: dict) -> dict:
+    """lib: {tag, clips (dir of <name>.mp4), start (png), names}. The resting-hands ghost check per clip (half size),
+    plus a sheet of the worst hands-up frame of each clip that has any (lower half)."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import handcheck as hc
+
+    m = Meter("ghost_scan", 8, 32)
+    st = np.asarray(Image.open(lib["start"]).convert("RGB"))
+    out, tiles = {}, []
+    for nm in lib["names"]:
+        p = Path(lib["clips"]) / f"{nm}.mp4"
+        if not p.exists():
+            out[nm] = {"missing": True}
+            continue
+        fr = read_mp4(p)
+        g = hc.rest_ghost(fr[:, ::2, ::2], st[::2, ::2])
+        out[nm] = g
+        if g.get("bad"):
+            k = g["bad"][len(g["bad"]) // 2]
+            H = fr.shape[1]
+            im = Image.fromarray(fr[k, H // 2:]).resize((fr.shape[2] // 3, (H - H // 2) // 3), Image.LANCZOS)
+            ImageDraw.Draw(im).text((4, 4), f"{lib['tag']} {nm} f{k} ghost {g['score_max']}", fill=(255, 0, 0))
+            tiles.append(im)
+    files = {}
+    if tiles:
+        sh = Image.new("RGB", (sum(t.width for t in tiles), tiles[0].height), "white")
+        x = 0
+        for t in tiles:
+            sh.paste(t, (x, 0))
+            x += t.width
+        files[f"ghost/{lib['tag']}_ghost.jpg"] = _jpg(sh, 88)
+    return m.done({"clips": out, "hits": [n for n, g in out.items() if g.get("bad")], "files": files})
+
+
 @app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
 def ab_rife(jobs: list, root: str, start: str) -> list:
     """6 Dec: 16 fps originals (<root>/clips16) -> 25 fps (x speed) with RIFE v4.26 at the exact in-between times
@@ -5030,9 +5068,10 @@ def ab_rife(jobs: list, root: str, start: str) -> list:
         files[f"avbody3/clips/{dst}_strip.jpg"] = _jpg(Image.fromarray(strip), 88)
         files[f"avbody3/check/{dst}_hands.jpg"] = _jpg(sh, 88)
         files[f"avbody3/clips/{dst}_small.mp4"] = prev.read_bytes()
+        gh = hc.rest_ghost(o[:, ::2, ::2], st[::2, ::2])  # ghost of the resting hands (5 Dec, g_praise)
         r = {"name": name, "out": dst, "speed": sp, "frames16": n, "frames25": n_out, "rife_s": rife_s,
              "hands16": c16, "hands25_raw": c25, "hands25": c25b, "fixed_with_original": fixed,
-             "ok16": not c16["bad"], "ok25": not c25b["bad"]}
+             "ok16": not c16["bad"], "ok25": not c25b["bad"], "ghost": gh, "ok_ghost": not gh["bad"]}
         _log(f"rife {json.dumps(r)}")
         res.append(r)
     work.commit()
@@ -6568,8 +6607,9 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
 
             def gen(want):
                 names = list(want)
-                outs = WanA14B().gen_b3.remote([{"name": nm, "clip": nm, "seed": want[nm]} for nm in names], start,
-                                               int(gc.get("frames", 65)))
+                js = [{"name": nm, "clip": nm, "seed": want[nm]} if not isinstance(want[nm], dict) else
+                      {"name": nm, "clip": want[nm]["clip"], "seed": want[nm]["seed"]} for nm in names]
+                outs = WanA14B().gen_b3.remote(js, start, int(gc.get("frames", 65)))
                 for c in outs:
                     if c.get("strip"):
                         save({f"avbody3/clips16/{c['name']}_strip16.jpg": c.pop("strip")})
@@ -6595,6 +6635,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                         hard.append(f"hands break in the 16 fps original at {j['hands16']['bad'][:8]}")
                     if j and not j.get("ok25"):
                         hard.append(f"hands break after RIFE at {j['hands25']['bad'][:8]}")
+                    if j and j.get("ghost", {}).get("bad"):
+                        hard.append(f"ghost of the resting hands at {j['ghost']['bad'][:8]} (max {j['ghost']['score_max']})")
                     out[nm] = {"ok": not hard, "hard": hard, "yaw_max_dev": c.get("yaw_max_dev"),
                                "hands_max": c.get("hands_max"), "eye_low_run": c.get("eye_low_run"),
                                "spikes": c.get("spikes"), "hands16": j.get("hands16"), "hands25": j.get("hands25"),
@@ -6608,13 +6650,21 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             ck = rife_check(got) if got else {}
             res["checks"]["first"] = ck
             retried = set(gc.get("retried", []))
-            redo = {k: gc["clips"][k] + 100 for k, c in ck.items() if not c["ok"] and k not in retried}
+            bump = lambda v: {**v, "seed": v["seed"] + 100} if isinstance(v, dict) else v + 100  # noqa: E731
+            redo = {k: bump(gc["clips"][k]) for k, c in ck.items() if not c["ok"] and k not in retried}
             redo = dict(list(redo.items())[:int(gc.get("max_retries", 2))])
             if redo:
                 _log(f"regenerating once: {redo}")
                 res["retried"] = redo
                 got = gen(redo)
                 res["checks"]["retry"] = rife_check(got) if got else {}
+        elif arg == "ghost":  # 5 Dec: the resting-hands ghost check over finished clip libraries (CPU)
+            res["ghost"] = {}
+            for lib in gc["ghost_libs"]:
+                r = ghost_scan.remote(lib)
+                res["ghost"][lib["tag"]] = r
+                _log(f"ghost {lib['tag']}: {json.dumps(r)[:2500]}")
+                save(r.pop("files", None) or {})
         elif arg == "clamp":  # smoke of the AVTR-1 head clamp on the g_point clip (one L40S, 4 s)
             out = {}
             for hcl in (0, gc.get("head_clamp_deg", 12)):

@@ -204,6 +204,8 @@ class Build:
                     hard.append(f"hands break (16 fps) at {j['hands16']['bad'][:6]}")
                 if j and not j.get("ok25"):
                     hard.append(f"hands break (25 fps) at {j['hands25']['bad'][:6]}")
+                if j and j.get("ghost", {}).get("bad"):
+                    hard.append(f"ghost of the resting hands at {j['ghost']['bad'][:6]}")
                 rows[n] = {"ok": not hard, "hard": hard, "strip": fl.get(f"avbody3/clips/{n}_strip.jpg"),
                            "yaw_max_dev": c.get("yaw_max_dev"), "seed": seeds[n]}
 
