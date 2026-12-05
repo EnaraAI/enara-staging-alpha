@@ -66,6 +66,7 @@ import { piggybackDrain } from './integrations/lms/core/drain';
 // LMS emails: listens to the LMS audit log (inert unless LMS emails are on).
 import './integrations/lms/core/lmsEmailEvents';
 import maintenanceRoutes from './maintenance/routes';
+import maintenanceTestSession from './maintenance/testSession';
 import mishkat7bMock from './maintenance/mishkat7bMock';
 import avatarFactoryMock from './maintenance/avatarFactoryMock';
 import liveGesturesMock from './maintenance/liveGesturesMock';
@@ -395,6 +396,8 @@ export function createApp() {
   app.use('/api/parents', parentsRoutes);
   app.use('/api/multi-class', multiClassRoutes);
   // Test-deployment maintenance: 404 unless switched on AND pointed at the test cluster (maintenance/routes.ts).
+  // A short-lived session for one seed learner (automated checks): its own guard, test cluster or isolated staging (maintenance/testSession.ts).
+  app.use('/api/maintenance/test-session', maintenanceTestSession);
   app.use('/api/maintenance', maintenanceRoutes);
   // E2E only: the Mishkat7B stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/mishkat7bMock.ts).
   app.use('/__e2e/mishkat7b', mishkat7bMock);

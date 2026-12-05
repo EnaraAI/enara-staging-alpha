@@ -25,7 +25,8 @@ export interface VerifiedAccessToken {
   preview: boolean;
 }
 
-export function signAccessToken(user: AccessTokenSubject): string {
+/** opts.expiresInSeconds: a shorter life than the configured one (the maintenance test session, maintenance/testSession.ts). */
+export function signAccessToken(user: AccessTokenSubject, opts: { expiresInSeconds?: number } = {}): string {
   const config = getConfig();
   const payload = {
     typ: 'access',
@@ -39,7 +40,7 @@ export function signAccessToken(user: AccessTokenSubject): string {
   };
   const options: SignOptions = {
     algorithm: 'HS256',
-    expiresIn: config.jwtExpiresIn as SignOptions['expiresIn'],
+    expiresIn: opts.expiresInSeconds ?? (config.jwtExpiresIn as SignOptions['expiresIn']),
     issuer: config.jwtIssuer,
     audience: config.jwtAudience,
     subject: user.id,
