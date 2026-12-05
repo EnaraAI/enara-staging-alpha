@@ -1,7 +1,8 @@
 """Avatar gateway (owner's server). Standard library only.
 
 GET  /api/join   -> a LiveKit room name + a viewer token (subscribe only, 1 hour)
-POST /api/speak  -> asks the GPU worker on Modal to speak in that room (it gets a short publish-only token)
+POST /api/speak  -> asks the GPU worker on Modal to speak in that room (it gets a short publish-only token);
+                    optional character_id = a published factory character (default: the current teacher)
 GET  /api/health -> ok
 The LiveKit key stays here (env from ~/avatar-secrets/livekit.env); only short-lived tokens leave.
 """
@@ -63,6 +64,9 @@ class H(BaseHTTPRequestHandler):
         if not WORKER:
             return self._out(503, {"ok": False, "why": "worker not connected yet"})
         clip = str(req.get("clip", "1"))[:16]
+        cid = str(req.get("character_id") or "")
+        if cid and not re.fullmatch(r"c_[0-9a-f]{12}", cid):  # a factory character (the worker checks it is published)
+            return self._out(400, {"ok": False, "why": "bad character_id"})
         say = clip.startswith("avx")  # a sentence inside a running session: no new GPU, so a separate, larger limit
         with _lock:
             now = time.time()
@@ -72,7 +76,7 @@ class H(BaseHTTPRequestHandler):
                 return self._out(429, {"ok": False, "why": "hourly test limit reached"})
             lst.append(now)
         body = json.dumps({"url": URL, "room": room, "token": token("teacher", room, 300, True),
-                           "clip": clip}).encode()
+                           "clip": clip, **({"character_id": cid} if cid else {})}).encode()
         try:
             rq = urllib.request.Request(WORKER, data=body, headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(rq, timeout=20) as r:

@@ -37,6 +37,13 @@ RATE = {"H100": 0.001097 + 8 * 0.0000131 + 64 * 0.00000222, "L40S": 0.000542 + 8
 EST = {"start_frame": 0.45, "face_live": 0.08, "gestures": 1.9, "preview": 0.45}  # worst-case-ish, before the step
 
 
+def reload():
+    try:
+        work.reload()
+    except Exception:  # noqa: BLE001  (a file still open in this container: the state it has is used)
+        pass
+
+
 class StepFail(Exception):
     def __init__(self, why, detail=""):
         super().__init__(why)
@@ -117,6 +124,7 @@ class Build:
             raise StepFail(why, json.dumps({c["name"]: [c.get("likeness"), c.get("face_over_body"), c.get("hands")]
                                             for c in j["cands"]}))
         pick = max(ok, key=lambda c: (min(c.get("hands", 0), 2), c["likeness"]))
+        reload()
         import shutil
         shutil.copy(self.D / f"{pick['name']}.png", self.D / "start.png")
         shutil.copy(self.D / f"{pick['name']}_plate.json", self.D / "plate.json")
@@ -264,6 +272,7 @@ class Build:
                         {setn: [j["name"] for j in jobs]})
         ts = tts["sets"][setn]
         wav = ts["path"]
+        self.meta.setdefault("live", {})["demo_wav"] = wav  # the live test's sentence, in this character's voice
         timeline = [[a, b] for _, a, b in ts["timeline"]]
         rows = gp.plan(sents, [None] * len(sents), timeline)
         secs = ts["secs"]
@@ -304,7 +313,7 @@ class Build:
                        {"root": root, "face": f["out"], "x0": pj["x0"], "plate": pj, "tag": "preview",
                         "body": body, "start": str(self.D / "start.png"), "wav": wav, "target": [1.0, 1.3]})
         src = cp["demo"]
-        work.reload()
+        reload()
         out = self.P / "preview.mp4"
         self.burn_logo(src, out)
         work.commit()
@@ -454,7 +463,7 @@ class Build:
               retries=0)
 def build(cid: str, first: str = "") -> dict:
     """One build at a time (max_containers=1): other spawned builds wait in the queue."""
-    work.reload()
+    reload()
     b = Build(cid)
     if b.meta is None:
         return {"error": "unknown id"}
@@ -487,7 +496,7 @@ def api():
     def load(cid):
         if not ID.match(cid):
             raise HTTPException(404, "not found")
-        work.reload()
+        reload()
         m = fx.read_meta(cid)
         if m is None:
             raise HTTPException(404, "not found")
@@ -529,7 +538,7 @@ def api():
 
     @web.get("/characters", dependencies=[Depends(check)])
     def list_all():
-        work.reload()
+        reload()
         out = []
         if fx.ROOT.exists():
             for d in sorted(fx.ROOT.iterdir()):
@@ -661,6 +670,6 @@ def fetch(base: str, cid: str, with_files: bool = True) -> dict:
     for n in [] if not with_files else sorted({s["image"] for s in rec["steps"] if s.get("image")} | ({rec["preview"]} if rec.get("preview")
                                                                             else set())):
         files[n] = get(f"/characters/{cid}/files/{n}")
-    work.reload()
+    reload()
     meta = _sys().read_meta(cid) or {}
     return {"record": rec, "files": files, "checks": meta.get("checks"), "spend": meta.get("spend")}

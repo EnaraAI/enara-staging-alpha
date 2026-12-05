@@ -18,6 +18,8 @@ out = Path("out")
 out.mkdir(exist_ok=True)
 base = modal.Function.from_name(APP, "api").get_web_url()
 print("API", base, flush=True)
+if sys.argv[1].startswith("["):  # one run.json row: ["submit", "<photo>", "<name>", ...]
+    sys.argv = [sys.argv[0]] + [str(x) for x in json.loads(sys.argv[1])]
 act = sys.argv[1]
 
 

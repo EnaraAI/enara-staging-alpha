@@ -5355,7 +5355,7 @@ def fac_photo(path: str, out_dir: str) -> dict:
         if why is None:
             if w < 56:
                 why = "face_small"
-            elif yaw is None or abs(yaw) > 15 or abs(pitch) > 20:
+            elif yaw is None or abs(yaw) > 15 or abs(pitch) > 28:  # pitch reads ~15 on level studio portraits
                 why = "not_frontal"
             elif sharp is not None and sharp < 25:
                 why = "blurry"
@@ -5506,7 +5506,8 @@ def fac_start(cfg: dict) -> dict:
     return m.done({"log": log, "cands": cands})
 
 
-@app.function(image=lp_image, volumes={"/work": work}, cpu=8, memory=16384, timeout=900, retries=0)
+@app.function(image=lp_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=16384, timeout=900, retries=0,
+              scaledown_window=2)
 def fac_judge(photo: str, cands: list, out_jpg: str) -> dict:
     """Start-frame candidates against the photo: likeness (face embedding cosine), one face, yaw, hands visible.
     Writes a check image: photo | candidates (chosen one marked)."""
@@ -6123,7 +6124,10 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         k = fc["start"]
         D = f"/work/chars/_smoke/{k}"
         ph = f"{D}/photo{Path(fc['photos'][k]).suffix}"
-        r = fac_start.remote({"photo": ph, "dir": D, "she": fc.get("she", False), "seeds": fc.get("seeds", [13])})
+        if fc.get("reuse_start"):  # candidates already on the volume (last smoke): judge + live face only
+            r = {"cands": [{"name": f"start_s{sd}", "seed": sd, "face_over_body": None} for sd in fc.get("seeds", [13])]}
+        else:
+            r = fac_start.remote({"photo": ph, "dir": D, "she": fc.get("she", False), "seeds": fc.get("seeds", [13])})
         res["start"] = r
         _log(f"start: {json.dumps(r)[:3000]}")
         if r.get("cands"):

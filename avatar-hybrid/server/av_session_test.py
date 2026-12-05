@@ -34,9 +34,13 @@ def say(room, clip):
     return f"{clip}: HTTP {code} ok={r.get('ok')} why={r.get('why')!r} worker={r.get('worker')}"
 
 
+CHAR = os.environ.get("AV_CHAR") or json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                                                                   "run.json"))).get("server", {}).get("character_id", "")
 room = json.load(urllib.request.urlopen(SITE + "/api/join", timeout=15))["room"]
 t0 = time.time()
-print(say(room, "avs"), flush=True)
+code, r0 = post(SITE + "/api/speak", {"room": room, "clip": "avs", **({"character_id": CHAR} if CHAR else {})})
+print(f"avs ({CHAR or 'default teacher'}): HTTP {code} ok={r0.get('ok')} why={r0.get('why')!r} worker={r0.get('worker')}",
+      flush=True)
 while time.time() - t0 < 420:
     ps = teacher(room)
     if any(i == "teacher" and n >= 2 for i, n in ps):

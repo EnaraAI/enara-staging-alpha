@@ -28,7 +28,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo" and . != "factory")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -115,10 +115,51 @@ jobs:
           set -o pipefail
           pip install -q modal
           mkdir -p out
-          modal run avatar-hybrid/modal_live.py::logo_test --out out 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
+          e=$(jq -r '.livetest.entry // "logo_test"' avatar-hybrid/run.json); a=$(jq -r '.livetest.args // ""' avatar-hybrid/run.json)
+          modal run avatar-hybrid/modal_live.py::$e --out out $a 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: out-livetest, path: out, retention-days: 7, if-no-files-found: ignore }
+  factory:
+    # Character factory (modal_factory.py): run.json "factory.ci" rows, in order: ["token"] creates the Modal secret
+    # avatar-factory-auth once (generated here, masked, never printed); ["deploy"] deploys avatar-factory-gpu
+    # (modal_hybrid.py, HYB_STAGE=factory) and avatar-factory; any other row runs factory_test.py with those args.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'factory')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          mkdir -p out
+          jq -c '.factory.ci[]' avatar-hybrid/run.json > /tmp/ci.txt
+          while IFS= read -r row; do
+            cmd=$(echo "$row" | jq -r '.[0]')
+            echo "=== $row"
+            if [ "$cmd" = token ]; then
+              if modal secret list 2>/dev/null | grep -q "avatar-factory-auth"; then echo "secret avatar-factory-auth exists"; else
+                tok=$(python3 -c "import secrets;print(secrets.token_urlsafe(32))"); echo "::add-mask::$tok"
+                modal secret create avatar-factory-auth "AVATAR_FACTORY_TOKEN=$tok" > /dev/null && echo "secret avatar-factory-auth created"
+                unset tok
+              fi
+            elif [ "$cmd" = deploy ]; then
+              HYB_APP=avatar-factory-gpu HYB_STAGE=factory modal deploy avatar-hybrid/modal_hybrid.py 2>&1 | grep --line-buffered -viE "token|secret|password" | grep -vE "^\s*(├|└|│)" | tail -15
+              modal deploy avatar-hybrid/modal_factory.py 2>&1 | grep --line-buffered -viE "token|secret|password"
+            else
+              python3 avatar-hybrid/factory_test.py "$row" 2>&1 | grep --line-buffered -viE "token|secret|password"
+            fi
+          done < /tmp/ci.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-factory, path: out, retention-days: 7, if-no-files-found: ignore }
   liveinfo:
     # Read only: which commit each recent deploy of "avatar-live" came from, and the deploy guard's verdict for this commit.
     needs: cfg
@@ -218,7 +259,7 @@ jobs:
           curl -sS -o /dev/null -w "ready HTTP %{http_code}\n" --max-time 30 https://lms-test.enara.app/ready || true
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
-    needs: [cfg, run, livetest]
+    needs: [cfg, run, livetest, factory]
     if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'billing')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -245,10 +286,10 @@ jobs:
               name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
               c = float(r.get("cost") or 0)
               per[name] += c
-              if "avatar-hybrid" in name:
+              if "avatar-hybrid" in name or "avatar-factory" in name:
                   tot += c
           for k, v in per.most_common(200):
-              if "avatar-hybrid" in k:
+              if "avatar-hybrid" in k or "avatar-factory" in k:
                   print(f"{v:8.3f}  {k}")
           print(f"TOTAL avatar-hybrid today: ${tot:.2f}")
           PY

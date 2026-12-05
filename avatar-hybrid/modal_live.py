@@ -381,6 +381,9 @@ step = mg.chunk_size * mg.frame_len
 DIRS = json.loads(Path(dirs_json).read_text()) if Path(dirs_json).exists() else {}
 ZERO = torch.zeros((21, 3), dtype=torch.float32, device="cuda")
 MOUTH, LO, HI, GATE = [6, 12, 14, 17, 19, 20], -0.01653, 0.00741, 0.3  # jaw-opening range measured on this portrait
+if len(sys.argv) > 5:  # a factory character: its own jaw-opening range (measured by the factory's face_live step)
+    _c = json.loads(sys.argv[5])
+    LO, HI = float(_c.get("lo", LO)), float(_c.get("hi", HI))
 EX = {"tl": None, "cur": ZERO, "n": 0}
 _orig = MS._build_x_d_delta
 
@@ -468,6 +471,32 @@ while True:
 """
 
 
+CHAR_INDEX = "/work/chars/index.json"  # the character factory's registry (modal_factory.py)
+
+
+def published_character(cid: str):
+    """The live data of a PUBLISHED factory character, or None. Reads the registry fresh from the volume."""
+    import json
+    import re
+
+    if not re.fullmatch(r"c_[0-9a-f]{12}", cid or ""):
+        return None
+    try:
+        work.reload()
+    except Exception:  # noqa: BLE001  (open files: the last committed state is still readable)
+        pass
+    try:
+        rows = json.loads(Path(CHAR_INDEX).read_text()).get("characters", [])
+    except Exception:  # noqa: BLE001
+        return None
+    for r in rows:
+        if r.get("id") == cid and r.get("published") and (r.get("live") or {}).get("portrait"):
+            lv = r["live"]
+            if Path(lv["portrait"]).exists():
+                return lv
+    return None
+
+
 @app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=900, scaledown_window=120,
          max_containers=1)
 class TeacherAV:
@@ -481,16 +510,8 @@ class TeacherAV:
         Path("/tmp/av_live_runner.py").write_text(AV_LIVE_RUNNER)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-t", "3", "-i", "/root/inputs/demo_m2_v2.wav",
                         "-ac", "1", "-ar", "16000", "/tmp/warm.wav"], check=True)
-        self.p = subprocess.Popen(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python",
-                                   "/tmp/av_live_runner.py", "/root/inputs/teacher_m2_portrait_sq.png",
-                                   "/work/avtr1/expr_dirs.json", json.dumps(AV_EXPR), "/tmp/warm.wav"],
-                                  cwd="/opt/avtr1", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        while True:  # anything the launcher itself prints before the model is up is skipped
-            line = self.p.stdout.readline()
-            if not line:
-                raise RuntimeError("model did not start")
-            if line.strip() == b"READY":
-                break
+        self.p, self.char = None, None
+        self._start("", None)
         print("AV LIVE ready in", round(time.time() - t, 1), "s", flush=True)
         self.logo = None
         if os.environ.get("AV_LOGO", "1") != "0":
@@ -499,6 +520,44 @@ class TeacherAV:
             except Exception as e:  # noqa: BLE001
                 print("logo off:", type(e).__name__, e, flush=True)
         self.brand = self.logo or (lambda f: f)
+
+    def _start(self, cid, ch):
+        """(Re)start the model child on a portrait: the current teacher (cid "") or a published factory character."""
+        import json
+        import subprocess
+
+        if self.p is not None:
+            try:
+                self.p.stdin.close()
+                self.p.wait(timeout=10)
+            except Exception:  # noqa: BLE001
+                self.p.kill()
+        args = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/av_live_runner.py",
+                ch["portrait"] if ch else "/root/inputs/teacher_m2_portrait_sq.png", "/work/avtr1/expr_dirs.json",
+                json.dumps(AV_EXPR), "/tmp/warm.wav"] + ([json.dumps({"lo": ch["lo"], "hi": ch["hi"]})] if ch else [])
+        self.p = subprocess.Popen(args, cwd="/opt/avtr1", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        while True:  # anything the launcher itself prints before the model is up is skipped
+            line = self.p.stdout.readline()
+            if not line:
+                raise RuntimeError("model did not start")
+            if line.strip() == b"READY":
+                break
+        self.char = cid
+
+    def _use(self, cid):
+        """Switch to a character before a session. Only published factory characters; "" = the current teacher."""
+        import time
+
+        ch = None
+        if cid:
+            ch = published_character(cid)
+            if ch is None:
+                return None
+        if cid != self.char:
+            t = time.time()
+            self._start(cid, ch)
+            print("AV LIVE switched to", cid or "default", "in", round(time.time() - t, 1), "s", flush=True)
+        return ch or {}
 
     def _chunk(self, x, expr, reset):  # one 200 ms chunk through the child (about 70 ms), logo burned in
         import json
@@ -516,6 +575,7 @@ class TeacherAV:
     @modal.method()
     def logo_test(self, secs: float = 10.0, expr: str = "praise") -> dict:
         """Offline: the session's chunk path (speech, then silence) for `secs`, frames to an mp4; no LiveKit."""
+        self._use("")
         import subprocess
         import time
 
@@ -555,8 +615,9 @@ class TeacherAV:
                 "mp4": Path("/tmp/lt.mp4").read_bytes(), **stills}
 
     @modal.method()
-    async def session(self, token: str, room_name: str) -> dict:
-        """The teacher joins once and stays: silence and speech are one continuous generated stream at 25 fps."""
+    async def session(self, token: str, room_name: str, character_id: str = "") -> dict:
+        """The teacher joins once and stays: silence and speech are one continuous generated stream at 25 fps.
+        character_id: a published factory character (optional; the default is the current teacher)."""
         import asyncio
         import json
         import subprocess
@@ -566,8 +627,14 @@ class TeacherAV:
         from livekit import rtc
 
         t_in = time.time()
-        ff = ["ffmpeg", "-loglevel", "error", "-ss", "0.5", "-t", str(SPEECH_S), "-i", "/root/inputs/demo_m2_v2.wav",
-              "-ac", "1"]
+        loop0 = asyncio.get_running_loop()
+        ch = await loop0.run_in_executor(None, self._use, character_id or "")
+        if ch is None:
+            print("AV_SESSION_JSON " + json.dumps({"error": "character not available", "character_id": character_id}),
+                  flush=True)
+            return {"error": "character not available"}
+        src, t0s = (ch["demo_wav"], 0.4) if ch.get("demo_wav") else ("/root/inputs/demo_m2_v2.wav", 0.5)
+        ff = ["ffmpeg", "-loglevel", "error", "-ss", str(t0s), "-t", str(SPEECH_S), "-i", src, "-ac", "1"]
         sp16 = np.frombuffer(subprocess.run(ff + ["-ar", "16000", "-f", "f32le", "-"], capture_output=True).stdout,
                              np.float32)
         sp48 = np.frombuffer(subprocess.run(ff + ["-ar", str(SR), "-f", "s16le", "-"], capture_output=True).stdout,
@@ -669,7 +736,8 @@ class TeacherAV:
         await asyncio.sleep(0.2)
         await room.disconnect()
         res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
-               "end": why, **st, "chunks": k, **(self.logo.stats() if self.logo else {"logo": "off"})}
+               "end": why, **st, "chunks": k, "character": character_id or "default",
+               **(self.logo.stats() if self.logo else {"logo": "off"})}
         print("AV_SESSION_JSON " + json.dumps(res), flush=True)
         return res
 
@@ -683,6 +751,7 @@ class TeacherAV:
         import numpy as np
         from livekit import rtc
 
+        self._use("")  # per-sentence mode: the current teacher
         t_in = time.time()
         ff = ["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-t", str(SPEECH_S), "-i", "/root/inputs/demo_m2_v2.wav",
               "-ac", "1", "-af", f"apad=pad_dur={TAIL_S}"]
@@ -760,7 +829,7 @@ class TeacherAV:
         return res
 
 
-@app.function(image=img, cpu=0.25, max_containers=2)
+@app.function(image=img, cpu=0.25, max_containers=2, volumes={"/work": work})
 @modal.fastapi_endpoint(method="POST")
 def speak(body: dict) -> dict:
     tok = str(body.get("token", ""))
@@ -768,8 +837,11 @@ def speak(body: dict) -> dict:
         return {"ok": False}
     clip = str(body.get("clip", "1"))
     if clip == "avs":  # AVTR-1 session: the teacher joins the room and stays
-        TeacherAV().session.spawn(tok, str(body.get("room", ""))[:40])
-        return {"ok": True, "mode": "session"}
+        cid = str(body.get("character_id") or "")[:40]
+        if cid and published_character(cid) is None:  # only published factory characters
+            return {"ok": False, "why": "character not available"}
+        TeacherAV().session.spawn(tok, str(body.get("room", ""))[:40], cid)
+        return {"ok": True, "mode": "session", "character": cid or "default"}
     if clip.startswith("avx"):  # say one sentence in the running session; "avx:praise" picks the expression
         import time
         ex = clip.partition(":")[2]
@@ -801,3 +873,90 @@ def logo_test(out: str = "out", secs: float = 10.0):
     (od / "logo_test.json").write_text(json.dumps(r, indent=1))
     print("LOGO_TEST_JSON " + json.dumps(r))
 
+
+
+@app.function(image=img, cpu=1, memory=2048, timeout=900)
+async def av_watch(site: str, character_id: str = "") -> dict:
+    """A real viewer of the live stream: joins through the public test page's gateway (subscribe-only token), starts
+    a session (optionally with a factory character), takes screenshots of the received video while idle and while
+    speaking, then stops the session. Returns PNGs + timings. No secret is used or printed."""
+    import asyncio
+    import json
+    import subprocess
+    import time
+    import urllib.request
+
+    from livekit import rtc
+
+    j = json.load(urllib.request.urlopen(site + "/api/join", timeout=20))
+    room_name = j["room"]
+
+    def say(clip):
+        body = {"room": room_name, "clip": clip}
+        if character_id and clip == "avs":
+            body["character_id"] = character_id
+        rq = urllib.request.Request(site + "/api/speak", data=json.dumps(body).encode(),
+                                    headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(rq, timeout=30) as r:
+                return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "http": e.code}
+
+    room, latest, got, shots, res = rtc.Room(), {}, asyncio.Event(), {}, {"room": room_name}
+
+    async def reader(track):
+        async for ev in rtc.VideoStream(track):
+            latest["f"], latest["n"] = ev.frame, latest.get("n", 0) + 1
+            got.set()
+
+    @room.on("track_subscribed")
+    def _on(track, pub, participant):
+        if track.kind == rtc.TrackKind.KIND_VIDEO:
+            asyncio.ensure_future(reader(track))
+
+    def snap(label):
+        f = latest["f"].convert(rtc.VideoBufferType.RGBA)
+        shots[label] = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s",
+                                       f"{f.width}x{f.height}", "-i", "-", "-frames:v", "1", "-f", "image2", "-c:v",
+                                       "png", "-"], input=bytes(f.data), capture_output=True).stdout
+        res.setdefault("frames_at", {})[label] = latest["n"]
+        res["size"] = [f.width, f.height]
+
+    await room.connect(j["url"], j["token"])
+    t0 = time.time()
+    res["start"] = await asyncio.to_thread(say, "avs")
+    try:
+        await asyncio.wait_for(got.wait(), 420)
+    except asyncio.TimeoutError:
+        res["error"] = "no video within 420 s"
+        await room.disconnect()
+        return {"res": res, "shots": shots}
+    res["first_video_s"] = round(time.time() - t0, 1)
+    await asyncio.sleep(4)
+    snap("idle")
+    res["say"] = await asyncio.to_thread(say, "avx:praise")
+    for k in (1, 2, 3):
+        await asyncio.sleep(1.5)
+        snap(f"speaking_{k}")
+    await asyncio.sleep(8)
+    res["stop"] = await asyncio.to_thread(say, "avx:stop")
+    await asyncio.sleep(3)
+    res["frames_total"] = latest.get("n", 0)
+    await room.disconnect()
+    return {"res": res, "shots": shots}
+
+
+@app.local_entrypoint()
+def watch(out: str = "out", character_id: str = "", site: str = "https://avatar.84-13-140-120.sslip.io"):
+    """Live stream screenshot test (ephemeral app; it only watches what the deployed app streams)."""
+    import json
+
+    r = av_watch.remote(site, character_id)
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    tag = character_id or "default"
+    for k, b in r["shots"].items():
+        (od / f"stream_{tag}_{k}.png").write_bytes(b)
+    (od / f"stream_{tag}.json").write_text(json.dumps(r["res"], indent=1))
+    print("AV_WATCH_JSON " + json.dumps(r["res"]))
