@@ -4912,8 +4912,8 @@ def ab_rife(jobs: list, root: str, start: str) -> list:
                 kind.append(("i", i, w))
         rife_s = round(time.time() - t, 1)
         c25 = hc.check(o, st)
-        fixed = []
-        for k in c25["bad"]:
+        fixed = []  # a failing in-between frame and its in-between neighbours (a tear lasts a few frames; the
+        for k in sorted({q for b in c25["bad"] for q in (b - 1, b, b + 1) if 0 <= q < n_out}):  # check sees its peak)
             if kind[k][0] == "i":
                 o[k] = src[kind[k][1] + (1 if kind[k][2] >= 0.5 else 0)]
                 fixed.append(k)
@@ -5776,18 +5776,23 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             return ext_chat_maker(ext["base"], ext["model"], key)  # called here: the key never leaves the runner
 
         def label(chat, sents, context):
+            if chat is None:
+                return [None] * len(sents), "no key for the tutor endpoint", 0.0
             t = time.time()
             raw = chat(gp.llm_messages(sents, context), 60 + 25 * len(sents), 0.0, True)[0]
             return gp.parse_llm(raw, len(sents)), raw, round(time.time() - t, 2)
 
         if arg == "plan":
-            chat = tutor_chat()
-            t = time.time()
-            chat([{"role": "user", "content": "hi"}], 8, 0.0, False)
-            res["wake_s"] = round(time.time() - t, 1)
-            replies = []
+            try:
+                chat = tutor_chat()
+                t = time.time()
+                chat([{"role": "user", "content": "hi"}], 8, 0.0, False)
+                res["wake_s"] = round(time.time() - t, 1)
+            except Exception as e:  # noqa: BLE001  (no key: the table is made with the code rules only)
+                chat, res["llm_error"] = None, repr(e)[:300]
+            replies = [dict(x, sents=gp.split_sentences(x["text"])) for x in gc.get("replies", [])]
             scripts = {x["name"]: x for x in conf["cmp"]["scripts"]}
-            for src in gc["sources"]:  # real tutor replies: the cmp system prompt + fixed student lines
+            for src in ([] if replies else gc["sources"]):  # real tutor replies: cmp system prompt + student lines
                 sc = scripts[src]
                 hist = list(sc.get("history", []))
                 for tu in sc["turns"]:
@@ -5799,7 +5804,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                                     "student": tu["say"], "text": text, "sents": gp.split_sentences(text)})
             quota = dict(gc["quota"])  # {"ar": 18, "en": 12}
             for rp in replies:
-                k = min(len(rp["sents"]), quota[rp["lang"]])
+                k = min(len(rp["sents"]), quota[rp["lang"]], int(gc.get("per_reply", 99)))
                 rp["use"] = rp["sents"][:k]
                 quota[rp["lang"]] -= k
             replies = [rp for rp in replies if rp["use"]]
@@ -5815,10 +5820,14 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 jobs.append({"name": f"d{k}", "lang": "ar", "exag": 0.5, "cfg": 0.5, "text": s_})
                 sets["g3_demo"].append(f"d{k}")
             tc = conf["aura"]["tts_done"]
-            tts = tts_run.remote(tc["ref"], tc["ref_t"], jobs, sets)
-            tfiles = tts.pop("files", {})
-            save({"gestures/g3_demo.wav": tfiles.get("tts/g3_demo.wav", b"")})
-            res["tts"] = {k: v for k, v in tts.items() if k != "sets"}
+            if gc.get("tts_sets"):  # timings of an earlier plan run (the wavs are on the volume): no TTS again
+                tts = {"sets": gc["tts_sets"]}
+            else:
+                tts = tts_run.remote(tc["ref"], tc["ref_t"], jobs, sets)
+                tfiles = tts.pop("files", {})
+                save({"gestures/g3_demo.wav": tfiles.get("tts/g3_demo.wav", b""),
+                      "gestures/tts_sets.json": json.dumps(tts["sets"]).encode()})
+                res["tts"] = {k: v for k, v in tts.items() if k != "sets"}
             groups, raw_all = [], []
             for r_, rp in enumerate(replies):
                 tl = [[a, b] for _, a, b in tts["sets"][f"g3_r{r_}"]["timeline"]]
