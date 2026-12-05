@@ -1,5 +1,6 @@
 // avatarLiveTutor on lms-test (owner go, 5 Dec 2026): ONE short real live lesson (under 3 minutes, one GPU card briefly).
-// A seed learner signs in (the shared seed password from the GitHub secret SEED_USER_PASSWORD), opens the real live call in
+// A seed learner gets a 15-minute session from the maintenance test-session route (no password; the token is masked at once
+// and never printed or saved), opens the real live call in
 // Google Chrome and checks:
 //   1. the call has an avatar room and the teacher arrives (its start, "avs", went through: the teacher only joins after it);
 //   2. the teacher's video and audio tracks play in the call;
@@ -10,7 +11,7 @@ import { writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SITE, assertSiteUrl } from '../lib.mjs';
-import { INIT, login, openCallScreen, speech, tts } from '../expressive/shots.mjs';
+import { INIT, openCallScreen, speech, tts } from '../expressive/shots.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = process.env.EXPR_OUT || join(HERE, 'out');
@@ -21,14 +22,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const summary = (s) => { console.log(s); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${s}\n`); };
 const mask = (t) => String(t).replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, '<jwt>').replace(/[A-Za-z0-9+/_=-]{40,}/g, '<long>');
 
+// A short-lived session for one seed learner (POST /api/maintenance/test-session). The token is masked in the run's log before
+// anything else happens; only the status and refusal code of a failure are kept.
+async function testSession(email) {
+  const r = await fetch(assertSiteUrl(`${SITE}/api/maintenance/test-session`), {
+    method: 'POST', headers: { Authorization: `Bearer ${process.env.LMSTEST_MAINTENANCE_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, minutes: 15 }), signal: AbortSignal.timeout(30_000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || typeof j.token !== 'string') return { status: r.status, code: j.code ?? null };
+  if (process.env.GITHUB_ACTIONS) process.stdout.write(`::add-mask::${j.token}\n`);
+  const me = await fetch(assertSiteUrl(`${SITE}/api/auth/session`), { headers: { Authorization: `Bearer ${j.token}` }, signal: AbortSignal.timeout(30_000) });
+  const body = await me.json().catch(() => ({}));
+  return me.ok ? { token: j.token, user: body.user ?? body } : { status: me.status, code: 'SESSION_READ_FAILED' };
+}
+
 async function main() {
-  if (!process.env.SEED_USER_PASSWORD) throw new Error('SEED_USER_PASSWORD is not set');
+  if (!process.env.LMSTEST_MAINTENANCE_TOKEN) throw new Error('LMSTEST_MAINTENANCE_TOKEN is not set');
   const result = { checks: {}, notes: [], replies: [] };
   let auth = null;
   for (const email of LEARNERS) {
-    auth = await login(email);
+    auth = await testSession(email);
     if (auth.token) { result.learner = email.split('@')[0]; break; }
-    result.notes.push(`login ${email.split('@')[0]} ${auth.status} ${auth.code}`);
+    result.notes.push(`session ${email.split('@')[0]} ${auth.status} ${auth.code}`);
   }
   if (!auth?.token) throw new Error(`no learner could sign in: ${result.notes.join('; ')}`);
   await fetch(assertSiteUrl(`${SITE}/api/auth/tour/complete`), { method: 'POST', headers: { Authorization: `Bearer ${auth.token}` } }).catch(() => undefined);

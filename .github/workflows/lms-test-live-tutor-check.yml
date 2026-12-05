@@ -46,7 +46,6 @@ jobs:
           npx playwright install --with-deps chrome
       - name: One short live lesson
         env:
-          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
           LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
         run: node check.mjs
       - name: Artifact (screenshots, results)
