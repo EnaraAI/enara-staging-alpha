@@ -89,13 +89,20 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     });
     const said = (r: { lines: Line[] }) => r.lines.filter((l) => typeof l.say === 'string');
     const audioLines = (r: { lines: Line[] }) => r.lines.filter((l) => typeof l.audio === 'string');
-    const nextReply = async (n: number) => { await expect.poll(() => replies.length, { timeout: 30_000 }).toBeGreaterThan(n); return replies[n]; };
+    // The next reply of a kind (the tutor's own nudges after a quiet 22 s may come in between: they are skipped here).
+    let seen = 0;
+    const nextReply = async (kind: 'opening' | 'turn' = 'turn') => {
+      await expect.poll(() => replies.slice(seen).some((r) => r.kind === kind), { timeout: 30_000 }).toBe(true);
+      const i = replies.findIndex((r, j) => j >= seen && r.kind === kind);
+      seen = i + 1;
+      return replies[i];
+    };
     const turnDone = () => expect(page.getByText('Listening…').first()).toBeVisible({ timeout: 30_000 });
 
     await openCoursePage(call);
     const t0 = Date.now();
     await startCall(call);
-    const opening = await nextReply(0);
+    const opening = await nextReply('opening');
 
     // As the lesson opens: a room is joined and the teacher brought in ("avs", the bearer sent), before the first reply.
     let calls = await gwCalls(page);
@@ -130,7 +137,7 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
 
     // English reply: every sentence to the room, in order, with its audio and gesture; none of its audio in the browser.
     await call.learnerSays('Can you show me how plants make food?');
-    const en = await nextReply(1);
+    const en = await nextReply();
     expect(en.avatar).toBe(true);
     await expect.poll(async () => sentences(await gwCalls(page)).length, { timeout: 30_000 }).toBe(4);
     calls = await gwCalls(page);
@@ -165,7 +172,7 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     // Arabic reply: the numbers go on (never reused), final on its last sentence; the Arabic visual next to the avatar.
     call.artifactHtml = AR_VISUAL;
     await call.learnerSays('اشرح لي كيف تصنع النباتات غذاءها', 'ar');
-    const ar = await nextReply(2);
+    const ar = await nextReply();
     expect(ar.avatar).toBe(true);
     await expect.poll(async () => sentences(await gwCalls(page)).length, { timeout: 30_000 }).toBe(4 + said(ar).length);
     const arSent = sentences(await gwCalls(page)).slice(4);
@@ -183,12 +190,12 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     // (POST /api/interrupt, bearer) before the next reply's first sentence goes out.
     await gwMode(page, 'ok', 5);
     await call.learnerSays('Tell me about photosynthesis please.');
-    const long = await nextReply(3);
+    const long = await nextReply();
     expect(long.avatar).toBe(true);
     await expect(tutorCaption.last()).toContainText('Photosynthesis happens in the leaves.', { timeout: 30_000 });
     await gwMode(page, 'ok', 0.5);
     await call.learnerSays('Wait, I have a question.');
-    const after = await nextReply(4);
+    const after = await nextReply();
     expect(browserToServer).toContain('POST /interrupt');
     await expect.poll(async () => (await gwCalls(page)).filter((c) => c.path === '/api/interrupt').length, { timeout: 30_000 }).toBe(1);
     calls = await gwCalls(page);
@@ -208,7 +215,7 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     const before = sentences(await gwCalls(page)).length;
     await gwMode(page, 'error');
     await call.learnerSays('Can you explain plants again?');
-    const failed = await nextReply(5);
+    const failed = await nextReply();
     expect(failed.avatar).toBe(true);
     expect(failed.lines.filter((l) => l.avatar === 'fallback')).toEqual([{ avatar: 'fallback' }]);
     expect(said(failed).every((l) => !('avatar' in l))).toBe(true);
@@ -230,7 +237,7 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     expect(browserToServer).toContain('POST /avatar-teacher');
     const whileAway = sentences(await gwCalls(page)).length;
     await call.learnerSays('Tell me about plants once more.');
-    const away = await nextReply(6);
+    const away = await nextReply();
     expect(away.avatar).toBe(false);
     expect(audioLines(away).length).toBeGreaterThan(0);
     await turnDone();
@@ -238,7 +245,7 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     await page.evaluate(() => (window as unknown as { __e2eRoom: { teacher(r: boolean): void } }).__e2eRoom.teacher(true));
     await expect(roomBox).toHaveAttribute('data-teacher', 'here');
     await call.learnerSays('One more question about plants.');
-    const back = await nextReply(7);
+    const back = await nextReply();
     expect(back.avatar).toBe(true);
     await expect.poll(async () => sentences(await gwCalls(page)).length, { timeout: 30_000 }).toBe(whileAway + said(back).length);
     expect(sentences(await gwCalls(page)).slice(whileAway).map((c) => c.body!.seq)).toEqual(said(back).map((_, i) => Math.max(...seqs) + 2 + i));
@@ -261,7 +268,7 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     const { page, context } = call;
     expect((await page.request.post(`${ENARA}/__e2e/avatar-gateway/reset`)).status()).toBe(200);
     expect((await page.request.post(`${ENARA}/__e2e/avatar-gateway/mode`, { data: { avs: 'busy' } })).status()).toBe(200);
-    const replies: { avatar: boolean; lines: Line[] }[] = [];
+    const replies: { kind: string; avatar: boolean; lines: Line[] }[] = [];
     await context.route(/\/assets\/avatarRoom-[^/]+\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_ROOM }));
     await context.route(/\/api\/avatar\/session$/, async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
@@ -279,7 +286,7 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
       call.queries.push({ kind: body.kind ?? 'turn', messages: body.messages ?? [], at: Date.now() });
       const res = await route.fetch({ url: `${ENARA}/__e2e/avatar-live/query-stream` });
       const text = await res.text();
-      replies.push({ avatar: body.avatar === true, lines: text.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Line) });
+      replies.push({ kind: body.kind ?? 'turn', avatar: body.avatar === true, lines: text.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Line) });
       return route.fulfill({ response: res, body: text });
     });
     const turnDone = () => expect(page.getByText('Listening…').first()).toBeVisible({ timeout: 30_000 });
@@ -289,15 +296,17 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     await expect.poll(async () => clips(await gwCalls(page)).map((c) => [c.body!.clip, c.status]), { timeout: 30_000 }).toEqual([['avs', 503]]);
     const firstAvs = clips(await gwCalls(page))[0];
     // The lesson goes on: the opening and a reply in ENARA's own voice, captions as usual, nothing sent to the room.
-    await expect.poll(() => replies.length, { timeout: 30_000 }).toBeGreaterThan(0);
-    expect(replies[0].avatar).toBe(false);
-    expect(replies[0].lines.filter((l) => typeof l.audio === 'string').length).toBeGreaterThan(0);
+    // (The tutor's own nudges after a quiet 22 s may come in between: only the student's turns are counted here.)
+    const turns = () => replies.filter((r) => r.kind !== 'nudge');
+    await expect.poll(() => turns().length, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(turns()[0].avatar).toBe(false);
+    expect(turns()[0].lines.filter((l) => typeof l.audio === 'string').length).toBeGreaterThan(0);
     await expect(page.getByText(/video is on its way/)).toBeVisible({ timeout: 30_000 });
     await turnDone();
     await call.learnerSays('Can you show me how plants make food?');
-    await expect.poll(() => replies.length, { timeout: 30_000 }).toBeGreaterThan(1);
-    expect(replies[1].avatar).toBe(false);
-    expect(replies[1].lines.filter((l) => typeof l.audio === 'string').length).toBeGreaterThan(0);
+    await expect.poll(() => turns().length, { timeout: 30_000 }).toBeGreaterThan(1);
+    expect(turns()[1].avatar).toBe(false);
+    expect(turns()[1].lines.filter((l) => typeof l.audio === 'string').length).toBeGreaterThan(0);
     await expect(page.getByTestId('live-captions').locator('[data-who="tutor"]').last()).toContainText('What do plants make?', { timeout: 30_000 });
     await turnDone();
     expect(sentences(await gwCalls(page))).toEqual([]);
@@ -312,10 +321,12 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     await page.evaluate(() => (window as unknown as { __e2eRoom: { teacher(r: boolean): void } }).__e2eRoom.teacher(true));
     await expect(page.getByTestId('live-avatar-room')).toHaveAttribute('data-teacher', 'here');
     await call.learnerSays('Tell me more about plants please.');
-    await expect.poll(() => replies.length, { timeout: 30_000 }).toBeGreaterThan(2);
-    expect(replies[2].avatar).toBe(true);
+    await expect.poll(() => turns().length, { timeout: 30_000 }).toBeGreaterThan(2);
+    expect(turns()[2].avatar).toBe(true);
     await expect.poll(async () => sentences(await gwCalls(page)).map((c) => c.body!.seq), { timeout: 30_000 }).toEqual([0, 1, 2, 3]);
-    expect(replies[2].lines.filter((l) => typeof l.audio === 'string')).toEqual([]);
+    expect(turns()[2].lines.filter((l) => typeof l.audio === 'string')).toEqual([]);
+    // Any nudge while the teacher was away was ENARA's own voice too.
+    expect(replies.filter((r) => r.kind === 'nudge' && r.avatar)).toEqual([]);
     await turnDone();
     await endCall(call);
     await expect.poll(async () => clips(await gwCalls(page)).map((c) => c.body!.clip), { timeout: 30_000 }).toEqual(['avs', 'avs', 'avx:stop']);
