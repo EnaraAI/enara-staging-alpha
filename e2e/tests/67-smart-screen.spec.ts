@@ -152,9 +152,10 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     test.setTimeout(4 * 60_000);
     const call = await liveCallSession(browser, { features: { captions: true, smartScreen: true } });
     const { page } = call;
-    await page.setViewportSize({ width: 390, height: 844 });
     await smartCall(page, call);
     await openCoursePage(call);
+    // The phone size from the course page on (the desktop navigation reaches the course; the call is what this checks).
+    await page.setViewportSize({ width: 390, height: 844 });
     await startCall(call);
     const screen = page.getByTestId('smart-screen');
     await expect(screen).toBeVisible({ timeout: 30_000 });
