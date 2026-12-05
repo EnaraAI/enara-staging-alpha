@@ -488,10 +488,19 @@ def api():
     web = FastAPI(title="avatar-factory", docs_url=None, redoc_url=None, openapi_url=None)
     ID = re.compile(r"^c_[0-9a-f]{12}$")
 
+    started = fx.now()
+
     def check(req: Request):
         h = req.headers.get("authorization", "")
         if not (len(TOKEN) >= 16 and h.startswith("Bearer ")
                 and hmac.compare_digest(h[7:].strip().encode(), TOKEN.encode())):
+            try:  # lengths only (never a value or hash), for the auth probe; on the volume, not in the response
+                fx.write_json(fx.ROOT / "_authdiag.json", {"at": fx.now(), "api_started": started,
+                                                           "api_key_len": len(TOKEN), "bearer": h.startswith("Bearer "),
+                                                           "got_len": len(h[7:].strip())})
+                work.commit()
+            except Exception:
+                pass
             raise HTTPException(401, "unauthorized")
 
     def load(cid):
@@ -630,6 +639,24 @@ def selftest(base: str) -> dict:
     return {"no_auth_voices": req("/voices", auth_=False)[0], "voices": req("/voices"),
             "list": req("/characters")[0], "bad_id": req("/characters/zz")[0],
             "unknown": req("/characters/c_000000000000")[0]}
+
+
+@app.function(image=img, volumes={"/work": work}, secrets=[auth], cpu=0.25, memory=256, timeout=120)
+def authprobe(base: str) -> dict:
+    """One authenticated GET /voices; on 401, the API's own diagnosis (key lengths only) from the volume."""
+    import urllib.error
+    import urllib.request
+    tok = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
+    r = urllib.request.Request(base + "/voices", headers={"Authorization": f"Bearer {tok}"})
+    try:
+        with urllib.request.urlopen(r, timeout=60) as x:
+            code = x.status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    time.sleep(2)
+    reload()
+    p = _sys().ROOT / "_authdiag.json"
+    return {"status": code, "client_key_len": len(tok), "api_diag": json.loads(p.read_text()) if p.exists() else None}
 
 
 @app.function(image=img, secrets=[auth], cpu=0.25, memory=256, timeout=60)
