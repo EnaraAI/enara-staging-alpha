@@ -3521,10 +3521,24 @@ _GRADE_SHORT = (
     "GRADING ONLY - do not reply to the student. Grade the STUDENT's message above (the hidden grading line rules) and "
     "return ONLY this JSON:\n"
     '{"verdict":"CORRECT|CORRECT_WITH_EQUIVALENT_FORMULATION|PARTIALLY_CORRECT|INCORRECT|AMBIGUOUS|NOT_EVALUATED",'
-    '"relevance":"ACTIVE_ITEM|OTHER_ITEM|UNRELATED|NO_ACTIVE_ITEM","next":"NEW_ITEM|SAME_ITEM|NONE","criteria":[],"item":"",'
-    '"focus":"","pics":"","expected":"correct answer, short","answer":"their answer","mistake":"the one exact mistake, few words"}\n'
+    '"relevance":"ACTIVE_ITEM|OTHER_ITEM|UNRELATED|NO_ACTIVE_ITEM","next":"NEW_ITEM|SAME_ITEM|NONE",'
+    '"expected":"correct answer, short","answer":"their answer","mistake":"the one exact mistake, few words"}\n'
     "Spelling, letter, unit or step errors are mistakes. Not an answer (question, greeting, new topic) = NOT_EVALUATED + "
     "NO_ACTIVE_ITEM. Leave unknown fields empty.")
+# no grading call for a greeting or a clear question (lms-test-live deepseekTutor.ts nothingToGrade)
+_GREETING = r"^\s*(hi|hello|hey|good (morning|afternoon|evening)|thanks|thank you|ok(ay)?|سلام|السلام عليكم|مرحبا|أهلا|اهلا|شكرا)\b[\s!.,؟?]*$"
+_QSTART = (r"^\s*(what|why|how|when|where|who|which|whose|explain|define|describe|tell me|can you|could you|wait|ok give|give me)\b|"
+           r"^\s*(ما|ماذا|لماذا|ليه|ازاي|إزاي|كيف|متى|امتى|أين|فين|مين|اشرح|عرف|عرّف|وضح|يعني|هو|هي|هل|طب|ممكن)\s")
+
+
+def _nothing_to_grade(said, task):
+    import re
+    t = said.strip()
+    if not task.strip() or re.search(_GREETING, t, re.I):
+        return True
+    if re.search(r"\bask\b|اسأل", task, re.I):
+        return False
+    return bool(re.search(_QSTART, t, re.I)) and len(t.split()) >= 3
 _NOTE_MARK = "[NOTE FOR THE TUTOR - added by the system, not written by the student]"
 _LANG_LINE = {
     "fusha": "LANGUAGE: the student speaks formal Arabic. Reply in clear Modern Standard Arabic (fusha).",
@@ -3617,6 +3631,10 @@ def _reply_problems(reply, g, lang, learner, task):
         if (f" {exp} " in f" {_norm(reply)} " and not there) or (num and f" {num} " in f" {_norm(reply)} "):
             out.append("You gave the correct answer away, but they must try again: give a hint that points at the mistake, "
                        "never the answer.")
+    if g and g["next"] == "SAME_ITEM" and exp and " " not in exp:
+        a = _norm(g.get("answer") or learner)
+        if a and exp.startswith(a) and 1 <= len(exp) - len(a) <= 3 and f" {exp[len(a):]} " in f" {_norm(reply)} ":
+            out.append("You said the missing letters. Do not name them: point to where the word changes and let them find it.")
     if g and g["next"] in ("NEW_ITEM", "SAME_ITEM"):
         tail = " ".join([x for x in reply.strip().split("\n") if x.strip()][-2:])
         if not re.search(r"[?؟]|_{2,}|…|\.\.\.|:\s*$|\b(write|try|complete|correct|answer|choose|find|work out|calculate|solve|"
@@ -3647,7 +3665,7 @@ def _tutor_cmp(chat, lc, tag):
     import time
     out = []
     for sc in lc["scripts"]:
-        hist, prev, fails = list(sc.get("history", [])), sc.get("lang0", "fusha"), 0
+        hist, prev, fails, same = list(sc.get("history", [])), sc.get("lang0", "fusha"), 0, 0
         for i, tu in enumerate(sc["turns"]):
             said = tu["say"]
             lang = "lesson_en" if sc.get("lesson") == "english" else detect_lang(said, prev)
@@ -3658,21 +3676,25 @@ def _tutor_cmp(chat, lc, tag):
             t0 = time.time()
             try:
                 g, gs = None, 0.0
-                if task.strip():
+                if _nothing_to_grade(said, task):
+                    r["skipped_grade"] = True
+                    g = {"verdict": "NOT_EVALUATED", "relevance": "NO_ACTIVE_ITEM", "next": "NONE", "expected": "",
+                         "answer": "", "mistake": ""}
+                else:
                     gt, _, gs, gu = chat(msgs + [{"role": "user", "content": f"{said}\n\n{_NOTE_MARK}\n{_GRADE_SHORT}"}],
-                                         200, 0.0, True)
+                                         120, 0.0, True)
                     g = _read_grade(gt)
                     r.update(grade_raw=gt, grade_s=round(gs, 2), grade_tokens=gu.get("completion_tokens", 0))
                 if g is None:
                     g = {"verdict": "NOT_EVALUATED", "relevance": "NO_ACTIVE_ITEM", "next": "NONE", "expected": "",
                          "answer": "", "mistake": ""}
-                    r["grade_missing"] = bool(task.strip())
+                    r["grade_missing"] = True
                 note_c = ""
                 if g["relevance"] == "ACTIVE_ITEM" and g["verdict"] != "NOT_EVALUATED" and g["expected"]:
                     a, e = _num(g["answer"] or said), _num(g["expected"])
                     if a and e:  # numbers are compared by code, which overrides the model
                         if abs(a[0] - e[0]) > 1e-6 * max(1, abs(e[0])):
-                            v, note_c = "INCORRECT", "the value they gave is wrong (find which step went wrong)"
+                            v, note_c = "INCORRECT", "the value they gave is wrong. Do not guess how they got it: have them redo the first step and say what they get"
                         elif e[1] and not a[1]:
                             v, note_c = "PARTIALLY_CORRECT", f"the number is right but the unit ({e[1]}) is missing"
                         else:
@@ -3692,7 +3714,8 @@ def _tutor_cmp(chat, lc, tag):
                 if stuck and g["verdict"] == "INCORRECT" and g["next"] == "SAME_ITEM":
                     g["next"], r["released"], fails = "NEW_ITEM", True, 0  # research: release the answer after two misses
                 lines = ["THE GRADING IS ALREADY DONE (follow it; do NOT write the hidden [[assess]] line, write only the "
-                         "visible reply):"]
+                         "visible reply). These notes are for you only: never repeat their wording, speak naturally as a "
+                         "teacher:"]
                 if not graded:
                     lines.append("- Their last message is not an answer to a task: respond to what they said.")
                 else:
@@ -3702,10 +3725,17 @@ def _tutor_cmp(chat, lc, tag):
                 mistake = note_c or g["mistake"]
                 if mistake and graded and g["verdict"] not in _RIGHT:
                     lines.append(f"- The exact mistake (name THIS one, nothing else): {mistake}.")
+                if same >= 1 and g["next"] == "SAME_ITEM":
+                    lines.append("- They are still on the same task. Do not repeat your last hint or the same question: split "
+                                 "the task and ask ONLY its first small step.")
+                same = same + 1 if g["next"] == "SAME_ITEM" else 0
+                if not graded and g["next"] != "SAME_ITEM":
+                    lines.append("- If you explain an idea, close the explanation with one short sentence that sums it up, then "
+                                 "ask one check question whose answer you have not just said.")
                 if g["expected"]:
                     if r.get("released"):
                         lines.append(f"- They missed twice. The correct answer is \"{g['expected']}\": now show how to reach it "
-                                     "in two or three short steps.")
+                                     "in two or three short steps, then say the rule in one sentence.")
                     elif g["next"] == "SAME_ITEM":
                         lines.append(f"- The correct answer is \"{g['expected']}\". Do NOT say it or spell it out: they must "
                                      "try again. Give a hint that points at the mistake, without the missing word, letters or number.")
