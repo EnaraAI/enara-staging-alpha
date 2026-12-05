@@ -3392,7 +3392,7 @@ def llm_fetch(repo: str) -> dict:
 @app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0,
               secrets=AV_HF)
 def llm_run(repo: str, serve_args: list, system: str, cases: list, schema: dict = None, max_tokens: int = 1500,
-            temperature: float = 0.4) -> dict:
+            temperature: float = 0.4, visual: dict = None) -> dict:
     """Serves one model with vLLM on this GPU and plays the teacher-brain cases against it one at a time (streamed),
     measuring time to first token, tokens per second and whether the answer is valid (JSON, expression, SVG)."""
     import subprocess
@@ -3424,10 +3424,12 @@ def llm_run(repo: str, serve_args: list, system: str, cases: list, schema: dict 
     load_s = round(time.time() - t0, 1)
     print("vllm ready", load_s, flush=True)
 
-    def chat(msgs):
+    def chat(msgs, schema=schema):
         body = {"model": "llm", "messages": msgs, "max_tokens": max_tokens, "temperature": temperature,
                 "stream": True, "stream_options": {"include_usage": True}}
-        if schema:
+        if schema == "json":
+            body["response_format"] = {"type": "json_object"}
+        elif schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "turn", "schema": schema}}
         rq = urllib.request.Request("http://127.0.0.1:8000/v1/chat/completions", json.dumps(body).encode(),
                                     {"Content-Type": "application/json"})
@@ -3475,15 +3477,34 @@ def llm_run(repo: str, serve_args: list, system: str, cases: list, schema: dict 
                 files[f"llm/{c['name']}.svg"] = svg.encode()
         except Exception as e:  # noqa: BLE001
             r["json_ok"], r["json_err"] = False, repr(e)[:200]
+        if visual and r.get("json_ok"):
+            # the repo's method (lms-test-live avatarVisuals.ts): a second call describes the visual as a small JSON
+            # shape after the answer; the page is built by code from that description
+            import re
+            q = re.sub(r"^\[lang=\w+\]\s*", "", c["messages"][-1]["content"])
+            req = bool(re.search(visual["request_re"], q, re.I))
+            pr = ("You make visual aids for an AI tutor talking with a school student.\n\n"
+                  f"<student_message>{q}</student_message>\n<tutor_answer>{j.get('say', '')}</tutor_answer>\n\n"
+                  + (visual["ask_requested"] if req else visual["ask_decide"])
+                  + "Write it in the language of the student message.\n" + visual["format"] + "\n" + visual["rules"]
+                  + ("" if req else '\nIf it does not help, reply with exactly {"kind":"none"}'))
+            try:
+                vt, vf, _, vtot, vu = chat([{"role": "user", "content": pr}], "json")
+                r.update(question=q, requested=req, visual_raw=vt, visual_s=round(vtot, 2),
+                         visual_tokens=vu.get("completion_tokens", 0), visual_prompt_tokens=vu.get("prompt_tokens", 0),
+                         conversation=q + "\n" + j.get("say", ""))
+            except Exception as e:  # noqa: BLE001
+                r["visual_err"] = repr(e)[:300]
         out.append(r)
-        print("llm", json.dumps({k: v for k, v in r.items() if k != "raw"}), flush=True)
+        print("llm", json.dumps({k: v for k, v in r.items() if k not in ("raw", "visual_raw", "conversation")}), flush=True)
     gpu = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"],
                          capture_output=True, text=True).stdout.strip()
     srv.terminate()
     files["llm/answers.json"] = json.dumps(out, ensure_ascii=False, indent=1).encode()
     files["llm/vllm_tail.txt"] = tail(8000).encode()
     return m.done({"repo": repo, "load_s": load_s, "gpu_mem": gpu,
-                   "cases": [{k: v for k, v in r.items() if k != "raw"} for r in out], "files": files})
+                   "cases": [{k: v for k, v in r.items() if k not in ("raw", "visual_raw", "conversation")} for r in out],
+                   "files": files})
 
 
 @app.function(image=tts_image, gpu="L4", volumes={"/work": work}, cpu=4, memory=16384, timeout=1800, retries=0)
@@ -4121,7 +4142,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             try:
                 o = llm_run.with_options(gpu=lc.get("gpu", "L40S")).remote(
                     lc["repo"], lc.get("serve_args", []), lc["system"], lc["cases"], lc.get("schema"),
-                    lc.get("max_tokens", 1500), lc.get("temperature", 0.4))
+                    lc.get("max_tokens", 1500), lc.get("temperature", 0.4), lc.get("visual"))
             except Exception as e:  # noqa: BLE001
                 o = {"error": repr(e)[:1500]}
             f = o.pop("files", None)
