@@ -4495,7 +4495,6 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         if ext and not key:
             res["cmp"][ext["tag"]] = {"error": "the secret TUTOR_LLM_API_KEY is not set for this workflow"}
         elif ext:  # called from here (the runner), so the key never leaves this machine
-            import time
             chat, t0 = ext_chat_maker(ext["base"], ext["model"], key), time.time()
             try:
                 chat([{"role": "user", "content": "hi"}], 8, 0.0, False)  # wakes the server if it sleeps
