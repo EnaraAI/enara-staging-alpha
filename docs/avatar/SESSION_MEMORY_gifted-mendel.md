@@ -1111,3 +1111,8 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   result "deployed" at 12:33 UTC, /ready 200. So the teaching switches are LIVE on lms-test.
 - This session cannot reach lms-test.enara.app directly (proxy 403); use the `sitecheck` job. run.json jobs = ["sitecheck"].
 - Sensitive keys (TUTOR_LLM_API_KEY, TUTOR_LLM_FALLBACK_API_KEY) now live in the server's env file, not Vercel.
+- Owner: "switch to Gemma, then add the fallback". PR https://github.com/EnaraAI/enara-staging-alpha/pull/239 (head
+  claude/tutor-lms-gemma-main): manifest sets TUTOR_LLM_PROVIDER=own, tutor-gemma endpoint, model gemma-4-31b, and
+  DeepSeek as TUTOR_LLM_FALLBACK_*; the fallback key defaults to TUTOR_LLM_API_KEY (no new secret). Assumes the
+  server's TUTOR_LLM_API_KEY is the workspace proxy token (it is what DeepSeek uses today). After deploy: check a real
+  tutor turn and the logs for `tutor_llm_fallback`.
