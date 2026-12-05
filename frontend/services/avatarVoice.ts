@@ -319,6 +319,13 @@ export class AvatarVoice {
     this.rememberSpoken();
   }
 
+  /** smartScreen: the learner sent a written answer: like talking over the tutor, it stops the current reply. */
+  answerTyped(): void {
+    if (!this.isSpeaking) return;
+    this.interrupt();
+    this.callbacks.onInterrupt?.();
+  }
+
   interrupt(): void {
     this.generation += 1;
     this.cancelRemote();
