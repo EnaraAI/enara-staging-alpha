@@ -74,3 +74,32 @@ test.describe.serial('63 · Mishkat7B grades an essay (stand-in service); the te
     expect(JSON.stringify(result)).toContain('Check capital letters');
   });
 });
+
+// Switch mishkat7bSource (on in this stack only; off on lms-test until the source-grounded model passes its bar): a humanities essay is
+// judged against its passage, and the passage goes to Mishkat7B with the request (the stand-in names the source kind in each reason).
+test.describe.serial('63b · Mishkat7B grades a humanities essay against its passage (switch mishkat7bSource)', () => {
+  test('the passage is sent; Mishkat7B\'s levels stand; the answer waits for the teacher', async () => {
+    const admin = await login('admin.a');
+    const title = `E2E Mishkat7B source ${RUN}`;
+    const a = await enaraApi.post('/api/assessments', admin, {
+      title, subject: 'Social Studies', assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', lifecycle: 'published', maxAttempts: 1, answerReveal: 'after-submit',
+      questions: [{ id: 'q1', type: 'engine', text: 'اكتب فقرة عن أهمية قناة السويس معتمدًا على النص. [mishkat7b-e2e]', engine: { type: 'essay', domain: 'humanities', language: 'ar',
+        source: 'افتتحت قناة السويس عام ١٨٦٩، وهي تصل البحر المتوسط بالبحر الأحمر، وقد أممتها مصر عام ١٩٥٦.', answer_key: { required_points: ['افتتحت عام ١٨٦٩', 'تصل البحر المتوسط بالبحر الأحمر', 'أممت عام ١٩٥٦'] } } }],
+    });
+    const assessment = a.assessment ?? a;
+    const max = assessment.questions[0].points;
+    await enaraApi.post(`/api/multi-class/students/${STUDENT}/enrollments`, admin, { scope: 'class', targetId: CLASS }, [200, 201, 409]);
+    const asg = await enaraApi.post('/api/assignments', admin, { classId: CLASS, studentIds: [STUDENT], assessmentId: assessment.id, title, dueAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), maxAttempts: 1, releasePolicy: 'auto' });
+    const assignmentId = (asg.assignment ?? asg).id;
+    const student = await login(STUDENT.toLowerCase());
+    const started = await enaraApi.post(`/api/me/assignments/${assignmentId}/attempts`, student, {});
+    const attemptId = started.attempt.id;
+    await enaraApi.post(`/api/me/assignments/${assignmentId}/attempts/${attemptId}/submit`, student, { answers: { q1: 'افتتحت قناة السويس عام ١٨٦٩ وهي تصل البحر المتوسط بالبحر الأحمر، وأممتها مصر عام ١٩٥٦، ولذلك هي مهمة للتجارة.' } });
+    let review: any;
+    await expect.poll(async () => { review = await enaraApi.get(`/api/grading/attempts/${attemptId}`, admin); return review.attempt.gradingStatus; }, { timeout: 60_000 }).toBe('needs_review');
+    const essay = review.items[0].answer;
+    expect(essay).toMatchObject({ points: max, flagged: true, engine: ENGINE, grader: `mishkat:${ENGINE}` });
+    expect(essay.criteria.length).toBeGreaterThan(0);
+    for (const c of essay.criteria) expect(c).toMatchObject({ scoredBy: 'mishkat', reason: 'E2E stand-in (source: passage)' });
+  });
+});

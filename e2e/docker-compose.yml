@@ -170,7 +170,7 @@ services:
       PARENT_CODE_TOOLS_ENABLED: "true"
       # Tutor engine switches as on lms-test (deploy/lms-test.flags.json): scenario 15 checks learner memory phase 1
       # (errors to work on). AI stays paused; nothing here calls a model.
-      ENARA_ENGINE_V2: wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,liveMute,liveCaptions,liveTimeUsed,mishkat7b,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister
+      ENARA_ENGINE_V2: wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,liveMute,liveCaptions,liveTimeUsed,mishkat7b,mishkat7bSource,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister
       # Knowledge tracing as on lms-test (deploy/lms-test.flags.json): shadow everywhere, on for the test school (scenario 46).
       KT_ENGINE: shadow
       KT_ENGINE_ON_SCHOOLS: LT-SCHOOL-A
