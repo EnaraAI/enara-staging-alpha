@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "avbody:demo",
+  "avbody2:smoke",
   "billing"
  ],
  "sources": {
@@ -2525,6 +2525,20 @@
     ]
    }
   ]
+ },
+ "avbody2": {
+  "_comment": "v2 (owner fix list, 5 Dec): start frame v2 (tools/avbody_start_v2.py: seam cut, decontaminated matte on one clean plate, 1280x1088 window at canvas x 388), all clips regenerated (CLIPS_B2 prompts, per-frame checks, at most one retry), compose2 = BiRefNet matte onto the plate + span2 face detail restore calibrated to face/body 1.0-1.3. Same audio + timeline as v1 (avbody.audio); head-only = v1's fresh run on the same audio.",
+  "pick": "inputs_v2",
+  "clips": {"b2_explain": 31, "b2_explain2": 32, "b2_count": 33, "b2_idle": 34, "b2_idle2": 35, "b2_point_left": 36},
+  "seq": ["b2_explain", "b2_point_left", "b2_explain2", "b2_idle", "b2_count", "b2_explain", "b2_idle2"],
+  "speed_seed": 5,
+  "lip_base": "start",
+  "smoke": {"clip": "b2_point_left", "secs": 5.0},
+  "retried": [],
+  "retry_seed_add": 100,
+  "max_retries": 3,
+  "target": [1.0, 1.3],
+  "headonly": "/work/whole/av_ab_headonly.mp4"
  },
  "avbody": {
   "_comment": "5 Dec, owner: 'do it and show me a demo, not live'. AVTR-1 face on a waist-up teacher whose hands and body move. Budget ~$5. frame = start frame from the REAL portrait (head/neck/shoulders kept, rest inpainted by Qwen-Image-Edit-2511, sharpness matched); smoke = one Wan A14B Lightning FLF clip + AVTR-1 on its own face (5 s); demo = remaining clips, chain, AVTR-1, compose 1080p, head-only side-by-side, scores.",

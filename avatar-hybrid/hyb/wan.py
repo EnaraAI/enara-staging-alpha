@@ -114,7 +114,39 @@ CLIPS_B = {
 }
 
 
+# v2 (owner fix list): Lightning runs at CFG 1 (the negative prompt does little), so everything goes into the
+# positive prompt: eyes open and relaxed, lips closed, a still head, hands always fully in the picture.
+COMMON_B2 = ("Calm, natural, subtle and unhurried movement at normal speed. His head stays almost still, turning "
+             "only very slightly. His eyes stay open, relaxed and looking at the camera, with only a rare natural "
+             "blink; no squinting, no frowning. His lips stay closed and relaxed, he does not talk. Both hands and "
+             "arms stay fully inside the picture at all times, every hand clearly visible with five fingers. He "
+             "stays on the same spot. At the end he is back in exactly the same relaxed pose as at the start, hands "
+             "resting together in front of his waist, facing the camera. Same person, same face, same clothes, "
+             "evenly lit plain light grey wall with no shadows on it, static locked-off camera, no camera movement, "
+             "no zoom, no cuts, photorealistic, sharp, in focus.")
+CLIPS_B2 = {
+    "b2_explain": "He calmly explains something to the viewer with small, natural hand gestures in front of his "
+                  "chest, palms slightly open, then his hands come back to rest together in front of his waist.",
+    "b2_explain2": "He makes a gentle open-palm gesture with both hands at chest height, close to his body, as if "
+                   "offering an idea, nods slightly once, then lowers his hands back to rest together in front of "
+                   "his waist.",
+    "b2_count": "He raises his left hand to chest height and counts on it with his right index finger, one, two, "
+                "three, slowly and clearly; only these two hands, each fully visible, then he lowers both hands to "
+                "rest together in front of his waist.",
+    "b2_idle": "He stands still and relaxed, breathing calmly, a very small shift of his weight, hands resting "
+               "together in front of his waist, looking at the camera.",
+    "b2_idle2": "He stands relaxed, shifts his weight slowly from one leg to the other, his shoulders move a little "
+                "as he breathes, hands loosely together in front of his waist, looking at the camera.",
+    "b2_point_left": "He lifts his right hand to chest height and makes a light, open-palm gesture toward the empty "
+                     "wall on the left side of the picture, his hand staying well inside the picture, as if showing "
+                     "something on a screen beside him; his head turns only slightly toward it and his eyes stay "
+                     "open, then he looks back at the camera and brings his hand back to rest in front of his waist.",
+}
+
+
 def prompt_for(clip):
+    if clip in CLIPS_B2:
+        return SCENE_B.format(who=WHO_B) + CLIPS_B2[clip] + " " + COMMON_B2
     if clip in CLIPS_B:
         return SCENE_B.format(who=WHO_B) + CLIPS_B[clip] + " " + COMMON_B
     if clip in CLIPS_M:
