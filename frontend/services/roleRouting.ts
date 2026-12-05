@@ -38,6 +38,8 @@ export function restoreUiRole(backendRole: string | undefined, saved: string | n
 export const SCHOOL_ADMIN_PAGES = [
   'dashboard', 'live-avatars', 'course-intelligence', 'institution-analytics', 'students',
   'credits', 'engagement', 'school-insights', 'learning-events', 'usage', 'savings', 'people', 'age-bands', 'lms', 'lms-status',
+  // Avatar characters (admins only; the server refuses everyone else).
+  'avatar-characters',
 ] as const;
 
 export function staffPageAllowed(backendRole: string | undefined, page: string): boolean {

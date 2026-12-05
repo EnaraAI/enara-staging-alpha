@@ -80,6 +80,7 @@ const LmsOnboarding = React.lazy(() => import('./pages/LmsOnboarding').then((m) 
 const LmsSchoolStatus = React.lazy(() => import('./pages/LmsSchoolStatus').then((m) => ({ default: m.LmsSchoolStatus })));
 const ParentsAdmin = React.lazy(() => import('./pages/ParentsAdmin').then((m) => ({ default: m.ParentsAdmin })));
 const BusAdmin = React.lazy(() => import('./pages/BusAdmin').then((m) => ({ default: m.BusAdmin })));
+const AvatarCharacters = React.lazy(() => import('./pages/AvatarCharacters').then((m) => ({ default: m.AvatarCharacters })));
 const KnowledgeMap = React.lazy(() => import('./pages/KnowledgeMap').then((m) => ({ default: m.KnowledgeMap })));
 const Documents = React.lazy(() => import('./pages/workspace/Documents').then((m) => ({ default: m.Documents })));
 const AIChat = React.lazy(() => import('./pages/workspace/AIChat').then((m) => ({ default: m.AIChat })));
@@ -664,6 +665,8 @@ const App: React.FC = () => {
             {state.page === 'lms-onboarding' && lmsEnabled && <LmsOnboarding />}
             {state.page === 'parents-admin' && parentsAdmin && <ParentsAdmin status={parentsAdmin} />}
             {state.page === 'live-avatars' && <AdminAvatarControlCenter />}
+            {/* Avatar characters: admins only (server-enforced: /api/admin/avatar-characters). */}
+            {state.page === 'avatar-characters' && sessionUser()?.role === 'enara-admin' && <AvatarCharacters />}
             {state.page === 'settings' && <div className="p-20 text-center text-slate-400">Platform Global Settings</div>}
             </PageSuspense>
           </main>
@@ -738,6 +741,8 @@ const App: React.FC = () => {
           {/* Parents P1: the school's Parents card (school admins; server-enforced, off unless PARENT_SETTINGS_ENABLED). */}
           {state.page === 'parents-admin' && parentsAdmin && (sessionUser()?.role === 'admin' || sessionUser()?.role === 'teacher') && <ParentsAdmin status={parentsAdmin} />}
           {state.page === 'bus-admin' && busAdmin && sessionUser()?.role === 'admin' && <BusAdmin />}
+          {/* Avatar characters: admins only (server-enforced: /api/admin/avatar-characters). */}
+          {state.page === 'avatar-characters' && (sessionUser()?.role === 'admin' || sessionUser()?.role === 'enara-admin') && <AvatarCharacters />}
           {state.page === 'assessment-builder' && <AssessmentBuilder />}
           {state.page === 'class-assignments' && <ClassAssignments initialClassId={state.lmsTarget?.classId ?? undefined} initialAssignmentId={state.lmsTarget?.assignmentId} />}
           {state.page === 'grading' && <GradingReview />}
