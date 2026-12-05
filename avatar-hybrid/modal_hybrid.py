@@ -40,13 +40,13 @@ syncvol = modal.Volume.from_name("avatar-sync-work").read_only()
 asmvol = modal.Volume.from_name("avatar-assembly-work").read_only()
 hwvol = modal.Volume.from_name("avatar-head-work").read_only()
 
-GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix",
+GROUPS = {"gen": {"pvfinish", "frame", "pick", "prep", "chain", "pipeline", "bigtest", "big", "mframe", "mclips", "neckfix",
                   "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"}, "wan": {"wantest", "clips"},
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "fixhands"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory", "fixhands", "galias"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
+          "lp": {"pvfinish", "realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "fixhands"}, "la": {"whole"}, "lc": {"longcat"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"pvfinish", "post", "gest", "factory", "fixhands", "galias"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"pvfinish", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
           "silma": {"silma"}, "llm": {"llm", "gest", "tutorproof"}, "cmp": {"cmp"}}
 
 
@@ -1243,8 +1243,11 @@ def _closeup(frames, boxes, size=256, k=2.2):
 
 
 def _score(paths):
-    sys.path.insert(0, "/opt/sync")
-    from syncscore import score
+    sys.path[:0] = ["/opt/sync", "/sync"]
+    try:
+        from syncscore import score
+    except ImportError:  # 6 Dec: the scorer's code is not in this image (factory GPU app): sync "not scored"
+        return {name: {"error": "not scored (no sync scorer in this image)"} for name in paths}
 
     res = {}
     for name, p in paths.items():
@@ -4291,7 +4294,8 @@ def whole_score(videos: dict, start: str) -> dict:
         sims = [float(ident.embed(o[i], lm[i]) @ e0) for i in range(0, len(o), 10) if lm[i] is not None]
         res[tag] = {"sync": sc.get("conf_at0_seg"), "offset": sc.get("offset"), "frames": int(len(o)), "fps": round(fps, 2),
                     "size": [W, H], "id_cos_mean": round(float(np.mean(sims)), 3) if sims else None,
-                    "pose": rz.pose_report(p)}
+                    "face_found": round(sum(1 for x in lm if x is not None) / max(1, len(lm)), 3),
+                    **({"sync_error": sc["error"]} if sc.get("error") else {}), "pose": rz.pose_report(p)}
         files[f"whole/{tag}_close.mp4"] = cp.read_bytes()
         idx = np.linspace(5, len(o) - 5, 6).round().astype(int)
         full = np.concatenate([np.asarray(Image.fromarray(o[i]).resize((320, int(320 * H / W)))) for i in idx], 1)
@@ -5145,6 +5149,84 @@ def fix_hands_record(cid: str, rows: dict, sheet: bytes, note: str, usd: float) 
     fx.rebuild_index()
     work.commit()
     return {"ok": True, "cost_usd": m["cost_usd"], "steps": [[x["key"], x["state"]] for x in m["steps"]]}
+
+
+@app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=1024, timeout=120, retries=0)
+def vol_json(path: str):
+    work.reload()
+    return json.loads(Path(path).read_text())
+
+
+@app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=2048, timeout=300, retries=0)
+def preview_finish_record(cid: str, score: dict, live: dict, usd: float, note: str) -> dict:
+    """6 Dec (Salma): finish the factory's preview step from the files already made (the step failed only at its
+    score call): the same gates as Build.preview (identity >= 0.6, face found in >= 95% of frames), the same sheet,
+    the live body data, the step state, the spend in the ledger. Only for a build that is not running."""
+    import subprocess
+
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import factory as fx
+
+    work.reload()
+    m = fx.read_meta(cid)
+    if m is None or m["state"] in ("queued", "running"):
+        return {"error": "unknown or running build"}
+    D = fx.cdir(cid)
+    P = D / "public"
+    mp4 = P / "preview.mp4"
+    secs = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                 str(mp4)], capture_output=True, text=True).stdout.strip() or 0)
+    res = score or {}
+    tiles = []
+    for i in range(4):
+        png = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{secs * (i + 0.5) / 4:.2f}", "-i", str(mp4), "-frames:v",
+                              "1", "-f", "image2", "-c:v", "png", "-"], capture_output=True).stdout
+        if png:
+            im = Image.open(io.BytesIO(png)).convert("RGB")
+            tiles.append(im.resize((int(im.width * 300 / im.height), 300), Image.LANCZOS))
+    sync = res.get("sync") if res.get("sync") is not None else "not scored"
+    if tiles:
+        sh = Image.new("RGB", (sum(t.width for t in tiles), 322), "white")
+        x = 0
+        for t in tiles:
+            sh.paste(t, (x, 22))
+            x += t.width
+        ImageDraw.Draw(sh).text((6, 5), f"preview {secs:.1f} s, identity {res.get('id_cos_mean')}, sync {sync}, face found "
+                                         f"{res.get('face_found')}"[:200], fill=(0, 0, 0))
+        sh.save(P / "preview.jpg", quality=90)
+    chk = {"secs": round(secs, 2), "identity": res.get("id_cos_mean"), "sync": sync, "face_found": res.get("face_found"),
+           "frames": res.get("frames"), "finished_from_files": True}
+    m.setdefault("checks", {})["preview"] = chk
+    bad = []
+    if (res.get("id_cos_mean") or 0) < 0.6:
+        bad.append(f"identity {res.get('id_cos_mean')}")
+    if (res.get("face_found") or 0) < 0.95:
+        bad.append(f"face found in only {res.get('face_found')} of frames")
+    s = next(x for x in m["steps"] if x["key"] == "preview")
+    m["cost_usd"] = round(m.get("cost_usd", 0.0) + usd * fx.REAL_X, 4)
+    m.setdefault("spend", []).append({"what": "preview finish (score + live body)", "usd": round(usd * fx.REAL_X, 4)})
+    if bad:
+        s.update(state="failed", detail="; ".join(bad), ended_at=fx.now())
+    else:
+        m["preview"] = "preview.mp4"
+        if live.get("body"):
+            m.setdefault("live", {})["body"] = live["body"]
+            if fx.gesture_alias(m):
+                m["live"]["gesture_alias"] = fx.gesture_alias(m)
+        m["checks"]["live_body"] = live.get("clips") or live.get("error")
+        s.update(state="ok", image="preview.jpg", message_ar=fx.MSG["ok"][0] + f" ({note})",
+                 message_en=fx.MSG["ok"][1] + f" ({note})", ended_at=fx.now())
+        s.pop("detail", None)
+        if all(x["state"] == "ok" for x in m["steps"]):
+            m["state"] = "ready"
+    fx.write_json(D / "meta.json", m)
+    fx.rebuild_index()
+    work.commit()
+    return {"ok": not bad, "bad": bad, "state": m["state"], "cost_usd": m["cost_usd"], "checks": chk,
+            "live_body": bool(live.get("body")), "steps": [[x["key"], x["state"]] for x in m["steps"]],
+            "sheet": (P / "preview.jpg").read_bytes() if (P / "preview.jpg").exists() else b""}
 
 
 @app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=2048, timeout=300, retries=0)
@@ -6830,6 +6912,56 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 f"{n} {rows[n]['repaired']}" for n in rows if rows[n].get("repaired"))
             res["record"] = fix_hands_record.remote(cid, rows, sheet, note, r["usd"])
         _log(f"fixhands: {json.dumps(res, ensure_ascii=False)[:3000]}")
+    elif stage == "pvfinish":  # 6 Dec (Salma): finish the preview step from the files made; no re-render
+        pf = conf["pvfinish"]
+        cid = pf["cid"]
+        D = f"/work/chars/{cid}"
+        rate = {"L4": 0.000222 + 8 * 0.0000131 + 64 * 0.00000222, "L40S": 0.000542 + 8 * 0.0000131 + 64 * 0.00000222}
+        led, lim, spent = float(pf["ledger_now"]), float(pf["ledger_limit"]), 0.0
+        res = {"stage": "pvfinish"}
+        t = time.time()
+        sc = whole_score.remote({"preview": f"{D}/public/preview.mp4"}, f"{D}/start.png")
+        spent += (time.time() - t) * rate["L4"]
+        for k_, v_ in (sc.pop("files", None) or {}).items():
+            save({f"pvfinish/{k_}": v_})
+        score = (sc.get("results") or {}).get("preview", {})
+        res["score"] = score
+        live = {}
+        if (score.get("id_cos_mean") or 0) >= 0.6 and (score.get("face_found") or 0) >= 0.95:
+            if led + (spent + 0.02) * 1.2 > lim:  # no room left under the owner's repair cap
+                live = {"error": f"skipped: ledger {led} + {spent * 1.2:.3f} + live body would pass {lim}"}
+            else:
+                pj = vol_json.remote(f"{D}/plate.json")
+                names = ["g_listen", "g_explain", "g_emphasis", "g_count", "g_point", "g_ask", "g_praise", "g_encourage"]
+                names = [n for n in names if n[2:] not in (pf.get("alias") or {})]
+                lb = {"clips": f"{D}/clips", "start": f"{D}/start.png", "out": f"{D}/live720", "plate": pj, "names": names}
+                def guarded(fn, arg):  # the owner's cap: cancel the call once the ledger would reach the limit
+                    nonlocal_spent = spent
+                    t_ = time.time()
+                    h_ = fn.spawn(arg)
+                    fte = getattr(modal.exception, "FunctionTimeoutError", ())
+                    while True:
+                        try:
+                            return h_.get(timeout=5), nonlocal_spent + (time.time() - t_) * rate["L40S"]
+                        except Exception as e_:  # noqa: BLE001  (a poll timeout: still running)
+                            if (fte and isinstance(e_, fte)) or "Timeout" not in type(e_).__name__:
+                                return {"error": repr(e_)[:300]}, nonlocal_spent + (time.time() - t_) * rate["L40S"]
+                        if led + (nonlocal_spent + (time.time() - t_) * rate["L40S"]) * 1.2 >= lim:
+                            h_.cancel()
+                            return {"error": f"cancelled at the cap {lim}"}, nonlocal_spent + (time.time() - t_) * rate["L40S"]
+                lc, spent = guarded(lb_compose, lb)
+                lf = {"error": "not run"}
+                if not lc.get("error"):
+                    lf, spent = guarded(lb_feat, {"dir": lb["out"], "names": names})
+                res["lb_compose"], res["lb_feat"] = lc.get("clips") or lc.get("error"), lf.get("clips") or lf.get("error")
+                live = {"clips": lf.get("clips") or lf.get("error") or lc.get("error")}
+                if not lf.get("error") and not lc.get("error"):
+                    live["body"] = lb["out"]
+        r = preview_finish_record.remote(cid, score, live, spent, pf["note"])
+        if r.get("sheet"):
+            save({"pvfinish/preview.jpg": r.pop("sheet")})
+        res.update(record=r, spent_list=round(spent, 4))
+        _log(f"pvfinish: {json.dumps(res, ensure_ascii=False)[:4000]}")
     elif stage == "galias":  # 6 Dec owner option A: a per-character gesture alias, no clip regenerated (CPU only)
         ga = conf["galias"]
         r = gesture_alias_record.remote(ga["cid"], ga["alias"], ga.get("rows", {}), ga["note"], float(ga["usd"]))

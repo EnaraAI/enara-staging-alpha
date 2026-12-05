@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "pvfinish"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2763,5 +2763,14 @@
   "action": "deploy",
   "slots": "4",
   "_comment": "6 Dec card-load test app avatar-live-load: slots = lessons on the one L40S (smoke 2, then 12)"
+ },
+ "pvfinish": {
+  "cid": "c_43fe304b288c",
+  "ledger_now": 2.4507,
+  "ledger_limit": 2.59,
+  "alias": {
+   "encourage": "praise"
+  },
+  "note": "finished from the files made: identity + face-found gates; sync not scored (scorer missing from the factory GPU image)"
  }
 }
