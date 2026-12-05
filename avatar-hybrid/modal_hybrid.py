@@ -5386,6 +5386,7 @@ def seam_check(pre, raw, keep, a_raw, a_pre, a_fin, chin):
     lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
     R = np.zeros(keep.shape, bool)
     R[chin:] = True
+    R |= (keep > 0.05) & (keep < 0.95)  # the feather band wherever it is (inside the face for the face-only keep)
     R &= a_fin > 0.3
     ghost = R & (keep * np.abs(lum(pre) - lum(raw)) > SEAM_GHOST_STEP)
     chunk = R & (keep > 0.3) & (((a_pre > 0.5) & (a_raw < 0.2)) | ((a_pre < 0.2) & (a_raw > 0.5)))
@@ -6357,7 +6358,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             _log(f"photo {k}: {json.dumps(r)}")
         ks = fc["start"] if isinstance(fc["start"], list) else [fc["start"]]
         she = fc.get("she_of") or {k: fc.get("she", False) for k in ks}
-        hs = {k: fac_start.spawn({"photo": f"/work/chars/_smoke/{k}/photo{Path(fc['photos'][k]).suffix}",
+        hs = {k: fac_start.remote({"photo": f"/work/chars/_smoke/{k}/photo{Path(fc['photos'][k]).suffix}",
                                    "dir": f"/work/chars/_smoke/{k}", "she": bool(she.get(k)),
                                    "seeds": (fc.get("seeds_of") or {}).get(k, fc.get("seeds", [13])),
                                    "keep_mode": (fc.get("keep_of") or {}).get(k)}) for k in ks}
@@ -6366,7 +6367,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         for k, h in hs.items():
             D = f"/work/chars/_smoke/{k}"
             ph = f"{D}/photo{Path(fc['photos'][k]).suffix}"
-            r = h.get()
+            r = h
             res["start"][k] = r
             _log(f"start {k}: {json.dumps([{kk: c.get(kk) for kk in ('name', 'seam', 'face_over_body')} for c in r.get('cands', [])])}")
             if r.get("cands"):

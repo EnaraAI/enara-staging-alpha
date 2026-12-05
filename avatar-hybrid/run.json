@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "facsmoke"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -14,11 +14,11 @@
     "f_old": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg"
    },
    "start": [
-    "f_neck",
-    "f_face",
+    "f_old",
     "m_neck",
     "m_face",
-    "f_old"
+    "f_neck",
+    "f_face"
    ],
    "she_of": {
     "f_neck": true,
