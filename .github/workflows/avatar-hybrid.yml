@@ -148,6 +148,8 @@ jobs:
               echo "refused: the secret avatar-factory-auth is owned by builder B; this workflow never creates or overwrites it"
             elif [ "$cmd" = deploy_api ]; then  # the API/orchestrator app only (avatar-factory-gpu untouched)
               modal deploy avatar-hybrid/modal_factory.py 2>&1 | grep --line-buffered -viE "token|secret|password"
+            elif [ "$cmd" = containers ]; then  # running containers of the factory apps (ids, start times)
+              for a in avatar-factory avatar-factory-gpu; do modal container list --json 2>/dev/null | jq -c --arg a "$a" '.[] | select((.["App Name"] // .app_name // "") == $a)' || true; done
             elif [ "$cmd" = deploy ]; then
               HYB_APP=avatar-factory-gpu HYB_STAGE=factory modal deploy avatar-hybrid/modal_hybrid.py 2>&1 | grep --line-buffered -viE "token|secret|password" | grep -vE "^\s*(├|└|│)" | tail -15
               modal deploy avatar-hybrid/modal_factory.py 2>&1 | grep --line-buffered -viE "token|secret|password"

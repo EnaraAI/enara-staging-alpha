@@ -28,6 +28,7 @@ auth = modal.Secret.from_name("avatar-factory-auth")
 img = (modal.Image.debian_slim(python_version="3.11")
        .apt_install("ffmpeg", "fonts-dejavu-core")
        .pip_install("fastapi[standard]==0.115.12", "python-multipart==0.0.20", "Pillow==11.3.0", "numpy==2.2.6")
+       .env({"FACTORY_BUILD": os.environ.get("GITHUB_SHA", "local")[:9]})
        .add_local_dir(HERE / "hyb", "/root/hyb", ignore=IGN)
        .add_local_file(HERE / "inputs/brand/enara-logo.png", "/root/inputs/brand/enara-logo.png"))
 
@@ -512,6 +513,11 @@ def api():
             raise HTTPException(404, "not found")
         return m
 
+    @web.get("/healthz")  # no auth, no data: which API build answers and whether its key is loaded
+    def healthz():
+        return {"ok": True, "build": os.environ.get("FACTORY_BUILD", "?"), "started": started,
+                "auth_ready": len(TOKEN) >= 16}
+
     @web.get("/voices", dependencies=[Depends(check)])
     def voices():
         return [{k: v[k] for k in ("voice_id", "label_ar", "label_en", "gender", "age", "langs")} for v in fx.VOICES]
@@ -656,7 +662,12 @@ def authprobe(base: str) -> dict:
     time.sleep(2)
     reload()
     p = _sys().ROOT / "_authdiag.json"
-    return {"status": code, "client_key_len": len(tok), "api_diag": json.loads(p.read_text()) if p.exists() else None}
+    try:
+        with urllib.request.urlopen(base + "/healthz", timeout=60) as x:
+            hz = json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        hz = e.code
+    return {"healthz": hz, "status": code, "client_key_len": len(tok), "api_diag": json.loads(p.read_text()) if p.exists() else None}
 
 
 @app.function(image=img, secrets=[auth], cpu=0.25, memory=256, timeout=60)
