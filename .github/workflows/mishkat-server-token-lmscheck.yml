@@ -1,0 +1,23 @@
+# After the second-token redeploy (5 Dec 2026): lms-test's own env check (read-only; names and states only) to confirm lms-test's
+# Mishkat token still works. lms-test.enara.app only, with the pipeline's maintenance token (never printed); test.enara.app untouched.
+name: Mishkat server token - lms-test check
+on:
+  push:
+    branches: ['claude/mishkat-server-token']
+    paths: ['deploy/modal/mishkat-server-token/lmscheck.txt']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: lms-test-live, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: lms-test env check (Mishkat rows)
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node deploy/lms-test/cli.mjs env-check 2>&1 | grep -iE "mishkat|env-check" || true
