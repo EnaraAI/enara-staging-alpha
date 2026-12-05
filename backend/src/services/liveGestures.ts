@@ -16,7 +16,8 @@
 //        no repeat          count or point right after the same gesture -> explain
 //        short              a very short sentence -> explain (estimated from its text: the audio length is not known yet)
 //        invalid            no tag, or one outside the 8 -> explain
-//   3. sends the final label with each sentence to the live avatar as `gesture` (next to the expression clip "avx:<expr>").
+//   3. sends the final label with each sentence as `gesture` ({"say", "gesture"} lines), and liveAvatarSpeakBody() builds the
+//      live avatar gateway's POST /api/speak body with it: {room, clip: "avx:<expr>", gesture, secs?}.
 import { engineV2 } from './engineV2';
 
 export const GESTURES = ['listen', 'explain', 'emphasis', 'count', 'point', 'ask', 'praise', 'encourage'] as const;
@@ -41,9 +42,28 @@ export const GESTURE_EXPRESSION: Record<Gesture, string> = {
   listen: 'empathy', explain: 'focus', emphasis: 'focus', count: 'focus', point: 'focus', ask: 'curious', praise: 'praise', encourage: 'enc',
 };
 
-/** The per-sentence fields of the live avatar's POST /api/speak body (F, 5 Dec 2026): `gesture` next to the clip "avx:<expr>". */
-export function speakFields(gesture: Gesture): { clip: string; gesture: Gesture } {
-  return { clip: `avx:${GESTURE_EXPRESSION[gesture]}`, gesture };
+/**
+ * The live avatar gateway's POST /api/speak body (F, final shape, 5 Dec 2026):
+ *   {"room": "av-...", "clip": "avx" | "avx:<expr>", "gesture": "<one of the 8>", "secs"?: 1-8}
+ * With avatarGestures on, `gesture` is always sent (a missing or unknown one is sent as explain, which is also what the gateway
+ * assumes) and the clip's expression is the gesture's preset unless one is given. With the switch off the body is today's:
+ * no gesture. The gateway ignores gesture unless the room was started as a body room (AV_BODY is off everywhere).
+ */
+export interface SpeakBody { room: string; clip: string; gesture?: Gesture; secs?: number }
+const ROOM = /^av-[A-Za-z0-9_-]{1,80}$/;
+const EXPR = /^[a-z]{2,20}$/;
+export function liveAvatarSpeakBody(input: { room: string; gesture?: string | null; expr?: string | null; secs?: number }, on = avatarGesturesOn()): SpeakBody {
+  if (!ROOM.test(input.room)) throw new RangeError('room must look like av-...');
+  if (input.expr != null && !EXPR.test(input.expr)) throw new RangeError('expr must be a short lower-case word');
+  if (input.secs !== undefined && !(Number.isFinite(input.secs) && input.secs >= 1 && input.secs <= 8)) throw new RangeError('secs must be 1-8');
+  const gesture: Gesture = isGesture(input.gesture) ? input.gesture : 'explain';
+  const expr = input.expr ?? (on ? GESTURE_EXPRESSION[gesture] : null);
+  return {
+    room: input.room,
+    clip: expr ? `avx:${expr}` : 'avx',
+    ...(on ? { gesture } : {}),
+    ...(input.secs !== undefined ? { secs: input.secs } : {}),
+  };
 }
 
 /** The tutor's instruction (voice replies, switch on). Worded after gestures.py GESTURE_INSTRUCTION, for tags in the reply itself. */

@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GESTURE_PROMPT, GESTURES, GestureTagFilter, LiveGestures, isShortSentence, planGesture, ruleGesture, speakFields } from '../src/services/liveGestures';
+import { GESTURE_PROMPT, GESTURES, GestureTagFilter, LiveGestures, isShortSentence, planGesture, ruleGesture, liveAvatarSpeakBody } from '../src/services/liveGestures';
 
 const TAG = /\[\s*g\s*:|\[\s*g\s*$|\bg:(listen|explain|emphasis|count|point|ask|praise|encourage)\b/i;
 
@@ -141,10 +141,37 @@ describe('the gesture rules (gestures.py plan)', () => {
     expect(g.next('Sorry, I could not answer that just now.')).toBe('explain');
   });
 
-  it('the live avatar fields: gesture next to the expression clip; the prompt names the 8 and the tag form', () => {
-    expect(speakFields('praise')).toEqual({ clip: 'avx:praise', gesture: 'praise' });
-    expect(speakFields('encourage')).toEqual({ clip: 'avx:enc', gesture: 'encourage' });
-    expect(speakFields('ask')).toEqual({ clip: 'avx:curious', gesture: 'ask' });
+  it('the gateway\'s POST /api/speak body, exactly: switch on {room, clip, gesture, secs?}; off today\'s {room, clip}', () => {
+    // On: the gesture always present (missing or unknown -> explain), the clip the gesture's expression unless one is given.
+    expect(JSON.stringify(liveAvatarSpeakBody({ room: 'av-r1', gesture: 'praise' }, true))).toBe('{"room":"av-r1","clip":"avx:praise","gesture":"praise"}');
+    expect(liveAvatarSpeakBody({ room: 'av-r1', gesture: 'encourage', secs: 3 }, true)).toEqual({ room: 'av-r1', clip: 'avx:enc', gesture: 'encourage', secs: 3 });
+    expect(liveAvatarSpeakBody({ room: 'av-r1', gesture: 'ask', expr: 'focus' }, true)).toEqual({ room: 'av-r1', clip: 'avx:focus', gesture: 'ask' });
+    expect(liveAvatarSpeakBody({ room: 'av-r1', gesture: 'dance' }, true)).toEqual({ room: 'av-r1', clip: 'avx:focus', gesture: 'explain' });
+    expect(liveAvatarSpeakBody({ room: 'av-r1' }, true)).toEqual({ room: 'av-r1', clip: 'avx:focus', gesture: 'explain' });
+    for (const g of GESTURES) {
+      const b = liveAvatarSpeakBody({ room: 'av-x', gesture: g, secs: 8 }, true);
+      expect(Object.keys(b)).toEqual(['room', 'clip', 'gesture', 'secs']);
+      expect(b.gesture).toBe(g);
+      expect(b.clip).toMatch(/^avx:(empathy|focus|curious|praise|enc)$/);
+    }
+    // Off: no gesture field, the clip as today.
+    expect(JSON.stringify(liveAvatarSpeakBody({ room: 'av-r1', gesture: 'praise' }, false))).toBe('{"room":"av-r1","clip":"avx"}');
+    expect(liveAvatarSpeakBody({ room: 'av-r1', expr: 'praise', secs: 1 }, false)).toEqual({ room: 'av-r1', clip: 'avx:praise', secs: 1 });
+    // The switch itself decides by default (off unless named).
+    const prev = process.env.ENARA_ENGINE_V2;
+    process.env.ENARA_ENGINE_V2 = 'all';
+    expect(liveAvatarSpeakBody({ room: 'av-r1', gesture: 'ask' })).toEqual({ room: 'av-r1', clip: 'avx' });
+    process.env.ENARA_ENGINE_V2 = 'avatarGestures';
+    expect(liveAvatarSpeakBody({ room: 'av-r1', gesture: 'ask' })).toEqual({ room: 'av-r1', clip: 'avx:curious', gesture: 'ask' });
+    if (prev === undefined) delete process.env.ENARA_ENGINE_V2; else process.env.ENARA_ENGINE_V2 = prev;
+    // Refused: a room that is not av-..., secs outside 1-8, a bad expression.
+    expect(() => liveAvatarSpeakBody({ room: 'r1', gesture: 'ask' }, true)).toThrow(RangeError);
+    expect(() => liveAvatarSpeakBody({ room: 'av-r1', secs: 0 }, true)).toThrow(RangeError);
+    expect(() => liveAvatarSpeakBody({ room: 'av-r1', secs: 9 }, true)).toThrow(RangeError);
+    expect(() => liveAvatarSpeakBody({ room: 'av-r1', expr: 'Praise!' }, true)).toThrow(RangeError);
+  });
+
+  it('the prompt names the 8 and the tag form', () => {
     for (const n of GESTURES) expect(GESTURE_PROMPT).toContain(`- ${n}:`);
     expect(GESTURE_PROMPT).toContain('[g:NAME]');
   });
