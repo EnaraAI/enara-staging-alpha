@@ -1,7 +1,7 @@
 """enara-tts: ENARA's own text-to-speech on Modal (SILMA TTS v1, fusha + English), for the live tutor.
 
 One web endpoint (Modal app "enara-tts"):
-  GET  /health                      -> {"ok": true}                    (no GPU, never wakes the model)
+  GET  /health                      -> {"ok": true}                    (no auth; note: it runs on the GPU container too)
   GET  /voices                      -> the voices and their reference text   (Bearer token)
   POST /warm                        -> wakes a GPU container and returns when the model is ready  (Bearer token)
   POST /tts   {"text", "voice", "speed"?, "nfe"?, "format"?}  -> audio bytes (Bearer token)
@@ -34,7 +34,7 @@ VOICES = {
     "teacher_m": {"label": "Teacher (man)", "gender": "male", "file": "teacher_m.wav", "t": [0.5, 7.5],
                   "text": "أهلا بك! سنحل اليوم معا معادلة. هذه هي المعادلة على السبورة."},
     "teacher_f": {"label": "Teacher (woman)", "gender": "female", "file": "teacher_f.wav", "t": [0.5, 6.0],
-                  "text": ""},
+                  "text": "أهلا بك! سنحل اليوم معا معادلة. هذه هي المعادلة."},  # Whisper heard "أهلا مكة ..." (5 Dec)
 }
 
 
