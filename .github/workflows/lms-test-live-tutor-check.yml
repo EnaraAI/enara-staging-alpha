@@ -1,0 +1,61 @@
+# avatarLiveTutor on lms-test (owner go, 5 Dec 2026): ONE short real live lesson (under 3 minutes) on lms-test.enara.app ONLY
+# (deploy/lms-test/livetutor/check.mjs): the avatar room starts, the teacher's video and audio arrive, no double voice, and the
+# call's end stops the teacher. Screenshots go to the run's artifact. Runs on a push to the run branch below.
+# test.enara.app is frozen: never called. Secrets are never printed.
+name: lms-test live tutor check
+on:
+  push:
+    branches: ['claude/lms-live-tutor-check-run']
+    paths: ['deploy/lms-test/livetutor/**', '.github/workflows/lms-test-live-tutor-check.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-live-tutor-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: deploy/lms-test/livetutor
+    env:
+      EXPR_OUT: ${{ github.workspace }}/live-out
+      PIPER_VOICES: ${{ github.workspace }}/piper-voices
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic learner voice (Piper)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q piper-tts==1.8.0
+          mkdir -p "$PIPER_VOICES"
+          m=en/en_US/ryan/medium/en_US-ryan-medium; b=$(basename "$m")
+          curl -sfL -o "$PIPER_VOICES/$b.onnx" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx"
+          curl -sfL -o "$PIPER_VOICES/$b.onnx.json" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx.json"
+      - name: Browser (Google Chrome)
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chrome
+      - name: One short live lesson
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node check.mjs
+      - name: Artifact (screenshots, results)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-tutor-check-${{ github.run_id }}
+          path: |
+            ${{ github.workspace }}/live-out/shots
+            ${{ github.workspace }}/live-out/debug
+            ${{ github.workspace }}/live-out/results.json
+          retention-days: 14

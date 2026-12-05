@@ -28,7 +28,7 @@ const mask = (t) => String(t).replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, '<jwt>').rep
 async function site(path, init = {}) {
   return fetch(assertSiteUrl(`${SITE}${path}`), { redirect: 'manual', ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 60_000) });
 }
-async function login(email) {
+export async function login(email) {
   const r = await site('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
   const j = await r.json().catch(() => ({}));
   return r.ok && j.token ? { token: j.token, user: j.user } : { status: r.status, code: j.code ?? j.error?.code ?? null };
@@ -36,7 +36,7 @@ async function login(email) {
 const get = (token, path) => site(path, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
 
 // ---------- learner speech (Piper, on demand)
-let tts;
+export let tts;
 function startTts() {
   if (tts) return tts;
   const proc = spawn('python', [join(HERE, 'tts.py'), process.env.PIPER_VOICES || join(HERE, 'voices')], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -47,7 +47,7 @@ function startTts() {
   return tts;
 }
 let ttsN = 0;
-async function speech(text, voice) {
+export async function speech(text, voice) {
   const out = join(OUT, 'tts', `u${++ttsN}.wav`);
   await startTts()(text, voice, out);
   return readFileSync(out).toString('base64');
@@ -104,7 +104,7 @@ export function mathsAnswers(question) {
 }
 
 // ---------- the in-page fake microphone, remote-audio recorder and frame grabber (added before the app loads)
-const INIT = () => {
+export const INIT = () => {
   if (window.top !== window) return; // the page only, never the sandboxed drawing frame
   const ctx = new AudioContext({ sampleRate: 48000 });
   const dest = ctx.createMediaStreamDestination();
@@ -201,7 +201,7 @@ async function skipTour(page) {
 }
 const LESSONS = { english: [/routine/i, /family/i, /greeting/i], maths: [/equation/i, /fraction/i, /decimal/i] };
 const COURSE = { english: { kids: /English\s*[–-]\s*Grade/, standard: /English\s*[–-]/ }, maths: { kids: /Math\w*\s*[–-]\s*Grade/, standard: /Math\w*\s*[–-]/ } };
-async function openCallScreen(page, who, app, subject = 'english') {
+export async function openCallScreen(page, who, app, subject = 'english') {
   const LESSON_PREF = LESSONS[subject];
   await page.goto(`${SITE}/`, { waitUntil: 'networkidle', timeout: 90_000 }).catch(() => undefined);
   await skipTour(page);
