@@ -8,7 +8,7 @@ import fs from 'fs';
 const SITE = 'https://lms-test.enara.app';
 const PW = process.env.SEED_USER_PASSWORD;
 const OUT = process.env.OUT || 'site-out';
-const ADMIN = 'ahmed.anwar@school.enara.app'; // school admin, Nile Valley (full seed)
+const ADMINS = ['ahmed.anwar@school.enara.app', 'admin@riyadh.school.enara.app', 'taha.abdelaziz@school.enara.app']; // school admins (full seed, Saudi seed)
 const ENARA_ADMIN = 'mariam.shawky@school.enara.app'; // platform admin (full seed)
 const PARENTS = ['mostafa.badawi@school.enara.app', 'mona.haddad@school.enara.app', 'ghada.kim@school.enara.app']; // sign in by password
 if (!PW) throw new Error('SEED_USER_PASSWORD is not set');
@@ -43,7 +43,8 @@ for (const [m, p] of ROUTES) { const r = await call(p, null, { method: m }); che
 
 // 2. Admin: the list and the factory's voices through lms-test (end to end). A factory auth error (an old warm
 //    factory container with the previous key) is retried once after 5 minutes.
-const admin = await login(ADMIN);
+let admin = { status: 0 }; let ADMIN = '';
+for (const [i, email] of ADMINS.entries()) { admin = await login(email); log(`admin candidate ${i + 1} sign-in -> ${admin.status} ${admin.role ?? ''}`); if (admin.token) { ADMIN = email; break; } }
 check(Boolean(admin.token), `admin sign-in (role ${admin.role ?? '-'}) -> ${admin.status}`);
 if (!admin.token) process.exit(1);
 let voices = await call('/api/admin/avatar-characters/voices', admin.token);
