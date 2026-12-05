@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "billing"
+  "liveload"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -1920,11 +1920,11 @@
  },
  "server": {
   "_comment": "4 Dec: the owner's server (Oracle Riyadh, 4 cores, no GPU) is registered as runner avatar-server. action = a script name in avatar-hybrid/server/. inventory = read only. site_up = publish the static step-1 test page (idle loop + one recorded sentence) at avatar.84-13-140-120.sslip.io through the existing Caddy's /data/enara/*.caddy import; validates before reload and removes the snippet if validation fails.",
-  "action": "",
+  "action": "gw_up",
   "worker_url": "https://enaraai--avatar-live-speak.us-east.modal.run",
   "character_id": "",
   "worker_body_url": "https://enaraai--avatar-live-body-speak.us-east.modal.run",
-  "worker_load_url": "https://enaraai--avatar-live-load3f-speak.us-east.modal.run",
+  "worker_load_url": "https://enaraai--avatar-live-load4f-speak.us-east.modal.run",
   "body_default": "1"
  },
  "cond3_plan": {
@@ -2760,9 +2760,9 @@
   "usd": 0.1037
  },
  "load": {
-  "action": "stop",
-  "app": "avatar-live-load3f",
-  "slots": "3",
+  "action": "deploy",
+  "app": "avatar-live-load4f",
+  "slots": "4",
   "profile": "0",
   "kill": [],
   "ls": [],
@@ -2774,7 +2774,7 @@
    "AV_LOAD_MEM": "32768",
    "AV_LOAD_SCALEDOWN": "30"
   },
-  "_comment": "multi-lesson card: 3 per card, 20 fps, SPAN off, one shared model process; own app name for billing"
+  "_comment": "multi-lesson card: 4 per card, 20 fps, SPAN off, one shared model process; own app name for billing"
  },
  "pvfinish": {
   "cid": "c_43fe304b288c",
