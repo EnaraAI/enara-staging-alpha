@@ -1103,3 +1103,11 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
 - PR #237: E2E passed, merged into lms-test-live (7b7e8bae590f). Deploy FAILED and rolled back: Vercel said
   "Your Team exceeded our fair use limits and has been blocked" (not a code fault). Flags are set in the Vercel project,
   but the running build is the previous one, so the new switches are NOT live yet. Needs the owner (Vercel account).
+- Owner: lms-test now runs on ENARA's own KSA server, not Vercel. The server pulls lms-test-live every 2 minutes, builds,
+  applies deploy/lms-test.flags.json to its own env file, health-checks, switches, and publishes
+  https://lms-test.enara.app/__enara/deploy.json. The Vercel "deploy failed" on PR #237 does not matter.
+  (The workflow change that removes Vercel is PR #238 by another session, still open.)
+- MEASURED 5 Dec 12:39 UTC (workflow job `sitecheck`): lms-test serves commit 7b7e8bae590f (= PR #237 merge),
+  result "deployed" at 12:33 UTC, /ready 200. So the teaching switches are LIVE on lms-test.
+- This session cannot reach lms-test.enara.app directly (proxy 403); use the `sitecheck` job. run.json jobs = ["sitecheck"].
+- Sensitive keys (TUTOR_LLM_API_KEY, TUTOR_LLM_FALLBACK_API_KEY) now live in the server's env file, not Vercel.
