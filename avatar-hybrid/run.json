@@ -2560,6 +2560,8 @@
    "en_math",
    "en_sci"
   ],
+  "per_reply": 4,
+  "standin": {"repo": "Qwen/Qwen2.5-7B-Instruct", "serve_args": ["--max-model-len", "4096", "--gpu-memory-utilization", "0.92", "--enforce-eager"], "_comment": "coordinator 6 Dec: LLM label stand-in while the repo has no tutor endpoint key; DeepSeek is used automatically once TUTOR_LLM_API_KEY or MODAL_PROXY_TOKEN_ID/SECRET exist"},
   "quota": {
    "ar": 18,
    "en": 12

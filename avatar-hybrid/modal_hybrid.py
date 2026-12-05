@@ -47,7 +47,7 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest"}, "la": {"whole"}, "lc": {"longcat"},
           "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest"}, "tts": {"aura", "gest"}, "av": {"avtr", "avbody", "avbody2", "gest"},
-          "silma": {"silma"}, "llm": {"llm"}, "cmp": {"cmp"}}
+          "silma": {"silma"}, "llm": {"llm", "gest"}, "cmp": {"cmp"}}
 
 
 def _want(group):
@@ -3497,6 +3497,46 @@ def llm_fetch(repo: str) -> dict:
     return m.done({"rc": 0, "dir": d, "du": du[-1500:]})
 
 
+@app.function(image=llm_image, gpu="L4", volumes={"/work": work}, cpu=4, memory=32768, timeout=1500, retries=0,
+              secrets=AV_HF)
+def gest_label(repo: str, serve_args: list, asks: list) -> dict:
+    """6 Dec gesture planner stand-in: serves an open instruct model with vLLM on one L4 and returns the raw JSON
+    answer for each ask {msgs, max_tokens} (greedy, JSON mode). Used only while the tutor endpoint has no key."""
+    import subprocess
+    import urllib.request
+
+    m = Meter("gest_label", 4, 32, "L4")
+    log = open("/tmp/vllm.log", "w")
+    t0 = time.time()
+    srv = subprocess.Popen(["vllm", "serve", repo, "--served-model-name", "llm", "--host", "127.0.0.1", "--port",
+                            "8000", *serve_args], stdout=log, stderr=subprocess.STDOUT,
+                           env={**os.environ, "HF_HUB_OFFLINE": "1"})
+    while True:
+        if srv.poll() is not None:
+            return m.done({"error": "vllm exited", "log": Path("/tmp/vllm.log").read_text(errors="replace")[-4000:]})
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2)
+            break
+        except Exception:  # noqa: BLE001
+            if time.time() - t0 > 900:
+                srv.kill()
+                return m.done({"error": "vllm start timeout", "log": Path("/tmp/vllm.log").read_text(errors="replace")[-4000:]})
+            time.sleep(3)
+    load_s = round(time.time() - t0, 1)
+    texts, secs = [], []
+    for a in asks:
+        t = time.time()
+        body = {"model": "llm", "messages": a["msgs"], "max_tokens": a["max_tokens"], "temperature": 0.0,
+                "response_format": {"type": "json_object"}}
+        try:
+            texts.append(_sse_chat("http://127.0.0.1:8000/v1/chat/completions", {}, body)[0])
+        except Exception as e:  # noqa: BLE001
+            texts.append(f"ERROR {e!r}"[:300])
+        secs.append(round(time.time() - t, 2))
+    srv.terminate()
+    return m.done({"repo": repo, "load_s": load_s, "texts": texts, "secs": secs})
+
+
 @app.function(image=llm_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3600, retries=0,
               secrets=AV_HF)
 def llm_run(repo: str, serve_args: list, system: str, cases: list, schema: dict = None, max_tokens: int = 1500,
@@ -5829,18 +5869,35 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                       "gestures/tts_sets.json": json.dumps(tts["sets"]).encode()})
                 res["tts"] = {k: v for k, v in tts.items() if k != "sets"}
             groups, raw_all = [], []
+            asks = [(rp["use"], f"The student just said: {rp['student']}") for rp in replies] + [
+                (demo_sents, "A short lesson: solving a first-degree equation.")]
+            if chat is not None:  # the project's tutor endpoint (DeepSeek), when the repo secrets exist
+                lab_out = [label(chat, se, cx) for se, cx in asks]
+                src_llm = f"DeepSeek ({conf['cmp']['ext']['model']}, the tutor endpoint)"
+            else:  # stand-in: an open instruct model on our own GPU, same prompt, same JSON, same 8 labels
+                sm = gc["standin"]
+                fr = llm_fetch.remote(sm["repo"])
+                res["standin_fetch"] = {k: v for k, v in fr.items() if k != "du"}
+                out = gest_label.remote(sm["repo"], sm.get("serve_args", []),
+                                        [{"msgs": gp.llm_messages(se, cx), "max_tokens": 60 + 25 * len(se)}
+                                         for se, cx in asks])
+                res["standin"] = {k: v for k, v in out.items() if k != "texts"}
+                lab_out = [(gp.parse_llm(t_, len(se)), t_, out.get("secs", [0] * len(asks))[k])
+                           for k, ((se, _), t_) in enumerate(zip(asks, out.get("texts") or [""] * len(asks)))]
+                src_llm = f"{sm['repo']} stand-in (vLLM on our L4); DeepSeek once the repo secrets exist"
             for r_, rp in enumerate(replies):
                 tl = [[a, b] for _, a, b in tts["sets"][f"g3_r{r_}"]["timeline"]]
-                labs, raw, ls = label(chat, rp["use"], f"The student just said: {rp['student']}")
+                labs, raw, ls = lab_out[r_]
                 rows = gp.plan(rp["use"], labs, tl)
                 groups.append((f"Reply {r_ + 1} ({rp['script']}, {rp['lang']}): student said \"{rp['student']}\"", rows))
                 raw_all.append({"reply": r_, "llm_raw": raw, "llm_s": ls})
             tl = [[a, b] for _, a, b in tts["sets"]["g3_demo"]["timeline"]]
-            labs, raw, ls = label(chat, demo_sents, "A short lesson: solving a first-degree equation.")
+            labs, raw, ls = lab_out[-1]
             demo_rows = gp.plan(demo_sents, labs, tl)
             raw_all.append({"reply": "demo", "llm_raw": raw, "llm_s": ls})
             n30 = sum(len(r) for _, r in groups)
-            md = (f"# Gesture planner: {n30} real tutor sentences\n\nReplies come from the tutor endpoint "
+            md = (f"# Gesture planner: {n30} real tutor sentences\n\n**LLM label = {src_llm}.**\n\n"
+                  f"Replies come from the tutor endpoint "
                   f"({conf['cmp']['ext']['model']}, cmp system prompt, fixed student lines); start = where the "
                   f"sentence's first word starts in that reply's TTS audio (Chatterbox, 0.4 s gap before each "
                   f"sentence).\n\n" + gp.table_md(groups) + "\n## Demo text (fusha)\n\n" +
@@ -5848,6 +5905,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             save({"gestures/planner_table.md": md.encode(),
                   "gestures/planner.json": json.dumps({"groups": [{"title": t_, "rows": r_} for t_, r_ in groups],
                                                        "demo": demo_rows, "replies": replies, "llm": raw_all,
+                                                       "llm_source": src_llm,
                                                        "demo_secs": tts["sets"]["g3_demo"]["secs"]},
                                                       ensure_ascii=False, indent=1).encode()})
             res["n_sentences"] = n30

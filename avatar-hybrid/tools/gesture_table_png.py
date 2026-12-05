@@ -44,16 +44,17 @@ def main(src, out):
             lines = wrap(probe, r["sentence"], f, COLS[1][1] - 20, rtl)
             rr.append((r, rtl, lines, max(1, len(lines)) * 28 + 12))
         blocks.append((title, rr))
-    H = 110 + sum(46 + 36 + 20 + sum(h for *_, h in rr) for _, rr in blocks) + 30
+    H = 120 + sum(46 + 36 + 20 + sum(h for *_, h in rr) for _, rr in blocks) + 30
     im = Image.new("RGB", (W, H), "white")
     d = ImageDraw.Draw(im)
     n = sum(len(rows) for _, rows in groups[:-1])
     d.text((20, 18), f"Gesture planner: {n} real tutor sentences (LLM label, then code rules, start = first word in "
                      f"the TTS audio)", font=ImageFont.truetype(FONTB, 26), fill=(0, 0, 0))
+    d.text((20, 84), f"LLM label = {data.get('llm_source', '?')}", font=fs, fill=(0, 0, 150))
     d.text((20, 60), "red row = the code changed the LLM's label.  rules: ? -> ask | enumeration -> count | board "
                      "reference -> point | praise words -> praise | no count/point twice in a row | < 1.2 s -> explain",
            font=fs, fill=(90, 90, 90))
-    y = 110
+    y = 120
     for title, rr in blocks:
         d.text((20, y + 10), title, font=fb, fill=(0, 0, 0))
         y += 46
