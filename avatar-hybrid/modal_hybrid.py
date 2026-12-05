@@ -3719,8 +3719,12 @@ def _tutor_cmp(chat, lc, tag):
                                 ("SAME_ITEM" if g["next"] == "NEW_ITEM" else g["next"])
                 graded = g["verdict"] != "NOT_EVALUATED" and g["relevance"] != "NO_ACTIVE_ITEM"
                 real = not re.search(r"[?؟]|مش عارف|لا أعرف|لا اعرف|مش فاهم|don'?t (know|get|understand)", said, re.I)
-                if graded and g["verdict"] in _FAIL:
-                    fails += 1 if real else 0  # a question about the task is not a second miss
+                asked = graded and g["verdict"] in _FAIL and not real
+                if asked:  # a question or "I don't understand" is never told "wrong": answer it, then back to the task
+                    graded, r["asked"] = False, True
+                    g["verdict"], g["next"] = "NOT_EVALUATED", "SAME_ITEM"
+                elif graded and g["verdict"] in _FAIL:
+                    fails += 1
                 elif graded:
                     fails = 0
                 stuck = fails >= 2 and graded
@@ -3739,8 +3743,11 @@ def _tutor_cmp(chat, lc, tag):
                 if mistake and graded and g["verdict"] not in _RIGHT:
                     lines.append(f"- The exact mistake (name THIS one, nothing else): {mistake}.")
                 if same >= 1 and g["next"] == "SAME_ITEM":
-                    lines.append("- They are still on the same task. Do not repeat your last hint or the same question: split "
-                                 "the task and ask ONLY its first small step.")
+                    lines.append("- They are still on the same task. Do not repeat your last hint: give a new, smaller hint "
+                                 "about its first step. An answer to the whole task still counts.")
+                if asked:
+                    lines.append("- They asked about the task instead of answering. Do not call anything wrong: answer their "
+                                 "question simply and kindly first, then invite them to try the task again.")
                 same = same + 1 if g["next"] == "SAME_ITEM" else 0
                 if not graded and g["next"] != "SAME_ITEM":
                     lines.append("- If you explain an idea, close the explanation with one short sentence that sums it up, then "
@@ -3764,7 +3771,10 @@ def _tutor_cmp(chat, lc, tag):
                 if sad:
                     lines.append("- The student sounds discouraged: first one warm sentence that shows you understand, then one "
                                  "very small easy step.")
-                lines.append("- At most 60 words. Say that an answer is right or wrong once only.")
+                if graded and g["verdict"] in _FAIL:
+                    lines.append("- Open with a short warm phrase (say 'close' only if it really is close), then say plainly, "
+                                 "once, that it is not right yet.")
+                lines.append("- At most 60 words.")
                 note = _LANG_LINE[lang] + "\n\n" + "\n".join(lines)
 
                 def write(extra=""):
