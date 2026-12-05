@@ -41,7 +41,7 @@ jobs:
         run: |
           set -o pipefail
           modal deploy deploy/modal/enara-tts/app.py 2>&1 | tee deploy.log | grep -viE "token|secret"
-          url=$(grep -oE 'https://[a-z0-9-]+\.modal\.run' deploy.log | head -1)
+          url=$(grep -oE 'https://[a-z0-9.-]+\.modal\.run' deploy.log | head -1)
           test -n "$url"
           echo "ENARA_TTS_URL=$url" >> "$GITHUB_ENV"
           echo "endpoint: $url"
