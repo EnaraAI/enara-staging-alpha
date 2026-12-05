@@ -7,6 +7,8 @@ import { resolveSessionClassId } from '../services/sessionClass';
 import { cachedAssignmentTutorPolicy, policyRule } from '../services/tutorHandoff';
 import { SentenceSplitter } from '../services/sentenceSplitter';
 import { avatarGesturesOn, LiveGestures } from '../services/liveGestures';
+import { avatarLiveTutorOn, gatewayConfig, GatewayError, interruptRoom, joinAvatarRoom, startTeacher, stopRoom, teacherState, TEACHER_LIMITED_RETRY_MS, TEACHER_MAX_STARTS, TEACHER_RETRY_MS, type AvatarRoom, type GatewayConfig } from '../services/avatarGateway';
+import { LiveSpeech } from '../services/liveSpeech';
 import { stripMarkdownForSpeech } from '../services/speechText';
 import { avatarSpeakingOn, avatarSpeakingUsesAnamVoice, isWavClip, LATENCY_KEEP, MAX_CLIP_BYTES, pronunciationReady, PRONUNCIATION_NOTE_LINE, SPEAKING_PRACTICE_LINE } from '../services/avatarSpeaking';
 import { assessPronunciation } from '../services/pronunciation';
@@ -329,18 +331,24 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   // metered (unknown cost is never released as free).
   const sessionId = `av-${randomUUID()}`;
   const ticket = await reserveAttempt({ feature: 'avatar_session', provider: 'anam', modelName: face?.avatarId || 'anam-default', ...(requireAnam().reserveUsd ? { boundUsd: requireAnam().reserveUsd } : {}) }, `avatar:${sessionId}`, 48 * 60 * 60 * 1000);
+  // avatarLiveTutor: the face is the avatar gateway's LiveKit room, and ENARA listens and speaks itself (the same ElevenLabs
+  // listening as a call without the video tutor's voice, for every age); the room's audio is ENARA's own TTS, sent sentence by
+  // sentence. No room (switch off, no gateway, voice not usable, or the gateway did not answer): today's call.
+  const avatarRoom = await openAvatarRoom(sessionId);
   // ENARA's own voice when it works, else the video tutor's voice and listening.
   // avatarSpeaking (owner go 21 Nov 2026): the avatar uses Anam's own speech-to-text and voice; ElevenLabs is not used for it.
-  const serverVoice = avatarSpeakingUsesAnamVoice() ? false : await isElevenLabsVoiceUsable();
-  // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test).
-  const expressive = await startExpressiveCall({ headers: req.headers as Record<string, unknown>, institutionId: req.user!.institutionId, studentId: req.user!.studentId, avatarId: face?.avatarId || requireAnam().avatarId });
-  let sessionToken: string;
-  let expressiveApplied: ExpressiveApplied;
-  try {
-    ({ token: sessionToken, expressive: expressiveApplied } = await createAnamSessionToken(language, face?.avatarId, { serverVoice, gender: face?.gender, expressive }));
-  } catch (error) {
-    await releaseAiBudget(ticket);
-    throw error;
+  const serverVoice = avatarRoom ? true : avatarSpeakingUsesAnamVoice() ? false : await isElevenLabsVoiceUsable();
+  // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test). Not for the avatar room.
+  const expressive: ExpressiveCall & { test?: boolean } = avatarRoom ? { on: false } : await startExpressiveCall({ headers: req.headers as Record<string, unknown>, institutionId: req.user!.institutionId, studentId: req.user!.studentId, avatarId: face?.avatarId || requireAnam().avatarId });
+  let sessionToken: string | undefined;
+  let expressiveApplied: ExpressiveApplied = { applied: false, speed: false, voice: null };
+  if (!avatarRoom) {
+    try {
+      ({ token: sessionToken, expressive: expressiveApplied } = await createAnamSessionToken(language, face?.avatarId, { serverVoice, gender: face?.gender, expressive }));
+    } catch (error) {
+      await releaseAiBudget(ticket);
+      throw error;
+    }
   }
   // Meter this user's earlier calls that ended or were abandoned unmetered.
   await sweepAvatarUsage({ userId: req.user!.id, limit: 20 }).catch((error) =>
@@ -364,7 +372,12 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     voiceGender: face?.gender,
     speech: serverVoice ? 'server' : 'avatar',
     ...(expressive.on ? { expressive: { on: true, band: expressive.band, cara4: expressiveApplied.applied } } : {}),
+    ...(avatarRoom ? { avatarRoom: avatarRoom.room, avatarSeq: 0, avatarEpoch: 0, avatarStarts: 1, avatarStartedAt: now } : {}),
   });
+  // avatarLiveTutor: the teacher is brought in as the lesson opens (a cold GPU takes about 43 s); the browser uses ENARA's own
+  // voice until the teacher's video arrives in the room.
+  const roomGw = avatarRoom ? liveAvatarGateway(session) : null;
+  if (roomGw) waitUntil(bringTeacher(roomGw, session.id));
 
   // Students' calls are kept as a transcript with their tutor chats.
   if (req.user!.studentId) {
@@ -389,7 +402,9 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     // Neutral names: the browser sees no provider names ('video' is the
     // lip-synced face; speech 'server' is ENARA's own voice pipeline).
     provider: 'video',
-    session_token: sessionToken,
+    ...(sessionToken ? { session_token: sessionToken } : {}),
+    // avatarLiveTutor: the room to watch (LiveKit address and a subscribe-only viewer token; never the server token).
+    ...(avatarRoom ? { avatar_room: { url: avatarRoom.url, token: avatarRoom.token } } : {}),
     speech: serverVoice ? 'server' : 'avatar',
     fallback_reason: null,
     // avatarSpeaking: record short sentence clips for pronunciation feedback (adults only, provider ready).
@@ -401,6 +416,103 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     ...(expressive.on && expressiveApplied.applied ? { expressive: { panel: panelSide(face?.avatarId || requireAnam().avatarId) } } : {}),
     ...(expressive.test ? { expressive_test: { on: expressive.on, band: expressive.band ?? null, cara4: expressiveApplied.applied, speed: expressiveApplied.speed, voice: expressiveApplied.voice } } : {}),
   });
+});
+
+// avatarLiveTutor: the session's next sentence number for the avatar room (increasing across the call).
+// null: the student talked over this reply (a barge-in since it started), so none of it is sent any more.
+async function nextAvatarSeq(sessionId: string, epoch: number): Promise<number | null> {
+  const s = await AvatarSession.findOneAndUpdate({ id: sessionId, avatarEpoch: epoch }, { $inc: { avatarSeq: 1 } }, { new: true, projection: { avatarSeq: 1 } }).lean();
+  return s ? Math.max(0, (s.avatarSeq ?? 1) - 1) : null;
+}
+
+// The "avs" command (the teacher into the room). Refused (all the gateway's teachers busy: 503; the room's starts this hour: 429;
+// anything else): the lesson goes on in ENARA's own voice and the browser asks again later (restartAvatarTeacher). Logged once
+// per change, not on every retry.
+async function bringTeacher(gw: GatewayConfig & { room: string }, sessionId: string): Promise<boolean> {
+  let error: unknown;
+  try {
+    await startTeacher(gw, gw.room);
+  } catch (e) {
+    error = e ?? new Error('start failed');
+  }
+  const state = teacherState(error);
+  const before = await AvatarSession.findOneAndUpdate({ id: sessionId }, { $set: { avatarTeacher: state } }, { new: false, projection: { avatarTeacher: 1 } }).lean().catch(() => null);
+  if (state !== 'ok' && before?.avatarTeacher !== state) {
+    logger.warn('avatar_teacher_unavailable', { session: sessionId, state, reason: error instanceof GatewayError ? error.reason : 'error', status: error instanceof GatewayError ? error.status ?? null : null });
+  } else if (state === 'ok' && before?.avatarTeacher && before.avatarTeacher !== 'ok') {
+    logger.info('avatar_teacher_back', { session: sessionId, after: before.avatarTeacher });
+  }
+  return state === 'ok';
+}
+
+// avatarLiveTutor: a room on the avatar gateway with the teacher in it, or null for today's call. Never fails the start.
+async function openAvatarRoom(sessionId: string): Promise<AvatarRoom | null> {
+  if (!avatarLiveTutorOn()) return null;
+  const cfg = gatewayConfig();
+  if (!cfg) {
+    logger.warn('avatar_room_unavailable', { session: sessionId, reason: 'not_configured' });
+    return null;
+  }
+  if (!(await isElevenLabsVoiceUsable())) {
+    logger.warn('avatar_room_unavailable', { session: sessionId, reason: 'voice_unusable' });
+    return null;
+  }
+  try {
+    return await joinAvatarRoom(cfg, { timeoutMs: 5000 });
+  } catch (error) {
+    logger.warn('avatar_room_unavailable', { session: sessionId, reason: error instanceof GatewayError ? error.reason : 'error', status: error instanceof GatewayError ? error.status ?? null : null });
+    return null;
+  }
+}
+
+// avatarLiveTutor: the gateway of a call whose avatar room is live (the switch on, the gateway configured), else null.
+function liveAvatarGateway(session: { avatarRoom?: string }): (GatewayConfig & { room: string }) | null {
+  if (!session.avatarRoom || !avatarLiveTutorOn()) return null;
+  const cfg = gatewayConfig();
+  return cfg ? { ...cfg, room: session.avatarRoom } : null;
+}
+
+// avatarLiveTutor: the student talked over the avatar: the room drops what is queued and stops the current sentence, and the reply
+// being spoken sends nothing more (its next sentence number is refused).
+export const interruptAvatarRoom = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const session = await findOwnSession(req);
+  const gw = liveAvatarGateway(session);
+  if (gw) {
+    await AvatarSession.updateOne({ id: session.id }, { $inc: { avatarEpoch: 1 } });
+    await interruptRoom(gw, gw.room).catch((error) =>
+      logger.warn('avatar_room_interrupt_failed', { session: session.id, reason: error instanceof GatewayError ? error.reason : 'error', status: error instanceof GatewayError ? error.status ?? null : null }),
+    );
+  }
+  res.status(204).end();
+});
+
+// avatarLiveTutor: the teacher is not in the room (it left: idle or the time limit; or its start was refused: all teachers busy, or
+// the room's starts this hour): bring it into the same room again. The browser asks when the teacher leaves and every 60 s while it
+// is away. 204 when asked for; 429 when too soon (60 s after the last start, 10 minutes after a 429 from the gateway) or after the
+// call's TEACHER_MAX_STARTS (the browser keeps ENARA's own voice); 404 when the call has no live avatar room.
+export const restartAvatarTeacher = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const session = await findOwnSession(req);
+  const gw = liveAvatarGateway(session);
+  if (!gw) throw new AppError('This call has no avatar room', 404, 'NOT_FOUND');
+  const now = Date.now();
+  const claimed = await AvatarSession.updateOne(
+    {
+      id: session.id,
+      $and: [
+        { $or: [{ avatarStarts: { $lt: TEACHER_MAX_STARTS } }, { avatarStarts: null }] },
+        { $or: [
+          { avatarStartedAt: null },
+          { avatarTeacher: 'limited', avatarStartedAt: { $lte: new Date(now - TEACHER_LIMITED_RETRY_MS) } },
+          { avatarTeacher: { $ne: 'limited' }, avatarStartedAt: { $lte: new Date(now - TEACHER_RETRY_MS) } },
+        ] },
+      ],
+    },
+    { $inc: { avatarStarts: 1 }, $set: { avatarStartedAt: new Date(now) } },
+  );
+  if (!claimed.modifiedCount) throw new AppError('The tutor is already on the way', 429, 'AVATAR_TEACHER_LIMIT');
+  logger.info('avatar_teacher_restart', { session: session.id, starts: (session.avatarStarts ?? 0) + 1, after: session.avatarTeacher ?? null });
+  waitUntil(bringTeacher(gw, session.id));
+  res.status(204).end();
 });
 
 // Live call controls (ENARA_ENGINE_V2 named switches, off by default): only the ones that are on are listed.
@@ -577,7 +689,10 @@ export const speakAvatarText = asyncHandler(async (req: AuthRequest, res: Respon
 
 export const endAvatarSession = asyncHandler(async (req: AuthRequest, res: Response) => {
   // The first end wins, so a repeated close cannot move the end time.
-  await AvatarSession.updateOne({ id: req.params.id, userId: req.user!.id, endedAt: null }, { endedAt: new Date() });
+  const ended = await AvatarSession.findOneAndUpdate({ id: req.params.id, userId: req.user!.id, endedAt: null }, { endedAt: new Date() }, { projection: { avatarRoom: 1 } });
+  // avatarLiveTutor: the room's session ends with the call and its GPU is freed (best effort; never delays the close).
+  const gw = ended ? liveAvatarGateway(ended) : null;
+  if (gw) waitUntil(stopRoom(gw, gw.room).catch((error) => logger.warn('avatar_room_stop_failed', { session: String(req.params.id), reason: error instanceof GatewayError ? error.reason : 'error' })));
   const owned = await AvatarSession.exists({ id: req.params.id, userId: req.user!.id });
   // Metering never blocks or fails the close; the sweep retries it.
   if (owned) {
@@ -635,6 +750,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     // The browser wants the reply's speech in this response (ElevenLabs
     // mode): saves a second round trip per sentence.
     speak?: boolean;
+    // avatarLiveTutor: the browser is showing the call's avatar room and hears its audio track, so the reply's speech goes to the room.
+    avatar?: boolean;
   };
   const turnStartedAt = Date.now();
   const kind: TurnKind = body.kind === 'opening' || body.kind === 'nudge' ? body.kind : 'turn';
@@ -819,11 +936,14 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   if (inlineSpeech) res.setHeader('X-Enara-Speech', 'inline');
   res.flushHeaders();
   const setupMs = Date.now() - turnStartedAt;
+  // avatarLiveTutor: wakes the speech chain when a sentence is added, the reply ends or the browser stops reading.
+  let wakeSpeech: () => void = () => undefined;
   // The browser stops reading when the student talks over the tutor: stop
   // generating and speaking for this turn.
   let closed = false;
   res.on('close', () => {
     closed = true;
+    wakeSpeech();
   });
 
   // Inline speech: each sentence is counted against the call's speech cap and
@@ -835,56 +955,48 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // final gesture goes with each spoken sentence ({"say", "gesture"}) for the live avatar (services/liveGestures.ts).
   const gestures = avatarGesturesOn() ? new LiveGestures(last?.content ?? '') : null;
   const tutorStream = (p: Parameters<typeof streamDirectTutorModel>[0]) => (gestures ? gestures.wrap(streamDirectTutorModel(p)) : streamDirectTutorModel(p));
-  let speechChain: Promise<void> = Promise.resolve();
-  let sentenceNo = 0;
   let firstTextAt: number | undefined;
-  let firstAudioAt: number | undefined;
   let voiceRefused = false;
   let voiceRefusalSent = false;
-  const sayInline = (written: string) => {
-    // Spoken words only: no Markdown symbols, citation markers or LaTeX (the written reply keeps them).
-    const sentence = stripMarkdownForSpeech(written);
-    if (!sentence) return;
-    const gesture = gestures?.next(written);
-    const n = sentenceNo++;
-    const audio = (async () => {
-      if (closed) return null;
+  // avatarLiveTutor: with the browser watching the call's avatar room ({"avatar": true}), the speech goes to the room (services/liveSpeech.ts).
+  const avatarGw = inlineSpeech && body.avatar === true ? liveAvatarGateway(session) : null;
+  const speech = new LiveSpeech({
+    write: (line) => res.write(JSON.stringify(line) + '\n'),
+    closed: () => closed,
+    synthesize: async (sentence, format) => {
       const counted = await AvatarSession.updateOne({ id: session.id, ...speechCharsGuard(sentence.length).filter }, { $inc: speechCharsGuard(sentence.length).inc });
       if (!counted.modifiedCount) return null;
-      return synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender);
-    })().catch((error) => {
+      // The room's sentences as MP3 (avatarLiveTutor); everything else as today (PCM).
+      return format === 'mp3'
+        ? synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'mp3_22050_32')
+        : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender);
+    },
+    gesture: gestures ? (written) => gestures.next(written) : undefined,
+    avatar: avatarGw
+      ? {
+          gw: avatarGw,
+          room: avatarGw.room,
+          nextSeq: () => nextAvatarSeq(session.id, session.avatarEpoch ?? 0),
+          onFallback: (info) => {
+            logger.warn('avatar_room_fallback', { session: session.id, ...info });
+            waitUntil(AvatarSession.updateOne({ id: session.id }, { $inc: { avatarFallbacks: 1 } }).then(() => undefined, () => undefined));
+          },
+        }
+      : null,
+    onSpeechError: (error) => {
       logger.warn('avatar_speech_failed', { error: serializeError(error) });
       if (isVoiceRefusal(error)) voiceRefused = true;
-      return null;
-    });
-    speechChain = speechChain.then(async () => {
-      if (closed) return;
-      res.write(JSON.stringify({ say: sentence, s: n, ...(gesture ? { gesture } : {}) }) + '\n');
-      const stream = await audio;
-      if (stream) {
-        const reader = stream.getReader();
-        try {
-          while (!closed) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (!value?.length) continue;
-            firstAudioAt ??= Date.now();
-            res.write(JSON.stringify({ audio: Buffer.from(value).toString('base64'), s: n }) + '\n');
-          }
-        } catch (error) {
-          logger.warn('avatar_speech_failed', { error: serializeError(error) });
-        } finally {
-          if (closed) void reader.cancel().catch(() => undefined);
-        }
-      }
-      if (!closed) res.write(JSON.stringify({ said: n }) + '\n');
-      // Told once: the browser switches the call to the video tutor's voice.
+    },
+    // Told once: the browser switches the call to the video tutor's voice.
+    afterSentence: () => {
       if (voiceRefused && !voiceRefusalSent && !closed) {
         voiceRefusalSent = true;
         res.write(JSON.stringify({ voice: 'unavailable' }) + '\n');
       }
-    });
-  };
+    },
+  });
+  wakeSpeech = () => speech.wake();
+  const sayInline = (written: string) => speech.say(written);
   if (visualRequested || autoVisual) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
   // liveRolePlay: the scene card for the side panel (null outside a scene), known before the reply is written.
   if ((languagePrep || course.curriculumId) && engineV2('liveRolePlay')) res.write(JSON.stringify({ scene: rolePlayCardOf(scenePrep) }) + '\n');
@@ -1153,7 +1265,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // With browser transcription the language is already known for every turn.
   const target = last && !heardLanguage ? detectLanguageSwitch(last.content, session.language) : null;
   if (target) res.write(JSON.stringify({ language_switch: target }) + '\n');
-  await speechChain;
+  await speech.end();
+  const firstAudioAt = speech.firstAudioAt;
   logger.info('avatar_turn_timing', {
     session: session.id,
     kind,
@@ -1162,8 +1275,9 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     firstTextMs: firstTextAt ? firstTextAt - turnStartedAt : null,
     firstAudioMs: firstAudioAt ? firstAudioAt - turnStartedAt : null,
     totalMs: Date.now() - turnStartedAt,
-    sentences: sentenceNo,
+    sentences: speech.sentences,
     closedEarly: closed,
+    ...(speech.avatarReply ? { avatarSentences: speech.avatarSent, avatarFallback: speech.fellBack } : {}),
   });
   // avatarSpeaking: keep the last LATENCY_KEEP times to first audio (else first text), for the latency check (p50 <= 1.5 s, p90 <= 2.5 s).
   const firstMs = firstAudioAt ? firstAudioAt - turnStartedAt : firstTextAt ? firstTextAt - turnStartedAt : undefined;

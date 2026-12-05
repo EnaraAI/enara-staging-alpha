@@ -9,6 +9,8 @@ import {
   speakAvatarText,
   endAvatarSession,
   getAvatarArtifact,
+  interruptAvatarRoom,
+  restartAvatarTeacher,
   listAvatarVoices,
   startAvatarSession,
   streamAvatarAnswer,
@@ -31,6 +33,8 @@ router.post('/session/:id/fallback', avatarFallback);
 router.post('/session/:id/heartbeat', avatarHeartbeat);
 router.post('/session/:id/stt-token', createAvatarSttToken);
 router.post('/session/:id/pronunciation', submitAvatarPronunciation);
+router.post('/session/:id/interrupt', interruptAvatarRoom); // avatarLiveTutor: barge-in stops the avatar room
+router.post('/session/:id/avatar-teacher', restartAvatarTeacher); // avatarLiveTutor: the teacher left the room: bring it back
 router.post('/speak', speakAvatarText);
 router.delete('/session/:id', endAvatarSession);
 router.get('/artifact/:id', getAvatarArtifact);

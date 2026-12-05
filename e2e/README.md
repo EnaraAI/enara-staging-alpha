@@ -37,7 +37,13 @@ school admin uploads a photo and sees the six steps run with their pictures, the
 English and Arabic; the factory is a stand-in in the ENARA container, `maintenance/avatarFactoryMock.ts`; "factory not configured"),
 65 live avatar gesture tags (switch avatarGestures: the tutor's [g:explain] tags, cut mid-way across chunks, never reach a caption, the
 page, a spoken sentence or the call's history, in English and Arabic; each spoken sentence carries its final gesture by the code rules;
-the reply stream is a stand-in in the ENARA container, `maintenance/liveGesturesMock.ts`, running the live call's own gesture code).
+the reply stream is a stand-in in the ENARA container, `maintenance/liveGesturesMock.ts`, running the live call's own gesture code),
+66 live avatar speaks the tutor's replies (switch avatarLiveTutor: "avs" as the lesson opens, ENARA's voice until the teacher's video
+arrives, each sentence's MP3 and gesture to the gateway in order with seq increasing across replies and final on the last, no audio
+for them in the browser, barge-in -> interrupt before the next reply, a gateway error -> ENARA's voice for that reply, the teacher
+leaving -> "avs" again, every teacher busy (503 at "avs") -> ENARA's voice and "avs" again after 60 s, "avx:stop" at the end, the visual panel next to the avatar in English and Arabic; no room: nothing sent; the
+gateway and the call's server side are stand-ins in the ENARA container, `maintenance/avatarLiveMock.ts`, built from the live call's
+own parts, and the page's LiveKit room module is replaced by a stand-in the test drives).
 
 ## CI
 

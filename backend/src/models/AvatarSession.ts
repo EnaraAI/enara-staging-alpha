@@ -58,6 +58,18 @@ export interface IAvatarSession extends Document {
   latencyMs?: number[];
   // liveExpressive: the call's Director Notes band, and whether Anam took Cara 4.1 Express (false: today's call).
   expressive?: { on: boolean; band?: 'adult' | 'teen' | 'child'; cara4?: boolean };
+  // avatarLiveTutor: the avatar gateway's room for this call (the room name only; the viewer token goes to the browser once and is not kept),
+  // the next sentence number for it (increasing across the call), the barge-in count (a reply started before the latest barge-in sends
+  // nothing more), the teacher starts ("avs": at the call's start and each time the teacher left) and the last one, and how many
+  // replies fell back to local TTS.
+  avatarRoom?: string;
+  avatarSeq?: number;
+  avatarEpoch?: number;
+  avatarStarts?: number;
+  avatarStartedAt?: Date;
+  // The last teacher start's outcome ('busy': all the gateway's teachers were in lessons; 'limited': the room's starts this hour).
+  avatarTeacher?: 'ok' | 'busy' | 'limited' | 'failed';
+  avatarFallbacks?: number;
   createdAt: Date;
 }
 
@@ -96,6 +108,13 @@ const avatarSessionSchema = new Schema<IAvatarSession>(
     lastPronunciation: { type: new Schema({ summary: String, words: [String], at: Date }, { _id: false }), default: undefined },
     latencyMs: { type: [Number], default: undefined },
     expressive: { type: new Schema({ on: Boolean, band: { type: String, enum: ['adult', 'teen', 'child'] }, cara4: Boolean }, { _id: false }), default: undefined },
+    avatarRoom: String,
+    avatarSeq: Number,
+    avatarEpoch: Number,
+    avatarStarts: Number,
+    avatarStartedAt: Date,
+    avatarTeacher: { type: String, enum: ['ok', 'busy', 'limited', 'failed'] },
+    avatarFallbacks: Number,
   },
   { timestamps: true }
 );
