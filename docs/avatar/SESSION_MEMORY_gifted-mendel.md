@@ -1091,3 +1091,12 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   listening and no brain. Linking it to the backend needs: live TTS in the worker, an "own" avatar provider in the
   backend session start (today it always asks Anam for a token), and the call page speaking LiveKit instead of Anam.
 - Owner (5 Dec): STOP all work on our avatar for now; he is updating it to a full body. Do not touch modal_live.py, av.html, the worker, or the backend 'own avatar' link until he says so. Chat + Gemma work continues.
+- tutor-gemma deployed (measured, 5 Dec): URL https://enaraai--tutor-gemma-serve.us-east.modal.run (+ /v1), model id
+  `gemma-4-31b`, proxy-token auth (401 without it). Cold start about 4 min (151 s + 96 s). Warm: short reply 1 s;
+  25-token Egyptian reply 1.25 s whole. Stops 300 s after the last call. Modal answers 303 for requests over 150 s
+  (callers must follow redirects; the backend's fetch does).
+- PR #237 also carries: lib.mjs accepts modal.run tutor endpoints (f95c3c7ab).
+- Backend settings to use it (owner sets the Sensitive keys by hand on Vercel): TUTOR_LLM_PROVIDER=own,
+  TUTOR_LLM_ENDPOINT=<URL>/v1, TUTOR_LLM_MODEL=gemma-4-31b, TUTOR_LLM_API_KEY=<proxy id.secret>;
+  TUTOR_LLM_FALLBACK_ENDPOINT=<DeepSeek URL>, TUTOR_LLM_FALLBACK_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017,
+  TUTOR_LLM_FALLBACK_API_KEY=<same proxy token>. Not switched yet (flags manifest still says deepseek).
