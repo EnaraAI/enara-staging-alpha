@@ -45,8 +45,8 @@ GROUPS = {"gen": {"frame", "pick", "prep", "chain", "pipeline", "bigtest", "big"
           "lips": {"lips", "final", "bench", "lipstest", "pipeline", "big", "mframe", "bake", "bakebench", "fhcost",
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
-          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
+          "lp": {"realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "fixhands"}, "la": {"whole"}, "lc": {"longcat"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"post", "gest", "factory", "fixhands"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
           "silma": {"silma"}, "llm": {"llm", "gest", "tutorproof"}, "cmp": {"cmp"}}
 
 
@@ -4990,6 +4990,112 @@ def ghost_scan(lib: dict) -> dict:
     return m.done({"clips": out, "hits": [n for n, g in out.items() if g.get("bad")], "files": files})
 
 
+@app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=900, retries=0)
+def fix_hands(root: str, start: str, fixes: dict) -> dict:
+    """6 Dec owner: repair only the broken hand frames of a factory character's 16 fps gesture clips, with RIFE
+    in-betweens from the good frames on each side (no clip is regenerated). The original is kept as
+    clips16/<name>_orig.mp4. Then the same 25 fps retime + hand / ghost check as the factory (ab_rife). fixes:
+    {name: [bad 16 fps frame indices]}."""
+    import shutil
+
+    import numpy as np
+    import torch
+    from ccvfi import AutoModel, ConfigType
+    from PIL import Image, ImageDraw
+
+    sys.path.insert(0, "/root")
+    from hyb import handcheck as hc
+
+    m = Meter("fix_hands", 8, 32, "L4")
+    dev = torch.device("cuda")
+    rife = AutoModel.from_pretrained(pretrained_model_name=ConfigType.RIFE_IFNet_v426_heavy, device=dev, fp16=True,
+                                     model_dir="/work/post")
+    st = np.asarray(Image.open(start).convert("RGB"))
+    R = Path(root)
+
+    def gpu(f):
+        return torch.from_numpy(f).to(dev).permute(2, 0, 1).unsqueeze(0).half() / 255.0
+
+    out, files = {}, {}
+    for name, bad in fixes.items():
+        p, bak = R / "clips16" / f"{name}.mp4", R / "clips16" / f"{name}_orig.mp4"
+        if not bak.exists():
+            shutil.copy(p, bak)
+        src = read_mp4(bak)
+        n, H, W = src.shape[:3]
+        before = hc.check(src, st)
+        bad = sorted(int(b) for b in bad)
+        i0, i1 = bad[0] - 1, bad[-1] + 1
+        while i0 > 0 and i0 in before["bad"]:  # the anchors must be good frames
+            i0 -= 1
+        while i1 < n - 1 and i1 in before["bad"]:
+            i1 += 1
+        fr = src.copy()
+        with torch.no_grad():
+            for k in range(i0 + 1, i1):
+                y = rife.inference(torch.stack([gpu(src[i0]), gpu(src[i1])], dim=1), timestep=(k - i0) / (i1 - i0),
+                                   scale=1.0)
+                fr[k] = (y[0].float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
+        after = hc.check(fr, st)
+        write_mp4(p, fr, 16, crf=12, preset="slow")
+        # before / after zoom of the hands: the lower part of the body, frames i0..i1
+        ks = list(range(i0, i1 + 1))
+        y0, x0, x1 = int(H * 0.45), int(W * 0.22), int(W * 0.78)
+        tw = 260
+        th = int(tw * (H - y0) / (x1 - x0))
+        sh = Image.new("RGB", (tw * len(ks), 2 * th + 40), "white")
+        d = ImageDraw.Draw(sh)
+        for q, k in enumerate(ks):
+            for row, (f_, chk) in enumerate(((src, before), (fr, after))):
+                sh.paste(Image.fromarray(f_[k, y0:, x0:x1]).resize((tw, th), Image.LANCZOS), (q * tw, 20 + row * (th + 20)))
+                lab = f"{'before' if row == 0 else 'after'} f{k}" + (" BAD" if k in chk["bad"] else "")
+                d.text((q * tw + 4, 4 + row * (th + 20)), lab, fill=(200, 0, 0) if k in chk["bad"] else (0, 110, 0))
+        files[f"fixhands/{name}_hands_before_after.jpg"] = _jpg(sh, 90)
+        out[name] = {"bad_before": before["bad"], "bad_after": after["bad"], "anchors": [i0, i1],
+                     "replaced": list(range(i0 + 1, i1)), "frames16": n}
+    del rife
+    torch.cuda.empty_cache()
+    work.commit()
+    r = ab_rife.local([{"name": nm} for nm in fixes], root, start)[0]
+    files.update(r.pop("files", {}))
+    for nm in sorted(p.stem for p in (R / "clips").glob("g_*.mp4")):  # strips of all 8 for the sheet
+        import subprocess
+        files[f"fixhands/strip_{nm}.jpg"] = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(R / "clips" / f"{nm}.mp4"), "-vf",
+             "select='not(mod(n\\,10))',scale=160:-2,tile=8x1", "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg",
+             "-"], capture_output=True).stdout
+    return m.done({"fix": out, "rife": r["jobs"], "files": files})
+
+
+@app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=2048, timeout=300, retries=0)
+def fix_hands_record(cid: str, rows: dict, sheet: bytes, note: str, usd: float) -> dict:
+    """After a repair that passed: the 3 clips' check rows, the gestures step ok (so /retry starts at the logo),
+    the new gestures sheet, the repair's cost in the ledger. Only for a build that is not running."""
+    sys.path.insert(0, "/root")
+    from hyb import factory as fx
+
+    work.reload()
+    m = fx.read_meta(cid)
+    if m is None or m["state"] in ("queued", "running"):
+        return {"error": "unknown or running build"}
+    g = m.setdefault("checks", {}).setdefault("gestures", {})
+    for n, r in rows.items():
+        g[n] = {**g.get(n, {}), **r}
+    if not all((g.get(n) or {}).get("ok") for n in fx.CLIPS):
+        return {"error": "not all 8 clips ok", "rows": g}
+    (fx.cdir(cid) / "public" / "gestures.jpg").write_bytes(sheet)
+    s = next(x for x in m["steps"] if x["key"] == "gestures")
+    s.update(state="ok", image="gestures.jpg", message_ar=fx.MSG["ok"][0] + f" ({note})",
+             message_en=fx.MSG["ok"][1] + f" ({note})", ended_at=fx.now())
+    s.pop("detail", None)
+    m["cost_usd"] = round(m.get("cost_usd", 0.0) + usd * fx.REAL_X, 4)
+    m.setdefault("spend", []).append({"what": "gestures repair (RIFE frames)", "usd": round(usd * fx.REAL_X, 4)})
+    fx.write_json(fx.cdir(cid) / "meta.json", m)
+    fx.rebuild_index()
+    work.commit()
+    return {"ok": True, "cost_usd": m["cost_usd"], "steps": [[x["key"], x["state"]] for x in m["steps"]]}
+
+
 @app.function(image=post_image, gpu="L4", volumes={"/work": work}, cpu=8, memory=32768, timeout=1800, retries=0)
 def ab_rife(jobs: list, root: str, start: str) -> list:
     """6 Dec: 16 fps originals (<root>/clips16) -> 25 fps (x speed) with RIFE v4.26 at the exact in-between times
@@ -6555,6 +6661,59 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 | {f"_smoke/{k}/{c['name']}_dbg.npz" for c in r.get("cands", [])}
         names |= set(fc.get("also_fetch") or [])  # arrays of an earlier run of this smoke (same volume paths)
         save(vol_get.remote({f"factory/{n}": f"/work/chars/{n}" for n in names}))
+    elif stage == "fixhands":  # 6 Dec owner: repair only the broken hand frames of a factory character's clips
+        fh = conf["fixhands"]
+        cid = fh["cid"]
+        root = f"/work/chars/{cid}"
+        start = f"{root}/start.png"
+        r = fix_hands.remote(root, start, fh["fixes"])
+        files = r.pop("files")
+        save(files)
+        jobs = [(f"{root}/clips/{n}.mp4", start, "frontal", "chars") for n in fh["fixes"]]
+        cks = list(ab_check.starmap(jobs, return_exceptions=True))
+        by = {j["name"]: j for j in r["rife"]}
+        rows = {}
+        for n, c in zip(fh["fixes"], cks):
+            c = {"hard": [], "check_error": repr(c)[:300]} if isinstance(c, Exception) else c
+            j = by.get(n, {})
+            hard = [h for h in c.get("hard", []) if not h.startswith("head yaw")]
+            if not j.get("ok16"):
+                hard.append(f"hands break (16 fps) at {j.get('hands16', {}).get('bad', [])[:6]}")
+            if not j.get("ok25"):
+                hard.append(f"hands break (25 fps) at {j.get('hands25', {}).get('bad', [])[:6]}")
+            if j.get("ghost", {}).get("bad"):
+                hard.append(f"ghost of the resting hands at {j['ghost']['bad'][:6]}")
+            rows[n] = {"ok": not hard, "hard": hard, "yaw_max_dev": c.get("yaw_max_dev"),
+                       "repaired": r["fix"][n]["replaced"]}
+        res["fix"], res["rows"] = r["fix"], rows
+        # the sheet of all 8 (the factory's layout), from the clips as they are now
+        from PIL import Image, ImageDraw
+        prev = fh.get("rows", {})
+        tiles = []
+        for n in fh["clips"]:
+            rr = {**prev.get(n, {}), **rows.get(n, {})}
+            lab = f"{n}  {'OK' if rr.get('ok') else 'FAIL: ' + '; '.join(rr.get('hard', []))[:90]}" + (
+                f"  (repaired frames {rr['repaired']})" if rr.get("repaired") else "")
+            b = files.get(f"fixhands/strip_{n}.jpg") or b""
+            st_ = Image.open(io.BytesIO(b)).convert("RGB") if b else Image.new("RGB", (1280, 136), "grey")
+            st_ = st_.resize((1280, int(st_.height * 1280 / st_.width)))
+            t_ = Image.new("RGB", (1280, st_.height + 20), "white")
+            t_.paste(st_, (0, 20))
+            ImageDraw.Draw(t_).text((4, 4), lab, fill=(0, 120, 0) if rr.get("ok") else (200, 0, 0))
+            tiles.append(t_)
+        sh = Image.new("RGB", (1280, sum(t_.height for t_ in tiles)), "white")
+        y_ = 0
+        for t_ in tiles:
+            sh.paste(t_, (0, y_))
+            y_ += t_.height
+        sheet = _jpg(sh, 88)
+        save({"fixhands/gestures_all8.jpg": sheet})
+        all_ok = all(({**prev.get(n, {}), **rows.get(n, {})}).get("ok") for n in fh["clips"])
+        res["all_ok"] = all_ok
+        if all_ok and fh.get("record", True):
+            note = "8/8 ok; hand frames repaired with RIFE: " + ", ".join(f"{n} {rows[n]['repaired']}" for n in rows)
+            res["record"] = fix_hands_record.remote(cid, rows, sheet, note, r["usd"])
+        _log(f"fixhands: {json.dumps(res, ensure_ascii=False)[:3000]}")
     elif stage == "tutorproof":  # 6 Dec live tutor proof, step 1: real tutor replies (our Gemma 4 31B, the tutor's
         # gesture prompt from lms-test-live liveGestures.ts) + real TTS (Chatterbox, the teacher's cloned voice) per
         # sentence as 16 kHz mono 16-bit WAV (what the LMS posts); step 2 is modal_live.py::tutor_proof

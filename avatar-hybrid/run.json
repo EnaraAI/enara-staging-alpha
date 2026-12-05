@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "billing"
+  "fixhands"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2663,5 +2663,52 @@
  "billing": {
   "resolution": "h",
   "resources": true
+ },
+ "fixhands": {
+  "_comment": "6 Dec owner: Salma c_43fe304b288c, repair only the broken hand frames (RIFE from the good neighbours, no regeneration); hard cap $0.50 for this step incl. logo + preview",
+  "cid": "c_43fe304b288c",
+  "fixes": {
+   "g_explain": [
+    10,
+    11
+   ],
+   "g_emphasis": [
+    19,
+    20,
+    21
+   ],
+   "g_encourage": [
+    8,
+    9
+   ]
+  },
+  "clips": [
+   "g_listen",
+   "g_explain",
+   "g_emphasis",
+   "g_count",
+   "g_point",
+   "g_ask",
+   "g_praise",
+   "g_encourage"
+  ],
+  "rows": {
+   "g_listen": {
+    "ok": true
+   },
+   "g_count": {
+    "ok": true
+   },
+   "g_point": {
+    "ok": true
+   },
+   "g_ask": {
+    "ok": true
+   },
+   "g_praise": {
+    "ok": true
+   }
+  },
+  "record": true
  }
 }
