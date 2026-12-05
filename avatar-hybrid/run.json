@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "avbody2:smoke",
+  "avbody2:demo",
   "billing"
  ],
  "sources": {
@@ -2534,9 +2534,12 @@
   "speed_seed": 5,
   "lip_base": "start",
   "smoke": {"clip": "b2_point_left", "secs": 5.0},
-  "retried": [],
+  "retried": ["b2_point_left"],
+  "_comment_smoke": "smoke run 47519122918 ($1.25): b2_point_left failed twice (seed 36 and 136): head yaw ~45 deg (Wan turns the head despite the prompt) + a 2-frame glitch at frame 44-45 (chain deglitch fixes it); kept as is (one retry rule). compose2 on 5 s of v1: sync 0.150 restored vs 0.140 plain, identity 0.856 vs 0.859; restore u 0.5 gave face/body 1.36, finer grid now.",
   "retry_seed_add": 100,
-  "max_retries": 3,
+  "max_retries": 1,
+  "gen_containers": 1,
+  "speeds": [1.0, 1.0, 1.0, 1.0, 1.0, 1.08, 1.0],
   "target": [1.0, 1.3],
   "headonly": "/work/whole/av_ab_headonly.mp4"
  },

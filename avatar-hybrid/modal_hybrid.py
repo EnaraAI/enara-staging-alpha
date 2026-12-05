@@ -770,8 +770,8 @@ def prep_a14b() -> dict:
     return m.done(info)
 
 
-@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1500, scaledown_window=2, max_containers=2,
-         memory=131072, cpu=8, retries=0)
+@app.cls(image=gen_image, gpu="H100", volumes={"/work": work}, timeout=1800, scaledown_window=2, max_containers=2,
+         memory=65536, cpu=8, retries=0)  # a request, not a limit: billed for what the load really uses
 class WanA14B:
     @modal.enter()
     def load(self):
@@ -4914,7 +4914,7 @@ def ab_compose2(job: dict) -> dict:
     for i in samp:
         base[i], _ = comp(i, None)
     cal = []
-    for u in (None, 0.0, 0.5, 1.0, 1.5, 2.2, 3.0, 4.0):
+    for u in (None, 0.0, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.5):
         rs = []
         for i in samp:
             r = ab.sharp_report(canvas(restore(base[i], i, u)))
@@ -5465,9 +5465,10 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         tl = [[t, pre[x]] for t, x in r["tl"]]
         res["clips"], res["checks"] = [], {}
 
-        def gen_clips(want):  # {name: seed}; at most two H100 containers, each loads the model once
+        def gen_clips(want):  # {name: seed}; H100 containers (abc gen_containers), each loads the model once
             names = list(want)
-            parts = [p for p in (names[0::2], names[1::2]) if p]
+            nc = max(1, int(abc.get("gen_containers", 1)))
+            parts = [p for p in (names[k::nc] for k in range(nc)) if p]
             calls = [WanA14B().gen_b2.spawn([{"name": nm, "clip": nm, "seed": want[nm]} for nm in p],
                                             str(R2 / "start.png")) for p in parts]
             for call in calls:
@@ -5532,7 +5533,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         else:
             import random
             rng = random.Random(abc.get("speed_seed", 5))
-            seq = [[c, round(rng.uniform(0.9, 1.1), 3)] for c in abc["seq"]]
+            sp = abc.get("speeds") or [round(rng.uniform(0.9, 1.1), 3) for _ in abc["seq"]]
+            seq = [[c, v] for c, v in zip(abc["seq"], sp)]
             ch = ab_chain.remote(seq, r["n_frames"], str(R2))
             save({k.replace("avbody/", "avbody2/"): v for k, v in ch.pop("files").items()})
             res["chain"] = ch

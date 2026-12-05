@@ -215,12 +215,39 @@ class Flow:
             return ((I[0].permute(1, 2, 0).clamp(-1, 1) + 1) * 127.5).round().byte().cpu().numpy()
 
 
+def deglitch(frames, fl):
+    """Isolated bad frames (1-3 frames that jump away and back, e.g. a broken retime blend): replaced by a RAFT
+    morph between the good neighbours. Returns (frames, [replaced frame indices])."""
+    g = frames[:, ::4, ::4].astype(np.float32).mean(3)
+    D = np.abs(np.diff(g, axis=0)).mean((1, 2))  # D[k] = |f[k+1] - f[k]|
+    med = float(np.median(D))
+    J = [k + 1 for k in range(len(D)) if D[k] > max(3 * med, 2.5)]  # frame k+1 differs a lot from frame k
+    out, fixed = frames, []
+    for a in J:
+        for b in J:
+            if 1 <= b - a <= 3 and a >= 1 and b < len(frames):
+                skip = float(np.abs(g[a - 1] - g[b]).mean())
+                if skip < 0.5 * min(D[a - 1], D[b - 1]):
+                    if out is frames:
+                        out = frames.copy()
+                    for j in range(a, b):
+                        out[j] = fl.morph(frames[a - 1], frames[b], (j - a + 1) / (b - a + 1))
+                        fixed.append(j)
+    return out, sorted(set(fixed))
+
+
 def chain(clips, seq, n_total, retime_fn):
     """clips: {name: (N, H, W, 3) uint8 at 25 fps}; seq: [(name, speed)]. Each clip is retimed by its speed (RAFT),
     the last M frames of a clip morph into the next clip's frame 0 (held), then the next clip plays from frame 1.
     Returns (frames, segments, join report)."""
     H, W = next(iter(clips.values())).shape[1:3]
     fl = Flow(H, W)
+    clips = dict(clips)
+    deg = {}
+    for name in clips:
+        clips[name], fx = deglitch(clips[name], fl)
+        if fx:
+            deg[name] = fx
     rt = {}
     segs, parts, t = [], [], 0
     for k, (name, sp) in enumerate(seq):
@@ -257,7 +284,7 @@ def chain(clips, seq, n_total, retime_fn):
     for j in joins:
         c = int(round(j["t_s"] * FPS))
         j["max_step_ratio"] = round(float(D[max(1, c - M - 1):c + 2].max()) / med, 2)
-    return out, segs, {"joins": joins, "step_median": round(med, 3)}
+    return out, segs, {"joins": joins, "step_median": round(med, 3), "deglitched": deg}
 
 
 def repetition(segs, window_s=90.0):
