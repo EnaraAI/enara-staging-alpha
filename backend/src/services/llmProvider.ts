@@ -15,12 +15,31 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../utils/logging';
 import { type ChatCall, type ChatMsg, type DsParts, dsParts, gradedReply, isGraded } from './deepseekTutor';
 
-export const tutorProvider = (): 'deepseek' | 'anthropic' => (process.env.TUTOR_LLM_PROVIDER?.trim().toLowerCase() === 'deepseek' ? 'deepseek' : 'anthropic');
+// Main model + fallback (owner, 5 Dec 2026): the main tutor model can be our own served model (any OpenAI-compatible server, e.g. vLLM),
+// with a second OpenAI-compatible endpoint as the fallback. TUTOR_LLM_PROVIDER=own is the same adapter as "deepseek" (the name of the
+// first model that used it). The fallback is used only when all three are set:
+//   TUTOR_LLM_FALLBACK_ENDPOINT / TUTOR_LLM_FALLBACK_MODEL / TUTOR_LLM_FALLBACK_API_KEY
+//   TUTOR_LLM_PRIMARY_WAIT_MS   how long the main model may take to START answering before the fallback takes the turn (default 8000)
+//   TUTOR_LLM_PRIMARY_RETRY_S   after a failure the main model is skipped for this long (default 60) while it is woken in the background
+// A turn goes to the fallback when the main model does not answer in time, is unreachable, or returns 408/429/5xx. Other 4xx are our
+// own request errors and are not retried elsewhere. Without the fallback settings nothing changes.
+export const tutorProvider = (): 'deepseek' | 'anthropic' => (['deepseek', 'own'].includes(process.env.TUTOR_LLM_PROVIDER?.trim().toLowerCase() ?? '') ? 'deepseek' : 'anthropic');
 export const tutorModel = (): string | undefined => process.env.TUTOR_LLM_MODEL?.trim() || undefined;
-const endpoint = () => (process.env.TUTOR_LLM_ENDPOINT?.trim() || '').replace(/\/+$/, '');
-const key = () => process.env.TUTOR_LLM_API_KEY?.trim() || '';
+const env = (k: string) => process.env[k]?.trim() || '';
+type Target = { endpoint: string; key: string; model: string };
+const targetOf = (i: number): Target => (i === 0
+  ? { endpoint: env('TUTOR_LLM_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_MODEL') }
+  : { endpoint: env('TUTOR_LLM_FALLBACK_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_FALLBACK_API_KEY'), model: env('TUTOR_LLM_FALLBACK_MODEL') });
+/** The fallback endpoint is used only when it is fully configured. */
+export const fallbackReady = (): boolean => { const t = targetOf(1); return Boolean(t.endpoint && t.key && t.model); };
+let cur = 0; // the target of the request being built (set synchronously right before the request is built and sent)
+const endpoint = () => targetOf(cur).endpoint;
+const key = () => targetOf(cur).key;
+const curModel = () => targetOf(cur).model || undefined;
+let primaryDownUntil = 0;
+export const _resetFallbackState = () => { primaryDownUntil = 0; cur = 0; };
 /** DeepSeek is used only when switched on AND fully configured; otherwise Anthropic stays in place. */
-export const deepseekReady = (): boolean => tutorProvider() === 'deepseek' && Boolean(endpoint() && key() && tutorModel());
+export const deepseekReady = (): boolean => { const t = targetOf(0); return tutorProvider() === 'deepseek' && Boolean(t.endpoint && t.key && t.model); };
 
 /** Prices (USD per million tokens) for the reservation bound and the cost record. Defaults are a cautious upper bound, not a quote. */
 export function deepseekPrices(): { input: number; output: number } {
@@ -42,9 +61,9 @@ const textOf = (c: string | Block[] | undefined): string => {
 // if the server refuses the request (400), the next spelling is tried (`chat_template_kwargs.thinking=false`), then neither. Learned once
 // per instance. If the reply still has no text but has reasoning, the reasoning is NOT shown (it is not a reply to the learner).
 export const REASONING_OFF: Record<string, unknown>[] = [{ reasoning_effort: 'none' }, { chat_template_kwargs: { thinking: false, enable_thinking: false } }, {}];
-let reasoningMode = 0;
-export const _resetReasoningMode = () => { reasoningMode = 0; };
-export const reasoningModeUsed = () => Object.keys(REASONING_OFF[reasoningMode])[0] ?? 'default';
+const reasoningModes = [0, 0]; // learned per target
+export const _resetReasoningMode = () => { reasoningModes[0] = 0; reasoningModes[1] = 0; };
+export const reasoningModeUsed = () => Object.keys(REASONING_OFF[reasoningModes[cur]])[0] ?? 'default';
 // Quality check (20 saved turns, 21 Nov): without a reminder DeepSeek left out the hidden grading line in 3 of 20 replies and sometimes
 // gave a long worked example instead of answering. A short reminder at the END of the system prompt (where this model follows
 // instructions best) lifted valid lines to 18 of 20. Added only when the request asks for the hidden line; repairOnce covers the rest.
@@ -58,11 +77,11 @@ export function toChat(body: ABody, stream: boolean, opts: { reminder?: boolean 
     ...body.messages.map((m) => ({ role: m.role, content: textOf(m.content) })).filter((m) => m.content),
   ];
   return {
-    model: tutorModel(), messages, max_tokens: body.max_tokens,
+    model: curModel(), messages, max_tokens: body.max_tokens,
     ...(typeof body.temperature === 'number' ? { temperature: body.temperature } : {}),
     ...(body.stop_sequences?.length ? { stop: body.stop_sequences } : {}),
     ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
-    ...REASONING_OFF[reasoningMode],
+    ...REASONING_OFF[reasoningModes[cur]],
   };
 }
 const STOP: Record<string, string> = { stop: 'end_turn', length: 'max_tokens', content_filter: 'refusal', tool_calls: 'tool_use' };
@@ -79,18 +98,48 @@ export function fromChat(j: { id?: string; model?: string; choices?: { message?:
 }
 
 class ProviderError extends Error { constructor(public status: number, msg: string) { super(msg); this.name = 'ProviderError'; } }
-let splitAuth = false; // learned once per instance when Bearer is refused
+const splitAuths = [false, false]; // learned once per instance and target when Bearer is refused
 function headers(): Record<string, string> {
   const k = key(); const dot = k.indexOf('.');
-  return splitAuth && dot > 0 ? { 'Modal-Key': k.slice(0, dot), 'Modal-Secret': k.slice(dot + 1) } : { Authorization: `Bearer ${k}` };
+  return splitAuths[cur] && dot > 0 ? { 'Modal-Key': k.slice(0, dot), 'Modal-Secret': k.slice(dot + 1) } : { Authorization: `Bearer ${k}` };
 }
-async function post(payload: () => unknown, signal?: AbortSignal, timeout = 60_000): Promise<Response> {
-  const go = () => fetch(`${endpoint()}/chat/completions`, { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload()), signal: signal ?? AbortSignal.timeout(timeout) });
+const num = (k: string, d: number) => { const x = Number(env(k)); return Number.isFinite(x) && x > 0 ? x : d; };
+/** One request to one target. `wait` bounds the time to the response headers only (the body may stream longer, up to `timeout`). */
+async function postTo(t: number, payload: () => unknown, signal: AbortSignal | undefined, timeout: number, wait: number): Promise<Response> {
+  const ac = new AbortController();
+  if (signal?.aborted) ac.abort(); else signal?.addEventListener('abort', () => ac.abort(), { once: true });
+  const total = setTimeout(() => ac.abort(), timeout); (total as { unref?: () => void }).unref?.();
+  const go = async () => {
+    const first = setTimeout(() => ac.abort(), wait);
+    try {
+      cur = t; // the request (URL, headers, body with its model and reasoning spelling) is built synchronously for this target
+      return await fetch(`${endpoint()}/chat/completions`, { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload()), signal: ac.signal });
+    } finally { clearTimeout(first); }
+  };
   let r = await go();
-  if ((r.status === 401 || r.status === 403) && !splitAuth && key().includes('.')) { splitAuth = true; r = await go(); }
-  while (r.status === 400 && reasoningMode < REASONING_OFF.length - 1) { reasoningMode++; r = await go(); }
+  if ((r.status === 401 || r.status === 403) && !splitAuths[t] && targetOf(t).key.includes('.')) { splitAuths[t] = true; r = await go(); }
+  while (r.status === 400 && reasoningModes[t] < REASONING_OFF.length - 1) { reasoningModes[t]++; r = await go(); }
   if (!r.ok) throw new ProviderError(r.status, `tutor provider HTTP ${r.status}`);
   return r;
+}
+/** Wakes the main model in the background after a failure (a served model that scaled to zero needs minutes to load). */
+function wakePrimary() {
+  const t = targetOf(0); const k = t.key; const dot = k.indexOf('.');
+  const h: Record<string, string> = splitAuths[0] && dot > 0 ? { 'Modal-Key': k.slice(0, dot), 'Modal-Secret': k.slice(dot + 1) } : { Authorization: `Bearer ${k}` };
+  fetch(`${t.endpoint}/models`, { headers: h, signal: AbortSignal.timeout(300_000) }).then((r) => { if (r.ok) primaryDownUntil = 0; }).catch(() => undefined);
+}
+async function post(payload: () => unknown, signal?: AbortSignal, timeout = 60_000): Promise<Response> {
+  if (!fallbackReady()) return postTo(0, payload, signal, timeout, timeout);
+  if (primaryDownUntil <= Date.now()) {
+    try { return await postTo(0, payload, signal, timeout, Math.min(timeout, num('TUTOR_LLM_PRIMARY_WAIT_MS', 8000))); } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (signal?.aborted || (status && status < 500 && status !== 408 && status !== 429)) throw e;
+      primaryDownUntil = Date.now() + num('TUTOR_LLM_PRIMARY_RETRY_S', 60) * 1000;
+      logger.warn('tutor_llm_fallback', { status: status ?? null, reason: status ? 'http' : 'no_answer_in_time' });
+      wakePrimary();
+    }
+  }
+  return postTo(1, payload, signal, timeout, timeout);
 }
 
 /** An Anthropic-event stream over a chat-completions SSE stream: message_start, text deltas, message_delta (stop, usage), message_stop. */
@@ -143,11 +192,11 @@ function chatCall(timeout: number, signal?: AbortSignal): ChatCall {
     const ac = new AbortController();
     const onAbort = () => ac.abort(); signal?.addEventListener('abort', onAbort);
     const payload = () => ({
-      model: tutorModel(), messages: q.messages, max_tokens: q.max_tokens,
+      model: curModel(), messages: q.messages, max_tokens: q.max_tokens,
       ...(typeof q.temperature === 'number' ? { temperature: q.temperature } : {}),
       ...(q.json ? { response_format: { type: 'json_object' } } : {}),
       ...(q.onDelta ? { stream: true, stream_options: { include_usage: true } } : {}),
-      ...(q.reasoning && q.reasoning !== 'none' && reasoningMode === 0 ? { reasoning_effort: q.reasoning } : REASONING_OFF[reasoningMode]),
+      ...(q.reasoning && q.reasoning !== 'none' && reasoningModes[cur] === 0 ? { reasoning_effort: q.reasoning } : REASONING_OFF[reasoningModes[cur]]),
     });
     try {
       let r: Response;

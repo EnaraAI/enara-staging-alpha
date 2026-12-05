@@ -7,14 +7,14 @@ import { enaraApi, login } from '../lib/enara';
 // The E2E stack has no v3b model (AI stays paused), so this is the "v3b unavailable" path: Mishkat7B's confident levels stand, the
 // low-confidence criterion scores 0 with its reason, and the answer waits for the teacher (flagged, no feedback written).
 //   1. A student opens the assignment (the warm-up is sent) and submits a quiz: one choice item (code) and one marked essay.
-//   2. The attempt waits for the teacher: the essay has Mishkat7B's scores, engine mishkat-allam@e2e-mock; the learner sees no score.
+//   2. The attempt waits for the teacher: the essay has Mishkat7B's scores, engine mishkat@e2e-mock; the learner sees no score.
 //   3. Changing Mishkat7B's score needs a reason code; the teacher approves with one change, finalizes and releases.
 //   4. The learner sees the final grade.
 const STUDENT = 'LT-S-A12';
 const CLASS = 'LT-C-ENG-7B';
 const RUN = Date.now();
 const TITLE = `E2E Mishkat7B essay ${RUN}`;
-const ENGINE = 'mishkat-allam@e2e-mock';
+const ENGINE = 'mishkat@e2e-mock';
 
 test.describe.serial('63 · Mishkat7B grades an essay (stand-in service); the teacher approves before release', () => {
   const st: { assignmentId?: string; attemptId?: string } = {};

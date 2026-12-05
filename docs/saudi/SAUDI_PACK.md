@@ -299,7 +299,7 @@ At 30 answers at once, the first simulation run got 822 HTTP 429s from the model
   - Not answers judged against a source text (a listening transcript, a humanities passage): the service does not receive the source, so v3b grades those.
 - **Service:** Mishkat7B on Modal (`MISHKAT7B_ENDPOINT`, `MISHKAT7B_TOKEN`; lms-test only). The contract is in `docs/tutor/MISHKAT_ALLAM_SERVING.md`; the code is in `backend/src/assessment/grading-engine/mishkat7b/`.
 - **Flow:** Mishkat7B and v3b run in parallel.
-  - Mishkat7B's level on each criterion is the final score: `scoredBy` is `mishkat` and the engine id is `mishkat-allam@<version>`.
+  - Mishkat7B's level on each criterion is the final score: `scoredBy` is `mishkat` and the engine id is `mishkat@<round>` (for example `mishkat@r3`; users never see the base model's name).
   - v3b writes the feedback, and its own points stay visible to the teacher as `modelPoints`.
   - There is no "never above v3b" guard for this engine. The owner approved Mishkat7B's levels as final, with the teacher approving.
 - **Fallback:**

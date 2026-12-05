@@ -81,20 +81,25 @@ export function deploymentProblems(dep) {
 const FLAG_NAME = /^(LMS|ENROLLMENT|GRADE_LEDGER|MAINTENANCE_ENDPOINTS|MOODLE_TEST_WS|PARENT|SCHOOL_APP)_[A-Z0-9_]{1,60}$/;
 // Tutor engine (owner-approved): exactly this one name, not an ENARA_ prefix. Its value is a
 // comma list of engine switches (backend/src/services/engineV2.ts); FLAG_VALUE still applies.
-const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE'];
+const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE'];
 // MONGO_MAX_POOL_SIZE (Saudi pack PR 18, owner-approved): database connections per instance, a whole number 1..100 only
 // (backend/src/config/env.ts reads it with the same bounds). The connection string itself is a secret and never set here.
 const POOL_SIZE_VALUE = /^(100|[1-9][0-9]?)$/;
 // Tutor provider switch (owner, 21 Nov 2026): exact values only. The endpoint is the one approved Modal address (not a secret; the key
 // TUTOR_LLM_API_KEY is Sensitive and set by hand, never here). TUTOR_LLM_ENDPOINT is allowed despite 'URL'-like content, by name only.
 const TUTOR_LLM_VALUES = {
-  TUTOR_LLM_PROVIDER: /^(anthropic|deepseek)$/,
+  TUTOR_LLM_PROVIDER: /^(anthropic|deepseek|own)$/,
   TUTOR_LLM_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
   TUTOR_LLM_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct\/v1$/,
   TUTOR_LLM_PRICE_IN: /^\d{1,3}(\.\d{1,4})?$/,
   TUTOR_LLM_PRICE_OUT: /^\d{1,3}(\.\d{1,4})?$/,
   TUTOR_LLM_GRADE_REASONING: /^(none|low|high)$/,
   TUTOR_LLM_WARM_MIN: /^([1-9]|[12]\d|30)$/,
+  // Main model + fallback (owner, 5 Dec 2026): a second approved Modal address; its key TUTOR_LLM_FALLBACK_API_KEY is Sensitive, set by hand.
+  TUTOR_LLM_FALLBACK_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
+  TUTOR_LLM_FALLBACK_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct\/v1$/,
+  TUTOR_LLM_PRIMARY_WAIT_MS: /^\d{3,5}$/,
+  TUTOR_LLM_PRIMARY_RETRY_S: /^\d{1,4}$/,
 };
 // Knowledge tracing switch (docs/specs/knowledge-tracing-phase1-plan.md §2): exact values only. KT_ENGINE is off | shadow | on;
 // KT_ENGINE_ON_SCHOOLS lists the school ids that are 'on' while the others follow KT_ENGINE; KT_METHODS lists learning methods.

@@ -588,6 +588,28 @@ router.post('/release-exposure', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// One-off for the owner's demo: the short writing test of 7A (Arabic essay, Arabic short answer, English essay) in the Saudi demo school,
+// graded by Mishkat7B, released after the teacher approves (maintenance/saDemoTest.ts). SA-RIYADH-DEMO only. Idempotent.
+//   find    read only: the test if 7A already has it, else null
+//   ensure  creates it unless 7A already has it (then changes nothing); its ids either way
+// Run only by .github/workflows/sa-demo-test.yml on a push to its own branch.
+router.post('/saudi-demo-test', async (req, res, next) => {
+  try {
+    const { SAUDI_SCHOOL_ID, SAUDI_EMAIL_DOMAIN } = await import('./fullSeed/saudiPlan');
+    const demo = await import('./saDemoTest');
+    const action = (req.body ?? {}).action;
+    if (action === 'find') { res.json({ test: await demo.findDemoTest(SAUDI_SCHOOL_ID) }); return; }
+    if (action !== 'ensure') { res.status(400).json({ error: 'action: find or ensure' }); return; }
+    const teacher = await mongoose.connection.collection('users').findOne({ email: `sara.aldosari@${SAUDI_EMAIL_DOMAIN}`, institutionId: SAUDI_SCHOOL_ID }, { projection: { _id: 1 } });
+    if (!teacher) { res.status(409).json({ error: 'the Saudi demo school is not seeded' }); return; }
+    const cls = await (await import('../models/CourseInstance')).CourseInstance.exists({ id: demo.DEMO_CLASS, institutionId: SAUDI_SCHOOL_ID });
+    if (!cls) { res.status(409).json({ error: '7A\'s Arabic class is missing' }); return; }
+    const out = await demo.ensureDemoTest(SAUDI_SCHOOL_ID, String(teacher._id));
+    logger.info('maintenance_saudi_demo_test', { created: out.created, assignmentId: out.assignmentId });
+    res.json(out);
+  } catch (e) { next(e); }
+});
+
 router.post('/saudi-mishkat-sim', async (req, res, next) => {
   try {
     const { SAUDI_SCHOOL_ID, SAUDI_EMAIL_DOMAIN } = await import('./fullSeed/saudiPlan');

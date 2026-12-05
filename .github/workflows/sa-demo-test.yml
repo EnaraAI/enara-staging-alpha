@@ -1,0 +1,32 @@
+# One-off for the owner's demo: ensure 7A's short writing test exists in the Saudi demo school (SA-RIYADH-DEMO only): an Arabic essay,
+# an Arabic short answer and an English essay, graded by Mishkat7B, released after the teacher approves (backend/src/maintenance/saDemoTest.ts).
+# Idempotent: when 7A already has a test with the title, nothing changes and its ids are printed. Maintenance route with the pipeline's
+# token (never printed). Runs on a push to its own branch only. lms-test.enara.app only; test.enara.app is frozen and never called.
+name: sa lms-test demo writing test
+on:
+  push:
+    branches: ['claude/lms-sa-demo-essay-test-run']
+permissions:
+  contents: read
+concurrency:
+  group: sa-demo-test
+  cancel-in-progress: false
+jobs:
+  ensure:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Ensure the test
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: npx tsx src/scripts/saDemoTest.ts

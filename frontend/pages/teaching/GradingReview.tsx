@@ -52,6 +52,13 @@ const REASONS: Record<string, string> = {
 };
 const METHOD: Record<string, string> = { rule: 'answer key', ai: 'Enara grader', teacher: 'teacher', ai_proposal: 'teacher (from AI proposal)' };
 
+/** The Mishkat version users see: "mishkat@r3" -> "r3"; an older long id loses the base model's name and the commit hash. */
+export function mishkatVersion(engine: unknown): string {
+  const s = String(engine ?? '');
+  const v = s.replace(/^mishkat(-allam)?@/i, '').replace(/^mishkat-allam-/i, '').replace(/-[0-9a-f]{7,40}$/i, '');
+  return v.replace(/allam/gi, '').replace(/^[-@\s]+|[-@\s]+$/g, '') || 'Mishkat';
+}
+
 function AnswerReview({ item, attemptId, mode, onChanged, conversation }: { item: any; attemptId: string; mode: 'score' | 'correct' | 'view'; onChanged: () => void; conversation?: any[] | null }) {
   const q = item.question;
   const a = item.answer || {};
@@ -115,7 +122,7 @@ function AnswerReview({ item, attemptId, mode, onChanged, conversation }: { item
         )}
         {q.type === 'engine' ? (item.keyText ? <p className="text-xs text-slate-600 mt-1">Answer key: <b>{String(item.keyText)}</b></p> : null) : q.type !== 'open-response' && <p className="text-xs text-slate-600 mt-1">Answer key: <b>{String(q.correctAnswer)}</b></p>}
         {q.modelAnswer && <p className="text-xs text-slate-600 mt-1" dir="auto">Model answer (never shown to students): {q.modelAnswer}</p>}
-        {a.engine && <p className="text-xs text-slate-600 mt-1" data-testid="graded-by-mishkat">Graded by Mishkat (v3b + trained scorer, {String(a.engine)})</p>}
+        {a.engine && <p className="text-xs text-slate-600 mt-1" data-testid="graded-by-mishkat" dir="auto">صحّحه مشكاة · Graded by Mishkat · {mishkatVersion(a.engine)}</p>}
         {a.method && !a.engine && <p className="text-xs text-slate-600 mt-1">Graded by {a.grader === 'code' && (a.criteria || []).some((c: any) => c.scoredBy === 'code') ? 'code rules (no model call)' : METHOD[a.method] ?? a.method}</p>}
       </div>
 
@@ -156,7 +163,7 @@ function AnswerReview({ item, attemptId, mode, onChanged, conversation }: { item
             {/* Rules-first: who scored the criterion (only on answers graded with the rulesFirst switch). */}
             {c.scoredBy === 'code' && <span className="text-slate-500" data-testid="scored-by-code" dir="auto"> · scored by code{c.reason ? `: ${c.reason}` : ''}</span>}
             {c.scoredBy === 'model' && <span className="text-slate-500" data-testid="scored-by-model"> · scored by the model{c.reason === 'mishkat_boundary' ? ' (Mishkat was unsure)' : ''}</span>}
-            {c.scoredBy === 'mishkat' && <span className="text-slate-500" data-testid="scored-by-mishkat"> · scored by Mishkat{c.rule ? ` (${String(c.rule).replace(/^mishkat@/, 'model ')})` : ''}{typeof c.modelPoints === 'number' ? ` · v3b gave ${c.modelPoints}` : ''}</span>}
+            {c.scoredBy === 'mishkat' && <span className="text-slate-500" data-testid="scored-by-mishkat"> · scored by Mishkat{typeof c.modelPoints === 'number' ? ` · v3b gave ${c.modelPoints}` : ''}</span>}
           </li>
         ))}</ul>
       )}

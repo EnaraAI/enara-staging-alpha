@@ -25,6 +25,8 @@ import { ensurePlainObject, getOptionalNumber, getOptionalString, getRequiredStr
 import { logger } from '../utils/logging';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { gradeLedgerOn, recordGradeChange } from '../services/gradeLedger';
+import { overrideCheck } from '../services/gradingOverride';
+import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 
 async function loadAttemptForStaff(req: AuthRequest, attemptId: string) {
   const attempt = await AssessmentAttempt.findOne({ id: attemptId, status: 'submitted', assignmentId: { $exists: true } });
@@ -132,7 +134,7 @@ export const getSubmissionForReview = asyncHandler(async (req: AuthRequest, res:
       const answer = attempt.answers.find((a) => a.questionId === q.id);
       return {
         question: q,
-        answer,
+        answer: answer ? publicMishkatAnswer(answer) : answer, // what users see of Mishkat (mishkat7b/naming.ts)
         // Engine questions: the key and the answer in plain words (maths steps and final, not the screen's JSON; no key for essays).
         ...(q.type === 'engine' ? { keyText: describeKey(q as never), answerText: describeAnswer(q as never, answer?.studentAnswer) } : {}),
         // The evaluation the grade came from, and every evaluation made (audit).
@@ -205,17 +207,21 @@ export const scoreAnswer = asyncHandler(async (req: AuthRequest, res: Response) 
   const modelScored = isOpenEngine(q) && typeof answer.grader === 'string' && (answer.grader.startsWith('model:') || answer.grader.startsWith('mishkat:'));
   const reasonCode = body.reasonCode === undefined ? undefined : String(body.reasonCode);
   if (reasonCode !== undefined && !(OVERRIDE_REASONS as readonly string[]).includes(reasonCode)) throw new AppError(`reasonCode must be one of ${OVERRIDE_REASONS.join(', ')}`, 400, 'VALIDATION_ERROR');
-  const engineOverride = modelScored && score.method === 'teacher' && score.points !== answer.points;
+  // The reference for an engine answer a model graded is its final grade (with Mishkat7B, Mishkat's levels), not v3b's proposal
+  // (services/gradingOverride.ts).
+  const { engineOverride, overridesRule, overridesProposal } = overrideCheck({
+    engineModelGrade: modelScored, ruleScored: answer.method === 'rule', method: score.method,
+    current: { points: answer.points, criterionScores: answer.criterionScores as never }, next: { points: score.points, criterionScores: score.criterionScores },
+    proposalPoints: score.proposalPoints,
+  });
   if (engineOverride && !reasonCode) throw new AppError('Choose why you changed the score', 400, 'REASON_REQUIRED');
   const reason = getOptionalString(body, 'reason', { max: 500 }) ?? (engineOverride ? reasonCode : undefined);
-  const overridesRule = answer.method === 'rule' && typeof answer.points === 'number' && score.points !== answer.points;
-  const overridesProposal = score.method === 'teacher' && typeof score.proposalPoints === 'number' && score.points !== score.proposalPoints;
   if ((overridesRule || overridesProposal) && !reason) {
     throw new AppError('Give a reason when changing an answer-key score or not following the AI proposal', 400, 'REASON_REQUIRED');
   }
   const feedback = body.feedback !== undefined ? getOptionalString(body, 'feedback', { max: 2000 }) : score.method === 'ai_proposal' ? score.feedback : answer.feedback;
   const now = new Date();
-  const action = score.method === 'ai_proposal' ? 'proposal_accepted' : overridesRule || overridesProposal ? 'override' : 'scored';
+  const action = score.method === 'ai_proposal' ? 'proposal_accepted' : overridesRule || overridesProposal || engineOverride ? 'override' : 'scored';
   const updated = await AssessmentAttempt.findOneAndUpdate(
     { id: attempt.id, gradingStatus: { $in: ['needs_review', 'graded_draft', 'grading_exception'] } },
     {
@@ -244,7 +250,7 @@ export const scoreAnswer = asyncHandler(async (req: AuthRequest, res: Response) 
   await AssessmentAttempt.updateOne({ id: updated.id, gradingStatus: { $in: ['needs_review', 'graded_draft', 'grading_exception'] } }, { $set: { gradingStatus: updated.gradingStatus, totalPoints: t.totalPoints, maxPoints: t.maxPoints } });
   await recordGradeChange(attempt.id, action === 'override' ? 'teacher_override' : 'teacher_scored', req.user!.id, { questionId, note: reason });
   logger.info('grading_answer_scored', { attemptId: attempt.id, questionId, action, by: req.user!.id });
-  res.json({ gradingStatus: updated.gradingStatus, totalPoints: t.totalPoints, maxPoints: t.maxPoints, answer: updated.answers.find((a) => a.questionId === questionId) });
+  res.json({ gradingStatus: updated.gradingStatus, totalPoints: t.totalPoints, maxPoints: t.maxPoints, answer: publicMishkatAnswer(updated.answers.find((a) => a.questionId === questionId)) });
 });
 
 // PUT /api/grading/attempts/:id/feedback { overallFeedback }
