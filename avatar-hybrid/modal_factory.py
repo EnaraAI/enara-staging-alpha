@@ -35,7 +35,11 @@ img = (modal.Image.debian_slim(python_version="3.11")
 # list prices per second (as modal_hybrid.Meter), per GPU function shape; wall time of each call is charged
 RATE = {"H100": 0.001097 + 8 * 0.0000131 + 64 * 0.00000222, "L40S": 0.000542 + 8 * 0.0000131 + 64 * 0.00000222,
         "L4": 0.000222 + 8 * 0.0000131 + 64 * 0.00000222, "CPU": 8 * 0.0000131 + 16 * 0.00000222}
-EST = {"start_frame": 0.45, "face_live": 0.08, "gestures": 1.9, "preview": 0.55}  # worst-case-ish, before the step
+EST = {"start_frame": 0.45, "face_live": 0.08, "gestures": 2.5, "preview": 0.55}  # list $, checked before the step
+# gestures = 8 clips (about 1.45 list) + the in-step retry of the usual 2-4 failed clips. The retry itself is checked
+# again before it runs (GEST_RETRY_PER_CLIP each): when it would pass the cap the build stops with the passed clips
+# kept, and only an explicit /retry with a raised cap continues (5 Dec: Salma's retry of 4 clips cost $1.20 real).
+GEST_RETRY_PER_CLIP = 0.32  # list $ per regenerated clip incl. RIFE + checks (4 clips: 1.0 list measured)
 
 
 def reload():
@@ -165,7 +169,6 @@ class Build:
 
     def gestures(self):
         fx = self.fx
-        self.need(self.fx_est("gestures"))
         start, root = str(self.D / "start.png"), str(self.D)
         she = self.meta["gender"] == "female"
         Wan = modal.Cls.from_name(GPU_APP, "WanA14B")
@@ -218,8 +221,8 @@ class Build:
             if n not in keep and (prev.get(n) or {}).get("seed"):
                 seeds[n] = int(prev[n]["seed"]) + 100
         todo = [n for n in seeds if n not in keep]
-        if keep:
-            self.need(0.35 * len(todo))
+        # the whole step (8 clips + a usual retry) on a first pass; only the missing clips when passed ones are kept
+        self.need(GEST_RETRY_PER_CLIP * len(todo) if keep else self.fx_est("gestures"))
         got, outs = gen(todo)
         for o in outs:
             if o.get("error"):
@@ -228,9 +231,14 @@ class Build:
             check(got)
         bad = [n for n in seeds if not rows.get(n, {}).get("ok")]
         retried = []
-        if bad:  # one retry with a new seed, if the cap allows it
-            per = 0.2
-            self.need(per * len(bad))
+        if bad:  # one retry with a new seed, only if it cannot pass the cap
+            try:
+                self.need(GEST_RETRY_PER_CLIP * len(bad))
+            except StepFail:
+                self.gesture_sheet(rows, [])
+                self.meta.setdefault("checks", {})["gestures"] = {n: {k: v for k, v in r.items() if k != "strip"}
+                                                                  for n, r in rows.items()}
+                raise StepFail("cost cap", f"retrying {', '.join(bad)} would pass the cap; passed clips kept")
             for n in bad:
                 seeds[n] += 100
             retried = bad
@@ -567,7 +575,7 @@ def api():
 
     @web.post("/characters", dependencies=[Depends(check)])
     async def create(photo: UploadFile = File(...), name: str = Form(...), lang: str = Form(...),
-                     voice_id: str = Form(...), created_by: str = Form(...)):
+                     voice_id: str = Form(...), created_by: str = Form(...), cap_usd: float | None = Form(None)):
         if lang not in ("ar", "en", "both"):
             raise HTTPException(400, "lang must be ar, en or both")
         if voice_id not in fx.VOICE:
@@ -587,7 +595,8 @@ def api():
         (d / f"photo{ext}").write_bytes(data)
         meta = {"id": cid, "name": name, "lang": lang, "voice_id": voice_id, "created_by": created_by,
                 "gender": fx.VOICE[voice_id]["gender"], "state": "queued", "published": False,
-                "created_at": fx.now(), "cost_usd": 0.0, "cap_usd": fx.CAP_USD, "photo": str(d / f"photo{ext}"),
+                "created_at": fx.now(), "cost_usd": 0.0, "photo": str(d / f"photo{ext}"),
+                "cap_usd": min(fx.CAP_USD, cap_usd) if cap_usd and cap_usd > 0 else fx.CAP_USD,  # may only lower it
                 "steps": fx.new_steps()}
         fx.write_json(d / "meta.json", meta)
         fx.rebuild_index()
@@ -641,10 +650,16 @@ def api():
         return set_pub(cid, False)
 
     @web.post("/characters/{cid}/retry", dependencies=[Depends(check)])
-    def retry(cid: str):
+    def retry(cid: str, cap_usd: float | None = None):
+        """cap_usd (optional): the build's new cost cap, the explicit OK to spend more after a "cost cap" stop
+        (at least what is spent, at most FACTORY_CAP_MAX_USD)."""
         m = load(cid)
         if m["state"] in ("queued", "running"):
             raise HTTPException(409, "already building")
+        if cap_usd is not None:
+            if not (m.get("cost_usd", 0.0) <= cap_usd <= fx.CAP_MAX_USD):
+                raise HTTPException(400, f"cap_usd must be between the cost so far and {fx.CAP_MAX_USD}")
+            m["cap_usd"] = round(float(cap_usd), 2)
         first = next((s["key"] for s in m["steps"] if s["state"] != "ok"), None)
         if first is None:
             raise HTTPException(409, "nothing to retry")
@@ -728,7 +743,8 @@ def tokshape() -> dict:
 
 
 @app.function(image=img, volumes={"/work": work}, secrets=[auth], cpu=1, memory=2048, timeout=900)
-def submit(base: str, data: bytes, fname: str, name: str, lang: str, voice_id: str, created_by: str) -> dict:
+def submit(base: str, data: bytes, fname: str, name: str, lang: str, voice_id: str, created_by: str,
+           cap_usd: float = 0.0) -> dict:
     """Upload one test photo through the public API (multipart), as the LMS will. Token stays in this container."""
     import urllib.request
     import uuid
@@ -736,7 +752,8 @@ def submit(base: str, data: bytes, fname: str, name: str, lang: str, voice_id: s
     tok = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
     b = uuid.uuid4().hex
     parts = []
-    for k, v in (("name", name), ("lang", lang), ("voice_id", voice_id), ("created_by", created_by)):
+    fields = [("name", name), ("lang", lang), ("voice_id", voice_id), ("created_by", created_by)]
+    for k, v in fields + ([("cap_usd", str(cap_usd))] if cap_usd else []):
         parts.append(f"--{b}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode())
     ct = "image/png" if fname.endswith(".png") else "image/jpeg"
     parts.append(f"--{b}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"{fname}\"\r\n"

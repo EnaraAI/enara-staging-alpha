@@ -18,7 +18,7 @@ out = Path("out")
 out.mkdir(exist_ok=True)
 base = modal.Function.from_name(APP, "api").get_web_url()
 print("API", base, flush=True)
-if sys.argv[1].startswith("["):  # one run.json row: ["submit", "<photo>", "<name>", ...]
+if sys.argv[1].startswith("["):  # one run.json row: ["build", photo, name, lang, voice, mins, cap?] / ["retry", id, mins, cap?]
     sys.argv = [sys.argv[0]] + [str(x) for x in json.loads(sys.argv[1])]
 act = sys.argv[1]
 
@@ -40,7 +40,8 @@ if act == "tokshape":
     r["factory_keys"] = [k.replace("TOKEN", "T_K") for k in r.get("factory_keys", [])]
     print("FACTORY_SHAPE", json.dumps(r))
 elif act in ("retry", "publish", "unpublish"):  # then wait for the result, like build
-    r = modal.Function.from_name(APP, "post").remote(base, f"/characters/{sys.argv[2]}/{act}")
+    q = f"?cap_usd={float(sys.argv[4])}" if act == "retry" and len(sys.argv) > 4 else ""  # explicit cap raise
+    r = modal.Function.from_name(APP, "post").remote(base, f"/characters/{sys.argv[2]}/{act}{q}")
     print("FACTORY_POST", act, json.dumps(r, ensure_ascii=False), flush=True)
     if act == "retry":
         sys.argv = [sys.argv[0], "wait", sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "60"]
@@ -51,8 +52,9 @@ elif act == "selftest":
     print("FACTORY_SELFTEST", json.dumps(modal.Function.from_name(APP, "selftest").remote(base), ensure_ascii=False))
 elif act in ("submit", "build"):  # build = submit, then wait for the result and fetch it
     p = Path(sys.argv[2])
+    cap = float(sys.argv[7]) if len(sys.argv) > 7 else 0.0  # optional lower cap for this test character
     r = modal.Function.from_name(APP, "submit").remote(base, p.read_bytes(), p.name, sys.argv[3], sys.argv[4],
-                                                       sys.argv[5], "factory-test")
+                                                       sys.argv[5], "factory-test", cap)
     print("FACTORY_SUBMIT", json.dumps(r), flush=True)
     (out / f"submit_{r['id']}.json").write_text(json.dumps(r))
     if act == "build":

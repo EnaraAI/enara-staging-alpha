@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path("/work/chars")
 INDEX = ROOT / "index.json"
 CAP_USD = float(os.environ.get("FACTORY_CAP_USD", "4.0"))
+CAP_MAX_USD = float(os.environ.get("FACTORY_CAP_MAX_USD", "8.0"))  # ceiling for an explicit cap raise on /retry
 REAL_X = 1.2  # Modal's real bill has been ~1.2x the list-price meter
 
 STEPS = [
