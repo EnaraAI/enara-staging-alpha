@@ -29,6 +29,7 @@ MSG = {  # reason -> (ar, en)
     "not_frontal": ("الوش مش من قدّام", "The face is not frontal"),
     "blurry": ("الصورة مش واضحة", "The photo is not sharp"),
     "likeness": ("صورة البداية مش شبه الصورة الأصلية كفاية", "The start frame does not look enough like the photo"),
+    "seam": ("فيه خط أو فرق في الإضاءة عند الكتاف", "A visible seam or halo at the shoulders"),
     "sharpness": ("الوش والجسم مش بنفس الحدّة", "Face and body sharpness do not match"),
     "live_face": ("الوش اللايف مش بيتحرك صح مع الصوت", "The live face does not follow the voice"),
     "gestures": ("فيه حركات فيها مشكلة في الإيدين", "Some gestures have broken hands"),

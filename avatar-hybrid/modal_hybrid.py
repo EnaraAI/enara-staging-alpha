@@ -5380,6 +5380,31 @@ def fac_photo(path: str, out_dir: str) -> dict:
 
 @app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
               scaledown_window=2, retries=0)
+def seam_check(pre, raw, keep, band, a_raw, a_pre, a_fin):
+    """Where the kept photo pixels meet the edit, inside the person: how much the two disagree (a ghost edge or a
+    brightness step), and photo pixels kept where the edited body is wall (a pasted chunk). Numbers + ok."""
+    lum = lambda x: (0.299 * x[..., 0] + 0.587 * x[..., 1] + 0.114 * x[..., 2]).astype(np.float32)  # noqa: E731
+    inside = band & (a_fin > 0.5)
+    d = np.abs(lum(pre) - lum(raw))
+    dis = float(d[inside].mean()) if inside.sum() > 50 else 0.0
+    dis_hi = float((d[inside] > 30).mean()) if inside.sum() > 50 else 0.0
+    chunk = int(((keep > 0.3) & (a_pre > 0.5) & (a_raw < 0.2)).sum())
+    ok = dis < 14.0 and dis_hi < 0.12 and chunk < 250
+    return {"join_diff": round(dis, 2), "join_hi_frac": round(dis_hi, 3), "chunk_px": chunk, "ok": bool(ok)}
+
+
+def halo_check(win, plate, a_fin, o):
+    """Ring just outside the person's matte edge vs the clean plate: a light or dark halo shows as a difference."""
+    from scipy.ndimage import binary_dilation
+    m = a_fin > 0.5
+    ring = binary_dilation(m, iterations=6) & ~binary_dilation(m, iterations=2)
+    if ring.sum() < 50:
+        return 0.0
+    w = win[:, o:o + m.shape[1]].astype(np.float32)
+    p = plate[:, o:o + m.shape[1]].astype(np.float32)
+    return round(float(np.abs(w - p).mean(axis=-1)[ring].mean()), 2)
+
+
 def fac_start(cfg: dict) -> dict:
     """Start frame for a new character, the v1 + v2 steps on any photo: the photo is aligned to the current
     teacher's portrait (face size and place), small faces are upscaled 2x first (span2), the real pixels are kept and
@@ -5457,11 +5482,17 @@ def fac_start(cfg: dict) -> dict:
     # left a hard seam on the shoulders); the edit redraws the rest and its unedited parts stay close to the photo
     fxw, fyw = ab.PX + ab.S * (fr[0] + fr[2] / 2), ab.PY + ab.S * fr[1]
     fww, fhw = ab.S * fr[2], ab.S * fr[3]
-    k2 = np.zeros_like(keep)
-    k2[:int(min(rect[3] - ab.BAND, fyw + 1.45 * fhw)), int(max(rect[0], fxw - 1.0 * fww)):int(min(rect[2], fxw + 1.0 * fww))] = 1
-    k2 = cv2.GaussianBlur(k2, (0, 0), 10)
+    # 5 Dec (Salma): a rectangle down to the collar still took the photo's shoulders, which never line up with the
+    # edited body (ghost shoulder edges, a pasted jacket chunk). Keep only the head, hair and the neck: an ellipse
+    # over the head + a neck column narrower than the shoulders, ending above the collar; the edit draws the rest.
+    yy_, xx_ = np.mgrid[0:keep.shape[0], 0:keep.shape[1]].astype(np.float32)
+    fcy = fyw + 0.5 * fhw
+    head = (((xx_ - fxw) / (0.78 * fww)) ** 2 + ((yy_ - fcy) / (0.95 * fhw)) ** 2) <= 1.0
+    head |= (yy_ < fcy) & (np.abs(xx_ - fxw) <= 0.78 * fww)  # hair up to the window top
+    neck = (np.abs(xx_ - fxw) <= 0.42 * fww) & (yy_ >= fcy) & (yy_ <= fyw + 1.25 * fhw)
+    k2 = cv2.GaussianBlur((head | neck).astype(np.float32), (0, 0), 7)
     keep = np.minimum(keep, k2)
-    keep[:int(fyw)] = np.maximum(keep[:int(fyw)], k2[:int(fyw)])
+    KEEP_BAND = (keep > 0.05) & (keep < 0.95)
     pre = ab.extend_body(pre, alpha, rect)
     pre_img = Image.fromarray(pre.round().clip(0, 255).astype(np.uint8))
     from diffusers import QwenImageEditPlusPipeline
@@ -5492,6 +5523,8 @@ def fac_start(cfg: dict) -> dict:
         gen = 1 - keep
         final, steps = ab.match_sharp(comb, gen, sig, 2.0)
         fa = matter(final)[0].astype(np.float32) / 255
+        seam = seam_check(pre, raw, keep, KEEP_BAND, matter(raw)[0].astype(np.float32) / 255,
+                          matter(pre.round().clip(0, 255).astype(np.uint8))[0].astype(np.float32) / 255, fa)
         wall = binary_erosion(fa < 0.02, iterations=16)
         c2 = ab.wall_fit(final.astype(np.float32), wall)  # canvas coordinates (window at X0 580)
         X0V2, WW = 388, 1280
@@ -5508,7 +5541,9 @@ def fac_start(cfg: dict) -> dict:
         (D / f"{name}_plate.json").write_text(json.dumps({"c": c2.tolist(), "sigma": sig, "x0": X0V2, "ww": WW,
                                                            "wh": ab.WS}))
         rep = ab.sharp_report(start)
-        cands.append({"name": name, "seed": seed, "s": round(time.time() - t, 1),
+        seam.update(halo_ring_diff=halo_check(start, plate, fa, o))
+        seam["ok"] = seam["ok"] and seam["halo_ring_diff"] < 8.0
+        cands.append({"name": name, "seed": seed, "s": round(time.time() - t, 1), "seam": seam,
                       "face_over_body": rep.get("face_over_body"), "sharp": rep, "match_steps": steps[-1:]})
         _log(f"fac_start {name}: {json.dumps(cands[-1])[:600]}")
     work.commit()
@@ -6130,27 +6165,25 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             r = fac_photo.remote(f"/work/chars/_smoke/{k}/photo{Path(p).suffix}", f"/work/chars/_smoke/{k}")
             res["photo"][k] = r
             _log(f"photo {k}: {json.dumps(r)}")
-        k = fc["start"]
-        D = f"/work/chars/_smoke/{k}"
-        ph = f"{D}/photo{Path(fc['photos'][k]).suffix}"
-        if fc.get("reuse_start"):  # candidates already on the volume (last smoke): judge + live face only
-            r = {"cands": [{"name": f"start_s{sd}", "seed": sd, "face_over_body": None} for sd in fc.get("seeds", [13])]}
-        else:
-            r = fac_start.remote({"photo": ph, "dir": D, "she": fc.get("she", False), "seeds": fc.get("seeds", [13])})
-        res["start"] = r
-        _log(f"start: {json.dumps(r)[:3000]}")
-        if r.get("cands"):
-            j = fac_judge.remote(ph, [{**c, "path": f"{D}/{c['name']}.png"} for c in r["cands"]], f"{D}/start_frame.jpg")
-            res["judge"] = j
-            _log(f"judge: {json.dumps(j)[:2000]}")
-            if fc.get("live"):
-                a = av_run.remote(f"{D}/portrait_sq.png", [{"name": f"smoke_{k}_live", "audio": fc["live"]["ref"],
-                                                             "t0": fc["live"]["ref_t"][0], "secs": 5.0, "calib": True}])
-                save(a.pop("files", None) or {})
-                res["live"] = {kk: a.get(kk) for kk in ("calib", "jobs", "error", "rc", "usd", "s")}
-                _log(f"live: {json.dumps(res['live'])[:1500]}")
-        names = {f"_smoke/{kk}/photo_check.jpg" for kk in fc["photos"]} | {f"_smoke/{k}/{n}" for n in (
-            "start_frame.jpg", "aligned.png", "portrait_sq.png")} | {f"_smoke/{k}/{c['name']}.png" for c in r.get("cands", [])}
+        ks = fc["start"] if isinstance(fc["start"], list) else [fc["start"]]
+        she = fc.get("she_of") or {k: fc.get("she", False) for k in ks}
+        hs = {k: fac_start.spawn({"photo": f"/work/chars/_smoke/{k}/photo{Path(fc['photos'][k]).suffix}",
+                                   "dir": f"/work/chars/_smoke/{k}", "she": bool(she.get(k)),
+                                   "seeds": fc.get("seeds", [13])}) for k in ks}
+        names = {f"_smoke/{kk}/photo_check.jpg" for kk in fc["photos"]}
+        res["start"], res["judge"] = {}, {}
+        for k, h in hs.items():
+            D = f"/work/chars/_smoke/{k}"
+            ph = f"{D}/photo{Path(fc['photos'][k]).suffix}"
+            r = h.get()
+            res["start"][k] = r
+            _log(f"start {k}: {json.dumps([{kk: c.get(kk) for kk in ('name', 'seam', 'face_over_body')} for c in r.get('cands', [])])}")
+            if r.get("cands"):
+                j = fac_judge.remote(ph, [{**c, "path": f"{D}/{c['name']}.png"} for c in r["cands"]],
+                                     f"{D}/start_frame.jpg")
+                res["judge"][k] = j
+                _log(f"judge {k}: {json.dumps(j)[:1500]}")
+            names |= {f"_smoke/{k}/start_frame.jpg"} | {f"_smoke/{k}/{c['name']}.png" for c in r.get("cands", [])}
         save(vol_get.remote({f"factory/{n}": f"/work/chars/{n}" for n in names}))
     elif stage == "gest":  # 6 Dec: meaningful, text-driven gestures; arg = plan | smoke | lib | demo
         sys.path.insert(0, str(HERE))

@@ -116,21 +116,25 @@ class Build:
         cands = [{**c, "path": str(self.D / f"{c['name']}.png")} for c in r["cands"]]
         j = self.call("CPU", "start_judge", self.gpu("fac_judge").remote, self.meta["photo"], cands,
                       str(self.P / "start_frame.jpg"))
+        seams = {c["name"]: c.get("seam") or {} for c in r["cands"]}
+        for c in j["cands"]:
+            c["seam"] = seams.get(c["name"], {})
         ok = [c for c in j["cands"] if (c.get("likeness") or 0) >= 0.6 and c.get("faces") == 1
-              and c.get("face_over_body") and 0.6 <= c["face_over_body"] <= 2.2]
+              and c.get("face_over_body") and 0.6 <= c["face_over_body"] <= 2.2 and c["seam"].get("ok")]
         self.meta.setdefault("checks", {})["start_frame"] = {"cands": j["cands"], "align": r.get("log")}
         if not ok:
             best = max(j["cands"], key=lambda c: c.get("likeness") or 0)
-            why = "likeness" if (best.get("likeness") or 0) < 0.6 else "sharpness"
-            raise StepFail(why, json.dumps({c["name"]: [c.get("likeness"), c.get("face_over_body"), c.get("hands")]
-                                            for c in j["cands"]}))
+            why = "likeness" if (best.get("likeness") or 0) < 0.6 else (
+                "seam" if not any(c["seam"].get("ok") for c in j["cands"]) else "sharpness")
+            raise StepFail(why, json.dumps({c["name"]: [c.get("likeness"), c.get("face_over_body"), c.get("hands"),
+                                                        c["seam"]] for c in j["cands"]}))
         pick = max(ok, key=lambda c: (min(c.get("hands", 0), 2), c["likeness"]))
         reload()
         import shutil
         shutil.copy(self.D / f"{pick['name']}.png", self.D / "start.png")
         shutil.copy(self.D / f"{pick['name']}_plate.json", self.D / "plate.json")
         self.meta["start"] = {"pick": pick["name"], "likeness": pick["likeness"], "hands": pick["hands"],
-                              "face_over_body": pick["face_over_body"]}
+                              "face_over_body": pick["face_over_body"], "seam": pick["seam"]}
         return "start_frame.jpg", f"likeness {pick['likeness']}, face/body {pick['face_over_body']}"
 
     def face_live(self):
