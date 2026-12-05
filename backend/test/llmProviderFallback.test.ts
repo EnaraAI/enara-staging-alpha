@@ -28,6 +28,7 @@ describe('tutor LLM main model + fallback', () => {
     setEnv(MAIN);
     expect(tutorProvider()).toBe('deepseek'); expect(deepseekReady()).toBe(true); expect(fallbackReady()).toBe(false);
     setEnv({ TUTOR_LLM_FALLBACK_ENDPOINT: FB.TUTOR_LLM_FALLBACK_ENDPOINT }); expect(fallbackReady()).toBe(false);
+    setEnv({ TUTOR_LLM_FALLBACK_MODEL: FB.TUTOR_LLM_FALLBACK_MODEL }); expect(fallbackReady()).toBe(true); // the key defaults to the main key
     setEnv(FB); expect(fallbackReady()).toBe(true);
   });
   it('the main model answers: the fallback is not called', async () => {

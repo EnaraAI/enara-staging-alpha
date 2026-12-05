@@ -18,7 +18,8 @@ import { type ChatCall, type ChatMsg, type DsParts, dsParts, gradedReply, isGrad
 // Main model + fallback (owner, 5 Dec 2026): the main tutor model can be our own served model (any OpenAI-compatible server, e.g. vLLM),
 // with a second OpenAI-compatible endpoint as the fallback. TUTOR_LLM_PROVIDER=own is the same adapter as "deepseek" (the name of the
 // first model that used it). The fallback is used only when all three are set:
-//   TUTOR_LLM_FALLBACK_ENDPOINT / TUTOR_LLM_FALLBACK_MODEL / TUTOR_LLM_FALLBACK_API_KEY
+//   TUTOR_LLM_FALLBACK_ENDPOINT / TUTOR_LLM_FALLBACK_MODEL / TUTOR_LLM_FALLBACK_API_KEY (the key defaults to TUTOR_LLM_API_KEY:
+//   both endpoints are in our Modal workspace and take the same workspace token)
 //   TUTOR_LLM_PRIMARY_WAIT_MS   how long the main model may take to START answering before the fallback takes the turn (default 8000)
 //   TUTOR_LLM_PRIMARY_RETRY_S   after a failure the main model is skipped for this long (default 60) while it is woken in the background
 // A turn goes to the fallback when the main model does not answer in time, is unreachable, or returns 408/429/5xx. Other 4xx are our
@@ -29,7 +30,7 @@ const env = (k: string) => process.env[k]?.trim() || '';
 type Target = { endpoint: string; key: string; model: string };
 const targetOf = (i: number): Target => (i === 0
   ? { endpoint: env('TUTOR_LLM_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_MODEL') }
-  : { endpoint: env('TUTOR_LLM_FALLBACK_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_FALLBACK_API_KEY'), model: env('TUTOR_LLM_FALLBACK_MODEL') });
+  : { endpoint: env('TUTOR_LLM_FALLBACK_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_FALLBACK_API_KEY') || env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_FALLBACK_MODEL') });
 /** The fallback endpoint is used only when it is fully configured. */
 export const fallbackReady = (): boolean => { const t = targetOf(1); return Boolean(t.endpoint && t.key && t.model); };
 let cur = 0; // the target of the request being built (set synchronously right before the request is built and sent)
