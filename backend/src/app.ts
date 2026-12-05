@@ -67,6 +67,8 @@ import { piggybackDrain } from './integrations/lms/core/drain';
 import './integrations/lms/core/lmsEmailEvents';
 import maintenanceRoutes from './maintenance/routes';
 import mishkat7bMock from './maintenance/mishkat7bMock';
+import avatarFactoryMock from './maintenance/avatarFactoryMock';
+import adminAvatarCharactersRoutes from './routes/adminAvatarCharacters.routes';
 import { getPostgresPool } from './config/postgres';
 import mongoose from 'mongoose';
 
@@ -350,6 +352,8 @@ export function createApp() {
   app.use('/api/avatar', avatarRoutes);
   app.use('/api/cron', cronRoutes);
   app.use('/api/tutor-faces', tutorFacesRoutes);
+  // Avatar characters (admins only; proxies to the avatar factory, 503 until AVATAR_FACTORY_URL and AVATAR_FACTORY_TOKEN are set).
+  app.use('/api/admin/avatar-characters', adminAvatarCharactersRoutes);
   app.use('/api/batches', batchRoutes);
   app.use('/api/age-bands', learnerAgeBandRoutes);
   app.use('/api/learner-signals', learnerSignalsRoutes);
@@ -392,6 +396,8 @@ export function createApp() {
   app.use('/api/maintenance', maintenanceRoutes);
   // E2E only: the Mishkat7B stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/mishkat7bMock.ts).
   app.use('/__e2e/mishkat7b', mishkat7bMock);
+  // E2E only: the avatar factory stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/avatarFactoryMock.ts).
+  app.use('/__e2e/avatar-factory', avatarFactoryMock);
   // LMS (docs/lms): inert unless LMS_LTI_ENABLED is on and the LMS config is valid.
   app.use('/lti', ltiRouter);
   app.use('/.well-known', wellKnownRouter);

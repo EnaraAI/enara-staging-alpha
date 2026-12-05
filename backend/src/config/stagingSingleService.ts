@@ -32,8 +32,9 @@ export function mountStagingFrontend(app: Express, dir: string): void {
   });
   app.use(express.static(root, { index: false, setHeaders: (res) => res.removeHeader('Content-Security-Policy') }));
   // LMS (LTI) routes are API routes too: /lti/* (login, launch, registration)
-  // and /.well-known/jwks.json must never get the SPA's index.html.
-  app.get(/^\/(?!api(?:\/|$)|uploads(?:\/|$)|health$|ready$|api-docs|lti(?:\/|$)|\.well-known(?:\/|$)).*/, noCsp, (_req, res) => {
+  // and /.well-known/jwks.json must never get the SPA's index.html. Neither do
+  // the E2E stand-ins under /__e2e/* (404 outside the E2E stack).
+  app.get(/^\/(?!api(?:\/|$)|uploads(?:\/|$)|health$|ready$|api-docs|lti(?:\/|$)|\.well-known(?:\/|$)|__e2e(?:\/|$)).*/, noCsp, (_req, res) => {
     res.sendFile(indexFile);
   });
 }

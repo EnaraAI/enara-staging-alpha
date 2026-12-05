@@ -35,11 +35,17 @@ import {
   Radio,
   Bot,
   ListChecks,
-  Grid3x3
+  Grid3x3,
+  UserPlus
 } from 'lucide-react';
 import { getSessionUser } from '../services/apiService';
 import { staffPageAllowed } from '../services/roleRouting';
 import { PhotoPicker, StudentAvatar, useMyPhoto } from './StudentPhoto';
+
+// The avatar characters menu item, in the browser's language (the page itself has an EN / العربية switch).
+const avatarCharactersLabel = (): string => {
+  try { return navigator.language?.toLowerCase().startsWith('ar') ? 'شخصيات الأفاتار' : 'Avatar characters'; } catch { return 'Avatar characters'; }
+};
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -243,6 +249,8 @@ export const AdminSidebar: React.FC<{
     ...(showBus ? [{ id: 'bus-admin', label: 'Bus supervisors', icon: Radio, workspaceAdminOnly: true }] : []),
     // Saudi pack (LMS_SA_PACK_SCHOOLS): opens /sa.
     ...(showSaudi ? [{ id: 'saudi', label: 'أدوات المدارس السعودية', icon: ClipboardCheck }] : []),
+    // Avatar characters: admins only (school admin here; the server refuses every other role).
+    { id: 'avatar-characters', label: avatarCharactersLabel(), icon: UserPlus, workspaceAdminOnly: true },
   ];
 
   const enaraMenuItems = [
@@ -267,6 +275,7 @@ export const AdminSidebar: React.FC<{
     ...(showParents ? [{ id: 'parents-admin', label: 'Parents', icon: Users }] : []),
     { id: 'credits', label: 'Credit Reports', icon: Zap },
     { id: 'credit-management', label: 'Credit Management', icon: ShieldAlert },
+    { id: 'avatar-characters', label: avatarCharactersLabel(), icon: UserPlus },
   ];
 
   const isWorkspaceAdmin = getSessionUser()?.role === 'admin';

@@ -47,10 +47,13 @@ export function assertSiteUrl(url) {
 const FLAG_NAME = /^(LMS|ENROLLMENT|GRADE_LEDGER|MAINTENANCE_ENDPOINTS|MOODLE_TEST_WS|PARENT|SCHOOL_APP)_[A-Z0-9_]{1,60}$/;
 // Tutor engine (owner-approved): exactly this one name, not an ENARA_ prefix. Its value is a
 // comma list of engine switches (backend/src/services/engineV2.ts); FLAG_VALUE still applies.
-const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE'];
+const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE', 'AVATAR_FACTORY_URL'];
 // MONGO_MAX_POOL_SIZE (Saudi pack PR 18, owner-approved): database connections per instance, a whole number 1..100 only
 // (backend/src/config/env.ts reads it with the same bounds). The connection string itself is a secret and never set here.
 const POOL_SIZE_VALUE = /^(100|[1-9][0-9]?)$/;
+// AVATAR_FACTORY_URL (avatar characters, owner go 5 Dec 2026): only the ENARA Modal avatar-factory web address, allowed by name
+// despite 'URL'. Its key AVATAR_FACTORY_TOKEN is Sensitive and set by hand on the server, never here.
+const AVATAR_FACTORY_URL_VALUE = /^https:\/\/enaraai--avatar-factory[a-z0-9-]{0,60}\.modal\.run$/;
 // Tutor provider switch (owner, 21 Nov 2026): exact values only. The endpoint is the one approved Modal address (not a secret; the key
 // TUTOR_LLM_API_KEY is Sensitive and set by hand, never here). TUTOR_LLM_ENDPOINT is allowed despite 'URL'-like content, by name only.
 const TUTOR_LLM_VALUES = {
@@ -86,7 +89,7 @@ const SA_SCHOOLS_FLAG = /^LMS_SA_[A-Z]{2,20}_SCHOOLS$/;
 // AI_UNPAUSED_SCHOOLS (Saudi pack PR 9): school ids for which AI runs while the site is paused, each with an optional daily cap in USD
 // (`SA-RIYADH-DEMO:5`, at most 999.99); backend/src/services/aiBudget.ts unpausedSchool. Nothing else.
 const UNPAUSED_VALUE = /^[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?(,[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?){0,19}$/;
-const flagValueOk = (key, value) => (key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
+const flagValueOk = (key, value) => (key === 'AVATAR_FACTORY_URL' ? AVATAR_FACTORY_URL_VALUE.test(value) : key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
 
 /**
  * Reads deploy/lms-test.flags.json: every feature's flags, merged. Refuses a
@@ -102,7 +105,7 @@ export function manifestFlags(manifest) {
   for (const feature of manifest.features ?? []) {
     if (!feature?.name || typeof feature.flags !== 'object') throw new Error('each feature needs a name and flags');
     for (const [key, value] of Object.entries(feature.flags)) {
-      if (!(FLAG_NAME.test(key) || EXTRA_FLAG_NAMES.includes(key) || key in KT_VALUES) || (FORBIDDEN_IN_NAME.test(key) && !(key in TUTOR_LLM_VALUES))) throw new GuardError(`${key} is not a feature switch the pipeline may set`);
+      if (!(FLAG_NAME.test(key) || EXTRA_FLAG_NAMES.includes(key) || key in KT_VALUES) || (FORBIDDEN_IN_NAME.test(key) && !(key in TUTOR_LLM_VALUES) && key !== 'AVATAR_FACTORY_URL')) throw new GuardError(`${key} is not a feature switch the pipeline may set`);
       if (typeof value !== 'string' || !flagValueOk(key, value)) throw new GuardError(`${key}: the value must be a short plain string`);
       if (key in out && out[key] !== value) throw new Error(`${key}: "${from[key]}" wants ${out[key]}, "${feature.name}" wants ${value}`);
       out[key] = value;

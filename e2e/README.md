@@ -32,7 +32,9 @@ citation chip, model HTML shown as text), …, 46 live tutor call controls (a se
 provider faked by Playwright, `lib/liveCall.ts`, nothing paid: microphone off/on, tutor voice off/on), 47 live
 captions (off by default and remembered; tutor and learner lines as clean text; Arabic right to left; beside the visual aid; phone), 48 live
 calls used and left today (`GET /api/me/tutor/live-usage`, read only; course page, call start screen, in the call, the warning
-before the maximum length, the kids app's tutor; "no calls left" on the start buttons).
+before the maximum length, the kids app's tutor; "no calls left" on the start buttons), …, 64 avatar characters (admins only on every route: no session 401, teacher, student and parent 403; the
+school admin uploads a photo and sees the six steps run with their pictures, the preview video, the publish switch and Retry, in
+English and Arabic; the factory is a stand-in in the ENARA container, `maintenance/avatarFactoryMock.ts`; "factory not configured").
 
 ## CI
 
