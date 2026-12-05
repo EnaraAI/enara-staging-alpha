@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "factory"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -44,13 +44,13 @@
     "containers"
    ],
    [
-    "build",
-    "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
-    "Salma (test)",
-    "ar",
-    "teacher_f_adult",
-    "6",
-    "3.25"
+    "fetch",
+    "c_1d07e30a5f40"
+   ],
+   [
+    "wait",
+    "c_43fe304b288c",
+    "7"
    ]
   ],
   "_comment_ci": "6 Dec owner OK (via main): Salma restarted from scratch with cap 3.25 (soft side copy + straight_px check deployed; smoke s14 clean); watched in short pieces, stop on cost cap, no retry"
