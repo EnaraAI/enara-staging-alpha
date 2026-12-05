@@ -1,26 +1,41 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "facsmoke"
+  "facsmoke",
+  "billing"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
   "smoke": {
    "photos": {
+    "f": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
+    "m": "avatar-hybrid/inputs/test_chars/teacher_m_front.jpg",
     "f_old": "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg"
    },
    "start": [
+    "f",
+    "m",
     "f_old"
    ],
    "she_of": {
+    "f": true,
+    "m": false,
     "f_old": true
    },
    "seeds": [
+    13,
     14
    ],
-   "keep_mode": "rect",
+   "seeds_of": {
+    "f_old": [
+     14
+    ]
+   },
+   "keep_of": {
+    "f_old": "rect"
+   },
    "live": null,
-   "_comment": "proof run: the OLD rectangle keep mask on Salma's photo, seed 14 (her flawed start frame); the seam check must fail it"
+   "_comment": "new head+neck keep mask on both test photos (2 seeds) + the OLD rectangle on Salma seed 14 (her flawed start), which the seam check must fail"
   },
   "ci": [
    [

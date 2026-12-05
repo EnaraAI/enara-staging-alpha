@@ -5378,8 +5378,6 @@ def fac_photo(path: str, out_dir: str) -> dict:
     return m.done(res)
 
 
-@app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
-              scaledown_window=2, retries=0)
 def seam_check(pre, raw, keep, band, a_raw, a_pre, a_fin):
     """Where the kept photo pixels meet the edit, inside the person: how much the two disagree (a ghost edge or a
     brightness step), and photo pixels kept where the edited body is wall (a pasted chunk). Numbers + ok."""
@@ -5405,6 +5403,8 @@ def halo_check(win, plate, a_fin, o):
     return round(float(np.abs(w - p).mean(axis=-1)[ring].mean()), 2)
 
 
+@app.function(image=gen_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=65536, timeout=1800,
+              scaledown_window=2, retries=0)
 def fac_start(cfg: dict) -> dict:
     """Start frame for a new character, the v1 + v2 steps on any photo: the photo is aligned to the current
     teacher's portrait (face size and place), small faces are upscaled 2x first (span2), the real pixels are kept and
@@ -6340,7 +6340,8 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         she = fc.get("she_of") or {k: fc.get("she", False) for k in ks}
         hs = {k: fac_start.spawn({"photo": f"/work/chars/_smoke/{k}/photo{Path(fc['photos'][k]).suffix}",
                                    "dir": f"/work/chars/_smoke/{k}", "she": bool(she.get(k)),
-                                   "seeds": fc.get("seeds", [13]), "keep_mode": fc.get("keep_mode")}) for k in ks}
+                                   "seeds": (fc.get("seeds_of") or {}).get(k, fc.get("seeds", [13])),
+                                   "keep_mode": (fc.get("keep_of") or {}).get(k)}) for k in ks}
         names = {f"_smoke/{kk}/photo_check.jpg" for kk in fc["photos"]}
         res["start"], res["judge"] = {}, {}
         for k, h in hs.items():
