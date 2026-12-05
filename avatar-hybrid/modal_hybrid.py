@@ -4239,7 +4239,7 @@ def vol_cut(cuts: list) -> dict:
 
 
 @app.function(image=lp_image, gpu="L4", volumes={"/work": work, "/sync": syncvol}, cpu=8, memory=32768,
-              timeout=1800, retries=0)
+              timeout=1800, retries=0, scaledown_window=2)
 def whole_score(videos: dict, start: str) -> dict:
     """Same numbers as the realism test, for a generated whole-person video (no source clip: head-turn range and
     jitter only), plus a strip of full frames and face close-ups."""
@@ -4709,7 +4709,7 @@ print("AVB_JSON " + json.dumps(info), flush=True)
 
 
 @app.function(image=av_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=2400, retries=0,
-              secrets=AV_HF)
+              secrets=AV_HF, scaledown_window=2)
 def ab_face(job: dict) -> dict:
     """AVTR-1 on the body clip's own face (see AVB_RUNNER). job: body, wav (+ t0 / secs to cut it), tl, out, frames."""
     import subprocess
@@ -5092,7 +5092,8 @@ def ab_sbs2(a: str, b: str, la: str, lb: str, out: str, wav: str, caps: list = N
     return m.done({"frames": n, "out": out, "files": {f"avbody3/{Path(out).name}": Path(out).read_bytes()}})
 
 
-@app.function(image=gen_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0)
+@app.function(image=gen_image, gpu="L40S", volumes={"/work": work}, cpu=8, memory=65536, timeout=2400, retries=0,
+              scaledown_window=2)
 def ab_compose2(job: dict) -> dict:
     """v2 compose. Every window frame is matted (BiRefNet) and put on ONE clean plate with edge decontamination
     (out = I + (1 - a)(plate - local wall)): no wall patches, no halo, no window edges. Face detail restore after
@@ -6102,7 +6103,6 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
                 save(sb.pop("files"))
                 res["sbs"] = sb
                 sc = whole_score.remote({"g3_planned": res["compose_planned"]["demo"],
-                                         "g3_planned_plain": res["compose_planned"]["plain"],
                                          "g3_random": res["compose_random"]["demo"]}, portrait)
                 save(sc.pop("files"))
                 res["score"] = sc
