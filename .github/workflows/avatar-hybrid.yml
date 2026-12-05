@@ -156,5 +156,8 @@ jobs:
       - run: |
           pip install -q modal
           modal app list 2>&1 | grep -iE "hybrid|State|App ID" | head -20
+          echo "--- tutor model apps and secret NAMES (no values)"
+          modal app list --json 2>/dev/null | jq -r '.[] | select((.Description // .Name // "") | test("deepseek|tutor|llm|ep-"; "i")) | [.["App ID"], (.Description // .Name), .State, .Tasks] | @tsv' | head -30 || true
+          modal secret list --json 2>/dev/null | jq -r '.[] | .Name' | head -80 || true
           app=$(jq -r '.applogs_app // "avatar-hybrid-bigtest"' avatar-hybrid/run.json)
           timeout 45 modal app logs "$app" 2>&1 | grep -viE "token|secret" | tail -60 || true
