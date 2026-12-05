@@ -4,6 +4,10 @@
 name: Avatar hybrid
 on:
   workflow_dispatch:
+    inputs:
+      tutor_key:
+        description: 'one-off key for the tutor endpoint (stage cmp); read from the event file and masked, never printed'
+        required: false
   push:
     branches: ['claude/avatar-hybrid']
     paths: ['avatar-hybrid/**', '.github/workflows/avatar-hybrid.yml']
@@ -43,6 +47,10 @@ jobs:
       MODAL_PROXY_TOKEN_ID: ${{ secrets.MODAL_PROXY_TOKEN_ID }}
       MODAL_PROXY_TOKEN_SECRET: ${{ secrets.MODAL_PROXY_TOKEN_SECRET }}
     steps:
+      - name: One-off tutor key (masked)
+        run: |
+          k=$(jq -r '.inputs.tutor_key // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$k" ]; then echo "::add-mask::$k"; echo "TUTOR_LLM_API_KEY=$k" >> "$GITHUB_ENV"; fi
       - uses: actions/checkout@v4
       - name: Sources of the other avatar branches (pinned, read only)
         run: |
