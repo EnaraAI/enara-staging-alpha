@@ -5017,54 +5017,105 @@ def fix_hands(root: str, start: str, fixes: dict) -> dict:
         return torch.from_numpy(f).to(dev).permute(2, 0, 1).unsqueeze(0).half() / 255.0
 
     out, files = {}, {}
-    for name, bad in fixes.items():
+    for name, spec in fixes.items():
+        spec = spec if isinstance(spec, dict) else {"bad": spec}  # {bad, mode: rife | hold, crf}
+        mode, crf = spec.get("mode", "rife"), int(spec.get("crf", 12))
         p, bak = R / "clips16" / f"{name}.mp4", R / "clips16" / f"{name}_orig.mp4"
         if not bak.exists():
             shutil.copy(p, bak)
-        src = read_mp4(bak)
+        src = read_mp4(bak)  # always from the generated original (no second generation loss)
         n, H, W = src.shape[:3]
         before = hc.check(src, st)
-        bad = sorted(int(b) for b in bad)
+        bad = sorted(int(b) for b in spec["bad"])
         i0, i1 = bad[0] - 1, bad[-1] + 1
         while i0 > 0 and i0 in before["bad"]:  # the anchors must be good frames
             i0 -= 1
         while i1 < n - 1 and i1 in before["bad"]:
             i1 += 1
-        fr = src.copy()
-        with torch.no_grad():
-            for k in range(i0 + 1, i1):
-                y = rife.inference(torch.stack([gpu(src[i0]), gpu(src[i1])], dim=1), timestep=(k - i0) / (i1 - i0),
-                                   scale=1.0)
-                fr[k] = (y[0].float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
-        after = hc.check(fr, st)
-        write_mp4(p, fr, 16, crf=12, preset="slow")
-        # before / after zoom of the hands: the lower part of the body, frames i0..i1
+        mid = list(range(i0 + 1, i1))
+        variants = {}
+        if mode == "rife":
+            fr = src.copy()
+            with torch.no_grad():
+                for k in mid:
+                    y = rife.inference(torch.stack([gpu(src[i0]), gpu(src[i1])], dim=1), timestep=(k - i0) / (i1 - i0),
+                                       scale=1.0)
+                    fr[k] = (y[0].float().clamp(0, 1) * 255).round().byte().permute(1, 2, 0).cpu().numpy()
+            variants["rife"] = fr
+        else:  # hold good frames: the first half holds the frame before, the second half the frame after; or one of them
+            for vn, pick in (("hold split", lambda k: i0 if k - i0 <= i1 - k else i1), (f"hold f{i1}", lambda k: i1),
+                             (f"hold f{i0}", lambda k: i0)):
+                fr = src.copy()
+                for k in mid:
+                    fr[k] = src[pick(k)]
+                variants[vn] = fr
+        checks = {vn: hc.check(fr, st) for vn, fr in variants.items()}
+        ok = [vn for vn in variants if not checks[vn]["bad"]]
+        chosen = ok[0] if ok else max(variants, key=lambda vn: (-len(checks[vn]["bad"]), checks[vn]["dip_min"]))
+        fr, after = variants[chosen], checks[chosen]
+        write_mp4(p, fr, 16, crf=crf, preset="slow")
+        # before / after zoom of the hands: the lower part of the body, frames i0..i1 (every variant tried)
         ks = list(range(i0, i1 + 1))
         y0, x0, x1 = int(H * 0.45), int(W * 0.22), int(W * 0.78)
         tw = 260
         th = int(tw * (H - y0) / (x1 - x0))
-        sh = Image.new("RGB", (tw * len(ks), 2 * th + 40), "white")
+        rows_ = [("before", src, before)] + [((vn + (" (chosen)" if vn == chosen else "")), variants[vn], checks[vn])
+                                             for vn in variants]
+        sh = Image.new("RGB", (tw * len(ks), len(rows_) * (th + 20)), "white")
         d = ImageDraw.Draw(sh)
         for q, k in enumerate(ks):
-            for row, (f_, chk) in enumerate(((src, before), (fr, after))):
+            for row, (lab0, f_, chk) in enumerate(rows_):
                 sh.paste(Image.fromarray(f_[k, y0:, x0:x1]).resize((tw, th), Image.LANCZOS), (q * tw, 20 + row * (th + 20)))
-                lab = f"{'before' if row == 0 else 'after'} f{k}" + (" BAD" if k in chk["bad"] else "")
+                lab = f"{lab0} f{k}" + (" BAD" if k in chk["bad"] else "")
                 d.text((q * tw + 4, 4 + row * (th + 20)), lab, fill=(200, 0, 0) if k in chk["bad"] else (0, 110, 0))
         files[f"fixhands/{name}_hands_before_after.jpg"] = _jpg(sh, 90)
-        out[name] = {"bad_before": before["bad"], "bad_after": after["bad"], "anchors": [i0, i1],
-                     "replaced": list(range(i0 + 1, i1)), "frames16": n}
+        out[name] = {"bad_before": before["bad"], "bad_after": after["bad"], "anchors": [i0, i1], "replaced": mid,
+                     "mode": mode, "chosen": chosen, "variants": {vn: c["bad"] for vn, c in checks.items()},
+                     "dip_min": after["dip_min"], "crf": crf, "frames16": n}
     del rife
     torch.cuda.empty_cache()
     work.commit()
     r = ab_rife.local([{"name": nm} for nm in fixes], root, start)[0]
     files.update(r.pop("files", {}))
+    allc = {}  # the hand check on all 8 clips as they are now (16 fps and 25 fps files, ghost of the resting hands)
+    for f16 in sorted((R / "clips16").glob("g_*.mp4")):
+        nm = f16.stem
+        if nm.endswith("_orig") or not (R / "clips" / f"{nm}.mp4").exists():
+            continue
+        o25 = read_mp4(R / "clips" / f"{nm}.mp4")
+        c16_, c25_ = hc.check(read_mp4(f16), st), hc.check(o25, st)
+        gh_ = hc.rest_ghost(o25[:, ::2, ::2], st[::2, ::2])
+        allc[nm] = {"bad16": c16_["bad"], "bad25": c25_["bad"], "dip16": c16_["dip_min"], "ghost_bad": gh_["bad"][:6],
+                    "ok": not c16_["bad"] and not c25_["bad"] and not gh_["bad"]}
     for nm in sorted(p.stem for p in (R / "clips").glob("g_*.mp4")):  # strips of all 8 for the sheet
         import subprocess
         files[f"fixhands/strip_{nm}.jpg"] = subprocess.run(
             ["ffmpeg", "-v", "error", "-i", str(R / "clips" / f"{nm}.mp4"), "-vf",
              "select='not(mod(n\\,10))',scale=160:-2,tile=8x1", "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg",
              "-"], capture_output=True).stdout
-    return m.done({"fix": out, "rife": r["jobs"], "files": files})
+    return m.done({"fix": out, "rife": r["jobs"], "all8": allc, "files": files})
+
+
+@app.function(image=post_image, cpu=1, memory=2048, timeout=300, retries=0)
+def fix_sheet(strips: dict, labels: dict, order: list) -> bytes:
+    """The factory's gestures sheet layout (one 8-frame strip per clip, its label green / red)."""
+    from PIL import Image, ImageDraw
+    tiles = []
+    for n in order:
+        lab, ok = labels.get(n, (n, False))
+        b = strips.get(n) or b""
+        st_ = Image.open(io.BytesIO(b)).convert("RGB") if b else Image.new("RGB", (1280, 136), "grey")
+        st_ = st_.resize((1280, int(st_.height * 1280 / st_.width)))
+        t_ = Image.new("RGB", (1280, st_.height + 20), "white")
+        t_.paste(st_, (0, 20))
+        ImageDraw.Draw(t_).text((4, 4), f"{n}  {lab}", fill=(0, 120, 0) if ok else (200, 0, 0))
+        tiles.append(t_)
+    sh = Image.new("RGB", (1280, sum(t_.height for t_ in tiles)), "white")
+    y_ = 0
+    for t_ in tiles:
+        sh.paste(t_, (0, y_))
+        y_ += t_.height
+    return _jpg(sh, 88)
 
 
 @app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=2048, timeout=300, retries=0)
@@ -6669,49 +6720,47 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
         r = fix_hands.remote(root, start, fh["fixes"])
         files = r.pop("files")
         save(files)
-        jobs = [(f"{root}/clips/{n}.mp4", start, "frontal", "chars") for n in fh["fixes"]]
+        names = list(fh["fixes"]) + [n for n in fh.get("recheck", []) if n not in fh["fixes"]]
+        jobs = [(f"{root}/clips/{n}.mp4", start, "frontal", "chars") for n in names]
         cks = list(ab_check.starmap(jobs, return_exceptions=True))
-        by = {j["name"]: j for j in r["rife"]}
+        a8 = r.get("all8", {})
         rows = {}
-        for n, c in zip(fh["fixes"], cks):
+        for n, c in zip(names, cks):
             c = {"hard": [], "check_error": repr(c)[:300]} if isinstance(c, Exception) else c
-            j = by.get(n, {})
+            h8 = a8.get(n) or {}
             hard = [h for h in c.get("hard", []) if not h.startswith("head yaw")]
-            if not j.get("ok16"):
-                hard.append(f"hands break (16 fps) at {j.get('hands16', {}).get('bad', [])[:6]}")
-            if not j.get("ok25"):
-                hard.append(f"hands break (25 fps) at {j.get('hands25', {}).get('bad', [])[:6]}")
-            if j.get("ghost", {}).get("bad"):
-                hard.append(f"ghost of the resting hands at {j['ghost']['bad'][:6]}")
+            if h8.get("bad16"):
+                hard.append(f"hands break (16 fps) at {h8['bad16'][:6]}")
+            if h8.get("bad25"):
+                hard.append(f"hands break (25 fps) at {h8['bad25'][:6]}")
+            if h8.get("ghost_bad"):
+                hard.append(f"ghost of the resting hands at {h8['ghost_bad'][:6]}")
+            if not h8:
+                hard.append("not checked")
             rows[n] = {"ok": not hard, "hard": hard, "yaw_max_dev": c.get("yaw_max_dev"),
-                       "repaired": r["fix"][n]["replaced"]}
+                       **({"repaired": r["fix"][n]["replaced"]} if n in r["fix"] else {}),
+                       **({"repaired": fh["repaired_before"][n]} if n in fh.get("repaired_before", {}) else {})}
         res["fix"], res["rows"] = r["fix"], rows
-        # the sheet of all 8 (the factory's layout), from the clips as they are now
-        from PIL import Image, ImageDraw
         prev = fh.get("rows", {})
-        tiles = []
+        a8 = r.get("all8", {})
+        res["all8"] = a8
+        labels = {}
         for n in fh["clips"]:
             rr = {**prev.get(n, {}), **rows.get(n, {})}
-            lab = f"{n}  {'OK' if rr.get('ok') else 'FAIL: ' + '; '.join(rr.get('hard', []))[:90]}" + (
-                f"  (repaired frames {rr['repaired']})" if rr.get("repaired") else "")
-            b = files.get(f"fixhands/strip_{n}.jpg") or b""
-            st_ = Image.open(io.BytesIO(b)).convert("RGB") if b else Image.new("RGB", (1280, 136), "grey")
-            st_ = st_.resize((1280, int(st_.height * 1280 / st_.width)))
-            t_ = Image.new("RGB", (1280, st_.height + 20), "white")
-            t_.paste(st_, (0, 20))
-            ImageDraw.Draw(t_).text((4, 4), lab, fill=(0, 120, 0) if rr.get("ok") else (200, 0, 0))
-            tiles.append(t_)
-        sh = Image.new("RGB", (1280, sum(t_.height for t_ in tiles)), "white")
-        y_ = 0
-        for t_ in tiles:
-            sh.paste(t_, (0, y_))
-            y_ += t_.height
-        sheet = _jpg(sh, 88)
+            ok8 = bool(rr.get("ok")) and bool((a8.get(n) or {}).get("ok"))
+            rr["ok"] = ok8
+            if n in rows:
+                rows[n]["ok"] = ok8
+            labels[n] = (("OK" if ok8 else "FAIL: " + "; ".join(rr.get("hard", []) or [str(a8.get(n))])[:90])
+                         + (f"  (repaired frames {rr['repaired']})" if rr.get("repaired") else ""), ok8)
+        sheet = fix_sheet.remote({n: files.get(f"fixhands/strip_{n}.jpg") or b"" for n in fh["clips"]}, labels,
+                                 fh["clips"])
         save({"fixhands/gestures_all8.jpg": sheet})
         all_ok = all(({**prev.get(n, {}), **rows.get(n, {})}).get("ok") for n in fh["clips"])
         res["all_ok"] = all_ok
         if all_ok and fh.get("record", True):
-            note = "8/8 ok; hand frames repaired with RIFE: " + ", ".join(f"{n} {rows[n]['repaired']}" for n in rows)
+            note = "8/8 ok; broken hand frames repaired, no clip regenerated: " + ", ".join(
+                f"{n} {rows[n]['repaired']}" for n in rows if rows[n].get("repaired"))
             res["record"] = fix_hands_record.remote(cid, rows, sheet, note, r["usd"])
         _log(f"fixhands: {json.dumps(res, ensure_ascii=False)[:3000]}")
     elif stage == "tutorproof":  # 6 Dec live tutor proof, step 1: real tutor replies (our Gemma 4 31B, the tutor's

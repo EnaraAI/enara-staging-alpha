@@ -2665,22 +2665,17 @@
   "resources": true
  },
  "fixhands": {
-  "_comment": "6 Dec owner: Salma c_43fe304b288c, repair only the broken hand frames (RIFE from the good neighbours, no regeneration); hard cap $0.50 for this step incl. logo + preview",
+  "_comment": "6 Dec owner: Salma c_43fe304b288c, encourage retry: frames 8-9 held from a good neighbour (split / 10 / 7, the first that passes), lossless 16 fps encode; explain + emphasis (RIFE-repaired in run 47560416851) re-checked; the hand check on all 8; the record only if all 8 pass. Cap $0.50 for the whole repair incl. logo + preview",
   "cid": "c_43fe304b288c",
   "fixes": {
-   "g_explain": [
-    10,
-    11
-   ],
-   "g_emphasis": [
-    19,
-    20,
-    21
-   ],
-   "g_encourage": [
-    8,
-    9
-   ]
+   "g_encourage": {
+    "bad": [
+     8,
+     9
+    ],
+    "mode": "hold",
+    "crf": 0
+   }
   },
   "clips": [
    "g_listen",
@@ -2709,6 +2704,21 @@
     "ok": true
    }
   },
-  "record": true
+  "record": true,
+  "recheck": [
+   "g_explain",
+   "g_emphasis"
+  ],
+  "repaired_before": {
+   "g_explain": [
+    10,
+    11
+   ],
+   "g_emphasis": [
+    19,
+    20,
+    21
+   ]
+  }
  }
 }
