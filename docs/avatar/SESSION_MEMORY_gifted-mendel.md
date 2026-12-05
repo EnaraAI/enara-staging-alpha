@@ -873,3 +873,6 @@ Plan proposed to the owner:
 - Gateway: `avx` commands start no GPU, so they have their own limit (600 / h); the 40 / h cap stays for everything else.
 - `av.html` = step 4: starts the session on load, six buttons send `avx`, shows "speech started N s after click", "new session" button when the teacher leaves. No idle loop file is used once the track is on.
 - `server/av_session_test.sh` (gateway restart + site + `av_session_test.py`).
+- **Session mode RESULT (deploy run 47490306487, server test run 47490385135).** From the owner's server: teacher in the room 31.7 s after the request with the GPU asleep; two sentences accepted while he stayed; left on `avx:stop`. Worker log: LiveKit join 1.99 s, first chunk 2.29 s, on air 29.4 s, **0 late chunks of 147**, slowest chunk 73 ms (budget 200), command picked up **443 ms and 216 ms** after the endpoint received it; + 0.35 s display delay = speech starts about 0.6–0.8 s after the command (estimate; browser number not confirmed). Page: `https://avatar.84-13-140-120.sslip.io/av.html`.
+- Cost note: in session mode the GPU is on for the whole session (L40S $1.95/h) even when silent; one L40S has room for about 2–3 sessions (67 ms per 200 ms), not built yet.
+- `run.json` left at jobs `applogs`, server action empty.
