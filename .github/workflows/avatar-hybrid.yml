@@ -146,6 +146,8 @@ jobs:
             echo "=== $row"
             if [ "$cmd" = token ]; then
               echo "refused: the secret avatar-factory-auth is owned by builder B; this workflow never creates or overwrites it"
+            elif [ "$cmd" = deploy_api ]; then  # the API/orchestrator app only (avatar-factory-gpu untouched)
+              modal deploy avatar-hybrid/modal_factory.py 2>&1 | grep --line-buffered -viE "token|secret|password"
             elif [ "$cmd" = deploy ]; then
               HYB_APP=avatar-factory-gpu HYB_STAGE=factory modal deploy avatar-hybrid/modal_hybrid.py 2>&1 | grep --line-buffered -viE "token|secret|password" | grep -vE "^\s*(├|└|│)" | tail -15
               modal deploy avatar-hybrid/modal_factory.py 2>&1 | grep --line-buffered -viE "token|secret|password"
