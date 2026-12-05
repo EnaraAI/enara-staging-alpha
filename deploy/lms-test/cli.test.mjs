@@ -8,19 +8,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PROJECT_ID, PROJECT_NAME, TEAM_ID, manifestFlags } from './lib.mjs';
+import { LIVE_BRANCH, PROJECT_NAME } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const VTOKEN = 'vercel-token-must-never-be-printed-0123456789';
 const MTOKEN = 'maintenance-token-must-never-be-printed-0123';
-const NEW = { id: 'dpl_new', url: 'enara-lms-test-new.vercel.app', projectId: PROJECT_ID, target: 'production', readyState: 'READY', alias: [] };
-const PREV = { id: 'dpl_prev', url: 'enara-lms-test-prev.vercel.app', projectId: PROJECT_ID, target: 'production', readyState: 'READY', alias: ['lms-test.enara.app'] };
-const baseScenario = () => ({
-  project: { id: PROJECT_ID, name: PROJECT_NAME, accountId: TEAM_ID, targets: { production: { id: PREV.id, url: PREV.url } } },
-  domains: ['lms-test.enara.app', 'enara-lms-test.vercel.app'],
-  deployments: { [NEW.id]: NEW, [PREV.id]: PREV },
-  serving: PREV.url,
-});
+const baseScenario = () => ({});
 
 function run(args, scenario) {
   const dir = mkdtempSync(join(tmpdir(), 'lmscd-'));
@@ -34,96 +26,51 @@ function run(args, scenario) {
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH, FAKE_SCENARIO: JSON.stringify(scenario), FAKE_LOG: log, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: sum,
-      VERCEL_TOKEN: VTOKEN, LMSTEST_MAINTENANCE_TOKEN: MTOKEN, COMMENT_FILE: join(dir, 'comment.md'), ...(scenario.env ?? {}),
+      LMSTEST_MAINTENANCE_TOKEN: MTOKEN, COMMENT_FILE: join(dir, 'comment.md'), ...(scenario.env ?? {}),
     },
     timeout: 60_000,
   });
   const calls = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const outputs = Object.fromEntries(readFileSync(out, 'utf8').trim().split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
   const all = r.stdout + r.stderr + readFileSync(out, 'utf8') + readFileSync(sum, 'utf8');
-  assert.ok(!all.includes(VTOKEN) && !all.includes(MTOKEN), 'a token was printed');
+  assert.ok(!all.includes(MTOKEN), 'a token was printed');
   for (const c of calls) {
     const u = new URL(c.url);
-    assert.ok(['api.vercel.com', 'lms-test.enara.app'].includes(u.host), `unexpected host ${u.host}`);
-    if (u.host === 'api.vercel.com') assert.equal(u.searchParams.get('teamId'), TEAM_ID);
+    assert.equal(u.host, 'lms-test.enara.app', `unexpected host ${u.host}`); // no Vercel call is left
     assert.notEqual(c.method, 'DELETE');
   }
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, calls, outputs, dir, summary: readFileSync(sum, 'utf8') };
 }
 
-test('guard passes for enara-lms-test and stops on test.enara.app, a renamed project or an unexpected domain', () => {
-  assert.equal(run(['guard'], baseScenario()).status, 0);
-  for (const change of [{ domains: ['lms-test.enara.app', 'test.enara.app'] }, { project: { ...baseScenario().project, name: 'enara-staging' } }, { domains: ['lms-test.enara.app', 'www.enara.app'] }]) {
-    const r = run(['guard'], { ...baseScenario(), ...change });
+const marker = (extra) => ({ project: PROJECT_NAME, branch: LIVE_BRANCH, ...extra });
+
+test('guard: passes for the lms-test server marker (or none yet) and stops on another project or branch', () => {
+  assert.equal(run(['guard'], { markers: [null] }).status, 0);
+  assert.match(run(['guard'], { markers: [marker({ commit: 'a'.repeat(40) })] }).stdout, /serving aaaaaaa/);
+  for (const m of [{ project: 'enara-staging-alpha', branch: LIVE_BRANCH }, { project: PROJECT_NAME, branch: 'main' }]) {
+    const r = run(['guard'], { markers: [m] });
     assert.equal(r.status, 1);
     assert.match(r.outputs.reason, /^GUARD: /);
   }
 });
 
-test('current-production records the deployment to roll back to', () => {
-  const r = run(['current-production'], baseScenario());
-  assert.equal(r.status, 0);
-  assert.deepEqual([r.outputs.prev_id, r.outputs.prev_url], [PREV.id, PREV.url]);
+test('flags-check: the manifest in the repo passes its rules', () => {
+  assert.match(run(['flags-check'], baseScenario()).stdout, /flags manifest ok: \d+ switches/);
 });
 
-test('apply-flags: creates missing ones as plain Production vars, corrects different ones, never touches Sensitive ones; dry run writes nothing', () => {
-  const envs = [
-    { id: 'e1', key: 'LMS_LTI_ENABLED', type: 'plain', target: ['production'], value: 'true' },
-    { id: 'e2', key: 'LMS_ROSTER_SYNC_ENABLED', type: 'encrypted', target: ['production'], value: 'false' },
-    { id: 'e3', key: 'MAINTENANCE_ENDPOINTS_ENABLED', type: 'sensitive', target: ['production'] },
-    { id: 'e4', key: 'MONGODB_URI', type: 'sensitive', target: ['production'] },
-  ];
-  const r = run(['apply-flags'], { ...baseScenario(), envs });
-  assert.equal(r.status, 0, r.stderr);
-  const writes = r.calls.filter((c) => c.method !== 'GET');
-  const creates = writes.filter((c) => c.method === 'POST').map((c) => c.body);
-  assert.ok(creates.length >= 5);
-  // Each created value is the manifest's own value ('true', or the ENARA_ENGINE_V2 comma list).
-  const want = manifestFlags(JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'lms-test.flags.json'), 'utf8')));
-  for (const b of creates) {
-    assert.deepEqual([b.type, b.target, b.value], ['plain', ['production'], want[b.key]]);
-    assert.ok(!['LMS_LTI_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED', 'MONGODB_URI'].includes(b.key));
-  }
-  const patches = writes.filter((c) => c.method === 'PATCH');
-  assert.equal(patches.length, 1);
-  assert.match(patches[0].url, /\/env\/e2\?/);
-  assert.deepEqual(patches[0].body, { value: 'true' });
-  assert.ok(!r.calls.some((c) => /\/env\/e3|\/env\/e4/.test(c.url)), 'a Sensitive var was read or written');
-  assert.match(r.stdout, /MAINTENANCE_ENDPOINTS_ENABLED: skip_sensitive/);
-
-  const dry = run(['apply-flags', '--dry-run'], { ...baseScenario(), envs });
-  assert.equal(dry.status, 0);
-  assert.equal(dry.calls.filter((c) => c.method !== 'GET').length, 0);
-});
-
-test('deployment: checks the new deployment, promotes it if the project was rolled back before, then waits until the site serves it', () => {
-  const r = run(['deployment', `https://${NEW.url}`], baseScenario());
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.outputs.new_id, NEW.id);
-  assert.ok(r.calls.some((c) => c.method === 'POST' && c.url.includes(`/v10/projects/${PROJECT_ID}/promote/${NEW.id}`)));
-  const w = run(['wait-serving', NEW.url, '--timeout', '20'], { ...baseScenario(), serving: NEW.url });
-  assert.equal(w.status, 0, w.stderr);
-  assert.match(w.stdout, /confirmed/);
-  // A deployment of another project is refused.
-  const other = run(['deployment', 'other.vercel.app'], { ...baseScenario(), deployments: { x: { ...NEW, id: 'x', url: 'other.vercel.app', projectId: 'prj_other' } } });
-  assert.equal(other.status, 1);
-  assert.match(other.outputs.reason, /another project/);
-});
-
-test('rollback: promotes the recorded deployment and waits until lms-test serves it (also when that older build has no deployment field)', () => {
-  const scenario = { ...baseScenario(), project: { ...baseScenario().project, targets: { production: { id: NEW.id, url: NEW.url } } }, serving: NEW.url, oldBuilds: [PREV.url] };
-  const r = run(['rollback', PREV.id, PREV.url], scenario);
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.calls.some((c) => c.method === 'POST' && c.url.includes(`/promote/${PREV.id}`)));
-  assert.match(r.stdout, /confirmed_by_vercel/);
-});
-
-test('rollback: when the failed deploy never replaced production (still the previous one), it succeeds without a promote', () => {
-  const r = run(['rollback', PREV.id, PREV.url], baseScenario()); // production is PREV and lms-test serves it
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(!r.calls.some((c) => c.method === 'POST' && c.url.includes('/promote/')));
-  assert.match(r.stdout, /still production/);
-  assert.match(r.stdout, /confirmed/);
+// wait-server compares with the same commit (no git needed); a newer head is checked with git in the workflow's checkout.
+test('wait-server: waits while the server deploys, passes once it serves the commit, fails at once on a rollback of it', () => {
+  const want = 'd'.repeat(40);
+  const old = 'e'.repeat(40);
+  const ok = run(['wait-server', want, '--timeout', '120'], { markers: [marker({ commit: old }), marker({ commit: old, attempt: { commit: want, result: 'deploying' } }), marker({ commit: want, attempt: { commit: want, result: 'deployed' } })] });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.outputs.deployed_sha, want);
+  assert.match(ok.stdout, /server is deploying ddddddd/);
+  assert.match(ok.summary, /KSA server:\*\* serving `dddddddddddd`/);
+  const rb = run(['wait-server', want, '--timeout', '120'], { markers: [marker({ commit: old, attempt: { commit: want, result: 'rolled_back' } })] });
+  assert.equal(rb.status, 1);
+  assert.match(rb.outputs.reason, /ddddddd rolled back on the server/);
+  assert.equal(run(['wait-server', 'not-a-sha'], baseScenario()).status, 1);
 });
 
 test('maintenance: migrate, setup and a failing health run (exit 1, reason = the failed step)', () => {
