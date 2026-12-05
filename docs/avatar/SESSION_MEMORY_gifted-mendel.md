@@ -1038,3 +1038,10 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
 1. **Read the whole repo in detail, file by file** (however long it takes), before more claims about what exists. Example of what was missed: the student's age is set by the school administrator.
 2. **Install the project's teaching systems on the avatar in full** (lesson plan, the English-lesson engine, kids pack, rule banks, learner memory and past errors, the 23 methods and their selection), not as a test. "Not enough data for a test" is not a reason to leave them out.
 - Status when this was said: none of these is installed on the avatar yet; only a small Python port (grade-first, checks, expression from the verdict) exists in stage `cmp`.
+
+## Gemma tuning round 3 (5 Dec, run 47506509152, Gemma only, about $0.23 list price): best so far
+- Changes: a question or "I don't understand" is never passed on as WRONG (`asked`: answer it, then back to the task); warm opening after a miss; "once only" line removed; "split the task" softened to "a new, smaller hint; an answer to the whole task still counts".
+- Measured: 21/21; first word median 1.4 s (max 2.78); whole reply median 1.87 s; words median 40, max 72; no draft failed a code check.
+- Blind scoring against the same DeepSeek transcripts (fresh rater, new order): Gemma overall 3.57 (rounds 1 / 2: 3.43 / 2.71), clarity 3.43, reasoning 3.43, answer protection 4.29, hints 3.71, recap 2.29, language 3.71, warmth 3.29. DeepSeek this time 3.29 overall, warmth 3.71. Picked better: Gemma 4, DeepSeek 3. Noise between rating rounds is about +-0.3 (the same DeepSeek text scored 3.43, 3.86, 3.29), so read this as "level with DeepSeek", not ahead.
+- Left: recap (2.29), warmth below DeepSeek, Egyptian with fusha words ("مظلمة", "بيضيء"), loose science wording in two places, English lesson reused the same verb in the new task and said "blank" aloud.
+- This prompt + code state is the current Gemma baseline. Next by the owner's order: read the whole repo in detail, then install the teaching systems in full.
