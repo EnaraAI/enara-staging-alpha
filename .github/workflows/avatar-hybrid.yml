@@ -168,7 +168,8 @@ jobs:
           echo "lms-test-live head $head"
           for i in $(seq 1 40); do
             m=$(curl -sS --max-time 30 https://lms-test.enara.app/__enara/deploy.json || true)
-            case "$m" in *"\"commit\": \"$head\""*) break;; esac
+            served=$(echo "$m" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('commit',''), d.get('attempt',{}).get('result',''))" 2>/dev/null || true)
+            case "$served" in "$head deployed"|*" failed"|*" rolled_back") break;; esac
             sleep 15
           done
           echo "$m" | head -c 800; echo
