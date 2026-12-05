@@ -1,7 +1,6 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "avbody2:demo",
   "billing"
  ],
  "sources": {
@@ -2536,6 +2535,7 @@
   "smoke": {"clip": "b2_point_left", "secs": 5.0},
   "retried": ["b2_point_left"],
   "_comment_smoke": "smoke run 47519122918 ($1.25): b2_point_left failed twice (seed 36 and 136): head yaw ~45 deg (Wan turns the head despite the prompt) + a 2-frame glitch at frame 44-45 (chain deglitch fixes it); kept as is (one retry rule). compose2 on 5 s of v1: sync 0.150 restored vs 0.140 plain, identity 0.856 vs 0.859; restore u 0.5 gave face/body 1.36, finer grid now.",
+  "_comment_demo": "demo run 47520800488 ($2.64; v2 total $3.93 of $4, stopped): 5 clips + 1 retry (b2_explain2 frame jumps, still failed). RAFT morph frames at the joins / deglitch smeared blobs on the wide plain wall -> repaired locally (tools/avbody_v2_fix_joins.py, face kept). Still open: hands break up (grey holes / smears) for ~6-10 frames at the fast start / end of the count and point-left gestures, most likely the RAFT 16->25 fps retime of the 1280 clips; fix = keep the 16 fps frames and retime with the dissolve fallback (Flow.morph now has one) or RIFE, then re-chain.",
   "retry_seed_add": 100,
   "max_retries": 1,
   "gen_containers": 1,

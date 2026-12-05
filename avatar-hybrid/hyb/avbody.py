@@ -212,6 +212,10 @@ class Flow:
             fab = self.raft(ta, tb, num_flow_updates=12)[-1]
             fba = self.raft(tb, ta, num_flow_updates=12)[-1]
             I = (1 - wb) * self.warp(ta, -wb * fab) + wb * self.warp(tb, -(1 - wb) * fba)
+            # v2: on a wide plain wall RAFT has no texture and the warp smears jacket / hair blobs onto it; where the
+            # morph strays far from a plain dissolve, use the dissolve (not run yet: the v2 budget was used up)
+            Dz = (1 - wb) * ta + wb * tb
+            I = self.torch.where((I - Dz).abs().mean(1, keepdim=True) > 0.25, Dz, I)
             return ((I[0].permute(1, 2, 0).clamp(-1, 1) + 1) * 127.5).round().byte().cpu().numpy()
 
 
