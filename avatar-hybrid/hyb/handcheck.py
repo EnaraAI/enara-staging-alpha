@@ -79,10 +79,11 @@ def check(frames, start):
 # from a clothes colour (3 clusters of the ring around the rest place, this frame) toward the start frame's hand
 # colour, 12-85 % of the way, within 5 Lab units of that line, and not within 6 of a clothes colour. The biggest such
 # blob (after a small opening) over that hand's rest area is the frame's score; each hand is judged on its own while
-# it is away. On the 8 default clips + the new g_praise_v2 (half size): old g_praise 0.36 in 32 of 34 frames, every
-# other clip <= 0.063.
+# it is away, on its own (eroded) pixels; shading between two clothes colours or toward black is clean. On the 8
+# default clips + g_praise_v2 (half size): old g_praise over GHOST_MIN in 14 frames (max 0.22), g_emphasis's shadow
+# fold in 4 (max 0.12), every other clip 0.
 GHOST_MIN = 0.10  # blob share of one hand's rest area
-GHOST_FRAMES = 3  # frames over GHOST_MIN that fail a clip
+GHOST_FRAMES = 8  # frames over GHOST_MIN that fail a clip (a third of a second; a shadow fold flickers for 4)
 
 
 def _lab(f):
@@ -92,7 +93,7 @@ def _lab(f):
     return L
 
 
-def rest_ghost(frames, start):
+def rest_ghost(frames, start, masks=None):
     """frames (n,H,W,3) RGB and the start frame; best at about 640 px wide. Each resting hand (left / right half of
     the rest area) is judged on its own in the frames where it has left its place. Returns {bad, score_max,
     frames_up, rest_px} (bad = frames whose ghost blob is >= GHOST_MIN of that side's rest area; a clip fails with
@@ -102,15 +103,20 @@ def rest_ghost(frames, start):
         st = cv2.resize(st, (frames.shape[2], frames.shape[1]), interpolation=cv2.INTER_AREA)
     H = st.shape[0]
     head = head_mask(st)
+    ell = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))  # noqa: E731
+    r = max(2, H // 90)
     sk0 = skin(st) & ~head
     sk0[: int(H * 0.5)] = False
+    sk0 = cv2.morphologyEx(sk0.astype(np.uint8), cv2.MORPH_OPEN, ell(r))  # no thin skin-coloured seams
+    k0, lab0, st0, _ = cv2.connectedComponentsWithStats(sk0)
+    big0 = st0[1:, 4].max() if k0 > 1 else 0
+    sk0 = np.isin(lab0, [i for i in range(1, k0) if st0[i, 4] >= 0.15 * big0])  # the hands, not specks
     A0 = int(sk0.sum())
     if A0 < 0.002 * st.shape[0] * st.shape[1]:
         return {"skipped": "no resting hands found in the start frame", "bad": []}
-    ell = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))  # noqa: E731
-    r = max(2, H // 90)
+    cv2.setRNGSeed(0)
     s8 = sk0.astype(np.uint8)
-    zone = cv2.dilate(s8, ell(r)) > 0
+    zone = cv2.erode(s8, ell(r)) > 0  # the hands' own pixels (a ghost sits there), not their edges
     ring = (cv2.dilate(s8, ell(5 * r)) > 0) & ~(cv2.dilate(s8, ell(2 * r)) > 0)
     s_mean = _lab(st)[sk0].mean(0)
     cx = int(np.nonzero(sk0)[1].mean())
@@ -148,12 +154,21 @@ def rest_ghost(frames, start):
                 res = np.linalg.norm(P - c - al[:, None] * d, axis=1)
                 clean |= np.linalg.norm(P - c, axis=1) < 6
                 g |= (al > 0.12) & (al < 0.85) & (res < 5)
+            cl = list(cen) + [np.zeros(3, np.float32)]  # black: a clothes colour in shadow is clean too
+            for i in range(len(cl)):  # shading between two clothes colours (shirt in a jacket's shadow) is clean
+                for j in range(i + 1, len(cl)):
+                    d = cl[j] - cl[i]
+                    n2 = max(float(d @ d), 1.0)
+                    al = np.clip(((P - cl[i]) @ d) / n2, 0, 1)
+                    clean |= np.linalg.norm(P - cl[i] - al[:, None] * d, axis=1) < (2.5 if j == len(cen) else 4)
             m = np.zeros(zone.shape, np.uint8)
             m[sel] = g & ~clean
             m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ell(max(1, r // 2)))
             k, _, stt, _ = cv2.connectedComponentsWithStats(m)
             if k > 1:
                 b = max(b, float(stt[1:, 4].max()) / a_side)
+            if masks is not None:  # debugging: (frame, flagged pixels)
+                masks.append((t, m))
         scores.append(b)
         if b >= GHOST_MIN:
             bad.append(int(t))
