@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 KEY, SEC, URL = os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"], os.environ["LIVEKIT_URL"]
 WORKER = os.environ.get("AVATAR_WORKER_URL", "")
 MAX_SPEAKS_HOUR = int(os.environ.get("AVATAR_MAX_SPEAKS_HOUR", "40"))  # cost cap for the open test link
-_lock, _speaks, _rooms = threading.Lock(), [], {}
+_lock, _speaks, _says, _rooms = threading.Lock(), [], [], {}
 
 
 def _b(x):
@@ -62,14 +62,17 @@ class H(BaseHTTPRequestHandler):
             return self._out(400, {"ok": False, "why": "unknown room"})
         if not WORKER:
             return self._out(503, {"ok": False, "why": "worker not connected yet"})
+        clip = str(req.get("clip", "1"))[:16]
+        say = clip.startswith("avx")  # a sentence inside a running session: no new GPU, so a separate, larger limit
         with _lock:
             now = time.time()
-            _speaks[:] = [t for t in _speaks if now - t < 3600]
-            if len(_speaks) >= MAX_SPEAKS_HOUR:
+            lst, cap = (_says, 600) if say else (_speaks, MAX_SPEAKS_HOUR)
+            lst[:] = [t for t in lst if now - t < 3600]
+            if len(lst) >= cap:
                 return self._out(429, {"ok": False, "why": "hourly test limit reached"})
-            _speaks.append(now)
+            lst.append(now)
         body = json.dumps({"url": URL, "room": room, "token": token("teacher", room, 300, True),
-                           "clip": str(req.get("clip", "1"))[:16]}).encode()
+                           "clip": clip}).encode()
         try:
             rq = urllib.request.Request(WORKER, data=body, headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(rq, timeout=20) as r:

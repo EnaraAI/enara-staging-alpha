@@ -289,6 +289,11 @@ AV_EXPR = {
     "empathy": {"mead": {"sad/level_1": 1.0}},
 }
 AV_OUT = int(SPEECH_S * AV_FPS) + 10  # fade to the idle loop 0.4 s into the silent tail
+# session mode: the teacher stays in the room; commands arrive on a queue (one partition per room)
+cmdq = modal.Queue.from_name("avatar-live-cmd", create_if_missing=True)
+AV_CHUNK, AV_WIN = 3200, 6480  # 16 kHz samples: 200 ms of video per chunk; the model reads 405 ms (200 ms look-ahead)
+AV_DELAY = 0.35  # seconds between generating a chunk and showing it
+AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, or 10 minutes in total (cost cap)
 
 AV_LIVE_RUNNER = r"""
 import json, os, sys, time
@@ -374,8 +379,28 @@ def run(wav, expr, speech_s, send):
 
 print("loaded", round(time.time() - t, 1), "warmup", run(warm, "enc", 2.0, False), flush=True)
 out.write(b"READY\n"); out.flush()
-for line in sys.stdin:
+# Two kinds of request on stdin (one JSON line each):
+#   {"wav": ...}                      one whole utterance (old per-sentence mode)
+#   {"chunk": 1, "expr": name, "reset": bool} followed by `win` float32 samples: ONE 5-frame chunk of a continuous
+#   stream. The motion state is kept between chunks, so silence and speech are one unbroken video.
+inp = sys.stdin.buffer
+SIL = np.zeros(win, np.float32)
+sstate = None
+while True:
+    line = inp.readline()
+    if not line:
+        break
     job = json.loads(line)
+    if job.get("chunk"):
+        x = np.frombuffer(inp.read(win * 4), np.float32)
+        if job.get("reset"):
+            sstate = None
+            EX.update(tl=[(0, ZERO)], cur=ZERO, n=0)
+        EX["tl"] = [(0, TG.get(job.get("expr"), ZERO))]  # the target of this chunk; the 30% per frame ramp smooths it
+        sstate, it = pipe.process_chunk(av, Chunk(audio_speech=x, audio_listen=SIL), sstate, OPT)
+        fr = [f.data.tobytes() for f in it]
+        out.write(f"CH {len(fr)}\n".encode()); out.write(b"".join(fr)); out.flush()
+        continue
     ms = run(job["wav"], job.get("expr", "default"), job.get("speech_s", 8.0), True)
     out.write(("END " + json.dumps(ms) + "\n").encode()); out.flush()
 """
@@ -405,6 +430,131 @@ class TeacherAV:
             if line.strip() == b"READY":
                 break
         print("AV LIVE ready in", round(time.time() - t, 1), "s", flush=True)
+
+    @modal.method()
+    async def session(self, token: str, room_name: str) -> dict:
+        """The teacher joins once and stays: silence and speech are one continuous generated stream at 25 fps."""
+        import asyncio
+        import json
+        import subprocess
+        import time
+
+        import numpy as np
+        from livekit import rtc
+
+        t_in = time.time()
+        ff = ["ffmpeg", "-loglevel", "error", "-ss", "0.5", "-t", str(SPEECH_S), "-i", "/root/inputs/demo_m2_v2.wav",
+              "-ac", "1"]
+        sp16 = np.frombuffer(subprocess.run(ff + ["-ar", "16000", "-f", "f32le", "-"], capture_output=True).stdout,
+                             np.float32)
+        sp48 = np.frombuffer(subprocess.run(ff + ["-ar", str(SR), "-f", "s16le", "-"], capture_output=True).stdout,
+                             np.int16)
+        loop = asyncio.get_running_loop()
+        fb = AV_W * AV_H * 3 // 2
+
+        def step(x, expr, reset):  # one chunk through the child (about 70 ms)
+            self.p.stdin.write((json.dumps({"chunk": 1, "expr": expr, "reset": reset}) + "\n").encode())
+            self.p.stdin.write(x.astype(np.float32).tobytes())
+            self.p.stdin.flush()
+            h = self.p.stdout.readline().split()
+            buf = self.p.stdout.read(int(h[1]) * fb)
+            return [buf[k:k + fb] for k in range(0, len(buf), fb)]
+
+        def seg(arr, start, a, b, dtype):  # stream samples [a, b): `arr` placed at `start`, silence elsewhere
+            o = np.zeros(b - a, dtype)
+            if arr is not None:
+                lo, hi = max(a, start), min(b, start + len(arr))
+                if hi > lo:
+                    o[lo - a:hi - a] = arr[lo - start:hi - start]
+            return o
+
+        room = rtc.Room()
+        await room.connect(LK_URL, token)
+        t_conn = time.time()
+        vs, asrc = rtc.VideoSource(AV_W, AV_H), rtc.AudioSource(SR, 1)
+        vt = rtc.LocalVideoTrack.create_video_track("teacher-video", vs)
+        at = rtc.LocalAudioTrack.create_audio_track("teacher-audio", asrc)
+        lp = room.local_participant
+        await lp.publish_track(vt, rtc.TrackPublishOptions(
+            source=rtc.TrackSource.SOURCE_CAMERA, simulcast=False,
+            video_encoding=rtc.VideoEncoding(max_framerate=AV_FPS, max_bitrate=2_500_000)))
+        await lp.publish_track(at, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
+
+        cmds, stop = [], False
+
+        async def poll():  # commands from the web endpoint
+            while not stop:
+                try:
+                    got = await cmdq.get_many.aio(8, block=False, partition=room_name)
+                except Exception:  # noqa: BLE001
+                    got = []
+                cmds.extend(got or [])
+                await asyncio.sleep(0.12)
+
+        pq: asyncio.Queue = asyncio.Queue()
+        st = {"late": 0, "late_max_ms": 0, "chunks": 0, "gen_ms_max": 0, "says": 0, "say_lag_ms": []}
+
+        async def publish():  # each chunk: 200 ms of audio + 5 frames, at their own times
+            while True:
+                item = await pq.get()
+                if item is None:
+                    return
+                tk, frames, pcm = item
+                d = tk - time.time()
+                if d > 0:
+                    await asyncio.sleep(d)
+                elif d < -0.04:
+                    st["late"] += 1; st["late_max_ms"] = max(st["late_max_ms"], round(-d * 1000))
+                asyncio.ensure_future(asrc.capture_frame(rtc.AudioFrame(pcm.tobytes(), SR, 1, len(pcm))))
+                for j, f in enumerate(frames):
+                    d = tk + j / AV_FPS - time.time()
+                    if d > 0:
+                        await asyncio.sleep(d)
+                    vs.capture_frame(rtc.VideoFrame(AV_W, AV_H, rtc.VideoBufferType.I420, f))
+
+        tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
+        t0, k, sp_start, sp_expr, last_cmd, why = time.time(), 0, None, "", time.time(), "idle"
+        while True:
+            d = t0 + k * 0.2 - time.time()
+            if d > 0:
+                await asyncio.sleep(d)
+            now = time.time()
+            if now - t0 > AV_MAX_S:
+                why = "max"
+                break
+            if now - last_cmd > AV_IDLE_END and sp_start is None:
+                break
+            if sp_start is not None and k * AV_CHUNK >= sp_start + len(sp16):  # the sentence is over
+                sp_start, sp_expr = None, ""
+                await lp.publish_data(json.dumps({"t": "say", "on": False}).encode(), reliable=True)
+            if cmds and sp_start is None:
+                c = cmds.pop(0)
+                cmds.clear()
+                if c.get("stop"):
+                    why = "stop"
+                    break
+                sp_start, sp_expr, last_cmd = k * AV_CHUNK, c.get("expr", ""), now
+                st["says"] += 1
+                st["say_lag_ms"].append(round((now - c.get("t", now)) * 1000))
+                await lp.publish_data(json.dumps({"t": "say", "on": True, "expr": sp_expr}).encode(), reliable=True)
+            a = k * AV_CHUNK
+            tg = time.time()
+            frames = await loop.run_in_executor(None, step, seg(sp16 if sp_start is not None else None, sp_start or 0,
+                                                                a, a + AV_WIN, np.float32), sp_expr, k == 0)
+            st["gen_ms_max"] = max(st["gen_ms_max"], round((time.time() - tg) * 1000)) if k > 2 else 0
+            pcm = seg(sp48 if sp_start is not None else None, (sp_start or 0) * 3, a * 3, (a + AV_CHUNK) * 3, np.int16)
+            pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, pcm))
+            k += 1
+        stop = True
+        pq.put_nowait(None)
+        await tpub
+        tp.cancel()
+        await asyncio.sleep(0.2)
+        await room.disconnect()
+        res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
+               "end": why, **st, "chunks": k}
+        print("AV_SESSION_JSON " + json.dumps(res), flush=True)
+        return res
 
     @modal.method()
     async def speak(self, token: str, expr: str = "default") -> dict:
@@ -499,6 +649,15 @@ def speak(body: dict) -> dict:
     if not 20 < len(tok) < 2000:
         return {"ok": False}
     clip = str(body.get("clip", "1"))
+    if clip == "avs":  # AVTR-1 session: the teacher joins the room and stays
+        TeacherAV().session.spawn(tok, str(body.get("room", ""))[:40])
+        return {"ok": True, "mode": "session"}
+    if clip.startswith("avx"):  # say one sentence in the running session; "avx:praise" picks the expression
+        import time
+        ex = clip.partition(":")[2]
+        cmdq.put({"expr": ex if ex in AV_EXPR else "", "stop": ex == "stop", "t": time.time()},
+                 partition=str(body.get("room", ""))[:40])
+        return {"ok": True, "mode": "say"}
     if clip.startswith("av"):  # AVTR-1 on the GPU; "av:praise" picks the expression
         ex = clip.partition(":")[2]
         TeacherAV().speak.spawn(tok, ex if ex in AV_EXPR else "default")

@@ -22,21 +22,22 @@
 </head>
 <body>
 <main>
-  <h1 style="font-size:20px">اختبار الأفاتار — الخطوة 3 (AVTR-1 لايف)</h1>
+  <h1 style="font-size:20px">اختبار الأفاتار — الخطوة 4 (المدرّس قاعد في الحصة)</h1>
   <div class="stage">
     <video id="idle" src="idle_av.mp4" autoplay loop muted playsinline></video>
     <video id="speech" autoplay playsinline></video>
   </div>
   <div class="row" id="exprs">
     <span class="state">اتكلم بتعبير:</span>
-    <button data-x="av" disabled>عادي</button>
-    <button data-x="av:enc" disabled>تشجيع</button>
-    <button data-x="av:praise" disabled>مدح</button>
-    <button data-x="av:curious" disabled>سؤال</button>
-    <button data-x="av:focus" disabled>تركيز</button>
-    <button data-x="av:empathy" disabled>تعاطف</button>
+    <button data-x="avx" disabled>عادي</button>
+    <button data-x="avx:enc" disabled>تشجيع</button>
+    <button data-x="avx:praise" disabled>مدح</button>
+    <button data-x="avx:curious" disabled>سؤال</button>
+    <button data-x="avx:focus" disabled>تركيز</button>
+    <button data-x="avx:empathy" disabled>تعاطف</button>
   </div>
   <div class="row">
+    <button id="again" style="display:none">ابدأ حصة جديدة</button>
     <span class="state" id="st">الحالة: بيتصل…</span>
   </div>
   <div class="note" id="log" dir="ltr" style="text-align:left;font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap"></div>
@@ -46,7 +47,8 @@
 <script>
   const idle = document.getElementById('idle'), sp = document.getElementById('speech');
   const st = document.getElementById('st'), lg = document.getElementById('log');
-  const t0 = performance.now(); let tClick = 0, room, info;
+  const t0 = performance.now(); let tClick = 0, tStart = 0, room, info;
+  const again = document.getElementById('again'); again.onclick = () => location.reload();
   const log = (m) => { lg.textContent += ((performance.now() - t0) / 1000).toFixed(2) + 's  ' + m + '\n'; };
   (async () => {
     try {
@@ -54,36 +56,38 @@
       const LK = window.LivekitClient;
       room = new LK.Room({ adaptiveStream: false });
       room.on(LK.RoomEvent.TrackSubscribed, (track) => {
-        log('track: ' + track.kind + (tClick ? '  (' + ((performance.now() - tClick) / 1000).toFixed(2) + 's after click)' : ''));
-        if (track.kind === 'video') { track.attach(sp); sp.addEventListener('playing', () => { sp.style.opacity = 1; st.textContent = 'الحالة: كلام (لايف)'; log('first frame shown'); }, { once: true }); }
+        log('track: ' + track.kind + '  (' + ((performance.now() - tStart) / 1000).toFixed(2) + 's after the session request)');
+        if (track.kind === 'video') { track.attach(sp); sp.addEventListener('playing', () => { sp.style.opacity = 1; st.textContent = 'الحالة: المدرّس في الحصة (ساكت)'; setBtns(false); log('first frame shown'); }, { once: true }); }
         else { document.body.appendChild(track.attach()); }
       });
       room.on(LK.RoomEvent.TrackUnsubscribed, (track) => {
         log('track ended: ' + track.kind);
-        if (track.kind === 'video') { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت'; setBtns(false); }
+        if (track.kind === 'video') { sp.style.opacity = 0; st.textContent = 'الحالة: الحصة خلصت (المدرّس خرج بعد دقيقتين سكوت)'; setBtns(true); again.style.display = ''; }
         track.detach().forEach((e) => { if (e !== sp) e.remove(); });
       });
       room.on(LK.RoomEvent.DataReceived, (payload) => {
         let m = {}; try { m = JSON.parse(new TextDecoder().decode(payload)); } catch (e) {}
-        if (m.t === 'land') {  // the speech is about to end: move the hidden loop to the matching frame, then fade
-          idle.currentTime = m.at - m.lead; idle.play();
-          setTimeout(() => { sp.style.opacity = 0; st.textContent = 'الحالة: سكوت'; }, m.lead * 1000);
+        if (m.t === 'say') {
+          st.textContent = m.on ? 'الحالة: بيتكلم' : 'الحالة: المدرّس في الحصة (ساكت)';
+          if (m.on && tClick) { log('speech started ' + ((performance.now() - tClick) / 1000).toFixed(2) + 's after click'); tClick = 0; }
         }
       });
       room.on(LK.RoomEvent.Disconnected, () => { log('disconnected'); st.textContent = 'الحالة: الاتصال اتقطع'; setBtns(true); });
       await room.connect(info.url, info.token);
-      log('connected to room ' + info.room); st.textContent = 'الحالة: سكوت'; setBtns(false);
+      log('connected to room ' + info.room); st.textContent = 'الحالة: المدرّس داخل الحصة… (لو الـ GPU نايم بتاخد حوالي 40 ثانية)'; tStart = performance.now(); await post('avs');
     } catch (e) { log('error: ' + e); st.textContent = 'الحالة: مفيش اتصال'; }
   })();
   const xs = [...document.querySelectorAll('#exprs button')];
   const setBtns = (off) => { xs.forEach((x) => { x.disabled = off; }); };
-  async function speak(clip) {
-    setBtns(true); tClick = performance.now(); try { await room.startAudio(); } catch (e) {}
-    st.textContent = 'الحالة: بيجهّز… (أول مرة ممكن تاخد دقيقتين لحد ما الـ GPU يصحى)';
+  async function post(clip) {
     const r = await fetch('api/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: info.room, clip }) });
     const j = await r.json().catch(() => ({}));
-    log('speak(' + clip + '): HTTP ' + r.status + ' ' + (j.why || 'ok'));
-    if (!r.ok) setBtns(false);
+    log('send(' + clip + '): HTTP ' + r.status + ' ' + (j.why || 'ok'));
+    return r.ok;
+  }
+  async function speak(clip) {
+    tClick = performance.now(); try { await room.startAudio(); } catch (e) {}
+    setBtns(true); await post(clip); setTimeout(() => setBtns(false), 1500);
   }
   xs.forEach((x) => { x.onclick = () => speak(x.dataset.x); });
 </script>

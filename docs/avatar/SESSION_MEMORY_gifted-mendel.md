@@ -866,3 +866,10 @@ Plan proposed to the owner:
 - AVTR-1 + keypoint-offset expressions is the live avatar from now on (AURA page stays only for comparison).
 - Owner's next question: how to build the rest; "leave the board; there should be graphics that appear while he talks".
 - Proposed design (not started): graphics are a web layer on the page, not pixels in the video. One lesson script = list of sentences, each with text, expression preset and an optional graphic cue; the worker sends a data message at the frame where the sentence starts (same channel as `land`), the page shows / hides the graphic. Build order proposed: (1) teacher stays in the room for the whole session with live idle (no loop, no per-sentence join), (2) live fusha TTS, (3) script format + graphics layer, (4) LLM that writes the script, (5) student microphone.
+
+## 5 Dec — owner decisions: graphics are GENERATED ON THE FLY (not prepared per lesson). TTS choice still open.
+## 5 Dec — step 1: the teacher stays in the room (session mode)
+- `modal_live.py`: child runner got a chunk mode (`{"chunk":1,"expr","reset"}` + 6480 float32 samples -> 5 I420 frames; the motion state is kept, so silence and speech are one stream; the expression target is per chunk and still ramps 30% per frame). `TeacherAV.session(token, room)`: joins once, generates a chunk every 200 ms (silence unless a sentence is running), shows it 0.35 s later (audio block + 5 frames on their own clock), reads commands from `modal.Queue` `avatar-live-cmd` (partition = room), sends `{"t":"say","on":bool}` data messages, leaves after 120 s without a command or 600 s in total. Endpoint: clip `avs` = start the session, `avx[:expr]` = say the sentence, `avx:stop` = leave. The per-sentence `av:` mode is kept.
+- Gateway: `avx` commands start no GPU, so they have their own limit (600 / h); the 40 / h cap stays for everything else.
+- `av.html` = step 4: starts the session on load, six buttons send `avx`, shows "speech started N s after click", "new session" button when the teacher leaves. No idle loop file is used once the track is on.
+- `server/av_session_test.sh` (gateway restart + site + `av_session_test.py`).
