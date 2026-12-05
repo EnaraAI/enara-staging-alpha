@@ -1072,3 +1072,9 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
   fusha / Egyptian in the engine; load-caps check on voice; turning switches on for the test school.
 - Pushed 80413c03b to lms-test-live with the owner's explicit permission (5 Dec). Switches stay off, so no behaviour change until enabled.
 - Pushed to lms-test-live: switch `arabicRegister` (fusha / Egyptian reply by code; services/arabicRegister.ts; avatar + chat; off by default). Unit tests pass; DB tests not runnable here.
+- Found: lms-test deploys ONLY through a PR with base lms-test-live (LMS E2E -> merge -> lms-deploy.yml). My two direct
+  pushes (80413c03b, 8b9bcfc4c) are on the branch but NOT deployed and did not go through E2E. Told the owner.
+- On lms-test today these are OFF: teach2 (ruleBank, exampleGuard, feedbackLadder, methodSelect, kidsBand), kidsPack,
+  loadCaps, avatarSentences. Prepared (local commit, NOT pushed): docs/avatar/patches/0003-lms-test-switches-on.patch
+  turns them on plus avatarTeach and arabicRegister in deploy/lms-test.flags.json and e2e/docker-compose.yml.
+  Waiting for the owner: open a PR (needed for deploy) or not.
