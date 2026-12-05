@@ -281,7 +281,8 @@ av_live = (
     .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
     .pip_install("pillow==11.1.0")
     .env({"AV_LOGO": os.environ.get("AV_LOGO", "1"),  # "0" at deploy time turns the burned-in logo off
-          "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55")})  # logo opacity, set at deploy time
+          "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55"),  # logo opacity, set at deploy time
+          "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75")})  # logo px tall at 1080p
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
@@ -301,7 +302,7 @@ AV_DELAY = 0.35  # seconds between generating a chunk and showing it
 AV_IDLE_END, AV_MAX_S = 120.0, 600.0  # the session ends after 2 quiet minutes, or 10 minutes in total (cost cap)
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
-# stream is shown. Placement from the 1080p demo: top-left, 110 px tall, 48 px from the left, 40 px from the top,
+# stream is shown. Top-left, AV_LOGO_HEIGHT_1080 px tall at 1080p (default 75; demo 110 px at 48/40, offsets scale),
 # opacity AV_LOGO_ALPHA (default 0.55; the demo used 0.92), scaled by the stream height. Pre-blended once (alpha and alpha*colour per I420 plane); per frame one
 # integer blend on the logo's box only.
 LOGO_PNG = "/root/inputs/brand/enara-logo.png"
@@ -312,7 +313,16 @@ def _logo_alpha() -> float:
         return 0.55
 
 
-LOGO_REF = {"h": 110, "x": 48, "y": 40, "opacity": _logo_alpha(), "ref_h": 1080}
+def _logo_h() -> float:
+    try:
+        return min(200.0, max(30.0, float(os.environ.get("AV_LOGO_HEIGHT_1080", "75"))))
+    except ValueError:
+        return 75.0
+
+
+# the demo's 110 px logo sat 48 px from the left and 40 px from the top; the offsets keep that ratio to the height
+LOGO_REF = {"h": _logo_h(), "x": 48 * _logo_h() / 110, "y": 40 * _logo_h() / 110, "opacity": _logo_alpha(),
+            "ref_h": 1080}
 
 
 class LogoI420:
