@@ -14,10 +14,11 @@
 
 # Mirrors the Vercel project (vercel.json): the API paths go to the Node
 # server; everything else is the static SPA (no frame headers, so Moodle can
-# embed /lms/launch, exactly as on lms-test).
+# embed /lms/launch, exactly as on lms-test). /__e2e/* (this stack only): the E2E stand-ins in the Node server that the
+# browser itself calls (scenario 65's live reply stream); they answer 404 outside the E2E stack.
 {$ENARA_HOST:enara.tool.test} {
 	tls internal
-	@api path /api /api/* /uploads/* /ready /health /lti /lti/* /.well-known/jwks.json
+	@api path /api /api/* /uploads/* /ready /health /lti /lti/* /.well-known/jwks.json /__e2e/*
 	handle @api {
 		reverse_proxy enara:3001 {
 			# Node closes idle keep-alive connections after 5 s. Caddy must drop
