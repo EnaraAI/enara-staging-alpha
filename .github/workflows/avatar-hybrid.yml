@@ -319,6 +319,7 @@ jobs:
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
+      - uses: actions/checkout@v4
       - name: Modal billing report
         run: |
           pip install -q -U modal

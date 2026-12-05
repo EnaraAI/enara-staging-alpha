@@ -1,10 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livedeploy",
-  "livebodydeploy",
-  "factory",
-  "billing"
+  "factory"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -44,9 +41,6 @@
   },
   "ci": [
    [
-    "deploy"
-   ],
-   [
     "cancel",
     "c_1d07e30a5f40",
     "1"
@@ -54,31 +48,26 @@
    [
     "submit",
     "avatar-hybrid/inputs/test_chars/teacher_f_portrait.jpg",
-    "cancel test",
+    "cancel test 2",
     "ar",
     "teacher_f_adult",
     "0",
-    "0.5"
+    "0.8"
    ],
    [
     "sleep",
-    "45"
+    "60"
    ],
    [
     "cancel",
     "last",
-    "3"
-   ],
-   [
-    "retry",
-    "last",
-    "1"
+    "4"
    ],
    [
     "containers"
    ]
   ],
-  "_comment_ci": "6 Dec main: cancel feature deployed after Salma's build ended; the old Salma build marked cancelled; smoke: a cheap test build cancelled during its start frame (GPU call cancelled, state cancelled, /retry refused); Salma c_43fe304b288c untouched (owner decides)"
+  "_comment_ci": "cancel smoke 2: cancel a test build while its start frame runs on the H100 (the first smoke stopped on its cap before the GPU call); the old Salma build marked cancelled (the first try reached an API container still on the old code)"
  },
  "sources": {
   "avatar-sync": "0e943cab6a72f2e753a817952a75eeff61f94f4c"
