@@ -28,7 +28,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -156,6 +156,16 @@ jobs:
           echo "THIRD call $(( ($(date +%s%N) - t2) / 1000000 )) ms"
           python3 -c "import json;d=json.load(open('r3.json'));print('REPLY3', d['choices'][0]['message']['content'][:300]);print('USAGE3', d.get('usage'))" || head -c 400 r3.json
           nok=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$url/v1/models"); echo "WITHOUT KEY: HTTP $nok (must be 401)"
+  sitecheck:
+    # What lms-test serves now (the server's own deploy marker: commit and result only).
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'sitecheck')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          curl -sS --max-time 30 https://lms-test.enara.app/__enara/deploy.json | head -c 800; echo
+          curl -sS -o /dev/null -w "ready HTTP %{http_code}\n" --max-time 30 https://lms-test.enara.app/ready || true
   billing:
     # Modal's own billing numbers for today's avatar-hybrid apps (prints costs only).
     needs: [cfg, run]
