@@ -2373,6 +2373,7 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
                recv_fps=round((len(va) - 1) / max(1e-3, va[-1] - va[0]), 2) if len(va) > 1 else 0,
                video_gaps_over_200ms=int((gaps > 0.2).sum()), video_gap_max_ms=round(float(gaps.max()) * 1000) if len(gaps) else None,
                post_http_bad=sum(1 for p_ in posts if p_.get("http") != 200))
+    res = json.loads(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))  # no numpy types
     if not st["vf"]:
         return {"res": res}
     w, h = st["size"]

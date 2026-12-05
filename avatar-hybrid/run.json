@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "factory",
+  "liveload"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -41,23 +42,12 @@
   },
   "ci": [
    [
-    "deploy"
-   ],
-   [
-    "retry",
-    "c_43fe304b288c",
-    "0.1",
-    "2.95"
-   ],
-   [
-    "spendguard",
-    "c_43fe304b288c",
-    "2.59",
-    "30"
-   ],
-   [
-    "fetch",
-    "c_43fe304b288c"
+    "volget",
+    "chars/c_43fe304b288c/meta.json",
+    "chars/c_43fe304b288c/public/preview.mp4",
+    "chars/c_43fe304b288c/public/preview.jpg",
+    "chars/c_43fe304b288c/public/start_frame.jpg",
+    "chars/c_43fe304b288c/public/logo.jpg"
    ],
    [
     "containers"
@@ -2772,7 +2762,7 @@
  },
  "load": {
   "action": "deploy",
-  "slots": "2",
+  "slots": "4",
   "_comment": "6 Dec card-load test app avatar-live-load: slots = lessons on the one L40S (smoke 2, then 12)"
  }
 }
