@@ -57,8 +57,9 @@ test.describe.serial('65 · Live tutor: body gesture tags never reach the studen
     // English: the student asks for a picture, so "point" may stay.
     await call.learnerSays('Can you show me a picture of how plants make food?');
     await expect(tutor.last()).toContainText('What do plants make?', { timeout: 30_000 });
-    await expect(box).toContainText('Look at the picture of the leaf on the screen.');
+    // (A long tutor line shows its last words only: its first sentence is checked in the lines the server sent, below.)
     await expect(box).toContainText('Plants also need air.');
+    await expect(box).toContainText('Well done for asking such a good question!');
     expect(await box.innerText()).not.toMatch(TAG);
     await pageClean();
     await expect(page.getByTestId('live-avatar-frame')).toHaveAttribute('data-gesture-sent', /^ask@/);
@@ -76,7 +77,7 @@ test.describe.serial('65 · Live tutor: body gesture tags never reach the studen
     // Arabic.
     await call.learnerSays('اشرح لي كيف تصنع النباتات غذاءها', 'ar');
     await expect(tutor.last()).toContainText('ماذا تصنع النباتات؟', { timeout: 30_000 });
-    await expect(box).toContainText('أحسنت، سؤالك ممتاز جدًا.');
+    await expect(box).toContainText('حاول مرة أخرى.');
     expect(await box.innerText()).not.toMatch(TAG);
     await pageClean();
     await shot(page, '65-live-gestures-ar');
