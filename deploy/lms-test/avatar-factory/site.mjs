@@ -8,7 +8,9 @@ import fs from 'fs';
 const SITE = 'https://lms-test.enara.app';
 const PW = process.env.SEED_USER_PASSWORD;
 const OUT = process.env.OUT || 'site-out';
-const ADMIN = 'mariam.shawky@school.enara.app';
+const ADMIN = 'ahmed.anwar@school.enara.app'; // school admin, Nile Valley (full seed)
+const ENARA_ADMIN = 'mariam.shawky@school.enara.app'; // platform admin (full seed)
+const PARENTS = ['mostafa.badawi@school.enara.app', 'mona.haddad@school.enara.app', 'ghada.kim@school.enara.app']; // sign in by password
 if (!PW) throw new Error('SEED_USER_PASSWORD is not set');
 fs.mkdirSync(OUT, { recursive: true });
 const log = (...a) => console.log(...a);
@@ -52,6 +54,9 @@ if (voices.status !== 200 && voices.body?.error?.code === 'AVATAR_FACTORY_AUTH')
 }
 check(voices.status === 200, `admin GET /voices (lms-test -> factory GET /voices) -> ${voices.status} ${voices.body?.error?.code ?? ''} voices=${Array.isArray(voices.body?.voices) ? voices.body.voices.length : '-'}`);
 const list = await call('/api/admin/avatar-characters', admin.token);
+const ea = await login(ENARA_ADMIN);
+if (ea.token) { const r = await call('/api/admin/avatar-characters', ea.token); check(r.status === 200, `enara-admin (role ${ea.role}) GET list -> ${r.status}`); }
+else log(`enara-admin sign-in -> ${ea.status} (not checked)`);
 check(list.status === 200, `admin GET list -> ${list.status} ${list.body?.error?.code ?? ''} characters=${Array.isArray(list.body?.characters) ? list.body.characters.length : '-'}`);
 const missing = await call('/api/admin/avatar-characters/does-not-exist-e2e', admin.token);
 log(`admin GET unknown id -> ${missing.status} ${missing.body?.error?.code ?? ''}`);
@@ -61,7 +66,8 @@ const users = (await call('/api/workspace/users', admin.token)).body?.users ?? [
 const roles = ['teacher', 'academic_manager', 'student', 'parent'];
 const others = {};
 for (const role of roles) {
-  for (const u of users.filter((x) => x.role === role && x.status !== 'disabled').slice(0, 3)) {
+  const pool = role === 'parent' ? PARENTS.map((email) => ({ email })) : users.filter((x) => x.role === role && x.status !== 'disabled').slice(0, 3);
+  for (const u of pool) {
     const s = await login(u.email);
     if (s.token) { others[role] = { ...s, email: u.email }; break; }
   }
