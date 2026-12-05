@@ -35,7 +35,9 @@ def fetch(cid):
     return rec
 
 
-if act == "selftest":
+if act == "tokshape":
+    print("FACTORY_TOKSHAPE", json.dumps(modal.Function.from_name(APP, "tokshape").remote()))
+elif act == "selftest":
     print("FACTORY_SELFTEST", json.dumps(modal.Function.from_name(APP, "selftest").remote(base), ensure_ascii=False))
 elif act in ("submit", "build"):  # build = submit, then wait for the result and fetch it
     p = Path(sys.argv[2])

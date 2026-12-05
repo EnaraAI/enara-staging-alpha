@@ -614,7 +614,7 @@ def selftest(base: str) -> dict:
     import urllib.error
     import urllib.request
 
-    tok = os.environ["AVATAR_FACTORY_TOKEN"]
+    tok = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
 
     def req(path, method="GET", auth_=True, data=None, ctype=None):
         h = {"Authorization": f"Bearer {tok}"} if auth_ else {}
@@ -632,13 +632,27 @@ def selftest(base: str) -> dict:
             "unknown": req("/characters/c_000000000000")[0]}
 
 
+@app.function(image=img, secrets=[auth], cpu=0.25, memory=256, timeout=60)
+def tokshape() -> dict:
+    """The secret's shape only (never its value or a hash): is the key there, its length, surrounding whitespace."""
+    import re
+    raw = os.environ.get("AVATAR_FACTORY_TOKEN")
+    keys = sorted(k for k in os.environ if "FACTORY" in k.upper())
+    if raw is None:
+        return {"present": False, "factory_keys": keys}
+    st = raw.strip()
+    return {"present": True, "len": len(raw), "stripped_len": len(st), "outer_ws": len(raw) != len(st),
+            "charset": "urlsafe" if re.fullmatch(r"[A-Za-z0-9_\-]+", st or "-") else "other",
+            "accepted_by_api": len(st) >= 16, "factory_keys": keys}
+
+
 @app.function(image=img, volumes={"/work": work}, secrets=[auth], cpu=1, memory=2048, timeout=900)
 def submit(base: str, data: bytes, fname: str, name: str, lang: str, voice_id: str, created_by: str) -> dict:
     """Upload one test photo through the public API (multipart), as the LMS will. Token stays in this container."""
     import urllib.request
     import uuid
 
-    tok = os.environ["AVATAR_FACTORY_TOKEN"]
+    tok = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
     b = uuid.uuid4().hex
     parts = []
     for k, v in (("name", name), ("lang", lang), ("voice_id", voice_id), ("created_by", created_by)):
@@ -659,7 +673,7 @@ def fetch(base: str, cid: str, with_files: bool = True) -> dict:
     """The record + every served file of one character, through the public API (for the reports)."""
     import urllib.request
 
-    tok = os.environ["AVATAR_FACTORY_TOKEN"]
+    tok = os.environ.get("AVATAR_FACTORY_TOKEN", "").strip()
 
     def get(path):
         r = urllib.request.Request(base + path, headers={"Authorization": f"Bearer {tok}"})
