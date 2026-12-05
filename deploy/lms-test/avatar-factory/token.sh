@@ -10,7 +10,7 @@ set +x
 set -euo pipefail
 DIR=/srv/enara/enara-lms-test
 IMG=alpine:3.20
-mode=${1:?set or verify}
+mode=${1:?set, verify, factory or site}
 
 present() { docker run --rm --network none -v "$DIR:/d:ro" "$IMG" sh -c 'grep -c "^AVATAR_FACTORY_TOKEN=" /d/app.env || true'; }
 
@@ -57,4 +57,20 @@ if [ "$mode" = verify ]; then
   for p in /api/admin/avatar-characters /api/admin/avatar-characters/voices; do
     echo "no session $p -> $(curl -s -o /dev/null -w '%{http_code}' -m 15 "https://lms-test.enara.app$p")"
   done
+fi
+
+if [ "$mode" = factory ]; then
+  # lms-test -> factory GET /voices from inside the running lms-test container, with its own AVATAR_FACTORY_URL and
+  # AVATAR_FACTORY_TOKEN (status and voice count only; the token stays inside the container's process). A 401/403 (an old
+  # warm factory container with the previous key) is retried once after 5 minutes.
+  c=$(docker ps --format '{{.Names}}' | grep '^enara-lms-test' | head -1)
+  probe() { docker exec "$c" node -e '
+    const u = process.env.AVATAR_FACTORY_URL, t = process.env.AVATAR_FACTORY_TOKEN;
+    if (!u || !t) { console.log("not configured"); process.exit(0); }
+    fetch(u.replace(/\/+$/, "") + "/voices", { headers: { Authorization: "Bearer " + t }, signal: AbortSignal.timeout(60000) })
+      .then(async (r) => { const j = await r.json().catch(() => null); console.log(r.status, "voices=" + (Array.isArray(j && j.voices) ? j.voices.length : "-")); })
+      .catch((e) => console.log("error", String(e && e.name)));'; }
+  r=$(probe); echo "container $c: factory GET /voices -> $r"
+  case "$r" in 401*|403*) echo "waiting 5 min for old factory containers to idle out"; sleep 300; r=$(probe); echo "container $c: factory GET /voices (retry) -> $r";; esac
+  case "$r" in 200*) echo "factory check: PASS";; *) echo "factory check: FAIL"; exit 1;; esac
 fi
