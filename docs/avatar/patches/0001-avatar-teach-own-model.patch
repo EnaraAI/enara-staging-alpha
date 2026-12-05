@@ -1,0 +1,390 @@
+From 80413c03b5c82e821c40e88825aae924b1bfe06c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 5 Dec 2026 11:47:03 +0000
+Subject: [PATCH] Avatar gets the chat's teaching inputs (switch avatarTeach);
+ own main model with a fallback endpoint
+
+- avatarTeach (named-only, off by default): lesson-planner history and verdict, full method text, quick check /
+  listen-and-do / task step / reviews due, textbook line, meta.teaching on the stored voice reply.
+- llmProvider: TUTOR_LLM_PROVIDER=own; TUTOR_LLM_FALLBACK_* endpoint used when the main model fails or is slow to start.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LDYo8q3c97Cnhg1ry3GyLJ
+---
+ backend/node_modules                         |  1 -
+ backend/src/controllers/avatar.controller.ts | 42 +++++++---
+ backend/src/services/engineV2.ts             |  5 +-
+ backend/src/services/llmProvider.ts          | 83 ++++++++++++++++----
+ backend/test/llmProviderFallback.test.ts     | 62 +++++++++++++++
+ deploy/lms-test/lib.mjs                      |  9 ++-
+ 6 files changed, 171 insertions(+), 31 deletions(-)
+ delete mode 120000 backend/node_modules
+ create mode 100644 backend/test/llmProviderFallback.test.ts
+
+diff --git a/backend/node_modules b/backend/node_modules
+deleted file mode 120000
+index 50aaa1fce..000000000
+--- a/backend/node_modules
++++ /dev/null
+@@ -1 +0,0 @@
+-/home/user/enara-staging-alpha/backend/node_modules
+\ No newline at end of file
+diff --git a/backend/src/controllers/avatar.controller.ts b/backend/src/controllers/avatar.controller.ts
+index e7268c8f3..9fc335d8d 100644
+--- a/backend/src/controllers/avatar.controller.ts
++++ b/backend/src/controllers/avatar.controller.ts
+@@ -30,6 +30,7 @@ import { releaseAiBudget } from '../services/aiBudget';
+ import { releaseUsage, reserveUsage, settleUsage } from '../services/creditsService';
+ import { describeSnapshot, getLearnerSnapshot } from '../services/learnerSnapshot';
+ import { buildTeachingContext } from '../services/learningContext';
++import { currentKeyVerdict } from '../services/languageTeachingContext';
+ import { resolveTutorFace } from '../services/tutorFaceService';
+ import {
+   curriculumFromCourse,
+@@ -696,8 +697,24 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
+   // Independent setup runs in parallel: every millisecond here is silence on the call.
+   // Student turns are counted so the tutor puts up a new visual only every few
+   // turns (seen live: one on every answer); asked-for visuals always draw.
++  // avatarTeach: the call gets the SAME teaching inputs as the text chat (lesson-planner history and verdict, the full method text,
++  // quick check / listen-and-do / task step / reviews due, the textbook line, and the teaching record on the stored reply).
++  const fullTeach = engineV2('avatarTeach') && Boolean(session.studentId);
++  const courseP = loadSessionCourse(session);
++  const storedRawP: Promise<{ role: string; text: string; meta?: unknown }[]> = session.studentId && session.courseId
++    ? (loadTutorMessages({ id: session.id, studentId: session.studentId } as never).catch(() => []) as Promise<{ role: string; text: string; meta?: unknown }[]>)
++    : Promise.resolve([]);
++  const textbookP: Promise<string> = fullTeach && session.lessonId
++    ? import('../saudi/curriculum/curriculum').then(async (m) => { const ref = await m.textbookRef(session.institutionId, session.lessonId); return ref ? m.textbookLine(ref) : ''; }).catch(() => '')
++    : Promise.resolve('');
++  const plannerInputs = async () => {
++    if (!fullTeach || kind !== 'turn' || !engineV2('planner2')) return {};
++    const [c, raw] = await Promise.all([courseP, storedRawP]);
++    const history = languageHistoryFrom(raw); const message = (last?.content ?? '').trim();
++    return { history, currentMessage: message, currentVerdict: await currentKeyVerdict({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, message, history }).catch(() => null) };
++  };
+   const [course, learner, reservation, , plan, countedTurn] = await Promise.all([
+-    loadSessionCourse(session),
++    courseP,
+     session.studentId ? getLearnerSnapshot(session.studentId) : Promise.resolve(undefined),
+     session.studentId && kind === 'turn'
+       ? reserveUsage({ userId: req.user!.id, studentId: session.studentId, feature: 'voice', sessionId: session.id }).catch(
+@@ -718,15 +735,16 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
+     // logging another decision. Null when adaptive pedagogy is off or no
+     // objective applies (the call then teaches as before).
+     session.studentId
+-      ? buildTeachingContext({
++      ? plannerInputs().then((extra) => buildTeachingContext({
+           institutionId: session.institutionId,
+-          studentId: session.studentId,
++          studentId: session.studentId as string,
+           lessonId: session.lessonId,
+           tutorSessionId: session.id,
+           channel: 'voice',
+-          compact: true,
++          compact: !fullTeach,
+           record: kind !== 'nudge',
+-        })
++          ...extra,
++        }))
+       : Promise.resolve(null),
+     kind === 'turn'
+       ? AvatarSession.findOneAndUpdate({ id: session.id }, { $inc: { turnCount: 1 } }, { new: true }).select('turnCount').lean()
+@@ -737,10 +755,16 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
+ 
+   // Language course: the SAME engine as the text chat (shared pipeline). Null for non-language courses (the call then teaches as before).
+   // The engine reads stored turn state, so it gets the stored history (chat and voice turns alike), not the browser's copy.
+-  const storedRaw = session.studentId && session.courseId ? ((await loadTutorMessages({ id: session.id, studentId: session.studentId } as never).catch(() => [])) as { role: string; text: string; meta?: unknown }[]) : [];
++  const storedRaw = await storedRawP;
++  const textbook = await textbookP;
+   const storedHistory = languageHistoryFrom(storedRaw);
+   const languagePrep = session.studentId && course.curriculumId
+-    ? await prepareLanguageContext({ institutionId: session.institutionId, curriculumId: course.curriculumId, lessonId: session.lessonId, studentId: session.studentId, sessionId: session.id, courseId: session.courseId, message: last?.content ?? '', history: storedHistory, hintsOnly: tutorPolicy.policy === 'hints_only', masteryStatus: plan?.masteryStatus, planPrimary: plan?.teaching.primary, objectiveId: plan?.teaching.objectiveId, objectiveCode: plan?.objectiveCode }, 'voice').catch((error) => { logger.warn('avatar_language_context_failed', { error: serializeError(error) }); return null; })
++    ? await prepareLanguageContext({ institutionId: session.institutionId, curriculumId: course.curriculumId, lessonId: session.lessonId, studentId: session.studentId, sessionId: session.id, courseId: session.courseId, message: last?.content ?? '', history: storedHistory, hintsOnly: tutorPolicy.policy === 'hints_only', masteryStatus: plan?.masteryStatus, planPrimary: plan?.teaching.primary, objectiveId: plan?.teaching.objectiveId, objectiveCode: plan?.objectiveCode,
++        // avatarTeach: the same lesson-stage inputs the text chat passes (tutor.controller.ts).
++        ...(fullTeach && plan?.lessonStage?.quickCheck ? { quickCheck: true } : {}),
++        ...(fullTeach && plan?.lessonStage?.ladContent && ['listen', 'do', 'chant'].includes(plan.lessonStage.stage) ? { ladStep: true } : {}),
++        ...(fullTeach && plan?.lessonStage?.shape === 'TASK' && ['repeat', 'done'].includes(plan.lessonStage.stage) ? { taskStep: true } : {}),
++        ...(fullTeach && plan?.workOn?.errorIds.length ? { reviewsDue: plan.workOn.errorIds.length } : {}) }, 'voice').catch((error) => { logger.warn('avatar_language_context_failed', { error: serializeError(error) }); return null; })
+     : null;
+   // liveRolePlay: maths, science, Arabic and social-studies courses run role-play here (language courses inside the language engine above).
+   const subjectRolePlay = !languagePrep && session.studentId && course.curriculumId
+@@ -950,7 +974,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
+       mode: 'voice',
+       learner: learner ? describeSnapshot(learner) : undefined,
+       // liveExpressive, every other subject: the reply opens with the hidden grading line, so its cue follows the verdict.
+-      pedagogy: arbitratePedagogy([plan?.prompt, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
++      pedagogy: arbitratePedagogy([plan?.prompt, textbook || undefined, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
+       planActive: Boolean(plan),
+       ...(languagePrep?.parts ? { languageContextStable: languagePrep.parts.stable, languageContextDynamic: `${languagePrep.parts.dynamic}${speakingLines}${heardLines}` } : { languageContext: languagePrep?.prompt ? `${languagePrep.prompt}${speakingLines}${heardLines}` : languagePrep?.prompt }),
+     };
+@@ -1102,7 +1126,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
+     const now = Date.now();
+     const turn = [
+       ...(last ? [{ id: generateMessageId(), role: 'user' as const, text: last.content, timestamp: new Date(now - 1) }] : []),
+-      { id: aiMessageId, role: 'ai' as const, text: spoken.trim(), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag ? { meta: { intent: 'tutor_voice', ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
++      { id: aiMessageId, role: 'ai' as const, text: spoken.trim(), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag || (fullTeach && plan) ? { meta: { intent: 'tutor_voice', ...(fullTeach && plan ? { teaching: plan.teaching } : {}), ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
+     ];
+     await appendTutorMessages(
+       { id: session.id, studentId: session.studentId, institutionId: req.user!.institutionId, courseId: session.courseId, lessonId: session.lessonId },
+diff --git a/backend/src/services/engineV2.ts b/backend/src/services/engineV2.ts
+index fa445a3dc..d2903b919 100644
+--- a/backend/src/services/engineV2.ts
++++ b/backend/src/services/engineV2.ts
+@@ -92,7 +92,8 @@
+ //   below A2) on a target below P 0.8 gets light replies: at most one new term, two steps and one instruction (teachingQuality.loadCheck); a draft over the caps gets
+ //   ONE regeneration with the reason, then extra steps are cut; named-only, NOT part of "all"
+ // dsGradeFirst, dsAnswerCheck, dsExamples, dsReplyChecks, dsTuning, dsFast, dsWarmup: DeepSeek stand-in only (services/deepseekTutor.ts); named-only, NOT part of "all"
+-export type EngineV2Feature = 'wrongAnswer' | 'belief' | 'memory' | 'cache' | 'arbitration' | 'keyMatch' | 'closing' | 'selfCheck' | 'clarity' | 'hints' | 'ruleFirst' | 'shortRecap' | 'socraticOff' | 'strandLog' | 'levelExplicit' | 'liveError' | 'releaseAfterTwo' | 'reviewOpen' | 'fadeKnown' | 'ownSentence' | 'graderV2' | 'ruleBank' | 'exampleGuard' | 'feedbackLadder' | 'methodSelect' | 'kidsBand' | 'planner2' | 'kidsPack' | 'workOn' | 'sessionMemory' | 'learnerProfile' | 'whatWorks' | 'moodleQuiz' | 'workOnTrusted' | 'oneTaskMethod' | 'spacedReview' | 'ruleOnWrong' | 'switchMove' | 'spellingPattern' | 'l1Lexical' | 'childShort' | 'reviewFirst' | 'childRule' | 'adaptiveSpacing' | 'mixedReview' | 'realChat' | 'kidsAudioVisual' | 'avatarSpeaking' | 'kidsSpeaking' | 'modelFallback' | 'gradeAllSubjects' | 'ragRewrite' | 'ragReuse' | 'groundedRefusal' | 'topicMemory' | 'methodFromEvidence' | 'repairOnce' | 'injectionCheck' | 'dsGradeFirst' | 'dsAnswerCheck' | 'dsExamples' | 'dsReplyChecks' | 'dsTuning' | 'dsFast' | 'dsWarmup' | 'avatarSentences' | 'assessTypesV1' | 'assessGrading' | 'assessGen' | 'assessSubjects' | 'assessMedia' | 'assessCode' | 'rulesFirst' | 'mishkatSplit' | 'mishkat7b' | 'anamNoRecording' | 'liveMute' | 'liveExpressive' | 'liveRolePlay' | 'liveCaptions' | 'liveTimeUsed' | 'loadCaps';
++// avatarTeach: the live avatar call gets the same teaching inputs as the text chat: lesson-planner history and verdict, the full method text (not the compact one), quick check / listen-and-do / task step / reviews due, the textbook line, and meta.teaching on the stored reply; named-only, NOT part of "all"
++export type EngineV2Feature = 'wrongAnswer' | 'belief' | 'memory' | 'cache' | 'arbitration' | 'keyMatch' | 'closing' | 'selfCheck' | 'clarity' | 'hints' | 'ruleFirst' | 'shortRecap' | 'socraticOff' | 'strandLog' | 'levelExplicit' | 'liveError' | 'releaseAfterTwo' | 'reviewOpen' | 'fadeKnown' | 'ownSentence' | 'graderV2' | 'ruleBank' | 'exampleGuard' | 'feedbackLadder' | 'methodSelect' | 'kidsBand' | 'planner2' | 'kidsPack' | 'workOn' | 'sessionMemory' | 'learnerProfile' | 'whatWorks' | 'moodleQuiz' | 'workOnTrusted' | 'oneTaskMethod' | 'spacedReview' | 'ruleOnWrong' | 'switchMove' | 'spellingPattern' | 'l1Lexical' | 'childShort' | 'reviewFirst' | 'childRule' | 'adaptiveSpacing' | 'mixedReview' | 'realChat' | 'kidsAudioVisual' | 'avatarSpeaking' | 'kidsSpeaking' | 'modelFallback' | 'gradeAllSubjects' | 'ragRewrite' | 'ragReuse' | 'groundedRefusal' | 'topicMemory' | 'methodFromEvidence' | 'repairOnce' | 'injectionCheck' | 'dsGradeFirst' | 'dsAnswerCheck' | 'dsExamples' | 'dsReplyChecks' | 'dsTuning' | 'dsFast' | 'dsWarmup' | 'avatarSentences' | 'assessTypesV1' | 'assessGrading' | 'assessGen' | 'assessSubjects' | 'assessMedia' | 'assessCode' | 'rulesFirst' | 'mishkatSplit' | 'mishkat7b' | 'anamNoRecording' | 'liveMute' | 'liveExpressive' | 'liveRolePlay' | 'liveCaptions' | 'liveTimeUsed' | 'loadCaps' | 'avatarTeach';
+ const ESL5: EngineV2Feature[] = ['liveError', 'releaseAfterTwo', 'reviewOpen', 'fadeKnown', 'ownSentence'];
+ export const TEACH2: EngineV2Feature[] = ['ruleBank', 'exampleGuard', 'feedbackLadder', 'methodSelect', 'kidsBand'];
+ export const engineV2 = (feature: EngineV2Feature): boolean => {
+@@ -101,7 +102,7 @@ export const engineV2 = (feature: EngineV2Feature): boolean => {
+   if (feature === 'arbitration' && v.includes('levelExplicit')) return true; // levelExplicit always runs with arbitration
+   if (v.includes('esl5') && ESL5.includes(feature)) return true; // the esl5 bundle (never turned on by "all")
+   if (v.includes('teach2') && TEACH2.includes(feature)) return true; // the track-2 bundle (never turned on by "all")
+-  return v.includes(feature) || (v.includes('all') && !['arbitration', 'keyMatch', 'closing', 'selfCheck', 'clarity', 'hints', 'ruleFirst', 'shortRecap', 'socraticOff', 'strandLog', 'levelExplicit', 'graderV2', 'planner2', 'kidsPack', 'workOn', 'sessionMemory', 'learnerProfile', 'whatWorks', 'moodleQuiz', 'workOnTrusted', 'oneTaskMethod', 'spacedReview', 'ruleOnWrong', 'switchMove', 'spellingPattern', 'l1Lexical', 'childShort', 'reviewFirst', 'childRule', 'adaptiveSpacing', 'mixedReview', 'realChat', 'kidsAudioVisual', 'avatarSpeaking', 'kidsSpeaking', 'modelFallback', 'gradeAllSubjects', 'ragRewrite', 'ragReuse', 'groundedRefusal', 'topicMemory', 'methodFromEvidence', 'repairOnce', 'injectionCheck', 'dsGradeFirst', 'dsAnswerCheck', 'dsExamples', 'dsReplyChecks', 'dsTuning', 'dsFast', 'dsWarmup', 'avatarSentences', 'assessTypesV1', 'assessGrading', 'assessGen', 'assessSubjects', 'assessMedia', 'assessCode', 'rulesFirst', 'mishkatSplit', 'mishkat7b', 'anamNoRecording', 'liveMute', 'liveExpressive', 'liveRolePlay', 'liveCaptions', 'liveTimeUsed', 'loadCaps', ...ESL5, ...TEACH2].includes(feature));
++  return v.includes(feature) || (v.includes('all') && !['arbitration', 'keyMatch', 'closing', 'selfCheck', 'clarity', 'hints', 'ruleFirst', 'shortRecap', 'socraticOff', 'strandLog', 'levelExplicit', 'graderV2', 'planner2', 'kidsPack', 'workOn', 'sessionMemory', 'learnerProfile', 'whatWorks', 'moodleQuiz', 'workOnTrusted', 'oneTaskMethod', 'spacedReview', 'ruleOnWrong', 'switchMove', 'spellingPattern', 'l1Lexical', 'childShort', 'reviewFirst', 'childRule', 'adaptiveSpacing', 'mixedReview', 'realChat', 'kidsAudioVisual', 'avatarSpeaking', 'kidsSpeaking', 'modelFallback', 'gradeAllSubjects', 'ragRewrite', 'ragReuse', 'groundedRefusal', 'topicMemory', 'methodFromEvidence', 'repairOnce', 'injectionCheck', 'dsGradeFirst', 'dsAnswerCheck', 'dsExamples', 'dsReplyChecks', 'dsTuning', 'dsFast', 'dsWarmup', 'avatarSentences', 'assessTypesV1', 'assessGrading', 'assessGen', 'assessSubjects', 'assessMedia', 'assessCode', 'rulesFirst', 'mishkatSplit', 'mishkat7b', 'anamNoRecording', 'liveMute', 'liveExpressive', 'liveRolePlay', 'liveCaptions', 'liveTimeUsed', 'loadCaps', 'avatarTeach', ...ESL5, ...TEACH2].includes(feature));
+ };
+ 
+ /** True when `arbitration` is on only because `levelExplicit` forced it (recorded in the turn evidence). */
+diff --git a/backend/src/services/llmProvider.ts b/backend/src/services/llmProvider.ts
+index 4392730d3..9701a57da 100644
+--- a/backend/src/services/llmProvider.ts
++++ b/backend/src/services/llmProvider.ts
+@@ -15,12 +15,31 @@ import type Anthropic from '@anthropic-ai/sdk';
+ import { logger } from '../utils/logging';
+ import { type ChatCall, type ChatMsg, type DsParts, dsParts, gradedReply, isGraded } from './deepseekTutor';
+ 
+-export const tutorProvider = (): 'deepseek' | 'anthropic' => (process.env.TUTOR_LLM_PROVIDER?.trim().toLowerCase() === 'deepseek' ? 'deepseek' : 'anthropic');
++// Main model + fallback (owner, 5 Dec 2026): the main tutor model can be our own served model (any OpenAI-compatible server, e.g. vLLM),
++// with a second OpenAI-compatible endpoint as the fallback. TUTOR_LLM_PROVIDER=own is the same adapter as "deepseek" (the name of the
++// first model that used it). The fallback is used only when all three are set:
++//   TUTOR_LLM_FALLBACK_ENDPOINT / TUTOR_LLM_FALLBACK_MODEL / TUTOR_LLM_FALLBACK_API_KEY
++//   TUTOR_LLM_PRIMARY_WAIT_MS   how long the main model may take to START answering before the fallback takes the turn (default 8000)
++//   TUTOR_LLM_PRIMARY_RETRY_S   after a failure the main model is skipped for this long (default 60) while it is woken in the background
++// A turn goes to the fallback when the main model does not answer in time, is unreachable, or returns 408/429/5xx. Other 4xx are our
++// own request errors and are not retried elsewhere. Without the fallback settings nothing changes.
++export const tutorProvider = (): 'deepseek' | 'anthropic' => (['deepseek', 'own'].includes(process.env.TUTOR_LLM_PROVIDER?.trim().toLowerCase() ?? '') ? 'deepseek' : 'anthropic');
+ export const tutorModel = (): string | undefined => process.env.TUTOR_LLM_MODEL?.trim() || undefined;
+-const endpoint = () => (process.env.TUTOR_LLM_ENDPOINT?.trim() || '').replace(/\/+$/, '');
+-const key = () => process.env.TUTOR_LLM_API_KEY?.trim() || '';
++const env = (k: string) => process.env[k]?.trim() || '';
++type Target = { endpoint: string; key: string; model: string };
++const targetOf = (i: number): Target => (i === 0
++  ? { endpoint: env('TUTOR_LLM_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_MODEL') }
++  : { endpoint: env('TUTOR_LLM_FALLBACK_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_FALLBACK_API_KEY'), model: env('TUTOR_LLM_FALLBACK_MODEL') });
++/** The fallback endpoint is used only when it is fully configured. */
++export const fallbackReady = (): boolean => { const t = targetOf(1); return Boolean(t.endpoint && t.key && t.model); };
++let cur = 0; // the target of the request being built (set synchronously right before the request is built and sent)
++const endpoint = () => targetOf(cur).endpoint;
++const key = () => targetOf(cur).key;
++const curModel = () => targetOf(cur).model || undefined;
++let primaryDownUntil = 0;
++export const _resetFallbackState = () => { primaryDownUntil = 0; cur = 0; };
+ /** DeepSeek is used only when switched on AND fully configured; otherwise Anthropic stays in place. */
+-export const deepseekReady = (): boolean => tutorProvider() === 'deepseek' && Boolean(endpoint() && key() && tutorModel());
++export const deepseekReady = (): boolean => { const t = targetOf(0); return tutorProvider() === 'deepseek' && Boolean(t.endpoint && t.key && t.model); };
+ 
+ /** Prices (USD per million tokens) for the reservation bound and the cost record. Defaults are a cautious upper bound, not a quote. */
+ export function deepseekPrices(): { input: number; output: number } {
+@@ -42,9 +61,9 @@ const textOf = (c: string | Block[] | undefined): string => {
+ // if the server refuses the request (400), the next spelling is tried (`chat_template_kwargs.thinking=false`), then neither. Learned once
+ // per instance. If the reply still has no text but has reasoning, the reasoning is NOT shown (it is not a reply to the learner).
+ export const REASONING_OFF: Record<string, unknown>[] = [{ reasoning_effort: 'none' }, { chat_template_kwargs: { thinking: false, enable_thinking: false } }, {}];
+-let reasoningMode = 0;
+-export const _resetReasoningMode = () => { reasoningMode = 0; };
+-export const reasoningModeUsed = () => Object.keys(REASONING_OFF[reasoningMode])[0] ?? 'default';
++const reasoningModes = [0, 0]; // learned per target
++export const _resetReasoningMode = () => { reasoningModes[0] = 0; reasoningModes[1] = 0; };
++export const reasoningModeUsed = () => Object.keys(REASONING_OFF[reasoningModes[cur]])[0] ?? 'default';
+ // Quality check (20 saved turns, 21 Nov): without a reminder DeepSeek left out the hidden grading line in 3 of 20 replies and sometimes
+ // gave a long worked example instead of answering. A short reminder at the END of the system prompt (where this model follows
+ // instructions best) lifted valid lines to 18 of 20. Added only when the request asks for the hidden line; repairOnce covers the rest.
+@@ -58,11 +77,11 @@ export function toChat(body: ABody, stream: boolean, opts: { reminder?: boolean
+     ...body.messages.map((m) => ({ role: m.role, content: textOf(m.content) })).filter((m) => m.content),
+   ];
+   return {
+-    model: tutorModel(), messages, max_tokens: body.max_tokens,
++    model: curModel(), messages, max_tokens: body.max_tokens,
+     ...(typeof body.temperature === 'number' ? { temperature: body.temperature } : {}),
+     ...(body.stop_sequences?.length ? { stop: body.stop_sequences } : {}),
+     ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+-    ...REASONING_OFF[reasoningMode],
++    ...REASONING_OFF[reasoningModes[cur]],
+   };
+ }
+ const STOP: Record<string, string> = { stop: 'end_turn', length: 'max_tokens', content_filter: 'refusal', tool_calls: 'tool_use' };
+@@ -79,19 +98,49 @@ export function fromChat(j: { id?: string; model?: string; choices?: { message?:
+ }
+ 
+ class ProviderError extends Error { constructor(public status: number, msg: string) { super(msg); this.name = 'ProviderError'; } }
+-let splitAuth = false; // learned once per instance when Bearer is refused
++const splitAuths = [false, false]; // learned once per instance and target when Bearer is refused
+ function headers(): Record<string, string> {
+   const k = key(); const dot = k.indexOf('.');
+-  return splitAuth && dot > 0 ? { 'Modal-Key': k.slice(0, dot), 'Modal-Secret': k.slice(dot + 1) } : { Authorization: `Bearer ${k}` };
++  return splitAuths[cur] && dot > 0 ? { 'Modal-Key': k.slice(0, dot), 'Modal-Secret': k.slice(dot + 1) } : { Authorization: `Bearer ${k}` };
+ }
+-async function post(payload: () => unknown, signal?: AbortSignal, timeout = 60_000): Promise<Response> {
+-  const go = () => fetch(`${endpoint()}/chat/completions`, { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload()), signal: signal ?? AbortSignal.timeout(timeout) });
++const num = (k: string, d: number) => { const x = Number(env(k)); return Number.isFinite(x) && x > 0 ? x : d; };
++/** One request to one target. `wait` bounds the time to the response headers only (the body may stream longer, up to `timeout`). */
++async function postTo(t: number, payload: () => unknown, signal: AbortSignal | undefined, timeout: number, wait: number): Promise<Response> {
++  const ac = new AbortController();
++  if (signal?.aborted) ac.abort(); else signal?.addEventListener('abort', () => ac.abort(), { once: true });
++  const total = setTimeout(() => ac.abort(), timeout); (total as { unref?: () => void }).unref?.();
++  const go = async () => {
++    const first = setTimeout(() => ac.abort(), wait);
++    try {
++      cur = t; // the request (URL, headers, body with its model and reasoning spelling) is built synchronously for this target
++      return await fetch(`${endpoint()}/chat/completions`, { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload()), signal: ac.signal });
++    } finally { clearTimeout(first); }
++  };
+   let r = await go();
+-  if ((r.status === 401 || r.status === 403) && !splitAuth && key().includes('.')) { splitAuth = true; r = await go(); }
+-  while (r.status === 400 && reasoningMode < REASONING_OFF.length - 1) { reasoningMode++; r = await go(); }
++  if ((r.status === 401 || r.status === 403) && !splitAuths[t] && targetOf(t).key.includes('.')) { splitAuths[t] = true; r = await go(); }
++  while (r.status === 400 && reasoningModes[t] < REASONING_OFF.length - 1) { reasoningModes[t]++; r = await go(); }
+   if (!r.ok) throw new ProviderError(r.status, `tutor provider HTTP ${r.status}`);
+   return r;
+ }
++/** Wakes the main model in the background after a failure (a served model that scaled to zero needs minutes to load). */
++function wakePrimary() {
++  const t = targetOf(0); const k = t.key; const dot = k.indexOf('.');
++  const h: Record<string, string> = splitAuths[0] && dot > 0 ? { 'Modal-Key': k.slice(0, dot), 'Modal-Secret': k.slice(dot + 1) } : { Authorization: `Bearer ${k}` };
++  fetch(`${t.endpoint}/models`, { headers: h, signal: AbortSignal.timeout(300_000) }).then((r) => { if (r.ok) primaryDownUntil = 0; }).catch(() => undefined);
++}
++async function post(payload: () => unknown, signal?: AbortSignal, timeout = 60_000): Promise<Response> {
++  if (!fallbackReady()) return postTo(0, payload, signal, timeout, timeout);
++  if (primaryDownUntil <= Date.now()) {
++    try { return await postTo(0, payload, signal, timeout, Math.min(timeout, num('TUTOR_LLM_PRIMARY_WAIT_MS', 8000))); } catch (e) {
++      const status = (e as { status?: number }).status;
++      if (signal?.aborted || (status && status < 500 && status !== 408 && status !== 429)) throw e;
++      primaryDownUntil = Date.now() + num('TUTOR_LLM_PRIMARY_RETRY_S', 60) * 1000;
++      logger.warn('tutor_llm_fallback', { status: status ?? null, reason: status ? 'http' : 'no_answer_in_time' });
++      wakePrimary();
++    }
++  }
++  return postTo(1, payload, signal, timeout, timeout);
++}
+ 
+ /** An Anthropic-event stream over a chat-completions SSE stream: message_start, text deltas, message_delta (stop, usage), message_stop. */
+ function streamOf(body: ABody, timeout: number) {
+@@ -143,11 +192,11 @@ function chatCall(timeout: number, signal?: AbortSignal): ChatCall {
+     const ac = new AbortController();
+     const onAbort = () => ac.abort(); signal?.addEventListener('abort', onAbort);
+     const payload = () => ({
+-      model: tutorModel(), messages: q.messages, max_tokens: q.max_tokens,
++      model: curModel(), messages: q.messages, max_tokens: q.max_tokens,
+       ...(typeof q.temperature === 'number' ? { temperature: q.temperature } : {}),
+       ...(q.json ? { response_format: { type: 'json_object' } } : {}),
+       ...(q.onDelta ? { stream: true, stream_options: { include_usage: true } } : {}),
+-      ...(q.reasoning && q.reasoning !== 'none' && reasoningMode === 0 ? { reasoning_effort: q.reasoning } : REASONING_OFF[reasoningMode]),
++      ...(q.reasoning && q.reasoning !== 'none' && reasoningModes[cur] === 0 ? { reasoning_effort: q.reasoning } : REASONING_OFF[reasoningModes[cur]]),
+     });
+     try {
+       let r: Response;
+diff --git a/backend/test/llmProviderFallback.test.ts b/backend/test/llmProviderFallback.test.ts
+new file mode 100644
+index 000000000..004f54f5f
+--- /dev/null
++++ b/backend/test/llmProviderFallback.test.ts
+@@ -0,0 +1,62 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { _resetFallbackState, _resetReasoningMode, deepseekClient, deepseekReady, fallbackReady, tutorProvider } from '../src/services/llmProvider';
++
++// Main model + fallback (owner, 5 Dec 2026): our own served model first, a second OpenAI-compatible endpoint when it fails.
++const MAIN = { TUTOR_LLM_PROVIDER: 'own', TUTOR_LLM_ENDPOINT: 'https://main.invalid/v1', TUTOR_LLM_MODEL: 'main-model', TUTOR_LLM_API_KEY: 'k1' };
++const FB = { TUTOR_LLM_FALLBACK_ENDPOINT: 'https://fb.invalid/v1', TUTOR_LLM_FALLBACK_MODEL: 'fb-model', TUTOR_LLM_FALLBACK_API_KEY: 'k2' };
++const setEnv = (e: Record<string, string>) => Object.assign(process.env, e);
++afterEach(() => { for (const k of [...Object.keys(MAIN), ...Object.keys(FB), 'TUTOR_LLM_PRIMARY_WAIT_MS']) delete process.env[k]; vi.unstubAllGlobals(); _resetReasoningMode(); _resetFallbackState(); });
++const body = { model: 'x', max_tokens: 50, messages: [{ role: 'user' as const, content: 'Hi' }] };
++const ok = (model: string) => new Response(JSON.stringify({ model, choices: [{ message: { content: `from ${model}` }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
++type Call = { url: string; model?: string; auth?: string };
++function stub(handler: (c: Call) => Response | Promise<Response>) {
++  const calls: Call[] = [];
++  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string; headers?: Record<string, string>; signal?: AbortSignal }) => {
++    const c = { url, model: init?.body ? (JSON.parse(init.body) as { model?: string }).model : undefined, auth: init?.headers?.Authorization };
++    calls.push(c);
++    if (url.endsWith('/models')) return new Response('', { status: 503 }); // the background wake-up fails here, so the main model stays skipped
++    const r = handler(c);
++    if (r instanceof Promise) return await Promise.race([r, new Promise<Response>((_, rej) => init?.signal?.addEventListener('abort', () => rej(new Error('aborted'))))]);
++    return r;
++  }));
++  return calls;
++}
++const text = async () => ((await deepseekClient(5000).messages.create(body as never)) as unknown as { content: { text: string }[] }).content[0].text;
++
++describe('tutor LLM main model + fallback', () => {
++  it('"own" is the same adapter; the fallback counts only when fully configured', () => {
++    setEnv(MAIN);
++    expect(tutorProvider()).toBe('deepseek'); expect(deepseekReady()).toBe(true); expect(fallbackReady()).toBe(false);
++    setEnv({ TUTOR_LLM_FALLBACK_ENDPOINT: FB.TUTOR_LLM_FALLBACK_ENDPOINT }); expect(fallbackReady()).toBe(false);
++    setEnv(FB); expect(fallbackReady()).toBe(true);
++  });
++  it('the main model answers: the fallback is not called', async () => {
++    setEnv({ ...MAIN, ...FB });
++    const calls = stub((c) => ok(c.model!));
++    expect(await text()).toBe('from main-model');
++    expect(calls.map((c) => c.url)).toEqual(['https://main.invalid/v1/chat/completions']);
++  });
++  it('the main model fails (503): the fallback answers with its own model and key, and the main model is skipped next turn', async () => {
++    setEnv({ ...MAIN, ...FB });
++    const calls = stub((c) => (c.url.startsWith('https://main') ? new Response('', { status: 503 }) : ok(c.model!)));
++    expect(await text()).toBe('from fb-model');
++    const chat = calls.filter((c) => c.url.endsWith('/chat/completions'));
++    expect(chat.map((c) => [c.model, c.auth])).toEqual([['main-model', 'Bearer k1'], ['fb-model', 'Bearer k2']]);
++    expect(await text()).toBe('from fb-model');
++    expect(calls.filter((c) => c.url === 'https://main.invalid/v1/chat/completions')).toHaveLength(1);
++  });
++  it('the main model does not start answering in time: the fallback takes the turn', async () => {
++    setEnv({ ...MAIN, ...FB, TUTOR_LLM_PRIMARY_WAIT_MS: '30' });
++    stub((c) => (c.url.startsWith('https://main') ? new Promise<Response>(() => undefined) : ok(c.model!)));
++    expect(await text()).toBe('from fb-model');
++  });
++  it('a request error (422) is not retried on the fallback; without fallback settings a failure is an error as before', async () => {
++    setEnv({ ...MAIN, ...FB });
++    const calls = stub(() => new Response('', { status: 422 }));
++    await expect(text()).rejects.toThrow('HTTP 422');
++    expect(calls).toHaveLength(1);
++    for (const k of Object.keys(FB)) delete process.env[k];
++    stub(() => new Response('', { status: 503 }));
++    await expect(text()).rejects.toThrow('HTTP 503');
++  });
++});
+diff --git a/deploy/lms-test/lib.mjs b/deploy/lms-test/lib.mjs
+index 80e45dbf3..b448877c5 100644
+--- a/deploy/lms-test/lib.mjs
++++ b/deploy/lms-test/lib.mjs
+@@ -81,20 +81,25 @@ export function deploymentProblems(dep) {
+ const FLAG_NAME = /^(LMS|ENROLLMENT|GRADE_LEDGER|MAINTENANCE_ENDPOINTS|MOODLE_TEST_WS|PARENT|SCHOOL_APP)_[A-Z0-9_]{1,60}$/;
+ // Tutor engine (owner-approved): exactly this one name, not an ENARA_ prefix. Its value is a
+ // comma list of engine switches (backend/src/services/engineV2.ts); FLAG_VALUE still applies.
+-const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE'];
++const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE'];
+ // MONGO_MAX_POOL_SIZE (Saudi pack PR 18, owner-approved): database connections per instance, a whole number 1..100 only
+ // (backend/src/config/env.ts reads it with the same bounds). The connection string itself is a secret and never set here.
+ const POOL_SIZE_VALUE = /^(100|[1-9][0-9]?)$/;
+ // Tutor provider switch (owner, 21 Nov 2026): exact values only. The endpoint is the one approved Modal address (not a secret; the key
+ // TUTOR_LLM_API_KEY is Sensitive and set by hand, never here). TUTOR_LLM_ENDPOINT is allowed despite 'URL'-like content, by name only.
+ const TUTOR_LLM_VALUES = {
+-  TUTOR_LLM_PROVIDER: /^(anthropic|deepseek)$/,
++  TUTOR_LLM_PROVIDER: /^(anthropic|deepseek|own)$/,
+   TUTOR_LLM_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
+   TUTOR_LLM_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct\/v1$/,
+   TUTOR_LLM_PRICE_IN: /^\d{1,3}(\.\d{1,4})?$/,
+   TUTOR_LLM_PRICE_OUT: /^\d{1,3}(\.\d{1,4})?$/,
+   TUTOR_LLM_GRADE_REASONING: /^(none|low|high)$/,
+   TUTOR_LLM_WARM_MIN: /^([1-9]|[12]\d|30)$/,
++  // Main model + fallback (owner, 5 Dec 2026): a second approved Modal address; its key TUTOR_LLM_FALLBACK_API_KEY is Sensitive, set by hand.
++  TUTOR_LLM_FALLBACK_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
++  TUTOR_LLM_FALLBACK_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct\/v1$/,
++  TUTOR_LLM_PRIMARY_WAIT_MS: /^\d{3,5}$/,
++  TUTOR_LLM_PRIMARY_RETRY_S: /^\d{1,4}$/,
+ };
+ // Knowledge tracing switch (docs/specs/knowledge-tracing-phase1-plan.md §2): exact values only. KT_ENGINE is off | shadow | on;
+ // KT_ENGINE_ON_SCHOOLS lists the school ids that are 'on' while the others follow KT_ENGINE; KT_METHODS lists learning methods.
+-- 
+2.43.0
+

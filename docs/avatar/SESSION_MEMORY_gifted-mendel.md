@@ -1057,3 +1057,16 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
 - Report: docs/avatar/REPO_READ_REPORT.md. Main finding: teaching systems live in `buildTeachingContext` +
   `languageTurnPipeline`, already called by chat and the repo's Anam avatar; our AVTR-1 avatar is outside the backend.
 - Waiting for the owner's go on the plan in the report. Nothing built yet.
+
+## Build started after the owner's go (5 Dec)
+- Owner: "Go, work on the same branch" (which branch is being confirmed; nothing pushed to lms-test-live).
+- Built on a LOCAL branch cut from lms-test-live (cab12c0dd); saved as docs/avatar/patches/0001-avatar-teach-own-model.patch
+  (apply with `git am` on lms-test-live):
+  1. Switch `avatarTeach` (ENARA_ENGINE_V2, named-only, off by default): the live avatar gets the chat's teaching inputs
+     (planner history + verdict, full method text, quick check / listen-and-do / task step / reviews due, textbook line,
+     meta.teaching stored on the voice reply). File: backend/src/controllers/avatar.controller.ts, services/engineV2.ts.
+  2. llmProvider: TUTOR_LLM_PROVIDER=own (same adapter), fallback endpoint TUTOR_LLM_FALLBACK_ENDPOINT/_MODEL/_API_KEY,
+     TUTOR_LLM_PRIMARY_WAIT_MS (8000), TUTOR_LLM_PRIMARY_RETRY_S (60). deploy/lms-test/lib.mjs accepts the new names.
+- Checked: tsc clean; llmProvider + new fallback tests 14/14 pass; DB tests could not run here (Mongo download blocked).
+- Not done yet: Gemma served as a standing Modal endpoint; our AVTR-1 page calling /api/avatar/query-stream;
+  fusha / Egyptian in the engine; load-caps check on voice; turning switches on for the test school.
