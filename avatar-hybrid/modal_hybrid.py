@@ -46,7 +46,7 @@ GROUPS = {"gen": {"pvfinish", "frame", "pick", "prep", "chain", "pipeline", "big
                    "fhcost8", "neckhead"},
           "flash": {"bake", "bakebench", "fhcost"}, "flashs": {"fhcost"}, "flash8": {"fhcost8"},
           "lp": {"pvfinish", "realism", "whole", "longcat", "kandinsky", "aura", "autrain", "auscore", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "fixhands"}, "la": {"whole"}, "lc": {"longcat"},
-          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"pvfinish", "post", "gest", "factory", "fixhands", "galias"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"pvfinish", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
+          "ks": {"kandinsky"}, "au": {"aura", "auinspect", "auteacher", "autrain", "dsfetch"}, "post": {"lbfeat", "pvfinish", "post", "gest", "factory", "fixhands", "galias"}, "tts": {"aura", "gest", "factory", "tutorproof"}, "av": {"lbfeat", "pvfinish", "avtr", "avbody", "avbody2", "gest", "factory", "facsmoke", "lbprep"},
           "silma": {"silma"}, "llm": {"llm", "gest", "tutorproof"}, "cmp": {"cmp"}}
 
 
@@ -5152,6 +5152,33 @@ def fix_hands_record(cid: str, rows: dict, sheet: bytes, note: str, usd: float) 
 
 
 @app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=1024, timeout=120, retries=0)
+def live_body_record(cid: str, out: str, clips, usd: float) -> dict:
+    """6 Dec (Salma): the live half-body data is complete (compose + per-frame features): live.body (+ the gesture
+    alias) in the record, the spend in the ledger. Nothing else changes (not published)."""
+    sys.path.insert(0, "/root")
+    from hyb import factory as fx
+
+    work.reload()
+    m = fx.read_meta(cid)
+    if m is None or m["state"] in ("queued", "running"):
+        return {"error": "unknown or running build"}
+    m["cost_usd"] = round(m.get("cost_usd", 0.0) + usd * fx.REAL_X, 4)
+    m.setdefault("spend", []).append({"what": "live body features", "usd": round(usd * fx.REAL_X, 4)})
+    built = fx.built_clips(m)
+    have = [n for n in built if Path(out, f"{n}.feat.pt").exists() and Path(out, f"{n}.mp4").exists()]
+    if have == built and Path(out, "start720.png").exists():
+        m.setdefault("live", {})["body"] = out
+        if fx.gesture_alias(m):
+            m["live"]["gesture_alias"] = fx.gesture_alias(m)
+    m.setdefault("checks", {})["live_body"] = clips
+    fx.write_json(fx.cdir(cid) / "meta.json", m)
+    fx.rebuild_index()
+    work.commit()
+    return {"live": m.get("live"), "have": have, "built": built, "cost_usd": m["cost_usd"], "state": m["state"],
+            "published": m.get("published")}
+
+
+@app.function(image=post_image, volumes={"/work": work}, cpu=1, memory=1024, timeout=120, retries=0)
 def vol_json(path: str):
     work.reload()
     return json.loads(Path(path).read_text())
@@ -6962,6 +6989,33 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             save({"pvfinish/preview.jpg": r.pop("sheet")})
         res.update(record=r, spent_list=round(spent, 4))
         _log(f"pvfinish: {json.dumps(res, ensure_ascii=False)[:4000]}")
+    elif stage == "lbfeat":  # 6 Dec (Salma, owner yes): only the live body features, guarded by the repair cap
+        lf_ = conf["lbfeat"]
+        cid = lf_["cid"]
+        D = f"/work/chars/{cid}"
+        rate = 0.000542 + 8 * 0.0000131 + 32 * 0.00000222
+        led, lim = float(lf_["ledger_now"]), float(lf_["ledger_limit"])
+        fte = getattr(modal.exception, "FunctionTimeoutError", ())
+        names = [n for n in ["g_listen", "g_explain", "g_emphasis", "g_count", "g_point", "g_ask", "g_praise",
+                             "g_encourage"] if n[2:] not in (lf_.get("alias") or {})]
+        t_ = time.time()
+        h_ = lb_feat.spawn({"dir": f"{D}/live720", "names": names})
+        while True:
+            try:
+                lf = h_.get(timeout=5)
+                break
+            except Exception as e_:  # noqa: BLE001
+                if (fte and isinstance(e_, fte)) or "Timeout" not in type(e_).__name__:
+                    lf = {"error": repr(e_)[:300]}
+                    break
+            if led + (time.time() - t_) * rate * 1.2 >= lim:
+                h_.cancel()
+                lf = {"error": f"cancelled at the cap {lim}"}
+                break
+        spent = (time.time() - t_) * rate
+        r = live_body_record.remote(cid, f"{D}/live720", lf.get("clips") or lf.get("error"),
+                                    spent) if not lf.get("error") else {"error": lf["error"]}
+        _log(f"lbfeat: {json.dumps({'lb_feat': lf.get('clips') or lf.get('error'), 'record': r, 'spent_list': round(spent, 4)}, ensure_ascii=False)[:3000]}")
     elif stage == "galias":  # 6 Dec owner option A: a per-character gesture alias, no clip regenerated (CPU only)
         ga = conf["galias"]
         r = gesture_alias_record.remote(ga["cid"], ga["alias"], ga.get("rows", {}), ga["note"], float(ga["usd"]))
