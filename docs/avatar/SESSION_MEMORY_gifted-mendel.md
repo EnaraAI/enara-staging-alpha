@@ -1070,3 +1070,4 @@ Answer given: no; the first survey missed a lot. Second survey (read-only; many 
 - Checked: tsc clean; llmProvider + new fallback tests 14/14 pass; DB tests could not run here (Mongo download blocked).
 - Not done yet: Gemma served as a standing Modal endpoint; our AVTR-1 page calling /api/avatar/query-stream;
   fusha / Egyptian in the engine; load-caps check on voice; turning switches on for the test school.
+- Pushed 80413c03b to lms-test-live with the owner's explicit permission (5 Dec). Switches stay off, so no behaviour change until enabled.
