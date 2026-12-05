@@ -889,3 +889,9 @@ Plan proposed to the owner:
   - Chatterbox multilingual 0.1.7: already run here on L4 (cloned teacher voice).
 - **LLM shortlist (Arabic):** Gemma 4 31B Instruct (top open-weights model on Stanford HELM Arabic, May 2026, mean 0.738); Qwen3-8B (best 8B class there); Falcon-H1 Arabic 7B / 34B and Jais 3 (Arabic-native; scores from their makers or blogs). None of the sources test tutoring or SVG writing: needs our own test.
 - Not started: asked the owner to approve running SILMA TTS (third-party code).
+
+## Owner requirement (5 Dec): three teaching languages
+- The teacher explains in **fusha (MSA), English, and Egyptian Arabic**. This replaces "fusha only" for the avatar teacher.
+- Effect on the TTS choice: SILMA TTS v1 states MSA + English only; Egyptian is unknown and must be tested. The TTS smoke test must carry three sentences (fusha, English, Egyptian) in the teacher's voice. If Egyptian fails, test Chatterbox multilingual and Audar on the Egyptian sentence.
+- Effect on the LLM test: the lesson test must cover the three languages (Egyptian writing quality is a judged item).
+- Still awaiting the owner's approval to run SILMA TTS (third-party code).
