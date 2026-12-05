@@ -2540,6 +2540,44 @@ GPU_RATE = {"L40S": 0.000542, "H100": 0.001097, "H200": 0.001261, "B200": 0.0017
 GPU_CPU, GPU_MEM = 8, 32  # cores, GiB (as production): + 8 * 0.0000131 + 32 * 0.00000222 $/s
 
 
+AV_ENGINE_CHECK = r"""
+import ctypes, json
+import tensorrt as trt
+from avtr1_renderer.avtr1_artifact_manager import get_artifact_manager, get_trt_engine_path, get_storage_root
+mgr = get_artifact_manager()
+try:
+    ctypes.CDLL(str(mgr.storage_path("warp_plugin")))
+except Exception as e:
+    print("plugin not loaded:", e)
+lg = trt.Logger(trt.Logger.ERROR)
+trt.init_libnvinfer_plugins(lg, "")
+rt = trt.Runtime(lg)
+res = {}
+for k in ("decoder", "warp_network", "stitch_network", "modnet", "hubert_lbs", "avtr1_encode", "avtr1_decode"):
+    p = get_trt_engine_path(k)
+    ok = False
+    if p.is_file():
+        try:
+            ok = rt.deserialize_cuda_engine(p.read_bytes()) is not None
+        except Exception:
+            ok = False
+        if not ok:
+            p.unlink()
+    res[k] = ok
+n = get_storage_root() / "avtr1_normalizer.safetensors"
+ok = False
+if n.is_file():
+    try:
+        from safetensors.torch import load_file
+        load_file(str(n))
+        ok = True
+    except Exception:
+        n.unlink()
+res["normalizer"] = ok
+print("ENGCHK " + json.dumps(res), flush=True)
+"""
+
+
 def _gpu_prof_impl(tag: str) -> dict:
     import json
     import shutil
@@ -2559,15 +2597,40 @@ def _gpu_prof_impl(tag: str) -> dict:
     work.reload()
     if not (store / "engines_ok.txt").exists():
         t = time.time()
-        shutil.copytree("/work/avtr1/dl", store, dirs_exist_ok=True)  # weights are the same for every GPU
+        # weights are the same for every GPU; engines never come from another card's folder
+        shutil.copytree("/work/avtr1/dl", store, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("*.engine", "engines_ok.txt"))
         out["copy_s"] = round(time.time() - t, 1)
         t = time.time()
-        r = subprocess.run(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "scripts/build_engines.py"],
-                           capture_output=True, text=True, cwd="/opt/avtr1", env={**os.environ, "AVTR1_LOCAL_STORAGE": str(store)})
-        out["build_s"] = round(time.time() - t, 1)
-        if r.returncode != 0:
-            out["error"] = (r.stdout + r.stderr)[-2500:]
+        env_ = {**os.environ, "AVTR1_LOCAL_STORAGE": str(store)}
+        py_ = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python"]
+        # an engine left by a stopped earlier build is kept only if TensorRT loads it on this card (a cut-off or
+        # wrong-card file fails and is deleted); only the missing ones are built, each committed when written
+        Path("/tmp/av_engchk.py").write_text(AV_ENGINE_CHECK)
+        c_ = subprocess.run(py_ + ["/tmp/av_engchk.py"], capture_output=True, text=True, cwd="/opt/avtr1", env=env_)
+        chk = next((json.loads(x[7:]) for x in c_.stdout.splitlines() if x.startswith("ENGCHK ")), None)
+        if chk is None:
+            out["error"] = "engine check: " + (c_.stdout + c_.stderr)[-2500:]
             return out
+        out["reused"] = sorted(k for k, v in chk.items() if v)
+        out["check_s"] = round(time.time() - t, 1)
+        ren = [a for k, a in (("decoder", "decoder"), ("warp_network", "warp"), ("modnet", "modnet"),
+                              ("stitch_network", "stitch")) if not chk.get(k)]
+        steps = ([["scripts/build_renderer_engines.py", *ren]] if ren else []) + \
+            ([["scripts/build_avtr1_engines.py"]] if not all(chk.get(k) for k in ("avtr1_encode", "avtr1_decode",
+                                                                                 "normalizer")) else []) + \
+            ([["scripts/build_hubert_engine.py"]] if not chk.get("hubert_lbs") else [])
+        out["build_steps"] = {}
+        for st in steps:
+            t1 = time.time()
+            r = subprocess.run(py_ + st, capture_output=True, text=True, cwd="/opt/avtr1", env=env_)
+            out["build_steps"][" ".join(st)[8:]] = round(time.time() - t1, 1)
+            if r.returncode != 0:
+                out["build_s"] = round(time.time() - t, 1)
+                out["error"] = (r.stdout + r.stderr)[-2500:]
+                return out
+            work.commit()
+        out["build_s"] = round(time.time() - t, 1)
         (store / "engines_ok.txt").write_text(name)
         work.commit()
     else:
@@ -2621,9 +2684,37 @@ if AV_LOAD:
 
     _GP = {"H100": gpu_prof_h100, "H200": gpu_prof_h200, "B200": gpu_prof_b200}
 
+    def _kill_app_containers() -> list:
+        """Stop every container of this (ephemeral) app and wait until the container list shows none left."""
+        import json
+        import subprocess
+        import time
+
+        try:
+            aid = app.app_id
+        except Exception:  # noqa: BLE001
+            aid = None
+        left = []
+        for _ in range(12):
+            try:
+                cl = json.loads(subprocess.run(["modal", "container", "list", "--json"], capture_output=True,
+                                               text=True, timeout=60).stdout or "[]")
+            except Exception:  # noqa: BLE001
+                cl = []
+            left = [c.get("container_id") or c.get("Container ID") for c in cl
+                    if aid and (c.get("app_id") or c.get("App ID")) == aid]
+            if not left:
+                break
+            for c in left:
+                subprocess.run(["modal", "container", "stop", c], input="y\n", capture_output=True, text=True,
+                               timeout=60)
+            time.sleep(10)
+        print("CONTAINERS_LEFT " + json.dumps({"app_id": aid, "left": left}), flush=True)
+        return left
+
     @app.local_entrypoint()
     def gpuprof(out: str = "out", cards: str = "H100,H200,B200", cap_usd: float = 2.8, start_wait_s: float = 240.0,
-                shared: bool = False):
+                shared: bool = False, card_cap: float = 0.0):
         """Build the engines (if missing) + the per-stage profile on each card, in order. Stops a card that does not
         start within start_wait_s, and everything once the list-price spend estimate would reach cap_usd."""
         import json
@@ -2683,17 +2774,22 @@ if AV_LOAD:
                         h.cancel()
                         r = {"error": f"not available: no {g} container started within {start_wait_s:.0f} s"}
                         break
-                mine = spent + ((time.time() - started) * rate if started is not None else 0.0)
+                mine = spent + (time.time() - t0) * rate  # from the spawn: container start is billed too
                 if shared:
                     try:
                         livestate.put(f"gpuprof_spend:{g}", {"usd": mine, "t": time.time()})
                     except Exception:  # noqa: BLE001
                         pass
-                if started is not None and mine + others(g) >= cap_usd:
+                if mine + others(g) >= cap_usd:
                     h.cancel()
                     r = {"error": f"cancelled: combined spend estimate reached ${cap_usd}"}
                     break
-            run_s = time.time() - (started or time.time())
+                if card_cap and mine - spent >= card_cap:
+                    h.cancel()
+                    r = {"error": f"cancelled: this card's estimate reached its cap ${card_cap}"}
+                    break
+            run_s = time.time() - t0
+            r = {**(r or {}), "containers_left": _kill_app_containers()}
             usd = run_s * rate
             spent += usd
             if shared:
@@ -2701,7 +2797,7 @@ if AV_LOAD:
                     livestate.put(f"gpuprof_spend:{g}", {"usd": spent, "t": time.time(), "done": True})
                 except Exception:  # noqa: BLE001
                     pass
-            r = {**(r or {}), "queue_s": round((started or time.time()) - t0, 1), "run_s": round(run_s, 1),
+            r = {**r, "queue_s": round((started or time.time()) - t0, 1), "run_s": round(run_s, 1),
                  "usd_list": round(usd, 3), "build_usd_list": round((r or {}).get("build_s", 0) * rate, 3),
                  "rate_per_h": round(rate * 3600, 2)}
             res[g] = r

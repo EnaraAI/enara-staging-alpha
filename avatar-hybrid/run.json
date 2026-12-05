@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "billing"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2578,12 +2578,12 @@
   ]
  },
  "livetest": {
-  "entry": "record",
-  "args": "--secs 20 --no-body --aspect 1.148 --script [[0.6,\"explain\",\"\",3.2],[5.0,\"point\",\"\",3.0],[9.4,\"count\",\"\",3.2],[14.0,\"praise\",\"praise\",2.8]]",
+  "entry": "gpuprof",
+  "args": "--cards H100 --cap-usd 1.6 --card-cap 0.95",
   "av_body": "1",
-  "av_load": "0",
+  "av_load": "1",
   "file": "modal_live.py",
-  "_comment": "owner: half-body for everyone; 20 s gateway smoke, default teacher, no body flag (default path), smart-screen aspect"
+  "_comment": "owner option b: H100 then H200 one at a time, $1.6 list for both; engines left by the stopped builds are reused only if TensorRT loads them on the card"
  },
  "live": {
   "logo_pos": "top-right",
