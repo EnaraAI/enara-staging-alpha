@@ -4468,12 +4468,14 @@ a = a.mean(axis=1)
 a = soxr.resample(a, sr, SR, quality="HQ").astype(np.float32) if sr != SR else a
 opt = RenderOptions(pixel_format="yuv_i420", bg_id="transparent", stream_frames=True, **(cfg.get("opts") or {}))
 # AVTR-1's own neutral for this face: its expression coordinates on 3 s of silence (median, after 0.4 s settling)
-state, neu = None, []
+state, neu = mg.initial_state(av0), []
 for c in cut(np.zeros(3 * SR, np.float32)):
     mo, state = mg.generate_chunk(Chunk(audio_speech=c, audio_listen=np.zeros_like(c)), av0, state, opt)
     neu.append(mo.exp)
 neutral = torch.cat(neu)[10:].median(0).values
-info["neutral_vs_start_exp"] = round(float((neutral - av0.kp_info.exp.reshape(-1)[LIP]).abs().mean()), 5)
+# AVTR-1's expression coordinates are in the head's canonical frame (exp @ R^T), as the MEAD directions and sliders
+info["neutral_vs_start_exp"] = round(float((neutral - (av0.kp_info.exp @ av0.kp_info.R.transpose(-1, -2))
+                                             .reshape(-1)[LIP]).abs().mean()), 5)
 
 rd = imageio_ffmpeg.read_frames(cfg["body"], pix_fmt="rgb24")
 meta = next(rd)
@@ -4485,7 +4487,7 @@ wr.send(None)
 tl = [(int(round(t * FPS)), expr_delta(x)) for t, x in (cfg.get("tl") or [[0.0, {}]])]
 gain, no19, nmax = float(cfg.get("gain", 1.0)), bool(cfg.get("no19", True)), int(cfg["frames"])
 cur, n, fails, ms, lipd, last = None, 0, 0, [], [], start
-state = None
+state = mg.initial_state(av0)
 for c in cut(a):
     if n >= nmax:
         break
@@ -4510,11 +4512,12 @@ for c in cut(a):
                 off[19, :] = 0
             dl = (mo.exp[j] - neutral) * gain
             lipd.append(float(dl.abs().mean()))
-            delta = kp.exp.reshape(1, 63).clone()
-            delta[:, LIP] = delta[:, LIP] + dl
-            delta = delta.view(1, 21, 3) + off[None]
+            # the frame's own expression in the canonical frame; (kp + e) @ R reproduces the source exactly
+            e = (kp.exp.view(1, 21, 3) @ kp.R.transpose(-1, -2)).reshape(1, 63).clone()
+            e[:, LIP] = e[:, LIP] + dl
+            e = e.view(1, 21, 3) + off[None]
             x_s = _transform_source(kp).contiguous()
-            x_d = (kp.kp.view(1, 21, 3) @ kp.R + delta) * kp.scale[..., None]
+            x_d = ((kp.kp.view(1, 21, 3) + e) @ kp.R) * kp.scale[..., None]
             x_d[:, :, 0:2] = x_d[:, :, 0:2] + kp.t[:, None, 0:2]
             x_d = pipe._stitch(StitchInput(kp_source=x_s, kp_driving=x_d.contiguous())).out
             wp = pipe._warp(WarpInput(feature_3d=avk.f_s.contiguous(), kp_source=x_s,
