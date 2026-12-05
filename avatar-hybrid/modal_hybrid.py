@@ -5928,7 +5928,7 @@ def main(stage: str = "frame", arg: str = "", cfg: str = "avatar-hybrid/run.json
             for r_, rp in enumerate(replies):
                 tl = [[a, b] for _, a, b in tts["sets"][f"g3_r{r_}"]["timeline"]]
                 labs, raw, ls = lab_out[r_]
-                rows = gp.plan(rp["use"], labs, tl)
+                rows = gp.plan(rp["use"], labs, tl, rp["student"])
                 groups.append((f"Reply {r_ + 1} ({rp['script']}, {rp['lang']}): student said \"{rp['student']}\"", rows))
                 raw_all.append({"reply": r_, "llm_raw": raw, "llm_s": ls})
             tl = [[a, b] for _, a, b in tts["sets"]["g3_demo"]["timeline"]]

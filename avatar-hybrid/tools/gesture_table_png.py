@@ -52,7 +52,7 @@ def main(src, out):
                      f"the TTS audio)", font=ImageFont.truetype(FONTB, 26), fill=(0, 0, 0))
     d.text((20, 84), f"LLM = {data.get('llm_source', '?')}", font=fs, fill=(0, 0, 150))
     d.text((20, 60), "red row = the code changed the LLM's label.  rules: ? -> ask | enumeration -> count | board "
-                     "reference -> point | praise words -> praise | no count/point twice in a row | < 1.2 s -> explain",
+                     "reference -> point | praise words -> praise | point needs board | no count/point twice | < 1.2 s -> explain",
            font=fs, fill=(90, 90, 90))
     y = 120
     for title, rr in blocks:

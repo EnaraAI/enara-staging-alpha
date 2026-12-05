@@ -9,6 +9,8 @@ Rules, in this order (the first that matches wins; the LLM label is used when no
   point      a reference to the board / what is shown: السبورة, المعادلة, الشكل, الرسم, انظر, look at, on the board ...
   praise     praise words: أحسنت, ممتاز, رائع, إجابة صحيحة, well done, great job, excellent, exactly right ...
 then
+  point needs board   the LLM's "point" stays only if the sentence or the student's turn before it refers to the
+             board, a picture, a figure or an equation; otherwise explain (the LLM gives no runner-up label)
   no-repeat  count or point right after the same gesture -> explain
   short      sentence shorter than 1.2 s of speech -> explain
   invalid    the LLM gave no label or one outside the 8 -> explain
@@ -42,6 +44,12 @@ _POINT = re.compile(
     r"السبورة|المعادلة|الشكل|الرسم|الصورة|المخطط|انظر|أنظر|لاحظ هنا|هنا على|"
     r"\blook at\b|\bon the board\b|\bthe board\b|\bthe picture\b|\bthe diagram\b|\bthe drawing\b|\bsee here\b|"
     r"\blook here\b|\bon the screen\b", re.I)
+# what "point" may point at (owner, 6 Dec): the board, a picture, a figure, an equation, in the sentence or in the
+# student's turn just before it
+_REF = re.compile(
+    r"السبورة|سبورة|اللوحة|لوحة|المعادلة|معادلة|الشكل|شكل|الرسم|رسم|الصورة|صورة|المخطط|مخطط|انظر|أنظر|"
+    r"\b(board|whiteboard|picture|image|figure|diagram|drawing|draw|equation|chart|graph|screen|look at|look here|"
+    r"see here)\b", re.I)
 _PRAISE = re.compile(
     r"أحسنت|ممتاز|رائع|برافو|إجابة صحيحة|إجابتك صحيحة|صحيحة تماما|صحيح تماما|عمل جيد|"
     r"\bwell done\b|\bgreat job\b|\bgood job\b|\bexcellent\b|\bexactly right\b|\bthat'?s right\b|\bperfect\b|"
@@ -117,10 +125,11 @@ def parse_llm(text, n):
     return labels
 
 
-def plan(sentences, llm_labels, timeline):
-    """sentences: [str]; llm_labels: [str|None]; timeline: [[start_s, end_s]] per sentence (TTS).
-    -> rows {i, sentence, llm, final, rule, start, end, dur}."""
+def plan(sentences, llm_labels, timeline, student=""):
+    """sentences: [str]; llm_labels: [str|None]; timeline: [[start_s, end_s]] per sentence (TTS); student: the
+    student's turn before this reply. -> rows {i, sentence, llm, final, rule, start, end, dur}."""
     rows, prev = [], None
+    student_ref = bool(_REF.search(norm(student or "")))
     for i, s in enumerate(sentences):
         llm = llm_labels[i] if i < len(llm_labels) else None
         t0, t1 = timeline[i]
@@ -131,6 +140,8 @@ def plan(sentences, llm_labels, timeline):
                 g, rule = llm, "LLM"
             else:
                 g, rule = "explain", "invalid / missing LLM label"
+        if g == "point" and not (_REF.search(norm(s)) or student_ref):
+            g, rule = "explain", "point needs board"
         if g in ("count", "point") and prev == g:
             g, rule = "explain", f"no-repeat ({g} right after {g})"
         if dur < SHORT_S and g != "explain":
