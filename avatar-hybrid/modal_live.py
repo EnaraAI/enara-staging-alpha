@@ -1346,7 +1346,7 @@ def body_test(out: str = "out", secs: float = 30.0, character_id: str = ""):
 
 
 @app.function(image=img, cpu=1, memory=2048, timeout=900)
-async def av_watch(site: str, character_id: str = "") -> dict:
+async def av_watch(site: str, character_id: str = "", body: bool = False) -> dict:
     """A real viewer of the live stream: joins through the public test page's gateway (subscribe-only token), starts
     a session (optionally with a factory character), takes screenshots of the received video while idle and while
     speaking, then stops the session. Returns PNGs + timings. No secret is used or printed."""
@@ -1362,10 +1362,12 @@ async def av_watch(site: str, character_id: str = "") -> dict:
     room_name = j["room"]
 
     def say(clip):
-        body = {"room": room_name, "clip": clip}
+        b = {"room": room_name, "clip": clip}
         if character_id and clip == "avs":
-            body["character_id"] = character_id
-        rq = urllib.request.Request(site + "/api/speak", data=json.dumps(body).encode(),
+            b["character_id"] = character_id
+        if body and clip == "avs":
+            b["body"] = True
+        rq = urllib.request.Request(site + "/api/speak", data=json.dumps(b).encode(),
                                     headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(rq, timeout=30) as r:
@@ -1533,15 +1535,20 @@ def record(out: str = "out", secs: float = 30.0, character_id: str = "", body: b
 
 
 @app.local_entrypoint()
-def watch(out: str = "out", character_id: str = "", site: str = "https://avatar.84-13-140-120.sslip.io"):
-    """Live stream screenshot test (ephemeral app; it only watches what the deployed app streams)."""
+def watch(out: str = "out", character_id: str = "", site: str = "https://avatar.84-13-140-120.sslip.io",
+          modes: str = "head"):
+    """Live stream screenshot test (ephemeral app; it only watches what the deployed app streams).
+    modes: head | body | head,body (a body session goes to the half-body test worker)."""
     import json
 
-    r = av_watch.remote(site, character_id)
+    ms = [m for m in modes.split(",") if m in ("head", "body")]
+    hs = {m: av_watch.spawn(site, character_id, m == "body") for m in ms}
     od = Path(out)
     od.mkdir(parents=True, exist_ok=True)
-    tag = character_id or "default"
-    for k, b in r["shots"].items():
-        (od / f"stream_{tag}_{k}.png").write_bytes(b)
-    (od / f"stream_{tag}.json").write_text(json.dumps(r["res"], indent=1))
-    print("AV_WATCH_JSON " + json.dumps(r["res"]))
+    for m, h in hs.items():
+        r = h.get()
+        tag = f"{m}_{character_id or 'default'}"
+        for k, b in r["shots"].items():
+            (od / f"stream_{tag}_{k}.png").write_bytes(b)
+        (od / f"stream_{tag}.json").write_text(json.dumps(r["res"], indent=1))
+        print("AV_WATCH_JSON " + json.dumps({"mode": m, **r["res"]}))
