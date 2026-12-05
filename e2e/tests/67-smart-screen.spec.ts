@@ -35,8 +35,8 @@ async function smartCall(page: Page, call: LiveCall) {
     const res = await route.fetch({ url: `${ENARA}/__e2e/avatar-live/board-artifact` });
     return route.fulfill({ response: res });
   });
-  // Every change of the board's shown step, with the tutor's caption at that moment.
-  await context.addInitScript(() => {
+  // Every change of the board's shown step, with the tutor's caption at that moment (this page is already open: started here too).
+  const watchSteps = () => {
     const w = window as unknown as { __steps: { step: number; parts: number; caption: string }[] };
     w.__steps = [];
     new MutationObserver(() => {
@@ -49,7 +49,9 @@ async function smartCall(page: Page, call: LiveCall) {
       const lines = [...document.querySelectorAll('[data-who="tutor"] [data-testid="live-caption-text"]')];
       w.__steps.push({ step, parts, caption: lines.length ? (lines[lines.length - 1].textContent ?? '') : '' });
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-step', 'data-parts'], childList: true });
-  });
+  };
+  await context.addInitScript(watchSteps);
+  await page.evaluate(watchSteps);
   return replies;
 }
 const steps = (page: Page) => page.evaluate(() => (window as unknown as { __steps: { step: number; parts: number; caption: string }[] }).__steps);
