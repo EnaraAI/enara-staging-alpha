@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "billing"
+  "liveload"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2767,7 +2767,7 @@
   "action": "deploy",
   "app": "avatar-live-load4f",
   "slots": "9",
-  "profile": "0",
+  "profile": "1",
   "kill": [],
   "ls": [],
   "env": {
@@ -2777,7 +2777,8 @@
    "AV_LOAD_CPU": "8",
    "AV_LOAD_MEM": "32768",
    "AV_LOAD_SCALEDOWN": "150",
-   "AV_IDLE_CACHE": "1"
+   "AV_IDLE_CACHE": "1",
+   "AV_BATCH": "1"
   },
   "_comment": "6 Dec cost plan: avatar only on one L40S, idle cache (AV_IDLE_CACHE), test app only; gateway untouched"
  },
