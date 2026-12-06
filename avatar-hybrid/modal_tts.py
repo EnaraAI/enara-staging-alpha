@@ -372,7 +372,8 @@ def prep_refs() -> dict:
                 p = hf_hub_download("KickItLikeShika/NileTTS-dataset", r[0].strip(), repo_type="dataset")
                 y, sr = sf.read(p, dtype="float32")
                 y = y if y.ndim == 1 else y.mean(1)
-                if 3.5 <= len(y) / sr:
+                fz = f0(y, sr) or 0.0
+                if 3.5 <= len(y) / sr and ((g == "m" and 0 < fz < 165) or (g == "f" and fz > 175)):  # the right voice
                     save(f"ar_{g}_{mood}", y, sr, {"dataset": "KickItLikeShika/NileTTS-dataset (Apache-2.0)",
                                                   "file": r[0].strip(), "speaker": spk, "text": r[1]})
                     got = True
