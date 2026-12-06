@@ -147,7 +147,7 @@ OMNI = {"omni_egy": "arz_Arab", "omni_msa": "arb_Arab"}
 OMNI_CARD = "omniASR_LLM_1B"
 work = modal.Volume.from_name("stt-race-work", create_if_missing=True)
 img_omni = (
-    modal.Image.debian_slim(python_version="3.12")
+    modal.Image.debian_slim(python_version="3.11")  # omnilingual-asr says Python <=3.12, which pip reads as 3.12.0 only
     .apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "clang", "libboost-all-dev", "zlib1g-dev",
                  "libbz2-dev", "liblzma-dev")
     .pip_install("torch==2.8.0", "torchaudio==2.8.0")  # fairseq2n 0.6 pins torch 2.8.0; torchaudio must match it
