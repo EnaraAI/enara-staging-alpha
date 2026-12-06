@@ -425,7 +425,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: bash avatar-hybrid/gemmaload/gl_job.sh bill
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh read; bash avatar-hybrid/gemmaload/gl_job.sh bill
   # 6 Dec owner: the full live-lesson stack (brain + voice + listening + avatar) on ONE card, deployed as the test app
   # enara-fullstack-card; one job per level (2, 4, 6, 8, 12 students) so each level's numbers are out the moment it
   # ends; a failing level (exit 1) or the budget (exit 2) skips the rest; fcstop always stops the app (no warm container).

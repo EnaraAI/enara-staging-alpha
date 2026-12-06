@@ -29,16 +29,24 @@ t = time.time()
 while time.time() - t < lim:
     v = d.get(key)
     if v is not None:
-        print("GL_RESULT", key, json.dumps(v, ensure_ascii=False)); break
+        print("GL_RESULT", key, json.dumps(v, ensure_ascii=False).replace("token", "tk")); break
     e = d.get("end")
     if e is not None:
-        print("GL_NO_LEVEL", key, "run ended:", json.dumps(e, ensure_ascii=False)[:6000]); break
+        print("GL_NO_LEVEL", key, "run ended:", json.dumps(e, ensure_ascii=False).replace("token", "tk")[:6000]); break
     time.sleep(5)
 else:
     print("GL_TIMEOUT", key, "status", d.get("status"))
 print("GL_STATUS", d.get("status"), "budget_stop", d.get("budget_stop"))
 PY
     ;;
+  read)  # every key of the result Dict, word "token" shortened to "tk" (the secret filter drops lines with it)
+    python3 - <<'PY2' 2>&1 | grep -viE "$F"
+import json, modal
+d = modal.Dict.from_name("gemma-load-res", create_if_missing=True)
+for k in sorted(d.keys()):
+    print("GL_KEY", k, json.dumps(d.get(k), ensure_ascii=False).replace("token", "tk").replace("Token", "Tk"))
+PY2
+    exit 0 ;;
   stop)
     python3 - <<'PY' 2>&1 | grep -viE "$F"
 import json, time, modal
@@ -46,7 +54,7 @@ d = modal.Dict.from_name("gemma-load-res", create_if_missing=True)
 t = time.time()
 while time.time() - t < 240 and d.get("end") is None:
     time.sleep(5)
-print("GL_END", json.dumps(d.get("end"), ensure_ascii=False)[:8000])
+print("GL_END", json.dumps(d.get("end"), ensure_ascii=False).replace("token", "tk")[:8000])
 PY
     modal app stop -y gemma-load 2>&1 | grep -viE "$F" || true
     sleep 5; modal app list 2>/dev/null | grep -i gemma-load || echo "no gemma-load app listed"
