@@ -90,23 +90,37 @@ const SR = 16000, WIN = 320;
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function pill(id, cls, text){const p=$(id);p.className='pill '+cls;p.textContent=text}
 
-async function warm(){
-  pill('pAsr','wait','السمع: بيصحى…');
-  try{await fetch(base+'/warm?model='+$('model').value,{method:'POST'})}catch(_){}
+async function warm(quiet){
+  if (!quiet) pill('pAsr','wait','السمع: جاري التحميل…');
+  try{await fetch(base+'/warm?model=all'+(quiet?'&tts=0':''),{method:'POST'})}catch(_){}
 }
-let asrReady = {};
+let asrReady = {}, wakeT0 = 0, wakeTimer = null;
+function showWake(st){
+  // the server says how long the card has been waking; count on locally between polls
+  if (st && !st.ready && st.waking_s >= 0) {
+    wakeT0 = performance.now() - st.waking_s * 1000;
+    if (!wakeTimer) wakeTimer = setInterval(() => {
+      pill('pAsr','wait','السمع: جاري التحميل… ' + Math.round((performance.now() - wakeT0) / 1000) + ' ثانية');
+    }, 500);
+  } else if (st && st.ready) {
+    if (wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
+    pill('pAsr','on','السمع: جاهز' + (st.last_wake_s > 3 ? ' (صحي في ' + Math.round(st.last_wake_s) + ' ثانية)' : ''));
+  }
+}
 async function poll(){
   try{
     const r = await (await fetch(base+'/status?model='+$('model').value)).json();
     pill('pLlm', r.llm?'on':'wait', r.llm?'المدرّس: جاهز':'المدرّس: بيصحى… (أول مرة حوالي ٤ دقايق)');
     ttsOk = r.tts; pill('pTts', r.tts?'on':'', r.tts?'الصوت: شغّال':'الصوت: لسه بيتجهز');
+    showWake(r.asr);
   }catch(_){}
-  setTimeout(poll, 4000);
+  setTimeout(poll, 2000);
 }
 warm(); poll();
-// keep the listening card warm only while this page is open and on screen; it sleeps about 5 min after you leave
-setInterval(() => { if (document.visibilityState === 'visible') fetch(base+'/warm?model='+$('model').value+'&tts=0',{method:'POST'}).catch(()=>{}); }, 120000);
-$('model').onchange = () => { warm(); closeWs(); };
+// keep every listening model warm while this page is open and on screen; they sleep 5 min after you leave
+setInterval(() => { if (document.visibilityState === 'visible') warm(true); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') warm(true); });
+$('model').onchange = () => { closeWs(); };
 $('lang').onchange = closeWs;
 $('mode').onchange = () => { if (on) stop(); };
 $('clear').onclick = () => { history = []; $('log').innerHTML = '<p class="empty">دوس على الزرار اللي تحت واتكلم.</p>'; };

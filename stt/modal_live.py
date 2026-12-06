@@ -28,18 +28,14 @@ def _dl_cmd(repos, patterns):
             f"[d(r, allow_patterns={patterns!r}) for r in {repos!r}]\"")
 
 
-img_whisper = (
-    modal.Image.debian_slim(python_version="3.11")
-    .pip_install("torch==2.5.1", "transformers==4.46.3", "accelerate==1.1.1", "numpy==1.26.4", "hf_transfer==0.1.9")
-    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "HF_HOME": "/models"})
-    .run_commands(_dl_cmd(list(WHISPER.values()), ["*.json", "*.safetensors", "*.txt"]))
-)
-img_qwen = (
+# Whisper (all three) and Qwen share one image and one card, so the page can keep them all warm on one GPU.
+img_asr = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg")
-    .pip_install("qwen-asr", "hf_transfer==0.1.9")
+    .pip_install("qwen-asr==0.0.6", "hf_transfer==0.1.9")  # brings transformers 4.57.6, which Whisper also runs on
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "HF_HOME": "/models"})
-    .run_commands(_dl_cmd(list(QWEN.values()), ["*"]))
+    .run_commands(_dl_cmd(list(WHISPER.values()), ["*.json", "*.safetensors", "*.txt"]),
+                  _dl_cmd(list(QWEN.values()), ["*"]))
 )
 img_web = (modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.28.1")
            .add_local_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html"), "/root/page.html"))
@@ -70,70 +66,57 @@ def llm():
                       "--limit-mm-per-prompt", '{"image": 0, "audio": 0}', "--api-key", os.environ["LLM_KEY"]])
 
 
-@app.cls(image=img_whisper, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=900)
-@modal.concurrent(max_inputs=4)
-class Whisper:
-    key: str = modal.parameter()
+@app.cls(image=img_asr, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=900,
+         enable_memory_snapshot=True, experimental_options={"enable_gpu_snapshot": True})
+@modal.concurrent(max_inputs=8)
+class Asr:
+    """Whisper turbo, large-v3, the Egyptian fine-tune and Qwen3-ASR, all loaded once on one card (about 11 GB).
+    The loaded card is snapshotted, so a cold start restores it instead of loading it again."""
 
-    @modal.enter()
-    def load(self):
-        import torch
-        from transformers import WhisperForConditionalGeneration, WhisperProcessor
-        repo = WHISPER[self.key]
-        base = "openai/whisper-large-v3-turbo" if self.key == "egy" else repo  # the fine-tune ships no feature config
-        self.proc = WhisperProcessor.from_pretrained(base)
-        self.model = WhisperForConditionalGeneration.from_pretrained(repo, torch_dtype=torch.float16).to("cuda").eval()
-        if base != repo:
-            from transformers import GenerationConfig
-            self.model.generation_config = GenerationConfig.from_pretrained(base)
-        self.transcribe_np(__import__("numpy").zeros(SR, dtype="float32"), None)  # first call compiles kernels
-
-    def transcribe_np(self, audio, lang):
-        import torch
-        feats = self.proc(audio, sampling_rate=SR, return_tensors="pt").input_features.to("cuda", torch.float16)
-        kw = {"task": "transcribe", "max_new_tokens": 200}
-        if lang in ("ar", "en"):
-            kw["language"] = lang
-        with torch.inference_mode():
-            ids = self.model.generate(feats, **kw)
-        return self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
-
-    @modal.method()
-    def transcribe(self, pcm: bytes, lang: str = ""):
-        import numpy as np
-        t = time.time()
-        a = np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0
-        a = a[-30 * SR:]
-        return {"text": self.transcribe_np(a, lang), "gpu_ms": int((time.time() - t) * 1000)}
-
-    @modal.method()
-    def warm(self):
-        return True
-
-
-@app.cls(image=img_qwen, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=900)
-@modal.concurrent(max_inputs=4)
-class Qwen:
-    key: str = modal.parameter()
-
-    @modal.enter()
+    @modal.enter(snap=True)
     def load(self):
         import numpy as np
         import torch
         from qwen_asr import Qwen3ASRModel
-        self.model = Qwen3ASRModel.from_pretrained(QWEN[self.key], dtype=torch.bfloat16, device_map="cuda:0",
-                                                   max_inference_batch_size=4, max_new_tokens=256)
-        self.model.transcribe(audio=(np.zeros(SR, dtype="float32"), SR), language=None)
+        from transformers import GenerationConfig, WhisperForConditionalGeneration, WhisperProcessor
+        base = "openai/whisper-large-v3-turbo"
+        self.proc, self.w = {}, {}
+        for k, repo in WHISPER.items():
+            src = base if k == "egy" else repo  # the fine-tune ships no feature config
+            self.proc[k] = WhisperProcessor.from_pretrained(src)
+            m = WhisperForConditionalGeneration.from_pretrained(repo, torch_dtype=torch.float16).to("cuda").eval()
+            if src != repo:
+                m.generation_config = GenerationConfig.from_pretrained(base)
+            self.w[k] = m
+        self.q = Qwen3ASRModel.from_pretrained(QWEN["qwen"], dtype=torch.bfloat16, device_map="cuda:0",
+                                               max_inference_batch_size=4, max_new_tokens=256)
+        z = np.zeros(SR, dtype="float32")
+        for k in self.w:
+            self.whisper(k, z, None)  # first call compiles kernels
+        self.q.transcribe(audio=(z, SR), language=None)
+
+    def whisper(self, k, audio, lang):
+        import torch
+        feats = self.proc[k](audio, sampling_rate=SR, return_tensors="pt").input_features.to("cuda", torch.float16)
+        kw = {"task": "transcribe", "max_new_tokens": int(min(200, 16 + 14 * len(audio) / SR))}
+        if lang in ("ar", "en"):
+            kw["language"] = lang
+        with torch.inference_mode():
+            ids = self.w[k].generate(feats, **kw)
+        return self.proc[k].batch_decode(ids, skip_special_tokens=True)[0].strip()
 
     @modal.method()
-    def transcribe(self, pcm: bytes, lang: str = ""):
+    def transcribe(self, pcm: bytes, lang: str = "", model: str = "turbo"):
         import numpy as np
         t = time.time()
         a = np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0
         a = a[-30 * SR:]
-        L = {"ar": "Arabic", "en": "English"}.get(lang)
-        r = self.model.transcribe(audio=(a, SR), language=L)
-        return {"text": (r[0].text or "").strip(), "gpu_ms": int((time.time() - t) * 1000)}
+        if model in QWEN:
+            r = self.q.transcribe(audio=(a, SR), language={"ar": "Arabic", "en": "English"}.get(lang))
+            text = (r[0].text or "").strip()
+        else:
+            text = self.whisper(model if model in self.w else "turbo", a, lang)
+        return {"text": text, "gpu_ms": int((time.time() - t) * 1000)}
 
     @modal.method()
     def warm(self):
@@ -142,36 +125,35 @@ class Qwen:
 
 # Meta Omnilingual ASR (owner asked for it, 6 Dec). The 1B LLM size: 7B is slower for a small gain on the Arabic
 # leaderboard (28.3 vs 30.0 average WER). It does not stream, so the page sends it the utterance so far (the same
-# re-decode as the others) and shows the real time to text. Weights land on the stt-race-work volume on first start.
+# re-decode as the others) and shows the real time to text. Its weights are baked into the image at build time.
 OMNI = {"omni_egy": "arz_Arab", "omni_msa": "arb_Arab"}
 OMNI_CARD = "omniASR_LLM_1B"
-work = modal.Volume.from_name("stt-race-work", create_if_missing=True)
+
+
+def _omni_download():
+    from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
+    ASRInferencePipeline(model_card=OMNI_CARD)
+
+
 img_omni = (
     modal.Image.debian_slim(python_version="3.11")  # omnilingual-asr says Python <=3.12, which pip reads as 3.12.0 only
     .apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "clang", "libboost-all-dev", "zlib1g-dev",
                  "libbz2-dev", "liblzma-dev")
     .pip_install("torch==2.8.0", "torchaudio==2.8.0")  # fairseq2n 0.6 pins torch 2.8.0; torchaudio must match it
     .pip_install("omnilingual-asr==0.2.0", "torch==2.8.0", "torchaudio==2.8.0", "soundfile==0.13.1")
-    .env({"XDG_CACHE_HOME": "/work/cache", "FAIRSEQ2_CACHE_DIR": "/work/cache/fairseq2"})
+    .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
+    .run_function(_omni_download, gpu="L40S", timeout=1800)
 )
 
 
-@app.cls(image=img_omni, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=1800,
-         volumes={"/work": work})
+@app.cls(image=img_omni, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=1800)
 @modal.concurrent(max_inputs=4)
 class Omni:
-    key: str = modal.parameter()
-
     @modal.enter()
     def load(self):
         import numpy as np
         from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
-        os.makedirs("/work/cache/fairseq2", exist_ok=True)
-        self.p = ASRInferencePipeline(model_card=self.key)
-        try:
-            work.commit()
-        except Exception:
-            pass
+        self.p = ASRInferencePipeline(model_card=OMNI_CARD)
         self.run(np.zeros(SR, dtype="float32"), "arz_Arab")
 
     def run(self, a, code):
@@ -186,7 +168,7 @@ class Omni:
             os.remove(path)
 
     @modal.method()
-    def transcribe(self, pcm: bytes, lang: str = ""):
+    def transcribe(self, pcm: bytes, lang: str = "", model: str = ""):
         import numpy as np
         t = time.time()
         a = np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0
@@ -202,9 +184,11 @@ MODELS = set(WHISPER) | set(QWEN) | set(OMNI)
 
 
 def asr(key):
-    if key in OMNI:
-        return Omni(key=OMNI_CARD)
-    return Qwen(key=key) if key in QWEN else Whisper(key=key)
+    return Omni() if key in OMNI else Asr()
+
+
+def asr_group(key):
+    return "omni" if key in OMNI else "asr"
 
 
 def asr_lang(model, lang):
@@ -276,12 +260,40 @@ def web():
         return HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                                            "X-Robots-Tag": "noindex"})
 
+    # Keep-warm: the page calls /warm on open and every 60 s while it is on screen. Each call pings both listening
+    # cards (one warm() call in flight per card), so switching models never cold-starts; they sleep 5 min after the
+    # page closes. /status says per card whether it is ready, or for how many seconds it has been waking.
+    wake = {g: {"pending": None, "ok_t": 0.0, "last_s": None} for g in ("asr", "omni")}
+
+    def ping(group):
+        w = wake[group]
+        if w["pending"] is not None:
+            return
+        w["pending"] = time.time()
+
+        async def go():
+            try:
+                await (Omni() if group == "omni" else Asr()).warm.remote.aio()
+                w["ok_t"], w["last_s"] = time.time(), round(time.time() - w["pending"], 1)
+            except Exception:
+                pass
+            finally:
+                w["pending"] = None
+        asyncio.create_task(go())
+
+    def card_state(group):
+        w, now = wake[group], time.time()
+        if w["pending"] is not None and now - w["pending"] > 1.5:
+            return {"ready": False, "waking_s": round(now - w["pending"])}
+        return {"ready": now - w["ok_t"] < 240, "waking_s": 0, "last_wake_s": w["last_s"]}
+
     @api.post("/p/{k}/warm")
     async def warm(k: str, model: str = "turbo", tts: int = 1):
         ok(k)
-        if model not in MODELS:
+        if model not in MODELS and model != "all":
             raise HTTPException(400)
-        await asr(model).warm.spawn.aio()
+        for g in ("asr", "omni"):
+            ping(g)
         spec = await cfg.get.aio("tts_fn")
         if tts and spec and spec.get("warm_text") and time.time() - state.get("tts_warm_t", 0) > 240:
             state["tts_warm_t"] = time.time()
@@ -300,7 +312,8 @@ def web():
     @api.get("/p/{k}/status")
     async def status(k: str, model: str = "turbo"):
         ok(k)
-        out = {"llm": False, "tts": bool(await cfg.get.aio("tts_fn"))}
+        out = {"llm": False, "tts": bool(await cfg.get.aio("tts_fn")),
+               "asr": card_state(asr_group(model) if model in MODELS else "asr")}
         try:
             async with httpx.AsyncClient(timeout=4, follow_redirects=True) as c:
                 r = await c.get(llm_url() + "/v1/models", headers=hdr)
@@ -332,7 +345,7 @@ def web():
             busy["on"] = True
             n, u = len(buf), busy["u"]
             try:
-                r = await m.transcribe.remote.aio(bytes(buf), lang)
+                r = await m.transcribe.remote.aio(bytes(buf), lang, model)
                 if u == busy["u"]:
                     await sock.send_text(json.dumps({"type": "partial", "u": u, "text": r["text"], "gpu_ms": r["gpu_ms"],
                                                      "audio_s": round(n / 2 / SR, 2)}))
@@ -363,7 +376,7 @@ def web():
                         busy["u"] += 1
                         buf.clear()
                         busy["n"] = 0
-                        r = (await m.transcribe.remote.aio(audio, lang)) if len(audio) > SR // 5 else {"text": "", "gpu_ms": 0}
+                        r = (await m.transcribe.remote.aio(audio, lang, model)) if len(audio) > SR // 5 else {"text": "", "gpu_ms": 0}
                         await sock.send_text(json.dumps({"type": "final", "u": u, "text": r["text"], "gpu_ms": r["gpu_ms"],
                                                          "server_ms": int((time.time() - t) * 1000),
                                                          "audio_s": round(len(audio) / 2 / SR, 2)}))
