@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWaadPlan, WAAD_BATCH, WAAD_EMAIL_DOMAIN, WAAD_SCHOOL_ID } from '../src/maintenance/fullSeed/waadPlan';
+import { buildWaadPlan, WAAD_BATCH, WAAD_EMAIL_DOMAIN, WAAD_GROUPS, WAAD_SCHOOL_ID, WAAD_SUBJECTS } from '../src/maintenance/fullSeed/waadPlan';
 import { preparePlan } from '../src/maintenance/fullSeed/run';
 
 // The Waad Academy demo school (waad-v1; owner "go", 6 Dec 2026): every role, KG to grade 12, the school's logo in its settings,
@@ -28,7 +28,7 @@ describe('the Waad plan', () => {
     expect(kids).toHaveLength(8);
     const att = docsOf('SchoolDailyAttendance');
     expect(new Set(att.map((a) => a.date)).size).toBe(40);
-    expect(docsOf('AssessmentAttempt').every((a) => a.gradingStatus === 'released')).toBe(true);
+    expect(docsOf('AssessmentAttempt').filter((a) => !String(a.assignmentId).endsWith('-P')).every((a) => a.gradingStatus === 'released')).toBe(true);
     const links = docsOf('ParentLearnerLink');
     expect(links.filter((l) => l.status === 'active').length).toBe(links.length - 1);
   });
@@ -50,5 +50,41 @@ describe('waad-v2: this week is alive', () => {
     expect(recentLearners.size).toBeGreaterThanOrEqual(24);
     expect(docsOf('TutorMessage').filter((m) => m.role === 'user' && +new Date(m.timestamp) >= weekAgo).length).toBeGreaterThan(20);
     expect([...lessons, ...docsOf('TutorMessage')].every((d) => +new Date(d.completedAt ?? d.timestamp) <= NOW.getTime())).toBe(true);
+  });
+});
+
+describe('waad-v2: every grade has its own lessons; the teacher, governance and parent panels have data for this week', () => {
+  it('KG and grade 2 get early-years courses, grades 10-12 secondary ones; nobody shares the grade-7 lessons', () => {
+    const lessonsOf = (k: string) => WAAD_SUBJECTS.find((s) => s.key === k)!.lessons;
+    const g7 = new Set(WAAD_GROUPS.find((g) => g.key === 'G7US')!.subjects.flatMap(lessonsOf));
+    for (const g of WAAD_GROUPS.filter((x) => x.key !== 'G7US')) for (const k of g.subjects) expect(lessonsOf(k).some((l) => g7.has(l))).toBe(false);
+    expect(lessonsOf(WAAD_GROUPS.find((g) => g.key === 'KG2')!.subjects[0])).toContain('Letters and sounds');
+    // Lesson events and tutor chats are on the learner's own classes.
+    const group = new Map(docsOf('ClassEnrollment').map((e) => [e.studentId, String(e.targetId).replace('GRP-WA-', '')]));
+    const subjectsOf = (id: string) => WAAD_GROUPS.find((g) => g.key === group.get(id))!.subjects as string[];
+    for (const ev of docsOf('LearningEvent').filter((e) => e.type === 'lesson_completed')) expect(subjectsOf(ev.studentId)).toContain(ev.refs.courseId);
+    for (const t of docsOf('TutorSession')) expect(t.classId).toBe(`CLS-WA-${group.get(t.studentId)}-${t.courseId}`);
+  });
+
+  it('teachers: open assignments due within 7 days, answers awaiting review, follow-ups', () => {
+    const open = docsOf('Assignment').filter((a) => a.state === 'published' && +a.dueAt > NOW.getTime() && +a.dueAt <= NOW.getTime() + 7 * 86_400_000);
+    expect(open.length).toBeGreaterThanOrEqual(10);
+    expect(docsOf('AssessmentAttempt').filter((a) => a.gradingStatus === 'needs_review').length).toBeGreaterThan(10);
+    const fu = docsOf('LearningIntervention');
+    expect(fu.length).toBeGreaterThan(10);
+    expect(fu.every((f) => f.status === 'assigned' && f.ownerId)).toBe(true);
+  });
+
+  it('managers: metered tutor sessions in the last 30 days; parents: minutes and lessons this week', () => {
+    const ue = docsOf('UsageEvent');
+    expect(ue.length).toBe(docsOf('TutorSession').length);
+    expect(ue.filter((u) => +u.timestamp >= NOW.getTime() - 30 * 86_400_000 && u.status === 'settled').length).toBeGreaterThan(40);
+    expect(ue.every((u) => u.creditsUsed > 0 && u.creditsUsed <= 6)).toBe(true);
+    // The parents' week starts on Saturday 5 Dec (Riyadh/Cairo): parent01's children have lessons and tutor time in it.
+    const sat = new Date('2026-12-04T21:00:00Z').getTime();
+    for (const id of ['STU-WA-001', 'STU-WA-023']) {
+      expect(docsOf('LessonProgress').some((l) => l.studentId === id && +l.completedAt >= sat) || docsOf('TutorSession').some((t) => t.studentId === id && +t.createdAt >= sat)).toBe(true);
+      expect(docsOf('TutorSession').some((t) => t.studentId === id && +t.createdAt >= sat)).toBe(true);
+    }
   });
 });
