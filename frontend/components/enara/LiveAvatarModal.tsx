@@ -75,6 +75,8 @@ const CALL_END_WARNING_SECONDS = 120;
 // liveCaptions: one caption line (the tutor's spoken words, or what was heard from the learner). An open
 // line still grows: the tutor's current turn, or the learner's words while they are talking.
 type CaptionLine = { id: number; who: 'tutor' | 'learner'; text: string; open: boolean };
+// ourListen without ElevenLabs: shown while ENARA's own listening is still coming up (a cold start takes about half a minute).
+const LISTEN_WAITING = 'جاري التجهيز… Getting ready to listen';
 const CAPTION_LINES = 4;
 const CAPTION_CHARS = 220;
 const CAPTIONS_KEY = 'enara.liveCaptions';
@@ -642,7 +644,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     } finally {
       // A broken stream must not leave a sentence waiting for audio forever.
       endInline();
-      if (current()) setStatus('Listening…');
+      if (current()) setStatus(voice.waitingToListen ? LISTEN_WAITING : 'Listening…');
     }
   }, [caption, clearSilenceTimer, switchToAvatarVoice]);
 
@@ -701,6 +703,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       onInterrupt: interrupt,
       onVoiceUnavailable: () => switchToAvatarVoice(),
       onError: (message) => setError(message),
+      // ourListen without ElevenLabs: our listening is still coming up; the learner sees it and can write meanwhile.
+      onListenWaiting: (waiting) => setStatus(waiting ? LISTEN_WAITING : 'Listening…'),
     });
     voiceRef.current = voice;
     // liveMute: a reconnect keeps the learner's microphone choice.
@@ -708,7 +712,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     voice
       .startListening()
       .then(() => {
-        setStatus('Listening…');
+        setStatus(voice.waitingToListen ? LISTEN_WAITING : 'Listening…');
         // The tutor opens the call; a reconnect carries on instead.
         if (voiceHistoryRef.current.length === 0) void answerSpokenTurn(null, undefined, 'opening');
       })

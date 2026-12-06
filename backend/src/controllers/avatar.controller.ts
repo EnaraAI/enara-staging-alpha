@@ -38,6 +38,7 @@ import { registerName, replyRegister } from '../services/arabicRegister';
 import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
 import { speakFushaNumbers } from '../services/fushaNumbers';
 import { moodOf, ourVoiceOn, warmOurVoice } from '../services/ourVoice';
+import { lessonToken, listenLang, listenSocketUrl, ourListenConfig, ourListenOn, warmOurListen } from '../services/ourListen';
 import { resolveTutorFace } from '../services/tutorFaceService';
 import {
   curriculumFromCourse,
@@ -375,6 +376,8 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   // ENARA's own voice when it works, else the video tutor's voice and listening.
   // avatarSpeaking (owner go 21 Nov 2026): the avatar uses Anam's own speech-to-text and voice; ElevenLabs is not used for it.
   const serverVoice = avatarRoom || voiceOnly ? true : avatarSpeakingUsesAnamVoice() ? false : await tutorVoiceUsable();
+  // ourListen: ENARA listens in this call, so wake our listening's GPU container now (about 40 s cold); never waits, never fails.
+  if (serverVoice) warmOurListen();
   // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test). Not for the avatar room.
   // smartScreen: the switch, or (proof lessons on lms-test) this call only, for a seed learner with the CI token.
   const smartTest = !smartScreenOn() && (await ciSmartScreenOverride(req.headers as Record<string, unknown>, req.user!.email));
@@ -704,7 +707,17 @@ export const submitAvatarPronunciation = asyncHandler(async (req: AuthRequest, r
 // ourVoice: a call can now start without ElevenLabs (our voice speaks); until our own listening is added (ENARA_VOICE_STT_URL, same
 // Modal app) such a call has no transcription, and the browser is told so with STT_UNAVAILABLE: the lesson goes on with written answers.
 export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: Response) => {
-  await findOwnSession(req);
+  const session = await findOwnSession(req);
+  // ourListen: ENARA's own listening (Meta Omnilingual on Modal). The browser streams to it with this call's token and falls back to
+  // ElevenLabs by itself (asking again with ?fallback=1) when it cannot open or is not live in time. With no ElevenLabs on this
+  // server (fallback: false) there is nothing to fall back to: the browser keeps opening ours, and ?fallback=1 still answers ours.
+  const elevenLabs = isElevenLabsVoiceConfigured();
+  const cfg = ourListenOn() && (req.query.fallback !== '1' || !elevenLabs) ? ourListenConfig() : null;
+  if (cfg) {
+    const lang = listenLang(session);
+    res.json({ provider: 'enara', url: listenSocketUrl(cfg, lessonToken(cfg, String(req.params.id), lang)), lang, fallback: elevenLabs });
+    return;
+  }
   if (!isElevenLabsVoiceConfigured()) {
     throw new AppError('Voice transcription is not configured', 503, ourVoiceOn() ? 'STT_UNAVAILABLE' : 'AVATAR_UNAVAILABLE');
   }

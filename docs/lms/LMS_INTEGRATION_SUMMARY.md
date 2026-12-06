@@ -207,6 +207,11 @@ As of 18 Nov 2026 (Cairo time). Repo: `EnaraAI/enara-staging-alpha`. Live branch
 - PDPL: if `LMS_KEK` is missing, permanent deletion stops with an alert.
 - Always keep `LMS_KEK_PREVIOUS` after a key rotation.
 
+- Our own listening (6 Dec 2026, "اعتمد ميتا"): the live tutor listens with Meta Omnilingual ASR on Modal (`deploy/modal/enara-listen`, engine switch `ourListen`, ON on lms-test).
+  - Arabic lessons listen for Egyptian (it reads fusha and Arabic-English mixing as well); English lessons listen for English.
+  - The browser falls back to ElevenLabs by itself if ours can't open, and while ours is cold (3.5 s); ours takes over once it's up.
+  - To turn it off: remove `ourListen` from `ENARA_ENGINE_V2` in `deploy/lms-test.flags.json`.
+
 **Backlog**
 - "Move a student to another school".
 

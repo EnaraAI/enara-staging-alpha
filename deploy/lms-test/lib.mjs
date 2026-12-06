@@ -47,7 +47,7 @@ export function assertSiteUrl(url) {
 const FLAG_NAME = /^(LMS|ENROLLMENT|GRADE_LEDGER|MAINTENANCE_ENDPOINTS|MOODLE_TEST_WS|PARENT|SCHOOL_APP)_[A-Z0-9_]{1,60}$/;
 // Tutor engine (owner-approved): exactly this one name, not an ENARA_ prefix. Its value is a
 // comma list of engine switches (backend/src/services/engineV2.ts); FLAG_VALUE still applies.
-const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE', 'AVATAR_FACTORY_URL', 'AVATAR_GATEWAY_URL', 'AVATAR_GATEWAY_USD_PER_HOUR', 'ENARA_VOICE_URL', 'ENARA_VOICE_USD_PER_HOUR'];
+const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE', 'AVATAR_FACTORY_URL', 'AVATAR_GATEWAY_URL', 'AVATAR_GATEWAY_USD_PER_HOUR', 'ENARA_VOICE_URL', 'ENARA_VOICE_USD_PER_HOUR', 'ENARA_LISTEN_URL'];
 // MONGO_MAX_POOL_SIZE (Saudi pack PR 18, owner-approved): database connections per instance, a whole number 1..100 only
 // (backend/src/config/env.ts reads it with the same bounds). The connection string itself is a secret and never set here.
 const POOL_SIZE_VALUE = /^(100|[1-9][0-9]?)$/;
@@ -59,6 +59,9 @@ const AVATAR_FACTORY_URL_VALUE = /^https:\/\/enaraai--avatar-factory[a-z0-9-]{0,
 const AVATAR_GATEWAY_URL_VALUE = /^https:\/\/avatar\.(25[0-5]|2[0-4]\d|1?\d?\d)(-(25[0-5]|2[0-4]\d|1?\d?\d)){3}\.sslip\.io$/;
 // AVATAR_GATEWAY_USD_PER_HOUR (5 Dec 2026): the billed rate of our own teacher's room per lesson-hour, used only to meter a finished
 // call (never to limit one); a plain number 0.01..99.9999 (backend/src/config/env.ts reads it, at most 100).
+// ENARA_LISTEN_URL (our own listening, owner 6 Dec 2026): only the ENARA Modal enara-listen web address, allowed by name despite 'URL'.
+// Its key is derived on the server from MAINTENANCE_CI_TOKEN; nothing secret here.
+const ENARA_LISTEN_URL_VALUE = /^https:\/\/enaraai--enara-listen[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
 // ENARA_VOICE_URL (our own voice, owner 6 Dec 2026): only the ENARA Modal enara-voice web address, allowed by name despite 'URL'. Its token
 // is derived on the server from MAINTENANCE_CI_TOKEN; nothing secret here. ENARA_VOICE_USD_PER_HOUR: the same number rule as below.
 const ENARA_VOICE_URL_VALUE = /^https:\/\/enaraai--enara-voice[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
@@ -98,7 +101,7 @@ const SA_SCHOOLS_FLAG = /^LMS_SA_[A-Z]{2,20}_SCHOOLS$/;
 // AI_UNPAUSED_SCHOOLS (Saudi pack PR 9): school ids for which AI runs while the site is paused, each with an optional daily cap in USD
 // (`SA-RIYADH-DEMO:5`, at most 999.99); backend/src/services/aiBudget.ts unpausedSchool. Nothing else.
 const UNPAUSED_VALUE = /^[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?(,[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?){0,19}$/;
-const flagValueOk = (key, value) => (key === 'AVATAR_GATEWAY_USD_PER_HOUR' || key === 'ENARA_VOICE_USD_PER_HOUR' ? USD_PER_HOUR_VALUE.test(value) && Number(value) > 0 : key === 'ENARA_VOICE_URL' ? ENARA_VOICE_URL_VALUE.test(value) : key === 'AVATAR_FACTORY_URL' ? AVATAR_FACTORY_URL_VALUE.test(value) : key === 'AVATAR_GATEWAY_URL' ? AVATAR_GATEWAY_URL_VALUE.test(value) : key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
+const flagValueOk = (key, value) => (key === 'AVATAR_GATEWAY_USD_PER_HOUR' || key === 'ENARA_VOICE_USD_PER_HOUR' ? USD_PER_HOUR_VALUE.test(value) && Number(value) > 0 : key === 'ENARA_LISTEN_URL' ? ENARA_LISTEN_URL_VALUE.test(value) : key === 'ENARA_VOICE_URL' ? ENARA_VOICE_URL_VALUE.test(value) : key === 'AVATAR_FACTORY_URL' ? AVATAR_FACTORY_URL_VALUE.test(value) : key === 'AVATAR_GATEWAY_URL' ? AVATAR_GATEWAY_URL_VALUE.test(value) : key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
 
 /**
  * Reads deploy/lms-test.flags.json: every feature's flags, merged. Refuses a
@@ -114,7 +117,7 @@ export function manifestFlags(manifest) {
   for (const feature of manifest.features ?? []) {
     if (!feature?.name || typeof feature.flags !== 'object') throw new Error('each feature needs a name and flags');
     for (const [key, value] of Object.entries(feature.flags)) {
-      if (!(FLAG_NAME.test(key) || EXTRA_FLAG_NAMES.includes(key) || key in KT_VALUES) || (FORBIDDEN_IN_NAME.test(key) && !(key in TUTOR_LLM_VALUES) && key !== 'AVATAR_FACTORY_URL' && key !== 'AVATAR_GATEWAY_URL' && key !== 'ENARA_VOICE_URL')) throw new GuardError(`${key} is not a feature switch the pipeline may set`);
+      if (!(FLAG_NAME.test(key) || EXTRA_FLAG_NAMES.includes(key) || key in KT_VALUES) || (FORBIDDEN_IN_NAME.test(key) && !(key in TUTOR_LLM_VALUES) && key !== 'AVATAR_FACTORY_URL' && key !== 'AVATAR_GATEWAY_URL' && key !== 'ENARA_VOICE_URL' && key !== 'ENARA_LISTEN_URL')) throw new GuardError(`${key} is not a feature switch the pipeline may set`);
       if (typeof value !== 'string' || !flagValueOk(key, value)) throw new GuardError(`${key}: the value must be a short plain string`);
       if (key in out && out[key] !== value) throw new Error(`${key}: "${from[key]}" wants ${out[key]}, "${feature.name}" wants ${value}`);
       out[key] = value;
