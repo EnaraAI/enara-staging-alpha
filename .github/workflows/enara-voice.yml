@@ -84,9 +84,13 @@ jobs:
           for i in $(seq 1 ${{ inputs.coldboots }}); do
             modal container list --json > ctr.json 2>/dev/null || echo '[]' > ctr.json
             for c in $(jq -r --arg a "$ENARA_VOICE_APP" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)' ctr.json); do
-              echo y | modal container stop "$c" > /dev/null 2>&1 || true
+              echo y | modal container stop "$c" 2>&1 | grep -viE "token|secret" | head -3 || true
             done
-            sleep 20
+            for w in $(seq 1 24); do
+              n=$(modal container list --json 2>/dev/null | jq --arg a "$ENARA_VOICE_APP" '[.[] | select((.["App Name"] // .app_name // "") == $a)] | length')
+              [ "$n" = 0 ] && break; sleep 5
+            done
+            sleep 5
             echo "running before boot $i: $(modal container list --json 2>/dev/null | jq --arg a "$ENARA_VOICE_APP" '[.[] | select((.["App Name"] // .app_name // "") == $a)] | length')"
             t0=$(date +%s.%N)
             r=$(curl -sL -m 600 -X POST -H "Authorization: Bearer $ENARA_VOICE_TOKEN" "$ENARA_VOICE_URL/warm")
