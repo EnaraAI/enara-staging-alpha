@@ -10,11 +10,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const LISTEN_URL = 'https://enaraai--enara-listen-listen-web.us-east.modal.run';
 const CI = 'ci-maintenance-token-for-tests-only-0123456789';
 
-const mocks = vi.hoisted(() => ({ warm: [] as Array<{ url: string; auth: string | null }> }));
+const mocks = vi.hoisted(() => ({ warm: [] as Array<{ url: string; auth: string | null }>, elevenLabs: true }));
 vi.mock('@vercel/functions', () => ({ waitUntil: (p: Promise<unknown>) => p }));
 vi.mock('../src/services/elevenlabsVoice', () => ({
-  isElevenLabsVoiceConfigured: () => true,
-  isElevenLabsVoiceUsable: async () => true,
+  isElevenLabsVoiceConfigured: () => mocks.elevenLabs,
+  isElevenLabsVoiceUsable: async () => mocks.elevenLabs,
   isVoiceRefusal: () => false,
   elevenLabsSttModel: () => 'scribe_v2_realtime',
   createTranscriptionToken: async () => 'scribe-token',
@@ -69,7 +69,7 @@ afterAll(async () => {
   await mongo.stop();
 });
 
-beforeEach(() => { mocks.warm = []; });
+beforeEach(() => { mocks.warm = []; mocks.elevenLabs = true; });
 
 let userId: string | undefined;
 async function auth() {
@@ -132,7 +132,7 @@ describe('a live call with ourListen', () => {
       expect(mocks.warm[0].auth).toBe(`Bearer ${createHmac('sha256', CI).update('enara-listen/v1').digest('hex')}`);
       const t = await sttToken(res.body.session_id);
       expect(t.status, JSON.stringify(t.body)).toBe(200);
-      expect(t.body).toMatchObject({ provider: 'enara', lang: 'egy' });
+      expect(t.body).toMatchObject({ provider: 'enara', lang: 'egy', fallback: true });
       expect(t.body.token).toBeUndefined();
       const url = new URL(t.body.url);
       expect(`${url.protocol}//${url.host}${url.pathname}`).toBe('wss://enaraai--enara-listen-listen-web.us-east.modal.run/ws');
@@ -148,6 +148,18 @@ describe('a live call with ourListen', () => {
       const res = await start('arabic');
       const t = await sttToken(res.body.session_id, '?fallback=1');
       expect(t.body).toEqual({ token: 'scribe-token', model_id: 'scribe_v2_realtime' });
+    });
+  });
+
+  it('no ElevenLabs on this server: ours is the only listening, ?fallback=1 still answers ours, with fallback: false', async () => {
+    await withSwitch('ourListen', async () => {
+      const res = await start('arabic');
+      mocks.elevenLabs = false;
+      for (const q of ['', '?fallback=1']) {
+        const t = await sttToken(res.body.session_id, q);
+        expect(t.status, JSON.stringify(t.body)).toBe(200);
+        expect(t.body).toMatchObject({ provider: 'enara', lang: 'egy', fallback: false });
+      }
     });
   });
 

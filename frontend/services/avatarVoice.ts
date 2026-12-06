@@ -46,6 +46,9 @@ export interface VoiceCallbacks {
   // switches to the video tutor's own voice.
   onVoiceUnavailable?(): void;
   onError(message: string): void;
+  // ourListen with no ElevenLabs on the server: true while ENARA's own listening is still coming up (cold start or a dropped
+  // connection being opened again), false once it hears the learner.
+  onListenWaiting?(waiting: boolean): void;
 }
 
 const PCM_BYTES_PER_SECOND = 16000 * 2;
@@ -69,10 +72,16 @@ function amplify(pcm: Uint8Array): Uint8Array {
 
 export class AvatarVoice {
   private connection: RealtimeConnection | OurListenConnection | null = null;
-  // ourListen: 'try' until the server says which listening to use; 'live' while ours listens; 'pending' while ElevenLabs listens
-  // and ours is still coming up (cold); 'off' for the rest of the call (switch off, or ours failed: ElevenLabs only).
-  private ours: 'try' | 'pending' | 'live' | 'off' = 'try';
+  // ourListen: 'try' until the server says which listening to use; 'none' when it offers only ElevenLabs (switch off); 'live'
+  // while ours listens; 'pending' while ours is still coming up (cold: ElevenLabs listens meanwhile when the server has it);
+  // 'failed' for the rest of the call once ours failed (ElevenLabs only, asked with ?fallback=1).
+  private ours: 'try' | 'none' | 'pending' | 'live' | 'failed' = 'try';
   private oursPending: OurListenConnection | null = null;
+  // No ElevenLabs on this server (the token answer says fallback: false): ours is the only listening, so it is never given up;
+  // while it is not live the learner sees "getting ready" (onListenWaiting) and it is opened again until it is.
+  private oursOnly = false;
+  private oursRetries = 0;
+  private waiting = false;
   private rotating = false;
   private stopped = false;
   // Reconnect guard (see transcriptionReconnectDelayMs): quick closes in a row,
@@ -143,8 +152,9 @@ export class AvatarVoice {
   async startListening(): Promise<void> {
     if (this.stopped || this.micMuted) return;
     if (this.ours === 'live' && this.connection) return;
+    if (this.oursOnly && this.oursPending) return; // ours is still coming up; nothing else to open
     // ourListen: ask for ours unless it failed in this call (or is still coming up): ?fallback=1 is ElevenLabs.
-    const fallback = this.ours === 'pending' || this.ours === 'off';
+    const fallback = !this.oursOnly && (this.ours === 'pending' || this.ours === 'failed');
     const res = await avatarFetch(`/session/${this.sessionId}/stt-token${fallback ? '?fallback=1' : ''}`, { method: 'POST' });
     if (res.status === 503) {
       const code = await res.json().then((d: { error?: { code?: string } }) => d?.error?.code, () => undefined);
@@ -152,13 +162,16 @@ export class AvatarVoice {
     }
     if (!res.ok) throw new Error(`Transcription token failed (${res.status})`);
     const body = await res.json();
-    if (body.provider === 'enara' && typeof body.url === 'string' && !fallback) {
+    if (body.provider === 'enara' && typeof body.url === 'string') {
+      this.oursOnly = body.fallback === false;
       if (this.stopped || this.micMuted) return;
       if (await this.startOurs(body.url)) return;
-      // Not live in time: ElevenLabs listens now.
+      // Not live in time. With ElevenLabs on this server it listens now; without, ours keeps coming up (the call goes on meanwhile:
+      // the tutor opens and the learner can write).
+      if (this.oursOnly) return;
       return this.startListening();
     }
-    if (this.ours === 'try') this.ours = 'off';
+    if (this.ours === 'try') this.ours = 'none';
     const { token, model_id } = body;
     // Through Enara's relay when it answers; directly otherwise.
     const relay = await relayBase();
@@ -273,12 +286,16 @@ export class AvatarVoice {
       const timer = setTimeout(() => {
         this.ours = 'pending';
         this.oursPending = conn;
-        giveUp = setTimeout(() => {
-          if (this.oursPending !== conn) return;
-          this.oursPending = null;
-          this.ours = 'off';
-          conn.close();
-        }, OUR_PENDING_MS);
+        if (this.oursOnly) {
+          this.setWaiting(true);
+        } else {
+          giveUp = setTimeout(() => {
+            if (this.oursPending !== conn) return;
+            this.oursPending = null;
+            this.ours = 'failed';
+            conn.close();
+          }, OUR_PENDING_MS);
+        }
         done(false);
       }, OUR_READY_MS);
       const conn = connectOurListen(url, {
@@ -295,6 +312,8 @@ export class AvatarVoice {
           this.ours = 'live';
           this.connection = conn;
           this.quickCloses = 0;
+          this.oursRetries = 0;
+          this.setWaiting(false);
           try {
             if (old && old !== conn) old.close();
           } catch {
@@ -314,29 +333,63 @@ export class AvatarVoice {
           clearTimeout(timer);
           clearTimeout(giveUp);
           if (this.oursPending === conn) this.oursPending = null;
-          if (!live) {
-            // Never came up: ElevenLabs for the rest of this call (closed because the microphone went off: try ours again later).
-            this.ours = this.micMuted && !this.stopped ? 'try' : 'off';
-            done(false);
-            return;
+          if (live) {
+            if (this.connection !== conn) return;
+            this.connection = null;
           }
-          if (this.connection !== conn) return;
-          this.connection = null;
-          if (this.stopped || this.micMuted) return;
+          if (this.stopped) return done(false);
+          if (this.micMuted) {
+            // Closed because the microphone went off: ours again when it is on.
+            if (!live) this.ours = 'try';
+            return done(false);
+          }
+          if (this.oursOnly) {
+            // The only listening: never given up. Open it again (a new address), a little later each time, up to every 10 s.
+            this.ours = 'pending';
+            this.setWaiting(true);
+            const delay = Math.min(10_000, 1000 * 2 ** this.oursRetries++);
+            setTimeout(() => this.listenAgain(), delay);
+            return done(false);
+          }
+          if (!live) {
+            // Never came up: ElevenLabs for the rest of this call.
+            this.ours = 'failed';
+            return done(false);
+          }
           // Dropped mid-call: open again (a new address), on the same no-tight-loop rule as ElevenLabs.
           this.quickCloses += 1;
           const delay = transcriptionReconnectDelayMs(this.quickCloses, false);
           if (delay === null) {
-            this.ours = 'off';
+            this.ours = 'failed';
             this.quickCloses = 0;
           }
-          setTimeout(
-            () => void this.startListening().catch((e) => { if (!(e instanceof TranscriptionUnavailableError)) this.callbacks.onError('Voice transcription stopped.'); }),
-            delay ?? 0,
-          );
+          setTimeout(() => this.listenAgain(), delay ?? 0);
         },
       });
     });
+  }
+
+  private listenAgain(): void {
+    void this.startListening().catch((e) => {
+      if (e instanceof TranscriptionUnavailableError) return;
+      // ourListen with no ElevenLabs: a failed token request is retried too (the learner keeps seeing "getting ready").
+      if (this.oursOnly && !this.stopped && !this.micMuted) {
+        setTimeout(() => this.listenAgain(), Math.min(10_000, 1000 * 2 ** this.oursRetries++));
+        return;
+      }
+      this.callbacks.onError('Voice transcription stopped.');
+    });
+  }
+
+  private setWaiting(waiting: boolean): void {
+    if (waiting === this.waiting) return;
+    this.waiting = waiting;
+    this.callbacks.onListenWaiting?.(waiting);
+  }
+
+  /** ourListen with no ElevenLabs: our listening is still coming up (show "getting ready"; the learner can write meanwhile). */
+  get waitingToListen(): boolean {
+    return this.waiting;
   }
 
   private dropPendingOurs(): void {

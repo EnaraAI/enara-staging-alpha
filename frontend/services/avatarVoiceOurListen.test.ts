@@ -11,14 +11,15 @@ const ours: Array<{ url: string; h: Handlers; closed: boolean; live: boolean }> 
 const scribes: Array<{ closed: boolean; on: Record<string, (m?: unknown) => void> }> = [];
 const tokenCalls: string[] = [];
 let serverSays: 'enara' | 'elevenlabs' = 'enara';
+let serverHasEleven = true;
 
 mock.module('./apiService', {
   namedExports: {
     avatarFetch: async (path: string) => {
       tokenCalls.push(path);
       const fallback = path.endsWith('?fallback=1');
-      const body = serverSays === 'enara' && !fallback
-        ? { provider: 'enara', url: `wss://enaraai--enara-listen-listen-web.us-east.modal.run/ws?t=tok${tokenCalls.length}`, lang: 'egy' }
+      const body = serverSays === 'enara' && (!fallback || !serverHasEleven)
+        ? { provider: 'enara', url: `wss://enaraai--enara-listen-listen-web.us-east.modal.run/ws?t=tok${tokenCalls.length}`, lang: 'egy', fallback: serverHasEleven }
         : { token: 'scribe-token', model_id: 'scribe_v2_realtime' };
       return new Response(JSON.stringify(body), { status: 200 });
     },
@@ -60,7 +61,7 @@ function ready(i: number) {
   ours[i].h.onReady();
 }
 function reset(say: 'enara' | 'elevenlabs' = 'enara') {
-  ours.length = 0; scribes.length = 0; tokenCalls.length = 0; serverSays = say;
+  ours.length = 0; scribes.length = 0; tokenCalls.length = 0; serverSays = say; serverHasEleven = true;
 }
 
 test('switch on: listens with ours; partials are live text, finals reach the tutor with the language of their text; no ElevenLabs', async () => {
@@ -124,6 +125,47 @@ test('switch off on the server: ElevenLabs, as before', async () => {
   await voice.startListening();
   assert.equal(ours.length, 0);
   assert.equal(scribes.length, 1);
+  voice.stop();
+});
+
+test('switch off: microphone off then on asks for a plain token again (no ?fallback=1: the E2E mock and the old server path)', async () => {
+  reset('elevenlabs');
+  const voice = new AvatarVoice('s6', sink, { onUtterance() {}, onError() {} });
+  await voice.startListening();
+  voice.setMicMuted(true);
+  voice.setMicMuted(false);
+  await tick(30);
+  assert.equal(scribes.length, 2);
+  assert.deepEqual(tokenCalls, ['/session/s6/stt-token', '/session/s6/stt-token']);
+  voice.stop();
+});
+
+test('no ElevenLabs on the server, ours cold: the call goes on at once with "getting ready", ours is never given up, and listens once up', async () => {
+  reset();
+  serverHasEleven = false;
+  const waiting: boolean[] = [];
+  const heard: string[] = [];
+  const voice = new AvatarVoice('s7', sink, { onUtterance: (t) => heard.push(t), onError() {}, onListenWaiting: (w) => waiting.push(w) });
+  await voice.startListening();
+  assert.equal(voice.waitingToListen, true);
+  assert.deepEqual(waiting, [true]);
+  assert.equal(scribes.length, 0, 'nothing else to listen with');
+  // Ours fails before it is up: opened again (a new address), still no ElevenLabs.
+  ours[0].h.onClose(false);
+  await tick(1100);
+  assert.equal(ours.length, 2);
+  assert.ok(tokenCalls.every((p) => p === '/session/s7/stt-token'));
+  ready(1);
+  assert.equal(voice.waitingToListen, false);
+  assert.deepEqual(waiting, [true, false]);
+  ours[1].h.onFinal('أنا فاهم');
+  assert.deepEqual(heard, ['أنا فاهم']);
+  // Dropped mid-call: "getting ready" again and opened again.
+  ours[1].h.onClose(true);
+  assert.equal(voice.waitingToListen, true);
+  await tick(1100);
+  assert.equal(ours.length, 3);
+  assert.equal(scribes.length, 0);
   voice.stop();
 });
 

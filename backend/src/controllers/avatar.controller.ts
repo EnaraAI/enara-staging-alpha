@@ -709,11 +709,13 @@ export const submitAvatarPronunciation = asyncHandler(async (req: AuthRequest, r
 export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: Response) => {
   const session = await findOwnSession(req);
   // ourListen: ENARA's own listening (Meta Omnilingual on Modal). The browser streams to it with this call's token and falls back to
-  // ElevenLabs by itself (asking again with ?fallback=1) when it cannot open or is not live in time.
-  const cfg = ourListenOn() && req.query.fallback !== '1' ? ourListenConfig() : null;
+  // ElevenLabs by itself (asking again with ?fallback=1) when it cannot open or is not live in time. With no ElevenLabs on this
+  // server (fallback: false) there is nothing to fall back to: the browser keeps opening ours, and ?fallback=1 still answers ours.
+  const elevenLabs = isElevenLabsVoiceConfigured();
+  const cfg = ourListenOn() && (req.query.fallback !== '1' || !elevenLabs) ? ourListenConfig() : null;
   if (cfg) {
     const lang = listenLang(session);
-    res.json({ provider: 'enara', url: listenSocketUrl(cfg, lessonToken(cfg, String(req.params.id), lang)), lang });
+    res.json({ provider: 'enara', url: listenSocketUrl(cfg, lessonToken(cfg, String(req.params.id), lang)), lang, fallback: elevenLabs });
     return;
   }
   if (!isElevenLabsVoiceConfigured()) {
