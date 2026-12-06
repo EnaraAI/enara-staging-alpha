@@ -1,0 +1,89 @@
+# ourListen check (owner via coordinator, 6 Dec 2026): ENARA's own listening (Meta Omnilingual, enara-listen) vs ElevenLabs real-time
+# listening (the live tutor's paid listening) on the same stored student clips, streamed in real time the way a lesson does it:
+# 10 each of fusha, Egyptian, English, Arabic+English mixed, and children (English). deploy/modal/enara-listen/compare.py.
+# GPU: only the enara-listen container while it runs (stopped at the end). ElevenLabs: single-use tokens from lms-test's maintenance
+# route (secret LMSTEST_MAINTENANCE_TOKEN), never the API key. Nothing secret is printed. Runs when compare.go changes on its branch.
+name: listen-compare
+on:
+  push:
+    branches: ['claude/lms-stt-compare']
+    paths: ['deploy/modal/enara-listen/compare.go']
+permissions:
+  contents: read
+concurrency:
+  group: enara-listen
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+      LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+      ENARA_LISTEN_URL: https://enaraai--enara-listen-listen-web.us-east.modal.run
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal websockets==14.1 numpy==1.26.4 soundfile==0.13.1
+      - name: Service key (derived, never echoed)
+        run: |
+          python - <<'PY'
+          import hashlib, hmac, os
+          tok = hmac.new(os.environ["CI_TOKEN"].encode(), b"enara-listen/v1", hashlib.sha256).hexdigest()
+          print("::add-mask::" + tok, flush=True)
+          open(os.environ["GITHUB_ENV"], "a").write("ENARA_LISTEN_TOKEN=" + tok + "\n")
+          PY
+      - name: Clips (10 per set, the shortest over 2.5 s; from the STT race set)
+        run: |
+          mkdir -p clips
+          modal volume get stt-race-work sets/manifest.json clips/all.json --force > /dev/null
+          python - <<'PY'
+          import json, subprocess
+          m = json.load(open("clips/all.json"))
+          pick = []
+          for st in ("fusha", "egy", "en", "mixed", "kids"):
+              pick += sorted([x for x in m if x["set"] == st and x["dur"] > 2.5], key=lambda x: x["dur"])[:10]
+          for x in pick:
+              subprocess.run(["modal", "volume", "get", "stt-race-work", f"sets/{x['set']}/{x['id']}.wav", f"clips/{x['id']}.wav",
+                              "--force"], check=True, stdout=subprocess.DEVNULL)
+          json.dump(pick, open("clips/manifest.json", "w"), ensure_ascii=False)
+          print(len(pick), "clips,", round(sum(x["dur"] for x in pick) / 60, 1), "minutes")
+          PY
+      - name: Wake our listening (cold start before the clock starts)
+        run: curl -sS -o /dev/null -w "warm %{http_code} in %{time_total}s\n" -m 300 -X POST -H "Authorization: Bearer $ENARA_LISTEN_TOKEN" "$ENARA_LISTEN_URL/warm"
+      - name: Compare (Meta vs ElevenLabs, real time, 3 clips at once)
+        run: python deploy/modal/enara-listen/compare.py clips
+      - name: Stop our listening container
+        if: always()
+        run: |
+          modal container list --json 2>/dev/null | python -c "import sys,json; [print(c['container_id']) for c in json.load(sys.stdin) if c.get('app_name')=='enara-listen']" | while read c; do modal container stop "$c" > /dev/null 2>&1 || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: listen-compare, path: 'clips/compare.*', retention-days: 14, if-no-files-found: ignore }
+      - name: Modal billing for listening (today)
+        if: always()
+        run: |
+          sleep 60
+          modal billing report --for today --json > bill.json 2> /dev/null || true
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no billing json", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or "")
+              if "enara-listen" in name or "stt-" in name:
+                  per[name] += float(r.get("cost") or 0)
+          for k, v in per.most_common():
+              print(f"BILL {v:8.3f}  {k}")
+          print(f"TOTAL listening today: ${sum(per.values()):.2f}")
+          PY

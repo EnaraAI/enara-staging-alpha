@@ -697,6 +697,22 @@ router.post('/llm-compare', async (req, res, next) => {
 router.post('/tutor-eval', async (req, res, next) => {
   try { res.json(await tutorEval(req.body ?? {})); } catch (e) { next(e); }
 });
+// ourListen check (owner, 6 Dec 2026): single-use ElevenLabs real-time listening tokens (each opens one listening session and expires
+// in minutes), so CI can stream the same stored clips to ElevenLabs (the live tutor's paid listening) and to ENARA's own listening and
+// compare them (.github/workflows/listen-compare.yml). Never the API key itself; nothing about it is logged. 1-60 per request.
+router.post('/stt-tokens', async (req, res, next) => {
+  try {
+    const n = Number((req.body ?? {}).count ?? 1);
+    if (!Number.isInteger(n) || n < 1 || n > 60) { res.status(400).json({ error: 'count: a whole number from 1 to 60' }); return; }
+    const el = await import('../services/elevenlabsVoice');
+    if (!el.isElevenLabsVoiceConfigured()) { res.status(503).json({ error: 'ElevenLabs is not configured here' }); return; }
+    const tokens: string[] = [];
+    for (let i = 0; i < n; i++) tokens.push(await el.createTranscriptionToken({ sessionId: 'listen-compare' }));
+    res.json({ model_id: el.elevenLabsSttModel(), tokens });
+  } catch (e) {
+    next(e);
+  }
+});
 // Idle-timeout probe: one 1-token request and its time.
 router.post('/llm-ping', async (_req, res, next) => {
   try { res.json(await llmPing()); } catch (e) { next(e); }
