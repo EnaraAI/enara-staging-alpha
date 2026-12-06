@@ -6,7 +6,7 @@ import { logger } from '../utils/logging';
 import { maintenanceAllowed, maintenanceAuthorised, maintenanceTokens } from './guards';
 import { productionMarker } from './testSession';
 import { seedLmsTest } from './lmsTestSeed';
-import { REGISTRY, SeedRefused, ensureSaudiSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, saudiBatches, seedPassword } from './fullSeed/run';
+import { REGISTRY, SeedRefused, ensureSaudiSeed, ensureWaadSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, runWaadSeed, saudiBatches, seedPassword, waadBatches } from './fullSeed/run';
 import { runEnvCheck } from './envCheck';
 import { CourseInstance } from '../models/CourseInstance';
 import { Curriculum } from '../models/Curriculum';
@@ -27,11 +27,12 @@ import { User } from '../models/User';
 // Seed passwords: only the server's own SEED_USER_PASSWORD, read on the server. A password in the body is refused (never used, never
 // logged). Removing seed data, the family seed with its own password and every other maintenance route are NOT served here.
 //   POST /seed-lms-test            the E2E and health-check accounts (LT-SCHOOL-A/B, @lms-test.example)
-//   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | status | family-status | saudi-status
+//   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | run-waad | status | family-status | saudi-status | waad-status
+//                                  (ensure-saudi also ensures the Waad Academy demo school, owner 6 Dec 2026)
 //   GET  /seed-counts              users per role, schools, courses and the weeks of history (counts only, no names or emails)
 //   POST /env-check                read-only check of every environment variable (names and states only)
 
-export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'status', 'family-status', 'saudi-status'] as const;
+export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status'] as const;
 
 /** The routes here exist: not the test cluster, switched on, a token configured, an isolated staging server, no production marker. */
 export function stagingSeedAllowed(env: NodeJS.ProcessEnv, mongoUri: string): boolean {
@@ -108,12 +109,19 @@ router.post('/full-seed', async (req, res, next) => {
     if (action === 'status') { res.json(await fullSeedStatus()); return; }
     if (action === 'family-status') { const { FAMILY_BATCH } = await import('./fullSeed/familyPlan'); res.json(await fullSeedStatus(FAMILY_BATCH)); return; }
     if (action === 'saudi-status') { const all = await Promise.all((await saudiBatches()).map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
+    if (action === 'waad-status') { const all = await Promise.all((await waadBatches()).map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
     let out: { total?: number; counts?: Record<string, number> };
     if (action === 'run') out = await runFullSeed();
     else if (action === 'run-school-app') out = await runSchoolAppSeed();
     else if (action === 'run-family') out = await runFamilySeed(seedPassword());
     else if (action === 'run-saudi') out = await runSaudiSeed();
-    else out = await ensureSaudiSeed();
+    else if (action === 'run-waad') { const { users: _u, ...rest } = await runWaadSeed(); out = rest; }
+    else {
+      // The Saudi school, then the Waad school (its own batch). A Waad refusal never fails the Saudi step: it is reported.
+      const saudi = await ensureSaudiSeed();
+      const waad = await ensureWaadSeed().catch((e) => { if (e instanceof SeedRefused) return { ran: false, skipped: e.message }; throw e; });
+      out = { ...saudi, waad } as typeof out;
+    }
     logger.info('maintenance_full_seed_staging', { action, total: out.total ?? null });
     res.json(out);
   } catch (e) {
