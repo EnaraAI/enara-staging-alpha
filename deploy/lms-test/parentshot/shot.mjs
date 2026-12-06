@@ -29,6 +29,15 @@ async function main() {
   const learners = await learnersRes.json().catch(() => ({}));
   const list = Array.isArray(learners) ? learners : learners.learners ?? learners.items ?? [];
   const result = { parent: PARENT.split('@')[0], role: user.role, learnersStatus: learnersRes.status, children: list.map((l) => ({ name: l.name ?? l.firstName ?? null, grade: l.grade ?? null, status: l.status ?? l.linkStatus ?? null })), notes: [] };
+  // The school's clock (PR #255): the status reply's timezone for each child, and the "Updated ... Riyadh time" label on the page.
+  result.timezones = [];
+  for (const l of list) {
+    const id = l.studentId ?? l.id;
+    if (!id) continue;
+    const st = await (await fetch(assertSiteUrl(`${SITE}/api/parents/learners/${encodeURIComponent(id)}/status`), { headers: auth })).json().catch(() => ({}));
+    result.timezones.push(st.timezone ?? null);
+  }
+  result.zoneLabel = {};
 
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
@@ -43,6 +52,8 @@ async function main() {
     const first = result.children[0]?.name?.split(' ')[0];
     if (first) await page.getByText(first).first().waitFor({ state: 'visible', timeout: 45_000 }).catch(() => result.notes.push(`${label}: "${first}" not visible`));
     await page.waitForTimeout(2500);
+    const text = await page.evaluate(() => document.body.innerText).catch(() => '');
+    result.zoneLabel[label] = /بتوقيت الرياض|Riyadh time/.test(text) ? 'Riyadh' : /بتوقيت القاهرة|Cairo time/.test(text) ? 'Cairo' : 'none';
     await page.screenshot({ path: join(OUT, `parent-home-${label}.png`), fullPage: true });
     await context.close();
   }
@@ -51,6 +62,7 @@ async function main() {
   summary(`## Saudi parent home: ${result.parent}`);
   summary(`- session role: ${result.role}; /api/parents/learners HTTP ${result.learnersStatus}`);
   summary(`- children: ${result.children.map((c) => `${c.name} (${c.grade ?? '?'}, ${c.status ?? '?'})`).join('; ') || 'none'}`);
+  summary(`- school clock: status timezone ${result.timezones.join(', ') || '?'}; label on the page: ${Object.entries(result.zoneLabel).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   if (result.notes.length) summary(`- notes: ${result.notes.join(' | ')}`);
 }
 main().catch((e) => { console.error(mask(e.message)); process.exit(1); });
