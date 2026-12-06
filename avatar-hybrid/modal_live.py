@@ -39,7 +39,7 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               "AV_LOAD_SCALEDOWN": str(AV_LOAD_SCALEDOWN),
               "AV_SPAN": os.environ.get("AV_SPAN", "1"), "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "25"),
               "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0"),
-              "AV_IDLE_CACHE": os.environ.get("AV_IDLE_CACHE", "0"),
+              "AV_IDLE_CACHE": os.environ.get("AV_IDLE_CACHE", "0"), "AV_BATCH": os.environ.get("AV_BATCH", "0"),
               **({"AV_LOAD_TTS": "1"} if os.environ.get("AV_LOAD_TTS") == "1" else {}),
               **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {}),
               **({k_: os.environ[k_] for k_ in ("AV_LOAD_TTS_NANO", "AV_LOAD_TTS_NANO_UTIL", "AV_LOAD_TTS_NANO_SEQS")
@@ -54,7 +54,8 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
 AV_PER_CARD = 1 if AV_LOAD else max(1, int(os.environ.get("AV_PER_CARD", "1")))
 AV_CARDS = max(1, int(os.environ.get("AV_CARDS", "3")))
 _CARD_ENV = ({"AV_PER_CARD": str(AV_PER_CARD), "AV_CARDS": str(AV_CARDS), "AV_SPAN": os.environ.get("AV_SPAN", "0"),
-              "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "20")} if AV_PER_CARD > 1 else {})
+              "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "20"), "AV_IDLE_CACHE": os.environ.get("AV_IDLE_CACHE", "0"),
+              "AV_BATCH": os.environ.get("AV_BATCH", "0")} if AV_PER_CARD > 1 else {})
 
 img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg")
        .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12"))
@@ -984,6 +985,28 @@ def clamp_rot(R):
     return (R0 @ D2).reshape(R.shape).to(R.dtype)
 
 
+def clamp_rot_gpu(R):  # clamp_rot with no GPU->CPU waits (same maths; AV_BATCH only)
+    if HCL <= 0:
+        return R
+    Rm = R.reshape(3, 3).float()
+    Dm = R0.T @ Rm
+    th = torch.arccos(((torch.trace(Dm) - 1) / 2).clamp(-1.0, 1.0))
+    deg = th * 57.29578
+    small = deg < 1e-3
+    w = torch.stack([Dm[2, 1] - Dm[1, 2], Dm[0, 2] - Dm[2, 0], Dm[1, 0] - Dm[0, 1]]) / (
+        2 * torch.where(small, torch.ones_like(th), torch.sin(th)))
+    th2 = HCL * torch.tanh(deg / HCL) / 57.29578
+    z = torch.zeros((), device=Rm.device)
+    K = torch.stack([torch.stack([z, -w[2], w[1]]), torch.stack([w[2], z, -w[0]]), torch.stack([-w[1], w[0], z])])
+    D2 = torch.eye(3, device=Rm.device) + torch.sin(th2) * K + (1 - torch.cos(th2)) * (K @ K)
+    return torch.where(small, R, (R0 @ D2).reshape(R.shape).to(R.dtype))
+
+
+BATCH = os.environ.get("AV_BATCH", "0") == "1"
+if BATCH:
+    clamp_rot = clamp_rot_gpu
+
+
 SRM = None  # face restore: span2 (2xNomosUni SPAN) when available, else unsharp only
 try:  # the renderer env has no torchvision; spandrel imports it only for LaMa / RestoreFormer, never for SPAN
     import torchvision  # noqa: F401
@@ -1074,8 +1097,7 @@ S = {"state": None, "cur": ZERO.clone(), "last": None, "cut_from": None}
 SS = {0: S}  # one state per lesson (sid): several lessons can share this process and its models / clips
 
 
-def render(x, expr, reset, frs, sid=0):
-    global S
+def _prep(x, expr, reset, frs, sid):  # one lesson's chunk up to the warp: motion, stitch (its own state)
     S = SS.setdefault(sid, {"state": None, "cur": ZERO.clone(), "last": None, "cut_from": None})
     frs = [frs[i] for i in KEEP if i < len(frs)]
     if reset:
@@ -1101,8 +1123,10 @@ def render(x, expr, reset, frs, sid=0):
         x_d[:, :, 0:2] = x_d[:, :, 0:2] + kp.t[:, None, 0:2]
         x_d = pipe._stitch(StitchInput(kp_source=x_s, kp_driving=x_d.contiguous())).out
         xs.append(x_s); xd.append(x_d); fs.append(L["f_s"][fi:fi + 1].float())
-    wp = pipe._warp(WarpInput(feature_3d=torch.cat(fs).contiguous(), kp_source=torch.cat(xs).contiguous(),
-                              kp_driving=torch.cat(xd).contiguous())).out
+    return S, frs, n, xs, xd, fs
+
+
+def _finish(S, frs, n, wp):  # one lesson's chunk after the warp: decoder, putback, restore, crossfade, I420
     res = []
     for j in range(n):
         ci, fi, xf = int(frs[j][0]), int(frs[j][1]), float(frs[j][2])
@@ -1122,7 +1146,39 @@ def render(x, expr, reset, frs, sid=0):
             S["cut_from"] = None
         S["last"] = rgb
         res.append(i420(rgb.clamp(0, 1)))
-    return torch.stack(res).cpu().numpy().tobytes(), n
+    return res
+
+
+def render(x, expr, reset, frs, sid=0):  # one lesson's chunk (today's path)
+    global S
+    S, frs, n, xs, xd, fs = _prep(x, expr, reset, frs, sid)
+    wp = pipe._warp(WarpInput(feature_3d=torch.cat(fs).contiguous(), kp_source=torch.cat(xs).contiguous(),
+                              kp_driving=torch.cat(xd).contiguous())).out
+    return torch.stack(_finish(S, frs, n, wp)).cpu().numpy().tobytes(), n
+
+
+WARP_MAX = int(os.environ.get("AV_WARP_MAX", "40"))  # the warp engine takes up to 40 frames at once (about 18 ms for 5..40)
+
+
+def render_many(jobs):  # AV_BATCH: the speaking chunks of several lessons (distinct sids) with ONE warp call
+    P = [_prep(*j) for j in jobs]
+    XS, XD, FS = ([t for p in P for t in p[k]] for k in (3, 4, 5))
+    wps = [pipe._warp(WarpInput(feature_3d=torch.cat(FS[a:a + WARP_MAX]).contiguous(),
+                                kp_source=torch.cat(XS[a:a + WARP_MAX]).contiguous(),
+                                kp_driving=torch.cat(XD[a:a + WARP_MAX]).contiguous())).out
+           for a in range(0, len(XS), WARP_MAX)]
+    wp = wps[0] if len(wps) == 1 else torch.cat(wps)
+    res, o = [], 0
+    for S_, frs, n, *_ in P:
+        res.append((_finish(S_, frs, n, wp[o:o + n]), n))
+        o += n
+    allf = [t for r, _n in res for t in r]
+    raw = torch.stack(allf).cpu().numpy().tobytes() if allf else b""
+    fb, outs, o = H * W * 3 // 2, [], 0
+    for _r, n in res:
+        outs.append((raw[o * fb:(o + n) * fb], n))
+        o += n
+    return outs
 
 
 # warm-up (TensorRT, allocator)
@@ -1221,8 +1277,128 @@ def from_i420(b):  # I420 bytes -> (1, 3, H, W) in [0, 1] on the GPU (BT.601 lim
     return (torch.stack([r, g, b_])[None] / 255.0).clamp(0, 1)
 
 
-print("loaded", round(time.time() - t_load, 1), "idle_cache", IDLE_CACHE, flush=True)
+if BATCH and os.environ.get("AV_PROFILE") == "1":  # test app only: one batch of k speaking chunks vs k one by one
+    BP, rs_ = {}, np.random.default_rng(0)
+    for k_ in (1, 2, 3, 4, 6, 9):
+        jb_ = [((rs_.standard_normal(win) * 0.05).astype(np.float32), "", True, [[0, j, 1.0] for j in range(5)], 900 + i_)
+               for i_ in range(k_)]
+        for rep_ in range(4):  # first pass warms the warp engine at this batch size
+            torch.cuda.synchronize(); t0_ = time.perf_counter()
+            render_many([(a, e, rep_ == 0, f, sd) for a, e, _r, f, sd in jb_])
+            torch.cuda.synchronize()
+            BP[f"batch_{k_}"] = round((time.perf_counter() - t0_) * 1000, 1)
+        torch.cuda.synchronize(); t0_ = time.perf_counter()
+        for a, e, _r, f, sd in jb_:
+            render(a, e, False, f, sd)
+        torch.cuda.synchronize()
+        BP[f"serial_{k_}"] = round((time.perf_counter() - t0_) * 1000, 1)
+    for i_ in range(900, 909):
+        SS.pop(i_, None)
+    print("BATCH_PROF " + json.dumps(BP), flush=True)
+    _pf = Path("/tmp/av_prof.json")
+    _pf.write_text(json.dumps({**(json.loads(_pf.read_text()) if _pf.exists() else {}), **BP}))
+print("loaded", round(time.time() - t_load, 1), "idle_cache", IDLE_CACHE, "batch", BATCH, flush=True)
 out.write(("READY " + json.dumps({"clips": [L["n"] for L in LIB]}) + "\n").encode()); out.flush()
+
+
+def _decide(job, x):  # idle cache: a cache hit (bytes, n) or a live chunk (args, listen, kept frames)
+    sid_, expr_ = int(job.get("sid", 0)), job.get("expr", "")
+    kf = [job["fr"][i] for i in KEEP if i < len(job["fr"])]
+    quiet = float(np.abs(x).max()) < 1e-4 if len(x) else True
+    QUIET[sid_] = QUIET.get(sid_, 0) + 1 if quiet else 0
+    st_ = SS.get(sid_)
+    settled = (IDLE_CACHE and quiet and QUIET[sid_] > IDLE_AFTER and not job.get("reset") and expr_ == "" and
+               st_ is not None and st_["state"] is not None and float(st_["cur"].abs().max()) < 2e-3)
+    listen = settled and all(int(f[0]) == 0 and float(f[2]) >= 1.0 for f in kf)
+    if listen and kf and all(int(f[1]) in ICACHE for f in kf):
+        st_["last"] = from_i420(ICACHE[int(kf[-1][1])])  # a following cut crossfades from what was really shown
+        st_["cut_from"] = None
+        ISTAT["hit"] += 1
+        return (b"".join(ICACHE[int(f[1])] for f in kf), len(kf)), None
+    ISTAT["live"] += 1
+    return None, ((x, expr_, bool(job.get("reset")), job["fr"], sid_), listen, kf)
+
+
+def _keep(listen, kf, buf, n):  # settled silence on the listen loop: keep these frames for the next times
+    if listen and n == len(kf):
+        for j, f in enumerate(kf):
+            if int(f[1]) not in ICACHE:
+                ICACHE[int(f[1])] = buf[j * FRAME_B:(j + 1) * FRAME_B]
+                ISTAT["kept"] += 1
+
+
+if BATCH:  # AV_BATCH=1: every request waiting when the card is free is served together (one warp for all lessons)
+    import select
+    RB, JB = bytearray(), win * 4
+
+    def _parse():
+        got = []
+        while True:
+            i = RB.find(b"\n")
+            if i < 0 or len(RB) < i + 1 + JB:
+                return got
+            got.append((json.loads(bytes(RB[:i])), np.frombuffer(bytes(RB[i + 1:i + 1 + JB]), np.float32).copy()))
+            del RB[:i + 1 + JB]
+
+    def read_jobs():  # at least one request (waits), plus every other one already sent
+        while True:
+            while select.select([0], [], [], 0)[0]:
+                b = os.read(0, 1 << 22)
+                if not b:
+                    return _parse() or None
+                RB.extend(b)
+            got = _parse()
+            if got:
+                return got
+            b = os.read(0, 1 << 22)
+            if not b:
+                return None
+            RB.extend(b)
+
+    BSTAT = {"batches": 0, "live_chunks": 0, "max_batch": 0}
+    while True:
+        jobs = read_jobs()
+        if jobs is None:
+            break
+        torch.cuda.synchronize(); t0 = time.perf_counter()
+        done, pend, sent = [None] * len(jobs), [], 0
+
+        def flush():
+            if pend:
+                outs = render_many([a for _i, a, _l, _k in pend])
+                BSTAT["batches"] += 1; BSTAT["live_chunks"] += len(pend)
+                BSTAT["max_batch"] = max(BSTAT["max_batch"], len(pend))
+                for (i, _a, l_, k_), (buf, n) in zip(pend, outs):
+                    _keep(l_, k_, buf, n)
+                    done[i] = (buf, n)
+                pend.clear()
+
+        for i, (job, x) in enumerate(jobs):
+            sid_ = int(job.get("sid", 0))
+            if any(a[4] == sid_ for _i, a, _l, _k in pend) or job.get("nospan"):
+                flush()  # the same lesson twice: its earlier chunk first (its state); nospan: offline, alone
+            if job.get("nospan"):
+                _srm_keep, SRM = SRM, None
+                done[i] = render(x, job.get("expr", ""), bool(job.get("reset")), job["fr"], sid_)
+                SRM = _srm_keep
+                continue
+            hit, live = _decide(job, x)
+            if hit is not None:
+                done[i] = hit
+            else:
+                pend.append((i, *live))
+            while sent < len(done) and done[sent] is not None:  # answers go back in the order asked
+                ms = (time.perf_counter() - t0) * 1000
+                out.write(f"CH {done[sent][1]} {ms:.1f}\n".encode()); out.write(done[sent][0]); sent += 1
+            out.flush()
+        flush()
+        ms = (time.perf_counter() - t0) * 1000
+        while sent < len(done):
+            out.write(f"CH {done[sent][1]} {ms:.1f}\n".encode()); out.write(done[sent][0]); sent += 1
+        out.flush()
+        if BSTAT["batches"] and BSTAT["batches"] % 500 == 0:
+            print("BATCH " + json.dumps({**BSTAT, **ISTAT}), file=sys.stderr, flush=True)
+    sys.exit(0)
 inp = sys.stdin.buffer
 while True:
     line = inp.readline()
@@ -1400,6 +1576,51 @@ def _child_chunk(self, x, expr, reset, brand=None):  # one 200 ms chunk through 
     buf = self.p.stdout.read(int(h[1]) * fb)
     return [(brand or self.brand)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
 
+class _BodyPipe:
+    """AV_BATCH=1: several lessons send their chunks to the shared child without waiting for each other (the child
+    serves all waiting chunks together); answers come back in the order asked, and a reader thread hands them out."""
+
+    def __init__(self, p):
+        import collections
+        import threading
+
+        self.p, self.wl, self.q = p, threading.Lock(), collections.deque()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        fb = BW * BH * 3 // 2
+        try:
+            while True:
+                h = self.p.stdout.readline().split()
+                if not h:
+                    break
+                buf = self.p.stdout.read(int(h[1]) * fb)
+                w = self.q.popleft()
+                w[1] = (h, buf)
+                w[0].set()
+        except Exception as e:  # noqa: BLE001
+            print("body pipe:", type(e).__name__, e, flush=True)
+        finally:
+            while self.q:
+                self.q.popleft()[0].set()
+
+    def call(self, head, x):
+        import threading
+
+        w = [threading.Event(), None]
+        with self.wl:
+            self.q.append(w)
+            self.p.stdin.write(head)
+            self.p.stdin.write(x)
+            self.p.stdin.flush()
+        if not w[0].wait(30) or w[1] is None:
+            raise RuntimeError("body child gave no answer")
+        return w[1]
+
+
+_BODY_PIPES = {}
+
+
 def _child_chunk_body(self, x, expr, reset, fr, brand=None):  # one 200 ms chunk (5 clip frames) through the body child
     import json
 
@@ -1408,6 +1629,15 @@ def _child_chunk_body(self, x, expr, reset, fr, brand=None):  # one 200 ms chunk
     import contextlib
 
     fb = BW * BH * 3 // 2
+    if os.environ.get("AV_BATCH") == "1" and getattr(self, "plock", None) is not None:  # a shared child, batched
+        with self.plock:
+            bp = _BODY_PIPES.get(id(self.p))
+            if bp is None or bp.p is not self.p:
+                bp = _BODY_PIPES[id(self.p)] = _BodyPipe(self.p)
+        h, buf = bp.call((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0)}) + "\n")
+                         .encode(), x.astype(np.float32).tobytes())
+        self.body_ms.append(float(h[2]))
+        return [(brand or self.brand_body)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
     with (getattr(self, "plock", None) or contextlib.nullcontext()):  # a child shared by several lessons
         self.p.stdin.write((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0),
                                         **({"nospan": True} if getattr(self, "nospan", False) else {})}) + "\n").encode())
@@ -3381,6 +3611,13 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
         raise SystemExit(1)
     print("CARD_BOOT " + json.dumps({**boot["boot"], "wall_s": round(time.time() - t, 1)}), flush=True)
     allc = {"boot": boot["boot"], "cases": []}
+    try:  # a test app deployed with AV_LOAD_PROFILE=1: the child's stage and batch timings
+        pr_ = L().profile.remote().get("prof")
+        if pr_:
+            allc["prof"] = pr_
+            print("CARD_PROF " + json.dumps(pr_), flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("CARD_PROF_FAILED " + repr(e)[:200], flush=True)
     for ci, n in enumerate([int(x) for x in cases.split(",") if x.strip()]):
         tc = time.time()
         secs_n = secs if (ci == 0 or not secs_more) else secs_more
