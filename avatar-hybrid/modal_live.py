@@ -33,7 +33,8 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               "AV_SPAN": os.environ.get("AV_SPAN", "1"), "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "25"),
               "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0"),
               **({"AV_LOAD_TTS": "1"} if os.environ.get("AV_LOAD_TTS") == "1" else {}),
-              **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {})} if AV_LOAD else {})
+              **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {}),
+              **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {})} if AV_LOAD else {})
 # 6 Dec owner (PLAN_3_PER_CARD): AV_PER_CARD lessons share ONE card (one model process, models + gesture clips loaded
 # once), all at AV_FPS_OUT 20 with SPAN off; AV_CARDS cards at most, so seats = AV_CARDS x AV_PER_CARD. AV_PER_CARD=1
 # (the default) is today's worker exactly: one lesson per container, 25 fps, SPAN on (the rollback is this one setting).
@@ -2032,7 +2033,8 @@ if AV_LOAD:
             if AV_LOAD_STT:  # the card listening test: the listener, its own process + venv (never raises)
                 import subprocess
                 Path("/tmp/stu.py").write_text(STU)
-                self.stt = subprocess.Popen(["/opt/stt/bin/python", "/opt/stt/listen.py", "serve", "--port", "8765"],
+                self.stt = subprocess.Popen(["/opt/stt/bin/python", "/opt/stt/listen.py", "serve", "--port", "8765",
+                                             *os.environ.get("AV_LOAD_STT_ARGS", "").split()],
                                             stdout=open("/tmp/stt.log", "w"), stderr=subprocess.STDOUT,
                                             env={**os.environ, "FAIRSEQ2_CACHE_DIR": "/opt/stt/fs2",
                                                  "XDG_CACHE_HOME": "/opt/stt/cache"})
