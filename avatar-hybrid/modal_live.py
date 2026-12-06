@@ -1044,13 +1044,16 @@ def render(x, expr, reset, frs, sid=0):  # one lesson's chunk (today's path)
 WARP_MAX = int(os.environ.get("AV_WARP_MAX", "40"))  # the warp engine takes up to 40 frames at once (about 18 ms for 5..40)
 
 
+def _padded(ts):  # always WARP_MAX frames per warp call (the last frame repeated): ONE engine shape, warmed at start
+    return torch.cat(ts + ts[-1:] * (WARP_MAX - len(ts))).contiguous()
+
+
 def render_many(jobs):  # AV_BATCH: the speaking chunks of several lessons (distinct sids) with ONE warp call
     P = [_prep(*j) for j in jobs]
     XS, XD, FS = ([t for p in P for t in p[k]] for k in (3, 4, 5))
-    wps = [pipe._warp(WarpInput(feature_3d=torch.cat(FS[a:a + WARP_MAX]).contiguous(),
-                                kp_source=torch.cat(XS[a:a + WARP_MAX]).contiguous(),
-                                kp_driving=torch.cat(XD[a:a + WARP_MAX]).contiguous())).out
-           for a in range(0, len(XS), WARP_MAX)]
+    wps = [pipe._warp(WarpInput(feature_3d=_padded(FS[a:a + WARP_MAX]), kp_source=_padded(XS[a:a + WARP_MAX]),
+                                kp_driving=_padded(XD[a:a + WARP_MAX]))).out[:len(XS[a:a + WARP_MAX])]
+           .clone() for a in range(0, len(XS), WARP_MAX)]  # a copy: the engine may reuse its output buffer
     wp = wps[0] if len(wps) == 1 else torch.cat(wps)
     res, o = [], 0
     for S_, frs, n, *_ in P:
@@ -1068,6 +1071,10 @@ def render_many(jobs):  # AV_BATCH: the speaking chunks of several lessons (dist
 # warm-up (TensorRT, allocator)
 for k in range(3):
     render(SIL, "", k == 0, [[0, k * 5 + j, 1.0] for j in range(5)])
+if BATCH:  # the batched warp's one shape (a new engine shape mid-lesson stalled every lesson for about 2 s)
+    for k in range(3):
+        render_many([(SIL, "", k == 0, [[0, k * 5 + j, 1.0] for j in range(5)], 999)])
+    SS.pop(999, None)
 S.update(state=None, last=None, cut_from=None)
 if os.environ.get("AV_PROFILE") == "1":  # card-load test app only: where one chunk's GPU time goes, + batch sizes
     def _t(fn, reps=10):
