@@ -426,8 +426,8 @@ def evalrun(out: str = "out", variant: str = "base", lora: str = "", sents: str 
 # build: moods + balanced manifests
 BUDGET = {  # hours per dataset
     "smoke": {"clartts": 0.05, "arvoice": 0.05, "nile": 0.05, "egyemo": 0.05, "vctk": 0.05, "qwenemo": 0.05},
-    "quick": {"clartts": 3, "arvoice": 4, "fleurs": 1.5, "nile": 4, "egyemo": 6, "libritts": 1.5, "hifi": 1,
-              "lj": 0.5, "vctk": 1, "qwenemo": 3},
+    "quick": {"clartts": 3, "arvoice": 4, "fleurs": 1.5, "egyemo": 9, "libritts": 2.5, "hifi": 1,
+              "lj": 0.5, "qwenemo": 3},  # NileTTS / VCTK were still downloading: their hours moved to egyemo / libritts
     "full": {"clartts": 12, "arvoice": 20, "fleurs": 5, "nile": 20, "egyemo": 25, "libritts": 10, "hifi": 7,
              "lj": 5, "vctk": 7, "qwenemo": 10},
 }
@@ -671,8 +671,10 @@ def tag(out: str = "out", dsets: str = "", parts: int = 1):
 
 
 @app.local_entrypoint()
-def build(out: str = "out", name: str = "quick", budget: str = "quick"):
-    print("BUILD " + json.dumps(build_man.remote(name, budget), ensure_ascii=False), flush=True)
+def build(out: str = "out", names: str = "quick:quick"):
+    for nb in names.split(","):
+        n, b = nb.split(":")
+        print("BUILD " + json.dumps(build_man.remote(n, b), ensure_ascii=False), flush=True)
 
 
 @app.local_entrypoint()
