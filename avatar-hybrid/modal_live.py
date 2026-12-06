@@ -25,6 +25,8 @@ AV_LOAD_SHARED = os.environ.get("AV_LOAD_SHARED", "0") == "1"  # multi-lesson ca
 # test app only (AV_LOAD=1), never production
 AV_LOAD_TTS = AV_LOAD and os.environ.get("AV_LOAD_TTS", "0") == "1"
 AV_LOAD_STT = AV_LOAD and os.environ.get("AV_LOAD_STT", "0") == "1"
+# the card type of the test app (owner, 6 Dec: "why not a bigger card?"); its TensorRT engines are in /work/avtr1/<card>
+AV_LOAD_GPU = os.environ.get("AV_LOAD_GPU", "L40S") if AV_LOAD else "L40S"
 AV_LOAD_CPU, AV_LOAD_MEM = float(os.environ.get("AV_LOAD_CPU", "16")), int(os.environ.get("AV_LOAD_MEM", "65536"))
 AV_LOAD_SCALEDOWN = int(os.environ.get("AV_LOAD_SCALEDOWN", "120"))
 _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHARED": "1" if AV_LOAD_SHARED else "0",
@@ -34,7 +36,8 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0"),
               **({"AV_LOAD_TTS": "1"} if os.environ.get("AV_LOAD_TTS") == "1" else {}),
               **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {}),
-              **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {})} if AV_LOAD else {})
+              **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {}),
+              **({"AV_LOAD_GPU": AV_LOAD_GPU} if AV_LOAD_GPU != "L40S" else {})} if AV_LOAD else {})
 # 6 Dec owner (PLAN_3_PER_CARD): AV_PER_CARD lessons share ONE card (one model process, models + gesture clips loaded
 # once), all at AV_FPS_OUT 20 with SPAN off; AV_CARDS cards at most, so seats = AV_CARDS x AV_PER_CARD. AV_PER_CARD=1
 # (the default) is today's worker exactly: one lesson per container, 25 fps, SPAN on (the rollback is this one setting).
@@ -294,7 +297,7 @@ class Teacher:
 AV_REV = "eb1e5a89ed7bec3debe712b090efd676b3a420bd"
 AV_W = AV_H = 848
 AV_FPS = 25
-AV_STORE = "/work/avtr1/L40S"  # weights + TensorRT engines built for L40S by the avtr stage of modal_hybrid.py
+AV_STORE = f"/work/avtr1/{AV_LOAD_GPU}"  # weights + TensorRT engines for the card (L40S: the avtr stage of modal_hybrid.py)
 def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in their own venvs, own torch
     if AV_LOAD_TTS:
         im = im.run_commands("python3 -m venv /opt/vox && /opt/vox/bin/pip install -q git+https://github.com/OpenBMB/VoxCPM@300e4260b509066151d623dc9c0aa922cf82232b soundfile==0.12.1",
@@ -302,7 +305,10 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
     if AV_LOAD_STT and (HERE / "cardtest/stt/requirements.txt").exists():
         im = (im.add_local_file(str(HERE / "cardtest/stt/requirements.txt"), "/opt/stt_req.txt", copy=True)
               # Meta Omnilingual (omnilingual-asr 0.2.0 needs Python 3.11: uv's own 3.11 in /opt/stt, own torch 2.8 cu128)
+              .apt_install("build-essential", "zlib1g-dev", "libbz2-dev", "liblzma-dev")
+              # kenlm compiles against Python.h: uv's own Python keeps its headers under its install folder
               .run_commands("python3 -m pip install -q uv==0.5.11 && uv venv -q -p 3.11 /opt/stt && "
+                            "export CPATH=$(ls -d /root/.local/share/uv/python/cpython-3.11*/include/python3.11 | head -1) && "
                             "VIRTUAL_ENV=/opt/stt uv pip install -q -r /opt/stt_req.txt")
               .run_commands("HF_HOME=/opt/stt/hf FAIRSEQ2_CACHE_DIR=/opt/stt/fs2 XDG_CACHE_HOME=/opt/stt/cache /opt/stt/bin/python -c \"from "
                             "omnilingual_asr.models.inference.pipeline import ASRInferencePipeline as P; "
@@ -1986,7 +1992,7 @@ def _cpu_secs():
 
 
 if AV_LOAD:
-    @app.cls(image=av_live, gpu="L40S", cpu=AV_LOAD_CPU,
+    @app.cls(image=av_live, gpu=AV_LOAD_GPU, cpu=AV_LOAD_CPU,
              volumes={"/work": work, **({"/sttw": modal.Volume.from_name("stt-race-work").read_only()} if AV_LOAD_STT else {}),
                       **({"/voice": modal.Volume.from_name("enara-voice")} if AV_LOAD_TTS else {})}, memory=AV_LOAD_MEM, timeout=3600,
              scaledown_window=AV_LOAD_SCALEDOWN, max_containers=1)
@@ -2988,7 +2994,7 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
 @app.local_entrypoint()
 def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s: float = 20.0,
              site: str = "https://avatar.84-13-140-120.sslip.io", app_name: str = "avatar-live-load", tts: bool = False,
-             stt: bool = False):
+             stt: bool = False, secs_more: float = 0.0):
     """6 Dec card-load test: for each case n, n lessons at once on ONE L40S (the deployed test app avatar-live-load),
     each a real LiveKit viewer + the LMS's calls; 2 rooms record rec_s seconds. Then the card's own GPU / CPU samples
     for the speaking window. Nothing in avatar-live / avatar-live-body is used except the shared gateway."""
@@ -3006,9 +3012,10 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
         raise SystemExit(1)
     print("CARD_BOOT " + json.dumps({**boot["boot"], "wall_s": round(time.time() - t, 1)}), flush=True)
     allc = {"boot": boot["boot"], "cases": []}
-    for n in [int(x) for x in cases.split(",") if x.strip()]:
+    for ci, n in enumerate([int(x) for x in cases.split(",") if x.strip()]):
         tc = time.time()
-        hs = [av_load_room.spawn(site, secs, rec_s if (i < 2 or tts) else 0.0, 1.2, i, False, tts, stt) for i in range(n)]
+        secs_n = secs if (ci == 0 or not secs_more) else secs_more
+        hs = [av_load_room.spawn(site, secs_n, rec_s if (i < 2 or tts) else 0.0, 1.2, i, False, tts, stt) for i in range(n)]
         rs = []
         for i, h in enumerate(hs):
             try:
@@ -3067,6 +3074,9 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
                         boot_stt={k_: allc["boot"].get(k_) for k_ in ("stt_ready", "stt_wait_s", "gpu_after_stt")})
         allc["cases"].append(summ)
         print("CARD_CASE " + json.dumps(summ), flush=True)
+        if summ["rooms_ok"] < n or summ["recv_fps_min"] < 15 or summ["underruns_total"] > 20 * n:  # this many does not hold
+            print(f"CARD_STOP case {n} does not hold: no bigger case", flush=True)
+            break
         time.sleep(8)
     (od / "cardload.json").write_text(json.dumps(allc, indent=1))
 

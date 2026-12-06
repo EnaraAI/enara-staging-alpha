@@ -2763,15 +2763,12 @@
   "usd": 0.1037
  },
  "load": {
-  "action": "stop",
+  "action": "deploy",
   "app": "avatar-live-load4f",
   "slots": "3",
   "profile": "0",
   "kill": [],
-  "ls": [
-   "avtr1",
-   "avtr1/H100"
-  ],
+  "ls": [],
   "env": {
    "AV_LOAD_SHARED": "1",
    "AV_SPAN": "0",
@@ -2779,7 +2776,9 @@
    "AV_LOAD_CPU": "8",
    "AV_LOAD_MEM": "32768",
    "AV_LOAD_SCALEDOWN": "30",
-   "AV_LOAD_TTS": "1"
+   "AV_LOAD_TTS": "1",
+   "AV_LOAD_STT": "1",
+   "AV_LOAD_GPU": "H100"
   },
   "_comment": "card voice test (6 Dec): avatar + in-card VoxCPM2 (+ listener) on one L40S, test app only; gateway untouched"
  },
