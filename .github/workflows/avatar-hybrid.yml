@@ -260,6 +260,9 @@ jobs:
           set -o pipefail
           pip install -q modal
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
+          # 6 Dec owner (PLAN_3_PER_CARD): lessons per card. run.json livebody.per_card (1 = one lesson per card, the rollback), livebody.cards
+          export AV_PER_CARD=$(jq -r '.livebody.per_card // "1"' avatar-hybrid/run.json); export AV_CARDS=$(jq -r '.livebody.cards // "3"' avatar-hybrid/run.json)
+          echo "lessons per card $AV_PER_CARD, cards $AV_CARDS"
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
   liveload:
     # 6 Dec card-load TEST: a separate app "avatar-live-load" (AV_BODY=1, AV_LOAD=1: N lessons on ONE L40S). The

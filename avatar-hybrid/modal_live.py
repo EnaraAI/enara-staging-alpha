@@ -28,10 +28,17 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               "AV_LOAD_SCALEDOWN": str(AV_LOAD_SCALEDOWN),
               "AV_SPAN": os.environ.get("AV_SPAN", "1"), "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "25"),
               "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0")} if AV_LOAD else {})
+# 6 Dec owner (PLAN_3_PER_CARD): AV_PER_CARD lessons share ONE card (one model process, models + gesture clips loaded
+# once), all at AV_FPS_OUT 20 with SPAN off; AV_CARDS cards at most, so seats = AV_CARDS x AV_PER_CARD. AV_PER_CARD=1
+# (the default) is today's worker exactly: one lesson per container, 25 fps, SPAN on (the rollback is this one setting).
+AV_PER_CARD = 1 if AV_LOAD else max(1, int(os.environ.get("AV_PER_CARD", "1")))
+AV_CARDS = max(1, int(os.environ.get("AV_CARDS", "3")))
+_CARD_ENV = ({"AV_PER_CARD": str(AV_PER_CARD), "AV_CARDS": str(AV_CARDS), "AV_SPAN": os.environ.get("AV_SPAN", "0"),
+              "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "20")} if AV_PER_CARD > 1 else {})
 
 img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg")
        .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12"))
-img = (img.env(_LOAD_ENV) if AV_LOAD else img).add_local_file(str(Path(__file__).parent / "server/site/speech2.mp4"),
+img = (img.env({**_LOAD_ENV, **_CARD_ENV}) if (AV_LOAD or _CARD_ENV) else img).add_local_file(str(Path(__file__).parent / "server/site/speech2.mp4"),
                                                                "/root/clip1.mp4")
 
 
@@ -301,7 +308,7 @@ av_live = (
           "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75"),  # logo px tall at 1080p
           "AV_LOGO_MARGIN_1080": os.environ.get("AV_LOGO_MARGIN_1080", "16"),  # top and side margin, px at 1080p
           "AV_DELAY_S": os.environ.get("AV_DELAY_S", "0.35"),  # generate -> show slack per chunk (latency vs safety)
-          "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right"), **_LOAD_ENV})  # top-left | top-right
+          "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right"), **_LOAD_ENV, **_CARD_ENV})  # top-left | top-right
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
@@ -322,6 +329,7 @@ AUDIO_MAX, AUDIO_PART = 2 * 1024 * 1024, 512 * 1024  # one sentence's audio; que
 AV_CHUNK, AV_WIN = 3200, 6480  # 16 kHz samples: 200 ms of video per chunk; the model reads 405 ms (200 ms look-ahead)
 AV_DELAY = float(os.environ.get("AV_DELAY_S", "0.35"))  # seconds between generating a chunk and showing it
 AV_SESSIONS = 3  # 6 Dec owner: up to 3 lessons at once per app, one session per GPU container (min 0: paid only while used)
+AV_SEATS = AV_CARDS * AV_PER_CARD if AV_PER_CARD > 1 else AV_SESSIONS  # lessons at once (the multi-lesson card: cards x 3)
 AV_IDLE_END, AV_MAX_S = 120.0, 3720.0  # the session ends after 2 quiet minutes, or 62 minutes in total (6 Dec owner: a lesson is 1 hour)
 
 # The official logo burned into every frame on the server, before LiveKit, so it is part of the video wherever the
@@ -1339,10 +1347,11 @@ def _authed(body: dict) -> bool:
 
 
 async def _session_run(self, token: str, room_name: str, character_id: str = "", aspect: float = 0.0,
-                       seat: int = -1) -> dict:
+                       seat: int = -1, seat_key: str = "") -> dict:
     """The teacher joins once and stays: silence and speech are one continuous generated stream at 25 fps.
     character_id: a published factory character (optional; the default is the current teacher). aspect: the
-    page panel's w/h (optional; FitI420), else today's frame."""
+    page panel's w/h (optional; FitI420), else today's frame. seat_key: a multi-lesson card's seat
+    ("cseat:<card>:<i>", claimed by the endpoint's _claim_card_seat)."""
     import asyncio
     import json
     import subprocess
@@ -1352,11 +1361,12 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
     from livekit import rtc
 
     t_in = time.time()
-    seat_key = f"seat:{seat}" if 0 <= seat < AV_SESSIONS else ""  # claimed by the endpoint (_claim_seat)
+    seat_key = seat_key or (f"seat:{seat}" if 0 <= seat < AV_SESSIONS else "")  # claimed by the endpoint (_claim_seat)
 
-    def beat():  # the seat's heartbeat: "live", this room
+    def beat():  # the seat's heartbeat: "live", this room (and its teacher: lessons on one card share one teacher)
         if seat_key:
-            asyncio.ensure_future(livestate.put.aio(seat_key, {"room": room_name, "t": time.time(), "state": "live"}))
+            asyncio.ensure_future(livestate.put.aio(seat_key, {"room": room_name, "t": time.time(), "state": "live",
+                                                               "char": character_id or ""}))
 
     async def free_seat():  # only if the seat is still this room's (a stale seat may have been reclaimed)
         if not seat_key:
@@ -1608,6 +1618,8 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
     await room.disconnect()
     res = {"connect_s": round(t_conn - t_in, 2), "first_chunk_s": round(t0 - t_in, 2), "on_air_s": round(k * 0.2, 1),
            "end": why, **st, "chunks": k, "character": character_id or "default", "mode": self.mode,
+           "fps_out": os.environ.get("AV_FPS_OUT", "25"), "span": os.environ.get("AV_SPAN", "1"),
+           "per_card": AV_PER_CARD, "seat_key": seat_key,
            "container": os.environ.get("MODAL_TASK_ID", "?"),
            "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
            **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
@@ -1643,6 +1655,108 @@ class _Slot:
             self.p, self.char, self.mode, self.lens, self.plock = share.p, share.char, share.mode, share.lens, share.plock
         else:
             self._start("", None)
+
+
+def _fwd(name):  # a multi-lesson card's slot reads / writes the card's one model child
+    return property(lambda s: getattr(s.card, name, None), lambda s, v: setattr(s.card, name, v))
+
+
+class _CardSlot:
+    """One lesson on a multi-lesson card (TeacherCard): its own seat, renderer state (sid) and logo, the card's ONE
+    model child (models + gesture clips loaded once). The child serves one teacher at a time, so a lesson for another
+    teacher is refused while lessons run here (the endpoint sends it to another card first)."""
+    _start, _chunk, _chunk_body = _child_start, _child_chunk, _child_chunk_body
+    p, char, mode, lens, plock = _fwd("p"), _fwd("char"), _fwd("mode"), _fwd("lens"), _fwd("plock")
+
+    def __init__(self, card, i):
+        self.card, self.i, self.sid, self.busy, self.body_ms = card, i, i, False, []
+        self.logo = self.logo_body = None
+        try:
+            self.logo = LogoI420(LOGO_PNG, AV_W, AV_H)
+            self.logo_body = LogoI420(LOGO_PNG, BW, BH)
+        except Exception as e:  # noqa: BLE001
+            print("logo off:", type(e).__name__, e, flush=True)
+        self.brand = self.logo or (lambda f: f)
+        self.brand_body = self.logo_body or (lambda f: f)
+
+    def _use(self, cid):
+        with self.card.ulock:
+            others = [s_ for s_ in self.card.slots if s_ is not self and s_.busy]
+            if others and ((cid or "") != (self.card.char or "") or self.card.mode != "body"):
+                print("CARD refused", cid or "default", "while", len(others), "lesson(s) of",
+                      self.card.char or "default", "run here", flush=True)
+                return None  # another teacher (or a head-only teacher, one lesson per child) while lessons run here
+            return _child_use(self, cid)
+
+    def _chunk(self, x, expr, reset, brand=None):  # head-only teacher: one lesson per card (see _use)
+        with self.card.plock:
+            return _child_chunk(self, x, expr, reset, brand)
+
+
+if AV_PER_CARD > 1:
+    @app.cls(image=av_live, gpu="L40S", volumes={"/work": work}, cpu=8, memory=32768, timeout=3900,
+             scaledown_window=120, max_containers=1, min_containers=0)
+    @modal.concurrent(max_inputs=AV_PER_CARD + 2)
+    class TeacherCard:
+        """6 Dec owner (PLAN_3_PER_CARD): one card = one container (max 1 per card number) serving up to AV_PER_CARD
+        lessons of one teacher at AV_FPS_OUT 20, SPAN off, one model process. The endpoint picks the card (same
+        teacher first, then an empty card) and its seat; a lesson that fails frees its own seat and never stops the
+        others (each lesson is its own task; only the child's pipe is shared, under a lock)."""
+        card: int = modal.parameter(default=0)
+
+        @modal.enter()
+        def load(self):
+            import subprocess
+            import threading
+            import time
+
+            t = time.time()
+            Path("/tmp/av_live_runner.py").write_text(AV_LIVE_RUNNER)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.5", "-t", "3", "-i",
+                            "/root/inputs/demo_m2_v2.wav", "-ac", "1", "-ar", "16000", "/tmp/warm.wav"], check=True)
+            self.p, self.char, self.mode, self.lens = None, None, None, None
+            self.plock, self.ulock, self.slock = threading.Lock(), threading.Lock(), threading.Lock()
+            _child_start(self, "", None)
+            self.slots = [_CardSlot(self, i) for i in range(AV_PER_CARD)]
+            print("CARD", self.card, "ready in", round(time.time() - t, 1), "s, mode", self.mode, "lessons",
+                  AV_PER_CARD, "fps", os.environ.get("AV_FPS_OUT"), "span", os.environ.get("AV_SPAN"), flush=True)
+
+        @modal.method()
+        async def session(self, token: str, room_name: str, character_id: str = "", aspect: float = 0.0,
+                          seat_key: str = "") -> dict:
+            import json
+
+            with self.slock:
+                slot = next((s_ for s_ in self.slots if not s_.busy), None)
+                if slot is not None:
+                    slot.busy = True
+            if slot is None:
+                print("CARD", self.card, "no free lesson for", room_name, flush=True)
+                await _free_seat(seat_key, room_name)
+                return {"error": "card full"}
+            try:
+                r = await _session_run(slot, token, room_name, character_id, aspect, -1, seat_key)
+                r.update(card=self.card, slot=slot.i)
+                return r
+            except Exception as e:  # noqa: BLE001  (this lesson only; the card and its other lessons go on)
+                print("AV_SESSION_JSON " + json.dumps({"error": type(e).__name__, "detail": str(e)[:300],
+                                                       "card": self.card, "slot": slot.i}), flush=True)
+                await _free_seat(seat_key, room_name)
+                return {"error": type(e).__name__}
+            finally:
+                slot.body_ms = []
+                slot.busy = False
+
+
+async def _free_seat(seat_key: str, room: str):
+    if not seat_key:
+        return
+    try:
+        v = await livestate.get.aio(seat_key)
+        if isinstance(v, dict) and v.get("room") == room:
+            await livestate.pop.aio(seat_key)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _gpu_now():
@@ -1792,6 +1906,47 @@ def _claim_seat(d, room: str, now: float, n: int = AV_SESSIONS):
     return None, None
 
 
+def _claim_card_seat(d, room: str, char: str, now: float, cards: int = AV_CARDS, per: int = AV_PER_CARD):
+    """Atomic seat claim on a multi-lesson card: seats "cseat:<card>:<i>". Returns (card, key, "already") when this room
+    holds one, (card, key, None) when it got one, (None, None, None) when all are busy. Same teacher first (the
+    fullest such card, so lessons pack and fewer cards run), then an empty card; a card never mixes teachers (its one
+    model process serves one). Free seats are taken with put(skip_if_exists=True); a stale seat is reclaimed by
+    exactly one caller; after a claim the card is re-read and a seat that raced with another teacher is given back."""
+    keys = [[f"cseat:{c}:{i}" for i in range(per)] for c in range(cards)]
+    vals = {k: d.get(k) for row in keys for k in row}
+    for c, row in enumerate(keys):
+        for k in row:
+            v = vals[k]
+            if _seat_fresh(v, now) and v.get("room") == room:
+                return c, k, "already"
+    live = {c: [vals[k] for k in keys[c] if _seat_fresh(vals[k], now)] for c in range(cards)}
+    same = sorted((c for c in range(cards) if live[c] and len(live[c]) < per
+                   and all((v.get("char") or "") == char for v in live[c])), key=lambda c: -len(live[c]))
+    empty = [c for c in range(cards) if not live[c]]
+    mine = {"room": room, "t": now, "state": "starting", "char": char}
+    for c in same + empty:
+        for k in keys[c]:
+            v, got = vals[k], False
+            if v is None:
+                got = bool(d.put(k, mine, skip_if_exists=True))
+            elif not _seat_fresh(v, now):
+                if d.put(f"{k}:reclaim:{v.get('room')}:{v.get('t')}", now, skip_if_exists=True):
+                    d.put(k, mine)
+                    got = True
+            if not got:
+                continue
+            others = [d.get(x) for x in keys[c] if x != k]
+            if any(_seat_fresh(o, now) and (o.get("char") or "") != char and o.get("room") != room for o in others):
+                try:  # another teacher took this card a moment ago: give the seat back, try the next card
+                    if (d.get(k) or {}).get("room") == room:
+                        d.pop(k)
+                except Exception:  # noqa: BLE001
+                    pass
+                break
+            return c, k, None
+    return None, None, None
+
+
 def _duration(data: bytes, mime: str) -> float:
     import io
     import subprocess
@@ -1875,6 +2030,20 @@ def speak(body: dict) -> dict:
             asp = 0.0
         import time
         room = str(body.get("room", ""))[:40]
+        if AV_PER_CARD > 1:  # the multi-lesson card (PLAN_3_PER_CARD): seats = cards x AV_PER_CARD, same teacher first
+            try:
+                card, key, already = _claim_card_seat(livestate, room, cid, time.time())
+            except Exception as e:  # noqa: BLE001  (the shared state cannot be read: card 0, unseated)
+                print("card seat claim failed:", type(e).__name__, flush=True)
+                card, key, already = 0, "", None
+            if already:
+                return {"ok": True, "mode": "session", "already": True, "seat": key, "card": card,
+                        "character": cid or "default"}
+            if card is None:
+                return {"ok": False, "http": 503, "why": f"all {AV_SEATS} teachers are busy", "busy": AV_SEATS}
+            TeacherCard(card=card).session.spawn(tok, room, cid, asp, key)
+            return {"ok": True, "mode": "session", "seat": key, "card": card, "character": cid or "default",
+                    **({"aspect": asp} if asp else {})}
         try:
             seat, already = _claim_seat(livestate, room, time.time())
         except Exception as e:  # noqa: BLE001  (the shared state cannot be read: start anyway, unseated)
@@ -2347,9 +2516,10 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes(), "apts": Path("/tmp/apts.npy").read_bytes()}
 
 
-@app.function(image=img, cpu=1, memory=2048, timeout=1200, volumes={"/work": work},
+@app.function(image=img, cpu=4, memory=4096, timeout=1200, volumes={"/work": work},
               secrets=[modal.Secret.from_name("avatar-factory-auth")])
-async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: float = 1.2, idx: int = 0) -> dict:
+async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: float = 1.2, idx: int = 0,
+                       prod: bool = False) -> dict:
     """6 Dec card-load test: one lesson on the shared card (avatar-live-load), driven like the LMS (av_tutor): the
     gateway's "avs" with "load": true + the bearer, then the tutor's real TTS replies (/work/tutorproof) POSTed one
     sentence at a time at normal pace for `secs`, then the stop. A real LiveKit viewer receives audio + video the
@@ -2432,8 +2602,8 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
     res = {"room": room_name, "idx": idx}
     await room.connect(j["url"], j["token"])
     t0 = time.time()
-    res["start"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avs", "load": True,
-                                                               "body": True})
+    res["start"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avs", "body": True,
+                                                               **({} if prod else {"load": True})})
     try:
         await asyncio.wait_for(got.wait(), 600)
     except asyncio.TimeoutError:
@@ -2934,3 +3104,51 @@ def watch(out: str = "out", character_id: str = "", site: str = "https://avatar.
             (od / f"stream_{tag}_{k}.png").write_bytes(b)
         (od / f"stream_{tag}.json").write_text(json.dumps(r["res"], indent=1))
         print("AV_WATCH_JSON " + json.dumps({"mode": m, **r["res"]}))
+
+
+@app.local_entrypoint()
+def card3proof(out: str = "out", n: int = 3, secs: float = 180.0, rec_s: float = 20.0,
+               site: str = "https://avatar.84-13-140-120.sslip.io"):
+    """6 Dec owner (PLAN_3_PER_CARD): n real lessons at once through the live gateway on the production half-body
+    worker (avatar-live-body, multi-lesson card), each a real LiveKit viewer (4 CPUs) and the LMS's calls (the
+    tutor's real TTS sentences) for `secs`; every lesson records its first rec_s seconds of speech. Then one more
+    lesson for another teacher is NOT started (only the default teacher is published here)."""
+    import json
+    import time
+
+    od = Path(out)
+    od.mkdir(parents=True, exist_ok=True)
+    t = time.time()
+    hs = [av_load_room.spawn(site, secs, rec_s, 1.2, i, True) for i in range(n)]
+    rs = []
+    for i, h in enumerate(hs):
+        try:
+            r = h.get()
+        except Exception as e:  # noqa: BLE001
+            r = {"res": {"idx": i, "error": repr(e)[:300]}}
+        if r.get("mp4"):
+            (od / f"lesson{i + 1}.mp4").write_bytes(r["mp4"])
+        rs.append(r["res"])
+    ws = [x.get("worker") or {} for x in rs]
+    lat = sorted(v for x in rs for v in x.get("latency_ms", []))
+    summ = {"n": n, "wall_s": round(time.time() - t, 1),
+            "lessons_ok": sum(1 for x in rs if x.get("worker") and not x.get("error") and not (x.get("worker") or {}).get("error")),
+            "errors": [x.get("error") or (x.get("worker") or {}).get("error") for x in rs
+                       if x.get("error") or (x.get("worker") or {}).get("error")],
+            "starts": [x.get("start") for x in rs],
+            "containers": sorted({w.get("container") for w in ws if w.get("container")}),
+            "cards": [w.get("card") for w in ws], "slots": [w.get("slot") for w in ws],
+            "fps_out": [w.get("fps_out") for w in ws], "span": [w.get("span") for w in ws],
+            "underruns": [w.get("late", 0) for w in ws], "underruns_total": sum(w.get("late", 0) for w in ws),
+            "late_max_ms": max([w.get("late_max_ms", 0) for w in ws] + [0]),
+            "chunk_ms_p95": [w.get("chunk_ms_p95") for w in ws],
+            "post_to_sound_p50": lat[len(lat) // 2] if lat else None,
+            "post_to_sound_p95": lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else None,
+            "viewer_recv_fps": [x.get("recv_fps") for x in rs],
+            "viewer_gaps_over_200ms": [x.get("video_gaps_over_200ms") for x in rs],
+            "viewer_gap_max_ms": [x.get("video_gap_max_ms") for x in rs],
+            "first_video_s": [x.get("first_video_s") for x in rs],
+            "post_http_bad": sum(x.get("post_http_bad", 0) for x in rs),
+            "t_start_utc": time.strftime("%H:%M:%S", time.gmtime(t)), "t_end_utc": time.strftime("%H:%M:%S", time.gmtime())}
+    (od / "card3proof.json").write_text(json.dumps({"summary": summ, "rooms": rs}, indent=1, default=str))
+    print("CARD3_SUMMARY " + json.dumps(summ, default=str), flush=True)
