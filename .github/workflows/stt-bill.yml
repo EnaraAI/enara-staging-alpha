@@ -1,0 +1,36 @@
+# Modal billing for the listening test apps today (no GPU). Trigger: stt/bill_go.json.
+name: STT bill
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/bill_go.json']
+permissions:
+  contents: read
+jobs:
+  bill:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - run: |
+          modal billing report --for today --resolution h --json > bill.json 2> /dev/null || modal billing report --for today --json > bill.json
+          python - <<'PY'
+          import json, collections
+          d = json.load(open("bill.json"))
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per, hours = collections.Counter(), collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or "")
+              if name in ("stt-listen-cost", "enara-listen"):
+                  per[name] += float(r.get("cost") or 0)
+                  hours[(name, str(r.get("interval_start") or r.get("start") or ""))[:40]] += float(r.get("cost") or 0)
+          for k, v in per.most_common():
+              print(f"BILL {v:8.3f}  {k}")
+          for k, v in sorted(hours.items()):
+              print(f"HOUR {v:8.3f}  {k}")
+          PY

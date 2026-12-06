@@ -55,14 +55,51 @@ def omni_lang(lang):
     return lang if lang and "_" in lang else OMNI_LANG.get(lang or "", None)
 
 
+# Named settings (6 Dec). One constructor argument picks them: Listener(preset="fewer_partials").
+#   today          : live settings before 6 Dec (partials every 0.8 s on 12 s, no context decode)
+#   fewer_partials : partials every 1.6 s on the last 6 s (words still appear while the student talks), context decode on
+#   finals_only    : no partials at all, context decode on
+# context: when the student talks again within this many seconds of a final, the new piece is decoded together with the previous
+# one (up to CONTEXT_AUDIO_S of it) and only the new words are sent; a short last piece alone often comes back empty or garbled.
+PRESETS = {
+    "today": dict(partial_every=0.8, window=12.0, context=0.0),
+    "fewer_partials": dict(partial_every=1.6, window=6.0, context=1.0),
+    "finals_only": dict(partial_every=1e9, window=6.0, context=1.0),
+}
+CONTEXT_AUDIO_S = 8.0
+
+
+def _words(t):
+    t = re.sub(r"[\u064B-\u0652\u0670\u0640]", "", (t or "").lower())  # Arabic marks and tatweel
+    return re.sub(r"[^\w\s']", " ", t).split()
+
+
+def strip_context(full, ctx):
+    """The words of `full` after the part that repeats `ctx` (the previous final): the cut that best matches ctx's words."""
+    import difflib
+    fw, cw = (full or "").split(), _words(ctx)
+    if not cw or not fw:
+        return (full or "").strip()
+    norm = [" ".join(_words(w)) for w in fw]
+    best, cut = -1.0, 0
+    for i in range(0, len(fw) + 1):
+        r = difflib.SequenceMatcher(None, [w for w in norm[:i] if w], cw).ratio()
+        if r > best + 1e-9:
+            best, cut = r, i
+    if best < 0.5:  # the decode with context does not start with the previous text: better repeat words than lose them
+        cut = 0
+    return " ".join(fw[cut:]).strip()
+
+
 class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
-                 reopen=1.0):
+                 context=0.0, preset=None):
+        if preset:  # a named setting wins over the single arguments
+            p = PRESETS[preset]
+            partial_every, window, context = p["partial_every"], p["window"], p["context"]
         # batch_all (cost work, 6 Dec): every waiting job of every stream and language goes to the GPU in one batch (finals first),
         # up to max_batch; window is how much recent speech a partial decodes.
-        # reopen (6 Dec, live fix): for this many seconds after a final, softer speech (vad_off, not vad_on) starts the next
-        # utterance and all audio since the final is kept, so a quieter end of a sentence is never dropped. 0 = before the fix.
         import torch
         self.torch, self.device, self.kind = torch, device, "omni" if model.startswith("omni") else "whisper"
         if self.kind == "omni":
@@ -84,7 +121,8 @@ class Listener:
                 self.model.generation_config = GenerationConfig.from_pretrained(base, revision=brev)
             partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
-                        min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, reopen=reopen)
+                        min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, context=context)
+        self.preset = preset or "custom"
         self.max_batch, self.batch_all = max_batch, batch_all
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
@@ -199,7 +237,9 @@ class Stream:
         self.since_partial, self.partial_busy = 0.0, False
         self.spec = None  # {"u", "n", "text"|None, "gpu_ms"}
         self.ended_at = None
-        self.t, self.reopen_until = 0.0, -1.0  # seconds of audio heard; soft restart allowed until then (after a final)
+        self.t = 0.0  # seconds of audio heard
+        self.prev = None  # the last finished utterance: {"audio", "t" (when it ended), "text" (once sent)}
+        self.ctx = None  # the previous utterance, when this one started within `context` seconds of it
 
     # ------------------------------------------------------------------------------------------- audio in
     def push(self, pcm: bytes):
@@ -216,11 +256,11 @@ class Stream:
         dt = FRAME / SR
         self.t += dt
         if not self.speaking:
-            soft = self.t <= self.reopen_until  # just after a final: the rest of the sentence may come in quieter
-            keep = max(0.25, self.c["reopen"]) if soft else 0.25
-            self.lead = np.concatenate([self.lead, f])[-int(keep * SR):]
-            if p >= (self.c["vad_off"] if soft else self.c["vad_on"]):
+            self.lead = np.concatenate([self.lead, f])[-int(0.25 * SR):]
+            if p >= self.c["vad_on"]:
                 self.speaking, self.utt, self.speech_s, self.quiet_s = True, [self.lead.copy()], 0.0, 0.0
+                pv = self.prev
+                self.ctx = pv if pv is not None and self.c["context"] and self.t - pv["t"] <= self.c["context"] else None
                 self.since_partial, self.spec = 0.0, None
             return
         self.utt.append(f)
@@ -261,10 +301,16 @@ class Stream:
         self.L.submit(2, a, self.lang, loop, done, stale=lambda: u != self.u)
 
     # ------------------------------------------------------------------------------------------ finals
+    def _final_audio(self):
+        a = self._audio()
+        if self.ctx is None:
+            return a, None
+        return np.concatenate([self.ctx["audio"], a])[-int(39 * SR):], self.ctx
+
     def _speculate(self):
         loop, u = asyncio.get_running_loop(), self.u
         spec = self.spec = {"u": u, "n": len(self.utt), "text": None}
-        a = self._audio()
+        a, spec["ctx"] = self._final_audio()
 
         def done(text, gpu_ms, batch, err):
             if text is None:
@@ -278,8 +324,10 @@ class Stream:
         spec = self.spec
         self.speaking = False
         self.u += 1
-        self.lead = np.zeros(0, dtype="float32")  # the next utterance's lead-in starts after this one
-        self.reopen_until = self.t + self.c["reopen"]
+        if self.c["context"]:
+            self.prev = {"audio": self._audio()[-int(CONTEXT_AUDIO_S * SR):], "t": self.t, "text": None}
+            if spec is not None:
+                spec["prev"] = self.prev
         if spec is None:  # forced end before any quiet: decode now, first in line
             self._speculate_now(end_t)
             return
@@ -290,8 +338,8 @@ class Stream:
 
     def _speculate_now(self, end_t):
         loop = asyncio.get_running_loop()
-        a = self._audio()
-        spec = {"u": self.u - 1, "text": None, "waiting": end_t}
+        a, ctx = self._final_audio()
+        spec = {"u": self.u - 1, "text": None, "waiting": end_t, "ctx": ctx, "prev": self.prev}
 
         def done(text, gpu_ms, batch, err):
             spec.update(text=text, gpu_ms=gpu_ms, audio_s=round(len(a) / SR, 2), err=err is not None)
@@ -303,6 +351,14 @@ class Stream:
             return
         spec["sent"] = True
         text = "" if JUNK.match(spec["text"] or "") else spec["text"]
+        ctx = spec.get("ctx")
+        if ctx is not None and text:
+            full = text
+            text = strip_context(full, ctx.get("text") or "")
+            if ctx.get("text") is None:  # previous final not back yet (should not happen: finals decode in order)
+                text = full
+        if spec.get("prev") is not None:  # what this piece's own audio said, for the next piece's context
+            spec["prev"]["text"] = text
         self.cb({"type": "final", "u": spec["u"], "text": text, "gpu_ms": spec.get("gpu_ms", 0),
                  "audio_s": spec.get("audio_s", 0), "lag_ms": int((time.time() - end_t) * 1000),
                  **({"err": True} if spec.get("err") else {})})
@@ -362,7 +418,8 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "serve":
         tune = {k: v for k, v in (("end_silence", arg("--end-silence", float)), ("spec_after", arg("--spec-after", float)),
                                   ("partial_every", arg("--partial-every", float)), ("window", arg("--window", float)),
-                                  ("max_batch", arg("--max-batch", int)), ("reopen", arg("--reopen", float))) if v is not None}
+                                  ("max_batch", arg("--max-batch", int)), ("context", arg("--context", float)),
+                                  ("preset", arg("--preset", str))) if v is not None}
         if "--batch-all" in sys.argv:
             tune["batch_all"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))
