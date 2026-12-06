@@ -1,6 +1,6 @@
 {
  "_comment": "avatar scale test (claude/lms-avatar-scale): test app avatar-scale-test only. run: ramp/video/probe = deploy, then one job in one start: boot probe (stops all on a hang or error), video, baseline (today's avatar), new levels (stop at the first failing), then stop + bill; none = stop + bill only.",
- "run": "ramp",
+ "run": "none",
  "video": false,
  "secs": 60,
  "cap_usd": 0.82,
@@ -24,5 +24,6 @@
  "mb": 13,
  "decs": "0",
  "_comment_mb": "Batched lip motion (owner go ~1:25 AM 7 Dec): HuBERT + audio->motion as one batched GPU call per tick for every speaking lesson, on engines rebuilt once at boot (encode/decode static batch 13, HuBERT 1..26) into /work/avtr1/L40S/mb13. Today's 512 face, 1280x720, brows. mbcheck = CPU-only check; then ramp on one L40S: probe, 3-6-8-10-13 x 60 s, stop at the first fail. Cap $0.90 bill incl. the build (container clock cap 0.82).",
- "_comment_mb_cpu": "Run 11 (1:35 AM Cairo) CPU check: imports ok; shipped encode/decode static batch 1, HuBERT 1..2; checkpoint (612 MB) and HuBERT ONNX (1262 MB) on the L40S volume; no mb13 engines yet."
+ "_comment_mb_cpu": "Run 11 (1:35 AM Cairo) CPU check: imports ok; shipped encode/decode static batch 1, HuBERT 1..2; checkpoint (612 MB) and HuBERT ONNX (1262 MB) on the L40S volume; no mb13 engines yet.",
+ "_comment_mb_result": "Run 12 (1:36-1:42 AM Cairo, L40S): engines built in 131 s (encode/decode batch 13, HuBERT 1..26, kept in /work/avtr1/L40S/mb13); probe clean; 3 passes (20 fps, 0 underruns, step p95 69 ms, GPU 60%, lip motion 25 ms/tick, 46.8 EGP); 6 fails (177 underruns/student/min, 558 gaps, GPU 91%, lip motion 98 ms/tick waiting on warp+decoder). Bill at 1:42 AM: $2.372 today. Config none."
 }
