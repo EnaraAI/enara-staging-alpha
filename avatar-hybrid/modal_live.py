@@ -25,6 +25,9 @@ AV_LOAD_SHARED = os.environ.get("AV_LOAD_SHARED", "0") == "1"  # multi-lesson ca
 # test app only (AV_LOAD=1), never production
 AV_LOAD_TTS = AV_LOAD and os.environ.get("AV_LOAD_TTS", "0") == "1"
 AV_LOAD_STT = AV_LOAD and os.environ.get("AV_LOAD_STT", "0") == "1"
+# 6 Dec owner (full-stack card test, app enara-fullstack-card only): the tutor brain (Gemma 4 31B, the same 4-bit model and
+# vLLM as the app tutor-gemma) in the same container; AV_LOAD_LLM_UTIL = its share of the card's memory
+AV_LOAD_LLM = AV_LOAD and os.environ.get("AV_LOAD_LLM", "0") == "1"
 # the card type of the test app (owner, 6 Dec: "why not a bigger card?"); its TensorRT engines are in /work/avtr1/<card>
 AV_LOAD_GPU = os.environ.get("AV_LOAD_GPU", "L40S") if AV_LOAD else "L40S"
 AV_LOAD_CPU, AV_LOAD_MEM = float(os.environ.get("AV_LOAD_CPU", "16")), int(os.environ.get("AV_LOAD_MEM", "65536"))
@@ -37,6 +40,8 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               "AV_IDLE_CACHE": os.environ.get("AV_IDLE_CACHE", "0"),
               **({"AV_LOAD_TTS": "1"} if os.environ.get("AV_LOAD_TTS") == "1" else {}),
               **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {}),
+              **({"AV_LOAD_LLM": "1", "AV_LOAD_LLM_UTIL": os.environ.get("AV_LOAD_LLM_UTIL", "0.45")}
+                 if os.environ.get("AV_LOAD_LLM") == "1" else {}),
               **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {}),
               **({"AV_LOAD_GPU": AV_LOAD_GPU} if AV_LOAD_GPU != "L40S" else {})} if AV_LOAD else {})
 # 6 Dec owner (PLAN_3_PER_CARD): AV_PER_CARD lessons share ONE card (one model process, models + gesture clips loaded
@@ -317,7 +322,15 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
                             "omnilingual_asr.models.inference.pipeline import ASRInferencePipeline as P; "
                             "P(model_card='omniASR_LLM_1B')\"", gpu="L40S")
               .add_local_file(str(HERE / "cardtest/stt/listen.py"), "/opt/stt/listen.py", copy=True))
-    if AV_LOAD_TTS or AV_LOAD_STT:  # /work is the volume's mount point: the image must leave it empty (else no container starts)
+    if AV_LOAD_LLM:  # the full-stack card test: vLLM 0.34.0 (as tutor-gemma) in its own venv; nvcc + headers for its JIT kernels
+        im = im.run_commands(
+            "apt-get update -q && apt-get install -y -q curl gcc g++ && curl -fsSL -o /tmp/k.deb "
+            "https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/cuda-keyring_1.1-1_all.deb && "
+            "dpkg -i /tmp/k.deb && apt-get update -q && apt-get install -y -q cuda-nvcc-12-9 cuda-cudart-dev-12-9 cuda-crt-12-9 "
+            "cuda-nvrtc-dev-12-9 && rm -f /tmp/k.deb",
+            "python3 -m pip install -q uv==0.5.11 && uv venv -q -p 3.12 /opt/llm && "
+            "VIRTUAL_ENV=/opt/llm uv pip install -q vllm==0.34.0 && /opt/llm/bin/vllm --version")
+    if AV_LOAD_TTS or AV_LOAD_STT or AV_LOAD_LLM:  # /work is the volume's mount point: the image must leave it empty (else no container starts)
         im = im.run_commands("rm -rf /work && mkdir -p /work")
     return im
 
@@ -347,6 +360,8 @@ av_live = (_voice_venvs(
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
 )
+if AV_LOAD_LLM:  # the full-stack card test: the 20 saved real ENARA tutor turns of 21 Nov (prompt + learner line)
+    av_live = av_live.add_local_file(str(HERE / "cardtest/fullcard_prompts.json"), "/root/fc_prompts.json")
 AV_EXPR = {
     "enc": {"smile": 0.5},
     "praise": {"mead": {"happy/level_3": 0.7, "surprised/level_3": 0.3}},
@@ -1606,17 +1621,24 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
             return self._chunk_body(x, expr, reset, sched.next5(), fit)
         return self._chunk(x, expr, reset, fit)
 
-    room = rtc.Room()
-    await room.connect(LK_URL, token)
+    nolk = token == "NOLK"  # full-stack card test: frames made and paced exactly as live, then a counting sink (no WebRTC)
+    if nolk:
+        room = vs = lp = _NoLK()
+        asrc = _NoLKAudio()
+        asyncio.ensure_future(livestate.put.aio("up:" + room_name, time.time()))
+    else:
+        room = rtc.Room()
+        await room.connect(LK_URL, token)
     t_conn = time.time()
-    vs, asrc = rtc.VideoSource(VW, VH), rtc.AudioSource(SR, 1)
-    vt = rtc.LocalVideoTrack.create_video_track("teacher-video", vs)
-    at = rtc.LocalAudioTrack.create_audio_track("teacher-audio", asrc)
-    lp = room.local_participant
-    await lp.publish_track(vt, rtc.TrackPublishOptions(
-        source=rtc.TrackSource.SOURCE_CAMERA, simulcast=False,
-        video_encoding=rtc.VideoEncoding(max_framerate=AV_FPS, max_bitrate=3_500_000 if body else 2_500_000)))
-    await lp.publish_track(at, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
+    if not nolk:
+        vs, asrc = rtc.VideoSource(VW, VH), rtc.AudioSource(SR, 1)
+        vt = rtc.LocalVideoTrack.create_video_track("teacher-video", vs)
+        at = rtc.LocalAudioTrack.create_audio_track("teacher-audio", asrc)
+        lp = room.local_participant
+        await lp.publish_track(vt, rtc.TrackPublishOptions(
+            source=rtc.TrackSource.SOURCE_CAMERA, simulcast=False,
+            video_encoding=rtc.VideoEncoding(max_framerate=AV_FPS, max_bitrate=3_500_000 if body else 2_500_000)))
+        await lp.publish_track(at, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
 
     # 6 Dec (live tutor contract): sentences of the tutor's own TTS audio ("audio" items, in parts) play in seq
     # order on a sample timeline (the next one starts where the last ended, so a reply flows), with the lips
@@ -1876,6 +1898,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
            "per_card": AV_PER_CARD, "seat_key": seat_key,
            "container": os.environ.get("MODAL_TASK_ID", "?"),
            "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
+           **(room.stats(t0 + AV_DELAY + 1.0) if nolk else {}),
            **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
            **(fit.stats() if fit else (getattr(self, "logo_body", None) if body else self.logo).stats()
               if (getattr(self, "logo_body", None) if body else self.logo) else {"logo": "off"})}
@@ -1885,6 +1908,41 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
     except Exception:  # noqa: BLE001
         pass
     return res
+
+
+class _NoLK:
+    """full-stack card test (enara-fullstack-card): stands in for the LiveKit room + video source. Every frame the
+    lesson makes is still built as a VideoFrame and handed over on time; this keeps the hand-over times, so the
+    lesson's real output frame rate and gaps are measured where they are made (no WebRTC encode)."""
+
+    def __init__(self):
+        import time
+        self.vt, self.time = [], time.time
+        self.local_participant = self
+
+    async def disconnect(self):
+        pass
+
+    async def publish_data(self, *a, **k):
+        pass
+
+    def capture_frame(self, f):
+        self.vt.append(self.time())
+
+    def stats(self, t_from: float) -> dict:
+        import numpy as np
+        v = np.array([x for x in self.vt if x >= t_from])
+        if len(v) < 2:
+            return {"src_fps": 0.0, "src_frames": int(len(v))}
+        g = np.diff(v)
+        return {"src_fps": round((len(v) - 1) / max(1e-3, v[-1] - v[0]), 2), "src_frames": int(len(v)),
+                "src_gaps_over_100ms": int((g > 0.1).sum()), "src_gaps_over_200ms": int((g > 0.2).sum()),
+                "src_gap_max_ms": round(float(g.max()) * 1000)}
+
+
+class _NoLKAudio:
+    async def capture_frame(self, f):
+        pass
 
 
 class _Slot:
@@ -2013,6 +2071,59 @@ async def _free_seat(seat_key: str, room: str):
         pass
 
 
+LLM_REPO = "google/gemma-4-31B-it-qat-w4a16-ct"  # the same weights as the app tutor-gemma (volume avatar-hybrid-work)
+
+
+def _llm_models() -> str:
+    import urllib.request
+    try:
+        return urllib.request.urlopen("http://127.0.0.1:8000/v1/models", timeout=5).read().decode()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+_FC_PROMPTS = []
+
+
+async def _llm_turn(i: int, max_tokens: int = 100) -> dict:
+    import json
+    import time
+
+    import httpx
+    if not _FC_PROMPTS:
+        _FC_PROMPTS.extend(json.loads(Path("/root/fc_prompts.json").read_text()))
+    p = _FC_PROMPTS[i % len(_FC_PROMPTS)]
+    body = {"model": "gemma-4-31b", "max_tokens": max_tokens, "temperature": 0.3, "stream": True,
+            "stream_options": {"include_usage": True},
+            "chat_template_kwargs": {"thinking": False, "enable_thinking": False},
+            "messages": [{"role": "system", "content": p["prompt"]}, {"role": "user", "content": p["learner"]}]}
+    t0, first, txt, usage, err = time.time(), None, [], {}, None
+    try:
+        async with httpx.AsyncClient(timeout=60) as c:
+            async with c.stream("POST", "http://127.0.0.1:8000/v1/chat/completions", json=body) as r:
+                if r.status_code != 200:
+                    err = "http %d %s" % (r.status_code, (await r.aread())[:200])
+                else:
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data: ") or line == "data: [DONE]":
+                            continue
+                        d = json.loads(line[6:])
+                        if d.get("usage"):
+                            usage = d["usage"]
+                        for ch in d.get("choices") or []:
+                            t_ = (ch.get("delta") or {}).get("content")
+                            if t_:
+                                if first is None:
+                                    first = time.time()
+                                txt.append(t_)
+    except Exception as e:  # noqa: BLE001
+        err = repr(e)[:200]
+    t1 = time.time()
+    return {"i": i % len(_FC_PROMPTS), "id": p.get("id"), "ttft_ms": round((first - t0) * 1000) if first else None,
+            "total_ms": round((t1 - t0) * 1000), "in_tok": usage.get("prompt_tokens"),
+            "out_tok": usage.get("completion_tokens"), "text": "".join(txt), "error": err}
+
+
 def _gpu_now():
     import subprocess
     try:
@@ -2042,7 +2153,7 @@ if AV_LOAD:
              volumes={"/work": work, **({"/sttw": modal.Volume.from_name("stt-race-work").read_only()} if AV_LOAD_STT else {}),
                       **({"/voice": modal.Volume.from_name("enara-voice")} if AV_LOAD_TTS else {})}, memory=AV_LOAD_MEM, timeout=3600,
              scaledown_window=AV_LOAD_SCALEDOWN, max_containers=1)
-    @modal.concurrent(max_inputs=AV_LOAD_SLOTS + 4)
+    @modal.concurrent(max_inputs=AV_LOAD_SLOTS * (3 if AV_LOAD_LLM else 1) + 4)
     class TeacherLoad:
         """6 Dec card-load test: up to AV_LOAD_SLOTS lessons at once on ONE L40S, each with its own model child (the
         production worker has one lesson and one child per container). A sampler records GPU load / memory and the
@@ -2079,6 +2190,32 @@ if AV_LOAD:
                                          "load1": os.getloadavg()[0]})
                     c0, t0 = c1, t1
             threading.Thread(target=sampler, daemon=True).start()
+            if AV_LOAD_LLM:  # the full-stack card test: the brain first (vLLM takes its memory share while the card is empty)
+                import subprocess
+                import urllib.request
+                tv = time.time()
+                self.llm = subprocess.Popen(
+                    ["/opt/llm/bin/vllm", "serve", LLM_REPO, "--served-model-name", "gemma-4-31b", "--host", "127.0.0.1",
+                     "--port", "8000", "--max-model-len", "8192", "--gpu-memory-utilization",
+                     os.environ.get("AV_LOAD_LLM_UTIL", "0.45"), "--limit-mm-per-prompt", '{"image": 0, "audio": 0}',
+                     "--max-num-seqs", "32"],
+                    stdout=open("/tmp/llm.log", "w"), stderr=subprocess.STDOUT,
+                    env={**os.environ, "HF_HOME": "/work/hf_llm", "HF_HUB_OFFLINE": "1", "CUDA_HOME": "/usr/local/cuda-12.9",
+                         "PATH": "/opt/llm/bin:/usr/local/cuda-12.9/bin:" + os.environ.get("PATH", ""),
+                         "VLLM_CACHE_ROOT": "/work/fullcard/vllm_cache"})
+                while time.time() - tv < 1200 and self.llm.poll() is None:
+                    try:
+                        urllib.request.urlopen("http://127.0.0.1:8000/v1/models", timeout=2).read()
+                        break
+                    except Exception:  # noqa: BLE001
+                        time.sleep(2)
+                log = Path("/tmp/llm.log").read_text()[-3000:]
+                self.boot.update(llm_ready=self.llm.poll() is None and "gemma" in _llm_models(),
+                                 llm_wait_s=round(time.time() - tv, 1), llm_log=log[-600:], gpu_after_llm=_gpu_now())
+                print("LLM_BOOT", json.dumps({k: self.boot[k] for k in ("llm_ready", "llm_wait_s", "gpu_after_llm")}),
+                      flush=True)
+                if not self.boot["llm_ready"]:
+                    print("LLM_LOG_TAIL", log[-2500:], flush=True)
             if AV_LOAD_TTS:  # the card voice test: VoxCPM2 on the same card, its own process + venv (never raises)
                 import subprocess
                 Path("/tmp/vox_srv.py").write_text(VOX_SRV)
@@ -2156,6 +2293,12 @@ if AV_LOAD:
             p_ = Path("/tmp/av_prof.json")
             return {"boot": self.boot, "prof": json.loads(p_.read_text()) if p_.exists() else None,
                     "crops": {q.stem: q.read_bytes() for q in Path("/tmp").glob("prof_*.png")}}
+
+        @modal.method()
+        async def llm(self, i: int, max_tokens: int = 100) -> dict:
+            """the full-stack card test: one tutor turn from a saved real ENARA prompt (21 Nov), streamed from the
+            in-card Gemma; first token and total time measured here, on the card"""
+            return await _llm_turn(i, max_tokens)
 
         @modal.method()
         def stats(self, t0: float = 0.0, t1: float = 0.0) -> dict:
@@ -3545,3 +3688,225 @@ def card3proof(out: str = "out", n: int = 3, secs: float = 180.0, rec_s: float =
             "t_start_utc": time.strftime("%H:%M:%S", time.gmtime(t)), "t_end_utc": time.strftime("%H:%M:%S", time.gmtime())}
     (od / "card3proof.json").write_text(json.dumps({"summary": summ, "rooms": rs}, indent=1, default=str))
     print("CARD3_SUMMARY " + json.dumps(summ, default=str), flush=True)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 6 Dec owner: the FULL live-lesson stack on ONE card (test app enara-fullstack-card only; nothing else is touched).
+# One container holds the brain (Gemma 4 31B, vLLM), the voice (VoxCPM2 + LoRA e1_s1400), the listener (Omnilingual 1B)
+# and the avatar (half body, idle cache). Each simulated student: a real recorded speech clip (Egyptian / fusha /
+# English) streams into the listener as the mic -> a saved real ENARA tutor prompt (21 Nov) goes to the brain -> the
+# brain's reply is voiced on the card -> the avatar speaks it. The teacher speaks about 45% of the time.
+FC_SETS = (("egy", "ar"), ("fusha", "msa"), ("en", "en"))
+
+
+def _fc_sentences(text: str) -> list:
+    import re
+    t = re.sub(r"\[\[.*?\]\]", " ", text or "")
+    t = re.sub(r"[*_#`>]+", " ", t)
+    out = [x.strip() for x in re.split(r"(?<=[.!?؟])\s+|\n+", t) if len(x.strip()) > 1]
+    return out[:6] or ["Good. Let's keep going."]
+
+
+if AV_LOAD_LLM:
+    @app.function(image=img, cpu=1, memory=2048, timeout=1800,
+                  volumes={"/sttw": modal.Volume.from_name("stt-race-work").read_only()})
+    async def fs_room(secs: float = 120.0, idx: int = 0, speak_ratio: float = 0.45) -> dict:
+        import asyncio
+        import json
+        import re
+        import time
+        import uuid
+        import wave
+
+        man = json.loads(Path("/sttw/sets/manifest.json").read_text())
+        by = {}
+        for m_ in man:
+            by.setdefault(m_.get("set"), []).append(m_["id"])
+        clips = []
+        for j in range(12):  # Egyptian, fusha, English in turn
+            for s_, lg in FC_SETS:
+                ids = sorted(by.get(s_) or [])
+                if ids:
+                    clips.append((s_ + "/" + ids[(j * 5 + idx * 3) % len(ids)], lg))
+
+        def dur(cl):
+            try:
+                with wave.open("/sttw/sets/" + cl + ".wav") as w:
+                    return w.getnframes() / float(w.getframerate())
+            except Exception:  # noqa: BLE001
+                return 4.0
+        room = "av-" + uuid.uuid4().hex[:12]
+        L = TeacherLoad()
+        h = await L.session.spawn.aio("NOLK", room, "", 0.0)
+        t_req = time.time()
+        while time.time() - t_req < 300 and not await livestate.get.aio("up:" + room):
+            await asyncio.sleep(0.5)
+        res = {"room": room, "idx": idx, "first_up_s": round(time.time() - t_req, 1), "turns": []}
+        await asyncio.sleep(0.5 + 0.4 * (idx % 10))  # students do not all speak on the same beat
+        tr, seq, k = time.time(), 0, idx * 2
+        teach_s = stud_s = 0.0
+        while time.time() - tr < secs:
+            tu = {"k": k}
+            # 1) the student speaks: a real recorded clip streams into the listener in real time
+            cl, lg = clips[k % len(clips)]
+            n0 = await livestate.get.aio("stt:" + room) or 0
+            ts = time.time()
+            await cmdq.put.aio({"kind": "stt", "clip": cl, "lang": lg, "t": ts}, partition=room)
+            while time.time() - ts < 90 and (await livestate.get.aio("stt:" + room) or 0) <= n0:
+                await asyncio.sleep(0.2)
+            th = time.time()
+            tu.update(clip=cl, clip_s=round(dur(cl), 2), listen_wall_s=round(th - ts, 2))
+            # 2) the brain answers (a saved real ENARA prompt, ~3.5k tokens in, up to 100 out)
+            try:
+                r = await L.llm.remote.aio(idx * 7 + k, 100)
+            except Exception as e:  # noqa: BLE001
+                r = {"error": repr(e)[:200], "text": ""}
+            tb = time.time()
+            tu["llm"] = {x: r.get(x) for x in ("id", "ttft_ms", "total_ms", "in_tok", "out_tok", "error")}
+            tu["llm"]["call_ms"] = round((tb - th) * 1000)
+            # 3) the voice speaks the reply, sentence by sentence; the avatar says it
+            ss = _fc_sentences(r.get("text", ""))
+            for n_, x in enumerate(ss):
+                ar = bool(re.search(r"[؀-ۿ]", x))
+                await cmdq.put.aio({"kind": "tts", "text": x, "lang": "ar" if ar else "en", "mood": "calm",
+                                    "gender": "m", "seq": seq, "t": time.time(),
+                                    "gesture": "praise" if n_ == 0 and re.search(r"(?i)yes|great|good|well done", x)
+                                    else "explain", **({"final": True} if n_ == len(ss) - 1 else {})},
+                                    partition=room)
+                seq += 1
+            seen, t_on, tw = False, None, time.time()
+            while time.time() - tw < 120:  # until the reply has played (queue depth up, then back to 0)
+                d_ = await livestate.get.aio(room)
+                if d_ and not seen:
+                    seen, t_on = True, time.time()
+                if (seen and not d_) or (not seen and time.time() - tw > 40):
+                    break
+                await asyncio.sleep(0.2)
+            te = time.time()
+            said = (te - t_on) if t_on else 0.0
+            teach_s += said
+            stud_s += te - ts - said
+            tu.update(sentences=len(ss), reply_chars=sum(len(x) for x in ss), heard_to_on_air_ms=round(((t_on or te) - th) * 1000),
+                      speak_s=round(said, 2))
+            res["turns"].append(tu)
+            k += 1
+            want = teach_s * (1 - speak_ratio) / speak_ratio - stud_s - dur(clips[k % len(clips)]) - 2.0
+            if want > 0:  # the student thinks before the next turn: the teacher speaks about 45% of the time
+                pad = min(want, max(0.0, secs - (time.time() - tr)))
+                await asyncio.sleep(pad)
+                stud_s += pad
+        res["teacher_share"] = round(teach_s / max(1e-3, teach_s + stud_s), 3)
+        await cmdq.put.aio({"kind": "x", "stop": True, "t": time.time()}, partition=room)
+        try:
+            res["worker"] = await asyncio.wait_for(h.get.aio(), 120)
+        except Exception as e:  # noqa: BLE001
+            res["error"] = "worker: " + repr(e)[:200]
+        try:
+            await livestate.pop.aio("res:" + room)
+            await livestate.pop.aio("up:" + room)
+        except Exception:  # noqa: BLE001
+            pass
+        res["secs"] = round(time.time() - tr, 1)
+        return res
+
+
+def _fc_q(v):
+    v = sorted(x for x in v if x is not None)
+    return {"p50": v[len(v) // 2], "p95": v[min(len(v) - 1, int(len(v) * 0.95))], "max": v[-1], "n": len(v)} if v else None
+
+
+def _fc_summary(n: int, rs: list, sv: list) -> dict:
+    ws = [x.get("worker") or {} for x in rs]
+    tt = [t_ for w in ws for t_ in (w.get("tts") or [])]
+    ss = [t_ for w in ws for t_ in (w.get("stt") or [])]
+    ll = [t_["llm"] for x in rs for t_ in x.get("turns", [])]
+
+    def pick(key):
+        v = [x[key] for x in sv if x.get(key) is not None]
+        return {"mean": round(sum(v) / len(v), 1), "max": round(max(v), 1)} if v else None
+    errs = ([x.get("error") for x in rs if x.get("error")] + [w.get("error") for w in ws if w.get("error")]
+            + [t_.get("error") for t_ in ll if t_.get("error")])
+    s = {"n": n, "students_ok": sum(1 for x in rs if x.get("worker") and not x.get("error")),
+         "turns": len(ll), "errors": len(errs), "error_list": errs[:5],
+         "tts_err": sum(w.get("tts_err", 0) for w in ws), "stt_err": sum(1 for t_ in ss if t_.get("error")),
+         "avatar_fps_min": min([w.get("src_fps", 0) for w in ws] + [99]) if ws else 0,
+         "avatar_underruns_max": max([w.get("late", 0) for w in ws] + [0]),
+         "avatar_underruns_total": sum(w.get("late", 0) for w in ws),
+         "avatar_gaps_over_200ms": sum(w.get("src_gaps_over_200ms", 0) for w in ws),
+         "avatar_chunk_ms_p95_worst": max([w.get("chunk_ms_p95") or 0 for w in ws] + [0]),
+         "voice_first_audio_ms": _fc_q([t_.get("ttfa_ms") for t_ in tt]), "voice_rtf": _fc_q([t_.get("rtf") for t_ in tt]),
+         "voice_sentences": len(tt),
+         "listen_final_after_end_ms": _fc_q([t_.get("final_after_end_ms") for t_ in ss]),
+         "listen_lost_ends": sum(1 for t_ in ss if t_.get("forced_end") or not t_.get("finals")),
+         "listen_turns": len(ss),
+         "brain_ttft_ms": _fc_q([t_.get("ttft_ms") for t_ in ll]), "brain_total_ms": _fc_q([t_.get("total_ms") for t_ in ll]),
+         "brain_in_tok": _fc_q([t_.get("in_tok") for t_ in ll]), "brain_out_tok": _fc_q([t_.get("out_tok") for t_ in ll]),
+         "heard_to_teacher_sound_ms": _fc_q([t_.get("heard_to_on_air_ms") for x in rs for t_ in x.get("turns", [])]),
+         "teacher_share": _fc_q([x.get("teacher_share") for x in rs]),
+         "gpu_util": pick("gpu_util"), "gpu_mem_mb": pick("gpu_mem_mb"), "cpu_cores": pick("cores")}
+    q = lambda d, k_="p95": (d or {}).get(k_)  # noqa: E731
+    why = []
+    if s["students_ok"] < n or s["errors"] or s["tts_err"] or s["stt_err"]:
+        why.append("errors")
+    if s["avatar_fps_min"] < 19.5 or s["avatar_underruns_max"] > 3 or s["avatar_gaps_over_200ms"]:
+        why.append("avatar")
+    if not s["voice_sentences"] or (q(s["voice_first_audio_ms"]) or 9e9) >= 1000 or (q(s["voice_rtf"]) or 9) >= 1:
+        why.append("voice")
+    if not s["listen_turns"] or (q(s["listen_final_after_end_ms"]) or 9e9) >= 1500 or s["listen_lost_ends"]:
+        why.append("listening")
+    if not s["turns"] or (q(s["brain_ttft_ms"]) or 9e9) >= 1000:
+        why.append("brain")
+    s["pass"], s["fail_on"] = not why, why
+    return s
+
+
+if AV_LOAD_LLM:
+    @app.local_entrypoint()
+    def fullcard(out: str = "out", cases: str = "1", secs: float = 120.0, budget_usd: float = 2.0,
+                 rate_usd_h: float = 5.37, spent_usd: float = 0.0, keep_going: bool = False):
+        """the full-stack card test: for each case n, n students at once on the ONE card; stops at the first level that
+        fails (unless keep_going), and before a level whose cost would pass the budget (card $/h x container time)."""
+        import json
+        import time
+
+        od = Path(out)
+        od.mkdir(parents=True, exist_ok=True)
+        tb = time.time()
+        cost = lambda: spent_usd + (time.time() - tb) / 3600 * rate_usd_h  # noqa: E731
+        try:
+            boot = TeacherLoad().stats.spawn().get(timeout=1500)
+        except Exception as e:  # noqa: BLE001
+            print("FC_BOOT_FAILED " + repr(e)[:300] + " cost_usd %.2f" % cost(), flush=True)
+            raise SystemExit(1)
+        b = dict(boot["boot"])
+        print("FC_BOOT " + json.dumps({**{k_: v for k_, v in b.items() if not k_.endswith("_log")},
+                                       "wall_s": round(time.time() - tb, 1), "cost_usd": round(cost(), 2)}), flush=True)
+        allc = {"boot": b, "cases": []}
+        if not (b.get("llm_ready") and b.get("tts_ready") and b.get("stt_ready") and b.get("slots")):
+            print("FC_STOP a part did not start", {k_: b.get(k_) for k_ in ("llm_log", "tts_log", "stt_log")}, flush=True)
+            (od / "fullcard.json").write_text(json.dumps(allc, indent=1))
+            raise SystemExit(1)
+        for n in [int(x) for x in cases.split(",") if x.strip()]:
+            if cost() + (secs + 75) / 3600 * rate_usd_h > budget_usd:
+                print("FC_BUDGET_STOP before %d students: spent %.2f of %.2f" % (n, cost(), budget_usd), flush=True)
+                break
+            tc = time.time()
+            hs = [fs_room.spawn(secs, i) for i in range(n)]
+            rs = []
+            for i, h in enumerate(hs):
+                try:
+                    rs.append(h.get())
+                except Exception as e:  # noqa: BLE001
+                    rs.append({"idx": i, "error": repr(e)[:300]})
+            sm = TeacherLoad().stats.remote(tc + 5, time.time())
+            summ = _fc_summary(n, rs, sm["samples"])
+            summ.update(wall_s=round(time.time() - tc, 1), cost_usd=round(cost(), 2))
+            (od / f"fc{n}.json").write_text(json.dumps({"n": n, "rooms": rs, "samples": sm["samples"], "summary": summ},
+                                                      indent=1, ensure_ascii=False))
+            allc["cases"].append(summ)
+            print("FC_CASE " + json.dumps(summ), flush=True)
+            if not summ["pass"] and not keep_going:
+                print(f"FC_STOP {n} students fail on {summ['fail_on']}: no bigger level", flush=True)
+                break
+        (od / "fullcard.json").write_text(json.dumps(allc, indent=1))
+        print("FC_END cost_usd %.2f" % cost(), flush=True)

@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "fullcard"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2798,5 +2798,24 @@
    "encourage": "praise"
   },
   "_comment": "owner: total real repair spend cap $0.55 (ledger repair 0.466 so far -> limit 2.5921 + 0.084)"
+ },
+ "fullcard": {
+  "_comment": "6 Dec owner: full live-lesson stack on ONE H100 (brain Gemma 4 31B 4-bit + VoxCPM2 LoRA e1_s1400 + Omnilingual 1B + avatar half body, idle cache); ephemeral test app enara-fullstack-card; smoke = 1 student 2 min",
+  "args": "--cases 1 --secs 120 --budget-usd 2.0 --rate-usd-h 5.37 --spent-usd 0",
+  "env": {
+   "AV_LOAD_SHARED": "1",
+   "AV_SPAN": "0",
+   "AV_FPS_OUT": "20",
+   "AV_LOAD_CPU": "12",
+   "AV_LOAD_MEM": "65536",
+   "AV_LOAD_SCALEDOWN": "30",
+   "AV_LOAD_SLOTS": "12",
+   "AV_IDLE_CACHE": "1",
+   "AV_LOAD_TTS": "1",
+   "AV_LOAD_STT": "1",
+   "AV_LOAD_LLM": "1",
+   "AV_LOAD_LLM_UTIL": "0.45",
+   "AV_LOAD_GPU": "H100"
+  }
  }
 }
