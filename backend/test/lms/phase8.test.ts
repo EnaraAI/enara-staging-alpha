@@ -340,13 +340,17 @@ describe('readiness (never calls an AI provider)', () => {
     expect(audit?.refIds).toMatchObject({ role: 'student', enaraClassId: s.launch.classId, ready: false });
   });
 
-  it('tutor: ready with a tutor model; avatar needs Anam too; AI paused says activity_ai_paused', async () => {
+  it('tutor: ready with a tutor model; avatar needs Anam or ENARA\'s voice too; AI paused says activity_ai_paused', async () => {
     const s = await launch(pA, { sub: 'st-ready', role: 'student', custom: { enara_target: 'tutor-session' }, link: 'rl-ready' });
     setEnv({ ...ON, ...TUTOR });
     app = await makeApp();
     expect((await status(s.session, 'tutor')).body).toMatchObject({ ready: true, code: null });
     expect((await status(s.session, 'avatar')).body).toMatchObject({ ready: false, code: 'activity_provider_not_configured' });
     setEnv({ ...ON, ...AVATAR });
+    app = await makeApp();
+    expect((await status(s.session, 'avatar')).body).toMatchObject({ ready: true, code: null });
+    // No Anam, ENARA's own voice (our teacher's room or a voice-only lesson): ready too.
+    setEnv({ ...ON, ...TUTOR, ELEVENLABS_API_KEY: 'test-placeholder' });
     app = await makeApp();
     expect((await status(s.session, 'avatar')).body).toMatchObject({ ready: true, code: null });
     setEnv({ ...ON, ...AVATAR, AI_PAUSED: 'true' });

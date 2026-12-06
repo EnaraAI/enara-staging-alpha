@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import mongoose from 'mongoose';
 import { AppError } from '../middleware/errorHandler';
 import type { LedgerCostStatus, LedgerProvider, LedgerStatus, LedgerUnits } from '../models/UsageLedger';
+import { getConfig } from '../config/env';
 import { getCallContext } from '../utils/callContext';
 import { logger, serializeError } from '../utils/logging';
 import { errorCodeOf, recordAiCall, type TokenUsage } from './aiCalls';
@@ -113,13 +114,24 @@ export interface AttemptRecord {
 // A conflicting reuse of a key is logged and thrown as a generic operational
 // error (no prices in it). Other write failures are logged and do not fail
 // the caller's provider result. Returns whether the row is stored.
+// Our own teacher's room: the call's measured seconds at the configured billed rate per lesson-hour (AVATAR_GATEWAY_USD_PER_HOUR).
+// No rate configured: unpriced, as before. A config value, not a catalogue estimate in code.
+function avatarGatewayPrice(units: LedgerUnits): { costUsd: number | null; status: LedgerCostStatus; priceCatalogVersion: string } {
+  let perHour: number | undefined;
+  try { perHour = getConfig().unpricedLimits.avatarGatewayUsdPerHour; } catch { perHour = undefined; }
+  if (!perHour || typeof units.avatarSeconds !== 'number') return { costUsd: null, status: 'unpriced', priceCatalogVersion: CURRENT_PRICE_VERSION };
+  return { costUsd: Math.round((units.avatarSeconds / 3600) * perHour * 1_000_000) / 1_000_000, status: 'estimated', priceCatalogVersion: `config:AVATAR_GATEWAY_USD_PER_HOUR=${perHour}` };
+}
+
 function priceAttempt(rec: AttemptRecord): { costInternal: number | null; costStatus: LedgerCostStatus; priceCatalogVersion: string } {
   const provider = rec.meta.provider ?? 'anthropic';
   if (!rec.units) return { costInternal: null, costStatus: 'usage_unknown', priceCatalogVersion: CURRENT_PRICE_VERSION };
   const priced =
     provider === 'anthropic' || provider === 'elevenlabs'
       ? priceUsage(provider as PriceProvider, rec.modelName, rec.units)
-      : { costUsd: null, status: 'unpriced' as const, priceCatalogVersion: CURRENT_PRICE_VERSION };
+      : provider === 'avatar_gateway'
+        ? avatarGatewayPrice(rec.units)
+        : { costUsd: null, status: 'unpriced' as const, priceCatalogVersion: CURRENT_PRICE_VERSION };
   return { costInternal: priced.costUsd, costStatus: priced.status, priceCatalogVersion: priced.priceCatalogVersion };
 }
 

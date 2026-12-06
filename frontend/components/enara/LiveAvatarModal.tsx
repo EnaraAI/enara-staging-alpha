@@ -1056,6 +1056,13 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         return;
       }
 
+      // A server without the video tutor whose own teacher could not come (busy, or no room): the lesson goes on in ENARA's voice.
+      if (data.provider === 'voice' && speechModeRef.current === 'elevenlabs') {
+        await startVoiceOnly();
+        setStatus(data.fallback_reason === 'teacher_unavailable' ? 'Teacher busy · voice lesson' : 'Voice lesson');
+        return;
+      }
+
       if ((data.provider === 'video' || data.provider === 'anam') && data.session_token) {
         setProvider('anam');
         try {

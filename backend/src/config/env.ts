@@ -128,6 +128,10 @@ export interface AppConfig {
     speakingExamMaxReplySeconds?: number;
     anamSessionReserveUsd?: number;
     anamMaxSessionSeconds?: number;
+    // Our own teacher's room (avatar gateway): the billed rate per lesson-hour (AVATAR_GATEWAY_USD_PER_HOUR; lms-test: 2.69 with one
+    // lesson per card, 0.91 once three share a card). Used only to meter a finished call; it never limits or ends one (OD-1).
+    // Unset: the call is metered unpriced, as before.
+    avatarGatewayUsdPerHour?: number;
   };
   r2?: { accountId: string; bucket: string; accessKeyId: string; secretAccessKey: string };
   lms: LmsConfig;
@@ -658,6 +662,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       speakingExamMaxReplySeconds: readOptionalPositive(source, "SPEAKING_EXAM_MAX_REPLY_SECONDS", 600),
       anamSessionReserveUsd: readOptionalPositive(source, "ANAM_SESSION_RESERVE_USD", 50),
       anamMaxSessionSeconds: readOptionalPositive(source, "ANAM_MAX_SESSION_SECONDS", 3600),
+      avatarGatewayUsdPerHour: readOptionalPositive(source, "AVATAR_GATEWAY_USD_PER_HOUR", 100),
     },
     elevenlabs,
     email,

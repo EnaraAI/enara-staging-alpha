@@ -63,6 +63,9 @@ export interface IAvatarSession extends Document {
   // nothing more), the teacher starts ("avs": at the call's start and each time the teacher left) and the last one, and how many
   // replies fell back to local TTS.
   avatarRoom?: string;
+  // Whose avatar time this call is: Anam's video tutor, or our own (the gateway's teacher, or a voice-only lesson: no Anam on the server).
+  avatarProvider?: 'anam' | 'avatar_gateway';
+  voiceOnly?: boolean;
   avatarSeq?: number;
   avatarEpoch?: number;
   avatarStarts?: number;
@@ -115,6 +118,8 @@ const avatarSessionSchema = new Schema<IAvatarSession>(
     latencyMs: { type: [Number], default: undefined },
     expressive: { type: new Schema({ on: Boolean, band: { type: String, enum: ['adult', 'teen', 'child'] }, cara4: Boolean }, { _id: false }), default: undefined },
     avatarRoom: String,
+    avatarProvider: { type: String, enum: ['anam', 'avatar_gateway'] },
+    voiceOnly: Boolean,
     avatarSeq: Number,
     avatarEpoch: Number,
     avatarStarts: Number,

@@ -286,8 +286,18 @@ function optionalText(value: unknown, max: number): string | undefined {
   return value.trim().slice(0, max) || undefined;
 }
 
+// Anam is configured on this server (the video tutor of today's call). Without it (the KSA lms-test server: owner, 5 Dec 2026, "why do
+// we need Anam at all"), a call is our own teacher's room (avatarLiveTutor) or, when the room cannot open, a voice-only lesson in
+// ENARA's own voice; Anam is never called.
+const anamConfigured = (): boolean => Boolean(getConfig().anam);
+const ourTeacherPossible = (): boolean => avatarLiveTutorOn() && Boolean(gatewayConfig());
+
 export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Response) => {
-  requireAnam();
+  const anamOn = anamConfigured();
+  // No Anam: the call needs ENARA's own voice (our teacher's room speaks with it, and a voice-only lesson is it); without it, no call.
+  if (!anamOn && !isElevenLabsVoiceConfigured()) {
+    throw new AppError('The live tutor is not configured', 503, 'AVATAR_UNAVAILABLE');
+  }
   if (!isDirectTutorModelConfigured()) {
     throw new AppError('The live tutor is not configured', 503, 'AVATAR_UNAVAILABLE');
   }
@@ -333,22 +343,33 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   // needs a configured reservation ceiling; it is kept until the call is
   // metered (unknown cost is never released as free).
   const sessionId = `av-${randomUUID()}`;
-  const ticket = await reserveAttempt({ feature: 'avatar_session', provider: 'anam', modelName: face?.avatarId || 'anam-default', ...(requireAnam().reserveUsd ? { boundUsd: requireAnam().reserveUsd } : {}) }, `avatar:${sessionId}`, 48 * 60 * 60 * 1000);
+  // Our own teacher (no Anam on this server): its own provider name and its own small per-call ceiling (aiBudget
+  // DEFAULT_PER_CALL_BOUNDS, or the school's `avatar_gateway:avatar_session`); the Anam ceiling applies to Anam calls only.
+  const avatarProvider = anamOn ? 'anam' : 'avatar_gateway';
+  const reserveUsd = anamOn ? getConfig().unpricedLimits.anamSessionReserveUsd : undefined;
+  const ticket = await reserveAttempt({ feature: 'avatar_session', provider: avatarProvider, modelName: anamOn ? face?.avatarId || 'anam-default' : 'enara-teacher', ...(reserveUsd ? { boundUsd: reserveUsd } : {}) }, `avatar:${sessionId}`, 48 * 60 * 60 * 1000);
   // avatarLiveTutor: the face is the avatar gateway's LiveKit room, and ENARA listens and speaks itself (the same ElevenLabs
   // listening as a call without the video tutor's voice, for every age); the room's audio is ENARA's own TTS, sent sentence by
   // sentence. No room (switch off, no gateway, voice not usable, or the gateway did not answer): today's call.
   const avatarRoom = await openAvatarRoom(sessionId);
+  // No room and no Anam: a voice-only lesson in ENARA's own voice and listening (the same tutor), or no call when that voice is
+  // not usable either (the reservation is given back).
+  const voiceOnly = !avatarRoom && !anamOn;
+  if (voiceOnly && !(await isElevenLabsVoiceUsable())) {
+    await releaseAiBudget(ticket);
+    throw new AppError('The live tutor is not available right now', 503, 'AVATAR_UNAVAILABLE');
+  }
   // ENARA's own voice when it works, else the video tutor's voice and listening.
   // avatarSpeaking (owner go 21 Nov 2026): the avatar uses Anam's own speech-to-text and voice; ElevenLabs is not used for it.
-  const serverVoice = avatarRoom ? true : avatarSpeakingUsesAnamVoice() ? false : await isElevenLabsVoiceUsable();
+  const serverVoice = avatarRoom || voiceOnly ? true : avatarSpeakingUsesAnamVoice() ? false : await isElevenLabsVoiceUsable();
   // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test). Not for the avatar room.
   // smartScreen: the switch, or (proof lessons on lms-test) this call only, for a seed learner with the CI token.
   const smartTest = !smartScreenOn() && (await ciSmartScreenOverride(req.headers as Record<string, unknown>, req.user!.email));
   const smartCall = smartScreenOn() || smartTest;
-  const expressive: ExpressiveCall & { test?: boolean } = avatarRoom ? { on: false } : await startExpressiveCall({ headers: req.headers as Record<string, unknown>, institutionId: req.user!.institutionId, studentId: req.user!.studentId, avatarId: face?.avatarId || requireAnam().avatarId });
+  const expressive: ExpressiveCall & { test?: boolean } = avatarRoom || voiceOnly ? { on: false } : await startExpressiveCall({ headers: req.headers as Record<string, unknown>, institutionId: req.user!.institutionId, studentId: req.user!.studentId, avatarId: face?.avatarId || requireAnam().avatarId });
   let sessionToken: string | undefined;
   let expressiveApplied: ExpressiveApplied = { applied: false, speed: false, voice: null };
-  if (!avatarRoom) {
+  if (!avatarRoom && !voiceOnly) {
     try {
       ({ token: sessionToken, expressive: expressiveApplied } = await createAnamSessionToken(language, face?.avatarId, { serverVoice, gender: face?.gender, expressive }));
     } catch (error) {
@@ -377,6 +398,8 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     avatarId: face?.avatarId,
     voiceGender: face?.gender,
     speech: serverVoice ? 'server' : 'avatar',
+    avatarProvider,
+    ...(voiceOnly ? { voiceOnly: true } : {}),
     ...(expressive.on ? { expressive: { on: true, band: expressive.band, cara4: expressiveApplied.applied } } : {}),
     ...(avatarRoom ? { avatarRoom: avatarRoom.room, avatarSeq: 0, avatarEpoch: 0, avatarStarts: 1, avatarStartedAt: now } : {}),
     // smartScreen on a phone: the teacher's video is made square for the tile (its corner mark stays inside).
@@ -410,12 +433,13 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     session_id: session.id,
     // Neutral names: the browser sees no provider names ('video' is the
     // lip-synced face; speech 'server' is ENARA's own voice pipeline).
-    provider: 'video',
+    // 'voice': no video at all (no Anam on this server and our teacher's room could not open): ENARA's own voice carries the lesson.
+    provider: voiceOnly ? 'voice' : 'video',
     ...(sessionToken ? { session_token: sessionToken } : {}),
     // avatarLiveTutor: the room to watch (LiveKit address and a subscribe-only viewer token; never the server token).
     ...(avatarRoom ? { avatar_room: { url: avatarRoom.url, token: avatarRoom.token } } : {}),
     speech: serverVoice ? 'server' : 'avatar',
-    fallback_reason: null,
+    fallback_reason: voiceOnly ? (ourTeacherPossible() ? 'teacher_unavailable' : 'video_unavailable') : null,
     // avatarSpeaking: record short sentence clips for pronunciation feedback (adults only, provider ready).
     pronunciation: await pronunciationClipsFor(session.studentId),
     // Live call controls the browser may show (each its own switch); absent when none is on.
@@ -614,6 +638,14 @@ export const listAvatarVoices = asyncHandler(async (req: AuthRequest, res: Respo
 export const switchAvatarLanguage = asyncHandler(async (req: AuthRequest, res: Response) => {
   const session = await findOwnSession(req);
   const language = toLanguage((req.body as { target_language?: string }).target_language);
+  // A call without Anam (our own teacher's room on a server without Anam, or voice only): ENARA's own voice follows the language;
+  // nothing to renew.
+  if (session.voiceOnly || session.avatarProvider === 'avatar_gateway') {
+    session.language = language;
+    await session.save();
+    res.json({ language });
+    return;
+  }
   // A new Anam session token is new provider time: reserve it before asking
   // (P0d/P14 caps), and give it back if Anam refuses. Kept whole otherwise.
   const ticket = await reserveAttempt({ feature: 'avatar_session', provider: 'anam', modelName: session.avatarId || 'anam-default', ...(requireAnam().reserveUsd ? { boundUsd: requireAnam().reserveUsd } : {}) }, `avatar:${session.id}:switch:${randomUUID()}`, 48 * 60 * 60 * 1000);
