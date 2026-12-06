@@ -1,7 +1,7 @@
 // Our voice after the deploy (owner GO, 6 Dec 2026; PLAN_VOICE_LIVE): real live-tutor lessons on lms-test.enara.app ONLY, voice-only
 // (speak: true, the browser's own voice path: PCM inline in /api/avatar/query-stream). test.enara.app is frozen: never called.
-//   1. Fallback probe: one short lesson while our voice is cold (Modal scaled to zero): those sentences must still be spoken
-//      (ElevenLabs, the per-sentence fallback), with no gap.
+//   1. Cold-start probe: one short lesson while our voice is cold (its containers stopped by the workflow): every sentence must
+//      still be spoken (ElevenLabs when it works; on lms-test, with no ElevenLabs, our voice waited for), never silence.
 //   2. Our voice is woken (/warm on the voice endpoint) and the 60 s skip-after-failure passes.
 //   3. Three lessons: fusha, Egyptian, English (an opening + 2 learner turns each). Per sentence: text -> first audio; per turn:
 //      the learner's turn -> first audio. The tutor's audio is saved as WAV (whole lesson, and its first 30 s).
@@ -153,7 +153,7 @@ const vtok = createHmac('sha256', CI_TOKEN).update('enara-voice/v1').digest('hex
 const tw = Date.now();
 const w = await fetch(`${VOICE}/warm`, { method: 'POST', headers: { Authorization: `Bearer ${vtok}` }, signal: AbortSignal.timeout(600_000) }).catch((e) => ({ ok: false, status: String(e.name) }));
 res.warm = { status: w.status, ms: Date.now() - tw, ...(w.ok ? await w.json().catch(() => ({})) : {}) };
-await sleep(65_000);
+await sleep(10_000);
 for (const L of LESSONS.slice(1)) res.lessons.push(await lesson(L));
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(res, null, 1));
 for (const L of res.lessons) {

@@ -32,6 +32,15 @@ jobs:
           mkdir -p "$VC_OUT"
           nohup bash -c 'timeout 1500 modal app logs enara-voice 2>&1 | grep --line-buffered -viE "token|secret|password" | while IFS= read -r l; do echo "$(date -u +%FT%T) $l"; done > "$VC_OUT/voice_logs.txt"' >/dev/null 2>&1 &
           sleep 5
+      - name: Our voice cold (its running containers stopped, so the first lesson meets a real cold start)
+        run: |
+          modal container list --json > ctr.json 2>/dev/null || echo '[]' > ctr.json
+          for c in $(jq -r '.[] | select(.app_name == "enara-voice") | .container_id' ctr.json); do
+            echo "stopping enara-voice container $c"; echo y | modal container stop "$c" 2>&1 | grep -viE "token|secret" || true
+          done
+          sleep 15
+          modal container list --json 2>/dev/null | jq -c '.[] | select(.app_name == "enara-voice")' || true
+          echo "COLD_AT $(date -u +%FT%T)"
       - name: Lessons
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
