@@ -49,6 +49,7 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
                   if os.environ.get(k_)}),
               **({"AV_LOAD_LLM": "1", "AV_LOAD_LLM_UTIL": os.environ.get("AV_LOAD_LLM_UTIL", "0.45"),
                   "AV_LOAD_LLM_REPLAY": os.environ.get("AV_LOAD_LLM_REPLAY", "0"),
+                  "AV_LOAD_LLM_ATTN": os.environ.get("AV_LOAD_LLM_ATTN", ""),
                   "AV_LOAD_LLM_DELAY_MS": os.environ.get("AV_LOAD_LLM_DELAY_MS", "650")}
                  if os.environ.get("AV_LOAD_LLM") == "1" else {}),
               **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {}),
@@ -351,6 +352,8 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
             "flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp311-cp311-linux_x86_64.whl "
             "'nano-vllm-voxcpm @ git+https://github.com/a710128/nanovllm-voxcpm@b839543f66a2d3f46550d551da266d9efbe612ac' "
             "&& /opt/voxnano/bin/python -c 'import importlib.metadata as m; print(m.version(\"nano-vllm-voxcpm\"), m.version(\"flash_attn\"))'")
+    if AV_LOAD_LLM and not AV_LOAD_LLM_REPLAY:  # B200: FlashInfer's JIT kernels include cublasLt.h (late layer: the rest stays cached)
+        im = im.run_commands("apt-get update -q && apt-get install -y -q libcublas-dev-12-9 && ls /usr/local/cuda/include/cublasLt.h")
     if AV_LOAD_TTS or AV_LOAD_STT or AV_LOAD_LLM:  # /work is the volume's mount point: the image must leave it empty (else no container starts)
         im = im.run_commands("rm -rf /work && mkdir -p /work")
     return im
@@ -2612,7 +2615,9 @@ if AV_LOAD:
                     ["/opt/llm/bin/vllm", "serve", LLM_REPO, "--served-model-name", "gemma-4-31b", "--host", "127.0.0.1",
                      "--port", "8000", "--max-model-len", "8192", "--gpu-memory-utilization",
                      os.environ.get("AV_LOAD_LLM_UTIL", "0.45"), "--limit-mm-per-prompt", '{"image": 0, "audio": 0}',
-                     "--max-num-seqs", "32"],
+                     "--max-num-seqs", "32",
+                     # B200: FlashInfer's TRT-LLM attention JIT needs CUDA headers this image lacks; Triton attention as tutor-gemma
+                     *(["--attention-backend", os.environ["AV_LOAD_LLM_ATTN"]] if os.environ.get("AV_LOAD_LLM_ATTN") else [])],
                     stdout=open("/tmp/llm.log", "w"), stderr=subprocess.STDOUT,
                     env={**os.environ, "HF_HOME": "/work/hf_llm", "HF_HUB_OFFLINE": "1",
                          # Humming's NVRTC kernels do not build in this image on Hopper: Machete / Marlin (prebuilt) instead
