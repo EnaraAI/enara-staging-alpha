@@ -128,8 +128,8 @@ export interface AppConfig {
     speakingExamMaxReplySeconds?: number;
     anamSessionReserveUsd?: number;
     anamMaxSessionSeconds?: number;
-    // Our own teacher's room (avatar gateway): the billed rate per lesson-hour (AVATAR_GATEWAY_USD_PER_HOUR; lms-test: 2.69 with one
-    // lesson per card, 0.91 once three share a card). Used only to meter a finished call; it never limits or ends one (OD-1).
+    // Our own teacher's room (avatar gateway): the billed rate per lesson-hour (AVATAR_GATEWAY_USD_PER_HOUR; lms-test: 0.90 since
+    // 6 Dec, three lessons share a card; 2.69 with one lesson per card). Used only to meter a finished call; it never limits or ends one (OD-1).
     // Unset: the call is metered unpriced, as before.
     avatarGatewayUsdPerHour?: number;
   };
