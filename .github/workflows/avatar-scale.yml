@@ -118,6 +118,9 @@ jobs:
     env:
       J: avatar-hybrid/cardtest/avscale.json
       PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}  # a failing level must fail its step (run 7 went on past a failing level without it)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
