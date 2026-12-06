@@ -701,14 +701,14 @@ if __name__ == "__main__":  # the engine starts its worker with spawn: the worke
 
 STU = r"""
 # 6 Dec card listening test: one student turn -> the in-card listener (ws://127.0.0.1:8765), real-time 20 ms frames,
-# then 1.2 s of silence. Prints one JSON line: first text / final times and the text.
+# then 1.5 s of silence (as a live mic keeps sending), then 0.3 s grace. Prints one JSON line: first text / final times and the text.
 import asyncio, json, subprocess, sys, time
 import websockets
 async def main(path, lang):
     pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
                          capture_output=True).stdout
     speech_s = len(pcm) / 32000
-    pcm += bytes(int(1.2 * 32000))
+    pcm += bytes(int(1.5 * 32000))  # a real mic keeps streaming: the listener sees the silence after the speech
     ev, done = [], asyncio.Event()
     async with websockets.connect("ws://127.0.0.1:8765/ws?lang=" + lang, max_size=None) as ws:
         t0 = time.time()
@@ -728,7 +728,7 @@ async def main(path, lang):
             if dl > 0:
                 await asyncio.sleep(dl)
         forced = False
-        await asyncio.sleep(0.6)
+        await asyncio.sleep(0.3)  # grace for the last final to arrive (1.8 s after the speech ends in all)
         if not any(e.get("type") == "final" and e["t"] > speech_s - 0.3 for e in ev):
             forced = True
             await ws.send(json.dumps({"type": "end"}))
