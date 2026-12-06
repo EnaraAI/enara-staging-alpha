@@ -27,12 +27,10 @@ def onnx_path():
 def surgered(S):
     import onnx
     import onnx_graphsurgeon as gs
-    from onnx.tools.update_model_dims import update_inputs_outputs_dims
 
     import build_renderer_engines as B
     model = onnx.load(str(onnx_path()))
-    model = update_inputs_outputs_dims(model, input_dims={"feature": ["batch", 256, S, S]},
-                                       output_dims={"output": ["batch", 3, 8 * S, 8 * S]})
+    del model.graph.value_info[:]  # the intermediate shapes pin 64 x 64; TensorRT / ORT re-infer them
     graph = gs.import_onnx(model)
     feature = next(t for t in graph.inputs if t.name == "feature")
     b1 = B._make_batch_scalar(graph, feature, prefix="dec_dyn_batch")
@@ -47,10 +45,14 @@ def surgered(S):
         sizes.append([v[2], h])
         prefix = f"dec_resize_{node.name.replace('/', '_')}"
         node.inputs[3] = B._concat_shape(graph, [b1, B._i64(f"{prefix}/rest", [v[1], h, w])], prefix=prefix)
-    for t in list(graph.inputs) + list(graph.outputs):
-        s_ = list(t.shape)
-        s_[0] = "batch"
-        t.shape = s_
+    for t in graph.inputs:
+        if t.name == "feature":
+            t.shape = ["batch", 256, S, S]
+    for t in graph.outputs:
+        t.shape = ["batch", 3, 8 * S, 8 * S] if t.name == "output" else ["batch"] + list(t.shape)[1:]
+    for t in graph.tensors().values():  # no stale intermediate shapes
+        if t not in graph.inputs and t not in graph.outputs and not isinstance(t, gs.Constant):
+            t.shape = None
     graph.cleanup().toposort()
     model = gs.export_onnx(graph)
     B._symbolize_batch(model)

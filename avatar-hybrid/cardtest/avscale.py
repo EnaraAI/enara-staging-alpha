@@ -32,6 +32,9 @@ IMG = (M.av_live.add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal
        .add_local_file(str(HERE / "avscale_dec.py"), "/root/avscale_dec.py")
        .add_local_dir(str(HERE / "avscale_audio"), "/root/avscale_audio"))
 FB = M.BW * M.BH * 3 // 2
+W4, H4 = 854, 480
+FB4 = W4 * H4 * 3 // 2
+MODES = {"720": (40, 720), "480": (28, 480), "today": (64, 720)}  # face decoder S (face 8S px) and output height
 if not modal.is_local():
     print("AVS module import done", time.strftime("%H:%M:%S"), flush=True)
 RING_N = 8 * 64
@@ -193,6 +196,7 @@ class AvScale:
 
         import numpy as np
         self.t_start = time.time()
+        self.boot_error = None
         print("AVS boot: enter", flush=True)
         self.gpu = []
         threading.Thread(target=self._gpu_sampler, daemon=True).start()
@@ -203,6 +207,30 @@ class AvScale:
         for i, (off, pw, ys, xs, bh, bw, inv, pre) in enumerate(lg.boxes):
             z[f"g{i}"], z[f"inv{i}"], z[f"pre{i}"] = np.array([off, pw, ys, xs, bh, bw]), inv, pre
         np.savez("/tmp/avs_logo.npz", **z)
+        lg4 = M.LogoI420(M.LOGO_PNG, W4, H4)
+        z4 = {"n": np.array(len(lg4.boxes))}
+        for i, (off, pw, ys, xs, bh, bw, inv, pre) in enumerate(lg4.boxes):
+            z4[f"g{i}"], z4[f"inv{i}"], z4[f"pre{i}"] = np.array([off, pw, ys, xs, bh, bw]), inv, pre
+        np.savez("/tmp/avs_logo480.npz", **z4)
+        # the smaller face decoders (TensorRT, this card), built at start in /tmp only (nothing written to the volume)
+        self.dec_build = {}
+        tb = time.time()
+        bs = {S_: subprocess.Popen(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/root/avscale_dec.py",
+                                    "build", str(S_), f"/tmp/dec{S_}.engine"], cwd="/opt/avtr1", stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True) for S_ in (40, 28)}
+        for S_, bp in bs.items():
+            try:
+                o_, e_ = bp.communicate(timeout=600)
+            except Exception as ex:  # noqa: BLE001
+                bp.kill()
+                o_, e_ = "", repr(ex)
+            ln = next((x for x in o_.splitlines() if x.startswith("DEC_BUILT ")), None)
+            self.dec_build[S_] = json.loads(ln[10:]) if ln else {"error": (o_ + e_)[-2000:]}
+        print("AVS decoders built", round(time.time() - tb, 1), json.dumps(self.dec_build)[:1500], flush=True)
+        if any("error" in v for v in self.dec_build.values()):
+            self.boot_error = "decoder build: " + json.dumps(self.dec_build)[-2500:]
+            print("AVS_BOOT_ERROR " + self.boot_error, flush=True)
+            return
         with open("/tmp/avring.bin", "wb") as f:
             f.truncate(RING_N * FB)
         body = {"dir": M.BODY_DEFAULT, "names": [f"g_{g}" for g in M.GESTURES], "presets": M.AV_EXPR,
@@ -212,6 +240,7 @@ class AvScale:
         Path("/tmp/avscale_runner.py").write_text(src[:src.index("# warm-up (TensorRT, allocator)")]
                                                   + Path("/root/avscale_child.py").read_text())
         scale = {"ring": "/tmp/avring.bin", "ring_frames": RING_N, "logo": "/tmp/avs_logo.npz", "region": 1, "brows": 1,
+                 "logo480": "/tmp/avs_logo480.npz", "dec_engines": {"40": "/tmp/dec40.engine", "28": "/tmp/dec28.engine"},
                  "overlap": int(os.environ.get("AVS_OVERLAP", "1")), "max_frames": 72}
         pix = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python"]
         self.boot_log = {}
@@ -246,7 +275,6 @@ class AvScale:
                 res[nm_] = RuntimeError(nm_ + " child not ready after 420 s: " + _tail(nm_))
             if isinstance(res.get(nm_), Exception):
                 break
-        self.boot_error = None
         for k_, v in res.items():
             if isinstance(v, Exception):  # never raise from enter (a raise restarts the container in a loop, unseen)
                 for v2 in res.values():
@@ -278,7 +306,8 @@ class AvScale:
     def info(self) -> dict:
         if self.boot_error:
             return {"boot_error": self.boot_error, "cost_usd": self._cost()}
-        return {"cost_usd": self._cost(), "boot": self.boot_log, "up_s": round(time.time() - self.t_start)}
+        return {"cost_usd": self._cost(), "boot": self.boot_log, "dec_build": self.dec_build,
+                "up_s": round(time.time() - self.t_start)}
 
     def _slot(self, sid):
         import threading
@@ -570,7 +599,7 @@ class _NewChild:
             if f is not None:
                 f.set_result(r)
 
-    def submit(self, k, jobs, X):
+    def submit(self, k, jobs, X, mode=(64, 720)):
         import concurrent.futures
         import json
 
@@ -578,9 +607,9 @@ class _NewChild:
         f = concurrent.futures.Future()
         with self.lock:
             self.futs[k] = f
-        self.wq.put((json.dumps({"k": k, "jobs": jobs}) + "\n").encode()
+        self.wq.put((json.dumps({"k": k, "jobs": jobs, "S": mode[0], "oh": mode[1]}) + "\n").encode()
                     + b"".join(np.ascontiguousarray(x, np.float32).tobytes() for x in X))
         return f
 
-    def frame(self, slot):
-        return self.mv[slot * FB:(slot + 1) * FB]
+    def frame(self, slot, fb=FB):
+        return self.mv[slot * FB:slot * FB + fb]

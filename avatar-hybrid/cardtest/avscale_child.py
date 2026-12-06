@@ -30,6 +30,28 @@ ICACHE, QUIET = {}, {}
 ST = {"hit": 0, "live": 0, "kept": 0, "ticks": 0}
 RP = [0]
 
+# smaller face decoder (avscale_dec.py): feature (B, 256, S, S) -> face (B, 3, 8S, 8S), batch 1..5, then up to 512 for the
+# same paste-back; per tick a mode (S, output height): (64, 720) = today's face size, (40, 720), (28, 480)
+from dataclasses import dataclass as _dc  # noqa: E402
+
+from avtr1_renderer.runtime.trt import TRTEngine  # noqa: E402
+
+
+@_dc
+class _DIn:
+    feature: torch.Tensor
+
+
+@_dc
+class _DOut:
+    output: torch.Tensor
+
+
+DECS = {int(s_): TRTEngine.from_file(p_, _DIn, _DOut) for s_, p_ in (SC.get("dec_engines") or {}).items()}
+H4, W4 = 480, 854
+FB4 = H4 * W4 * 3 // 2
+MODE_LAST = [(64, 720)]
+
 # the logo, pre-blended per I420 plane by the parent's LogoI420 (same integer maths as the CPU path)
 LOGO = []
 if SC.get("logo"):
@@ -40,9 +62,18 @@ if SC.get("logo"):
                      torch.from_numpy(_z[f"pre{_i}"].astype(np.int32)).cuda()))
 
 
-def logo_gpu(st):  # st: (n, FB) uint8 rows of STAGE
+LOGO4 = []
+if SC.get("logo480"):
+    _z = np.load(SC["logo480"])
+    for _i in range(int(_z["n"])):
+        _g = [int(v) for v in _z[f"g{_i}"]]
+        LOGO4.append((*_g, torch.from_numpy(_z[f"inv{_i}"].astype(np.int32)).cuda(),
+                      torch.from_numpy(_z[f"pre{_i}"].astype(np.int32)).cuda()))
+
+
+def logo_gpu(st, boxes=None):  # st: (n, FB) uint8 rows of STAGE
     n_ = st.shape[0]
-    for off, pw, ys, xs, bh, bw, inv, pre in LOGO:
+    for off, pw, ys, xs, bh, bw, inv, pre in (LOGO if boxes is None else boxes):
         v = st[:, off + ys * pw:off + (ys + bh) * pw].view(n_, bh, pw)[:, :, xs:xs + bw]
         v.copy_(((v.int() * inv + pre) >> 8).to(torch.uint8))
 
@@ -131,12 +162,14 @@ def _prep2(x, expr, reset, frs, sid, mood):  # _prep + eyebrows; region mode kee
 
 
 def _from_np(a):  # cached I420 frame -> (1, 3, H, W) on the GPU, only when a cut needs it
+    h_, w_ = (H4, W4) if len(a) == FB4 else (H, W)
     t_ = torch.from_numpy(a).cuda().float()
-    y = t_[:H * W].view(H, W) - 16
-    u = t_[H * W:H * W + H * W // 4].view(H // 2, W // 2).repeat_interleave(2, 0).repeat_interleave(2, 1) - 128
-    v = t_[H * W + H * W // 4:].view(H // 2, W // 2).repeat_interleave(2, 0).repeat_interleave(2, 1) - 128
-    return (torch.stack([1.164 * y + 1.596 * v, 1.164 * y - 0.392 * u - 0.813 * v, 1.164 * y + 2.017 * u])[None]
-            / 255.0).clamp(0, 1)
+    y = t_[:h_ * w_].view(h_, w_) - 16
+    u = t_[h_ * w_:h_ * w_ + h_ * w_ // 4].view(h_ // 2, w_ // 2).repeat_interleave(2, 0).repeat_interleave(2, 1) - 128
+    v = t_[h_ * w_ + h_ * w_ // 4:].view(h_ // 2, w_ // 2).repeat_interleave(2, 0).repeat_interleave(2, 1) - 128
+    r_ = (torch.stack([1.164 * y + 1.596 * v, 1.164 * y - 0.392 * u - 0.813 * v, 1.164 * y + 2.017 * u])[None]
+          / 255.0).clamp(0, 1)
+    return r_ if (h_, w_) == (H, W) else F.interpolate(r_, size=(H, W), mode="bilinear", align_corners=False)
 
 
 def _last(S_):
@@ -170,8 +203,10 @@ def _decide(k, jobs, X):  # motion thread: per job a cache hit or a live chunk (
     return dec
 
 
-def _render(k, dec, ev_m, t_in, ms_m, sr):  # render thread: warp all, decode all, paste back, I420 + logo, to the ring
+def _render(k, dec, ev_m, t_in, ms_m, sr, mode=(64, 720)):  # render thread: warp, decode, paste back, I420 + logo, ring
     t_r = time.time()
+    SD, OH = mode
+    fb_ = FB4 if OH == 480 else FB
     cnt = [len(d[1]) if d[0] == "hit" else d[1][2] for d in dec]
     tot = sum(cnt)
     slot0 = RP[0] if RP[0] + tot <= RING_N else 0
@@ -197,8 +232,16 @@ def _render(k, dec, ev_m, t_in, ms_m, sr):  # render thread: warp all, decode al
                for a in range(0, len(XS), WARP_MAX)]
         wp = wps[0] if len(wps) == 1 else torch.cat(wps)
         e1 = torch.cuda.Event(enable_timing=True); e1.record()
-        for j in range(len(XS)):
-            pipe._decoder(DecoderInput(feature=wp[j:j + 1].contiguous()), out=DecoderOutput(output=FACE[j:j + 1]))
+        if SD == 64:
+            for j in range(len(XS)):
+                pipe._decoder(DecoderInput(feature=wp[j:j + 1].contiguous()), out=DecoderOutput(output=FACE[j:j + 1]))
+        else:  # the smaller decoder: the warped feature area-resized to S x S, faces 8S, up to 512 for the paste-back
+            wq = F.interpolate(wp, size=(SD, SD), mode="area")
+            for a in range(0, len(XS), 5):
+                b = min(5, len(XS) - a)
+                fo = torch.empty((b, 3, 8 * SD, 8 * SD), dtype=torch.float32, device="cuda")
+                DECS[SD](_DIn(feature=wq[a:a + b].contiguous()), out=_DOut(output=fo))
+                FACE[a:a + b] = F.interpolate(fo, size=(512, 512), mode="bilinear", align_corners=False)
         e2 = torch.cuda.Event(enable_timing=True); e2.record()
         f_ = 0
         for d, so in live:
@@ -220,29 +263,34 @@ def _render(k, dec, ev_m, t_in, ms_m, sr):  # render thread: warp all, decode al
                 else:
                     S_["cut_from"] = None
                 S_["last"], S_["last_t"] = rgb, k
-                STAGE[so + j] = i420(rgb.clamp(0, 1))
-            if LOGO:
+                if OH == 480:
+                    STAGE[so + j, :FB4] = i420(F.interpolate(rgb.clamp(0, 1), size=(H4, W4), mode="area"))
+                else:
+                    STAGE[so + j] = i420(rgb.clamp(0, 1))
+            if OH == 480 and LOGO4:
+                logo_gpu(STAGE[so:so + n, :FB4], LOGO4)
+            elif OH != 480 and LOGO:
                 logo_gpu(STAGE[so:so + n])
             f_ += n
         e3 = torch.cuda.Event(enable_timing=True); e3.record()
-        PIN[:tot].copy_(STAGE[:tot], non_blocking=True)
+        PIN[:tot, :fb_].copy_(STAGE[:tot, :fb_], non_blocking=True)
         e4 = torch.cuda.Event(enable_timing=True); e4.record()
         e4.synchronize()
         ms.update(warp=round(e0.elapsed_time(e1), 2), dec=round(e1.elapsed_time(e2), 2), post=round(e2.elapsed_time(e3), 2),
                   d2h=round(e3.elapsed_time(e4), 2), frames=len(XS))
         for d, so in live:
             n = d[1][2]
-            RNP[slot0 + so:slot0 + so + n] = PIN[so:so + n].numpy()
+            RNP[slot0 + so:slot0 + so + n, :fb_] = PIN[so:so + n, :fb_].numpy()
             if d[2] and n == len(d[3]):  # settled silence on the listen loop: keep these frames for the next times
                 for j, f in enumerate(d[3]):
                     if int(f[1]) not in ICACHE:
-                        ICACHE[int(f[1])] = RNP[slot0 + so + j].copy()
+                        ICACHE[int(f[1])] = RNP[slot0 + so + j, :fb_].copy()
                         ST["kept"] += 1
     o = 0
     for d, c in zip(dec, cnt):
         if d[0] == "hit":
             for j, fid in enumerate(d[1]):
-                RNP[slot0 + o + j] = ICACHE[fid]
+                RNP[slot0 + o + j, :len(ICACHE[fid])] = ICACHE[fid]
         o += c
     t_o = time.time()
     ms.update(wait=round((t_r - t_in) * 1000, 1), wall=round((t_o - t_in) * 1000, 1), render=round((t_o - t_r) * 1000, 1))
@@ -252,18 +300,22 @@ def _render(k, dec, ev_m, t_in, ms_m, sr):  # render thread: warp all, decode al
     out.flush()
 
 
-def _tick_sync(k, jobs, X, t_in):  # no overlap: motion and render one after the other on one stream
+def _tick_sync(k, jobs, X, t_in, mode=(64, 720)):  # no overlap: motion and render one after the other on one stream
     tm = time.time()
     dec = _decide(k, jobs, X)
-    _render(k, dec, None, t_in, round((time.time() - tm) * 1000, 2), None)
+    _render(k, dec, None, t_in, round((time.time() - tm) * 1000, 2), None, mode)
 
 
 # warm-up on the real path (the warp's one padded shape, decoder, paste-back, ring), then the lessons' state is cleared
 _rs = np.random.default_rng(1)
-for _k in range(4):
-    _jobs = [{"sid": 990 + q, "expr": "", "reset": _k == 0, "fr": [[0, _k * 5 + j, 1.0] for j in range(5)], "mood": "warm"}
-             for q in range(1 if _k < 3 else 3)]
-    _tick_sync(-1 - _k, _jobs, [(_rs.standard_normal(win) * 0.05).astype(np.float32) for _ in _jobs], time.time())
+_modes = [(64, 720)] + [(s_, 720 if s_ >= 40 else 480) for s_ in sorted(DECS, reverse=True)]
+for _m, _mode in enumerate(_modes):
+    for _k in range(4):
+        _jobs = [{"sid": 990 + q, "expr": "", "reset": _k == 0, "fr": [[0, _k * 5 + j, 1.0] for j in range(5)], "mood": "warm"}
+                 for q in range(1 if _k < 3 else 3)]
+        _tick_sync(-1 - _k - 10 * _m, _jobs, [(_rs.standard_normal(win) * 0.05).astype(np.float32) for _ in _jobs],
+                   time.time(), _mode)
+    ICACHE.clear()
 for _s in list(SS):
     if _s >= 990:
         SS.pop(_s, None); BS.pop(_s, None); QUIET.pop(_s, None)
@@ -273,6 +325,7 @@ S.update(state=None, last=None, cut_from=None)
 torch.cuda.synchronize()
 print("avscale child loaded", round(time.time() - t_load, 1), "region", REGION, "brows", BROWS, "overlap", OVERLAP, flush=True)
 out.write(("READY " + json.dumps({"clips": [L["n"] for L in LIB], "crop0": list(LIB[0]["crops"][0]), "region": REGION,
+                                  "decs": sorted(DECS),
                                   "brows": BROWS, "overlap": OVERLAP, "win": int(win), "mask_hw": [int(_mh), int(_mw)]}) + "\n").encode())
 out.flush()
 
@@ -296,11 +349,11 @@ if OVERLAP:
                     if it is None:
                         QR.put(None)
                         return
-                    k, jobs, X, t_in = it
+                    k, jobs, X, t_in, mode = it
                     em0 = torch.cuda.Event(enable_timing=True); em0.record()
                     dec = _decide(k, jobs, X)
                     em1 = torch.cuda.Event(enable_timing=True); em1.record()
-                    QR.put((k, dec, em1, t_in, em0))
+                    QR.put((k, dec, em1, t_in, em0, mode))
         except Exception:  # noqa: BLE001
             _die("motion")
 
@@ -311,9 +364,9 @@ if OVERLAP:
                     it = QR.get()
                     if it is None:
                         return
-                    k, dec, em1, t_in, em0 = it
+                    k, dec, em1, t_in, em0, mode = it
                     em1.synchronize()
-                    _render(k, dec, em1, t_in, round(em0.elapsed_time(em1), 2), SR)
+                    _render(k, dec, em1, t_in, round(em0.elapsed_time(em1), 2), SR, mode)
         except Exception:  # noqa: BLE001
             _die("render")
 
@@ -330,10 +383,14 @@ while True:
         raw = inp.read(nj * JB) if nj else b""
         X = [np.frombuffer(raw[i * JB:(i + 1) * JB], np.float32).copy() for i in range(nj)]
         t_in = time.time()
+        mode = (int(msg.get("S", 64)), int(msg.get("oh", 720)))
+        if mode != MODE_LAST[0]:  # a new face size / output: the kept idle frames are of the old one
+            ICACHE.clear()
+            MODE_LAST[0] = mode
         if OVERLAP:
-            QM.put((int(msg["k"]), msg["jobs"], X, t_in))
+            QM.put((int(msg["k"]), msg["jobs"], X, t_in, mode))
         else:
-            _tick_sync(int(msg["k"]), msg["jobs"], X, t_in)
+            _tick_sync(int(msg["k"]), msg["jobs"], X, t_in, mode)
     except Exception:  # noqa: BLE001
         _die("main")
 if OVERLAP:
