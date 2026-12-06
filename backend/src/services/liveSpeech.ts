@@ -47,6 +47,19 @@ export interface LiveSpeechOptions {
   onSpeechError?(error: unknown): void;
 }
 
+/** Runs each step only after the previous one has settled, so the steps run in the order they were asked for.
+ *  avatar.controller.ts counts each sentence against the call's speech cap (a database write) before handing it to the voice;
+ *  those writes can finish out of order, and then a later sentence took our voice's one-at-a-time turn first while the earlier
+ *  one, played first, waited the queue's 20 s cap (lms-test check, 6 Dec 2026: "Look at the word she in the sentence." 19.7 s). */
+export function inOrder(): <T>(step: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(step: () => Promise<T>): Promise<T> => {
+    const p = last.then(step);
+    last = p.catch(() => undefined);
+    return p;
+  };
+}
+
 const AUDIO_LINE_BYTES = 8192;
 // While a sentence waits for its audio (our voice's GPU container cold-starts in about 2 minutes), the reply stream would carry no
 // bytes, and a proxy or client cuts an idle response (lms-test check, 6 Dec 2026: "terminated" after about 2 minutes). So a

@@ -228,6 +228,29 @@ describe('speaking', () => {
     expect((await ledger()).filter((r) => r.status === 'error')).toHaveLength(0);
   }, 15_000);
 
+  it('sentences counted out of order still reach our voice in sentence order: no 20 s stall (lms-test 6 Dec, 19.7 s)', async () => {
+    mode = 'gpu';
+    const { LiveSpeech, inOrder } = await import('../src/services/liveSpeech');
+    const texts = ['We are still on the first question.', 'Look at the word she in the sentence.', 'Can you try to fill in the blank now?'];
+    const countMs = [20, 400, 30]; // the speech-cap write of the 2nd sentence finishes after the 3rd's (as on lms-test)
+    const ordered = inOrder();
+    const lines: Record<string, unknown>[] = [];
+    const t0 = Date.now();
+    const speech = new LiveSpeech({
+      write: (l) => lines.push({ ...l, at: Date.now() - t0 }),
+      closed: () => false,
+      synthesize: (sentence) => ordered(async () => {
+        await sleepMs(countMs[texts.indexOf(sentence)]);
+        return { audio: synthesizeSpeech(sentence, 'english', 'man', 'pcm_16000', { sessionId: 'lesson-order' }) };
+      }).then((r) => r.audio),
+    });
+    for (const t of texts) speech.say(t);
+    await speech.end();
+    expect(sent.map((x) => x.body.text)).toEqual(texts);
+    expect(lines.filter((l) => 'said' in l).map((l) => l.said)).toEqual([0, 1, 2]);
+    expect(Date.now() - t0).toBeLessThan(8_000); // out of order: the 2nd sentence waited QUEUE_WAIT_MS (20 s)
+  }, 30_000);
+
   it('a failure in one lesson never skips our voice in another lesson', async () => {
     downFor.add('Lesson A fails here.');
     expect(await readAll(await synthesizeSpeech('Lesson A fails here.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-a' }))).toBe(2);
