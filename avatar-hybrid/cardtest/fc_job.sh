@@ -12,7 +12,9 @@ mkdir -p out
 case "$1" in
   deploy) modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created Function|Created objects" ;;
   level) BUD=$(git fetch -q origin claude/lms-fullstack-card 2>/dev/null && git show FETCH_HEAD:avatar-hybrid/run.json | jq -r '.fullcard.budget_usd // empty')  # the budget as it is NOW on the branch
-        [ -n "$BUD" ] || BUD=$(jq -r '.fullcard.budget_usd // 2.0' $J); echo "budget for this level: $BUD"
+        [ -n "$BUD" ] || BUD=$(jq -r '.fullcard.budget_usd // 2.0' $J)
+        SP=$(jq -r '.fullcard.spent_before_usd // 0' $J); BUD=$(python3 -c "print(round($BUD - $SP, 2))")  # total budget minus earlier starts
+        echo "budget for this card: $BUD (total minus $SP spent before this start)"
         N=$(jq -r --arg k "$2" '.fullcard.level_map[$k] // $k' $J); [ "$N" = skip ] && { echo "level $2 not in this run"; exit 0; }; echo "level job $2 runs $N students"
         python3 avatar-hybrid/cardtest/fc_level.py "$N" "$(jq -r '.fullcard.secs // 180' $J)" "$BUD" "$(jq -r '.fullcard.rate_usd_h // 5.37' $J)" out 2>&1 | grep --line-buffered -viE "$F" ;;
   logs) echo "=== tutor-gemma (read only: which attention backend / kernels it uses)"
