@@ -21,15 +21,37 @@ jobs:
     outputs:
       gpus: ${{ steps.c.outputs.gpus }}
       first: ${{ steps.c.outputs.first }}
+      stop: ${{ steps.c.outputs.stop }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
           echo "gpus=$(jq -c .gpus deploy/modal/enara-voice/costrun.json)" >> "$GITHUB_OUTPUT"
           echo "first=$(jq -r '.gpus[0]' deploy/modal/enara-voice/costrun.json)" >> "$GITHUB_OUTPUT"
+          echo "stop=$(jq -c '.stop_apps // []' deploy/modal/enara-voice/costrun.json)" >> "$GITHUB_OUTPUT"
+  stop:
+    # costrun.json "stop_apps": test apps to stop (never the live "enara-voice"). No GPU.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.stop != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Stop the test apps, then list what is still deployed
+        env:
+          STOP: ${{ needs.cfg.outputs.stop }}
+        run: |
+          for app in $(echo "$STOP" | jq -r '.[]'); do
+            if [ "$app" = "enara-voice" ]; then echo "refused: the live app"; continue; fi
+            modal app stop "$app" -y 2>&1 | sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' | tail -3 || true
+            echo "STOPPED $app"
+          done
+          modal app list 2>&1 | grep -i "enara-voice" | sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' || true
   build:
     needs: cfg
-    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.gpus != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
