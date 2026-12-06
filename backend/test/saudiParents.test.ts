@@ -21,7 +21,7 @@ describe('the plan', () => {
   const links = docsOf('ParentLearnerLink');
 
   it('13 parents for 32 learners, parent01..13@, Saudi names, no school on the account (as the full seed)', () => {
-    expect(SAUDI_BATCH).toBe('saudi-v11');
+    expect(SAUDI_BATCH).toBe('saudi-v12');
     expect(parents.map((p) => p.email)).toEqual(Array.from({ length: 13 }, (_, i) => `parent${String(i + 1).padStart(2, '0')}@${SAUDI_EMAIL_DOMAIN}`));
     expect(docsOf('Student')).toHaveLength(32);
     for (const p of parents) {
@@ -113,7 +113,7 @@ describe('the seed (in-memory database)', () => {
     expect(await mongoose.connection.collection('users').countDocuments({ role: 'parent' })).toBe(0);
     const env = { SEED_USER_PASSWORD: PW };
     const out = await ensureSaudiSeed(NOW, env);
-    expect(out).toMatchObject({ batch: 'saudi-v11', ran: true });
+    expect(out).toMatchObject({ batch: 'saudi-v12', ran: true });
     expect(JSON.stringify(out)).not.toContain(PW);
     const { runSaudiSeed } = await import('../src/maintenance/fullSeed/run');
     await runSaudiSeed(undefined, NOW, env); // a re-run in place
@@ -134,9 +134,9 @@ describe('the seed (in-memory database)', () => {
     expect(listed).toContain(studentOf(1).id);
     expect(listed).toContain(studentOf(25).id);
 
-    await removeFullSeed('saudi-v11');
+    await removeFullSeed('saudi-v12');
     expect(await db.collection('users').countDocuments({ role: 'parent' })).toBe(0);
     expect(await db.collection('parent_learner_links').countDocuments({})).toBe(0);
-    expect((await fullSeedStatus('saudi-v11')).total).toBe(0);
+    expect((await fullSeedStatus('saudi-v12')).total).toBe(0);
   });
 });

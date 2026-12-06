@@ -11,6 +11,7 @@ import { randomBytes } from 'crypto';
 import { deleteUpload, readUpload, saveUpload } from '../services/uploadStorage';
 import { SchoolReceiptFile } from './models';
 import { localDate, schoolZone, zoneOf } from './schoolTime';
+import { schoolCurrency } from './schoolCurrency';
 
 // Where receipt files live: the upload store (R2) by default; the database only when SCHOOL_RECEIPTS_STORE=db (the E2E stack).
 const dbStore = () => process.env.SCHOOL_RECEIPTS_STORE === 'db';
@@ -54,7 +55,7 @@ export async function feesForParent(ctx: LearnerContext, now = new Date()) {
   const next = rows.find((r) => r.status === 'due') ?? null;
   const at = rows.reduce<Date | null>((m, r) => { const t = r.markedAt && r.markedAt > (r.source?.at ?? 0) ? r.markedAt : r.source?.at; return t && (!m || t > m) ? t : m; }, null);
   return {
-    currency: 'EGP',
+    currency: await schoolCurrency(school),
     totals: feeTotals(rows, today),
     next: next ? { id: next.id, planName: next.planName, number: next.number, amount: next.amount, dueDate: next.dueDate, status: shownStatus(next, today) } : null,
     plans: [...plans.values()].map((list) => ({
@@ -72,7 +73,7 @@ export async function feesSummary(ctx: LearnerContext, now = new Date()) {
   const school = ctx.link.institutionId ?? ctx.student.institutionId;
   const open = await SchoolInstalment.find({ institutionId: school, studentId: ctx.student.id, status: 'due' }).sort({ dueDate: 1 }).lean();
   const next = open[0];
-  return { next: next ? { amount: next.amount, dueDate: next.dueDate, status: shownStatus(next, today) } : null, overdueCount: open.filter((r) => r.dueDate < today).length, currency: 'EGP' };
+  return { next: next ? { amount: next.amount, dueDate: next.dueDate, status: shownStatus(next, today) } : null, overdueCount: open.filter((r) => r.dueDate < today).length, currency: await schoolCurrency(school) };
 }
 
 // ------------------------------------------------------------------ school admin
@@ -136,9 +137,10 @@ export async function runFeeReminders(now = new Date()): Promise<{ instalments: 
         if (!sections.fees || !sections.notifications) continue;
         const ownerOnly = (await feesVisibleTo(i.institutionId)) === 'owner';
         const links = await ParentLearnerLink.find({ studentId: i.studentId, status: 'active', ...(ownerOnly ? { role: 'owner' } : {}) }).select('parentUserId').lean();
-        const title = `Fee instalment ${i.number} (${i.planName}): ${i.amount} EGP due on ${i.dueDate}`;
+        const currency = await schoolCurrency(i.institutionId);
+        const title = `Fee instalment ${i.number} (${i.planName}): ${i.amount} ${currency} due on ${i.dueDate}`;
         const body = 'Payment is made at the school. ENARA only shows the school fee record.';
-        const docs: NoticeDoc[] = links.map((l) => ({ parentUserId: l.parentUserId, studentId: i.studentId, institutionId: i.institutionId, kind: 'fee_due', refId: `${i.id}:${t.kind}`, date: i.dueDate, title, body, amount: i.amount, planName: i.planName, daysBefore: t.kind === 'd7' ? 7 : 1 }));
+        const docs: NoticeDoc[] = links.map((l) => ({ parentUserId: l.parentUserId, studentId: i.studentId, institutionId: i.institutionId, kind: 'fee_due', refId: `${i.id}:${t.kind}`, date: i.dueDate, title, body, amount: i.amount, currency, planName: i.planName, daysBefore: t.kind === 'd7' ? 7 : 1 }));
         if (docs.length) {
           try { await ParentNotification.insertMany(docs.map((d) => ({ id: newId('pn'), ...d })), { ordered: false }); } catch (e) { if ((e as { code?: number }).code !== 11000) throw e; }
           await emailSchoolNotices(docs);
