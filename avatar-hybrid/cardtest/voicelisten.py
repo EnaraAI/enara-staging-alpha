@@ -46,6 +46,7 @@ app = modal.App("vl-cardtest", image=image)
 work = modal.Volume.from_name("avatar-hybrid-work")
 voicevol = modal.Volume.from_name("enara-voice")
 sttw = modal.Volume.from_name("stt-race-work")
+board = modal.Dict.from_name("vl-cardtest-levels", create_if_missing=True)  # each level's numbers the moment it ends (peek)
 
 VOX_W = r"""
 # one VoxCPM2 replica (own venv /opt/vox), one sentence at a time. POST {text, lang, gender, mood} -> timings only.
@@ -124,7 +125,7 @@ def _pct(v, p):
 @app.function(gpu=GPU, cpu=4, memory=32768, timeout=2400, retries=0,
               volumes={"/work": work.read_only(), "/voice": voicevol.read_only(), "/sttw": sttw.read_only()})
 def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max_card_s: float = 1080.0,
-         stt_args: str = "") -> dict:
+         stt_args: str = "", tag: str = "", stt_limit_ms: float = 1000.0) -> dict:
     import asyncio
     import random
     import subprocess
@@ -175,6 +176,10 @@ def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max
         print("VOX", k, [x for x in lg if "VOX_READY" in x], flush=True)
     res["boot_s"] = round(time.time() - T0, 1)
     res["gpu_after_boot"] = smi()
+    try:
+        board[f"{tag}:boot"] = {k: res[k] for k in ("boot_stt_s", "boot_s", "gpu_after_stt", "gpu_after_boot")} | {"at": time.time()}
+    except Exception:  # noqa: BLE001
+        pass
     print("VL_BOOT", json.dumps({k: res[k] for k in ("boot_stt_s", "boot_s", "gpu_after_stt", "gpu_after_boot")}), flush=True)
 
     # ------------------------------------------------------------------ inputs
@@ -253,12 +258,12 @@ def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max
                 "text": " ".join(e.get("text", "") for e in ev if e.get("type") == "final").strip(),
                 "ref": ref_of.get(cid)}
 
-    async def student(idx, n, until, out):
+    async def student(idx, n, end, out):
         rnd = random.Random(idx)
         await asyncio.sleep(rnd.uniform(0, min(8.0, 1.0 * n)))  # students do not all start on the same frame
         gender = "f" if idx % 2 else "m"
         k = 0
-        while time.time() < until:
+        while time.time() < end["at"]:
             rep = replies[(k + idx * 5) % len(replies)]
             play_end = 0.0
             for s in rep:
@@ -271,7 +276,7 @@ def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max
                     play_end = start + r["audio_s"]
             if play_end > time.time():
                 await asyncio.sleep(play_end - time.time())  # the student listens to the reply
-            if time.time() >= until:
+            if time.time() >= end["at"]:
                 break
             cid, lang = STU_TURNS[(k + idx * 4) % len(STU_TURNS)]
             out["stt"].append({**await listen(cid, lang), "student": idx})
@@ -292,14 +297,32 @@ def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max
         th = threading.Thread(target=sample, daemon=True)
         th.start()
         t = time.time()
-        await asyncio.gather(*(student(i, n, t + secs, out) for i in range(n)))
+        end = {"at": t + secs, "early": None}
+
+        async def watch():  # a clear failure (twice a limit, on enough samples) ends the level early: no burnt card time
+            while time.time() < end["at"]:
+                await asyncio.sleep(15)
+                fa = [x["first_audio_ms"] for x in out["tts"] if x.get("ok")]
+                fs = [x["final_after_end_ms"] for x in out["stt"] if x.get("ok")]
+                errs = sum(1 for x in out["tts"] + out["stt"] if not x.get("ok"))
+                why = [w for w, bad in (("first audio p95 > 2 s", len(fa) >= 12 and _pct(fa, .95) > 2000),
+                                        ("listening p95 > 2x limit", len(fs) >= 6 and _pct(fs, .95) > 2 * stt_limit_ms),
+                                        ("rtf > 1.2", any(x.get("rtf", 0) > 1.2 for x in out["tts"] if x.get("ok"))),
+                                        ("errors", errs >= 3)) if bad]
+                if why and time.time() - t >= 60:
+                    end["early"] = why
+                    end["at"] = time.time()
+                    print(f"VL_EARLY level {n} clearly fails at {time.time() - t:.0f} s: {why}", flush=True)
+        wt = asyncio.create_task(watch())
+        await asyncio.gather(*(student(i, n, end, out) for i in range(n)))
+        wt.cancel()
         stop.set()
         tt, ss = out["tts"], out["stt"]
         ok_t = [x for x in tt if x.get("ok")]
         ok_s = [x for x in ss if x.get("ok")]
         errs = (len(tt) - len(ok_t)) + (len(ss) - len(ok_s))
         rtf_max = max((x["rtf"] for x in ok_t), default=None)
-        summ = {"n": n, "wall_s": round(time.time() - t, 1), "sentences": len(tt), "turns": len(ss), "errors": errs,
+        summ = {"n": n, "wall_s": round(time.time() - t, 1), "ended_early": end["early"], "sentences": len(tt), "turns": len(ss), "errors": errs,
                 "tts_first_audio_ms": {"p50": _pct([x["first_audio_ms"] for x in ok_t], .5),
                                        "p95": _pct([x["first_audio_ms"] for x in ok_t], .95),
                                        "max": _pct([x["first_audio_ms"] for x in ok_t], 1.0)},
@@ -314,11 +337,14 @@ def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max
                              "max": max((s[0] for s in samples), default=None)},
                 "gpu_mem_mb": {"max": max((s[1] for s in samples), default=None), "total": samples[0][2] if samples else None}}
         fa95, f95 = summ["tts_first_audio_ms"]["p95"], summ["stt_final_after_end_ms"]["p95"]
+        # stt_limit_ms: the listening limit the ramp goes on with (1 s = the owner's; one student alone is at about
+        # 1.4 s on this listener, so a ramp may use a higher one to find where the card itself runs out); the 1 s verdict is kept
+        summ["listening_under_1s"] = f95 is not None and f95 < 1000
         summ["pass"] = bool(ok_t and ok_s and errs == 0 and fa95 is not None and fa95 < 1000 and rtf_max is not None
-                            and rtf_max < 1 and f95 is not None and f95 < 1000)
+                            and rtf_max < 1 and f95 is not None and f95 < stt_limit_ms)
         summ["why_fail"] = [w for w, bad in (("first audio p95", fa95 is None or fa95 >= 1000),
                                              ("rtf", rtf_max is None or rtf_max >= 1),
-                                             ("listening p95", f95 is None or f95 >= 1000), ("errors", errs > 0)) if bad]
+                                             (f"listening p95 >= {stt_limit_ms:.0f} ms", f95 is None or f95 >= stt_limit_ms), ("errors", errs > 0)) if bad]
         return summ, out
 
     async def run():
@@ -332,6 +358,10 @@ def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max
             Path(f"/tmp/vl_level{n}.json").write_text(json.dumps({"summary": summ, **out}, ensure_ascii=False))
             res.setdefault("raw", {})[str(n)] = out
             print("VL_LEVEL", json.dumps(summ), flush=True)
+            try:
+                board[f"{tag}:{n}"] = {**summ, "card_s": round(time.time() - T0, 1), "at": time.time()}
+            except Exception as e:  # noqa: BLE001
+                print("board", repr(e)[:200], flush=True)
             if not summ["pass"]:
                 print(f"VL_STOP level {n} fails ({', '.join(summ['why_fail'])}): no bigger level", flush=True)
                 res["stopped"] = f"fail at {n}"
@@ -345,12 +375,20 @@ def card(levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3, max
 
 @app.local_entrypoint()
 def main(out: str = "out", levels: str = "2,4,6,8,10", secs: float = 300.0, replicas: int = 3,
-         max_card_s: float = 1080.0, stt_args: str = ""):
+         max_card_s: float = 1080.0, stt_args: str = "", tag: str = "run", stt_limit_ms: float = 1000.0):
     t = time.time()
-    r = card.remote(levels, secs, replicas, max_card_s, stt_args)
+    r = card.remote(levels, secs, replicas, max_card_s, stt_args, tag, stt_limit_ms)
     Path(out).mkdir(parents=True, exist_ok=True)
     raw = r.pop("raw", {})
     for n, o in raw.items():
         Path(out, f"level{n}.json").write_text(json.dumps(o, ensure_ascii=False, indent=1))
     Path(out, "voicelisten.json").write_text(json.dumps(r, ensure_ascii=False, indent=1))
     print("VL_DONE", json.dumps({k: v for k, v in r.items() if k != "levels"}), round(time.time() - t, 1), "s", flush=True)
+
+
+@app.local_entrypoint()
+def peek(out: str = "out", tag: str = "run"):
+    """the numbers of each level that has ended so far (no GPU)"""
+    for k, v in sorted(board.items(), key=lambda kv: kv[1].get("at", 0)):
+        if k.startswith(tag + ":"):
+            print("VL_PEEK", k, json.dumps(v), flush=True)

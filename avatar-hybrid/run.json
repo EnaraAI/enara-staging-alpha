@@ -2580,7 +2580,7 @@
  "livetest": {
   "entry": "main",
   "app": "vl-cardtest",
-  "args": "--levels 1 --secs 40 --replicas 1 --max-card-s 600",
+  "args": "--levels 2,4,6,8 --secs 180 --replicas 3 --max-card-s 1080 --tag ramp1 --stt-limit-ms 1500",
   "av_body": "0",
   "av_load": "0",
   "file": "cardtest/voicelisten.py",
