@@ -173,11 +173,84 @@ def base_clips() -> dict:
     return {"res": {"total_s": round(time.time() - t_in, 1), "lens": me.lens}, "files": files}
 
 
+@app.function(image=img, gpu="L40S", volumes={"/work": ml.work}, cpu=8, memory=32768, timeout=1200)
+def pose_shapes(train_wav: bytes, reps: list, tks: list) -> dict:
+    """Fix pass: the shapes rendered ON each head-pose representative frame (not frontal only): neutral, each
+    expression preset on silence, and each mouth moment of the training audio (1 s of the audio before it, so the
+    renderer's motion state is warm). Returns 300x300 I420 face crops around each frame's face."""
+    import numpy as np
+
+    t_in = time.time()
+
+    class Me:
+        p, char, body_ms, nospan = None, None, [], False
+        brand_body = staticmethod(lambda f: f)
+
+    me = Me()
+    ml._child_start(me, "", None)
+    Path("/tmp/in.flac").write_bytes(train_wav)
+    a = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "/tmp/in.flac", "-ac", "1", "-ar", "16000",
+                                      "-f", "f32le", "-"], capture_output=True, check=True).stdout, np.float32)
+    a = np.concatenate([a, np.zeros(ml.AV_WIN, np.float32)])
+    sil = np.zeros(ml.AV_WIN, np.float32)
+    feat = json.loads(subprocess.run(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "-c",
+                                      DUMP_M, ml.BODY_DEFAULT], cwd="/opt/avtr1", capture_output=True, text=True)
+                      .stdout.strip().splitlines()[-1])
+    W, H, B = ml.BW, ml.BH, 150
+    crops, index = [], []
+
+    def crop(fr, box):
+        x, y = box
+        f = np.frombuffer(bytes(fr), np.uint8)
+        Y = f[:W * H].reshape(H, W)[y:y + 2 * B, x:x + 2 * B]
+        U = f[W * H:W * H * 5 // 4].reshape(H // 2, W // 2)[y // 2:y // 2 + B, x // 2:x // 2 + B]
+        V = f[W * H * 5 // 4:].reshape(H // 2, W // 2)[y // 2:y // 2 + B, x // 2:x // 2 + B]
+        return Y.tobytes() + U.tobytes() + V.tobytes()
+
+    for pi, (ci, fi) in enumerate(reps):
+        M = np.array(feat[ml.GESTURES[ci]][fi]).reshape(3, 3)
+        c = M @ np.array([256.0, 256.0, 1.0])
+        box = (int(np.clip(round(c[0] - B) // 2 * 2, 0, W - 2 * B)), int(np.clip(round(c[1] - B) // 2 * 2, 0, H - 2 * B)))
+        hold = [[ci, fi, 1.0]] * 5
+        fr = []
+        for k in range(3):
+            fr = ml._child_chunk_body(me, sil, "", k == 0, hold)
+        crops.append(crop(fr[-1], box)); index.append({"pose": pi, "kind": "neutral", "box": box})
+        for ex in ml.AV_EXPR:
+            for k in range(4):
+                fr = ml._child_chunk_body(me, sil, ex, k == 0, hold)
+            crops.append(crop(fr[-1], box)); index.append({"pose": pi, "kind": "expr", "name": ex, "box": box})
+        for si, t in enumerate(tks):
+            c1 = t // 5
+            c0 = max(0, c1 - 5)
+            for k in range(c0, c1 + 1):
+                fr = ml._child_chunk_body(me, a[k * ml.AV_CHUNK:k * ml.AV_CHUNK + ml.AV_WIN], "", k == c0, hold)
+            crops.append(crop(fr[t - c1 * 5], box)); index.append({"pose": pi, "kind": "mouth", "k": si, "box": box})
+    me.p.stdin.close()
+    return {"res": {"total_s": round(time.time() - t_in, 1), "n": len(crops), "crop": 2 * B},
+            "files": {"pose/crops.i420": b"".join(crops), "pose/index.json": json.dumps(index).encode()}}
+
+
+DUMP_M = r"""
+import json, sys, torch
+from pathlib import Path
+D = Path(sys.argv[1]); out = {}
+for p in sorted(D.glob("g_*.feat.pt")):
+    ft = torch.load(p, map_location="cpu")
+    out[p.name[2:-8]] = ft["M"].float().reshape(int(ft["n"]), -1).tolist()
+print(json.dumps(out))
+"""
+
+
 @app.local_entrypoint()
 def main(out: str = "out", stage: str = "prep"):
     d = Path(__file__).resolve().parents[1] / "avatar-device" / "inputs"
     sc = json.loads((d / "test_script.json").read_text())["script"]
-    r = (base_clips.remote() if stage == "clips" else
+    if stage == "pose":
+        rp = json.loads((d / "reps.json").read_text())
+        r = pose_shapes.remote((d / "train.flac").read_bytes(), rp["reps"], rp["tks"])
+    else:
+     r = (base_clips.remote() if stage == "clips" else
          prep.remote((d / "test_30s.flac").read_bytes(), sc, (d / "train.flac").read_bytes()))
     o = Path(out)
     for k, v in (r.get("files") or {}).items():
