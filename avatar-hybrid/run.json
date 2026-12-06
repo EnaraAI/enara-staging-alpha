@@ -1,7 +1,7 @@
 {
   "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
   "jobs": [
-    "livebodydeploy"
+    "livetest"
   ],
   "factory": {
     "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2578,13 +2578,13 @@
     ]
   },
   "livetest": {
-    "entry": "build",
-    "app": "tts-ft-build",
-    "args": "--names smoke:smoke,quick:quick",
-    "av_body": "0",
+    "entry": "card3proof",
+    "app": "avatar-card3-proof",
+    "args": "--n 3 --secs 180 --rec-s 20",
+    "av_body": "1",
     "av_load": "0",
-    "file": "modal_voxft.py",
-    "_comment": "voice bake-off (PLAN_VOICE): own app name per model so Modal bills it apart"
+    "file": "modal_live.py",
+    "_comment": "6 Dec owner GO (PLAN_3_PER_CARD): 3 real lessons at once through the live gateway on avatar-live-body (3 per card), each recorded 20 s"
   },
   "live": {
     "logo_pos": "top-right",
