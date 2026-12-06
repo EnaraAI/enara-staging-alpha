@@ -19,6 +19,9 @@ on:
       lmscheck:
         description: one short fusha sentence on lms-test (/api/avatar/speak) after the cold starts
         default: 'false'
+      lessons:
+        description: three real live-tutor lessons at once on lms-test (fusha, Egyptian, English; voicelessons.mjs) after the deploy
+        default: 'false'
   push:
     branches: ['claude/lms-our-voice']
     paths: ['deploy/modal/enara-voice/**', '.github/workflows/enara-voice.yml']
@@ -97,8 +100,19 @@ jobs:
           node deploy/modal/enara-voice/lmscheck.mjs out
           sleep 5
           timeout 45 modal app logs "$ENARA_VOICE_APP" 2>&1 | grep -E '"tts"|Restor|ready in|start check|rror' | grep -viE "token|secret" | tail -8 || true
+      - uses: actions/setup-node@v4
+        if: inputs.lessons == 'true' && inputs.billing_only != 'true'
+        with: { node-version: 22 }
+      - name: Three real lessons at once on lms-test (lms-test.enara.app only), and the voice app's own log of them
+        if: inputs.lessons == 'true' && inputs.billing_only != 'true' && env.ENARA_VOICE_APP == 'enara-voice'
+        run: |
+          mkdir -p out && date -u +%FT%TZ > out/lessons_start.txt
+          node deploy/modal/enara-voice/voicelessons.mjs out
+          sleep 5
+          timeout 60 modal app logs "$ENARA_VOICE_APP" 2>&1 | grep -E '"tts"' > out/tts_log.txt || true
+          echo "voice requests logged: $(wc -l < out/tts_log.txt), engines: $(grep -oE '"engine": "[a-z]+"' out/tts_log.txt | sort | uniq -c | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Stop every container of the app (no warm container is kept)
-        if: always() && ((inputs.coldboots != '' && inputs.coldboots != '0') || inputs.lmscheck == 'true') && inputs.billing_only != 'true'
+        if: always() && ((inputs.coldboots != '' && inputs.coldboots != '0') || inputs.lmscheck == 'true' || inputs.lessons == 'true') && inputs.billing_only != 'true'
         run: |
           for i in $(seq 1 3); do
             for c in $(modal container list --json 2>/dev/null | jq -r --arg a "$ENARA_VOICE_APP" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)'); do

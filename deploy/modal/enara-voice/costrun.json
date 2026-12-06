@@ -1,0 +1,9 @@
+{
+  "$comment": "enara-voice cost test settings (costtest.py, .github/workflows/enara-voice-cost.yml). caps = card seconds per card (the spend cap: L4 1500 s = $0.33, L40S 1300 s = $0.70 of GPU). The first card in gpus sends the before/after samples.",
+  "gpus": ["L4", "L40S"],
+  "levels": "2,4,8,12",
+  "secs": 180,
+  "caps": {"L4": 1500, "L40S": 1300, "A10": 1500},
+  "max_seqs": 16,
+  "mem_util": {"L4": 0.7, "L40S": 0.6, "A10": 0.7}
+}
