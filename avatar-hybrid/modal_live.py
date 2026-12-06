@@ -28,6 +28,9 @@ AV_LOAD_STT = AV_LOAD and os.environ.get("AV_LOAD_STT", "0") == "1"
 # 6 Dec owner (full-stack card test, app enara-fullstack-card only): the tutor brain (Gemma 4 31B, the same 4-bit model and
 # vLLM as the app tutor-gemma) in the same container; AV_LOAD_LLM_UTIL = its share of the card's memory
 AV_LOAD_LLM = AV_LOAD and os.environ.get("AV_LOAD_LLM", "0") == "1"
+# split design (brain on its own card): no vLLM here; the saved real ENARA replies are replayed with a fixed brain delay
+AV_LOAD_LLM_REPLAY = AV_LOAD_LLM and os.environ.get("AV_LOAD_LLM_REPLAY", "0") == "1"
+AV_LOAD_LLM_DELAY_MS = int(os.environ.get("AV_LOAD_LLM_DELAY_MS", "650"))
 # the voice speed-up (claude/lms-voice-cost): batched VoxCPM2 (nano-vllm-voxcpm, LoRA e1_s1400 folded in), same HTTP API
 AV_LOAD_TTS_NANO = AV_LOAD_TTS and os.environ.get("AV_LOAD_TTS_NANO", "0") == "1"
 # the card type of the test app (owner, 6 Dec: "why not a bigger card?"); its TensorRT engines are in /work/avtr1/<card>
@@ -44,7 +47,9 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {}),
               **({k_: os.environ[k_] for k_ in ("AV_LOAD_TTS_NANO", "AV_LOAD_TTS_NANO_UTIL", "AV_LOAD_TTS_NANO_SEQS")
                   if os.environ.get(k_)}),
-              **({"AV_LOAD_LLM": "1", "AV_LOAD_LLM_UTIL": os.environ.get("AV_LOAD_LLM_UTIL", "0.45")}
+              **({"AV_LOAD_LLM": "1", "AV_LOAD_LLM_UTIL": os.environ.get("AV_LOAD_LLM_UTIL", "0.45"),
+                  "AV_LOAD_LLM_REPLAY": os.environ.get("AV_LOAD_LLM_REPLAY", "0"),
+                  "AV_LOAD_LLM_DELAY_MS": os.environ.get("AV_LOAD_LLM_DELAY_MS", "650")}
                  if os.environ.get("AV_LOAD_LLM") == "1" else {}),
               **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {}),
               **({"AV_LOAD_STT_FILE": os.environ["AV_LOAD_STT_FILE"]} if os.environ.get("AV_LOAD_STT_FILE") else {}),
@@ -380,6 +385,8 @@ if AV_LOAD_LLM and AV_LOAD_STT:  # the listener with named settings (claude/stt-
     av_live = av_live.add_local_file(str(HERE / "cardtest/stt/listen_presets.py"), "/opt/stt/listen_presets.py")
 if AV_LOAD_LLM:  # the full-stack card test: the 20 saved real ENARA tutor turns of 21 Nov (prompt + learner line)
     av_live = av_live.add_local_file(str(HERE / "cardtest/fullcard_prompts.json"), "/root/fc_prompts.json")
+if AV_LOAD_LLM_REPLAY:  # the same 20 turns: the real ENARA reply text (21 Nov) + the brain's generation time at 2 students
+    av_live = av_live.add_local_file(str(HERE / "cardtest/fullcard_replies.json"), "/root/fc_replies.json")
 AV_EXPR = {
     "enc": {"smile": 0.5},
     "praise": {"mead": {"happy/level_3": 0.7, "surprised/level_3": 0.3}},
@@ -2595,7 +2602,9 @@ if AV_LOAD:
                             self.pmon.append({"t": round(time.time(), 1), "err": repr(e)[:80]})
                         time.sleep(3.0)
                 threading.Thread(target=pmon, daemon=True).start()
-            if AV_LOAD_LLM:  # the full-stack card test: the brain first (vLLM takes its memory share while the card is empty)
+            if AV_LOAD_LLM_REPLAY:  # split design: the brain is on its own card; replies are replayed in fs_room
+                self.boot.update(llm_ready=True, llm_mode="replay", llm_delay_ms=AV_LOAD_LLM_DELAY_MS)
+            elif AV_LOAD_LLM:  # the full-stack card test: the brain first (vLLM takes its memory share while the card is empty)
                 import subprocess
                 import urllib.request
                 tv = time.time()
@@ -4183,6 +4192,7 @@ if AV_LOAD_LLM:
         import wave
 
         man = json.loads(Path("/sttw/sets/manifest.json").read_text())
+        reps = json.loads(Path("/root/fc_replies.json").read_text()) if AV_LOAD_LLM_REPLAY else []
         by = {}
         for m_ in man:
             by.setdefault(m_.get("set"), []).append(m_["id"])
@@ -4221,10 +4231,15 @@ if AV_LOAD_LLM:
             th = time.time()
             tu.update(clip=cl, clip_s=round(dur(cl), 2), listen_wall_s=round(th - ts, 2))
             # 2) the brain answers (a saved real ENARA prompt, ~3.5k tokens in, up to 100 out)
-            try:
-                r = await L.llm.remote.aio(idx * 7 + k, 100)
-            except Exception as e:  # noqa: BLE001
-                r = {"error": repr(e)[:200], "text": ""}
+            if AV_LOAD_LLM_REPLAY:  # split design: the reply as if from the brain card (fixed first-token delay + its generation time)
+                p_ = reps[(idx * 7 + k) % len(reps)]
+                await asyncio.sleep((AV_LOAD_LLM_DELAY_MS + p_["gen_ms"]) / 1000)
+                r = {"id": p_["id"], "ttft_ms": AV_LOAD_LLM_DELAY_MS, "total_ms": AV_LOAD_LLM_DELAY_MS + p_["gen_ms"], "text": p_["text"]}
+            else:
+                try:
+                    r = await L.llm.remote.aio(idx * 7 + k, 100)
+                except Exception as e:  # noqa: BLE001
+                    r = {"error": repr(e)[:200], "text": ""}
             tb = time.time()
             tu["llm"] = {x: r.get(x) for x in ("id", "ttft_ms", "total_ms", "in_tok", "out_tok", "error")}
             tu["llm"]["call_ms"] = round((tb - th) * 1000)
