@@ -306,40 +306,118 @@ jobs:
           eval "$(jq -r '.load.env // {} | to_entries[] | "export \(.key)=\(.value | tostring | @sh)"' avatar-hybrid/run.json)"
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
-  fullcard:
-    # 6 Dec owner: the full live-lesson stack (brain + voice + listening + avatar) on ONE card, as the ephemeral test app
-    # enara-fullstack-card (modal run: it stops when the run ends; stopped again below). run.json "fullcard": args + env.
+  # 6 Dec owner: the full live-lesson stack (brain + voice + listening + avatar) on ONE card, deployed as the test app
+  # enara-fullstack-card; one job per level (2, 4, 6, 8, 12 students) so each level's numbers are out the moment it
+  # ends; a failing level (exit 1) or the budget (exit 2) skips the rest; fcstop always stops the app (no warm container).
+  fcdeploy:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
+    timeout-minutes: 40
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      AV_APP_NAME: enara-fullstack-card
-      AV_BODY: "1"
-      AV_LOAD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: Run the full-stack card test on Modal
-        run: |
-          set -o pipefail
-          pip install -q modal
-          mkdir -p out
-          eval "$(jq -r '.fullcard.env // {} | to_entries[] | "export \(.key)=\(.value | tostring | @sh)"' avatar-hybrid/run.json)"
-          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
-          modal run avatar-hybrid/modal_live.py::fullcard --out out $(jq -r '.fullcard.args // ""' avatar-hybrid/run.json) 2>&1 | grep --line-buffered -viE "token|secret|password|libwebrtc"
-      - name: Stop the app (no warm containers)
-        if: always()
-        run: |
-          modal app stop -y enara-fullstack-card 2>&1 | grep -viE "token|secret|password" || true
-          for a in $(modal app list --json 2>/dev/null | python3 -c "import json,sys; [print(next(v for k, v in r.items() if 'id' in k.lower())) for r in json.load(sys.stdin) if 'enara-fullstack-card' in json.dumps(r) and 'stopped' not in json.dumps(r).lower()]" 2>/dev/null); do modal app stop -y "$a" 2>&1 | grep -viE "token|secret|password" || true; done
-          modal app list 2>/dev/null | grep -i fullstack || echo "no enara-fullstack-card app running"
+      - run: bash avatar-hybrid/cardtest/fc_job.sh deploy
+  fc2:
+    needs: [cfg, fcdeploy]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh level 2
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: out-fullcard, path: out, retention-days: 7, if-no-files-found: ignore }
+        with: { name: out-fc2, path: out, retention-days: 7, if-no-files-found: ignore }
+  fc4:
+    needs: [cfg, fc2]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh level 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-fc4, path: out, retention-days: 7, if-no-files-found: ignore }
+  fc6:
+    needs: [cfg, fc4]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh level 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-fc6, path: out, retention-days: 7, if-no-files-found: ignore }
+  fc8:
+    needs: [cfg, fc6]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh level 8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-fc8, path: out, retention-days: 7, if-no-files-found: ignore }
+  fc12:
+    needs: [cfg, fc8]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
+    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh level 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-fc12, path: out, retention-days: 7, if-no-files-found: ignore }
+  fcstop:
+    needs: [cfg, fcdeploy, fc2, fc4, fc6, fc8, fc12]
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh stop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-fcstop, path: out, retention-days: 7, if-no-files-found: ignore }
   llm:
     # Deploy the tutor's main model "tutor-gemma" on Modal (no container while idle). Prints its URL, then one smoke call if a key was given.
     needs: cfg

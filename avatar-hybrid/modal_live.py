@@ -343,7 +343,7 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
             "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/"
             "flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp311-cp311-linux_x86_64.whl "
             "'nano-vllm-voxcpm @ git+https://github.com/a710128/nanovllm-voxcpm@b839543f66a2d3f46550d551da266d9efbe612ac' "
-            "&& /opt/voxnano/bin/python -c 'import nanovllm_voxcpm, flash_attn; print(\"nano ok\")'")
+            "&& /opt/voxnano/bin/python -c 'import importlib.metadata as m; print(m.version(\"nano-vllm-voxcpm\"), m.version(\"flash_attn\"))'")
     if AV_LOAD_TTS or AV_LOAD_STT or AV_LOAD_LLM:  # /work is the volume's mount point: the image must leave it empty (else no container starts)
         im = im.run_commands("rm -rf /work && mkdir -p /work")
     return im
@@ -641,7 +641,7 @@ async def main():
     import librosa
     pool = VoxCPM.from_pretrained(model="/tmp/merged", devices=[0], max_num_seqs=int(os.environ.get("AV_LOAD_TTS_NANO_SEQS", "16")),
                                   max_num_batched_tokens=8192, max_model_len=4096,
-                                  gpu_memory_utilization=float(os.environ.get("AV_LOAD_TTS_NANO_UTIL", "0.55")), enforce_eager=False)
+                                  gpu_memory_utilization=float(os.environ.get("AV_LOAD_TTS_NANO_UTIL", "0.13")), enforce_eager=False)
     await pool.wait_for_ready()
     info = await pool.get_model_info()
     SR = int(info.sample_rate if hasattr(info, "sample_rate") else info["sample_rate"])
@@ -2274,7 +2274,8 @@ if AV_LOAD:
                                 "/root/inputs/demo_m2_v2.wav", "-ac", "1", "-ar", "16000", "/tmp/warm.wav"], check=True)
             except Exception as e:  # noqa: BLE001
                 print("warm wav:", e, flush=True)
-            self.samples, self.boot, self.slots = [], {"gpu_before": _gpu_now()}, []
+            self.samples, self.boot, self.slots = [], {"gpu_before": _gpu_now(), "t_start": t,
+                                                        "task": os.environ.get("MODAL_TASK_ID", "?")}, []
             self.lock = threading.Lock()
 
             def sampler():
@@ -2288,6 +2289,37 @@ if AV_LOAD:
                                          "load1": os.getloadavg()[0]})
                     c0, t0 = c1, t1
             threading.Thread(target=sampler, daemon=True).start()
+            if AV_LOAD_LLM:  # the full-stack card test: GPU busy per part (nvidia-smi pmon; best effort, every 3 s)
+                self.pmon = []
+
+                def part(pid):
+                    try:
+                        c = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="ignore")
+                    except Exception:  # noqa: BLE001
+                        return "pid%s" % pid
+                    return ("brain" if "vllm" in c or "VLLM" in c else "voice" if "vox_srv" in c else
+                            "listen" if "listen.py" in c or "stu.py" in c else "avatar" if "av_live_runner" in c or "pixi" in c
+                            or "renderer" in c else c[:40])
+
+                def pmon():
+                    import subprocess as sp_
+                    while True:
+                        try:
+                            o = sp_.run(["nvidia-smi", "pmon", "-c", "1", "-s", "um"], capture_output=True, text=True,
+                                        timeout=10).stdout
+                            row = {"t": round(time.time(), 1)}
+                            for ln in o.splitlines():
+                                f = ln.split()
+                                if not f or f[0].startswith("#") or len(f) < 5:
+                                    continue
+                                pr = part(f[1])
+                                sm = float(f[3]) if f[3].replace(".", "").isdigit() else 0.0
+                                row[pr] = round(row.get(pr, 0.0) + sm, 1)
+                            self.pmon.append(row)
+                        except Exception as e:  # noqa: BLE001
+                            self.pmon.append({"t": round(time.time(), 1), "err": repr(e)[:80]})
+                        time.sleep(3.0)
+                threading.Thread(target=pmon, daemon=True).start()
             if AV_LOAD_LLM:  # the full-stack card test: the brain first (vLLM takes its memory share while the card is empty)
                 import subprocess
                 import urllib.request
@@ -2410,7 +2442,8 @@ if AV_LOAD:
         @modal.method()
         def stats(self, t0: float = 0.0, t1: float = 0.0) -> dict:
             s_ = [x for x in self.samples if (not t0 or x["t"] >= t0) and (not t1 or x["t"] <= t1)]
-            return {"boot": self.boot, "samples": s_, "busy": sum(1 for x in self.slots if x.busy)}
+            pm = [x for x in getattr(self, "pmon", []) if (not t0 or x["t"] >= t0) and (not t1 or x["t"] <= t1)]
+            return {"boot": self.boot, "samples": s_, "busy": sum(1 for x in self.slots if x.busy), "pmon": pm}
 
 
 SEAT_STARTING_S, SEAT_LIVE_S = 180.0, 40.0  # a seat with no heartbeat for this long is free (cold start ~30 s)
@@ -3967,6 +4000,15 @@ def _fc_summary(n: int, rs: list, sv: list) -> dict:
     return s
 
 
+def _fc_parts(pm: list) -> dict:
+    tot = {}
+    for r in pm:
+        for k_, v in r.items():
+            if k_ not in ("t", "err"):
+                tot[k_] = tot.get(k_, 0.0) + v
+    return {k_: round(v / max(1, len(pm)), 1) for k_, v in sorted(tot.items(), key=lambda x: -x[1])}
+
+
 if AV_LOAD_LLM:
     @app.local_entrypoint()
     def fullcard(out: str = "out", cases: str = "1", secs: float = 120.0, budget_usd: float = 2.0,
@@ -4007,6 +4049,8 @@ if AV_LOAD_LLM:
                     rs.append({"idx": i, "error": repr(e)[:300]})
             sm = TeacherLoad().stats.remote(tc + 5, time.time())
             summ = _fc_summary(n, rs, sm["samples"])
+            summ["gpu_sm_pct_by_part"] = _fc_parts(sm.get("pmon") or [])
+            summ["pmon_err"] = next((x["err"] for x in sm.get("pmon") or [] if x.get("err")), None)
             summ.update(wall_s=round(time.time() - tc, 1), cost_usd=round(cost(), 2))
             (od / f"fc{n}.json").write_text(json.dumps({"n": n, "rooms": rs, "samples": sm["samples"], "summary": summ},
                                                       indent=1, ensure_ascii=False))

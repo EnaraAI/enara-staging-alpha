@@ -2800,22 +2800,27 @@
   "_comment": "owner: total real repair spend cap $0.55 (ledger repair 0.466 so far -> limit 2.5921 + 0.084)"
  },
  "fullcard": {
-  "_comment": "6 Dec owner: full live-lesson stack on ONE H100 (brain Gemma 4 31B 4-bit + VoxCPM2 LoRA e1_s1400 + Omnilingual 1B + avatar half body, idle cache); ephemeral test app enara-fullstack-card; smoke = 1 student 2 min",
-  "args": "--cases 1 --secs 120 --budget-usd 2.0 --rate-usd-h 5.37 --spent-usd 0",
+  "_comment": "6 Dec owner: full live-lesson stack on ONE H100 (brain Gemma 4 31B 4-bit + batched voice nano-vllm-voxcpm with LoRA e1_s1400 + Omnilingual 1B + avatar half body, idle cache); test app enara-fullstack-card; ramp 2,4,6,8,12 x 3 min, a job per level",
   "env": {
    "AV_LOAD_SHARED": "1",
    "AV_SPAN": "0",
    "AV_FPS_OUT": "20",
    "AV_LOAD_CPU": "12",
    "AV_LOAD_MEM": "65536",
-   "AV_LOAD_SCALEDOWN": "30",
+   "AV_LOAD_SCALEDOWN": "300",
    "AV_LOAD_SLOTS": "12",
    "AV_IDLE_CACHE": "1",
    "AV_LOAD_TTS": "1",
    "AV_LOAD_STT": "1",
    "AV_LOAD_LLM": "1",
    "AV_LOAD_LLM_UTIL": "0.45",
-   "AV_LOAD_GPU": "H100"
-  }
+   "AV_LOAD_GPU": "H100",
+   "AV_LOAD_TTS_NANO": "1",
+   "AV_LOAD_TTS_NANO_UTIL": "0.13",
+   "AV_LOAD_TTS_NANO_SEQS": "16"
+  },
+  "secs": 180,
+  "budget_usd": 2.0,
+  "rate_usd_h": 5.37
  }
 }
