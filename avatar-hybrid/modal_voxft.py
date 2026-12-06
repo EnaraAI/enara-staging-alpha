@@ -420,3 +420,266 @@ def evalrun(out: str = "out", variant: str = "base", lora: str = "", sents: str 
     (od / f"asr_{variant}.json").write_text(json.dumps(a.get(), ensure_ascii=False, indent=1))
     (od / f"emo_{variant}.json").write_text(json.dumps(e.get()))
     print("EVAL done", flush=True)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# build: moods + balanced manifests
+BUDGET = {  # hours per dataset
+    "smoke": {"clartts": 0.05, "arvoice": 0.05, "nile": 0.05, "egyemo": 0.05, "vctk": 0.05, "qwenemo": 0.05},
+    "quick": {"clartts": 3, "arvoice": 4, "fleurs": 1.5, "nile": 4, "egyemo": 6, "libritts": 1.5, "hifi": 1,
+              "lj": 0.5, "vctk": 1, "qwenemo": 3},
+    "full": {"clartts": 12, "arvoice": 20, "fleurs": 5, "nile": 20, "egyemo": 25, "libritts": 10, "hifi": 7,
+             "lj": 5, "vctk": 7, "qwenemo": 10},
+}
+KW = [("excit", "excited"), ("enthus", "excited"), ("happ", "happy"), ("joy", "happy"), ("cheer", "happy"),
+      ("prais", "happy"), ("proud", "happy"), ("gentle", "gentle"), ("tender", "gentle"), ("soft", "gentle"),
+      ("kind", "gentle"), ("warm", "gentle"), ("reassur", "gentle"), ("calm", "calm"), ("relax", "calm"),
+      ("serene", "calm"), ("curio", "curious"), ("wonder", "curious"), ("inquis", "curious"), ("interest", "curious"),
+      ("surpri", "excited"), ("sad", "sad"), ("melanch", "sad"), ("frustr", "angry"), ("ang", "angry"),
+      ("annoy", "angry"), ("nerv", "worried"), ("fear", "worried"), ("anx", "worried"), ("worr", "worried"),
+      ("hesit", "worried"), ("neutral", "neutral")]
+
+
+def _mood(r, z, tag):
+    q = r["text"].rstrip().endswith(("?", "؟"))
+    lab = (r.get("label") or "").lower()
+    if lab:
+        for k, mo in KW:
+            if k in lab:
+                return mo
+        if r["ds"] in ("qwenemo",):
+            return None  # e.g. sarcastic: not a teacher mood, dropped
+    e = (tag or {}).get("e2v") or {}
+    if not e:
+        return "neutral"
+    top = max(e, key=e.get)
+    if top == "happy":
+        return "excited" if (z["e"] > 0.7 and z["f"] > 0.5) or z["sd"] > 1.2 else "happy"
+    if top == "surprised":
+        return "curious" if q else "excited"
+    if top == "sad":
+        return "sad"
+    if top in ("angry", "disgusted"):
+        return "angry"
+    if top == "fearful":
+        return "worried"
+    if q or r.get("f0_end", 0) > 2.0:
+        return "curious"
+    if z["e"] < -0.6 and z["r"] < -0.2:
+        return "gentle"
+    if z["r"] < -0.3:
+        return "calm"
+    return "neutral"
+
+
+@app.function(image=img_data, cpu=4, memory=32768, timeout=1800, retries=0, volumes={"/work": work})
+def build_man(name: str, budget: str) -> dict:
+    import random
+    import statistics as st
+    from collections import Counter, defaultdict
+
+    work.reload()
+    rnd = random.Random(0)
+    rows, tags = [], {}
+    for ds in DS:
+        p = Path(f"{FT}/data/{ds}.jsonl")
+        if not p.exists():
+            continue
+        rows += [json.loads(ln) for ln in open(p, encoding="utf-8")]
+        for tp in Path(f"{FT}/data").glob(f"{ds}.tags*.jsonl"):
+            for ln in open(tp, encoding="utf-8"):
+                t = json.loads(ln)
+                tags[t["id"]] = t
+    # speaker-relative prosody
+    by = defaultdict(list)
+    for r in rows:
+        r["rate"] = len(_strip_diac(r["text"]).replace(" ", "")) / max(0.5, r["dur"])
+        by[r["spk"]].append(r)
+
+    def zs(v, xs):
+        sd = st.pstdev(xs) if len(xs) > 1 else 0
+        return 0.0 if sd < 1e-6 else (v - st.mean(xs)) / sd
+    for sp, rs in by.items():
+        F, E, R, S = ([r[k] for r in rs] for k in ("f0_st", "rms_db", "rate", "f0_sd"))
+        for r in rs:
+            r["z"] = {"f": zs(r["f0_st"], F), "e": zs(r["rms_db"], E), "r": zs(r["rate"], R), "sd": zs(r["f0_sd"], S)}
+    # quality filter
+    fl = sorted(r["snr_db"] for r in rows if r["ds"] == "fleurs")
+    fl_cut = fl[int(len(fl) * 0.3)] if fl else 0
+    keep, drop = [], Counter()
+    for r in rows:
+        if r["clip"] > 0.01 or r["snr_db"] < 15:
+            drop["clip_or_snr"] += 1
+            continue
+        if r["ds"] == "fleurs":
+            if r["snr_db"] < fl_cut:
+                drop["fleurs_low_snr"] += 1
+                continue
+            t = tags.get(r["id"], {}).get("text_diac")
+            if not t:
+                drop["fleurs_no_diac"] += 1
+                continue
+            r["text"] = t
+        if r["rate"] > 30 or r["rate"] < 3:
+            drop["rate"] += 1
+            continue
+        r["mood"] = _mood(r, r["z"], tags.get(r["id"]))
+        if r["mood"] is None:
+            drop["mood_none"] += 1
+            continue
+        keep.append(r)
+    # balanced pick: emotional clips first (weighted), up to each dataset's hours
+    sel = []
+    for ds, h in BUDGET[budget].items():
+        cand = [r for r in keep if r["ds"] == ds]
+        cand.sort(key=lambda r: rnd.random() ** (1.0 / (1.0 if r["mood"] in ("neutral", "calm") else 4.0)),
+                  reverse=True)
+        tot = 0.0
+        for r in cand:
+            if tot > h * 3600:
+                break
+            sel.append(r)
+            tot += r["dur"]
+    # reference clip: another clip of the same speaker, calm / neutral when possible
+    pool = defaultdict(list)
+    for r in keep:
+        if r["mood"] in ("neutral", "calm") and 2.0 < r["dur"] < 12:
+            pool[r["spk"]].append(r)
+    out, val = [], []
+    rnd.shuffle(sel)
+    for i, r in enumerate(sel):
+        e = {"audio": f"/data/{r['ds']}/{r['id']}.wav", "text": PREFIX[r["mood"]] + r["text"]}
+        cands = [x for x in pool.get(r["spk"], []) if x["id"] != r["id"]]
+        if r["ds"] != "fleurs" and cands and rnd.random() < 0.8:
+            e["ref_audio"] = f"/data/{r['ds']}/{rnd.choice(cands)['id']}.wav"
+        (val if i < 64 else out).append(e)
+    d = Path(f"{FT}/man/{name}")
+    d.mkdir(parents=True, exist_ok=True)
+    for fn, lst in (("train.jsonl", out), ("val.jsonl", val)):
+        with open(d / fn, "w", encoding="utf-8") as fh:
+            for e in lst:
+                fh.write(json.dumps(e, ensure_ascii=False) + "\n")
+    hrs = defaultdict(float)
+    for r in sel:
+        hrs[f"ds:{r['ds']}"] += r["dur"] / 3600
+        hrs[f"lang:{r['lang']}"] += r["dur"] / 3600
+        hrs[f"mood:{r['mood']}"] += r["dur"] / 3600
+    allm = Counter(r["mood"] for r in keep)
+    stats = {"name": name, "train": len(out), "val": len(val), "hours": {k: round(v, 2) for k, v in sorted(hrs.items())},
+             "dropped": dict(drop), "kept_moods_all": dict(allm), "tagged": len(tags),
+             "with_ref": sum(1 for e in out if "ref_audio" in e), "datasets": sorted({r["ds"] for r in sel})}
+    (d / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
+    work.commit()
+    return stats
+
+
+# ---------------------------------------------------------------------------------------------------------------
+@app.function(image=img_vox, gpu="H100:4", cpu=32, memory=262144, timeout=4 * 3600, retries=0, volumes={"/work": work},
+              ephemeral_disk=400 * 1024)
+def train_lora(run: str, man: str, ngpu: int = 4, max_steps: int = 1200, batch: int = 8, lr: float = 1e-4,
+               rank: int = 32, max_minutes: int = 90, save_every: int = 300, resume_from: str = "") -> dict:
+    import shutil
+    import subprocess
+    import threading
+    import time
+
+    from huggingface_hub import snapshot_download
+
+    t0 = time.time()
+    work.reload()
+    md = Path(f"{FT}/man/{man}")
+    st = json.loads((md / "stats.json").read_text())
+    Path("/data").mkdir(exist_ok=True)
+    for ds in st["datasets"]:
+        subprocess.run(["tar", "-xf", f"{FT}/data/{ds}.tar", "-C", "/data"], check=True)
+    for fn in ("train.jsonl", "val.jsonl"):
+        shutil.copy(md / fn, f"/tmp/{fn}")
+    t_data = time.time() - t0
+    pre = snapshot_download("openbmb/VoxCPM2", revision=VOX_REV)
+    loc = Path(f"/ckpt/{run}")
+    if resume_from:  # warm start from an earlier run's LoRA (copied as this run's latest)
+        shutil.copytree(f"{FT}/ckpt/{resume_from}", loc / "latest")
+    cfg = {"pretrained_path": pre, "train_manifest": "/tmp/train.jsonl", "val_manifest": "/tmp/val.jsonl",
+           "sample_rate": 16000, "out_sample_rate": 48000, "batch_size": batch, "grad_accum_steps": 1,
+           "num_workers": 6, "preprocessing_num_workers": 16, "num_iters": max_steps, "log_interval": 10,
+           "valid_interval": max(save_every * 2, 200), "save_interval": save_every, "learning_rate": lr,
+           "weight_decay": 0.01, "warmup_steps": min(100, max_steps // 10), "max_steps": max_steps,
+           "max_batch_tokens": 8192, "max_grad_norm": 1.0, "save_path": str(loc), "tensorboard": "/tmp/tb",
+           "lambdas": {"loss/diff": 1.0, "loss/stop": 1.0},
+           "lora": {"enable_lm": True, "enable_dit": True, "enable_proj": False, "r": rank, "alpha": rank,
+                    "dropout": 0.0}}
+    Path("/tmp/cfg.yaml").write_text(json.dumps(cfg))
+    dst = Path(f"{FT}/ckpt/{run}")
+    stop = threading.Event()
+
+    def sync():
+        while not stop.wait(300):
+            _sync(loc, dst)
+
+    def _log_tail():
+        p = loc / "train.log"
+        return p.read_text().splitlines()[-3:] if p.exists() else []
+    th = threading.Thread(target=sync, daemon=True)
+    th.start()
+    cmd = ["torchrun", f"--nproc_per_node={ngpu}", "/opt/VoxCPM/scripts/train_voxcpm_finetune.py",
+           "--config_path", "/tmp/cfg.yaml"] if ngpu > 1 else \
+        ["python", "/opt/VoxCPM/scripts/train_voxcpm_finetune.py", "--config_path", "/tmp/cfg.yaml"]
+    p = subprocess.Popen(cmd, cwd="/opt/VoxCPM", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    last, killed, lines = time.time(), False, []
+    for ln in p.stdout:
+        if "requires_grad" in ln or " True\n" == ln[-6:]:
+            continue
+        lines.append(ln.rstrip())
+        if "Traceback" in ln or "Error" in ln or "step" in ln.lower() and time.time() - last > 60:
+            print("TRAIN " + ln.rstrip()[:300], flush=True)
+            last = time.time()
+        if time.time() - t0 > max_minutes * 60 and not killed:
+            print("TRAIN time cap reached: stopping", flush=True)
+            p.terminate()
+            killed = True
+    rc = p.wait()
+    stop.set()
+    _sync(loc, dst)
+    Path(f"{dst}/stdout_tail.txt").write_text("\n".join(lines[-300:]))
+    work.commit()
+    steps = sorted(x.name for x in dst.glob("step_*"))
+    return {"run": run, "rc": rc, "killed_at_cap": killed, "data_s": round(t_data), "total_s": round(time.time() - t0),
+            "ckpts": steps, "log_tail": _log_tail(), "out_tail": lines[-15:]}
+
+
+def _sync(src: Path, dst: Path):
+    import shutil
+    if not src.exists():
+        return
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in src.rglob("*"):
+        if f.is_file() and not f.name.endswith((".pth",)):  # optimizer state stays local
+            t = dst / f.relative_to(src)
+            t.parent.mkdir(parents=True, exist_ok=True)
+            if not t.exists() or t.stat().st_mtime < f.stat().st_mtime:
+                shutil.copy2(f, t)
+    work.commit()
+
+
+@app.local_entrypoint()
+def tag(out: str = "out", dsets: str = "", parts: int = 1):
+    names = dsets.split(",") if dsets else list(DS)
+    args = [(d, i, parts if d in ("egyemo", "nile", "arvoice", "libritts", "clartts") else 1)
+            for d in names for i in range(parts if d in ("egyemo", "nile", "arvoice", "libritts", "clartts") else 1)]
+    for r in tag_ds.starmap(args, return_exceptions=True, order_outputs=False):
+        print("TAG " + json.dumps(r if isinstance(r, dict) else {"error": repr(r)[:400]}, ensure_ascii=False),
+              flush=True)
+
+
+@app.local_entrypoint()
+def build(out: str = "out", name: str = "quick", budget: str = "quick"):
+    print("BUILD " + json.dumps(build_man.remote(name, budget), ensure_ascii=False), flush=True)
+
+
+@app.local_entrypoint()
+def train(out: str = "out", run: str = "q1", man: str = "quick", gpus: str = "H100:4", ngpu: int = 4,
+          max_steps: int = 1200, batch: int = 8, minutes: int = 90, save_every: int = 300, resume_from: str = ""):
+    f = train_lora.with_options(gpu=gpus)
+    r = f.remote(run, man, ngpu=ngpu, max_steps=max_steps, batch=batch, max_minutes=minutes, save_every=save_every,
+                 resume_from=resume_from)
+    print("TRAINED " + json.dumps(r, ensure_ascii=False), flush=True)
