@@ -151,8 +151,22 @@
       const r = await fetch(this.base + "manifest.json");
       this.m = await r.json();
       const m = this.m;
-      this.cv.width = m.w; this.cv.height = m.h;
-      const gl = this.gl = this.cv.getContext("webgl", { alpha: false, antialias: false, premultipliedAlpha: false,
+      // "dom" (phones): the clips play in ordinary <video> elements, a small transparent canvas over the face draws only
+      // the mouth and brows. "gl": one canvas draws everything (used to record the page's output as a single video).
+      this.dom = (opts.mode || "dom") === "dom";
+      this.off = [0, 0];
+      if (this.dom) {
+        const box = this._faceBox();
+        this.off = [box[0], box[1]];
+        this.cv.width = box[2]; this.cv.height = box[3];
+        const c = this.wrap = this.cv.parentElement;
+        Object.assign(c.style, { position: "relative", width: "100%", maxWidth: m.w + "px", aspectRatio: `${m.w} / ${m.h}`,
+                                 overflow: "hidden", display: "block" });
+        Object.assign(this.cv.style, { position: "absolute", zIndex: 3, left: (100 * box[0] / m.w) + "%",
+                                       top: (100 * box[1] / m.h) + "%", width: (100 * box[2] / m.w) + "%",
+                                       height: (100 * box[3] / m.h) + "%", maxWidth: "none", pointerEvents: "none" });
+      } else { this.cv.width = m.w; this.cv.height = m.h; }
+      const gl = this.gl = this.cv.getContext("webgl", { alpha: this.dom, antialias: false, premultipliedAlpha: this.dom,
                                                           preserveDrawingBuffer: !!opts.preserve });
       if (!gl) throw new Error("no WebGL");
       this.pv = this._prog(VS, FS_VIDEO); this.pp = this._prog(VS, FS_PATCH);
@@ -165,6 +179,12 @@
       await Promise.all(m.order.map((name) => new Promise((ok, bad) => {
         const v = document.createElement("video");
         v.muted = true; v.playsInline = true; v.preload = "auto"; v.crossOrigin = "anonymous";
+        v.setAttribute("playsinline", ""); v.setAttribute("muted", "");
+        if (this.dom) {
+          Object.assign(v.style, { position: "absolute", left: 0, top: 0, width: "100%", height: "100%",
+                                   opacity: name === "listen" ? 1 : 0, zIndex: name === "listen" ? 2 : 1 });
+          this.wrap.insertBefore(v, this.cv);
+        }
         v.loop = name === "listen";
         v.src = this.base + m.clips[name].url;
         v.addEventListener("loadeddata", () => ok(), { once: true });
@@ -178,6 +198,19 @@
       await this.v.listen.play();
       this._loop();
       return this;
+    }
+
+    _faceBox() {  // the box (device px) every mouth / brow placement of every clip frame falls in, plus a margin
+      const m = this.m; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const name of m.order) for (const g of m.geom[name]) for (const P of [m.mouth, m.brow]) {
+        const [x, y, w, h] = P.rect;
+        for (const [u, v] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+          const px = g[0] * u + g[1] * v + g[2], py = g[3] * u + g[4] * v + g[5];
+          x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py);
+        }
+      }
+      x0 = Math.max(0, Math.floor(x0 - 4)); y0 = Math.max(0, Math.floor(y0 - 4));
+      return [x0, y0, Math.min(m.w, Math.ceil(x1 + 4)) - x0, Math.min(m.h, Math.ceil(y1 + 4)) - y0];
     }
 
     _prog(vs, fs) {
@@ -207,6 +240,7 @@
       const atPose = this.cur === "listen" ? this._frame(this.v.listen) % this.m.clips.listen.n < 1 : this.v[this.cur].ended;
       this.prev = this.cur; this.cur = name; this.xf = atPose ? 1 : 0;
       const v = this.v[name];
+      if (this.dom) this._layers();
       v.currentTime = 0; v.play().catch(() => {});
       this._sched && this._sched();
     }
@@ -292,15 +326,31 @@
         if (this.cur !== "listen" && (v.ended || this._frame(v) >= this.m.clips[this.cur].n - 1)) {
           this.v.listen.currentTime = 0; this.v.listen.play().catch(() => {});
           this.prev = this.cur; this.cur = "listen"; this.xf = 1; this._pending = null;
+          if (this.dom) this._layers();
           this._sched();
         }
       }, 40);
       this._sched();
     }
 
+    _layers() {  // DOM mode: the current clip on top (fading in over 4 frames when not at the shared pose)
+      for (const [k, v] of Object.entries(this.v)) {
+        const top = k === this.cur, under = k === this.prev && this.xf < 1;
+        v.style.zIndex = top ? 2 : 1;
+        v.style.opacity = top ? Math.max(0.001, this.xf) : under ? 1 : 0;
+      }
+    }
+
     _draw() {
       const gl = this.gl, m = this.m, name = this.cur, v = this.v[name];
       const n = m.clips[name].n, fi = Math.min(n - 1, Math.max(0, this._frame(v) % n));
+      if (this.dom) {
+        gl.viewport(0, 0, this.cv.width, this.cv.height);
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        if (this.xf < 1) { this.xf = Math.min(1, this.xf + 0.25); this._layers(); }
+        if (this.xf >= 1 && this.prev) { if (this.prev !== "listen") this.v[this.prev].pause(); this.prev = null; this._layers(); }
+        return this._face(name, fi);
+      }
       gl.viewport(0, 0, m.w, m.h);
       gl.disable(gl.BLEND);
       gl.useProgram(this.pv);
@@ -313,10 +363,14 @@
       gl.uniform1f(gl.getUniformLocation(this.pv, "x"), this.xf < 1 && this.prev ? this.xf : 1);
       this._quad(this.pv, [0, 0, m.w, 0, 0, m.h, m.w, m.h], [0, 0, 1, 0, 0, 1, 1, 1]);
       if (this.xf >= 1 && this.prev && this.prev !== "listen") { this.v[this.prev].pause(); this.prev = null; }
+      this._face(name, fi);
+    }
 
+    _face(name, fi) {
+      const gl = this.gl, m = this.m;
       this._faceState();
       const g = m.geom[name][fi];  // [a, b, c, d, e, f, gr, gg, gb, keep]: shape space -> this frame
-      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       // mouth: the top 3 shapes, renormalised
       const idx = this.mouthW.map((w, k) => [w, k]).sort((a, b) => b[0] - a[0]).slice(0, 3);
       const tot = idx.reduce((s, x) => s + x[0], 0) || 1;
@@ -351,13 +405,13 @@
 
     _quad(p, pos, uv) {
       const gl = this.gl, d = new Float32Array(16);
-      for (let i = 0; i < 4; i++) { d[i * 4] = pos[i * 2]; d[i * 4 + 1] = pos[i * 2 + 1]; d[i * 4 + 2] = uv[i * 2]; d[i * 4 + 3] = uv[i * 2 + 1]; }
+      for (let i = 0; i < 4; i++) { d[i * 4] = pos[i * 2] - this.off[0]; d[i * 4 + 1] = pos[i * 2 + 1] - this.off[1]; d[i * 4 + 2] = uv[i * 2]; d[i * 4 + 3] = uv[i * 2 + 1]; }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
       gl.bufferData(gl.ARRAY_BUFFER, d, gl.STREAM_DRAW);
       const lp = gl.getAttribLocation(p, "p"), lu = gl.getAttribLocation(p, "uv");
       gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 16, 0);
       gl.enableVertexAttribArray(lu); gl.vertexAttribPointer(lu, 2, gl.FLOAT, false, 16, 8);
-      gl.uniform2f(gl.getUniformLocation(p, "sz"), this.m.w, this.m.h);
+      gl.uniform2f(gl.getUniformLocation(p, "sz"), this.cv.width, this.cv.height);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
   }

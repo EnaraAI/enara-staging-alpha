@@ -1,0 +1,98 @@
+{
+ "mouth_cluster_sizes": [
+  138,
+  124,
+  148,
+  122,
+  99,
+  153,
+  149,
+  115,
+  218,
+  78,
+  98,
+  122,
+  75,
+  38,
+  53
+ ],
+ "mouth_rest": 1,
+ "mouth_model": {
+  "lag": 0,
+  "ctx": 3,
+  "hidden": 48,
+  "heldout_top1": 0.267,
+  "heldout_mouth_px_err": 7.75,
+  "closed_mouth_px_err": 11.46,
+  "cluster_floor_px_err": 5.06
+ },
+ "train_frames": 1730,
+ "align_err_px": {
+  "listen": {
+   "median": 5.23,
+   "max": 14.37,
+   "frames_faded": 24
+  },
+  "explain": {
+   "median": 8.35,
+   "max": 11.04,
+   "frames_faded": 50
+  },
+  "emphasis": {
+   "median": 6.75,
+   "max": 10.3,
+   "frames_faded": 37
+  },
+  "count": {
+   "median": 5.5,
+   "max": 7.67,
+   "frames_faded": 6
+  },
+  "point": {
+   "median": 9.31,
+   "max": 35.9,
+   "frames_faded": 71
+  },
+  "ask": {
+   "median": 13.74,
+   "max": 28.17,
+   "frames_faded": 48
+  },
+  "praise": {
+   "median": 8.25,
+   "max": 14.19,
+   "frames_faded": 63
+  },
+  "encourage": {
+   "median": 6.94,
+   "max": 20.49,
+   "frames_faded": 37
+  }
+ },
+ "max_head_turn_deg": {
+  "listen": 6.0,
+  "explain": 6.6,
+  "emphasis": 4.9,
+  "count": 4.4,
+  "point": 12.0,
+  "ask": 12.0,
+  "praise": 7.5,
+  "encourage": 12.0
+ },
+ "pack_bytes": 1556738,
+ "files": {
+  "brow_mask.png": 885,
+  "mouth.jpg": 44275,
+  "mouth_mask.png": 3699,
+  "manifest.json": 259708,
+  "brow.jpg": 6810,
+  "emphasis.mp4": 159159,
+  "count.mp4": 135705,
+  "point.mp4": 180880,
+  "explain.mp4": 141511,
+  "praise.mp4": 162624,
+  "ask.mp4": 152567,
+  "encourage.mp4": 132989,
+  "listen.mp4": 175926
+ }
+}

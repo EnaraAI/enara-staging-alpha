@@ -51,8 +51,8 @@ def cut(f, r):
 
 # ---- masks (feathered), in rect coords ----
 yy, xx = np.mgrid[0:MR[3], 0:MR[2]].astype(np.float32)
-e = np.sqrt(((xx - 55) / 56) ** 2 + ((yy - 56) / 50) ** 2)
-mmask = np.clip((1.0 - e) / 0.28, 0, 1)
+e = np.sqrt(((xx - 58) / 42) ** 2 + ((yy - 50) / 44) ** 2)  # lips, chin and mouth corners; not the jaw outline
+mmask = np.clip((1.0 - e) / 0.35, 0, 1)
 mmask = cv2.GaussianBlur(mmask, (0, 0), 2.0)
 yy, xx = np.mgrid[0:BR[3], 0:BR[2]].astype(np.float32)
 bmask = (np.clip(xx / 14, 0, 1) * np.clip((BR[2] - 1 - xx) / 14, 0, 1) * np.clip(yy / 9, 0, 1)
@@ -131,9 +131,10 @@ def feats(a):
     return out
 
 
-def ctx(F, mu, sd, lag):
+def ctx(F, mu, sd, lag, C=None):
+    C = CTX if C is None else C
     Fn = (F - mu) / sd
-    idx = np.clip(np.arange(len(F))[:, None] + np.arange(-CTX, CTX + 1)[None] + lag, 0, len(F) - 1)
+    idx = np.clip(np.arange(len(F))[:, None] + np.arange(-C, C + 1)[None] + lag, 0, len(F) - 1)
     return Fn[idx].reshape(len(F), -1)
 
 
@@ -160,20 +161,23 @@ def mouth_err(pred_p, idx):  # mean abs pixel error of the predicted mouth (prob
 
 
 best = None
-for lag in (-2, -1, 0, 1, 2):
-    X = ctx(F, mu, sd, lag)
-    m = MLPClassifier((48,), alpha=1e-3, max_iter=400, random_state=0).fit(X[~hold], L[~hold])
-    acc = float((m.predict(X[hold]) == L[hold]).mean())
-    if best is None or acc > best[0]:
-        best = (acc, lag, m)
-acc, lag, mlp = best
-X = ctx(F, mu, sd, lag)
 hi = np.where(hold)[0]
-rep["mouth_model"] = {"lag": lag, "heldout_top1": round(acc, 3),
-                      "heldout_mouth_px_err": round(mouth_err(mlp.predict_proba(X[hold]), hi), 2),
+import os
+GRID = ((3, 48, 0),) if os.environ.get("FAST") == "1" else tuple((c, h, l) for c, h in ((3, 48), (4, 64)) for l in (-1, 0, 1))
+for C, hid, lag in GRID:
+    if True:
+        X = ctx(F, mu, sd, lag, C)
+        m = MLPClassifier((hid,), alpha=1e-3, max_iter=500, random_state=0).fit(X[~hold], L[~hold])
+        err = mouth_err(m.predict_proba(X[hold]), hi)
+        if best is None or err < best[0]:
+            best = (err, lag, C, hid, float((m.predict(X[hold]) == L[hold]).mean()))
+err, lag, CTX, hid, acc = best
+X = ctx(F, mu, sd, lag)
+rep["mouth_model"] = {"lag": lag, "ctx": CTX, "hidden": hid, "heldout_top1": round(acc, 3),
+                      "heldout_mouth_px_err": round(err, 2),
                       "closed_mouth_px_err": round(mouth_err(np.eye(K)[[rest] * len(hi)], hi), 2),
                       "cluster_floor_px_err": round(mouth_err(np.eye(K)[L[hold]], hi), 2)}
-mlp = MLPClassifier((48,), alpha=1e-3, max_iter=400, random_state=0).fit(X, L)  # final: all sentences
+mlp = MLPClassifier((hid,), alpha=1e-3, max_iter=500, random_state=0).fit(X, L)  # final: all sentences
 model = {"sr": SR, "hop": HOP, "win": WIN, "ctx": CTX, "lag": lag, "smooth": 0.6, "mel": FB,
          "mu": [round(float(v), 4) for v in mu], "sd": [round(float(v), 4) for v in sd],
          "W1": np.round(mlp.coefs_[0].T, 4).tolist(), "b1": np.round(mlp.intercepts_[0], 4).tolist(),
@@ -203,21 +207,45 @@ def ring_mean(img, T):  # mean colour of a ring around the mouth (cheek / chin s
 
 
 ref_ring = ring_mean(ref0, np.eye(3))
+ECC = (PREP / "base").exists()
+REFG = cv2.cvtColor(fz[0], cv2.COLOR_BGR2GRAY).astype(np.float32)
+ECCMASK = np.zeros(REFG.shape, np.uint8)
+ECCMASK[MR[1] - 50:MR[1] + MR[3], MR[0] - 10:MR[0] + MR[2] + 10] = 255  # nose to chin
 clips, geom, yaws = {}, {}, {}
 order_names = ["listen", "explain", "emphasis", "count", "point", "ask", "praise", "encourage"]
 for name in order_names:
     g = G[f"g_{name}"]
-    fr = frames(PREP / f"lib/g_{name}.mp4")[:g["n"]]
+    srcv = PREP / f"base/g_{name}.mp4" if (PREP / "base").exists() else PREP / f"lib/g_{name}.mp4"
+    fr = frames(srcv)[:g["n"]]
     rows_ = []
     seq = list(range(g["n"])) + (list(range(g["n"] - 2, 0, -1)) if name == "listen" else [])
-    gains = []
+    gains, perrs = [], []
     for i in range(g["n"]):
         T = np.array(g["M"][i]).reshape(3, 3) @ np.linalg.inv(M0)
+        if ECC:  # refine on the actual pixels: the lower face of frame i against the shapes' frame
+            w = T[:2].astype(np.float32).copy()
+            try:
+                _, w = cv2.findTransformECC(REFG, cv2.cvtColor(fr[i], cv2.COLOR_BGR2GRAY).astype(np.float32), w,
+                                            cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 60, 1e-5),
+                                            ECCMASK, 3)
+                if np.abs(w - T[:2]).max() < 0.15 * 100 and np.abs(w[:, :2] - T[:2, :2]).max() < 0.15:
+                    T = np.vstack([w, [0, 0, 1]]).astype(np.float64)
+            except cv2.error:
+                pass
         Ri = np.array(g["R"][i]).reshape(3, 3)
         ang = float(np.degrees(np.arccos(np.clip((np.trace(R0.T @ Ri) - 1) / 2, -1, 1))))
         gain = np.clip(ring_mean(fr[i].astype(np.float32), T) / np.maximum(ref_ring, 1), 0.85, 1.15)
         gains.append(gain)
+        if ECC:  # base clips come from the renderer, which clamps the head turn to 12 degrees
+            ang = min(ang, 12.0)
         keep = float(np.clip(1.0 - (ang - 12) / 20, 0.45, 1.0))
+        if ECC:  # the closed-mouth shape placed on this silent frame must match it; fade the overlay where it does not
+            A = T[:2] @ np.array([[1, 0, MR[0]], [0, 1, MR[1]], [0, 0, 1]], np.float64)
+            wpatch = cv2.warpAffine(P[med[rest]], A, (1280, 720), flags=cv2.INTER_LINEAR)
+            wm = cv2.warpAffine(mmask, A, (1280, 720), flags=cv2.INTER_LINEAR)
+            perr = float((np.abs(wpatch - fr[i].astype(np.float32)).mean(-1) * wm).sum() / max(wm.sum(), 1))
+            keep = min(keep, float(np.clip(1.0 - (perr - 7.0) / 8.0, 0.35, 1.0)))
+            perrs.append(perr)
         Td = S @ T @ Si
         rows_.append([Td[0, 0], Td[0, 1], Td[0, 2], Td[1, 0], Td[1, 1], Td[1, 2], 0, 0, 0, keep, ang])
     gs = gaussian_filter1d(np.array(gains, np.float32), 2.0, axis=0, mode="nearest")
@@ -225,10 +253,13 @@ for name in order_names:
         r[6:9] = gs[i][::-1].tolist()  # BGR -> RGB
     geom[name] = [[round(float(v), 4) for v in rows_[i][:10]] for i in seq]
     yaws[name] = round(max(r[10] for r in rows_), 1)
+    if perrs:
+        rep.setdefault("align_err_px", {})[name] = {"median": round(float(np.median(perrs)), 2), "max": round(float(np.max(perrs)), 2),
+                                                    "frames_faded": int(sum(1 for r in rows_ if r[9] < 0.99))}
     w, h = int(round(XW * SCALE / 2) * 2), int(round(720 * SCALE / 2) * 2)
     vf = f"crop={XW}:720:{X0}:0,scale={w}:{h}:flags=lanczos"
     src = [f"[0:v]{vf}[v]"] if name != "listen" else [f"[0:v]{vf},split[a][b];[b]reverse,trim=start_frame=1,setpts=PTS-STARTPTS[r];[a][r]concat=n=2:v=1[c];[c]trim=end_frame={len(seq)}[v]"]
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(PREP / f"lib/g_{name}.mp4"), "-filter_complex", src[0],
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(srcv), "-filter_complex", src[0],
                     "-map", "[v]", "-frames:v", str(len(seq)), "-c:v", "libx264", "-profile:v", "main", "-preset", "slow",
                     "-crf", str(CRF), "-g", "250", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-r", str(FPS), "-an",
                     str(PACK / "clips" / f"{name}.mp4")], check=True)

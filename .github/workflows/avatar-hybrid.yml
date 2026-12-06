@@ -430,7 +430,7 @@ jobs:
         with: { python-version: '3.11' }
       - run: |
           pip install -q modal
-          modal app list 2>&1 | grep -iE "hybrid|State|App ID" | head -20
+          modal app list 2>&1 | grep -iE "hybrid|device|State|App ID" | head -20
           echo "--- voice bake-off apps (tts-*)"; modal app list --json 2>/dev/null | jq -c '.[]' | grep -i "tts-" | head -20 || true
           echo "--- tutor model apps and secret NAMES (no values)"
           modal app list --json 2>/dev/null | jq -c '.[]' | grep -iE "deepseek|tutor|llm|ep-" | head -30 || true
