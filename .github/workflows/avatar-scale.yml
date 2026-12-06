@@ -71,9 +71,13 @@ jobs:
       - run: |
           pip install -q modal
           mkdir -p out
-          timeout 240 modal app logs avatar-scale-test --since 2026-12-06T21:10:00 --until 2026-12-06T22:16:00 --tail 20000 --timestamps --show-container-id 2>&1 | grep -viE "$F" | cut -c1-700 > out/hist.txt || true
-          wc -l out/hist.txt
-          grep -E "AVS|\[base\]|\[new\]|Traceback|rror|Killed|OOM|READY|ready|loaded|warm" out/hist.txt | grep -vE "^\s*$" | tail -250
+          modal app list --json > out/apps.json 2>/dev/null || true
+          python3 -c "import json;[print(a.get('App ID') or a.get('app_id'), a.get('State') or a.get('state'), a.get('Created at') or a.get('created_at'), a.get('Stopped at') or a.get('stopped_at')) for a in json.load(open('out/apps.json')) if 'avatar-scale' in json.dumps(a)]" | tee out/ids.txt || true
+          for id in $(awk '{print $1}' out/ids.txt); do
+            echo "=== $id"; timeout 120 modal app logs $id --since 3h --tail 5000 --timestamps --show-container-id 2>&1 | grep -viE "$F" | cut -c1-700 > out/hist_$id.txt || true
+            wc -l out/hist_$id.txt
+            grep -E "AVS|\[base\]|\[new\]|Traceback|rror|Killed|OOM|READY|ready|loaded|warm|Runner" out/hist_$id.txt | tail -120
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-hist, path: out, retention-days: 7, if-no-files-found: ignore }
