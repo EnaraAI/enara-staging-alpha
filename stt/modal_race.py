@@ -44,8 +44,10 @@ IMG = {
     "qwen": modal.Image.debian_slim(python_version="3.12").apt_install("ffmpeg", "libsndfile1")
     .pip_install("qwen-asr", "soundfile"),
     "voxtral": modal.Image.debian_slim(python_version="3.12").apt_install("ffmpeg", "libsndfile1")
-    .pip_install("torch==2.8.0", "transformers>=5.2.0", "accelerate", "mistral-common[audio]", "soundfile", "numpy"),
-    "omni": modal.Image.debian_slim(python_version="3.12").apt_install("ffmpeg", "libsndfile1")
+    .pip_install("torch==2.8.0", "transformers>=5.2.0", "accelerate", "mistral-common[audio]", "soundfile", "numpy")
+    .env({"USE_HUB_KERNELS": "0"}),
+    "omni": modal.Image.from_registry("nvidia/cuda:13.0.1-cudnn-runtime-ubuntu24.04", add_python="3.12")
+    .entrypoint([]).apt_install("ffmpeg", "libsndfile1")
     .pip_install("omnilingual-asr", "soundfile"),
 }
 
@@ -238,7 +240,8 @@ def _run(key):
 
 
 if _want("whisper"):
-    @app.function(image=IMG["whisper"], gpu="L40S", volumes={W: vol}, timeout=3600)
+    @app.function(image=IMG["whisper"], gpu="L40S", volumes={W: vol}, timeout=3600,
+                  secrets=[modal.Secret.from_name("stt-race-hf")])
     def run_whisper(key: str):
         return _run(key)
 
@@ -246,7 +249,8 @@ if _want("whisper"):
 
 
 if _want("qwen"):
-    @app.function(image=IMG["qwen"], gpu="L40S", volumes={W: vol}, timeout=3600)
+    @app.function(image=IMG["qwen"], gpu="L40S", volumes={W: vol}, timeout=3600,
+                  secrets=[modal.Secret.from_name("stt-race-hf")])
     def run_qwen(key: str):
         return _run(key)
 
@@ -254,7 +258,8 @@ if _want("qwen"):
 
 
 if _want("voxtral"):
-    @app.function(image=IMG["voxtral"], gpu="L40S", volumes={W: vol}, timeout=3600)
+    @app.function(image=IMG["voxtral"], gpu="L40S", volumes={W: vol}, timeout=3600,
+                  secrets=[modal.Secret.from_name("stt-race-hf")])
     def run_voxtral(key: str):
         return _run(key)
 
@@ -262,7 +267,8 @@ if _want("voxtral"):
 
 
 if _want("omni"):
-    @app.function(image=IMG["omni"], gpu="L40S", volumes={W: vol}, timeout=3600)
+    @app.function(image=IMG["omni"], gpu="L40S", volumes={W: vol}, timeout=3600,
+                  secrets=[modal.Secret.from_name("stt-race-hf")])
     def run_omni(key: str):
         return _run(key)
 
