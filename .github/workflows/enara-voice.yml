@@ -84,7 +84,7 @@ jobs:
           for i in $(seq 1 ${{ inputs.coldboots }}); do
             modal container list --json > ctr.json 2>/dev/null || echo '[]' > ctr.json
             for c in $(jq -r --arg a "$ENARA_VOICE_APP" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)' ctr.json); do
-              echo y | modal container stop "$c" 2>&1 | grep -viE "token|secret" | head -3 || true
+              modal container stop -y "$c" 2>&1 | grep -viE "token|secret" | head -3 || true
             done
             for w in $(seq 1 24); do
               n=$(modal container list --json 2>/dev/null | jq --arg a "$ENARA_VOICE_APP" '[.[] | select((.["App Name"] // .app_name // "") == $a)] | length')
@@ -100,7 +100,7 @@ jobs:
             echo "COLDBOOT $i boot_s $(awk "BEGIN{print $t1 - $t0}") first_audio_after_s $(cat /tmp/ttfb) audio_bytes $(stat -c %s /tmp/a.pcm) warm $r"
           done
           timeout 60 modal app logs "$ENARA_VOICE_APP" 2>&1 | grep -E "ready in|start check|Snapshot|snapshot|Restor|rror" | cut -c1-250 | head -40 || true
-          modal container list --json 2>/dev/null | jq -r --arg a "$ENARA_VOICE_APP" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)' | while read c; do echo y | modal container stop "$c" > /dev/null 2>&1 || true; done
+          modal container list --json 2>/dev/null | jq -r --arg a "$ENARA_VOICE_APP" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)' | while read c; do modal container stop -y "$c" > /dev/null 2>&1 || true; done
           echo "containers left: $(modal container list --json 2>/dev/null | jq --arg a "$ENARA_VOICE_APP" '[.[] | select((.["App Name"] // .app_name // "") == $a)] | length')"
       - name: Modal billing for enara-voice (today, hourly)
         if: always()
