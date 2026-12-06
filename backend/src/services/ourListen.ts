@@ -1,0 +1,68 @@
+// ourListen (owner, 6 Dec 2026: "اعتمد ميتا"): the live tutor listens with ENARA's own listening, Meta Omnilingual ASR on Modal
+// (deploy/modal/enara-listen), instead of ElevenLabs speech-to-text. Engine switch `ourListen` (named-only); with it off, nothing
+// here runs and the call listens with ElevenLabs as before.
+//
+//   - The browser streams the microphone straight to the service over a websocket, with a lesson token minted here (signed, one
+//     call, expires with the call). The service finds the end of speech itself and sends a live partial and a final per sentence.
+//   - Language comes from the lesson: an English call listens for English, an Arabic call for Egyptian Arabic (LISTEN_LANG below).
+//   - Fallback: the token answer says which listening to use. The browser falls back to ElevenLabs by itself when ours cannot
+//     open or is not live within a few seconds, and stays on ElevenLabs for the rest of that call; ?fallback=1 asks for it here.
+//   - Warm: a call's start wakes the service (warmOurListen; about 40 s cold), and an open call keeps it up; it stops 5 minutes
+//     after the last call ends.
+// Config (process env): ENARA_LISTEN_URL (deploy/lms-test.flags.json), ENARA_LISTEN_TOKEN or, when unset, the key derived from
+// MAINTENANCE_CI_TOKEN (HMAC-SHA256 with "enara-listen/v1": the same derivation as .github/workflows/enara-listen.yml).
+import { createHmac } from 'crypto';
+import { waitUntil } from '@vercel/functions';
+import { engineV2 } from './engineV2';
+import { logger, serializeError } from '../utils/logging';
+
+export interface OurListenConfig { url: string; key: string }
+export type ListenLang = 'egy' | 'msa' | 'en' | 'none';
+
+const URL_OK = /^https:\/\/enaraai--enara-listen[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
+const SESSION_OK = /^[A-Za-z0-9_-]{1,80}$/;
+/** A token outlives the longest call (the hard stop ends a call well before). */
+export const TOKEN_TTL_S = 3 * 3600;
+
+export const deriveListenKey = (ciToken: string): string => createHmac('sha256', ciToken).update('enara-listen/v1').digest('hex');
+
+export function ourListenConfig(env: NodeJS.ProcessEnv = process.env): OurListenConfig | null {
+  const url = (env.ENARA_LISTEN_URL || '').trim().replace(/\/+$/, '');
+  if (!URL_OK.test(url)) return null;
+  const own = (env.ENARA_LISTEN_TOKEN || '').trim();
+  const ci = (env.MAINTENANCE_CI_TOKEN || '').trim();
+  const key = own.length >= 32 ? own : ci.length >= 32 ? deriveListenKey(ci) : '';
+  return key ? { url, key } : null;
+}
+
+/** The switch is on and the service is configured. */
+export const ourListenOn = (): boolean => engineV2('ourListen') && ourListenConfig() !== null;
+
+/** What the service listens for, from the call's language (the learner's pinned language wins). Arabic calls: Egyptian, which
+ *  also reads fusha and Arabic mixed with English words (6 Dec check); English calls: English. */
+export function listenLang(session: { language?: string; pinnedLanguage?: string }): ListenLang {
+  const lang = session.pinnedLanguage || session.language;
+  return lang === 'arabic' ? 'egy' : lang === 'english' ? 'en' : 'none';
+}
+
+/** "v1.<expiry s>.<lang>.<session>.<sig>": the service checks the signature and the expiry (deploy/modal/enara-listen/app.py). */
+export function lessonToken(cfg: OurListenConfig, sessionId: string, lang: ListenLang, nowMs = Date.now()): string {
+  if (!SESSION_OK.test(sessionId)) throw new Error('bad session id');
+  const body = `v1.${Math.floor(nowMs / 1000) + TOKEN_TTL_S}.${lang}.${sessionId}`;
+  return `${body}.${createHmac('sha256', cfg.key).update(body).digest('hex')}`;
+}
+
+/** The browser's address for one call. */
+export const listenSocketUrl = (cfg: OurListenConfig, token: string): string =>
+  `${cfg.url.replace(/^https:/, 'wss:')}/ws?t=${encodeURIComponent(token)}`;
+
+/** Wakes the service at a call's start so the learner's first sentence is not waiting on a cold start; never waits, never fails. */
+export function warmOurListen(fetchImpl: typeof fetch = fetch): void {
+  const cfg = ourListenOn() ? ourListenConfig() : null;
+  if (!cfg) return;
+  waitUntil(
+    fetchImpl(`${cfg.url}/warm`, { method: 'POST', headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(240_000) })
+      .then((r) => logger.info('our_listen_warm', { status: r.status }))
+      .catch((error) => logger.warn('our_listen_warm_failed', { error: serializeError(error) })),
+  );
+}
