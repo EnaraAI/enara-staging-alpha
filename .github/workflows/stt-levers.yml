@@ -1,0 +1,30 @@
+# Levers 1+2 (6 Dec, coordinator go): the listener alone on an H100, GPU share per student. fewer_partials at 3, 6, 10 and
+# finals_only at 10, all in one container. Test app stt-listen-cost; nothing kept warm.
+name: STT levers H100
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/levers_go.json']
+permissions:
+  contents: read
+concurrency:
+  group: stt-levers
+jobs:
+  h100:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - run: |
+          plan=$(python -c "import json; print(json.load(open('stt/levers_go.json'))['plan'])")
+          modal run stt/cost_ramp.py --gpu H100 --out out --plan "$plan" 2>&1 | grep -E "^LEVEL|Error|Traceback" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-levers, path: out, retention-days: 14, if-no-files-found: ignore }

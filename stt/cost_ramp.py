@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 app = modal.App("stt-listen-cost")
 vol = modal.Volume.from_name("stt-race-work")
 OMNI_CARD = "omniASR_LLM_1B"
-PRICE = {"L40S": 1.95, "L4": 0.80, "T4": 0.59, "A10G": 1.10}
+PRICE = {"L40S": 1.95, "L4": 0.80, "T4": 0.59, "A10G": 1.10, "H100": 3.95}
 
 
 def _omni_download():
@@ -186,7 +186,8 @@ def run_level(gpu, lv):
             res.append({"student": i, "set": c["set"], "id": c["id"], "speech_s": round(c["sp1"] - c["sp0"], 2),
                         "finals": len(ft), "lag_s": round(ft[-1][0] - end, 2) if ft else None,
                         "early": sum(1 for tt, _ in ft if tt < end - 0.05), "tail_lost": bool(ft) and ft[-1][0] < end - 0.05,
-                        "missing": not ft, "err": sum(1 for _, m in f if m.get("err")), "wer_e": e, "wer_n": nw,
+                        "missing": not ft, "err": sum(1 for _, m in f if m.get("err")),
+                        "empty": sum(1 for _, m in f if not (m.get("text") or "").strip()), "wer_e": e, "wer_n": nw,
                         "text": " ".join(m["text"] for _, m in ft)[:140], "ref": c["ref"][:140]})
 
     async def level():
@@ -201,6 +202,10 @@ def run_level(gpu, lv):
     mem_idle = smi()
     res, errs, wall, s0, s1 = asyncio.run(level())
     p.terminate()
+    try:
+        p.wait(timeout=30)  # the next level reuses the port and the GPU memory
+    except subprocess.TimeoutExpired:
+        p.kill()
     busy = s1["gpu_busy_s"] - s0["gpu_busy_s"]
     lags = [r["lag_s"] for r in res if r["lag_s"] is not None]
     out = {"name": lv["name"], "gpu": gpu, "students": lv["students"], "seconds": lv["seconds"], "args": lv.get("args", []),
@@ -211,7 +216,9 @@ def run_level(gpu, lv):
            "errors": sum(r["err"] for r in res) + len(errs), "socket_errors": errs[:5],
            "gpu_busy_pct": round(100 * busy / wall, 1), "gpu_mem_gb": smi(), "gpu_mem_idle_gb": mem_idle,
            "gpu_mem_peak_torch_gb": s1.get("gpu_mem_peak_gb"),
-           "usd_per_student_hour": round(PRICE.get(gpu, 0) / lv["students"], 3)}
+           "usd_per_student_hour": round(PRICE.get(gpu, 0) / lv["students"], 3),
+           "empty_finals": sum(r["empty"] for r in res),
+           "gpu_share_per_student_pct": round(100 * busy / wall / lv["students"], 1)}
     for st in ("fusha", "egy", "mixed", "en", "kids"):
         rs = [r for r in res if r["set"] == st]
         if rs:
@@ -242,12 +249,30 @@ def ramp_t4(gpu, lv):
     return run_level(gpu, lv)
 
 
+@app.function(gpu="H100", **KW)
+def ramp_h100_many(gpu, lvs):  # every level in one container: one start, no idle between levels
+    out = []
+    for lv in lvs:
+        r = run_level(gpu, lv)
+        out.append(r)
+        print("LEVEL " + json.dumps({k: v for k, v in r.items() if k not in ("clips_detail", "bad_examples", "dump")}), flush=True)
+        if r["errors"] > 0:
+            break
+    return out
+
+
 FN = {"L40S": ramp_l40s, "L4": ramp_l4, "T4": ramp_t4}
 
 
 @app.local_entrypoint()
 def main(gpu: str = "L4", plan: str = "[]", out: str = "out", stop_if_p95_over: float = 99.0):
     os.makedirs(out, exist_ok=True)
+    if gpu == "H100":
+        for r in ramp_h100_many.remote(gpu, json.loads(plan)):
+            json.dump(r, open(f"{out}/cost_{gpu}_{r['name']}.json", "w"), ensure_ascii=False, indent=1)
+            print("LEVEL " + json.dumps({k: v for k, v in r.items() if k not in ("clips_detail", "bad_examples", "dump")},
+                                        ensure_ascii=False), flush=True)
+        return
     for lv in json.loads(plan):
         r = FN[gpu].remote(gpu, lv)
         json.dump(r, open(f"{out}/cost_{gpu}_{lv['name']}.json", "w"), ensure_ascii=False, indent=1)
