@@ -67,17 +67,21 @@ function wav(pcm) {
 // One turn: read the NDJSON stream as it arrives; per sentence the time its text line came and its first audio line.
 async function turn(get, sessionId, messages, kind, lang) {
   const t0 = Date.now();
-  const r = await get('/api/avatar/query-stream', { method: 'POST', timeoutMs: 180_000,
+  const r = await get('/api/avatar/query-stream', { method: 'POST', timeoutMs: 300_000,
     body: JSON.stringify({ session_id: sessionId, messages, speak: true, language: lang, ...(kind ? { kind } : {}) }) });
   const sent = new Map();
   const pcm = [];
   let text = '';
   let buf = '';
+  // keep-alive lines (#266) while a sentence waits for a cold voice: how many, and when the first came
+  let waits = 0;
+  let t_first_wait = null;
   const dec = new TextDecoder();
   const take = (l) => {
     let j; try { j = JSON.parse(l); } catch { return; }
     const now = Date.now() - t0;
     if (j.content) text += j.content;
+    if (j.wait === 'voice') { waits++; t_first_wait ??= now; }
     if (j.say !== undefined) sent.set(j.s, { s: j.s, say: j.say, gesture: j.gesture ?? null, t_say: now, t_audio: null, bytes: 0 });
     if (j.audio) {
       const b = Buffer.from(j.audio, 'base64');
@@ -96,7 +100,7 @@ async function turn(get, sessionId, messages, kind, lang) {
   if (buf.trim()) take(buf.trim());
   const ss = [...sent.values()].map((x) => ({ ...x, say_to_audio_ms: x.t_audio === null ? null : x.t_audio - x.t_say, audio_s: +(x.bytes / 32000).toFixed(2) }));
   const firsts = ss.map((x) => x.t_audio).filter((v) => v !== null);
-  return { status: r.status, ms: Date.now() - t0, first_audio_ms: firsts.length ? Math.min(...firsts) : null, sentences: ss, text, pcm: Buffer.concat(pcm) };
+  return { status: r.status, ms: Date.now() - t0, first_audio_ms: firsts.length ? Math.min(...firsts) : null, waits, t_first_wait, sentences: ss, text, pcm: Buffer.concat(pcm) };
 }
 
 async function lesson(L) {
@@ -125,6 +129,9 @@ async function lesson(L) {
       out.turns.push({ n: n + 1, said, ...t, pcm: undefined });
       history.push({ role: 'assistant', content: t.text || '...' });
     }
+  } catch (e) {
+    // one broken turn (e.g. a cut stream) ends this lesson only: its audio so far is still saved and the other lessons run
+    out.turns.push({ n: out.turns.length, error: String(e?.cause?.message ?? e?.message ?? e) });
   } finally {
     await get(`/api/avatar/session/${encodeURIComponent(sj.session_id)}`, { method: 'DELETE' }).catch(() => undefined);
   }
@@ -146,7 +153,8 @@ const res = { site: SITE, lessons: [] };
   summary(`VOICE_CHECK ${JSON.stringify(res.voiceCheck)}`);
   if (process.env.VC_ONLY_CHECK === '1') { writeFileSync(join(OUT, 'results.json'), JSON.stringify(res, null, 1)); process.exit(0); }
 }
-const probe = await lesson(LESSONS[0]);
+const safeLesson = (L) => lesson(L).catch((e) => ({ id: L.id, error: String(e?.message ?? e) }));
+const probe = await safeLesson(LESSONS[0]);
 res.lessons.push(probe);
 // wake our voice (the same token derivation as the server and .github/workflows/enara-voice.yml), then let the skip window pass
 const vtok = createHmac('sha256', CI_TOKEN).update('enara-voice/v1').digest('hex');
@@ -154,12 +162,12 @@ const tw = Date.now();
 const w = await fetch(`${VOICE}/warm`, { method: 'POST', headers: { Authorization: `Bearer ${vtok}` }, signal: AbortSignal.timeout(600_000) }).catch((e) => ({ ok: false, status: String(e.name) }));
 res.warm = { status: w.status, ms: Date.now() - tw, ...(w.ok ? await w.json().catch(() => ({})) : {}) };
 await sleep(10_000);
-for (const L of LESSONS.slice(1)) res.lessons.push(await lesson(L));
+for (const L of LESSONS.slice(1)) res.lessons.push(await safeLesson(L));
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(res, null, 1));
 for (const L of res.lessons) {
   if (L.error) { summary(`LESSON ${L.id}: ERROR ${L.error}`); continue; }
-  const ss = L.turns.flatMap((t) => t.sentences);
-  summary(`LESSON ${L.id} (${L.lesson}): turns ${L.turns.map((t) => t.status).join('/')}, sentences ${ss.length}, unvoiced ${ss.filter((x) => x.t_audio === null).length}, ` +
-    `turn first audio ms ${L.turns.map((t) => t.first_audio_ms).join('/')}, sentence text->audio ms p50 ${pct(ss.map((x) => x.say_to_audio_ms), 0.5)} p95 ${pct(ss.map((x) => x.say_to_audio_ms), 0.95)}, audio ${L.audio_s}s, ${L.t_start} -> ${L.t_end}`);
+  const ss = L.turns.flatMap((t) => t.sentences ?? []);
+  summary(`LESSON ${L.id} (${L.lesson}): turns ${L.turns.map((t) => t.status ?? `ERR(${t.error})`).join('/')}, sentences ${ss.length}, unvoiced ${ss.filter((x) => x.t_audio === null).length}, ` +
+    `turn first audio ms ${L.turns.map((t) => t.first_audio_ms).join('/')}, wait lines ${L.turns.map((t) => t.waits ?? 0).join('/')}, sentence text->audio ms p50 ${pct(ss.map((x) => x.say_to_audio_ms), 0.5)} p95 ${pct(ss.map((x) => x.say_to_audio_ms), 0.95)}, audio ${L.audio_s}s, ${L.t_start} -> ${L.t_end}`);
 }
 summary(`WARM ${JSON.stringify(res.warm)}`);
