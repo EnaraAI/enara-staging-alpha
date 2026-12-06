@@ -643,7 +643,10 @@ def train_lora(run: str, man: str, ngpu: int = 4, max_steps: int = 1200, batch: 
            "lambdas": {"loss/diff": 1.0, "loss/stop": 1.0},
            "lora": {"enable_lm": True, "enable_dit": True, "enable_proj": False, "r": rank, "alpha": rank,
                     "dropout": 0.0}}
-    Path("/tmp/cfg.yaml").write_text(json.dumps(cfg))
+    import re
+    # YAML reads 5e-05 as a string: write small numbers as plain decimals
+    Path("/tmp/cfg.yaml").write_text(re.sub(r"\d(?:\.\d+)?e-\d+", lambda m: format(float(m.group(0)), ".10f"),
+                                            json.dumps(cfg)))
     dst = Path(f"{FT}/ckpt/{run}")
     stop = threading.Event()
 
