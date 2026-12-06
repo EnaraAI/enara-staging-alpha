@@ -15,7 +15,7 @@ import {
 } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 import { FaceGallery } from './FaceGallery';
-import { AvatarVoice, SentenceSplitter, languageOfText, type VoiceLanguage } from '../../services/avatarVoice';
+import { AvatarVoice, SentenceSplitter, TranscriptionUnavailableError, languageOfText, type VoiceLanguage } from '../../services/avatarVoice';
 import { UtteranceRecorder, base64 } from '../../services/utteranceRecorder';
 import { markRelayDown, relayBase } from '../../services/relay';
 import { notCaughtLine } from '../../services/voiceText';
@@ -713,6 +713,13 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         if (voiceHistoryRef.current.length === 0) void answerSpokenTurn(null, undefined, 'opening');
       })
       .catch((e) => {
+        // ourVoice: no listening on this server yet: the tutor still opens the lesson, and the learner answers in writing (the board's
+        // answer box) instead of the call ending on a microphone error.
+        if (e instanceof TranscriptionUnavailableError) {
+          setStatus('Listening…');
+          if (voiceHistoryRef.current.length === 0) void answerSpokenTurn(null, undefined, 'opening');
+          return;
+        }
         console.error('[AVATAR] Voice start failed', e);
         micFailed(classifyMicError(e, isInFrame()));
       });

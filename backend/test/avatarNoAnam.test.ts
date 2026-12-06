@@ -31,9 +31,9 @@ const startGateway = () => new Promise<void>((resolve) => {
   gw.server.listen(0, '127.0.0.1', () => { gw.url = `http://127.0.0.1:${(gw.server!.address() as AddressInfo).port}`; resolve(); });
 });
 
-const mocks = vi.hoisted(() => ({ stream: vi.fn(), synth: vi.fn(), anamCalls: 0, voiceUsable: true }));
+const mocks = vi.hoisted(() => ({ stream: vi.fn(), synth: vi.fn(), anamCalls: 0, voiceUsable: true, elConfigured: true, ourVoiceCalls: 0 }));
 vi.mock('../src/services/elevenlabsVoice', () => ({
-  isElevenLabsVoiceConfigured: () => true,
+  isElevenLabsVoiceConfigured: () => mocks.elConfigured,
   isElevenLabsVoiceUsable: async () => mocks.voiceUsable,
   isVoiceRefusal: () => false,
   elevenLabsSttModel: () => 'scribe_v2_realtime',
@@ -81,6 +81,11 @@ beforeAll(async () => {
       mocks.anamCalls++;
       return new Response(JSON.stringify({ sessionToken: 'anam-token' }), { status: 200 });
     }
+    // ourVoice: the call start wakes our voice's container (never the real one in a test).
+    if (String(url).startsWith('https://enaraai--enara-voice')) {
+      mocks.ourVoiceCalls++;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
     return realFetch(url, init);
   }) as typeof fetch;
   const M = await import('../src/models/Student');
@@ -102,6 +107,8 @@ beforeEach(() => {
   gw.mode = 'ok';
   mocks.anamCalls = 0;
   mocks.voiceUsable = true;
+  mocks.elConfigured = true;
+  mocks.ourVoiceCalls = 0;
   mocks.synth.mockImplementation(async () => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(4000).fill(1)); c.close(); } }));
 });
 
@@ -238,6 +245,60 @@ describe('the up-front reservation never limits a call (OD-1); the call is meter
       // And the next call starts.
       expect((await start()).status).toBe(200);
       expect(mocks.anamCalls).toBe(0);
+    });
+  });
+});
+
+// ourVoice (6 Dec 2026): the KSA lms-test server has neither Anam nor ElevenLabs. ENARA's own voice (VoxCPM2 on Modal) is then the
+// tutor's voice: the call starts (room or voice only); listening is not there yet, so the browser is told STT_UNAVAILABLE and the
+// lesson goes on with written answers. Without our voice either: the same clear 503 as before.
+describe('a server with neither Anam nor ElevenLabs: our own voice starts the call', () => {
+  const VOICE_ENV = { ENARA_VOICE_URL: 'https://enaraai--enara-voice-tts.us-east.modal.run', MAINTENANCE_CI_TOKEN: 'ci-token-for-tests-only-32-characters-min' };
+  beforeEach(() => {
+    mocks.elConfigured = false;
+    mocks.voiceUsable = false;
+    Object.assign(process.env, VOICE_ENV);
+  });
+  afterAll(() => {
+    for (const k of Object.keys(VOICE_ENV)) delete process.env[k];
+  });
+
+  it('our teacher\'s room starts in our voice; the container is woken; listening answers STT_UNAVAILABLE; a turn is spoken', async () => {
+    await withSwitch('avatarLiveTutor,ourVoice', async () => {
+      const res = await start();
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body).toMatchObject({ provider: 'video', speech: 'server', fallback_reason: null, avatar_room: { url: 'wss://live.example.test' } });
+      await expect.poll(() => mocks.ourVoiceCalls).toBeGreaterThan(0);
+      const stt = await request(app).post(`/api/avatar/session/${res.body.session_id}/stt-token`).set('Authorization', await auth());
+      expect(stt.status).toBe(503);
+      expect(stt.body.error?.code ?? stt.body.code).toBe('STT_UNAVAILABLE');
+      expect(mocks.anamCalls).toBe(0);
+    });
+  });
+
+  it('the room cannot open: a voice-only lesson in our voice (not a 503), and its replies carry audio', async () => {
+    gw.mode = 'down-join';
+    await withSwitch('avatarLiveTutor,ourVoice', async () => {
+      const res = await start();
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body).toMatchObject({ provider: 'voice', speech: 'server', fallback_reason: 'teacher_unavailable' });
+      mocks.stream.mockImplementationOnce(async function* () { yield 'Water rises as vapour. '; yield 'Then it falls as rain.'; });
+      const turn = await request(app).post('/api/avatar/query-stream').set('Authorization', await auth())
+        .send({ session_id: res.body.session_id, language: 'arabic', speak: true, messages: [{ role: 'user', content: 'What is the water cycle?' }] });
+      expect(turn.status).toBe(200);
+      expect(turn.headers['x-enara-speech']).toBe('inline');
+      const lines = turn.text.trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+      expect(lines.some((l) => 'audio' in l)).toBe(true);
+      expect(mocks.anamCalls).toBe(0);
+    });
+  });
+
+  it('our voice switched off too: the same clear 503 AVATAR_UNAVAILABLE as before', async () => {
+    await withSwitch('avatarLiveTutor', async () => {
+      const res = await start();
+      expect(res.status).toBe(503);
+      expect(res.body.code ?? res.body.error?.code ?? JSON.stringify(res.body)).toContain('AVATAR_UNAVAILABLE');
+      expect(mocks.ourVoiceCalls).toBe(0);
     });
   });
 });
