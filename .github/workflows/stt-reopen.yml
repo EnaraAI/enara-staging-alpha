@@ -1,0 +1,37 @@
+# Live fix check (6 Dec, coordinator go): the sentence cut-off. Same 2- and 3-student check as stage0 of stt-cost (L40S, the live
+# card), with the soft reopen after a final, at the live pause (0.32 s) and a longer one (0.45 s). Test app stt-listen-cost only.
+name: STT reopen check
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/reopen_go.json']
+permissions:
+  contents: read
+concurrency:
+  group: stt-reopen
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        pause: ['0.32', '0.45']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - name: L40S, reopen 1 s, pause ${{ matrix.pause }} s, 2 and 3 students
+        env: { P: '${{ matrix.pause }}' }
+        run: |
+          plan=$(python -c "import json,os; p=os.environ['P']; a=['--reopen','1.0','--end-silence',p]; print(json.dumps([{'name':f'reopen{p}_{n}','students':n,'seconds':150,'args':a} for n in (3,2)]))")
+          modal run stt/cost_ramp.py --gpu L40S --out out --plan "$plan" 2>&1 | grep -E "LEVEL|bad:|STOP|Error|error" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'stt-reopen-${{ matrix.pause }}', path: out, retention-days: 14, if-no-files-found: ignore }

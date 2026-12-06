@@ -57,9 +57,12 @@ def omni_lang(lang):
 
 class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
-                 end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False):
+                 end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
+                 reopen=1.0):
         # batch_all (cost work, 6 Dec): every waiting job of every stream and language goes to the GPU in one batch (finals first),
         # up to max_batch; window is how much recent speech a partial decodes.
+        # reopen (6 Dec, live fix): for this many seconds after a final, softer speech (vad_off, not vad_on) starts the next
+        # utterance and all audio since the final is kept, so a quieter end of a sentence is never dropped. 0 = before the fix.
         import torch
         self.torch, self.device, self.kind = torch, device, "omni" if model.startswith("omni") else "whisper"
         if self.kind == "omni":
@@ -81,7 +84,7 @@ class Listener:
                 self.model.generation_config = GenerationConfig.from_pretrained(base, revision=brev)
             partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
-                        min_speech=min_speech, vad_on=vad_on, vad_off=vad_off)
+                        min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, reopen=reopen)
         self.max_batch, self.batch_all = max_batch, batch_all
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
@@ -196,6 +199,7 @@ class Stream:
         self.since_partial, self.partial_busy = 0.0, False
         self.spec = None  # {"u", "n", "text"|None, "gpu_ms"}
         self.ended_at = None
+        self.t, self.reopen_until = 0.0, -1.0  # seconds of audio heard; soft restart allowed until then (after a final)
 
     # ------------------------------------------------------------------------------------------- audio in
     def push(self, pcm: bytes):
@@ -210,9 +214,12 @@ class Stream:
         with torch.inference_mode():
             p = float(self.vad(torch.from_numpy(f), SR))
         dt = FRAME / SR
+        self.t += dt
         if not self.speaking:
-            self.lead = np.concatenate([self.lead, f])[-int(0.25 * SR):]
-            if p >= self.c["vad_on"]:
+            soft = self.t <= self.reopen_until  # just after a final: the rest of the sentence may come in quieter
+            keep = max(0.25, self.c["reopen"]) if soft else 0.25
+            self.lead = np.concatenate([self.lead, f])[-int(keep * SR):]
+            if p >= (self.c["vad_off"] if soft else self.c["vad_on"]):
                 self.speaking, self.utt, self.speech_s, self.quiet_s = True, [self.lead.copy()], 0.0, 0.0
                 self.since_partial, self.spec = 0.0, None
             return
@@ -271,6 +278,8 @@ class Stream:
         spec = self.spec
         self.speaking = False
         self.u += 1
+        self.lead = np.zeros(0, dtype="float32")  # the next utterance's lead-in starts after this one
+        self.reopen_until = self.t + self.c["reopen"]
         if spec is None:  # forced end before any quiet: decode now, first in line
             self._speculate_now(end_t)
             return
@@ -353,7 +362,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "serve":
         tune = {k: v for k, v in (("end_silence", arg("--end-silence", float)), ("spec_after", arg("--spec-after", float)),
                                   ("partial_every", arg("--partial-every", float)), ("window", arg("--window", float)),
-                                  ("max_batch", arg("--max-batch", int))) if v is not None}
+                                  ("max_batch", arg("--max-batch", int)), ("reopen", arg("--reopen", float))) if v is not None}
         if "--batch-all" in sys.argv:
             tune["batch_all"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))
