@@ -151,9 +151,12 @@ const started = new Date();
 const vc = await (async () => {
   const t = await site('/api/maintenance/test-session', { method: 'POST', headers: { Authorization: `Bearer ${CI_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: LESSONS[0].email, minutes: 5 }) });
   const tj = await t.json().catch(() => ({}));
+  // The lesson page wakes the voice when it opens (POST /api/avatar/warm, #266); a student starts the call a little later.
+  await site('/api/avatar/warm', { method: 'POST', headers: { Authorization: `Bearer ${tj.token}` } }).catch(() => undefined);
   const r = await site('/api/avatar/voice-check', { headers: { Authorization: `Bearer ${tj.token}` } }).catch(() => null);
   return r ? r.json().catch(() => ({})) : {};
 })();
+await sleep(Number(process.env.PAGE_TO_CALL_MS || 20_000));
 const res = await Promise.all(LESSONS.map((L, i) => sleep(i * 4000).then(() => lesson(L))));
 const pct = (v, p) => { const a = v.filter((x) => x != null).sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : null; };
 const all = res.flatMap((r) => r.sentences);
