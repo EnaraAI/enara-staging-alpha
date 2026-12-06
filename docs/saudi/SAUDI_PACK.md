@@ -49,7 +49,7 @@ The demo school's settings are rewritten by the seed (batch saudi-v7) so lms-tes
 
 - **Written by the deploy pipeline:** the step "Saudi school" (`node deploy/lms-test/cli.mjs saudi-seed`) after the health check, once per seed batch (`saudi-v5`); it never fails or rolls back a deploy.
 - **By hand (maintenance token):** `POST /api/maintenance/full-seed` with `{"action":"run-saudi"}`, `ensure-saudi`, `remove-saudi` or `saudi-status`. Rows are listed in `seed_registry` under batch `saudi-v5`, so `remove-saudi` deletes exactly them.
-- **Sign-in:** every account uses the password in Vercel as `SEED_USER_PASSWORD` (not in the repo). Admin `admin@riyadh.school.enara.app`; teachers `noura.alotaibi@`, `fahad.alshehri@`, `sara.aldosari@riyadh.school.enara.app`; students `student01@` … `student32@riyadh.school.enara.app`.
+- **Sign-in:** every account uses the password in Vercel as `SEED_USER_PASSWORD` (not in the repo). Admin `admin@riyadh.school.enara.app`; teachers `noura.alotaibi@`, `fahad.alshehri@`, `sara.aldosari@riyadh.school.enara.app`; students `student01@` … `student32@riyadh.school.enara.app`. Parents (seed saudi-v11, 6 Dec 2026) `parent01@` … `parent13@riyadh.school.enara.app`: parent01 (father) and parent02 (mother) of student01 and his grade 2 brother student25, parent03 of student13 and student26, one parent each for ten more learners (parent13's link still pending); consent given; weekly summaries on Thursday afternoon, Riyadh time.
 - **Open:** sign in at https://lms-test.enara.app/sa (or https://saudi.enara.app/sa once the domain is live), or use "أدوات المدارس السعودية" in the staff menu.
 
 ## Noor / Madrasati import (PR 1)

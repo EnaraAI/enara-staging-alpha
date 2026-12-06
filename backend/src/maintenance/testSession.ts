@@ -22,7 +22,11 @@ import { REGISTRY } from './fullSeed/run';
 // The account: a learner (role student), active, never signed out everywhere or given a new password (tokenVersion 0: a password
 // reset and a logout both raise it), created by a seed (an @lms-test.example address from seed-lms-test, or a users row listed in
 // seed_registry by the full seed), and with no successful sign-in from a browser a person uses (only automated clients).
-// The session lives at most 30 minutes; at most 10 are issued per hour. Each one is audited (account and expiry, never the token).
+// The session lives at most 30 minutes; at most 10 are issued per hour. Each one is audited (account, role and expiry, never the token).
+// Seed PARENTS too (owner, 6 Dec 2026: a screenshot of the Saudi parent home): role parent, active, tokenVersion 0, never signed in
+// from a person's browser, and listed in seed_registry (no email-domain shortcut for parents). The token carries exactly what a
+// parent's own sign-in carries (role parent, its id and email; no school, no learner): the parent screens and nothing wider.
+// Admins, managers and teachers are always refused.
 
 export const TEST_SESSION_MAX_MINUTES = 30;
 export const TEST_SESSIONS_PER_HOUR = 10;
@@ -70,21 +74,38 @@ export class TestSessionRefused extends Error {
   }
 }
 
+const inSeedRegistry = async (id: unknown): Promise<boolean> =>
+  Boolean(await mongoose.connection.collection(REGISTRY).findOne({ collection: User.collection.collectionName, ref: id }, { projection: { _id: 1 } }));
+async function usedByAPerson(userId: string): Promise<boolean> {
+  const signIns = await SignInEvent.find({ userId, result: 'success' }, { userAgent: 1 }).lean();
+  return signIns.some((s) => !AUTOMATED_AGENT.test(String(s.userAgent ?? 'node').trim()));
+}
+
+/** The seed account (a learner, or a parent the seed created) this session may be for, or why not. Reads only; changes nothing. */
+export async function seedSessionAccount(emailRaw: unknown) {
+  const email = typeof emailRaw === 'string' ? emailRaw.trim().toLowerCase() : '';
+  const found = email && email.length <= 254 ? await User.findOne({ email }).select('role').lean() : null;
+  if (found?.role !== 'parent') return seedLearner(emailRaw);
+  const user = (await User.findOne({ email }).lean())!;
+  if (user.status !== 'active') throw new TestSessionRefused(404, 'NOT_A_SEED_LEARNER', 'no active seed account with that email');
+  if ((user.tokenVersion ?? 0) !== 0) throw new TestSessionRefused(403, 'ACCOUNT_CHANGED', 'the account was signed out everywhere or given a new password');
+  // Parents: the seed registry only (an address on the seed domain is not enough).
+  if (!(await inSeedRegistry(user._id))) throw new TestSessionRefused(403, 'NOT_SEEDED', 'only accounts a seed created');
+  if (await usedByAPerson(String(user._id))) throw new TestSessionRefused(403, 'USED_BY_A_PERSON', 'the account has signed in from a browser outside the automated checks');
+  return user;
+}
+
 /** The seed learner this session may be for, or why not. Reads only; changes nothing. */
 export async function seedLearner(emailRaw: unknown) {
   const email = typeof emailRaw === 'string' ? emailRaw.trim().toLowerCase() : '';
   if (!email || email.length > 254 || !/^[^\s@$]+@[^\s@$]+$/.test(email)) throw new TestSessionRefused(400, 'EMAIL_REQUIRED', 'email (a seed learner) is required');
   const user = await User.findOne({ email }).lean();
   if (!user || user.status !== 'active') throw new TestSessionRefused(404, 'NOT_A_SEED_LEARNER', 'no active seed learner with that email');
-  if (user.role !== 'student') throw new TestSessionRefused(403, 'NOT_A_LEARNER', 'only learner accounts');
+  if (user.role !== 'student') throw new TestSessionRefused(403, 'NOT_A_LEARNER', 'only learner and seed parent accounts');
   if ((user.tokenVersion ?? 0) !== 0) throw new TestSessionRefused(403, 'ACCOUNT_CHANGED', 'the account was signed out everywhere or given a new password');
-  const seeded =
-    email.endsWith(SEED_DOMAIN) ||
-    Boolean(await mongoose.connection.collection(REGISTRY).findOne({ collection: User.collection.collectionName, ref: user._id }, { projection: { _id: 1 } }));
+  const seeded = email.endsWith(SEED_DOMAIN) || (await inSeedRegistry(user._id));
   if (!seeded) throw new TestSessionRefused(403, 'NOT_SEEDED', 'only accounts a seed created');
-  const signIns = await SignInEvent.find({ userId: String(user._id), result: 'success' }, { userAgent: 1 }).lean();
-  if (signIns.some((s) => !AUTOMATED_AGENT.test(String(s.userAgent ?? 'node').trim())))
-    throw new TestSessionRefused(403, 'USED_BY_A_PERSON', 'the account has signed in from a browser outside the automated checks');
+  if (await usedByAPerson(String(user._id))) throw new TestSessionRefused(403, 'USED_BY_A_PERSON', 'the account has signed in from a browser outside the automated checks');
   return user;
 }
 
@@ -116,15 +137,15 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
       res.status(429).json({ error: `at most ${TEST_SESSIONS_PER_HOUR} test sessions per hour` });
       return;
     }
-    const user = await seedLearner(body.email);
+    const user = await seedSessionAccount(body.email);
     const expiresAt = new Date(now.getTime() + minutes * 60_000);
     const token = signAccessToken(
       { id: String(user._id), email: user.email, role: user.role, studentId: user.studentId, institutionId: user.institutionId, tokenVersion: user.tokenVersion ?? 0 },
       { expiresInSeconds: minutes * 60 },
     );
-    // The audit row and log line: the account and the expiry, never the token.
-    await audit.insertOne({ at: now, userId: String(user._id), email: user.email, expiresAt });
-    logger.info('maintenance_test_session', { userId: String(user._id), email: user.email, expiresAt: expiresAt.toISOString() });
+    // The audit row and log line: the account, its role and the expiry, never the token.
+    await audit.insertOne({ at: now, userId: String(user._id), email: user.email, role: user.role, expiresAt });
+    logger.info('maintenance_test_session', { userId: String(user._id), email: user.email, role: user.role, expiresAt: expiresAt.toISOString() });
     res.set('Cache-Control', 'no-store').json({ token, expiresAt: expiresAt.toISOString(), user: { id: String(user._id), email: user.email, role: user.role } });
   } catch (e) {
     if (e instanceof TestSessionRefused) {
