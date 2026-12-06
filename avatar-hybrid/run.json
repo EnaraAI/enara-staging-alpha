@@ -2800,7 +2800,7 @@
     "_comment": "owner: total real repair spend cap $0.55 (ledger repair 0.466 so far -> limit 2.5921 + 0.084)"
   },
   "fullcard": {
-    "_comment": "6 Dec owner, split design: avatar + batched voice + listener (chunked, c23ef91b8) on ONE L40S, brain on its own card (replayed: saved real ENARA replies, 650 ms first token + the 2-student generation time); ramp 3,4,6 x 3 min in one start",
+    "_comment": "READY, NOT RUN (waits for the owner's go): H100 with no brain (avatar bbc2a66c3 + batched voice + chunked listener c23ef91b8, brain replayed), 4 then 6 students x 3 min in one start; set jobs to [\"fullcard\"] and dispatch",
     "env": {
       "AV_LOAD_SHARED": "1",
       "AV_SPAN": "0",
@@ -2814,9 +2814,9 @@
       "AV_LOAD_STT": "1",
       "AV_LOAD_LLM": "1",
       "AV_LOAD_LLM_UTIL": "0.45",
-      "AV_LOAD_GPU": "L40S",
+      "AV_LOAD_GPU": "H100",
       "AV_LOAD_TTS_NANO": "1",
-      "AV_LOAD_TTS_NANO_UTIL": "0.35",
+      "AV_LOAD_TTS_NANO_UTIL": "0.21",
       "AV_LOAD_TTS_NANO_SEQS": "16",
       "AV_BATCH": "1",
       "AV_LOAD_STT_FILE": "/opt/stt/listen_presets.py",
@@ -2825,20 +2825,20 @@
       "AV_LOAD_LLM_DELAY_MS": "650"
     },
     "secs": 180,
-    "budget_usd": 1.3,
-    "rate_usd_h": 2.71,
-    "_budget_comment": "budget_usd = this test's own budget ($1.30, separate from the old $3.50); cost = this container's time x rate_usd_h",
+    "budget_usd": 1.2,
+    "rate_usd_h": 5.11,
+    "_budget_comment": "budget_usd = this start's own cap ($1.20 proposed, not yet approved); cost = this container's time x rate_usd_h",
     "stt_preset": {
       "default": "chunked"
     },
     "level_map": {
-      "2": "3",
-      "4": "4",
-      "6": "6",
+      "2": "4",
+      "4": "6",
+      "6": "skip",
       "8": "skip",
       "12": "skip"
     },
     "listen_separate": true,
-    "spent_before_usd": 0.2
+    "spent_before_usd": 0
   }
 }
