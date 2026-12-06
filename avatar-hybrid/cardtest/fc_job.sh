@@ -15,7 +15,7 @@ case "$1" in
         [ -n "$BUD" ] || BUD=$(jq -r '.fullcard.budget_usd // 2.0' $J)
         SP=$(git show FETCH_HEAD:avatar-hybrid/run.json 2>/dev/null | jq -r '.fullcard.spent_before_usd // empty'); [ -n "$SP" ] || SP=$(jq -r '.fullcard.spent_before_usd // 0' $J); BUD=$(python3 -c "print(round($BUD - $SP, 2))")  # total budget minus earlier starts
         echo "budget for this card: $BUD (total minus $SP spent before this start)"
-        N=$(jq -r --arg k "$2" '.fullcard.level_map[$k] // $k' $J); [ "$N" = skip ] && { echo "level $2 not in this run"; exit 0; }; echo "level job $2 runs $N students"
+        N=$( (git show FETCH_HEAD:avatar-hybrid/run.json 2>/dev/null || cat $J) | jq -r --arg k "$2" '.fullcard.level_map[$k] // $k'); [ "$N" = skip ] && { echo "level $2 not in this run"; exit 0; }; echo "level job $2 runs $N students"
         python3 avatar-hybrid/cardtest/fc_level.py "$N" "$(jq -r '.fullcard.secs // 180' $J)" "$BUD" "$(jq -r '.fullcard.rate_usd_h // 5.37' $J)" out $([ "$2" = 2 ] && jq -r '.fullcard.env.AV_LOAD_GPU' $J || echo later) "$(jq -r '.fullcard.engine_rate_usd_h // 7.5' $J)" 2>&1 | grep --line-buffered -viE "$F" ;;
   logs) echo "=== tutor-gemma (read only: which attention backend / kernels it uses)"
         timeout 50 modal app logs tutor-gemma --timestamps 2>&1 | grep -viE "$F" | grep -iE "backend|flashinfer|attention|kernel|compil|cuda|torch|version|error|machete|marlin|quantiz|memory|KV cache|graph" | head -60 || true

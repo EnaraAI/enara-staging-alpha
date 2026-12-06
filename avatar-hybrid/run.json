@@ -2800,7 +2800,7 @@
     "_comment": "owner: total real repair spend cap $0.55 (ledger repair 0.466 so far -> limit 2.5921 + 0.084)"
   },
   "fullcard": {
-    "_comment": "6 Dec owner: the WHOLE stack on one B200 (brain Gemma 4 31B as tutor-gemma + avatar bbc2a66c3 idle cache + AV_BATCH + batched voice + live listener fewer_partials d5129ad56 + rig with 1.5 s silence after clips); avatar engines for B200 built first (timed); ramp 4, 8, 12, 16 x 3 min in one start",
+    "_comment": "6 Dec owner: the WHOLE stack on one B200 (brain Gemma 4 31B as tutor-gemma + avatar bbc2a66c3 idle cache + AV_BATCH + batched voice + live listener fewer_partials d5129ad56 + rig with 1.5 s silence after clips); avatar engines for B200 built first (timed); ramp 8, 12, 16 (owner: start at 8) x 3 min in one start",
     "env": {
       "AV_LOAD_SHARED": "1",
       "AV_SPAN": "0",
@@ -2825,17 +2825,17 @@
       "AV_LOAD_LLM_DELAY_MS": "650"
     },
     "secs": 180,
-    "budget_usd": 4.0,
+    "budget_usd": 5.2,
     "rate_usd_h": 8.2,
-    "_budget_comment": "budget_usd = this run's own cap ($4.00), engine build included; cost = engine container time x engine_rate_usd_h + card container time x rate_usd_h",
+    "_budget_comment": "budget_usd = this run's own cap ($5.20, owner), engine build included; cost = engine container time x engine_rate_usd_h + card container time x rate_usd_h",
     "stt_preset": {
       "default": "fewer_partials"
     },
     "level_map": {
-      "2": "4",
-      "4": "8",
-      "6": "12",
-      "8": "16",
+      "2": "8",
+      "4": "12",
+      "6": "16",
+      "8": "skip",
       "12": "skip"
     },
     "listen_separate": true,
