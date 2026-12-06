@@ -45,7 +45,7 @@ jobs:
           jq -c . $J
   deploy:
     needs: cfg
-    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe'
+    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ping'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -58,12 +58,38 @@ jobs:
           J=avatar-hybrid/run.json
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' $J) AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' $J) AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' $J) AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' $J) AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' $J)
           modal deploy avatar-hybrid/cardtest/avscale.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
+  ping:
+    # CPU-only check (no GPU): the same image as the GPU class; does it start, does the log come back (live follower
+    # and an after-the-fact fetch, as the full-stack rig does), are the files, volume and renderer env there
+    needs: [cfg, deploy]
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.run == 'ping'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal numpy==2.2.6
+          mkdir -p out
+          (timeout 400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_live.txt &)
+          (for i in $(seq 1 26); do echo "== $(date -u +%T)"; modal container list 2>&1 | grep -i "avatar-scale" || echo none; sleep 15; done > out/containers.txt 2>&1 &)
+          rc=0; timeout 330 python3 avatar-hybrid/cardtest/avscale_call.py ping out 2>&1 | grep -viE "$F" | cut -c1-4000 || rc=$?
+          echo "ping rc=$rc at $(date -u +%T)"
+          timeout 60 modal app logs avatar-scale-test --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs_after.txt || true
+          echo "=== live app log"; cat out/applogs_live.txt | tail -60
+          echo "=== app log fetched after"; tail -60 out/applogs_after.txt
+          echo "=== containers"; cat out/containers.txt | tail -60
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-ping, path: out, retention-days: 7, if-no-files-found: ignore }
   ramp:
     # one job, one container start: boot probe first (stops everything if the boot hangs or fails), then the video
     # (skipped on failure), today's avatar at the baseline levels, then the new path level by level (stops at the
     # first failing level). Each part uploads its result as soon as it ends.
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success'
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.run != 'ping'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -160,7 +186,7 @@ jobs:
         with: { name: avs-applogs, path: out/applogs.txt, retention-days: 7, if-no-files-found: ignore }
   stop:
     # always: stop the test app (no warm container), list what is left, today's bill for it
-    needs: [cfg, deploy, ramp]
+    needs: [cfg, deploy, ping, ramp]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

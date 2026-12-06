@@ -17,6 +17,8 @@ from pathlib import Path
 
 import modal
 
+if not modal.is_local():
+    print("AVS module import start", time.strftime("%H:%M:%S"), flush=True)
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import modal_live as M  # noqa: E402
@@ -29,6 +31,8 @@ IMG = (M.av_live.add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal
        .add_local_file(str(HERE / "avscale_child.py"), "/root/avscale_child.py")
        .add_local_dir(str(HERE / "avscale_audio"), "/root/avscale_audio"))
 FB = M.BW * M.BH * 3 // 2
+if not modal.is_local():
+    print("AVS module import done", time.strftime("%H:%M:%S"), flush=True)
 RING_N = 8 * 64
 LANGS = ["fusha", "egyptian", "english"]
 BASE_ENV = {"AV_BATCH": "1", "AV_IDLE_CACHE": "1", "AV_SPAN": "0", "AV_FPS_OUT": "20"}
@@ -48,6 +52,41 @@ def _pool():  # the real ENARA tutor voice (lms-test voice check, 6 Dec), cut at
         pool[lg] = [{"a16": a[int(r["a"] * 16000):int(r["b"] * 16000)].copy(), "mood": r["mood"], "gesture": r["gesture"],
                      "text": r["text"]} for r in meta[lg]]
     return pool
+
+
+@app.function(image=IMG, cpu=1.0, memory=2048, volumes={"/work": M.work}, timeout=300, max_containers=1)
+def ping() -> dict:
+    """CPU-only check (no GPU): does the image start, does the log come back, are the files, volume and renderer env there."""
+    import subprocess
+    t0 = time.time()
+    print("AVS ping: enter", flush=True)
+    out = {"root": sorted(os.listdir("/root"))[:40], "pixi": os.path.exists("/opt/pixi/bin/pixi"),
+           "avtr1_src": os.path.isdir("/opt/avtr1"), "store_env": os.environ.get("AVTR1_LOCAL_STORAGE"),
+           "work_avtr1": sorted(os.listdir("/work/avtr1"))[:30] if os.path.isdir("/work/avtr1") else None,
+           "store": sorted(os.listdir("/work/avtr1/L40S"))[:40] if os.path.isdir("/work/avtr1/L40S") else None,
+           "body_dir": M.BODY_DEFAULT, "body_ok": Path(M.BODY_DEFAULT, "g_listen.feat.pt").exists()}
+    print("AVS ping: files", round(time.time() - t0, 1), flush=True)
+    try:
+        out["pool"] = {k: len(v) for k, v in _pool().items()}
+    except Exception as e:  # noqa: BLE001
+        out["pool_err"] = repr(e)[:300]
+    try:
+        out["logo_boxes"] = len(M.LogoI420(M.LOGO_PNG, M.BW, M.BH).boxes)
+    except Exception as e:  # noqa: BLE001
+        out["logo_err"] = repr(e)[:300]
+    print("AVS ping: pool and logo", round(time.time() - t0, 1), flush=True)
+    t = time.time()
+    try:
+        r = subprocess.run(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "-c",
+                            "import sys, torch; print('PY', sys.version.split()[0], torch.__version__)"],
+                           cwd="/opt/avtr1", capture_output=True, text=True, timeout=180)
+        out["pixi_run"] = {"rc": r.returncode, "s": round(time.time() - t, 1), "out": r.stdout[-300:], "err": r.stderr[-600:]}
+    except Exception as e:  # noqa: BLE001
+        out["pixi_run"] = {"err": repr(e)[:300], "s": round(time.time() - t, 1)}
+    print("AVS ping: pixi", out["pixi_run"].get("s"), out["pixi_run"].get("rc"), flush=True)
+    out["total_s"] = round(time.time() - t0, 1)
+    print("AVS_PING " + __import__("json").dumps(out), flush=True)
+    return out
 
 
 class Lesson:

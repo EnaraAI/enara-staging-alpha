@@ -11,6 +11,11 @@ import modal
 APP = os.environ.get("AVS_APP", "avatar-scale-test")
 C = modal.Cls.from_name(APP, "AvScale")()
 cmd = sys.argv[1]
+if cmd == "ping":
+    import time
+    t = time.time()
+    print("AVS_PING_RESULT " + json.dumps(modal.Function.from_name(APP, "ping").remote()) + " call_s=%.1f" % (time.time() - t))
+    raise SystemExit(0)
 if cmd == "info":
     print("AVS_INFO " + json.dumps(C.info.remote()))
     raise SystemExit(0)
