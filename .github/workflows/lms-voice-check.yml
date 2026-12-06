@@ -35,11 +35,11 @@ jobs:
       - name: Our voice cold (its running containers stopped, so the first lesson meets a real cold start)
         run: |
           modal container list --json > ctr.json 2>/dev/null || echo '[]' > ctr.json
-          for c in $(jq -r '.[] | select(.app_name == "enara-voice") | .container_id' ctr.json); do
+          for c in $(jq -r '.[] | select((.["App Name"] // .app_name // "") == "enara-voice") | (.["Container ID"] // .container_id // .id)' ctr.json); do
             echo "stopping enara-voice container $c"; echo y | modal container stop "$c" 2>&1 | grep -viE "token|secret" || true
           done
           sleep 15
-          modal container list --json 2>/dev/null | jq -c '.[] | select(.app_name == "enara-voice")' || true
+          modal container list --json 2>/dev/null | jq -c '.[] | select((.["App Name"] // .app_name // "") == "enara-voice")' || true
           echo "COLD_AT $(date -u +%FT%T)"
       - name: Lessons
         env:
