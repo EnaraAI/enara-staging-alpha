@@ -49,15 +49,30 @@ async function seedAccounts() {
     reset: row('reset@lms-test.example', { tokenVersion: 1 }),
     disabled: row('off@lms-test.example', { status: 'disabled' }),
     person: row('person@lms-test.example'),
+    // Parents: a seed parent (in seed_registry), one on the seed domain but NOT in the registry, one the seed did not create, one
+    // changed, one used by a person; staff of other roles.
+    parent: row('parent01@riyadh.school.enara.app', { role: 'parent' }),
+    ltParent: row('parent.1@lms-test.example', { role: 'parent' }),
+    ownParent: row('real.parent@gmail.example', { role: 'parent' }),
+    resetParent: row('parent02@riyadh.school.enara.app', { role: 'parent', tokenVersion: 2 }),
+    personParent: row('parent03@riyadh.school.enara.app', { role: 'parent' }),
+    admin: row('admin@riyadh.school.enara.app', { role: 'admin', institutionId: 'SA-RIYADH-DEMO' }),
+    saTeacher: row('fahad.alshehri@riyadh.school.enara.app', { role: 'teacher', institutionId: 'SA-RIYADH-DEMO' }),
+    manager: row('heba.hegazy@school.enara.app', { role: 'academic_manager' }),
+    platform: row('mariam.shawky@school.enara.app', { role: 'enara-admin' }),
   };
   await users.insertMany(Object.values(docs));
-  await mongoose.connection.collection('seed_registry').insertOne({ _id: `users:${docs.full._id}` as any, collection: 'users', ref: docs.full._id, batch: 'full-seed-1' });
+  await mongoose.connection.collection('seed_registry').insertMany(['full', 'parent', 'resetParent', 'personParent', 'admin', 'saTeacher', 'manager', 'platform'].map((k) => {
+    const d = docs[k as keyof typeof docs];
+    return { _id: `users:${d._id}` as any, collection: 'users', ref: d._id, batch: 'full-seed-1' };
+  }));
   const ev = (u: { _id: mongoose.Types.ObjectId; email: string }, userAgent: string | undefined, result = 'success') => ({ at: new Date(), email: u.email, userId: String(u._id), role: 'student', result, userAgent });
   await mongoose.connection.collection('sign_in_events').insertMany([
     ev(docs.full, 'node'),
     ev(docs.full, 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0 Safari/537.36'),
     ev(docs.full, 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0', 'wrong_password'),
     ev(docs.person, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1'),
+    ev(docs.personParent, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604.1'),
   ]);
   ids = Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, v._id]));
 }
@@ -197,5 +212,49 @@ describe('POST /api/maintenance/test-session', () => {
     const r = await post({ email: 'lt-s1@lms-test.example' });
     expect(r.status).toBe(429);
     expect(r.body.token).toBeUndefined();
+  });
+
+  it('a seed parent (in seed_registry) gets a parent session: the same claims as a parent sign-in, audited with role parent', async () => {
+    const r = await post({ email: 'parent01@riyadh.school.enara.app', minutes: 10 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const claims = jwt.verify(r.body.token, JWT_SECRET) as jwt.JwtPayload;
+    // Exactly what signToken (a parent's own sign-in) puts in: role parent, no school, no learner, token version 0.
+    expect(claims).toMatchObject({ sub: String(ids.parent), role: 'parent', tv: 0, typ: 'access' });
+    expect(claims.institutionId).toBeUndefined();
+    expect(claims.studentId).toBeUndefined();
+    expect(claims.pv).toBeUndefined();
+    expect(claims.exp! - claims.iat!).toBe(10 * 60);
+    const audit = await mongoose.connection.collection('maintenance_test_sessions').find().toArray();
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ userId: String(ids.parent), role: 'parent' });
+    expect(JSON.stringify(audit)).not.toContain(r.body.token);
+    // The session opens the parent screens (role parent) and nothing for staff.
+    const a = await request(await app()).get('/api/parents/learners').set('Authorization', `Bearer ${r.body.token}`);
+    expect(a.status).toBe(200);
+    expect((await request(await app()).get('/api/admin/users').set('Authorization', `Bearer ${r.body.token}`)).status).toBeGreaterThanOrEqual(403);
+  });
+
+  it('parents: only from seed_registry (the seed domain alone is not enough); changed or person-used parents and every staff role refused', async () => {
+    const cases: [string, number, string][] = [
+      ['parent.1@lms-test.example', 403, 'NOT_SEEDED'],
+      ['real.parent@gmail.example', 403, 'NOT_SEEDED'],
+      ['parent02@riyadh.school.enara.app', 403, 'ACCOUNT_CHANGED'],
+      ['parent03@riyadh.school.enara.app', 403, 'USED_BY_A_PERSON'],
+      ['admin@riyadh.school.enara.app', 403, 'NOT_A_LEARNER'],
+      ['fahad.alshehri@riyadh.school.enara.app', 403, 'NOT_A_LEARNER'],
+      ['heba.hegazy@school.enara.app', 403, 'NOT_A_LEARNER'],
+      ['mariam.shawky@school.enara.app', 403, 'NOT_A_LEARNER'],
+    ];
+    for (const [email, status, code] of cases) {
+      const r = await post({ email });
+      expect([email, r.status, r.body.code]).toEqual([email, status, code]);
+      expect(r.body.token).toBeUndefined();
+    }
+    expect(await mongoose.connection.collection('maintenance_test_sessions').countDocuments()).toBe(0);
+  });
+
+  it('the smart-screen CI override still takes seed learners only (never a parent)', async () => {
+    const { seedLearner } = await import('../src/maintenance/testSession');
+    await expect(seedLearner('parent01@riyadh.school.enara.app')).rejects.toMatchObject({ code: 'NOT_A_LEARNER' });
   });
 });

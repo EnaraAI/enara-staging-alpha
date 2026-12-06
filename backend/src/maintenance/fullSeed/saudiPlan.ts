@@ -8,10 +8,11 @@ import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 import { lessonCode, SA_MOE_FRAMEWORK, subjectCode } from '../../saudi/curriculum/codes';
 import { checkItem } from '../../saudi/nafs/checks';
+import { riyadhDay } from '../../saudi/day';
 import { findOutcome, NAFS_DISCLAIMER } from '../../saudi/nafs/framework';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v10'; // v10: NAFS items tagged to official outcomes, plus approved reading and science items (PR 13); v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v11'; // v11: parents (parent01..13@, linked to their children, consent given, weekly summaries on the Riyadh day); v10: NAFS items tagged to official outcomes, plus approved reading and science items (PR 13); v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
@@ -154,7 +155,11 @@ export const SA_NAFS_EXTRA: { key: string; subject: 'reading' | 'science'; outco
 ];
 
 const MALE = ['محمد', 'عبدالرحمن', 'فيصل', 'سلطان', 'تركي', 'خالد', 'ناصر', 'بندر', 'ريان', 'يزيد', 'عمر', 'سعود', 'مشعل', 'نواف', 'عبدالعزيز', 'ماجد', 'راكان', 'زياد', 'حمد', 'إبراهيم', 'يوسف', 'أنس', 'مازن', 'هشام', 'عبدالله', 'سامي', 'وليد', 'معاذ', 'طلال', 'فارس', 'أسامة', 'بدر'];
+const FEMALE = ['نورة', 'سارة', 'منيرة', 'هيفاء', 'أمل', 'ريم', 'لطيفة', 'العنود', 'الجوهرة', 'مها', 'هند', 'وفاء', 'أسماء', 'عبير', 'فاطمة', 'حصة'];
 const FAMILY = ['الغامدي', 'الزهراني', 'الحربي', 'المطيري', 'العنزي', 'الشمري', 'السبيعي', 'العمري', 'القرني', 'البقمي', 'الجهني', 'الرشيدي', 'الحارثي', 'المالكي', 'الشهراني', 'العسيري', 'الدوسري', 'العتيبي', 'اليامي', 'الخالدي'];
+
+// v11: younger siblings (grade 2) named after an older learner's father's line: learner number -> the older sibling's number.
+const SIBLINGS: Record<number, number> = { 25: 1, 26: 13 };
 
 export interface SaGroupDef { key: string; name: string; grade: string; gradeNumber: number; size: number; subjects: SubjectDef['key'][] }
 export const SA_GROUPS: SaGroupDef[] = [
@@ -245,6 +250,7 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
 
   // Classes, students (with a school number) and their results.
   let n = 0; const used = new Set<string>();
+  const roster: { n: number; id: string; key: string; name: string; grade: number; at: string }[] = [];
   for (const g of SA_GROUPS) {
     const gid = `GRP-SA-${g.key}`;
     const members: { id: string; key: string; ability: number; name: string }[] = [];
@@ -254,6 +260,10 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
       // Four-part names (الاسم الرباعي), as Noor lists learners: first, father, grandfather, family.
       for (let tries = 0; !name || used.has(name); tries++) name = `${MALE[Math.floor(R() * MALE.length)]} ${MALE[Math.floor(R() * MALE.length)]} ${MALE[Math.floor(R() * MALE.length)]} ${FAMILY[Math.floor(R() * FAMILY.length)]}`;
       used.add(name);
+      // v11: student25 (grade 2) and student26 are the younger siblings of student01 and student13 (the same father's line), so a
+      // parent has two children in two grades. Only the name changes; the random stream (and every other learner) stays the same.
+      const sibling = SIBLINGS[n] !== undefined ? roster.find((r) => r.n === SIBLINGS[n]) : undefined;
+      if (sibling) { const own = name.split(' ')[0]; const line = sibling.name.split(' ').slice(1, 3).join(' '); name = `${own} ${line} ${sibling.name.split(' ').slice(-1)[0]}`; if (used.has(name)) name = `${MALE.find((m) => !used.has(`${m} ${line} ${sibling.name.split(' ').slice(-1)[0]}`))} ${line} ${sibling.name.split(' ').slice(-1)[0]}`; used.add(name); }
       // Abilities spread over the whole range, so every classification level has learners.
       const ability = Math.min(0.98, Math.max(0.2, 0.98 - (i / (g.size - 1)) * 0.72 + (R() - 0.5) * 0.08));
       const id = `STU-SA-${String(n).padStart(3, '0')}`; const key = `sa.s${n}`; const email = `student${String(n).padStart(2, '0')}@${SAUDI_EMAIL_DOMAIN}`;
@@ -263,6 +273,7 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
       user(key, name, email, 'student', `${g.name}، رقم الطالب ${44}${g.gradeNumber}${String(n).padStart(4, '0')}`, { studentId: id });
       add('ClassEnrollment', `${id}:${gid}`, { id: `enr-${id.toLowerCase()}-${gid.toLowerCase()}`, institutionId: school, studentId: id, scope: 'group', targetId: gid, role: 'learner', status: 'active', source: 'manual', startedAt: created, createdBy: admin, createdAt: created, updatedAt: created });
       members.push({ id, key, ability, name });
+      roster.push({ n, id, key, name, grade: g.gradeNumber, at: g.name });
       // A few behaviour notes over the last month from the class's teachers (grades 7 only): more positive notes for stronger learners.
       if (g.gradeNumber >= 7) for (let k = 0; k < 3; k++) {
         const positive = RB() < 0.35 + ability * 0.55; const types = positive ? ['participation', 'discipline', 'cooperation', 'homework', 'initiative', 'respect'] : ['participation_low', 'late', 'homework_missing', 'discipline_issue'];
@@ -343,6 +354,52 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
         add('GradeLedgerEntry', `${attId}:released`, { id: `gl-${saOid(`gl:${attId}:r`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'released', actor: teacher, from: { points: pts, maxPoints: answers.length, percent: score, status: 'finalized' }, to: { points: pts, maxPoints: answers.length, percent: score, status: 'released' }, at: rel, createdAt: rel });
       }
     }
+  }
+
+  // v11: parents (owner, 6 Dec 2026). About one parent per two or three learners; parent01..13@. A father and a mother for student01
+  // and his grade 2 brother student25 (two children in two grades, two guardians), a father for student13 and student26, and one
+  // parent for each of ten more learners; one link still waiting for the school. Consent given (as the full seed records it). Each
+  // signs in with the server's SEED_USER_PASSWORD (like every seed account). Parents have no school on their account (as the
+  // full seed). Weekly summaries go out on Thursday afternoon, Riyadh time, keyed on the Riyadh day (#246).
+  {
+    const RP = rng(20261206); // own stream: the data of earlier batches stays the same
+    const pickP = <T>(xs: readonly T[]) => xs[Math.floor(RP() * xs.length)];
+    const learner = (k: number) => roster.find((r) => r.n === k)!;
+    const fatherOf = (r: { name: string }) => r.name.split(' ').slice(1).join(' '); // the father's own three-part name
+    const familyOf = (r: { name: string }) => r.name.split(' ').slice(-1)[0];
+    const plans: { kids: number[]; who: 'father' | 'mother'; pending?: number }[] = [
+      { kids: [1, 25], who: 'father' }, { kids: [1, 25], who: 'mother' }, { kids: [13, 26], who: 'father' },
+      { kids: [2], who: 'father' }, { kids: [3], who: 'mother' }, { kids: [4], who: 'father' }, { kids: [5], who: 'mother' }, { kids: [14], who: 'father' },
+      { kids: [15], who: 'mother' }, { kids: [16], who: 'father' }, { kids: [27], who: 'mother' }, { kids: [28], who: 'father' }, { kids: [29], who: 'father', pending: 29 },
+    ];
+    plans.forEach((pl, i) => {
+      const num = String(i + 1).padStart(2, '0'); const key = `sa.parent${num}`; const email = `parent${num}@${SAUDI_EMAIL_DOMAIN}`;
+      const first = learner(pl.kids[0]);
+      const name = pl.who === 'father' ? fatherOf(first) : `${pickP(FEMALE)} ${pickP(MALE)} ${pickP(FAMILY)}`;
+      const linkedAt = ago(30 - i, 18);
+      const second = i === 1; // the mother of student01 and student25: the second guardian
+      add('User', key, { email, role: 'parent', name, status: 'active', origin: 'live', tokenVersion: 0, createdAt: linkedAt, updatedAt: linkedAt });
+      add('ParentProfile', key, { userId: uid(key), language: 'ar', alertChannels: ['email'], failedRedeems: 0, signIn: 'password', emailVerifiedAt: linkedAt, emailPrefs: { weeklySummary: true, newResults: true }, createdAt: linkedAt, updatedAt: linkedAt });
+      const states: string[] = [];
+      for (const [ci, k] of pl.kids.entries()) {
+        const s = learner(k); const pending = pl.pending === k;
+        add('ParentLearnerLink', `${key}:${s.id}`, { id: `pl-sa-parent${num}-${s.id.toLowerCase()}`, parentUserId: uid(key), studentId: s.id, institutionId: school, role: second ? 'full' : 'owner', status: pending ? 'pending' : 'active',
+          consent: pending ? 'pending' : 'captured', learnerNotifiedAt: linkedAt, createdAt: new Date(linkedAt.getTime() + ci * 60_000), updatedAt: linkedAt });
+        states.push(`${s.name.split(' ')[0]} (${s.at}${pending ? '، بانتظار موافقة المدرسة' : '، الموافقة مسجلة'})`);
+      }
+      users.push({ key, role: 'parent', name, email, schoolId: school, school: SAUDI_SCHOOL_NAME, state: `${pl.who === 'father' ? 'الأب' : 'الأم'}${second ? ' (ولي الأمر الثاني)' : ''}: ${states.join('؛ ')}`, userId: uid(key) });
+      // Weekly summaries: Thursday 16:00 Riyadh (13:00 UTC) for the last six weeks after the link, keyed on the Riyadh day.
+      const kid = learner(pl.kids.find((k) => k !== pl.pending) ?? pl.kids[0]);
+      if (pl.kids.every((k) => k === pl.pending)) return;
+      for (let w = 0; w < 6; w++) {
+        const at = new Date(now.getTime() - w * 7 * DAY); at.setUTCDate(at.getUTCDate() - ((at.getUTCDay() - 4 + 7) % 7)); at.setUTCHours(13, 0, 0, 0);
+        if (at.getTime() > now.getTime() - 20 * 60_000) at.setUTCDate(at.getUTCDate() - 7);
+        if (at < linkedAt) continue;
+        const day = riyadhDay(at);
+        add('ParentEmailSend', `${key}:w:${day}`, { key: `weekly:${uid(key)}:${day}`, template: 'enara-weekly-progress', parentUserId: uid(key), studentId: kid.id, institutionId: school, status: 'sent', attempts: 1, at });
+        add('ReminderLog', `${key}:w:${day}`, { kind: 'weekly_summary', recipientKey: uid(key), to: email, subject: `ملخص الأسبوع: ${kid.name.split(' ')[0]}`, sent: true, createdAt: at, updatedAt: at });
+      }
+    });
   }
   return { docs, users, codes: [] };
 }
