@@ -244,9 +244,17 @@ def _run(model: str, jobs: list) -> dict:
 
         def gen(job):
             t0 = time.perf_counter()
-            with torch.inference_mode():
-                a, al = m.do_tts(job["text"], language="en" if job["set"] == "en" else "ar", apply_TN=True,
-                                 speaker_index=PRESET["magpie"][job["gender"]])
+            lang = "en" if job["set"] == "en" else "ar"
+            # NeMo's Arabic tokenizer crashes on the Arabic question mark: try "?", then a full stop
+            for txt in (job["text"].replace("\u061f", "?"), job["text"].replace("\u061f", ".")):
+                try:
+                    with torch.inference_mode():
+                        a, al = m.do_tts(txt, language=lang, apply_TN=True,
+                                         speaker_index=PRESET["magpie"][job["gender"]])
+                    break
+                except IndexError:
+                    if txt.endswith(".") or "\u061f" not in job["text"]:
+                        raise
             torch.cuda.synchronize()
             t1 = time.perf_counter()
             a = a[0, :int(al[0])] if a.dim() > 1 else a
@@ -462,7 +470,7 @@ def refs(out: str = "out"):
 
 
 @app.local_entrypoint()
-def bake(out: str = "out", model: str = "chatterbox", limit: int = 0):
+def bake(out: str = "out", model: str = "chatterbox", limit: int = 0, only: str = ""):
     """One model: every sentence x male / female (+ the 4-mood set). limit > 0: only the first `limit` jobs
     (the smoke test)."""
     import json
@@ -480,6 +488,10 @@ def bake(out: str = "out", model: str = "chatterbox", limit: int = 0):
             jobs.append({"id": cid, "text": s["text"], "set": s["set"], "mood": s["mood"], "gender": g})
             man[cid] = {"model": model, "gender": g, "language": s["set"], "sentence": s["text"], "sid": s["sid"],
                         "mood": s["mood"], "cer_ref": s["ref"]}
+    if only:  # comma-separated sentence ids (re-run just those)
+        keep = set(only.split(","))
+        jobs = [j for j in jobs if man[j["id"]]["sid"] in keep]
+        man = {j["id"]: man[j["id"]] for j in jobs}
     if limit:
         jobs = jobs[:limit]
         man = {j["id"]: man[j["id"]] for j in jobs}
