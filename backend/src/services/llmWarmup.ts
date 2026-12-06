@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import { waitUntil } from '@vercel/functions';
 import type { NextFunction, Request, Response } from 'express';
 import { engineV2 } from './engineV2';
-import { deepseekClient, deepseekReady, tutorModel } from './llmProvider';
+import { deepseekClient, deepseekReady, tutorModel, wakeMainModel } from './llmProvider';
 import { meteredMessage } from './aiGateway';
 import { logger } from '../utils/logging';
 
@@ -52,5 +52,12 @@ export async function warmUp(): Promise<{ sent: boolean; ms?: number }> {
  * warm-up in the background and lets the request go on at once. */
 export function warmOnOpen(_req: Request, _res: Response, next: NextFunction): void {
   if (warmupOn()) waitUntil(warmUp().then(() => undefined, () => undefined));
+  next();
+}
+
+/** mainWake (coordinator, 6 Dec 2026): when a live lesson starts, wake the main tutor model (our served Gemma scales to zero) in the
+ *  background, so the lesson's first answers come from it rather than the fallback (llmProvider.ts wakeMainModel). The lesson starts at once. */
+export function wakeOnLessonStart(_req: Request, _res: Response, next: NextFunction): void {
+  if (engineV2('mainWake') && deepseekReady()) waitUntil(wakeMainModel().then(() => undefined, () => undefined));
   next();
 }

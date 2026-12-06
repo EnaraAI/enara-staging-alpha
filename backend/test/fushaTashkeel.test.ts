@@ -88,6 +88,27 @@ describe('fusha numbers for the voice (speakFushaNumbers)', () => {
   });
 });
 
+describe('the number takes its case from the words before it (the eval\'s examples)', () => {
+  // Coordinator, 6 Dec 2026: after a definite noun the number is in apposition and takes the noun's case; after أَنَّ / إِنَّ it is accusative.
+  it('the five voiced examples of the 50-sentence eval', () => {
+    expect(speakFushaNumbers('اَلْعَدَدُ الْأَوَّلِيُّ هُوَ عَدَدٌ طَبِيعِيٌّ أَكْبَرُ مِنْ 1، وَلَا يَقْبَلُ الْقِسْمَةَ إِلَّا عَلَى نَفْسِهِ وَعَلَى الْعَدَدِ 1 فَقَطْ.'))
+      .toBe('اَلْعَدَدُ الْأَوَّلِيُّ هُوَ عَدَدٌ طَبِيعِيٌّ أَكْبَرُ مِنْ وَاحِدٍ، وَلَا يَقْبَلُ الْقِسْمَةَ إِلَّا عَلَى نَفْسِهِ وَعَلَى الْعَدَدِ وَاحِدٍ فَقَطْ.');
+    expect(speakFushaNumbers('لِنَجِدْ جَذْرَ العَدَدِ 49، نَبْحَثُ عَنْ عَدَدٍ إِذَا ضَرَبْنَاهُ فِي نَفْسِهِ كَانَ النَّاتِجُ 49.'))
+      .toBe('لِنَجِدْ جَذْرَ العَدَدِ تِسْعَةٍ وَأَرْبَعِينَ، نَبْحَثُ عَنْ عَدَدٍ إِذَا ضَرَبْنَاهُ فِي نَفْسِهِ كَانَ النَّاتِجُ تِسْعَةٌ وَأَرْبَعُونَ.');
+    const noNumbers = ['الدَّوْرَةُ الْمَائِيَّةُ هِيَ رِحْلَةُ الْمَاءِ الْمُسْتَمِرَّةُ بَيْنَ الْأَرْضِ وَالسَّمَاءِ.', 'تَسْتَخْدِمُ النَّبَاتَاتُ ضَوْءَ الشَّمْسِ لِصُنْعِ غِذَائِهَا عَبْرَ عَمَلِيَّةٍ تُسَمَّى التَّمْثِيلَ الضَّوْئِيَّ.'];
+    for (const t of noNumbers) expect(speakFushaNumbers(t)).toBe(t);
+    expect(speakFushaNumbers('يَعْنِي أَنَّ 50 بِالمِئَةِ هِيَ 50 مِنْ كُلِّ 100.')).toBe('يَعْنِي أَنَّ خَمْسِينَ بِالمِئَةِ هِيَ خَمْسُونَ مِنْ كُلِّ مِئَةٍ.');
+  });
+  it('apposition after a definite noun in each case; إِنَّ; a noun without an ending or an indefinite one changes nothing', () => {
+    expect(speakFushaNumbers('لِلْعَدَدِ 7')).toBe('لِلْعَدَدِ سَبْعَةٍ');
+    expect(speakFushaNumbers('رَأَيْتُ الْعَدَدَ 7')).toBe('رَأَيْتُ الْعَدَدَ سَبْعَةً');
+    expect(speakFushaNumbers('الْعَدَدُ 7 فَرْدِيٌّ')).toBe('الْعَدَدُ سَبْعَةٌ فَرْدِيٌّ');
+    expect(speakFushaNumbers('إِنَّ 3 عَدَدٌ أَوَّلِيٌّ')).toBe('إِنَّ ثَلَاثَةً عَدَدٌ أَوَّلِيٌّ');
+    expect(speakFushaNumbers('العدد 7')).toBe('العدد سَبْعَةٌ');
+    expect(speakFushaNumbers('عَدَدٍ 7')).toBe('عَدَدٍ سَبْعَةٌ');
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The live call (ENARA's own voice, inline speech): the model and the voice are stand-ins that record what they get.
 const mocks = vi.hoisted(() => ({ stream: vi.fn(), synth: vi.fn(), queries: [] as string[], logs: [] as { msg: string; meta: unknown }[] }));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { _resetFallbackState, _resetReasoningMode, deepseekClient, deepseekReady, fallbackReady, tutorProvider } from '../src/services/llmProvider';
+import { _resetFallbackState, _resetReasoningMode, deepseekClient, deepseekReady, fallbackReady, tutorProvider, wakeMainModel } from '../src/services/llmProvider';
 
 // Main model + fallback (owner, 5 Dec 2026): our own served model first, a second OpenAI-compatible endpoint when it fails.
 const MAIN = { TUTOR_LLM_PROVIDER: 'own', TUTOR_LLM_ENDPOINT: 'https://main.invalid/v1', TUTOR_LLM_MODEL: 'main-model', TUTOR_LLM_API_KEY: 'k1' };
@@ -59,5 +59,48 @@ describe('tutor LLM main model + fallback', () => {
     for (const k of Object.keys(FB)) delete process.env[k];
     stub(() => new Response('', { status: 503 }));
     await expect(text()).rejects.toThrow('HTTP 503');
+  });
+});
+
+// mainWake (coordinator, 6 Dec 2026): a lesson's start wakes the main model (it scales to zero), so its first answers don't fall to the
+// fallback. One 1-token request to the main model only; while it loads, turns go straight to the fallback; then back to the main model.
+describe('waking the main model when a lesson starts', () => {
+  it('a cold main model: turns go to the fallback without waiting, and to the main model once it has answered the wake', async () => {
+    setEnv({ ...MAIN, ...FB });
+    let loaded!: () => void;
+    const ready = new Promise<void>((r) => { loaded = r; });
+    let up = false;
+    const calls = stub(async (c) => {
+      if (!c.url.startsWith('https://main')) return ok(c.model!);
+      if (!up) { await ready; up = true; }
+      return ok(c.model!);
+    });
+    const wake = wakeMainModel({ coldAfterMs: 20 });
+    await new Promise((r) => setTimeout(r, 60)); // the wake has not been answered: the model is loading
+    expect(await text()).toBe('from fb-model');
+    expect(calls.filter((c) => c.url === 'https://main.invalid/v1/chat/completions')).toHaveLength(1); // the wake only: the turn did not wait for it
+    expect(calls[0].model).toBe('main-model');
+    loaded();
+    expect(await wake).toBe(true);
+    expect(await text()).toBe('from main-model');
+    expect(calls.filter((c) => c.url.startsWith('https://fb'))).toHaveLength(1); // the wake itself never goes to the fallback
+  });
+  it('a warm main model answers the wake at once: nothing changes', async () => {
+    setEnv({ ...MAIN, ...FB });
+    const calls = stub((c) => ok(c.model!));
+    expect(await wakeMainModel({ coldAfterMs: 50 })).toBe(true);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(await text()).toBe('from main-model');
+    expect(calls.every((c) => c.url.startsWith('https://main'))).toBe(true);
+  });
+  it('only with our served model configured (never Anthropic); one wake at a time', async () => {
+    const calls = stub((c) => ok(c.model!));
+    expect(await wakeMainModel()).toBe(false);
+    expect(calls).toHaveLength(0);
+    setEnv({ ...MAIN, ...FB });
+    const a = wakeMainModel(); const b = wakeMainModel();
+    expect(a).toBe(b);
+    await a;
+    expect(calls).toHaveLength(1);
   });
 });

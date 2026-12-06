@@ -87,7 +87,19 @@ const OPS: Record<string, { word: string; next: Case }> = {
 // A number right after one of these words is read in the genitive ("كُلَّ ثَلَاثِمِئَةٍ", "فِي عَشَرَةِ أَيَّامٍ"): prepositions and
 // nouns that take the next word in construct. Compared without tashkeel.
 const GEN_BEFORE = new Set(['في', 'من', 'إلى', 'الى', 'على', 'عن', 'حتى', 'منذ', 'مع', 'عند', 'لدى', 'بين', 'خلال', 'كل', 'بعد', 'قبل', 'نحو', 'حوالي', 'حوالى', 'أي', 'بعض', 'مدة', 'لمدة']);
-const lastWord = (before: string) => (before.match(/([\u0621-\u064A\u064B-\u0652\u0670]+)\s*$/)?.[1] ?? '').replace(/[\u064B-\u0652\u0670]/g, '');
+const lastRaw = (before: string) => before.match(/([\u0621-\u064A\u064B-\u0652\u0670]+)\s*$/)?.[1] ?? '';
+const lastWord = (before: string) => lastRaw(before).replace(/[\u064B-\u0652\u0670]/g, '');
+// After إِنَّ / أَنَّ and their sisters the number is the particle's noun: accusative.
+const ACC_BEFORE = new Set(['أن', 'إن', 'أنّ', 'إنّ', 'لكن', 'لكنّ', 'كأن', 'كأنّ', 'ليت', 'لعل', 'لعلّ']);
+/** A definite noun right before the number ("الْعَدَدِ 49", "لِلْعَدَدِ 7"): the number stands in apposition and takes its case, read from
+ *  the noun's last vowel (kasra genitive, fatha accusative, damma nominative); null when it is not a definite noun or has no ending. */
+function caseOfDefinite(raw: string): Case | null {
+  const bare = raw.replace(/[\u064B-\u0652\u0670]/g, '');
+  if (!/^(?:[وفبك]?ال|[وف]?لل)/.test(bare)) return null;
+  const end = raw.match(/([\u064B-\u0650])[\u0651\u0652]*$/)?.[1];
+  if (!end) return null;
+  return end === '\u0650' || end === '\u064D' ? 'gen' : end === '\u064E' || end === '\u064B' ? 'acc' : 'nom';
+}
 const NEG = '⊖'; // marks a unary minus between the passes below
 const TOKEN = new RegExp(`(${NEG})?(\\d{1,3}(?:[,٬]\\d{3})+|\\d+)(?:[.٫](\\d+))?(\\s?[%٪])?|[+×÷=−]`, 'g');
 
@@ -108,7 +120,10 @@ export function speakFushaNumbers(text: string): string {
       nextCase = op.next; caseFrom = at + m.length;
       return ` ${op.word} `;
     }
-    const c: Case = neg ? 'gen' : caseFrom >= 0 && /^\s*$/.test(s.slice(caseFrom, at)) ? nextCase : GEN_BEFORE.has(lastWord(s.slice(0, at))) ? 'gen' : 'nom';
+    const before = s.slice(0, at);
+    const prev = lastWord(before);
+    const c: Case = neg ? 'gen' : caseFrom >= 0 && /^\s*$/.test(s.slice(caseFrom, at)) ? nextCase
+      : GEN_BEFORE.has(prev) ? 'gen' : ACC_BEFORE.has(prev) ? 'acc' : caseOfDefinite(lastRaw(before)) ?? 'nom';
     caseFrom = -1;
     const digits = int.replace(/[,٬]/g, '');
     const words = frac ? decimalWords(digits, frac, c) : numberWords(Number(digits), c);
