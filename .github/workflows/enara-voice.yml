@@ -102,6 +102,18 @@ jobs:
               print(f"BILL {w} {v:8.3f}  {n}")
           print(f"TOTAL enara-voice today: ${tot:.3f}")
           PY
+      - name: Running enara-voice containers (billing-only mode)
+        if: inputs.billing_only == 'true'
+        run: |
+          modal container list --json > ctr.json 2>/dev/null || echo '[]' > ctr.json
+          python - <<'PY'
+          import json
+          rows = json.load(open("ctr.json"))
+          for r in rows if isinstance(rows, list) else []:
+              if "enara-voice" in json.dumps(r):
+                  print("CONTAINER", {k: r.get(k) for k in r if "token" not in k.lower()})
+          print("containers listed:", len(rows) if isinstance(rows, list) else rows)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
