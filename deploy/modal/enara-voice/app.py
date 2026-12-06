@@ -25,6 +25,16 @@ Auth: "Authorization: Bearer <ENARA_VOICE_TOKEN>" (Modal secret "enara-voice-aut
 Cost: GPU only while a request or a warm container is alive; scales to zero SCALEDOWN_S after the last request.
 Model choice: config.json "lora" ("" = base weights; else a checkpoint name on the "enara-voice" volume, /voice/lora/<name>)
 and "lora_strength" (1.0 = as trained; 0.5 = half). Swapping in the fine-tune = change those two values, push.
+Engine (config "engine", PLAN_COST_50EGP voice track):
+  "batch"  (default) nano-vllm-voxcpm: sentences from different lessons share one forward pass (paged KV cache, CUDA graphs),
+           so one card speaks for many lessons at once. The LoRA is folded into the weights once, when the image is built
+           (W + strength * alpha/r * B @ A: the same math the single path runs in every layer at every step). Settings in
+           config "batch": max_seqs (sentences in one pass), mem_util (share of the card for weights + KV cache),
+           max_inputs / target_inputs (requests per container before Modal adds one), cpu, memory_mb.
+  "single" the old path: VoxCPM at VOX_SHA, one sentence at a time per container (a lock), the LoRA applied per layer.
+  The GPU memory snapshot ("snapshot") works with both: the batch engine runs in this process, driven by one thread that
+  starts after the restore.
+Switching = change "engine", run the enara-voice workflow (the LMS and its ElevenLabs fallback are the same for both).
 """
 import hmac
 import json
@@ -46,9 +56,20 @@ LORA = os.environ.get("VOICE_LORA", CFG.get("lora", ""))  # "" | a name under /v
 LORA_STRENGTH = float(os.environ.get("VOICE_LORA_STRENGTH", str(CFG.get("lora_strength", 1.0))))
 SCALEDOWN_S = int(os.environ.get("VOICE_SCALEDOWN_S", str(CFG.get("scaledown_s", 300))))
 MAX_CONTAINERS = int(os.environ.get("VOICE_MAX_CONTAINERS", str(CFG.get("max_containers", 3))))
+ENGINE = os.environ.get("VOICE_ENGINE", CFG.get("engine", "batch"))  # "batch" | "single"
+if ENGINE not in ("batch", "single"):
+    raise ValueError(f"config engine must be batch or single, not {ENGINE!r}")
+BATCH = {"max_seqs": 16, "mem_util": 0.7, "max_inputs": 16, "target_inputs": 10, "cpu": 4, "memory_mb": 16384,
+         **(CFG.get("batch") or {})}
 # Modal GPU memory snapshot (alpha): the loaded, compiled and warmed model is saved once per GPU type and later cold starts
 # restore it instead of loading (about 2 minutes on L40S). Off unless config "snapshot" (or VOICE_SNAPSHOT=1) asks for it.
+# Both engines: the batch engine runs inside this process (no worker process), so the snapshot holds it too.
 SNAPSHOT = os.environ.get("VOICE_SNAPSHOT", "1" if CFG.get("snapshot") else "0") == "1"
+NANO_SHA = "b839543f66a2d3f46550d551da266d9efbe612ac"  # a710128/nanovllm-voxcpm main, 12 Nov 2026 (v2.0.5 + 2 fixes)
+FA_WHL = ("https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/"
+          "flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp311-cp311-linux_x86_64.whl")
+MERGED = "/models/merged"  # batch engine: VoxCPM2 + the LoRA folded in, made at image build (_merge_lora)
+REF_ALIGN = 2560  # VoxCPM2 patch_size x VAE chunk (samples at 16 kHz): reference clips are right-padded to it, as VoxCPM does
 VOX_SHA = "300e4260b509066151d623dc9c0aa922cf82232b"  # OpenBMB/VoxCPM code, the commit the fine-tune trains and evals with
 VOX_REV = "7936080b41163874f38610f46f438e2c0757f9fd"  # openbmb/VoxCPM2 weights
 MODELS = "/models"
@@ -67,21 +88,81 @@ def _prefetch():
     snapshot_download("openbmb/VoxCPM2", revision=VOX_REV, local_dir=f"{MODELS}/VoxCPM2")
 
 
-image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg", "git", "libsndfile1")
-    .run_commands(
-        f"git clone -q https://github.com/OpenBMB/VoxCPM /opt/VoxCPM && cd /opt/VoxCPM && git checkout -q {VOX_SHA}",
-        "pip install -q /opt/VoxCPM",
+def _lora_src() -> str:
+    return LORA if LORA.startswith("/") else f"{LORA_DIR}/{LORA}"
+
+
+def _merge_lora():
+    """Image build (batch engine): VoxCPM2 + the LoRA folded in at LORA_STRENGTH, written to MERGED (base weights if no LoRA).
+    W' = W + strength * alpha/r * B @ A for every LoRA target: what the single path computes per layer at every step."""
+    import torch
+    from safetensors.torch import load_file, save_file
+    src, dst = Path(f"{MODELS}/VoxCPM2"), Path(MERGED)
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in src.iterdir():
+        if f.name != "model.safetensors" and not (dst / f.name).exists():
+            (dst / f.name).symlink_to(f)
+    if not LORA:
+        (dst / "model.safetensors").symlink_to(src / "model.safetensors")
+        print("merge: base weights (no LoRA)", flush=True)
+        return
+    lp = Path(_lora_src())
+    raw = json.loads((lp / "lora_config.json").read_text())
+    cfg = raw.get("lora_config", raw)
+    r, alpha = int(cfg["r"]), float(cfg["alpha"])
+    sd = load_file(str(src / "model.safetensors"))
+    lw = load_file(str(lp / "lora_weights.safetensors"))
+    n = 0
+    for k in [k for k in lw if k.endswith(".lora_A")]:
+        base = k[: -len(".lora_A")]
+        for p in ("base_model.model.", "model.", "module."):
+            base = base[len(p):] if base.startswith(p) else base
+        wk = base + ".weight"
+        if wk not in sd:
+            raise KeyError(f"LoRA target not in the VoxCPM2 weights: {wk}")
+        a, b, w = lw[k].double(), lw[k[: -len(".lora_A")] + ".lora_B"].double(), sd[wk]
+        sd[wk] = (w.double() + (LORA_STRENGTH * alpha / r) * (b @ a)).to(w.dtype).contiguous()
+        n += 1
+    if n == 0:
+        raise RuntimeError(f"no LoRA tensors in {lp}")
+    save_file(sd, str(dst / "model.safetensors"), metadata={"format": "pt"})
+    print(f"merge: {LORA} at {LORA_STRENGTH:g} (r {r}, alpha {alpha:g}) folded into {n} layers", flush=True)
+
+
+if ENGINE == "batch":
+    image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("ffmpeg", "git", "libsndfile1", "build-essential")  # Triton compiles its kernels at run time
+        .pip_install("torch==2.8.0", "torchaudio==2.8.0", "torchcodec==0.7.0", "numpy==2.1.3", "soundfile==0.13.1",
+                     "safetensors==0.6.2", "transformers==4.57.1", "librosa==0.11.0", "fastapi[standard]==0.115.12",
+                     "soxr==0.5.0.post1", "lameenc==1.8.1", "hf_transfer==0.1.8", "huggingface_hub[hf_transfer]==0.36.0")
+        .pip_install(FA_WHL)
+        .pip_install(f"nano-vllm-voxcpm @ git+https://github.com/a710128/nanovllm-voxcpm@{NANO_SHA}")
+        .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA, "VOICE_ENGINE": ENGINE,
+              "VOICE_LORA_STRENGTH": str(LORA_STRENGTH), "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP,
+              "VOICE_BATCH_JSON": json.dumps(BATCH), "TOKENIZERS_PARALLELISM": "false",
+              **({"VOICE_SNAPSHOT": "1", "TORCHINDUCTOR_COMPILE_THREADS": "1"} if SNAPSHOT else {})})
+        .run_function(_prefetch)
+        .run_function(_merge_lora, volumes={"/voice": modal.Volume.from_name("enara-voice", create_if_missing=True)})
     )
-    .pip_install("fastapi[standard]==0.115.12", "soxr==0.5.0.post1", "lameenc==1.8.1", "hf_transfer==0.1.8",
-                 "huggingface_hub[hf_transfer]")
-    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA,
-          "VOICE_LORA_STRENGTH": str(LORA_STRENGTH), "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP,
-          # torch.compile with one thread: Modal's advice when compiling before a memory snapshot
-          **({"VOICE_SNAPSHOT": "1", "TORCHINDUCTOR_COMPILE_THREADS": "1"} if SNAPSHOT else {})})
-    .run_function(_prefetch)
-)
+else:
+    image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("ffmpeg", "git", "libsndfile1")
+        .run_commands(
+            f"git clone -q https://github.com/OpenBMB/VoxCPM /opt/VoxCPM && cd /opt/VoxCPM && git checkout -q {VOX_SHA}",
+            "pip install -q /opt/VoxCPM",
+        )
+        .pip_install("fastapi[standard]==0.115.12", "soxr==0.5.0.post1", "lameenc==1.8.1", "hf_transfer==0.1.8",
+                     "huggingface_hub[hf_transfer]")
+        .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA, "VOICE_ENGINE": ENGINE,
+              "VOICE_LORA_STRENGTH": str(LORA_STRENGTH), "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP,
+              # torch.compile with one thread: Modal's advice when compiling before a memory snapshot
+              **({"VOICE_SNAPSHOT": "1", "TORCHINDUCTOR_COMPILE_THREADS": "1"} if SNAPSHOT else {})})
+        .run_function(_prefetch)
+    )
+if os.environ.get("VOICE_BATCH_JSON"):  # inside the container: the batch settings the image was built with
+    BATCH = json.loads(os.environ["VOICE_BATCH_JSON"])
 app = modal.App(APP, image=image)
 work = modal.Volume.from_name("avatar-hybrid-work")
 voicevol = modal.Volume.from_name("enara-voice", create_if_missing=True)
@@ -143,87 +224,203 @@ class _Encoder:
         return out + (bytes(self.mp3.flush()) if last else b"")
 
 
-@app.cls(gpu=GPU, cpu=4, memory=32768, timeout=900, scaledown_window=SCALEDOWN_S, max_containers=MAX_CONTAINERS,
-         volumes={"/work": work, "/voice": voicevol}, secrets=[auth],
+_CLS = dict(cpu=BATCH["cpu"], memory=BATCH["memory_mb"]) if ENGINE == "batch" else dict(cpu=4, memory=32768)
+
+
+@app.cls(gpu=GPU, timeout=900, scaledown_window=SCALEDOWN_S, max_containers=MAX_CONTAINERS,
+         volumes={"/work": work, "/voice": voicevol}, secrets=[auth], **_CLS,
          **({"enable_memory_snapshot": True, "experimental_options": {"enable_gpu_snapshot": True}} if SNAPSHOT else {}))
-@modal.concurrent(max_inputs=4, target_inputs=2)
+@modal.concurrent(**({"max_inputs": BATCH["max_inputs"], "target_inputs": BATCH["target_inputs"]} if ENGINE == "batch"
+                     else {"max_inputs": 4, "target_inputs": 2}))
 class Voice:
     @modal.enter(snap=SNAPSHOT)
     def load(self):
-        from voxcpm import VoxCPM
-
         t = time.time()
-        lp = _lora_path()
-        kw = {"lora_weights_path": lp} if lp else {}
-        try:
-            self.m = VoxCPM.from_pretrained(f"{MODELS}/VoxCPM2", load_denoiser=False, optimize=True, **kw)
-            self.optimized = True
-        except Exception as e:  # noqa: BLE001
-            print("optimize off:", repr(e)[:200], flush=True)
-            self.m = VoxCPM.from_pretrained(f"{MODELS}/VoxCPM2", load_denoiser=False, optimize=False, **kw)
-            self.optimized = False
-        self.sr = self.m.tts_model.sample_rate
-        self.lock = threading.Lock()  # one generation at a time per model; others wait (RTF ~0.4: ~2 voices per card)
         self.refs = {}
         for lang in ("ar", "en"):
             for g in ("m", "f"):
                 p = f"{REFS}/{lang}_{g}_calm.wav"
                 if Path(p).exists():
                     self.refs[(lang, g)] = p
-        # warm-up (kernels, compile): not served
-        for _ in self.m.generate_streaming(text="مرحبا.", reference_wav_path=self.refs.get(("ar", "m")), cfg_value=2.0,
-                                           inference_timesteps=10):
-            pass
         self.variant = (f"lora:{LORA}" + (f"@{LORA_STRENGTH:g}" if LORA_STRENGTH != 1.0 else "")) if LORA else "base"
+        self.optimized = True
+        if ENGINE == "batch":
+            self._load_batch()
+        else:
+            self._load_single()
         self.load_s = round(time.time() - t, 1)
-        print(f"enara-voice ready in {self.load_s}s on {GPU} ({self.variant}, sr {self.sr}, refs {sorted(self.refs)})",
+        print(f"enara-voice ready in {self.load_s}s on {GPU} ({ENGINE}, {self.variant}, sr {self.sr}, refs {sorted(self.refs)})",
               flush=True)
         self.restored = False
+
+    def _load_single(self):
+        from voxcpm import VoxCPM
+
+        lp = _lora_path()
+        kw = {"lora_weights_path": lp} if lp else {}
+        try:
+            self.m = VoxCPM.from_pretrained(f"{MODELS}/VoxCPM2", load_denoiser=False, optimize=True, **kw)
+        except Exception as e:  # noqa: BLE001
+            print("optimize off:", repr(e)[:200], flush=True)
+            self.m = VoxCPM.from_pretrained(f"{MODELS}/VoxCPM2", load_denoiser=False, optimize=False, **kw)
+            self.optimized = False
+        self.sr = self.m.tts_model.sample_rate
+        self.lock = threading.Lock()  # one generation at a time per model; others wait (RTF ~0.4: ~2 voices per card)
+        for _ in self._chunks("مرحبا.", ("ar", "m")):  # warm-up (kernels, compile): not served
+            pass
+
+    def _load_batch(self):
+        """nano-vllm-voxcpm's engine IN this process (one GPU, no tensor parallel: no worker process, no NCCL), so the GPU
+        memory snapshot holds it like the single path's model. The engine is only driven by its own thread (_engine_loop,
+        started after a restore); here, before any thread: load, CUDA graphs, the reference clips encoded once (right-padded
+        to REF_ALIGN as VoxCPM pads them), and one warm-up sentence stepped by hand."""
+        import io
+        import queue
+
+        import librosa
+        import numpy as np
+        import soundfile as sf
+        from nanovllm_voxcpm.models.voxcpm2.server import VoxCPM2ServerImpl
+
+        self.srv = VoxCPM2ServerImpl(MERGED, inference_timesteps=10, max_num_batched_tokens=8192,
+                                     max_num_seqs=int(BATCH["max_seqs"]), max_model_len=4096,
+                                     gpu_memory_utilization=float(BATCH["mem_util"]), enforce_eager=False, devices=[0])
+        info = self.srv.get_model_info()
+        self.sr, esr = int(info["output_sample_rate"]), int(info["encoder_sample_rate"])
+        self.lat = {}
+        for key, p in self.refs.items():
+            y, _ = librosa.load(p, sr=esr, mono=True)
+            y = np.pad(y, (0, (-len(y)) % REF_ALIGN))
+            b = io.BytesIO()
+            sf.write(b, y, esr, format="WAV", subtype="FLOAT")
+            self.lat[key] = self.srv.encode_latents(b.getvalue(), "wav")
+        self.srv.add_request("warm", PREFIX["calm"] + "مرحبا.", ref_audio_latents=self.lat.get(("ar", "m")), cfg_value=2.0)
+        while not self.srv.is_finished():  # warm-up: not served
+            self.srv.step()
+        self.cmds, self.streams, self.engine_up = queue.Queue(), {}, False
+
+    def _engine_loop(self):
+        """The only thread that touches the engine: takes new sentences and cancels, runs one step for every running
+        sentence at once (one forward pass for all lessons), hands each its newest audio chunk."""
+        import queue
+        import traceback
+        while True:
+            try:
+                cmd = self.cmds.get(timeout=None if self.srv.is_finished() else 0)
+            except queue.Empty:
+                cmd = None
+            while cmd is not None:
+                kind, sid, arg = cmd
+                try:
+                    if kind == "add":
+                        self.streams[sid] = arg["out"]
+                        self.srv.add_request(sid, arg["text"], ref_audio_latents=arg["lat"], cfg_value=2.0)
+                    else:
+                        self.streams.pop(sid, None)
+                        self.srv.cancel(sid)
+                except Exception as e:  # noqa: BLE001
+                    out = self.streams.pop(sid, None)
+                    if out is not None:
+                        out.put(e)
+                try:  # new sentences arriving together join the same prefill
+                    cmd = self.cmds.get(timeout=0.002)
+                except queue.Empty:
+                    cmd = None
+            if self.srv.is_finished():
+                continue
+            try:
+                for seq in self.srv.step():
+                    out = self.streams.get(seq.seq_id)
+                    if out is None:
+                        continue
+                    w = seq.custom_payload.generated_waveforms
+                    if w:
+                        out.put(w[-1])
+                    if seq.is_finished:
+                        out.put(None)
+                        self.streams.pop(seq.seq_id, None)
+            except Exception as e:  # noqa: BLE001  (fail every running sentence; the LMS falls back to ElevenLabs)
+                print("enara-voice engine step failed:", traceback.format_exc()[-800:], flush=True)
+                for sid, out in list(self.streams.items()):
+                    out.put(e)
+                    self.cmds.put(("cancel", sid, None))
+                self.streams.clear()
+
+    def _chunks(self, prompt: str, ref: tuple):
+        """float32 audio chunks at self.sr as they are generated, from the configured engine. Closing the generator stops
+        the sentence (the batch engine frees its slot)."""
+        if ENGINE == "single":
+            with self.lock:
+                gen = self.m.generate_streaming(text=prompt, reference_wav_path=self.refs.get(ref), cfg_value=2.0,
+                                                inference_timesteps=10)
+                try:
+                    yield from gen
+                finally:
+                    gen.close()
+            return
+        import queue
+        import uuid
+        out, sid, done = queue.Queue(), uuid.uuid4().hex, False
+        self.cmds.put(("add", sid, {"text": prompt, "lat": self.lat.get(ref), "out": out}))
+        try:
+            while True:
+                c = out.get(timeout=120)
+                if c is None:
+                    done = True
+                    return
+                if isinstance(c, Exception):
+                    done = True
+                    raise c
+                yield c
+        finally:
+            if not done:
+                self.cmds.put(("cancel", sid, None))
 
     @modal.enter(snap=False)
     def after_restore(self):
         """Runs on every container start after load (snapshot off) or after a restore (snapshot on): one short generation
-        proves the restored model speaks, and its time is reported by /warm as restore_check_s."""
+        proves the (restored) model speaks, and its time is reported by /warm as restore_check_s."""
         t = time.time()
         self.restored = SNAPSHOT
-        for _ in self.m.generate_streaming(text="مرحبا.", reference_wav_path=self.refs.get(("ar", "m")), cfg_value=2.0,
-                                           inference_timesteps=10):
+        if ENGINE == "batch" and not self.engine_up:  # threads start after a restore, never inside the snapshot
+            threading.Thread(target=self._engine_loop, name="voice-engine", daemon=True).start()
+            self.engine_up = True
+        for _ in self._chunks("مرحبا.", ("ar", "m")):
             pass
         self.restore_check_s = round(time.time() - t, 2)
         print(f"enara-voice start check {self.restore_check_s}s (snapshot {SNAPSHOT})", flush=True)
 
     def _gen(self, text: str, gender: str, mood: str, lang: str, fmt: str, max_seconds: float, stats: dict | None = None):
         """Yields encoded audio bytes as they are generated; stops at max_seconds of audio (the length guard)."""
+        import numpy as np
         enc = _Encoder(fmt, self.sr)
-        ref = self.refs.get((lang if lang in ("ar", "en") else "ar", "f" if gender == "f" else "m"))
+        ref = (lang if lang in ("ar", "en") else "ar", "f" if gender == "f" else "m")
         prompt = PREFIX.get(mood or "neutral", "") + text
         limit = int(max_seconds * self.sr)
         made, t0, first = 0, time.perf_counter(), None
         cut = False
-        with self.lock:
-            gen = self.m.generate_streaming(text=prompt, reference_wav_path=ref, cfg_value=2.0, inference_timesteps=10)
-            try:
-                for c in gen:
-                    import numpy as np
-                    c = np.asarray(c, dtype=np.float32).reshape(-1)
-                    if made + len(c) > limit:
-                        c, cut = c[: max(0, limit - made)], True
-                    made += len(c)
-                    b = enc.push(c)
-                    if b:
-                        first = first or time.perf_counter() - t0
-                        yield b
-                    if cut:
-                        break
-            finally:
-                gen.close()
+        gen = self._chunks(prompt, ref)
+        try:
+            for c in gen:
+                c = np.asarray(c, dtype=np.float32).reshape(-1)
+                if made + len(c) > limit:
+                    c, cut = c[: max(0, limit - made)], True
+                made += len(c)
+                b = enc.push(c)
+                if b:
+                    first = first or time.perf_counter() - t0
+                    yield b
+                if cut:
+                    break
+        finally:
+            gen.close()
         tail = enc.push([], last=True)
         if tail:
             yield tail
         if stats is not None:
             stats.update(first_ms=round((first or 0) * 1000, 1), gen_ms=round((time.perf_counter() - t0) * 1000, 1),
                          audio_s=round(made / self.sr, 3), cut=cut)
-        print(json.dumps({"tts": {"chars": len(text), "mood": mood, "lang": lang, "fmt": fmt,
+        print(json.dumps({"tts": {"engine": ENGINE, "chars": len(text), "mood": mood, "lang": lang, "fmt": fmt,
                                   "first_ms": round((first or 0) * 1000, 1), "audio_s": round(made / self.sr, 2),
                                   "gen_s": round(time.perf_counter() - t0, 2), "cut": cut}}), flush=True)
 
@@ -263,13 +460,13 @@ class Voice:
         @api.post("/warm")
         def warm(authorization: str | None = Header(None)):
             check(authorization)
-            return {"ok": True, "load_s": self.load_s, "gpu": GPU, "model": self.variant, "snapshot": SNAPSHOT,
+            return {"ok": True, "load_s": self.load_s, "gpu": GPU, "model": self.variant, "engine": ENGINE, "snapshot": SNAPSHOT,
                     "restore_check_s": self.restore_check_s}
 
         @api.get("/info")
         def info(authorization: str | None = Header(None)):
             check(authorization)
-            return {"model": self.variant, "gpu": GPU, "load_s": self.load_s, "optimized": self.optimized, "sr": self.sr,
+            return {"model": self.variant, "engine": ENGINE, "gpu": GPU, "load_s": self.load_s, "optimized": self.optimized, "sr": self.sr,
                     "voices": sorted(f"{l}_{g}" for l, g in self.refs), "moods": sorted(PREFIX), "formats": sorted(FORMATS)}
 
         @api.post("/tts/stream")
@@ -281,7 +478,8 @@ class Voice:
                 raise HTTPException(status_code=400, detail=f"mood must be one of {sorted(PREFIX)}")
             mime = "audio/mpeg" if req.format.startswith("mp3") else "audio/L16; rate=16000; channels=1"
             return StreamingResponse(self._gen(req.text, req.voice, req.mood, req.lang, req.format, req.max_seconds),
-                                     media_type=mime, headers={"X-Voice-Model": self.variant, "Cache-Control": "no-store"})
+                                     media_type=mime, headers={"X-Voice-Model": self.variant, "X-Voice-Engine": ENGINE,
+                                                                      "Cache-Control": "no-store"})
 
         @api.exception_handler(Exception)
         def boom(_req, exc):  # never echo internals or the token
