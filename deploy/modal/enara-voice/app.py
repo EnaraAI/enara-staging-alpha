@@ -23,7 +23,8 @@ both before calling: services/tashkeel.ts, services/fushaNumbers.ts); Egyptian a
 goes right before the text with no space (PREFIX, the same table as the training in avatar-hybrid/modal_voxft.py).
 Auth: "Authorization: Bearer <ENARA_VOICE_TOKEN>" (Modal secret "enara-voice-auth"), compared in constant time.
 Cost: GPU only while a request or a warm container is alive; scales to zero SCALEDOWN_S after the last request.
-Model choice: config.json "lora" ("" = base weights). Swapping in the fine-tune = set it to the checkpoint path, push.
+Model choice: config.json "lora" ("" = base weights; else a checkpoint name on the "enara-voice" volume, /voice/lora/<name>)
+and "lora_strength" (1.0 = as trained; 0.5 = half). Swapping in the fine-tune = change those two values, push.
 """
 import hmac
 import json
@@ -41,12 +42,14 @@ except Exception:  # noqa: BLE001  (inside the container the file is not there: 
     CFG = {}
 APP = os.environ.get("ENARA_VOICE_APP", "enara-voice")
 GPU = os.environ.get("VOICE_GPU", CFG.get("gpu", "L40S"))
-LORA = os.environ.get("VOICE_LORA", CFG.get("lora", ""))
+LORA = os.environ.get("VOICE_LORA", CFG.get("lora", ""))  # "" | a name under /voice/lora | an absolute checkpoint dir
+LORA_STRENGTH = float(os.environ.get("VOICE_LORA_STRENGTH", str(CFG.get("lora_strength", 1.0))))
 SCALEDOWN_S = int(os.environ.get("VOICE_SCALEDOWN_S", str(CFG.get("scaledown_s", 300))))
 MAX_CONTAINERS = int(os.environ.get("VOICE_MAX_CONTAINERS", str(CFG.get("max_containers", 3))))
 VOX_SHA = "300e4260b509066151d623dc9c0aa922cf82232b"  # OpenBMB/VoxCPM code, the commit the fine-tune trains and evals with
 VOX_REV = "7936080b41163874f38610f46f438e2c0757f9fd"  # openbmb/VoxCPM2 weights
 MODELS = "/models"
+LORA_DIR = "/voice/lora"  # the "enara-voice" volume: published fine-tune checkpoints (avatar-hybrid/modal_voxft.py publish)
 REFS = "/work/voice/refs"  # NileTTS SPEAKER_01 / SPEAKER_02 (Arabic), the English pair; calm clips, kept out of training
 
 PREFIX = {"neutral": "", "calm": "(calm, slow and clear teaching tone)", "gentle": "(gentle, soft and kind tone)",
@@ -70,12 +73,37 @@ image = (
     )
     .pip_install("fastapi[standard]==0.115.12", "soxr==0.5.0.post1", "lameenc==1.8.1", "hf_transfer==0.1.8",
                  "huggingface_hub[hf_transfer]")
-    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA, "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP})
+    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA,
+          "VOICE_LORA_STRENGTH": str(LORA_STRENGTH), "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP})
     .run_function(_prefetch)
 )
 app = modal.App(APP, image=image)
 work = modal.Volume.from_name("avatar-hybrid-work")
+voicevol = modal.Volume.from_name("enara-voice", create_if_missing=True)
 auth = modal.Secret.from_name("enara-voice-auth")
+
+
+def _lora_path() -> str:
+    """config "lora" -> the checkpoint dir to load; with "lora_strength" < 1 a /tmp copy whose LoRA B matrices are scaled
+    (the update is B @ A, so this scales the fine-tune's whole effect; 0.5 = half strength)."""
+    if not LORA:
+        return ""
+    src = LORA if LORA.startswith("/") else f"{LORA_DIR}/{LORA}"
+    if LORA_STRENGTH == 1.0:
+        return src
+    import shutil
+
+    from safetensors.torch import load_file, save_file
+    dst = "/tmp/lora_scaled"
+    shutil.copytree(src, dst, dirs_exist_ok=True)
+    sd = load_file(f"{src}/lora_weights.safetensors")
+    nb = [k for k in sd if "lora_b" in k.lower()]
+    if not nb:
+        raise RuntimeError("no LoRA B tensors in " + src)
+    for k in nb:
+        sd[k] = (sd[k].float() * LORA_STRENGTH).to(sd[k].dtype).contiguous()
+    save_file(sd, f"{dst}/lora_weights.safetensors")
+    return dst
 
 
 class _Encoder:
@@ -111,7 +139,7 @@ class _Encoder:
 
 
 @app.cls(gpu=GPU, cpu=4, memory=32768, timeout=900, scaledown_window=SCALEDOWN_S, max_containers=MAX_CONTAINERS,
-         volumes={"/work": work}, secrets=[auth])
+         volumes={"/work": work, "/voice": voicevol}, secrets=[auth])
 @modal.concurrent(max_inputs=4, target_inputs=2)
 class Voice:
     @modal.enter()
@@ -119,7 +147,8 @@ class Voice:
         from voxcpm import VoxCPM
 
         t = time.time()
-        kw = {"lora_weights_path": LORA} if LORA else {}
+        lp = _lora_path()
+        kw = {"lora_weights_path": lp} if lp else {}
         try:
             self.m = VoxCPM.from_pretrained(f"{MODELS}/VoxCPM2", load_denoiser=False, optimize=True, **kw)
             self.optimized = True
@@ -139,7 +168,7 @@ class Voice:
         for _ in self.m.generate_streaming(text="مرحبا.", reference_wav_path=self.refs.get(("ar", "m")), cfg_value=2.0,
                                            inference_timesteps=10):
             pass
-        self.variant = f"lora:{LORA}" if LORA else "base"
+        self.variant = (f"lora:{LORA}" + (f"@{LORA_STRENGTH:g}" if LORA_STRENGTH != 1.0 else "")) if LORA else "base"
         self.load_s = round(time.time() - t, 1)
         print(f"enara-voice ready in {self.load_s}s on {GPU} ({self.variant}, sr {self.sr}, refs {sorted(self.refs)})",
               flush=True)
