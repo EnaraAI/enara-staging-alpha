@@ -1,0 +1,204 @@
+// fushaTashkeel (owner, 6 Dec 2026): when the tutor speaks formal Arabic (fusha), the text sent to the voice is fully diacritised.
+// What the learner reads (the call's text lines, the captions, the stored reply) is shown without tashkeel, except in kids mode.
+// The prompt asks the model for the tashkeel; a sentence with under half of its vowels marked is logged and still spoken.
+// Egyptian and English turns are unchanged. Switch off: today's call.
+import mongoose from 'mongoose';
+import request from 'supertest';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../src/services/tashkeel';
+
+const FULL = 'تَتَبَخَّرُ الْمِيَاهُ مِنَ الْبِحَارِ بِفِعْلِ حَرَارَةِ الشَّمْسِ.';
+const BARE = 'تتبخر المياه من البحار بفعل حرارة الشمس.';
+
+describe('tashkeel helpers', () => {
+  it('displayArabic: the tashkeel removed for reading, kept in kids mode; letters, tatweel, punctuation and English untouched', () => {
+    expect(stripTashkeel(FULL)).toBe(BARE);
+    expect(displayArabic(FULL)).toBe(BARE);
+    expect(displayArabic(FULL, { kids: true })).toBe(FULL);
+    expect(displayArabic('Plants need water, ٣ أشياء: مـاء.')).toBe('Plants need water, ٣ أشياء: مـاء.');
+    expect(displayArabic('ذٰلِكَ كِتَابٌ')).toBe('ذلك كتاب');
+  });
+
+  it('coverage: a fully vowelled sentence is near 1 (alif, long vowels and the sun-letter lam need no mark), a bare one 0', () => {
+    expect(tashkeelCoverage(FULL).coverage).toBeGreaterThan(0.9);
+    expect(tashkeelCoverage('هَلْ تَعْرِفُ مَا هِيَ الدَّوْرَةُ الْمَائِيَّةُ؟').coverage).toBeGreaterThan(0.9);
+    expect(tashkeelCoverage(BARE).coverage).toBe(0);
+    expect(tashkeelCoverage('Plants need water.')).toEqual({ coverage: 1, letters: 0 });
+  });
+
+  it('the guard: under 50% is low; very short pieces and English never are', () => {
+    expect(lowTashkeel(FULL).low).toBe(false);
+    expect(lowTashkeel(BARE).low).toBe(true);
+    expect(lowTashkeel('تَتَبخر المياه مِن البحار بفعل حرارة الشمس.').low).toBe(true); // a few marks only
+    expect(lowTashkeel('نعم').low).toBe(false);
+    expect(lowTashkeel('What else do they need?').low).toBe(false);
+  });
+
+  it('the prompt line asks for full tashkeel with case endings and keeps the tags', () => {
+    expect(TASHKEEL_LINE).toMatch(/FULL tashkeel/);
+    expect(TASHKEEL_LINE).toMatch(/case ending/);
+    expect(TASHKEEL_LINE).toMatch(/\[g:\.\.\.\] and \[b:\.\.\.\]/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The live call (ENARA's own voice, inline speech): the model and the voice are stand-ins that record what they get.
+const mocks = vi.hoisted(() => ({ stream: vi.fn(), synth: vi.fn(), queries: [] as string[], logs: [] as { msg: string; meta: unknown }[] }));
+vi.mock('../src/services/elevenlabsVoice', () => ({
+  isElevenLabsVoiceConfigured: () => true,
+  isElevenLabsVoiceUsable: async () => true,
+  isVoiceRefusal: () => false,
+  elevenLabsSttModel: () => 'scribe_v2_realtime',
+  createTranscriptionToken: async () => 'scribe-token',
+  synthesizeSpeech: mocks.synth,
+}));
+vi.mock('../src/services/directTutorModel', () => ({
+  isDirectTutorModelConfigured: () => true,
+  streamDirectTutorModel: mocks.stream,
+  curriculumFromCourse: vi.fn(),
+  SHOW_VISUAL_MARKER: '[SHOW]',
+}));
+vi.mock('../src/utils/logging', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/utils/logging')>();
+  return { ...real, logger: { ...real.logger, info: (msg: string, meta?: unknown) => { mocks.logs.push({ msg, meta }); } } };
+});
+
+let mongo: MongoMemoryServer;
+let app: ReturnType<typeof import('../src/app').createApp>;
+let signAccessToken: typeof import('../src/auth/jwt').signAccessToken;
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  Object.assign(process.env, {
+    NODE_ENV: 'test', MONGODB_URI: mongo.getUri(), JWT_SECRET: 'test-jwt-secret-32-characters-minimum', JWT_EXPIRES_IN: '1h', JWT_ISSUER: 'enara-backend',
+    JWT_AUDIENCE: 'enara-platform', INGEST_HMAC_SECRET: 'test-hmac-secret-32-characters-minimum', CORS_ALLOWED_ORIGINS: 'http://localhost:5173',
+    ENARA_ORCHESTRATOR_URL: 'http://127.0.0.1:9999', ENARA_API_KEY: 'test-orchestrator-key', AI_ENGINE_URL: 'http://127.0.0.1:9998', AWS_S3_BUCKET: 'test-bucket',
+    TRUST_PROXY: 'false', SERVE_LOCAL_UPLOADS: 'false',
+  });
+  (await import('../src/config/env')).resetConfigForTests();
+  ({ signAccessToken } = await import('../src/auth/jwt'));
+  await mongoose.connect(mongo.getUri());
+  app = (await import('../src/app')).createApp();
+  const { Student } = await import('../src/models/Student');
+  await Student.create({ id: 'stu-tk', name: 'Learner', email: 'tk@x.test', grade: 'Grade 8', institutionId: 'inst' });
+  await Student.create({ id: 'stu-kid', name: 'Kid', email: 'kid@x.test', grade: 'Grade 2', institutionId: 'inst', uiMode: 'kids' });
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.queries = []; mocks.logs = [];
+  mocks.synth.mockImplementation(async () => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(800).fill(1)); c.close(); } }));
+});
+
+const users: Record<string, string> = {};
+async function auth(studentId: string) {
+  if (!users[studentId]) {
+    const { User } = await import('../src/models/User');
+    users[studentId] = (await User.create({ email: `${studentId}@enara.ai`, password: 'x', role: 'student', name: 'L', institutionId: 'inst', studentId }))._id.toString();
+  }
+  return `Bearer ${signAccessToken({ id: users[studentId], email: `${studentId}@enara.ai`, role: 'student', institutionId: 'inst', studentId })}`;
+}
+async function withSwitch<T>(value: string, fn: () => Promise<T>): Promise<T> {
+  const prev = process.env.ENARA_ENGINE_V2;
+  process.env.ENARA_ENGINE_V2 = value;
+  try { return await fn(); } finally { if (prev === undefined) delete process.env.ENARA_ENGINE_V2; else process.env.ENARA_ENGINE_V2 = prev; }
+}
+async function call(studentId: string, said: string, pieces: string[], opts: { speak?: boolean } = {}) {
+  const start = await request(app).post('/api/avatar/session').set('Authorization', await auth(studentId)).send({ subject: 'Science', lesson_title: 'The water cycle', preferred_language: 'arabic' });
+  expect(start.status, JSON.stringify(start.body)).toBe(200);
+  const id = start.body.session_id as string;
+  mocks.stream.mockImplementationOnce(async function* (p: { query: string }) { mocks.queries.push(p.query); for (const piece of pieces) { await new Promise((r) => setTimeout(r, 2)); yield piece; } });
+  const res = await request(app).post('/api/avatar/query-stream').set('Authorization', await auth(studentId))
+    .send({ session_id: id, language: 'arabic', speak: opts.speak ?? true, messages: [{ role: 'user', content: said }] });
+  expect(res.status).toBe(200);
+  const lines = res.text.trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+  const { TutorMessage } = await import('../src/models/TutorMessage');
+  const stored = (await TutorMessage.find({ sessionId: id }).lean()) as unknown as { role: string; text: string }[];
+  return {
+    lines,
+    content: lines.filter((l) => typeof l.content === 'string').map((l) => l.content).join(''),
+    says: lines.filter((l) => typeof l.say === 'string').map((l) => l.say as string),
+    voiced: mocks.synth.mock.calls.map((c) => c[0] as string),
+    stored: stored.find((m) => m.role === 'ai')?.text,
+  };
+}
+// The learner writes formal Arabic (arabicRegister: fusha); the model answers with full tashkeel.
+const FUSHA_Q = 'ما هي الدورة المائية؟ أريد أن أفهم كيف تتبخر المياه من البحار';
+const EGY_Q = 'ازاي المية بتتبخر من البحر؟ مش فاهم خالص عايز اعرف';
+const SECOND = ' ثُمَّ يَتَكَاثَفُ الْبُخَارُ فِي السَّمَاءِ.';
+const ON = 'arabicRegister,fushaTashkeel';
+
+describe('the live call with fushaTashkeel', () => {
+  it('a fusha turn: the prompt asks for tashkeel; the voice gets it in full; the text lines, captions and stored reply are shown without it', async () => {
+    await withSwitch(ON, async () => {
+      const r = await call('stu-tk', FUSHA_Q, [FULL, SECOND]);
+      expect(mocks.queries[0]).toContain('Modern Standard Arabic (fusha)');
+      expect(mocks.queries[0]).toContain(TASHKEEL_LINE);
+      expect(r.voiced).toEqual([FULL, SECOND.trim()]);
+      expect(r.says).toEqual([BARE, stripTashkeel(SECOND.trim())]);
+      expect(r.content).toBe(stripTashkeel(FULL + SECOND));
+      expect(r.stored).toBe(stripTashkeel(FULL + SECOND).trim());
+      expect(mocks.logs.some((l) => l.msg === 'tashkeel_low')).toBe(false);
+      expect(mocks.logs.find((l) => l.msg === 'avatar_turn_timing')?.meta).toMatchObject({ fusha: true, tashkeelLow: 0 });
+    });
+  });
+
+  it('kids mode: the learner reads the tashkeel too', async () => {
+    await withSwitch(ON, async () => {
+      const r = await call('stu-kid', FUSHA_Q, [FULL]);
+      expect(r.voiced).toEqual([FULL]);
+      expect(r.says).toEqual([FULL]);
+      expect(r.content).toBe(FULL);
+      expect(r.stored).toBe(FULL);
+    });
+  });
+
+  it('the guard: a fusha sentence with too few marks is logged and still spoken as written', async () => {
+    await withSwitch(ON, async () => {
+      const r = await call('stu-tk', FUSHA_Q, [BARE]);
+      expect(r.voiced).toEqual([BARE]);
+      const low = mocks.logs.filter((l) => l.msg === 'tashkeel_low');
+      expect(low).toHaveLength(1);
+      expect(low[0].meta).toMatchObject({ coverage: 0, letters: 27 });
+      expect(JSON.stringify(low[0].meta)).not.toContain('البحار'); // no reply text in the log
+    });
+  });
+
+  it('the video tutor\'s own voice (no inline speech): the text lines are what it speaks, so they keep the tashkeel', async () => {
+    await withSwitch(ON, async () => {
+      const r = await call('stu-tk', FUSHA_Q, [FULL], { speak: false });
+      expect(r.content).toBe(FULL);
+      expect(r.stored).toBe(BARE);
+    });
+  });
+
+  it('an Egyptian turn and the switch off: no tashkeel line, nothing stripped', async () => {
+    await withSwitch(ON, async () => {
+      const r = await call('stu-tk', EGY_Q, [FULL]);
+      expect(mocks.queries[0]).toContain('Egyptian Arabic');
+      expect(mocks.queries[0]).not.toContain(TASHKEEL_LINE);
+      expect(r.content).toBe(FULL);
+      expect(r.says).toEqual([FULL]);
+    });
+    await withSwitch('arabicRegister', async () => {
+      const r = await call('stu-tk', FUSHA_Q, [FULL]);
+      expect(mocks.queries[0]).not.toContain(TASHKEEL_LINE);
+      expect(r.says).toEqual([FULL]);
+      expect(r.stored).toBe(FULL);
+      expect(mocks.logs.find((l) => l.msg === 'avatar_turn_timing')?.meta).not.toHaveProperty('fusha');
+    });
+  });
+
+  it('not part of "all"', async () => {
+    await withSwitch('all', async () => {
+      const r = await call('stu-tk', FUSHA_Q, [FULL]);
+      expect(mocks.queries[0]).not.toContain(TASHKEEL_LINE);
+    });
+  });
+});

@@ -19,6 +19,7 @@
 //   3. sends the final label with each sentence as `gesture` ({"say", "gesture"} lines), and liveAvatarSpeakBody() builds the
 //      live avatar gateway's POST /api/speak body with it: {room, clip: "avx:<expr>", gesture, secs?}.
 import { engineV2 } from './engineV2';
+import { stripTashkeel } from './tashkeel';
 
 export const GESTURES = ['listen', 'explain', 'emphasis', 'count', 'point', 'ask', 'praise', 'encourage'] as const;
 export type Gesture = (typeof GESTURES)[number];
@@ -251,7 +252,8 @@ export class LiveGestures {
   next(sentence: string): Gesture {
     const tag = this.modelTag(sentence);
     const continues = !this.prevEnded && this.prev !== null && !tag.found;
-    const d: GestureDecision = continues ? { gesture: this.prev!, rule: 'same sentence', llm: null } : planGesture(sentence, tag.label, this.prev, this.studentTurn);
+    // fushaTashkeel: the keyword rules read the words without tashkeel (a fully vowelled sentence still matches them).
+    const d: GestureDecision = continues ? { gesture: this.prev!, rule: 'same sentence', llm: null } : planGesture(stripTashkeel(sentence), tag.label, this.prev, this.studentTurn);
     this.decisions.push(d);
     this.prev = d.gesture;
     this.prevEnded = ENDS_SENTENCE.test(sentence);
