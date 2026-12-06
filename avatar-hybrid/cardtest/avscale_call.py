@@ -17,8 +17,9 @@ if cmd == "ping":
     print("AVS_PING_RESULT " + json.dumps(modal.Function.from_name(APP, "ping").remote()) + " call_s=%.1f" % (time.time() - t))
     raise SystemExit(0)
 if cmd == "info":
-    print("AVS_INFO " + json.dumps(C.info.remote()))
-    raise SystemExit(0)
+    r = C.info.remote()
+    print("AVS_INFO " + json.dumps(r))
+    raise SystemExit(5 if r.get("boot_error") else 0)
 out = Path(sys.argv[-1])
 out.mkdir(parents=True, exist_ok=True)
 if cmd == "video":

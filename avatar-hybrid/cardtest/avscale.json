@@ -1,12 +1,12 @@
 {
  "_comment": "avatar scale test (claude/lms-avatar-scale): test app avatar-scale-test only. run: ramp/video/probe = deploy, then one job in one start: boot probe (stops all on a hang or error), video, baseline (today's avatar), new levels (stop at the first failing), then stop + bill; none = stop + bill only.",
- "run": "logs",
+ "run": "none",
  "video": true,
  "baseline": [
   3,
   6
  ],
- "base_secs": 75,
+ "base_secs": 60,
  "levels": [
   3,
   6,
@@ -15,9 +15,8 @@
   13
  ],
  "secs": 120,
- "cap_usd": 1.12,
+ "cap_usd": 0.75,
  "spent_before_usd": 0.0,
- "_comment_spent": "Starts 1-2 (11:17-11:55 PM Cairo, 6 Dec) and start 3 (probe, 12:03-12:13 AM) all gave no container log line at all, not even the first print in the boot. Bill at 12:14 AM: $1.087 for avatar-scale-test today. Stopped by the owner's rule (probe hung: no full start).",
- "probe": false,
- "_rev": 1
+ "_comment_spent": "Starts 1-3 (11:17 PM-12:13 AM Cairo) all crash-looped in the boot: the new child's warm-up asked the L40S warp engine for 40 frames, its TensorRT profile takes 1..5 (found in the past app log at 12:22 AM). Fixed: AV_WARP_MAX 5, the boot no longer raises (no restart loop), the app log is polled. Bill at 12:18 AM: $1.087 (probe hour may still rise). Next start waits for the owner; cap_usd = that start's own spend.",
+ "probe": true
 }

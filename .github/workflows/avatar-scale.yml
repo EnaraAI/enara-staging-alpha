@@ -126,7 +126,8 @@ jobs:
         run: |
           pip install -q modal numpy==2.2.6
           mkdir -p out/probe out/video out/base
-          (timeout 3200 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs.txt &)
+          # modal app logs without -f fetches the recent entries and exits: poll it (the earlier live follower got nothing)
+          (for i in $(seq 1 150); do timeout 25 modal app logs avatar-scale-test --since 60m --tail 2000 --timestamps 2>&1 | grep -viE "$F" | grep -vE "onnxruntime|\[TRT\] \[E\]" | cut -c1-600 > out/applogs.tmp && mv out/applogs.tmp out/applogs.txt; sleep 20; done &)
       - name: probe (boot only)
         run: |
           python3 avatar-hybrid/cardtest/avscale_call.py info > out/probe/info.txt 2>&1 &
@@ -134,7 +135,7 @@ jobs:
           while kill -0 $P 2>/dev/null; do
             sleep 10; t=$((t+10))
             if [ $t -ge 600 ]; then echo "PROBE_HANG no answer after 600 s"; kill $P; rc=3; break; fi
-            if grep -qE "Traceback|did not start|not ready after|Killed|OOM" out/applogs.txt && [ $t -ge 40 ]; then
+            if grep -qE "AVS_BOOT_ERROR|Traceback|did not start|not ready after|failed during startup|Killed|OOM" out/applogs.txt && [ $t -ge 40 ]; then
               sleep 20; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
             fi
           done

@@ -35,7 +35,9 @@ if not modal.is_local():
     print("AVS module import done", time.strftime("%H:%M:%S"), flush=True)
 RING_N = 8 * 64
 LANGS = ["fusha", "egyptian", "english"]
-BASE_ENV = {"AV_BATCH": "1", "AV_IDLE_CACHE": "1", "AV_SPAN": "0", "AV_FPS_OUT": "20"}
+# AV_WARP_MAX 5: the L40S warp engine's TensorRT profile takes 1..5 frames (start 3's log, 12:04 AM 7 Dec); with 40 the
+# shape is refused and the engine silently keeps its last shape (the new child crashed on it at warm-up)
+BASE_ENV = {"AV_BATCH": "1", "AV_IDLE_CACHE": "1", "AV_SPAN": "0", "AV_FPS_OUT": "20", "AV_WARP_MAX": "5"}
 
 
 def _pool():  # the real ENARA tutor voice (lms-test voice check, 6 Dec), cut at its sentence ends, with mood tags
@@ -228,12 +230,15 @@ class AvScale:
                 res[nm_] = RuntimeError(nm_ + " child not ready after 420 s: " + _tail(nm_))
             if isinstance(res.get(nm_), Exception):
                 break
+        self.boot_error = None
         for k_, v in res.items():
-            if isinstance(v, Exception):
+            if isinstance(v, Exception):  # never raise from enter (a raise restarts the container in a loop, unseen)
                 for v2 in res.values():
                     if not isinstance(v2, Exception):
                         v2.kill()
-                raise v
+                self.boot_error = repr(v)[-3000:]
+                print("AVS_BOOT_ERROR " + self.boot_error, flush=True)
+                return
         self.pbase, self.pnew = res["base"], res["new"]
         self.newc = _NewChild(self.pnew)
         self.tick = 0
@@ -255,6 +260,8 @@ class AvScale:
 
     @modal.method()
     def info(self) -> dict:
+        if self.boot_error:
+            return {"boot_error": self.boot_error, "cost_usd": self._cost()}
         return {"cost_usd": self._cost(), "boot": self.boot_log, "up_s": round(time.time() - self.t_start)}
 
     def _slot(self, sid):
@@ -269,6 +276,8 @@ class AvScale:
     async def video(self, secs_each: float = 10.0) -> dict:
         """30 s side by side: today's avatar (left) and the new one (right), fusha / Egyptian / English, same audio,
         same gestures; top row the whole frame, bottom row the face zoomed."""
+        if self.boot_error:
+            return {"meta": {"boot_error": self.boot_error}, "mp4": b""}
         import asyncio
         import json
         import subprocess
@@ -383,6 +392,8 @@ class AvScale:
 
         import numpy as np
         from livekit import rtc
+        if self.boot_error:
+            return {"boot_error": self.boot_error, "budget_stop": True, "cost_usd": self._cost()}
         if self._cost() + (secs + 45) / 3600 * RATE > cap_usd:
             return {"budget_stop": True, "cost_usd": self._cost(), "cap_usd": cap_usd}
         lens = self.boot_log[mode]["clips"]
