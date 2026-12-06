@@ -2,7 +2,7 @@
 # full-stack card test job step: fc_job.sh deploy | level <n> | stop   (test app enara-fullstack-card only)
 set -o pipefail
 cd "$(dirname "$0")/../.."
-pip install -q modal
+pip install -q modal numpy==2.2.6
 J=avatar-hybrid/run.json
 eval "$(jq -r '.fullcard.env // {} | to_entries[] | "export \(.key)=\(.value | tostring | @sh)"' $J)"
 export AV_APP_NAME=enara-fullstack-card AV_BODY=1 AV_LOAD=1

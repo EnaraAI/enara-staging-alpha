@@ -4264,7 +4264,7 @@ if AV_LOAD_LLM:
         except Exception:  # noqa: BLE001
             pass
         res["secs"] = round(time.time() - tr, 1)
-        return res
+        return json.loads(json.dumps(res, default=lambda o: o.item() if hasattr(o, "item") else str(o)))  # plain JSON
 
 
 def _fc_q(v):

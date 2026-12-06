@@ -24,7 +24,8 @@ except Exception as e:  # noqa: BLE001
     raise SystemExit(1)
 b = boot["boot"]
 cost = lambda: (time.time() - b["t_start"]) / 3600 * rate  # noqa: E731  (this container's time so far)
-print("FC_BOOT " + json.dumps({**{k: v for k, v in b.items() if not k.endswith("_log")}, "wait_s": round(time.time() - tw, 1),
+(out / "boot.json").write_text(json.dumps(b, indent=1))
+print("FC_BOOT " + json.dumps({**{k: v for k, v in b.items() if not k.endswith(("_log", "_errs"))}, "wait_s": round(time.time() - tw, 1),
                                "cost_usd": round(cost(), 2)}), flush=True)
 if not (b.get("llm_ready") and b.get("tts_ready") and b.get("stt_ready") and b.get("slots")):
     print("FC_STOP a part did not start " + json.dumps({k: b.get(k) for k in ("llm_log", "tts_log", "stt_log")})[:3000], flush=True)
