@@ -2,9 +2,11 @@
 // routes the browser uses, after an enara-voice deploy (PLAN_COST_50EGP voice track). test.enara.app is frozen: never called.
 // Per lesson: a seed learner's short session (maintenance route), a lesson call, then TURNS turns. Each turn: the learner's
 // words (DeepSeek playing a fixed learner, through the maintenance llm-compare route; no Anthropic model), the tutor's reply
-// from /api/avatar/query-stream (the real ENARA engine), cut into sentences as the browser cuts them (SentenceSplitter),
-// each sentence asked from /api/avatar/speak the moment it exists, played back in real time one after the other; then the
-// learner "speaks" (3 s) before the next turn. Records first audio, playback stalls and audio seconds per sentence.
+// from /api/avatar/query-stream (the real ENARA engine) with its speech inside the reply stream (speak: true), as the browser
+// asks for it: {say, s} starts a sentence, {audio, s} carries its PCM, {said} ends it. SPEECH=speak instead cuts the text into
+// sentences as an older browser did (SentenceSplitter) and asks each from /api/avatar/speak the moment it exists. The sentences
+// play back in real time one after the other; then the learner "speaks" (3 s) before the next turn. Records, per sentence, first
+// audio (from the moment the sentence exists), playback stalls and audio seconds, and per turn the reply start (from the request).
 // Secrets (LMSTEST_MAINTENANCE_TOKEN) are never printed.   node voicelessons.mjs <out dir>
 import { writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +16,7 @@ const OUT = process.argv[2] || './out';
 mkdirSync(OUT, { recursive: true });
 const CI_TOKEN = process.env.LMSTEST_MAINTENANCE_TOKEN || process.env.CI_TOKEN;
 const TURNS = Number(process.env.LESSON_TURNS || 8);
+const INLINE = (process.env.SPEECH || 'inline') !== 'speak';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const summary = (s) => { console.log(s); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${s}\n\n`); };
 const site = (path, init = {}) => fetch(assertSiteUrl(`${SITE}${path}`), { redirect: 'manual', ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 90_000) });
@@ -92,7 +95,11 @@ async function lesson(L) {
       let said = n === 0 ? L.first : await deepseek(`${RULES[L.lang]}\n${L.persona}`, [{ role: 'user', content: '(The call starts.)' }, ...history.map((h) => ({ role: h.role === 'user' ? 'assistant' : 'user', content: h.content }))]);
       said = (said ?? (L.lang === 'english' ? "I don't know." : 'مش عارف.')).replace(/\s+/g, ' ').slice(0, 240);
       history.push({ role: 'user', content: said });
-      const r = await get('/api/avatar/query-stream', { method: 'POST', timeoutMs: 120_000, body: JSON.stringify({ session_id: sj.session_id, messages: history.slice(-12) }) });
+      const tReq = Date.now();
+      const r = await get('/api/avatar/query-stream', { method: 'POST', timeoutMs: 120_000, body: JSON.stringify({ session_id: sj.session_id, messages: history.slice(-12), ...(INLINE ? { speak: true } : {}) }) });
+      const inline = INLINE && r.headers.get('x-enara-speech') === 'inline';
+      if (INLINE && !inline) out.errors.push(`turn ${n}: no speech in the reply stream (${r.status})`);
+      const voiced = new Map(); // inline: sentence number -> its audio as it arrives
       const split = new SentenceSplitter();
       const asks = [];
       let text = ''; let buf = '';
@@ -113,21 +120,31 @@ async function lesson(L) {
           while ((i = buf.indexOf('\n')) >= 0) {
             const line = buf.slice(0, i); buf = buf.slice(i + 1);
             let j = {}; try { j = JSON.parse(line); } catch { /* not a JSON line */ }
-            if (j.content) { text += j.content; split.push(j.content).forEach(ask); }
+            if (j.content) { text += j.content; if (!inline) split.push(j.content).forEach(ask); }
+            const now = Date.now();
+            if (inline && typeof j.say === 'string') voiced.set(j.s, { s: j.say, status: 200, tAsk: now, first: null, arr: [], bytes: 0, chunks: [] });
+            const a = inline && typeof j.audio === 'string' ? voiced.get(j.s) : null;
+            if (a) { const b = Buffer.from(j.audio, 'base64'); a.first ??= now - a.tAsk; a.arr.push([now - a.tAsk, a.bytes / 32000]); a.bytes += b.length; a.chunks.push(b); }
+            if (j.voice === 'unavailable') out.errors.push(`turn ${n}: voice unavailable`);
           }
         }
       }
-      split.flush().forEach(ask);
+      if (!inline) split.flush().forEach(ask);
+      const spoken = inline
+        ? [...voiced.entries()].sort((x, y) => x[0] - y[0]).map(([, x]) => ({ ...x, audio_s: x.bytes / 32000, pcm: Buffer.concat(x.chunks) }))
+        : await Promise.all(asks);
       history.push({ role: 'assistant', content: text || '...' });
       out.turns += 1;
       let playEnd = Date.now();
-      for (const a of await Promise.all(asks)) { // played one after the other, in real time
+      for (const [k, a] of spoken.entries()) { // played one after the other, in real time
         if (a.status !== 200 || !a.audio_s) { out.errors.push(`speak ${a.status} ${a.error ?? ''}`); continue; }
         const begin = Math.max(playEnd, a.tAsk + a.first);
         let stall = 0;
         for (const [ms, cum] of a.arr) { const need = begin + cum * 1000 + stall; if (a.tAsk + ms > need) stall += a.tAsk + ms - need; }
         playEnd = begin + a.audio_s * 1000 + stall;
-        out.sentences.push({ turn: n, chars: a.s.length, first_audio_ms: a.first, audio_s: +a.audio_s.toFixed(2), stall_ms: Math.round(stall), text: a.s.slice(0, 80) });
+        // turn_start_ms: from the learner's words being sent to the reply's first audio (brain, tashkeel, queue and voice).
+        out.sentences.push({ turn: n, chars: a.s.length, first_audio_ms: a.first, ...(k === 0 ? { turn_start_ms: a.tAsk + a.first - tReq } : {}),
+          audio_s: +a.audio_s.toFixed(2), stall_ms: Math.round(stall), text: a.s.slice(0, 80) });
         if (saved.length < 3) saved.push(a.pcm);
       }
       if (playEnd > Date.now()) await sleep(playEnd - Date.now()); // the learner listens
@@ -162,15 +179,16 @@ const res = await Promise.all(LESSONS.map((L, i) => sleep(i * 4000).then(() => l
 const pct = (v, p) => { const a = v.filter((x) => x != null).sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : null; };
 const all = res.flatMap((r) => r.sentences);
 const report = {
-  site: SITE, started: started.toISOString(), ended: new Date().toISOString(), voiceCheck: vc,
+  site: SITE, speech: INLINE ? 'inline' : 'speak', started: started.toISOString(), ended: new Date().toISOString(), voiceCheck: vc,
   lessons: res.map((r) => ({ id: r.id, lesson: r.lesson, turns: r.turns, wall_s: r.wall_s, sentences: r.sentences.length, errors: r.errors,
     first_audio_ms_p50: pct(r.sentences.map((x) => x.first_audio_ms), 0.5), first_audio_ms_p95: pct(r.sentences.map((x) => x.first_audio_ms), 0.95),
+    turn_start_ms_p50: pct(r.sentences.map((x) => x.turn_start_ms), 0.5), turn_start_ms_p95: pct(r.sentences.map((x) => x.turn_start_ms), 0.95),
     stalled: r.sentences.filter((x) => x.stall_ms > 50).length, audio_s: +r.sentences.reduce((a, x) => a + x.audio_s, 0).toFixed(1) })),
   lesson_hours: +(res.reduce((a, r) => a + (r.wall_s || 0), 0) / 3600).toFixed(4),
-  first_audio_ms_p95: pct(all.map((x) => x.first_audio_ms), 0.95), stalled: all.filter((x) => x.stall_ms > 50).length, sentences: all.length,
+  first_audio_ms_p95: pct(all.map((x) => x.first_audio_ms), 0.95), turn_start_ms_p95: pct(all.map((x) => x.turn_start_ms), 0.95), stalled: all.filter((x) => x.stall_ms > 50).length, sentences: all.length,
 };
 writeFileSync(join(OUT, 'voicelessons.json'), JSON.stringify({ ...report, detail: res }, null, 1));
-for (const l of report.lessons) summary(`LESSON ${l.id}: ${l.turns} turns, ${l.sentences} sentences, ${l.wall_s} s, first audio p50 ${l.first_audio_ms_p50} ms / p95 ${l.first_audio_ms_p95} ms, stalls ${l.stalled}, errors ${l.errors.length}`);
-summary(`LESSONS: ${report.lesson_hours} lesson-hours, ${report.sentences} sentences, first audio p95 ${report.first_audio_ms_p95} ms, stalls ${report.stalled}; ElevenLabs on lms-test: ${JSON.stringify(vc.tts ?? vc)}`);
+for (const l of report.lessons) summary(`LESSON ${l.id}: ${l.turns} turns, ${l.sentences} sentences, ${l.wall_s} s, first audio p50 ${l.first_audio_ms_p50} ms / p95 ${l.first_audio_ms_p95} ms, reply start p50 ${l.turn_start_ms_p50} ms / p95 ${l.turn_start_ms_p95} ms, stalls ${l.stalled}, errors ${l.errors.length}`);
+summary(`LESSONS (${report.speech}): ${report.lesson_hours} lesson-hours, ${report.sentences} sentences, reply start p95 ${report.turn_start_ms_p95} ms, first audio p95 ${report.first_audio_ms_p95} ms, stalls ${report.stalled}; ElevenLabs on lms-test: ${JSON.stringify(vc.tts ?? vc)}`);
 const ok = res.every((r) => r.turns >= Math.min(3, TURNS) && r.sentences.length > 0);
 process.exit(ok ? 0 : 1);

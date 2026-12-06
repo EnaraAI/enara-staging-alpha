@@ -53,5 +53,5 @@ Set `"engine": "single"`, `"gpu": "L40S"` and run `enara-voice` again.
 1. The browser sends each sentence's number in the call (`seq`).
 2. The voice queue lets a sentence join only after the one before it has joined, waiting at most 1 s if that one never arrives.
 3. Requests without `seq` work as before.
-4. `voicelessons.mjs` sends `seq` too.
+4. `voicelessons.mjs` now speaks inside the reply stream like the browser (`speak: true`), and also reports the reply start: from the learner's words being sent to the first audio. `SPEECH=speak` keeps the old one-request-per-sentence mode, which sends `seq`.
 5. A unit test reproduces the slow turn (20 s without the fix) and passes with it.
