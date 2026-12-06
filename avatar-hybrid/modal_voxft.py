@@ -715,8 +715,9 @@ def build(out: str = "out", names: str = "quick:quick"):
 
 @app.local_entrypoint()
 def train(out: str = "out", run: str = "q1", man: str = "quick", gpus: str = "H100:4", ngpu: int = 4,
-          max_steps: int = 1200, batch: int = 8, minutes: int = 90, save_every: int = 300, resume_from: str = ""):
+          max_steps: int = 1200, batch: int = 8, minutes: int = 90, save_every: int = 300, resume_from: str = "",
+          lr: float = 1e-4):
     f = train_lora.with_options(gpu=gpus)
     r = f.remote(run, man, ngpu=ngpu, max_steps=max_steps, batch=batch, max_minutes=minutes, save_every=save_every,
-                 resume_from=resume_from)
+                 resume_from=resume_from, lr=lr)
     print("TRAINED " + json.dumps(r, ensure_ascii=False), flush=True)

@@ -2578,9 +2578,9 @@
   ]
  },
  "livetest": {
-  "entry": "build",
-  "app": "tts-ft-build",
-  "args": "--names emo:emo",
+  "entry": "train",
+  "app": "tts-ft-train",
+  "args": "--run e1 --man emo --gpus H100:4 --ngpu 4 --max-steps 1400 --batch 8 --minutes 60 --save-every 350 --lr 5e-5",
   "av_body": "0",
   "av_load": "0",
   "file": "modal_voxft.py",
