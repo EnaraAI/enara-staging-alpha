@@ -402,6 +402,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: out-fc12, path: out, retention-days: 7, if-no-files-found: ignore }
+  fclogs:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fclogs')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh logs
   fcstop:
     needs: [cfg, fcdeploy, fc2, fc4, fc6, fc8, fc12]
     if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')

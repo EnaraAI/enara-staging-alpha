@@ -12,7 +12,11 @@ mkdir -p out
 case "$1" in
   deploy) modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created Function|Created objects" ;;
   level) python3 avatar-hybrid/cardtest/fc_level.py "$2" "$(jq -r '.fullcard.secs // 180' $J)" "$(jq -r '.fullcard.budget_usd // 2.0' $J)" "$(jq -r '.fullcard.rate_usd_h // 5.37' $J)" out 2>&1 | grep --line-buffered -viE "$F" ;;
-  stop) modal app stop -y enara-fullstack-card 2>&1 | grep -viE "$F" || true
+  logs) timeout 60 modal app logs enara-fullstack-card --timestamps 2>&1 | grep -viE "$F" | grep -iE "LLM_|VOX|error|Error|exception|Traceback|raise|CUDA|memory|failed" | tail -150 || true
+        modal volume ls avatar-hybrid-work fullcard/logs 2>&1 | tail -10
+        for f in llm.log vox.log; do echo "=== $f"; modal volume get avatar-hybrid-work fullcard/logs/$f /tmp/$f --force >/dev/null 2>&1 && grep -iE "error|exception|raise|memory|cuda|fail" /tmp/$f | grep -viE "$F" | tail -60; done ;;
+  stop) timeout 40 modal app logs enara-fullstack-card 2>&1 | grep -viE "$F" | grep -E "LLM_|VOX|FC_|Error" | tail -40 || true
+        modal app stop -y enara-fullstack-card 2>&1 | grep -viE "$F" || true
         sleep 5; modal app list 2>/dev/null | grep -i fullstack || echo "no enara-fullstack-card app listed"
         modal container list 2>/dev/null | grep -i fullstack || echo "no enara-fullstack-card container running"
         modal billing report --for today --resolution h --show-resources --json > out/bill.json 2>/dev/null || modal billing report --for today --json > out/bill.json 2>/dev/null || true
