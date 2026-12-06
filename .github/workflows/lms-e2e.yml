@@ -243,6 +243,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write  # lms-deploy starts the enara-listen deploy when a merge changes the listening service
     uses: ./.github/workflows/lms-deploy.yml
     with:
       pr_number: ${{ github.event.pull_request.number }}
