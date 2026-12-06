@@ -29,6 +29,7 @@ RATE = {"L40S": 1.95, "L4": 0.80}.get(GPU, 1.95) + 8 * 0.0473 + 32 * 0.0080  # $
 app = modal.App(APP)
 IMG = (M.av_live.add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal_live.py")
        .add_local_file(str(HERE / "avscale_child.py"), "/root/avscale_child.py")
+       .add_local_file(str(HERE / "avscale_dec.py"), "/root/avscale_dec.py")
        .add_local_dir(str(HERE / "avscale_audio"), "/root/avscale_audio"))
 FB = M.BW * M.BH * 3 // 2
 if not modal.is_local():
@@ -88,6 +89,21 @@ def ping() -> dict:
     print("AVS ping: pixi", out["pixi_run"].get("s"), out["pixi_run"].get("rc"), flush=True)
     out["total_s"] = round(time.time() - t0, 1)
     print("AVS_PING " + __import__("json").dumps(out), flush=True)
+    return out
+
+
+@app.function(image=IMG, cpu=4.0, memory=8192, volumes={"/work": M.work}, timeout=600, max_containers=1)
+def dec_check() -> dict:
+    """CPU only (no GPU): the smaller face decoder's graph surgery, run with ONNX Runtime on the CPU at S=64/40/28."""
+    import json
+    import subprocess
+    t = time.time()
+    r = subprocess.run(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/root/avscale_dec.py", "check"],
+                       cwd="/opt/avtr1", capture_output=True, text=True, timeout=540)
+    res = next((json.loads(x[10:]) for x in r.stdout.splitlines() if x.startswith("DEC_CHECK ")), None)
+    out = {"ok": res is not None, "res": res, "s": round(time.time() - t, 1),
+           "tail": "" if res else (r.stdout[-1500:] + r.stderr[-2500:])}
+    print("AVS_DECCHECK " + json.dumps(out), flush=True)
     return out
 
 

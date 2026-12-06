@@ -45,7 +45,7 @@ jobs:
           jq -c . $J
   deploy:
     needs: cfg
-    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ping'
+    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -85,7 +85,7 @@ jobs:
     # CPU-only check (no GPU): the same image as the GPU class; does it start, does the log come back (live follower
     # and an after-the-fact fetch, as the full-stack rig does), are the files, volume and renderer env there
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && needs.cfg.outputs.run == 'ping'
+    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -95,9 +95,9 @@ jobs:
       - run: |
           pip install -q modal numpy==2.2.6
           mkdir -p out
-          (timeout 400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_live.txt &)
+          (timeout 5 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_live.txt &)
           (for i in $(seq 1 26); do echo "== $(date -u +%T)"; modal container list 2>&1 | grep -i "avatar-scale" || echo none; sleep 15; done > out/containers.txt 2>&1 &)
-          rc=0; timeout 330 python3 avatar-hybrid/cardtest/avscale_call.py ping out 2>&1 | grep -viE "$F" | cut -c1-4000 || rc=$?
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py ${{ needs.cfg.outputs.run }} out 2>&1 | grep -viE "$F" | cut -c1-4000 || rc=$?
           echo "ping rc=$rc at $(date -u +%T)"
           timeout 60 modal app logs avatar-scale-test --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs_after.txt || true
           echo "=== live app log"; cat out/applogs_live.txt | tail -60
@@ -112,7 +112,7 @@ jobs:
     # (skipped on failure), today's avatar at the baseline levels, then the new path level by level (stops at the
     # first failing level). Each part uploads its result as soon as it ends.
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && needs.cfg.outputs.run != 'ping'
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.run != 'ping' && needs.cfg.outputs.run != 'decheck'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:

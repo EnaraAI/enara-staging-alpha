@@ -11,6 +11,9 @@ import modal
 APP = os.environ.get("AVS_APP", "avatar-scale-test")
 C = modal.Cls.from_name(APP, "AvScale")()
 cmd = sys.argv[1]
+if cmd == "decheck":
+    print("AVS_DECCHECK_RESULT " + json.dumps(modal.Function.from_name(APP, "dec_check").remote()))
+    raise SystemExit(0)
 if cmd == "ping":
     import time
     t = time.time()
