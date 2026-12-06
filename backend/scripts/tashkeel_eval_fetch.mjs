@@ -1,6 +1,8 @@
 // fushaTashkeel eval, the CI side (.github/workflows/tashkeel-eval.yml): asks the KSA lms-test server for one eval question at a time
 // (POST /api/maintenance/tashkeel-eval, the server's own tutor-model settings; src/maintenance/tashkeelEval.ts) until 50 replies
-// have a full Arabic sentence, and writes them for scripts/tashkeel_eval_score.py. The maintenance token comes from the environment
+// have a full Arabic sentence, and writes them for scripts/tashkeel_eval_score.py. The main model (our served Gemma) scales to zero and
+// the server hands a turn to the fallback model while it wakes: the run first wakes the main model, and a question answered by the
+// fallback is asked again (up to 3 times); fallback answers are kept and scored apart. The maintenance token comes from the environment
 // (LMSTEST_MAINTENANCE_TOKEN, a repository secret) and is never printed.
 // Usage: node scripts/tashkeel_eval_fetch.mjs tashkeel-sentences.json
 import { writeFileSync } from 'node:fs';
@@ -29,13 +31,29 @@ async function ask(index) {
   }
 }
 
+// Wake the main model: ask the first question until the main model answers (up to 10 minutes).
+for (let t = 0; t < 20; t++) {
+  const w = await ask(0);
+  console.log(`warm-up ${t + 1}: ${w.row.mainModel ? 'main model' : 'fallback model'} (${w.row.ms} ms)`);
+  if (w.row.mainModel) break;
+  await sleep(30_000);
+}
 const rows = [];
+const fallbackRows = [];
 let of = Infinity;
 for (let index = 0; index < of && rows.length < WANT; index++) {
-  const r = await ask(index);
-  of = r.of;
+  let r;
+  for (let a = 1; ; a++) {
+    r = await ask(index);
+    of = r.of;
+    if (r.row.mainModel || a >= 3) break;
+    fallbackRows.push(r.row);
+    console.log(`${index}. fallback model answered; again in 20 s`);
+    await sleep(20_000);
+  }
   const row = r.row;
   console.log(`${index}. ${row.subject}: ${row.sentence ? 'ok' : 'no full Arabic sentence'} (${row.ms} ms, ${row.mainModel ? 'main model' : 'FALLBACK model'})`);
+  if (!row.mainModel) { fallbackRows.push(row); continue; }
   if (row.sentence) rows.push({ n: rows.length + 1, ...row });
 }
 const SYM = /\d|[+×÷=−%٠-٩]/;
@@ -49,6 +67,7 @@ const summary = {
   meanCoverage: rows.length ? Math.round((rows.reduce((s, r) => s + r.coverage, 0) / rows.length) * 1000) / 1000 : null,
   medianMs: rows.length ? rows.map((r) => r.ms).sort((a, b) => a - b)[Math.floor(rows.length / 2)] : null,
 };
-writeFileSync(out, JSON.stringify({ summary, rows }, null, 2));
+summary.fallbackAnswers = fallbackRows.length;
+writeFileSync(out, JSON.stringify({ summary, rows, fallbackRows: fallbackRows.filter((r) => r.sentence).map((r, i) => ({ n: 1001 + i, ...r })) }, null, 2));
 console.log(JSON.stringify(summary));
 if (rows.length < WANT) { console.error(`only ${rows.length} sentences`); process.exit(1); }
