@@ -143,8 +143,12 @@ class Runner:
         import torch
         if fam == "whisper":
             from transformers import WhisperForConditionalGeneration, WhisperProcessor
-            self.proc = WhisperProcessor.from_pretrained(repo)
+            base = "openai/whisper-large-v3-turbo" if key == "egy" else repo  # the fine-tune ships no feature config
+            self.proc = WhisperProcessor.from_pretrained(base)
             self.m = WhisperForConditionalGeneration.from_pretrained(repo, torch_dtype=torch.float16).to("cuda").eval()
+            if base != repo:
+                from transformers import GenerationConfig
+                self.m.generation_config = GenerationConfig.from_pretrained(base)
         elif fam == "qwen":
             from qwen_asr import Qwen3ASRModel
             self.m = Qwen3ASRModel.from_pretrained(repo, dtype=torch.bfloat16, device_map="cuda:0",

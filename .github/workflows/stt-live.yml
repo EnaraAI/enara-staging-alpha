@@ -37,6 +37,7 @@ jobs:
     env:
       MODAL_PROXY_TOKEN_ID: ${{ secrets.MODAL_PROXY_TOKEN_ID }}
       MODAL_PROXY_TOKEN_SECRET: ${{ secrets.MODAL_PROXY_TOKEN_SECRET }}
+      TUTOR_LLM_API_KEY: ${{ secrets.TUTOR_LLM_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -44,7 +45,9 @@ jobs:
       - run: pip install -q modal
       - name: Secrets and page key (nothing printed)
         run: |
-          modal secret create stt-live-proxy MODAL_PROXY_ID="$MODAL_PROXY_TOKEN_ID" MODAL_PROXY_SECRET="$MODAL_PROXY_TOKEN_SECRET" --force > /dev/null
+          k="$TUTOR_LLM_API_KEY"; [ -z "$k" ] && [ -n "$MODAL_PROXY_TOKEN_ID" ] && k="$MODAL_PROXY_TOKEN_ID.$MODAL_PROXY_TOKEN_SECRET"
+          echo "tutor key set: $([ -n "$k" ] && echo yes || echo no)"
+          if [ -n "$k" ]; then modal secret create stt-live-proxy TUTOR_KEY="$k" --force > /dev/null; else modal secret list | grep -q stt-live-proxy || modal secret create stt-live-proxy TUTOR_KEY= > /dev/null; fi
           python - <<'PY'
           import json, secrets, modal
           d = modal.Dict.from_name("stt-live-cfg", create_if_missing=True)
@@ -56,7 +59,9 @@ jobs:
           print("cfg ok, tts:", bool(d.get("tts_fn")))
           PY
       - name: Deploy
-        run: modal deploy stt/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password|/p/"
+        run: |
+          set -o pipefail
+          modal deploy stt/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password|/p/"
       - name: Link and smoke check (link into the artifact only)
         run: |
           mkdir -p out

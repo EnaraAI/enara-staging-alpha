@@ -23,28 +23,23 @@ WHISPER = {
 QWEN = {"qwen": "Qwen/Qwen3-ASR-1.7B"}
 
 
-def _dl(repos):
-    def f():
-        from huggingface_hub import snapshot_download
-        for r in repos:
-            snapshot_download(r, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.tiktoken", "*.py",
-                                                 "*.jinja", "*.bin"] if "whisper" not in r else
-                              ["*.json", "*.safetensors", "*.txt"])
-    return f
+def _dl_cmd(repos, patterns):
+    return ("python -c \"from huggingface_hub import snapshot_download as d; "
+            f"[d(r, allow_patterns={patterns!r}) for r in {repos!r}]\"")
 
 
 img_whisper = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("torch==2.5.1", "transformers==4.46.3", "accelerate==1.1.1", "numpy==1.26.4", "hf_transfer==0.1.9")
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "HF_HOME": "/models"})
-    .run_function(_dl(list(WHISPER.values())))
+    .run_commands(_dl_cmd(list(WHISPER.values()), ["*.json", "*.safetensors", "*.txt"]))
 )
 img_qwen = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg")
     .pip_install("qwen-asr", "hf_transfer==0.1.9")
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "HF_HOME": "/models"})
-    .run_function(_dl(list(QWEN.values())))
+    .run_commands(_dl_cmd(list(QWEN.values()), ["*"]))
 )
 img_web = (modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.28.1")
            .add_local_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html"), "/root/page.html"))
@@ -63,8 +58,12 @@ class Whisper:
         import torch
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
         repo = WHISPER[self.key]
-        self.proc = WhisperProcessor.from_pretrained(repo)
+        base = "openai/whisper-large-v3-turbo" if self.key == "egy" else repo  # the fine-tune ships no feature config
+        self.proc = WhisperProcessor.from_pretrained(base)
         self.model = WhisperForConditionalGeneration.from_pretrained(repo, torch_dtype=torch.float16).to("cuda").eval()
+        if base != repo:
+            from transformers import GenerationConfig
+            self.model.generation_config = GenerationConfig.from_pretrained(base)
         self.transcribe_np(__import__("numpy").zeros(SR, dtype="float32"), None)  # first call compiles kernels
 
     def transcribe_np(self, audio, lang):
@@ -142,18 +141,36 @@ def web():
     api = FastAPI()
     state = {"key": None, "llm": None}
     page = open("/root/page.html", encoding="utf-8").read()
-    hdr = {"Modal-Key": os.environ.get("MODAL_PROXY_ID", ""), "Modal-Secret": os.environ.get("MODAL_PROXY_SECRET", "")}
+    key = os.environ.get("TUTOR_KEY", "")
+    dot = key.find(".")
+    # the tutor endpoint's key is "<proxy token id>.<proxy token secret>" (Modal-Key / Modal-Secret), else a Bearer key
+    hdr = {"Modal-Key": key[:dot], "Modal-Secret": key[dot + 1:]} if dot > 0 else {"Authorization": f"Bearer {key}"}
+
+    import hmac
 
     def ok(k):
         if state["key"] is None:
-            state["key"] = cfg.get("page_key")
-        if not state["key"] or k != state["key"]:
+            raise HTTPException(503)
+        if not hmac.compare_digest(str(k), state["key"]):
             raise HTTPException(404)
 
-    def llm_url():
+    async def boot():
+        if state["key"] is None:
+            state["key"] = await cfg.get.aio("page_key")
         if state["llm"] is None:
-            state["llm"] = modal.Function.from_name("tutor-gemma", "serve").get_web_url().rstrip("/")
-        return state["llm"]
+            try:
+                state["llm"] = (await asyncio.to_thread(
+                    lambda: modal.Function.from_name("tutor-gemma", "serve").get_web_url())).rstrip("/")
+            except Exception:
+                pass
+
+    def llm_url():
+        return state["llm"] or ""
+
+    @api.middleware("http")
+    async def _boot(request, call_next):
+        await boot()
+        return await call_next(request)
 
     @api.get("/p/{k}", response_class=HTMLResponse)
     async def home(k: str):
@@ -172,7 +189,7 @@ def web():
     @api.get("/p/{k}/status")
     async def status(k: str, model: str = "turbo"):
         ok(k)
-        out = {"llm": False, "tts": bool(cfg.get("tts_fn"))}
+        out = {"llm": False, "tts": bool(await cfg.get.aio("tts_fn"))}
         try:
             async with httpx.AsyncClient(timeout=4) as c:
                 r = await c.get(llm_url() + "/v1/models", headers=hdr)
@@ -183,6 +200,7 @@ def web():
 
     @api.websocket("/p/{k}/ws")
     async def ws(sock: WebSocket, k: str, model: str = "turbo", lang: str = ""):
+        await boot()
         try:
             ok(k)
         except HTTPException:
@@ -249,7 +267,8 @@ def web():
         hist = [h for h in body.get("history", [])[-8:] if h.get("role") in ("user", "assistant")]
         msgs = [{"role": "system", "content": SYSTEM}] + [{"role": h["role"], "content": str(h["content"])[:1500]}
                                                           for h in hist]
-        payload = {"model": "gemma-4-31b", "messages": msgs, "stream": True, "max_tokens": 200, "temperature": 0.6}
+        payload = {"model": "gemma-4-31b", "messages": msgs, "stream": True, "max_tokens": 200, "temperature": 0.6,
+                   "chat_template_kwargs": {"enable_thinking": False}}
 
         async def gen():
             try:
@@ -272,7 +291,7 @@ def web():
     @api.post("/p/{k}/speak")
     async def speak(k: str, req: Request):
         ok(k)
-        spec = cfg.get("tts_fn")
+        spec = await cfg.get.aio("tts_fn")
         if not spec:
             raise HTTPException(503)
         body = await req.json()
