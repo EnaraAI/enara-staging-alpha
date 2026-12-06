@@ -9,6 +9,7 @@ import { LmsContext, LmsPlatform, LmsUser } from '../integrations/lms/models';
 import { SchoolMoodleSync } from './models';
 import { ingest } from './importer';
 import { parseStatus } from './importSpec';
+import { localDate, schoolZone } from './schoolTime';
 
 // Parents school app: the Moodle connector (client answer 1: their LMS is Moodle). Per LMS connection, the school's Moodle admin creates
 // a read-only web service with ONLY the functions below and gives ENARA a token; ENARA keeps it encrypted, sends it only in the POST body
@@ -23,7 +24,8 @@ export const MOODLE_SCHOOL_FUNCTIONS = ['mod_forum_get_forums_by_courses', 'mod_
 type Fn = (typeof MOODLE_SCHOOL_FUNCTIONS)[number];
 export const moodleSyncOn = () => /^(true|1|yes)$/i.test((process.env.SCHOOL_APP_MOODLE_ENABLED ?? '').trim());
 const aad = (platformId: string) => `school_moodle_sync:${platformId}`;
-const cairoDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+// The school's own day (schoolTime.ts, #248 follow-up): Cairo when not given.
+const cairoDate = (d: Date, tz?: string) => localDate(d, tz);
 const NOT_AVAILABLE = /accessexception|servicenotavailable|invalidrecord|invalidparameter|webservice|nopermission|requireloginerror|codingerror|dml/i;
 
 export function moodleWs(base: string, token: string, fetchImpl: Fetch = fetch as unknown as Fetch) {
@@ -51,13 +53,13 @@ type Ws = ReturnType<typeof moodleWs>;
 // ------------------------------------------------------------------------------------------------ pure mapping (tested)
 export const stripHtml = (h: string) => h.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\n{3,}/g, '\n\n').trim();
 export interface MoodleDiscussion { id?: number; discussion?: number; name?: string; subject?: string; message?: string; created?: number; timemodified?: number }
-export function announcementRows(platformId: string, groupName: string, discussions: MoodleDiscussion[], nowMs: number, days = 60) {
+export function announcementRows(platformId: string, groupName: string, discussions: MoodleDiscussion[], nowMs: number, days = 60, tz?: string) {
   return discussions
     .filter((d) => (d.created ?? 0) * 1000 >= nowMs - days * 86_400_000)
     .map((d) => {
       const id = d.discussion ?? d.id;
       return { audience: 'group', audience_value: groupName, title: String(d.name || d.subject || '').slice(0, 160), body: stripHtml(String(d.message ?? '')).slice(0, 4000) || String(d.name || d.subject || ''),
-        publish: cairoDate(new Date((d.created ?? 0) * 1000)), external_id: `moodle:${platformId}:discussion:${id}` };
+        publish: cairoDate(new Date((d.created ?? 0) * 1000), tz), external_id: `moodle:${platformId}:discussion:${id}` };
     })
     .filter((r) => r.title && !/undefined$/.test(r.external_id));
 }
@@ -68,13 +70,13 @@ export function statusOf(s: { acronym?: string; description?: string } | undefin
   return ACRONYM[(s.acronym ?? '').trim().toLowerCase()] ?? parseStatus(s.description ?? '') ?? parseStatus(s.acronym ?? '');
 }
 /** Attendance rows from Moodle sessions: one per learner and session; several sessions on one day get period numbers. */
-export function attendanceRows(sessions: MoodleSession[], studentOf: (moodleUserId: number) => string | undefined, nowMs: number, days = 14) {
+export function attendanceRows(sessions: MoodleSession[], studentOf: (moodleUserId: number) => string | undefined, nowMs: number, days = 14, tz?: string) {
   const recent = sessions.filter((s) => s.sessdate * 1000 <= nowMs && s.sessdate * 1000 >= nowMs - days * 86_400_000).sort((a, b) => a.sessdate - b.sessdate);
-  const perDay = new Map<string, number>(); for (const s of recent) { const d = cairoDate(new Date(s.sessdate * 1000)); perDay.set(d, (perDay.get(d) ?? 0) + 1); }
+  const perDay = new Map<string, number>(); for (const s of recent) { const d = cairoDate(new Date(s.sessdate * 1000), tz); perDay.set(d, (perDay.get(d) ?? 0) + 1); }
   const seen = new Map<string, number>();
   const rows: Record<string, string>[] = [];
   for (const s of recent) {
-    const date = cairoDate(new Date(s.sessdate * 1000));
+    const date = cairoDate(new Date(s.sessdate * 1000), tz);
     const n = (seen.get(date) ?? 0) + 1; seen.set(date, n);
     for (const l of s.attendance_log ?? []) {
       const student = studentOf(l.studentid); const status = statusOf(s.statuses?.find((x) => x.id === l.statusid));
@@ -161,6 +163,7 @@ export async function runMoodleSync(p: { id: string; issuer: string; institution
   const sum = { at: now, code: 'ok', announcements: 0, attendance: 0, problems: 0, courses: 0 };
   try {
     const ws = await wsFor(p, fetchImpl);
+    const tz = await schoolZone(p.institutionId);
     if (!ws) { sum.code = 'no_token'; }
     else {
       const courses = await activeCourses(p); sum.courses = courses.length;
@@ -170,7 +173,7 @@ export async function runMoodleSync(p: { id: string; issuer: string; institution
       for (const c of courses.filter((x) => x.groupName)) {
         for (const f of forums.filter((x) => x.course === c.courseId && x.type === 'news')) {
           const r = await ws.call<{ discussions?: MoodleDiscussion[] }>('mod_forum_get_forum_discussions', { forumid: f.id, sortorder: -1, page: 0, perpage: 20 });
-          annRows.push(...announcementRows(p.id, c.groupName!, r.discussions ?? [], now.getTime()));
+          annRows.push(...announcementRows(p.id, c.groupName!, r.discussions ?? [], now.getTime(), 60, tz));
         }
       }
       if (annRows.length) { try { const w = await ingest('announcements', p.institutionId, annRows, `moodle:${p.id}`); sum.announcements = w.inserted; sum.problems += w.problems.length; } catch (e) { if ((e as { code?: string }).code !== 'SECTION_OFF') throw e; } }
@@ -184,7 +187,7 @@ export async function runMoodleSync(p: { id: string; issuer: string; institution
           const contents = await ws.call<{ modules?: { modname: string; instance: number }[] }[]>('core_course_get_contents', { courseid: c.courseId });
           for (const m of contents.flatMap((s) => s.modules ?? []).filter((x) => x.modname === 'attendance')) {
             const sessions = await ws.call<MoodleSession[]>('mod_attendance_get_sessions', { attendanceid: m.instance });
-            attRows.push(...attendanceRows(Array.isArray(sessions) ? sessions : [], (id) => byMoodle.get(id), now.getTime()));
+            attRows.push(...attendanceRows(Array.isArray(sessions) ? sessions : [], (id) => byMoodle.get(id), now.getTime(), 14, tz));
           }
         } catch (e) { if (!(e instanceof MoodleQuizWsError && NOT_AVAILABLE.test(e.code))) throw e; }
       }

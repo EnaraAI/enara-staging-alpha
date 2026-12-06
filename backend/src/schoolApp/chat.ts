@@ -13,6 +13,7 @@ import { consentsForParent, createRequest, requestsForParent } from './requests'
 import { digits } from './importSpec';
 import { parentAllSubjectsEnabled } from '../parents/flags';
 import { analyticsForChat, analyticsKind, type AnalyticsData, type Trend } from './chatAnalytics';
+import { localDate, zoneOf } from './schoolTime';
 
 // Parents school app, step (e): the parents' assistant. It answers ONE parent about ONE of their own children, only from what that
 // parent's own screens show (the same reads, through requireLearner), and names the source and date of what it used.
@@ -40,7 +41,8 @@ export type ChatChart =
   | { kind: 'practice_marks'; rows: { subject: string; subjectAr: string; minutes: number; mark: number | null }[] }
   | { kind: 'week'; rows: { key: 'practiceMinutes' | 'absentDays' | 'lateDays' | 'newMarks'; thisWeek: number; lastWeek: number }[] };
 
-const cairoDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+// The school's own day (schoolTime.ts, #248 follow-up).
+const cairoDate = (d = new Date(), tz?: string) => localDate(d, tz);
 const isArabic = (s: string) => /[؀-ۿ]/.test(s);
 const MAX_Q = 500;
 
@@ -91,7 +93,7 @@ export async function buildContext(ctx: LearnerContext, now = new Date()): Promi
   if (parentAllSubjectsEnabled()) await add('results', true, () => resultsForChat(ctx, now) as never);
   await add('analytics', true, () => analyticsForChat(ctx, now, { attendanceOn: !!sections.attendance, subjectsOn: parentAllSubjectsEnabled() }) as never);
   await add('consents', sections.consents, async () => { const c = await consentsForParent(ctx, now); return { forms: c.forms.map((f) => ({ title: f.title, deadline: f.deadline, open: f.open, answered: !!f.answer, choice: f.answer?.choice ?? null })), source: { updatedAt: null } } as never; });
-  return { child: ctx.firstName, today: cairoDate(now), facts, notShared };
+  return { child: ctx.firstName, today: cairoDate(now, await zoneOf(ctx)), facts, notShared };
 }
 
 /** Results: the same subjects and released results as the Learning screen (marks not released yet say "waiting for the teacher"). */

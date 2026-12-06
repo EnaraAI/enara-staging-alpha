@@ -11,10 +11,10 @@ const DAY = 86_400_000;
 
 export async function childData(ctx: LearnerContext, now = new Date()): Promise<ChildData> {
   const sessions = await loadSessions(ctx.student.id, new Date(now.getTime() - 60 * DAY));
-  return loadChild(ctx.student, sessions, { now, institutionId: ctx.link.institutionId ?? ctx.student.institutionId });
+  return loadChild(ctx.student, sessions, { now, institutionId: ctx.link.institutionId ?? ctx.student.institutionId, tz: ctx.tz });
 }
 
-const recCtx = (ctx: LearnerContext, now: Date) => ({ studentId: ctx.student.id, name: ctx.firstName, tier: ctx.tier, institutionId: ctx.link.institutionId, weekStart: weekStartDay(now), now });
+const recCtx = (ctx: LearnerContext, now: Date) => ({ studentId: ctx.student.id, name: ctx.firstName, tier: ctx.tier, institutionId: ctx.link.institutionId, weekStart: weekStartDay(now, ctx.tz), now });
 
 /** English keeps its CEFR level when it is built from real evidence. */
 async function englishLevel(ctx: LearnerContext) {

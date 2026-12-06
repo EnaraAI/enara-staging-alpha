@@ -3,7 +3,7 @@ import { GlowLogo } from '../components/brand/GlowLogo';
 import { SchoolLogo } from '../components/brand/SchoolLogo';
 import './parents.css';
 import type { Lang } from './i18n';
-import { parentsApi, schoolApi, type LearnerChip } from './api';
+import { parentsApi, schoolApi, schoolZone, setSchoolZone, type LearnerChip } from './api';
 import { Avatar, Icon, Loading, ParentsCtx, makeCtx, ErrorBox } from './ui';
 import { StatusLine, Updated } from './shared';
 import { useLive } from './useLive';
@@ -24,7 +24,7 @@ import { SchoolIndex } from './screens/SchoolIndex';
 
 // ENARA Parents Portal: a parent mode inside the ENARA app, under /parents.
 // Mobile-first; English and Arabic with full RTL; week starts Saturday;
-// times in Africa/Cairo; live data on every visit, focus and pull-to-refresh.
+// times on the child's school clock (Cairo until known); live data on every visit, focus and pull-to-refresh.
 
 // Design A ("Calm", owner "go" 25 Nov 2026): five tabs on a phone (Home, Learning, School, Messages, More), a left sidebar on a
 // computer (logo, the children, the same sections). Every older address still opens its screen (/parents/progress is Learning,
@@ -119,7 +119,9 @@ const ParentsApp: React.FC<{ userName?: string; onSignOut: () => void }> = ({ on
   const learner: LearnerChip | undefined = list.find((l) => l.studentId === selectedId) ?? list[0];
   useEffect(() => { if (learner) write(LEARNER_KEY, learner.studentId); }, [learner?.studentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const status = useLive(() => (learner ? parentsApi.status(learner.studentId).then((r) => r.status) : Promise.resolve(null)), [learner?.studentId], refreshKey);
+  // The child's school clock (e.g. Riyadh) for every time shown, from the status reply.
+  const [zone, setZone] = useState(schoolZone);
+  const status = useLive(() => (learner ? parentsApi.status(learner.studentId).then((r) => { setZone(setSchoolZone(r.timezone)); return r.status; }) : Promise.resolve(null)), [learner?.studentId], refreshKey);
   // All subjects: the chips under the child picker (none when the server has the feature off: 404).
   const subjects = useLive(() => (learner ? parentsApi.subjects(learner.studentId).catch(() => null) : Promise.resolve(null)), [learner?.studentId], refreshKey);
   const [subject, setSubject] = useState<string>(ALL);
@@ -146,9 +148,9 @@ const ParentsApp: React.FC<{ userName?: string; onSignOut: () => void }> = ({ on
   const openSchool = (v: SchoolView) => { setSchoolFrom(tab === 'school' ? 'school' : navOf(tab)); setSchoolView(v); go('school'); };
   const openSchoolTab = () => { setSchoolFrom('school'); setSchoolView('index'); go('school'); };
   const schoolBack = () => { if (schoolFrom === 'school') setSchoolView('index'); else go(schoolFrom); };
-  const dateLine = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  const dateLine = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const parentName = (account.data?.guardians.byLearner.flatMap((g) => g.items).find((x) => x.isYou)?.name ?? '').split(' ')[0];
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hour12: false }).format(new Date())) % 24;
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hour12: false }).format(new Date())) % 24;
   const [screenFetched, setScreenFetched] = useState<{ at: Date | null; loading: boolean }>({ at: null, loading: false });
   const onFetched = useCallback((at: Date | null, loading: boolean) => setScreenFetched({ at, loading }), []);
   useEffect(() => { setScreenFetched({ at: null, loading: false }); }, [tab, learner?.studentId]);

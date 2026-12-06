@@ -2,6 +2,7 @@
 // Every number here is computed by code from what the parent's own screens show; the model only words the answer and its
 // numbers must appear in this data (checkModelReply). Pure functions first (tested), then the loader.
 import type { LearnerContext } from '../parents/service';
+import { localDate, zoneOf } from './schoolTime';
 
 export type AnalyticsKind = 'trend' | 'attendance' | 'practice' | 'practice_marks' | 'week';
 export type Trend = 'up' | 'steady' | 'down' | 'too_few';
@@ -64,24 +65,25 @@ export function byWeekday(rows: AttRow[]) {
   return out;
 }
 
-const cairoDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+// The school's own day (schoolTime.ts, #248 follow-up): Cairo when not given.
+const cairoDay = (d: Date, tz?: string) => localDate(d, tz);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-/** Saturday that starts the Cairo week of `day`. */
+/** Saturday that starts the week of `day`. */
 export const weekStartOf = (day: string) => addDays(day, -((weekdayOf(day) + 1) % 7));
-/** Practice minutes for each of the last `n` Cairo weeks (Saturday first), oldest first, and the current streak of practice days. */
-export function practiceWeeks(sessions: { startedAt: Date; durationMin: number }[], now: Date, n = 6) {
-  const thisWeek = weekStartOf(cairoDay(now));
+/** Practice minutes for each of the last `n` weeks of the school (Saturday first), oldest first, and the current streak of practice days. */
+export function practiceWeeks(sessions: { startedAt: Date; durationMin: number }[], now: Date, n = 6, tz?: string) {
+  const thisWeek = weekStartOf(cairoDay(now, tz));
   const starts = Array.from({ length: n }, (_, i) => addDays(thisWeek, -7 * (n - 1 - i)));
   const minutes = new Map(starts.map((s) => [s, 0]));
   const days = new Set<string>();
   for (const s of sessions) {
     if (s.durationMin <= 0) continue;
-    const d = cairoDay(s.startedAt);
+    const d = cairoDay(s.startedAt, tz);
     days.add(d);
     const w = weekStartOf(d);
     if (minutes.has(w)) minutes.set(w, minutes.get(w)! + s.durationMin);
   }
-  const today = cairoDay(now);
+  const today = cairoDay(now, tz);
   let d = days.has(today) ? today : addDays(today, -1);
   let streak = 0;
   while (days.has(d)) { streak++; d = addDays(d, -1); }
@@ -103,11 +105,12 @@ export async function analyticsForChat(ctx: LearnerContext, now: Date, opts: { a
   const { subjectDetail, subjectsWithActivity, subjectOf } = await import('../parents/subjects');
   const { DEFAULT_CONTROLS } = await import('../parents/service');
   const d = await childData(ctx, now);
-  const today = cairoDay(now);
+  const tz = await zoneOf(ctx);
+  const today = cairoDay(now, tz);
   const thisWeek = weekStartOf(today), lastWeek = addDays(thisWeek, -7);
   const inWeek = (day: string | null | undefined, start: string) => !!day && day >= start && day < addDays(start, 7);
 
-  const practice = { goalMinutesPerWeek: (ctx.link.controls?.weeklyGoalMin as number | undefined) ?? DEFAULT_CONTROLS.weeklyGoalMin, ...practiceWeeks(d.sessions, now) };
+  const practice = { goalMinutesPerWeek: (ctx.link.controls?.weeklyGoalMin as number | undefined) ?? DEFAULT_CONTROLS.weeklyGoalMin, ...practiceWeeks(d.sessions, now, 6, tz) };
 
   let trends: AnalyticsData['trends'] = null, practiceVsMarks: AnalyticsData['practiceVsMarks'] = null;
   const markDays: string[] = [];
@@ -139,7 +142,7 @@ export async function analyticsForChat(ctx: LearnerContext, now: Date, opts: { a
   const weekOf = (start: string) => {
     const s = monthStats(attRows.filter((r) => inWeek(r.date, start)));
     return {
-      practiceMinutes: d.sessions.filter((r) => inWeek(cairoDay(r.startedAt), start)).reduce((n, r) => n + r.durationMin, 0),
+      practiceMinutes: d.sessions.filter((r) => inWeek(cairoDay(r.startedAt, tz), start)).reduce((n, r) => n + r.durationMin, 0),
       absentDays: s.absentDays, lateDays: s.lateDays, newMarks: markDays.filter((x) => inWeek(x, start)).length,
     };
   };
