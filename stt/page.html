@@ -94,7 +94,7 @@ async function warm(quiet){
   if (!quiet) pill('pAsr','wait','السمع: جاري التحميل…');
   try{await fetch(base+'/warm?model=all'+(quiet?'&tts=0':''),{method:'POST'})}catch(_){}
 }
-let asrReady = {}, wakeT0 = 0, wakeTimer = null;
+let asrReady = {}, wakeT0 = 0, wakeTimer = null;  // wakeT0 > 0 only while this page watched a card wake
 function showWake(st){
   // the server says how long the card has been waking; count on locally between polls
   if (st && !st.ready && st.waking_s >= 0) {
@@ -104,7 +104,8 @@ function showWake(st){
     }, 500);
   } else if (st && st.ready) {
     if (wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
-    pill('pAsr','on','السمع: جاهز' + (st.last_wake_s > 3 ? ' (صحي في ' + Math.round(st.last_wake_s) + ' ثانية)' : ''));
+    const saw = wakeT0 > 0; wakeT0 = 0;
+    pill('pAsr','on','السمع: جاهز' + (saw && st.last_wake_s > 3 ? ' (صحي في ' + Math.round(st.last_wake_s) + ' ثانية)' : ''));
   }
 }
 async function poll(){
@@ -114,7 +115,7 @@ async function poll(){
     ttsOk = r.tts; pill('pTts', r.tts?'on':'', r.tts?'الصوت: شغّال':'الصوت: لسه بيتجهز');
     showWake(r.asr);
   }catch(_){}
-  setTimeout(poll, 2000);
+  setTimeout(poll, $('pAsr').className.includes('on') ? 3000 : 700);
 }
 warm(); poll();
 // keep every listening model warm while this page is open and on screen; they sleep 5 min after you leave

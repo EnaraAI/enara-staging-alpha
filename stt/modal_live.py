@@ -313,15 +313,24 @@ def web():
     @api.get("/p/{k}/status")
     async def status(k: str, model: str = "turbo"):
         ok(k)
-        out = {"llm": False, "tts": bool(await cfg.get.aio("tts_fn")),
-               "asr": card_state(asr_group(model) if model in MODELS else "asr")}
-        try:
-            async with httpx.AsyncClient(timeout=4, follow_redirects=True) as c:
-                r = await c.get(llm_url() + "/v1/models", headers=hdr)
-                out["llm"] = r.status_code == 200
-        except Exception:
-            pass
-        return out
+        # the tutor check runs in the background, so a sleeping tutor never slows the listening status
+        if time.time() - state.get("llm_t", 0) > 3 and not state.get("llm_busy"):
+            state["llm_busy"] = True
+
+            async def check():
+                try:
+                    async with httpx.AsyncClient(timeout=8, follow_redirects=True) as c:
+                        r = await c.get(llm_url() + "/v1/models", headers=hdr)
+                        state["llm_ok"] = r.status_code == 200
+                except Exception:
+                    state["llm_ok"] = False
+                finally:
+                    state["llm_t"], state["llm_busy"] = time.time(), False
+            asyncio.create_task(check())
+        if "tts_on" not in state or time.time() - state.get("tts_t", 0) > 30:
+            state["tts_on"], state["tts_t"] = bool(await cfg.get.aio("tts_fn")), time.time()
+        return {"llm": bool(state.get("llm_ok")), "tts": state["tts_on"],
+                "asr": card_state(asr_group(model) if model in MODELS else "asr")}
 
     @api.websocket("/p/{k}/ws")
     async def ws(sock: WebSocket, k: str, model: str = "turbo", lang: str = ""):
