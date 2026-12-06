@@ -170,6 +170,13 @@ def frames(p):
         out.append(f)
 
 
+# the lips' place in the lower patch (frontal-most neutral): the darkest row near the middle
+_ng = cv2.GaussianBlur(cv2.cvtColor(cut(crop[(p0, "neutral", None)][0], LR), cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 2)
+_cy = int(np.argmin(_ng[int(LR[3] * 0.3):int(LR[3] * 0.7), LR[2] // 2 - 15:LR[2] // 2 + 15].mean(1))) + int(LR[3] * 0.3)
+lipmask = ellipse_mask(LR[2], LR[3], LR[2] / 2, _cy, 36, 20, 0.5)
+rep["lip_row_in_lower_patch"] = _cy
+# the change lives from the upper lip to the chin; the nostrils stay the clip's own (they only move with a pose miss)
+lmask = ellipse_mask(LR[2], LR[3], LR[2] / 2, _cy + 6, LR[2] * 0.52, 52, 0.45)
 TPL = {}
 for p in range(NP):
     n, box = crop[(p, "neutral", None)]
@@ -199,7 +206,7 @@ def align(tpl, mask, R, fg, init, quick=False):
     return Wp, res
 
 
-clips, geom, gates, RES = {}, {}, {}, []
+clips, geom, gates, RES, LIPS = {}, {}, {}, [], []
 for ci, name in enumerate(GEST):
     n = G[f"g_{name}"]["n"]
     fr = frames(PREP / f"base/g_{name}.mp4")[:n]
@@ -230,10 +237,15 @@ for ci, name in enumerate(GEST):
         for R, mask in ((LR, lmask), (UR, umask)):
             init = init_for(p, R)
             Wp, r = align(tpl, mask, R, fg, init)
+            if R is LR:  # then lock the lips themselves: a whole-face affine can leave the lip line 1-2 px off on a turn
+                Wl, rl = align(tpl, lipmask, R, fg, Wp.copy())
+                LIPS.append(rl)
+                if np.abs(Wl[:, 2] - Wp[:, 2]).max() < 6:
+                    Wp = Wl
             row += [float(v) for v in (Wp[0, 0], Wp[0, 1], Wp[0, 2] - X0, Wp[1, 0], Wp[1, 1], Wp[1, 2])]
             res.append(r)
         RES.append(res + [name, i])
-        gl_ = float(np.clip(1.0 - (res[0] - 9.0) / 8.0, 0.0, 1.0))
+        gl_ = float(np.clip(1.0 - (res[0] - 6.0) / 7.0, 0.0, 1.0))
         gu = float(np.clip(1.0 - (res[1] - 7.0) / 7.0, 0.0, 1.0))  # blinks / looks away: no upper change
         row += [gl_, gu]
         rows_.append(row)
@@ -255,6 +267,7 @@ for ci, name in enumerate(GEST):
 rep["gates"] = gates
 rep["residual_pct_lower"] = np.round(np.percentile([r[0] for r in RES], [50, 90, 99]), 2).tolist()
 rep["residual_point"] = [[round(r[0], 1), round(r[1], 1)] for r in RES if r[2] == "point"][::4]
+rep["residual_lips_pct"] = np.round(np.percentile(LIPS, [50, 90, 99]), 2).tolist()
 rep["residual_all"] = [[r[2], r[3], round(r[0], 1), round(r[1], 1)] for r in RES]
 rep["residual_pct_upper"] = np.round(np.percentile([r[1] for r in RES], [50, 90, 99]), 2).tolist()
 

@@ -145,6 +145,102 @@
     return tr;
   }
 
+  // v2.1 "frame-locked": one canvas over the face box draws the clip frame itself times both ratios, so the frame and
+  // the change on it come from the same video frame (a separate overlay can land one screen refresh off the video
+  // and draw the lip line beside the lips). Outside the feathered masks the canvas is transparent: the <video> shows.
+  const VS1 = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
+  const FS1 = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    uniform sampler2D vid; uniform sampler2D atL; uniform sampler2D mkL; uniform sampler2D atU; uniform sampler2D mkU;
+    uniform vec2 off; uniform vec2 csz; uniform vec2 vsz;
+    uniform vec3 iL0; uniform vec3 iL1; uniform vec3 iU0; uniform vec3 iU1;
+    uniform vec2 cellL; uniform vec2 cellU; uniform float row;
+    uniform vec3 idxL; uniform vec3 wL; uniform float amtL; uniform vec3 idxU; uniform vec3 wU; uniform float amtU; uniform float vis;
+    vec3 tx(sampler2D at, vec2 cell, float c, vec2 v){ return texture2D(at, vec2((c + clamp(v.x, 0.004, 0.996)) * cell.x, (row + clamp(v.y, 0.004, 0.996)) * cell.y)).rgb + 0.035; }
+    // the frame times shape / neutral; where the frame's own lip line or brow sits off the pose's (a fast turn), the
+    // product is held near the shape's own pixels, so no doubled or bright line can appear
+    vec4 apply(vec3 c, sampler2D at, sampler2D mk, vec2 cell, vec3 idx, vec3 w, float amt, vec2 v){
+      if (amt < 0.005 || v.x < 0.0 || v.y < 0.0 || v.x > 1.0 || v.y > 1.0) return vec4(c, 0.0);
+      float m = texture2D(mk, v).r, d = m * amt;
+      vec3 ln = log(tx(at, cell, 0.0, v));
+      vec3 ls = w.x * log(tx(at, cell, idx.x, v)) + w.y * log(tx(at, cell, idx.y, v)) + w.z * log(tx(at, cell, idx.z, v))
+        + (1.0 - w.x - w.y - w.z) * ln;  // weights below 1 (a partial expression) keep the rest neutral
+      vec3 lc = log(c + 0.035);
+      vec3 out1 = lc + clamp((ls - ln) * d, -1.8, 1.3);
+      vec3 T = lc * (1.0 - d) + ls * d;
+      return vec4(exp(clamp(out1, T - 0.22, T + 0.22)) - 0.035, m);
+    }
+    void main(){
+      vec2 d = off + vec2(gl_FragCoord.x, csz.y - gl_FragCoord.y);  // device px of this fragment
+      vec2 vL = vec2(dot(iL0, vec3(d, 1.0)), dot(iL1, vec3(d, 1.0)));
+      vec2 vU = vec2(dot(iU0, vec3(d, 1.0)), dot(iU1, vec3(d, 1.0)));
+      vec4 rU = apply(texture2D(vid, d / vsz).rgb, atU, mkU, cellU, idxU, wU, amtU, vU);
+      vec4 rL = apply(rU.rgb, atL, mkL, cellL, idxL, wL, amtL, vL);
+      vec3 c = rL.rgb;
+      float a = clamp(max(rL.a, rU.a) * 2.0, 0.0, 1.0) * vis;
+      gl_FragColor = vec4(c * a, a);
+    }`;
+
+  function inv(A, cw, ch) {  // patch px -> device px affine A, as device px -> patch uv (0..1)
+    const [a, b, c, d, e, f] = A, det = a * e - b * d;
+    const ia = e / det, ib = -b / det, id = -d / det, ie = a / det;
+    return [[ia / cw, ib / cw, -(ia * c + ib * f) / cw], [id / ch, ie / ch, -(id * c + ie * f) / ch]];
+  }
+
+  class FaceGL {  // the frame-locked face canvas
+    constructor(cv, imgs) {
+      this.cv = cv;
+      const gl = this.gl = cv.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: true, depth: false });
+      if (!gl) throw new Error("no WebGL");
+      const p = gl.createProgram();
+      for (const [t, src] of [[gl.VERTEX_SHADER, VS1], [gl.FRAGMENT_SHADER, FS1]]) {
+        const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+        gl.attachShader(p, sh);
+      }
+      gl.linkProgram(p); gl.useProgram(p);
+      this.u = {};
+      for (const n of ["vid", "atL", "mkL", "atU", "mkU", "off", "csz", "vsz", "iL0", "iL1", "iU0", "iU1", "cellL", "cellU", "row",
+                       "idxL", "wL", "amtL", "idxU", "wU", "amtU", "vis"]) this.u[n] = gl.getUniformLocation(p, n);
+      const mkTex = (im) => {
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                              [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        if (im) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+        return t;
+      };
+      this.vtex = mkTex(null);
+      this.tex = imgs.map(mkTex);  // atL, mkL, atU, mkU
+      ["vid", "atL", "mkL", "atU", "mkU"].forEach((n, i) => gl.uniform1i(this.u[n], i));
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const lp = gl.getAttribLocation(p, "p"); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+
+    draw(video, m, poses, g, off, mouth, expr, amtL, amtU, vis) {
+      const gl = this.gl, u = this.u;
+      gl.viewport(0, 0, this.cv.width, this.cv.height);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      if (vis <= 0.001 || (amtL < 0.005 && amtU < 0.005)) return;
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.vtex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      this.tex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+      gl.uniform2f(u.off, off[0], off[1]); gl.uniform2f(u.csz, this.cv.width, this.cv.height); gl.uniform2f(u.vsz, m.w, m.h);
+      const L = inv(g.slice(1, 7), m.lower.cw, m.lower.ch), U = inv(g.slice(7, 13), m.upper.cw, m.upper.ch);
+      gl.uniform3fv(u.iL0, L[0]); gl.uniform3fv(u.iL1, L[1]); gl.uniform3fv(u.iU0, U[0]); gl.uniform3fv(u.iU1, U[1]);
+      gl.uniform2f(u.cellL, 1 / m.lower.cols, 1 / poses); gl.uniform2f(u.cellU, 1 / m.upper.cols, 1 / poses);
+      gl.uniform1f(u.row, g[0]);
+      gl.uniform3fv(u.idxL, mouth.map((x) => x[1] + 1)); gl.uniform3fv(u.wL, mouth.map((x) => x[0])); gl.uniform1f(u.amtL, amtL);
+      gl.uniform3fv(u.idxU, expr.map((x) => x[1] + 1)); gl.uniform3fv(u.wU, expr.map((x) => x[0])); gl.uniform1f(u.amtU, amtU);
+      gl.uniform1f(u.vis, vis);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+
   class Layer {  // one overlay canvas, one blend mode
     constructor(cv, mode, imgs) {
       this.cv = cv; this.mode = mode;
@@ -229,9 +325,13 @@
                                   pointerEvents: "none", mixBlendMode: blend });
         return cv;
       };
-      const cv2 = document.createElement("canvas");
-      c.insertBefore(cv2, this.cv.nextSibling);
-      this.layers = [new Layer(mk(this.cv, "multiply"), 0, imgs), new Layer(mk(cv2, "color-dodge"), 1, imgs)];
+      this.locked = opts.mode !== "blend";
+      if (this.locked) { this.face = new FaceGL(mk(this.cv, "normal"), imgs); this.layers = []; }
+      else {
+        const cv2 = document.createElement("canvas");
+        c.insertBefore(cv2, this.cv.nextSibling);
+        this.layers = [new Layer(mk(this.cv, "multiply"), 0, imgs), new Layer(mk(cv2, "color-dodge"), 1, imgs)];
+      }
       this.v = {};
       await Promise.all(m.order.map((name) => new Promise((ok, bad) => {
         const v = document.createElement("video");
@@ -333,7 +433,7 @@
       this.exprW = this.exprW.map((v, k) => v + (ew[k] - v) * 0.15);  // ~0.25 s ease
       // the mix under-opens: aim at the boosted openness, keep the shape the audio asks for
       const o = M.open, pm = this.mouthP;
-      const ob = Math.min(1, pm.reduce((s2, v, k) => s2 + v * o[k], 0) * M.boost);
+      const ob = Math.min(1, pm.reduce((s2, v, k) => s2 + v * o[k], 0) * Math.max(M.boost, 1.3));  // open as wide as the renderer
       const sc = pm.map((v, k) => Math.log(v + 1e-4) - (o[k] - ob) * (o[k] - ob) / (2 * 0.12 * 0.12));
       const mx = Math.max(...sc), e = sc.map((x) => Math.exp(x - mx)), tot = e.reduce((a, b) => a + b, 0);
       const top = e.map((x, k) => [x / tot, k]).sort((a, b) => b[0] - a[0]).slice(0, 3);
@@ -388,6 +488,11 @@
       const g = m.geom[name][fi], pose = g[0], off = [this.box[0], this.box[1]];
       const fade = this.xf;  // during a crossfade the frame under is a mix: hold the face changes back
       const ex = this.exprW.map((w, k) => [w, k]).sort((a, b) => b[0] - a[0]).slice(0, 3);
+      if (this.locked) {  // during a crossfade the frame under is a mix of two clips: the face canvas steps aside
+        const mouth = this.mouthTop.concat([[0, 0], [0, 0]]).slice(0, 3), ex3 = ex.map((x) => [x[0], x[1]]);
+        this.face.draw(v, m, m.poses, g, off, mouth, ex3, this.mouthA * g[13], ex[0][0] > 0.01 ? g[14] : 0, fade >= 1 ? 1 : 0);
+        return;
+      }
       for (const L of this.layers) {
         L.begin();
         if (ex[0][0] > 0.01) L.patch(1, m.upper, m.poses, pose, g.slice(7, 13), off, ex.map((x) => x[1] + 1), ex.map((x) => x[0]), g[14] * fade);
