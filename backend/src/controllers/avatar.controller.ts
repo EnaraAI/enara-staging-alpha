@@ -36,6 +36,7 @@ import { buildTeachingContext } from '../services/learningContext';
 import { currentKeyVerdict } from '../services/languageTeachingContext';
 import { registerName, replyRegister } from '../services/arabicRegister';
 import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
+import { speakFushaNumbers } from '../services/fushaNumbers';
 import { resolveTutorFace } from '../services/tutorFaceService';
 import {
   curriculumFromCourse,
@@ -1051,6 +1052,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     },
     gesture: gestures ? (written) => gestures.next(written) : undefined,
     caption: fushaTurn ? shown : undefined,
+    voiceText: fushaTurn ? speakFushaNumbers : undefined,
     board: board
       ? (written) => {
           const reveal = board.next(written);

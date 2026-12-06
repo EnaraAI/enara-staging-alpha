@@ -7,6 +7,7 @@ import request from 'supertest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../src/services/tashkeel';
+import { numberWords, speakFushaNumbers } from '../src/services/fushaNumbers';
 
 const FULL = 'تَتَبَخَّرُ الْمِيَاهُ مِنَ الْبِحَارِ بِفِعْلِ حَرَارَةِ الشَّمْسِ.';
 const BARE = 'تتبخر المياه من البحار بفعل حرارة الشمس.';
@@ -39,6 +40,51 @@ describe('tashkeel helpers', () => {
     expect(TASHKEEL_LINE).toMatch(/FULL tashkeel/);
     expect(TASHKEEL_LINE).toMatch(/case ending/);
     expect(TASHKEEL_LINE).toMatch(/\[g:\.\.\.\] and \[b:\.\.\.\]/);
+  });
+});
+
+describe('fusha numbers for the voice (speakFushaNumbers)', () => {
+  it('whole numbers: fully vowelled, in the case asked (nominative by default)', () => {
+    expect(numberWords(0)).toBe('صِفْرٌ');
+    expect(numberWords(2)).toBe('اثْنَانِ');
+    expect(numberWords(2, 'gen')).toBe('اثْنَيْنِ');
+    expect(numberWords(7, 'acc')).toBe('سَبْعَةً');
+    expect(numberWords(1, 'acc')).toBe('وَاحِدًا');
+    expect(numberWords(12)).toBe('اثْنَا عَشَرَ');
+    expect(numberWords(12, 'acc')).toBe('اثْنَيْ عَشَرَ');
+    expect(numberWords(15, 'gen')).toBe('خَمْسَةَ عَشَرَ');
+    expect(numberWords(20, 'gen')).toBe('عِشْرِينَ');
+    expect(numberWords(60, 'acc')).toBe('سِتِّينَ');
+    expect(numberWords(365)).toBe('ثَلَاثُمِئَةٍ وَخَمْسَةٌ وَسِتُّونَ');
+    expect(numberWords(365, 'gen')).toBe('ثَلَاثِمِئَةٍ وَخَمْسَةٍ وَسِتِّينَ');
+    expect(numberWords(200, 'acc')).toBe('مِئَتَيْنِ');
+    expect(numberWords(800)).toBe('ثَمَانِمِئَةٍ');
+    expect(numberWords(1000)).toBe('أَلْفٌ');
+    expect(numberWords(3000)).toBe('ثَلَاثَةُ آلَافٍ');
+    expect(numberWords(11000)).toBe('أَحَدَ عَشَرَ أَلْفًا');
+    expect(numberWords(300000)).toBe('ثَلَاثُمِئَةِ أَلْفٍ');
+    expect(numberWords(2026)).toBe('أَلْفَانِ وَسِتَّةٌ وَعِشْرُونَ');
+    expect(numberWords(2_500_000)).toBe('مِلْيُونَانِ وَخَمْسُمِئَةِ أَلْفٍ');
+  });
+
+  it('sentences: digits and + − × ÷ = % as words, the maths cases after each operator, the rest untouched', () => {
+    expect(speakFushaNumbers('كُلَّ 365 يَوْمًا.')).toBe('كُلَّ ثَلَاثِمِئَةٍ وَخَمْسَةٍ وَسِتِّينَ يَوْمًا.');
+    expect(speakFushaNumbers('س + 3 = 7')).toBe('س زَائِدُ ثَلَاثَةٍ يُسَاوِي سَبْعَةً');
+    expect(speakFushaNumbers('7 − 3 = 4')).toBe('سَبْعَةٌ نَاقِصُ ثَلَاثَةٍ يُسَاوِي أَرْبَعَةً');
+    expect(speakFushaNumbers('7-3')).toBe('سَبْعَةٌ نَاقِصُ ثَلَاثَةٍ');
+    expect(speakFushaNumbers('3 × 4 = 12')).toBe('ثَلَاثَةٌ فِي أَرْبَعَةٍ يُسَاوِي اثْنَيْ عَشَرَ');
+    expect(speakFushaNumbers('12 ÷ 4 = 3')).toBe('اثْنَا عَشَرَ عَلَى أَرْبَعَةٍ يُسَاوِي ثَلَاثَةً');
+    expect(speakFushaNumbers('نَجَحَ 50% مِنَ الطُّلَّابِ.')).toBe('نَجَحَ خَمْسُونَ فِي الْمِئَةِ مِنَ الطُّلَّابِ.');
+    expect(speakFushaNumbers('س = −2')).toBe('س يُسَاوِي سَالِبُ اثْنَيْنِ');
+    expect(speakFushaNumbers('3.5')).toBe('ثَلَاثَةٌ فَاصِلَةٌ خَمْسَةٌ');
+    expect(speakFushaNumbers('0.05')).toBe('صِفْرٌ فَاصِلَةٌ صِفْرٌ خَمْسَةٌ');
+    expect(speakFushaNumbers('ثَمَنُهُ 1,500 رِيَالٍ')).toBe('ثَمَنُهُ أَلْفٌ وَخَمْسُمِئَةٍ رِيَالٍ');
+    expect(speakFushaNumbers('٣ + ٤ = ٧')).toBe('ثَلَاثَةٌ زَائِدُ أَرْبَعَةٍ يُسَاوِي سَبْعَةً');
+    expect(speakFushaNumbers('فِي 10 أَيَّامٍ')).toBe('فِي عَشَرَةٍ أَيَّامٍ'); // genitive after a preposition (the construct form is not attempted)
+    // After stripMarkdownForSpeech (× and ÷ already "ضرب" / "على"): operators again between two numbers only.
+    expect(speakFushaNumbers('3 ضرب 4')).toBe('ثَلَاثَةٌ فِي أَرْبَعَةٍ');
+    expect(speakFushaNumbers('اعْتَمِدْ عَلَى نَفْسِكَ - هَذَا مُهِمٌّ.')).toBe('اعْتَمِدْ عَلَى نَفْسِكَ - هَذَا مُهِمٌّ.');
+    expect(speakFushaNumbers('لَا أَرْقَامَ هُنَا.')).toBe('لَا أَرْقَامَ هُنَا.');
   });
 });
 
@@ -124,7 +170,8 @@ async function call(studentId: string, said: string, pieces: string[], opts: { s
     lines,
     content: lines.filter((l) => typeof l.content === 'string').map((l) => l.content).join(''),
     says: lines.filter((l) => typeof l.say === 'string').map((l) => l.say as string),
-    voiced: mocks.synth.mock.calls.map((c) => c[0] as string),
+    // Each sentence's voice is requested as soon as it is complete (after a database count): the requests may finish in any order.
+    voiced: mocks.synth.mock.calls.map((c) => c[0] as string).sort(),
     stored: stored.find((m) => m.role === 'ai')?.text,
   };
 }
@@ -140,12 +187,29 @@ describe('the live call with fushaTashkeel', () => {
       const r = await call('stu-tk', FUSHA_Q, [FULL, SECOND]);
       expect(mocks.queries[0]).toContain('Modern Standard Arabic (fusha)');
       expect(mocks.queries[0]).toContain(TASHKEEL_LINE);
-      expect(r.voiced).toEqual([FULL, SECOND.trim()]);
+      expect(r.voiced).toEqual([FULL, SECOND.trim()].sort());
       expect(r.says).toEqual([BARE, stripTashkeel(SECOND.trim())]);
       expect(r.content).toBe(stripTashkeel(FULL + SECOND));
       expect(r.stored).toBe(stripTashkeel(FULL + SECOND).trim());
       expect(mocks.logs.some((l) => l.msg === 'tashkeel_low')).toBe(false);
       expect(mocks.logs.find((l) => l.msg === 'avatar_turn_timing')?.meta).toMatchObject({ fusha: true, tashkeelLow: 0 });
+    });
+  });
+
+  it('numbers and maths symbols: the voice gets fusha words, the caption and text keep the digits', async () => {
+    await withSwitch(ON, async () => {
+      const MATHS = 'إِذَا كَانَ س + 3 = 7، فَإِنَّ س = 4.';
+      const r = await call('stu-tk', FUSHA_Q, [MATHS]);
+      // (the long sentence is spoken in two pieces, cut at the comma)
+      expect(r.voiced).toEqual(['إِذَا كَانَ س زَائِدُ ثَلَاثَةٍ يُسَاوِي سَبْعَةً،', 'فَإِنَّ س يُسَاوِي أَرْبَعَةً.'].sort());
+      expect(r.says.join(' ')).toBe(stripTashkeel(MATHS));
+      expect(r.content).toBe(stripTashkeel(MATHS));
+    });
+    // Not a fusha turn: today's speech (digits as written).
+    await withSwitch(ON, async () => {
+      mocks.synth.mockClear();
+      const r = await call('stu-tk', EGY_Q, ['3 + 4 = 7']);
+      expect(r.voiced).toEqual(['3 + 4 = 7']);
     });
   });
 

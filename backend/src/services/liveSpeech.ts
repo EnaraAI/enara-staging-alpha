@@ -37,6 +37,9 @@ export interface LiveSpeechOptions {
   /** fushaTashkeel: the sentence as the learner reads it ({say} caption, the room's text) when it differs from what the voice
    *  gets (services/tashkeel.ts displayArabic: the voice gets the full tashkeel, the caption is shown without it). */
   caption?(spoken: string): string;
+  /** fushaTashkeel: the sentence as the VOICE gets it when it differs from the written one (services/fushaNumbers.ts: digits and
+   *  maths symbols read out as fusha words). The caption and the room's text keep the written form. */
+  voiceText?(sentence: string): string;
   /** After each sentence's {said}. */
   afterSentence?(): void;
   onSpeechError?(error: unknown): void;
@@ -98,13 +101,14 @@ export class LiveSpeech {
     const gesture = this.o.gesture?.(written) ?? undefined;
     const board = this.o.board?.(written) ? ('next' as const) : undefined;
     const shown = this.o.caption ? this.o.caption(sentence) : sentence;
+    const voiced = this.o.voiceText ? this.o.voiceText(sentence) || sentence : sentence;
     const n = this.count++;
     this.wakeUp();
     // The room takes MP3 (a smaller upload); the browser's own voice takes PCM.
     const format: SpeechFormat = this.avatar ? 'mp3' : 'pcm';
-    const audio = this.voice(sentence, format);
-    if (format === 'mp3') this.pendingMp3.set(n, { sentence });
-    this.chain = this.chain.then(() => this.speak(sentence, n, gesture, format, audio, board, shown)).catch((error) => this.o.onSpeechError?.(error));
+    const audio = this.voice(voiced, format);
+    if (format === 'mp3') this.pendingMp3.set(n, { sentence: voiced });
+    this.chain = this.chain.then(() => this.speak(voiced, n, gesture, format, audio, board, shown)).catch((error) => this.o.onSpeechError?.(error));
   }
 
   private voice(sentence: string, format: SpeechFormat): Promise<ReadableStream<Uint8Array> | null> {
