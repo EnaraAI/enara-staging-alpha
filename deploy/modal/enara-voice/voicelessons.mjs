@@ -86,6 +86,7 @@ async function lesson(L) {
   const t0 = Date.now();
   const history = [];
   const saved = [];
+  let seq = 0; // each sentence's place in the lesson, as the browser sends it
   try {
     for (let n = 0; n < TURNS; n++) {
       let said = n === 0 ? L.first : await deepseek(`${RULES[L.lang]}\n${L.persona}`, [{ role: 'user', content: '(The call starts.)' }, ...history.map((h) => ({ role: h.role === 'user' ? 'assistant' : 'user', content: h.content }))]);
@@ -97,7 +98,7 @@ async function lesson(L) {
       let text = ''; let buf = '';
       const ask = (s) => { // the browser asks each sentence's audio at once; the server keeps one at a time per lesson
         const tAsk = Date.now();
-        asks.push(get('/api/avatar/speak', { method: 'POST', timeoutMs: 180_000, body: JSON.stringify({ session_id: sj.session_id, text: s, language: languageOfText(s) }) })
+        asks.push(get('/api/avatar/speak', { method: 'POST', timeoutMs: 180_000, body: JSON.stringify({ session_id: sj.session_id, text: s, language: languageOfText(s), seq: seq++ }) })
           .then(async (res) => {
             const chunks = []; let first = null; const arr = []; let bytes = 0;
             if (res.body) for await (const c of res.body) { first ??= Date.now() - tAsk; arr.push([Date.now() - tAsk, bytes / 32000]); bytes += c.length; chunks.push(Buffer.from(c)); }

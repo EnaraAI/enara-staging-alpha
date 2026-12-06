@@ -83,10 +83,49 @@ const skipUntil = new Map<string, number>();
 // clock starts when its request is sent. A stream nobody reads cannot hold the call: the wait is capped at QUEUE_WAIT_MS.
 const QUEUE_WAIT_MS = 20_000;
 const callQueue = new Map<string, Promise<void>>();
+// The queue keeps the order in which sentences JOIN it. A reply's sentences asked one request each (/api/avatar/speak) can reach
+// it out of order: each request first writes the call's speech count, and two sentences asked in the same moment race there.
+// Then the reply's first sentence waits for the later one's whole stream (lms-test lessons, 6 Dec 2026: 4 of 24 turns started
+// 2.9-7.3 s late, every one of them a turn where a later sentence got in first; the 20 in order started within 2.2 s). So a request
+// that carries its place in the call (seq: 0, 1, 2 ... from the browser) joins only after the sentence before it has joined, or
+// after JOIN_WAIT_MS if that one never comes here (lost, or served by another server). Without seq nothing changes.
+const JOIN_WAIT_MS = 1_000;
+const MAX_CALLS_TRACKED = 2_000;
+const joinedSeq = new Map<string, number>();
+const joinWaiters = new Map<string, Set<() => void>>();
+
+function markJoined(key: string, seq: number): void {
+  if ((joinedSeq.get(key) ?? -1) < seq) {
+    joinedSeq.delete(key); // re-insert: the Map's order is then least recently used first
+    joinedSeq.set(key, seq);
+    if (joinedSeq.size > MAX_CALLS_TRACKED) joinedSeq.delete(joinedSeq.keys().next().value as string);
+  }
+  joinWaiters.get(key)?.forEach((wake) => wake());
+}
+
+async function waitForEarlierSentence(key: string, seq: number): Promise<void> {
+  const deadline = Date.now() + JOIN_WAIT_MS;
+  while ((joinedSeq.get(key) ?? -1) < seq - 1 && Date.now() < deadline) {
+    await new Promise<void>((resolve) => {
+      const waiters = joinWaiters.get(key) ?? new Set<() => void>();
+      joinWaiters.set(key, waiters);
+      const wake = (): void => {
+        clearTimeout(timer);
+        waiters.delete(wake);
+        if (!waiters.size && joinWaiters.get(key) === waiters) joinWaiters.delete(key);
+        resolve();
+      };
+      const timer = setTimeout(wake, Math.max(0, deadline - Date.now()));
+      waiters.add(wake);
+    });
+  }
+}
 
 export function resetOurVoiceForTests(): void {
   skipUntil.clear();
   callQueue.clear();
+  joinedSeq.clear();
+  joinWaiters.clear();
   lastPageWarm = 0;
 }
 
@@ -176,12 +215,18 @@ export function guardedStream(source: ReadableStream<Uint8Array>, maxBytes: numb
  */
 export async function synthesizeOurVoice(
   text: string,
-  opts: { language: 'arabic' | 'english'; gender?: 'woman' | 'man'; format: OurVoiceFormat; mood?: Mood; sessionId?: string; patient?: boolean },
+  opts: { language: 'arabic' | 'english'; gender?: 'woman' | 'man'; format: OurVoiceFormat; mood?: Mood; sessionId?: string; patient?: boolean; seq?: number },
   fetchImpl: typeof fetch = fetch,
 ): Promise<ReadableStream<Uint8Array>> {
   const cfg = ourVoiceConfig();
   if (!cfg) throw new OurVoiceError('not_configured');
   const key = opts.sessionId ?? '';
+  // Its place in the call (see JOIN_WAIT_MS): marked as joined even when it is skipped below, so the next one never waits for it.
+  const seq = key && Number.isSafeInteger(opts.seq) && opts.seq! >= 0 ? opts.seq! : undefined;
+  if (seq !== undefined) {
+    if (seq > 0) await waitForEarlierSentence(key, seq);
+    markJoined(key, seq);
+  }
   if (!opts.patient && Date.now() < (skipUntil.get(key) ?? 0)) throw new OurVoiceError('skipped_after_failure');
   // This call's turn (see callQueue): released when this sentence's stream ends, fails or is cancelled.
   let release: () => void = () => undefined;

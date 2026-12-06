@@ -251,6 +251,33 @@ describe('speaking', () => {
     expect(Date.now() - t0).toBeLessThan(8_000); // out of order: the 2nd sentence waited QUEUE_WAIT_MS (20 s)
   }, 30_000);
 
+  // lms-test lessons (6 Dec 2026, one /api/avatar/speak request per sentence): the reply's first sentence got to the queue after
+  // the next one 4 times in 24 turns and started 2.9-7.3 s late. With seq (the browser's sentence number) the queue keeps its order.
+  it('sentences asked one request each, arriving out of order with seq: our voice still speaks them in sentence order', async () => {
+    mode = 'gpu';
+    const texts = ["That's fine,", 'no problem.', 'Look at the verb.'];
+    const arriveMs = [300, 0, 20]; // the first sentence's request is the slow one
+    const t0 = Date.now();
+    const asked = texts.map((t, seq) => sleepMs(arriveMs[seq]).then(() => synthesizeSpeech(t, 'english', 'man', 'pcm_16000', { sessionId: 'lesson-seq', seq })));
+    const firstAt: number[] = [];
+    for (const a of asked) { const s = await a; firstAt.push(Date.now() - t0); expect(await readAll(s)).toBe(48000); }
+    expect(sent.map((x) => x.body.text)).toEqual(texts);
+    expect(firstAt[0]).toBeLessThan(300 + GEN_MS); // it did not wait for the later sentences' streams
+  }, 15_000);
+
+  it('a missing sentence holds the next one for at most a second; without seq nothing waits', async () => {
+    mode = 'gpu';
+    const t0 = Date.now();
+    expect(await readAll(await synthesizeSpeech('Number one.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-gap', seq: 1 }))).toBe(48000);
+    const waited = Date.now() - t0;
+    expect(waited).toBeGreaterThanOrEqual(950); // seq 0 never came here
+    expect(waited).toBeLessThan(1000 + GEN_MS + 500);
+    const t1 = Date.now();
+    expect(await readAll(await synthesizeSpeech('Number two.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-gap', seq: 2 }))).toBe(48000);
+    expect(await readAll(await synthesizeSpeech('No number.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-gap' }))).toBe(48000);
+    expect(Date.now() - t1).toBeLessThan(2 * GEN_MS + 500);
+  }, 15_000);
+
   it('a failure in one lesson never skips our voice in another lesson', async () => {
     downFor.add('Lesson A fails here.');
     expect(await readAll(await synthesizeSpeech('Lesson A fails here.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-a' }))).toBe(2);
