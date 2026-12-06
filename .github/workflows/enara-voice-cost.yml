@@ -1,0 +1,121 @@
+# enara-voice cost test (PLAN_COST_50EGP, voice track): batched VoxCPM2 + our LoRA on cheaper cards, side by side.
+# Ephemeral test apps "enara-voice-cost-<gpu>" only (modal run); the live "enara-voice" app is never touched.
+# deploy/modal/enara-voice/costrun.json picks the cards, levels and the card-time caps (the spend cap). Pushing a change
+# to it (or to costtest.py) on claude/lms-voice-cost runs the test. Nothing secret is printed.
+name: enara-voice-cost
+on:
+  push:
+    branches: ['claude/lms-voice-cost']
+    paths: ['deploy/modal/enara-voice/costtest.py', 'deploy/modal/enara-voice/costrun.json', '.github/workflows/enara-voice-cost.yml']
+permissions:
+  contents: read
+concurrency:
+  group: enara-voice-cost
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      gpus: ${{ steps.c.outputs.gpus }}
+      first: ${{ steps.c.outputs.first }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          echo "gpus=$(jq -c .gpus deploy/modal/enara-voice/costrun.json)" >> "$GITHUB_OUTPUT"
+          echo "first=$(jq -r '.gpus[0]' deploy/modal/enara-voice/costrun.json)" >> "$GITHUB_OUTPUT"
+  build:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Build the test image once (no GPU)
+        run: |
+          set -o pipefail
+          COST_APP=enara-voice-cost-build modal run deploy/modal/enara-voice/costtest.py::build 2>&1 | grep --line-buffered -viE "token|secret|password" | tail -40
+  card:
+    needs: [cfg, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: ${{ fromJSON(needs.cfg.outputs.gpus) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Card test
+        run: |
+          set -o pipefail
+          c=deploy/modal/enara-voice/costrun.json; g='${{ matrix.gpu }}'
+          export COST_APP="enara-voice-cost-$(echo "$g" | tr 'A-Z' 'a-z')"; echo "COST_APP=$COST_APP" >> "$GITHUB_ENV"
+          mkdir -p out
+          modal run deploy/modal/enara-voice/costtest.py::main --gpu "$g" --out out --tag "${{ github.run_id }}-$g" \
+            --levels "$(jq -r .levels $c)" --secs "$(jq -r .secs $c)" --max-card-s "$(jq -r ".caps.\"$g\"" $c)" \
+            --max-seqs "$(jq -r .max_seqs $c)" --mem-util "$(jq -r ".mem_util.\"$g\" // 0.7" $c)" \
+            2>&1 | grep --line-buffered -viE "token|secret|password"
+      - name: Stop the app (no warm containers)
+        if: always()
+        run: modal app stop "$COST_APP" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'out-${{ matrix.gpu }}', path: out, retention-days: 14, if-no-files-found: ignore }
+  samples:
+    needs: [cfg, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Before/after samples, as soon as the first card has made them
+        run: |
+          set -o pipefail
+          mkdir -p out
+          COST_APP=enara-voice-cost-samples modal run deploy/modal/enara-voice/costtest.py::samples \
+            --tag "${{ github.run_id }}-${{ needs.cfg.outputs.first }}" --out out 2>&1 | grep --line-buffered -viE "token|secret|password"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: samples, path: out, retention-days: 14, if-no-files-found: ignore }
+  billing:
+    needs: card
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Modal billing for the cost test apps (today, hourly)
+        run: |
+          sleep 90
+          modal billing report --for today --resolution h --json > bill.json 2> bill.err || modal billing report --for today --json > bill.json 2>> bill.err || true
+          sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -5
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no json:", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          print("row fields:", sorted({k for r in rows for k in r})[:30])
+          tot = collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              if "enara-voice" in name:
+                  print("ROW", {k: v for k, v in r.items() if k not in ("environment_name",)})
+                  tot[name] += float(r.get("cost") or 0)
+          for n, v in sorted(tot.items()):
+              print(f"BILL_TOTAL {n}: ${v:.3f}")
+          PY
