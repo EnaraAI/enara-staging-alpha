@@ -46,6 +46,9 @@ LORA = os.environ.get("VOICE_LORA", CFG.get("lora", ""))  # "" | a name under /v
 LORA_STRENGTH = float(os.environ.get("VOICE_LORA_STRENGTH", str(CFG.get("lora_strength", 1.0))))
 SCALEDOWN_S = int(os.environ.get("VOICE_SCALEDOWN_S", str(CFG.get("scaledown_s", 300))))
 MAX_CONTAINERS = int(os.environ.get("VOICE_MAX_CONTAINERS", str(CFG.get("max_containers", 3))))
+# Modal GPU memory snapshot (alpha): the loaded, compiled and warmed model is saved once per GPU type and later cold starts
+# restore it instead of loading (about 2 minutes on L40S). Off unless config "snapshot" (or VOICE_SNAPSHOT=1) asks for it.
+SNAPSHOT = os.environ.get("VOICE_SNAPSHOT", "1" if CFG.get("snapshot") else "0") == "1"
 VOX_SHA = "300e4260b509066151d623dc9c0aa922cf82232b"  # OpenBMB/VoxCPM code, the commit the fine-tune trains and evals with
 VOX_REV = "7936080b41163874f38610f46f438e2c0757f9fd"  # openbmb/VoxCPM2 weights
 MODELS = "/models"
@@ -74,7 +77,9 @@ image = (
     .pip_install("fastapi[standard]==0.115.12", "soxr==0.5.0.post1", "lameenc==1.8.1", "hf_transfer==0.1.8",
                  "huggingface_hub[hf_transfer]")
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA,
-          "VOICE_LORA_STRENGTH": str(LORA_STRENGTH), "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP})
+          "VOICE_LORA_STRENGTH": str(LORA_STRENGTH), "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP,
+          # torch.compile with one thread: Modal's advice when compiling before a memory snapshot
+          **({"VOICE_SNAPSHOT": "1", "TORCHINDUCTOR_COMPILE_THREADS": "1"} if SNAPSHOT else {})})
     .run_function(_prefetch)
 )
 app = modal.App(APP, image=image)
@@ -139,10 +144,11 @@ class _Encoder:
 
 
 @app.cls(gpu=GPU, cpu=4, memory=32768, timeout=900, scaledown_window=SCALEDOWN_S, max_containers=MAX_CONTAINERS,
-         volumes={"/work": work, "/voice": voicevol}, secrets=[auth])
+         volumes={"/work": work, "/voice": voicevol}, secrets=[auth],
+         **({"enable_memory_snapshot": True, "experimental_options": {"enable_gpu_snapshot": True}} if SNAPSHOT else {}))
 @modal.concurrent(max_inputs=4, target_inputs=2)
 class Voice:
-    @modal.enter()
+    @modal.enter(snap=SNAPSHOT)
     def load(self):
         from voxcpm import VoxCPM
 
@@ -172,6 +178,19 @@ class Voice:
         self.load_s = round(time.time() - t, 1)
         print(f"enara-voice ready in {self.load_s}s on {GPU} ({self.variant}, sr {self.sr}, refs {sorted(self.refs)})",
               flush=True)
+        self.restored = False
+
+    @modal.enter(snap=False)
+    def after_restore(self):
+        """Runs on every container start after load (snapshot off) or after a restore (snapshot on): one short generation
+        proves the restored model speaks, and its time is reported by /warm as restore_check_s."""
+        t = time.time()
+        self.restored = SNAPSHOT
+        for _ in self.m.generate_streaming(text="مرحبا.", reference_wav_path=self.refs.get(("ar", "m")), cfg_value=2.0,
+                                           inference_timesteps=10):
+            pass
+        self.restore_check_s = round(time.time() - t, 2)
+        print(f"enara-voice start check {self.restore_check_s}s (snapshot {SNAPSHOT})", flush=True)
 
     def _gen(self, text: str, gender: str, mood: str, lang: str, fmt: str, max_seconds: float, stats: dict | None = None):
         """Yields encoded audio bytes as they are generated; stops at max_seconds of audio (the length guard)."""
@@ -244,7 +263,8 @@ class Voice:
         @api.post("/warm")
         def warm(authorization: str | None = Header(None)):
             check(authorization)
-            return {"ok": True, "load_s": self.load_s, "gpu": GPU, "model": self.variant}
+            return {"ok": True, "load_s": self.load_s, "gpu": GPU, "model": self.variant, "snapshot": SNAPSHOT,
+                    "restore_check_s": self.restore_check_s}
 
         @api.get("/info")
         def info(authorization: str | None = Header(None)):
