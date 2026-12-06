@@ -2859,8 +2859,13 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
     res = {"room": room_name, "idx": idx}
     await room.connect(j["url"], j["token"])
     t0 = time.time()
-    res["start"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avs", "body": True,
-                                                               **({} if prod else {"load": True})})
+    for attempt in range(4):  # the gateway's link to the worker can drop a request (502 RemoteDisconnected): asked again
+        res["start"] = await asyncio.to_thread(call, "/api/speak", {"room": room_name, "clip": "avs", "body": True,
+                                                                   **({} if prod else {"load": True})})
+        if res["start"].get("http") == 200:
+            break
+        res.setdefault("start_retries", []).append(res["start"])
+        await asyncio.sleep(1.5 + attempt)
     try:
         await asyncio.wait_for(got.wait(), 600)
     except asyncio.TimeoutError:
