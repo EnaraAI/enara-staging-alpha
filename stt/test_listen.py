@@ -282,8 +282,10 @@ time.sleep(0.2)
 check("worker: without a pause, a partial starts at once", W.calls == [[3.0]], f"calls {W.calls}")
 
 # 7. the named settings
-for name in ("today", "fewer_partials", "finals_only", "chunked"):
+for name in ("today", "fewer_partials", "finals_only", "chunked", "chunked_lean"):
     check(f"preset {name} exists", name in listen.PRESETS)
+f, L = run("chunked_lean", speech(long_plan(60)))
+check("chunked_lean: 26 s of speech, one final with every word", [e["text"] for _, e in f] == [text(0, 60)])
 check("today has no context and no chunks", listen.PRESETS["today"]["context"] == 0 and not listen.PRESETS["today"]["chunk_max"])
 
 print(f"listen unit checks: {len(FAILS)} failed")

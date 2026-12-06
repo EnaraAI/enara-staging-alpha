@@ -67,6 +67,10 @@ PRESETS = {
     "finals_only": dict(partial_every=1e9, window=6.0, context=1.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0),
     # long speech in committed pieces (6 Dec, late): no decode covers more than about chunk_max + 3 s
     "chunked": dict(partial_every=1.6, window=6.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0),
+    # chunked, with finals put first in the queue (6 Dec, late; best of the CPU close sim on a shared card): partials on the
+    # last 4 s, at most 6 s of partial audio per batch, and no new partial batch for 0.05 s after spec_after when a student pauses
+    "chunked_lean": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
+                         hold=0.05, partial_batch_s=6.0),
 }
 # Queue settings any preset may add (6 Dec, late; off when missing):
 #   hold          : when a student pauses, no new partial starts for this many seconds, so their final's decode (due 0.12 s
