@@ -405,7 +405,7 @@ jobs:
           for r in rows:
               name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
               when = str(r.get("interval_start") or r.get("interval") or r.get("start") or r.get("timestamp") or "")
-              if "avatar-" in name:
+              if "avatar-" in name or "tts-" in name:  # tts-*: the voice bake-off apps
                   hr[(when, name + (" " + str(r.get("resource") or r.get("resource_type") or "") if any(k.startswith("resource") for k in r) else ""))] += float(r.get("cost") or 0)
           for (w, n), v in sorted(hr.items()):
               print(f"BILL {w} {v:8.3f}  {n}")
