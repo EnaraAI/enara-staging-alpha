@@ -99,12 +99,22 @@ class Lesson:
                  "fr": self.sched.next5(), "mood": self.mood}, self.mix(a, a + M.AV_WIN))
 
 
+ERR = {}
+
+
+def _tee(name, f):  # a child's stderr: into the container log (prefixed) and the last lines kept for error reports
+    import collections
+    d = ERR.setdefault(name, collections.deque(maxlen=60))
+    for raw in iter(f.readline, b""):
+        line = raw.decode(errors="replace").rstrip()
+        if line.startswith("[W") or "Warning" in line or "warn(" in line:
+            continue
+        d.append(line)
+        print(f"[{name}] {line}", flush=True)
+
+
 def _tail(name, n=2500):
-    try:
-        t = Path(f"/tmp/{name}.err").read_text(errors="replace")
-    except Exception:  # noqa: BLE001
-        return ""
-    return "\n".join(x for x in t.splitlines() if not x.startswith("[W") and "Warning" not in x)[-n:]
+    return "\n".join(ERR.get(name) or [])[-n:]
 
 
 def _q(v):
@@ -150,13 +160,16 @@ class AvScale:
         def start(name, script, cfg, env):
             t = time.time()
             p = subprocess.Popen(pix + [script, json.dumps(cfg)], cwd="/opt/avtr1", stdin=subprocess.PIPE,
-                                 stdout=subprocess.PIPE, stderr=open(f"/tmp/{name}.err", "wb"), env={**os.environ, **env})
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, **env})
+            threading.Thread(target=_tee, args=(name, p.stderr), daemon=True).start()
+            print("AVS starting", name, flush=True)
             while True:
                 line = p.stdout.readline()
                 if not line:
                     raise RuntimeError(name + " child did not start: " + _tail(name))
                 if line.startswith(b"READY {"):
                     self.boot_log[name] = {"s": round(time.time() - t, 1), **json.loads(line[6:])}
+                    print("AVS ready", name, self.boot_log[name]["s"], flush=True)
                     return p
         res = {}
 
@@ -165,10 +178,15 @@ class AvScale:
                 res[name] = start(name, *a)
             except Exception as e:  # noqa: BLE001
                 res[name] = e
-        th = [threading.Thread(target=go, args=("base", "/tmp/av_body_runner.py", body, BASE_ENV)),
-              threading.Thread(target=go, args=("new", "/tmp/avscale_runner.py", {**body, "scale": scale}, BASE_ENV))]
-        [t_.start() for t_ in th]
-        [t_.join() for t_ in th]
+        for nm_, a_ in (("base", ("/tmp/av_body_runner.py", body, BASE_ENV)),
+                        ("new", ("/tmp/avscale_runner.py", {**body, "scale": scale}, BASE_ENV))):
+            th = threading.Thread(target=go, args=(nm_, *a_), daemon=True)
+            th.start()
+            th.join(420)
+            if th.is_alive():
+                res[nm_] = RuntimeError(nm_ + " child not ready after 420 s: " + _tail(nm_))
+            if isinstance(res.get(nm_), Exception):
+                break
         for k_, v in res.items():
             if isinstance(v, Exception):
                 for v2 in res.values():
@@ -242,13 +260,13 @@ class AvScale:
                 jb, xb = lb.job(kk)
                 jn, xn = ln.job(kk)
                 tb = time.time()
-                frames = await loop.run_in_executor(None, M._child_body_send(slot, xb, jb["expr"], jb["reset"], jb["fr"],
-                                                                             None))
+                frames = await asyncio.wait_for(loop.run_in_executor(None, M._child_body_send(
+                    slot, xb, jb["expr"], jb["reset"], jb["fr"], None)), 60)
                 msb.append((time.time() - tb) * 1000)
                 for f in frames:
                     fl.write(f)
                 tn = time.time()
-                r = await asyncio.wrap_future(self.newc.submit(self._next_tick(), [jn], [xn]))
+                r = await asyncio.wait_for(asyncio.wrap_future(self.newc.submit(self._next_tick(), [jn], [xn])), 60)
                 msn.append((time.time() - tn) * 1000)
                 for j in range(r["n"][0]):
                     fr_.write(self.newc.frame(r["slot0"] + j))
@@ -341,7 +359,7 @@ class AvScale:
                     return
                 tk, fut, i = it
                 try:
-                    r = await fut
+                    r = await asyncio.wait_for(asyncio.shield(fut), 30)
                 except Exception as e:  # noqa: BLE001
                     q.err = repr(e)[:200]
                     return

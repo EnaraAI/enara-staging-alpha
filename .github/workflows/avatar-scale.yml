@@ -67,7 +67,9 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          python3 avatar-hybrid/cardtest/avscale_call.py video out 2>&1 | grep --line-buffered -viE "$F"
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          rc=0; timeout 960 python3 avatar-hybrid/cardtest/avscale_call.py video out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          sleep 5; echo "=== app log"; tail -60 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-video, path: out, retention-days: 7, if-no-files-found: ignore }
@@ -82,9 +84,11 @@ jobs:
         with: { python-version: '3.11' }
       - run: |
           pip install -q modal numpy==2.2.6
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
           for n in ${{ needs.cfg.outputs.baseline }}; do
-            python3 avatar-hybrid/cardtest/avscale_call.py level base $n $(jq -r .base_secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || true
+            timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level base $n $(jq -r .base_secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || true
           done
+          sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-base, path: out, retention-days: 7, if-no-files-found: ignore }
@@ -100,7 +104,9 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l1 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l1 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-l1, path: out, retention-days: 7, if-no-files-found: ignore }
@@ -116,7 +122,9 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l2 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l2 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-l2, path: out, retention-days: 7, if-no-files-found: ignore }
@@ -132,7 +140,9 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l3 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l3 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-l3, path: out, retention-days: 7, if-no-files-found: ignore }
@@ -148,7 +158,9 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l4 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l4 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-l4, path: out, retention-days: 7, if-no-files-found: ignore }
