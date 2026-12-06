@@ -129,6 +129,29 @@ function wakePrimary() {
   const h: Record<string, string> = splitAuths[0] && dot > 0 ? { 'Modal-Key': k.slice(0, dot), 'Modal-Secret': k.slice(dot + 1) } : { Authorization: `Bearer ${k}` };
   fetch(`${t.endpoint}/models`, { headers: h, signal: AbortSignal.timeout(300_000) }).then((r) => { if (r.ok) primaryDownUntil = 0; }).catch(() => undefined);
 }
+/** mainWake (coordinator, 6 Dec 2026): wakes the MAIN model when a lesson starts, so the first answers don't fall to the fallback while
+ *  our served model (which scales to zero) loads. One 1-token request to the main model only, never the fallback; one at a time. If it
+ *  has not answered within `coldAfterMs` the model is loading: turns go straight to the fallback meanwhile (no wait for the main model on
+ *  each turn) and back to the main model the moment it answers. A warm model answers at once and nothing changes. */
+let waking: Promise<boolean> | null = null;
+export function wakeMainModel(opts: { timeoutMs?: number; coldAfterMs?: number } = {}): Promise<boolean> {
+  if (!deepseekReady()) return Promise.resolve(false);
+  if (waking) return waking;
+  const timeoutMs = opts.timeoutMs ?? 300_000;
+  const cold = setTimeout(() => { if (fallbackReady()) primaryDownUntil = Math.max(primaryDownUntil, Date.now() + timeoutMs); }, opts.coldAfterMs ?? 3_000);
+  (cold as { unref?: () => void }).unref?.();
+  const payload = () => ({ model: curModel(), messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, ...REASONING_OFF[reasoningModes[cur]] });
+  waking = postTo(0, payload, undefined, timeoutMs, timeoutMs)
+    .then(async (r) => { await r.body?.cancel().catch(() => undefined); primaryDownUntil = 0; return true; })
+    .catch((e) => {
+      if (fallbackReady()) primaryDownUntil = Date.now() + num('TUTOR_LLM_PRIMARY_RETRY_S', 60) * 1000;
+      logger.warn('tutor_llm_wake_failed', { status: (e as { status?: number }).status ?? null });
+      return false;
+    })
+    .finally(() => { clearTimeout(cold); waking = null; });
+  return waking;
+}
+
 async function post(payload: () => unknown, signal?: AbortSignal, timeout = 60_000): Promise<Response> {
   if (!fallbackReady()) return postTo(0, payload, signal, timeout, timeout);
   if (primaryDownUntil <= Date.now()) {
