@@ -30,9 +30,11 @@ RATE = {"L40S": 1.99, "H100": 4.29, "L4": 0.80}.get(GPU, 1.99) + 8 * 0.0472 + 32
 DECS_ON = os.environ.get("AVS_DECS", "1" if GPU == "L40S" else "0") == "1"  # the smaller face decoders (L40S test only)
 BASE_ON = os.environ.get("AVS_BASE", "1") == "1"  # today's per-lesson child too (the video and baseline levels need it)
 app = modal.App(APP)
-IMG = (M.av_live.env({"AVS_GPU": GPU, "AVS_DECS": "1" if DECS_ON else "0", "AVS_BASE": "1" if BASE_ON else "0",
-                       "AVTR1_LOCAL_STORAGE": f"/work/avtr1/{GPU}"})  # this card's engines
-       .add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal_live.py")
+# the run's settings reach the container as environment (from_dict: plain settings, no secret in it; the image ends
+# with local files, so no .env layer can follow)
+CFG_ENV = modal.Secret.from_dict({"AVS_GPU": GPU, "AVS_DECS": "1" if DECS_ON else "0", "AVS_BASE": "1" if BASE_ON else "0",
+                                  "AVTR1_LOCAL_STORAGE": f"/work/avtr1/{GPU}"})  # this card's engines
+IMG = (M.av_live.add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal_live.py")
        .add_local_file(str(HERE / "avscale_child.py"), "/root/avscale_child.py")
        .add_local_file(str(HERE / "avscale_dec.py"), "/root/avscale_dec.py")
        .add_local_dir(str(HERE / "avscale_audio"), "/root/avscale_audio"))
@@ -100,7 +102,7 @@ def ping() -> dict:
     return out
 
 
-@app.function(image=IMG, cpu=1.0, memory=1024, volumes={"/work": M.work}, timeout=120, max_containers=1)
+@app.function(image=IMG, cpu=1.0, memory=1024, volumes={"/work": M.work}, timeout=120, max_containers=1, secrets=[CFG_ENV])
 def volcheck(card: str = "H100") -> dict:
     """CPU only: are this card's TensorRT engines on the volume (read only)."""
     import json
@@ -204,6 +206,7 @@ def _q(v):
 
 
 @app.cls(image=IMG, gpu=GPU, cpu=8, memory=32768, volumes={"/work": M.work}, timeout=3600, scaledown_window=200,
+         secrets=[CFG_ENV],
          max_containers=1, min_containers=0)
 class AvScale:
     @modal.enter()
