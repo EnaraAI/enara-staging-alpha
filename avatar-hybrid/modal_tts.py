@@ -26,7 +26,7 @@ IMG = {
     "magpie": modal.Image.debian_slim(python_version="3.12").apt_install("ffmpeg", "git", "libsndfile1")
     .pip_install("torch==2.7.1", "torchaudio==2.7.1")
     .pip_install("nemo_toolkit[tts] @ git+https://github.com/NVIDIA-NeMo/Speech@a12deb916b25e87ab957e2fbfcff79d9664009e1",
-                 "kaldialign", "soundfile"),
+                 "kaldialign", "soundfile", "peft"),
 }
 IMG["egycb"] = IMG["chatterbox"]
 img_prep = _base.pip_install("huggingface_hub==0.26.2", "pyarrow==18.1.0", "soundfile==0.12.1", "numpy==1.26.4",
