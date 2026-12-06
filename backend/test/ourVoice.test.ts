@@ -7,11 +7,11 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const el = vi.hoisted(() => ({ calls: 0 }));
+const el = vi.hoisted(() => ({ calls: 0, fail: false }));
 vi.mock('@elevenlabs/elevenlabs-js', () => ({
   ElevenLabsClient: class {
     textToSpeech = {
-      stream: async () => { el.calls++; return new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array([7, 7])); c.close(); } }); },
+      stream: async () => { el.calls++; if (el.fail) throw Object.assign(new Error('elevenlabs down'), { statusCode: 500 }); return new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array([7, 7])); c.close(); } }); },
       convert: async () => new ReadableStream<Uint8Array>({ start(c) { c.close(); } }),
     };
     tokens = { singleUse: { create: async () => ({ token: 't' }) } };
@@ -27,7 +27,13 @@ let UsageLedger: typeof import('../src/models/UsageLedger').UsageLedger;
 const realFetch = globalThis.fetch;
 type Sent = { url: string; auth: string | null; body: Record<string, unknown> };
 let sent: Sent[] = [];
-let mode: 'ok' | 'down' | 'babble' | 'slow' = 'ok';
+let mode: 'ok' | 'down' | 'babble' | 'slow' | 'gpu' | 'cold' = 'ok';
+// 'gpu': like the real service, one sentence at a time on the GPU: a request's first audio comes 50 ms after the GPU is free for it,
+// and each sentence keeps the GPU GEN_MS. 'cold': the first audio after 3.5 s (a container still loading), then as 'ok'.
+const GEN_MS = 900;
+let gpuFree = Promise.resolve();
+const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const downFor = new Set<string>();
 
 const bytesStream = (chunks: number[]) => new ReadableStream<Uint8Array>({
   start(c) { for (const n of chunks) c.enqueue(new Uint8Array(n)); c.close(); },
@@ -66,7 +72,20 @@ beforeAll(async () => {
     const u = String(url);
     if (!u.startsWith(URL)) return realFetch(url as string, init);
     sent.push({ url: u, auth: new Headers(init?.headers).get('authorization'), body: init?.body ? JSON.parse(String(init.body)) : {} });
-    if (mode === 'down') return new Response('{"detail":"tts failed"}', { status: 503 });
+    if (mode === 'down' || downFor.has(String(sent[sent.length - 1].body.text))) return new Response('{"detail":"tts failed"}', { status: 503 });
+    if (mode === 'cold') {
+      await Promise.race([sleepMs(3500), new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))]);
+      return new Response(bytesStream([32000, 16000]), { status: 200 });
+    }
+    if (mode === 'gpu') {
+      const mine = gpuFree.then(() => sleepMs(50));
+      gpuFree = mine.then(() => sleepMs(GEN_MS - 50));
+      const done = gpuFree;
+      await Promise.race([mine, new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))]);
+      return new Response(new ReadableStream<Uint8Array>({
+        async start(c) { c.enqueue(new Uint8Array(32000)); await done; c.enqueue(new Uint8Array(16000)); c.close(); },
+      }), { status: 200 });
+    }
     if (mode === 'slow') return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
     // 1 s of 16 kHz PCM per chunk; babble = far more than any sentence may last
     return new Response(bytesStream(mode === 'babble' ? Array(90).fill(32000) : [32000, 16000]), { status: 200 });
@@ -83,8 +102,12 @@ beforeEach(async () => {
   sent = [];
   mode = 'ok';
   el.calls = 0;
+  el.fail = false;
+  gpuFree = Promise.resolve();
+  downFor.clear();
   process.env.ENARA_ENGINE_V2 = 'ourVoice';
   V.resetOurVoiceForTests();
+  (await import('../src/services/elevenlabsVoice')).resetElevenLabsFallbackForTests();
   await mongoose.connection.collection('usage_ledger').deleteMany({});
 });
 
@@ -189,6 +212,46 @@ describe('speaking', () => {
     expect(await readAll(await synthesizeSpeech('Hello there.', 'english'))).toBe(2);
     expect(el.calls).toBe(1);
   }, 10_000);
+
+  // lms-test check (6 Dec 2026): a reply's sentences were all asked for at once, queued on the one-at-a-time GPU, and the 5th
+  // waited past the 2.5 s first-byte limit; with no working fallback it was silent, and the server-wide skip then silenced the
+  // next lesson too. Now each lesson's sentences go one at a time (the clock starts at the send), and a skip stays in its lesson.
+  it('a reply of 5 sentences asked for at once: all 5 in our voice, each first byte well under the limit (one at a time per lesson)', async () => {
+    mode = 'gpu';
+    const texts = ['One.', 'Two two.', 'Three three.', 'Four four four.', 'Five five five.'];
+    const t0 = Date.now();
+    const asked = texts.map((t) => synthesizeSpeech(t, 'english', 'man', 'pcm_16000', { sessionId: 'lesson-a' }));
+    for (const a of asked) expect(await readAll(await a)).toBe(48000); // read in order, as LiveSpeech plays them
+    expect(el.calls).toBe(0);
+    expect(sent.map((x) => x.body.text)).toEqual(texts);
+    expect(Date.now() - t0).toBeGreaterThan(4 * GEN_MS);
+    expect((await ledger()).filter((r) => r.status === 'error')).toHaveLength(0);
+  }, 15_000);
+
+  it('a failure in one lesson never skips our voice in another lesson', async () => {
+    downFor.add('Lesson A fails here.');
+    expect(await readAll(await synthesizeSpeech('Lesson A fails here.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-a' }))).toBe(2);
+    expect(el.calls).toBe(1); // ElevenLabs spoke lesson A's sentence
+    expect(await readAll(await synthesizeSpeech('Lesson B speaks.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-b' }))).toBe(48000);
+    expect(sent.map((x) => x.body.text)).toEqual(['Lesson A fails here.', 'Lesson B speaks.']);
+    // lesson A itself skips our voice for a while (no waiting on it sentence after sentence)
+    await readAll(await synthesizeSpeech('Lesson A again.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-a' }));
+    expect(sent).toHaveLength(2);
+    expect(el.calls).toBe(2);
+  });
+
+  it('ElevenLabs failing: a cold start is waited for in our voice, never silence; and a failed fallback is answered by our voice', async () => {
+    mode = 'cold';
+    el.fail = true;
+    // the fallback fails: our voice again, waiting for it
+    expect(await readAll(await synthesizeSpeech('Hello there.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-c' }))).toBe(48000);
+    const tried = el.calls;
+    expect(tried).toBeGreaterThan(0);
+    // ElevenLabs is now known to be down: our voice is waited for straight away, ElevenLabs not tried
+    expect(await readAll(await synthesizeSpeech('Still here.', 'english', 'man', 'pcm_16000', { sessionId: 'lesson-c' }))).toBe(48000);
+    expect(el.calls).toBe(tried);
+    expect(sent.map((x) => x.body.text)).toEqual(['Hello there.', 'Hello there.', 'Still here.']);
+  }, 20_000);
 
   it('switch off: ElevenLabs only, our service never called', async () => {
     process.env.ENARA_ENGINE_V2 = 'fushaTashkeel';

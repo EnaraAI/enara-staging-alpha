@@ -92,15 +92,47 @@ export async function synthesizeSpeech(
   opts: { mood?: Mood; sessionId?: string } = {},
 ): Promise<ReadableStream<Uint8Array>> {
   // ourVoice (services/ourVoice.ts): ENARA's own voice first; any failure before its first audio byte speaks this sentence with
-  // ElevenLabs instead (when configured), so a lesson never goes silent because of our service.
+  // ElevenLabs instead (when configured and working), so a lesson never goes silent because of our service. With no working
+  // ElevenLabs (missing, refused, or failing lately) there is nothing to fall back to, so our voice is waited for longer instead
+  // (patient), and a fallback that fails is answered by our voice again, never by silence (lms-test check, 6 Dec 2026).
   if (ourVoiceOn()) {
+    const ov = { language: language === 'english' ? ('english' as const) : ('arabic' as const), gender, format, mood: opts.mood ?? moodOf(text), sessionId: opts.sessionId };
+    const canFallBack = elevenLabsFallbackUsable();
     try {
-      return await synthesizeOurVoice(text, { language: language === 'english' ? 'english' : 'arabic', gender, format, mood: opts.mood ?? moodOf(text), sessionId: opts.sessionId });
+      return await synthesizeOurVoice(text, { ...ov, patient: !canFallBack });
     } catch (error) {
-      logger.warn('our_voice_fallback', { session: opts.sessionId, error: serializeError(error), elevenlabs: isElevenLabsVoiceConfigured() });
-      if (!isElevenLabsVoiceConfigured()) throw error;
+      logger.warn('our_voice_fallback', { session: opts.sessionId, error: serializeError(error), elevenlabs: canFallBack });
+      if (!canFallBack) throw error;
+    }
+    try {
+      return await elevenLabsSpeech(text, language, gender, format);
+    } catch (error) {
+      elevenLabsDownUntil = Date.now() + ELEVENLABS_DOWN_MS;
+      logger.warn('elevenlabs_fallback_failed', { session: opts.sessionId, error: serializeError(error) });
+      return await synthesizeOurVoice(text, { ...ov, patient: true });
     }
   }
+  return elevenLabsSpeech(text, language, gender, format);
+}
+
+// The fallback is usable: configured, not refused within the last check window, and no failure in the last ELEVENLABS_DOWN_MS.
+const ELEVENLABS_DOWN_MS = 5 * 60_000;
+let elevenLabsDownUntil = 0;
+export function elevenLabsFallbackUsable(): boolean {
+  if (!isElevenLabsVoiceConfigured()) return false;
+  if (voiceState && !voiceState.ok && Date.now() - voiceState.at < VOICE_CHECK_MS) return false;
+  return Date.now() >= elevenLabsDownUntil;
+}
+export function resetElevenLabsFallbackForTests(): void {
+  elevenLabsDownUntil = 0;
+}
+
+async function elevenLabsSpeech(
+  text: string,
+  language: AvatarLanguage,
+  gender: 'woman' | 'man' | undefined,
+  format: SpeechFormat,
+): Promise<ReadableStream<Uint8Array>> {
   const el = await getElevenLabs();
   if (!el) throw new Error('ElevenLabs is not configured');
   const voiceId =
