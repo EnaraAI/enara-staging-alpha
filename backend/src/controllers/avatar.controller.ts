@@ -35,6 +35,8 @@ import { describeSnapshot, getLearnerSnapshot } from '../services/learnerSnapsho
 import { buildTeachingContext } from '../services/learningContext';
 import { currentKeyVerdict } from '../services/languageTeachingContext';
 import { registerName, replyRegister } from '../services/arabicRegister';
+import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
+import { speakFushaNumbers } from '../services/fushaNumbers';
 import { resolveTutorFace } from '../services/tutorFaceService';
 import {
   curriculumFromCourse,
@@ -1020,6 +1022,21 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   let firstTextAt: number | undefined;
   let voiceRefused = false;
   let voiceRefusalSent = false;
+  // The Arabic of this reply (arabicRegister): decided once, for the prompt line below and for fushaTashkeel.
+  const arabicReply = !languagePrep && !sceneActive && spokenLanguage === 'arabic' && engineV2('arabicRegister')
+    ? replyRegister(last?.content ?? '', messages.filter((m) => m.role === 'user').map((m) => m.content))
+    : null;
+  // fushaTashkeel (owner, 6 Dec 2026; services/tashkeel.ts): a reply in formal Arabic (an Arabic scene, or a fusha learner) is
+  // written with full tashkeel for the voice; what the learner reads (the text lines, the captions, the stored reply) is shown
+  // without it, except in kids mode. With the video tutor's own voice (no inline speech: the browser hands the text lines to it)
+  // the text lines keep the tashkeel, since they are what is spoken.
+  const fushaTurn = engineV2('fushaTashkeel') && (sceneActive ? subjectRolePlay!.lang === 'ar' : arabicReply === 'fusha');
+  let kidsReader = false;
+  const kidsKnown = fushaTurn && session.studentId
+    ? Student.findOne({ id: session.studentId }).select('uiMode').lean().then((s) => { kidsReader = s?.uiMode === 'kids'; }, () => undefined)
+    : Promise.resolve();
+  const shown = (text: string) => (fushaTurn ? displayArabic(text, { kids: kidsReader }) : text);
+  let tashkeelLow = 0;
   // avatarLiveTutor: with the browser watching the call's avatar room ({"avatar": true}), the speech goes to the room (services/liveSpeech.ts).
   const avatarGw = inlineSpeech && body.avatar === true ? liveAvatarGateway(session) : null;
   const speech = new LiveSpeech({
@@ -1034,6 +1051,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
         : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender);
     },
     gesture: gestures ? (written) => gestures.next(written) : undefined,
+    caption: fushaTurn ? shown : undefined,
+    voiceText: fushaTurn ? speakFushaNumbers : undefined,
     board: board
       ? (written) => {
           const reveal = board.next(written);
@@ -1069,7 +1088,14 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     },
   });
   wakeSpeech = () => speech.wake();
-  const sayInline = (written: string) => speech.say(written);
+  const sayInline = (written: string) => {
+    // fushaTashkeel guard: a sentence with under half of its vowels marked is logged and still spoken (no diacritiser runs here).
+    if (fushaTurn) {
+      const t = lowTashkeel(stripMarkdownForSpeech(written));
+      if (t.low) { tashkeelLow++; logger.info('tashkeel_low', { session: session.id, coverage: Math.round(t.coverage * 100) / 100, letters: t.letters }); }
+    }
+    speech.say(written);
+  };
   if (visualRequested || autoVisual) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
   // liveRolePlay: the scene card for the side panel (null outside a scene), known before the reply is written.
   if ((languagePrep || course.curriculumId) && engineV2('liveRolePlay')) res.write(JSON.stringify({ scene: rolePlayCardOf(scenePrep) }) + '\n');
@@ -1085,12 +1111,13 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     : sceneActive
     ? (subjectRolePlay!.lang === 'ar' ? '(Reply only in formal Arabic (fusha), whatever language earlier turns used.)' : '(Reply only in English.)')
     : spokenLanguage
-    ? `(Reply only in ${spokenLanguage === 'arabic' ? (engineV2('arabicRegister') ? registerName(replyRegister(last?.content ?? '', messages.filter((m) => m.role === 'user').map((m) => m.content))) : 'Egyptian Arabic') : 'English'}, whatever language earlier turns used.)`
+    ? `(Reply only in ${spokenLanguage === 'arabic' ? (arabicReply ? registerName(arabicReply) : 'Egyptian Arabic') : 'English'}, whatever language earlier turns used.)`
     : '';
   const query = [
     !curriculum && lessonTitle ? `Current lesson: ${lessonTitle}` : '',
     !curriculum && session.subject ? `Subject: ${session.subject}` : '',
     languageLine,
+    fushaTurn ? TASHKEEL_LINE : '',
     autoVisual ? '(A visual about this is being drawn on the screen next to you right now: mention it in a few words and refer to it.)' : '',
     kind === 'turn' && !visualRequested && !autoVisual && !tutorMayShow
       ? "(A visual you put up a moment ago is still on the screen: don't put up a new one this turn and don't say you are; refer to the one showing if it helps.)"
@@ -1119,7 +1146,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     if (!text) return;
     firstTextAt ??= Date.now();
     spoken += text;
-    res.write(JSON.stringify({ content: text }) + '\n');
+    // fushaTashkeel: the learner reads it without tashkeel (kids keep it); the video tutor's own voice speaks these lines as given.
+    res.write(JSON.stringify({ content: body.speak === true ? shown(text) : text }) + '\n');
     if (inlineSpeech) for (const sentence of splitter.push(text)) sayInline(sentence);
   };
   // liveExpressive: the turn's cues, chosen by code from the engine's verdict (never by the model). Each is its own line
@@ -1184,14 +1212,17 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
         // liveRolePlay (other subjects): the scene reply is held until the scene guards ran (one regeneration if it left the scene).
         const read = async (stream: AsyncIterable<string>) => { const f = new AssessmentMarkerFilter(); let a = ''; for await (const d of stream) { if (closed) break; const v = f.push(d); if (v) a += v; } a += f.end(); return { a, f }; };
         let { a: answer, f: filter } = await read(modelStream);
-        const note = closed ? undefined : rolePlayRegenNote({ rolePlay: subjectRolePlay }, answer.trim());
+        // fushaTashkeel: the scene's checks read the words without tashkeel; a reply they leave as it is keeps its tashkeel.
+        const plain = (t: string) => (fushaTurn ? stripTashkeel(t) : t);
+        const note = closed ? undefined : rolePlayRegenNote({ rolePlay: subjectRolePlay }, plain(answer.trim()));
         if (note) {
           const again = await read(tutorStream({ ...modelParams, pedagogy: [modelParams.pedagogy, note].filter(Boolean).join('\n\n') }));
-          if (again.a.trim() && rolePlayDraftUsable({ rolePlay: subjectRolePlay }, again.a.trim())) { answer = again.a; filter = again.f; }
+          if (again.a.trim() && rolePlayDraftUsable({ rolePlay: subjectRolePlay }, plain(again.a.trim()))) { answer = again.a; filter = again.f; }
         }
         if (cueCall) languageMarker ??= filterSummary(filter, answer);
-        const g = guardSceneReply(subjectRolePlay, answer.trim());
-        if (g.text) yield g.text;
+        const g = guardSceneReply(subjectRolePlay, plain(answer.trim()));
+        const out = g.text === plain(answer.trim()) ? answer.trim() : g.text;
+        if (out) yield out;
         return;
       }
       if (!languagePrep && !cueCall) { yield* modelStream; return; }
@@ -1269,6 +1300,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       guardedRemoved = g.removed; guardedClosingAsk = g.closingAsk;
       if (g.text) yield g.text;
     }
+    await kidsKnown; // fushaTashkeel: kids mode known before the first words are shown
     for await (const chunk of chunks()) {
       if (closed) break;
       if (headDone) {
@@ -1297,7 +1329,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
 
   // The tutor said it is putting something on the screen without the marker:
   // draw it, so its words and the panel agree.
-  if (spoken && !visualStarted && tutorMayShow && tutorPolicy.policy !== 'hints_only' && SAYS_ON_SCREEN.test(spoken)) {
+  if (spoken && !visualStarted && tutorMayShow && tutorPolicy.policy !== 'hints_only' && SAYS_ON_SCREEN.test(stripTashkeel(spoken))) {
     startVisual(spoken.trim());
     res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
   }
@@ -1321,7 +1353,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     const now = Date.now();
     const turn = [
       ...(last ? [{ id: generateMessageId(), role: 'user' as const, text: last.content, timestamp: new Date(now - 1) }] : []),
-      { id: aiMessageId, role: 'ai' as const, text: spoken.trim(), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag || (fullTeach && plan) || gestures?.decisions.length ? { meta: { intent: 'tutor_voice', ...(gestures?.decisions.length ? { gestures: gestures.decisions.map((d) => d.gesture) } : {}), ...(fullTeach && plan ? { teaching: plan.teaching } : {}), ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
+      { id: aiMessageId, role: 'ai' as const, text: shown(spoken.trim()), timestamp: new Date(now), ...(languageTurn || cueRecord || subjectTag || (fullTeach && plan) || gestures?.decisions.length ? { meta: { intent: 'tutor_voice', ...(gestures?.decisions.length ? { gestures: gestures.decisions.map((d) => d.gesture) } : {}), ...(fullTeach && plan ? { teaching: plan.teaching } : {}), ...(languageTurn ? { version: LANGUAGE_POLICY_VERSION, languageTurn } : {}), ...(cueRecord ? { expressive: cueRecord } : {}), ...(subjectTag ? { rolePlay: subjectTag } : {}) } } : {}) },
     ];
     await appendTutorMessages(
       { id: session.id, studentId: session.studentId, institutionId: req.user!.institutionId, courseId: session.courseId, lessonId: session.lessonId },
@@ -1352,6 +1384,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     sentences: speech.sentences,
     closedEarly: closed,
     ...(speech.avatarReply ? { avatarSentences: speech.avatarSent, avatarFallback: speech.fellBack } : {}),
+    ...(fushaTurn ? { fusha: true, tashkeelCoverage: spoken ? Math.round(tashkeelCoverage(spoken).coverage * 100) / 100 : null, tashkeelLow } : {}),
   });
   // avatarSpeaking: keep the last LATENCY_KEEP times to first audio (else first text), for the latency check (p50 <= 1.5 s, p90 <= 2.5 s).
   const firstMs = firstAudioAt ? firstAudioAt - turnStartedAt : firstTextAt ? firstTextAt - turnStartedAt : undefined;

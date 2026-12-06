@@ -34,6 +34,12 @@ export interface LiveSpeechOptions {
   /** smartScreen: whether the sentence reveals the board's next part (its [b:next] tag, or a "look at the board"). */
   board?(written: string): boolean;
   avatar?: LiveSpeechAvatar | null;
+  /** fushaTashkeel: the sentence as the learner reads it ({say} caption, the room's text) when it differs from what the voice
+   *  gets (services/tashkeel.ts displayArabic: the voice gets the full tashkeel, the caption is shown without it). */
+  caption?(spoken: string): string;
+  /** fushaTashkeel: the sentence as the VOICE gets it when it differs from the written one (services/fushaNumbers.ts: digits and
+   *  maths symbols read out as fusha words). The caption and the room's text keep the written form. */
+  voiceText?(sentence: string): string;
   /** After each sentence's {said}. */
   afterSentence?(): void;
   onSpeechError?(error: unknown): void;
@@ -94,13 +100,15 @@ export class LiveSpeech {
     if (!sentence) return;
     const gesture = this.o.gesture?.(written) ?? undefined;
     const board = this.o.board?.(written) ? ('next' as const) : undefined;
+    const shown = this.o.caption ? this.o.caption(sentence) : sentence;
+    const voiced = this.o.voiceText ? this.o.voiceText(sentence) || sentence : sentence;
     const n = this.count++;
     this.wakeUp();
     // The room takes MP3 (a smaller upload); the browser's own voice takes PCM.
     const format: SpeechFormat = this.avatar ? 'mp3' : 'pcm';
-    const audio = this.voice(sentence, format);
-    if (format === 'mp3') this.pendingMp3.set(n, { sentence });
-    this.chain = this.chain.then(() => this.speak(sentence, n, gesture, format, audio, board)).catch((error) => this.o.onSpeechError?.(error));
+    const audio = this.voice(voiced, format);
+    if (format === 'mp3') this.pendingMp3.set(n, { sentence: voiced });
+    this.chain = this.chain.then(() => this.speak(voiced, n, gesture, format, audio, board, shown)).catch((error) => this.o.onSpeechError?.(error));
   }
 
   private voice(sentence: string, format: SpeechFormat): Promise<ReadableStream<Uint8Array> | null> {
@@ -117,7 +125,7 @@ export class LiveSpeech {
     await this.chain;
   }
 
-  private async speak(sentence: string, n: number, gesture: Gesture | undefined, format: SpeechFormat, voiced: Promise<ReadableStream<Uint8Array> | null>, board?: 'next'): Promise<void> {
+  private async speak(sentence: string, n: number, gesture: Gesture | undefined, format: SpeechFormat, voiced: Promise<ReadableStream<Uint8Array> | null>, board?: 'next', shown: string = sentence): Promise<void> {
     const { write } = this.o;
     const closed = () => this.halted || this.o.closed();
     if (closed()) return;
@@ -140,11 +148,11 @@ export class LiveSpeech {
             this.halted = true;
             return;
           }
-          const ack = await speakSentence(av.gw, { room: av.room, seq, audio: mp3, mime: 'audio/mpeg', gesture, text: sentence, final }, av.timeoutMs);
+          const ack = await speakSentence(av.gw, { room: av.room, seq, audio: mp3, mime: 'audio/mpeg', gesture, text: shown, final }, av.timeoutMs);
           this.firstAudioAt ??= Date.now();
           this.avatarSent++;
           const seconds = Math.round((ack.duration_s && ack.duration_s > 0 ? ack.duration_s : (mp3.length * 8) / MP3_BITS_PER_SECOND) * 100) / 100;
-          if (!closed()) write({ say: sentence, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}), avatar: seconds });
+          if (!closed()) write({ say: shown, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}), avatar: seconds });
           if (!closed()) write({ said: n });
           this.o.afterSentence?.();
           return;
@@ -163,7 +171,7 @@ export class LiveSpeech {
       // again in that format (only the sentences of a reply that fell back; none when the speech cap was reached).
       audio = pending?.pcm ?? (mp3?.length ? this.voice(sentence, 'pcm') : Promise.resolve(null));
     }
-    write({ say: sentence, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}) });
+    write({ say: shown, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}) });
     const stream = await audio;
     if (stream) {
       const reader = stream.getReader();

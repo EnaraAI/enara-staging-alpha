@@ -17,6 +17,7 @@ import { engineV2 } from './engineV2';
 import { getConfig } from '../config/env';
 import { seedLearner, testSessionAllowed } from '../maintenance/testSession';
 import { GestureTagFilter, refersToBoard } from './liveGestures';
+import { stripTashkeel } from './tashkeel';
 import { drawMath } from './mathVisuals';
 import { pictureIndex } from './kidsPictures';
 import { VISUAL_SPEC_FORMAT, type VisualSpec } from './visualSpec';
@@ -244,7 +245,8 @@ export class LiveBoard {
     const tag = this.tagged(sentence);
     const continues = !this.prevEnded;
     this.prevEnded = ENDS_SENTENCE.test(sentence);
-    const rule = tag ? 'tag' : !continues && refersToBoard(sentence) && /السبورة|سبورة|board|look/i.test(sentence) ? 'board reference' : 'none';
+    const plain = stripTashkeel(sentence); // fushaTashkeel: a fully vowelled "look at the board" still counts
+    const rule = tag ? 'tag' : !continues && refersToBoard(plain) && /السبورة|سبورة|board|look/i.test(plain) ? 'board reference' : 'none';
     this.reveals.push({ sentence, reveal: rule !== 'none', rule });
     return rule !== 'none';
   }
