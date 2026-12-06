@@ -1,0 +1,25 @@
+# Sentence-closing simulation (CPU only, no GPU): stt/sim_close.py on the test app stt-listen-cost.
+name: STT close sim
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/sim_go.json']
+permissions:
+  contents: read
+jobs:
+  sim:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - run: modal run stt/sim_close.py 2>&1 | grep -E "^SIM|Error|Traceback" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-sim, path: out, retention-days: 14, if-no-files-found: ignore }
