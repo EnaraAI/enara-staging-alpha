@@ -28,7 +28,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo" and . != "factory" and . != "livebodydeploy" and . != "liveload" and . != "fullcard" and . != "fccheck")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo" and . != "factory" and . != "livebodydeploy" and . != "liveload" and . != "fullcard" and . != "fccheck" and . != "gemmaload" and . != "glbill")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -306,6 +306,126 @@ jobs:
           eval "$(jq -r '.load.env // {} | to_entries[] | "export \(.key)=\(.value | tostring | @sh)"' avatar-hybrid/run.json)"
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' avatar-hybrid/run.json); export AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' avatar-hybrid/run.json); export AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' avatar-hybrid/run.json); export AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' avatar-hybrid/run.json); export AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' avatar-hybrid/run.json)
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password"
+  # 6 Dec owner GO: tutor brain only (Gemma 4 31B, vLLM) load test on ONE card, test app gemma-load (tutor-gemma
+  # untouched). glstart deploys + starts the ramp in one container; gl0..gl5 print each level as it ends; glstop
+  # always stops the app and reads the bill.
+  glstart:
+    needs: [cfg]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh start
+  gl0:
+    needs: [cfg, glstart]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh wait L0 1500
+  gl1:
+    needs: [cfg, gl0]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh wait L1 420
+  gl2:
+    needs: [cfg, gl1]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh wait L2 420
+  gl3:
+    needs: [cfg, gl2]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh wait L3 420
+  gl4:
+    needs: [cfg, gl3]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh wait L4 420
+  gl5:
+    needs: [cfg, gl4]
+    if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh wait L5 420
+  glstop:
+    needs: [cfg, glstart, gl0, gl1, gl2, gl3, gl4, gl5]
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'gemmaload')
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh stop
+  glbill:
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'glbill')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/gemmaload/gl_job.sh bill
   # 6 Dec owner: the full live-lesson stack (brain + voice + listening + avatar) on ONE card, deployed as the test app
   # enara-fullstack-card; one job per level (2, 4, 6, 8, 12 students) so each level's numbers are out the moment it
   # ends; a failing level (exit 1) or the budget (exit 2) skips the rest; fcstop always stops the app (no warm container).
