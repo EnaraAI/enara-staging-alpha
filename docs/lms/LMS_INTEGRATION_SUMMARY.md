@@ -211,6 +211,7 @@ As of 18 Nov 2026 (Cairo time). Repo: `EnaraAI/enara-staging-alpha`. Live branch
   - Arabic lessons listen for Egyptian (it reads fusha and Arabic-English mixing as well); English lessons listen for English.
   - The browser falls back to ElevenLabs by itself if ours can't open, and while ours is cold (3.5 s); ours takes over once it's up.
   - To turn it off: remove `ourListen` from `ENARA_ENGINE_V2` in `deploy/lms-test.flags.json`.
+  - Setting (6 Dec, evening): `fewer_partials`. Live words every 1.6 s instead of 0.8 s, and a short piece after a pause is decoded with the piece before it, so sentence ends are no longer lost. Back to the earlier settings: run the `enara-listen` workflow by hand with preset `today`. Merging a change to `deploy/modal/enara-listen` now deploys it, runs the smoke test and rolls back if that fails.
 
 **Backlog**
 - "Move a student to another school".

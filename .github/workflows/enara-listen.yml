@@ -10,8 +10,11 @@ on:
       smoke:
         description: run the smoke test after the deploy
         default: 'true'
+      preset:
+        description: listening setting (fewer_partials = live default; today = the settings before 6 Dec; finals_only)
+        default: 'fewer_partials'
   push:
-    branches: ['claude/lms-stt-omni']
+    branches: ['lms-test-live']  # a merged PR that changes the service deploys it (smoke test, then roll back if it fails)
     paths: ['deploy/modal/enara-listen/**', '.github/workflows/enara-listen.yml']
 permissions:
   contents: read
@@ -27,11 +30,15 @@ jobs:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+      ENARA_LISTEN_PRESET: ${{ inputs.preset || 'fewer_partials' }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q -U modal websockets==14.1 numpy==1.26.4 soundfile==0.13.1
+      - name: Unit checks (no GPU)
+        run: python deploy/modal/enara-listen/test_listen.py
       - name: Service key (derived, never echoed) into the Modal secret
         run: |
           test ${#CI_TOKEN} -ge 32 || { echo "LMSTEST_MAINTENANCE_TOKEN missing or short"; exit 1; }
@@ -73,6 +80,12 @@ jobs:
       - name: Smoke test (cold start, refused token, real clips through a lesson token)
         if: github.event_name == 'push' || inputs.smoke == 'true'
         run: python deploy/modal/enara-listen/smoke.py clips
+      - name: Roll back (smoke test failed after a merge) to the service as it was before this merge
+        if: failure() && github.event_name == 'push'
+        run: |
+          git checkout HEAD^1 -- deploy/modal/enara-listen
+          modal deploy deploy/modal/enara-listen/app.py 2>&1 | grep -viE "token|secret"
+          echo "ROLLED BACK to $(git rev-parse --short HEAD^1)"
       - name: Stop the smoke container (no 5-minute idle bill)
         if: always()
         run: |

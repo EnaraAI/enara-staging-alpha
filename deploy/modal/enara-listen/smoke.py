@@ -84,7 +84,10 @@ def main():
     d = sys.argv[1]
     st, body, secs = http("/warm", "POST", KEY)  # first: this is the cold start
     out = {"warm": {"status": st, "seconds": secs, "model_load_s": (body or {}).get("load_s")}}
-    out["health"], out["warm_no_key"] = http("/health")[0], http("/warm", "POST")[0]
+    hst, hbody, _ = http("/health")
+    out["health"], out["warm_no_key"] = hst, http("/warm", "POST")[0]
+    out["preset"] = (hbody or {}).get("preset")  # the listening setting this deploy runs with
+    want = os.environ.get("ENARA_LISTEN_PRESET") or "fewer_partials"
     out["bad_token_refused"] = asyncio.run(refused())
     man = json.load(open(os.path.join(d, "manifest.json")))
     lang_of = {"fusha": "msa", "egy": "egy", "en": "en", "mixed": "egy"}
@@ -93,7 +96,7 @@ def main():
         out["clips"].append(asyncio.run(clip(os.path.join(d, m["id"] + ".wav"), lang_of[m["set"]], m["ref"])))
     print(json.dumps(out, ensure_ascii=False, indent=1))
     ok = out["health"] == 200 and out["warm_no_key"] == 401 and st == 200 and out["bad_token_refused"] \
-        and all(c["text"] for c in out["clips"])
+        and all(c["text"] for c in out["clips"]) and out["preset"] == want
     json.dump(out, open(os.path.join(d, "smoke.json"), "w"), ensure_ascii=False, indent=1)
     sys.exit(0 if ok else 1)
 
