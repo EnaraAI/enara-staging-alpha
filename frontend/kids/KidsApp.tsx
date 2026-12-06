@@ -2,6 +2,7 @@
 // interface (Student.uiMode === 'kids'). Same student APIs as the standard
 // pages; the screens come from the Enara Kids Design System (./enaraKids).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SchoolLogo } from '../components/brand/SchoolLogo';
 import './enaraKids.css';
 import * as K from './enaraKids';
 import type { Lang } from './enaraKids';
@@ -175,6 +176,7 @@ export default function KidsApp({ tourPending, sharedAssessmentId, sharedCourseI
           </div>
         ) : null}
       >
+        <div className="ek-schoollogo" style={{ display: 'flex', justifyContent: 'center', padding: '8px 0 0' }}><SchoolLogo size={52} /></div>
         {screen}
       </K.AppShell>
       {tutor.open && <TutorDrawer ctx={ctx} tutor={tutor} onClose={() => setTutor({ open: false })} />}

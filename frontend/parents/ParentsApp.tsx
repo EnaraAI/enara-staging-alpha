@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GlowLogo } from '../components/brand/GlowLogo';
+import { SchoolLogo } from '../components/brand/SchoolLogo';
 import './parents.css';
 import type { Lang } from './i18n';
 import { parentsApi, schoolApi, type LearnerChip } from './api';
@@ -193,7 +194,7 @@ const ParentsApp: React.FC<{ userName?: string; onSignOut: () => void }> = ({ on
     <ParentsCtx.Provider value={ctx}>
       <div className="pp" dir={dir} lang={lang} data-theme={dark ? 'dark' : 'light'} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
         <header className="pp-header">
-          <GlowLogo product="Parents" size={30} className="pp-logo" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><GlowLogo product="Parents" size={30} className="pp-logo" /><SchoolLogo size={34} /></div>
           <div className="pp-head-actions">
             <button type="button" className="pp-langbtn" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} lang={lang === 'en' ? 'ar' : 'en'} aria-label={`${t.language}: ${lang === 'en' ? 'العربية' : 'English'}`}>{lang === 'en' ? 'ع' : 'EN'}</button>
             {!showLink && learner && (

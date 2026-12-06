@@ -225,3 +225,42 @@ export async function ensureSaudiSeed(now = new Date(), env: NodeJS.ProcessEnv =
   const out = await runSaudiSeed(undefined, now, env);
   return { batch: SAUDI_BATCH, ran: true, total: out.total };
 }
+
+/** The Waad Academy demo school (waadPlan.ts): its own batch, removed on its own; the same password rule as the Saudi school. */
+export async function runWaadSeed(password?: string, now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; school: string; counts: Record<string, number>; total: number; users: Omit<SeedUser, 'key' | 'userId'>[] }> {
+  const pw = typeof password === 'string' && password.length ? password : seedPassword(env);
+  if (pw.length < 8) throw new SeedRefused('password (at least 8 characters) is required; nothing was created');
+  const { buildWaadPlan, WAAD_BATCH, WAAD_SCHOOL_ID } = await import('./waadPlan');
+  const hash = await bcrypt.hash(pw, 10);
+  const built = buildWaadPlan(now);
+  const { byCollection, problems } = preparePlan(now, hash, undefined, built);
+  if (problems.length) throw new SeedRefused(`The plan has ${problems.length} invalid documents; nothing was written. First: ${problems.slice(0, 5).join(' | ')}`);
+  const registry = mongoose.connection.collection(REGISTRY);
+  const counts: Record<string, number> = {};
+  for (const [coll, { model, rows }] of byCollection) {
+    for (let i = 0; i < rows.length; i += 500) {
+      const chunk = rows.slice(i, i + 500);
+      await registry.bulkWrite(chunk.map((r) => ({ updateOne: { filter: { _id: `${coll}:${String(r._id)}` as any }, update: { $setOnInsert: { collection: coll, ref: r._id, batch: WAAD_BATCH, createdAt: new Date() } }, upsert: true } })), { ordered: false });
+      await model.collection.bulkWrite(chunk.map((r) => ({ replaceOne: { filter: { _id: r._id }, replacement: r, upsert: true } })), { ordered: false });
+    }
+    counts[coll] = rows.length;
+  }
+  forgetFeatureFlags(WAAD_SCHOOL_ID);
+  return { batch: WAAD_BATCH, school: WAAD_SCHOOL_ID, counts, total: built.docs.length, users: built.users.map(({ key: _k, userId: _u, ...u }) => u) };
+}
+
+/** The Waad school's registry batches (waad-v1 ...). */
+export async function waadBatches(): Promise<string[]> {
+  const found = (await mongoose.connection.collection(REGISTRY).distinct('batch', { batch: { $regex: '^waad-v[0-9]+$' } })) as string[];
+  const { WAAD_BATCH } = await import('./waadPlan');
+  return [...new Set([...found, WAAD_BATCH])].sort();
+}
+
+/** The deploy step (with ensure-saudi): writes the Waad school only when this batch is not in the database yet. */
+export async function ensureWaadSeed(now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; ran: boolean; total: number }> {
+  const { WAAD_BATCH } = await import('./waadPlan');
+  const st = await fullSeedStatus(WAAD_BATCH);
+  if (st.total > 0) return { batch: WAAD_BATCH, ran: false, total: st.total };
+  const out = await runWaadSeed(undefined, now, env);
+  return { batch: WAAD_BATCH, ran: true, total: out.total };
+}
