@@ -1387,14 +1387,18 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         return {"error": "character not available"}
     src, t0s = (ch["demo_wav"], 0.4) if ch.get("demo_wav") else ("/root/inputs/demo_m2_v2.wav", 0.5)
     ff = ["ffmpeg", "-loglevel", "error", "-ss", str(t0s), "-t", str(SPEECH_S), "-i", src, "-ac", "1"]
-    sp16 = np.frombuffer(subprocess.run(ff + ["-ar", "16000", "-f", "f32le", "-"], capture_output=True).stdout,
-                         np.float32)
-    sp48 = np.frombuffer(subprocess.run(ff + ["-ar", str(SR), "-f", "s16le", "-"], capture_output=True).stdout,
-                         np.int16)
+
+    def demo():  # off the event loop: on a multi-lesson card the other lessons' chunks run on this loop meanwhile
+        return (np.frombuffer(subprocess.run(ff + ["-ar", "16000", "-f", "f32le", "-"], capture_output=True).stdout,
+                              np.float32),
+                np.frombuffer(subprocess.run(ff + ["-ar", str(SR), "-f", "s16le", "-"], capture_output=True).stdout,
+                              np.int16))
+    sp16, sp48 = await loop0.run_in_executor(None, demo)
     loop = asyncio.get_running_loop()
     body = self.mode == "body"
     VW, VH = (BW, BH) if body else (AV_W, AV_H)
-    fit = FitI420(VW, VH, aspect, BODY_SPAN if body else None, BODY_CX) if aspect else None
+    fit = (await loop0.run_in_executor(None, lambda: FitI420(VW, VH, aspect, BODY_SPAN if body else None, BODY_CX))
+           if aspect else None)
     if fit:
         VW, VH = fit.size
     sched = BodySched(self.lens) if body else None
@@ -1490,7 +1494,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
 
     pq: asyncio.Queue = asyncio.Queue()
     st = {"late": 0, "late_max_ms": 0, "chunks": 0, "gen_ms_max": 0, "says": 0, "say_lag_ms": [], "sentences": [],
-          "interrupts": 0, "stale": 0, "bad_audio": 0}
+          "interrupts": 0, "stale": 0, "bad_audio": 0, "late_at": []}
 
     async def publish():  # each chunk: 200 ms of audio + 5 frames, at their own times
         while True:
@@ -1505,6 +1509,8 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                 await asyncio.sleep(d)
             elif d < -0.04:
                 st["late"] += 1; st["late_max_ms"] = max(st["late_max_ms"], round(-d * 1000))
+                if len(st["late_at"]) < 80:  # when (s into the lesson) and how late (ms): where underruns come from
+                    st["late_at"].append([round(tk - t0, 1), round(-d * 1000)])
             asyncio.ensure_future(asrc.capture_frame(rtc.AudioFrame(pcm.tobytes(), SR, 1, len(pcm))))
             for j, f in enumerate(frames):
                 d = tk + j * 0.2 / max(1, len(frames)) - time.time()
@@ -3107,7 +3113,7 @@ def watch(out: str = "out", character_id: str = "", site: str = "https://avatar.
 
 
 @app.local_entrypoint()
-def card3proof(out: str = "out", n: int = 3, secs: float = 180.0, rec_s: float = 20.0,
+def card3proof(out: str = "out", n: int = 3, secs: float = 180.0, rec_s: float = 20.0, stagger: float = 0.0,
                site: str = "https://avatar.84-13-140-120.sslip.io"):
     """6 Dec owner (PLAN_3_PER_CARD): n real lessons at once through the live gateway on the production half-body
     worker (avatar-live-body, multi-lesson card), each a real LiveKit viewer (4 CPUs) and the LMS's calls (the
@@ -3119,7 +3125,11 @@ def card3proof(out: str = "out", n: int = 3, secs: float = 180.0, rec_s: float =
     od = Path(out)
     od.mkdir(parents=True, exist_ok=True)
     t = time.time()
-    hs = [av_load_room.spawn(site, secs, rec_s, 1.2, i, True) for i in range(n)]
+    hs = []
+    for i in range(n):  # stagger > 0: lessons join a card that is already teaching (the usual case in a school)
+        if i and stagger:
+            time.sleep(stagger)
+        hs.append(av_load_room.spawn(site, secs, rec_s, 1.2, i, True))
     rs = []
     for i, h in enumerate(hs):
         try:
@@ -3140,6 +3150,7 @@ def card3proof(out: str = "out", n: int = 3, secs: float = 180.0, rec_s: float =
             "cards": [w.get("card") for w in ws], "slots": [w.get("slot") for w in ws],
             "fps_out": [w.get("fps_out") for w in ws], "span": [w.get("span") for w in ws],
             "underruns": [w.get("late", 0) for w in ws], "underruns_total": sum(w.get("late", 0) for w in ws),
+            "late_at": [w.get("late_at", [])[:20] for w in ws],
             "late_max_ms": max([w.get("late_max_ms", 0) for w in ws] + [0]),
             "chunk_ms_p95": [w.get("chunk_ms_p95") for w in ws],
             "post_to_sound_p50": lat[len(lat) // 2] if lat else None,
