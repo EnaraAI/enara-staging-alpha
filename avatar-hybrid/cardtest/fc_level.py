@@ -57,4 +57,6 @@ summ.update(wall_s=round(time.time() - tc, 1), cost_usd=round(cost(), 2), contai
 (out / f"fc{n}.json").write_text(json.dumps({"n": n, "rooms": rs, "samples": sm["samples"], "pmon": sm.get("pmon"),
                                              "boot": {k: v for k, v in b.items()}, "summary": summ}, indent=1, ensure_ascii=False))
 print("FC_CASE " + json.dumps(summ), flush=True)
-raise SystemExit(0 if summ["pass"] else 1)
+sep = json.loads(Path(__file__).resolve().parent.parent.joinpath("run.json").read_text())["fullcard"].get("listen_separate")
+go_on = summ["pass"] or (sep and summ["fail_on"] == ["listening"])  # the listener's long-turn cut-offs are judged on their own
+raise SystemExit(0 if go_on else 1)

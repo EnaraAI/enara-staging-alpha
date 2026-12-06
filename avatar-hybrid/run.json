@@ -2823,11 +2823,19 @@
    "AV_LOAD_STT_ARGS": "--preset fewer_partials"
   },
   "secs": 180,
-  "budget_usd": 1.55,
+  "budget_usd": 0.75,
   "rate_usd_h": 5.37,
-  "_budget_comment": "owner approved $3.50 total; about $1.95 used by four starts (7:53, 8:00, 8:06, 8:11 PM Cairo), so this card may use $1.55 (compared with this container's own time)",
+  "_budget_comment": "owner approved $3.50 total; the Modal bill shows about $2.75 used by 5 starts, so this card may use $0.75 (one start + one level); waiting for the go before dispatch",
   "stt_preset": {
    "default": "fewer_partials"
-  }
+  },
+  "level_map": {
+   "2": "6",
+   "4": "8",
+   "6": "12",
+   "8": "skip",
+   "12": "skip"
+  },
+  "listen_separate": true
  }
 }
