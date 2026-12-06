@@ -138,6 +138,14 @@ async function lesson(L) {
 
 const pct = (v, p) => { const a = v.filter((x) => x !== null).sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : null; };
 const res = { site: SITE, lessons: [] };
+// ElevenLabs on lms-test right now (GET /api/avatar/voice-check: pass or fail only), as a learner.
+{
+  const tok = await login(LESSONS[3].email);
+  const r = tok ? await asUser(tok)('/api/avatar/voice-check').catch(() => null) : null;
+  res.voiceCheck = r ? { status: r.status, ...(await r.json().catch(() => ({}))) } : { error: `login (${why[LESSONS[3].email]})` };
+  summary(`VOICE_CHECK ${JSON.stringify(res.voiceCheck)}`);
+  if (process.env.VC_ONLY_CHECK === '1') { writeFileSync(join(OUT, 'results.json'), JSON.stringify(res, null, 1)); process.exit(0); }
+}
 const probe = await lesson(LESSONS[0]);
 res.lessons.push(probe);
 // wake our voice (the same token derivation as the server and .github/workflows/enara-voice.yml), then let the skip window pass
