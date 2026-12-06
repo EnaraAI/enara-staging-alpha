@@ -1,0 +1,25 @@
+# Where do sentences get cut (CPU only, no GPU): stt/vad_trace.py on the test app stt-listen-cost.
+name: STT cut trace
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/trace_go.json']
+permissions:
+  contents: read
+jobs:
+  trace:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - run: modal run stt/vad_trace.py 2>&1 | grep -E "SETTING|lost:|PROB|Error|error|Traceback" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-trace, path: out, retention-days: 14, if-no-files-found: ignore }
