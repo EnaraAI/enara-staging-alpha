@@ -47,7 +47,7 @@ IMG = {
     .pip_install("torch==2.8.0", "transformers>=5.2.0", "accelerate", "mistral-common[audio]", "soundfile", "numpy")
     .env({"USE_HUB_KERNELS": "0"}),
     "omni": modal.Image.from_registry("nvidia/cuda:13.0.1-cudnn-runtime-ubuntu24.04", add_python="3.12")
-    .entrypoint([]).apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "libboost-all-dev", "zlib1g-dev")
+    .entrypoint([]).apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "clang", "libboost-all-dev", "zlib1g-dev")
     .pip_install("omnilingual-asr", "soundfile"),
 }
 
