@@ -1,4 +1,4 @@
-"""fushaTashkeel eval: score the tutor model's tashkeel (tashkeel-sentences.json from src/scripts/tashkeelEval.ts) word by word
+"""fushaTashkeel eval: score the tutor model's tashkeel (tashkeel-sentences.json from scripts/tashkeel_eval_fetch.mjs) word by word
 against open reference diacritisers run on the same words WITHOUT tashkeel:
   - CAMeL Tools (NYU Abu Dhabi), the BERT unfactored MSA disambiguator (falls back to the MLE one if BERT is not available);
   - Mishkal (rule-based, Taha Zerrouki).
@@ -134,6 +134,11 @@ def main(src, dst):
             keyed.setdefault(k, {"n": d["n"], "i": d["i"], "model": d["model"], "refs": {}})["refs"][name] = d["ref"]
     report["disagreements"] = [keyed[k] for k in sorted(keyed)]
     report["sentences_text"] = {row["n"]: row["sentence"] for row in data["rows"]}
+    # Five voiced examples (what the voice gets), those with numbers or maths symbols first.
+    num = re.compile(r"[0-9٠-٩+×÷=−%]")
+    rows = sorted(data["rows"], key=lambda r: (not num.search(r["sentence"]), r["n"]))
+    report["voiced_examples"] = [{"n": r["n"], "sentence": r["sentence"], "voiced": r.get("voiced")} for r in rows[:5]]
+    report["summary"] = data["summary"]
     json.dump(report, open(dst, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 

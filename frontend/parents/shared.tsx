@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Icon, useP } from './ui';
-import { cairoTime, type ClassChoice, type WeeklyStatus } from './api';
+import { cairoTime, zoneLabel, type ClassChoice, type WeeklyStatus } from './api';
 
 /** The status line shown above every tab: icon + title + one-line reason (never colour alone). */
 export const StatusLine: React.FC<{ status: WeeklyStatus }> = ({ status }) => {
@@ -18,7 +18,7 @@ export const StatusLine: React.FC<{ status: WeeklyStatus }> = ({ status }) => {
   );
 };
 
-/** "Updated just now · 2:05 pm Cairo time" + Refresh. Ticks every 30 s. */
+/** "Updated just now · 2:05 pm Riyadh time" (the child's school clock) + Refresh. Ticks every 30 s. */
 export const Updated: React.FC<{ at: Date | null; loading: boolean; onRefresh: () => void }> = ({ at, loading, onRefresh }) => {
   const { t, n, lang } = useP();
   const [, tick] = useState(0);
@@ -26,7 +26,7 @@ export const Updated: React.FC<{ at: Date | null; loading: boolean; onRefresh: (
   const mins = at ? Math.floor((Date.now() - at.getTime()) / 60_000) : 0;
   return (
     <div className="pp-updated">
-      <span aria-live="polite">{at ? t.updated(mins < 1 ? t.justNow : t.minAgo(n(mins)), cairoTime(at, lang)) : t.loading}</span>
+      <span aria-live="polite">{at ? t.updated(mins < 1 ? t.justNow : t.minAgo(n(mins)), cairoTime(at, lang), zoneLabel(lang)) : t.loading}</span>
       <button type="button" onClick={onRefresh} disabled={loading} aria-label={loading ? t.refreshing : t.refresh}>
         <Icon name="refresh" />{loading ? t.refreshing : t.refresh}
       </button>

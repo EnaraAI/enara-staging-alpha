@@ -194,7 +194,8 @@ const screen = (name: Screen) => async (req: AuthRequest) => {
 
 router.get('/learners/:studentId/status', h(async (req, res) => {
   const ctx = await learner()(req);
-  res.json({ generatedAt: new Date().toISOString(), status: await svc.weeklyStatus(ctx) });
+  // timezone: the child's school clock (as on every learner screen), for the times the parent app shows.
+  res.json({ generatedAt: new Date().toISOString(), timezone: ctx.tz ?? 'Africa/Cairo', status: await svc.weeklyStatus(ctx) });
 }));
 router.get('/learners/:studentId/home', h(async (req, res) => { res.json(await svc.home(await screen('home')(req))); }));
 // ?classId= filters by class; only for a child in several classes (multi-class step 6, Q3).
@@ -227,7 +228,7 @@ router.post('/learners/:studentId/report/share', h(async (req, res) => {
     // parent's own address, through the email safety path. A double tap within a minute sends once.
     const { cairoDay, weekStartDay } = await import('./time');
     const now = new Date();
-    const r = await sendWeeklySummary(uid(req), { key: `share:${ctx.link.id}:${Math.floor(now.getTime() / 60_000)}`, at: now, weekStart: weekStartDay(now), weekEnd: cairoDay(now), only: ctx.student.id, ignorePrefs: true });
+    const r = await sendWeeklySummary(uid(req), { key: `share:${ctx.link.id}:${Math.floor(now.getTime() / 60_000)}`, at: now, weekStart: weekStartDay(now, ctx.tz), weekEnd: cairoDay(now, ctx.tz), only: ctx.student.id, ignorePrefs: true });
     await track(req, ctx, 'feature', 'share_report');
     const ok = r.status === 'sent' || r.status === 'captured' || r.status === 'duplicate';
     res.status(ok ? 200 : r.status === 'no_recipient' ? 409 : 502).json(ok ? { ok: true, channel: 'email' } : { ok: false, channel: 'email', code: r.status === 'no_recipient' ? 'NO_PARENT_EMAIL' : r.code ?? r.status });

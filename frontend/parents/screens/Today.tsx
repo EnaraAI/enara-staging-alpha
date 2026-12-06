@@ -1,5 +1,5 @@
 import React from 'react';
-import { cairoDate, schoolApi, weekdayIndex, type SubjectCard, type LearnerChip, type SchoolOverview, type WeeklyStatus } from '../api';
+import { cairoDate, currencyLabel, schoolApi, schoolZone, weekdayIndex, type SubjectCard, type LearnerChip, type SchoolOverview, type WeeklyStatus } from '../api';
 import { Icon, useP } from '../ui';
 import { bi } from '../i18n';
 import { useLive } from '../useLive';
@@ -15,7 +15,7 @@ import { actionsCount } from './Actions';
 export const LESSONS_TARGET = 6;
 export const DAYS_TARGET = 5;
 
-const nowHm = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+const nowHm = () => new Intl.DateTimeFormat('en-GB', { timeZone: schoolZone(), hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
 
 const HeroRing: React.FC<{ done: number; goal: number; color: string; label: string; of: string }> = ({ done, goal, color, label, of }) => {
   const { t, n } = useP();
@@ -168,7 +168,7 @@ export const SchoolTiles: React.FC<{ overview: SchoolOverview | null; open: (v: 
   if (on.timetable) tiles.push({ key: 'timetable', icon: 'activity', tone: 'brand', title: t.ui.timetableTile, sub: next ? <span dir="auto">{`${n(next.start)} · ${next.subject}`}</span> : o.todayClasses?.length ? t.ui.classesCount(n(o.todayClasses.length)) : t.sch.noClassesToday });
   if (on.attendance) tiles.push({ key: 'attendance', icon: 'ontrack', tone: o.attendanceToday === 'absent' ? 'bad' : 'ok', title: t.ui.attendanceTile, sub: o.attendanceToday ? t.sch.status[o.attendanceToday] : t.sch.notRecorded });
   if (on.buses && o.bus) tiles.push({ key: 'buses', icon: 'bus', tone: 'sun', title: t.ui.busTile, testid: 'pp-school-home-bus', bad: !!busNotice, sub: <>{o.bus.trips.map((tr) => `${t.sch[tr.direction]} ${tr.time ? n(tr.time) : ''}`).join(' · ')}{busNotice ? <> · <b>{busNotice.kind === 'cancel' ? t.sch.cancelled : t.sch.delay(n(busNotice.minutes ?? 0))}</b></> : null}</> });
-  if (on.fees && o.fees) tiles.push({ key: 'fees', icon: 'coin', tone: o.fees.overdueCount ? 'bad' : 'brand', title: t.ui.feesTile, testid: 'pp-school-home-fees', bad: !!o.fees.overdueCount, sub: o.fees.overdueCount ? t.sch.overdueCount(n(o.fees.overdueCount)) : o.fees.next ? t.sch.feeDueLine(n(o.fees.next.amount.toLocaleString('en-US')), new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${o.fees.next.dueDate}T00:00:00Z`))) : t.sch.feeNone });
+  if (on.fees && o.fees) tiles.push({ key: 'fees', icon: 'coin', tone: o.fees.overdueCount ? 'bad' : 'brand', title: t.ui.feesTile, testid: 'pp-school-home-fees', bad: !!o.fees.overdueCount, sub: o.fees.overdueCount ? t.sch.overdueCount(n(o.fees.overdueCount)) : o.fees.next ? t.sch.feeDueLine(n(o.fees.next.amount.toLocaleString('en-US')), new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${o.fees.next.dueDate}T00:00:00Z`)), currencyLabel(o.fees.currency, lang)) : t.sch.feeNone });
   if (on.consents && o.consentsPending) tiles.push({ key: 'consents', icon: 'pen', tone: 'warn', title: t.ui.consentsTile, testid: 'pp-school-home-consents', bad: true, sub: t.sch.consentPending(n(o.consentsPending)) });
   if (on.requests) tiles.push({ key: 'requests', icon: 'inbox', tone: 'info', title: t.ui.requestsTile, testid: 'pp-school-home-requests', sub: o.openRequests ? t.sch.openRequests(n(o.openRequests)) : t.ui.noRequests });
   if (on.announcements) tiles.push({ key: 'announcements', icon: 'megaphone', tone: 'info', title: t.ui.announcementsTile, sub: o.announcementsCount ? n(o.announcementsCount) : t.sch.none });

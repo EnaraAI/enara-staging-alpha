@@ -25,9 +25,15 @@ import { LessonProgress } from '../../models/LessonProgress';
 import { ErrorToWorkOn } from '../../models/ErrorToWorkOn';
 import { LearnerProfile, SessionSummary, StudyHabitDaily } from '../../models/LearnerMemory';
 import { ReviewItem } from '../../models/ReviewItem';
-import { StudentObjectiveMastery } from '../../models/StudentObjectiveMastery';
+import { MasteryHistory, StudentObjectiveMastery } from '../../models/StudentObjectiveMastery';
 import { TutorSession } from '../../models/TutorSession';
 import { TutorMessage } from '../../models/TutorMessage';
+import { UsageEvent } from '../../models/UsageEvent';
+import { LearningIntervention } from '../../models/LearningIntervention';
+import { LearningEvidence } from '../../models/LearningEvidence';
+import { DiagnosticSession } from '../../models/DiagnosticSession';
+import { StudentMisconception } from '../../models/StudentMisconception';
+import { StudentCredit } from '../../models/StudentCredit';
 import { AvatarSession } from '../../models/AvatarSession';
 import { LearningEvent } from '../../models/LearningEvent';
 import { UsageLedger } from '../../models/UsageLedger';
@@ -49,7 +55,7 @@ const MODELS: Record<ModelName, Model<any>> = {
   Invitation, LmsOnboarding, Assessment, AssessmentVersion, Assignment, AssessmentAttempt, GradeLedgerEntry, LessonProgress, ErrorToWorkOn, SessionSummary,
   LearnerProfile, StudyHabitDaily, ReviewItem, StudentObjectiveMastery, TutorSession, TutorMessage, AvatarSession, LearningEvent, UsageLedger, ParentEmailSend, ReminderLog,
   SchoolTimetableEntry, SchoolDailyAttendance, SchoolAnnouncement, SchoolImport, ParentNotification, SchoolInstalment, SchoolBusRoute, SchoolBusAssignment, SchoolBusNotice, SchoolRequest, SchoolConsentForm, SchoolConsent,
-  BusHome, BusLiveSettings, SaBehaviourNote, SaBook, SaNafsItem,
+  BusHome, BusLiveSettings, SaBehaviourNote, SaBook, SaNafsItem, UsageEvent, LearningIntervention, LearningEvidence, MasteryHistory, DiagnosticSession, StudentMisconception, StudentCredit,
 };
 
 export class SeedRefused extends Error {}
@@ -224,4 +230,52 @@ export async function ensureSaudiSeed(now = new Date(), env: NodeJS.ProcessEnv =
   if (st.total > 0) return { batch: SAUDI_BATCH, ran: false, total: all.reduce((n, b) => n + b.total, 0) };
   const out = await runSaudiSeed(undefined, now, env);
   return { batch: SAUDI_BATCH, ran: true, total: out.total };
+}
+
+/** The Waad Academy demo school (waadPlan.ts): its own batch, removed on its own; the same password rule as the Saudi school. */
+export async function runWaadSeed(password?: string, now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; school: string; counts: Record<string, number>; total: number; users: Omit<SeedUser, 'key' | 'userId'>[] }> {
+  const pw = typeof password === 'string' && password.length ? password : seedPassword(env);
+  if (pw.length < 8) throw new SeedRefused('password (at least 8 characters) is required; nothing was created');
+  const { buildWaadPlan, WAAD_BATCH, WAAD_SCHOOL_ID } = await import('./waadPlan');
+  const hash = await bcrypt.hash(pw, 10);
+  const built = buildWaadPlan(now);
+  const { byCollection, problems } = preparePlan(now, hash, undefined, built);
+  if (problems.length) throw new SeedRefused(`The plan has ${problems.length} invalid documents; nothing was written. First: ${problems.slice(0, 5).join(' | ')}`);
+  const registry = mongoose.connection.collection(REGISTRY);
+  const counts: Record<string, number> = {};
+  for (const [coll, { model, rows }] of byCollection) {
+    for (let i = 0; i < rows.length; i += 500) {
+      const chunk = rows.slice(i, i + 500);
+      await registry.bulkWrite(chunk.map((r) => ({ updateOne: { filter: { _id: `${coll}:${String(r._id)}` as any }, update: { $setOnInsert: { collection: coll, ref: r._id, batch: WAAD_BATCH, createdAt: new Date() } }, upsert: true } })), { ordered: false });
+      await model.collection.bulkWrite(chunk.map((r) => ({ replaceOne: { filter: { _id: r._id }, replacement: r, upsert: true } })), { ordered: false });
+    }
+    counts[coll] = rows.length;
+  }
+  // Documents an earlier Waad batch wrote that this plan no longer has (e.g. waad-v1's grade-7 lessons on the KG courses) are
+  // removed, so a new batch replaces the old data instead of adding to it. Only seed-registered documents are touched.
+  const keep = new Set<string>(); for (const [coll, { rows }] of byCollection) for (const r of rows) keep.add(`${coll}:${String(r._id)}`);
+  const stale = (await registry.find({ batch: { $regex: '^waad-v[0-9]+$', $ne: WAAD_BATCH } }, { projection: { collection: 1, ref: 1 } }).toArray()).filter((r) => !keep.has(String(r._id)));
+  const staleBy = new Map<string, unknown[]>(); for (const r of stale) { const c = String(r.collection); if (!staleBy.has(c)) staleBy.set(c, []); staleBy.get(c)!.push(r.ref); }
+  let removed = 0;
+  for (const [c, ids] of staleBy) for (let i = 0; i < ids.length; i += 1000) removed += (await mongoose.connection.collection(c).deleteMany({ _id: { $in: ids.slice(i, i + 1000) } } as any)).deletedCount;
+  if (stale.length) await registry.deleteMany({ _id: { $in: stale.map((r) => r._id) } } as any);
+  if (removed) counts.staleRemoved = removed;
+  forgetFeatureFlags(WAAD_SCHOOL_ID);
+  return { batch: WAAD_BATCH, school: WAAD_SCHOOL_ID, counts, total: built.docs.length, users: built.users.map(({ key: _k, userId: _u, ...u }) => u) };
+}
+
+/** The Waad school's registry batches (waad-v1 ...). */
+export async function waadBatches(): Promise<string[]> {
+  const found = (await mongoose.connection.collection(REGISTRY).distinct('batch', { batch: { $regex: '^waad-v[0-9]+$' } })) as string[];
+  const { WAAD_BATCH } = await import('./waadPlan');
+  return [...new Set([...found, WAAD_BATCH])].sort();
+}
+
+/** The deploy step (with ensure-saudi): writes the Waad school only when this batch is not in the database yet. */
+export async function ensureWaadSeed(now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; ran: boolean; total: number }> {
+  const { WAAD_BATCH } = await import('./waadPlan');
+  const st = await fullSeedStatus(WAAD_BATCH);
+  if (st.total > 0) return { batch: WAAD_BATCH, ran: false, total: st.total };
+  const out = await runWaadSeed(undefined, now, env);
+  return { batch: WAAD_BATCH, ran: true, total: out.total };
 }

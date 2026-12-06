@@ -1,4 +1,4 @@
-import { warmOnOpen } from '../services/llmWarmup';
+import { wakeOnLessonStart, warmOnOpen } from '../services/llmWarmup';
 import { Router } from 'express';
 import { checkVoiceNow } from '../services/elevenlabsVoice';
 import { authMiddleware, requireRole } from '../middleware/auth.middleware';
@@ -26,7 +26,7 @@ router.use(authMiddleware);
 router.get('/voice-check', async (_req, res, next) => {
   try { res.json(await checkVoiceNow()); } catch (e) { next(e); }
 });
-router.post('/session', warmOnOpen, startAvatarSession); // warm-up ping in the background (llmWarmup.ts)
+router.post('/session', warmOnOpen, wakeOnLessonStart, startAvatarSession); // warm-up ping / main model wake in the background (llmWarmup.ts)
 router.post('/query-stream', streamAvatarAnswer);
 router.post('/session/:id/language', switchAvatarLanguage);
 router.post('/session/:id/fallback', avatarFallback);

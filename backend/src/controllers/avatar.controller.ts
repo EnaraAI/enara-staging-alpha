@@ -278,6 +278,9 @@ const VISUAL_GAP_TURNS = 3;
 const DAILY_START_FACTOR = 3;
 // ElevenLabs characters per call (roughly 20 minutes of speech).
 const MAX_SPOKEN_CHARS_PER_SESSION = 20_000;
+// fushaTashkeel (coordinator, 6 Dec 2026): the cap counts the sentence as written, without tashkeel and before numbers are read out as
+// words, so a fusha call (whose voice text is 1.5-2x longer) gets the same speech time as any other.
+const speechCapChars = (plain: string): number => stripTashkeel(plain).length;
 const speechCharsGuard = (chars: number) => ({
   filter: { spokenChars: { $lte: MAX_SPOKEN_CHARS_PER_SESSION - chars } },
   inc: { spokenChars: chars },
@@ -719,7 +722,7 @@ export const speakAvatarText = asyncHandler(async (req: AuthRequest, res: Respon
   if (!text || text.length > 1000) throw new AppError('Text must be 1-1000 characters', 400, 'VALIDATION_ERROR');
   // Speech costs per character: cap it per call. Counted in the same write
   // that finds the call, so speech starts after one database round trip.
-  const session = await findOwnSession(req, speechCharsGuard(text.length));
+  const session = await findOwnSession(req, speechCharsGuard(speechCapChars(text)));
   if (!session) throw new AppError('This call has reached its speech limit', 429, 'AVATAR_SPEECH_LIMIT');
 
   const audio = await synthesizeSpeech(
@@ -1054,8 +1057,9 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const speech = new LiveSpeech({
     write: (line) => res.write(JSON.stringify(line) + '\n'),
     closed: () => closed,
-    synthesize: async (sentence, format, gesture) => {
-      const counted = await AvatarSession.updateOne({ id: session.id, ...speechCharsGuard(sentence.length).filter }, { $inc: speechCharsGuard(sentence.length).inc });
+    synthesize: async (sentence, format, plain, gesture) => {
+      const cap = speechCharsGuard(speechCapChars(plain));
+      const counted = await AvatarSession.updateOne({ id: session.id, ...cap.filter }, { $inc: cap.inc });
       if (!counted.modifiedCount) return null;
       // The room's sentences as MP3 (avatarLiveTutor); everything else as today (PCM).
       return format === 'mp3'

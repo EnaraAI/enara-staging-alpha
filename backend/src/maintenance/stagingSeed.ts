@@ -6,8 +6,12 @@ import { logger } from '../utils/logging';
 import { maintenanceAllowed, maintenanceAuthorised, maintenanceTokens } from './guards';
 import { productionMarker } from './testSession';
 import { seedLmsTest } from './lmsTestSeed';
-import { REGISTRY, SeedRefused, ensureSaudiSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, saudiBatches, seedPassword } from './fullSeed/run';
+import { REGISTRY, SeedRefused, ensureSaudiSeed, ensureWaadSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, runWaadSeed, saudiBatches, seedPassword, waadBatches } from './fullSeed/run';
 import { runEnvCheck } from './envCheck';
+import { BUDGET_ERROR_CODES } from '../services/aiBudget';
+import { TASHKEEL_EVAL_QUESTIONS, TashkeelEvalRefused, tashkeelEvalOne } from './tashkeelEval';
+import { mockLmsRouter } from './mockLms';
+import { runHealthCheck, setupHealthCheck } from './healthCheck';
 import { CourseInstance } from '../models/CourseInstance';
 import { Curriculum } from '../models/Curriculum';
 import { Institution } from '../models/Institution';
@@ -27,11 +31,17 @@ import { User } from '../models/User';
 // Seed passwords: only the server's own SEED_USER_PASSWORD, read on the server. A password in the body is refused (never used, never
 // logged). Removing seed data, the family seed with its own password and every other maintenance route are NOT served here.
 //   POST /seed-lms-test            the E2E and health-check accounts (LT-SCHOOL-A/B, @lms-test.example)
-//   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | status | family-status | saudi-status
+//   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | run-waad | status | family-status | saudi-status | waad-status
+//                                  (ensure-saudi also ensures the Waad Academy demo school, owner 6 Dec 2026)
 //   GET  /seed-counts              users per role, schools, courses and the weeks of history (counts only, no names or emails)
 //   POST /env-check                read-only check of every environment variable (names and states only)
+//   POST /tashkeel-eval {index}    one question of the fushaTashkeel eval through our served tutor model (maintenance/tashkeelEval.ts;
+//                                  never Anthropic; budgeted as the Saudi demo school's call; one at a time). No keys or settings in the reply.
+//   POST /health-check/setup       the deploy health check's fake school and mock LMS (healthCheck.ts), as on the test cluster
+//   POST /health-check/run         login -> launch -> exchange -> submit -> grade against that mock LMS (fake data only)
+//   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
 
-export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'status', 'family-status', 'saudi-status'] as const;
+export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status'] as const;
 
 /** The routes here exist: not the test cluster, switched on, a token configured, an isolated staging server, no production marker. */
 export function stagingSeedAllowed(env: NodeJS.ProcessEnv, mongoUri: string): boolean {
@@ -74,8 +84,12 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
   next();
 });
 
+// The mock LMS for the deploy health check, as on the test cluster: its protocol endpoints have their own checks instead of the
+// maintenance token; its sign-in needs the token (mockLms.ts).
+router.use('/mock-lms', mockLmsRouter);
+
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -108,12 +122,19 @@ router.post('/full-seed', async (req, res, next) => {
     if (action === 'status') { res.json(await fullSeedStatus()); return; }
     if (action === 'family-status') { const { FAMILY_BATCH } = await import('./fullSeed/familyPlan'); res.json(await fullSeedStatus(FAMILY_BATCH)); return; }
     if (action === 'saudi-status') { const all = await Promise.all((await saudiBatches()).map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
+    if (action === 'waad-status') { const all = await Promise.all((await waadBatches()).map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
     let out: { total?: number; counts?: Record<string, number> };
     if (action === 'run') out = await runFullSeed();
     else if (action === 'run-school-app') out = await runSchoolAppSeed();
     else if (action === 'run-family') out = await runFamilySeed(seedPassword());
     else if (action === 'run-saudi') out = await runSaudiSeed();
-    else out = await ensureSaudiSeed();
+    else if (action === 'run-waad') { const { users: _u, ...rest } = await runWaadSeed(); out = rest; }
+    else {
+      // The Saudi school, then the Waad school (its own batch). A Waad refusal never fails the Saudi step: it is reported.
+      const saudi = await ensureSaudiSeed();
+      const waad = await ensureWaadSeed().catch((e) => { if (e instanceof SeedRefused) return { ran: false, skipped: e.message }; throw e; });
+      out = { ...saudi, waad } as typeof out;
+    }
     logger.info('maintenance_full_seed_staging', { action, total: out.total ?? null });
     res.json(out);
   } catch (e) {
@@ -130,6 +151,27 @@ router.get('/seed-counts', async (_req, res, next) => {
   }
 });
 
+// Deploy health check (healthCheck.ts), the same handlers as the shared maintenance router on the test cluster.
+router.post('/health-check/setup', async (_req, res, next) => {
+  try {
+    const out = await setupHealthCheck();
+    logger.info('maintenance_health_setup', { ok: out.ok, code: out.code, server: 'staging' });
+    res.status(out.ok ? 200 : 409).json(out);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/health-check/run', async (req, res, next) => {
+  try {
+    const out = await runHealthCheck({ authorization: String(req.headers.authorization) });
+    logger.info('maintenance_health_run', { ok: out.ok, failed: out.steps.filter((s) => !s.ok).map((s) => s.name).join(','), server: 'staging' });
+    res.json(out); // 200 either way: the body's ok and steps say what failed
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.post('/env-check', async (_req, res, next) => {
   try {
     const out = await runEnvCheck();
@@ -137,6 +179,33 @@ router.post('/env-check', async (_req, res, next) => {
     res.json(out);
   } catch (e) {
     next(e);
+  }
+});
+
+let evalBusy = false;
+router.post('/tashkeel-eval', async (req, res, next) => {
+  const index = (req.body as { index?: unknown } | undefined)?.index;
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= TASHKEEL_EVAL_QUESTIONS.length) {
+    res.status(400).json({ error: `index: a whole number 0-${TASHKEEL_EVAL_QUESTIONS.length - 1}` });
+    return;
+  }
+  if (evalBusy) { res.status(429).json({ error: 'one eval question at a time' }); return; }
+  evalBusy = true;
+  try {
+    const row = await tashkeelEvalOne(index);
+    logger.info('maintenance_tashkeel_eval', { index, ms: row.ms, sentence: Boolean(row.sentence), mainModel: row.mainModel, coverage: row.coverage });
+    res.json({ of: TASHKEEL_EVAL_QUESTIONS.length, row });
+  } catch (e) {
+    if (e instanceof TashkeelEvalRefused) { res.status(409).json({ error: e.message }); return; }
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string' && BUDGET_ERROR_CODES.has(code)) { res.status(409).json({ error: code }); return; }
+    // The provider's own status only (its message could carry the endpoint).
+    const status = (e as { status?: unknown }).status;
+    if (typeof status === 'number') { res.status(502).json({ error: `tutor model HTTP ${status}` }); return; }
+    if ((e as { name?: string }).name === 'AbortError') { res.status(504).json({ error: 'tutor model did not answer in time' }); return; }
+    next(e);
+  } finally {
+    evalBusy = false;
   }
 });
 

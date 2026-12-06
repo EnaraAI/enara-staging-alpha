@@ -9,11 +9,14 @@ import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 import { lessonCode, SA_MOE_FRAMEWORK, subjectCode } from '../../saudi/curriculum/codes';
 import { checkItem } from '../../saudi/nafs/checks';
 import { riyadhDay } from '../../saudi/day';
+import { norm } from '../../schoolApp/importSpec';
+import { currencyOfCountry } from '../../schoolApp/schoolCurrency';
 import { findOutcome, NAFS_DISCLAIMER } from '../../saudi/nafs/framework';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v11'; // v11: parents (parent01..13@, linked to their children, consent given, weekly summaries on the Riyadh day); v10: NAFS items tagged to official outcomes, plus approved reading and science items (PR 13); v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v12'; // v12: fees in SAR (the parents app's fees and in-app notifications sections on; 3 tuition instalments per learner, some overdue, some due within a week with the 7-day reminder sent); v11: parents (parent01..13@, linked to their children, consent given, weekly summaries on the Riyadh day); v10: NAFS items tagged to official outcomes, plus approved reading and science items (PR 13); v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
+const SAUDI_COUNTRY = 'SA';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
 export const SAUDI_EMAIL_DOMAIN = 'riyadh.school.enara.app';
 export const SAUDI_ADMIN_EMAIL = `admin@${SAUDI_EMAIL_DOMAIN}`;
@@ -193,9 +196,11 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
   const admin = uid('sa.admin');
   const config = { ...defaultSaConfig(), updatedAt: created, updatedBy: admin };
   add('Institution', school, {
-    id: school, name: SAUDI_SCHOOL_NAME, status: 'active', createdBy: admin, contactName: 'عبدالله القحطاني', contactEmail: SAUDI_ADMIN_EMAIL, timeZone: 'Asia/Riyadh', country: 'SA', emailLanguage: 'ar',
+    id: school, name: SAUDI_SCHOOL_NAME, status: 'active', createdBy: admin, contactName: 'عبدالله القحطاني', contactEmail: SAUDI_ADMIN_EMAIL, timeZone: 'Asia/Riyadh', country: SAUDI_COUNTRY, emailLanguage: 'ar',
     parentPortal: { access: 'free', showResults: 'after_release', codeTtlDays: 14, teachersMayIssueCodes: true, updatedAt: created, updatedBy: SAUDI_ADMIN_EMAIL },
     learningSettings: { pathwayMode: 'teacher_controlled' }, saPack: config, createdAt: created, updatedAt: created,
+    // v12: the parents app's fees (and the in-app notifications that carry the fee reminders); the currency comes from the country.
+    schoolApp: { sections: { fees: true, notifications: true }, feesVisibleTo: 'all', updatedAt: created, updatedBy: SAUDI_ADMIN_EMAIL },
   });
 
   // Subjects: a curriculum each, with lessons and objectives (Arabic), and the end-of-term test.
@@ -400,6 +405,44 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
         add('ReminderLog', `${key}:w:${day}`, { kind: 'weekly_summary', recipientKey: uid(key), to: email, subject: `ملخص الأسبوع: ${kid.name.split(' ')[0]}`, sent: true, createdAt: at, updatedAt: at });
       }
     });
+
+    // v12: fees (coordinator, 6 Dec 2026), display only: ENARA takes no payments. Tuition for the year in 3 instalments, in the school's
+    // currency (SAR, from the school's country; the amounts are typical for a Riyadh private school: 24,000 SAR a year in the
+    // intermediate grades, 18,000 SAR in the primary grades). Instalment 1 paid by everyone; instalment 2 paid by most, overdue for
+    // the rest; instalment 3 due within a week for about a quarter (the 7-day reminder already in the parents' notifications; the
+    // daily job sends the 1-day one), later for the others. student01 (parent01's and parent02's teen) has one overdue and one due
+    // within a week; his brother student25 one due within a week. Own random stream: the data of earlier batches stays the same.
+    const RF = rng(20261207);
+    const riyadhAt = (days: number) => riyadhDay(new Date(now.getTime() + days * DAY));
+    const tuition = 'الرسوم الدراسية 1448هـ';
+    const feeCurrency = currencyOfCountry(SAUDI_COUNTRY); // SAR
+    const feeImport = 'simp_sa_fees_1448';
+    const importAt = ago(20, 7);
+    add('SchoolImport', 'fees', { id: feeImport, institutionId: school, section: 'fees', fileName: 'الرسوم-الدراسية-1448.xlsx', status: 'confirmed', rows: [], counts: { new: roster.length * 3, changed: 0, unchanged: 0, removed: 0, rejected: 0, total: roster.length * 3 }, problems: [],
+      createdBy: admin, confirmedBy: admin, confirmedAt: importAt, createdAt: importAt, updatedAt: importAt });
+    const source = { kind: 'import', ref: feeImport, at: importAt };
+    const linksOf = (n: number) => plans.flatMap((pl, i) => (pl.kids.includes(n) && pl.pending !== n ? [uid(`sa.parent${String(i + 1).padStart(2, '0')}`)] : []));
+    for (const r of roster) {
+      const amount = r.grade >= 7 ? 8_000 : 6_000;
+      const overdue = r.n === 1 || (r.n !== 25 && RF() < 0.35);
+      const soon = r.n === 1 || r.n === 25 || RF() < 0.25;
+      const rows = [
+        { n: 1, due: riyadhAt(-95), status: 'paid', paid: riyadhAt(-97 + Math.floor(RF() * 4)), reminders: ['d7', 'd1'] },
+        { n: 2, due: riyadhAt(-12), status: overdue ? 'due' : 'paid', paid: overdue ? undefined : riyadhAt(-14 + Math.floor(RF() * 3)), reminders: ['d7', 'd1'] },
+        { n: 3, due: soon ? riyadhAt(6) : riyadhAt(70), status: 'due', paid: undefined as string | undefined, reminders: soon ? ['d7'] : undefined },
+      ];
+      for (const row of rows) {
+        const key = `${r.id}:tuition:${row.n}`;
+        const id = `sin_sa_${saOid(key).slice(0, 20)}`;
+        add('SchoolInstalment', key, { id, institutionId: school, studentId: r.id, planName: tuition, planKey: norm(tuition), academicYear: YEAR, number: row.n, amount, currency: feeCurrency, dueDate: row.due, status: row.status,
+          ...(row.status === 'paid' ? { paidDate: row.paid, receiptRef: `RYD-${YEAR}-${String(1000 + Math.floor(RF() * 9000))}` } : {}), ...(row.reminders ? { reminders: row.reminders } : {}), source, createdAt: importAt, updatedAt: importAt });
+        // The 7-day reminder of an instalment due within a week, as the daily job writes it (runFeeReminders).
+        if (row.n === 3 && soon) for (const parentUserId of linksOf(r.n)) {
+          add('ParentNotification', `${parentUserId}:${id}:d7`, { id: `pn_sa_${saOid(`${parentUserId}:${id}:d7`).slice(0, 20)}`, parentUserId, studentId: r.id, institutionId: school, kind: 'fee_due', refId: `${id}:d7`, date: row.due,
+            title: `Fee instalment 3 (${tuition}): ${amount} ${feeCurrency} due on ${row.due}`, body: 'Payment is made at the school. ENARA only shows the school fee record.', createdAt: ago(1, 6) });
+        }
+      }
+    }
   }
   return { docs, users, codes: [] };
 }

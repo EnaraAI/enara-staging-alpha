@@ -27,9 +27,10 @@ export interface LiveSpeechAvatar {
 export interface LiveSpeechOptions {
   write(line: Record<string, unknown>): void;
   closed(): boolean;
-  /** The sentence's TTS audio, 16 kHz 16-bit mono PCM or (for the room) MP3, or null (speech cap reached, voice failed). */
-  /** gesture (ourVoice): the sentence's final gesture, which sets the voice's mood (services/ourVoice.ts moodOf). */
-  synthesize(sentence: string, format: SpeechFormat, gesture?: Gesture): Promise<ReadableStream<Uint8Array> | null>;
+  /** The sentence's TTS audio, 16 kHz 16-bit mono PCM or (for the room) MP3, or null (speech cap reached, voice failed). `plain` is
+   *  the sentence before voiceText (no numbers read out), for the call's speech cap.
+   *  gesture (ourVoice): the sentence's final gesture, which sets the voice's mood (services/ourVoice.ts moodOf). */
+  synthesize(sentence: string, format: SpeechFormat, plain: string, gesture?: Gesture): Promise<ReadableStream<Uint8Array> | null>;
   /** The sentence's final gesture (avatarGestures), from the sentence as written. */
   gesture?(written: string): Gesture | null | undefined;
   /** smartScreen: whether the sentence reveals the board's next part (its [b:next] tag, or a "look at the board"). */
@@ -68,7 +69,7 @@ export class LiveSpeech {
   private ended = false;
   private halted = false;
   // Sentences voiced as MP3 for the room and not spoken yet: after a fallback each is voiced again as PCM straight away (in parallel).
-  private pendingMp3 = new Map<number, { sentence: string; gesture?: Gesture; pcm?: Promise<ReadableStream<Uint8Array> | null> }>();
+  private pendingMp3 = new Map<number, { sentence: string; plain: string; gesture?: Gesture; pcm?: Promise<ReadableStream<Uint8Array> | null> }>();
   private wakeUp: () => void = () => undefined;
   private avatar: LiveSpeechAvatar | null;
   readonly avatarReply: boolean;
@@ -107,13 +108,13 @@ export class LiveSpeech {
     this.wakeUp();
     // The room takes MP3 (a smaller upload); the browser's own voice takes PCM.
     const format: SpeechFormat = this.avatar ? 'mp3' : 'pcm';
-    const audio = this.voice(voiced, format, gesture);
-    if (format === 'mp3') this.pendingMp3.set(n, { sentence: voiced, gesture });
+    const audio = this.voice(voiced, format, sentence, gesture);
+    if (format === 'mp3') this.pendingMp3.set(n, { sentence: voiced, plain: sentence, gesture });
     this.chain = this.chain.then(() => this.speak(voiced, n, gesture, format, audio, board, shown)).catch((error) => this.o.onSpeechError?.(error));
   }
 
-  private voice(sentence: string, format: SpeechFormat, gesture?: Gesture): Promise<ReadableStream<Uint8Array> | null> {
-    return (this.o.closed() ? Promise.resolve(null) : this.o.synthesize(sentence, format, gesture)).catch((error) => {
+  private voice(sentence: string, format: SpeechFormat, plain: string, gesture?: Gesture): Promise<ReadableStream<Uint8Array> | null> {
+    return (this.o.closed() ? Promise.resolve(null) : this.o.synthesize(sentence, format, plain, gesture)).catch((error) => {
       this.o.onSpeechError?.(error);
       return null;
     });
@@ -164,13 +165,13 @@ export class LiveSpeech {
           // Timed out: the room might still play it late, so it is stopped (never two voices).
           if (reason === 'timeout') void interruptRoom(av.gw, av.room).catch(() => undefined);
           if (!closed()) write({ avatar: 'fallback', ...(reason === 'timeout' ? { stopped: true } : {}) });
-          for (const p of this.pendingMp3.values()) p.pcm ??= this.voice(p.sentence, 'pcm', p.gesture);
+          for (const p of this.pendingMp3.values()) p.pcm ??= this.voice(p.sentence, 'pcm', p.plain, p.gesture);
         }
       }
       if (closed()) return;
       // Spoken here after all (the room failed, or failed earlier in this reply): the browser plays PCM, so the sentence is voiced
       // again in that format (only the sentences of a reply that fell back; none when the speech cap was reached).
-      audio = pending?.pcm ?? (mp3?.length ? this.voice(sentence, 'pcm', gesture) : Promise.resolve(null));
+      audio = pending?.pcm ?? (mp3?.length ? this.voice(sentence, 'pcm', pending?.plain ?? sentence, gesture) : Promise.resolve(null));
     }
     write({ say: shown, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}) });
     const stream = await audio;

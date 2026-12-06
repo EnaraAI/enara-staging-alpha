@@ -1,5 +1,5 @@
 import React from 'react';
-import { cairoDate, schoolApi, type LearnerChip, type SchoolOverview } from '../api';
+import { cairoDate, currencyLabel, schoolApi, type LearnerChip, type SchoolOverview } from '../api';
 import { Icon, useP } from '../ui';
 import { useLive } from '../useLive';
 import type { SchoolView } from './School';
@@ -59,7 +59,7 @@ export const Actions: React.FC<{ learner: LearnerChip; overview: SchoolOverview 
             <article className={`pp-card pp-act${feeTodo.status === 'overdue' ? ' pp-act--bad' : ''}`} data-testid="pp-act-fees">
               <div className="pp-act-top"><span className={`pp-ico ${feeTodo.status === 'overdue' ? 'pp-ico--bad' : 'pp-ico--info'}`}><Icon name="coin" /></span>
                 <div className="pp-act-tx"><span className="pp-meta">{t.sch.instalment(n(feeTodo.number))} · {t.sch.feeStatus[feeTodo.status]}</span>
-                  <b>{t.sch.feeDueLine(n(feeTodo.amount.toLocaleString('en-US')), cairoDate(feeTodo.dueDate, lang))}</b></div></div>
+                  <b>{t.sch.feeDueLine(n(feeTodo.amount.toLocaleString('en-US')), cairoDate(feeTodo.dueDate, lang), currencyLabel(fees.data?.currency, lang))}</b></div></div>
               <p className="pp-sub">{t.ui.payAtOffice}</p>
               <button type="button" className="pp-btn pp-btn--block" onClick={() => openSchool('fees')}>{t.ui.seeFees}<Icon name="chevron" flip /></button>
             </article>

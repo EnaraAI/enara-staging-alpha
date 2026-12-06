@@ -88,6 +88,27 @@ describe('fusha numbers for the voice (speakFushaNumbers)', () => {
   });
 });
 
+describe('the number takes its case from the words before it (the eval\'s examples)', () => {
+  // Coordinator, 6 Dec 2026: after a definite noun the number is in apposition and takes the noun's case; after أَنَّ / إِنَّ it is accusative.
+  it('the five voiced examples of the 50-sentence eval', () => {
+    expect(speakFushaNumbers('اَلْعَدَدُ الْأَوَّلِيُّ هُوَ عَدَدٌ طَبِيعِيٌّ أَكْبَرُ مِنْ 1، وَلَا يَقْبَلُ الْقِسْمَةَ إِلَّا عَلَى نَفْسِهِ وَعَلَى الْعَدَدِ 1 فَقَطْ.'))
+      .toBe('اَلْعَدَدُ الْأَوَّلِيُّ هُوَ عَدَدٌ طَبِيعِيٌّ أَكْبَرُ مِنْ وَاحِدٍ، وَلَا يَقْبَلُ الْقِسْمَةَ إِلَّا عَلَى نَفْسِهِ وَعَلَى الْعَدَدِ وَاحِدٍ فَقَطْ.');
+    expect(speakFushaNumbers('لِنَجِدْ جَذْرَ العَدَدِ 49، نَبْحَثُ عَنْ عَدَدٍ إِذَا ضَرَبْنَاهُ فِي نَفْسِهِ كَانَ النَّاتِجُ 49.'))
+      .toBe('لِنَجِدْ جَذْرَ العَدَدِ تِسْعَةٍ وَأَرْبَعِينَ، نَبْحَثُ عَنْ عَدَدٍ إِذَا ضَرَبْنَاهُ فِي نَفْسِهِ كَانَ النَّاتِجُ تِسْعَةٌ وَأَرْبَعُونَ.');
+    const noNumbers = ['الدَّوْرَةُ الْمَائِيَّةُ هِيَ رِحْلَةُ الْمَاءِ الْمُسْتَمِرَّةُ بَيْنَ الْأَرْضِ وَالسَّمَاءِ.', 'تَسْتَخْدِمُ النَّبَاتَاتُ ضَوْءَ الشَّمْسِ لِصُنْعِ غِذَائِهَا عَبْرَ عَمَلِيَّةٍ تُسَمَّى التَّمْثِيلَ الضَّوْئِيَّ.'];
+    for (const t of noNumbers) expect(speakFushaNumbers(t)).toBe(t);
+    expect(speakFushaNumbers('يَعْنِي أَنَّ 50 بِالمِئَةِ هِيَ 50 مِنْ كُلِّ 100.')).toBe('يَعْنِي أَنَّ خَمْسِينَ بِالمِئَةِ هِيَ خَمْسُونَ مِنْ كُلِّ مِئَةٍ.');
+  });
+  it('apposition after a definite noun in each case; إِنَّ; a noun without an ending or an indefinite one changes nothing', () => {
+    expect(speakFushaNumbers('لِلْعَدَدِ 7')).toBe('لِلْعَدَدِ سَبْعَةٍ');
+    expect(speakFushaNumbers('رَأَيْتُ الْعَدَدَ 7')).toBe('رَأَيْتُ الْعَدَدَ سَبْعَةً');
+    expect(speakFushaNumbers('الْعَدَدُ 7 فَرْدِيٌّ')).toBe('الْعَدَدُ سَبْعَةٌ فَرْدِيٌّ');
+    expect(speakFushaNumbers('إِنَّ 3 عَدَدٌ أَوَّلِيٌّ')).toBe('إِنَّ ثَلَاثَةً عَدَدٌ أَوَّلِيٌّ');
+    expect(speakFushaNumbers('العدد 7')).toBe('العدد سَبْعَةٌ');
+    expect(speakFushaNumbers('عَدَدٍ 7')).toBe('عَدَدٍ سَبْعَةٌ');
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The live call (ENARA's own voice, inline speech): the model and the voice are stand-ins that record what they get.
 const mocks = vi.hoisted(() => ({ stream: vi.fn(), synth: vi.fn(), queries: [] as string[], logs: [] as { msg: string; meta: unknown }[] }));
@@ -167,6 +188,7 @@ async function call(studentId: string, said: string, pieces: string[], opts: { s
   const { TutorMessage } = await import('../src/models/TutorMessage');
   const stored = (await TutorMessage.find({ sessionId: id }).lean()) as unknown as { role: string; text: string }[];
   return {
+    id,
     lines,
     content: lines.filter((l) => typeof l.content === 'string').map((l) => l.content).join(''),
     says: lines.filter((l) => typeof l.say === 'string').map((l) => l.say as string),
@@ -210,6 +232,26 @@ describe('the live call with fushaTashkeel', () => {
       mocks.synth.mockClear();
       const r = await call('stu-tk', EGY_Q, ['3 + 4 = 7']);
       expect(r.voiced).toEqual(['3 + 4 = 7']);
+    });
+  });
+
+  it('the speech cap counts each sentence as written: without tashkeel, numbers not read out (the same speech time as any call)', async () => {
+    const { AvatarSession } = await import('../src/models/AvatarSession');
+    const spoken = async (id: string) => ((await AvatarSession.findOne({ id }).lean()) as unknown as { spokenChars?: number }).spokenChars;
+    await withSwitch(ON, async () => {
+      const MATHS = 'إِذَا كَانَ س + 3 = 7، فَإِنَّ س = 4.';
+      const r = await call('stu-tk', FUSHA_Q, [MATHS]);
+      const plain = stripTashkeel('إِذَا كَانَ س + 3 = 7،').length + stripTashkeel('فَإِنَّ س = 4.').length;
+      expect(await spoken(r.id)).toBe(plain);
+      expect(r.voiced.join('').length).toBeGreaterThan(2 * plain); // what the voice got: tashkeel and the numbers as words
+    });
+    // The video tutor's own voice (Anam asks for each sentence): counted the same way.
+    await withSwitch(ON, async () => {
+      const r = await call('stu-tk', FUSHA_Q, [FULL], { speak: false });
+      const before = (await spoken(r.id)) ?? 0;
+      const s = await request(app).post('/api/avatar/speak').set('Authorization', await auth('stu-tk')).send({ session_id: r.id, text: FULL, language: 'arabic' });
+      expect(s.status).toBe(200);
+      expect((await spoken(r.id)) ?? 0).toBe(before + BARE.length);
     });
   });
 

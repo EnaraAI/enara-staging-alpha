@@ -65,7 +65,7 @@ export async function buildWeeklySummary(scope: Record<string, unknown>): Promis
 
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const sessions = await TutorSession.find({ ...scope, lastMessageAt: { $gte: weekAgo } })
-    .select('id studentId messages.id messages.role messages.text messages.timestamp')
+    .select('id studentId title messages.id messages.role messages.text messages.timestamp')
     .lean();
   const bySession = await loadMessagesForSessions(sessions as never, { role: 'user', since: weekAgo });
   const questions = sessions
@@ -112,6 +112,18 @@ export async function buildWeeklySummary(scope: Record<string, unknown>): Promis
     } catch (error) {
       logger.warn('weekly_summary_failed', { message: (error as Error).message });
     }
+  }
+
+  // Without a model (or when it gave no themes): the titles of this week's tutor chats that had questions, most common first,
+  // so the panel never says "no questions" next to a question count (owner, 6 Dec 2026).
+  if (!questionThemes.length && questions.length) {
+    const counts = new Map<string, number>();
+    for (const s of sessions as { id: string; title?: string }[]) {
+      const asked = (bySession.get(s.id) || []).length;
+      const title = typeof s.title === 'string' ? asQuotedData(s.title).slice(0, 120) : '';
+      if (asked && title) counts.set(title, (counts.get(title) || 0) + asked);
+    }
+    questionThemes = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t]) => t);
   }
 
   const result: WeeklySummary = {

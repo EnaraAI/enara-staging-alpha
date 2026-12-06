@@ -44,7 +44,7 @@ export interface SubjectFull {
 const L = (id: string) => `/api/parents/learners/${encodeURIComponent(id)}`;
 export const parentsApi = {
   learners: () => apiRequest<{ generatedAt: string; learners: LearnerChip[]; pending: { linkId: string }[]; hiddenBySchool?: number }>('GET', '/api/parents/learners'),
-  status: (id: string) => apiRequest<{ generatedAt: string; status: WeeklyStatus }>('GET', `${L(id)}/status`),
+  status: (id: string) => apiRequest<{ generatedAt: string; timezone?: string; status: WeeklyStatus }>('GET', `${L(id)}/status`),
   home: (id: string) => apiRequest<Home>('GET', `${L(id)}/home`),
   progress: (id: string, classId?: string | null) => apiRequest<Progress>('GET', `${L(id)}/progress${classId ? `?classId=${encodeURIComponent(classId)}` : ''}`),
   activity: (id: string, classId?: string | null) => apiRequest<Activity>('GET', `${L(id)}/activity${classId ? `?classId=${encodeURIComponent(classId)}` : ''}`),
@@ -127,8 +127,28 @@ export const schoolApi = {
   markRead: (ids?: string[]) => apiRequest<{ marked: number }>('POST', '/api/parents/school/notifications/read', { ids: ids ?? [] }),
 };
 
-// --- Africa/Cairo formatting --------------------------------------------------
-const TZ = 'Africa/Cairo';
+// --- The school's currency -----------------------------------------------------
+// Fees are shown in the school's own currency (the server's `currency`, from the school's country: SAR for a Saudi school, EGP for an
+// Egyptian one). The code in English ("8,000 SAR"), the name in Arabic ("8,000 ريال").
+const CURRENCY_AR: Record<string, string> = { EGP: 'جنيه', SAR: 'ريال', AED: 'درهم', KWD: 'دينار', QAR: 'ريال', BHD: 'دينار', OMR: 'ريال', JOD: 'دينار', USD: 'دولار' };
+export function currencyLabel(code: string | undefined, lang: 'en' | 'ar'): string {
+  const c = (code || 'EGP').toUpperCase();
+  return lang === 'ar' ? CURRENCY_AR[c] ?? c : c;
+}
+
+// --- The child's school clock --------------------------------------------------
+// Times are shown on the child's school clock (the server's `timezone`, from the school's settings, e.g. Asia/Riyadh), Cairo until
+// it is known. ParentsApp sets it from the child's status; everything below reads it.
+let TZ = 'Africa/Cairo';
+const validZone = (tz: unknown): tz is string => { if (typeof tz !== 'string' || !tz) return false; try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
+export function setSchoolZone(tz: unknown): string { if (validZone(tz)) TZ = tz; return TZ; }
+export const schoolZone = (): string => TZ;
+const CITY: Record<string, { en: string; ar: string }> = { 'Africa/Cairo': { en: 'Cairo', ar: 'القاهرة' }, 'Asia/Riyadh': { en: 'Riyadh', ar: 'الرياض' }, 'Asia/Dubai': { en: 'Dubai', ar: 'دبي' }, 'Asia/Qatar': { en: 'Doha', ar: 'الدوحة' }, 'Asia/Kuwait': { en: 'Kuwait', ar: 'الكويت' }, 'Asia/Amman': { en: 'Amman', ar: 'عمّان' } };
+/** "Riyadh time" / "بتوقيت الرياض" for the current school clock. */
+export function zoneLabel(lang: 'en' | 'ar'): string {
+  const c = CITY[TZ] ?? { en: (TZ.split('/').pop() ?? TZ).replace(/_/g, ' '), ar: (TZ.split('/').pop() ?? TZ).replace(/_/g, ' ') };
+  return lang === 'ar' ? `بتوقيت ${c.ar}` : `${c.en} time`;
+}
 export function cairoTime(iso: string | Date, lang: 'en' | 'ar'): string {
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: lang !== 'ar' ? true : true }).format(new Date(iso));
 }

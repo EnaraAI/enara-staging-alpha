@@ -83,6 +83,8 @@ export interface ChildData {
   studentId: string;
   institutionId?: string;
   now: Date;
+  /** The school's clock (parents/time.ts); Cairo when not given. */
+  tz?: string;
   classes: ClassRow[];
   curricula: Map<string, CurRow>;
   lessons: { courseId: string; lessonId: string; status: string; completedAt?: Date }[];
@@ -99,7 +101,7 @@ export interface ChildData {
 }
 
 /** Everything the subject views need for one child, read once. */
-export async function loadChild(student: { id: string; institutionId?: string }, sessions: ChildData['sessions'], opts: { now?: Date; institutionId?: string } = {}): Promise<ChildData> {
+export async function loadChild(student: { id: string; institutionId?: string }, sessions: ChildData['sessions'], opts: { now?: Date; institutionId?: string; tz?: string } = {}): Promise<ChildData> {
   const now = opts.now ?? new Date();
   const studentId = student.id;
   const { getEnrolledInstances } = await import('../services/studentCourseService');
@@ -145,7 +147,7 @@ export async function loadChild(student: { id: string; institutionId?: string },
   // Sessions from the recent window carry minutes; older ones only mark the subject as active.
   const extra = sessionsAll.filter((s) => !sessions.some((r) => r.id === (s as { id?: string }).id)).map((s) => ({ id: `old:${String((s as { _id?: unknown })._id)}`, title: '', courseId: s.courseId, curriculumId: (s as { curriculumId?: string }).curriculumId, classId: (s as { classId?: string }).classId, mode: 'chat' as const, startedAt: new Date(0), durationMin: 0 }));
   return {
-    studentId, institutionId: opts.institutionId ?? student.institutionId, now, classes, curricula,
+    studentId, institutionId: opts.institutionId ?? student.institutionId, now, tz: opts.tz, classes, curricula,
     lessons: lessons as ChildData['lessons'], sessions: [...sessions, ...extra], attempts: attempts as ChildData['attempts'], assessments,
     errors: errors as ChildData['errors'], waitingErrorIds, objectives, mastery: mastery as ChildData['mastery'], assignments: assignments as ChildData['assignments'],
     courseToCurriculum, policy: await resultsPolicyFor(opts.institutionId ?? student.institutionId),
@@ -239,7 +241,7 @@ export function subjectDetail(d: ChildData, key: string): SubjectDetail {
     .sort((a, b) => b.occurrences - a.occurrences || new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime())
     .map((e) => ({ id: e.id, objective: d.objectives.get(e.objectiveId)?.title ?? '', error: e.errorLabel ?? e.errorCode.replace(/_/g, ' '), occurrences: e.occurrences, since: new Date(e.lastSeenAt).toISOString() }));
 
-  const weekStart = cairoDayStart(weekDays(d.now)[0]);
+  const weekStart = cairoDayStart(weekDays(d.now, d.tz)[0], d.tz);
   const sess = d.sessions.filter((s) => s.durationMin > 0 && inSub(s)).sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
   const minutesThisWeek = sess.filter((s) => s.startedAt >= weekStart).reduce((n, s) => n + s.durationMin, 0);
   const activeBefore = d.sessions.some((s) => inSub(s) && s.startedAt < weekStart) || lessonsIn.some((l) => l.completedAt && new Date(l.completedAt) < weekStart);
@@ -252,7 +254,7 @@ export function subjectDetail(d: ChildData, key: string): SubjectDetail {
     results,
     latestResult: latestVisible ? { title: latestVisible.assessmentTitle ?? '', score: latestVisible.score as number, submittedAt: latestVisible.submittedAt ? new Date(latestVisible.submittedAt).toISOString() : null } : null,
     points,
-    sessions: sess.slice(0, 5).map((s) => ({ id: s.id, title: s.lessonTitle || s.title, day: cairoDay(s.startedAt), startTime: cairoTime(s.startedAt), durationMin: s.durationMin, mode: s.mode })),
+    sessions: sess.slice(0, 5).map((s) => ({ id: s.id, title: s.lessonTitle || s.title, day: cairoDay(s.startedAt, d.tz), startTime: cairoTime(s.startedAt, d.tz), durationMin: s.durationMin, mode: s.mode })),
     minutesThisWeek,
     activeBefore,
     next: { lesson: nextLesson, due: due ? { title: due.title, dueAt: new Date(due.dueAt).toISOString() } : null },
