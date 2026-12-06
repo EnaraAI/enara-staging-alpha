@@ -86,7 +86,7 @@ test('the flags manifest: the current lms-test set, switches only', () => {
   // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
   assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || k === 'AI_UNPAUSED_SCHOOLS' || k === 'MONGO_MAX_POOL_SIZE' || k === 'AVATAR_FACTORY_URL' || k === 'AVATAR_GATEWAY_URL' || k === 'AVATAR_GATEWAY_USD_PER_HOUR' || v === 'true'));
   // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
-  assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO');
+  assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO,SA-JEDDAH-WAAD');
   assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);
   assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: '' } }] }), /short plain string/);
   const m = manifest();

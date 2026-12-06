@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { EnaraLogo } from './brand/EnaraLogo';
+import { SchoolLogo } from './brand/SchoolLogo';
 import { ProductTour, startTour } from './ProductTour';
 import { 
   Compass,
@@ -115,6 +116,7 @@ export const Header: React.FC<{
 
         <div className="flex items-center gap-2 ml-0.5 sm:ml-0">
           <EnaraLogo className="h-9 w-auto text-slate-900 shrink-0" />
+          <SchoolLogo size={36} className="shrink-0 border-l border-slate-200 pl-2 ml-1" />
           {role !== 'student' && (
             <span className="hidden sm:inline text-sm font-semibold text-slate-500 border-l border-slate-200 pl-2 ml-1">
               {isEnaraAdmin ? 'Executive' : getSessionUser()?.role === 'teacher' ? 'Teaching' : 'School admin'}
