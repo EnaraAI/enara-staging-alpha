@@ -173,7 +173,7 @@ def base_clips() -> dict:
     return {"res": {"total_s": round(time.time() - t_in, 1), "lens": me.lens}, "files": files}
 
 
-@app.function(image=img, gpu="L40S", volumes={"/work": ml.work}, cpu=8, memory=32768, timeout=1200)
+@app.function(image=img, gpu="L40S", volumes={"/work": ml.work}, cpu=8, memory=32768, timeout=1500)
 def pose_shapes(train_wav: bytes, reps: list, tks: list) -> dict:
     """Fix pass: the shapes rendered ON each head-pose representative frame (not frontal only): neutral, each
     expression preset on silence, and each mouth moment of the training audio (1 s of the audio before it, so the
@@ -211,21 +211,29 @@ def pose_shapes(train_wav: bytes, reps: list, tks: list) -> dict:
         M = np.array(feat[ml.GESTURES[ci]][fi]).reshape(3, 3)
         c = M @ np.array([256.0, 256.0, 1.0])
         box = (int(np.clip(round(c[0] - B) // 2 * 2, 0, W - 2 * B)), int(np.clip(round(c[1] - B) // 2 * 2, 0, H - 2 * B)))
-        hold = [[ci, fi, 1.0]] * 5
+        # the clip frames play IN SEQUENCE up to the target frame (9 chunks, 45 frames), as in a lesson: the renderer's
+        # head motion has memory, so a held frame shows a different turn than the same frame reached in playback
+        NCH = 9
+        seq = [max(0, fi - (NCH * 5 - 1 - m)) for m in range(NCH * 5)]
+        frs = [[[ci, seq[k * 5 + j], 1.0] for j in range(5)] for k in range(NCH)]
         fr = []
-        for k in range(3):
-            fr = ml._child_chunk_body(me, sil, "", k == 0, hold)
+        for k in range(NCH):
+            fr = ml._child_chunk_body(me, sil, "", k == 0, frs[k])
         crops.append(crop(fr[-1], box)); index.append({"pose": pi, "kind": "neutral", "box": box})
         for ex in ml.AV_EXPR:
-            for k in range(4):
-                fr = ml._child_chunk_body(me, sil, ex, k == 0, hold)
+            for k in range(NCH):
+                fr = ml._child_chunk_body(me, sil, ex, k == 0, frs[k])
             crops.append(crop(fr[-1], box)); index.append({"pose": pi, "kind": "expr", "name": ex, "box": box})
-        for si, t in enumerate(tks):
+        for si, t in enumerate(tks):  # the mouth moment lands on the last frame: audio chunks end with the one holding t
             c1 = t // 5
-            c0 = max(0, c1 - 5)
-            for k in range(c0, c1 + 1):
-                fr = ml._child_chunk_body(me, a[k * ml.AV_CHUNK:k * ml.AV_CHUNK + ml.AV_WIN], "", k == c0, hold)
-            crops.append(crop(fr[t - c1 * 5], box)); index.append({"pose": pi, "kind": "mouth", "k": si, "box": box})
+            sh = 4 - (t - c1 * 5)  # shift the audio so t is the 5th frame of the last chunk
+            for k in range(NCH):
+                st = (c1 - (NCH - 1 - k)) * ml.AV_CHUNK - sh * (ml.AV_CHUNK // 5)
+                x = a[max(0, st):max(0, st) + ml.AV_WIN] if st >= 0 else np.concatenate([np.zeros(-st, np.float32), a[:ml.AV_WIN + st]])
+                if len(x) < ml.AV_WIN:
+                    x = np.concatenate([x, np.zeros(ml.AV_WIN - len(x), np.float32)])
+                fr = ml._child_chunk_body(me, x, "", k == 0, frs[k])
+            crops.append(crop(fr[-1], box)); index.append({"pose": pi, "kind": "mouth", "k": si, "box": box})
     me.p.stdin.close()
     return {"res": {"total_s": round(time.time() - t_in, 1), "n": len(crops), "crop": 2 * B},
             "files": {"pose/crops.i420": b"".join(crops), "pose/index.json": json.dumps(index).encode()}}

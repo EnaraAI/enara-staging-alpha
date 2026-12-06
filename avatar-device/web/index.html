@@ -75,7 +75,7 @@
       const p = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
       return p ? { total: a.total + p.totalVideoFrames, dropped: a.dropped + p.droppedVideoFrames } : a;
     }, { total: 0, dropped: 0 });
-    return { wall, acRate, renders: av.stats.renders, gaps: av.stats.gaps, log, video_quality: vq, webm_b64: b64 };
+    return { trace: (av.trace || []).map((x) => [+(x[0] - ac0).toFixed(2), x[1]]), wall, acRate, renders: av.stats.renders, gaps: av.stats.gaps, log, video_quality: vq, webm_b64: b64 };
   };
 })().catch((e) => { document.getElementById("info").textContent = "error: " + e.message; window.loadError = String(e); });
 </script>
