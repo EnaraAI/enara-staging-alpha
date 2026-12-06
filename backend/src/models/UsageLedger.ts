@@ -11,7 +11,7 @@ import { Schema, model, Document } from 'mongoose';
 // reported no usage (error, cancellation); the cost is unknown, not zero.
 export type LedgerCostStatus = 'measured' | 'estimated' | 'provisional' | 'reconciled' | 'unpriced' | 'usage_unknown';
 export type LedgerStatus = 'ok' | 'error' | 'refusal' | 'cancelled';
-export type LedgerProvider = 'anthropic' | 'elevenlabs' | 'anam' | 'avatar_gateway' | 'orchestrator' | 'ingestion_engine';
+export type LedgerProvider = 'anthropic' | 'elevenlabs' | 'anam' | 'avatar_gateway' | 'enara_voice' | 'orchestrator' | 'ingestion_engine';
 
 export interface LedgerUnits {
   inputTokens?: number;
@@ -79,7 +79,7 @@ const usageLedgerSchema = new Schema<IUsageLedger>(
     requestId: String,
     feature: { type: String, required: true },
     refs: { type: { sessionId: String, assessmentId: String, attemptId: String, uploadId: String, _id: false }, default: undefined },
-    provider: { type: String, enum: ['anthropic', 'elevenlabs', 'anam', 'avatar_gateway', 'orchestrator', 'ingestion_engine'], required: true },
+    provider: { type: String, enum: ['anthropic', 'elevenlabs', 'anam', 'avatar_gateway', 'enara_voice', 'orchestrator', 'ingestion_engine'], required: true },
     modelName: { type: String, required: true },
     units: { type: unitsSchema, default: () => ({}) },
     attempt: { type: Number, default: 1, min: 1 },

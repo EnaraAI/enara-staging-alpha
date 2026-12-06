@@ -18,6 +18,15 @@ export { languageOfText, type VoiceLanguage } from './voiceText';
 // avatar to interrupt it.
 
 // Minimal shape of Anam's AgentAudioInputStream.
+// ourVoice: the call speaks in ENARA's own voice but this server has no listening yet (no ElevenLabs; our own listening comes later).
+// The lesson goes on with written answers instead of failing as a microphone problem.
+export class TranscriptionUnavailableError extends Error {
+  constructor() {
+    super('Voice transcription is not available on this server');
+    this.name = 'TranscriptionUnavailableError';
+  }
+}
+
 export interface AudioSink {
   sendAudioChunk(chunk: Uint8Array): void;
   endSequence(): void;
@@ -125,7 +134,9 @@ export class AvatarVoice {
     }
     if (!this.stopped && !this.connection) {
       this.quickCloses = 0;
-      void this.startListening().catch(() => this.callbacks.onError('Voice transcription stopped.'));
+      void this.startListening().catch((e) => {
+        if (!(e instanceof TranscriptionUnavailableError)) this.callbacks.onError('Voice transcription stopped.');
+      });
     }
   }
 
@@ -135,6 +146,10 @@ export class AvatarVoice {
     // ourListen: ask for ours unless it failed in this call (or is still coming up): ?fallback=1 is ElevenLabs.
     const fallback = this.ours === 'pending' || this.ours === 'off';
     const res = await avatarFetch(`/session/${this.sessionId}/stt-token${fallback ? '?fallback=1' : ''}`, { method: 'POST' });
+    if (res.status === 503) {
+      const code = await res.json().then((d: { error?: { code?: string } }) => d?.error?.code, () => undefined);
+      if (code === 'STT_UNAVAILABLE') throw new TranscriptionUnavailableError();
+    }
     if (!res.ok) throw new Error(`Transcription token failed (${res.status})`);
     const body = await res.json();
     if (body.provider === 'enara' && typeof body.url === 'string' && !fallback) {
@@ -316,7 +331,7 @@ export class AvatarVoice {
             this.quickCloses = 0;
           }
           setTimeout(
-            () => void this.startListening().catch(() => this.callbacks.onError('Voice transcription stopped.')),
+            () => void this.startListening().catch((e) => { if (!(e instanceof TranscriptionUnavailableError)) this.callbacks.onError('Voice transcription stopped.'); }),
             delay ?? 0,
           );
         },
