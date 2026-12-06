@@ -1,0 +1,89 @@
+# enara-voice: deploy ENARA's own voice (VoxCPM2, deploy/modal/enara-voice) to Modal, smoke-test it, and print Modal's own billing
+# for it. The endpoint scales to zero (no warm container is kept), so the cost is the smoke test plus real lessons.
+# Secrets: MODAL_TOKEN_ID / MODAL_TOKEN_SECRET (deploy), LMSTEST_MAINTENANCE_TOKEN (the endpoint's Bearer token is derived from it:
+# HMAC-SHA256(key = that token, "enara-voice/v1"), the same derivation the LMS server makes from its MAINTENANCE_CI_TOKEN, so no new
+# secret is set by hand anywhere). Nothing secret is printed.
+name: enara-voice
+on:
+  workflow_dispatch:
+    inputs:
+      smoke:
+        description: run the smoke test after the deploy
+        default: 'true'
+  push:
+    branches: ['claude/lms-our-voice']
+    paths: ['deploy/modal/enara-voice/**', '.github/workflows/enara-voice.yml']
+permissions:
+  contents: read
+concurrency:
+  group: enara-voice
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - name: Endpoint token (derived, never echoed) into the Modal secret
+        run: |
+          test ${#CI_TOKEN} -ge 32 || { echo "LMSTEST_MAINTENANCE_TOKEN missing or short"; exit 1; }
+          python - <<'EOF'
+          import hashlib, hmac, os, subprocess
+          tok = hmac.new(os.environ["CI_TOKEN"].encode(), b"enara-voice/v1", hashlib.sha256).hexdigest()
+          print("::add-mask::" + tok, flush=True)
+          subprocess.run(["modal", "secret", "create", "enara-voice-auth", "--force", "ENARA_VOICE_TOKEN=" + tok],
+                         check=True, stdout=subprocess.DEVNULL)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("ENARA_VOICE_TOKEN=" + tok + "\n")
+          print("secret enara-voice-auth set")
+          EOF
+      - name: Deploy
+        run: |
+          set -o pipefail
+          modal deploy deploy/modal/enara-voice/app.py 2>&1 | tee deploy.log | grep -viE "token|secret"
+          url=$(grep -oE 'https://[a-z0-9.-]*enara-voice-tts[a-z0-9.-]*\.modal\.run' deploy.log | head -1)
+          test -n "$url"
+          echo "ENARA_VOICE_URL=$url" >> "$GITHUB_ENV"
+          echo "endpoint: $url"
+      - name: Smoke test (cold start, voices, moods, formats, length guard, speed, class call)
+        if: github.event_name == 'push' || inputs.smoke == 'true'
+        run: python deploy/modal/enara-voice/smoke.py out
+      - name: Modal billing for enara-voice (today, hourly)
+        if: always()
+        run: |
+          sleep 60
+          modal billing report --for today --resolution h --json > bill.json 2> bill.err || modal billing report --for today --json > bill.json 2>> bill.err || true
+          sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -5
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no json:", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          hr, tot = collections.Counter(), 0.0
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              if "enara-voice" not in name:
+                  continue
+              when = str(r.get("interval_start") or r.get("interval") or r.get("start") or "")
+              hr[(when, name)] += float(r.get("cost") or 0)
+              tot += float(r.get("cost") or 0)
+          for (w, n), v in sorted(hr.items()):
+              print(f"BILL {w} {v:8.3f}  {n}")
+          print(f"TOTAL enara-voice today: ${tot:.3f}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: enara-voice-smoke
+          path: out/
+          retention-days: 14

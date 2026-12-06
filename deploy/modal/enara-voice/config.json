@@ -1,0 +1,7 @@
+{
+  "$comment": "enara-voice settings (deploy/modal/enara-voice/app.py). lora: \"\" = VoxCPM2 base weights; the fine-tune = its checkpoint dir on the avatar-hybrid-work volume, e.g. /work/voice/ft/ckpt/q1/step_0001000. Changing this file and pushing redeploys (.github/workflows/enara-voice.yml).",
+  "lora": "",
+  "gpu": "L40S",
+  "scaledown_s": 300,
+  "max_containers": 3
+}
