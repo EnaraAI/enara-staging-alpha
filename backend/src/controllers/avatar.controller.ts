@@ -8,7 +8,7 @@ import { cachedAssignmentTutorPolicy, policyRule } from '../services/tutorHandof
 import { SentenceSplitter } from '../services/sentenceSplitter';
 import { avatarGesturesOn, LiveGestures } from '../services/liveGestures';
 import { avatarLiveTutorOn, gatewayConfig, GatewayError, interruptRoom, joinAvatarRoom, startTeacher, stopRoom, teacherState, TEACHER_LIMITED_RETRY_MS, TEACHER_MAX_STARTS, TEACHER_RETRY_MS, type AvatarRoom, type GatewayConfig } from '../services/avatarGateway';
-import { LiveSpeech } from '../services/liveSpeech';
+import { LiveSpeech, inOrder } from '../services/liveSpeech';
 import { stripMarkdownForSpeech } from '../services/speechText';
 import { avatarSpeakingOn, avatarSpeakingUsesAnamVoice, isWavClip, LATENCY_KEEP, MAX_CLIP_BYTES, pronunciationReady, PRONUNCIATION_NOTE_LINE, SPEAKING_PRACTICE_LINE } from '../services/avatarSpeaking';
 import { assessPronunciation } from '../services/pronunciation';
@@ -1067,18 +1067,25 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   let tashkeelLow = 0;
   // avatarLiveTutor: with the browser watching the call's avatar room ({"avatar": true}), the speech goes to the room (services/liveSpeech.ts).
   const avatarGw = inlineSpeech && body.avatar === true ? liveAvatarGateway(session) : null;
+  // Each sentence is counted and handed to the voice in sentence order (liveSpeech.ts inOrder): our voice takes one sentence at a
+  // time per call in the order they reach it, and plays them in sentence order.
+  const voiceInOrder = inOrder();
   const speech = new LiveSpeech({
     write: (line) => res.write(JSON.stringify(line) + '\n'),
     closed: () => closed,
-    synthesize: async (sentence, format, plain, gesture) => {
-      const cap = speechCharsGuard(speechCapChars(plain));
-      const counted = await AvatarSession.updateOne({ id: session.id, ...cap.filter }, { $inc: cap.inc });
-      if (!counted.modifiedCount) return null;
-      // The room's sentences as MP3 (avatarLiveTutor); everything else as today (PCM).
-      return format === 'mp3'
-        ? synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'mp3_22050_32', { mood: moodOf(sentence, gesture), sessionId: session.id })
-        : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'pcm_16000', { mood: moodOf(sentence, gesture), sessionId: session.id });
-    },
+    synthesize: (sentence, format, plain, gesture) =>
+      voiceInOrder(async () => {
+        const cap = speechCharsGuard(speechCapChars(plain));
+        const counted = await AvatarSession.updateOne({ id: session.id, ...cap.filter }, { $inc: cap.inc });
+        if (!counted.modifiedCount) return { audio: null };
+        // The room's sentences as MP3 (avatarLiveTutor); everything else as today (PCM). The step ends once the voice has the
+        // sentence (not its audio), so the next sentence is not held up.
+        return {
+          audio: format === 'mp3'
+            ? synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'mp3_22050_32', { mood: moodOf(sentence, gesture), sessionId: session.id })
+            : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'pcm_16000', { mood: moodOf(sentence, gesture), sessionId: session.id }),
+        };
+      }).then((r) => r.audio),
     gesture: gestures ? (written) => gestures.next(written) : undefined,
     caption: fushaTurn ? shown : undefined,
     voiceText: fushaTurn ? speakFushaNumbers : undefined,
