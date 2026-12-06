@@ -28,6 +28,11 @@ def _omni_download():
     ASRInferencePipeline(model_card=OMNI_CARD)
 
 
+# Listening setting (6 Dec): "fewer_partials" = partials every 1.6 s on the last 6 s + the short piece after a pause decoded with
+# its context (no more lost sentence ends). Switch back to the settings before 6 Dec: run the enara-listen workflow by hand with
+# preset = today (it redeploys with ENARA_LISTEN_PRESET=today). Names: listen.PRESETS.
+PRESET = os.environ.get("ENARA_LISTEN_PRESET") or "fewer_partials"
+
 image = (
     modal.Image.debian_slim(python_version="3.11")  # omnilingual-asr allows Python <= 3.12.0 only
     .apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "clang", "libboost-all-dev", "zlib1g-dev",
@@ -38,6 +43,7 @@ image = (
     .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
     .run_function(_omni_download, gpu="L40S", timeout=1800)  # the weights are in the image: nothing downloads at start
     .pip_install("silero-vad==6.3", "packaging==24.2", "fastapi[standard]==0.115.6", "torch==2.8.0")
+    .env({"ENARA_LISTEN_PRESET": PRESET})
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
 )
 
@@ -79,7 +85,7 @@ class Listen:
         sys.path.insert(0, "/root")
         from listen import Listener
         t = time.time()
-        self.L = Listener("omni")
+        self.L = Listener("omni", preset=os.environ.get("ENARA_LISTEN_PRESET") or "fewer_partials")
         self.load_s = round(time.time() - t, 1)
         self.key = os.environ.get("ENARA_LISTEN_TOKEN", "")
 
@@ -97,7 +103,7 @@ class Listen:
 
         @api.get("/health")
         async def health():
-            return {"ok": True, "model": OMNI_CARD}
+            return {"ok": True, "model": OMNI_CARD, "preset": L.preset}
 
         @api.post("/warm")
         async def warm(req: Request):
