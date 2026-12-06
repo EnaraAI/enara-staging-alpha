@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: pip install -q modal
+      - run: pip install -q -U modal
       - name: Secrets and page key (nothing printed)
         run: |
           k="$TUTOR_LLM_API_KEY"; [ -z "$k" ] && [ -n "$MODAL_PROXY_TOKEN_ID" ] && k="$MODAL_PROXY_TOKEN_ID.$MODAL_PROXY_TOKEN_SECRET"
@@ -59,6 +59,21 @@ jobs:
           d = modal.Dict.from_name("stt-live-cfg", create_if_missing=True)
           if not d.get("page_key"):
               d["page_key"] = secrets.token_urlsafe(24)
+          # the spend guard's starting point: today's real Modal bill for every stt app
+          import collections, subprocess, time
+          try:
+              out = subprocess.run(["modal", "billing", "report", "--for", "today", "--resolution", "h", "--json"],
+                                   capture_output=True, text=True, timeout=120).stdout
+              rows = json.loads(out)
+              rows = rows if isinstance(rows, list) else rows.get("data", rows.get("rows", []))
+              tot = sum(float(r.get("cost") or 0) for r in rows
+                        if "stt-" in str(r.get("description") or r.get("object_name") or r.get("app_name") or ""))
+              d["bill_total"], d["bill_t"] = round(tot, 3), time.time()
+              if tot >= 9.80:
+                  d["capped"] = True
+              print(f"bill today (stt): ${tot:.2f}; capped: {bool(d.get('capped'))}")
+          except Exception as e:
+              print("bill pull failed:", type(e).__name__)
           tts = json.load(open("stt/run.json")).get("tts")
           if tts:
               d["tts_fn"] = tts

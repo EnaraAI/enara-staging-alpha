@@ -71,6 +71,7 @@ button.link{background:none;border:0;color:var(--brand);font:inherit;font-size:1
       <select id="voice"><option value="m">راجل</option><option value="f">ست</option><option value="">من غير صوت</option></select></div>
   </div>
   <div id="log"><p class="empty">دوس على الزرار اللي تحت واتكلم.</p></div>
+  <p class="small" id="spend"></p>
   <p class="small"><button class="link" id="clear">امسح المحادثة</button> · <button class="link" id="stop">إيقاف (نوّم كل الكروت دلوقتي)</button></p>
 </div>
 <div class="bar">
@@ -93,9 +94,10 @@ function pill(id, cls, text){const p=$(id);p.className='pill '+cls;p.textContent
 
 async function warm(quiet){
   if (!quiet) pill('pAsr','wait','السمع: جاري التحميل…');
-  try{await fetch(base+'/warm?model=all&tts=0',{method:'POST'})}catch(_){}
+  if (capped) return;
+  try{await fetch(base+'/warm?model='+$('model').value+'&tts=0',{method:'POST'})}catch(_){}
 }
-let asrReady = {}, wakeT0 = 0, wakeTimer = null, stopped = false, asking = false;  // wakeT0 > 0 only while this page watched a card wake
+let asrReady = {}, wakeT0 = 0, wakeTimer = null, stopped = false, asking = false, capped = false;  // wakeT0 > 0 only while this page watched a card wake
 function showWake(st){
   // the server says how long the card has been waking; count on locally between polls
   if (st && !st.ready && st.waking_s >= 0) {
@@ -112,6 +114,8 @@ function showWake(st){
 async function poll(){
   try{
     const r = await (await fetch(base+'/status?model='+$('model').value)).json();
+    if (r.capped) { capOut(); return; }
+    if (r.spent != null) $('spend').textContent = 'المصروف النهارده: $' + r.spent.toFixed(2) + ' من $' + r.cap.toFixed(2);
     if (!asking) pill('pLlm', r.llm?'on':'', r.llm?'المدرّس: صاحي':'المدرّس: نايم، بيصحى لما تطلب رد');
     if (stopped) { pill('pAsr','','السمع: نايم، هيصحى لما تتكلم'); setTimeout(poll, 3000); return; }
     ttsOk = r.tts; pill('pTts', r.tts?'on':'', r.tts?'الصوت: شغّال':'الصوت: لسه بيتجهز');
@@ -123,7 +127,15 @@ warm(); poll();
 // keep every listening model warm while this page is open and on screen; they sleep 5 min after you leave
 setInterval(() => { if (document.visibilityState === 'visible' && !stopped) warm(true); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !stopped) warm(true); });
-function wakeAgain(){ if (stopped) { stopped = false; warm(); } }
+function capOut(){
+  // the day's budget is used up: stop everything on this page and never wake a card again
+  capped = true; stopped = true; closeWs();
+  if (wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
+  ['pAsr','pLlm','pTts'].forEach(id => pill(id,'','انتهى رصيد التجربة لليوم'));
+  $('mic').disabled = true; $('mic').textContent = 'انتهى';
+  $('hint').textContent = 'انتهى رصيد التجربة لليوم. الكروت كلها نامت.';
+}
+function wakeAgain(){ if (capped) return; if (stopped) { stopped = false; warm(); } }
 $('stop').onclick = async () => {
   stopped = true; closeWs();
   if (wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
@@ -131,7 +143,7 @@ $('stop').onclick = async () => {
   try{ await fetch(base+'/sleep',{method:'POST'}); }catch(_){}
   pill('pAsr','','السمع: نايم، هيصحى لما تتكلم');
 };
-$('model').onchange = () => { closeWs(); wakeAgain(); };
+$('model').onchange = () => { closeWs(); if (stopped) wakeAgain(); else warm(); };
 $('lang').onchange = closeWs;
 $('mode').onchange = () => { if (on) stop(); };
 $('clear').onclick = () => { history = []; $('log').innerHTML = '<p class="empty">دوس على الزرار اللي تحت واتكلم.</p>'; };
@@ -208,11 +220,13 @@ async function answer(c, text){
   const t0 = performance.now(); let first = 0, all = '';
   try{
     const r = await fetch(base+'/reply', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({history})});
+    if (r.status === 402) { capOut(); box.querySelector('.txt').textContent = 'انتهى رصيد التجربة لليوم'; asking = false; return; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let rest = '';
     for(;;){
       const {value, done} = await rd.read(); if (done) break;
       rest += dec.decode(value, {stream:true}); const lines = rest.split('\n'); rest = lines.pop();
       for (const ln of lines) { if (!ln) continue; const d = JSON.parse(ln);
+        if (d.error === 'capped') { capOut(); continue; }
         if (d.error) { all = ''; box.querySelector('.txt').textContent = d.error === 503 || d.error === 'ReadTimeout' ? 'المدرّس لسه بيصحى، جرّب كمان شوية.' : 'المدرّس ما ردّش، جرّب تاني.'; continue; }
         if (!first) first = performance.now(); all += d.t; show(box, all, false); }
     }

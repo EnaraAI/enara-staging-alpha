@@ -252,6 +252,9 @@ def web():
             raise HTTPException(404)
 
     async def boot():
+        if not state.get("meter_on"):
+            state["meter_on"] = True
+            asyncio.create_task(meter_loop())
         if state["key"] is None:
             state["key"] = await cfg.get.aio("page_key")
         if state["llm"] is None:
@@ -263,6 +266,63 @@ def web():
 
     def llm_url():
         return state["llm"] or ""
+
+    # ---- spend guard (owner's hard cap, 6 Dec) ----------------------------------------------------------------
+    # The real Modal bill for all stt apps today is written to cfg at deploy ("bill_total" at "bill_t"). From then on
+    # this meter adds what the cards cost while they are up: a card counts as up from its first use until IDLE s after
+    # its last use, at a rate above the L40S list price. At CAP the page stops for the day: no more warm pings, both
+    # listening cards are told to shut down, and every route that would wake a card refuses.
+    CAP, RATE_H = 9.80, 2.30  # $/hour per GPU card, rounded up (GPU + CPU + memory)
+    GROUPS = ("asr", "omni") + (("llm",) if llm_app[0] == "stt-live" else ())
+    used = {g: 0.0 for g in GROUPS}  # last use time per card
+
+    def touch(g):
+        if g in used:
+            used[g] = time.time()
+
+    async def spent():
+        """Real bill at deploy + metered card time since. Kept in cfg so a new web container carries on."""
+        m = await cfg.get.aio("meter") or {}
+        base = await cfg.get.aio("bill_total") or 0.0
+        return round(base + m.get("usd", 0.0), 3)
+
+    async def capped():
+        if state.get("capped"):
+            return True
+        if await cfg.get.aio("capped"):
+            state["capped"] = True
+        return bool(state.get("capped"))
+
+    async def meter_loop():
+        step = 15
+        while True:
+            await asyncio.sleep(step)
+            try:
+                now = time.time()
+                up = [g for g in GROUPS if used[g] and now - used[g] < IDLE + 30]
+                m = await cfg.get.aio("meter") or {}
+                if m.get("since") != await cfg.get.aio("bill_t"):
+                    m = {"since": await cfg.get.aio("bill_t"), "usd": 0.20}  # margin: bill lag, cards still idling
+                m["usd"] = m.get("usd", 0.0) + len(up) * RATE_H * step / 3600 + 0.10 * step / 3600  # + this web app
+                await cfg.put.aio("meter", m)
+                if not state.get("capped") and await spent() >= CAP:
+                    state["capped"] = True
+                    await cfg.put.aio("capped", True)
+                    await stop_all()
+            except Exception:
+                pass
+
+    async def stop_all():
+        for g in ("asr", "omni"):
+            if used.get(g) and time.time() - used[g] < IDLE + 30:
+                try:
+                    await (Omni() if g == "omni" else Asr()).sleep.spawn.aio()
+                except Exception:
+                    pass
+            used[g] = 0.0
+            wake[g]["ok_t"] = 0.0
+
+    CAP_MSG = "انتهى رصيد التجربة لليوم"
 
     @api.middleware("http")
     async def _boot(request, call_next):
@@ -282,14 +342,16 @@ def web():
 
     def ping(group):
         w = wake[group]
-        if w["pending"] is not None:
+        if w["pending"] is not None or state.get("capped"):
             return
         w["pending"] = time.time()
+        touch(group)
 
         async def go():
             try:
                 await (Omni() if group == "omni" else Asr()).warm.remote.aio()
                 w["ok_t"], w["last_s"] = time.time(), round(time.time() - w["pending"], 1)
+                touch(group)
             except Exception:
                 pass
             finally:
@@ -307,8 +369,9 @@ def web():
         ok(k)
         if model not in MODELS and model != "all":
             raise HTTPException(400)
-        for g in ("asr", "omni"):
-            ping(g)
+        if await capped():
+            return {"ok": False, "capped": True}
+        ping(asr_group(model) if model in MODELS else "asr")  # only the card the page has selected: half the cost
         spec = await cfg.get.aio("tts_fn")
         if tts and spec and spec.get("warm_text") and time.time() - state.get("tts_warm_t", 0) > 240:
             state["tts_warm_t"] = time.time()
@@ -333,6 +396,8 @@ def web():
                 await (Omni() if g == "omni" else Asr()).sleep.spawn.aio()
                 slept.append(g)
             wake[g]["ok_t"] = 0.0
+            if g in used:
+                used[g] = time.time() - IDLE  # it shuts down now: stop metering it soon
         return {"slept": slept}
 
     @api.get("/p/{k}/status")
@@ -341,7 +406,8 @@ def web():
         # the tutor card is never woken by the page being open; it counts as awake for 4.5 min after a reply
         if "tts_on" not in state or time.time() - state.get("tts_t", 0) > 30:
             state["tts_on"], state["tts_t"] = bool(await cfg.get.aio("tts_fn")), time.time()
-        return {"llm": time.time() - state.get("llm_ok_t", 0) < 270, "tts": state["tts_on"],
+        return {"capped": await capped(), "spent": await spent(), "cap": CAP,
+                "llm": time.time() - state.get("llm_ok_t", 0) < 270, "tts": state["tts_on"],
                 "asr": card_state(asr_group(model) if model in MODELS else "asr")}
 
     @api.websocket("/p/{k}/ws")
@@ -355,7 +421,11 @@ def web():
         if model not in MODELS:
             await sock.close(code=4400)
             return
+        if await capped():
+            await sock.close(code=4402)
+            return
         await sock.accept()
+        touch(asr_group(model))
         m = asr(model)
         lang = asr_lang(model, lang)
         buf = bytearray()
@@ -367,6 +437,7 @@ def web():
             busy["on"] = True
             n, u = len(buf), busy["u"]
             try:
+                touch(asr_group(model))
                 r = await m.transcribe.remote.aio(bytes(buf), lang, model)
                 if u == busy["u"]:
                     await sock.send_text(json.dumps({"type": "partial", "u": u, "text": r["text"], "gpu_ms": r["gpu_ms"],
@@ -410,6 +481,9 @@ def web():
     @api.post("/p/{k}/reply")
     async def reply(k: str, req: Request):
         ok(k)
+        if await capped():
+            return JSONResponse({"error": "capped"}, status_code=402)
+        touch("llm")
         body = await req.json()
         hist = [h for h in body.get("history", [])[-8:] if h.get("role") in ("user", "assistant")]
         msgs = [{"role": "system", "content": SYSTEM}] + [{"role": h["role"], "content": str(h["content"])[:1500]}
@@ -430,6 +504,7 @@ def web():
                                 t = (d.get("choices") or [{}])[0].get("delta", {}).get("content")
                                 if t:
                                     state["llm_ok_t"] = time.time()
+                                    touch("llm")
                                     yield json.dumps({"t": t}) + "\n"
             except Exception as e:
                 yield json.dumps({"error": type(e).__name__}) + "\n"
