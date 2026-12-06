@@ -47,6 +47,28 @@ img_web = (modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[s
 GPU = "L40S"
 IDLE = 300
 
+# Our tutor model (the same weights and server as the live tutor's tutor-gemma app, modal_llm.py), served here as well
+# because this page has no key for tutor-gemma: same volume, same vLLM, a random API key the page server holds.
+img_llm = (
+    modal.Image.from_registry("nvidia/cuda:12.9.0-devel-ubuntu22.04", add_python="3.12")
+    .entrypoint([])
+    .pip_install("vllm==0.34.0", "hf_transfer==0.1.9")
+    .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/work/hf_llm", "HF_HUB_OFFLINE": "1"})
+)
+LLM_REPO, LLM_NAME = "google/gemma-4-31B-it-qat-w4a16-ct", "gemma-4-31b"
+
+
+@app.function(image=img_llm, gpu="L40S", volumes={"/work": modal.Volume.from_name("avatar-hybrid-work")}, cpu=8,
+              memory=32768, timeout=3600, min_containers=0, max_containers=1, scaledown_window=IDLE,
+              secrets=[modal.Secret.from_name("stt-live-llm")])
+@modal.concurrent(max_inputs=16)
+@modal.web_server(8000, startup_timeout=1500)
+def llm():
+    import subprocess
+    subprocess.Popen(["vllm", "serve", LLM_REPO, "--served-model-name", LLM_NAME, "--host", "0.0.0.0", "--port", "8000",
+                      "--max-model-len", "8192", "--gpu-memory-utilization", "0.92",
+                      "--limit-mm-per-prompt", '{"image": 0, "audio": 0}', "--api-key", os.environ["LLM_KEY"]])
+
 
 @app.cls(image=img_whisper, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=900)
 @modal.concurrent(max_inputs=4)
@@ -130,7 +152,7 @@ SYSTEM = (
 
 
 @app.function(image=img_web, min_containers=0, scaledown_window=IDLE, timeout=3600,
-              secrets=[modal.Secret.from_name("stt-live-proxy")])
+              secrets=[modal.Secret.from_name("stt-live-proxy"), modal.Secret.from_name("stt-live-llm")])
 @modal.concurrent(max_inputs=50)
 @modal.asgi_app()
 def web():
@@ -143,8 +165,13 @@ def web():
     page = open("/root/page.html", encoding="utf-8").read()
     key = os.environ.get("TUTOR_KEY", "")
     dot = key.find(".")
-    # the tutor endpoint's key is "<proxy token id>.<proxy token secret>" (Modal-Key / Modal-Secret), else a Bearer key
-    hdr = {"Modal-Key": key[:dot], "Modal-Secret": key[dot + 1:]} if dot > 0 else {"Authorization": f"Bearer {key}"}
+    # with a key for tutor-gemma (the live tutor's server) the page uses it; otherwise its own copy of the same model
+    if key:
+        hdr = {"Modal-Key": key[:dot], "Modal-Secret": key[dot + 1:]} if dot > 0 else {"Authorization": f"Bearer {key}"}
+        llm_app = ("tutor-gemma", "serve")
+    else:
+        hdr = {"Authorization": f"Bearer {os.environ.get('LLM_KEY', '')}"}
+        llm_app = ("stt-live", "llm")
 
     import hmac
 
@@ -160,7 +187,7 @@ def web():
         if state["llm"] is None:
             try:
                 state["llm"] = (await asyncio.to_thread(
-                    lambda: modal.Function.from_name("tutor-gemma", "serve").get_web_url())).rstrip("/")
+                    lambda: modal.Function.from_name(*llm_app).get_web_url())).rstrip("/")
             except Exception:
                 pass
 

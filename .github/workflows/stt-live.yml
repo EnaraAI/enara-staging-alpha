@@ -48,6 +48,7 @@ jobs:
           k="$TUTOR_LLM_API_KEY"; [ -z "$k" ] && [ -n "$MODAL_PROXY_TOKEN_ID" ] && k="$MODAL_PROXY_TOKEN_ID.$MODAL_PROXY_TOKEN_SECRET"
           echo "tutor key set: $([ -n "$k" ] && echo yes || echo no)"
           if [ -n "$k" ]; then modal secret create stt-live-proxy TUTOR_KEY="$k" --force > /dev/null; else modal secret list | grep -q stt-live-proxy || modal secret create stt-live-proxy TUTOR_KEY= > /dev/null; fi
+          modal secret list | grep -q stt-live-llm || modal secret create stt-live-llm LLM_KEY="$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')" > /dev/null
           python - <<'PY'
           import json, secrets, modal
           d = modal.Dict.from_name("stt-live-cfg", create_if_missing=True)
