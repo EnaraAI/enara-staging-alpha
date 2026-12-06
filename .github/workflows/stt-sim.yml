@@ -16,10 +16,15 @@ jobs:
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: pip install -q -U modal
-      - run: modal run stt/sim_close.py 2>&1 | grep -E "^SIM|Error|Traceback" || true
+      - run: pip install -q -U modal numpy==1.26.4
+      - name: Unit checks (listen.py, no GPU)
+        run: python stt/test_listen.py
+      - name: listen.py as handed over (c23ef91b8), to compare
+        run: git show c23ef91b8:stt/listen.py > stt/listen_c23.py
+      - run: modal run stt/sim_close.py 2>&1 | grep -E "^(SIM|BEST|CAL)|Error|Traceback" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: stt-sim, path: out, retention-days: 14, if-no-files-found: ignore }

@@ -68,6 +68,12 @@ PRESETS = {
     # long speech in committed pieces (6 Dec, late): no decode covers more than about chunk_max + 3 s
     "chunked": dict(partial_every=1.6, window=6.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0),
 }
+# Queue settings any preset may add (6 Dec, late; off when missing):
+#   hold          : when a student pauses, no new partial starts for this many seconds, so their final's decode (due 0.12 s
+#                   later) does not wait behind a batch of partials (a decode cannot be stopped once started)
+#   partial_batch_s: a batch of partials holds at most this many seconds of audio in all (bounds that wait too)
+#   commit_prio   : queue place of a piece committed inside long speech (finals 1, partials 2): behind finals
+QUEUE_DEFAULTS = dict(hold=0.0, partial_batch_s=0.0, commit_prio=1.5)
 CONTEXT_AUDIO_S = 8.0
 TAIL_CONTEXT_S = 2.5  # a tail with less speech than this is decoded with the piece before it
 
@@ -101,11 +107,13 @@ def strip_context(full, ctx):
 class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
-                 context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None):
+                 context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None, hold=None, partial_batch_s=None):
         if preset:  # a named setting wins over the single arguments
             p = PRESETS[preset]
             partial_every, window, context = p["partial_every"], p["window"], p["context"]
             chunk_min, chunk_pause, chunk_max = p["chunk_min"], p["chunk_pause"], p["chunk_max"]
+        queue = {**QUEUE_DEFAULTS, **{k: v for k, v in (PRESETS[preset] if preset else {}).items() if k in QUEUE_DEFAULTS},
+                 **{k: v for k, v in (("hold", hold), ("partial_batch_s", partial_batch_s)) if v is not None}}
         # batch_all (cost work, 6 Dec): every waiting job of every stream and language goes to the GPU in one batch (finals first),
         # up to max_batch; window is how much recent speech a partial decodes.
         import torch
@@ -130,12 +138,13 @@ class Listener:
             partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
                         min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, context=context,
-                        chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max)
+                        chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max, **queue)
         self.preset = preset or "custom"
         self.max_batch, self.batch_all = max_batch, batch_all
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
         self.decodes = 0
+        self.hold_until = 0.0  # no new partial batch before this time (see "hold")
         threading.Thread(target=self._worker, daemon=True).start()
         self.decode([np.zeros(SR, dtype="float32")], "ar")  # first call compiles kernels
         self.decode([np.zeros(SR, dtype="float32")] * 3, "ar")
@@ -183,10 +192,17 @@ class Listener:
     def _worker(self):
         while True:
             with self.cv:
-                while not self.q:
-                    self.cv.wait()
+                while True:
+                    while not self.q:
+                        self.cv.wait()
+                    wait = self.hold_until - time.time()
+                    if self.q[0][0] >= 2 and wait > 0:  # only partials waiting and a student just paused: their final first
+                        self.cv.wait(timeout=wait)
+                        continue
+                    break
                 prio, _, job = heapq.heappop(self.q)
                 jobs = [job]
+                cap, tot = self.cfg["partial_batch_s"] * SR, len(job["audio"])
                 if self.batch_all:  # everything waiting, finals first (the heap order), each with its own language
                     while self.q and len(jobs) < self.max_batch:
                         jobs.append(heapq.heappop(self.q)[2])
@@ -194,8 +210,10 @@ class Listener:
                     rest = []
                     while self.q:
                         item = heapq.heappop(self.q)
-                        if item[0] == 2 and item[2]["lang"] == job["lang"] and len(jobs) < self.max_batch:
+                        if (item[0] == 2 and item[2]["lang"] == job["lang"] and len(jobs) < self.max_batch
+                                and (not cap or tot + len(item[2]["audio"]) <= cap)):
                             jobs.append(item[2])
+                            tot += len(item[2]["audio"])
                         else:
                             rest.append(item)
                     for item in rest:
@@ -221,6 +239,10 @@ class Listener:
             self.decodes += 1
             for j, txt in zip(jobs, texts):
                 j["loop"].call_soon_threadsafe(j["done"], txt, int(ms), len(jobs), err)
+
+    def hold_partials(self, seconds):
+        with self.cv:
+            self.hold_until = max(self.hold_until, time.time() + seconds)
 
     def submit(self, prio, audio, lang, loop, done, stale=None):
         with self.cv:
@@ -286,13 +308,16 @@ class Stream:
                 self.since_partial, self.spec = 0.0, None
             return
         self.utt.append(f)
-        unc_s = self._unc_s()
         if p >= c["vad_off"]:
+            if self.quiet_s:  # they talked again
+                spec = self.spec
+                if spec is not None and spec["alone"] and self.quiet_s >= c["chunk_pause"]:
+                    self._promote(spec)  # a pause inside long speech: the decode already running becomes a committed piece
+                self.quiet_s, self.spec = 0.0, None  # otherwise drop the speculative final
             self.speech_s += dt
             self.unc_speech_s += dt
             self.since_partial += dt
-            if self.quiet_s:
-                self.quiet_s, self.spec = 0.0, None  # they talked again: drop the speculative final
+            unc_s = self._unc_s()
             if c["chunk_max"] and unc_s >= c["chunk_max"] + 3.0:  # no dip at all for a long time: commit anyway
                 self._commit()
             elif c["chunk_max"] and unc_s >= c["chunk_max"] and p < c["vad_on"]:  # the first soft dip after chunk_max
@@ -305,13 +330,17 @@ class Stream:
             if self.quiet_s >= c["end_silence"]:
                 self.speaking = False  # a click or a breath, not speech
             return
-        long_enough = c["chunk_min"] and unc_s >= c["chunk_min"] and self.unc_speech_s >= c["min_speech"]
-        if long_enough and c["chunk_pause"] <= self.quiet_s < c["end_silence"]:
-            self._commit()  # an internal pause in long speech: this piece is decoded now (and doubles as the final's decode)
-            return
-        if (self.spec is None and self.quiet_s >= c["spec_after"] and self.unc_speech_s >= c["min_speech"]
-                and not long_enough):
-            self._speculate()
+        if self.quiet_s <= dt + 1e-9 and self.spec is None and self.unc_speech_s >= c["min_speech"] and c.get("hold"):
+            hold = getattr(self.L, "hold_partials", None)  # a final is due in spec_after: no new partial batch before it
+            if hold is not None:
+                hold(c["spec_after"] + c["hold"])
+        if self.spec is None and self.quiet_s >= c["spec_after"] and self.unc_speech_s >= c["min_speech"]:
+            # Long speech before this pause (not counting the pause): the decode stands alone and, if they go on talking after a
+            # pause of chunk_pause or more, it is kept as a committed piece. Otherwise it is only the final's early start.
+            # (Before 6 Dec, late: the pause itself counted toward chunk_min, and a sentence of about 5 s was decoded twice:
+            # the final's early decode was dropped at chunk_pause and the same audio committed again, on the final's path.)
+            unc_before = self._unc_s() - self.quiet_s
+            self._speculate(alone=bool(c["chunk_min"]) and unc_before >= c["chunk_min"])
         if self.quiet_s >= c["end_silence"]:
             self._finish(time.time() - (self.quiet_s - c["end_silence"]))
 
@@ -344,7 +373,7 @@ class Stream:
         own = self._audio()
         a = own if ctx is None else np.concatenate([ctx["own_audio"], own])[-int(39 * SR):]
         return {"own_audio": own[-int(CONTEXT_AUDIO_S * SR):], "audio": a, "ctx": ctx, "text": None, "own": None,
-                "gpu_ms": 0, "err": False, "audio_s": round(len(a) / SR, 2)}
+                "gpu_ms": 0, "err": False, "audio_s": round(len(a) / SR, 2), "alone": ctx is None, "n": len(self.utt)}
 
     def _tail_ctx(self):
         cur = self.cur
@@ -367,12 +396,20 @@ class Stream:
         piece = self._piece()  # long enough to stand alone: no context
         cur["pieces"].append(piece)
         self.utt, self.unc_speech_s, self.spec, self.since_partial = [], 0.0, None, 0.0
-        self._submit(1, piece)
+        self._submit(self.c.get("commit_prio", 1.5), piece)  # behind other students' finals, ahead of partials
 
-    def _speculate(self):
-        spec = self.spec = self._piece(self._tail_ctx())
+    def _promote(self, spec):
+        """They talked again after a pause inside long speech: the early decode of the audio up to the pause is kept as a piece."""
+        spec["kept"] = True
+        self.cur["pieces"].append(spec)
+        self.utt = self.utt[spec["n"]:]  # the pause after the decoded audio (and this frame) start the next piece
+        self.unc_speech_s, self.since_partial = 0.0, 0.0
+
+    def _speculate(self, alone=False):
+        spec = self.spec = self._piece(None if alone else self._tail_ctx())
+        spec["alone"], spec["n"] = alone, len(self.utt)
         cur = self.cur
-        self._submit(1, spec, stale=lambda: self.spec is not spec and cur["tail"] is not spec)
+        self._submit(1, spec, stale=lambda: not spec.get("kept") and self.spec is not spec and cur["tail"] is not spec)
 
     def _finish(self, end_t):
         cur = self.cur

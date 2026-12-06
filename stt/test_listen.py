@@ -101,14 +101,18 @@ class SimL:
     torch = FakeTorch
 
     def __init__(self, preset):
-        p = listen.PRESETS[preset]
+        p = {**listen.QUEUE_DEFAULTS, **listen.PRESETS[preset]}
         self.cfg = dict(spec_after=0.12, end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, **p)
         self.make_vad = fake_vad
         self.q, self.seq, self.now, self.busy = [], itertools.count(), 0.0, None
         self.decoded = []  # seconds of audio per decode (finals and pieces only)
+        self.starts = []  # (time, seconds of audio) when each of those decodes started
+        self.submits = []  # when each of those decodes was asked for
 
     def submit(self, prio, audio, lang, loop, done, stale=None):
         heapq.heappush(self.q, (prio, next(self.seq), audio, done, stale))
+        if prio < 2:
+            self.submits.append(self.now)
 
     def tick(self, now):
         self.now = now
@@ -128,6 +132,7 @@ class SimL:
                 continue
             if prio < 2:
                 self.decoded.append(len(audio) / SR)
+                self.starts.append((now, len(audio) / SR))
             self.busy = (now + 0.1 + 0.08 * len(audio) / SR, prio, audio, done)
 
 
@@ -203,7 +208,80 @@ check("chunked: 20 s without a pause, no word lost", seq_ok and len(f) == 1, f"{
 check("chunked: 20 s without a pause, no decode longer than chunk_max + 3.5 s",
       max(L.decoded) <= listen.PRESETS["chunked"]["chunk_max"] + 3.5, f"biggest {max(L.decoded):.1f} s")
 
-# 5. the named settings
+# 5. how chunked closes a sentence (6 Dec, late: the L40S split card closed 14 of 19 sentences late)
+end_of = lambda plan: len(speech(plan)) / SR - GAP_S  # noqa: E731  (speech ends at the last word, before its trailing gap)
+#   a sentence of about 5 s, then quiet: ONE decode on the final's path, asked for 0.12 s after the speech ended
+for n in (11, 12, 13, 14):
+    plan = words(0, n)
+    f, L = run("chunked", speech(plan))
+    t_end = end_of(plan)
+    asked = [round(t - t_end, 2) for t in L.submits]
+    check(f"chunked: a {t_end:.1f} s sentence is decoded once, asked for at the pause",
+          [e["text"] for _, e in f] == [text(0, n)] and len(L.starts) == 1 and len(asked) == 1 and asked[0] <= 0.12 + 0.07,
+          f"asked at {asked}, started at {[round(t - t_end, 2) for t, _ in L.starts]} (after a partial already running)")
+#   6 s, a 0.25 s pause, 1.2 s more: the decode started in the pause is kept (no second decode of the same audio)
+plan = words(0, 15) + [("p", 0.25)] + words(15, 18)
+f, L = run("chunked", speech(plan))
+check("chunked: pause inside long speech, the early decode is kept as a piece",
+      [e["text"] for _, e in f] == [text(0, 18)] and len(L.starts) == 2 and L.starts[0][1] < 7.0,
+      f"got {[e['text'] for _, e in f]}, decodes {[round(a, 1) for _, a in L.starts]}")
+#   a dip of 0.15 s (shorter than chunk_pause): no piece is cut there, every word once
+plan = words(0, 15) + [("p", 0.15)] + words(15, 20)
+f, L = run("chunked", speech(plan))
+check("chunked: a short dip cuts no piece, every word once", [e["text"] for _, e in f] == [text(0, 20)],
+      f"got {[e['text'] for _, e in f]}")
+#   the same sentences with fewer_partials (live): unchanged
+f, L = run("fewer_partials", speech(words(0, 13)))
+check("fewer_partials: one sentence, one decode", [e["text"] for _, e in f] == [text(0, 13)] and len(L.starts) == 1)
+
+# 6. the real worker (Listener._worker, no GPU): partial batch cap, and partials held while a student pauses
+import threading  # noqa: E402
+import time  # noqa: E402
+
+
+class Loop:
+    @staticmethod
+    def call_soon_threadsafe(fn, *a):
+        fn(*a)
+
+
+def worker(**cfg):
+    W = object.__new__(listen.Listener)
+    W.q, W.seq, W.cv = [], itertools.count(), threading.Condition()
+    W.busy_s, W.decodes, W.hold_until, W.max_batch, W.batch_all = 0.0, 0, 0.0, 4, False
+    W.cfg = {**listen.QUEUE_DEFAULTS, **cfg}
+    W.calls = []
+
+    def decode(audios, lang):
+        W.calls.append([round(len(a) / SR, 1) for a in audios])
+        time.sleep(0.05)
+        return [""] * len(audios)
+    W.decode = decode
+    return W
+
+
+noop = lambda *a: None  # noqa: E731
+W = worker(partial_batch_s=7.0)
+for _ in range(3):
+    W.submit(2, np.zeros(3 * SR, dtype="float32"), "en", Loop, noop)
+threading.Thread(target=W._worker, daemon=True).start()
+time.sleep(0.4)
+check("worker: a partial batch holds at most partial_batch_s of audio", W.calls == [[3.0, 3.0], [3.0]], f"batches {W.calls}")
+W = worker(hold=0.1)
+threading.Thread(target=W._worker, daemon=True).start()
+W.hold_partials(0.3)
+W.submit(2, np.zeros(3 * SR, dtype="float32"), "en", Loop, noop)
+time.sleep(0.1)
+W.submit(1, np.zeros(5 * SR, dtype="float32"), "en", Loop, noop)
+time.sleep(0.5)
+check("worker: while a student pauses, their final goes before a waiting partial", W.calls == [[5.0], [3.0]], f"order {W.calls}")
+W = worker()
+threading.Thread(target=W._worker, daemon=True).start()
+W.submit(2, np.zeros(3 * SR, dtype="float32"), "en", Loop, noop)
+time.sleep(0.2)
+check("worker: without a pause, a partial starts at once", W.calls == [[3.0]], f"calls {W.calls}")
+
+# 7. the named settings
 for name in ("today", "fewer_partials", "finals_only", "chunked"):
     check(f"preset {name} exists", name in listen.PRESETS)
 check("today has no context and no chunks", listen.PRESETS["today"]["context"] == 0 and not listen.PRESETS["today"]["chunk_max"])
