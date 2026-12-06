@@ -58,6 +58,25 @@ jobs:
           J=avatar-hybrid/run.json
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' $J) AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' $J) AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' $J) AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' $J) AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' $J)
           modal deploy avatar-hybrid/cardtest/avscale.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
+  histlogs:
+    # no compute: fetch the app's past log (modal app logs without -f only fetches the last entries and exits, so the
+    # earlier live followers got nothing); starts 1-3 were 21:17-22:14 UTC
+    needs: cfg
+    if: needs.cfg.outputs.run == 'logs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          mkdir -p out
+          timeout 240 modal app logs avatar-scale-test --since 2026-12-06T21:10:00 --until 2026-12-06T22:16:00 --tail 20000 --timestamps --show-container-id 2>&1 | grep -viE "$F" | cut -c1-700 > out/hist.txt || true
+          wc -l out/hist.txt
+          grep -E "AVS|\[base\]|\[new\]|Traceback|rror|Killed|OOM|READY|ready|loaded|warm" out/hist.txt | grep -vE "^\s*$" | tail -250
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-hist, path: out, retention-days: 7, if-no-files-found: ignore }
   ping:
     # CPU-only check (no GPU): the same image as the GPU class; does it start, does the log come back (live follower
     # and an after-the-fact fetch, as the full-stack rig does), are the files, volume and renderer env there
