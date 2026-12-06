@@ -574,8 +574,7 @@ def build_man(name: str, budget: str) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-@app.function(image=img_vox, gpu="H100:4", cpu=32, memory=262144, timeout=4 * 3600, retries=0, volumes={"/work": work},
-              ephemeral_disk=400 * 1024)
+@app.function(image=img_vox, gpu="H100:4", cpu=32, memory=262144, timeout=4 * 3600, retries=0, volumes={"/work": work})
 def train_lora(run: str, man: str, ngpu: int = 4, max_steps: int = 1200, batch: int = 8, lr: float = 1e-4,
                rank: int = 32, max_minutes: int = 90, save_every: int = 300, resume_from: str = "") -> dict:
     import shutil
