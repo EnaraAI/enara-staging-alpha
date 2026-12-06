@@ -2601,6 +2601,7 @@ if AV_LOAD:
                     env={**os.environ, "HF_HOME": "/work/hf_llm", "HF_HUB_OFFLINE": "1",
                          # Humming's NVRTC kernels do not build in this image on Hopper: Machete / Marlin (prebuilt) instead
                          "VLLM_DISABLED_KERNELS": "HummingLinearKernel",
+                         "VLLM_USE_FLASHINFER_SAMPLER": "0",  # its JIT needs CUDA headers this image does not carry
                          "PATH": "/opt/llm/bin:" + os.environ.get("PATH", "")})  # as tutor-gemma (its own caches in /root)
                 while time.time() - tv < 1200 and self.llm.poll() is None:
                     try:
