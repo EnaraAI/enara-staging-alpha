@@ -114,7 +114,11 @@ def prep():
         return out[-limit:] if (last and limit) else out
 
     def dec(a):
-        b = a["bytes"] if isinstance(a, dict) else a
+        import numpy as np
+        if isinstance(a, dict) and a.get("array") is not None:
+            x, sr = np.asarray(a["array"], dtype="float32"), int(a.get("sampling_rate") or SR)
+            return librosa.resample(x, orig_sr=sr, target_sr=SR) if sr != SR else x
+        b = a.get("bytes") if isinstance(a, dict) else a
         x, sr = sf.read(io.BytesIO(b), dtype="float32")
         if x.ndim > 1:
             x = x.mean(1)
