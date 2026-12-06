@@ -21,13 +21,19 @@ LAND_S = 5.875  # idle loop time that matches the end of speech best (cond3 step
 AV_LOAD = os.environ.get("AV_LOAD", "0") == "1"
 AV_LOAD_SLOTS = int(os.environ.get("AV_LOAD_SLOTS", "12"))
 AV_LOAD_SHARED = os.environ.get("AV_LOAD_SHARED", "0") == "1"  # multi-lesson card: one model process for all slots
+# 6 Dec owner (card voice test): the card-load test app can also run VoxCPM2 (and the listener) on the same card;
+# test app only (AV_LOAD=1), never production
+AV_LOAD_TTS = AV_LOAD and os.environ.get("AV_LOAD_TTS", "0") == "1"
+AV_LOAD_STT = AV_LOAD and os.environ.get("AV_LOAD_STT", "0") == "1"
 AV_LOAD_CPU, AV_LOAD_MEM = float(os.environ.get("AV_LOAD_CPU", "16")), int(os.environ.get("AV_LOAD_MEM", "65536"))
 AV_LOAD_SCALEDOWN = int(os.environ.get("AV_LOAD_SCALEDOWN", "120"))
 _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHARED": "1" if AV_LOAD_SHARED else "0",
               "AV_LOAD_CPU": str(AV_LOAD_CPU), "AV_LOAD_MEM": str(AV_LOAD_MEM),
               "AV_LOAD_SCALEDOWN": str(AV_LOAD_SCALEDOWN),
               "AV_SPAN": os.environ.get("AV_SPAN", "1"), "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "25"),
-              "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0")} if AV_LOAD else {})
+              "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0"),
+              **({"AV_LOAD_TTS": "1"} if os.environ.get("AV_LOAD_TTS") == "1" else {}),
+              **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {})} if AV_LOAD else {})
 # 6 Dec owner (PLAN_3_PER_CARD): AV_PER_CARD lessons share ONE card (one model process, models + gesture clips loaded
 # once), all at AV_FPS_OUT 20 with SPAN off; AV_CARDS cards at most, so seats = AV_CARDS x AV_PER_CARD. AV_PER_CARD=1
 # (the default) is today's worker exactly: one lesson per container, 25 fps, SPAN on (the rollback is this one setting).
@@ -288,7 +294,17 @@ AV_REV = "eb1e5a89ed7bec3debe712b090efd676b3a420bd"
 AV_W = AV_H = 848
 AV_FPS = 25
 AV_STORE = "/work/avtr1/L40S"  # weights + TensorRT engines built for L40S by the avtr stage of modal_hybrid.py
-av_live = (
+def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in their own venvs, own torch
+    if AV_LOAD_TTS:
+        im = im.run_commands("python3 -m venv /opt/vox && /opt/vox/bin/pip install -q voxcpm==2.0.3 soundfile==0.12.1",
+                              "/opt/vox/bin/python -c \"from huggingface_hub import snapshot_download as d; d('openbmb/VoxCPM2', revision='7936080b41163874f38610f46f438e2c0757f9fd', local_dir='/opt/voxcpm2')\"")
+    if AV_LOAD_STT and (HERE / "cardtest/stt/requirements.txt").exists():
+        im = (im.add_local_file(str(HERE / "cardtest/stt/requirements.txt"), "/opt/stt_req.txt", copy=True)
+              .run_commands("python3 -m venv /opt/stt && /opt/stt/bin/pip install -q -r /opt/stt_req.txt"))
+    return im
+
+
+av_live = (_voice_venvs(
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git", "ffmpeg", "curl", "ca-certificates", "libsndfile1", "libgl1", "libglib2.0-0")
     .run_commands("curl -fsSL https://pixi.sh/install.sh | PIXI_HOME=/opt/pixi PIXI_NO_PATH_UPDATE=1 bash && "
@@ -301,7 +317,7 @@ av_live = (
     .env({"HF_HOME": "/work/hf", "PYTHONUNBUFFERED": "1", "CONDA_OVERRIDE_CUDA": "12.8", "AVTR1_LOCAL_STORAGE": AV_STORE})
     .pip_install("livekit==1.3.0", "numpy==2.2.6", "fastapi[standard]==0.115.12")
     .pip_install("pillow==11.1.0")
-    .run_commands("python3 -m pip install -q --target /opt/pyextra --no-deps spandrel==0.4.2 einops==0.8.1")
+    .run_commands("python3 -m pip install -q --target /opt/pyextra --no-deps spandrel==0.4.2 einops==0.8.1"))
     .env({"AV_BODY": os.environ.get("AV_BODY", "0"),  # "1" = live half-body (gesture clips); default head-only
           "AV_LOGO": os.environ.get("AV_LOGO", "1"),  # "0" at deploy time turns the burned-in logo off
           "AV_LOGO_ALPHA": os.environ.get("AV_LOGO_ALPHA", "0.55"),  # logo opacity, set at deploy time
@@ -481,6 +497,70 @@ class FitI420:
     def stats(self) -> dict:
         return {"fit": {"out": [self.ow, self.oh], "x0": self.x0, "y0": self.y0, "pad_top": self.pad},
                 **(self.logo.stats() if self.logo else {"logo": "off"})}
+
+
+VOX_SRV = r"""
+# 6 Dec card voice test: VoxCPM2 on the avatar card (own venv /opt/vox), one model, one request at a time (the 3
+# lessons queue on a lock, like one GPU stream). POST {text, lang, gender, mood} -> wav (48 kHz) + timings.
+import base64, io, json, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import numpy as np, soundfile as sf, torch
+from voxcpm import VoxCPM
+PREFIX = {"neutral": "", "calm": "(calm, slow and clear teaching tone)", "gentle": "(gentle, soft and kind tone)",
+          "happy": "(happy, warm and praising tone)", "curious": "(curious, interested questioning tone)",
+          "excited": "(excited, energetic and enthusiastic tone)"}
+t0 = time.time()
+m = VoxCPM.from_pretrained("/opt/voxcpm2", load_denoiser=False, optimize=True)
+SR = m.tts_model.sample_rate
+lock = threading.Lock()
+def ref(lang, g):
+    return "/work/voice/refs/%s_%s_calm.wav" % ("en" if lang == "en" else "ar", g if g in ("m", "f") else "m")
+def synth(text, lang="ar", gender="m", mood="neutral"):
+    t_in = time.time()
+    with lock:
+        t_go, first, ch = time.time(), None, []
+        for c in m.generate_streaming(text=PREFIX.get(mood, "") + text, reference_wav_path=ref(lang, gender),
+                                      cfg_value=2.0, inference_timesteps=10):
+            if first is None:
+                first = time.time()
+            ch.append(np.asarray(c, dtype=np.float32).reshape(-1))
+        t_end = time.time()
+    w = np.concatenate(ch)
+    return w, {"ttfa_ms": round((first - t_in) * 1000, 1), "queue_ms": round((t_go - t_in) * 1000, 1),
+               "gen_ms": round((t_end - t_go) * 1000, 1), "audio_s": round(len(w) / SR, 3),
+               "rtf": round((t_end - t_go) / max(1e-3, len(w) / SR), 3)}
+for _ in range(2):
+    synth("Hello, let's begin.", "en")
+print("VOX_READY", round(time.time() - t0, 1), "s", torch.cuda.max_memory_allocated() // 2**20, "MB", flush=True)
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    def do_POST(self):
+        req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        try:
+            w, info = synth(str(req.get("text", "")), str(req.get("lang", "ar")), str(req.get("gender", "m")),
+                            str(req.get("mood", "neutral")))
+            b = io.BytesIO()
+            sf.write(b, w, SR, format="WAV", subtype="PCM_16")
+            out = {"ok": True, "wav_b64": base64.b64encode(b.getvalue()).decode(), **info}
+        except Exception as e:
+            out = {"ok": False, "why": repr(e)[:300]}
+        d = json.dumps(out).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers()
+        self.wfile.write(d)
+ThreadingHTTPServer(("127.0.0.1", 8770), H).serve_forever()
+"""
+
+
+def _tts_call(c: dict) -> dict:
+    """the card voice test: one sentence from the in-card VoxCPM2 server"""
+    import json
+    import urllib.request
+    b = json.dumps({k: c.get(k) for k in ("text", "lang", "gender", "mood")}).encode()
+    rq = urllib.request.Request("http://127.0.0.1:8770/", data=b, headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(rq, timeout=120).read())
 
 
 AV_LIVE_RUNNER = r"""
@@ -1445,6 +1525,32 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
             ctl["depth"] = dep
             asyncio.ensure_future(livestate.put.aio(room_name, dep))
 
+    tlock = asyncio.Lock()
+
+    async def tts_item(c):  # the card voice test (AV_LOAD_TTS): text -> the in-card VoxCPM2 -> a sentence, in order
+        import base64
+        async with tlock:
+            intr = ctl["intr"]
+            try:
+                r = await loop.run_in_executor(None, _tts_call, c)
+                assert r.get("ok"), r.get("why")
+                a16, a48 = await loop.run_in_executor(None, decode, base64.b64decode(r["wav_b64"]))
+            except Exception as e:  # noqa: BLE001
+                st["tts_err"] = st.get("tts_err", 0) + 1
+                print("tts failed:", type(e).__name__, str(e)[:200], flush=True)
+                return
+            st.setdefault("tts", []).append({k: r.get(k) for k in ("ttfa_ms", "queue_ms", "gen_ms", "audio_s", "rtf")}
+                                            | {"lang": c.get("lang"), "mood": c.get("mood"),
+                                               "post_to_ready_ms": round((time.time() - c.get("t", time.time())) * 1000)})
+            seq = int(c["seq"])
+            if intr != ctl["intr"] or seq <= ctl["last_seq"] or len(a16) < 800:
+                st["stale"] += 1
+                return
+            pending[seq] = {"seq": seq, "a16": a16, "a48": a48, "gesture": c.get("gesture") or "",
+                            "final": bool(c.get("final")), "t_post": c.get("t", time.time()), "t_ready": time.time(),
+                            "intr": ctl["intr"]}
+            put_depth()
+
     async def poll():  # commands from the web endpoint (blocking get: a sentence is seen as soon as it is queued)
         while not ctl["stop"]:
             try:
@@ -1486,6 +1592,8 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                                     "final": bool(c.get("final")), "t_post": c.get("t", time.time()),
                                     "t_ready": time.time(), "intr": ctl["intr"]}
                     put_depth()
+                elif kind == "tts" and AV_LOAD_TTS:  # the card voice test: a sentence as text
+                    asyncio.ensure_future(tts_item(c))
                 elif c.get("stop"):
                     ctl["stop"] = True
                     ctl["epoch"] += 1
@@ -1829,6 +1937,11 @@ if AV_LOAD:
                                          "load1": os.getloadavg()[0]})
                     c0, t0 = c1, t1
             threading.Thread(target=sampler, daemon=True).start()
+            if AV_LOAD_TTS:  # the card voice test: VoxCPM2 on the same card, its own process + venv (never raises)
+                import subprocess
+                Path("/tmp/vox_srv.py").write_text(VOX_SRV)
+                self.vox = subprocess.Popen(["/opt/vox/bin/python", "/tmp/vox_srv.py"], stdout=open("/tmp/vox.log", "w"),
+                                            stderr=subprocess.STDOUT)
 
             def mk(i):
                 time.sleep(0.5 * (i % 4))  # the children rewrite the same runner file at start: not all at once
@@ -1848,6 +1961,18 @@ if AV_LOAD:
                              shared=AV_LOAD_SHARED, span=os.environ.get("AV_SPAN", "1"),
                              fps=os.environ.get("AV_FPS_OUT", "25"),
                              gpu_after=_gpu_now(), mode=self.slots[0].mode if self.slots else None)
+            if AV_LOAD_TTS:
+                import urllib.request
+                tv = time.time()
+                while time.time() - tv < 900 and self.vox.poll() is None:
+                    try:
+                        urllib.request.urlopen("http://127.0.0.1:8770/", timeout=2).read()
+                        break
+                    except Exception:  # noqa: BLE001
+                        time.sleep(2)
+                log = Path("/tmp/vox.log").read_text()[-1500:] if Path("/tmp/vox.log").exists() else ""
+                self.boot.update(tts_ready=self.vox.poll() is None and "VOX_READY" in log,
+                                 tts_wait_s=round(time.time() - tv, 1), tts_log=log[-400:], gpu_after_tts=_gpu_now())
             print("LOAD_BOOT", json.dumps(self.boot), flush=True)
 
         @modal.method()
@@ -2522,10 +2647,24 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
     return {"res": res, "mp4": Path("/tmp/rec.mp4").read_bytes(), "apts": Path("/tmp/apts.npy").read_bytes()}
 
 
+def _tts_replies() -> list:
+    """the card voice test: tutor-length replies (2-3 sentences, fusha / Egyptian / English / mixed, a mood each)
+    from the voice bake-off sentences (fusha fully diacritised; sentences with digits left out)."""
+    import json
+    S = json.loads(Path("/work/voice/ft/eval_sentences.json").read_text())
+    by = {x["sid"]: x for x in S["base"]}
+    plan = [("f01 f04 f06", "calm"), ("e01 e03 e10", "happy"), ("n01 n05 n06", "calm"), ("m01 m03 m05", "neutral"),
+            ("e02 e04 e08", "gentle"), ("n03 n07", "happy"), ("f05 f08 f09", "calm"), ("n04 n08", "curious"),
+            ("f10 f12 f13", "neutral"), ("e05 e07 e09", "curious"), ("m02 m04 n10", "excited"), ("f11 f15 f07", "gentle")]
+    return [[{"text": by[i]["text"], "lang": "en" if by[i]["set"] == "en" else "ar", "mood": mo,
+              "gesture": "explain" if j else "praise" if mo in ("happy", "excited") else "ask" if mo == "curious"
+              else "explain"} for j, i in enumerate(ids.split())] for ids, mo in plan]
+
+
 @app.function(image=img, cpu=4, memory=4096, timeout=1200, volumes={"/work": work},
               secrets=[modal.Secret.from_name("avatar-factory-auth")])
 async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: float = 1.2, idx: int = 0,
-                       prod: bool = False) -> dict:
+                       prod: bool = False, tts: bool = False) -> dict:
     """6 Dec card-load test: one lesson on the shared card (avatar-live-load), driven like the LMS (av_tutor): the
     gateway's "avs" with "load": true + the bearer, then the tutor's real TTS replies (/work/tutorproof) POSTed one
     sentence at a time at normal pace for `secs`, then the stop. A real LiveKit viewer receives audio + video the
@@ -2619,7 +2758,31 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
     await asyncio.sleep(1.0 + 0.37 * (idx % 8))  # rooms do not all speak on the same beat
     st["rec"], tr = rec_s > 0, time.time()
     posts, seq, k = [], 0, idx
-    while time.time() - tr < secs:
+    while tts and time.time() - tr < secs:  # the card voice test: the tutor's replies as text, voiced on the card
+        R = _tts_replies()
+        rep = R[k % len(R)]
+        k += 1
+        for n_, x in enumerate(rep):
+            t = time.time()
+            await cmdq.put.aio({"kind": "tts", "text": x["text"], "lang": x["lang"], "mood": x["mood"], "gender": "m",
+                                "seq": seq, "t": t, "gesture": x["gesture"],
+                                **({"final": True} if n_ == len(rep) - 1 else {})}, partition=room_name)
+            posts.append({"seq": seq, "first_of_reply": n_ == 0, "t_post": t, "http": 200, "lang": x["lang"]})
+            seq += 1
+        seen, tw = False, time.time()
+        while time.time() - tw < 90:  # until the reply has played (queue depth up, then back to 0)
+            try:
+                d_ = await livestate.get.aio(room_name)
+            except Exception:  # noqa: BLE001
+                d_ = None
+            seen = seen or bool(d_)
+            if seen and not d_ or (not seen and time.time() - tw > 30):
+                break
+            await asyncio.sleep(0.25)
+        await asyncio.sleep(gap + 1.5)  # the student's turn
+        if st["rec"] and time.time() - tr > rec_s:
+            st["rec"] = False
+    while not tts and time.time() - tr < secs:
         r_ = replies[k % len(replies)]
         k += 1
         ids = [i for i, x in enumerate(sents) if x["reply"] == r_]
@@ -2690,7 +2853,7 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
 
 @app.local_entrypoint()
 def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s: float = 20.0,
-             site: str = "https://avatar.84-13-140-120.sslip.io", app_name: str = "avatar-live-load"):
+             site: str = "https://avatar.84-13-140-120.sslip.io", app_name: str = "avatar-live-load", tts: bool = False):
     """6 Dec card-load test: for each case n, n lessons at once on ONE L40S (the deployed test app avatar-live-load),
     each a real LiveKit viewer + the LMS's calls; 2 rooms record rec_s seconds. Then the card's own GPU / CPU samples
     for the speaking window. Nothing in avatar-live / avatar-live-body is used except the shared gateway."""
@@ -2706,7 +2869,7 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
     allc = {"boot": boot["boot"], "cases": []}
     for n in [int(x) for x in cases.split(",") if x.strip()]:
         tc = time.time()
-        hs = [av_load_room.spawn(site, secs, rec_s if i < 2 else 0.0, 1.2, i) for i in range(n)]
+        hs = [av_load_room.spawn(site, secs, rec_s if (i < 2 or tts) else 0.0, 1.2, i, False, tts) for i in range(n)]
         rs = []
         for i, h in enumerate(hs):
             try:
@@ -2742,6 +2905,15 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
                 "gpu_util": pick("gpu_util"), "gpu_mem_mb": pick("gpu_mem_mb"), "cpu_cores": pick("cores"),
                 "load1": pick("load1"),
                 "post_http_bad": sum(x.get("post_http_bad", 0) for x in rs)}
+        tt = [t_ for w in ws for t_ in (w.get("tts") or [])]
+        if tt:  # the card voice test: the in-card VoxCPM2's own timings (first audio counts the queue on the card)
+
+            def pq_(key):
+                v = sorted(t_[key] for t_ in tt if t_.get(key) is not None)
+                return {"p50": v[len(v) // 2], "p95": v[min(len(v) - 1, int(len(v) * 0.95))], "max": v[-1]} if v else None
+            summ.update(tts_sentences=len(tt), tts_err=sum(w.get("tts_err", 0) for w in ws), tts_ttfa_ms=pq_("ttfa_ms"),
+                        tts_queue_ms=pq_("queue_ms"), tts_rtf=pq_("rtf"), tts_post_to_ready_ms=pq_("post_to_ready_ms"),
+                        boot_tts={k_: allc["boot"].get(k_) for k_ in ("tts_ready", "tts_wait_s", "gpu_after", "gpu_after_tts")})
         allc["cases"].append(summ)
         print("CARD_CASE " + json.dumps(summ), flush=True)
         time.sleep(8)

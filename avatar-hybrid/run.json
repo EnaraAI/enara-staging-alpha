@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "livetest"
+  "liveload"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2763,9 +2763,9 @@
   "usd": 0.1037
  },
  "load": {
-  "action": "stop",
+  "action": "deploy",
   "app": "avatar-live-load4f",
-  "slots": "4",
+  "slots": "3",
   "profile": "0",
   "kill": [],
   "ls": [],
@@ -2775,9 +2775,10 @@
    "AV_FPS_OUT": "20",
    "AV_LOAD_CPU": "8",
    "AV_LOAD_MEM": "32768",
-   "AV_LOAD_SCALEDOWN": "30"
+   "AV_LOAD_SCALEDOWN": "30",
+   "AV_LOAD_TTS": "1"
   },
-  "_comment": "multi-lesson card: 4 per card, 20 fps, SPAN off, one shared model process; own app name for billing"
+  "_comment": "card voice test (6 Dec): avatar + in-card VoxCPM2 (+ listener) on one L40S, test app only; gateway untouched"
  },
  "pvfinish": {
   "cid": "c_43fe304b288c",
