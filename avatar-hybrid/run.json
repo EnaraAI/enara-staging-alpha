@@ -1,7 +1,8 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "liveload"
+  "livetest",
+  "billing"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2578,13 +2579,13 @@
   ]
  },
  "livetest": {
-  "entry": "cardload",
-  "app": "avatar-cardtest-drv",
-  "args": "--cases 1,6 --secs 60 --secs-more 180 --rec-s 30 --app-name avatar-live-load4f --speak-ratio 0.45",
+  "entry": "main",
+  "app": "avatar-device-prep",
+  "args": "",
   "av_body": "1",
-  "av_load": "1",
-  "file": "modal_live.py",
-  "_comment": "6 Dec cost plan: avatar-only card ramp on avatar-live-load4f"
+  "av_load": "0",
+  "file": "device_prep.py",
+  "_comment": "7 Dec Method 2 (avatar on the device): one-off prep, ephemeral app avatar-device-prep, cap $1"
  },
  "live": {
   "logo_pos": "top-right",
@@ -2675,7 +2676,7 @@
  "billing": {
   "resolution": "h",
   "resources": true,
-  "all": true
+  "all": false
  },
  "fixhands": {
   "_comment": "6 Dec owner: Salma c_43fe304b288c, encourage retry: frames 8-9 held from a good neighbour (split / 10 / 7, the first that passes), lossless 16 fps encode; explain + emphasis (RIFE-repaired in run 47560416851) re-checked; the hand check on all 8; the record only if all 8 pass. Cap $0.50 for the whole repair incl. logo + preview",
