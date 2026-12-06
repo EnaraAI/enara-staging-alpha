@@ -332,8 +332,9 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
             "https://developer.download.nvidia.com/compute/cuda/repos/debian12/x86_64/cuda-keyring_1.1-1_all.deb && "
             "dpkg -i /tmp/k.deb && apt-get update -q && apt-get install -y -q cuda-nvcc-12-9 cuda-cudart-dev-12-9 cuda-crt-12-9 "
             "cuda-nvrtc-dev-12-9 && rm -f /tmp/k.deb",
-            "python3 -m pip install -q uv==0.5.11 && uv venv -q -p 3.12 /opt/llm && "
-            "VIRTUAL_ENV=/opt/llm uv pip install -q vllm==0.34.0 && /opt/llm/bin/vllm --version")
+            "python3 -m venv /opt/llm && /opt/llm/bin/pip install -q vllm==0.34.0 hf_transfer==0.1.9 && "
+            "/opt/llm/bin/python -c \"import importlib.metadata as m, importlib.util as u, glob; "
+            "print('vllm', m.version('vllm'), 'torch', m.version('torch'), glob.glob('/opt/llm/lib/python3.12/site-packages/vllm/_C*'))\"")
     if AV_LOAD_TTS_NANO:  # the voice speed-up: nano-vllm-voxcpm at the voice agent's pins (own venv, uv's 3.11)
         im = im.run_commands(
             "python3 -m pip install -q uv==0.5.11 && uv venv -q --python-preference only-managed -p 3.11 /opt/voxnano && "
