@@ -33,6 +33,13 @@ if not (b.get("llm_ready") and b.get("tts_ready") and b.get("stt_ready") and b.g
 if cost() + (secs + 75) / 3600 * rate > budget:
     print("FC_BUDGET_STOP before %d students: card time so far $%.2f of $%.2f" % (n, cost(), budget), flush=True)
     raise SystemExit(2)
+pre = json.loads(Path(__file__).resolve().parent.parent.joinpath("run.json").read_text())["fullcard"].get("stt_preset", {})
+want = pre.get(str(n)) or pre.get("default")
+have = b.get("stt_preset", "today")
+if want and want != have:  # the listener's named setting for this level (restarted in the running card)
+    r_ = L().stt_restart.remote(want)
+    print("FC_STT_PRESET " + json.dumps({k: r_[k] for k in ("ok", "preset", "s")}), flush=True)
+    have = want if r_["ok"] else "failed:" + want
 tc = time.time()
 hs = [fs.spawn(secs, i) for i in range(n)]
 rs = []
@@ -45,7 +52,7 @@ sm = L().stats.remote(tc + 5, time.time())
 summ = M._fc_summary(n, rs, sm["samples"])
 summ["gpu_sm_pct_by_part"] = M._fc_parts(sm.get("pmon") or [])
 summ["pmon_err"] = next((x["err"] for x in sm.get("pmon") or [] if x.get("err")), None)
-summ.update(wall_s=round(time.time() - tc, 1), cost_usd=round(cost(), 2), container=b.get("task"))
+summ.update(wall_s=round(time.time() - tc, 1), cost_usd=round(cost(), 2), container=b.get("task"), stt_preset=have)
 (out / f"fc{n}.json").write_text(json.dumps({"n": n, "rooms": rs, "samples": sm["samples"], "pmon": sm.get("pmon"),
                                              "boot": {k: v for k, v in b.items()}, "summary": summ}, indent=1, ensure_ascii=False))
 print("FC_CASE " + json.dumps(summ), flush=True)

@@ -374,6 +374,8 @@ av_live = (_voice_venvs(
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
     .add_local_file(str(HERE / "inputs/demo_m2_v2.wav"), "/root/inputs/demo_m2_v2.wav")
 )
+if AV_LOAD_LLM and AV_LOAD_STT:  # the listener with named settings (claude/stt-live 3f3f0be58): today / fewer_partials / finals_only
+    av_live = av_live.add_local_file(str(HERE / "cardtest/stt/listen_presets.py"), "/opt/stt/listen_presets.py")
 if AV_LOAD_LLM:  # the full-stack card test: the 20 saved real ENARA tutor turns of 21 Nov (prompt + learner line)
     av_live = av_live.add_local_file(str(HERE / "cardtest/fullcard_prompts.json"), "/root/fc_prompts.json")
 AV_EXPR = {
@@ -2363,7 +2365,8 @@ if AV_LOAD:
             if AV_LOAD_STT:  # the card listening test: the listener, its own process + venv (never raises)
                 import subprocess
                 Path("/tmp/stu.py").write_text(STU)
-                self.stt = subprocess.Popen(["/opt/stt/bin/python", "/opt/stt/listen.py", "serve", "--port", "8765",
+                self.stt = subprocess.Popen(["/opt/stt/bin/python", os.environ.get("AV_LOAD_STT_FILE", "/opt/stt/listen.py"),
+                                             "serve", "--port", "8765",
                                              *os.environ.get("AV_LOAD_STT_ARGS", "").split()],
                                             stdout=open("/tmp/stt.log", "w"), stderr=subprocess.STDOUT,
                                             env={**os.environ, "FAIRSEQ2_CACHE_DIR": "/opt/stt/fs2",
@@ -2446,6 +2449,27 @@ if AV_LOAD:
             p_ = Path("/tmp/av_prof.json")
             return {"boot": self.boot, "prof": json.loads(p_.read_text()) if p_.exists() else None,
                     "crops": {q.stem: q.read_bytes() for q in Path("/tmp").glob("prof_*.png")}}
+
+        @modal.method()
+        def stt_restart(self, preset: str = "fewer_partials") -> dict:
+            """the full-stack card test: restart the in-card listener with a named setting between two levels"""
+            import subprocess
+            import time
+            if getattr(self, "stt", None) is not None and self.stt.poll() is None:
+                self.stt.terminate()
+                try:
+                    self.stt.wait(20)
+                except Exception:  # noqa: BLE001
+                    self.stt.kill()
+            t = time.time()
+            self.stt = subprocess.Popen(["/opt/stt/bin/python", "/opt/stt/listen_presets.py", "serve", "--port", "8765",
+                                         "--preset", preset], stdout=open("/tmp/stt.log", "w"), stderr=subprocess.STDOUT,
+                                        env={**os.environ, "FAIRSEQ2_CACHE_DIR": "/opt/stt/fs2", "XDG_CACHE_HOME": "/opt/stt/cache"})
+            while time.time() - t < 300 and self.stt.poll() is None and "listening on" not in Path("/tmp/stt.log").read_text():
+                time.sleep(1)
+            ok = self.stt.poll() is None and "listening on" in Path("/tmp/stt.log").read_text()
+            self.boot["stt_preset"] = preset if ok else "failed:" + preset
+            return {"ok": ok, "preset": preset, "s": round(time.time() - t, 1), "log": Path("/tmp/stt.log").read_text()[-300:]}
 
         @modal.method()
         async def llm(self, i: int, max_tokens: int = 100) -> dict:
