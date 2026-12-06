@@ -1,6 +1,6 @@
 {
  "_comment": "avatar scale test (claude/lms-avatar-scale): test app avatar-scale-test only. run: ramp/video/probe = deploy, then one job in one start: boot probe (stops all on a hang or error), video, baseline (today's avatar), new levels (stop at the first failing), then stop + bill; none = stop + bill only.",
- "run": "ramp",
+ "run": "none",
  "video": true,
  "baseline": [
   3,
@@ -17,6 +17,6 @@
  "secs": 120,
  "cap_usd": 1.12,
  "spent_before_usd": 0.0,
- "_comment_spent": "Starts 1 and 2 (11:17-11:55 PM Cairo, 6 Dec) hung before any output (about $1.5 of container time). Owner go at about 12:00 AM: probe first, then the full run, up to $1.20 more for this start. cap_usd is this start's own spend (container clock), kept under $1.20 with room for the stop.",
+ "_comment_spent": "Starts 1-2 (11:17-11:55 PM Cairo, 6 Dec) and start 3 (probe, 12:03-12:13 AM) all gave no container log line at all, not even the first print in the boot. Bill at 12:14 AM: $1.087 for avatar-scale-test today. Stopped by the owner's rule (probe hung: no full start).",
  "probe": true
 }
