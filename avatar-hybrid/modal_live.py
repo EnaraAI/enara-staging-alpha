@@ -300,10 +300,12 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
                               "/opt/vox/bin/python -c \"from huggingface_hub import snapshot_download as d; d('openbmb/VoxCPM2', revision='7936080b41163874f38610f46f438e2c0757f9fd', local_dir='/opt/voxcpm2')\"")
     if AV_LOAD_STT and (HERE / "cardtest/stt/requirements.txt").exists():
         im = (im.add_local_file(str(HERE / "cardtest/stt/requirements.txt"), "/opt/stt_req.txt", copy=True)
-              .run_commands("python3 -m venv /opt/stt && /opt/stt/bin/pip install -q -r /opt/stt_req.txt",
-                            "HF_HOME=/opt/stt/hf /opt/stt/bin/python -c \"from huggingface_hub import snapshot_download "
-                            "as d; d('openai/whisper-large-v3-turbo', revision='41f01f3fe87f28c78e2fbf8b568835947dd65ed9', "
-                            "allow_patterns=['*.json', '*.safetensors', '*.txt'])\"")
+              # Meta Omnilingual (omnilingual-asr 0.2.0 needs Python 3.11: uv's own 3.11 in /opt/stt, own torch 2.8 cu128)
+              .run_commands("python3 -m pip install -q uv==0.5.11 && uv venv -q -p 3.11 /opt/stt && "
+                            "VIRTUAL_ENV=/opt/stt uv pip install -q -r /opt/stt_req.txt")
+              .run_commands("FAIRSEQ2_CACHE_DIR=/opt/stt/fs2 XDG_CACHE_HOME=/opt/stt/cache /opt/stt/bin/python -c \"from "
+                            "omnilingual_asr.models.inference.pipeline import ASRInferencePipeline as P; "
+                            "P(model_card='omniASR_LLM_1B')\"", gpu="L40S")
               .add_local_file(str(HERE / "cardtest/stt/listen.py"), "/opt/stt/listen.py", copy=True))
     return im
 
@@ -2032,7 +2034,8 @@ if AV_LOAD:
                 Path("/tmp/stu.py").write_text(STU)
                 self.stt = subprocess.Popen(["/opt/stt/bin/python", "/opt/stt/listen.py", "serve", "--port", "8765"],
                                             stdout=open("/tmp/stt.log", "w"), stderr=subprocess.STDOUT,
-                                            env={**os.environ, "HF_HOME": "/opt/stt/hf"})
+                                            env={**os.environ, "FAIRSEQ2_CACHE_DIR": "/opt/stt/fs2",
+                                                 "XDG_CACHE_HOME": "/opt/stt/cache"})
 
             def mk(i):
                 time.sleep(0.5 * (i % 4))  # the children rewrite the same runner file at start: not all at once
@@ -2746,9 +2749,9 @@ async def av_tutor(site: str, body: bool = False, secs: float = 30.0, gap: float
 
 
 STU_TURNS = [  # the card listening test: student turns on the volume stt-race-work (the STT bench's own clips)
-    ("fusha/fusha_0007", "ar"), ("en/en_0076", "en"), ("mixed/mixed_0000", "ar"), ("kids/kids_0000", "en"),
-    ("fusha/fusha_0010", "ar"), ("en/en_0079", "en"), ("mixed/mixed_0002", "ar"), ("kids/kids_0001", "en"),
-    ("egy/egy_0001", "ar"), ("fusha/fusha_0016", "ar"), ("en/en_0080", "en"), ("mixed/mixed_0003", "ar"),
+    ("fusha/fusha_0007", "msa"), ("en/en_0076", "en"), ("mixed/mixed_0000", "ar"), ("kids/kids_0000", "en"),
+    ("fusha/fusha_0010", "msa"), ("en/en_0079", "en"), ("mixed/mixed_0002", "ar"), ("kids/kids_0001", "en"),
+    ("egy/egy_0001", "ar"), ("fusha/fusha_0016", "msa"), ("en/en_0080", "en"), ("mixed/mixed_0003", "ar"),
     ("kids/kids_0002", "en")]
 
 
