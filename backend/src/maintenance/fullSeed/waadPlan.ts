@@ -438,7 +438,7 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
         add('TutorSession', sid, { id: sid, studentId: r.id, institutionId: school, title: chat.title, courseId: k, classId: cid, curriculumId: curId(k), teachingMethod: 'socratic', messageCount: msgs.length, mode: 'chat', lastMessageAt: last, origin: 'live', createdAt: start, updatedAt: last });
         msgs.forEach((m, mi) => add('TutorMessage', `${sid}:${mi}`, { id: `m-${waOid(`${sid}:${mi}`).slice(0, 12)}`, sessionId: sid, studentId: r.id, institutionId: school, ...m, createdAt: m.timestamp, updatedAt: m.timestamp }));
         add('UsageEvent', `${sid}:chat`, { id: `ue-${waOid(`ue:${sid}`)}`, userId: uid(r.key), studentId: r.id, institutionId: school, feature: 'chat', modelName: 'enara-orchestrator', requestId: `req-${waOid(`req:${sid}`).slice(0, 16)}`, sessionId: sid,
-          tokensIn: int(2400, 3400) * chat.turns.length, tokensOut: int(90, 180) * chat.turns.length, creditsUsed: int(2, 6), status: 'settled', timestamp: last, createdAt: last, updatedAt: last });
+          tokensIn: int(2400, 3400) * chat.turns.length, tokensOut: int(90, 180) * chat.turns.length, creditsUsed: 10 * chat.turns.length + int(-2, 4), status: 'settled', timestamp: last, createdAt: last, updatedAt: last });
       }
     }
     // The teachers' week: a practice assignment open in every class with a test (due in two to five days), some answers waiting
@@ -473,6 +473,65 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
           add('LearningIntervention', `${cid}:${m.id}`, { id, institutionId: school, studentId: m.id, objectiveId: `${curId(k)}-O${fi + 1}`, courseId: k, interventionType: fi === 0 ? 'check_in' : 'targeted_exercise',
             rationale: sub.lang === 'ar' ? `متابعة في «${sub.objectives[fi]}» بعد نتيجة الاختبار` : `Follow up on "${sub.objectives[fi]}" after the unit test`, ownerId: teacher, dueAt, status: 'assigned', assignedBy: 'teacher', assignedByUserId: teacher,
             sourceEvidenceIds: [], tutorSessionIds: [], history: [{ at: ago(3, 10), by: teacher, to: 'assigned' }], createdAt: ago(3, 10), updatedAt: ago(3, 10) });
+        });
+        // A follow-up that was reassessed: the third-weakest learner on the third objective (improved, or not yet).
+        const third = [...members].sort((a, b) => a.ability - b.ability)[2];
+        if (third) {
+          const improved = third.ability > 0.5; const done = ago(int(4, 12), 11);
+          add('LearningIntervention', `${cid}:${third.id}:done`, { id: `li-wa-${waOid(`li:${cid}:${third.id}:done`).slice(0, 16)}`, institutionId: school, studentId: third.id, objectiveId: `${curId(k)}-O3`, courseId: k, interventionType: 'revisit_lesson',
+            rationale: sub.lang === 'ar' ? `إعادة شرح «${sub.objectives[2]}»` : `Reteach "${sub.objectives[2]}"`, ownerId: teacher, dueAt: done, status: 'completed', assignedBy: 'teacher', assignedByUserId: teacher, completedAt: done,
+            outcome: { masteryStatus: improved ? 'proficient' : 'developing', masteryEstimate: improved ? 0.76 : 0.58, evidenceStrength: 'moderate', at: done, improved },
+            sourceEvidenceIds: [], tutorSessionIds: [], history: [{ at: ago(20, 10), by: teacher, to: 'assigned' }, { at: done, by: teacher, to: 'completed' }], createdAt: ago(20, 10), updatedAt: done });
+        }
+      }
+    }
+
+    // Learning intelligence (class and school insights): per learner and objective, evidence over the eight weeks (the latest in
+    // the last week), the mastery estimate with its first and latest history row, a completed quick check (diagnostic) per class,
+    // and the misconceptions the weaker learners showed. AI credits: each learner's monthly balance from the metered chats.
+    const MISCONCEPTION: Record<SubKey, string> = {
+      ENG: 'Picks a detail instead of the main idea', MATH: 'Adds the absolute values when the signs differ', SCI: 'Calls every change of state a chemical change',
+      ARB: 'يكتب الهمزة المتوسطة على الألف في كل حال', ISL: 'يخلط بين أركان الإسلام وأركان الإيمان', SOC: 'يخلط بين المناطق الإدارية ومدنها الرئيسة',
+      AP: 'Thinks plants do photosynthesis instead of cellular respiration', IGCSE: 'Confuses speed with acceleration', ENGK: 'Mixes up the letters b and d',
+      MATHK: 'Counts the starting number again when counting on', ARBK: 'يخلط بين الحروف المتشابهة في الشكل: ب، ت، ث', ISLK: 'ينسى ترتيب خطوات الوضوء',
+      ENGH: 'Summarises the plot instead of making an arguable claim', MATHH: 'Keeps only the positive root of a quadratic', ARBH: 'يخلط بين التشبيه البليغ والاستعارة',
+      ISLH: 'يخلط بين الضروريات والحاجيات', CHEM: 'Takes the mass number as the number of protons',
+    };
+    const statusOf = (m: number) => (m > 0.85 ? 'mastered' : m > 0.68 ? 'proficient' : m > 0.48 ? 'developing' : 'emerging');
+    const credits = new Map<string, number>();
+    for (const d of docs) if (d.model === 'UsageEvent' && +(d.doc.timestamp as Date) >= now.getTime() - 30 * DAY) credits.set(String(d.doc.studentId), (credits.get(String(d.doc.studentId)) ?? 0) + Number(d.doc.creditsUsed));
+    for (const r of roster) {
+      const g = WAAD_GROUPS.find((x) => x.name === r.at)!;
+      add('StudentCredit', r.id, { studentId: r.id, institutionId: school, limit: 50000, usage: credits.get(r.id) ?? 0, period: 'monthly', status: 'active', restrictedFeatures: [], createdAt: ago(56), updatedAt: ago(0, 8) });
+      for (const k of r.subjects) {
+        const sub = WAAD_SUBJECTS.find((x) => x.key === k)!; const cid = `CLS-WA-${g.key}-${k}`;
+        const objIds = sub.objectives.map((_, oi) => `${curId(k)}-O${oi + 1}`);
+        if (RL() < 0.85) {
+          const st = at(int(4, 26), int(6, 11)); const qs = sub.test.questions.slice(0, 5);
+          const responses = qs.map((q, qi) => { const right = RL() < r.ability + 0.1; return { assessmentId: `AS-WA-${k}-1`, questionId: q.id, objectiveIds: [objIds[q.objective]], difficulty: 2, answer: right ? q.answer : q.options.find((o) => o !== q.answer)!, correct: right, servedAt: new Date(st.getTime() + qi * 90_000), answeredAt: new Date(st.getTime() + qi * 90_000 + 60_000) }; });
+          add('DiagnosticSession', `${cid}:${r.id}`, { id: `dx-${waOid(`dx:${cid}:${r.id}`).slice(0, 16)}`, institutionId: school, studentId: r.id, courseId: cid, curriculumId: curId(k), objectiveIds: objIds, status: 'completed', currentItem: null, responses,
+            questionsAnswered: responses.length, maxQuestions: 12, maxMinutes: 30, startedAt: st, completedAt: new Date(st.getTime() + responses.length * 90_000), stopReason: 'enough_evidence', algorithmVersion: 'diagnostic-v1', decisions: [], createdAt: st, updatedAt: st });
+        }
+        objIds.forEach((oid, oi) => {
+          const m = Math.min(0.97, Math.max(0.3, r.ability + 0.12 + (RL() - 0.5) * 0.3 - oi * 0.04));
+          const n = int(2, 4); const evIds: string[] = [];
+          for (let e = 0; e < n; e++) {
+            const when = e === n - 1 ? at(int(0, 6), int(8, 19)) : at(50 - e * 14 - int(0, 5), int(8, 19));
+            const type = e === 0 ? 'diagnostic' : e === n - 1 ? 'independent_assessment' : 'guided_practice';
+            const score = Math.min(1, Math.max(0, (e === 0 ? m - 0.15 : m) + (RL() - 0.5) * 0.2)); const id = `ev-${waOid(`ev:${r.id}:${oid}:${e}`).slice(0, 18)}`; evIds.push(id);
+            add('LearningEvidence', `${r.id}:${oid}:${e}`, { id, institutionId: school, studentId: r.id, objectiveId: oid, sourceEventId: `lev-${waOid(`src:${r.id}:${oid}:${e}`).slice(0, 16)}`, evidenceType: type,
+              result: score > 0.75 ? 'correct' : score > 0.45 ? 'partially_correct' : 'incorrect', normalizedScore: Math.round(score * 100) / 100, assistanceLevel: type === 'guided_practice' ? 'hint' : 'none', difficulty: 2 + (oi % 3), priorExposures: e,
+              reliabilityWeight: type === 'independent_assessment' ? 1 : type === 'diagnostic' ? 0.8 : 0.5, evidenceVersion: 'evidence-v1', occurredAt: when, recordedAt: when, history: [], origin: 'live', createdAt: when, updatedAt: when });
+          }
+          const first = at(50 - int(0, 5), 18); const last = at(int(0, 6), 19); const m0 = Math.max(0.15, m - 0.12 - RL() * 0.1); const status = statusOf(m);
+          add('StudentObjectiveMastery', `${r.id}:${oid}`, { institutionId: school, studentId: r.id, objectiveId: oid, masteryEstimate: Math.round(m * 100) / 100, evidenceStrength: n >= 4 ? 'substantial' : m > 0.7 ? 'moderate' : 'limited',
+            masteryStatus: status, evidenceCount: n, independentEvidenceCount: 1, distinctIndependentItems: 1, needsVerification: n === 2 && RL() < 0.3, lastEvidenceAt: last, lastMasteryUpdateAt: last, modelVersion: 'mastery-v1', createdAt: first, updatedAt: last });
+          add('MasteryHistory', `${r.id}:${oid}:0`, { institutionId: school, studentId: r.id, objectiveId: oid, masteryEstimate: Math.round(m0 * 100) / 100, evidenceStrength: 'limited', masteryStatus: statusOf(m0), evidenceCount: 1, trigger: 'diagnostic', modelVersion: 'mastery-v1', at: first });
+          add('MasteryHistory', `${r.id}:${oid}:1`, { institutionId: school, studentId: r.id, objectiveId: oid, masteryEstimate: Math.round(m * 100) / 100, evidenceStrength: n >= 4 ? 'substantial' : 'moderate', masteryStatus: status, previousStatus: statusOf(m0), previousEstimate: Math.round(m0 * 100) / 100, evidenceCount: n, trigger: 'evidence', modelVersion: 'mastery-v1', at: last });
+          if (m < 0.6 && oi === 1 && RL() < 0.7) {
+            add('StudentMisconception', `${r.id}:${oid}`, { id: `mc-${waOid(`mc:${r.id}:${oid}`).slice(0, 16)}`, institutionId: school, studentId: r.id, objectiveId: oid, ruleKey: `seed.${k}.${oi + 1}`, category: 'conceptual', description: MISCONCEPTION[k],
+              confidence: Math.round((0.6 + RL() * 0.3) * 100) / 100, supportingEvidenceIds: evIds.slice(-2), status: RL() < 0.4 ? 'confirmed' : 'suspected', source: 'rule', detectedAt: last, detectionVersion: 'misconception-v1', statusHistory: [{ at: last, to: 'suspected' }], createdAt: last, updatedAt: last });
+          }
         });
       }
     }

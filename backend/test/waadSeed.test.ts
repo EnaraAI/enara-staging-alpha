@@ -70,21 +70,38 @@ describe('waad-v2: every grade has its own lessons; the teacher, governance and 
     const open = docsOf('Assignment').filter((a) => a.state === 'published' && +a.dueAt > NOW.getTime() && +a.dueAt <= NOW.getTime() + 7 * 86_400_000);
     expect(open.length).toBeGreaterThanOrEqual(10);
     expect(docsOf('AssessmentAttempt').filter((a) => a.gradingStatus === 'needs_review').length).toBeGreaterThan(10);
-    const fu = docsOf('LearningIntervention');
+    const fu = docsOf('LearningIntervention').filter((f) => f.status === 'assigned');
     expect(fu.length).toBeGreaterThan(10);
-    expect(fu.every((f) => f.status === 'assigned' && f.ownerId)).toBe(true);
+    expect(fu.every((f) => f.ownerId)).toBe(true);
+    expect(docsOf('LearningIntervention').filter((f) => f.status === 'completed' && f.outcome?.improved).length).toBeGreaterThan(3);
   });
 
   it('managers: metered tutor sessions in the last 30 days; parents: minutes and lessons this week', () => {
     const ue = docsOf('UsageEvent');
     expect(ue.length).toBe(docsOf('TutorSession').length);
     expect(ue.filter((u) => +u.timestamp >= NOW.getTime() - 30 * 86_400_000 && u.status === 'settled').length).toBeGreaterThan(40);
-    expect(ue.every((u) => u.creditsUsed > 0 && u.creditsUsed <= 6)).toBe(true);
+    expect(ue.every((u) => u.creditsUsed >= 10 && u.creditsUsed <= 40)).toBe(true);
+    const credit = docsOf('StudentCredit');
+    expect(credit).toHaveLength(30);
+    expect(credit.filter((c) => c.usage > 0).length).toBeGreaterThan(25);
     // The parents' week starts on Saturday 5 Dec (Riyadh/Cairo): parent01's children have lessons and tutor time in it.
     const sat = new Date('2026-12-04T21:00:00Z').getTime();
     for (const id of ['STU-WA-001', 'STU-WA-023']) {
       expect(docsOf('LessonProgress').some((l) => l.studentId === id && +l.completedAt >= sat) || docsOf('TutorSession').some((t) => t.studentId === id && +t.createdAt >= sat)).toBe(true);
       expect(docsOf('TutorSession').some((t) => t.studentId === id && +t.createdAt >= sat)).toBe(true);
     }
+  });
+});
+
+describe('waad-v2: class and school insights have evidence', () => {
+  it('every learner has evidence and mastery on every objective of their courses; most took the quick check', () => {
+    const ev = docsOf('LearningEvidence'); const mastery = docsOf('StudentObjectiveMastery');
+    expect(new Set(ev.map((e) => e.studentId)).size).toBe(30);
+    expect(mastery.every((m) => m.masteryStatus !== 'not_assessed' && m.evidenceCount > 0)).toBe(true);
+    expect(new Set(mastery.map((m) => m.masteryStatus)).size).toBeGreaterThanOrEqual(3);
+    expect(docsOf('MasteryHistory').length).toBe(mastery.length * 2);
+    expect(docsOf('DiagnosticSession').filter((d) => d.status === 'completed').length).toBeGreaterThan(60);
+    expect(docsOf('StudentMisconception').length).toBeGreaterThan(5);
+    expect(ev.filter((e) => +e.occurredAt >= NOW.getTime() - 7 * 86_400_000).length).toBeGreaterThan(100);
   });
 });

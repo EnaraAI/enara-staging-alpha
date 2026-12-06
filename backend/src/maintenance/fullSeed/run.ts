@@ -25,11 +25,15 @@ import { LessonProgress } from '../../models/LessonProgress';
 import { ErrorToWorkOn } from '../../models/ErrorToWorkOn';
 import { LearnerProfile, SessionSummary, StudyHabitDaily } from '../../models/LearnerMemory';
 import { ReviewItem } from '../../models/ReviewItem';
-import { StudentObjectiveMastery } from '../../models/StudentObjectiveMastery';
+import { MasteryHistory, StudentObjectiveMastery } from '../../models/StudentObjectiveMastery';
 import { TutorSession } from '../../models/TutorSession';
 import { TutorMessage } from '../../models/TutorMessage';
 import { UsageEvent } from '../../models/UsageEvent';
 import { LearningIntervention } from '../../models/LearningIntervention';
+import { LearningEvidence } from '../../models/LearningEvidence';
+import { DiagnosticSession } from '../../models/DiagnosticSession';
+import { StudentMisconception } from '../../models/StudentMisconception';
+import { StudentCredit } from '../../models/StudentCredit';
 import { AvatarSession } from '../../models/AvatarSession';
 import { LearningEvent } from '../../models/LearningEvent';
 import { UsageLedger } from '../../models/UsageLedger';
@@ -51,7 +55,7 @@ const MODELS: Record<ModelName, Model<any>> = {
   Invitation, LmsOnboarding, Assessment, AssessmentVersion, Assignment, AssessmentAttempt, GradeLedgerEntry, LessonProgress, ErrorToWorkOn, SessionSummary,
   LearnerProfile, StudyHabitDaily, ReviewItem, StudentObjectiveMastery, TutorSession, TutorMessage, AvatarSession, LearningEvent, UsageLedger, ParentEmailSend, ReminderLog,
   SchoolTimetableEntry, SchoolDailyAttendance, SchoolAnnouncement, SchoolImport, ParentNotification, SchoolInstalment, SchoolBusRoute, SchoolBusAssignment, SchoolBusNotice, SchoolRequest, SchoolConsentForm, SchoolConsent,
-  BusHome, BusLiveSettings, SaBehaviourNote, SaBook, SaNafsItem, UsageEvent, LearningIntervention,
+  BusHome, BusLiveSettings, SaBehaviourNote, SaBook, SaNafsItem, UsageEvent, LearningIntervention, LearningEvidence, MasteryHistory, DiagnosticSession, StudentMisconception, StudentCredit,
 };
 
 export class SeedRefused extends Error {}
