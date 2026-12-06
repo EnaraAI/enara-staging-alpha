@@ -140,8 +140,78 @@ class Qwen:
         return True
 
 
+# Meta Omnilingual ASR (owner asked for it, 6 Dec). The 1B LLM size: 7B is slower for a small gain on the Arabic
+# leaderboard (28.3 vs 30.0 average WER). It does not stream, so the page sends it the utterance so far (the same
+# re-decode as the others) and shows the real time to text. Weights land on the stt-race-work volume on first start.
+OMNI = {"omni_egy": "arz_Arab", "omni_msa": "arb_Arab"}
+OMNI_CARD = "omniASR_LLM_1B"
+work = modal.Volume.from_name("stt-race-work", create_if_missing=True)
+img_omni = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "clang", "libboost-all-dev", "zlib1g-dev",
+                 "libbz2-dev", "liblzma-dev")
+    .pip_install("torch==2.8.0", "torchaudio==2.8.0")  # fairseq2n 0.6 pins torch 2.8.0; torchaudio must match it
+    .pip_install("omnilingual-asr==0.2.0", "torch==2.8.0", "torchaudio==2.8.0", "soundfile==0.13.1")
+    .env({"XDG_CACHE_HOME": "/work/cache", "FAIRSEQ2_CACHE_DIR": "/work/cache/fairseq2"})
+)
+
+
+@app.cls(image=img_omni, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=1800,
+         volumes={"/work": work})
+@modal.concurrent(max_inputs=4)
+class Omni:
+    key: str = modal.parameter()
+
+    @modal.enter()
+    def load(self):
+        import numpy as np
+        from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
+        os.makedirs("/work/cache/fairseq2", exist_ok=True)
+        self.p = ASRInferencePipeline(model_card=self.key)
+        try:
+            work.commit()
+        except Exception:
+            pass
+        self.run(np.zeros(SR, dtype="float32"), "arz_Arab")
+
+    def run(self, a, code):
+        import uuid
+
+        import soundfile as sf
+        path = f"/tmp/{uuid.uuid4().hex}.wav"
+        sf.write(path, a, SR)
+        try:
+            return (self.p.transcribe([path], lang=[code], batch_size=1)[0] or "").strip()
+        finally:
+            os.remove(path)
+
+    @modal.method()
+    def transcribe(self, pcm: bytes, lang: str = ""):
+        import numpy as np
+        t = time.time()
+        a = np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0
+        a = a[-39 * SR:]  # the model takes 40 s at most
+        return {"text": self.run(a, lang or "arz_Arab"), "gpu_ms": int((time.time() - t) * 1000)}
+
+    @modal.method()
+    def warm(self):
+        return True
+
+
+MODELS = set(WHISPER) | set(QWEN) | set(OMNI)
+
+
 def asr(key):
+    if key in OMNI:
+        return Omni(key=OMNI_CARD)
     return Qwen(key=key) if key in QWEN else Whisper(key=key)
+
+
+def asr_lang(model, lang):
+    """The page's language choice, in the code each model wants."""
+    if model in OMNI:
+        return "eng_Latn" if lang == "en" else OMNI[model]
+    return lang
 
 
 SYSTEM = (
@@ -207,13 +277,13 @@ def web():
                                            "X-Robots-Tag": "noindex"})
 
     @api.post("/p/{k}/warm")
-    async def warm(k: str, model: str = "turbo"):
+    async def warm(k: str, model: str = "turbo", tts: int = 1):
         ok(k)
-        if model not in WHISPER and model not in QWEN:
+        if model not in MODELS:
             raise HTTPException(400)
         await asr(model).warm.spawn.aio()
         spec = await cfg.get.aio("tts_fn")
-        if spec and spec.get("warm_text") and time.time() - state.get("tts_warm_t", 0) > 240:
+        if tts and spec and spec.get("warm_text") and time.time() - state.get("tts_warm_t", 0) > 240:
             state["tts_warm_t"] = time.time()
 
             async def warm_tts():
@@ -247,11 +317,12 @@ def web():
         except HTTPException:
             await sock.close(code=4404)
             return
-        if model not in WHISPER and model not in QWEN:
+        if model not in MODELS:
             await sock.close(code=4400)
             return
         await sock.accept()
         m = asr(model)
+        lang = asr_lang(model, lang)
         buf = bytearray()
         busy = {"on": False, "n": 0, "u": 0}
 

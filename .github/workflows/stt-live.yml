@@ -73,7 +73,7 @@ jobs:
           link = f"{base}/p/{d['page_key']}"
           open("out/link.txt", "w").write(link + "\n")
           res = {}
-          for path, meth in (("", "GET"), ("/warm?model=turbo", "POST"), ("/status", "GET")):
+          for path, meth in (("", "GET"), ("/warm?model=omni_egy&tts=0", "POST")):
               t = time.time()
               try:
                   r = urllib.request.urlopen(urllib.request.Request(link + path, method=meth, data=b"" if meth == "POST" else None), timeout=120)
@@ -88,6 +88,14 @@ jobs:
           json.dump(res, open("out/smoke.json", "w"), indent=1)
           print(json.dumps({k: v for k, v in res.items()}, ensure_ascii=False))
           PY
+          # three stored clips (fusha, Egyptian, English) for the self-check through the page
+          set -o pipefail
+          modal volume get stt-race-work sets/manifest.json out/manifest.json --force > /dev/null
+          mkdir -p out/clips
+          for id in $(python -c "import json; m=json.load(open('out/manifest.json')); print(' '.join(next(x['set']+'/'+x['id'] for x in m if x['set']==s and 3<x['dur']<12) for s in ('fusha','egy','en')))"); do
+            modal volume get stt-race-work "sets/$id.wav" "out/clips/$(basename $id).wav" --force > /dev/null
+          done
+          ls out/clips
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: stt-deploy, path: out, retention-days: 3, if-no-files-found: ignore }

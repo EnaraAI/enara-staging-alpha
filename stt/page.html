@@ -59,6 +59,8 @@ button.link{background:none;border:0;color:var(--brand);font:inherit;font-size:1
         <option value="v3">Whisper large-v3</option>
         <option value="egy">Whisper مصري + إنجليزي</option>
         <option value="qwen">Qwen3-ASR</option>
+        <option value="omni_egy">Meta Omnilingual (مصري)</option>
+        <option value="omni_msa">Meta Omnilingual (فصحى)</option>
       </select></div>
     <div><label for="lang">اللغة</label>
       <select id="lang"><option value="ar">عربي</option><option value="">يعرف لوحده</option><option value="en">إنجليزي</option></select></div>
@@ -102,6 +104,8 @@ async function poll(){
   setTimeout(poll, 4000);
 }
 warm(); poll();
+// keep the listening card warm only while this page is open and on screen; it sleeps about 5 min after you leave
+setInterval(() => { if (document.visibilityState === 'visible') fetch(base+'/warm?model='+$('model').value+'&tts=0',{method:'POST'}).catch(()=>{}); }, 120000);
 $('model').onchange = () => { warm(); closeWs(); };
 $('lang').onchange = closeWs;
 $('mode').onchange = () => { if (on) stop(); };
