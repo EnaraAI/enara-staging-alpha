@@ -140,7 +140,8 @@ img_omni = (
     .apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "clang", "libboost-all-dev", "zlib1g-dev",
                  "libbz2-dev", "liblzma-dev")
     .pip_install("torch==2.8.0", "torchaudio==2.8.0")  # fairseq2n 0.6 pins torch 2.8.0; torchaudio must match it
-    .pip_install("omnilingual-asr==0.2.0", "torch==2.8.0", "torchaudio==2.8.0", "soundfile==0.13.1")
+    .pip_install("omnilingual-asr==0.2.0", "torch==2.8.0", "torchaudio==2.8.0", "soundfile==0.13.1",
+                 "pyarrow==20.0.0")  # fairseq2 keeps numpy 1.26; newer pyarrow needs numpy 2
     .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
     .run_function(_omni_download, gpu="L40S", timeout=1800)
 )
