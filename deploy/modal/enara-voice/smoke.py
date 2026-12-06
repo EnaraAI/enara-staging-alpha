@@ -102,7 +102,7 @@ print("speed", s["speed"], flush=True)
 # the Python class, as another Modal app (the STT test page) calls it
 try:
     import modal
-    V = modal.Cls.from_name("enara-voice", "Voice")
+    V = modal.Cls.from_name(os.environ.get("ENARA_VOICE_APP", "enara-voice"), "Voice")
     t = time.perf_counter()
     first, n = None, 0
     for b in V().speak.remote_gen(EGY, gender="f", mood="happy", lang="ar", fmt="pcm_16000"):

@@ -6,7 +6,7 @@ One Modal app ("enara-voice") that will hold both halves of the tutor's voice:
     transcripts and end of speech. Not built yet; the LMS config already keeps a separate STT address for it
     (backend/src/services/ourVoice.ts), and the same Bearer token covers both.
 
-Web endpoint (label "enara-voice-tts", https://enaraai--enara-voice-tts.modal.run):
+Web endpoint (label "<app>-tts", https://enaraai--enara-voice-tts.us-east.modal.run):
   GET  /health                   -> {"ok": true}                                   (no auth)
   POST /warm                     -> wakes a GPU container, returns once the model is loaded       (Bearer)
   GET  /info                     -> model variant, GPU, load time, voices, moods                  (Bearer)
@@ -70,7 +70,7 @@ image = (
     )
     .pip_install("fastapi[standard]==0.115.12", "soxr==0.5.0.post1", "lameenc==1.8.1", "hf_transfer==0.1.8",
                  "huggingface_hub[hf_transfer]")
-    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA, "VOICE_GPU": GPU})
+    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1", "VOICE_LORA": LORA, "VOICE_GPU": GPU, "ENARA_VOICE_APP": APP})
     .run_function(_prefetch)
 )
 app = modal.App(APP, image=image)
@@ -186,7 +186,7 @@ class Voice:
             raise ValueError(f"fmt must be one of {sorted(FORMATS)}")
         yield from self._gen(text[:600], gender, mood, lang, fmt, max(1.0, min(60.0, max_seconds)))
 
-    @modal.asgi_app(label="enara-voice-tts")
+    @modal.asgi_app(label=f"{APP}-tts")
     def web(self):
         from fastapi import FastAPI, Header, HTTPException
         from fastapi.responses import JSONResponse, StreamingResponse

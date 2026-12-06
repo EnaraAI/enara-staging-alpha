@@ -32,6 +32,18 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q -U modal
+      - name: Which app (config.json "test" = a side-by-side cost test under its own app name and GPU; the live app is untouched)
+        run: |
+          python - <<'EOF'
+          import json, os
+          c = json.load(open("deploy/modal/enara-voice/config.json"))
+          t = c.get("test") or {}
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"ENARA_VOICE_APP={t.get('app', 'enara-voice')}\n")
+              if t.get("gpu"):
+                  f.write(f"VOICE_GPU={t['gpu']}\n")
+          print("app:", t.get("app", "enara-voice"), "gpu:", t.get("gpu", c.get("gpu")))
+          EOF
       - name: Endpoint token (derived, never echoed) into the Modal secret
         run: |
           test ${#CI_TOKEN} -ge 32 || { echo "LMSTEST_MAINTENANCE_TOKEN missing or short"; exit 1; }
@@ -49,7 +61,7 @@ jobs:
         run: |
           set -o pipefail
           modal deploy deploy/modal/enara-voice/app.py 2>&1 | tee deploy.log | grep -viE "token|secret"
-          url=$(grep -oE 'https://[a-z0-9.-]*enara-voice-tts[a-z0-9.-]*\.modal\.run' deploy.log | head -1)
+          url=$(grep -oE "https://[a-z0-9.-]*${ENARA_VOICE_APP}-tts[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
           test -n "$url"
           echo "ENARA_VOICE_URL=$url" >> "$GITHUB_ENV"
           echo "endpoint: $url"
