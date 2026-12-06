@@ -8,6 +8,8 @@ import { productionMarker } from './testSession';
 import { seedLmsTest } from './lmsTestSeed';
 import { REGISTRY, SeedRefused, ensureSaudiSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, saudiBatches, seedPassword } from './fullSeed/run';
 import { runEnvCheck } from './envCheck';
+import { BUDGET_ERROR_CODES } from '../services/aiBudget';
+import { TASHKEEL_EVAL_QUESTIONS, TashkeelEvalRefused, tashkeelEvalOne } from './tashkeelEval';
 import { CourseInstance } from '../models/CourseInstance';
 import { Curriculum } from '../models/Curriculum';
 import { Institution } from '../models/Institution';
@@ -30,6 +32,8 @@ import { User } from '../models/User';
 //   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | status | family-status | saudi-status
 //   GET  /seed-counts              users per role, schools, courses and the weeks of history (counts only, no names or emails)
 //   POST /env-check                read-only check of every environment variable (names and states only)
+//   POST /tashkeel-eval {index}    one question of the fushaTashkeel eval through our served tutor model (maintenance/tashkeelEval.ts;
+//                                  never Anthropic; budgeted as the Saudi demo school's call; one at a time). No keys or settings in the reply.
 
 export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'status', 'family-status', 'saudi-status'] as const;
 
@@ -75,7 +79,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
 });
 
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -137,6 +141,33 @@ router.post('/env-check', async (_req, res, next) => {
     res.json(out);
   } catch (e) {
     next(e);
+  }
+});
+
+let evalBusy = false;
+router.post('/tashkeel-eval', async (req, res, next) => {
+  const index = (req.body as { index?: unknown } | undefined)?.index;
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= TASHKEEL_EVAL_QUESTIONS.length) {
+    res.status(400).json({ error: `index: a whole number 0-${TASHKEEL_EVAL_QUESTIONS.length - 1}` });
+    return;
+  }
+  if (evalBusy) { res.status(429).json({ error: 'one eval question at a time' }); return; }
+  evalBusy = true;
+  try {
+    const row = await tashkeelEvalOne(index);
+    logger.info('maintenance_tashkeel_eval', { index, ms: row.ms, sentence: Boolean(row.sentence), mainModel: row.mainModel, coverage: row.coverage });
+    res.json({ of: TASHKEEL_EVAL_QUESTIONS.length, row });
+  } catch (e) {
+    if (e instanceof TashkeelEvalRefused) { res.status(409).json({ error: e.message }); return; }
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string' && BUDGET_ERROR_CODES.has(code)) { res.status(409).json({ error: code }); return; }
+    // The provider's own status only (its message could carry the endpoint).
+    const status = (e as { status?: unknown }).status;
+    if (typeof status === 'number') { res.status(502).json({ error: `tutor model HTTP ${status}` }); return; }
+    if ((e as { name?: string }).name === 'AbortError') { res.status(504).json({ error: 'tutor model did not answer in time' }); return; }
+    next(e);
+  } finally {
+    evalBusy = false;
   }
 });
 
