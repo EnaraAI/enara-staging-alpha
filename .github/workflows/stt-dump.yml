@@ -1,0 +1,35 @@
+# Debug (6 Dec): one English student on L40S with today's settings, the two cut clips only, every final dumped.
+name: STT final dump
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/dump_go.json']
+permissions:
+  contents: read
+jobs:
+  dump:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - run: |
+          modal run stt/cost_ramp.py --gpu L40S --out out --plan '[{"name":"dump","students":2,"seconds":40,"dump":true,"only":["en_0133","en_0121"]}]' 2>&1 | grep -E "LEVEL|Error|Traceback" || true
+          python - <<'PY'
+          import json
+          d = json.load(open("out/cost_L40S_dump.json"))
+          for s in d.get("dump", []):
+              if s["student"] % 2 == 1:
+                  print("CLIPS", json.dumps(s["clips"]))
+                  for t, m in s["finals"]:
+                      print("FINAL", t, json.dumps(m, ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-dump, path: out, retention-days: 14, if-no-files-found: ignore }

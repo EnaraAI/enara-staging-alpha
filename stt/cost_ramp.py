@@ -104,6 +104,11 @@ def run_level(gpu, lv):
     english = [c for pair in zip(pools["en"], pools["kids"]) for c in pair]
     GAP = 3.0
 
+    dumps = []
+    if lv.get("only"):
+        english = [c for c in english if c["id"] in lv["only"]] or english
+        arabic = [c for c in arabic if c["id"] in lv["only"]] or arabic
+
     def smi():
         q = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], capture_output=True,
                            text=True).stdout
@@ -166,6 +171,9 @@ def run_level(gpu, lv):
             errs.append(f"student {i}: {type(e).__name__}: {str(e)[:100]}")
             return
         fins = [(tt - t0, m) for tt, m in ev if m.get("type") == "final"]
+        if lv.get("dump"):  # debug: every final and its timing, plus where each clip's speech sits
+            dumps.append({"student": i, "finals": [(round(tt - t0, 2), m) for tt, m in ev if m.get("type") == "final"],
+                          "clips": [(round(o, 2), c["id"], round(o + c["sp0"], 2), round(o + c["sp1"], 2)) for o, c in plan]})
         for n, (o, c) in enumerate(plan):
             lo = o + c["sp0"]
             hi = plan[n + 1][0] + plan[n + 1][1]["sp0"] if n + 1 < len(plan) else 1e9
@@ -211,6 +219,8 @@ def run_level(gpu, lv):
     out["wer_all"] = round(100 * sum(r["wer_e"] for r in res) / max(1, sum(r["wer_n"] for r in res)), 1)
     out["bad_examples"] = [r for r in res if r["tail_lost"] or r["missing"] or (r["lag_s"] or 0) > 1.5][:8]
     out["clips_detail"] = res
+    if dumps:
+        out["dump"] = dumps
     return out
 
 
