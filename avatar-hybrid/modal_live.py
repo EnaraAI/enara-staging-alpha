@@ -34,6 +34,7 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               "AV_LOAD_SCALEDOWN": str(AV_LOAD_SCALEDOWN),
               "AV_SPAN": os.environ.get("AV_SPAN", "1"), "AV_FPS_OUT": os.environ.get("AV_FPS_OUT", "25"),
               "AV_LOAD_PROFILE": os.environ.get("AV_LOAD_PROFILE", "0"),
+              "AV_IDLE_CACHE": os.environ.get("AV_IDLE_CACHE", "0"),
               **({"AV_LOAD_TTS": "1"} if os.environ.get("AV_LOAD_TTS") == "1" else {}),
               **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {}),
               **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {}),
@@ -1083,7 +1084,28 @@ if os.environ.get("AV_PROFILE") == "1":  # card-load test app only: where one ch
     Path("/tmp/av_prof.json").write_text(json.dumps(PR))
     print("PROF_JSON " + json.dumps(PR), flush=True)
     S.update(state=None, last=None, cut_from=None)
-print("loaded", round(time.time() - t_load, 1), flush=True)
+# Idle cache (6 Dec owner plan, AV_IDLE_CACHE=1; off = today): while a lesson's teacher is settled in silence (more than
+# IDLE_AFTER silent chunks, no expression, on the listen loop, no crossfade), each listen-loop frame is rendered once and
+# kept (I420); after that, silent moments replay the kept frames with no GPU work. Speech, the first 0.6 s after it,
+# gestures and cuts are always rendered live. One cache for all lessons of this process (same teacher, same clips).
+IDLE_CACHE = os.environ.get("AV_IDLE_CACHE", "0") == "1"
+IDLE_AFTER = int(os.environ.get("AV_IDLE_AFTER", "3"))
+FRAME_B = H * W * 3 // 2
+ICACHE, QUIET, ISTAT = {}, {}, {"hit": 0, "live": 0, "kept": 0}
+
+
+def from_i420(b):  # I420 bytes -> (1, 3, H, W) in [0, 1] on the GPU (BT.601 limited range), for a crossfade's start
+    a = torch.frombuffer(bytearray(b), dtype=torch.uint8).cuda().float()
+    y = a[:H * W].view(H, W) - 16
+    u = a[H * W:H * W + H * W // 4].view(H // 2, W // 2).repeat_interleave(2, 0).repeat_interleave(2, 1) - 128
+    v = a[H * W + H * W // 4:].view(H // 2, W // 2).repeat_interleave(2, 0).repeat_interleave(2, 1) - 128
+    r = 1.164 * y + 1.596 * v
+    g = 1.164 * y - 0.392 * u - 0.813 * v
+    b_ = 1.164 * y + 2.017 * u
+    return (torch.stack([r, g, b_])[None] / 255.0).clamp(0, 1)
+
+
+print("loaded", round(time.time() - t_load, 1), "idle_cache", IDLE_CACHE, flush=True)
 out.write(("READY " + json.dumps({"clips": [L["n"] for L in LIB]}) + "\n").encode()); out.flush()
 inp = sys.stdin.buffer
 while True:
@@ -1096,9 +1118,31 @@ while True:
     _srm_keep = SRM
     if job.get("nospan"):  # offline comparison only: this chunk with SPAN off (unsharp only)
         SRM = None
-    buf, n = render(x, job.get("expr", ""), bool(job.get("reset")), job["fr"], int(job.get("sid", 0)))
+    sid_, expr_ = int(job.get("sid", 0)), job.get("expr", "")
+    kf = [job["fr"][i] for i in KEEP if i < len(job["fr"])]
+    quiet = float(np.abs(x).max()) < 1e-4 if len(x) else True
+    QUIET[sid_] = QUIET.get(sid_, 0) + 1 if quiet else 0
+    st_ = SS.get(sid_)
+    settled = (IDLE_CACHE and quiet and QUIET[sid_] > IDLE_AFTER and not job.get("reset") and expr_ == "" and
+               st_ is not None and st_["state"] is not None and float(st_["cur"].abs().max()) < 2e-3)
+    listen = settled and all(int(f[0]) == 0 and float(f[2]) >= 1.0 for f in kf)
+    if listen and kf and all(int(f[1]) in ICACHE for f in kf):  # idle cache: the listen loop's kept frames, no GPU work
+        buf, n = b"".join(ICACHE[int(f[1])] for f in kf), len(kf)
+        st_["last"] = from_i420(ICACHE[int(kf[-1][1])])  # a following cut crossfades from what was really shown
+        st_["cut_from"] = None
+        ISTAT["hit"] += 1
+    else:
+        buf, n = render(x, expr_, bool(job.get("reset")), job["fr"], sid_)
+        ISTAT["live"] += 1
+        if listen and n == len(kf):  # settled silence on the listen loop: keep these frames for the next times
+            for j, f in enumerate(kf):
+                if int(f[1]) not in ICACHE:
+                    ICACHE[int(f[1])] = buf[j * FRAME_B:(j + 1) * FRAME_B]
+                    ISTAT["kept"] += 1
     SRM = _srm_keep
     ms = (time.perf_counter() - t0) * 1000
+    if (ISTAT["hit"] + ISTAT["live"]) % 500 == 0:
+        print("IDLE_CACHE " + json.dumps(ISTAT), file=sys.stderr, flush=True)
     out.write(f"CH {n} {ms:.1f}\n".encode()); out.write(buf); out.flush()
 """
 
@@ -2784,7 +2828,7 @@ def _tts_replies() -> list:
 @app.function(image=img, cpu=4, memory=4096, timeout=1200, volumes={"/work": work},
               secrets=[modal.Secret.from_name("avatar-factory-auth")])
 async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: float = 1.2, idx: int = 0,
-                       prod: bool = False, tts: bool = False, stt: bool = False) -> dict:
+                       prod: bool = False, tts: bool = False, stt: bool = False, speak_ratio: float = 0.0) -> dict:
     """6 Dec card-load test: one lesson on the shared card (avatar-live-load), driven like the LMS (av_tutor): the
     gateway's "avs" with "load": true + the bearer, then the tutor's real TTS replies (/work/tutorproof) POSTed one
     sentence at a time at normal pace for `secs`, then the stop. A real LiveKit viewer receives audio + video the
@@ -2936,7 +2980,9 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
             posts.append({"seq": seq, "first_of_reply": n_ == 0, "t_post": t, "http": r.get("http"), "ms": r.get("ms"),
                           "gw_ms": r.get("gw_ms")})
             seq += 1
-        await asyncio.sleep(sum(sents[i]["secs"] for i in ids) + gap)
+        said_s = sum(sents[i]["secs"] for i in ids)
+        # speak_ratio (6 Dec cost plan): the student's turn after each reply, so the teacher speaks that share of the time
+        await asyncio.sleep(said_s + gap + (said_s * (1 / speak_ratio - 1) if 0 < speak_ratio < 1 else 0))
         if st["rec"] and time.time() - tr > rec_s:
             st["rec"] = False
     st["rec"] = False
@@ -2996,7 +3042,7 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
 @app.local_entrypoint()
 def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s: float = 20.0,
              site: str = "https://avatar.84-13-140-120.sslip.io", app_name: str = "avatar-live-load", tts: bool = False,
-             stt: bool = False, secs_more: float = 0.0):
+             stt: bool = False, secs_more: float = 0.0, speak_ratio: float = 0.0):
     """6 Dec card-load test: for each case n, n lessons at once on ONE L40S (the deployed test app avatar-live-load),
     each a real LiveKit viewer + the LMS's calls; 2 rooms record rec_s seconds. Then the card's own GPU / CPU samples
     for the speaking window. Nothing in avatar-live / avatar-live-body is used except the shared gateway."""
@@ -3017,7 +3063,8 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
     for ci, n in enumerate([int(x) for x in cases.split(",") if x.strip()]):
         tc = time.time()
         secs_n = secs if (ci == 0 or not secs_more) else secs_more
-        hs = [av_load_room.spawn(site, secs_n, rec_s if (i < 2 or tts) else 0.0, 1.2, i, False, tts, stt) for i in range(n)]
+        hs = [av_load_room.spawn(site, secs_n, rec_s if (i < 2 or tts) else 0.0, 1.2, i, False, tts, stt, speak_ratio)
+              for i in range(n)]
         rs = []
         for i, h in enumerate(hs):
             try:
