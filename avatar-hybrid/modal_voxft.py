@@ -475,7 +475,6 @@ def _mood(r, z, tag):
 @app.function(image=img_data, cpu=4, memory=32768, timeout=1800, retries=0, volumes={"/work": work})
 def build_man(name: str, budget: str) -> dict:
     import random
-    import statistics as st
     from collections import Counter, defaultdict
 
     work.reload()
@@ -496,13 +495,15 @@ def build_man(name: str, budget: str) -> dict:
         r["rate"] = len(_strip_diac(r["text"]).replace(" ", "")) / max(0.5, r["dur"])
         by[r["spk"]].append(r)
 
-    def zs(v, xs):
-        sd = st.pstdev(xs) if len(xs) > 1 else 0
-        return 0.0 if sd < 1e-6 else (v - st.mean(xs)) / sd
+    import numpy as np
     for sp, rs in by.items():
-        F, E, R, S = ([r[k] for r in rs] for k in ("f0_st", "rms_db", "rate", "f0_sd"))
+        ms = {}
+        for k in ("f0_st", "rms_db", "rate", "f0_sd"):
+            a = np.array([float(r[k]) for r in rs])
+            ms[k] = (float(a.mean()), float(a.std()))
         for r in rs:
-            r["z"] = {"f": zs(r["f0_st"], F), "e": zs(r["rms_db"], E), "r": zs(r["rate"], R), "sd": zs(r["f0_sd"], S)}
+            r["z"] = {z: (0.0 if ms[k][1] < 1e-6 else (float(r[k]) - ms[k][0]) / ms[k][1])
+                      for z, k in (("f", "f0_st"), ("e", "rms_db"), ("r", "rate"), ("sd", "f0_sd"))}
     # quality filter
     fl = sorted(r["snr_db"] for r in rows if r["ds"] == "fleurs")
     fl_cut = fl[int(len(fl) * 0.3)] if fl else 0
@@ -549,9 +550,12 @@ def build_man(name: str, budget: str) -> dict:
     rnd.shuffle(sel)
     for i, r in enumerate(sel):
         e = {"audio": f"/data/{r['ds']}/{r['id']}.wav", "text": PREFIX[r["mood"]] + r["text"]}
-        cands = [x for x in pool.get(r["spk"], []) if x["id"] != r["id"]]
-        if r["ds"] != "fleurs" and cands and rnd.random() < 0.8:
-            e["ref_audio"] = f"/data/{r['ds']}/{rnd.choice(cands)['id']}.wav"
+        cands = pool.get(r["spk"], [])
+        if r["ds"] != "fleurs" and len(cands) > 1 and rnd.random() < 0.8:
+            x = rnd.choice(cands)
+            while x["id"] == r["id"]:
+                x = rnd.choice(cands)
+            e["ref_audio"] = f"/data/{r['ds']}/{x['id']}.wav"
         (val if i < 64 else out).append(e)
     d = Path(f"{FT}/man/{name}")
     d.mkdir(parents=True, exist_ok=True)
