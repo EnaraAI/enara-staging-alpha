@@ -10,6 +10,9 @@ on:
       smoke:
         description: run the smoke test after the deploy
         default: 'true'
+      billing_only:
+        description: only print Modal's billing for enara-voice (no deploy, no GPU time)
+        default: 'false'
   push:
     branches: ['claude/lms-our-voice']
     paths: ['deploy/modal/enara-voice/**', '.github/workflows/enara-voice.yml']
@@ -45,6 +48,7 @@ jobs:
           print("app:", t.get("app", "enara-voice"), "gpu:", t.get("gpu", c.get("gpu")))
           EOF
       - name: Endpoint token (derived, never echoed) into the Modal secret
+        if: inputs.billing_only != 'true'
         run: |
           test ${#CI_TOKEN} -ge 32 || { echo "LMSTEST_MAINTENANCE_TOKEN missing or short"; exit 1; }
           python - <<'EOF'
@@ -58,6 +62,7 @@ jobs:
           print("secret enara-voice-auth set")
           EOF
       - name: Deploy
+        if: inputs.billing_only != 'true'
         run: |
           set -o pipefail
           modal deploy deploy/modal/enara-voice/app.py 2>&1 | tee deploy.log | grep -viE "token|secret"
@@ -66,12 +71,12 @@ jobs:
           echo "ENARA_VOICE_URL=$url" >> "$GITHUB_ENV"
           echo "endpoint: $url"
       - name: Smoke test (cold start, voices, moods, formats, length guard, speed, class call)
-        if: github.event_name == 'push' || inputs.smoke == 'true'
+        if: github.event_name == 'push' || (inputs.smoke == 'true' && inputs.billing_only != 'true')
         run: python deploy/modal/enara-voice/smoke.py out
       - name: Modal billing for enara-voice (today, hourly)
         if: always()
         run: |
-          sleep 60
+          if [ "${{ inputs.billing_only }}" != "true" ]; then sleep 60; fi
           modal billing report --for today --resolution h --json > bill.json 2> bill.err || modal billing report --for today --json > bill.json 2>> bill.err || true
           sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -5
           python - <<'PY'
@@ -81,6 +86,10 @@ jobs:
           except Exception as e:
               print("no json:", type(e).__name__); raise SystemExit
           rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          print("row fields:", sorted({k for r in rows for k in r})[:30])
+          for r in rows:
+              if "enara-voice" in str(r.get("description") or r.get("object_name") or r.get("app_name") or ""):
+                  print("ROW", {k: v for k, v in r.items() if k not in ("environment_name",)})
           hr, tot = collections.Counter(), 0.0
           for r in rows:
               name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))

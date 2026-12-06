@@ -293,12 +293,16 @@ function optionalText(value: unknown, max: number): string | undefined {
 // we need Anam at all"), a call is our own teacher's room (avatarLiveTutor) or, when the room cannot open, a voice-only lesson in
 // ENARA's own voice; Anam is never called.
 const anamConfigured = (): boolean => Boolean(getConfig().anam);
+// ourVoice: ENARA's own voice (VoxCPM2 on Modal) is a tutor voice in its own right: with the switch on and the service configured,
+// a call starts (our teacher's room or a voice-only lesson) without ElevenLabs. ElevenLabs is then only the per-sentence fallback.
+const tutorVoiceConfigured = (): boolean => ourVoiceOn() || isElevenLabsVoiceConfigured();
+const tutorVoiceUsable = async (): Promise<boolean> => ourVoiceOn() || (await isElevenLabsVoiceUsable());
 const ourTeacherPossible = (): boolean => avatarLiveTutorOn() && Boolean(gatewayConfig());
 
 export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Response) => {
   const anamOn = anamConfigured();
   // No Anam: the call needs ENARA's own voice (our teacher's room speaks with it, and a voice-only lesson is it); without it, no call.
-  if (!anamOn && !isElevenLabsVoiceConfigured()) {
+  if (!anamOn && !tutorVoiceConfigured()) {
     throw new AppError('The live tutor is not configured', 503, 'AVATAR_UNAVAILABLE');
   }
   if (!isDirectTutorModelConfigured()) {
@@ -361,13 +365,13 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   // No room and no Anam: a voice-only lesson in ENARA's own voice and listening (the same tutor), or no call when that voice is
   // not usable either (the reservation is given back).
   const voiceOnly = !avatarRoom && !anamOn;
-  if (voiceOnly && !(await isElevenLabsVoiceUsable())) {
+  if (voiceOnly && !(await tutorVoiceUsable())) {
     await releaseAiBudget(ticket);
     throw new AppError('The live tutor is not available right now', 503, 'AVATAR_UNAVAILABLE');
   }
   // ENARA's own voice when it works, else the video tutor's voice and listening.
   // avatarSpeaking (owner go 21 Nov 2026): the avatar uses Anam's own speech-to-text and voice; ElevenLabs is not used for it.
-  const serverVoice = avatarRoom || voiceOnly ? true : avatarSpeakingUsesAnamVoice() ? false : await isElevenLabsVoiceUsable();
+  const serverVoice = avatarRoom || voiceOnly ? true : avatarSpeakingUsesAnamVoice() ? false : await tutorVoiceUsable();
   // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test). Not for the avatar room.
   // smartScreen: the switch, or (proof lessons on lms-test) this call only, for a seed learner with the CI token.
   const smartTest = !smartScreenOn() && (await ciSmartScreenOverride(req.headers as Record<string, unknown>, req.user!.email));
@@ -492,7 +496,7 @@ async function openAvatarRoom(sessionId: string): Promise<AvatarRoom | null> {
     logger.warn('avatar_room_unavailable', { session: sessionId, reason: 'not_configured' });
     return null;
   }
-  if (!(await isElevenLabsVoiceUsable())) {
+  if (!(await tutorVoiceUsable())) {
     logger.warn('avatar_room_unavailable', { session: sessionId, reason: 'voice_unusable' });
     return null;
   }
@@ -694,10 +698,12 @@ export const submitAvatarPronunciation = asyncHandler(async (req: AuthRequest, r
 
 // Short-lived token the browser uses to stream the microphone to ElevenLabs
 // real-time transcription (end of each sentence and its language detected there).
+// ourVoice: a call can now start without ElevenLabs (our voice speaks); until our own listening is added (ENARA_VOICE_STT_URL, same
+// Modal app) such a call has no transcription, and the browser is told so with STT_UNAVAILABLE: the lesson goes on with written answers.
 export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: Response) => {
   await findOwnSession(req);
   if (!isElevenLabsVoiceConfigured()) {
-    throw new AppError('Voice transcription is not configured', 503, 'AVATAR_UNAVAILABLE');
+    throw new AppError('Voice transcription is not configured', 503, ourVoiceOn() ? 'STT_UNAVAILABLE' : 'AVATAR_UNAVAILABLE');
   }
   res.json({ token: await createTranscriptionToken({ sessionId: String(req.params.id) }), model_id: elevenLabsSttModel() });
 });
@@ -706,7 +712,7 @@ export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: R
 export const speakAvatarText = asyncHandler(async (req: AuthRequest, res: Response) => {
   const body = req.body as { session_id?: string; text?: string; language?: string };
   req.params.id = String(body.session_id || '');
-  if (!isElevenLabsVoiceConfigured() && !ourVoiceOn()) {
+  if (!tutorVoiceConfigured()) {
     throw new AppError('Voice is not configured', 503, 'AVATAR_UNAVAILABLE');
   }
   const text = typeof body.text === 'string' ? stripMarkdownForSpeech(body.text) : '';
@@ -997,7 +1003,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('X-Accel-Buffering', 'no');
-  const inlineSpeech = body.speak === true && isElevenLabsVoiceConfigured();
+  const inlineSpeech = body.speak === true && tutorVoiceConfigured();
   if (inlineSpeech) res.setHeader('X-Enara-Speech', 'inline');
   res.flushHeaders();
   const setupMs = Date.now() - turnStartedAt;
