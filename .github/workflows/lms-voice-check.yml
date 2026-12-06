@@ -1,0 +1,64 @@
+# Our voice after the deploy (owner GO, 6 Dec 2026): real live-tutor lessons with ENARA's own voice on lms-test.enara.app ONLY
+# (deploy/lms-test/voicecheck/check.mjs): a cold fallback probe, then fusha, Egyptian and English lessons with recordings; then
+# Modal's own log lines and billing for the voice app. test.enara.app is frozen: never called. Secrets are never printed.
+name: lms-test voice check
+on:
+  push:
+    branches: ['claude/lms-our-voice-check']
+    paths: ['deploy/lms-test/voicecheck/**', '.github/workflows/lms-voice-check.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lms-voice-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VC_OUT: ${{ github.workspace }}/vc-out
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: Voice log tail (in the background, for the whole check)
+        run: |
+          mkdir -p "$VC_OUT"
+          nohup bash -c 'timeout 1500 modal app logs enara-voice 2>&1 | grep --line-buffered -viE "token|secret|password" | while IFS= read -r l; do echo "$(date -u +%FT%T) $l"; done > "$VC_OUT/voice_logs.txt"' >/dev/null 2>&1 &
+          sleep 5
+      - name: Lessons
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node deploy/lms-test/voicecheck/check.mjs
+      - name: Voice requests seen by Modal
+        if: always()
+        run: |
+          sleep 20
+          grep -E '"tts"|ready in|error' "$VC_OUT/voice_logs.txt" | cut -c1-300 || echo "no voice log lines"
+      - name: Modal billing for enara-voice (today, hourly)
+        if: always()
+        run: |
+          sleep 60
+          modal billing report --for today --resolution h --json > bill.json 2>/dev/null || true
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no billing json:", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or "")
+              if "enara-voice" in name:
+                  print("BILL", r.get("interval_start") or r.get("interval") or "", round(float(r.get("cost") or 0), 3), name)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: voice-check, path: vc-out, retention-days: 14 }
