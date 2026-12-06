@@ -87,6 +87,7 @@ const callQueue = new Map<string, Promise<void>>();
 export function resetOurVoiceForTests(): void {
   skipUntil.clear();
   callQueue.clear();
+  lastPageWarm = 0;
 }
 
 class OurVoiceError extends Error {
@@ -104,6 +105,20 @@ export function warmOurVoice(fetchImpl: typeof fetch = fetch): void {
       .then((r) => logger.info('our_voice_warm', { status: r.status }))
       .catch((error) => logger.warn('our_voice_warm_failed', { error: serializeError(error) })),
   );
+}
+
+// Lesson page open (POST /api/avatar/warm): the student usually starts the call within a minute or two, and the container stays up
+// scaledown_s (5 min) after a request, so waking it here hides most of the cold start. At most one page wake per PAGE_WARM_EVERY_MS
+// per server (a class opening the page together sends one).
+const PAGE_WARM_EVERY_MS = 60_000;
+let lastPageWarm = 0;
+
+/** Wakes our voice's GPU container when a lesson page that offers the live call opens. Returns whether a wake was sent. */
+export function warmOurVoiceForPage(fetchImpl: typeof fetch = fetch, now: number = Date.now()): boolean {
+  if (!ourVoiceOn() || now - lastPageWarm < PAGE_WARM_EVERY_MS) return false;
+  lastPageWarm = now;
+  warmOurVoice(fetchImpl);
+  return true;
 }
 
 /** Cuts a byte stream after `maxBytes` and reports the bytes passed on when it ends or is cancelled (once). */

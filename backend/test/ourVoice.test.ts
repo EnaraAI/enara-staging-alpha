@@ -269,4 +269,15 @@ describe('speaking', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(sent).toHaveLength(1);
   });
+
+  it('a lesson page opening wakes the voice, at most once a minute per server', async () => {
+    const t0 = 1_000_000;
+    expect(V.warmOurVoiceForPage(fetch, t0)).toBe(true);
+    expect(V.warmOurVoiceForPage(fetch, t0 + 30_000)).toBe(false); // the class opens the page together: one wake
+    expect(V.warmOurVoiceForPage(fetch, t0 + 61_000)).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent.map((s) => s.url)).toEqual([`${URL}/warm`, `${URL}/warm`]);
+    process.env.ENARA_ENGINE_V2 = '';
+    expect(V.warmOurVoiceForPage(fetch, t0 + 200_000)).toBe(false);
+  });
 });

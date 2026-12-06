@@ -48,6 +48,12 @@ export interface LiveSpeechOptions {
 }
 
 const AUDIO_LINE_BYTES = 8192;
+// While a sentence waits for its audio (our voice's GPU container cold-starts in about 2 minutes), the reply stream would carry no
+// bytes, and a proxy or client cuts an idle response (lms-test check, 6 Dec 2026: "terminated" after about 2 minutes). So a
+// {wait: 'voice', s} line goes out after WAIT_FIRST_MS and then every WAIT_EVERY_MS until the audio comes; the browser shows
+// "the teacher is getting ready" on it and ignores it otherwise.
+export const WAIT_FIRST_MS = 1_500;
+export const WAIT_EVERY_MS = 10_000;
 export type SpeechFormat = 'pcm' | 'mp3';
 const MP3_BITS_PER_SECOND = 32_000; // ElevenLabs mp3_22050_32
 
@@ -120,6 +126,25 @@ export class LiveSpeech {
     });
   }
 
+  /** `p`, with {wait: 'voice', s: n} keep-alive lines on the reply stream while it is not settled (WAIT_FIRST_MS, then every
+   *  WAIT_EVERY_MS). */
+  private async waiting<T>(p: Promise<T>, n: number, closed: () => boolean): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = (ms: number) => {
+      timer = setTimeout(() => {
+        if (closed()) return;
+        this.o.write({ wait: 'voice', s: n });
+        tick(WAIT_EVERY_MS);
+      }, ms);
+    };
+    tick(WAIT_FIRST_MS);
+    try {
+      return await p;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** The reply has no more sentences: the last one is sent as `final`, then everything is spoken. */
   async end(): Promise<void> {
     this.ended = true;
@@ -135,7 +160,7 @@ export class LiveSpeech {
     if (format === 'mp3') {
       const pending = this.pendingMp3.get(n);
       this.pendingMp3.delete(n);
-      const stream = await audio;
+      const stream = await this.waiting(audio, n, closed);
       const mp3 = stream ? await readAll(stream).catch((error) => { this.o.onSpeechError?.(error); return null; }) : null;
       if (closed()) return;
       if (this.avatar && mp3?.length) {
@@ -174,12 +199,12 @@ export class LiveSpeech {
       audio = pending?.pcm ?? (mp3?.length ? this.voice(sentence, 'pcm', pending?.plain ?? sentence, gesture) : Promise.resolve(null));
     }
     write({ say: shown, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}) });
-    const stream = await audio;
+    const stream = await this.waiting(audio, n, closed);
     if (stream) {
       const reader = stream.getReader();
       try {
         while (!closed()) {
-          const { done, value } = await reader.read();
+          const { done, value } = await this.waiting(reader.read(), n, closed);
           if (done) break;
           if (!value?.length) continue;
           this.firstAudioAt ??= Date.now();
