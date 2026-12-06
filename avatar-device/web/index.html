@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teacher on device</title>
+<style>
+  :root { --bg: #0f1115; --fg: #e8e8ea; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f4f4f5; --fg: #17171a; } }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 14px system-ui, sans-serif; }
+  #wrap { position: relative; display: inline-block; line-height: 0; }
+  #cv { display: block; max-width: 100vw; height: auto; }
+  #logo { position: absolute; top: 12px; right: 12px; height: 46px; opacity: 0.55; }
+  #info { padding: 8px 16px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv"></canvas><img id="logo" alt="" src="logo.png" onerror="this.remove()"></div>
+<div id="info">loading</div>
+<script src="avatar-device.js"></script>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const pack = q.get("pack") || "pack/";
+  const ac = new AudioContext();
+  const mix = ac.createGain();
+  mix.connect(ac.destination);
+  const rec = ac.createMediaStreamDestination();
+  mix.connect(rec);
+  const av = await new AvatarDevice(document.getElementById("cv"), pack).load({ audioContext: ac, audioOut: mix });
+  window.av = av;
+  const script = await (await fetch("sent/script.json")).json();
+  const audio = await Promise.all(script.map((_, i) => fetch(`sent/s${i}.wav`).then((r) => r.arrayBuffer())));
+  document.getElementById("info").textContent = "ready";
+
+  // play the 30 s test timeline: each sentence at its time, as the lesson would send it
+  window.runTimeline = async (opts = {}) => {
+    if (ac.state !== "running") await ac.resume();
+    const secs = opts.secs || 30;
+    let chunks = [], mr = null;
+    if (opts.record) {
+      const st = document.getElementById("cv").captureStream(25);
+      rec.stream.getAudioTracks().forEach((t) => st.addTrack(t));
+      mr = new MediaRecorder(st, { mimeType: "video/webm;codecs=vp8,opus", videoBitsPerSecond: 8e6 });
+      mr.ondataavailable = (e) => chunks.push(e.data);
+      mr.start(1000);
+    }
+    av.stats.renders = 0; av.stats.gaps = []; av.stats.last = 0;
+    const t0 = performance.now(), log = [], ac0 = ac.currentTime;
+    for (let i = 0; i < script.length; i++) {
+      const s = script[i];
+      const wait = t0 + s.t * 1000 - performance.now() - 120;  // the sentence arrives a little before it plays
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      const tq = performance.now();
+      const sp = await av.speak({ audio: audio[i], at: ac0 + s.t, gesture: s.gesture, emotion: s.emotion, text: s.text });
+      log.push({ i, prep_ms: Math.round(performance.now() - tq), lang: s.lang, start_s: +(sp.start - ac0).toFixed(3) });
+    }
+    const rest = t0 + secs * 1000 - performance.now();
+    if (rest > 0) await new Promise((r) => setTimeout(r, rest));
+    let b64 = null;
+    if (mr) {
+      await new Promise((r) => { mr.onstop = r; mr.stop(); });
+      const blob = new Blob(chunks, { type: "video/webm" });
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      let s = ""; for (let i = 0; i < buf.length; i += 32768) s += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+      b64 = btoa(s);
+    }
+    const wall = (performance.now() - t0) / 1000, acRate = (ac.currentTime - ac0) / wall;
+    const vq = Object.values(av.v).reduce((a, v) => {
+      const p = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+      return p ? { total: a.total + p.totalVideoFrames, dropped: a.dropped + p.droppedVideoFrames } : a;
+    }, { total: 0, dropped: 0 });
+    return { wall, acRate, renders: av.stats.renders, gaps: av.stats.gaps, log, video_quality: vq, webm_b64: b64 };
+  };
+})().catch((e) => { document.getElementById("info").textContent = "error: " + e.message; window.loadError = String(e); });
+</script>
+</body>
+</html>

@@ -142,11 +142,43 @@ def prep(test_wav: bytes, script: list, train_wav: bytes) -> dict:
     return {"res": res, "files": files}
 
 
+@app.function(image=img, gpu="L40S", volumes={"/work": ml.work}, cpu=8, memory=32768, timeout=900)
+def base_clips() -> dict:
+    """The 8 gesture clips as today's server shows them on silence (head turn clamped to 12 degrees, the renderer's
+    own face and restore, closed mouth, no logo): the device's base layer then looks like today's teacher."""
+    import numpy as np
+
+    t_in = time.time()
+
+    class Me:
+        p, char, body_ms, nospan = None, None, [], False
+        brand_body = staticmethod(lambda f: f)
+
+    me = Me()
+    ml._child_start(me, "", None)
+    sil = np.zeros(ml.AV_WIN, np.float32)
+    files = {}
+    for ci, name in enumerate(ml.GESTURES):
+        n, fr = me.lens[ci], []
+        for k in range(0, n, 5):
+            idx = [[ci, min(n - 1, k + j), 1.0] for j in range(5)]
+            fr += ml._child_chunk_body(me, sil, "", k == 0, idx)
+        fr = fr[:n]
+        raw = b"".join(bytes(f) for f in fr)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s",
+                        f"{ml.BW}x{ml.BH}", "-r", "25", "-i", "-", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p",
+                        f"/tmp/b_{name}.mp4"], input=raw, check=True)
+        files[f"base/g_{name}.mp4"] = Path(f"/tmp/b_{name}.mp4").read_bytes()
+    me.p.stdin.close()
+    return {"res": {"total_s": round(time.time() - t_in, 1), "lens": me.lens}, "files": files}
+
+
 @app.local_entrypoint()
-def main(out: str = "out"):
+def main(out: str = "out", stage: str = "prep"):
     d = Path(__file__).resolve().parents[1] / "avatar-device" / "inputs"
     sc = json.loads((d / "test_script.json").read_text())["script"]
-    r = prep.remote((d / "test_30s.flac").read_bytes(), sc, (d / "train.flac").read_bytes())
+    r = (base_clips.remote() if stage == "clips" else
+         prep.remote((d / "test_30s.flac").read_bytes(), sc, (d / "train.flac").read_bytes()))
     o = Path(out)
     for k, v in (r.get("files") or {}).items():
         (o / k).parent.mkdir(parents=True, exist_ok=True)
