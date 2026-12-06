@@ -24,6 +24,7 @@ jobs:
       report: ${{ steps.c.outputs.report }}
       billing: ${{ steps.c.outputs.billing }}
       listen: ${{ steps.c.outputs.listen }}
+      selfcheck: ${{ steps.c.outputs.selfcheck }}
     steps:
       - uses: actions/checkout@v4
       - id: c
@@ -31,6 +32,7 @@ jobs:
           for k in deploy prep report billing; do echo "$k=$(jq -r ".$k // false" stt/run.json)" >> "$GITHUB_OUTPUT"; done
           echo "race=$(jq -c '.race // []' stt/run.json)" >> "$GITHUB_OUTPUT"
           echo "listen=$(jq -c '.listen // []' stt/run.json)" >> "$GITHUB_OUTPUT"
+          echo "selfcheck=$(jq -c '.selfcheck // []' stt/run.json)" >> "$GITHUB_OUTPUT"
   deploy:
     needs: cfg
     if: needs.cfg.outputs.deploy == 'true'
@@ -94,7 +96,7 @@ jobs:
           set -o pipefail
           modal volume get stt-race-work sets/manifest.json out/manifest.json --force > /dev/null
           mkdir -p out/clips
-          for id in $(python -c "import json; m=json.load(open('out/manifest.json')); print(' '.join(next(x['set']+'/'+x['id'] for x in m if x['set']==s and 3<x['dur']<12) for s in ('fusha','egy','en')))"); do
+          for id in $(python -c "import json; m=json.load(open('out/manifest.json')); print(' '.join(min((x for x in m if x['set']==s and x['dur']>3), key=lambda x: x['dur'])['set']+'/'+min((x for x in m if x['set']==s and x['dur']>3), key=lambda x: x['dur'])['id'] for s in ('fusha','egy','en')))"); do
             modal volume get stt-race-work "sets/$id.wav" "out/clips/$(basename $id).wav" --force > /dev/null
           done
           ls out/clips
@@ -172,6 +174,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'stt-listen-${{ matrix.model }}', path: out, retention-days: 3, if-no-files-found: ignore }
+  selfcheck:
+    # stored clips (fusha, Egyptian, English) through the live page's websocket, as a mic would send them
+    needs: [cfg, deploy]
+    if: always() && needs.cfg.outputs.selfcheck != '[]' && needs.deploy.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.cfg.outputs.selfcheck) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal websockets==14.1 numpy==1.26.4 soundfile==0.13.1
+      - run: |
+          set -o pipefail
+          mkdir -p sc/clips
+          python -c "import modal; d=modal.Dict.from_name('stt-live-cfg'); open('sc/link.txt','w').write(modal.Function.from_name('stt-live','web').get_web_url().rstrip('/')+'/p/'+d['page_key'])"
+          modal volume get stt-race-work sets/manifest.json sc/manifest.json --force > /dev/null
+          for id in $(python -c "import json; m=json.load(open('sc/manifest.json')); print(' '.join([min((x for x in m if x['set']==s and x['dur']>3), key=lambda x: x['dur']) for s in ('fusha','egy','en')][i]['set']+'/'+[min((x for x in m if x['set']==s and x['dur']>3), key=lambda x: x['dur']) for s in ('fusha','egy','en')][i]['id'] for i in range(3)))"); do
+            modal volume get stt-race-work "sets/$id.wav" "sc/clips/$(basename $id).wav" --force > /dev/null
+          done
+          ls sc/clips
+          python stt/selfcheck.py sc/link.txt sc '${{ matrix.model }}' 2>&1 | grep -v "/p/"
+          rm -f sc/link.txt sc/manifest.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'stt-selfcheck-${{ matrix.model }}', path: sc/selfcheck.json, retention-days: 3, if-no-files-found: ignore }
   report:
     needs: [cfg, race]
     if: always() && needs.cfg.outputs.report == 'true'
@@ -193,7 +224,7 @@ jobs:
         if: always()
         with: { name: stt-report, path: out, retention-days: 3, if-no-files-found: ignore }
   billing:
-    needs: [cfg, report, deploy, listen]
+    needs: [cfg, report, deploy, listen, selfcheck]
     if: always() && needs.cfg.outputs.billing == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10

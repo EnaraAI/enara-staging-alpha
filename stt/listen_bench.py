@@ -41,8 +41,8 @@ def bench(model: str = "turbo"):
 
     man = json.load(open("/work/sets/manifest.json"))
     pick = []
-    for st in ("fusha", "egy", "en"):
-        pick += [m for m in man if m["set"] == st and 2.5 < m["dur"] < 10][:3]
+    for st in ("fusha", "egy", "en", "mixed"):  # the Egyptian clips are all 12 s or longer: take the shortest
+        pick += sorted([m for m in man if m["set"] == st and m["dur"] > 2.5], key=lambda m: (m["dur"] > 10, m["id"]))[:3]
     vad = load_silero_vad()
     clips = []
     for m in pick:
@@ -105,7 +105,7 @@ def bench(model: str = "turbo"):
     async def run(n):
         s0 = await stats()
         out, t = [], time.time()
-        orders = [clips[i * 3:] + clips[:i * 3] for i in range(n)]  # each stream starts on a different set
+        orders = [clips[i * 3:] + clips[:i * 3] for i in range(n)]  # 12 clips  # each stream starts on a different set
         await asyncio.gather(*[one_stream(orders[i], out) for i in range(n)])
         wall = time.time() - t
         s1 = await stats()
