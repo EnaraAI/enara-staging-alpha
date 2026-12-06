@@ -272,7 +272,7 @@ def web():
     # this meter adds what the cards cost while they are up: a card counts as up from its first use until IDLE s after
     # its last use, at a rate above the L40S list price. At CAP the page stops for the day: no more warm pings, both
     # listening cards are told to shut down, and every route that would wake a card refuses.
-    CAP, RATE_H = 9.80, 2.30  # $/hour per GPU card, rounded up (GPU + CPU + memory)
+    CAP, RATE_H = 12.80, 2.30  # owner raised today's cap to $13 at about 5 PM  # $/hour per GPU card, rounded up (GPU + CPU + memory)
     GROUPS = ("asr", "omni") + (("llm",) if llm_app[0] == "stt-live" else ())
     used = {g: 0.0 for g in GROUPS}  # last use time per card
 

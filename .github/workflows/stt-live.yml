@@ -69,8 +69,7 @@ jobs:
               tot = sum(float(r.get("cost") or 0) for r in rows
                         if "stt-" in str(r.get("description") or r.get("object_name") or r.get("app_name") or ""))
               d["bill_total"], d["bill_t"] = round(tot, 3), time.time()
-              if tot >= 9.80:
-                  d["capped"] = True
+              d["capped"] = tot >= 12.80  # a raised cap clears the lock
               print(f"bill today (stt): ${tot:.2f}; capped: {bool(d.get('capped'))}")
           except Exception as e:
               print("bill pull failed:", type(e).__name__)

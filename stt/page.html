@@ -114,7 +114,8 @@ function showWake(st){
 async function poll(){
   try{
     const r = await (await fetch(base+'/status?model='+$('model').value)).json();
-    if (r.capped) { capOut(); return; }
+    if (r.capped) { capOut(); setTimeout(poll, 10000); return; }
+    if (capped) { location.reload(); return; }  // the cap was raised: start fresh
     if (r.spent != null) $('spend').textContent = 'المصروف النهارده: $' + r.spent.toFixed(2) + ' من $' + r.cap.toFixed(2);
     if (!asking) pill('pLlm', r.llm?'on':'', r.llm?'المدرّس: صاحي':'المدرّس: نايم، بيصحى لما تطلب رد');
     if (stopped) { pill('pAsr','','السمع: نايم، هيصحى لما تتكلم'); setTimeout(poll, 3000); return; }
