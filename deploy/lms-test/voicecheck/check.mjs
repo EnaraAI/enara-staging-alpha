@@ -31,10 +31,17 @@ const LESSONS = [
     turns: ['Hello. Can you explain this lesson to me in short sentences, please?', 'Yes, I understand. What is the next question, please?'] },
 ];
 
+// A seed learner's short session from the maintenance route (no password used); the password sign-in only as a fallback.
+const why = {};
 async function login(email) {
+  const t = await site('/api/maintenance/test-session', { method: 'POST', headers: { Authorization: `Bearer ${CI_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, minutes: 20 }) });
+  const tj = await t.json().catch(() => ({}));
+  if (t.ok && tj.token) return tj.token;
   const r = await site('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
   const j = await r.json().catch(() => ({}));
-  return r.ok && j.token ? j.token : null;
+  if (r.ok && j.token) return j.token;
+  why[email] = `test-session ${t.status} ${tj.code ?? ''}; login ${r.status} ${j.code ?? j.error?.code ?? ''}`;
+  return null;
 }
 const asUser = (token) => (path, init = {}) => site(path, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers ?? {}) } });
 async function subjectLesson(get, subject) {
@@ -94,7 +101,7 @@ async function turn(get, sessionId, messages, kind, lang) {
 
 async function lesson(L) {
   const token = await login(L.email);
-  if (!token) return { id: L.id, error: 'login' };
+  if (!token) return { id: L.id, error: `login (${why[L.email]})` };
   const get = asUser(token);
   let les = null;
   for (let i = 0; i < 3 && !les; i++) { les = await subjectLesson(get, L.subject).catch(() => null); if (!les) await sleep(5000); }
