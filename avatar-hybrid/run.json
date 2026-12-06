@@ -2580,7 +2580,7 @@
  "livetest": {
   "entry": "train",
   "app": "tts-ft-train",
-  "args": "--run smoke1 --man smoke --gpus H100:1 --ngpu 1 --max-steps 20 --batch 4 --minutes 15 --save-every 10",
+  "args": "--run q1 --man quick --gpus H100:4 --ngpu 4 --max-steps 1000 --batch 8 --minutes 75 --save-every 200",
   "av_body": "0",
   "av_load": "0",
   "file": "modal_voxft.py",
