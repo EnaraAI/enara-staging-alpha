@@ -45,7 +45,7 @@ jobs:
           jq -c . $J
   deploy:
     needs: cfg
-    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck'
+    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck' || needs.cfg.outputs.run == 'volcheck'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -57,6 +57,8 @@ jobs:
           pip install -q modal numpy==2.2.6
           J=avatar-hybrid/run.json
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' $J) AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' $J) AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' $J) AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' $J) AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' $J)
+          export AVS_GPU=$(jq -r '.gpu // "L40S"' avatar-hybrid/cardtest/avscale.json) AVS_BASE=$(jq -r '.base_child // "1"' avatar-hybrid/cardtest/avscale.json)
+          echo "card $AVS_GPU, base child $AVS_BASE"
           modal deploy avatar-hybrid/cardtest/avscale.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
   histlogs:
     # no compute: fetch the app's past log (modal app logs without -f only fetches the last entries and exits, so the
@@ -85,7 +87,7 @@ jobs:
     # CPU-only check (no GPU): the same image as the GPU class; does it start, does the log come back (live follower
     # and an after-the-fact fetch, as the full-stack rig does), are the files, volume and renderer env there
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck')
+    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck' || needs.cfg.outputs.run == 'volcheck')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -97,6 +99,7 @@ jobs:
           mkdir -p out
           (timeout 5 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_live.txt &)
           (for i in $(seq 1 26); do echo "== $(date -u +%T)"; modal container list 2>&1 | grep -i "avatar-scale" || echo none; sleep 15; done > out/containers.txt 2>&1 &)
+          export AVS_GPU=$(jq -r '.gpu // "L40S"' avatar-hybrid/cardtest/avscale.json)
           rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py ${{ needs.cfg.outputs.run }} out 2>&1 | grep -viE "$F" | cut -c1-4000 || rc=$?
           echo "ping rc=$rc at $(date -u +%T)"
           timeout 60 modal app logs avatar-scale-test --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs_after.txt || true
@@ -112,7 +115,7 @@ jobs:
     # (skipped on failure), today's avatar at the baseline levels, then the new path level by level (stops at the
     # first failing level). Each part uploads its result as soon as it ends.
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && needs.cfg.outputs.run != 'ping' && needs.cfg.outputs.run != 'decheck'
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.run != 'ping' && needs.cfg.outputs.run != 'decheck' && needs.cfg.outputs.run != 'volcheck'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -165,7 +168,7 @@ jobs:
         continue-on-error: true
         run: |
           N=$(jq -r '.levels720[0] // empty' $J); [ -n "$N" ] || { echo "no level 1 at 720"; exit 1; }
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a1 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} $(jq -r '.res_a // "720"' $J) out/a1 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always() && steps.a1.outcome != 'skipped'
@@ -176,7 +179,7 @@ jobs:
         continue-on-error: true
         run: |
           N=$(jq -r '.levels720[1] // empty' $J); [ -n "$N" ] || { echo "no level 2 at 720"; exit 1; }
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a2 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} $(jq -r '.res_a // "720"' $J) out/a2 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always() && steps.a2.outcome != 'skipped'
@@ -187,7 +190,7 @@ jobs:
         continue-on-error: true
         run: |
           N=$(jq -r '.levels720[2] // empty' $J); [ -n "$N" ] || { echo "no level 3 at 720"; exit 1; }
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a3 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} $(jq -r '.res_a // "720"' $J) out/a3 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always() && steps.a3.outcome != 'skipped'
@@ -198,11 +201,22 @@ jobs:
         continue-on-error: true
         run: |
           N=$(jq -r '.levels720[3] // empty' $J); [ -n "$N" ] || { echo "no level 4 at 720"; exit 1; }
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a4 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} $(jq -r '.res_a // "720"' $J) out/a4 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
         if: always() && steps.a4.outcome != 'skipped'
         with: { name: avs-a4, path: out/a4, retention-days: 7, if-no-files-found: ignore }
+      - name: 720 level 5
+        id: a5
+        if: ${{ !cancelled() && steps.a4.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels720[4] // empty' $J); [ -n "$N" ] || { echo "no level 5 at 720"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} $(jq -r '.res_a // "720"' $J) out/a5 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.a5.outcome != 'skipped'
+        with: { name: avs-a5, path: out/a5, retention-days: 7, if-no-files-found: ignore }
       - name: 480 level 1
         id: b1
         if: ${{ !cancelled() && steps.probe.outcome == 'success' }}

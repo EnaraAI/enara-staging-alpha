@@ -25,9 +25,14 @@ import modal_live as M  # noqa: E402
 
 APP = os.environ.get("AVS_APP", "avatar-scale-test")
 GPU = os.environ.get("AVS_GPU", "L40S")
-RATE = {"L40S": 1.95, "L4": 0.80}.get(GPU, 1.95) + 8 * 0.0473 + 32 * 0.0080  # $/h: GPU + 8 cores + 32 GiB (Modal list)
+# Modal list per second (pricing page read 7 Dec 1:08 AM Cairo): H100 0.001192, L40S 0.000553; core 0.0000131; GiB 0.00000222
+RATE = {"L40S": 1.99, "H100": 4.29, "L4": 0.80}.get(GPU, 1.99) + 8 * 0.0472 + 32 * 0.0080  # $/h: GPU + 8 cores + 32 GiB
+DECS_ON = os.environ.get("AVS_DECS", "1" if GPU == "L40S" else "0") == "1"  # the smaller face decoders (L40S test only)
+BASE_ON = os.environ.get("AVS_BASE", "1") == "1"  # today's per-lesson child too (the video and baseline levels need it)
 app = modal.App(APP)
-IMG = (M.av_live.add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal_live.py")
+IMG = (M.av_live.env({"AVS_GPU": GPU, "AVS_DECS": "1" if DECS_ON else "0", "AVS_BASE": "1" if BASE_ON else "0",
+                       "AVTR1_LOCAL_STORAGE": f"/work/avtr1/{GPU}"})  # this card's engines
+       .add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal_live.py")
        .add_local_file(str(HERE / "avscale_child.py"), "/root/avscale_child.py")
        .add_local_file(str(HERE / "avscale_dec.py"), "/root/avscale_dec.py")
        .add_local_dir(str(HERE / "avscale_audio"), "/root/avscale_audio"))
@@ -92,6 +97,19 @@ def ping() -> dict:
     print("AVS ping: pixi", out["pixi_run"].get("s"), out["pixi_run"].get("rc"), flush=True)
     out["total_s"] = round(time.time() - t0, 1)
     print("AVS_PING " + __import__("json").dumps(out), flush=True)
+    return out
+
+
+@app.function(image=IMG, cpu=1.0, memory=1024, volumes={"/work": M.work}, timeout=120, max_containers=1)
+def volcheck(card: str = "H100") -> dict:
+    """CPU only: are this card's TensorRT engines on the volume (read only)."""
+    import json
+    st = Path(f"/work/avtr1/{card}")
+    eng = sorted(st.rglob("*.engine")) if st.is_dir() else []
+    out = {"card": card, "dir": st.is_dir(), "engines_ok": (st / "engines_ok.txt").read_text()[:200] if (st / "engines_ok.txt").exists() else None,
+           "engines": [{"f": str(e.relative_to(st)), "mb": round(e.stat().st_size / 1e6, 1),
+                        "mtime": time.strftime("%Y-%m-%d %H:%M", time.gmtime(e.stat().st_mtime))} for e in eng]}
+    print("AVS_VOLCHECK " + json.dumps(out), flush=True)
     return out
 
 
@@ -217,7 +235,8 @@ class AvScale:
         tb = time.time()
         bs = {S_: subprocess.Popen(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/root/avscale_dec.py",
                                     "build", str(S_), f"/tmp/dec{S_}.engine"], cwd="/opt/avtr1",
-                                   stdout=open(f"/tmp/dec{S_}.log", "w"), stderr=subprocess.STDOUT) for S_ in (40, 28)}
+                                   stdout=open(f"/tmp/dec{S_}.log", "w"), stderr=subprocess.STDOUT)
+              for S_ in ((40, 28) if DECS_ON else ())}
         for S_, bp in bs.items():
             try:
                 bp.wait(timeout=max(5, 600 - (time.time() - tb)))
@@ -240,7 +259,8 @@ class AvScale:
         Path("/tmp/avscale_runner.py").write_text(src[:src.index("# warm-up (TensorRT, allocator)")]
                                                   + Path("/root/avscale_child.py").read_text())
         scale = {"ring": "/tmp/avring.bin", "ring_frames": RING_N, "logo": "/tmp/avs_logo.npz", "region": 1, "brows": 1,
-                 "logo480": "/tmp/avs_logo480.npz", "dec_engines": {"40": "/tmp/dec40.engine", "28": "/tmp/dec28.engine"},
+                 "logo480": "/tmp/avs_logo480.npz",
+                 "dec_engines": {"40": "/tmp/dec40.engine", "28": "/tmp/dec28.engine"} if DECS_ON else {},
                  "overlap": int(os.environ.get("AVS_OVERLAP", "1")), "max_frames": 72}
         pix = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python"]
         self.boot_log = {}
@@ -266,8 +286,9 @@ class AvScale:
                 res[name] = start(name, *a)
             except Exception as e:  # noqa: BLE001
                 res[name] = e
-        for nm_, a_ in (("base", ("/tmp/av_body_runner.py", body, BASE_ENV)),
-                        ("new", ("/tmp/avscale_runner.py", {**body, "scale": scale}, BASE_ENV))):
+        kids = ((("base", ("/tmp/av_body_runner.py", body, BASE_ENV)),) if BASE_ON else ()) + \
+            (("new", ("/tmp/avscale_runner.py", {**body, "scale": scale}, BASE_ENV)),)
+        for nm_, a_ in kids:
             th = threading.Thread(target=go, args=(nm_, *a_), daemon=True)
             th.start()
             th.join(420)
@@ -283,7 +304,7 @@ class AvScale:
                 self.boot_error = repr(v)[-3000:]
                 print("AVS_BOOT_ERROR " + self.boot_error, flush=True)
                 return
-        self.pbase, self.pnew = res["base"], res["new"]
+        self.pbase, self.pnew = res.get("base"), res["new"]
         self.newc = _NewChild(self.pnew)
         self.tick = 0
         print("AVS_BOOT " + json.dumps({"boot_s": round(time.time() - self.t_start, 1), **self.boot_log}), flush=True)
