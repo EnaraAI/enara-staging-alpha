@@ -186,8 +186,29 @@ describe('client', () => {
   });
   it('timeout: unavailable (no retry)', async () => {
     const f = vi.fn((_u: string, init: RequestInit) => new Promise<Response>((_, rej) => init.signal!.addEventListener('abort', () => rej(new Error('aborted')))));
-    expect(await scoreWithMishkat({ lang: 'en', type: 'essay', text: 'x' }, { env, fetchImpl: f as unknown as typeof fetch, timeoutMs: 20 })).toEqual({ status: 'unavailable', reason: 'timeout' });
+    expect(await scoreWithMishkat({ lang: 'en', type: 'essay', text: 'x' }, { env, fetchImpl: f as unknown as typeof fetch, timeoutMs: 20, coldRetryMs: 0 })).toEqual({ status: 'unavailable', reason: 'timeout' });
     expect(f).toHaveBeenCalledTimes(1);
+  });
+  it('the cold retry waits 30 s by default', async () => {
+    const { MISHKAT_COLD_RETRY_MS } = await import('../../src/assessment/grading-engine/mishkat/client');
+    expect(MISHKAT_COLD_RETRY_MS).toBe(30_000);
+  });
+  it('timeout then a reply: one retry after a timeout only (a cold start)', async () => {
+    let n = 0;
+    const f = vi.fn((_u: string, init: RequestInit) => (++n === 1
+      ? new Promise<Response>((_, rej) => init.signal!.addEventListener('abort', () => rej(new Error('aborted'))))
+      : Promise.resolve(res({ version: 'v1', scores: { grammar_accuracy: 1 }, criteria: ['grammar_accuracy'] }))));
+    expect(await scoreWithMishkat({ lang: 'en', type: 'essay', text: 'x' }, { env, fetchImpl: f as unknown as typeof fetch, timeoutMs: 20, coldRetryMs: 50 }))
+      .toEqual({ status: 'ok', version: 'v1', scores: { grammar_accuracy: 1 }, criteria: ['grammar_accuracy'] });
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it('timeout twice: unavailable after one retry; other errors are not retried', async () => {
+    const hang = vi.fn((_u: string, init: RequestInit) => new Promise<Response>((_, rej) => init.signal!.addEventListener('abort', () => rej(new Error('aborted')))));
+    expect(await scoreWithMishkat({ lang: 'en', type: 'essay', text: 'x' }, { env, fetchImpl: hang as unknown as typeof fetch, timeoutMs: 20, coldRetryMs: 20 })).toEqual({ status: 'unavailable', reason: 'timeout' });
+    expect(hang).toHaveBeenCalledTimes(2);
+    const err = vi.fn(async () => res({}, 503));
+    expect(await scoreWithMishkat({ lang: 'en', type: 'essay', text: 'x' }, { env, fetchImpl: err as unknown as typeof fetch })).toEqual({ status: 'unavailable', reason: 'http_error' });
+    expect(err).toHaveBeenCalledTimes(1);
   });
   it('bad JSON, a reply off the contract, an HTTP error or a network error: unavailable', async () => {
     const call = (f: unknown) => scoreWithMishkat({ lang: 'en', type: 'essay', text: 'x' }, { env, fetchImpl: f as typeof fetch });
