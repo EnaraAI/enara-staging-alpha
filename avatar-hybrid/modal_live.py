@@ -28,6 +28,8 @@ AV_LOAD_STT = AV_LOAD and os.environ.get("AV_LOAD_STT", "0") == "1"
 # 6 Dec owner (full-stack card test, app enara-fullstack-card only): the tutor brain (Gemma 4 31B, the same 4-bit model and
 # vLLM as the app tutor-gemma) in the same container; AV_LOAD_LLM_UTIL = its share of the card's memory
 AV_LOAD_LLM = AV_LOAD and os.environ.get("AV_LOAD_LLM", "0") == "1"
+# the voice speed-up (claude/lms-voice-cost): batched VoxCPM2 (nano-vllm-voxcpm, LoRA e1_s1400 folded in), same HTTP API
+AV_LOAD_TTS_NANO = AV_LOAD_TTS and os.environ.get("AV_LOAD_TTS_NANO", "0") == "1"
 # the card type of the test app (owner, 6 Dec: "why not a bigger card?"); its TensorRT engines are in /work/avtr1/<card>
 AV_LOAD_GPU = os.environ.get("AV_LOAD_GPU", "L40S") if AV_LOAD else "L40S"
 AV_LOAD_CPU, AV_LOAD_MEM = float(os.environ.get("AV_LOAD_CPU", "16")), int(os.environ.get("AV_LOAD_MEM", "65536"))
@@ -40,6 +42,8 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               "AV_IDLE_CACHE": os.environ.get("AV_IDLE_CACHE", "0"),
               **({"AV_LOAD_TTS": "1"} if os.environ.get("AV_LOAD_TTS") == "1" else {}),
               **({"AV_LOAD_STT": "1"} if os.environ.get("AV_LOAD_STT") == "1" else {}),
+              **({k_: os.environ[k_] for k_ in ("AV_LOAD_TTS_NANO", "AV_LOAD_TTS_NANO_UTIL", "AV_LOAD_TTS_NANO_SEQS")
+                  if os.environ.get(k_)}),
               **({"AV_LOAD_LLM": "1", "AV_LOAD_LLM_UTIL": os.environ.get("AV_LOAD_LLM_UTIL", "0.45")}
                  if os.environ.get("AV_LOAD_LLM") == "1" else {}),
               **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {}),
@@ -330,6 +334,15 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
             "cuda-nvrtc-dev-12-9 && rm -f /tmp/k.deb",
             "python3 -m pip install -q uv==0.5.11 && uv venv -q -p 3.12 /opt/llm && "
             "VIRTUAL_ENV=/opt/llm uv pip install -q vllm==0.34.0 && /opt/llm/bin/vllm --version")
+    if AV_LOAD_TTS_NANO:  # the voice speed-up: nano-vllm-voxcpm at the voice agent's pins (own venv, uv's 3.11)
+        im = im.run_commands(
+            "python3 -m pip install -q uv==0.5.11 && uv venv -q --python-preference only-managed -p 3.11 /opt/voxnano && "
+            "VIRTUAL_ENV=/opt/voxnano uv pip install -q torch==2.8.0 torchaudio==2.8.0 numpy==2.1.3 soundfile==0.13.1 "
+            "safetensors==0.6.2 transformers==4.57.1 huggingface_hub==0.36.0 librosa==0.11.0 aiohttp==3.10.10 "
+            "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/"
+            "flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp311-cp311-linux_x86_64.whl "
+            "'nano-vllm-voxcpm @ git+https://github.com/a710128/nanovllm-voxcpm@b839543f66a2d3f46550d551da266d9efbe612ac' "
+            "&& /opt/voxnano/bin/python -c 'import nanovllm_voxcpm, flash_attn; print(\"nano ok\")'")
     if AV_LOAD_TTS or AV_LOAD_STT or AV_LOAD_LLM:  # /work is the volume's mount point: the image must leave it empty (else no container starts)
         im = im.run_commands("rm -rf /work && mkdir -p /work")
     return im
@@ -586,6 +599,90 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers()
         self.wfile.write(d)
 ThreadingHTTPServer(("127.0.0.1", 8770), H).serve_forever()
+"""
+
+
+VOX_NANO_SRV = r"""
+# full-stack card test, voice speed-up: VoxCPM2 batched (nano-vllm-voxcpm), many lessons' sentences in one pass. Our
+# LoRA e1_s1400 folded into the weights first (the voice agent's merge, claude/lms-voice-cost). Same API as VOX_SRV.
+import asyncio, base64, io, json, os, time
+from pathlib import Path
+import numpy as np, soundfile as sf, torch
+from aiohttp import web
+PREFIX = {"neutral": "", "calm": "(calm, slow and clear teaching tone)", "gentle": "(gentle, soft and kind tone)",
+          "happy": "(happy, warm and praising tone)", "curious": "(curious, interested questioning tone)",
+          "excited": "(excited, energetic and enthusiastic tone)"}
+t0 = time.time()
+def merge(dst):
+    from safetensors.torch import load_file, save_file
+    src, lp = Path("/opt/voxcpm2"), Path("/voice/lora/e1_s1400")
+    raw = json.loads((lp / "lora_config.json").read_text()); cfg = raw.get("lora_config", raw)
+    r, alpha = int(cfg["r"]), float(cfg["alpha"])
+    sd = load_file(str(src / "model.safetensors")); lw = load_file(str(lp / "lora_weights.safetensors"))
+    pre = ("base_model.model.", "model.", "module.")
+    for k in [k for k in lw if k.endswith(".lora_A")]:
+        base = k[: -len(".lora_A")]
+        while base.startswith(pre):
+            for p in pre:
+                base = base[len(p):] if base.startswith(p) else base
+        W = sd[base + ".weight"]
+        A, B = lw[k].float().cuda(), lw[k[: -len(".lora_A")] + ".lora_B"].float().cuda()
+        sd[base + ".weight"] = (W.float().cuda() + (alpha / r) * (B @ A)).to(W.dtype).cpu().contiguous()
+    d = Path(dst); d.mkdir(parents=True, exist_ok=True)
+    save_file(sd, str(d / "model.safetensors"), metadata={"format": "pt"})
+    for f in src.iterdir():
+        if f.name != "model.safetensors" and not (d / f.name).exists():
+            (d / f.name).symlink_to(f)
+    del sd, lw; torch.cuda.empty_cache()
+merge("/tmp/merged")
+async def main():
+    from nanovllm_voxcpm import VoxCPM
+    import librosa
+    pool = VoxCPM.from_pretrained(model="/tmp/merged", devices=[0], max_num_seqs=int(os.environ.get("AV_LOAD_TTS_NANO_SEQS", "16")),
+                                  max_num_batched_tokens=8192, max_model_len=4096,
+                                  gpu_memory_utilization=float(os.environ.get("AV_LOAD_TTS_NANO_UTIL", "0.55")), enforce_eager=False)
+    await pool.wait_for_ready()
+    info = await pool.get_model_info()
+    SR = int(info.sample_rate if hasattr(info, "sample_rate") else info["sample_rate"])
+    ESR = int(info.encoder_sample_rate if hasattr(info, "encoder_sample_rate") else info["encoder_sample_rate"])
+    lat = {}
+    for lang in ("ar", "en"):
+        for g in ("m", "f"):
+            y, _ = librosa.load("/work/voice/refs/%s_%s_calm.wav" % (lang, g), sr=ESR, mono=True)
+            y = np.pad(y, (0, (-len(y)) % 2560)); b = io.BytesIO(); sf.write(b, y, ESR, format="WAV", subtype="FLOAT")
+            lat[(lang, g)] = await pool.encode_latents(b.getvalue(), "wav")
+    async def synth(text, lang="ar", gender="m", mood="neutral"):
+        t_in, first, ch = time.time(), None, []
+        agen = pool.generate(target_text=PREFIX.get(mood, "") + text, ref_audio_latents=lat[("en" if lang == "en" else "ar", gender if gender in ("m", "f") else "m")], cfg_value=2.0)
+        try:
+            async for c in agen:
+                first = first or time.time()
+                ch.append(np.asarray(c, dtype=np.float32).reshape(-1))
+                if sum(len(x) for x in ch) > 30 * SR:
+                    break
+        finally:
+            await agen.aclose()
+        t_end = time.time(); w = np.concatenate(ch)
+        return w, {"ttfa_ms": round((first - t_in) * 1000, 1), "queue_ms": 0.0, "gen_ms": round((t_end - t_in) * 1000, 1),
+                   "audio_s": round(len(w) / SR, 3), "rtf": round((t_end - t_in) / max(1e-3, len(w) / SR), 3)}
+    for _ in range(2):
+        await synth("Hello, let's begin.", "en")
+    print("VOX_READY nano-lora", round(time.time() - t0, 1), "s", flush=True)
+    async def ok(req):
+        return web.Response(text="ok")
+    async def post(req):
+        q = await req.json()
+        try:
+            w, info_ = await synth(str(q.get("text", "")), str(q.get("lang", "ar")), str(q.get("gender", "m")), str(q.get("mood", "neutral")))
+            b = io.BytesIO(); sf.write(b, w, SR, format="WAV", subtype="PCM_16")
+            out = {"ok": True, "wav_b64": base64.b64encode(b.getvalue()).decode(), **info_}
+        except Exception as e:
+            out = {"ok": False, "why": repr(e)[:300]}
+        return web.json_response(out)
+    a = web.Application(client_max_size=4 * 2**20); a.router.add_get("/", ok); a.router.add_post("/", post)
+    rn = web.AppRunner(a); await rn.setup(); await web.TCPSite(rn, "127.0.0.1", 8770).start()
+    await asyncio.Event().wait()
+asyncio.run(main())
 """
 
 
@@ -2218,9 +2315,18 @@ if AV_LOAD:
                     print("LLM_LOG_TAIL", log[-2500:], flush=True)
             if AV_LOAD_TTS:  # the card voice test: VoxCPM2 on the same card, its own process + venv (never raises)
                 import subprocess
-                Path("/tmp/vox_srv.py").write_text(VOX_SRV)
-                self.vox = subprocess.Popen(["/opt/vox/bin/python", "/tmp/vox_srv.py"], stdout=open("/tmp/vox.log", "w"),
-                                            stderr=subprocess.STDOUT)
+                if AV_LOAD_TTS_NANO:
+                    Path("/tmp/vox_srv.py").write_text(VOX_NANO_SRV)
+                    self.vox = subprocess.Popen(["/opt/voxnano/bin/python", "/tmp/vox_srv.py"], stdout=open("/tmp/vox.log", "w"),
+                                                stderr=subprocess.STDOUT)
+                    tn = time.time()
+                    while time.time() - tn < 900 and self.vox.poll() is None and "VOX_READY" not in Path("/tmp/vox.log").read_text():
+                        time.sleep(2)
+                    print("VOX_NANO", round(time.time() - tn, 1), "s", Path("/tmp/vox.log").read_text()[-300:], flush=True)
+                else:
+                    Path("/tmp/vox_srv.py").write_text(VOX_SRV)
+                    self.vox = subprocess.Popen(["/opt/vox/bin/python", "/tmp/vox_srv.py"], stdout=open("/tmp/vox.log", "w"),
+                                                stderr=subprocess.STDOUT)
             if AV_LOAD_STT:  # the card listening test: the listener, its own process + venv (never raises)
                 import subprocess
                 Path("/tmp/stu.py").write_text(STU)
