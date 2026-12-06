@@ -48,7 +48,8 @@ jobs:
             modal app stop "$app" -y 2>&1 | sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' | tail -3 || true
             echo "STOPPED $app"
           done
-          modal app list 2>&1 | grep -i "enara-voice" | sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' || true
+          modal app list --json > apps.json 2> apps.err || sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' apps.err | tail -3
+          jq -r '.[] | select((.Description // .description // .name // "") | test("enara-voice")) | [(.Description // .description // .name), (.State // .state), (.Tasks // .tasks // "")] | @tsv' apps.json 2>&1 | head -20 || true
   build:
     needs: cfg
     if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.cfg.outputs.gpus != '[]'
