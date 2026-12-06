@@ -122,6 +122,13 @@ class Asr:
     def warm(self):
         return True
 
+    @modal.method()
+    def sleep(self):
+        """The page's stop button: this card takes no more work and shuts down now."""
+        import modal.experimental
+        modal.experimental.stop_fetching_inputs()
+        return True
+
 
 # Meta Omnilingual ASR (owner asked for it, 6 Dec). The 1B LLM size: 7B is slower for a small gain on the Arabic
 # leaderboard (28.3 vs 30.0 average WER). It does not stream, so the page sends it the utterance so far (the same
@@ -178,6 +185,13 @@ class Omni:
 
     @modal.method()
     def warm(self):
+        return True
+
+    @modal.method()
+    def sleep(self):
+        """The page's stop button: this card takes no more work and shuts down now."""
+        import modal.experimental
+        modal.experimental.stop_fetching_inputs()
         return True
 
 
@@ -310,26 +324,24 @@ def web():
             asyncio.create_task(warm_tts())
         return {"ok": True}
 
+    @api.post("/p/{k}/sleep")
+    async def sleep(k: str):
+        ok(k)
+        slept = []
+        for g in ("asr", "omni"):
+            if card_state(g)["ready"] or wake[g]["pending"] is not None:  # only a card that is up: never start one
+                await (Omni() if g == "omni" else Asr()).sleep.spawn.aio()
+                slept.append(g)
+            wake[g]["ok_t"] = 0.0
+        return {"slept": slept}
+
     @api.get("/p/{k}/status")
     async def status(k: str, model: str = "turbo"):
         ok(k)
-        # the tutor check runs in the background, so a sleeping tutor never slows the listening status
-        if time.time() - state.get("llm_t", 0) > 3 and not state.get("llm_busy"):
-            state["llm_busy"] = True
-
-            async def check():
-                try:
-                    async with httpx.AsyncClient(timeout=8, follow_redirects=True) as c:
-                        r = await c.get(llm_url() + "/v1/models", headers=hdr)
-                        state["llm_ok"] = r.status_code == 200
-                except Exception:
-                    state["llm_ok"] = False
-                finally:
-                    state["llm_t"], state["llm_busy"] = time.time(), False
-            asyncio.create_task(check())
+        # the tutor card is never woken by the page being open; it counts as awake for 4.5 min after a reply
         if "tts_on" not in state or time.time() - state.get("tts_t", 0) > 30:
             state["tts_on"], state["tts_t"] = bool(await cfg.get.aio("tts_fn")), time.time()
-        return {"llm": bool(state.get("llm_ok")), "tts": state["tts_on"],
+        return {"llm": time.time() - state.get("llm_ok_t", 0) < 270, "tts": state["tts_on"],
                 "asr": card_state(asr_group(model) if model in MODELS else "asr")}
 
     @api.websocket("/p/{k}/ws")
@@ -417,6 +429,7 @@ def web():
                                 d = json.loads(line[6:])
                                 t = (d.get("choices") or [{}])[0].get("delta", {}).get("content")
                                 if t:
+                                    state["llm_ok_t"] = time.time()
                                     yield json.dumps({"t": t}) + "\n"
             except Exception as e:
                 yield json.dumps({"error": type(e).__name__}) + "\n"

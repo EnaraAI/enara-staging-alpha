@@ -40,6 +40,7 @@ select{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);bor
 #lvl i{position:absolute;bottom:0;left:0;right:0;background:var(--ok);height:0}
 .empty{color:var(--mute);text-align:center;padding:30px 0}
 .small{font-size:13px;color:var(--mute)}
+button.ask{display:block;margin-top:8px;font-weight:600}
 button.link{background:none;border:0;color:var(--brand);font:inherit;font-size:13px;cursor:pointer;padding:0}
 </style>
 </head>
@@ -49,7 +50,7 @@ button.link{background:none;border:0;color:var(--brand);font:inherit;font-size:1
   <p class="lead">اتكلم، وهتشوف الموديل سامع إيه وإنت بتتكلم. أول ما تسكت، المدرّس بيرد عليك.</p>
   <div class="pills">
     <span class="pill wait" id="pAsr">السمع: بيصحى…</span>
-    <span class="pill wait" id="pLlm">المدرّس: بيصحى…</span>
+    <span class="pill" id="pLlm">المدرّس: نايم، بيصحى لما تطلب رد</span>
     <span class="pill" id="pTts">الصوت: لسه</span>
   </div>
   <div class="ctl">
@@ -70,7 +71,7 @@ button.link{background:none;border:0;color:var(--brand);font:inherit;font-size:1
       <select id="voice"><option value="m">راجل</option><option value="f">ست</option><option value="">من غير صوت</option></select></div>
   </div>
   <div id="log"><p class="empty">دوس على الزرار اللي تحت واتكلم.</p></div>
-  <p class="small"><button class="link" id="clear">امسح المحادثة</button></p>
+  <p class="small"><button class="link" id="clear">امسح المحادثة</button> · <button class="link" id="stop">إيقاف (نوّم كل الكروت دلوقتي)</button></p>
 </div>
 <div class="bar">
   <div id="lvl"><i></i></div>
@@ -92,9 +93,9 @@ function pill(id, cls, text){const p=$(id);p.className='pill '+cls;p.textContent
 
 async function warm(quiet){
   if (!quiet) pill('pAsr','wait','السمع: جاري التحميل…');
-  try{await fetch(base+'/warm?model=all'+(quiet?'&tts=0':''),{method:'POST'})}catch(_){}
+  try{await fetch(base+'/warm?model=all&tts=0',{method:'POST'})}catch(_){}
 }
-let asrReady = {}, wakeT0 = 0, wakeTimer = null;  // wakeT0 > 0 only while this page watched a card wake
+let asrReady = {}, wakeT0 = 0, wakeTimer = null, stopped = false, asking = false;  // wakeT0 > 0 only while this page watched a card wake
 function showWake(st){
   // the server says how long the card has been waking; count on locally between polls
   if (st && !st.ready && st.waking_s >= 0) {
@@ -111,7 +112,8 @@ function showWake(st){
 async function poll(){
   try{
     const r = await (await fetch(base+'/status?model='+$('model').value)).json();
-    pill('pLlm', r.llm?'on':'wait', r.llm?'المدرّس: جاهز':'المدرّس: بيصحى… (أول مرة حوالي ٤ دقايق)');
+    if (!asking) pill('pLlm', r.llm?'on':'', r.llm?'المدرّس: صاحي':'المدرّس: نايم، بيصحى لما تطلب رد');
+    if (stopped) { pill('pAsr','','السمع: نايم، هيصحى لما تتكلم'); setTimeout(poll, 3000); return; }
     ttsOk = r.tts; pill('pTts', r.tts?'on':'', r.tts?'الصوت: شغّال':'الصوت: لسه بيتجهز');
     showWake(r.asr);
   }catch(_){}
@@ -119,9 +121,17 @@ async function poll(){
 }
 warm(); poll();
 // keep every listening model warm while this page is open and on screen; they sleep 5 min after you leave
-setInterval(() => { if (document.visibilityState === 'visible') warm(true); }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') warm(true); });
-$('model').onchange = () => { closeWs(); };
+setInterval(() => { if (document.visibilityState === 'visible' && !stopped) warm(true); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !stopped) warm(true); });
+function wakeAgain(){ if (stopped) { stopped = false; warm(); } }
+$('stop').onclick = async () => {
+  stopped = true; closeWs();
+  if (wakeTimer) { clearInterval(wakeTimer); wakeTimer = null; }
+  pill('pAsr','','السمع: بينام…');
+  try{ await fetch(base+'/sleep',{method:'POST'}); }catch(_){}
+  pill('pAsr','','السمع: نايم، هيصحى لما تتكلم');
+};
+$('model').onchange = () => { closeWs(); wakeAgain(); };
 $('lang').onchange = closeWs;
 $('mode').onchange = () => { if (on) stop(); };
 $('clear').onclick = () => { history = []; $('log').innerHTML = '<p class="empty">دوس على الزرار اللي تحت واتكلم.</p>'; };
@@ -181,10 +191,16 @@ function onFinal(c, m){
   if (c.tFirst) parts.push(`أول كلام ظهر بعد <b>${fmt(c.tFirst - c.t0)}</b> من ما بدأت`);
   parts.push(`مدة كلامك ${fmt(m.audio_s*1000)}`, `الكارت ${m.gpu_ms} مللي`);
   c.el.querySelector('.m').innerHTML = parts.map(p=>`<span>${p}</span>`).join('');
-  if (m.text) answer(c, m.text);
+  if (m.text) {
+    const b = document.createElement('button'); b.className = 'link ask'; b.textContent = 'خلّي المدرّس يرد';
+    b.onclick = () => { b.remove(); answer(c, m.text); };
+    c.el.appendChild(b);
+  }
 }
 
 async function answer(c, text){
+  asking = true; pill('pLlm','wait','المدرّس: بيصحى… (لو كان نايم حوالي دقيقتين)');
+  if ($('voice').value) fetch(base+'/warm?model=all',{method:'POST'}).catch(()=>{});  // wakes the voice too
   history.push({role:'user', content:text});
   const box = document.createElement('div'); box.className = 'him';
   box.innerHTML = '<div class="who"><span>المدرّس</span><span class="md"></span></div><div class="txt partial">بيفكر…</div><div class="m"></div>';
@@ -201,7 +217,9 @@ async function answer(c, text){
         if (!first) first = performance.now(); all += d.t; show(box, all, false); }
     }
   }catch(_){ box.querySelector('.txt').textContent = 'المدرّس ما ردّش، جرّب تاني.'; }
+  asking = false;
   if (!all) return;
+  pill('pLlm','on','المدرّس: صاحي');
   const {mood, body} = show(box, all, true);
   history.push({role:'assistant', content: all});
   box.querySelector('.m').innerHTML = `<span>الرد بدأ يظهر بعد <b>${fmt(first - t0)}</b> من النص النهائي</span>`;
@@ -281,7 +299,7 @@ function stop(){
 $('mic').onclick = async () => {
   try { if (!ctx) await startMic(); if (ctx.state === 'suspended') await ctx.resume(); }
   catch(_) { $('hint').textContent = 'المايك مقفول. اسمح للصفحة تستخدم المايك من إعدادات المتصفح.'; return; }
-  openWs();
+  wakeAgain(); openWs();
   if ($('mode').value === 'tap') {
     if (!speaking) { startUtt(); $('hint').textContent = 'بسمعك… دوس لما تخلص.'; } else { endUtt(); $('hint').textContent = 'دوس واتكلم، ودوس تاني لما تخلص.'; }
   } else {
