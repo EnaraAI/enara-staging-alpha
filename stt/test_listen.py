@@ -1,0 +1,212 @@
+"""Unit checks for listen.py that need no GPU, no model and no torch (run in CI before a deploy):
+- strip_context: only the new words of a piece decoded with its context are kept;
+- the Stream (the real code) on synthetic speech, with a fake VAD and a fake decoder that reads word ids from the audio, and a
+  simulated single GPU worker: every word arrives once and in order, one final per utterance, and with the "chunked" setting no
+  decode is longer than chunk_max + 3 s, even for 25 s of speech.
+Run: python test_listen.py   (prints one line per check; exit 1 on any failure)
+"""
+import asyncio
+import contextlib
+import heapq
+import itertools
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import listen  # noqa: E402
+
+SR = listen.SR
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    print(("ok   " if ok else "FAIL ") + name + (f"  ({detail})" if detail else ""))
+    if not ok:
+        FAILS.append(name)
+
+
+# ------------------------------------------------------------------------------------------------ strip_context
+CASES = [  # (decode of previous + new piece, previous text, words to send)
+    ("twentieth-century research has shown that there are two pools of genetic variation hidden and expressed",
+     "the century research has shown that there are two poors of genetic variation", "hidden and expressed"),
+    ("the smaller the rossby number the less active the star with respect to magnetic reversals",
+     "and the rossby number the less active the star", "with respect to magnetic reversals"),
+    ("مناخلينه ودى السمنه بتاعتنا جنده ازاي سكر وبعدين", "مناخلينه ودى السمنه بتاعتنا جنده ازاى", "سكر وبعدين"),
+    ("قامت فرقة ايروسميث بإلغاء باقي حفلاتهم", "قامت فرقة إيروسميث بالغاء", "باقي حفلاتهم"),
+    ("what is what is what is the answer", "what is what is", "what is the answer"),
+    ("totally different words here", "the century research has shown", "totally different words here"),  # never lose words
+    ("and the rossby number", "", "and the rossby number"),
+]
+for full, ctx, want in CASES:
+    got = listen.strip_context(full, ctx)
+    check(f"strip_context {full[:30]!r}", got == want, f"got {got!r}")
+
+# ------------------------------------------------------------------------------------------------ synthetic speech
+# A "word" is a 0.35 s burst whose loudness encodes its number; the fake decoder reads the numbers back, so the text of any
+# piece of audio is exactly the words inside it (a word cut in two is heard in both halves).
+WORD_S, GAP_S = 0.35, 0.06
+
+
+def amp(k):
+    return 0.05 + 0.002 * k
+
+
+def speech(plan):
+    """plan: list of ("w", k) words, ("p", seconds) pauses. Returns float32 audio."""
+    out = []
+    for kind, v in plan:
+        if kind == "w":
+            n = int(WORD_S * SR)
+            out.append(np.sign(np.sin(np.arange(n) * 2 * np.pi * 200 / SR)).astype("float32") * amp(v))
+            out.append(np.zeros(int(GAP_S * SR), dtype="float32"))
+        else:
+            out.append(np.zeros(int(v * SR), dtype="float32"))
+    return np.concatenate(out)
+
+
+def fake_decode(a):
+    loud = np.abs(a) > 0.01
+    words, i, n = [], 0, len(a)
+    while i < n:
+        if loud[i]:
+            j = i
+            while j < n and (loud[j] or (j + 40 < n and loud[j:j + 40].any())):
+                j += 1
+            if j - i >= int(0.05 * SR):
+                words.append("w%d" % round((np.abs(a[i:j]).max() - 0.05) / 0.002))
+            i = j
+        else:
+            i += 1
+    return " ".join(words)
+
+
+class FakeTorch:
+    @staticmethod
+    def inference_mode():
+        return contextlib.nullcontext()
+
+    @staticmethod
+    def from_numpy(x):
+        return x
+
+
+def fake_vad():
+    return lambda f, sr: 0.9 if float(np.sqrt(np.mean(f * f))) > 0.01 else 0.05
+
+
+class SimL:
+    """The Listener as the Stream sees it, with one simulated GPU worker: a decode takes 0.1 s + 0.08 s per second of audio."""
+    torch = FakeTorch
+
+    def __init__(self, preset):
+        p = listen.PRESETS[preset]
+        self.cfg = dict(spec_after=0.12, end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, **p)
+        self.make_vad = fake_vad
+        self.q, self.seq, self.now, self.busy = [], itertools.count(), 0.0, None
+        self.decoded = []  # seconds of audio per decode (finals and pieces only)
+
+    def submit(self, prio, audio, lang, loop, done, stale=None):
+        heapq.heappush(self.q, (prio, next(self.seq), audio, done, stale))
+
+    def tick(self, now):
+        self.now = now
+        while True:
+            if self.busy is not None:
+                until, prio, audio, done = self.busy
+                if now < until:
+                    return
+                self.busy = None
+                done(fake_decode(audio), 1, 1, None)
+                continue
+            if not self.q:
+                return
+            prio, _, audio, done, stale = heapq.heappop(self.q)
+            if stale and stale():
+                done(None, 0, 0, None)
+                continue
+            if prio < 2:
+                self.decoded.append(len(audio) / SR)
+            self.busy = (now + 0.1 + 0.08 * len(audio) / SR, prio, audio, done)
+
+
+def run(preset, audio):
+    L = SimL(preset)
+    finals = []
+
+    async def go():
+        s = listen.Stream(L, "en", None)
+        s.cb = lambda e: finals.append((round(L.now, 2), e)) if e["type"] == "final" else None
+        pcm = (np.clip(np.concatenate([audio, np.zeros(3 * SR, dtype="float32")]), -1, 1) * 32767).astype("<i2").tobytes()
+        for k in range(0, len(pcm), 640):
+            s.push(pcm[k:k + 640])
+            L.tick((k // 2 + 320) / SR)
+        for _ in range(400):  # let the worker finish
+            L.tick(L.now + 0.05)
+    asyncio.run(go())
+    return finals, L
+
+
+def words(n0, n1):
+    return [("w", k) for k in range(n0, n1)]
+
+
+def text(n0, n1):
+    return " ".join(f"w{k}" for k in range(n0, n1))
+
+
+def long_plan(n_words, every=8, pause=0.25):
+    plan = []
+    for k in range(n_words):
+        plan.append(("w", k))
+        if k % every == every - 1 and k < n_words - 1:
+            plan.append(("p", pause))
+    return plan
+
+
+# 1. two plain sentences: two finals, every word once
+for preset in ("today", "fewer_partials", "chunked"):
+    f, L = run(preset, speech(words(0, 6) + [("p", 1.5)] + words(6, 12)))
+    got = [e["text"] for _, e in f]
+    check(f"{preset}: two sentences, two finals", got == [text(0, 6), text(6, 12)], f"got {got}")
+
+# 2. a sentence, a 0.5 s pause, then a short end (the cut-off case): the end arrives, once
+for preset in ("fewer_partials", "chunked"):
+    f, L = run(preset, speech(words(0, 8) + [("p", 0.5)] + words(8, 10)))
+    got = [e["text"] for _, e in f]
+    check(f"{preset}: short end after a pause is kept, no repeat", " ".join(got) == text(0, 10) and len(got) == 2,
+          f"got {got}")
+    tail_dec = L.decoded[-1] if L.decoded else 0
+    check(f"{preset}: the short end was decoded with its context", tail_dec > 2.5, f"last decode {tail_dec:.1f} s")
+
+# 3. 25 s of speech with a short pause every 8 words (~3.3 s): one final, every word once and in order
+plan = long_plan(60)
+dur = len(speech(plan)) / SR
+for preset, cap in (("today", None), ("chunked", listen.PRESETS["chunked"]["chunk_max"] + 3.5)):
+    f, L = run(preset, speech(plan))
+    got = [e["text"] for _, e in f]
+    check(f"{preset}: {dur:.0f} s of speech, one final with every word", got == [text(0, 60)], f"got {[g[:40] for g in got]}")
+    biggest = max(L.decoded) if L.decoded else 0
+    if cap:
+        check(f"{preset}: no decode longer than {cap:.1f} s", biggest <= cap, f"biggest {biggest:.1f} s")
+    lag = f[-1][0] - dur if f else None
+    print(f"     {preset}: decodes {len(L.decoded)}, biggest {biggest:.1f} s, total {sum(L.decoded):.1f} s of audio, "
+          f"final {lag:.2f} s after the speech ended")
+
+# 4. 20 s with no pause at all (only the 0.06 s gaps between words): forced commits; no word lost (one may repeat at a cut)
+plan = words(0, 48)
+f, L = run("chunked", speech(plan))
+got = " ".join(e["text"] for _, e in f).split()
+seq_ok = all(f"w{k}" in got for k in range(48)) and len(got) <= 48 + 3
+check("chunked: 20 s without a pause, no word lost", seq_ok and len(f) == 1, f"{len(got)} words, {len(f)} finals")
+check("chunked: 20 s without a pause, no decode longer than chunk_max + 3.5 s",
+      max(L.decoded) <= listen.PRESETS["chunked"]["chunk_max"] + 3.5, f"biggest {max(L.decoded):.1f} s")
+
+# 5. the named settings
+for name in ("today", "fewer_partials", "finals_only", "chunked"):
+    check(f"preset {name} exists", name in listen.PRESETS)
+check("today has no context and no chunks", listen.PRESETS["today"]["context"] == 0 and not listen.PRESETS["today"]["chunk_max"])
+
+print(f"listen unit checks: {len(FAILS)} failed")
+sys.exit(1 if FAILS else 0)
