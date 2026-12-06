@@ -2578,9 +2578,9 @@
   ]
  },
  "livetest": {
-  "entry": "tag",
-  "app": "tts-ft-tag",
-  "args": "--dsets vctk",
+  "entry": "evalrun",
+  "app": "tts-ft-eval",
+  "args": "--variant q1 --lora q1/step_0001000",
   "av_body": "0",
   "av_load": "0",
   "file": "modal_voxft.py",
