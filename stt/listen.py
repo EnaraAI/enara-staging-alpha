@@ -57,13 +57,17 @@ def omni_lang(lang):
 
 class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
-                 end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4):
+                 end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False):
+        # batch_all (cost work, 6 Dec): every waiting job of every stream and language goes to the GPU in one batch (finals first),
+        # up to max_batch; window is how much recent speech a partial decodes.
         import torch
         self.torch, self.device, self.kind = torch, device, "omni" if model.startswith("omni") else "whisper"
         if self.kind == "omni":
             from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
+            import os
+            extra = {"dtype": getattr(torch, os.environ["OMNI_DTYPE"])} if os.environ.get("OMNI_DTYPE") else {}  # T4: float16
             try:
-                self.pipe = ASRInferencePipeline(model_card=OMNI_CARD, device=device)
+                self.pipe = ASRInferencePipeline(model_card=OMNI_CARD, device=device, **extra)
             except TypeError:  # older signature: picks the GPU itself
                 self.pipe = ASRInferencePipeline(model_card=OMNI_CARD)
             partial_every = partial_every or 0.8  # a decode takes about 0.3-0.9 s: a partial every 0.8 s of speech
@@ -78,7 +82,7 @@ class Listener:
             partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
                         min_speech=min_speech, vad_on=vad_on, vad_off=vad_off)
-        self.max_batch = max_batch
+        self.max_batch, self.batch_all = max_batch, batch_all
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
         self.decodes = 0
@@ -90,6 +94,8 @@ class Listener:
     def decode(self, audios, lang):
         if self.kind == "omni":
             return self._omni(audios, lang)
+        if isinstance(lang, list):
+            lang = lang[0]
         torch = self.torch
         feats = self.proc(audios, sampling_rate=SR, return_tensors="pt").input_features.to(self.device, torch.float16)
         longest = max(len(a) for a in audios) / SR
@@ -113,8 +119,8 @@ class Listener:
                 p = os.path.join(d, f"omni-{uuid.uuid4().hex}.wav")
                 sf.write(p, a[-39 * SR:], SR)  # the model takes 40 s at most
                 paths.append(p)
-            code = omni_lang(lang)
-            kw = {"lang": [code] * len(paths)} if code else {}
+            codes = [omni_lang(x) for x in lang] if isinstance(lang, list) else [omni_lang(lang)] * len(paths)
+            kw = {"lang": codes} if all(codes) else {}
             out = self.pipe.transcribe(paths, batch_size=len(paths), **kw)
             return [(t or "").strip() for t in out]
         finally:
@@ -131,7 +137,10 @@ class Listener:
                     self.cv.wait()
                 prio, _, job = heapq.heappop(self.q)
                 jobs = [job]
-                if prio == 2:  # batch every waiting partial that has the same language
+                if self.batch_all:  # everything waiting, finals first (the heap order), each with its own language
+                    while self.q and len(jobs) < self.max_batch:
+                        jobs.append(heapq.heappop(self.q)[2])
+                elif prio == 2:  # batch every waiting partial that has the same language
                     rest = []
                     while self.q:
                         item = heapq.heappop(self.q)
@@ -152,7 +161,8 @@ class Listener:
                 continue
             t = time.time()
             try:
-                texts = self.decode([j["audio"] for j in jobs], jobs[0]["lang"])
+                langs = [j["lang"] for j in jobs]
+                texts = self.decode([j["audio"] for j in jobs], langs if self.batch_all else jobs[0]["lang"])
                 err = None
             except Exception as e:  # never kill the worker; report on the stream
                 texts, err = [""] * len(jobs), e
@@ -252,7 +262,7 @@ class Stream:
         def done(text, gpu_ms, batch, err):
             if text is None:
                 return
-            spec.update(text=text, gpu_ms=gpu_ms, audio_s=round(len(a) / SR, 2))
+            spec.update(text=text, gpu_ms=gpu_ms, audio_s=round(len(a) / SR, 2), err=err is not None)
             if spec.get("waiting"):
                 self._emit(spec, spec["waiting"])
         self.L.submit(1, a, self.lang, loop, done, stale=lambda: self.spec is not spec and not spec.get("waiting"))
@@ -275,7 +285,7 @@ class Stream:
         spec = {"u": self.u - 1, "text": None, "waiting": end_t}
 
         def done(text, gpu_ms, batch, err):
-            spec.update(text=text, gpu_ms=gpu_ms, audio_s=round(len(a) / SR, 2))
+            spec.update(text=text, gpu_ms=gpu_ms, audio_s=round(len(a) / SR, 2), err=err is not None)
             self._emit(spec, end_t)
         self.L.submit(0, a, self.lang, loop, done)
 
@@ -285,7 +295,8 @@ class Stream:
         spec["sent"] = True
         text = "" if JUNK.match(spec["text"] or "") else spec["text"]
         self.cb({"type": "final", "u": spec["u"], "text": text, "gpu_ms": spec.get("gpu_ms", 0),
-                 "audio_s": spec.get("audio_s", 0), "lag_ms": int((time.time() - end_t) * 1000)})
+                 "audio_s": spec.get("audio_s", 0), "lag_ms": int((time.time() - end_t) * 1000),
+                 **({"err": True} if spec.get("err") else {})})
 
     async def end(self):
         """Force a final now (push-to-talk released)."""
@@ -341,5 +352,8 @@ if __name__ == "__main__":
         return cast(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
     if len(sys.argv) > 1 and sys.argv[1] == "serve":
         tune = {k: v for k, v in (("end_silence", arg("--end-silence", float)), ("spec_after", arg("--spec-after", float)),
-                                  ("partial_every", arg("--partial-every", float))) if v is not None}
+                                  ("partial_every", arg("--partial-every", float)), ("window", arg("--window", float)),
+                                  ("max_batch", arg("--max-batch", int))) if v is not None}
+        if "--batch-all" in sys.argv:
+            tune["batch_all"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))

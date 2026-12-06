@@ -1,0 +1,251 @@
+"""Listening cost track (6 Dec, owner go; plan PLAN_COST_50EGP): Meta Omnilingual on cheaper cards with many students.
+
+One level = one card type + one engine setting + N students for S seconds, all in one container: listen.py serves on localhost and
+N simulated students each hold one lesson socket for the whole level, streaming real stored clips in real time (20 ms frames), one
+after another with a 3 s gap. Even students are Arabic lessons (fusha, Egyptian, mixed clips; lang ar = Egyptian, as lessons use),
+odd students English lessons (English adults and children; lang en).
+
+Per clip (true speech start/end from Silero VAD, offline):
+  final after stop : last final of the clip minus the clip's speech end
+  early final      : a final that arrived before the clip's speech end (the engine ended a sentence mid-clip)
+  tail lost        : the clip's last final came before its speech end, and nothing after it (the "rest never came" bug)
+  missing          : no final at all for the clip within its window
+  errors           : finals with a decode error, socket errors
+  WER              : the clip's finals joined, against its reference (diacritics/alef/ya/ta-marbuta/punctuation ignored)
+Card: GPU busy %, memory. Cost: card $/h / students (continuous speech: the worst case).
+Run: modal run stt/cost_ramp.py --gpu L4 --plan '[{"name":"x","students":3,"seconds":180,"args":[]}]' --out out
+App "stt-listen-cost" (a test app; the live enara-listen is never touched). Each call stops when done.
+"""
+import json
+import os
+import re
+
+import modal
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+app = modal.App("stt-listen-cost")
+vol = modal.Volume.from_name("stt-race-work")
+OMNI_CARD = "omniASR_LLM_1B"
+PRICE = {"L40S": 1.95, "L4": 0.80, "T4": 0.59, "A10G": 1.10}
+
+
+def _omni_download():
+    from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
+    ASRInferencePipeline(model_card=OMNI_CARD)
+
+
+# the same image chain as the live page's Omnilingual card and the bench (cached layers), then the engine
+img = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "libsndfile1", "build-essential", "cmake", "clang", "libboost-all-dev", "zlib1g-dev",
+                 "libbz2-dev", "liblzma-dev")
+    .pip_install("torch==2.8.0", "torchaudio==2.8.0")
+    .pip_install("omnilingual-asr==0.2.0", "torch==2.8.0", "torchaudio==2.8.0", "soundfile==0.13.1",
+                 "pyarrow==20.0.0")
+    .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
+    .run_function(_omni_download, gpu="L40S", timeout=1800)
+    .pip_install("silero-vad==6.3", "packaging==24.2", "websockets==14.1", "torch==2.8.0")
+    .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
+)
+
+DIAC = re.compile(r"[ً-ْٰـ]")
+AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def norm(t):
+    t = DIAC.sub("", t.lower()).translate(AR_DIGITS)
+    t = re.sub(r"[إأآا]", "ا", t).replace("ى", "ي").replace("ة", "ه")
+    t = re.sub(r"[^\w\s]", " ", t)
+    return t.split()
+
+
+def wer(ref, hyp):
+    r, h = norm(ref), norm(hyp)
+    d = list(range(len(h) + 1))
+    for i in range(1, len(r) + 1):
+        prev, d[0] = d[0], i
+        for j in range(1, len(h) + 1):
+            cur = d[j]
+            d[j] = min(d[j] + 1, d[j - 1] + 1, prev + (r[i - 1] != h[j - 1]))
+            prev = cur
+    return d[len(h)], max(1, len(r))
+
+
+def pct(xs, q):
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(q * len(xs)))], 2) if xs else None
+
+
+def run_level(gpu, lv):
+    import asyncio
+    import subprocess
+    import sys
+    import time
+
+    import numpy as np
+    import soundfile as sf
+    import torch
+    import websockets
+    from silero_vad import get_speech_timestamps, load_silero_vad
+
+    man = json.load(open("/work/sets/manifest.json"))
+    vad = load_silero_vad()
+    pools = {}
+    for st, hi in (("fusha", 10), ("egy", 16), ("mixed", 10), ("en", 10), ("kids", 10)):
+        ms = sorted([m for m in man if m["set"] == st and 2.0 < m["dur"] <= hi], key=lambda m: m["dur"])[:14]
+        clips = []
+        for m in ms:
+            a = sf.read(f"/work/sets/{st}/{m['id']}.wav", dtype="float32")[0]
+            ts = get_speech_timestamps(torch.from_numpy(a), vad, sampling_rate=16000)
+            if ts:
+                clips.append({**m, "a": a, "sp0": ts[0]["start"] / 16000, "sp1": ts[-1]["end"] / 16000})
+        pools[st] = clips
+    arabic = [c for trio in zip(pools["fusha"], pools["egy"], pools["mixed"]) for c in trio]
+    english = [c for pair in zip(pools["en"], pools["kids"]) for c in pair]
+    GAP = 3.0
+
+    def smi():
+        q = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], capture_output=True,
+                           text=True).stdout
+        return round(int(q.strip().splitlines()[0]) / 1024, 2)
+
+    env = dict(os.environ, **({"OMNI_DTYPE": lv["dtype"]} if lv.get("dtype") else {}))
+    t = time.time()
+    p = subprocess.Popen([sys.executable, "/root/listen.py", "serve", "--port", "8765", "--model", "omni", *lv.get("args", [])],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    log = []
+    while True:
+        line = p.stdout.readline()
+        if not line:
+            raise RuntimeError("server died: " + "".join(log[-15:]))
+        log.append(line)
+        if "listening" in line:
+            break
+    load_s = round(time.time() - t, 1)
+    URL = "ws://127.0.0.1:8765/ws"
+
+    async def stats():
+        async with websockets.connect(URL) as ws:
+            await ws.send(json.dumps({"type": "stats"}))
+            return json.loads(await ws.recv())
+
+    async def student(i, res, errs):
+        pool = arabic if i % 2 == 0 else english
+        lang = "ar" if i % 2 == 0 else "en"
+        k0 = (i // 2) * 5
+        plan, off = [], 0.0
+        k = 0
+        while off < lv["seconds"]:
+            c = pool[(k0 + k) % len(pool)]
+            plan.append((off, c))
+            off += len(c["a"]) / 16000 + GAP
+            k += 1
+        pcm = bytearray()
+        for o, c in plan:
+            pad = int(o * 16000) - len(pcm) // 2
+            pcm += bytes(max(0, pad) * 2)
+            pcm += (np.clip(c["a"], -1, 1) * 32767).astype("<i2").tobytes()
+        pcm += bytes(int(GAP * 16000) * 2)
+        ev = []
+        try:
+            await asyncio.sleep(i * 0.37)  # students don't start in lockstep
+            async with websockets.connect(f"{URL}?lang={lang}", max_size=None) as ws:
+                async def rx():
+                    async for m in ws:
+                        ev.append((time.time(), json.loads(m)))
+                r = asyncio.create_task(rx())
+                t0 = time.time()
+                for j, kk in enumerate(range(0, len(pcm), 640)):
+                    await ws.send(bytes(pcm[kk:kk + 640]))
+                    d = t0 + (j + 1) * 0.02 - time.time()
+                    if d > 0:
+                        await asyncio.sleep(d)
+                await asyncio.sleep(6.0)  # long enough for any late final
+                r.cancel()
+        except Exception as e:
+            errs.append(f"student {i}: {type(e).__name__}: {str(e)[:100]}")
+            return
+        fins = [(tt - t0, m) for tt, m in ev if m.get("type") == "final"]
+        for n, (o, c) in enumerate(plan):
+            lo = o + c["sp0"]
+            hi = plan[n + 1][0] + plan[n + 1][1]["sp0"] if n + 1 < len(plan) else 1e9
+            end = o + c["sp1"]
+            if end > lv["seconds"] + 1:
+                break
+            f = [(tt, m) for tt, m in fins if lo <= tt < hi]
+            ft = [(tt, m) for tt, m in f if (m.get("text") or "").strip()]
+            e, nw = wer(c["ref"], " ".join(m["text"] for _, m in ft))
+            res.append({"student": i, "set": c["set"], "id": c["id"], "speech_s": round(c["sp1"] - c["sp0"], 2),
+                        "finals": len(ft), "lag_s": round(ft[-1][0] - end, 2) if ft else None,
+                        "early": sum(1 for tt, _ in ft if tt < end - 0.05), "tail_lost": bool(ft) and ft[-1][0] < end - 0.05,
+                        "missing": not ft, "err": sum(1 for _, m in f if m.get("err")), "wer_e": e, "wer_n": nw,
+                        "text": " ".join(m["text"] for _, m in ft)[:140], "ref": c["ref"][:140]})
+
+    async def level():
+        s0 = await stats()
+        res, errs = [], []
+        t = time.time()
+        await asyncio.gather(*[student(i, res, errs) for i in range(lv["students"])])
+        wall = time.time() - t
+        s1 = await stats()
+        return res, errs, wall, s0, s1
+
+    mem_idle = smi()
+    res, errs, wall, s0, s1 = asyncio.run(level())
+    p.terminate()
+    busy = s1["gpu_busy_s"] - s0["gpu_busy_s"]
+    lags = [r["lag_s"] for r in res if r["lag_s"] is not None]
+    out = {"name": lv["name"], "gpu": gpu, "students": lv["students"], "seconds": lv["seconds"], "args": lv.get("args", []),
+           "load_s": load_s, "clips": len(res), "final_p50_s": pct(lags, 0.5), "final_p95_s": pct(lags, 0.95),
+           "final_max_s": max(lags) if lags else None, "over_1s": sum(1 for x in lags if x > 1.0),
+           "early_finals": sum(r["early"] for r in res), "clips_with_early": sum(1 for r in res if r["early"]),
+           "tail_lost": sum(1 for r in res if r["tail_lost"]), "missing": sum(1 for r in res if r["missing"]),
+           "errors": sum(r["err"] for r in res) + len(errs), "socket_errors": errs[:5],
+           "gpu_busy_pct": round(100 * busy / wall, 1), "gpu_mem_gb": smi(), "gpu_mem_idle_gb": mem_idle,
+           "gpu_mem_peak_torch_gb": s1.get("gpu_mem_peak_gb"),
+           "usd_per_student_hour": round(PRICE.get(gpu, 0) / lv["students"], 3)}
+    for st in ("fusha", "egy", "mixed", "en", "kids"):
+        rs = [r for r in res if r["set"] == st]
+        if rs:
+            out[f"wer_{st}"] = round(100 * sum(r["wer_e"] for r in rs) / sum(r["wer_n"] for r in rs), 1)
+    out["wer_all"] = round(100 * sum(r["wer_e"] for r in res) / max(1, sum(r["wer_n"] for r in res)), 1)
+    out["bad_examples"] = [r for r in res if r["tail_lost"] or r["missing"] or (r["lag_s"] or 0) > 1.5][:8]
+    out["clips_detail"] = res
+    return out
+
+
+KW = dict(image=img, volumes={"/work": vol}, timeout=1800, cpu=6, memory=16384)
+
+
+@app.function(gpu="L40S", **KW)
+def ramp_l40s(gpu, lv):
+    return run_level(gpu, lv)
+
+
+@app.function(gpu="L4", **KW)
+def ramp_l4(gpu, lv):
+    return run_level(gpu, lv)
+
+
+@app.function(gpu="T4", **KW)
+def ramp_t4(gpu, lv):
+    return run_level(gpu, lv)
+
+
+FN = {"L40S": ramp_l40s, "L4": ramp_l4, "T4": ramp_t4}
+
+
+@app.local_entrypoint()
+def main(gpu: str = "L4", plan: str = "[]", out: str = "out", stop_if_p95_over: float = 99.0):
+    os.makedirs(out, exist_ok=True)
+    for lv in json.loads(plan):
+        r = FN[gpu].remote(gpu, lv)
+        json.dump(r, open(f"{out}/cost_{gpu}_{lv['name']}.json", "w"), ensure_ascii=False, indent=1)
+        short = {k: v for k, v in r.items() if k not in ("clips_detail", "bad_examples")}
+        print("LEVEL " + json.dumps(short, ensure_ascii=False), flush=True)
+        for b in r["bad_examples"][:4]:
+            print("   bad:", json.dumps({k: b[k] for k in ("set", "id", "finals", "lag_s", "early", "tail_lost", "missing", "text")},
+                                         ensure_ascii=False), flush=True)
+        if (r["final_p95_s"] or 99) > stop_if_p95_over or r["errors"] > 0:
+            print("STOP: this level failed; no bigger level on this card", flush=True)
+            break

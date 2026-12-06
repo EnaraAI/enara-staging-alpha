@@ -1,0 +1,106 @@
+# Listening cost track (owner go, 6 Dec; PLAN_COST_50EGP): stt/cost_ramp.py on a test Modal app (stt-listen-cost); the live
+# enara-listen is never touched. One job per stage so each result is readable the moment it ends. GPU limit for the track: $1.00.
+#   stage0: today's live settings on the live card type (L40S), 2 then 3 students: early finals / lost tails / slow finals.
+#   l4    : L4, today's settings at 3 students (baseline), then batch-all at 3, 10, 20 (stops at the first failed level).
+#   t4    : T4 (float16), batch-all at 3 and 10, only if l4 passed 10.
+name: STT cost
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/cost_go.json']
+permissions:
+  contents: read
+concurrency:
+  group: stt-cost
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  NEW: '["--batch-all","--max-batch","16","--partial-every","1.2","--window","8"]'
+jobs:
+  stage0:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - name: Today's live settings, L40S, 2 and 3 students
+        run: |
+          modal run stt/cost_ramp.py --gpu L40S --out out \
+            --plan '[{"name":"today_2","students":2,"seconds":150},{"name":"today_3","students":3,"seconds":150}]' 2>&1 | grep -E "LEVEL|bad:|STOP|Error|error" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-cost-stage0, path: out, retention-days: 14, if-no-files-found: ignore }
+  l4:
+    needs: stage0
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      passed10: ${{ steps.r.outputs.passed10 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - name: L4 today's settings at 3 (baseline)
+        run: |
+          modal run stt/cost_ramp.py --gpu L4 --out out --plan '[{"name":"today_3","students":3,"seconds":180}]' 2>&1 | grep -E "LEVEL|bad:|STOP|Error|error" || true
+      - name: L4 batch-all at 3, 10, 20
+        id: r
+        run: |
+          plan=$(python -c "import json,os; a=json.loads(os.environ['NEW']); print(json.dumps([{'name':f'new_{n}','students':n,'seconds':180,'args':a} for n in (3,10,20)]))")
+          modal run stt/cost_ramp.py --gpu L4 --out out --stop-if-p95-over 1.5 --plan "$plan" 2>&1 | tee l4.log | grep -E "LEVEL|bad:|STOP|Error|error" || true
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          p = "out/cost_L4_new_10.json"
+          ok = os.path.exists(p) and (json.load(open(p))["final_p95_s"] or 9) < 1.5 and json.load(open(p))["errors"] == 0
+          print("passed10=" + ("true" if ok else "false"))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-cost-l4, path: out, retention-days: 14, if-no-files-found: ignore }
+  t4:
+    needs: l4
+    if: needs.l4.outputs.passed10 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - name: T4 batch-all at 3 and 10 (float16)
+        run: |
+          plan=$(python -c "import json,os; a=json.loads(os.environ['NEW']); print(json.dumps([{'name':f'new_{n}','students':n,'seconds':180,'args':a,'dtype':'float16'} for n in (3,10)]))")
+          modal run stt/cost_ramp.py --gpu T4 --out out --stop-if-p95-over 1.5 --plan "$plan" 2>&1 | grep -E "LEVEL|bad:|STOP|Error|error" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-cost-t4, path: out, retention-days: 14, if-no-files-found: ignore }
+  billing:
+    needs: [stage0, l4, t4]
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - run: |
+          sleep 90
+          modal billing report --for today --json > bill.json 2> /dev/null || true
+          python - <<'PY'
+          import json, collections
+          d = json.load(open("bill.json"))
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or "")
+              if "enara-listen" in name or "stt-" in name:
+                  per[name] += float(r.get("cost") or 0)
+          for k, v in per.most_common():
+              print(f"BILL {v:8.3f}  {k}")
+          print(f"TOTAL listening today: ${sum(per.values()):.2f}")
+          PY
