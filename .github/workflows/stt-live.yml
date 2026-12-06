@@ -26,11 +26,12 @@ jobs:
       listen: ${{ steps.c.outputs.listen }}
       selfcheck: ${{ steps.c.outputs.selfcheck }}
       diag: ${{ steps.c.outputs.diag }}
+      omni: ${{ steps.c.outputs.omni }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
-          for k in deploy prep report billing diag; do echo "$k=$(jq -r ".$k // false" stt/run.json)" >> "$GITHUB_OUTPUT"; done
+          for k in deploy prep report billing diag omni; do echo "$k=$(jq -r ".$k // false" stt/run.json)" >> "$GITHUB_OUTPUT"; done
           echo "race=$(jq -c '.race // []' stt/run.json)" >> "$GITHUB_OUTPUT"
           echo "listen=$(jq -c '.listen // []' stt/run.json)" >> "$GITHUB_OUTPUT"
           echo "selfcheck=$(jq -c '.selfcheck // []' stt/run.json)" >> "$GITHUB_OUTPUT"
@@ -231,6 +232,26 @@ jobs:
       - run: |
           modal container list --json 2>/dev/null | python -c "import sys,json; [print(c) for c in json.load(sys.stdin) if 'stt' in json.dumps(c)]" || true
           timeout 45 modal app logs stt-live --timestamps 2>&1 | grep -viE "token|secret|password|/p/|api.key" | grep -vE "GET /v1/models|POST /warm|GET /status" | tail -200 || true
+  omni:
+    # Meta Omnilingual check (stt/omni_bench.py): language setting, final latency before/after, GPU memory, 1 and 3 streams
+    needs: cfg
+    if: needs.cfg.outputs.omni == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - run: |
+          set -o pipefail
+          mkdir -p out
+          modal run stt/omni_bench.py --out out 2>&1 | grep --line-buffered -viE "token|secret|password"
+      - if: always()
+        run: modal app stop stt-omni-bench 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-omni-bench, path: out, retention-days: 3, if-no-files-found: ignore }
   report:
     needs: [cfg, race]
     if: always() && needs.cfg.outputs.report == 'true'

@@ -1,4 +1,5 @@
 """ENARA listening for an avatar card: one model per card, one stream per lesson, first text as fast as we can.
+Model: Meta Omnilingual ASR (omniASR_LLM_1B), the owner's pick on 6 Dec; Whisper stays available (--model turbo|egy).
 
 Fast path:
 - Silero VAD on the CPU, per stream (32 ms frames).
@@ -12,7 +13,7 @@ Fast path:
 
 Use in process:
     L = Listener()                          # loads once per card
-    s = L.stream(lang="ar", on_event=cb)    # one per lesson; lang "ar", "en" or "" (the model decides)
+    s = L.stream(lang="ar", on_event=cb)    # one per lesson; lang "ar" (Egyptian), "msa", "en" or "" (no hint)
     s.push(pcm16_16k_bytes)                 # call as audio arrives, from the event loop; returns at once
     await s.end()                           # force a final now (e.g. a push-to-talk button)
   cb(event) gets {"type": "partial"|"final", "u": utterance number, "text", "gpu_ms", "audio_s", "lag_ms"}.
@@ -21,7 +22,7 @@ Use in process:
 Or as a local websocket (same protocol as the stt-live page): python listen.py serve --port 8765
     ws://127.0.0.1:8765/ws?lang=ar   binary PCM16 mono 16 kHz in, JSON events out; text {"type": "end"} forces a final.
 
-Needs: torch (CUDA), transformers>=4.46, numpy, silero-vad==6.3 (no extra deps), and websockets for serve.
+Needs (Omnilingual): requirements-omni.txt in a Python 3.11 venv (omnilingual-asr allows Python <= 3.12.0 only).
 """
 import asyncio
 import heapq
@@ -45,18 +46,36 @@ JUNK = re.compile(r"^\s*(?:اشتركوا في القناة|ترجمة نانس�
                   re.I)
 
 
+# Meta Omnilingual ASR (owner's pick, 6 Dec): the 1B LLM card. Its language codes; "ar" means Egyptian (our learners' Arabic).
+OMNI_CARD = "omniASR_LLM_1B"
+OMNI_LANG = {"ar": "arz_Arab", "egy": "arz_Arab", "msa": "arb_Arab", "fusha": "arb_Arab", "en": "eng_Latn", "": None}
+
+
+def omni_lang(lang):
+    return lang if lang and "_" in lang else OMNI_LANG.get(lang or "", None)
+
+
 class Listener:
-    def __init__(self, model="turbo", device="cuda", partial_every=0.4, window=12.0, spec_after=0.12,
+    def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4):
         import torch
-        from transformers import GenerationConfig, WhisperForConditionalGeneration, WhisperProcessor
-        (repo, rev), (base, brev) = MODELS[model]
-        self.torch, self.device = torch, device
-        self.proc = WhisperProcessor.from_pretrained(base, revision=brev)
-        self.model = WhisperForConditionalGeneration.from_pretrained(
-            repo, revision=rev, torch_dtype=torch.float16, attn_implementation="sdpa").to(device).eval()
-        if base != repo:
-            self.model.generation_config = GenerationConfig.from_pretrained(base, revision=brev)
+        self.torch, self.device, self.kind = torch, device, "omni" if model.startswith("omni") else "whisper"
+        if self.kind == "omni":
+            from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
+            try:
+                self.pipe = ASRInferencePipeline(model_card=OMNI_CARD, device=device)
+            except TypeError:  # older signature: picks the GPU itself
+                self.pipe = ASRInferencePipeline(model_card=OMNI_CARD)
+            partial_every = partial_every or 0.8  # a decode takes about 0.3-0.9 s: a partial every 0.8 s of speech
+        else:
+            from transformers import GenerationConfig, WhisperForConditionalGeneration, WhisperProcessor
+            (repo, rev), (base, brev) = MODELS[model]
+            self.proc = WhisperProcessor.from_pretrained(base, revision=brev)
+            self.model = WhisperForConditionalGeneration.from_pretrained(
+                repo, revision=rev, torch_dtype=torch.float16, attn_implementation="sdpa").to(device).eval()
+            if base != repo:
+                self.model.generation_config = GenerationConfig.from_pretrained(base, revision=brev)
+            partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
                         min_speech=min_speech, vad_on=vad_on, vad_off=vad_off)
         self.max_batch = max_batch
@@ -69,6 +88,8 @@ class Listener:
 
     # ---------------------------------------------------------------------------------------------- GPU
     def decode(self, audios, lang):
+        if self.kind == "omni":
+            return self._omni(audios, lang)
         torch = self.torch
         feats = self.proc(audios, sampling_rate=SR, return_tensors="pt").input_features.to(self.device, torch.float16)
         longest = max(len(a) for a in audios) / SR
@@ -78,6 +99,30 @@ class Listener:
         with torch.inference_mode():
             ids = self.model.generate(feats, **kw)
         return [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
+
+    def _omni(self, audios, lang):
+        import os
+        import tempfile
+        import uuid
+
+        import soundfile as sf
+        d = "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir()
+        paths = []
+        try:
+            for a in audios:
+                p = os.path.join(d, f"omni-{uuid.uuid4().hex}.wav")
+                sf.write(p, a[-39 * SR:], SR)  # the model takes 40 s at most
+                paths.append(p)
+            code = omni_lang(lang)
+            kw = {"lang": [code] * len(paths)} if code else {}
+            out = self.pipe.transcribe(paths, batch_size=len(paths), **kw)
+            return [(t or "").strip() for t in out]
+        finally:
+            for p in paths:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
     def _worker(self):
         while True:
@@ -124,6 +169,7 @@ class Listener:
             self.cv.notify()
 
     def stream(self, lang="ar", on_event=None):
+        """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab"."""
         return Stream(self, lang, on_event)
 
 
@@ -251,12 +297,12 @@ class Stream:
 
 
 # ---------------------------------------------------------------------------------------------- serve
-async def serve(port=8765, model="turbo"):
+async def serve(port=8765, model="omni", **tune):
     import json
     from urllib.parse import parse_qs, urlparse
 
     import websockets
-    L = Listener(model)
+    L = Listener(model, **tune)
 
     async def handler(ws):
         q = parse_qs(urlparse(ws.request.path).query)
@@ -290,6 +336,10 @@ async def serve(port=8765, model="turbo"):
 
 if __name__ == "__main__":
     import sys
+
+    def arg(name, cast=str, default=None):
+        return cast(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
     if len(sys.argv) > 1 and sys.argv[1] == "serve":
-        port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
-        asyncio.run(serve(port, sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else "turbo"))
+        tune = {k: v for k, v in (("end_silence", arg("--end-silence", float)), ("spec_after", arg("--spec-after", float)),
+                                  ("partial_every", arg("--partial-every", float))) if v is not None}
+        asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))
