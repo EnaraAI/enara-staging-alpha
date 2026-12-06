@@ -2331,9 +2331,8 @@ if AV_LOAD:
                      os.environ.get("AV_LOAD_LLM_UTIL", "0.45"), "--limit-mm-per-prompt", '{"image": 0, "audio": 0}',
                      "--max-num-seqs", "32"],
                     stdout=open("/tmp/llm.log", "w"), stderr=subprocess.STDOUT,
-                    env={**os.environ, "HF_HOME": "/work/hf_llm", "HF_HUB_OFFLINE": "1", "CUDA_HOME": "/usr/local/cuda-12.9",
-                         "PATH": "/opt/llm/bin:/usr/local/cuda-12.9/bin:" + os.environ.get("PATH", ""),
-                         "VLLM_CACHE_ROOT": "/work/fullcard/vllm_cache"})
+                    env={**os.environ, "HF_HOME": "/work/hf_llm", "HF_HUB_OFFLINE": "1",
+                         "PATH": "/opt/llm/bin:" + os.environ.get("PATH", "")})  # as tutor-gemma (its own caches in /root)
                 while time.time() - tv < 1200 and self.llm.poll() is None:
                     try:
                         urllib.request.urlopen("http://127.0.0.1:8000/v1/models", timeout=2).read()
