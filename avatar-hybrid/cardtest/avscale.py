@@ -32,7 +32,9 @@ BASE_ON = os.environ.get("AVS_BASE", "1") == "1"  # today's per-lesson child too
 app = modal.App(APP)
 # the run's settings reach the container as environment (from_dict: plain settings, no secret in it; the image ends
 # with local files, so no .env layer can follow)
+MB = int(os.environ.get("AVS_MB", "0"))  # batched lip motion: engine batch (0 = today's one lesson after another)
 CFG_ENV = modal.Secret.from_dict({"AVS_GPU": GPU, "AVS_DECS": "1" if DECS_ON else "0", "AVS_BASE": "1" if BASE_ON else "0",
+                                  "AVS_MB": str(MB),
                                   "AVTR1_LOCAL_STORAGE": f"/work/avtr1/{GPU}"})  # this card's engines
 IMG = (M.av_live.add_local_file(str(HERE.parent / "modal_live.py"), "/root/modal_live.py")
        .add_local_file(str(HERE / "avscale_child.py"), "/root/avscale_child.py")
@@ -127,6 +129,59 @@ def dec_check() -> dict:
     out = {"ok": res is not None, "res": res, "s": round(time.time() - t, 1),
            "tail": "" if res else (r.stdout[-1500:] + r.stderr[-2500:])}
     print("AVS_DECCHECK " + json.dumps(out), flush=True)
+    return out
+
+
+MB_CHECK = r"""
+import json, re, os
+from pathlib import Path
+out = {}
+import roma  # noqa
+from avtr1_renderer.avtr1_motion_generator import AVTR1State, _truncnorm_conditional, AVTR1MotionGenerator  # noqa
+from avtr1_renderer.components.hubert import run_hubert  # noqa
+from avtr1_renderer.components.liveportrait.motion_stitch import MotionFrame  # noqa
+from avtr1_renderer.models.avtr1 import Avtr1DecodeInput, Avtr1DecodeOutput, Avtr1EncodeInput, Avtr1EncodeOutput  # noqa
+from avtr1_renderer.models.hubert import HubertInput, HubertOutput  # noqa
+from avtr1_renderer.runtime import load_engine  # noqa
+from avtr1_renderer.avtr1_artifact_manager import get_artifact_manager, get_trt_engine_path, get_storage_root
+out["imports"] = "ok"
+a = Path("scripts/build_avtr1_engines.py").read_text()
+h = Path("scripts/build_hubert_engine.py").read_text()
+out["avtr1_build_args"] = {k: (k in a) for k in ("--batch", "--out-dir", "Static batch")}
+out["hubert_build_args"] = {k: (k in h) for k in ("--max-batch", "--opt-batch", "--out", "--min-batch")}
+out["hubert_default_batch"] = re.findall(r'"--(min|opt|max)-batch", type=int, default=(\d+)', h)
+out["avtr1_default_batch"] = re.findall(r'"--batch", type=int, default=(\d+)', a)
+mgr = get_artifact_manager()
+for k in ("avtr1_scripted", "hubert_onnx"):
+    try:
+        p_ = mgr.storage_path(k)
+        out[k] = {"path": str(p_), "exists": p_.exists(), "mb": round(p_.stat().st_size / 1e6, 1) if p_.exists() else None}
+    except Exception as e:
+        out[k] = {"error": repr(e)[:300]}
+for k in ("hubert_lbs", "avtr1_encode", "avtr1_decode"):
+    p_ = get_trt_engine_path(k)
+    out[k + "_engine"] = {"exists": p_.exists(), "mb": round(p_.stat().st_size / 1e6, 1) if p_.exists() else None}
+mb = Path(get_storage_root()).parent / "mb13"
+out["mb13_dir"] = sorted(x.name for x in mb.iterdir()) if mb.is_dir() else None
+print("MB_CHECK " + json.dumps(out), flush=True)
+"""
+
+
+@app.function(image=IMG, cpu=2.0, memory=4096, volumes={"/work": M.work}, timeout=600, max_containers=1,
+              secrets=[CFG_ENV])
+def mb_check() -> dict:
+    """CPU only (no GPU): the batched lip-motion path's imports, the engine build scripts' batch options, and the
+    checkpoint / HuBERT ONNX the rebuild needs, on this card's volume folder (read only)."""
+    import json
+    import subprocess
+    t = time.time()
+    Path("/tmp/mb_check.py").write_text(MB_CHECK)
+    r = subprocess.run(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/mb_check.py"],
+                       cwd="/opt/avtr1", capture_output=True, text=True, timeout=540)
+    res = next((json.loads(x[9:]) for x in r.stdout.splitlines() if x.startswith("MB_CHECK ")), None)
+    out = {"ok": res is not None, "res": res, "s": round(time.time() - t, 1),
+           "tail": "" if res else (r.stdout[-1500:] + r.stderr[-2500:])}
+    print("AVS_MBCHECK " + json.dumps(out), flush=True)
     return out
 
 
@@ -236,6 +291,21 @@ class AvScale:
         # the smaller face decoders (TensorRT, this card), built at start in /tmp only (nothing written to the volume)
         self.dec_build = {}
         tb = time.time()
+        # batched lip motion: encode/decode rebuilt at static batch MB and HuBERT at 1..2*MB, once, kept on the volume
+        # under /work/avtr1/<card>/mb<MB>/ (the shipped engines stay as they are)
+        self.mb_dir = f"/work/avtr1/{GPU}/mb{MB}"
+        self.mb_build = {}
+        mbp = {}
+        if MB:
+            Path(self.mb_dir).mkdir(parents=True, exist_ok=True)
+            pyx = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python"]
+            if not (Path(self.mb_dir) / "avtr1_decode_fp16.engine").exists():
+                mbp["avtr1"] = pyx + ["scripts/build_avtr1_engines.py", "--batch", str(MB), "--out-dir", self.mb_dir]
+            if not (Path(self.mb_dir) / f"hubert_b{2 * MB}.engine").exists():
+                mbp["hubert"] = pyx + ["scripts/build_hubert_engine.py", "--out", f"{self.mb_dir}/hubert_b{2 * MB}.engine",
+                                       "--min-batch", "1", "--opt-batch", str(2 * MB), "--max-batch", str(2 * MB)]
+        mbp = {k_: subprocess.Popen(c_, cwd="/opt/avtr1", stdout=open(f"/tmp/mb_{k_}.log", "w"),
+                                    stderr=subprocess.STDOUT) for k_, c_ in mbp.items()}
         bs = {S_: subprocess.Popen(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/root/avscale_dec.py",
                                     "build", str(S_), f"/tmp/dec{S_}.engine"], cwd="/opt/avtr1",
                                    stdout=open(f"/tmp/dec{S_}.log", "w"), stderr=subprocess.STDOUT)
@@ -249,6 +319,22 @@ class AvScale:
             ln = next((x for x in o_.splitlines() if x.startswith("DEC_BUILT ")), None)
             self.dec_build[S_] = json.loads(ln[10:]) if ln else {"error": o_[-2000:]}
         print("AVS decoders built", round(time.time() - tb, 1), json.dumps(self.dec_build)[:1500], flush=True)
+        for k_, bp in mbp.items():
+            try:
+                bp.wait(timeout=max(5, 900 - (time.time() - tb)))
+            except Exception:  # noqa: BLE001
+                bp.kill()
+                bp.wait()
+            self.mb_build[k_] = {"rc": bp.returncode, "s": round(time.time() - tb, 1)}
+            if bp.returncode != 0:
+                self.mb_build[k_]["error"] = Path(f"/tmp/mb_{k_}.log").read_text(errors="replace")[-2500:]
+        if mbp:
+            M.work.commit()
+        print("AVS motion engines", round(time.time() - tb, 1), json.dumps(self.mb_build)[:3000], flush=True)
+        if any("error" in v for v in self.mb_build.values()):
+            self.boot_error = "motion engine build: " + json.dumps(self.mb_build)[-2500:]
+            print("AVS_BOOT_ERROR " + self.boot_error, flush=True)
+            return
         if any("error" in v for v in self.dec_build.values()):
             self.boot_error = "decoder build: " + json.dumps(self.dec_build)[-2500:]
             print("AVS_BOOT_ERROR " + self.boot_error, flush=True)
@@ -290,7 +376,8 @@ class AvScale:
             except Exception as e:  # noqa: BLE001
                 res[name] = e
         kids = ((("base", ("/tmp/av_body_runner.py", body, BASE_ENV)),) if BASE_ON else ()) + \
-            (("new", ("/tmp/avscale_runner.py", {**body, "scale": scale}, BASE_ENV)),)
+            (("new", ("/tmp/avscale_runner.py", {**body, "scale": scale},
+                      {**BASE_ENV, "AV_MB": str(MB), "AV_MB_DIR": self.mb_dir})),)
         for nm_, a_ in kids:
             th = threading.Thread(target=go, args=(nm_, *a_), daemon=True)
             th.start()
@@ -330,7 +417,7 @@ class AvScale:
     def info(self) -> dict:
         if self.boot_error:
             return {"boot_error": self.boot_error, "cost_usd": self._cost()}
-        return {"cost_usd": self._cost(), "boot": self.boot_log, "dec_build": self.dec_build,
+        return {"cost_usd": self._cost(), "boot": self.boot_log, "dec_build": self.dec_build, "mb_build": self.mb_build,
                 "up_s": round(time.time() - self.t_start)}
 
     def _slot(self, sid):
@@ -569,6 +656,7 @@ class AvScale:
                     "per_student_ms": _q([(s.get("motion", 0) + s.get("warp", 0) + s.get("dec", 0) + s.get("post", 0)
                                            + s.get("d2h", 0)) / s["live"] for s in st_]),
                     "motion_ms": _q([s.get("motion") for s in st_]), "warp_ms": _q([s.get("warp") for s in st_]),
+                    "lip_motion_ms": _q([s.get("lip") for s in st_ if s.get("lip") is not None]),
                     "decoder_ms": _q([s.get("dec") for s in st_]), "post_ms": _q([s.get("post") for s in st_]),
                     "d2h_ms": _q([s.get("d2h") for s in st_]), "queue_wait_ms": _q([s.get("wait") for s in steps]),
                     "live_chunks": _q([s["live"] for s in steps]), "frames_rendered": _q([s.get("frames") for s in st_])}

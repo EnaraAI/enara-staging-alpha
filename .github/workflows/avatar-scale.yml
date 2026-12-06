@@ -45,7 +45,7 @@ jobs:
           jq -c . $J
   deploy:
     needs: cfg
-    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck' || needs.cfg.outputs.run == 'volcheck'
+    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck' || needs.cfg.outputs.run == 'volcheck' || needs.cfg.outputs.run == 'mbcheck'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -57,8 +57,8 @@ jobs:
           pip install -q modal numpy==2.2.6
           J=avatar-hybrid/run.json
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' $J) AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' $J) AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' $J) AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' $J) AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' $J)
-          export AVS_GPU=$(jq -r '.gpu // "L40S"' avatar-hybrid/cardtest/avscale.json) AVS_BASE=$(jq -r '.base_child // "1"' avatar-hybrid/cardtest/avscale.json)
-          echo "card $AVS_GPU, base child $AVS_BASE"
+          export AVS_GPU=$(jq -r '.gpu // "L40S"' avatar-hybrid/cardtest/avscale.json) AVS_BASE=$(jq -r '.base_child // "1"' avatar-hybrid/cardtest/avscale.json) AVS_MB=$(jq -r '.mb // "0"' avatar-hybrid/cardtest/avscale.json) AVS_DECS=$(jq -r '.decs // "0"' avatar-hybrid/cardtest/avscale.json)
+          echo "card $AVS_GPU, base child $AVS_BASE, motion batch $AVS_MB, small decoders $AVS_DECS"
           modal deploy avatar-hybrid/cardtest/avscale.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
   histlogs:
     # no compute: fetch the app's past log (modal app logs without -f only fetches the last entries and exits, so the
@@ -87,7 +87,7 @@ jobs:
     # CPU-only check (no GPU): the same image as the GPU class; does it start, does the log come back (live follower
     # and an after-the-fact fetch, as the full-stack rig does), are the files, volume and renderer env there
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck' || needs.cfg.outputs.run == 'volcheck')
+    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'ping' || needs.cfg.outputs.run == 'decheck' || needs.cfg.outputs.run == 'volcheck' || needs.cfg.outputs.run == 'mbcheck')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -115,7 +115,7 @@ jobs:
     # (skipped on failure), today's avatar at the baseline levels, then the new path level by level (stops at the
     # first failing level). Each part uploads its result as soon as it ends.
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && needs.cfg.outputs.run != 'ping' && needs.cfg.outputs.run != 'decheck' && needs.cfg.outputs.run != 'volcheck'
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.run != 'ping' && needs.cfg.outputs.run != 'decheck' && needs.cfg.outputs.run != 'volcheck' && needs.cfg.outputs.run != 'mbcheck'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -141,7 +141,7 @@ jobs:
           P=$!; t=0; rc=0
           while kill -0 $P 2>/dev/null; do
             sleep 10; t=$((t+10))
-            if [ $t -ge 840 ]; then echo "PROBE_HANG no answer after 840 s"; kill $P; rc=3; break; fi
+            if [ $t -ge 1080 ]; then echo "PROBE_HANG no answer after 1080 s"; kill $P; rc=3; break; fi
             if grep -qE "AVS_BOOT_ERROR|Traceback|did not start|not ready after|failed during startup|Killed|OOM" out/applogs.txt && [ $t -ge 40 ]; then
               sleep 20; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
             fi

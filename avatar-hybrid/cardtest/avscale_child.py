@@ -126,16 +126,122 @@ def _brows(x, B, mood, n):
     return o
 
 
-def _prep2(x, expr, reset, frs, sid, mood):  # _prep + eyebrows; region mode keeps the clip's own head turn
+def _pre(sid, reset):  # a lesson's state (and its reset) before its motion chunk
     S_ = SS.setdefault(sid, {"state": None, "cur": ZERO.clone(), "last": None, "cut_from": None})
     B = BS.setdefault(sid, {"lvl": -30.0, "b": 0.0, "quiet": 99})
-    frs = [frs[i] for i in KEEP if i < len(frs)]
     if reset:
         S_.update(state=None, cur=ZERO.clone(), last=None, cut_from=None, hit=None, last_t=-1)
         B.update(lvl=-30.0, b=0.0, quiet=99)
     if S_["state"] is None:
         S_["state"] = mg.initial_state(av0)
-    mo, S_["state"] = mg.generate_chunk(Chunk(audio_speech=x, audio_listen=SIL), av0, S_["state"], OPT)
+    return S_, B
+
+
+# batched speech -> lip motion (owner go 7 Dec ~1:25 AM): one HuBERT call (2 tracks per lesson), one encode and the
+# decode ODE steps for every speaking lesson of the tick at once, on engines rebuilt with a bigger batch (the shipped
+# encode/decode are static batch 1, HuBERT 1..2). Same maths as AVTR1MotionGenerator.generate_chunk, per row.
+MB = int(os.environ.get("AV_MB", "0"))
+LIPMS = {}
+if MB:
+    import math as _math
+
+    import roma as _roma
+
+    from avtr1_renderer.avtr1_motion_generator import AVTR1State, _truncnorm_conditional  # noqa: E402
+    from avtr1_renderer.components.hubert import run_hubert as _run_hubert  # noqa: E402
+    from avtr1_renderer.components.liveportrait.motion_stitch import MotionFrame as _MF  # noqa: E402
+    from avtr1_renderer.models.avtr1 import (Avtr1DecodeInput, Avtr1DecodeOutput, Avtr1EncodeInput,  # noqa: E402
+                                             Avtr1EncodeOutput)
+    from avtr1_renderer.models.hubert import HubertInput, HubertOutput  # noqa: E402
+    from avtr1_renderer.runtime import load_engine as _load_engine  # noqa: E402
+    _MBD = os.environ["AV_MB_DIR"]
+    HUB_B = _load_engine(f"{_MBD}/hubert_b{2 * MB}.engine", HubertInput, HubertOutput)
+    ENC_B = _load_engine(f"{_MBD}/avtr1_encode_fp16.engine", Avtr1EncodeInput, Avtr1EncodeOutput)
+    DEC_B = _load_engine(f"{_MBD}/avtr1_decode_fp16.engine", Avtr1DecodeInput, Avtr1DecodeOutput)
+    _NZ = mg._normalizer
+    _NL = int(_NZ.exp_lipsync_scale.shape[-1])
+    with torch.no_grad():
+        KPC_B = mg._build_kp_cond(av0).expand(MB, 1, -1).contiguous()
+    PT_B = torch.ones((MB, mg.past_size // mg.chunk_size, 1), dtype=torch.float32, device="cuda")
+    W_B = [torch.full((mg.latent_dim,), float(v), device="cuda", dtype=torch.float32)
+           for v in (OPT.cfg_self_audio, OPT.cfg_other_audio, OPT.cfg_kp)]
+    TIMES_B = torch.linspace(0.0, 1.0, mg.n_ode_steps, device="cuda").view(-1, 1, 1).expand(-1, MB, 1).contiguous()
+    SILG = torch.zeros(len(SIL), dtype=torch.float32, device="cuda")
+    _a = float(OPT.noise_alpha)
+    N_COEF, N_STD, N_Z = _a / _math.sqrt(1 + _a * _a), 1.0 / _math.sqrt(1 + _a * _a), float(OPT.noise_trunc_z)
+    _CS, _HP = mg.chunk_size, mg.HUBERT_PAST_FRAMES * mg.frame_len
+    print("avscale batched motion", MB, "hubert", HUB_B.__class__.__name__, flush=True)
+
+
+def _pad(t, n):  # rows n..MB-1 copy row 0 (static-batch engines; the padded rows are thrown away)
+    return t.contiguous() if n == MB else torch.cat([t, t[:1].expand(MB - n, *t.shape[1:])], 0).contiguous()
+
+
+def _noise_many(states):  # _progressive_noise for every row at once (same AR(1) truncated-normal carry)
+    n, nf = len(states), mg.nfeats
+    out = torch.empty((n, _CS, nf), device="cuda", dtype=torch.float32)
+    prev = torch.stack([s.noise_shared.to(torch.float32).view(nf) if s.noise_shared is not None
+                        else torch.zeros(nf, device="cuda") for s in states])
+    lo, hi = (-N_Z - N_COEF * prev) / N_STD, (N_Z - N_COEF * prev) / N_STD
+    out[:, 0] = N_COEF * prev + N_STD * _truncnorm_conditional((n, nf), prev.device, lo=lo, hi=hi, z=N_Z)
+    cold = [i for i, s in enumerate(states) if s.noise_shared is None]
+    if cold:
+        out[cold, 0] = _truncnorm_conditional((len(cold), nf), prev.device, z=N_Z)
+    for t in range(1, _CS):
+        p_ = out[:, t - 1]
+        lo, hi = (-N_Z - N_COEF * p_) / N_STD, (N_Z - N_COEF * p_) / N_STD
+        out[:, t] = N_COEF * p_ + N_STD * _truncnorm_conditional((n, nf), prev.device, lo=lo, hi=hi, z=N_Z)
+    return out
+
+
+@torch.no_grad()
+def _mg_many(xs, states):  # -> [(MotionFrame, next AVTR1State)] per row, in order (groups of at most MB)
+    res = []
+    for g in range(0, len(xs), MB):
+        res += _mg_group(xs[g:g + MB], states[g:g + MB])
+    return res
+
+
+def _mg_group(xs, states):
+    n, fl = len(xs), mg.frame_len
+    fs_ = [torch.cat([s.audio_prev_speech, torch.from_numpy(x).to("cuda", torch.float32, non_blocking=True)])
+           for x, s in zip(xs, states)]
+    fl_ = [torch.cat([s.audio_prev_listen, SILG]) for s in states]
+    feats = _run_hubert(torch.stack(fs_ + fl_).contiguous(), n_motion_frames=mg._hubert_n_motion, hubert=HUB_B)
+    new_af = torch.cat([feats[:n], feats[n:]], dim=-1)  # (n, C+F, 2048)
+    hist = torch.cat([s.audio_features for s in states], 0)
+    past = torch.cat([s.past_cond for s in states], 0)
+    enc = ENC_B.allocate_outputs()
+    ENC_B(Avtr1EncodeInput(past_cond=_pad(past, n), audio_cond=_pad(torch.cat([hist, new_af], 1), n),
+                           kp_cond=KPC_B, past_times=PT_B), out=enc)
+    x0 = _noise_many(states)
+    nxt_noise = x0[:, -1:].clone()
+    x = _pad(x0, n).clone()
+    v_out = DEC_B.allocate_outputs()
+    dt = 1.0 / (mg.n_ode_steps - 1)
+    for i in range(mg.n_ode_steps - 1):
+        DEC_B(Avtr1DecodeInput(x=x, kp_tokens=enc.kp_tokens, past_context=enc.past_context, past_last=enc.past_last,
+                               audio_self=enc.audio_self, audio_other=enc.audio_other, w_self=W_B[0], w_other=W_B[1],
+                               w_kp=W_B[2], t=TIMES_B[i]), out=v_out)
+        x.add_(v_out.output, alpha=dt)
+    x = x[:n]
+    so3 = x[:, :, :3] * _NZ.scale_so3 + _NZ.offset_so3
+    exl = x[:, :, 3:3 + _NL] * _NZ.exp_lipsync_scale + _NZ.exp_lipsync_offset
+    R = _roma.rotvec_to_rotmat(so3.reshape(-1, 3)).view(n, _CS, 3, 3)
+    newp = torch.cat([past, x], 1)[:, -mg.past_size:]
+    newh = torch.cat([hist[:, _CS:], new_af[:, :_CS]], 1)
+    a0, a1 = _CS * fl, _CS * fl + _HP
+    return [(_MF(R=R[i], exp=exl[i]),
+             AVTR1State(audio_prev_speech=fs_[i][a0:a1].contiguous(), audio_prev_listen=fl_[i][a0:a1].contiguous(),
+                        audio_features=newh[i:i + 1].contiguous(), past_cond=newp[i:i + 1].contiguous(),
+                        noise_shared=nxt_noise[i:i + 1])) for i in range(n)]
+
+
+def _prep2(x, expr, reset, frs, sid, mood, mo=None):  # _prep + eyebrows; region mode keeps the clip's own head turn
+    S_, B = _pre(sid, reset)
+    frs = [frs[i] for i in KEEP if i < len(frs)]
+    if mo is None:
+        mo, S_["state"] = mg.generate_chunk(Chunk(audio_speech=x, audio_listen=SIL), av0, S_["state"], OPT)
     tgt = TG.get(expr, ZERO)
     mexp = mo.exp[[i for i in KEEP if i < mo.exp.shape[0]]]
     n = min(len(frs), mexp.shape[0])
@@ -198,8 +304,23 @@ def _decide(k, jobs, X):  # motion thread: per job a cache hit or a live chunk (
             dec.append(("hit", [int(f[1]) for f in kf]))
             continue
         ST["live"] += 1
+        if MB:
+            dec.append(("todo", i, listen, kf))
+            continue
         dec.append(("live", _prep2(x, jb.get("expr", ""), bool(jb.get("reset")), jb["fr"], sid, jb.get("mood", "")),
                     listen, kf))
+    todo = [d for d in dec if d[0] == "todo"]
+    if todo:  # one batched lip-motion call for every speaking lesson of this tick
+        t_l = time.time()
+        sts = [_pre(int(jobs[d[1]]["sid"]), bool(jobs[d[1]].get("reset")))[0]["state"] for d in todo]
+        mos = _mg_many([X[d[1]] for d in todo], sts)
+        torch.cuda.current_stream().synchronize()
+        LIPMS[k] = round((time.time() - t_l) * 1000, 2)
+        for d, (mo, st) in zip(todo, mos):
+            jb = jobs[d[1]]
+            SS[int(jb["sid"])]["state"] = st
+            dec[dec.index(d)] = ("live", _prep2(X[d[1]], jb.get("expr", ""), False, jb["fr"], int(jb["sid"]),
+                                                jb.get("mood", ""), mo), d[2], d[3])
     return dec
 
 
@@ -216,7 +337,7 @@ def _render(k, dec, ev_m, t_in, ms_m, sr, mode=(64, 720)):  # render thread: war
         if d[0] == "live" and c:
             live.append((d, o))
         o += c
-    ms = {"motion": ms_m}
+    ms = {"motion": ms_m, "lip": LIPMS.pop(k, None)}
     if live:
         if sr is not None and ev_m is not None:
             sr.wait_event(ev_m)

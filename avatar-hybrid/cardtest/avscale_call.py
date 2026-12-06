@@ -14,6 +14,9 @@ cmd = sys.argv[1]
 if cmd == "volcheck":
     print("AVS_VOLCHECK_RESULT " + json.dumps(modal.Function.from_name(APP, "volcheck").remote(os.environ.get("AVS_GPU", "H100"))))
     raise SystemExit(0)
+if cmd == "mbcheck":
+    print("AVS_MBCHECK_RESULT " + json.dumps(modal.Function.from_name(APP, "mb_check").remote()))
+    raise SystemExit(0)
 if cmd == "decheck":
     print("AVS_DECCHECK_RESULT " + json.dumps(modal.Function.from_name(APP, "dec_check").remote()))
     raise SystemExit(0)
