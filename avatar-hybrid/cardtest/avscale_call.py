@@ -32,8 +32,9 @@ if cmd == "video":
     print("AVS_VIDEO " + json.dumps(r["meta"]) + " mp4_bytes=%d" % len(r["mp4"]))
     raise SystemExit(0 if r["mp4"] else 1)
 mode, n, secs, cap = sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
-r = C.level.remote(mode, n, secs, 0.35, cap)
-(out / f"{mode}{n}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False))
+res = sys.argv[6] if len(sys.argv) > 7 else "today"
+r = C.level.remote(mode, n, secs, 0.35, cap, res)
+(out / f"{mode}{res}_{n}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False))
 if r.get("budget_stop"):
     print("AVS_BUDGET_STOP " + json.dumps(r))
     raise SystemExit(2)

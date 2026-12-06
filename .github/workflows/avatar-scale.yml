@@ -39,7 +39,7 @@ jobs:
           echo "run=$(jq -r .run $J)" >> "$GITHUB_OUTPUT"
           echo "video=$(jq -r .video $J)" >> "$GITHUB_OUTPUT"
           echo "probe=$(jq -r '.probe // false' $J)" >> "$GITHUB_OUTPUT"
-          echo "baseline=$(jq -r '.baseline | map(tostring) | join(" ")' $J)" >> "$GITHUB_OUTPUT"
+          echo "baseline=$(jq -r '(.baseline // []) | map(tostring) | join(" ")' $J)" >> "$GITHUB_OUTPUT"
           for i in 1 2 3 4 5; do echo "l$i=$(jq -r --argjson i $i '.levels[$i - 1] // ""' $J)" >> "$GITHUB_OUTPUT"; done
           echo "cap=$(jq -r '(.cap_usd - .spent_before_usd)' $J)" >> "$GITHUB_OUTPUT"
           jq -c . $J
@@ -132,12 +132,13 @@ jobs:
           # modal app logs without -f fetches the recent entries and exits: poll it (the earlier live follower got nothing)
           (for i in $(seq 1 150); do timeout 25 modal app logs avatar-scale-test --since 60m --tail 2000 --timestamps 2>&1 | grep -viE "$F" | grep -vE "onnxruntime|\[TRT\] \[E\]" | cut -c1-600 > out/applogs.tmp && mv out/applogs.tmp out/applogs.txt; sleep 20; done &)
       - name: probe (boot only)
+        id: probe
         run: |
           python3 avatar-hybrid/cardtest/avscale_call.py info > out/probe/info.txt 2>&1 &
           P=$!; t=0; rc=0
           while kill -0 $P 2>/dev/null; do
             sleep 10; t=$((t+10))
-            if [ $t -ge 600 ]; then echo "PROBE_HANG no answer after 600 s"; kill $P; rc=3; break; fi
+            if [ $t -ge 840 ]; then echo "PROBE_HANG no answer after 840 s"; kill $P; rc=3; break; fi
             if grep -qE "AVS_BOOT_ERROR|Traceback|did not start|not ready after|failed during startup|Killed|OOM" out/applogs.txt && [ $t -ge 40 ]; then
               sleep 20; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
             fi
@@ -158,56 +159,105 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && needs.cfg.outputs.video == 'true'
         with: { name: avs-video, path: out/video, retention-days: 7, if-no-files-found: ignore }
-      - name: baseline (today's avatar)
-        if: success() && needs.cfg.outputs.baseline != ''
+      - name: 720 level 1
+        id: a1
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
+        continue-on-error: true
         run: |
-          for n in ${{ needs.cfg.outputs.baseline }}; do
-            timeout 420 python3 avatar-hybrid/cardtest/avscale_call.py level base $n $(jq -r .base_secs $J) ${{ needs.cfg.outputs.cap }} out/base 2>&1 | grep --line-buffered -viE "$F" || true
-          done
-          tail -15 out/applogs.txt
+          N=$(jq -r '.levels720[0] // empty' $J); [ -n "$N" ] || { echo "no level 1 at 720"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a1 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
-        if: always() && needs.cfg.outputs.baseline != ''
-        with: { name: avs-base, path: out/base, retention-days: 7, if-no-files-found: ignore }
-      - name: new l1
-        if: success() && needs.cfg.outputs.l1 != ''
+        if: always() && steps.a1.outcome != 'skipped'
+        with: { name: avs-a1, path: out/a1, retention-days: 7, if-no-files-found: ignore }
+      - name: 720 level 2
+        id: a2
+        if: ${{ !cancelled() && steps.a1.outcome == 'success' }}
+        continue-on-error: true
         run: |
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l1 }} $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} out/l1 2>&1 | grep --line-buffered -viE "$F" || rc=$?
-          tail -15 out/applogs.txt; exit $rc
+          N=$(jq -r '.levels720[1] // empty' $J); [ -n "$N" ] || { echo "no level 2 at 720"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a2 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
-        if: always() && needs.cfg.outputs.l1 != ''
-        with: { name: avs-l1, path: out/l1, retention-days: 7, if-no-files-found: ignore }
-      - name: new l2
-        if: success() && needs.cfg.outputs.l2 != ''
+        if: always() && steps.a2.outcome != 'skipped'
+        with: { name: avs-a2, path: out/a2, retention-days: 7, if-no-files-found: ignore }
+      - name: 720 level 3
+        id: a3
+        if: ${{ !cancelled() && steps.a2.outcome == 'success' }}
+        continue-on-error: true
         run: |
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l2 }} $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} out/l2 2>&1 | grep --line-buffered -viE "$F" || rc=$?
-          tail -15 out/applogs.txt; exit $rc
+          N=$(jq -r '.levels720[2] // empty' $J); [ -n "$N" ] || { echo "no level 3 at 720"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a3 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
-        if: always() && needs.cfg.outputs.l2 != ''
-        with: { name: avs-l2, path: out/l2, retention-days: 7, if-no-files-found: ignore }
-      - name: new l3
-        if: success() && needs.cfg.outputs.l3 != ''
+        if: always() && steps.a3.outcome != 'skipped'
+        with: { name: avs-a3, path: out/a3, retention-days: 7, if-no-files-found: ignore }
+      - name: 720 level 4
+        id: a4
+        if: ${{ !cancelled() && steps.a3.outcome == 'success' }}
+        continue-on-error: true
         run: |
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l3 }} $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} out/l3 2>&1 | grep --line-buffered -viE "$F" || rc=$?
-          tail -15 out/applogs.txt; exit $rc
+          N=$(jq -r '.levels720[3] // empty' $J); [ -n "$N" ] || { echo "no level 4 at 720"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 720 out/a4 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
-        if: always() && needs.cfg.outputs.l3 != ''
-        with: { name: avs-l3, path: out/l3, retention-days: 7, if-no-files-found: ignore }
-      - name: new l4
-        if: success() && needs.cfg.outputs.l4 != ''
+        if: always() && steps.a4.outcome != 'skipped'
+        with: { name: avs-a4, path: out/a4, retention-days: 7, if-no-files-found: ignore }
+      - name: 480 level 1
+        id: b1
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
+        continue-on-error: true
         run: |
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l4 }} $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} out/l4 2>&1 | grep --line-buffered -viE "$F" || rc=$?
-          tail -15 out/applogs.txt; exit $rc
+          N=$(jq -r '.levels480[0] // empty' $J); [ -n "$N" ] || { echo "no level 1 at 480"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 480 out/b1 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
-        if: always() && needs.cfg.outputs.l4 != ''
-        with: { name: avs-l4, path: out/l4, retention-days: 7, if-no-files-found: ignore }
-      - name: new l5
-        if: success() && needs.cfg.outputs.l5 != ''
+        if: always() && steps.b1.outcome != 'skipped'
+        with: { name: avs-b1, path: out/b1, retention-days: 7, if-no-files-found: ignore }
+      - name: 480 level 2
+        id: b2
+        if: ${{ !cancelled() && steps.b1.outcome == 'success' }}
+        continue-on-error: true
         run: |
-          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l5 }} $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} out/l5 2>&1 | grep --line-buffered -viE "$F" || rc=$?
-          tail -15 out/applogs.txt; exit $rc
+          N=$(jq -r '.levels480[1] // empty' $J); [ -n "$N" ] || { echo "no level 2 at 480"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 480 out/b2 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
       - uses: actions/upload-artifact@v4
-        if: always() && needs.cfg.outputs.l5 != ''
-        with: { name: avs-l5, path: out/l5, retention-days: 7, if-no-files-found: ignore }
+        if: always() && steps.b2.outcome != 'skipped'
+        with: { name: avs-b2, path: out/b2, retention-days: 7, if-no-files-found: ignore }
+      - name: 480 level 3
+        id: b3
+        if: ${{ !cancelled() && steps.b2.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels480[2] // empty' $J); [ -n "$N" ] || { echo "no level 3 at 480"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 480 out/b3 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.b3.outcome != 'skipped'
+        with: { name: avs-b3, path: out/b3, retention-days: 7, if-no-files-found: ignore }
+      - name: 480 level 4
+        id: b4
+        if: ${{ !cancelled() && steps.b3.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels480[3] // empty' $J); [ -n "$N" ] || { echo "no level 4 at 480"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 480 out/b4 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.b4.outcome != 'skipped'
+        with: { name: avs-b4, path: out/b4, retention-days: 7, if-no-files-found: ignore }
+      - name: 480 level 5
+        id: b5
+        if: ${{ !cancelled() && steps.b4.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels480[4] // empty' $J); [ -n "$N" ] || { echo "no level 5 at 480"; exit 1; }
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/avscale_call.py level new $N $(jq -r .secs $J) ${{ needs.cfg.outputs.cap }} 480 out/b5 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          tail -12 out/applogs.txt; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.b5.outcome != 'skipped'
+        with: { name: avs-b5, path: out/b5, retention-days: 7, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: avs-applogs, path: out/applogs.txt, retention-days: 7, if-no-files-found: ignore }

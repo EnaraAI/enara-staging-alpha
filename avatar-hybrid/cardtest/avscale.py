@@ -216,16 +216,16 @@ class AvScale:
         self.dec_build = {}
         tb = time.time()
         bs = {S_: subprocess.Popen(["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/root/avscale_dec.py",
-                                    "build", str(S_), f"/tmp/dec{S_}.engine"], cwd="/opt/avtr1", stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, text=True) for S_ in (40, 28)}
+                                    "build", str(S_), f"/tmp/dec{S_}.engine"], cwd="/opt/avtr1",
+                                   stdout=open(f"/tmp/dec{S_}.log", "w"), stderr=subprocess.STDOUT) for S_ in (40, 28)}
         for S_, bp in bs.items():
             try:
-                o_, e_ = bp.communicate(timeout=600)
-            except Exception as ex:  # noqa: BLE001
+                bp.wait(timeout=max(5, 600 - (time.time() - tb)))
+            except Exception:  # noqa: BLE001
                 bp.kill()
-                o_, e_ = "", repr(ex)
+            o_ = Path(f"/tmp/dec{S_}.log").read_text(errors="replace")
             ln = next((x for x in o_.splitlines() if x.startswith("DEC_BUILT ")), None)
-            self.dec_build[S_] = json.loads(ln[10:]) if ln else {"error": (o_ + e_)[-2000:]}
+            self.dec_build[S_] = json.loads(ln[10:]) if ln else {"error": o_[-2000:]}
         print("AVS decoders built", round(time.time() - tb, 1), json.dumps(self.dec_build)[:1500], flush=True)
         if any("error" in v for v in self.dec_build.values()):
             self.boot_error = "decoder build: " + json.dumps(self.dec_build)[-2500:]
@@ -318,11 +318,10 @@ class AvScale:
         return SimpleNamespace(p=self.pbase, plock=self._plock, sid=sid, body_ms=[], brand_body=self._logo)
 
     @modal.method()
-    async def video(self, secs_each: float = 10.0) -> dict:
-        """30 s side by side: today's avatar (left) and the new one (right), fusha / Egyptian / English, same audio,
-        same gestures; top row the whole frame, bottom row the face zoomed."""
-        if self.boot_error:
-            return {"meta": {"boot_error": self.boot_error}, "mp4": b""}
+    async def video(self, secs_each: float = 9.0) -> dict:
+        """About 30 s side by side on the same audio and gestures: today (1280x720, face 512) | new 1280x720 with a
+        320 px face | new 854x480 with a 224 px face (both with eyebrows); fusha / Egyptian / English; top row the whole
+        frame, bottom row the face zoomed (the same part of the frame in each)."""
         import asyncio
         import json
         import subprocess
@@ -330,6 +329,8 @@ class AvScale:
 
         import numpy as np
         from PIL import Image, ImageDraw, ImageFont
+        if self.boot_error:
+            return {"meta": {"boot_error": self.boot_error}, "mp4": b""}
         t0 = time.time()
         segs, t, marks = [], 0.3, []
         for lg in LANGS:
@@ -340,35 +341,36 @@ class AvScale:
                 used += len(s["a16"]) / 16000
                 if used >= secs_each - 1.0:
                     break
-            t += 0.5
+            t += 0.4
             marks.append((lg, round(a0, 2), round(t, 2)))
         n_ch = int(t * 16000) // M.AV_CHUNK + 1
         lens_b, lens_n = self.boot_log["base"]["clips"], self.boot_log["new"]["clips"]
         lb = Lesson(70, t, None, lens_b, script=segs)
-        ln = Lesson(70, t, None, lens_n, script=segs)
+        lns = {m: Lesson(71 + i, t, None, lens_n, script=segs) for i, m in enumerate(("720", "480"))}
         slot = self._slot(70)
         loop = asyncio.get_running_loop()
-        fl, fr_ = open("/tmp/left.yuv", "wb"), open("/tmp/right.yuv", "wb")
-        msb, msn = [], []
+        fo = {"today": open("/tmp/c_today.yuv", "wb"), "720": open("/tmp/c_720.yuv", "wb"), "480": open("/tmp/c_480.yuv", "wb")}
+        ms = {"today": [], "720": [], "480": []}
         try:
             for kk in range(n_ch):
                 jb, xb = lb.job(kk)
-                jn, xn = ln.job(kk)
                 tb = time.time()
                 frames = await asyncio.wait_for(loop.run_in_executor(None, M._child_body_send(
                     slot, xb, jb["expr"], jb["reset"], jb["fr"], None)), 60)
-                msb.append((time.time() - tb) * 1000)
+                ms["today"].append((time.time() - tb) * 1000)
                 for f in frames:
-                    fl.write(f)
-                tn = time.time()
-                r = await asyncio.wait_for(asyncio.wrap_future(self.newc.submit(self._next_tick(), [jn], [xn])), 60)
-                msn.append((time.time() - tn) * 1000)
-                for j in range(r["n"][0]):
-                    fr_.write(self.newc.frame(r["slot0"] + j))
+                    fo["today"].write(f)
+                for m, ln in lns.items():
+                    jn, xn = ln.job(kk)
+                    tn = time.time()
+                    r = await asyncio.wait_for(asyncio.wrap_future(self.newc.submit(self._next_tick(), [jn], [xn], MODES[m])), 60)
+                    ms[m].append((time.time() - tn) * 1000)
+                    for j in range(r["n"][0]):
+                        fo[m].write(self.newc.frame(r["slot0"] + j, FB4 if m == "480" else FB))
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(f"{e!r} | new child: {_tail('new')} | base child: {_tail('base')}") from None
-        fl.close()
-        fr_.close()
+        for f in fo.values():
+            f.close()
         audio = np.zeros(n_ch * M.AV_CHUNK, np.float32)
         for s in segs:
             audio[s["start"]:s["start"] + len(s["a16"])] = s["a16"]
@@ -381,47 +383,52 @@ class AvScale:
         ww = int(min(M.BW, hh * 16 / 9)) // 2 * 2
         x0 = int(min(max(cx - ww / 2, 0), M.BW - ww)) // 2 * 2
         y0 = int(min(max(cy + 0.1 * fs - hh / 2, 0), M.BH - hh)) // 2 * 2
+        k4 = H4 / M.BH
 
         def font(sz):
             try:
                 return ImageFont.load_default(size=sz)
             except Exception:  # noqa: BLE001
                 return ImageFont.load_default()
-        im = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+        im = Image.new("RGBA", (1920, 720), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        for (x_, y_, txt) in ((16, 12, "TODAY"), (976, 12, "NEW: brows + brows-to-chin blend, one GPU step per tick"),
-                              (16, 552, "today, face zoom"), (976, 552, "new, face zoom")):
-            d.rectangle((x_ - 6, y_ - 4, x_ + 14 + 19 * len(txt), y_ + 44), fill=(0, 0, 0, 150))
-            d.text((x_, y_), txt, font=font(34), fill=(255, 255, 255, 255))
+        for (x_, y_, txt) in ((8, 6, "TODAY 1280x720, face 512"), (648, 6, "NEW 1280x720, face 320, brows"),
+                              (1288, 6, "NEW 854x480, face 224, brows"), (8, 366, "today, face zoom"),
+                              (648, 366, "720 new, face zoom"), (1288, 366, "480 new, face zoom")):
+            d.rectangle((x_ - 4, y_ - 2, x_ + 8 + 13 * len(txt), y_ + 30), fill=(0, 0, 0, 150))
+            d.text((x_, y_), txt, font=font(24), fill=(255, 255, 255, 255))
         im.save("/tmp/avs_lab.png")
         ins = []
         for i, (lg, a, b) in enumerate(marks):
-            im = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+            im = Image.new("RGBA", (1920, 720), (0, 0, 0, 0))
             d = ImageDraw.Draw(im)
             txt = {"fusha": "Fusha", "egyptian": "Egyptian", "english": "English"}[lg]
-            d.rectangle((880, 470, 1040, 530), fill=(0, 0, 0, 170))
-            d.text((892, 476), txt, font=font(40), fill=(255, 220, 120, 255))
+            d.rectangle((880, 330, 1040, 390), fill=(0, 0, 0, 170))
+            d.text((892, 336), txt, font=font(40), fill=(255, 220, 120, 255))
             im.save(f"/tmp/avs_l{i}.png")
             ins += ["-i", f"/tmp/avs_l{i}.png"]
-        crop = f"crop={ww}:{hh}:{x0}:{y0},scale=960:540"
-        fc = (f"[0:v]split[a1][a2];[1:v]split[b1][b2];[a1]scale=960:540[at];[b1]scale=960:540[bt];[a2]{crop}[ab];"
-              f"[b2]{crop}[bb];[at][bt]hstack[top];[ab][bb]hstack[bot];[top][bot]vstack[v0];[v0][3:v]overlay=0:0[v1]")
+        cz = f"crop={ww}:{hh}:{x0}:{y0},scale=640:360"
+        cz4 = (f"crop={int(ww * k4) // 2 * 2}:{int(hh * k4) // 2 * 2}:{int(x0 * k4) // 2 * 2}:{int(y0 * k4) // 2 * 2},"
+               f"scale=640:360:flags=bicubic")
+        fc = (f"[0:v]split[a1][a2];[1:v]split[b1][b2];[2:v]split[c1][c2];[a1]scale=640:360[at];[b1]scale=640:360[bt];"
+              f"[c1]scale=640:360[ct];[a2]{cz}[ab];[b2]{cz}[bb];[c2]{cz4}[cb];[at][bt][ct]hstack=3[top];"
+              f"[ab][bb][cb]hstack=3[bot];[top][bot]vstack[v0];[v0][4:v]overlay=0:0[v1]")
         last = "v1"
         for i, (lg, a, b) in enumerate(marks):
-            fc += f";[{last}][{4 + i}:v]overlay=0:0:enable='between(t,{a},{min(a + 2.5, b)})'[w{i}]"
+            fc += f";[{last}][{5 + i}:v]overlay=0:0:enable='between(t,{a},{min(a + 2.5, b)})'[w{i}]"
             last = f"w{i}"
-        raw = ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{M.BW}x{M.BH}", "-r", "20"]
-        cmd = (["ffmpeg", "-loglevel", "error", "-y"] + raw + ["-i", "/tmp/left.yuv"] + raw + ["-i", "/tmp/right.yuv"]
+        raw = ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-r", "20"]
+        cmd = (["ffmpeg", "-loglevel", "error", "-y"] + raw + ["-s", f"{M.BW}x{M.BH}", "-i", "/tmp/c_today.yuv"]
+               + raw + ["-s", f"{M.BW}x{M.BH}", "-i", "/tmp/c_720.yuv"] + raw + ["-s", f"{W4}x{H4}", "-i", "/tmp/c_480.yuv"]
                + ["-i", "/tmp/avs_audio.wav", "-i", "/tmp/avs_lab.png"] + ins
-               + ["-filter_complex", fc, "-map", f"[{last}]", "-map", "2:a", "-c:v", "libx264", "-preset", "veryfast",
-                  "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest", "/tmp/avs_side.mp4"])
+               + ["-filter_complex", fc, "-map", f"[{last}]", "-map", "3:a", "-c:v", "libx264", "-preset", "veryfast",
+                  "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest", "/tmp/avs_side.mp4"])
         er = subprocess.run(cmd, capture_output=True, text=True)
         mp4 = Path("/tmp/avs_side.mp4").read_bytes() if Path("/tmp/avs_side.mp4").exists() else b""
-        # one still per side at the middle of each language (face zoom), for a quick look
-        meta = {"child_err": _tail("new", 1200) if self.pnew.poll() is not None else "", "secs": round(t, 2), "chunks": n_ch, "marks": marks, "zoom": [x0, y0, ww, hh],
-                "base_chunk_ms": _q(msb), "new_chunk_ms": _q(msn), "ffmpeg_err": er.stderr[-800:],
-                "wall_s": round(time.time() - t0, 1), "cost_usd": self._cost(),
-                "moods": [s["mood"] for s in segs], "gestures": [s["gesture"] for s in segs]}
+        meta = {"child_err": _tail("new", 1200) if self.pnew.poll() is not None else "", "secs": round(t, 2), "chunks": n_ch,
+                "marks": marks, "zoom": [x0, y0, ww, hh], "chunk_ms": {k: _q(v) for k, v in ms.items()},
+                "ffmpeg_err": er.stderr[-800:], "wall_s": round(time.time() - t0, 1), "cost_usd": self._cost(),
+                "dec_build": self.dec_build}
         print("AVS_VIDEO " + json.dumps(meta), flush=True)
         return {"meta": meta, "mp4": mp4}
 
@@ -430,8 +437,12 @@ class AvScale:
         return self.tick
 
     @modal.method()
-    async def level(self, mode: str, n: int, secs: float = 150.0, delay: float = 0.35, cap_usd: float = 99.0) -> dict:
-        """n lessons at once for secs seconds. mode 'base' = today's path, 'new' = the batched path."""
+    async def level(self, mode: str, n: int, secs: float = 150.0, delay: float = 0.35, cap_usd: float = 99.0,
+                    res: str = "today") -> dict:
+        """n lessons at once for secs seconds. mode 'base' = today's path, 'new' = the batched path; res (new only):
+        'today' (face 512, 1280x720), '720' (face 320, 1280x720), '480' (face 224, 854x480)."""
+        md = MODES.get(res, MODES["today"])
+        fb, ow, oh = (FB4, W4, H4) if md[1] == 480 else (FB, M.BW, M.BH)
         import asyncio
         import json
 
@@ -462,7 +473,7 @@ class AvScale:
                     return
                 if mode == "new":
                     o = r["slot0"] + sum(r["n"][:i])
-                    frames = [self.newc.frame(o + j) for j in range(r["n"][i])]
+                    frames = [self.newc.frame(o + j, fb) for j in range(r["n"][i])]
                 else:
                     frames = r
                 d = tk - time.time()
@@ -477,7 +488,7 @@ class AvScale:
                     d = tk + j * 0.2 / max(1, len(frames)) - time.time()
                     if d > 0:
                         await asyncio.sleep(d)
-                    rtc.VideoFrame(M.BW, M.BH, rtc.VideoBufferType.I420, f)  # as the live worker hands each frame over
+                    rtc.VideoFrame(ow, oh, rtc.VideoBufferType.I420, f)  # as the live worker hands each frame over
                     q.ft.append(time.time())
 
         pubs = [asyncio.ensure_future(publish(q)) for q in ls]
@@ -497,7 +508,7 @@ class AvScale:
                 if d > 0:
                     await asyncio.sleep(d)
                 js = [q.job(kk) for q in ls]
-                cf = self.newc.submit(self._next_tick(), [j for j, _x in js], [x for _j, x in js])
+                cf = self.newc.submit(self._next_tick(), [j for j, _x in js], [x for _j, x in js], md)
                 cf.add_done_callback(on_reply)
                 fut = asyncio.wrap_future(cf)
                 for i, q in enumerate(ls):
@@ -546,8 +557,11 @@ class AvScale:
         lpm = max(p["late_per_min"] for p in per)
         g200 = sum(p["gaps_over_200ms"] for p in per)
         why = [w for w, bad in (("fps", fps_min < 19.5), ("underruns", lpm >= 5), ("gaps", g200 > 0),
-                                ("step", step_p95 >= 50), ("errors", any(p["err"] for p in per))) if bad]
-        res = {"mode": mode, "n": n, "secs": secs, "pass": not why, "fail_on": why, "fps_min": fps_min,
+                                ("errors", any(p["err"] for p in per))) if bad]  # owner: judged on fps, underruns,
+        # gaps (step p95 reported, not judged)
+        res_ = res
+        res = {"mode": mode, "res": res_, "face_px": 8 * md[0], "out": f"{ow}x{oh}", "n": n, "secs": secs,
+               "pass": not why, "fail_on": why, "fps_min": fps_min,
                "underruns_per_student_min_max": lpm, "underruns_total": sum(p["late"] for p in per),
                "gaps_over_200ms": g200, "gap_max_ms": max(p["gap_max_ms"] for p in per), "step_p95_ms": step_p95,
                "step": step, "gpu_busy_pct": {"mean": round(float(np.mean(gs)), 1) if gs else None,
