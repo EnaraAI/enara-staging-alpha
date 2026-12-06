@@ -1,18 +1,17 @@
 // fushaTashkeel eval (owner, 6 Dec 2026): how well the tutor model writes the tashkeel it is asked for. 50 real tutor fusha
-// sentences: each learner question below goes to lms-test's maintenance route POST /api/maintenance/tutor-eval, which runs ONE
-// fake turn through the server's real prompt builder (voice mode) and the server's tutor model (our served Gemma; DeepSeek only
-// if Gemma does not start answering within 8 s), with the fusha language line and the tashkeel line in the query, as in a live
-// call. The model is woken first (GET /api/maintenance/llm-check, straight to Gemma) and checked again at the end; a turn whose
-// first words took over 8 s is flagged (it may have gone to the fallback) and left out. The first full sentence of each reply is
-// kept, then read for the voice (fushaNumbers). Scored by scripts/tashkeel_eval_score.py. The maintenance token is the CI secret;
-// it is never printed. lms-test.enara.app only.
-//   LMSTEST_MAINTENANCE_TOKEN=... npx tsx src/scripts/tashkeelEval.ts --out tashkeel-sentences.json
+// sentences: each learner question below goes through the live call's own request (buildTutorRequest, voice mode, the fusha
+// language line, the tashkeel line, gesture tags on, as on lms-test), to the MAIN model only (no fallback is configured here, so
+// a reply from anything but the main model is impossible), and the first full sentence of each reply is kept. The sentences are
+// scored by scripts/tashkeel_eval_score.py against open reference diacritisers. Each kept sentence is also read for the voice
+// (fushaNumbers: digits and maths symbols as words). The key must be the one the Gemma endpoint accepts (the CI secret).
+// Usage (CI only, .github/workflows/tashkeel-eval.yml): TUTOR_LLM_* set from deploy/lms-test.flags.json and the secret key.
+//   npx tsx src/scripts/tashkeelEval.ts --out tashkeel-sentences.json
 import { writeFileSync } from 'fs';
+import { buildTutorRequest } from '../services/directTutorModel';
+import { deepseekClient, tutorModel } from '../services/llmProvider';
 import { registerName } from '../services/arabicRegister';
-import { speakFushaNumbers } from '../services/fushaNumbers';
 import { lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
-
-const SITE = 'https://lms-test.enara.app';
+import { speakFushaNumbers } from '../services/fushaNumbers';
 
 // Learner questions in formal Arabic, the subjects the Saudi and Egyptian demo schools teach (grades 4-11).
 const QUESTIONS: [string, string][] = [
@@ -85,57 +84,39 @@ function firstSentence(reply: string): string | null {
   return null;
 }
 
-async function maint(path: string, body?: unknown): Promise<Record<string, unknown>> {
-  const url = new URL(path, SITE);
-  if (url.host !== 'lms-test.enara.app' || url.protocol !== 'https:') throw new Error('lms-test.enara.app only');
-  const r = await fetch(url, {
-    method: body ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${process.env.LMSTEST_MAINTENANCE_TOKEN}`, 'Content-Type': 'application/json' },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(300_000),
-  });
-  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
-  return j;
-}
-const checkSummary = (c: Record<string, unknown>) => ({ ok: c.ok, model: c.model, probes: (c.probes as { status: number; ms: number }[] | undefined)?.map((p) => [p.status, p.ms]), firstMs: (c.first as { ms?: number } | undefined)?.ms ?? null, warmMs: c.warmMs });
-
 async function main() {
   const out = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : 'tashkeel-sentences.json';
-  if (!process.env.LMSTEST_MAINTENANCE_TOKEN) throw new Error('LMSTEST_MAINTENANCE_TOKEN is not set');
-  // Wake the main model (a served model that scaled to zero needs minutes): up to 3 checks.
-  let before: Record<string, unknown> = {};
-  for (let i = 0; i < 3 && before.ok !== true; i++) before = await maint('/api/maintenance/llm-check').catch((e) => ({ ok: false, error: String(e instanceof Error ? e.message : e) }));
-  console.log('before', JSON.stringify(checkSummary(before)));
-  const rows: { n: number; subject: string; question: string; firstMs: number | null; ms: number; reply: string; sentence: string; voiced: string; coverage: number; low: boolean }[] = [];
-  const flagged: { subject: string; question: string; firstMs: number | null; reason: string }[] = [];
+  const model = tutorModel();
+  if (!model || process.env.TUTOR_LLM_FALLBACK_ENDPOINT) throw new Error('main model only: set TUTOR_LLM_* and no fallback');
+  const client = deepseekClient(300_000);
+  const rows: { n: number; subject: string; question: string; model: string | null; ms: number; reply: string; sentence: string; voiced: string; coverage: number; low: boolean }[] = [];
   for (const [subject, question] of QUESTIONS) {
     if (rows.length >= WANT) break;
     const query = [`Subject: ${subject}`, `(Reply only in ${registerName('fusha')}, whatever language earlier turns used.)`, TASHKEEL_LINE, question].join('\n');
-    let r: Record<string, unknown> | null = null;
-    for (let attempt = 1; !r && attempt <= 2; attempt++) r = await maint('/api/maintenance/tutor-eval', { stream: true, turn: { query, history: [], mode: 'voice' } }).catch((e) => { console.log(`try ${attempt}: ${e instanceof Error ? e.message : e}`); return null; });
-    const firstMs = (r?.firstVisibleMs as number | null | undefined) ?? null;
-    const reply = String(r?.text ?? '');
-    const sentence = r?.ok ? firstSentence(reply) : null;
-    if (!r?.ok || firstMs === null || firstMs > 8000 || !sentence) {
-      flagged.push({ subject, question, firstMs, reason: !r?.ok ? 'no answer' : firstMs === null || firstMs > 8000 ? 'slow first words (may be the fallback)' : 'no full Arabic sentence' });
-      console.log(`- ${subject}: left out (${flagged[flagged.length - 1].reason})`);
-      continue;
+    const { body } = await buildTutorRequest({ query, history: [], teachingMethod: 'socratic', mode: 'voice', gestureTags: true });
+    (body as { model: string }).model = model;
+    const t0 = Date.now();
+    type Msg = { model?: string; content: { type: string; text?: string }[] };
+    // The served model scales to zero: the first request may wait for it to load (up to 3 tries).
+    let msg: Msg | undefined;
+    for (let attempt = 1; !msg; attempt++) {
+      try { msg = (await client.messages.create(body as never)) as unknown as Msg; } catch (error) {
+        if (attempt >= 3) throw error;
+        console.log(`try ${attempt} failed (${error instanceof Error ? error.message : 'error'}), again`);
+      }
     }
-    rows.push({ n: rows.length + 1, subject, question, firstMs, ms: Number(r.ms ?? 0), reply, sentence, voiced: speakFushaNumbers(sentence), coverage: Math.round(tashkeelCoverage(sentence).coverage * 1000) / 1000, low: lowTashkeel(sentence).low });
-    console.log(`${rows.length}. ${subject}: first words ${firstMs} ms`);
+    const reply = msg.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
+    const sentence = firstSentence(reply);
+    console.log(`${rows.length + 1}. ${subject}: ${sentence ? 'ok' : 'no full Arabic sentence'} (${Date.now() - t0} ms, model ${msg.model ?? '?'})`);
+    if (!sentence) continue;
+    const c = lowTashkeel(sentence);
+    rows.push({ n: rows.length + 1, subject, question, model: msg.model ?? null, ms: Date.now() - t0, reply, sentence, voiced: speakFushaNumbers(sentence), coverage: Math.round(tashkeelCoverage(sentence).coverage * 1000) / 1000, low: c.low });
   }
-  const after = await maint('/api/maintenance/llm-check').catch((e) => ({ ok: false, error: String(e instanceof Error ? e.message : e) }));
-  console.log('after', JSON.stringify(checkSummary(after)));
   const words = rows.reduce((s, r) => s + r.sentence.split(' ').filter((w) => ARABIC_WORD.test(stripTashkeel(w))).length, 0);
   const withNumbers = rows.filter((r) => /\d|[+×÷=−%]/.test(r.sentence));
-  const summary = {
-    model: checkSummary(before).model ?? null, check: { before: checkSummary(before), after: checkSummary(after) }, sentences: rows.length, arabicWords: words,
-    lowSentences: rows.filter((r) => r.low).length, meanCoverage: rows.length ? Math.round((rows.reduce((s, r) => s + r.coverage, 0) / rows.length) * 1000) / 1000 : null,
-    withNumbers: withNumbers.length, numbersReadForVoice: withNumbers.filter((r) => !/\d|[+×÷=−%]/.test(r.voiced)).length, flagged,
-  };
+  const summary = { model, sentences: rows.length, arabicWords: words, withNumbers: withNumbers.length, numbersReadForVoice: withNumbers.filter((r) => !/\d|[+×÷=−%]/.test(r.voiced)).length, lowSentences: rows.filter((r) => r.low).length, meanCoverage: rows.length ? Math.round((rows.reduce((s, r) => s + r.coverage, 0) / rows.length) * 1000) / 1000 : null };
   writeFileSync(out, JSON.stringify({ summary, rows }, null, 2));
-  console.log(JSON.stringify({ ...summary, flagged: flagged.length }));
+  console.log(JSON.stringify(summary));
   if (rows.length < WANT) process.exitCode = 1;
 }
 
