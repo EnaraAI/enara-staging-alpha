@@ -91,6 +91,7 @@ export class AvatarVoice {
   private playback: Promise<void> = Promise.resolve();
   // Bumped on interrupt: queued and playing audio from older turns is dropped.
   private generation = 0;
+  private speakSeq = 0;
   private spokenText = '';
   // The avatar's recent words, and until when they may still echo back: Anam
   // plays audio a second or two after we send it, and the room carries it.
@@ -428,9 +429,10 @@ export class AvatarVoice {
     if (!clean || this.stopped) return;
     const generation = this.generation;
     this.spokenText += ` ${clean}`;
+    // seq: this sentence's place in the call, so the server speaks sentences asked together in this order.
     const audio = avatarFetch('/speak', {
       method: 'POST',
-      body: { session_id: this.sessionId, text: clean, language: languageOfText(clean) },
+      body: { session_id: this.sessionId, text: clean, language: languageOfText(clean), seq: this.speakSeq++ },
     });
     this.playback = this.playback.then(() => this.play(audio, generation, clean)).catch(() => {});
   }

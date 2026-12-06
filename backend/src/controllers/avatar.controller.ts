@@ -726,7 +726,7 @@ export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: R
 
 // One sentence of the tutor's reply as raw 16 kHz PCM for Anam's lip-sync.
 export const speakAvatarText = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const body = req.body as { session_id?: string; text?: string; language?: string };
+  const body = req.body as { session_id?: string; text?: string; language?: string; seq?: unknown };
   req.params.id = String(body.session_id || '');
   if (!tutorVoiceConfigured()) {
     throw new AppError('Voice is not configured', 503, 'AVATAR_UNAVAILABLE');
@@ -743,7 +743,8 @@ export const speakAvatarText = asyncHandler(async (req: AuthRequest, res: Respon
     body.language ? toLanguage(body.language) : session.language,
     session.voiceGender,
     'pcm_16000',
-    { sessionId: session.id },
+    // seq: the sentence's place in the call, so sentences asked together reach the voice in order (ourVoice.ts, JOIN_WAIT_MS).
+    { sessionId: session.id, seq: typeof body.seq === 'number' ? body.seq : undefined },
   ).catch((error) => {
     // Refused: the browser restarts the call with the video tutor's voice.
     if (isVoiceRefusal(error)) throw new AppError('The tutor voice is unavailable', 503, 'AVATAR_VOICE_UNAVAILABLE');

@@ -39,3 +39,19 @@ lms-test.enara.app only; test.enara.app is frozen until Mohamed reopens it.
 
 ## Roll back
 Set `"engine": "single"`, `"gpu": "L40S"` and run `enara-voice` again.
+
+## Follow-up: late reply starts on `/api/avatar/speak` (branch `claude/lms-voice-speak-order`)
+**What we saw.** In the 3 real lessons, 4 of 24 turns started speaking 2.9–7.3 s after the first sentence was asked. The other 20 started within 2.2 s (median 1.44 s).
+**Where the time went.** Not the voice: the server's first audio was at most 132 ms. Not the brain or tashkeel: the clock starts after the sentence's text exists, and `/speak` adds no tashkeel. In all 4 slow turns, a later sentence of the same reply got its audio before the first one. The cause is the queue:
+- Each `/speak` request first writes the call's speech count.
+- Two sentences asked at the same moment race on that write.
+- The later one joins the one-sentence-at-a-time queue first, so the first sentence waits for its whole stream.
+
+`inOrder()` (#268) already fixed this for speech inside the reply stream, but not for `/speak`.
+**Who hits it.** The browser speaks inside the reply stream when the voice is on, so real lessons use the fixed path. `/speak` is used by the error lines, by a reply that is not streamed with speech, and by our lesson test.
+**Fix.**
+1. The browser sends each sentence's number in the call (`seq`).
+2. The voice queue lets a sentence join only after the one before it has joined, waiting at most 1 s if that one never arrives.
+3. Requests without `seq` work as before.
+4. `voicelessons.mjs` now speaks inside the reply stream like the browser (`speak: true`), and also reports the reply start: from the learner's words being sent to the first audio. `SPEECH=speak` keeps the old one-request-per-sentence mode, which sends `seq`.
+5. A unit test reproduces the slow turn (20 s without the fix) and passes with it.
