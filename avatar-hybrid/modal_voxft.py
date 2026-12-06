@@ -35,7 +35,17 @@ img_asr = _base.pip_install("torch==2.5.1", "transformers==4.46.3", "accelerate=
 PREFIX = {"neutral": "", "calm": "(calm, slow and clear teaching tone)", "gentle": "(gentle, soft and kind tone)",
           "happy": "(happy, warm and praising tone)", "curious": "(curious, interested questioning tone)",
           "excited": "(excited, energetic and enthusiastic tone)", "sad": "(sad, low and quiet tone)",
-          "angry": "(angry, tense and sharp tone)", "worried": "(worried, nervous and hesitant tone)"}
+          "angry": "(angry, tense and sharp tone)", "worried": "(worried, nervous and hesitant tone)",
+          # v2: the rest of egyptian-emotion-tts's own labels, each with its own instruction
+          "whisper": "(whispering)", "cold": "(cold, distant tone)", "slow": "(slow, drawn-out delivery)",
+          "shouting": "(shouting loudly)", "disgusted": "(disgusted tone)", "tired": "(tired, weary tone)",
+          "serious": "(serious, firm tone)", "playful": "(playful, teasing tone)", "urgent": "(urgent, hurried tone)",
+          "sarcastic": "(sarcastic tone)"}
+EGY_MAP = {"calm": "calm", "tender": "gentle", "excited": "excited", "happy": "happy", "sad": "sad", "angry": "angry",
+           "fearful": "worried", "nervous": "worried", "neutral": "neutral", "whisper": "whisper", "cold": "cold",
+           "slow": "slow", "shouting": "shouting", "disgusted": "disgusted", "tired": "tired", "serious": "serious",
+           "playful": "playful", "urgent": "urgent", "sarcastic": "sarcastic"}
+QWEN_MAP = {"neutral": "neutral", "happy": "happy", "sad": "sad", "frustrated": "angry", "sarcastic": "sarcastic"}
 EVAL_MOODS = ["happy", "gentle", "calm", "curious", "excited"]
 
 # dataset -> how to read it. cap_h: hours kept at prep (build balances further)
@@ -428,7 +438,7 @@ BUDGET = {  # hours per dataset
     "smoke": {"clartts": 0.05, "arvoice": 0.05, "nile": 0.05, "egyemo": 0.05, "vctk": 0.05, "qwenemo": 0.05},
     "quick": {"clartts": 3, "arvoice": 4, "fleurs": 1.5, "egyemo": 9, "libritts": 2.5, "hifi": 1,
               "lj": 0.5, "qwenemo": 3},  # NileTTS / VCTK were still downloading: their hours moved to egyemo / libritts
-    "emo": {"egyemo": 14, "qwenemo": 9, "clartts": 3, "arvoice": 4, "fleurs": 1.5, "nile": 4, "libritts": 2,
+    "emo": {"egyemo": 18, "qwenemo": 9, "clartts": 3, "arvoice": 4, "fleurs": 1.5, "nile": 4, "libritts": 2,
             "hifi": 1, "lj": 0.5, "vctk": 1},
     "full": {"clartts": 12, "arvoice": 20, "fleurs": 5, "nile": 20, "egyemo": 25, "libritts": 10, "hifi": 7,
              "lj": 5, "vctk": 7, "qwenemo": 10},
@@ -445,7 +455,7 @@ KW = [("excit", "excited"), ("enthus", "excited"), ("happ", "happy"), ("joy", "h
 def _mood(r, z, tag, strict=False):
     q = r["text"].rstrip().endswith(("?", "؟"))
     lab = (r.get("label") or "").lower()
-    if lab:
+    if lab and not strict:
         for k, mo in KW:
             if k in lab:
                 return mo
@@ -453,11 +463,17 @@ def _mood(r, z, tag, strict=False):
             return None  # e.g. sarcastic: not a teacher mood, dropped
     e = (tag or {}).get("e2v") or {}
     if strict:  # v2: a mood tag only where the label is reliable; everything else trains untagged
+        if r["ds"] == "egyemo" and lab in EGY_MAP:
+            return "curious" if lab == "surprised" and q else EGY_MAP[lab]
+        if r["ds"] == "egyemo" and lab == "surprised":
+            return "excited"
+        if r["ds"] == "qwenemo":
+            return QWEN_MAP.get(lab)
         top = max(e, key=e.get) if e else "neutral"
         if top != "neutral" and e.get(top, 0) >= 0.8:
             return {"happy": "happy", "sad": "sad", "angry": "angry", "disgusted": "angry", "fearful": "worried",
                     "surprised": "curious" if q else "excited"}.get(top, "neutral")
-        if q and r.get("f0_end", 0) > 2.0:
+        if q and r.get("f0_end", 0) > 1.0:
             return "curious"
         if r["ds"] in ("clartts", "lj", "hifi", "libritts") and z["r"] < -0.7:
             return "calm"
