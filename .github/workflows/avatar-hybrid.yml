@@ -28,7 +28,7 @@ jobs:
       - id: c
         run: |
           echo "jobs=$(jq -c .jobs avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
-          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo" and . != "factory" and . != "livebodydeploy" and . != "liveload" and . != "fullcard")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
+          echo "modal=$(jq -c '[.jobs[] | select(. != "billing" and . != "applogs" and . != "livedeploy" and . != "llmdeploy" and . != "sitecheck" and . != "livetest" and . != "liveinfo" and . != "factory" and . != "livebodydeploy" and . != "liveload" and . != "fullcard" and . != "fccheck")]' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
           echo "server=$(jq -r '.server.action // ""' avatar-hybrid/run.json)" >> "$GITHUB_OUTPUT"
   run:
     needs: cfg
@@ -415,6 +415,20 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: bash avatar-hybrid/cardtest/fc_job.sh logs
+  fccheck:
+    # GPU-free: stop the app again, list leftover containers, print today's bill for it.
+    needs: cfg
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fccheck')
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: bash avatar-hybrid/cardtest/fc_job.sh stop
   fcstop:
     needs: [cfg, fcdeploy, fc2, fc4, fc6, fc8, fc12]
     if: always() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
