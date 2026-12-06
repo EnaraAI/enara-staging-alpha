@@ -71,11 +71,22 @@ export function expectedMaxSeconds(text: string): number {
 
 const BYTES_PER_SECOND: Record<OurVoiceFormat, number> = { pcm_16000: 32000, mp3_22050_32: 4000 };
 const FIRST_BYTE_MS = 2500;
+// patient: no fallback is usable (ElevenLabs missing or failing), so a slow first byte is waited for, as long as a cold start.
+const PATIENT_FIRST_BYTE_MS = 150_000;
 const FAIL_SKIP_MS = 60_000;
-let skipUntil = 0;
+// After a failure our voice is skipped for FAIL_SKIP_MS in THAT call only (key: the session; '' for calls without one), so one
+// lesson's failure never silences the other lessons on this server.
+const skipUntil = new Map<string, number>();
+// One sentence at a time per call (lms-test check, 6 Dec 2026): the service makes one sentence at a time per GPU, so a reply's
+// sentences asked for together queued there, and the later ones ran into FIRST_BYTE_MS while they waited (heard as a failure,
+// then 60 s of silence). Now each call's next sentence is sent when the one before it has finished streaming, and the first-byte
+// clock starts when its request is sent. A stream nobody reads cannot hold the call: the wait is capped at QUEUE_WAIT_MS.
+const QUEUE_WAIT_MS = 20_000;
+const callQueue = new Map<string, Promise<void>>();
 
 export function resetOurVoiceForTests(): void {
-  skipUntil = 0;
+  skipUntil.clear();
+  callQueue.clear();
 }
 
 class OurVoiceError extends Error {
@@ -150,12 +161,43 @@ export function guardedStream(source: ReadableStream<Uint8Array>, maxBytes: numb
  */
 export async function synthesizeOurVoice(
   text: string,
-  opts: { language: 'arabic' | 'english'; gender?: 'woman' | 'man'; format: OurVoiceFormat; mood?: Mood; sessionId?: string },
+  opts: { language: 'arabic' | 'english'; gender?: 'woman' | 'man'; format: OurVoiceFormat; mood?: Mood; sessionId?: string; patient?: boolean },
   fetchImpl: typeof fetch = fetch,
 ): Promise<ReadableStream<Uint8Array>> {
   const cfg = ourVoiceConfig();
   if (!cfg) throw new OurVoiceError('not_configured');
-  if (Date.now() < skipUntil) throw new OurVoiceError('skipped_after_failure');
+  const key = opts.sessionId ?? '';
+  if (!opts.patient && Date.now() < (skipUntil.get(key) ?? 0)) throw new OurVoiceError('skipped_after_failure');
+  // This call's turn (see callQueue): released when this sentence's stream ends, fails or is cancelled.
+  let release: () => void = () => undefined;
+  const mine = new Promise<void>((r) => { release = r; });
+  const prev = key ? callQueue.get(key) : undefined;
+  if (key) {
+    const tail = (prev ?? Promise.resolve()).then(() => mine);
+    callQueue.set(key, tail);
+    void tail.then(() => { if (callQueue.get(key) === tail) callQueue.delete(key); });
+  }
+  if (prev) {
+    let capTimer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([prev, new Promise<void>((r) => { capTimer = setTimeout(r, QUEUE_WAIT_MS); })]);
+    clearTimeout(capTimer);
+  }
+  try {
+    return await speakNow(text, opts, cfg, key, release, fetchImpl);
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+async function speakNow(
+  text: string,
+  opts: { language: 'arabic' | 'english'; gender?: 'woman' | 'man'; format: OurVoiceFormat; mood?: Mood; sessionId?: string; patient?: boolean },
+  cfg: OurVoiceConfig,
+  key: string,
+  release: () => void,
+  fetchImpl: typeof fetch,
+): Promise<ReadableStream<Uint8Array>> {
   const maxSeconds = expectedMaxSeconds(text);
   const op = startOperation();
   const operationKey = `${op.key}:1`;
@@ -170,12 +212,12 @@ export async function synthesizeOurVoice(
   };
   const ticket = await reserveAttempt(meta, operationKey);
   const fail = async (error: unknown) => {
-    skipUntil = Date.now() + FAIL_SKIP_MS;
+    if (!opts.patient) skipUntil.set(key, Date.now() + FAIL_SKIP_MS);
     await finishAttempt(ticket, { operationKey, attempt: 1, meta, modelName: meta.modelName, status: 'error', errorCode: error instanceof OurVoiceError ? error.code : errorCodeOf(error) }).catch(() => undefined);
     throw error instanceof OurVoiceError ? error : new OurVoiceError(errorCodeOf(error) || 'error');
   };
   const controller = new AbortController();
-  const firstByteTimer = setTimeout(() => controller.abort(), FIRST_BYTE_MS);
+  const firstByteTimer = setTimeout(() => controller.abort(), opts.patient ? PATIENT_FIRST_BYTE_MS : FIRST_BYTE_MS);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let first: Uint8Array | undefined;
   try {
@@ -206,6 +248,7 @@ export async function synthesizeOurVoice(
   });
   const bps = BYTES_PER_SECOND[opts.format];
   return guardedStream(rest, Math.ceil(maxSeconds * bps), (bytes, cut) => {
+    release();
     const audioSeconds = Math.round((bytes / bps) * 1000) / 1000;
     if (cut) logger.warn('our_voice_length_guard', { session: opts.sessionId, maxSeconds, chars: text.length });
     waitUntil(
