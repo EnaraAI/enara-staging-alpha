@@ -1,0 +1,184 @@
+# Avatar card scale test (6 Dec owner plan "avatar cost", method 1). Test app avatar-scale-test only (deployed for
+# the run, stopped at the end by the stop job, which always runs). avatar-hybrid/cardtest/avscale.json says what runs.
+# Avatar only: no brain, voice or listener. Nothing on lms-test or test.enara.app is touched.
+name: Avatar scale
+on:
+  push:
+    branches: ['claude/lms-avatar-scale']
+    paths: ['avatar-hybrid/cardtest/avscale.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-scale
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  AVS_APP: avatar-scale-test
+  AV_BODY: '1'
+  F: 'token|secret|password|libwebrtc'
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+      video: ${{ steps.c.outputs.video }}
+      baseline: ${{ steps.c.outputs.baseline }}
+      l1: ${{ steps.c.outputs.l1 }}
+      l2: ${{ steps.c.outputs.l2 }}
+      l3: ${{ steps.c.outputs.l3 }}
+      l4: ${{ steps.c.outputs.l4 }}
+      cap: ${{ steps.c.outputs.cap }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          J=avatar-hybrid/cardtest/avscale.json
+          echo "run=$(jq -r .run $J)" >> "$GITHUB_OUTPUT"
+          echo "video=$(jq -r .video $J)" >> "$GITHUB_OUTPUT"
+          echo "baseline=$(jq -r '.baseline | map(tostring) | join(" ")' $J)" >> "$GITHUB_OUTPUT"
+          for i in 1 2 3 4; do echo "l$i=$(jq -r --argjson i $i '.levels[$i - 1] // ""' $J)" >> "$GITHUB_OUTPUT"; done
+          echo "cap=$(jq -r '(.cap_usd - .spent_before_usd)' $J)" >> "$GITHUB_OUTPUT"
+          jq -c . $J
+  deploy:
+    needs: cfg
+    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal numpy==2.2.6
+          J=avatar-hybrid/run.json
+          export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' $J) AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' $J) AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' $J) AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' $J) AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' $J)
+          modal deploy avatar-hybrid/cardtest/avscale.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
+  video:
+    needs: [cfg, deploy]
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.video == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal numpy==2.2.6
+          python3 avatar-hybrid/cardtest/avscale_call.py video out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-video, path: out, retention-days: 7, if-no-files-found: ignore }
+  base:
+    needs: [cfg, deploy, video]
+    if: always() && needs.deploy.result == 'success' && (needs.video.result == 'success' || needs.video.result == 'skipped') && needs.cfg.outputs.baseline != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal numpy==2.2.6
+          for n in ${{ needs.cfg.outputs.baseline }}; do
+            python3 avatar-hybrid/cardtest/avscale_call.py level base $n $(jq -r .base_secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-base, path: out, retention-days: 7, if-no-files-found: ignore }
+  l1:
+    needs: [cfg, deploy, video, base]
+    if: always() && needs.deploy.result == 'success' && (needs.video.result == 'success' || needs.video.result == 'skipped') && (needs.base.result == 'success' || needs.base.result == 'skipped') && needs.cfg.outputs.l1 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal numpy==2.2.6
+          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l1 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-l1, path: out, retention-days: 7, if-no-files-found: ignore }
+  l2:
+    needs: [cfg, l1]
+    if: success() && needs.cfg.outputs.l2 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal numpy==2.2.6
+          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l2 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-l2, path: out, retention-days: 7, if-no-files-found: ignore }
+  l3:
+    needs: [cfg, l2]
+    if: success() && needs.cfg.outputs.l3 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal numpy==2.2.6
+          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l3 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-l3, path: out, retention-days: 7, if-no-files-found: ignore }
+  l4:
+    needs: [cfg, l3]
+    if: success() && needs.cfg.outputs.l4 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal numpy==2.2.6
+          python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l4 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-l4, path: out, retention-days: 7, if-no-files-found: ignore }
+  stop:
+    # always: stop the test app (no warm container), list what is left, today's bill for it
+    needs: [cfg, deploy, video, base, l1, l2, l3, l4]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          modal app stop -y avatar-scale-test 2>&1 | grep -viE "$F" || true
+          sleep 8
+          modal app list 2>/dev/null | grep -i "avatar-scale" || echo "no avatar-scale app listed"
+          modal container list 2>/dev/null | grep -i "avatar-scale" || echo "no avatar-scale container running"
+          modal billing report --for today --resolution h --json > bill.json 2>/dev/null || modal billing report --for today --json > bill.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no bill json", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          tot = 0.0
+          for r in rows:
+              if "avatar-scale" in json.dumps(r):
+                  tot += float(r.get("cost") or 0)
+                  print("BILL", {k: v for k, v in r.items() if k in ("interval_start", "description", "object_name", "resource", "cost")})
+          print("BILL_TOTAL avatar-scale-test today $%.3f" % tot)
+          PY

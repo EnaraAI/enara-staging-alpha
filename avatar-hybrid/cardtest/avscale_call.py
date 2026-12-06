@@ -1,0 +1,34 @@
+"""GitHub job side of the avatar scale test: calls the deployed test app avatar-scale-test.
+usage: avscale_call.py video <out> | level <base|new> <n> <secs> <cap_usd> <out> | info
+Exit 0 = done / level passes, 1 = the level fails (no bigger level), 2 = the budget stops it."""
+import json
+import os
+import sys
+from pathlib import Path
+
+import modal
+
+APP = os.environ.get("AVS_APP", "avatar-scale-test")
+C = modal.Cls.from_name(APP, "AvScale")()
+cmd = sys.argv[1]
+if cmd == "info":
+    print("AVS_INFO " + json.dumps(C.info.remote()))
+    raise SystemExit(0)
+out = Path(sys.argv[-1])
+out.mkdir(parents=True, exist_ok=True)
+if cmd == "video":
+    r = C.video.remote()
+    (out / "side_by_side.mp4").write_bytes(r["mp4"])
+    (out / "video.json").write_text(json.dumps(r["meta"], indent=1, ensure_ascii=False))
+    print("AVS_VIDEO " + json.dumps(r["meta"]) + " mp4_bytes=%d" % len(r["mp4"]))
+    raise SystemExit(0 if r["mp4"] else 1)
+mode, n, secs, cap = sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
+r = C.level.remote(mode, n, secs, 0.35, cap)
+(out / f"{mode}{n}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False))
+if r.get("budget_stop"):
+    print("AVS_BUDGET_STOP " + json.dumps(r))
+    raise SystemExit(2)
+print("AVS_LEVEL " + json.dumps({k: v for k, v in r.items() if k != "students"}))
+for s in r["students"]:
+    print("AVS_STUDENT " + json.dumps(s))
+raise SystemExit(0 if (r["pass"] or mode == "base") else 1)
