@@ -104,4 +104,15 @@ describe('waad-v2: class and school insights have evidence', () => {
     expect(docsOf('StudentMisconception').length).toBeGreaterThan(5);
     expect(ev.filter((e) => +e.occurredAt >= NOW.getTime() - 7 * 86_400_000).length).toBeGreaterThan(100);
   });
+
+  it("the parents' School tab: timetable per class, announcements, notifications for linked parents", () => {
+    const [inst] = docsOf('Institution');
+    expect(inst.schoolApp.sections).toMatchObject({ timetable: true, announcements: true, attendance: true, notifications: true });
+    expect(docsOf('SchoolTimetableEntry')).toHaveLength(WAAD_GROUPS.length * 30);
+    expect(docsOf('SchoolAnnouncement').length).toBeGreaterThanOrEqual(4);
+    expect(new Set(docsOf('ParentNotification').map((n) => n.parentUserId)).size).toBe(14);
+    // Lessons this week (from Saturday) for every child of parent01-03.
+    const sat = new Date('2026-12-04T21:00:00Z').getTime();
+    for (const id of ['STU-WA-001', 'STU-WA-023', 'STU-WA-007', 'STU-WA-027']) expect(docsOf('LessonProgress').some((l) => l.studentId === id && +l.completedAt >= sat)).toBe(true);
+  });
 });

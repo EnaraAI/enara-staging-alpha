@@ -3,6 +3,7 @@
 // settings (saPack.logoDataUrl), so every role sees it in the header. Pure, like saudiPlan.ts: fixed ids and a seeded random
 // generator, so a re-run updates the same documents. run.ts writes them under their own batch (WAAD_BATCH) in the hidden
 // seed_registry, so they are removed on their own. Users carry no password here (run.ts adds the bcrypt hash of SEED_USER_PASSWORD).
+import { norm } from '../../schoolApp/importSpec';
 import { createHash } from 'crypto';
 import { defaultSaConfig } from '../../saudi/config';
 import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
@@ -323,7 +324,10 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
   add('Institution', school, {
     id: school, name: WAAD_SCHOOL_NAME, status: 'active', createdBy: admin, contactName: 'رشا الزهبي', contactEmail: WAAD_ADMIN_EMAIL, timeZone: 'Asia/Riyadh', country: 'SA', emailLanguage: 'ar',
     parentPortal: { access: 'free', showResults: 'after_release', codeTtlDays: 14, teachersMayIssueCodes: true, updatedAt: created, updatedBy: WAAD_ADMIN_EMAIL },
-    learningSettings: { pathwayMode: 'teacher_controlled' }, saPack: config, createdAt: created, updatedAt: created,
+    learningSettings: { pathwayMode: 'teacher_controlled' }, saPack: config,
+    // waad-v2: the parents' School tab (timetable, announcements, attendance, notifications); the rest stays off for the demo.
+    schoolApp: { sections: { timetable: true, announcements: true, attendance: true, notifications: true, fees: false, buses: false, requests: false, consents: false, chat: false }, updatedAt: created, updatedBy: WAAD_ADMIN_EMAIL },
+    createdAt: created, updatedAt: created,
   });
 
   const curId = (k: string) => `CUR-WA-${k}`;
@@ -411,6 +415,7 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
     const at = (days: number, hour: number) => { const d = ago(days, hour); d.setUTCMinutes(int(0, 59)); return d.getTime() > now.getTime() - 20 * 60_000 ? new Date(now.getTime() - 20 * 60_000) : d; };
     // "This week" for a parent is Saturday to Friday (parents/time.ts): today, or yesterday afternoon, before the run time.
     const thisWeek = () => { const d = RL() < 0.6 ? ago(0, int(5, 11)) : ago(1, int(13, 19)); d.setUTCMinutes(int(0, 59)); return d.getTime() > now.getTime() - 60 * 60_000 ? new Date(now.getTime() - 60 * 60_000) : d; };
+    const PARENT_KIDS = new Set([1, 23, 7, 27, 2, 3, 8, 9, 13, 14, 19, 20, 24, 28, 29, 25]); // learners with a parent account: lessons this week too
     for (const r of roster) {
       const subjects = r.subjects;
       const lessonsDone = Math.max(1, Math.round(r.ability * 3.4));
@@ -418,7 +423,7 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
         const sub = WAAD_SUBJECTS.find((x) => x.key === k)!;
         for (let li = 0; li < Math.min(lessonsDone, sub.lessons.length); li++) {
           const lessonId = `${curId(k)}-L${li + 1}`;
-          const recent = li === Math.min(lessonsDone, sub.lessons.length) - 1 && RL() < 0.45 + r.ability * 0.5;
+          const last = li === Math.min(lessonsDone, sub.lessons.length) - 1; const recent = last && (RL() < 0.45 + r.ability * 0.5 || (PARENT_KIDS.has(r.n) && subjects.indexOf(k) < 2));
           const when = recent ? thisWeek() : at(52 - li * 12 - int(0, 5), int(13, 19));
           add('LessonProgress', `${r.id}:${lessonId}`, { studentId: r.id, institutionId: school, courseId: k, lessonId, status: 'completed', completedAt: when, createdAt: when, updatedAt: when });
           add('LearningEvent', `${r.id}:lesson:${lessonId}`, { id: `lev-${waOid(`lev:${r.id}:${lessonId}`)}`, institutionId: school, studentId: r.id, actorId: uid(r.key), type: 'lesson_completed', source: 'lesson', verified: true, conceptIds: [], subject: sub.name, topic: sub.lessons[li], refs: { courseId: k, lessonId }, durationMs: int(8, 25) * 60_000, at: when, recordedAt: when, objectiveIds: [], schemaVersion: 1 });
@@ -566,5 +571,42 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
       users.push({ key, role: 'parent', name, email, schoolId: school, school: WAAD_SCHOOL_NAME, state: `${pl.who === 'father' ? 'الأب' : 'الأم'}${second ? ' (ولي الأمر الثاني)' : ''}: ${states.join('؛ ')}`, userId: uid(key) });
     });
   }
+  // waad-v2: the parents' School tab. A weekly timetable per class (Sunday to Thursday, six periods), announcements (school, a
+  // grade, a scheduled one) and in-app notifications for linked parents (recent absences and lateness, and the open day).
+  {
+    const ttAt = ago(40, 8); const ttSource = { kind: 'screen', at: ttAt };
+    const PERIODS: [string, string][] = [['07:00', '07:45'], ['07:50', '08:35'], ['08:40', '09:25'], ['09:50', '10:35'], ['10:40', '11:25'], ['11:30', '12:15']];
+    for (const g of WAAD_GROUPS) {
+      const names = g.subjects.map((k) => WAAD_SUBJECTS.find((x) => x.key === k)!);
+      for (let day = 0; day <= 4; day++) for (let p = 1; p <= 6; p++) {
+        const sub = names[(day * 6 + p) % names.length]; const t = STAFF.find((x) => x.key === sub.teacher)!;
+        add('SchoolTimetableEntry', `${g.key}:${day}:${p}`, { id: `stt-wa-${waOid(`tt:${g.key}:${day}:${p}`).slice(0, 14)}`, institutionId: school, groupName: g.name, groupKey: norm(g.name), day, period: p,
+          start: PERIODS[p - 1][0], end: PERIODS[p - 1][1], subject: sub.name, teacher: `${t.first} ${t.last}`, room: `قاعة ${100 + WAAD_GROUPS.indexOf(g) * 10 + (p % 3)}`, source: ttSource, createdAt: ttAt, updatedAt: ttAt });
+      }
+    }
+    const ann = (key: string, a: { audience: string; audienceValue?: string; title: string; body: string; days: number; expires?: number }) => {
+      const publishAt = new Date(now.getTime() - a.days * DAY); const written = new Date(Math.min(publishAt.getTime(), now.getTime() - 3_600_000));
+      const doc = { id: `san-wa-${waOid(`ann:${key}`).slice(0, 14)}`, institutionId: school, audience: a.audience, ...(a.audienceValue ? { audienceValue: a.audienceValue, audienceKey: norm(a.audienceValue) } : {}), title: a.title, body: a.body, lang: 'ar', publishAt,
+        ...(a.expires !== undefined ? { expiresAt: new Date(now.getTime() + a.expires * DAY) } : {}), createdBy: admin, source: { kind: 'screen', at: written }, createdAt: written, updatedAt: written };
+      add('SchoolAnnouncement', key, doc); return doc;
+    };
+    const openDay = ann('open-day', { audience: 'school', title: 'لقاء أولياء الأمور يوم الأربعاء', body: 'يسعدنا لقاؤكم يوم الأربعاء من الساعة العاشرة صباحًا حتى الثانية عشرة ظهرًا في القاعة الرئيسة لمناقشة تقدّم أبنائكم. لا حاجة إلى موعد مسبق.', days: 1, expires: 4 });
+    ann('exams', { audience: 'school', title: 'جدول اختبارات منتصف الفصل الدراسي الأول', body: 'تبدأ اختبارات منتصف الفصل يوم الأحد القادم، وجدول كل صف متاح في تبويب المدرسة.', days: 4, expires: 10 });
+    ann('kg-day', { audience: 'grade', audienceValue: 'KG2', title: 'KG2: يوم الألوان', body: 'يحتفل أطفال الروضة بيوم الألوان يوم الثلاثاء. نرجو أن يرتدي الطفل قميصًا بلونه المفضّل.', days: 2, expires: 3 });
+    ann('g7-trip', { audience: 'grade', audienceValue: 'Grade 7 – American pathway', title: 'الصف السابع: زيارة مركز العلوم', body: 'يزور طلاب الصف السابع مركز العلوم والتقنية يوم الخميس. يُرجى توقيع نموذج الموافقة وإرسال وجبة خفيفة.', days: 3, expires: 5 });
+    ann('national-day', { audience: 'school', title: 'إجازة منتصف العام', body: 'تبدأ إجازة منتصف العام الدراسي يوم الخميس 7 يناير، ويعود الطلاب يوم الأحد 17 يناير.', days: -3 });
+    const att = docs.filter((d) => d.model === 'SchoolDailyAttendance' && ['absent', 'late'].includes(String(d.doc.status)) && +new Date(`${d.doc.date}T12:00:00Z`) >= now.getTime() - 14 * DAY).map((d) => d.doc);
+    for (const l of docs.filter((d) => d.model === 'ParentLearnerLink' && d.doc.status === 'active').map((d) => d.doc)) {
+      const st = docs.find((d) => d.model === 'Student' && d.doc.id === l.studentId)!.doc; const first = String(st.name).split(' ')[0];
+      for (const a of att.filter((x) => x.studentId === l.studentId)) {
+        const at = new Date(`${a.date}T05:30:00Z`); const late = a.status === 'late';
+        add('ParentNotification', `${l.parentUserId}:${a.id}`, { id: `pn-wa-${waOid(`pn:${l.parentUserId}:${a.id}`).slice(0, 14)}`, parentUserId: l.parentUserId, studentId: l.studentId, institutionId: school, kind: late ? 'late' : 'absence',
+          refId: `${a.id}:${a.status}`, date: a.date, title: late ? `تأخّر ${first} صباح ${a.date}` : `غاب ${first} يوم ${a.date}`, body: 'من سجل الحضور في المدرسة.', ...(+at < now.getTime() - 3 * DAY ? { readAt: new Date(+at + 6 * 3_600_000) } : {}), createdAt: at });
+      }
+      add('ParentNotification', `${l.parentUserId}:${openDay.id}:${l.studentId}`, { id: `pn-wa-${waOid(`pn:${l.parentUserId}:${openDay.id}:${l.studentId}`).slice(0, 14)}`, parentUserId: l.parentUserId, studentId: l.studentId, institutionId: school, kind: 'announcement',
+        refId: `${openDay.id}:${l.studentId}`, title: openDay.title, body: openDay.body.slice(0, 280), createdAt: openDay.publishAt });
+    }
+  }
+
   return { docs, users, codes: [] };
 }
