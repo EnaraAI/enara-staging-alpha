@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>تجربة السمع</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1220);--ink:light-dark(#0d1a33,#e7eefb);--mute:light-dark(#55647d,#9db0cc);--line:light-dark(#e3e9f3,#22314d);--card:light-dark(#f5f8fd,#111b2e);--brand:light-dark(#0056D2,#6ea2ff);--ok:#15803d;--warn:#b45309;--rec:#dc2626}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-right)) 140px max(16px,env(safe-area-inset-left))}
+h1{font-size:28px;margin:0 0 4px}
+.lead{color:var(--mute);margin:0 0 14px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.pill{border:1px solid var(--line);border-radius:99px;padding:3px 12px;font-size:13px;color:var(--mute)}
+.pill.on{border-color:var(--ok);color:var(--ok)}
+.pill.wait{border-color:var(--warn);color:var(--warn)}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+label{font-size:13px;color:var(--mute);display:block;margin-bottom:3px}
+select{width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);min-height:44px}
+.turn{margin:10px 0}
+.me,.him{border-radius:14px;padding:10px 14px}
+.me{background:var(--card);border:1px solid var(--line)}
+.him{background:color-mix(in srgb,var(--brand) 10%,transparent);border:1px solid color-mix(in srgb,var(--brand) 30%,transparent);margin-top:8px}
+.who{font-size:12px;color:var(--mute);margin-bottom:2px;display:flex;gap:8px;flex-wrap:wrap}
+.txt{font-size:19px;white-space:pre-wrap;word-break:break-word}
+.txt.partial{color:var(--mute)}
+.m{font-size:12.5px;color:var(--mute);margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 12px}
+.m b{color:var(--ink);font-weight:600}
+.mood{background:var(--brand);color:#fff;border-radius:99px;padding:0 8px}
+.bar{position:fixed;inset:auto 0 0 0;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:14px}
+#mic{width:76px;height:76px;border-radius:50%;border:0;background:var(--brand);color:#fff;font:700 15px/1.2 inherit;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#mic.rec{background:var(--rec)}
+#mic.listen{background:var(--ok)}
+#hint{color:var(--mute);font-size:14px;max-width:46ch}
+#lvl{width:6px;height:52px;border-radius:3px;background:var(--line);position:relative;overflow:hidden}
+#lvl i{position:absolute;bottom:0;left:0;right:0;background:var(--ok);height:0}
+.empty{color:var(--mute);text-align:center;padding:30px 0}
+.small{font-size:13px;color:var(--mute)}
+button.link{background:none;border:0;color:var(--brand);font:inherit;font-size:13px;cursor:pointer;padding:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>تجربة السمع</h1>
+  <p class="lead">اتكلم، وهتشوف الموديل سامع إيه وإنت بتتكلم. أول ما تسكت، المدرّس بيرد عليك.</p>
+  <div class="pills">
+    <span class="pill wait" id="pAsr">السمع: بيصحى…</span>
+    <span class="pill wait" id="pLlm">المدرّس: بيصحى…</span>
+    <span class="pill" id="pTts">الصوت: لسه</span>
+  </div>
+  <div class="ctl">
+    <div><label for="model">موديل السمع</label>
+      <select id="model">
+        <option value="turbo">Whisper turbo (الأسرع)</option>
+        <option value="v3">Whisper large-v3</option>
+        <option value="egy">Whisper مصري + إنجليزي</option>
+        <option value="qwen">Qwen3-ASR</option>
+      </select></div>
+    <div><label for="lang">اللغة</label>
+      <select id="lang"><option value="ar">عربي</option><option value="">يعرف لوحده</option><option value="en">إنجليزي</option></select></div>
+    <div><label for="mode">طريقة الكلام</label>
+      <select id="mode"><option value="tap">دوس، اتكلم، ودوس تاني</option><option value="vad">سماع على طول</option></select></div>
+    <div><label for="voice">صوت المدرّس</label>
+      <select id="voice"><option value="m">راجل</option><option value="f">ست</option><option value="">من غير صوت</option></select></div>
+  </div>
+  <div id="log"><p class="empty">دوس على الزرار اللي تحت واتكلم.</p></div>
+  <p class="small"><button class="link" id="clear">امسح المحادثة</button></p>
+</div>
+<div class="bar">
+  <div id="lvl"><i></i></div>
+  <button id="mic" aria-label="اتكلم">اتكلم</button>
+  <span id="hint">أول مرة المتصفح هيسألك على المايك.</span>
+</div>
+<script>
+{
+const base = location.pathname.replace(/\/$/, '');
+const $ = id => document.getElementById(id);
+const fmt = ms => (ms / 1000).toFixed(1).replace('.', '٫') + ' ث';
+let ws = null, wsKey = '', ctx = null, node = null, stream = null, on = false, speaking = false;
+let ratio = 1, carry = [], out = [], lastSend = 0, pre = [], floor = 0.004, above = 0, below = 0;
+let cur = null, history = [], u = 0, playing = false, ttsOk = false;
+const SR = 16000, WIN = 320;
+
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function pill(id, cls, text){const p=$(id);p.className='pill '+cls;p.textContent=text}
+
+async function warm(){
+  pill('pAsr','wait','السمع: بيصحى…');
+  try{await fetch(base+'/warm?model='+$('model').value,{method:'POST'})}catch(_){}
+}
+let asrReady = {};
+async function poll(){
+  try{
+    const r = await (await fetch(base+'/status?model='+$('model').value)).json();
+    pill('pLlm', r.llm?'on':'wait', r.llm?'المدرّس: جاهز':'المدرّس: بيصحى… (أول مرة حوالي ٤ دقايق)');
+    ttsOk = r.tts; pill('pTts', r.tts?'on':'', r.tts?'الصوت: جاهز':'الصوت: لسه بيتجهز');
+  }catch(_){}
+  setTimeout(poll, 4000);
+}
+warm(); poll();
+$('model').onchange = () => { warm(); closeWs(); };
+$('lang').onchange = closeWs;
+$('mode').onchange = () => { if (on) stop(); };
+$('clear').onclick = () => { history = []; $('log').innerHTML = '<p class="empty">دوس على الزرار اللي تحت واتكلم.</p>'; };
+
+function closeWs(){ if (ws) { try{ws.close()}catch(_){} ws = null; wsKey=''; } }
+function openWs(){
+  const key = $('model').value + '|' + $('lang').value;
+  if (ws && wsKey === key && ws.readyState <= 1) return ws;
+  closeWs();
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}${base}/ws?model=${encodeURIComponent($('model').value)}&lang=${encodeURIComponent($('lang').value)}`);
+  const me = ws; ws.binaryType = 'arraybuffer'; wsKey = key; u = 0; for (const k in finals) delete finals[k];
+  ws.onmessage = e => { if (ws === me) onMsg(JSON.parse(e.data)); };
+  ws.onclose = () => { if (ws === me) { ws = null; wsKey = ''; } };
+  return ws;
+}
+function sendBin(i16){ const w = openWs(); if (w.readyState === 1) w.send(i16.buffer); else w.addEventListener('open', () => w.send(i16.buffer), {once:true}); }
+function sendTxt(o){ const w = openWs(); if (w.readyState === 1) w.send(JSON.stringify(o)); else w.addEventListener('open', () => w.send(JSON.stringify(o)), {once:true}); }
+
+function newTurn(){
+  const log = $('log'); if (log.querySelector('.empty')) log.innerHTML = '';
+  const d = document.createElement('div'); d.className = 'turn';
+  d.innerHTML = `<div class="me"><div class="who"><span>إنت</span><span class="mdl"></span></div><div class="txt partial">…</div><div class="m"></div></div>`;
+  log.appendChild(d); d.scrollIntoView({block:'end', behavior:'smooth'});
+  const opt = $('model').selectedOptions[0].textContent;
+  d.querySelector('.mdl').textContent = '· ' + opt;
+  return {el: d, u: u, t0: performance.now(), tFirst: 0, tEnd: 0, final: false};
+}
+function onMsg(m){
+  if (!cur || m.u !== cur.u) { if (m.type === 'final' && finals[m.u]) finals[m.u](m); return; }
+  if (m.type === 'partial' && !cur.final) {
+    const t = cur.el.querySelector('.txt'); if (m.text) { t.textContent = m.text; if (!cur.tFirst) { cur.tFirst = performance.now(); } }
+    pill('pAsr','on','السمع: جاهز');
+  }
+  if (m.type === 'final') finals[m.u] && finals[m.u](m);
+}
+const finals = {};
+
+function startUtt(){
+  speaking = true; cur = newTurn();
+  $('mic').classList.add('rec'); $('mic').textContent = $('mode').value === 'tap' ? 'خلصت' : 'بسمعك';
+  for (const p of pre) sendBin(p); pre = [];
+}
+function endUtt(){
+  if (!speaking) return; speaking = false;
+  const c = cur, myU = u++; c.tEnd = c.tLastVoice || performance.now();
+  $('mic').classList.remove('rec'); $('mic').textContent = $('mode').value === 'tap' ? 'اتكلم' : 'شغّال';
+  flush(true);
+  finals[myU] = m => { delete finals[myU]; onFinal(c, m); };
+  sendTxt({type:'end'});
+}
+function onFinal(c, m){
+  c.final = true; pill('pAsr','on','السمع: جاهز');
+  const now = performance.now(), t = c.el.querySelector('.txt');
+  t.classList.remove('partial'); t.textContent = m.text || '(ما سمعش حاجة)';
+  const parts = [`النص النهائي ظهر بعد <b>${fmt(now - c.tEnd)}</b> من ما سكتّ`];
+  if (c.tFirst) parts.push(`أول كلام ظهر بعد <b>${fmt(c.tFirst - c.t0)}</b> من ما بدأت`);
+  parts.push(`مدة كلامك ${fmt(m.audio_s*1000)}`, `الكارت ${m.gpu_ms} مللي`);
+  c.el.querySelector('.m').innerHTML = parts.map(p=>`<span>${p}</span>`).join('');
+  if (m.text) answer(c, m.text);
+}
+
+async function answer(c, text){
+  history.push({role:'user', content:text});
+  const box = document.createElement('div'); box.className = 'him';
+  box.innerHTML = '<div class="who"><span>المدرّس</span><span class="md"></span></div><div class="txt partial">بيفكر…</div><div class="m"></div>';
+  c.el.appendChild(box); box.scrollIntoView({block:'end', behavior:'smooth'});
+  const t0 = performance.now(); let first = 0, all = '';
+  try{
+    const r = await fetch(base+'/reply', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({history})});
+    const rd = r.body.getReader(), dec = new TextDecoder(); let rest = '';
+    for(;;){
+      const {value, done} = await rd.read(); if (done) break;
+      rest += dec.decode(value, {stream:true}); const lines = rest.split('\n'); rest = lines.pop();
+      for (const ln of lines) { if (!ln) continue; const d = JSON.parse(ln);
+        if (d.error) { all = ''; box.querySelector('.txt').textContent = d.error === 503 || d.error === 'ReadTimeout' ? 'المدرّس لسه بيصحى، جرّب كمان شوية.' : 'المدرّس ما ردّش، جرّب تاني.'; continue; }
+        if (!first) first = performance.now(); all += d.t; show(box, all, false); }
+    }
+  }catch(_){ box.querySelector('.txt').textContent = 'المدرّس ما ردّش، جرّب تاني.'; }
+  if (!all) return;
+  const {mood, body} = show(box, all, true);
+  history.push({role:'assistant', content: all});
+  box.querySelector('.m').innerHTML = `<span>الرد بدأ يظهر بعد <b>${fmt(first - t0)}</b> من النص النهائي</span>`;
+  if ($('voice').value && ttsOk) speak(box, body, mood);
+}
+function show(box, all, done){
+  const mm = all.match(/^\s*\[(\w+)\]\s*/); const mood = mm ? mm[1] : ''; const body = mm ? all.slice(mm[0].length) : all.replace(/^\s*\[\w*$/, '');
+  const t = box.querySelector('.txt'); t.textContent = body || '…'; if (done) t.classList.remove('partial');
+  const names = {happy:'فرحان', gentle:'حنيّن', calm:'هادي', curious:'فضولي', excited:'متحمس'};
+  box.querySelector('.md').innerHTML = mood ? `<span class="mood">${esc(names[mood]||mood)}</span>` : '';
+  return {mood, body};
+}
+async function speak(box, text, mood){
+  const t0 = performance.now();
+  try{
+    const lang = /[؀-ۿ]/.test(text) ? 'ar' : 'en';
+    const r = await fetch(base+'/speak', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text, gender: $('voice').value, mood, lang})});
+    if (!r.ok) return;
+    const blob = await r.blob(); const a = new Audio(URL.createObjectURL(blob));
+    playing = true; a.onended = a.onerror = () => { playing = false; };
+    await a.play();
+    const s = document.createElement('span'); s.innerHTML = `الصوت بدأ بعد <b>${fmt(performance.now() - t0)}</b>`; box.querySelector('.m').appendChild(s);
+  }catch(_){ playing = false; }
+}
+
+// --- mic ---
+const WORK = `class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('p',P)`;
+async function startMic(){
+  stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1}});
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORK], {type:'application/javascript'})));
+  const src = ctx.createMediaStreamSource(stream); node = new AudioWorkletNode(ctx, 'p');
+  ratio = ctx.sampleRate / SR; carry = []; out = [];
+  node.port.onmessage = e => onAudio(e.data);
+  src.connect(node);
+}
+let pos = 0;
+function onAudio(f){
+  // linear resample to 16 kHz
+  const src = carry.length ? Float32Array.from([...carry, ...f]) : f;
+  const res = []; let p = pos;
+  while (p + 1 < src.length) { const i = Math.floor(p), fr = p - i; res.push(src[i] * (1 - fr) + src[i + 1] * fr); p += ratio; }
+  const keep = Math.floor(p); carry = Array.from(src.slice(keep)); pos = p - keep;
+  for (const s of res) out.push(s);
+  while (out.length >= WIN) frame(out.splice(0, WIN));
+}
+let pend = [];
+function frame(w){
+  let e = 0; for (const s of w) e += s * s; const rms = Math.sqrt(e / w.length);
+  $('lvl').firstChild.style.height = Math.min(100, rms * 900) + '%';
+  const i16 = new Int16Array(w.length); for (let i = 0; i < w.length; i++) i16[i] = Math.max(-32768, Math.min(32767, w[i] * 32767));
+  if ($('mode').value === 'vad' && on) {
+    if (playing) { pre = []; return; }
+    const th = Math.max(0.012, floor * 3.5);
+    if (!speaking) {
+      floor = rms < th ? floor * 0.97 + rms * 0.03 : floor;
+      pre.push(i16); if (pre.length > 15) pre.shift();
+      above = rms > th ? above + 1 : 0;
+      if (above >= 3) { startUtt(); }
+      return;
+    }
+    if (rms > th * 0.7) { below = 0; cur.tLastVoice = performance.now(); } else below++;
+    pend.push(i16); if (pend.length >= 5) flush();
+    if (below >= 38) endUtt();
+    return;
+  }
+  if (speaking) { pend.push(i16); if (pend.length >= 5) flush(); }
+}
+function flush(){
+  if (!pend.length) return; const n = pend.reduce((a, b) => a + b.length, 0), all = new Int16Array(n); let o = 0;
+  for (const p of pend) { all.set(p, o); o += p.length; } pend = []; sendBin(all);
+}
+function stop(){
+  if (speaking) endUtt(); on = false; $('mic').classList.remove('listen'); $('mic').textContent = 'اتكلم';
+  $('hint').textContent = $('mode').value === 'tap' ? 'دوس واتكلم، ودوس تاني لما تخلص.' : 'دوس عشان أسمعك على طول. لما تسكت شوية، الكلام بيتبعت لوحده.';
+}
+$('mic').onclick = async () => {
+  try { if (!ctx) await startMic(); if (ctx.state === 'suspended') await ctx.resume(); }
+  catch(_) { $('hint').textContent = 'المايك مقفول. اسمح للصفحة تستخدم المايك من إعدادات المتصفح.'; return; }
+  openWs();
+  if ($('mode').value === 'tap') {
+    if (!speaking) { startUtt(); $('hint').textContent = 'بسمعك… دوس لما تخلص.'; } else { endUtt(); $('hint').textContent = 'دوس واتكلم، ودوس تاني لما تخلص.'; }
+  } else {
+    if (!on) { on = true; $('mic').classList.add('listen'); $('mic').textContent = 'شغّال'; $('hint').textContent = 'بسمعك على طول. لما تسكت شوية، الكلام بيتبعت لوحده. دوس تاني عشان تقفل.'; }
+    else stop();
+  }
+};
+}
+</script>
+</body>
+</html>

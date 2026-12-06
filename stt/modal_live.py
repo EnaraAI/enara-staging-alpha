@@ -1,0 +1,304 @@
+"""Live listening test page (6 Dec, owner GO on PLAN_LISTEN): talk, see what the model heard, live, then our tutor
+model (tutor-gemma) answers and, when the voice service is set, speaks it with our voice.
+
+Deployed app "stt-live". The page lives at /p/<key>; the key is random, kept in the Modal Dict stt-live-cfg (never in
+the repo or the logs). Every container scales to zero when idle. No audio is stored.
+"""
+import asyncio
+import json
+import os
+import time
+
+import modal
+
+app = modal.App("stt-live")
+cfg = modal.Dict.from_name("stt-live-cfg", create_if_missing=True)
+SR = 16000
+
+WHISPER = {
+    "turbo": "openai/whisper-large-v3-turbo",
+    "v3": "openai/whisper-large-v3",
+    "egy": "mohammedaly22/whisper-large-v3-turbo-egyptian-code-switching",
+}
+QWEN = {"qwen": "Qwen/Qwen3-ASR-1.7B"}
+
+
+def _dl(repos):
+    def f():
+        from huggingface_hub import snapshot_download
+        for r in repos:
+            snapshot_download(r, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model", "*.tiktoken", "*.py",
+                                                 "*.jinja", "*.bin"] if "whisper" not in r else
+                              ["*.json", "*.safetensors", "*.txt"])
+    return f
+
+
+img_whisper = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("torch==2.5.1", "transformers==4.46.3", "accelerate==1.1.1", "numpy==1.26.4", "hf_transfer==0.1.9")
+    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "HF_HOME": "/models"})
+    .run_function(_dl(list(WHISPER.values())))
+)
+img_qwen = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ffmpeg")
+    .pip_install("qwen-asr", "hf_transfer==0.1.9")
+    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "HF_HOME": "/models"})
+    .run_function(_dl(list(QWEN.values())))
+)
+img_web = (modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.28.1")
+           .add_local_file(os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html"), "/root/page.html"))
+
+GPU = "L40S"
+IDLE = 300
+
+
+@app.cls(image=img_whisper, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=900)
+@modal.concurrent(max_inputs=4)
+class Whisper:
+    key: str = modal.parameter()
+
+    @modal.enter()
+    def load(self):
+        import torch
+        from transformers import WhisperForConditionalGeneration, WhisperProcessor
+        repo = WHISPER[self.key]
+        self.proc = WhisperProcessor.from_pretrained(repo)
+        self.model = WhisperForConditionalGeneration.from_pretrained(repo, torch_dtype=torch.float16).to("cuda").eval()
+        self.transcribe_np(__import__("numpy").zeros(SR, dtype="float32"), None)  # first call compiles kernels
+
+    def transcribe_np(self, audio, lang):
+        import torch
+        feats = self.proc(audio, sampling_rate=SR, return_tensors="pt").input_features.to("cuda", torch.float16)
+        kw = {"task": "transcribe", "max_new_tokens": 200}
+        if lang in ("ar", "en"):
+            kw["language"] = lang
+        with torch.inference_mode():
+            ids = self.model.generate(feats, **kw)
+        return self.proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
+
+    @modal.method()
+    def transcribe(self, pcm: bytes, lang: str = ""):
+        import numpy as np
+        t = time.time()
+        a = np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0
+        a = a[-30 * SR:]
+        return {"text": self.transcribe_np(a, lang), "gpu_ms": int((time.time() - t) * 1000)}
+
+    @modal.method()
+    def warm(self):
+        return True
+
+
+@app.cls(image=img_qwen, gpu=GPU, min_containers=0, max_containers=1, scaledown_window=IDLE, timeout=900)
+@modal.concurrent(max_inputs=4)
+class Qwen:
+    key: str = modal.parameter()
+
+    @modal.enter()
+    def load(self):
+        import numpy as np
+        import torch
+        from qwen_asr import Qwen3ASRModel
+        self.model = Qwen3ASRModel.from_pretrained(QWEN[self.key], dtype=torch.bfloat16, device_map="cuda:0",
+                                                   max_inference_batch_size=4, max_new_tokens=256)
+        self.model.transcribe(audio=(np.zeros(SR, dtype="float32"), SR), language=None)
+
+    @modal.method()
+    def transcribe(self, pcm: bytes, lang: str = ""):
+        import numpy as np
+        t = time.time()
+        a = np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0
+        a = a[-30 * SR:]
+        L = {"ar": "Arabic", "en": "English"}.get(lang)
+        r = self.model.transcribe(audio=(a, SR), language=L)
+        return {"text": (r[0].text or "").strip(), "gpu_ms": int((time.time() - t) * 1000)}
+
+    @modal.method()
+    def warm(self):
+        return True
+
+
+def asr(key):
+    return Qwen(key=key) if key in QWEN else Whisper(key=key)
+
+
+SYSTEM = (
+    "أنت مدرّس ودود في منصة إينارا التعليمية تتحدث مع طالب صوتيًا. أجب بجملة أو جملتين قصيرتين فقط، بلغة الطالب: "
+    "إن تكلّم بالعربية فأجب بعربية فصحى بسيطة، وإن تكلّم بالإنجليزية فأجب بالإنجليزية. اكتب الأرقام كلمات. "
+    "ابدأ ردّك دائمًا بوسم شعور واحد بين قوسين مربعين من هذه: [happy] [gentle] [calm] [curious] [excited]."
+)
+
+
+@app.function(image=img_web, min_containers=0, scaledown_window=IDLE, timeout=3600,
+              secrets=[modal.Secret.from_name("stt-live-proxy")])
+@modal.concurrent(max_inputs=50)
+@modal.asgi_app()
+def web():
+    import httpx
+    from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+    from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+
+    api = FastAPI()
+    state = {"key": None, "llm": None}
+    page = open("/root/page.html", encoding="utf-8").read()
+    hdr = {"Modal-Key": os.environ.get("MODAL_PROXY_ID", ""), "Modal-Secret": os.environ.get("MODAL_PROXY_SECRET", "")}
+
+    def ok(k):
+        if state["key"] is None:
+            state["key"] = cfg.get("page_key")
+        if not state["key"] or k != state["key"]:
+            raise HTTPException(404)
+
+    def llm_url():
+        if state["llm"] is None:
+            state["llm"] = modal.Function.from_name("tutor-gemma", "serve").get_web_url().rstrip("/")
+        return state["llm"]
+
+    @api.get("/p/{k}", response_class=HTMLResponse)
+    async def home(k: str):
+        ok(k)
+        return HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                                           "X-Robots-Tag": "noindex"})
+
+    @api.post("/p/{k}/warm")
+    async def warm(k: str, model: str = "turbo"):
+        ok(k)
+        if model not in WHISPER and model not in QWEN:
+            raise HTTPException(400)
+        await asr(model).warm.spawn.aio()
+        return {"ok": True}
+
+    @api.get("/p/{k}/status")
+    async def status(k: str, model: str = "turbo"):
+        ok(k)
+        out = {"llm": False, "tts": bool(cfg.get("tts_fn"))}
+        try:
+            async with httpx.AsyncClient(timeout=4) as c:
+                r = await c.get(llm_url() + "/v1/models", headers=hdr)
+                out["llm"] = r.status_code == 200
+        except Exception:
+            pass
+        return out
+
+    @api.websocket("/p/{k}/ws")
+    async def ws(sock: WebSocket, k: str, model: str = "turbo", lang: str = ""):
+        try:
+            ok(k)
+        except HTTPException:
+            await sock.close(code=4404)
+            return
+        if model not in WHISPER and model not in QWEN:
+            await sock.close(code=4400)
+            return
+        await sock.accept()
+        m = asr(model)
+        buf = bytearray()
+        busy = {"on": False, "n": 0, "u": 0}
+
+        async def partial():
+            if busy["on"] or len(buf) - busy["n"] < int(0.3 * SR) * 2:
+                return
+            busy["on"] = True
+            n, u = len(buf), busy["u"]
+            try:
+                r = await m.transcribe.remote.aio(bytes(buf), lang)
+                if u == busy["u"]:
+                    await sock.send_text(json.dumps({"type": "partial", "u": u, "text": r["text"], "gpu_ms": r["gpu_ms"],
+                                                     "audio_s": round(n / 2 / SR, 2)}))
+            finally:
+                if u == busy["u"]:
+                    busy["n"] = n
+                busy["on"] = False
+
+        async def ticker():
+            while True:
+                await asyncio.sleep(0.45)
+                if buf:
+                    asyncio.create_task(partial())
+
+        tick = asyncio.create_task(ticker())
+        try:
+            while True:
+                msg = await sock.receive()
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                if msg.get("bytes"):
+                    buf.extend(msg["bytes"])
+                elif msg.get("text"):
+                    c = json.loads(msg["text"])
+                    if c.get("type") == "end":
+                        t = time.time()
+                        audio, u = bytes(buf), busy["u"]
+                        busy["u"] += 1
+                        buf.clear()
+                        busy["n"] = 0
+                        r = (await m.transcribe.remote.aio(audio, lang)) if len(audio) > SR // 5 else {"text": "", "gpu_ms": 0}
+                        await sock.send_text(json.dumps({"type": "final", "u": u, "text": r["text"], "gpu_ms": r["gpu_ms"],
+                                                         "server_ms": int((time.time() - t) * 1000),
+                                                         "audio_s": round(len(audio) / 2 / SR, 2)}))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            tick.cancel()
+
+    @api.post("/p/{k}/reply")
+    async def reply(k: str, req: Request):
+        ok(k)
+        body = await req.json()
+        hist = [h for h in body.get("history", [])[-8:] if h.get("role") in ("user", "assistant")]
+        msgs = [{"role": "system", "content": SYSTEM}] + [{"role": h["role"], "content": str(h["content"])[:1500]}
+                                                          for h in hist]
+        payload = {"model": "gemma-4-31b", "messages": msgs, "stream": True, "max_tokens": 200, "temperature": 0.6}
+
+        async def gen():
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as c:
+                    async with c.stream("POST", llm_url() + "/v1/chat/completions", headers=hdr, json=payload) as r:
+                        if r.status_code != 200:
+                            yield json.dumps({"error": r.status_code}) + "\n"
+                            return
+                        async for line in r.aiter_lines():
+                            if line.startswith("data: ") and line != "data: [DONE]":
+                                d = json.loads(line[6:])
+                                t = (d.get("choices") or [{}])[0].get("delta", {}).get("content")
+                                if t:
+                                    yield json.dumps({"t": t}) + "\n"
+            except Exception as e:
+                yield json.dumps({"error": type(e).__name__}) + "\n"
+
+        return StreamingResponse(gen(), media_type="application/x-ndjson")
+
+    @api.post("/p/{k}/speak")
+    async def speak(k: str, req: Request):
+        ok(k)
+        spec = cfg.get("tts_fn")
+        if not spec:
+            raise HTTPException(503)
+        body = await req.json()
+        a, f = spec["app"], spec["fn"]
+        kw = {spec.get("text_arg", "text"): str(body.get("text", ""))[:600]}
+        for src, dst in (spec.get("args") or {}).items():
+            if body.get(src) is not None:
+                kw[dst] = body[src]
+        if spec.get("cls"):
+            obj = modal.Cls.from_name(a, spec["cls"])()
+            fn = getattr(obj, f)
+        else:
+            fn = modal.Function.from_name(a, f)
+
+        async def gen():
+            if spec.get("stream"):
+                async for chunk in fn.remote_gen.aio(**kw):
+                    yield chunk
+            else:
+                yield await fn.remote.aio(**kw)
+
+        return StreamingResponse(gen(), media_type=spec.get("mime", "audio/mpeg"))
+
+    @api.get("/{rest:path}")
+    async def nothing(rest: str):
+        return JSONResponse({}, status_code=404)
+
+    return api
+

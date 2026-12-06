@@ -1,0 +1,182 @@
+# Open listening (STT): the live test page (Modal app stt-live) and the STT race (one ephemeral app per model).
+# stt/run.json picks what runs. The page link (random key) goes only into the artifact, never into the logs.
+name: STT live
+on:
+  push:
+    branches: ['claude/stt-live']
+    paths: ['stt/**', '.github/workflows/stt-live.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stt-live-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.c.outputs.deploy }}
+      prep: ${{ steps.c.outputs.prep }}
+      race: ${{ steps.c.outputs.race }}
+      report: ${{ steps.c.outputs.report }}
+      billing: ${{ steps.c.outputs.billing }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          for k in deploy prep report billing; do echo "$k=$(jq -r ".$k // false" stt/run.json)" >> "$GITHUB_OUTPUT"; done
+          echo "race=$(jq -c '.race // []' stt/run.json)" >> "$GITHUB_OUTPUT"
+  deploy:
+    needs: cfg
+    if: needs.cfg.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_PROXY_TOKEN_ID: ${{ secrets.MODAL_PROXY_TOKEN_ID }}
+      MODAL_PROXY_TOKEN_SECRET: ${{ secrets.MODAL_PROXY_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: Secrets and page key (nothing printed)
+        run: |
+          modal secret create stt-live-proxy MODAL_PROXY_ID="$MODAL_PROXY_TOKEN_ID" MODAL_PROXY_SECRET="$MODAL_PROXY_TOKEN_SECRET" --force > /dev/null
+          python - <<'PY'
+          import json, secrets, modal
+          d = modal.Dict.from_name("stt-live-cfg", create_if_missing=True)
+          if not d.get("page_key"):
+              d["page_key"] = secrets.token_urlsafe(24)
+          tts = json.load(open("stt/run.json")).get("tts")
+          if tts:
+              d["tts_fn"] = tts
+          print("cfg ok, tts:", bool(d.get("tts_fn")))
+          PY
+      - name: Deploy
+        run: modal deploy stt/modal_live.py 2>&1 | grep --line-buffered -viE "token|secret|password|/p/"
+      - name: Link and smoke check (link into the artifact only)
+        run: |
+          mkdir -p out
+          python - <<'PY'
+          import json, time, urllib.request, modal
+          d = modal.Dict.from_name("stt-live-cfg")
+          base = modal.Function.from_name("stt-live", "web").get_web_url().rstrip("/")
+          link = f"{base}/p/{d['page_key']}"
+          open("out/link.txt", "w").write(link + "\n")
+          res = {}
+          for path, meth in (("", "GET"), ("/warm?model=turbo", "POST"), ("/status", "GET")):
+              t = time.time()
+              try:
+                  r = urllib.request.urlopen(urllib.request.Request(link + path, method=meth, data=b"" if meth == "POST" else None), timeout=120)
+                  res[path or "/"] = [r.status, round(time.time() - t, 2), r.read(300).decode("utf-8", "replace") if path else "html"]
+              except Exception as e:
+                  res[path or "/"] = [str(e)[:200]]
+          try:
+              urllib.request.urlopen(base + "/p/wrong-key", timeout=60)
+              res["wrong_key"] = "OPEN (bad)"
+          except Exception as e:
+              res["wrong_key"] = str(e)[:60]
+          json.dump(res, open("out/smoke.json", "w"), indent=1)
+          print(json.dumps({k: v for k, v in res.items()}, ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-deploy, path: out, retention-days: 3, if-no-files-found: ignore }
+  prep:
+    needs: cfg
+    if: needs.cfg.outputs.prep == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - run: |
+          set -o pipefail
+          modal secret create stt-race-hf HF_TOKEN="${HF_TOKEN:-none}" --force > /dev/null
+          mkdir -p out
+          STT_APP=stt-race-prep STT_FAM=none modal run stt/modal_race.py --stage prep --out out 2>&1 | grep --line-buffered -viE "token|secret|password"
+      - if: always()
+        run: modal app stop stt-race-prep 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-prep, path: out, retention-days: 3, if-no-files-found: ignore }
+  race:
+    needs: [cfg, prep]
+    if: always() && needs.cfg.outputs.race != '[]' && needs.prep.result != 'failure' && needs.prep.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.cfg.outputs.race) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - run: |
+          set -o pipefail
+          m='${{ matrix.model }}'
+          case "$m" in turbo|v3|egy) fam=whisper;; qwen) fam=qwen;; voxtral) fam=voxtral;; omni) fam=omni;; esac
+          mkdir -p out
+          STT_APP="stt-race-$m" STT_FAM="$fam" modal run stt/modal_race.py --stage run --model "$m" --out out 2>&1 | grep --line-buffered -viE "token|secret|password"
+      - if: always()
+        run: modal app stop "stt-race-${{ matrix.model }}" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'stt-race-${{ matrix.model }}', path: out, retention-days: 3, if-no-files-found: ignore }
+  report:
+    needs: [cfg, race]
+    if: always() && needs.cfg.outputs.report == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - run: |
+          set -o pipefail
+          mkdir -p out
+          STT_APP=stt-race-report STT_FAM=none modal run stt/modal_race.py --stage report --out out 2>&1 | grep --line-buffered -viE "token|secret|password"
+          cat out/metrics.md | head -20
+      - if: always()
+        run: modal app stop stt-race-report 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: stt-report, path: out, retention-days: 3, if-no-files-found: ignore }
+  billing:
+    needs: [cfg, report, deploy]
+    if: always() && needs.cfg.outputs.billing == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q -U modal
+          modal billing report --for today --resolution h --json > bill.json 2> bill.err || modal billing report --for today --json > bill.json 2>> bill.err || true
+          sed -E 's/(ak|as|wk|ws)-[A-Za-z0-9]+/<redacted>/g' bill.err | head -5
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no json", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or r.get("object_id"))
+              if "stt-" in name:
+                  per[name] += float(r.get("cost") or 0)
+          for k, v in per.most_common():
+              print(f"BILL {v:8.3f}  {k}")
+          print(f"TOTAL stt today: ${sum(per.values()):.2f}")
+          PY
