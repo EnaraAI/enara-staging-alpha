@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "liveload"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2578,13 +2578,13 @@
   ]
  },
  "livetest": {
-  "entry": "cardload",
-  "app": "avatar-cardtest-drv",
-  "args": "--cases 3,4,6 --secs 600 --secs-more 300 --rec-s 30 --app-name avatar-live-load4f --tts --stt",
-  "av_body": "1",
-  "av_load": "1",
-  "file": "modal_live.py",
-  "_comment": "card voice test driver: 3 lessons on avatar-live-load4f"
+  "entry": "main",
+  "app": "vl-cardtest",
+  "args": "--levels 1 --secs 40 --replicas 1 --max-card-s 600",
+  "av_body": "0",
+  "av_load": "0",
+  "file": "cardtest/voicelisten.py",
+  "_comment": "6 Dec card test: listening + speaking on one L40S, no avatar (ephemeral test app vl-cardtest)"
  },
  "live": {
   "logo_pos": "top-right",
