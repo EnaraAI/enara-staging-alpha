@@ -2827,21 +2827,20 @@
     },
     "secs": 180,
     "budget_usd": 5.2,
-    "rate_usd_h": 8.2,
+    "rate_usd_h": 8.5,
     "_budget_comment": "budget_usd = this run's own cap ($5.20, owner), engine build included; cost = engine container time x engine_rate_usd_h + card container time x rate_usd_h",
     "stt_preset": {
       "default": "fewer_partials"
     },
     "level_map": {
-      "2": "skip",
-      "4": "skip",
-      "6": "skip",
+      "2": "8",
+      "4": "12",
+      "6": "16",
       "8": "skip",
       "12": "skip"
     },
     "listen_separate": true,
     "spent_before_usd": 1.35,
-    "engine_rate_usd_h": 7.5,
-    "_prebuild": "image build only (every level skipped, no card start); on go: level_map 2->8, 4->12, 6->16"
+    "engine_rate_usd_h": 7.5
   }
 }
