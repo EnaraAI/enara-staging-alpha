@@ -635,8 +635,8 @@ def merge(dst):
         if f.name != "model.safetensors" and not (d / f.name).exists():
             (d / f.name).symlink_to(f)
     del sd, lw; torch.cuda.empty_cache()
-merge("/tmp/merged")
 async def main():
+    merge("/tmp/merged")
     from nanovllm_voxcpm import VoxCPM
     import librosa
     pool = VoxCPM.from_pretrained(model="/tmp/merged", devices=[0], max_num_seqs=int(os.environ.get("AV_LOAD_TTS_NANO_SEQS", "16")),
@@ -683,7 +683,8 @@ async def main():
     a = web.Application(client_max_size=4 * 2**20); a.router.add_get("/", ok); a.router.add_post("/", post)
     rn = web.AppRunner(a); await rn.setup(); await web.TCPSite(rn, "127.0.0.1", 8770).start()
     await asyncio.Event().wait()
-asyncio.run(main())
+if __name__ == "__main__":  # the engine starts its worker with spawn: the worker re-imports this file
+    asyncio.run(main())
 """
 
 
@@ -2406,6 +2407,20 @@ if AV_LOAD:
                 log = Path("/tmp/stt.log").read_text()[-1500:]
                 self.boot.update(stt_ready=self.stt.poll() is None and "listening on" in log,
                                  stt_wait_s=round(time.time() - tv, 1), stt_log=log[-400:], gpu_after_stt=_gpu_now())
+            if AV_LOAD_LLM:  # the full-stack card test: each part's log on the volume + its error lines in the boot record
+                import re as re_
+                import shutil
+                Path("/work/fullcard/logs").mkdir(parents=True, exist_ok=True)
+                for f_ in ("llm", "vox", "stt"):
+                    if Path(f"/tmp/{f_}.log").exists():
+                        shutil.copy(f"/tmp/{f_}.log", f"/work/fullcard/logs/{f_}.log")
+                        ln = [x for x in Path(f"/tmp/{f_}.log").read_text(errors="ignore").splitlines()
+                              if re_.search(r"(?i)error|exception|raise |memory|cuda|fail|killed", x)]
+                        self.boot[f_ + "_errs"] = ln[-40:]
+                try:
+                    work.commit()
+                except Exception as e:  # noqa: BLE001
+                    print("commit", e, flush=True)
             print("LOAD_BOOT", json.dumps(self.boot), flush=True)
 
         @modal.method()
