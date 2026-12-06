@@ -325,7 +325,7 @@ jobs:
   fc2:
     needs: [cfg, fcdeploy]
     if: success() && github.repository == 'EnaraAI/enara-staging-alpha' && contains(needs.cfg.outputs.jobs, 'fullcard')
-    timeout-minutes: 40
+    timeout-minutes: 75
     runs-on: ubuntu-latest
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}

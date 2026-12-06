@@ -16,6 +16,25 @@ out.mkdir(parents=True, exist_ok=True)
 APP = "enara-fullstack-card"
 L = modal.Cls.from_name(APP, "TeacherLoad")
 fs = modal.Function.from_name(APP, "fs_room")
+eng_cost = 0.0
+if len(sys.argv) > 6 and sys.argv[6] not in ("", "L40S", "H100"):  # a card without avatar engines yet: build them first (timed)
+    te = time.time()
+    try:
+        e_ = modal.Function.from_name(APP, "fc_engines").remote()
+    except Exception as e:  # noqa: BLE001
+        e_ = {"error": repr(e)[:500]}
+    w_ = time.time() - te
+    eng_cost = w_ / 3600 * float(sys.argv[7])
+    M.livestate.put("fullcard:eng_cost", eng_cost)  # the later level jobs count it against the same budget
+    print("FC_ENGINES " + json.dumps({**{k: v for k, v in e_.items() if k != "error"}, "wall_s": round(w_, 1),
+                                      "cost_usd": round(eng_cost, 2)}), flush=True)
+    (out / "engines.json").write_text(json.dumps(e_, indent=1))
+    if e_.get("error"):
+        print("FC_STOP the avatar engine build failed: " + e_["error"][-1500:], flush=True)
+        raise SystemExit(1)
+else:
+    eng_cost = float(M.livestate.get("fullcard:eng_cost") or 0.0) if len(sys.argv) > 6 and sys.argv[6] == "later" else 0.0
+budget -= eng_cost
 tw = time.time()
 try:  # wakes the card (all four parts start in its enter) or finds it up
     boot = L().stats.spawn().get(timeout=1500)

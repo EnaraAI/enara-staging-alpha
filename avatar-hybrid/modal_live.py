@@ -3896,6 +3896,57 @@ if AV_LOAD:
 
     _GP = {"H100": gpu_prof_h100, "H200": gpu_prof_h200, "B200": gpu_prof_b200}
 
+    def _fc_engines_impl() -> dict:
+        """Full-card test: build the avatar's TensorRT engines for this card once (kept in /work/avtr1/<card>), timed."""
+        import json
+        import shutil
+        import subprocess
+        import time
+        name = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                              capture_output=True, text=True).stdout.strip()
+        gk = next((k for k in ("B200", "H200", "H100", "L40S") if k in name), "?")
+        store = Path(f"/work/avtr1/{gk}")
+        out = {"gpu": name, "card": gk, "t_start": time.time()}
+        work.reload()
+        if (store / "engines_ok.txt").exists():
+            out["build_s"] = 0.0
+            return out
+        t = time.time()
+        shutil.copytree("/work/avtr1/dl", store, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.engine", "engines_ok.txt"))
+        out["copy_s"] = round(time.time() - t, 1)
+        env_ = {**os.environ, "AVTR1_LOCAL_STORAGE": str(store)}
+        py_ = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python"]
+        Path("/tmp/av_engchk.py").write_text(AV_ENGINE_CHECK)
+        c_ = subprocess.run(py_ + ["/tmp/av_engchk.py"], capture_output=True, text=True, cwd="/opt/avtr1", env=env_)
+        chk = next((json.loads(x[7:]) for x in c_.stdout.splitlines() if x.startswith("ENGCHK ")), None)
+        if chk is None:
+            out["error"] = "engine check: " + (c_.stdout + c_.stderr)[-2500:]
+            return out
+        out["reused"] = sorted(k for k, v in chk.items() if v)
+        ren = [a_ for k, a_ in (("decoder", "decoder"), ("warp_network", "warp"), ("modnet", "modnet"),
+                                ("stitch_network", "stitch")) if not chk.get(k)]
+        steps = ([["scripts/build_renderer_engines.py", *ren]] if ren else []) + \
+            ([["scripts/build_avtr1_engines.py"]] if not all(chk.get(k) for k in ("avtr1_encode", "avtr1_decode", "normalizer")) else []) + \
+            ([["scripts/build_hubert_engine.py"]] if not chk.get("hubert_lbs") else [])
+        out["build_steps"] = {}
+        for st in steps:
+            t1 = time.time()
+            r = subprocess.run(py_ + st, capture_output=True, text=True, cwd="/opt/avtr1", env=env_)
+            out["build_steps"][" ".join(st)[8:]] = round(time.time() - t1, 1)
+            work.commit()
+            if r.returncode != 0:
+                out["error"] = (r.stdout + r.stderr)[-2500:]
+                break
+        out["build_s"] = round(time.time() - t, 1)
+        if "error" not in out:
+            (store / "engines_ok.txt").write_text(name)
+            work.commit()
+        return out
+
+    @app.function(gpu=AV_LOAD_GPU, **_GPK)
+    def fc_engines() -> dict:
+        return _fc_engines_impl()
+
     def _kill_app_containers() -> list:
         """Stop every container of this (ephemeral) app and wait until the container list shows none left."""
         import json

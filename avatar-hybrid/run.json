@@ -1,7 +1,7 @@
 {
   "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
   "jobs": [
-    "fccheck"
+    "fullcard"
   ],
   "factory": {
     "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2800,45 +2800,46 @@
     "_comment": "owner: total real repair spend cap $0.55 (ledger repair 0.466 so far -> limit 2.5921 + 0.084)"
   },
   "fullcard": {
-    "_comment": "READY, NOT RUN (waits for the owner's go): H100 with no brain (avatar bbc2a66c3 + batched voice + live listener fewer_partials d5129ad56, brain replayed), 4 then 6 students x 3 min in one start; set jobs to [\"fullcard\"] and dispatch",
+    "_comment": "6 Dec owner: the WHOLE stack on one B200 (brain Gemma 4 31B as tutor-gemma + avatar bbc2a66c3 idle cache + AV_BATCH + batched voice + live listener fewer_partials d5129ad56 + rig with 1.5 s silence after clips); avatar engines for B200 built first (timed); ramp 4, 8, 12, 16 x 3 min in one start",
     "env": {
       "AV_LOAD_SHARED": "1",
       "AV_SPAN": "0",
       "AV_FPS_OUT": "20",
-      "AV_LOAD_CPU": "8",
-      "AV_LOAD_MEM": "49152",
+      "AV_LOAD_CPU": "16",
+      "AV_LOAD_MEM": "81920",
       "AV_LOAD_SCALEDOWN": "300",
-      "AV_LOAD_SLOTS": "8",
+      "AV_LOAD_SLOTS": "16",
       "AV_IDLE_CACHE": "1",
       "AV_LOAD_TTS": "1",
       "AV_LOAD_STT": "1",
       "AV_LOAD_LLM": "1",
-      "AV_LOAD_LLM_UTIL": "0.45",
-      "AV_LOAD_GPU": "H100",
+      "AV_LOAD_LLM_UTIL": "0.35",
+      "AV_LOAD_GPU": "B200",
       "AV_LOAD_TTS_NANO": "1",
-      "AV_LOAD_TTS_NANO_UTIL": "0.21",
-      "AV_LOAD_TTS_NANO_SEQS": "16",
+      "AV_LOAD_TTS_NANO_UTIL": "0.10",
+      "AV_LOAD_TTS_NANO_SEQS": "32",
       "AV_BATCH": "1",
       "AV_LOAD_STT_FILE": "/opt/stt/listen_presets.py",
       "AV_LOAD_STT_ARGS": "--preset fewer_partials",
-      "AV_LOAD_LLM_REPLAY": "1",
+      "AV_LOAD_LLM_REPLAY": "0",
       "AV_LOAD_LLM_DELAY_MS": "650"
     },
     "secs": 180,
-    "budget_usd": 1.2,
-    "rate_usd_h": 5.11,
-    "_budget_comment": "budget_usd = this start's own cap ($1.20 proposed, not yet approved); cost = this container's time x rate_usd_h",
+    "budget_usd": 4.0,
+    "rate_usd_h": 8.2,
+    "_budget_comment": "budget_usd = this run's own cap ($4.00), engine build included; cost = engine container time x engine_rate_usd_h + card container time x rate_usd_h",
     "stt_preset": {
       "default": "fewer_partials"
     },
     "level_map": {
       "2": "4",
-      "4": "6",
-      "6": "skip",
-      "8": "skip",
+      "4": "8",
+      "6": "12",
+      "8": "16",
       "12": "skip"
     },
     "listen_separate": true,
-    "spent_before_usd": 0
+    "spent_before_usd": 0,
+    "engine_rate_usd_h": 7.5
   }
 }
