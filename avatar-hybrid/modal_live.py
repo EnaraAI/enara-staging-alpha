@@ -47,6 +47,7 @@ _LOAD_ENV = ({"AV_LOAD": "1", "AV_LOAD_SLOTS": str(AV_LOAD_SLOTS), "AV_LOAD_SHAR
               **({"AV_LOAD_LLM": "1", "AV_LOAD_LLM_UTIL": os.environ.get("AV_LOAD_LLM_UTIL", "0.45")}
                  if os.environ.get("AV_LOAD_LLM") == "1" else {}),
               **({"AV_LOAD_STT_ARGS": os.environ["AV_LOAD_STT_ARGS"]} if os.environ.get("AV_LOAD_STT_ARGS") else {}),
+              **({"AV_LOAD_STT_FILE": os.environ["AV_LOAD_STT_FILE"]} if os.environ.get("AV_LOAD_STT_FILE") else {}),
               **({"AV_LOAD_GPU": AV_LOAD_GPU} if AV_LOAD_GPU != "L40S" else {})} if AV_LOAD else {})
 # 6 Dec owner (PLAN_3_PER_CARD): AV_PER_CARD lessons share ONE card (one model process, models + gesture clips loaded
 # once), all at AV_FPS_OUT 20 with SPAN off; AV_CARDS cards at most, so seats = AV_CARDS x AV_PER_CARD. AV_PER_CARD=1
@@ -2564,6 +2565,8 @@ if AV_LOAD:
                      "--max-num-seqs", "32"],
                     stdout=open("/tmp/llm.log", "w"), stderr=subprocess.STDOUT,
                     env={**os.environ, "HF_HOME": "/work/hf_llm", "HF_HUB_OFFLINE": "1",
+                         # Humming's NVRTC kernels do not build in this image on Hopper: Machete / Marlin (prebuilt) instead
+                         "VLLM_DISABLED_KERNELS": "HummingLinearKernel",
                          "PATH": "/opt/llm/bin:" + os.environ.get("PATH", "")})  # as tutor-gemma (its own caches in /root)
                 while time.time() - tv < 1200 and self.llm.poll() is None:
                     try:
@@ -2653,6 +2656,10 @@ if AV_LOAD:
                     work.commit()
                 except Exception as e:  # noqa: BLE001
                     print("commit", e, flush=True)
+            if AV_LOAD_STT:
+                self.boot["stt_preset"] = (os.environ.get("AV_LOAD_STT_ARGS", "").split("--preset")[-1].split() or ["today"])[0] \
+                    if "--preset" in os.environ.get("AV_LOAD_STT_ARGS", "") else "today"
+            self.boot["av_batch"] = os.environ.get("AV_BATCH", "0")
             print("LOAD_BOOT", json.dumps(self.boot), flush=True)
 
         @modal.method()

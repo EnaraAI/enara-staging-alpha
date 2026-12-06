@@ -2818,10 +2818,16 @@
    "AV_LOAD_TTS_NANO": "1",
    "AV_LOAD_TTS_NANO_UTIL": "0.13",
    "AV_LOAD_TTS_NANO_SEQS": "16",
-   "AV_BATCH": "1"
+   "AV_BATCH": "1",
+   "AV_LOAD_STT_FILE": "/opt/stt/listen_presets.py",
+   "AV_LOAD_STT_ARGS": "--preset fewer_partials"
   },
   "secs": 180,
-  "budget_usd": 2.0,
-  "rate_usd_h": 5.37
+  "budget_usd": 1.33,
+  "rate_usd_h": 5.37,
+  "_budget_comment": "$2.00 total minus about $0.67 of card time used by the two failed starts (7:53 PM and 8:00 PM Cairo)",
+  "stt_preset": {
+   "default": "fewer_partials"
+  }
  }
 }
