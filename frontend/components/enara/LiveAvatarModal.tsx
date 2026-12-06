@@ -194,6 +194,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   // voice (the tutor keeps talking, face moving, unheard). Kept across reconnects
   // within a call; a new call starts with both on.
   const [micMuted, setMicMuted] = useState(false);
+  // ourVoice: the server is waiting for the teacher's voice (its GPU wakes in up to about 2 minutes): {wait: 'voice'} lines.
+  const [teacherPreparing, setTeacherPreparing] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const micMutedRef = useRef(false);
   const voiceMutedRef = useRef(false);
@@ -522,6 +524,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     const current = () => turn === voiceTurnRef.current && !closingRef.current;
     // smartScreen: an unfinished reply's reveals go with it.
     pendingRevealsRef.current = [];
+    setTeacherPreparing(false);
     caption('tutor', '', 'close');
     setStatus(kind !== 'turn' ? 'Speaking…' : language === 'arabic' ? 'Thinking… (Arabic)' : 'Thinking… (English)');
 
@@ -589,6 +592,9 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           // smartScreen: this sentence reveals the board's next part (the server took the tag out of the tutor's text) as it starts.
           if (data.board === 'next') pendingRevealsRef.current.push(data.say);
         }
+        // ourVoice: the teacher's voice is still waking up: say so instead of silence; it goes when the sentence plays.
+        if (data.wait === 'voice') setTeacherPreparing(true);
+        else if (typeof data.audio === 'string' || typeof data.avatar === 'number' || typeof data.said === 'number') setTeacherPreparing(false);
         if (inline && typeof data.audio === 'string') inlineSentences.get(data.s)?.push(decodeBase64(data.audio));
         if (data.voice === 'unavailable') voiceDown = true;
         // avatarLiveTutor: the room failed this reply: ENARA's voice plays the rest here; a stopped room speaks nothing more of it.
@@ -613,6 +619,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         return;
       }
       handleLine(buffer);
+      setTeacherPreparing(false);
       endInline();
       // ENARA's voice was refused: carry on with the video tutor's voice.
       if (voiceDown) {
@@ -636,6 +643,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         }, 22_000);
       }
     } catch (e) {
+      setTeacherPreparing(false);
       console.error('[AVATAR] Spoken answer failed', e);
       if (!current()) return;
       if (kind !== 'turn') return;
@@ -1319,6 +1327,14 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             <X size={18} />
           </button>
         </div>
+
+        {teacherPreparing && (
+          <div role="status" aria-live="polite" data-testid="teacher-preparing" className="absolute top-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-4 py-2 rounded-full bg-slate-800/90 border border-teal-400/40 text-white text-sm shadow-lg">
+            <Loader2 size={16} className="animate-spin text-teal-400" />
+            <span lang="ar" dir="rtl">المدرّس بيجهّز…</span>
+            <span className="text-slate-300">· Your teacher is getting ready…</span>
+          </div>
+        )}
 
         {/* Call controls, each behind its own switch (video or voice-only call; the backup video has its own) */}
         {(features.mute || features.captions || features.timeUsed) && (provider === 'anam' || provider === 'voice') && (

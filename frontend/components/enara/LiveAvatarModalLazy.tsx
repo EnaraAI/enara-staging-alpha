@@ -2,6 +2,7 @@
 // time the call is opened, not with the page that offers it. Once opened it stays mounted, exactly as before.
 import React, { useEffect, useState } from 'react';
 import { relayBase } from '../../services/relay';
+import { avatarFetch } from '../../services/apiService';
 
 type Props = React.ComponentProps<typeof import('./LiveAvatarModal').LiveAvatarModal>;
 const Modal = React.lazy(() => import('./LiveAvatarModal').then((m) => ({ default: m.LiveAvatarModal })));
@@ -11,6 +12,9 @@ export const LiveAvatarModal: React.FC<Props> = (props) => {
   useEffect(() => { if (props.isOpen) setOpened(true); }, [props.isOpen]);
   // The modal checks Enara's relay when it mounts, so a call can use it at once; keep that early check.
   useEffect(() => { void relayBase(); }, []);
+  // ourVoice: wake the teacher's voice while the student is still on the lesson page (its GPU takes about 2 minutes cold), so
+  // the call does not start in silence. The server sends at most one wake a minute; nothing waits on it and it never fails the page.
+  useEffect(() => { if (props.isStudent) void avatarFetch('/warm', { method: 'POST' }).catch(() => undefined); }, [props.isStudent]);
   if (!opened && !props.isOpen) return null;
   return (
     <React.Suspense fallback={props.isOpen ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 text-white" aria-busy="true">Loading…</div> : null}>
