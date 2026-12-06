@@ -428,6 +428,8 @@ BUDGET = {  # hours per dataset
     "smoke": {"clartts": 0.05, "arvoice": 0.05, "nile": 0.05, "egyemo": 0.05, "vctk": 0.05, "qwenemo": 0.05},
     "quick": {"clartts": 3, "arvoice": 4, "fleurs": 1.5, "egyemo": 9, "libritts": 2.5, "hifi": 1,
               "lj": 0.5, "qwenemo": 3},  # NileTTS / VCTK were still downloading: their hours moved to egyemo / libritts
+    "emo": {"egyemo": 14, "qwenemo": 9, "clartts": 3, "arvoice": 4, "fleurs": 1.5, "nile": 4, "libritts": 2,
+            "hifi": 1, "lj": 0.5, "vctk": 1},
     "full": {"clartts": 12, "arvoice": 20, "fleurs": 5, "nile": 20, "egyemo": 25, "libritts": 10, "hifi": 7,
              "lj": 5, "vctk": 7, "qwenemo": 10},
 }
@@ -440,7 +442,7 @@ KW = [("excit", "excited"), ("enthus", "excited"), ("happ", "happy"), ("joy", "h
       ("hesit", "worried"), ("neutral", "neutral")]
 
 
-def _mood(r, z, tag):
+def _mood(r, z, tag, strict=False):
     q = r["text"].rstrip().endswith(("?", "؟"))
     lab = (r.get("label") or "").lower()
     if lab:
@@ -450,6 +452,16 @@ def _mood(r, z, tag):
         if r["ds"] in ("qwenemo",):
             return None  # e.g. sarcastic: not a teacher mood, dropped
     e = (tag or {}).get("e2v") or {}
+    if strict:  # v2: a mood tag only where the label is reliable; everything else trains untagged
+        top = max(e, key=e.get) if e else "neutral"
+        if top != "neutral" and e.get(top, 0) >= 0.8:
+            return {"happy": "happy", "sad": "sad", "angry": "angry", "disgusted": "angry", "fearful": "worried",
+                    "surprised": "curious" if q else "excited"}.get(top, "neutral")
+        if q and r.get("f0_end", 0) > 2.0:
+            return "curious"
+        if r["ds"] in ("clartts", "lj", "hifi", "libritts") and z["r"] < -0.7:
+            return "calm"
+        return "neutral"
     if not e:
         return "neutral"
     top = max(e, key=e.get)
@@ -524,7 +536,7 @@ def build_man(name: str, budget: str) -> dict:
         if r["rate"] > 30 or r["rate"] < 3:
             drop["rate"] += 1
             continue
-        r["mood"] = _mood(r, r["z"], tags.get(r["id"]))
+        r["mood"] = _mood(r, r["z"], tags.get(r["id"]), strict=budget.startswith("emo"))
         if r["mood"] is None:
             drop["mood_none"] += 1
             continue
@@ -569,9 +581,11 @@ def build_man(name: str, budget: str) -> dict:
         hrs[f"lang:{r['lang']}"] += r["dur"] / 3600
         hrs[f"mood:{r['mood']}"] += r["dur"] / 3600
     allm = Counter(r["mood"] for r in keep)
+    raw = {ds: Counter(r.get("label") for r in rows if r["ds"] == ds and r.get("label")).most_common(40)
+           for ds in ("egyemo", "qwenemo")}
     stats = {"name": name, "train": len(out), "val": len(val), "hours": {k: round(v, 2) for k, v in sorted(hrs.items())},
              "dropped": dict(drop), "kept_moods_all": dict(allm), "tagged": len(tags),
-             "with_ref": sum(1 for e in out if "ref_audio" in e), "datasets": sorted({r["ds"] for r in sel})}
+             "with_ref": sum(1 for e in out if "ref_audio" in e), "datasets": sorted({r["ds"] for r in sel}), "raw_labels": raw}
     (d / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
     work.commit()
     return stats
@@ -602,6 +616,8 @@ def train_lora(run: str, man: str, ngpu: int = 4, max_steps: int = 1200, batch: 
     loc = Path(f"/ckpt/{run}")
     if resume_from:  # warm start from an earlier run's LoRA (copied as this run's latest)
         shutil.copytree(f"{FT}/ckpt/{resume_from}", loc / "latest")
+        for fn in ("training_state.json", "optimizer.pth", "scheduler.pth"):  # weights only: a fresh schedule
+            (loc / "latest" / fn).unlink(missing_ok=True)
     cfg = {"pretrained_path": pre, "train_manifest": "/tmp/train.jsonl", "val_manifest": "/tmp/val.jsonl",
            "sample_rate": 16000, "out_sample_rate": 48000, "batch_size": batch, "grad_accum_steps": 1,
            "num_workers": 6, "preprocessing_num_workers": 16, "num_iters": max_steps, "log_interval": 10,
