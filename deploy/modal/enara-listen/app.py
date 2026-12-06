@@ -68,7 +68,10 @@ def check_token(tok: str, key: str, now: float):
 
 @app.cls(image=image, gpu="L40S", min_containers=0, max_containers=2, scaledown_window=300, timeout=MAX_LESSON_S + 600,
          secrets=[modal.Secret.from_name("enara-listen-auth")])
-@modal.concurrent(max_inputs=16, target_inputs=8)
+# Measured 6 Dec (stt-omni-bench, one L40S): one live student keeps the card ~29% busy (a partial every 0.8 s of speech), 3 at
+# once ~79% with the final still ~1 s after they stop; memory stays ~11 GB whatever the count. So 3 lessons per container, a
+# second container for more (lms-test: at most 2, so 6-8 live students), plus room for /warm and /health.
+@modal.concurrent(max_inputs=5, target_inputs=3)
 class Listen:
     @modal.enter()
     def load(self):

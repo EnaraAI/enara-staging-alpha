@@ -42,15 +42,15 @@ async def refused():
         async with websockets.connect(WS + "?t=v1.1.egy.x.bad") as ws:
             await ws.recv()
             return False
-    except Exception as e:
-        return "4401" in str(e) or "closed" in str(e).lower()
+    except Exception as e:  # refused before the handshake (HTTP 403) or closed with 4401
+        return any(k in str(e).lower() for k in ("4401", "403", "closed", "rejected"))
 
 
 def speech_end(a):
-    """Where the student stops: the end of the last 20 ms frame louder than 5% of the loudest frame."""
+    """Where the student stops: the end of the last 20 ms frame louder than 12% of the loudest frame."""
     f = a[: len(a) // 320 * 320].reshape(-1, 320)
     rms = np.sqrt((f ** 2).mean(1))
-    loud = np.nonzero(rms > 0.05 * rms.max())[0]
+    loud = np.nonzero(rms > 0.12 * rms.max())[0]
     return (loud[-1] + 1) * 0.02 if len(loud) else len(a) / 16000
 
 
