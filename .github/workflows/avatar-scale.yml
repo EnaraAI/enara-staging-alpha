@@ -23,6 +23,7 @@ jobs:
     outputs:
       run: ${{ steps.c.outputs.run }}
       video: ${{ steps.c.outputs.video }}
+      probe: ${{ steps.c.outputs.probe }}
       baseline: ${{ steps.c.outputs.baseline }}
       l1: ${{ steps.c.outputs.l1 }}
       l2: ${{ steps.c.outputs.l2 }}
@@ -36,13 +37,14 @@ jobs:
           J=avatar-hybrid/cardtest/avscale.json
           echo "run=$(jq -r .run $J)" >> "$GITHUB_OUTPUT"
           echo "video=$(jq -r .video $J)" >> "$GITHUB_OUTPUT"
+          echo "probe=$(jq -r '.probe // false' $J)" >> "$GITHUB_OUTPUT"
           echo "baseline=$(jq -r '.baseline | map(tostring) | join(" ")' $J)" >> "$GITHUB_OUTPUT"
           for i in 1 2 3 4; do echo "l$i=$(jq -r --argjson i $i '.levels[$i - 1] // ""' $J)" >> "$GITHUB_OUTPUT"; done
           echo "cap=$(jq -r '(.cap_usd - .spent_before_usd)' $J)" >> "$GITHUB_OUTPUT"
           jq -c . $J
   deploy:
     needs: cfg
-    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp'
+    if: needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'probe'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,9 +57,27 @@ jobs:
           J=avatar-hybrid/run.json
           export AV_LOGO_ALPHA=$(jq -r '.live.logo_alpha // "0.55"' $J) AV_LOGO_HEIGHT_1080=$(jq -r '.live.logo_height_1080 // "75"' $J) AV_LOGO_POS=$(jq -r '.live.logo_pos // "top-right"' $J) AV_LOGO_MARGIN_1080=$(jq -r '.live.logo_margin_1080 // "16"' $J) AV_DELAY_S=$(jq -r '.livebody.delay_s // .live.delay_s // "0.35"' $J)
           modal deploy avatar-hybrid/cardtest/avscale.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
-  video:
+  probe:
+    # boot only (the container's start and both renderers, with the app log): a cheap check before a full start
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && needs.cfg.outputs.video == 'true'
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.probe == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal numpy==2.2.6
+          mkdir -p out; (timeout 900 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_probe.txt &)
+          rc=0; timeout 720 python3 avatar-hybrid/cardtest/avscale_call.py info 2>&1 | grep --line-buffered -viE "$F" || rc=$?
+          sleep 5; echo "=== app log"; tail -120 out/applogs_probe.txt; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avs-probe, path: out, retention-days: 7, if-no-files-found: ignore }
+  video:
+    needs: [cfg, deploy, probe]
+    if: always() && needs.deploy.result == 'success' && (needs.probe.result == 'success' || needs.probe.result == 'skipped') && needs.cfg.outputs.video == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -67,7 +87,7 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_$GITHUB_JOB.txt &)
           rc=0; timeout 960 python3 avatar-hybrid/cardtest/avscale_call.py video out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           sleep 5; echo "=== app log"; tail -60 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
@@ -84,7 +104,7 @@ jobs:
         with: { python-version: '3.11' }
       - run: |
           pip install -q modal numpy==2.2.6
-          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_$GITHUB_JOB.txt &)
           for n in ${{ needs.cfg.outputs.baseline }}; do
             timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level base $n $(jq -r .base_secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || true
           done
@@ -104,7 +124,7 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_$GITHUB_JOB.txt &)
           rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l1 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
@@ -122,7 +142,7 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_$GITHUB_JOB.txt &)
           rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l2 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
@@ -140,7 +160,7 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_$GITHUB_JOB.txt &)
           rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l3 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
@@ -158,7 +178,7 @@ jobs:
       - run: |
           set -o pipefail
           pip install -q modal numpy==2.2.6
-          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | cut -c1-600 > out/applogs_$GITHUB_JOB.txt &)
+          mkdir -p out; (timeout 2400 modal app logs avatar-scale-test --timestamps 2>&1 | grep --line-buffered -E "AVS|\[new\]|\[base\]|Traceback|Error|rror:|loaded|ready|Killed|OOM|Runner|container" | grep --line-buffered -viE "$F" | awk '{print substr($0,1,600); fflush()}' > out/applogs_$GITHUB_JOB.txt &)
           rc=0; timeout 900 python3 avatar-hybrid/cardtest/avscale_call.py level new ${{ needs.cfg.outputs.l4 }} $(jq -r .secs avatar-hybrid/cardtest/avscale.json) ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F" || rc=$?
           sleep 5; echo "=== app log"; tail -40 out/applogs_$GITHUB_JOB.txt; exit $rc
       - uses: actions/upload-artifact@v4
@@ -166,7 +186,7 @@ jobs:
         with: { name: avs-l4, path: out, retention-days: 7, if-no-files-found: ignore }
   stop:
     # always: stop the test app (no warm container), list what is left, today's bill for it
-    needs: [cfg, deploy, video, base, l1, l2, l3, l4]
+    needs: [cfg, deploy, probe, video, base, l1, l2, l3, l4]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

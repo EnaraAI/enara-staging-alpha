@@ -136,9 +136,11 @@ class AvScale:
 
         import numpy as np
         self.t_start = time.time()
+        print("AVS boot: enter", flush=True)
         self.gpu = []
         threading.Thread(target=self._gpu_sampler, daemon=True).start()
         self.pool = _pool()
+        print("AVS boot: voice clips", {k: len(v) for k, v in self.pool.items()}, round(time.time() - self.t_start, 1), flush=True)
         lg = M.LogoI420(M.LOGO_PNG, M.BW, M.BH)
         z = {"n": np.array(len(lg.boxes))}
         for i, (off, pw, ys, xs, bh, bw, inv, pre) in enumerate(lg.boxes):

@@ -1,6 +1,6 @@
 {
  "_comment": "avatar scale test (claude/lms-avatar-scale): test app avatar-scale-test only. run: video = deploy, side-by-side video, smoke level, stop; ramp = deploy, baseline levels, new levels (stop at the first failing), stop; stop = stop + bill only.",
- "run": "ramp",
+ "run": "none",
  "video": true,
  "baseline": [
   3,
@@ -16,5 +16,6 @@
  "secs": 120,
  "cap_usd": 2.0,
  "spent_before_usd": 0.85,
- "_comment_spent": "start 1 (11:17-11:36 PM Cairo) hung before any output and was cancelled; bill read $0.35 so far, counted as $0.85 (its full container time) until the bill catches up"
+ "_comment_spent": "start 1 (11:17-11:36 PM Cairo) and start 2 (11:39-11:55 PM) both hung before any output (no app log captured: a buffered filter). Bill read at 11:56 PM: $0.86, still catching up (container time of both is about $1.5). Stopped: the retry allowance is used; waiting for the owner.",
+ "probe": false
 }
