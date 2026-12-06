@@ -13,13 +13,14 @@ import { SafetyAlert } from '../models/SafetyAlert';
 import { loadTutorMessages } from '../services/tutorMessages';
 import { canDo, controlsModeFor, tierOf, transcriptExpired, visibilityFor, wordingFor, type ParentAction, type Tier, TRANSCRIPT_RETENTION_DAYS } from './policy';
 import { CEFR_ORDER, PARENT_LEVEL_LABELS, checkpointLevel, computeLevel, courseOutcomes, loadOutcomes, subLevelName, type Cefr } from './levels';
-import { addDays, cairoDay, cairoDayStart, cairoTime, isWeekend, weekDays, weekStartDay } from './time';
+import { addDays, cairoDay, cairoDayStart, cairoTime, isWeekend, PARENTS_TZ, weekDays, weekStartDay } from './time';
 import * as mock from './mock';
 import { classOfAttempts, classOfCourse, classesForLabels } from '../services/multiClass';
 import { READ_CHECK_ACTOR, endParentLink, endReasonFor } from './linkLifecycle';
 import { parentAccessOf, schoolAccessOffError, schoolsWithAccessOff } from './schoolAccess';
 import { parentAllSubjectsEnabled } from './flags';
 import { attemptVerified, attemptVisible, resultsPolicyFor, visibleAttemptFilter, type ResultsPolicy } from './resultVisibility';
+import { schoolZone } from '../schoolApp/schoolTime';
 
 // Parents Portal data. Everything is computed from live data on each request
 // (user decision: real-time progress, no weekly snapshot or cache). Sections
@@ -35,6 +36,8 @@ export interface LearnerContext {
   tier: Tier;
   age?: number;
   firstName: string;
+  /** The child's school clock (Institution.timeZone, e.g. Asia/Riyadh); Cairo when the school has none. */
+  tz?: string;
 }
 
 /**
@@ -61,7 +64,8 @@ export async function requireLearner(parentUserId: string, studentId: string, ac
   // Parents P1: the school switched parent access Off. The link is kept (not ended).
   if ((await parentAccessOf(link.institutionId)) === 'off') throw schoolAccessOffError();
   const t = tierOf(student);
-  return { link, student: student as LearnerContext['student'], tier: t.tier, age: t.age, firstName: String(student.name || '').trim().split(/\s+/)[0] || 'Learner' };
+  const tz = await schoolZone(link.institutionId ?? student.institutionId);
+  return { link, student: student as LearnerContext['student'], tier: t.tier, age: t.age, firstName: String(student.name || '').trim().split(/\s+/)[0] || 'Learner', tz };
 }
 
 /** Parents P3: the results rule of the child's school (the link's school). */
@@ -82,7 +86,7 @@ function learnerHeader(ctx: LearnerContext) {
   };
 }
 
-export const envelope = <T extends Record<string, unknown>>(ctx: LearnerContext, body: T) => ({ generatedAt: new Date().toISOString(), timezone: 'Africa/Cairo', learner: learnerHeader(ctx), ...body });
+export const envelope = <T extends Record<string, unknown>>(ctx: LearnerContext, body: T) => ({ generatedAt: new Date().toISOString(), timezone: ctx.tz ?? PARENTS_TZ, learner: learnerHeader(ctx), ...body });
 
 // Multi-class step 6 (Q3): one view of the child; for a child in several
 // classes each activity is labelled by class and a class filter is offered.
@@ -213,10 +217,10 @@ export async function loadSessions(studentId: string, since: Date): Promise<Sess
   }).filter((s) => s.messageCount > 0);
 }
 
-function minutesByDay(sessions: SessionRow[]): Map<string, number> {
+function minutesByDay(sessions: SessionRow[], tz?: string): Map<string, number> {
   const m = new Map<string, number>();
   for (const s of sessions) {
-    const d = cairoDay(s.startedAt);
+    const d = cairoDay(s.startedAt, tz);
     m.set(d, (m.get(d) ?? 0) + s.durationMin);
   }
   return m;
@@ -234,19 +238,20 @@ function streakFrom(days: Set<string>, today: string): number {
 // Weekly status (real)
 
 export async function weeklyStatus(ctx: LearnerContext, now = new Date()) {
-  const week = weekDays(now);
-  const since = new Date(cairoDayStart(addDays(week[0], -60)).getTime());
+  const tz = ctx.tz;
+  const week = weekDays(now, tz);
+  const since = new Date(cairoDayStart(addDays(week[0], -60), tz).getTime());
   const sessions = await loadSessions(ctx.student.id, since);
-  const perDay = minutesByDay(sessions);
-  const eventDays = await LearningEvent.distinct('at', { studentId: ctx.student.id, at: { $gte: cairoDayStart(week[0]) }, type: { $in: ['lesson_completed', 'assessment_submitted', 'review_answered', 'question_answered'] } }).then((xs: Date[]) => new Set(xs.map((x) => cairoDay(new Date(x)))));
-  const today = cairoDay(now);
+  const perDay = minutesByDay(sessions, tz);
+  const eventDays = await LearningEvent.distinct('at', { studentId: ctx.student.id, at: { $gte: cairoDayStart(week[0], tz) }, type: { $in: ['lesson_completed', 'assessment_submitted', 'review_answered', 'question_answered'] } }).then((xs: Date[]) => new Set(xs.map((x) => cairoDay(new Date(x), tz))));
+  const today = cairoDay(now, tz);
   const practisedDays = new Set([...perDay.keys(), ...eventDays]);
   const goalMinutes = (ctx.link.controls?.weeklyGoalMin as number | undefined) ?? DEFAULT_CONTROLS.weeklyGoalMin;
   const minutesDone = week.reduce((sum, d) => sum + (perDay.get(d) ?? 0), 0);
-  const weekSessions = sessions.filter((s) => s.startedAt >= cairoDayStart(week[0]));
+  const weekSessions = sessions.filter((s) => s.startedAt >= cairoDayStart(week[0], tz));
   const daysElapsed = week.indexOf(today) + 1;
   const lastPractised = [...practisedDays].filter((d) => d <= today).sort().pop() ?? null;
-  const daysSinceLast = lastPractised ? Math.round((cairoDayStart(today).getTime() - cairoDayStart(lastPractised).getTime()) / DAY) : null;
+  const daysSinceLast = lastPractised ? Math.round((cairoDayStart(today, tz).getTime() - cairoDayStart(lastPractised, tz).getTime()) / DAY) : null;
 
   const alerts = await visibleAlerts(ctx, now);
   const recentAlert = alerts.items.find((a) => now.getTime() - new Date(a.createdAt).getTime() < 7 * DAY);
@@ -402,12 +407,13 @@ export async function home(ctx: LearnerContext, now = new Date()) {
 // Activity
 
 export async function activity(ctx: LearnerContext, now = new Date(), classId?: unknown) {
-  const today = cairoDay(now);
-  const calStart = addDays(weekStartDay(now), -7);
+  const tz = ctx.tz;
+  const today = cairoDay(now, tz);
+  const calStart = addDays(weekStartDay(now, tz), -7);
   const sessions = await loadSessions(ctx.student.id, new Date(now.getTime() - 31 * DAY));
   const cv = await classView(ctx, classId);
   const classOfSession = (s: SessionRow) => (cv ? classOfCourse(cv.classes, s.courseId) : null);
-  const perDay = minutesByDay(sessions);
+  const perDay = minutesByDay(sessions, tz);
   const tags = parentAllSubjectsEnabled() ? await (await import('./subjectViews')).subjectLabels(ctx, now) : null;
   const calendar = Array.from({ length: 14 }, (_, i) => {
     const d = addDays(calStart, i);
@@ -420,9 +426,9 @@ export async function activity(ctx: LearnerContext, now = new Date(), classId?: 
       return {
         id: s.id,
         mock: false,
-        day: cairoDay(s.startedAt),
+        day: cairoDay(s.startedAt, tz),
         startedAt: s.startedAt.toISOString(),
-        startTime: cairoTime(s.startedAt),
+        startTime: cairoTime(s.startedAt, tz),
         durationMin: s.durationMin,
         title: s.lessonTitle || s.title,
         mode: s.mode,
@@ -491,7 +497,7 @@ export async function alerts(ctx: LearnerContext, now = new Date()) {
 
 export async function weeklyReport(ctx: LearnerContext, now = new Date()) {
   const [status, level] = await Promise.all([weeklyStatus(ctx, now), levelCard(ctx)]);
-  const lessonsDone = await LessonProgress.countDocuments({ studentId: ctx.student.id, status: 'completed', completedAt: { $gte: cairoDayStart(status.weekStart) } });
+  const lessonsDone = await LessonProgress.countDocuments({ studentId: ctx.student.id, status: 'completed', completedAt: { $gte: cairoDayStart(status.weekStart, ctx.tz) } });
   return envelope(ctx, {
     report: {
       weekStart: status.weekStart,

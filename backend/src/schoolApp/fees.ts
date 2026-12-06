@@ -10,6 +10,7 @@ import { emailSchoolNotices, type NoticeDoc } from './emails';
 import { randomBytes } from 'crypto';
 import { deleteUpload, readUpload, saveUpload } from '../services/uploadStorage';
 import { SchoolReceiptFile } from './models';
+import { localDate, schoolZone, zoneOf } from './schoolTime';
 
 // Where receipt files live: the upload store (R2) by default; the database only when SCHOOL_RECEIPTS_STORE=db (the E2E stack).
 const dbStore = () => process.env.SCHOOL_RECEIPTS_STORE === 'db';
@@ -21,9 +22,10 @@ export const receiptStore = {
 
 // Parents school app, step (b): fees and instalments. ENARA only SHOWS what the school recorded; it never takes or moves money and never
 // decides that something is paid: the school imports its fee sheet or marks an instalment paid (or waived) on the admin screen.
-// Overdue = a due instalment whose due date (Cairo) has passed. Reminders: 7 days and 1 day before a due date (in-app; email when the
+// Overdue = a due instalment whose due date (the school's day) has passed. Reminders: 7 days and 1 day before a due date (in-app; email when the
 // parent allows it), once each. Who sees fees in a family: every linked guardian, or only the main guardian (school setting).
-const cairoDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+// The school's own day (schoolTime.ts, #248 follow-up): Cairo only for a school without a time zone.
+const cairoDate = (d = new Date(), tz?: string) => localDate(d, tz);
 const addDays = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 export type ShownStatus = InstalmentStatus | 'overdue';
@@ -45,7 +47,7 @@ async function gateFees(ctx: LearnerContext) {
 
 export async function feesForParent(ctx: LearnerContext, now = new Date()) {
   const school = await gateFees(ctx);
-  const today = cairoDate(now);
+  const today = cairoDate(now, await zoneOf(ctx));
   const rows = await SchoolInstalment.find({ institutionId: school, studentId: ctx.student.id }).sort({ dueDate: 1, number: 1 }).lean();
   const plans = new Map<string, typeof rows>();
   for (const r of rows) plans.set(r.planKey, [...(plans.get(r.planKey) ?? []), r]);
@@ -66,7 +68,7 @@ export async function feesForParent(ctx: LearnerContext, now = new Date()) {
 /** Home card: the next instalment and anything overdue. Null when the section is off or the parent may not see fees. */
 export async function feesSummary(ctx: LearnerContext, now = new Date()) {
   try { await gateFees(ctx); } catch { return null; }
-  const today = cairoDate(now);
+  const today = cairoDate(now, await zoneOf(ctx));
   const school = ctx.link.institutionId ?? ctx.student.institutionId;
   const open = await SchoolInstalment.find({ institutionId: school, studentId: ctx.student.id, status: 'due' }).sort({ dueDate: 1 }).lean();
   const next = open[0];
@@ -83,7 +85,7 @@ const scope = (actor: Actor, institutionId?: string) => {
 
 export async function feesForAdmin(actor: Actor, q: { institutionId?: string; studentId?: string; status?: string }, now = new Date()) {
   const school = scope(actor, q.institutionId);
-  const today = cairoDate(now);
+  const today = cairoDate(now, await schoolZone(school));
   const filter: Record<string, unknown> = { institutionId: school };
   if (q.studentId) filter.studentId = q.studentId;
   if (q.status === 'overdue') Object.assign(filter, { status: 'due', dueDate: { $lt: today } });
@@ -103,8 +105,9 @@ export async function markInstalment(actor: Actor, id: string, body: Record<stri
   if (!(await sectionOn(inst.institutionId, 'fees'))) throw new AppError('The fees section is off for this school', 409, 'SECTION_OFF');
   const status = body.status;
   if (status !== 'paid' && status !== 'waived' && status !== 'due') throw new AppError("status must be 'paid', 'waived' or 'due'", 400, 'VALIDATION_ERROR');
-  const paidDate = typeof body.paidDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.paidDate) ? body.paidDate : cairoDate(now);
-  if (status === 'paid' && paidDate > cairoDate(now)) throw new AppError('The paid date cannot be in the future', 400, 'VALIDATION_ERROR');
+  const tz = await schoolZone(inst.institutionId);
+  const paidDate = typeof body.paidDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.paidDate) ? body.paidDate : cairoDate(now, tz);
+  if (status === 'paid' && paidDate > cairoDate(now, tz)) throw new AppError('The paid date cannot be in the future', 400, 'VALIDATION_ERROR');
   const receiptRef = typeof body.receiptRef === 'string' ? body.receiptRef.trim().slice(0, 80) : undefined;
   const before = { status: inst.status, paidDate: inst.paidDate, receiptRef: inst.receiptRef };
   inst.status = status;
@@ -113,19 +116,22 @@ export async function markInstalment(actor: Actor, id: string, body: Record<stri
   inst.markedBy = actor.id; inst.markedAt = now;
   await inst.save();
   await recordAudit('school_app_instalment_marked', actor, { institutionId: inst.institutionId, type: 'school_instalment', id: inst.id }, { from: before, to: { status, paidDate: inst.paidDate, receiptRef: inst.receiptRef } });
-  return { id: inst.id, status: shownStatus(inst, cairoDate(now)), paidDate: inst.paidDate ?? null, receiptRef: inst.receiptRef ?? null };
+  return { id: inst.id, status: shownStatus(inst, cairoDate(now, tz)), paidDate: inst.paidDate ?? null, receiptRef: inst.receiptRef ?? null };
 }
 
 // ------------------------------------------------------------------ reminders (daily job)
 /** In-app (and email) reminders 7 days and 1 day before a due date, once each, for parents allowed to see fees. */
 export async function runFeeReminders(now = new Date()): Promise<{ instalments: number; notifications: number }> {
+  // Each school's own day (#248 follow-up): the candidates are read around Cairo's day, then each is checked against its school's.
   const today = cairoDate(now);
-  const targets = [{ kind: 'd7', day: addDays(today, 7) }, { kind: 'd1', day: addDays(today, 1) }];
+  const targets = [{ kind: 'd7', days: 7 }, { kind: 'd1', days: 1 }];
   let instalments = 0, notifications = 0;
   for (const t of targets) {
-    const rows = await SchoolInstalment.find({ status: 'due', dueDate: t.day, reminders: { $ne: t.kind } }).limit(2000).lean();
+    const around = [-1, 0, 1].map((k) => addDays(today, t.days + k));
+    const rows = await SchoolInstalment.find({ status: 'due', dueDate: { $in: around }, reminders: { $ne: t.kind } }).limit(2000).lean();
     for (const i of rows) {
       try {
+        if (i.dueDate !== addDays(cairoDate(now, await schoolZone(i.institutionId)), t.days)) continue;
         const sections = await schoolSections(i.institutionId);
         if (!sections.fees || !sections.notifications) continue;
         const ownerOnly = (await feesVisibleTo(i.institutionId)) === 'owner';

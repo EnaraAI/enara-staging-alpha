@@ -41,5 +41,10 @@ export async function schoolZone(institutionId: string | null | undefined): Prom
   return tz;
 }
 
+/** The child's school clock for a parent screen: the zone requireLearner found, else the link's (or child's) school. */
+export async function zoneOf(ctx: { tz?: string; link: { institutionId?: string | null }; student: { institutionId?: string } }): Promise<string> {
+  return ctx.tz ?? schoolZone(ctx.link.institutionId ?? ctx.student.institutionId);
+}
+
 /** Tests only. */
 export const forgetSchoolZones = () => cache.clear();

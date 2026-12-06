@@ -1,5 +1,5 @@
 import React from 'react';
-import { cairoDate, schoolApi, weekdayIndex, type SubjectCard, type LearnerChip, type SchoolOverview, type WeeklyStatus } from '../api';
+import { cairoDate, schoolApi, schoolZone, weekdayIndex, type SubjectCard, type LearnerChip, type SchoolOverview, type WeeklyStatus } from '../api';
 import { Icon, useP } from '../ui';
 import { bi } from '../i18n';
 import { useLive } from '../useLive';
@@ -15,7 +15,7 @@ import { actionsCount } from './Actions';
 export const LESSONS_TARGET = 6;
 export const DAYS_TARGET = 5;
 
-const nowHm = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+const nowHm = () => new Intl.DateTimeFormat('en-GB', { timeZone: schoolZone(), hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
 
 const HeroRing: React.FC<{ done: number; goal: number; color: string; label: string; of: string }> = ({ done, goal, color, label, of }) => {
   const { t, n } = useP();

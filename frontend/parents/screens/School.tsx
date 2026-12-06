@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { RequestType } from '../api';
-import { cairoDate, cairoTime, schoolApi, type AttendanceStatus, type FeeStatus, type LearnerChip, type SchoolOverview, type SchoolSection, type SchoolSource } from '../api';
+import { cairoDate, cairoTime, schoolApi, schoolZone, type AttendanceStatus, type FeeStatus, type LearnerChip, type SchoolOverview, type SchoolSection, type SchoolSource } from '../api';
 import { ErrorBox, Icon, Loading, useP } from '../ui';
 import { useLive } from '../useLive';
 import { BusLiveCard, PickupPoint, useBusLive } from './BusLive';
@@ -10,7 +10,7 @@ import { BusLiveCard, PickupPoint, useBusLive } from './BusLive';
 export type SchoolView = 'today' | 'timetable' | 'attendance' | 'announcements' | 'fees' | 'buses' | 'requests' | 'consents' | 'notifications';
 
 const STATUS_COLOR: Record<AttendanceStatus, string> = { present: 'var(--emerald)', absent: 'var(--bad)', late: 'var(--warn-dot)', excused: 'var(--sky)' };
-const cairoMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+const cairoMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: schoolZone(), year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
 const shiftMonth = (m: string, by: number) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + by, 15)); return d.toISOString().slice(0, 7); };
 
 const Source: React.FC<{ source: SchoolSource }> = ({ source }) => {

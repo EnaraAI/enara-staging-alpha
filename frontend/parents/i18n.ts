@@ -51,7 +51,7 @@ export const T = {
       homeLabel: 'Home', picked: (t: string) => `Picked up at ${t}`, dropped: (t: string) => `Dropped off at home at ${t}`, absentToday: 'Marked as not riding today',
       theme: 'Appearance', themeLight: 'Light', themeDark: 'Dark', themeAuto: 'Phone setting', controlsRow: 'Learning controls', controlsSub: 'Weekly goal, conversations and safety',
     },
-    updated: (when: string, time: string) => `Updated ${when} · ${time} Cairo time`, justNow: 'just now', minAgo: (n: string) => `${n} min ago`,
+    updated: (when: string, time: string, zone: string) => `Updated ${when} · ${time} ${zone}`, justNow: 'just now', minAgo: (n: string) => `${n} min ago`,
     refresh: 'Refresh', refreshing: 'Updating…', pullToRefresh: 'Pull to refresh', loading: 'Loading…', error: 'Could not load this. Check your connection and try again.', retry: 'Try again',
     signOut: 'Sign out', language: 'Language',
     status: {
@@ -225,7 +225,7 @@ export const T = {
       homeLabel: 'البيت', picked: (t: string) => `تم الاستلام الساعة ${t}`, dropped: (t: string) => `وصل البيت الساعة ${t}`, absentToday: 'سُجّل أنه لن يركب اليوم',
       theme: 'المظهر', themeLight: 'فاتح', themeDark: 'داكن', themeAuto: 'إعداد الهاتف', controlsRow: 'إعدادات التعلّم', controlsSub: 'الهدف الأسبوعي والمحادثات والأمان',
     },
-    updated: (when: string, time: string) => `آخر تحديث ${when} · ${time} بتوقيت القاهرة`, justNow: 'الآن', minAgo: (n: string) => `منذ ${n} دقيقة`,
+    updated: (when: string, time: string, zone: string) => `آخر تحديث ${when} · ${time} ${zone}`, justNow: 'الآن', minAgo: (n: string) => `منذ ${n} دقيقة`,
     refresh: 'تحديث', refreshing: 'جارٍ التحديث…', pullToRefresh: 'اسحب للتحديث', loading: 'جارٍ التحميل…', error: 'تعذّر التحميل. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.', retry: 'حاول مرة أخرى',
     signOut: 'تسجيل الخروج', language: 'اللغة',
     status: { on_track: 'يسير جيدًا هذا الأسبوع', needs_nudge: 'يحتاج إلى تشجيع', check_this: 'يستحق الانتباه' },

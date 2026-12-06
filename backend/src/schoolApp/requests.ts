@@ -13,6 +13,7 @@ import { newId, schoolSections, sectionOn } from './sections';
 import { announcementIsFor, whoIs } from './audience';
 import { emailSchoolNotices, type NoticeDoc } from './emails';
 import { norm, parseAudience, parseDate } from './importSpec';
+import { localDate, schoolZone, zoneOf } from './schoolTime';
 
 // Parents school app, step (d): requests to the school office and consent forms.
 //   Requests: a guardian who may act for the child (main or full guardian; not view-only) sends a request; the school answers and
@@ -20,7 +21,8 @@ import { norm, parseAudience, parseDate } from './importSpec';
 //   Consent: the school publishes a form (title, text, choices, deadline) to the school, a grade, a class or one child. A guardian taps a
 //   choice and "I agree"; the record keeps the time, the device, a hash of the network address and a hash of the exact text, and every
 //   answer is kept (the latest one counts).
-const cairoDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+// The school's own day (schoolTime.ts, #248 follow-up): Cairo only for a school without a time zone.
+const cairoDate = (d = new Date(), tz?: string) => localDate(d, tz);
 type Actor = { id: string; role: string; institutionId?: string };
 const scope = (actor: Actor, institutionId?: string) => {
   const id = actor.role === 'enara-admin' ? institutionId : actor.institutionId;
@@ -122,7 +124,7 @@ export async function consentsForParent(ctx: LearnerContext, now = new Date()) {
   const who = await whoIs(ctx.student.id);
   const forms = (await SchoolConsentForm.find({ institutionId: schoolOf(ctx), withdrawnAt: { $exists: false } }).sort({ createdAt: -1 }).limit(100).lean()).filter((f) => who && announcementIsFor(f, who));
   const answers = await SchoolConsent.find({ formId: { $in: forms.map((f) => f.id) }, studentId: ctx.student.id }).sort({ at: -1 }).lean();
-  const today = cairoDate(now);
+  const today = cairoDate(now, await zoneOf(ctx));
   return {
     canSign: canDo(ctx.link, 'change_controls'),
     forms: forms.map((f) => {
@@ -138,7 +140,7 @@ export async function signConsent(ctx: LearnerContext, formId: string, body: Rec
   const f = await SchoolConsentForm.findOne({ id: formId, institutionId: schoolOf(ctx), withdrawnAt: { $exists: false } }).lean();
   const who = await whoIs(ctx.student.id);
   if (!f || !who || !announcementIsFor(f, who)) throw new AppError('Form not found', 404, 'NOT_FOUND');
-  if (f.deadline < cairoDate(now)) throw new AppError('The deadline for this form has passed', 409, 'CONSENT_CLOSED');
+  if (f.deadline < cairoDate(now, await zoneOf(ctx))) throw new AppError('The deadline for this form has passed', 409, 'CONSENT_CLOSED');
   if (body.agree !== true) throw new AppError('Tick "I confirm" to sign', 400, 'VALIDATION_ERROR');
   const choice = f.options.find((o) => o.key === body.choice)?.key;
   if (!choice) throw new AppError('Choose one of the options', 400, 'VALIDATION_ERROR');
@@ -160,7 +162,7 @@ export async function createConsentForm(actor: Actor, body: Record<string, unkno
   if (audience === 'student' && !(await Student.exists({ id: audienceValue, institutionId: school }))) throw new AppError('student not found in this school', 400, 'VALIDATION_ERROR');
   if (audience === 'grade' && !audienceValue) throw new AppError('which grade?', 400, 'VALIDATION_ERROR');
   const deadline = parseDate(String(body.deadline ?? ''));
-  if (!deadline || deadline < cairoDate(now)) throw new AppError('deadline must be today or later (YYYY-MM-DD)', 400, 'VALIDATION_ERROR');
+  if (!deadline || deadline < cairoDate(now, await schoolZone(school))) throw new AppError('deadline must be today or later (YYYY-MM-DD)', 400, 'VALIDATION_ERROR');
   const rawOptions = Array.isArray(body.options) && body.options.length ? body.options : [{ key: 'agree', label: 'I agree', labelAr: 'أوافق' }, { key: 'decline', label: 'I do not agree', labelAr: 'لا أوافق' }];
   const options = rawOptions.slice(0, 6).map((o, i) => { const x = o as Record<string, unknown>; const label = String(x.label ?? '').trim().slice(0, 80); if (!label) throw new AppError('every option needs a label', 400, 'VALIDATION_ERROR'); return { key: String(x.key ?? `o${i + 1}`).replace(/[^a-z0-9_]/gi, '').slice(0, 20) || `o${i + 1}`, label, labelAr: typeof x.labelAr === 'string' ? x.labelAr.trim().slice(0, 80) || undefined : undefined }; });
   if (options.length < 2 || new Set(options.map((o) => o.key)).size !== options.length) throw new AppError('at least two different options are needed', 400, 'VALIDATION_ERROR');
