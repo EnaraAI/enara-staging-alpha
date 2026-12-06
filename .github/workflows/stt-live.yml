@@ -23,12 +23,14 @@ jobs:
       race: ${{ steps.c.outputs.race }}
       report: ${{ steps.c.outputs.report }}
       billing: ${{ steps.c.outputs.billing }}
+      listen: ${{ steps.c.outputs.listen }}
     steps:
       - uses: actions/checkout@v4
       - id: c
         run: |
           for k in deploy prep report billing; do echo "$k=$(jq -r ".$k // false" stt/run.json)" >> "$GITHUB_OUTPUT"; done
           echo "race=$(jq -c '.race // []' stt/run.json)" >> "$GITHUB_OUTPUT"
+          echo "listen=$(jq -c '.listen // []' stt/run.json)" >> "$GITHUB_OUTPUT"
   deploy:
     needs: cfg
     if: needs.cfg.outputs.deploy == 'true'
@@ -146,6 +148,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'stt-race-${{ matrix.model }}', path: out, retention-days: 3, if-no-files-found: ignore }
+  listen:
+    # the card's listening part (stt/listen.py) as its own process on an L40S: 1 stream, then 3 at once
+    needs: cfg
+    if: needs.cfg.outputs.listen != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.cfg.outputs.listen) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - run: |
+          set -o pipefail
+          mkdir -p out
+          LISTEN_APP='stt-card-listen-${{ matrix.model }}' modal run stt/listen_bench.py --out out --model '${{ matrix.model }}' 2>&1 | grep --line-buffered -viE "token|secret|password"
+      - if: always()
+        run: modal app stop 'stt-card-listen-${{ matrix.model }}' 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'stt-listen-${{ matrix.model }}', path: out, retention-days: 3, if-no-files-found: ignore }
   report:
     needs: [cfg, race]
     if: always() && needs.cfg.outputs.report == 'true'
@@ -167,7 +193,7 @@ jobs:
         if: always()
         with: { name: stt-report, path: out, retention-days: 3, if-no-files-found: ignore }
   billing:
-    needs: [cfg, report, deploy]
+    needs: [cfg, report, deploy, listen]
     if: always() && needs.cfg.outputs.billing == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
