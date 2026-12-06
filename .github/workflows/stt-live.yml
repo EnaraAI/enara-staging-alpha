@@ -93,7 +93,7 @@ jobs:
           link = f"{base}/p/{d['page_key']}"
           open("out/link.txt", "w").write(link + "\n")
           res = {}
-          for path, meth in (("", "GET"), ("/warm?model=omni_egy&tts=0", "POST")):
+          for path, meth in (("", "GET"), ("/status", "GET")):  # never wakes a card
               t = time.time()
               try:
                   r = urllib.request.urlopen(urllib.request.Request(link + path, method=meth, data=b"" if meth == "POST" else None), timeout=120)
