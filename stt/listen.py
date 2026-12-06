@@ -69,8 +69,12 @@ PRESETS = {
 CONTEXT_AUDIO_S = 8.0
 
 
+AR_FOLD = str.maketrans({"ى": "ي", "ة": "ه", "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ؤ": "و", "ئ": "ي"})
+
+
 def _words(t):
     t = re.sub(r"[\u064B-\u0652\u0670\u0640]", "", (t or "").lower())  # Arabic marks and tatweel
+    t = t.translate(AR_FOLD)  # the same word spelt two ways by two decodes (ى/ي, ة/ه, أ/ا) must match
     return re.sub(r"[^\w\s']", " ", t).split()
 
 
