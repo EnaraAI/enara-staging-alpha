@@ -10,6 +10,7 @@ import { newId, schoolSections } from './sections';
 import { norm } from './importSpec';
 import { sendBusNoticeFor } from './buses';
 import { liveHomeFor, markStop, nearNotice, tripHomes } from './busHomes';
+import { DEFAULT_SCHOOL_TZ, localDate, localHm, schoolZone } from './schoolTime';
 
 // Live bus map (docs: scratchpad BUS_LIVE_MAP_PLAN.md, owner "go" 25 Nov 2026: option 1, the supervisor's phone).
 // - The school adds bus supervisors, assigns routes and prints a one-time sign-in code (like parent codes; no password).
@@ -26,8 +27,6 @@ const STALE_MS = 2 * 60 * 1000;
 const CODE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 export const DEFAULT_WINDOWS = [{ from: '06:00', to: '09:30' }, { from: '12:30', to: '17:00' }];
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
-const cairoHm = (d = new Date()) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
-const cairoDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
 // ---- models -------------------------------------------------------------------------------------------------------------------
 export interface IBusLiveSettings extends Document { institutionId: string; enabled: boolean; windows: { from: string; to: string }[]; routesOff: string[]; homesRoutes?: string[]; updatedBy?: string }
@@ -102,7 +101,8 @@ export async function settingsOf(institutionId: string) {
   const s = await BusLiveSettings.findOne({ institutionId }).lean();
   return { enabled: !!s?.enabled, windows: s?.windows?.length ? s.windows : DEFAULT_WINDOWS, routesOff: s?.routesOff ?? [] };
 }
-export const inWindow = (windows: { from: string; to: string }[], now = new Date()) => { const hm = cairoHm(now); return windows.some((w) => w.from <= hm && hm < w.to); };
+/** Inside the school's trip hours, on the school's clock (Cairo when the school has no time zone). */
+export const inWindow = (windows: { from: string; to: string }[], now = new Date(), tz: string = DEFAULT_SCHOOL_TZ) => { const hm = localHm(now, tz); return windows.some((w) => w.from <= hm && hm < w.to); };
 async function liveOnFor(institutionId: string, routeKey: string) {
   if (!busLiveSiteOn() || !(await schoolSections(institutionId)).buses) return false;
   const s = await settingsOf(institutionId);
@@ -162,7 +162,7 @@ export async function adminView(actor: Actor, institutionId?: unknown, now = new
   const supName = new Map((await BusSupervisor.find({ institutionId: school }).select('id name').lean()).map((s) => [s.id, s.name]));
   const routeName = new Map(routes.map((r) => [r.routeKey, r.routeName]));
   return {
-    siteOn: true, sectionOn: (await schoolSections(school)).buses, ...settings, defaultWindows: DEFAULT_WINDOWS, inWindowNow: inWindow(settings.windows, now),
+    siteOn: true, sectionOn: (await schoolSections(school)).buses, ...settings, defaultWindows: DEFAULT_WINDOWS, inWindowNow: inWindow(settings.windows, now, await schoolZone(school)),
     routes: routes.map((r) => ({
       routeKey: r.routeKey, routeName: r.routeName, busNumber: r.busNumber ?? null, liveOn: !settings.routesOff.includes(r.routeKey),
       sheetSupervisor: r.supervisorName ? { name: r.supervisorName, phone: r.supervisorPhone ?? null } : null,
@@ -313,7 +313,7 @@ export async function supervisorHome(s: Sup, now = new Date()) {
   const sectionOn = busLiveSiteOn() && (await schoolSections(s.institutionId)).buses;
   return {
     supervisor: { name: s.name },
-    liveOn: sectionOn && settings.enabled, windows: settings.windows, inWindowNow: inWindow(settings.windows, now),
+    liveOn: sectionOn && settings.enabled, windows: settings.windows, inWindowNow: inWindow(settings.windows, now, await schoolZone(s.institutionId)),
     routes: routes.map((r) => ({ routeKey: r.routeKey, routeName: r.routeName, busNumber: r.busNumber ?? null, liveOn: !settings.routesOff.includes(r.routeKey), stops: r.stops.length })),
     trip: running[0] ? { id: running[0].id, routeKey: running[0].routeKey, direction: running[0].direction, startedAt: running[0].startedAt, endsBy: new Date(new Date(running[0].startedAt).getTime() + TRIP_MAX_MS), homes: await tripHomes(running[0], now) } : null,
   };
@@ -327,14 +327,14 @@ export async function startTrip(s: Sup, body: Record<string, unknown>, now = new
   if (!s.routeKeys.includes(routeKey)) throw new AppError('This route is not assigned to you', 403, 'FORBIDDEN');
   if (!(await liveOnFor(s.institutionId, routeKey))) throw new AppError('The live bus map is switched off for this route', 409, 'LIVE_OFF');
   const settings = await settingsOf(s.institutionId);
-  if (!inWindow(settings.windows, now)) throw new AppError('Trips can only start during the school’s trip hours', 409, 'OUTSIDE_HOURS');
+  if (!inWindow(settings.windows, now, await schoolZone(s.institutionId))) throw new AppError('Trips can only start during the school’s trip hours', 409, 'OUTSIDE_HOURS');
   const mine = await runningTrips({ institutionId: s.institutionId, supervisorId: s.id }, now);
   const same = mine.find((t) => t.routeKey === routeKey && t.direction === direction);
   if (same) return { id: same.id, routeKey, direction, startedAt: same.startedAt, resumed: true };
   for (const t of mine) await endTrip(t, 'ended', s.id, now); // one trip at a time per supervisor
   const other = await runningTrips({ institutionId: s.institutionId, routeKey, direction }, now);
   if (other.length) throw new AppError('Another supervisor is already sharing this trip', 409, 'TRIP_RUNNING');
-  const trip = await BusTrip.create({ id: newId('btr'), institutionId: s.institutionId, routeKey, direction, supervisorId: s.id, date: cairoDate(now), startedAt: now });
+  const trip = await BusTrip.create({ id: newId('btr'), institutionId: s.institutionId, routeKey, direction, supervisorId: s.id, date: localDate(now, await schoolZone(s.institutionId)), startedAt: now });
   await recordAudit('bus_trip_started', { id: s.id, role: 'bus_supervisor' }, { institutionId: s.institutionId, type: 'bus_trip', id: trip.id }, { route: routeKey, direction });
   return { id: trip.id, routeKey, direction, startedAt: trip.startedAt, resumed: false };
 }
@@ -398,7 +398,7 @@ export async function liveForParent(ctx: LearnerContext, now = new Date()) {
   if (!school || !busLiveSiteOn() || !(await schoolSections(school)).buses) return { on: false, trips: [] };
   const settings = await settingsOf(school);
   if (!settings.enabled) return { on: false, trips: [] };
-  const today = cairoDate(now);
+  const today = localDate(now, await schoolZone(school));
   const assignments = (await SchoolBusAssignment.find({ institutionId: school, studentId: ctx.student.id }).lean())
     .filter((a) => (!a.validFrom || a.validFrom <= today) && (!a.validTo || a.validTo >= today) && !settings.routesOff.includes(a.routeKey));
   const out: unknown[] = [];

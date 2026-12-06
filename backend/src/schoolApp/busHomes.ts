@@ -8,6 +8,7 @@ import type { LearnerContext } from '../parents/service';
 import { ParentNotification, SchoolBusAssignment, SchoolBusRoute } from './models';
 import { newId, schoolSections } from './sections';
 import { BusLiveSettings, busLiveSiteOn, etaMinutes } from './busLive';
+import { localDate, schoolZone } from './schoolTime';
 
 // Door to door (owner "go" 25 Nov 2026): on a route the school marks "door to door", each child's home is their stop.
 // - The parent sets the home (a map pin and a short note); the school confirms it before the bus uses it. The school can also set
@@ -51,8 +52,7 @@ const scope = (actor: Actor, institutionId?: unknown) => {
 };
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 const note = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 160) : '');
-const cairoDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-const cairoHm = (d: Date, lang: 'en' | 'ar') => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
+const clockText = (d: Date, lang: 'en' | 'ar', tz: string) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
 const valid = (a: { validFrom?: string; validTo?: string }, today: string) => (!a.validFrom || a.validFrom <= today) && (!a.validTo || a.validTo >= today);
 
 export async function doorToDoorRoutes(institutionId: string): Promise<string[]> {
@@ -60,7 +60,7 @@ export async function doorToDoorRoutes(institutionId: string): Promise<string[]>
 }
 /** The child's assignment today for a direction, and whether that route is door to door. */
 async function childRoute(institutionId: string, studentId: string, now = new Date()) {
-  const today = cairoDate(now);
+  const today = localDate(now, await schoolZone(institutionId));
   const list = (await SchoolBusAssignment.find({ institutionId, studentId }).lean()).filter((a) => valid(a, today));
   const d2d = await doorToDoorRoutes(institutionId);
   return { list, d2d, onD2d: list.find((a) => d2d.includes(a.routeKey)) ?? null };
@@ -105,7 +105,7 @@ export async function cancelPendingByParent(ctx: LearnerContext) {
 /** Door-to-door routes, each with its children (in order), their confirmed home and any pending change. Cleans homes of children off every route. */
 export async function homesForAdmin(actor: Actor, institutionId?: unknown, now = new Date()) {
   const school = scope(actor, institutionId);
-  const today = cairoDate(now);
+  const today = localDate(now, await schoolZone(school));
   const d2d = await doorToDoorRoutes(school);
   const assignments = (await SchoolBusAssignment.find({ institutionId: school }).lean()).filter((a) => valid(a, today));
   const onAny = new Set(assignments.map((a) => a.studentId));
@@ -175,7 +175,7 @@ export async function setHomesOrder(actor: Actor, body: Record<string, unknown>)
 /** The homes of a running door-to-door trip, in order, with what happened at each (for the supervisor). */
 export async function tripHomes(trip: { id: string; institutionId: string; routeKey: string; direction: 'morning' | 'afternoon' }, now = new Date()) {
   if (!(await doorToDoorRoutes(trip.institutionId)).includes(trip.routeKey)) return null;
-  const today = cairoDate(now);
+  const today = localDate(now, await schoolZone(trip.institutionId));
   const kids = (await SchoolBusAssignment.find({ institutionId: trip.institutionId, routeKey: trip.routeKey, direction: { $in: [trip.direction, 'both'] } }).lean()).filter((a) => valid(a, today)).map((a) => a.studentId);
   const homes = await BusHome.find({ institutionId: trip.institutionId, studentId: { $in: kids }, confirmedAt: { $exists: true } }).sort({ order: 1 }).lean();
   const names = new Map((await Student.find({ id: { $in: kids } }).select('id name').lean()).map((s) => [s.id, String(s.name || '').trim().split(/\s+/)[0]]));
@@ -195,7 +195,8 @@ async function tellParents(institutionId: string, studentId: string, refId: stri
   if (!links.length || !(await schoolSections(institutionId)).notifications) return 0;
   const first = String((await Student.findOne({ id: studentId }).select('name').lean())?.name || '').trim().split(/\s+/)[0];
   const langs = new Map((await ParentProfile.find({ userId: { $in: links.map((l) => l.parentUserId) } }).select('userId language').lean()).map((p) => [p.userId, p.language === 'ar' ? 'ar' : 'en'] as const));
-  const docs = links.map((l) => { const lang = langs.get(l.parentUserId) ?? 'en'; return { id: newId('pn'), parentUserId: l.parentUserId, studentId, institutionId, kind: 'bus_notice' as const, refId, date: cairoDate(now), title: text(lang, first), body: '' }; });
+  const tz = await schoolZone(institutionId);
+  const docs = links.map((l) => { const lang = langs.get(l.parentUserId) ?? 'en'; return { id: newId('pn'), parentUserId: l.parentUserId, studentId, institutionId, kind: 'bus_notice' as const, refId, date: localDate(now, tz), title: text(lang, first), body: '' }; });
   try { await ParentNotification.insertMany(docs, { ordered: false }); } catch (e) { if ((e as { code?: number }).code !== 11000) throw e; }
   return docs.length;
 }
@@ -210,7 +211,8 @@ export async function markStop(trip: { id: string; institutionId: string; routeK
   if (!status) throw new AppError("status must be 'done' or 'absent'", 400, 'VALIDATION_ERROR');
   await BusTripStop.updateOne({ tripId: trip.id, studentId }, { $set: { institutionId: trip.institutionId, status, at: now } }, { upsert: true });
   await recordAudit(`bus_child_${status}`, { id: supervisorId, role: 'bus_supervisor' }, { institutionId: trip.institutionId, type: 'bus_trip', id: trip.id }, { studentId });
-  await tellParents(trip.institutionId, studentId, `${trip.id}:${studentId}:${status}`, (lang, n) => (status === 'absent' ? TEXT.absent[lang](n) : TEXT[status][lang](n, cairoHm(now, lang))), now);
+  const tz = await schoolZone(trip.institutionId);
+  await tellParents(trip.institutionId, studentId, `${trip.id}:${studentId}:${status}`, (lang, n) => (status === 'absent' ? TEXT.absent[lang](n) : TEXT[status][lang](n, clockText(now, lang, tz))), now);
   return { studentId, status, at: now };
 }
 

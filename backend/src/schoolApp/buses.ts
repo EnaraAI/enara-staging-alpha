@@ -8,11 +8,11 @@ import { ParentNotification, SchoolBusAssignment, SchoolBusNotice, SchoolBusRout
 import { newId, schoolSections, sectionOn } from './sections';
 import { emailSchoolNotices, type NoticeDoc } from './emails';
 import { norm } from './importSpec';
+import { localDate, schoolZone } from './schoolTime';
 
 // Parents school app, step (c): buses. Routes with stops and times, each child's stop, and the school's delay / cancel notices for today.
 // Stop times only: no live GPS in this phase. The supervisor's phone and call button are shown unless the school turns sharing off
 // (busPhonesShared; client answer 3: supervisors agree to share).
-const cairoDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 type Actor = { id: string; role: string; institutionId?: string };
 const scope = (actor: Actor, institutionId?: string) => {
   const id = actor.role === 'enara-admin' ? institutionId : actor.institutionId;
@@ -28,7 +28,7 @@ const valid = (a: { validFrom?: string; validTo?: string }, today: string) => (!
 export async function busForParent(ctx: LearnerContext, now = new Date()) {
   const school = ctx.link.institutionId ?? ctx.student.institutionId;
   if (!(await schoolSections(school)).buses) throw new AppError('This section is not available for this school', 404, 'SECTION_OFF');
-  const today = cairoDate(now);
+  const today = localDate(now, await schoolZone(school));
   const assignments = (await SchoolBusAssignment.find({ institutionId: school, studentId: ctx.student.id }).lean()).filter((a) => valid(a, today));
   const routes = new Map((await SchoolBusRoute.find({ institutionId: school, routeKey: { $in: [...new Set(assignments.map((a) => a.routeKey))] } }).lean()).map((r) => [r.routeKey, r]));
   const phones = await busPhonesShared(school);
@@ -61,7 +61,7 @@ export async function busSummary(ctx: LearnerContext, now = new Date()) {
 
 export async function busesForAdmin(actor: Actor, institutionId?: string, now = new Date()) {
   const school = scope(actor, institutionId);
-  const today = cairoDate(now);
+  const today = localDate(now, await schoolZone(school));
   const routes = await SchoolBusRoute.find({ institutionId: school }).sort({ routeName: 1 }).lean();
   const assignments = await SchoolBusAssignment.find({ institutionId: school }).select('routeKey studentId').lean();
   const notices = await SchoolBusNotice.find({ institutionId: school, date: today }).sort({ createdAt: -1 }).lean();
@@ -91,7 +91,7 @@ export async function sendBusNoticeFor(school: string, actor: Actor, body: Recor
   const minutes = kind === 'delay' ? Number(body.minutes) : undefined;
   if (kind === 'delay' && (!Number.isInteger(minutes) || minutes! < 1 || minutes! > 600)) throw new AppError('minutes must be 1-600', 400, 'VALIDATION_ERROR');
   const message = typeof body.message === 'string' ? body.message.trim().slice(0, 300) : '';
-  const today = cairoDate(now);
+  const today = localDate(now, await schoolZone(school));
   const notice = await SchoolBusNotice.create({ id: newId('sbn'), institutionId: school, routeKey: route.routeKey, kind, direction, minutes, message: message || undefined, date: today, createdBy: actor.id });
   await recordAudit('school_app_bus_notice_sent', actor, { institutionId: school, type: 'school_bus_notice', id: notice.id }, { route: route.routeKey, kind, direction, minutes });
   // Parents of children on that trip today.
