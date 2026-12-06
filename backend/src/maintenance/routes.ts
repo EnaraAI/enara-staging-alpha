@@ -171,7 +171,7 @@ router.post('/full-seed', async (req, res, next) => {
       const { runSaudiSeed, ensureSaudiSeed, ensureWaadSeed } = await import('./fullSeed/run');
       try {
         const pw = (req.body as { password?: unknown })?.password;
-        const out = action === 'run-saudi' ? await runSaudiSeed(typeof pw === 'string' ? pw : undefined) : { ...(await ensureSaudiSeed()), waad: await ensureWaadSeed() };
+        const out = action === 'run-saudi' ? await runSaudiSeed(typeof pw === 'string' ? pw : undefined) : { ...(await ensureSaudiSeed()), waad: await ensureWaadSeed().catch((e) => { if (e instanceof SeedRefused) return { ran: false, skipped: e.message }; throw e; }) };
         logger.info('maintenance_saudi_seed', { action, total: out.total });
         res.json(out);
       } catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
