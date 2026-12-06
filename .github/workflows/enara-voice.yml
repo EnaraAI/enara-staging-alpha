@@ -13,6 +13,12 @@ on:
       billing_only:
         description: only print Modal's billing for enara-voice (no deploy, no GPU time)
         default: 'false'
+      coldboots:
+        description: after the deploy, at least this many real cold starts (they warm the GPU snapshots), then one measured
+        default: '0'
+      lmscheck:
+        description: one short fusha sentence on lms-test (/api/avatar/speak) after the cold starts
+        default: 'false'
   push:
     branches: ['claude/lms-our-voice']
     paths: ['deploy/modal/enara-voice/**', '.github/workflows/enara-voice.yml']
@@ -45,7 +51,10 @@ jobs:
               f.write(f"ENARA_VOICE_APP={t.get('app', 'enara-voice')}\n")
               if t.get("gpu"):
                   f.write(f"VOICE_GPU={t['gpu']}\n")
-          print("app:", t.get("app", "enara-voice"), "gpu:", t.get("gpu", c.get("gpu")))
+              if t.get("snapshot"):
+                  f.write("VOICE_SNAPSHOT=1\n")
+          print("app:", t.get("app", "enara-voice"), "gpu:", t.get("gpu", c.get("gpu")), "lora:", c.get("lora"),
+                c.get("lora_strength"), "snapshot:", bool(t.get("snapshot") if t else c.get("snapshot")))
           EOF
       - name: Endpoint token (derived, never echoed) into the Modal secret
         if: inputs.billing_only != 'true'
@@ -73,6 +82,36 @@ jobs:
       - name: Smoke test (cold start, voices, moods, formats, length guard, speed, class call)
         if: github.event_name == 'push' || (inputs.smoke == 'true' && inputs.billing_only != 'true')
         run: python deploy/modal/enara-voice/smoke.py out
+      - name: Cold starts, timed (containers stopped, then /warm; the first ones after a deploy also make the snapshots)
+        if: inputs.coldboots != '' && inputs.coldboots != '0' && inputs.billing_only != 'true'
+        env:
+          COLDBOOTS: ${{ inputs.coldboots }}
+          LEAVE_UP: ${{ inputs.lmscheck == 'true' && '1' || '0' }}
+        run: python deploy/modal/enara-voice/coldboots.py out
+      - uses: actions/setup-node@v4
+        if: inputs.lmscheck == 'true' && inputs.billing_only != 'true'
+        with: { node-version: 22 }
+      - name: One fusha sentence on lms-test (lms-test.enara.app only), and the voice app's own log of it
+        if: inputs.lmscheck == 'true' && inputs.billing_only != 'true' && env.ENARA_VOICE_APP == 'enara-voice'
+        run: |
+          node deploy/modal/enara-voice/lmscheck.mjs out
+          sleep 5
+          timeout 45 modal app logs "$ENARA_VOICE_APP" 2>&1 | grep -E '"tts"|Restor|ready in|start check|rror' | grep -viE "token|secret" | tail -8 || true
+      - name: Stop every container of the app (no warm container is kept)
+        if: always() && ((inputs.coldboots != '' && inputs.coldboots != '0') || inputs.lmscheck == 'true') && inputs.billing_only != 'true'
+        run: |
+          for i in $(seq 1 3); do
+            for c in $(modal container list --json 2>/dev/null | jq -r --arg a "$ENARA_VOICE_APP" '.[] | select((.["App Name"] // .app_name // "") == $a) | (.["Container ID"] // .container_id // .id)'); do
+              modal container stop -y "$c" > /dev/null 2>&1 || true
+            done
+            for w in $(seq 1 24); do
+              n=$(modal container list --json 2>/dev/null | jq --arg a "$ENARA_VOICE_APP" '[.[] | select((.["App Name"] // .app_name // "") == $a)] | length')
+              [ "$n" = 0 ] && break; sleep 5
+            done
+            [ "$n" = 0 ] && break
+          done
+          echo "containers left: $n" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$n" = 0 ]
       - name: Modal billing for enara-voice (today, hourly)
         if: always()
         run: |
@@ -101,6 +140,8 @@ jobs:
           for (w, n), v in sorted(hr.items()):
               print(f"BILL {w} {v:8.3f}  {n}")
           print(f"TOTAL enara-voice today: ${tot:.3f}")
+          live = sum(v for (w, n), v in hr.items() if n == "enara-voice")
+          print(f"TOTAL the live app enara-voice alone today: ${live:.3f}")
           PY
       - name: Running enara-voice containers (billing-only mode)
         if: inputs.billing_only == 'true'

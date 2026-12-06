@@ -1,8 +1,9 @@
 {
-  "$comment": "enara-voice settings (deploy/modal/enara-voice/app.py). lora: \"\" = VoxCPM2 base weights; else a fine-tune checkpoint published to the \"enara-voice\" Modal volume (/voice/lora/<name>; an absolute dir also works). Published: \"e1_s1400\" (round 2, 1400 steps, as trained) and \"e1_s1400_half\" (the same, baked at half strength). lora_strength scales the loaded LoRA (1.0 = as loaded; 0.5 = half). Round 2 at half strength = {\"lora\": \"e1_s1400\", \"lora_strength\": 0.5}; full = {\"lora\": \"e1_s1400\", \"lora_strength\": 1.0}. Changing this file and pushing redeploys (.github/workflows/enara-voice.yml).",
+  "$comment": "enara-voice settings (deploy/modal/enara-voice/app.py). lora: \"\" = VoxCPM2 base weights; else a fine-tune checkpoint published to the \"enara-voice\" Modal volume (/voice/lora/<name>; an absolute dir also works). Published: \"e1_s1400\" (round 2, 1400 steps, as trained) and \"e1_s1400_half\" (the same, baked at half strength). lora_strength scales the loaded LoRA (1.0 = as loaded; 0.5 = half). Round 2 at half strength = {\"lora\": \"e1_s1400\", \"lora_strength\": 0.5}; full = {\"lora\": \"e1_s1400\", \"lora_strength\": 1.0}. Changing this file and pushing redeploys (.github/workflows/enara-voice.yml). \"snapshot\": true turns on the Modal GPU memory snapshot (later cold starts restore the loaded model in about 10 s instead of about 2 min; the first 2-3 cold starts after a deploy still load in full while Modal makes the snapshots). \"test\": {\"app\", \"gpu\", \"snapshot\"} deploys a side-by-side test app instead (the live app untouched).",
   "lora": "e1_s1400",
   "lora_strength": 1.0,
   "gpu": "L40S",
   "scaledown_s": 300,
-  "max_containers": 3
+  "max_containers": 3,
+  "snapshot": true
 }
