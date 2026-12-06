@@ -296,7 +296,7 @@ AV_FPS = 25
 AV_STORE = "/work/avtr1/L40S"  # weights + TensorRT engines built for L40S by the avtr stage of modal_hybrid.py
 def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in their own venvs, own torch
     if AV_LOAD_TTS:
-        im = im.run_commands("python3 -m venv /opt/vox && /opt/vox/bin/pip install -q voxcpm==2.0.3 soundfile==0.12.1",
+        im = im.run_commands("python3 -m venv /opt/vox && /opt/vox/bin/pip install -q git+https://github.com/OpenBMB/VoxCPM@300e4260b509066151d623dc9c0aa922cf82232b soundfile==0.12.1",
                               "/opt/vox/bin/python -c \"from huggingface_hub import snapshot_download as d; d('openbmb/VoxCPM2', revision='7936080b41163874f38610f46f438e2c0757f9fd', local_dir='/opt/voxcpm2')\"")
     if AV_LOAD_STT and (HERE / "cardtest/stt/requirements.txt").exists():
         im = (im.add_local_file(str(HERE / "cardtest/stt/requirements.txt"), "/opt/stt_req.txt", copy=True)
@@ -514,7 +514,9 @@ PREFIX = {"neutral": "", "calm": "(calm, slow and clear teaching tone)", "gentle
           "happy": "(happy, warm and praising tone)", "curious": "(curious, interested questioning tone)",
           "excited": "(excited, energetic and enthusiastic tone)"}
 t0 = time.time()
-m = VoxCPM.from_pretrained("/opt/voxcpm2", load_denoiser=False, optimize=True)
+LORA = "/voice/lora/e1_s1400"  # the live voice's fine-tune (round 2, full strength), as deploy/modal/enara-voice loads it
+m = VoxCPM.from_pretrained("/opt/voxcpm2", load_denoiser=False, optimize=True,
+                           **({"lora_weights_path": LORA} if __import__("os").path.isdir(LORA) else {}))
 SR = m.tts_model.sample_rate
 lock = threading.Lock()
 def ref(lang, g):
@@ -535,7 +537,7 @@ def synth(text, lang="ar", gender="m", mood="neutral"):
                "rtf": round((t_end - t_go) / max(1e-3, len(w) / SR), 3)}
 for _ in range(2):
     synth("Hello, let's begin.", "en")
-print("VOX_READY", round(time.time() - t0, 1), "s", torch.cuda.max_memory_allocated() // 2**20, "MB", flush=True)
+print("VOX_READY", "lora" if __import__("os").path.isdir(LORA) else "base", round(time.time() - t0, 1), "s", torch.cuda.max_memory_allocated() // 2**20, "MB", flush=True)
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1980,7 +1982,8 @@ def _cpu_secs():
 
 if AV_LOAD:
     @app.cls(image=av_live, gpu="L40S", cpu=AV_LOAD_CPU,
-             volumes={"/work": work, **({"/sttw": modal.Volume.from_name("stt-race-work").read_only()} if AV_LOAD_STT else {})}, memory=AV_LOAD_MEM, timeout=3600,
+             volumes={"/work": work, **({"/sttw": modal.Volume.from_name("stt-race-work").read_only()} if AV_LOAD_STT else {}),
+                      **({"/voice": modal.Volume.from_name("enara-voice")} if AV_LOAD_TTS else {})}, memory=AV_LOAD_MEM, timeout=3600,
              scaledown_window=AV_LOAD_SCALEDOWN, max_containers=1)
     @modal.concurrent(max_inputs=AV_LOAD_SLOTS + 4)
     class TeacherLoad:
