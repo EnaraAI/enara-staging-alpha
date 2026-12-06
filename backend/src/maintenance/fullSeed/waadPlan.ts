@@ -9,7 +9,7 @@ import type { FullSeedPlan, ModelName, PlannedDoc, SeedUser } from './plan';
 import { WAAD_LOGO_DATA_URL } from './waadLogo';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const WAAD_BATCH = 'waad-v1';
+export const WAAD_BATCH = 'waad-v2'; // v2: this week's activity (lessons completed, tutor questions) relative to the run time; v1: the school
 export const WAAD_SCHOOL_ID = 'SA-JEDDAH-WAAD';
 export const WAAD_SCHOOL_NAME = 'مدارس أكاديمية وعد (تجريبية)';
 export const WAAD_EMAIL_DOMAIN = 'waad.school.enara.app';
@@ -182,7 +182,7 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
   }
 
   let n = 0; const used = new Set<string>();
-  const roster: { n: number; id: string; key: string; name: string; at: string }[] = [];
+  const roster: { n: number; id: string; key: string; name: string; at: string; ability: number; subjects: SubKey[]; kids: boolean }[] = [];
   for (const g of WAAD_GROUPS) {
     const gid = `GRP-WA-${g.key}`; const band = g.kids ? 'child' : 'teen';
     const members: { id: string; key: string; ability: number }[] = [];
@@ -202,7 +202,7 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
       user(key, name, email, 'student', `${g.name}${g.kids ? ' (شاشة الأطفال)' : ''}`, { studentId: id });
       add('ClassEnrollment', `${id}:${gid}`, { id: `enr-${id.toLowerCase()}-${gid.toLowerCase()}`, institutionId: school, studentId: id, scope: 'group', targetId: gid, role: 'learner', status: 'active', source: 'manual', startedAt: created, createdBy: admin, createdAt: created, updatedAt: created });
       members.push({ id, key, ability });
-      roster.push({ n, id, key, name, at: g.name });
+      roster.push({ n, id, key, name, at: g.name, ability, subjects: g.subjects, kids: g.kids });
       // Daily attendance for the last eight school weeks (Sunday to Thursday).
       for (let d = 1; d <= 56; d++) {
         const day = new Date(now.getTime() - d * DAY); const wd = day.getUTCDay();
@@ -234,6 +234,50 @@ export function buildWaadPlan(now: Date): FullSeedPlan {
           history: [{ at: sub0, by: uid(m.key), action: 'submitted' }], origin: 'live', createdAt: sub0, updatedAt: rel });
         add('GradeLedgerEntry', `${attId}:submitted`, { id: `gl-${waOid(`gl:${attId}:s`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'submitted', actor: 'student', from: null, to: { points: pts, maxPoints: answers.length, percent: score, status: 'submitted' }, at: sub0, createdAt: sub0 });
         add('GradeLedgerEntry', `${attId}:released`, { id: `gl-${waOid(`gl:${attId}:r`)}`, institutionId: school, assignmentId: asg, attemptId: attId, attemptNumber: 1, studentId: m.id, reason: 'released', actor: teacher, from: { points: pts, maxPoints: answers.length, percent: score, status: 'finalized' }, to: { points: pts, maxPoints: answers.length, percent: score, status: 'released' }, at: rel, createdAt: rel });
+      }
+    }
+  }
+
+  // v2 (owner, 6 Dec 2026): activity that reaches the current week, relative to the run time, so the school's dashboards are alive:
+  // lessons completed over the eight weeks with the latest in the last six days, and tutor chats (most within the last week).
+  // Own random stream: the v1 data stays the same.
+  {
+    const RL = rng(20261209); const int = (a: number, b: number) => a + Math.floor(RL() * (b - a + 1));
+    const at = (days: number, hour: number) => { const d = ago(days, hour); d.setUTCMinutes(int(0, 59)); return d.getTime() > now.getTime() - 20 * 60_000 ? new Date(now.getTime() - 20 * 60_000) : d; };
+    const CHATS: Record<'ar' | 'en', { title: string; turns: [string, string][] }[]> = {
+      en: [
+        { title: 'Help with the main idea', turns: [['How do I find the main idea of a paragraph?', 'Ask yourself: what is this paragraph mostly about? Read the first and last sentences again. What do you think?'], ['It is about why reading every day helps.', 'Exactly. Now find one sentence that supports that idea.']] },
+        { title: 'Solving x + 9 = 4', turns: [['How do I solve x + 9 = 4?', 'What can you do to both sides to get x by itself?'], ['Subtract 9 from both sides, so x = -5.', 'Correct! Check it: -5 + 9 = 4.']] },
+        { title: 'Chemical or physical change?', turns: [['Is melting ice a chemical change?', 'Think about it: is a new substance made when ice melts?'], ['No, it is still water.', 'Right, so melting is a physical change.']] },
+      ],
+      ar: [
+        { title: 'الهمزة المتوسطة', turns: [['كيف أكتب الهمزة في كلمة سُئِل؟', 'انظر إلى حركة الهمزة وحركة ما قبلها، ثم اختر الأقوى. ما حركة الهمزة هنا؟'], ['الكسرة.', 'أحسنت، الكسرة أقوى الحركات، فتُكتب الهمزة على نبرة: سُئِل.']] },
+        { title: 'أركان الإسلام', turns: [['ما أركان الإسلام؟', 'كم ركنًا تتذكر؟ ابدأ بالأول.'], ['الشهادتان، ثم الصلاة، ثم الزكاة، ثم الصوم، ثم الحج.', 'إجابة صحيحة، أحسنت.']] },
+      ],
+    };
+    for (const r of roster) {
+      const subjects = r.subjects.filter((k) => !r.kids || k === 'ENG' || k === 'ARB');
+      const lessonsDone = Math.max(1, Math.round(r.ability * 3.4));
+      for (const k of subjects) {
+        const sub = WAAD_SUBJECTS.find((x) => x.key === k)!;
+        for (let li = 0; li < Math.min(lessonsDone, sub.lessons.length); li++) {
+          const lessonId = `${curId(k)}-L${li + 1}`;
+          const recent = li === Math.min(lessonsDone, sub.lessons.length) - 1 && RL() < 0.45 + r.ability * 0.5;
+          const when = recent ? at(int(0, 5), int(13, 19)) : at(52 - li * 12 - int(0, 5), int(13, 19));
+          add('LessonProgress', `${r.id}:${lessonId}`, { studentId: r.id, institutionId: school, courseId: k, lessonId, status: 'completed', completedAt: when, createdAt: when, updatedAt: when });
+          add('LearningEvent', `${r.id}:lesson:${lessonId}`, { id: `lev-${waOid(`lev:${r.id}:${lessonId}`)}`, institutionId: school, studentId: r.id, actorId: uid(r.key), type: 'lesson_completed', source: 'lesson', verified: true, conceptIds: [], subject: sub.name, topic: sub.lessons[li], refs: { courseId: k, lessonId }, durationMs: int(8, 25) * 60_000, at: when, recordedAt: when, objectiveIds: [], schemaVersion: 1 });
+        }
+      }
+      const nChats = r.kids ? 1 : 1 + Math.round(r.ability * 1.5);
+      for (let c = 0; c < nChats; c++) {
+        const k = subjects[int(0, subjects.length - 1)]; const sub = WAAD_SUBJECTS.find((x) => x.key === k)!;
+        const list = CHATS[sub.lang]; const chat = list[(c + r.n) % list.length];
+        const start = at(c === 0 ? int(0, 5) : int(6, 50), int(15, 21)); const sid = `TS-${r.id}-${c + 1}`; const cid = `CLS-WA-${WAAD_GROUPS.find((g) => g.name === r.at)!.key}-${k}`;
+        const msgs: Record<string, unknown>[] = []; let t0 = start.getTime();
+        for (const [q, a] of chat.turns) { t0 += int(30, 120) * 1000; msgs.push({ role: 'user', text: q, timestamp: new Date(t0) }); t0 += int(4, 9) * 1000; msgs.push({ role: 'ai', text: a, timestamp: new Date(t0), meta: { intent: 'direct_model', version: 'deepseek', teachingMethod: 'socratic' } }); }
+        const last = msgs[msgs.length - 1].timestamp as Date;
+        add('TutorSession', sid, { id: sid, studentId: r.id, institutionId: school, title: chat.title, courseId: k, classId: cid, curriculumId: curId(k), teachingMethod: 'socratic', messageCount: msgs.length, mode: 'chat', lastMessageAt: last, origin: 'live', createdAt: start, updatedAt: last });
+        msgs.forEach((m, mi) => add('TutorMessage', `${sid}:${mi}`, { id: `m-${waOid(`${sid}:${mi}`).slice(0, 12)}`, sessionId: sid, studentId: r.id, institutionId: school, ...m, createdAt: m.timestamp, updatedAt: m.timestamp }));
       }
     }
   }

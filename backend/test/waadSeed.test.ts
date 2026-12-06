@@ -10,7 +10,7 @@ const docsOf = (m: string) => plan.docs.filter((d) => d.model === m).map((d) => 
 
 describe('the Waad plan', () => {
   it('one school with its logo, Riyadh time, every role, no passwords', () => {
-    expect(WAAD_BATCH).toBe('waad-v1');
+    expect(WAAD_BATCH).toBe('waad-v2');
     const [inst] = docsOf('Institution');
     expect(inst).toMatchObject({ id: WAAD_SCHOOL_ID, timeZone: 'Asia/Riyadh', country: 'SA' });
     expect(inst.saPack.logoDataUrl).toMatch(/^data:image\/png;base64,/);
@@ -37,5 +37,18 @@ describe('the Waad plan', () => {
     const { problems } = preparePlan(NOW, 'x'.repeat(60), undefined, plan);
     expect(problems).toEqual([]);
     expect(buildWaadPlan(NOW).docs.map((d) => d.doc._id)).toEqual(plan.docs.map((d) => d.doc._id));
+  });
+});
+
+describe('waad-v2: this week is alive', () => {
+  it('every learner completed lessons; most were active and asked the tutor in the last 7 days', () => {
+    const weekAgo = NOW.getTime() - 7 * 86_400_000;
+    const lessons = docsOf('LessonProgress');
+    const students = docsOf('Student').map((s) => s.id);
+    expect(students.every((id) => lessons.some((l) => l.studentId === id))).toBe(true);
+    const recentLearners = new Set([...lessons.filter((l) => +new Date(l.completedAt) >= weekAgo).map((l) => l.studentId), ...docsOf('TutorMessage').filter((m) => m.role === 'user' && +new Date(m.timestamp) >= weekAgo).map((m) => m.studentId)]);
+    expect(recentLearners.size).toBeGreaterThanOrEqual(24);
+    expect(docsOf('TutorMessage').filter((m) => m.role === 'user' && +new Date(m.timestamp) >= weekAgo).length).toBeGreaterThan(20);
+    expect([...lessons, ...docsOf('TutorMessage')].every((d) => +new Date(d.completedAt ?? d.timestamp) <= NOW.getTime())).toBe(true);
   });
 });
