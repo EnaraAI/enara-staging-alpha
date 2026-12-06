@@ -255,6 +255,7 @@ for ci, name in enumerate(GEST):
 rep["gates"] = gates
 rep["residual_pct_lower"] = np.round(np.percentile([r[0] for r in RES], [50, 90, 99]), 2).tolist()
 rep["residual_point"] = [[round(r[0], 1), round(r[1], 1)] for r in RES if r[2] == "point"][::4]
+rep["residual_all"] = [[r[2], r[3], round(r[0], 1), round(r[1], 1)] for r in RES]
 rep["residual_pct_upper"] = np.round(np.percentile([r[1] for r in RES], [50, 90, 99]), 2).tolist()
 
 cv2.imwrite(str(PACK / "lower.jpg"), LA, [cv2.IMWRITE_JPEG_QUALITY, 93])

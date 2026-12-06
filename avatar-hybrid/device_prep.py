@@ -254,9 +254,9 @@ print(json.dumps(out))
 def main(out: str = "out", stage: str = "prep"):
     d = Path(__file__).resolve().parents[1] / "avatar-device" / "inputs"
     sc = json.loads((d / "test_script.json").read_text())["script"]
-    if stage == "pose":
+    if stage in ("pose", "pose_extra"):  # pose_extra: only the extra head poses the pack found uncovered
         rp = json.loads((d / "reps.json").read_text())
-        r = pose_shapes.remote((d / "train.flac").read_bytes(), rp["reps"], rp["tks"])
+        r = pose_shapes.remote((d / "train.flac").read_bytes(), rp["extra"] if stage == "pose_extra" else rp["reps"], rp["tks"])
     else:
      r = (base_clips.remote() if stage == "clips" else
          prep.remote((d / "test_30s.flac").read_bytes(), sc, (d / "train.flac").read_bytes()))

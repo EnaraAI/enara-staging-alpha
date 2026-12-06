@@ -13,7 +13,12 @@
 
   const VS = `attribute vec2 p; attribute vec2 uv; varying vec2 v; uniform vec2 sz;
     void main(){ v = uv; gl_Position = vec4(p.x / sz.x * 2.0 - 1.0, 1.0 - p.y / sz.y * 2.0, 0.0, 1.0); }`;
-  const FS = `precision mediump float; varying vec2 v; uniform sampler2D at; uniform sampler2D mk;
+  const FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    varying vec2 v; uniform sampler2D at; uniform sampler2D mk;
     uniform vec2 cell; uniform float row; uniform vec3 idx; uniform vec3 w; uniform float amt; uniform float mode;
     vec3 tx(float c){ return texture2D(at, vec2((c + clamp(v.x, 0.004, 0.996)) * cell.x, (row + clamp(v.y, 0.004, 0.996)) * cell.y)).rgb + 0.035; }
     void main(){
@@ -332,8 +337,9 @@
       const sc = pm.map((v, k) => Math.log(v + 1e-4) - (o[k] - ob) * (o[k] - ob) / (2 * 0.12 * 0.12));
       const mx = Math.max(...sc), e = sc.map((x) => Math.exp(x - mx)), tot = e.reduce((a, b) => a + b, 0);
       const top = e.map((x, k) => [x / tot, k]).sort((a, b) => b[0] - a[0]).slice(0, 3);
-      const tw = top.reduce((a, x) => a + x[0], 0);
-      this.mouthTop = top.map((x) => [x[0] / tw, x[1]]);
+      // lean on the leading shape: an even mix of three lip lines reads as a smeared mouth
+      const sq = top.map((x) => [x[0] * x[0], x[1]]), tw = sq.reduce((a, x) => a + x[0], 0);
+      this.mouthTop = sq.map((x) => [x[0] / tw, x[1]]);
     }
 
     // ---- render, once per new video frame ----
