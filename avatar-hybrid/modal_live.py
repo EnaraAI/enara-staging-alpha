@@ -298,16 +298,18 @@ AV_STORE = "/work/avtr1/L40S"  # weights + TensorRT engines built for L40S by th
 def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in their own venvs, own torch
     if AV_LOAD_TTS:
         im = im.run_commands("python3 -m venv /opt/vox && /opt/vox/bin/pip install -q git+https://github.com/OpenBMB/VoxCPM@300e4260b509066151d623dc9c0aa922cf82232b soundfile==0.12.1",
-                              "/opt/vox/bin/python -c \"from huggingface_hub import snapshot_download as d; d('openbmb/VoxCPM2', revision='7936080b41163874f38610f46f438e2c0757f9fd', local_dir='/opt/voxcpm2')\"")
+                              "HF_HOME=/tmp/hfc /opt/vox/bin/python -c \"from huggingface_hub import snapshot_download as d; d('openbmb/VoxCPM2', revision='7936080b41163874f38610f46f438e2c0757f9fd', local_dir='/opt/voxcpm2')\" && rm -rf /tmp/hfc")
     if AV_LOAD_STT and (HERE / "cardtest/stt/requirements.txt").exists():
         im = (im.add_local_file(str(HERE / "cardtest/stt/requirements.txt"), "/opt/stt_req.txt", copy=True)
               # Meta Omnilingual (omnilingual-asr 0.2.0 needs Python 3.11: uv's own 3.11 in /opt/stt, own torch 2.8 cu128)
               .run_commands("python3 -m pip install -q uv==0.5.11 && uv venv -q -p 3.11 /opt/stt && "
                             "VIRTUAL_ENV=/opt/stt uv pip install -q -r /opt/stt_req.txt")
-              .run_commands("FAIRSEQ2_CACHE_DIR=/opt/stt/fs2 XDG_CACHE_HOME=/opt/stt/cache /opt/stt/bin/python -c \"from "
+              .run_commands("HF_HOME=/opt/stt/hf FAIRSEQ2_CACHE_DIR=/opt/stt/fs2 XDG_CACHE_HOME=/opt/stt/cache /opt/stt/bin/python -c \"from "
                             "omnilingual_asr.models.inference.pipeline import ASRInferencePipeline as P; "
                             "P(model_card='omniASR_LLM_1B')\"", gpu="L40S")
               .add_local_file(str(HERE / "cardtest/stt/listen.py"), "/opt/stt/listen.py", copy=True))
+    if AV_LOAD_TTS or AV_LOAD_STT:  # /work is the volume's mount point: the image must leave it empty (else no container starts)
+        im = im.run_commands("rm -rf /work && mkdir -p /work")
     return im
 
 
@@ -2992,7 +2994,11 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
     od = Path(out)
     od.mkdir(parents=True, exist_ok=True)
     t = time.time()
-    boot = L().stats.remote()  # wakes the card (all slots start in its enter) before any room asks
+    try:  # wakes the card (all slots start in its enter) before any room asks; a card that cannot start ends the test
+        boot = L().stats.spawn().get(timeout=900)
+    except Exception as e:  # noqa: BLE001
+        print("CARD_BOOT_FAILED " + repr(e)[:300], flush=True)
+        raise SystemExit(1)
     print("CARD_BOOT " + json.dumps({**boot["boot"], "wall_s": round(time.time() - t, 1)}), flush=True)
     allc = {"boot": boot["boot"], "cases": []}
     for n in [int(x) for x in cases.split(",") if x.strip()]:
