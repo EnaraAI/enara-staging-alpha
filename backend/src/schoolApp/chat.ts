@@ -14,6 +14,7 @@ import { digits } from './importSpec';
 import { parentAllSubjectsEnabled } from '../parents/flags';
 import { analyticsForChat, analyticsKind, type AnalyticsData, type Trend } from './chatAnalytics';
 import { localDate, zoneOf } from './schoolTime';
+import { currencyLabel } from './schoolCurrency';
 
 // Parents school app, step (e): the parents' assistant. It answers ONE parent about ONE of their own children, only from what that
 // parent's own screens show (the same reads, through requireLearner), and names the source and date of what it used.
@@ -228,8 +229,9 @@ export function codeAnswer(topic: Topic, c: ChatContext, lang: Lang, q: string):
   const d = fact.data as Record<string, any>;
   if (topic === 'fees') {
     const t = d.totals; const next = d.next;
-    const nextLine = next ? (ar ? ` القسط التالي: ${fmt(next.amount)} جنيه، يستحق ${next.dueDate}${next.status === 'overdue' ? ' (متأخر)' : ''}.` : ` Next instalment: ${fmt(next.amount)} EGP, due ${next.dueDate}${next.status === 'overdue' ? ' (overdue)' : ''}.`) : '';
-    return done((ar ? `رسوم ${c.child}: المدفوع ${fmt(t.paid)} جنيه، والمتبقي ${fmt(t.remaining)} جنيه${t.overdue ? `، منها ${fmt(t.overdue)} متأخرة` : ''}.` : `${c.child}'s fees: ${fmt(t.paid)} EGP paid, ${fmt(t.remaining)} EGP remaining${t.overdue ? `, of which ${fmt(t.overdue)} EGP overdue` : ''}.`) + nextLine + (ar ? ' يتم الدفع في المدرسة.' : ' Payment is made at the school.'), ['fees']);
+    const cur = currencyLabel(d.currency, ar ? 'ar' : 'en'); // the school's own currency (schoolCurrency.ts)
+    const nextLine = next ? (ar ? ` القسط التالي: ${fmt(next.amount)} ${cur}، يستحق ${next.dueDate}${next.status === 'overdue' ? ' (متأخر)' : ''}.` : ` Next instalment: ${fmt(next.amount)} ${cur}, due ${next.dueDate}${next.status === 'overdue' ? ' (overdue)' : ''}.`) : '';
+    return done((ar ? `رسوم ${c.child}: المدفوع ${fmt(t.paid)} ${cur}، والمتبقي ${fmt(t.remaining)} ${cur}${t.overdue ? `، منها ${fmt(t.overdue)} متأخرة` : ''}.` : `${c.child}'s fees: ${fmt(t.paid)} ${cur} paid, ${fmt(t.remaining)} ${cur} remaining${t.overdue ? `, of which ${fmt(t.overdue)} ${cur} overdue` : ''}.`) + nextLine + (ar ? ' يتم الدفع في المدرسة.' : ' Payment is made at the school.'), ['fees']);
   }
   if (topic === 'buses') {
     if (!d.trips?.length) return done(ar ? `لا يستخدم ${c.child} حافلة المدرسة حسب سجل المدرسة.` : `${c.child} has no school bus in the school's records.`, ['buses']);

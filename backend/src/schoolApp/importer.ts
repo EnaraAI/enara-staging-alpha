@@ -7,6 +7,7 @@ import { SchoolAnnouncement, SchoolBusAssignment, SchoolBusRoute, SchoolColumnMa
 import { COLUMNS, MAX_ROWS, SECTION_OF, checkRow, mapHeaders, norm, type ImportSection } from './importSpec';
 import { sectionOn, newId } from './sections';
 import { notifyAbsences, notifyAnnouncements } from './notifications';
+import { schoolCurrency } from './schoolCurrency';
 
 // Parents school app: import with preview, confirm and undo (24 h). Excel/CSV is the first source; a connector to a school system
 // (the client's LMS for timetable, attendance and announcements; another system for fees and buses) calls ingest() with the same
@@ -279,11 +280,12 @@ async function write(section: ImportSection, institutionId: string, rowsIn: Reco
       inserted.push(id);
     }
   } else if (section === 'fees') {
-    // Upsert per student, plan and instalment number. An instalment not in the file is left as it is.
+    // Upsert per student, plan and instalment number. An instalment not in the file is left as it is. In the school's own currency.
+    const currency = await schoolCurrency(institutionId);
     for (const r of rows) {
       const key = { institutionId, studentId: r.studentId, planKey: norm(r.plan), number: Number(r.number) };
       const old = await SchoolInstalment.findOne(key).lean();
-      const doc = { ...key, planName: r.plan, academicYear: r.academic_year || undefined, amount: Number(r.amount), currency: 'EGP', dueDate: r.due_date, status: r.status,
+      const doc = { ...key, planName: r.plan, academicYear: r.academic_year || undefined, amount: Number(r.amount), currency, dueDate: r.due_date, status: r.status,
         paidDate: r.status === 'paid' ? r.paid_date : undefined, receiptRef: r.receipt_ref || undefined, note: r.note || undefined, source };
       if (old) {
         if (old.amount === doc.amount && old.dueDate === doc.dueDate && old.status === doc.status && (old.paidDate ?? '') === (doc.paidDate ?? '') && (old.receiptRef ?? '') === (doc.receiptRef ?? '') && (old.note ?? '') === (doc.note ?? '') && old.planName === doc.planName) continue;

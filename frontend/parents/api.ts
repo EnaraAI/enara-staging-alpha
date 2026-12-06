@@ -127,6 +127,15 @@ export const schoolApi = {
   markRead: (ids?: string[]) => apiRequest<{ marked: number }>('POST', '/api/parents/school/notifications/read', { ids: ids ?? [] }),
 };
 
+// --- The school's currency -----------------------------------------------------
+// Fees are shown in the school's own currency (the server's `currency`, from the school's country: SAR for a Saudi school, EGP for an
+// Egyptian one). The code in English ("8,000 SAR"), the name in Arabic ("8,000 ريال").
+const CURRENCY_AR: Record<string, string> = { EGP: 'جنيه', SAR: 'ريال', AED: 'درهم', KWD: 'دينار', QAR: 'ريال', BHD: 'دينار', OMR: 'ريال', JOD: 'دينار', USD: 'دولار' };
+export function currencyLabel(code: string | undefined, lang: 'en' | 'ar'): string {
+  const c = (code || 'EGP').toUpperCase();
+  return lang === 'ar' ? CURRENCY_AR[c] ?? c : c;
+}
+
 // --- The child's school clock --------------------------------------------------
 // Times are shown on the child's school clock (the server's `timezone`, from the school's settings, e.g. Asia/Riyadh), Cairo until
 // it is known. ParentsApp sets it from the child's status; everything below reads it.

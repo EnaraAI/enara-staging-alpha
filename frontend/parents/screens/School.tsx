@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { RequestType } from '../api';
-import { cairoDate, cairoTime, schoolApi, schoolZone, type AttendanceStatus, type FeeStatus, type LearnerChip, type SchoolOverview, type SchoolSection, type SchoolSource } from '../api';
+import { cairoDate, cairoTime, currencyLabel, schoolApi, schoolZone, type AttendanceStatus, type FeeStatus, type LearnerChip, type SchoolOverview, type SchoolSection, type SchoolSource } from '../api';
 import { ErrorBox, Icon, Loading, useP } from '../ui';
 import { useLive } from '../useLive';
 import { BusLiveCard, PickupPoint, useBusLive } from './BusLive';
@@ -229,8 +229,9 @@ const Fees: React.FC<{ learner: LearnerChip; refreshKey: number }> = ({ learner,
   const q = useLive(() => schoolApi.fees(learner.studentId), [learner.studentId], refreshKey);
   if (!q.data) return q.error ? (q.error.status === 404 ? <p className="pp-notice">{t.sch.off}</p> : q.error.status === 403 ? <p className="pp-notice" data-testid="pp-fees-main-only">{t.sch.feesMainOnly}</p> : <ErrorBox onRetry={q.reload} />) : <Loading />;
   const f = q.data;
+  const cur = currencyLabel(f.currency, lang); // the school's own currency
   const stat = (label: string, v: number, color?: string, id?: string) => (
-    <div style={{ flex: '1 1 40%', minInlineSize: 0 }}><p className="pp-meta">{label}</p><p style={{ fontSize: 18, fontWeight: 700, color }} className="pp-num" data-testid={id}>{t.sch.egp(money(v, n))}</p></div>
+    <div style={{ flex: '1 1 40%', minInlineSize: 0 }}><p className="pp-meta">{label}</p><p style={{ fontSize: 18, fontWeight: 700, color }} className="pp-num" data-testid={id}>{t.sch.money(money(v, n), cur)}</p></div>
   );
   return (
     <>
@@ -250,7 +251,7 @@ const Fees: React.FC<{ learner: LearnerChip; refreshKey: number }> = ({ learner,
                 {f.totals.overdue > 0 && <i className="pp-feebar-over" style={{ inlineSize: `${Math.min(100, (f.totals.overdue / f.totals.total) * 100)}%` }} />}
               </div>
             )}
-            {f.next && <p className="pp-sub">{t.sch.feeNext}: {t.sch.instalment(n(f.next.number))} · {t.sch.egp(money(f.next.amount, n))} · {t.sch.dueOn(cairoDate(f.next.dueDate, lang))}</p>}
+            {f.next && <p className="pp-sub">{t.sch.feeNext}: {t.sch.instalment(n(f.next.number))} · {t.sch.money(money(f.next.amount, n), cur)} · {t.sch.dueOn(cairoDate(f.next.dueDate, lang))}</p>}
           </section>
           {f.plans.map((p) => (
             <section key={p.name} className="pp-card pp-card--flush" aria-label={p.name} data-testid="pp-fee-plan">
@@ -258,7 +259,7 @@ const Fees: React.FC<{ learner: LearnerChip; refreshKey: number }> = ({ learner,
               {p.instalments.map((i) => (
                 <div className="pp-list-row" key={i.id} data-testid="pp-instalment" data-status={i.status}>
                   <p>
-                    <b>{t.sch.instalment(n(i.number))} · {t.sch.egp(money(i.amount, n))}</b>
+                    <b>{t.sch.instalment(n(i.number))} · {t.sch.money(money(i.amount, n), cur)}</b>
                     <span className="pp-meta" style={{ display: 'block' }}>{i.status === 'paid' && i.paidDate ? t.sch.paidOn(cairoDate(i.paidDate, lang)) : t.sch.dueOn(cairoDate(i.dueDate, lang))}{i.receiptRef ? ` · ${t.sch.receipt(i.receiptRef)}` : ''}</span>
                     {i.hasReceipt && <button type="button" className="pp-linkbtn" data-testid="pp-receipt" onClick={() => { schoolApi.receipt(learner.studentId, i.id).catch(() => window.alert(t.sch.receiptFailed)); }}>{t.sch.downloadReceipt}</button>}
                   </p>

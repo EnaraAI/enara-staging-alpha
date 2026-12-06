@@ -5,6 +5,7 @@ import { ParentProfile } from '../models/ParentProfile';
 import { Student } from '../models/Student';
 import { logger, serializeError } from '../utils/logging';
 import { parentRecipient, sendParentEmailOnce } from '../parents/parentEmails';
+import { currencyLabel } from './schoolCurrency';
 
 // Parents school app, step a4: an email for each new in-app school notification (absence, lateness, announcement), through the
 // same parent email path as every other parent email (PARENT_EMAILS_ENABLED; on lms-test: one captured or test-inbox copy, the daily
@@ -15,13 +16,13 @@ import { parentRecipient, sendParentEmailOnce } from '../parents/parentEmails';
 //   emailPrefs.schoolBus            bus delay / cancel notices (step c; default on)
 //   emailPrefs.schoolRequests       answers to requests and new consent forms (step d; default on)
 // Only parents with a usable address get one (code-only accounts have none). SMS and WhatsApp: later.
-export interface NoticeDoc { parentUserId: string; studentId: string; institutionId: string; kind: 'absence' | 'late' | 'announcement' | 'fee_due' | 'bus_notice' | 'request_update' | 'consent'; refId: string; date?: string; title: string; body: string; amount?: number; planName?: string; daysBefore?: number; minutes?: number; busKind?: 'delay' | 'cancel'; direction?: 'morning' | 'afternoon'; routeName?: string; childName?: string; requestStatus?: string; requestType?: string }
+export interface NoticeDoc { parentUserId: string; studentId: string; institutionId: string; kind: 'absence' | 'late' | 'announcement' | 'fee_due' | 'bus_notice' | 'request_update' | 'consent'; refId: string; date?: string; title: string; body: string; amount?: number; currency?: string; planName?: string; daysBefore?: number; minutes?: number; busKind?: 'delay' | 'cancel'; direction?: 'morning' | 'afternoon'; routeName?: string; childName?: string; requestStatus?: string; requestType?: string }
 
 const firstName = (name?: string | null) => String(name ?? '').trim().split(/\s+/)[0] || '';
 const dayLabel = (day: string, lang: 'en' | 'ar') => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' }).format(new Date(`${day}T12:00:00Z`));
 const MAX_PER_CALL = 1000;
 
-export function headline(kind: NoticeDoc['kind'], lang: 'en' | 'ar', child: string, date: string | undefined, title: string, amount?: number, bus?: { busKind?: 'delay' | 'cancel'; direction?: 'morning' | 'afternoon'; minutes?: number; routeName?: string; requestStatus?: string }): string {
+export function headline(kind: NoticeDoc['kind'], lang: 'en' | 'ar', child: string, date: string | undefined, title: string, amount?: number, bus?: { busKind?: 'delay' | 'cancel'; direction?: 'morning' | 'afternoon'; minutes?: number; routeName?: string; requestStatus?: string; currency?: string }): string {
   if (kind === 'announcement') return title.slice(0, 200);
   if (kind === 'consent') return (lang === 'ar' ? `مطلوب ردّك بخصوص ${child}: ${title.replace(/^Consent needed: /, '')}` : `Your answer is needed for ${child}: ${title.replace(/^Consent needed: /, '')}`).slice(0, 200);
   if (kind === 'request_update') {
@@ -36,7 +37,7 @@ export function headline(kind: NoticeDoc['kind'], lang: 'en' | 'ar', child: stri
     return bus?.busKind === 'cancel' ? `Bus ${bus?.routeName ?? ''}: ${trip} is cancelled today` : `Bus ${bus?.routeName ?? ''}: ${trip} is about ${bus?.minutes ?? ''} minutes late`;
   }
   const d = date ? dayLabel(date, lang) : '';
-  if (kind === 'fee_due') return lang === 'ar' ? `قسط رسوم ${child} مستحق يوم ${d}: ${amount ?? ''} جنيه` : `${child}'s fee instalment is due on ${d}: ${amount ?? ''} EGP`;
+  if (kind === 'fee_due') return lang === 'ar' ? `قسط رسوم ${child} مستحق يوم ${d}: ${amount ?? ''} ${currencyLabel(bus?.currency, 'ar')}` : `${child}'s fee instalment is due on ${d}: ${amount ?? ''} ${currencyLabel(bus?.currency, 'en')}`;
   if (lang === 'ar') return kind === 'late' ? `تأخّر ${child} يوم ${d}` : `تغيّب ${child} يوم ${d}`;
   return kind === 'late' ? `${child} was late on ${d}` : `${child} was absent on ${d}`;
 }
