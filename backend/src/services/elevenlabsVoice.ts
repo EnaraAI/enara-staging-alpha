@@ -3,6 +3,8 @@ import { errorCodeOf, recordAiCall } from './aiCalls';
 import { meteredCall, meteredSpeech } from './aiGateway';
 import { getConfig } from '../config/env';
 import type { AvatarLanguage } from './avatarLanguage';
+import { moodOf, ourVoiceOn, synthesizeOurVoice, type Mood } from './ourVoice';
+import { logger, serializeError } from '../utils/logging';
 
 // ElevenLabs speech for the live avatar. The browser transcribes the student
 // directly with a single-use token; the tutor's replies are synthesised here as
@@ -87,7 +89,18 @@ export async function synthesizeSpeech(
   language: AvatarLanguage,
   gender?: 'woman' | 'man',
   format: SpeechFormat = 'pcm_16000',
+  opts: { mood?: Mood; sessionId?: string } = {},
 ): Promise<ReadableStream<Uint8Array>> {
+  // ourVoice (services/ourVoice.ts): ENARA's own voice first; any failure before its first audio byte speaks this sentence with
+  // ElevenLabs instead (when configured), so a lesson never goes silent because of our service.
+  if (ourVoiceOn()) {
+    try {
+      return await synthesizeOurVoice(text, { language: language === 'english' ? 'english' : 'arabic', gender, format, mood: opts.mood ?? moodOf(text), sessionId: opts.sessionId });
+    } catch (error) {
+      logger.warn('our_voice_fallback', { session: opts.sessionId, error: serializeError(error), elevenlabs: isElevenLabsVoiceConfigured() });
+      if (!isElevenLabsVoiceConfigured()) throw error;
+    }
+  }
   const el = await getElevenLabs();
   if (!el) throw new Error('ElevenLabs is not configured');
   const voiceId =

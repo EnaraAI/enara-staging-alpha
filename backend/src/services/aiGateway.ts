@@ -123,6 +123,15 @@ function avatarGatewayPrice(units: LedgerUnits): { costUsd: number | null; statu
   return { costUsd: Math.round((units.avatarSeconds / 3600) * perHour * 1_000_000) / 1_000_000, status: 'estimated', priceCatalogVersion: `config:AVATAR_GATEWAY_USD_PER_HOUR=${perHour}` };
 }
 
+// Our own voice (services/ourVoice.ts): the seconds of speech streamed at the configured rate per hour of speech
+// (ENARA_VOICE_USD_PER_HOUR, from Modal's real billing). No rate configured: unpriced.
+function enaraVoicePrice(units: LedgerUnits): { costUsd: number | null; status: LedgerCostStatus; priceCatalogVersion: string } {
+  const rate = Number(process.env.ENARA_VOICE_USD_PER_HOUR);
+  const perHour = Number.isFinite(rate) && rate > 0 && rate <= 100 ? rate : undefined;
+  if (!perHour || typeof units.audioSeconds !== 'number') return { costUsd: null, status: 'unpriced', priceCatalogVersion: CURRENT_PRICE_VERSION };
+  return { costUsd: Math.round((units.audioSeconds / 3600) * perHour * 1_000_000) / 1_000_000, status: 'estimated', priceCatalogVersion: `config:ENARA_VOICE_USD_PER_HOUR=${perHour}` };
+}
+
 function priceAttempt(rec: AttemptRecord): { costInternal: number | null; costStatus: LedgerCostStatus; priceCatalogVersion: string } {
   const provider = rec.meta.provider ?? 'anthropic';
   if (!rec.units) return { costInternal: null, costStatus: 'usage_unknown', priceCatalogVersion: CURRENT_PRICE_VERSION };
@@ -131,7 +140,9 @@ function priceAttempt(rec: AttemptRecord): { costInternal: number | null; costSt
       ? priceUsage(provider as PriceProvider, rec.modelName, rec.units)
       : provider === 'avatar_gateway'
         ? avatarGatewayPrice(rec.units)
-        : { costUsd: null, status: 'unpriced' as const, priceCatalogVersion: CURRENT_PRICE_VERSION };
+        : provider === 'enara_voice'
+          ? enaraVoicePrice(rec.units)
+          : { costUsd: null, status: 'unpriced' as const, priceCatalogVersion: CURRENT_PRICE_VERSION };
   return { costInternal: priced.costUsd, costStatus: priced.status, priceCatalogVersion: priced.priceCatalogVersion };
 }
 

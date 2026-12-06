@@ -37,6 +37,7 @@ import { currentKeyVerdict } from '../services/languageTeachingContext';
 import { registerName, replyRegister } from '../services/arabicRegister';
 import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
 import { speakFushaNumbers } from '../services/fushaNumbers';
+import { moodOf, ourVoiceOn, warmOurVoice } from '../services/ourVoice';
 import { resolveTutorFace } from '../services/tutorFaceService';
 import {
   curriculumFromCourse,
@@ -353,6 +354,9 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   // avatarLiveTutor: the face is the avatar gateway's LiveKit room, and ENARA listens and speaks itself (the same ElevenLabs
   // listening as a call without the video tutor's voice, for every age); the room's audio is ENARA's own TTS, sent sentence by
   // sentence. No room (switch off, no gateway, voice not usable, or the gateway did not answer): today's call.
+  // ourVoice: wake our voice's GPU container now (it loads in about 1.5 minutes cold), so the first replies are not spoken by the
+  // fallback voice; never waits and never fails the start.
+  warmOurVoice();
   const avatarRoom = await openAvatarRoom(sessionId);
   // No room and no Anam: a voice-only lesson in ENARA's own voice and listening (the same tutor), or no call when that voice is
   // not usable either (the reservation is given back).
@@ -702,7 +706,7 @@ export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: R
 export const speakAvatarText = asyncHandler(async (req: AuthRequest, res: Response) => {
   const body = req.body as { session_id?: string; text?: string; language?: string };
   req.params.id = String(body.session_id || '');
-  if (!isElevenLabsVoiceConfigured()) {
+  if (!isElevenLabsVoiceConfigured() && !ourVoiceOn()) {
     throw new AppError('Voice is not configured', 503, 'AVATAR_UNAVAILABLE');
   }
   const text = typeof body.text === 'string' ? stripMarkdownForSpeech(body.text) : '';
@@ -716,6 +720,8 @@ export const speakAvatarText = asyncHandler(async (req: AuthRequest, res: Respon
     text,
     body.language ? toLanguage(body.language) : session.language,
     session.voiceGender,
+    'pcm_16000',
+    { sessionId: session.id },
   ).catch((error) => {
     // Refused: the browser restarts the call with the video tutor's voice.
     if (isVoiceRefusal(error)) throw new AppError('The tutor voice is unavailable', 503, 'AVATAR_VOICE_UNAVAILABLE');
@@ -1042,13 +1048,13 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const speech = new LiveSpeech({
     write: (line) => res.write(JSON.stringify(line) + '\n'),
     closed: () => closed,
-    synthesize: async (sentence, format) => {
+    synthesize: async (sentence, format, gesture) => {
       const counted = await AvatarSession.updateOne({ id: session.id, ...speechCharsGuard(sentence.length).filter }, { $inc: speechCharsGuard(sentence.length).inc });
       if (!counted.modifiedCount) return null;
       // The room's sentences as MP3 (avatarLiveTutor); everything else as today (PCM).
       return format === 'mp3'
-        ? synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'mp3_22050_32')
-        : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender);
+        ? synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'mp3_22050_32', { mood: moodOf(sentence, gesture), sessionId: session.id })
+        : synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'pcm_16000', { mood: moodOf(sentence, gesture), sessionId: session.id });
     },
     gesture: gestures ? (written) => gestures.next(written) : undefined,
     caption: fushaTurn ? shown : undefined,

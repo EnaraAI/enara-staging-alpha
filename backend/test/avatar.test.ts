@@ -514,7 +514,7 @@ describe('live avatar', () => {
     expect(speech.status).toBe(200);
     expect(speech.headers['content-type']).toContain('audio/L16');
     expect([...speech.body]).toEqual([1, 2, 3, 4]);
-    expect(mocks.synth).toHaveBeenCalledWith('مرحبا', 'arabic', undefined);
+    expect(mocks.synth).toHaveBeenCalledWith('مرحبا', 'arabic', undefined, 'pcm_16000', expect.objectContaining({ sessionId: expect.any(String) }));
 
     // The transcription already knows the language, so no voice switch is signalled.
     const answer = await request(app)
@@ -562,8 +562,8 @@ describe('live avatar', () => {
       { said: 1 },
     ]);
     // Each sentence in its own script's voice, counted against the call's cap.
-    expect(mocks.synth).toHaveBeenCalledWith('First sentence here.', 'english', undefined);
-    expect(mocks.synth).toHaveBeenCalledWith('وده التاني.', 'arabic', undefined);
+    expect(mocks.synth).toHaveBeenCalledWith('First sentence here.', 'english', undefined, 'pcm_16000', expect.objectContaining({ mood: 'calm' }));
+    expect(mocks.synth).toHaveBeenCalledWith('وده التاني.', 'arabic', undefined, 'pcm_16000', expect.objectContaining({ mood: 'calm' }));
     const { AvatarSession } = await import('../src/models/AvatarSession');
     const row = await AvatarSession.findOne({ id: start.body.session_id }).lean();
     expect(row?.spokenChars).toBe('First sentence here.'.length + 'وده التاني.'.length);
@@ -674,7 +674,7 @@ describe('live avatar', () => {
     // A woman's face gets the woman's voice.
     mocks.synth.mockResolvedValue(new ReadableStream({ start: (c) => c.close() }));
     await request(app).post('/api/avatar/speak').set('Authorization', admin).send({ session_id: algebra.sessionId, text: 'Hi', language: 'english' });
-    expect(mocks.synth).toHaveBeenLastCalledWith('Hi', 'english', 'woman');
+    expect(mocks.synth).toHaveBeenLastCalledWith('Hi', 'english', 'woman', 'pcm_16000', expect.objectContaining({ sessionId: expect.any(String) }));
 
     // Removing the course's face falls back to the school default.
     await request(app).put('/api/tutor-faces').set('Authorization', admin).send({ courseId: 'MATH', avatarId: null });
