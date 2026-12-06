@@ -13,7 +13,8 @@
 // from the school's materials are text and are kept).
 import type Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../utils/logging';
-import { type ChatCall, type ChatMsg, type DsParts, dsParts, gradedReply, isGraded } from './deepseekTutor';
+import { type ChatCall, type ChatMsg, type DsParts, dsParts, gradedReply, isGraded, withNote } from './deepseekTutor';
+import { engineV2 } from './engineV2';
 
 // Main model + fallback (owner, 5 Dec 2026): the main tutor model can be our own served model (any OpenAI-compatible server, e.g. vLLM),
 // with a second OpenAI-compatible endpoint as the fallback. TUTOR_LLM_PROVIDER=own is the same adapter as "deepseek" (the name of the
@@ -69,13 +70,32 @@ export const reasoningModeUsed = () => Object.keys(REASONING_OFF[reasoningModes[
 // gave a long worked example instead of answering. A short reminder at the END of the system prompt (where this model follows
 // instructions best) lifted valid lines to 18 of 20. Added only when the request asks for the hidden line; repairOnce covers the rest.
 export const DEEPSEEK_REMINDER = 'Rules for this reply, most important first:\n1. Your reply MUST start with the hidden line [[assess verdict=... relevance=... next=...]] in exactly the format described above. Never leave it out.\n2. Reply to the STUDENT\'s LAST message in the conversation: judge that answer first (right, partly right or wrong; a spelling slip is an error), then give exactly ONE task.\n3. Keep to the length limits for this learner. No stories, lists or worked examples unless the instructions above ask for one now.';
+// prefixOrder (ENARA_ENGINE_V2, named only; it turns on the "cache" layout too). Our own served model (vLLM) reuses the computed prefix
+// of a prompt (automatic prefix caching), but only up to the first byte that differs from an earlier request. The system prompt carries
+// per-turn parts (where the student stands, the plan, this reply's teaching moves, retrieved passages) BEFORE the conversation, so each
+// turn recomputed almost the whole prompt (Gemma load test, 6 Dec: 27-54% of prompt tokens reused; first token 0.9-1.2 s on one L40S).
+// With the switch: the system message keeps only the part that is the same on every turn of a lesson (the blocks up to and including the
+// last cache breakpoint: base, curriculum, stable language rules); the conversation follows unchanged; the per-turn blocks, in the same
+// order and words, go after the learner's last message as a note marked as not theirs (as dsFast already does), with the reminder last.
+// Same content, new position. Off: nothing changes.
+type SysBlock = Block & { cache_control?: unknown };
+export function splitForPrefix(system: ABody['system']): { stable: string; perTurn: string } | null {
+  if (!engineV2('prefixOrder') || !Array.isArray(system)) return null;
+  const last = system.map((b) => Boolean((b as SysBlock).cache_control)).lastIndexOf(true);
+  if (last < 0 || last === system.length - 1) return null;
+  const perTurn = textOf(system.slice(last + 1));
+  return perTurn ? { stable: textOf(system.slice(0, last + 1)), perTurn } : null;
+}
 /** Anthropic-style request -> chat-completions request. */
 export function toChat(body: ABody, stream: boolean, opts: { reminder?: boolean } = {}): Record<string, unknown> {
-  const base = textOf(body.system as string | Block[] | undefined);
-  const system = base.includes('[[assess') && opts.reminder !== false ? `${base}\n\n${DEEPSEEK_REMINDER}` : base;
+  const full = textOf(body.system as string | Block[] | undefined);
+  const split = splitForPrefix(body.system);
+  const remind = full.includes('[[assess') && opts.reminder !== false;
+  const system = split ? split.stable : remind ? `${full}\n\n${DEEPSEEK_REMINDER}` : full;
+  const turns = body.messages.map((m) => ({ role: m.role, content: textOf(m.content) })).filter((m) => m.content) as ChatMsg[];
   const messages = [
     ...(system ? [{ role: 'system', content: system }] : []),
-    ...body.messages.map((m) => ({ role: m.role, content: textOf(m.content) })).filter((m) => m.content),
+    ...(split ? withNote(turns, remind ? `${split.perTurn}\n\n${DEEPSEEK_REMINDER}` : split.perTurn) : turns),
   ];
   return {
     model: curModel(), messages, max_tokens: body.max_tokens,
@@ -263,7 +283,7 @@ const gradeReasoning = () => { const v = process.env.TUTOR_LLM_GRADE_REASONING?.
 async function graded(body: ABody, parts: DsParts, timeout: number, signal?: AbortSignal, onText?: (t: string) => void) {
   const chat = toChat(body, false, { reminder: !parts.gradeFirst }) as { messages: ChatMsg[] };
   const [sys, ...rest] = chat.messages[0]?.role === 'system' ? chat.messages : [{ role: 'system' as const, content: '' }, ...chat.messages];
-  const r = await gradedReply({ system: sys.content, messages: rest, maxTokens: body.max_tokens, temperature: body.temperature, parts, call: chatCall(timeout, signal), gradeReasoning: gradeReasoning(), onText });
+  const r = await gradedReply({ system: sys.content, detect: textOf(body.system as string | Block[] | undefined), messages: rest, maxTokens: body.max_tokens, temperature: body.temperature, parts, call: chatCall(timeout, signal), gradeReasoning: gradeReasoning(), onText });
   // Timings only (no learner text): where a DeepSeek turn spends its time.
   logger.info('ds_turn_timing', { ...r.meta.timings, regenerated: r.meta.regenerated.length, verdict: r.meta.grade?.verdict ?? null });
   const m = fromChat({ model: tutorModel(), choices: [{ message: { content: r.text }, finish_reason: r.finish === 'max_tokens' ? 'length' : 'stop' }], usage: { prompt_tokens: r.usage.input_tokens, completion_tokens: r.usage.output_tokens } });

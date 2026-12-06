@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEEPSEEK_REMINDER, _resetReasoningMode, deepseekClient, deepseekPrices, deepseekReady, fromChat, reasoningModeUsed, toChat, tutorProvider } from '../src/services/llmProvider';
+import { NOTE_MARK } from '../src/services/deepseekTutor';
+import { engineV2 } from '../src/services/engineV2';
 
 // Tutor provider switch (owner, 21 Nov 2026): DeepSeek on Modal (OpenAI-compatible) behind the same call shape as the Anthropic client.
 const ENV = { TUTOR_LLM_PROVIDER: 'deepseek', TUTOR_LLM_ENDPOINT: 'https://example.invalid/v1', TUTOR_LLM_MODEL: 'deepseek-v4.1-flash', TUTOR_LLM_API_KEY: 'wk-abc.ws-def' };
@@ -99,5 +101,79 @@ describe('tutor LLM provider', () => {
     const graded = toChat({ ...body, system: 'Start your reply with [[assess verdict=V ...]].' } as never, false) as { messages: { role: string; content: string }[] };
     expect(graded.messages[0].content.endsWith(DEEPSEEK_REMINDER)).toBe(true);
     expect(graded.messages[1].role).toBe('user');
+  });
+});
+
+// prefixOrder (Gemma load test, 6 Dec 2026): for our own served model the part of the prompt that is the same on every turn of a lesson comes
+// first, then the conversation, then this turn's parts (same words, same order) after the learner's last message, as a note.
+describe('prefixOrder: stable prompt first, conversation, per-turn parts last', () => {
+  const sys = (moves: string, learner: string) => [
+    { type: 'text', text: 'BASE tutor rules.' },
+    { type: 'text', text: 'CURRICULUM of the course.' },
+    { type: 'text', text: '<language_teaching_context>STABLE lesson rules. Start your reply with one hidden line [[assess ...]]', cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: `Where this student stands: ${learner}` },
+    { type: 'text', text: `PLAN for this turn.\nTeaching moves for this reply:\n- ${moves}\n</language_teaching_context>` },
+    { type: 'text', text: '<source n="1">passage</source>' },
+  ];
+  const turn = (moves: string, learner: string, history: { role: 'user' | 'assistant'; content: string }[], text: string) =>
+    ({ model: 'm', max_tokens: 100, system: sys(moves, learner), messages: [...history, { role: 'user' as const, content: text }] });
+  const msgs = (b: unknown) => (toChat(b as never, false) as { messages: { role: string; content: string }[] }).messages;
+  const flat = (m: { role: string; content: string }[]) => m.map((x) => `<${x.role}>${x.content}`).join('');
+  afterEach(() => { delete process.env.ENARA_ENGINE_V2; });
+
+  it('off: unchanged (everything in the system message, conversation after it)', () => {
+    setEnv(ENV);
+    const m = msgs(turn('give a task', 'emerging', [], 'Hi'));
+    expect(m[0].role).toBe('system'); expect(m[0].content).toContain('Teaching moves for this reply'); expect(m[0].content.endsWith(DEEPSEEK_REMINDER)).toBe(true);
+    expect(m.slice(1)).toEqual([{ role: 'user', content: 'Hi' }]);
+  });
+
+  it('on: the system message is only the stable part; per-turn parts follow the learner\'s last message in the same order, reminder last', () => {
+    setEnv({ ...ENV, ENARA_ENGINE_V2: 'prefixOrder' });
+    const m = msgs(turn('give a task', 'emerging', [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello! Name this.' }], 'a pen'));
+    expect(m[0]).toEqual({ role: 'system', content: 'BASE tutor rules.\n\nCURRICULUM of the course.\n\n<language_teaching_context>STABLE lesson rules. Start your reply with one hidden line [[assess ...]]' });
+    expect(m.slice(1, 3)).toEqual([{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello! Name this.' }]);
+    const last = m[3].content;
+    expect(m[3].role).toBe('user'); expect(last.startsWith(`a pen\n\n${NOTE_MARK}\n`)).toBe(true);
+    const at = (s: string) => last.indexOf(s);
+    expect(at('Where this student stands')).toBeGreaterThan(0);
+    expect(at('Where this student stands')).toBeLessThan(at('Teaching moves for this reply'));
+    expect(at('Teaching moves for this reply')).toBeLessThan(at('<source n="1">'));
+    expect(last.endsWith(DEEPSEEK_REMINDER)).toBe(true);
+  });
+
+  it('on: the same text as off, only moved (no instruction added or lost)', () => {
+    const b = turn('give a task', 'emerging', [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello!' }], 'a pen');
+    setEnv(ENV); const off = msgs(b);
+    process.env.ENARA_ENGINE_V2 = 'prefixOrder'; const on = msgs(b);
+    const words = (m: { content: string }[]) => m.map((x) => x.content).join('\n\n').replace(NOTE_MARK, '').split(/\s+/).filter(Boolean).sort();
+    expect(words(on)).toEqual(words(off));
+  });
+
+  it('on: turn N+1 starts with exactly the bytes of turn N up to the learner\'s message N (the reusable prefix), even when the moves and state change', () => {
+    setEnv({ ...ENV, ENARA_ENGINE_V2: 'prefixOrder' });
+    const h1 = [{ role: 'user' as const, content: 'Hi' }, { role: 'assistant' as const, content: 'Hello! Name this.' }];
+    const t1 = flat(msgs(turn('give a task', 'emerging', h1, 'a pen')));
+    const t2 = flat(msgs(turn('praise and move on', 'developing', [...h1, { role: 'user', content: 'a pen' }, { role: 'assistant', content: 'Right! Next one.' }], 'a book')));
+    const sharedTo = t1.indexOf(`\n\n${NOTE_MARK}`);
+    expect(t2.slice(0, sharedTo)).toBe(t1.slice(0, sharedTo));
+    process.env.ENARA_ENGINE_V2 = ''; // off: the two turns differ already inside the system message
+    const o1 = flat(msgs(turn('give a task', 'emerging', h1, 'a pen')));
+    const o2 = flat(msgs(turn('praise and move on', 'developing', [...h1, { role: 'user', content: 'a pen' }, { role: 'assistant', content: 'Right! Next one.' }], 'a book')));
+    let i = 0; while (o1[i] === o2[i]) i++;
+    expect(i).toBeLessThan(o1.indexOf('<user>'));
+  });
+
+  it('on: no cache breakpoint, or nothing after it: unchanged', () => {
+    setEnv({ ...ENV, ENARA_ENGINE_V2: 'prefixOrder' });
+    expect(msgs({ model: 'm', max_tokens: 10, system: [{ type: 'text', text: 'A' }, { type: 'text', text: 'B' }], messages: [{ role: 'user', content: 'Hi' }] }))
+      .toEqual([{ role: 'system', content: 'A\n\nB' }, { role: 'user', content: 'Hi' }]);
+    expect(msgs({ model: 'm', max_tokens: 10, system: [{ type: 'text', text: 'A' }, { type: 'text', text: 'B', cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: 'Hi' }] }))
+      .toEqual([{ role: 'system', content: 'A\n\nB' }, { role: 'user', content: 'Hi' }]);
+  });
+
+  it('prefixOrder turns the cache layout on, and is never part of "all"', () => {
+    process.env.ENARA_ENGINE_V2 = 'prefixOrder'; expect(engineV2('cache')).toBe(true); expect(engineV2('prefixOrder')).toBe(true);
+    process.env.ENARA_ENGINE_V2 = 'all'; expect(engineV2('prefixOrder')).toBe(false);
   });
 });

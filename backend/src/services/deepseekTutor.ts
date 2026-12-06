@@ -252,13 +252,14 @@ const TRY_AGAIN = (arabic: boolean) => (arabic ? 'حاول مرة أخرى.' : '
 
 /** A graded DeepSeek turn: grade (JSON) → code check → reply (with examples) → checks (one regeneration) → hidden line + reply.
  * With onText (a stream), the hidden line is sent first, then the reply sentence by sentence as each one passes the checks. */
-export async function gradedReply(p: { system: string; messages: ChatMsg[]; maxTokens: number; temperature?: number; parts: DsParts; call: ChatCall; gradeReasoning?: string; onText?: (t: string) => void }): Promise<{ text: string; finish: string; usage: { input_tokens: number; output_tokens: number }; meta: { grade: Grade | null; check: CheckResult; regenerated: string[]; timings: Timings } }> {
+export async function gradedReply(p: { system: string; detect?: string; messages: ChatMsg[]; maxTokens: number; temperature?: number; parts: DsParts; call: ChatCall; gradeReasoning?: string; onText?: (t: string) => void }): Promise<{ text: string; finish: string; usage: { input_tokens: number; output_tokens: number }; meta: { grade: Grade | null; check: CheckResult; regenerated: string[]; timings: Timings } }> {
   const t0 = Date.now(); const timings: Timings = { totalMs: 0 };
   const usage = { input_tokens: 0, output_tokens: 0 };
   const add = (u: { input_tokens: number; output_tokens: number }) => { usage.input_tokens += u.input_tokens; usage.output_tokens += u.output_tokens; };
   const fast = Boolean(p.parts.fast);
-  const kind = turnKind(p.system); const band = ageBand(p.system);
-  const learnerText = [...p.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+  // detect: the whole system text when prefixOrder moved its per-turn part after the learner's message (that note is not their words)
+  const kind = turnKind(p.detect ?? p.system); const band = ageBand(p.detect ?? p.system);
+  const learnerText = ([...p.messages].reverse().find((m) => m.role === 'user')?.content ?? '').split(`\n\n${NOTE_MARK}\n`)[0];
   const taskText = [...p.messages].reverse().find((m) => m.role === 'assistant')?.content ?? '';
   const temperature = p.parts.tuning ? Math.min(p.temperature ?? 0.3, 0.3) : p.temperature;
   const sysMsg: ChatMsg = { role: 'system', content: p.system };

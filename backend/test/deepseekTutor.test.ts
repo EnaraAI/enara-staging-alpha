@@ -209,3 +209,18 @@ describe('DeepSeek speed: young learners stay short when streamed', () => {
     expect(r.meta.timings.cut).toBe(true);
   });
 });
+
+describe('prefixOrder: the per-turn note after the learner message', () => {
+  const parts = { gradeFirst: true, answerCheck: true, examples: true, replyChecks: true, tuning: true, fast: true };
+  it('the learner text is only their words (a greeting is still not graded); age band and turn kind come from the whole system text', async () => {
+    const seen: ChatMsg[][] = [];
+    const call: ChatCall = async (q) => { seen.push(q.messages); return { text: 'Hello! Name this: a pen or a book?', finish: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }; };
+    const r = await gradedReply({ system: '<language_teaching_context> stable rules [[assess', detect: '<language_teaching_context> stable rules [[assess\n\nThis child is under 9.',
+      messages: [{ role: 'assistant', content: 'Name this.' }, { role: 'user', content: `Hi\n\n${NOTE_MARK}\nTeaching moves for this reply:\n- give a task` }], maxTokens: 300, parts, call });
+    expect(r.meta.timings.skippedGrade).toBe(true); // "Hi" is a greeting: no grading call
+    expect(seen.length).toBe(1);
+    const last = seen[0].at(-1)!.content;
+    expect(last).toContain('LENGTH: at most 45 words'); // under 9, read from detect
+    expect(last.indexOf('Teaching moves for this reply')).toBeLessThan(last.lastIndexOf(NOTE_MARK)); // this turn's parts, then the decision note
+  });
+});
