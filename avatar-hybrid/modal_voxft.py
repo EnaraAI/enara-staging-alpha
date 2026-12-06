@@ -740,3 +740,41 @@ def train(out: str = "out", run: str = "q1", man: str = "quick", gpus: str = "H1
     r = f.remote(run, man, ngpu=ngpu, max_steps=max_steps, batch=batch, max_minutes=minutes, save_every=save_every,
                  resume_from=resume_from, lr=lr)
     print("TRAINED " + json.dumps(r, ensure_ascii=False), flush=True)
+
+
+# 6 Dec (coordinator): publish fine-tune checkpoints to the live voice's own volume "enara-voice" (deploy/modal/enara-voice
+# reads /voice/lora/<name>). Each copy holds lora_weights.safetensors + lora_config.json; a strength < 1 is baked into a
+# copy by scaling the LoRA B matrices (the update is B @ A), so the live app can load it as is.
+voicevol = modal.Volume.from_name("enara-voice", create_if_missing=True)
+
+
+@app.function(image=img_vox, cpu=2, memory=8192, timeout=900, volumes={"/work": work, "/voice": voicevol})
+def publish_lora(src: str, name: str, scale: float = 1.0) -> dict:
+    import hashlib
+    import shutil
+
+    from safetensors.torch import load_file, save_file
+    work.reload()
+    s, d = Path(f"{FT}/ckpt/{src}"), Path(f"/voice/lora/{name}")
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copy(s / "lora_config.json", d / "lora_config.json")
+    sd = load_file(str(s / "lora_weights.safetensors"))
+    nb = [k for k in sd if "lora_b" in k.lower()]
+    assert nb, list(sd)[:5]
+    if scale != 1.0:
+        for k in nb:
+            sd[k] = (sd[k].float() * scale).to(sd[k].dtype).contiguous()
+    save_file(sd, str(d / "lora_weights.safetensors"))
+    meta = {"from": f"avatar-hybrid-work:{FT}/ckpt/{src}", "scale": scale, "tensors": len(sd), "scaled_b": len(nb),
+            "sha256": hashlib.sha256((d / "lora_weights.safetensors").read_bytes()).hexdigest()}
+    (d / "source.json").write_text(json.dumps(meta, indent=1))
+    voicevol.commit()
+    print("PUBLISHED", name, json.dumps(meta), sorted(p.name for p in d.iterdir()), flush=True)
+    return meta
+
+
+@app.local_entrypoint()
+def publish(out: str = "out", items: str = "e1/step_0001400:e1_s1400:1.0,e1/step_0001400:e1_s1400_half:0.5"):
+    for it in items.split(","):
+        src, name, sc = it.split(":")
+        print("PUBLISH", json.dumps(publish_lora.remote(src, name, float(sc))), flush=True)
