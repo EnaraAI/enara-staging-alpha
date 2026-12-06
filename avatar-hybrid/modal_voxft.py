@@ -318,7 +318,23 @@ def gen_eval(variant: str, lora: str = "") -> dict:
                 jobs.append({**s, "sid": f"{s['sid']}_{mo}", "mood": mo, "gender": g})
     t = time.time()
     md = snapshot_download("openbmb/VoxCPM2", revision=VOX_REV)
+    scale = 1.0
+    if ":" in lora:  # "<run>/<step>:<scale>": the same LoRA at a lower strength (alpha scaled in a /tmp copy)
+        lora, scale = lora.split(":")[0], float(lora.split(":")[1])
     kw = {"lora_weights_path": f"{FT}/ckpt/{lora}"} if lora else {}
+    if lora and scale != 1.0:
+        import shutil
+        shutil.copytree(f"{FT}/ckpt/{lora}", "/tmp/lora_s", dirs_exist_ok=True)
+        from safetensors.torch import load_file, save_file
+        print("LORA_CFG", Path("/tmp/lora_s/lora_config.json").read_text()[:400], flush=True)
+        sd = load_file("/tmp/lora_s/lora_weights.safetensors")
+        nb = [k for k in sd if "lora_b" in k.lower()]
+        assert nb, list(sd)[:5]
+        for k in nb:  # the LoRA update is B @ A: scaling B scales the whole update
+            sd[k] = (sd[k].float() * scale).to(sd[k].dtype).contiguous()
+        save_file(sd, "/tmp/lora_s/lora_weights.safetensors")
+        print("LORA_SCALED", scale, len(nb), "of", len(sd), flush=True)
+        kw = {"lora_weights_path": "/tmp/lora_s"}
     m = VoxCPM.from_pretrained(md, load_denoiser=False, optimize=True, **kw)
     sr = m.tts_model.sample_rate
     info = {"variant": variant, "lora": lora, "load_s": round(time.time() - t, 1), "sr": sr}
