@@ -1,7 +1,7 @@
 {
  "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
  "jobs": [
-  "billing"
+  "livetest"
  ],
  "factory": {
   "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2578,13 +2578,13 @@
   ]
  },
  "livetest": {
-  "entry": "cardload",
-  "app": "avatar-hybrid-load4f",
-  "args": "--cases 4 --secs 180 --rec-s 20 --app-name avatar-live-load4f",
-  "av_body": "1",
-  "av_load": "1",
-  "file": "modal_live.py",
-  "_comment": "multi-lesson card measurement"
+  "entry": "refs",
+  "app": "tts-refs",
+  "args": "",
+  "av_body": "0",
+  "av_load": "0",
+  "file": "modal_tts.py",
+  "_comment": "voice bake-off (PLAN_VOICE): own app name per model so Modal bills it apart"
  },
  "live": {
   "logo_pos": "top-right",
