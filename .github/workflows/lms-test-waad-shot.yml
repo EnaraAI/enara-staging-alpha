@@ -1,7 +1,7 @@
-# Waad Academy demo school (seed waad-v1, owner 6 Dec 2026): sign in as one account per role with the seed password and
-# screenshot each home with the school's logo (deploy/lms-test/waadshot/shot.mjs). Read-only. lms-test.enara.app only;
+# Waad Academy demo school (owner 6 Dec 2026): after a deploy, check the seed is on lms-test, one account per role signs in and
+# gets the school's logo (deploy/lms-test/waadshot/verify.mjs). No screenshots. Read-only. lms-test.enara.app only;
 # test.enara.app is frozen and never called. Secrets are never printed. Runs on a push to the run branch.
-name: lms-test Waad role shots
+name: lms-test Waad deploy check
 on:
   push:
     branches: ['claude/lms-waad-shot-run']
@@ -15,36 +15,17 @@ jobs:
   shot:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: deploy/lms-test/waadshot
-    env:
-      SHOT_OUT: ${{ github.workspace }}/waad-out
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Browser (Google Chrome)
-        run: |
-          npm init -y >/dev/null
-          npm i --no-save --no-audit --no-fund playwright@1.49.1
-          npx playwright install --with-deps chrome
-      - name: Seed check (counts and HTTP statuses only)
+      - name: Waad deploy check (counts, HTTP statuses and yes/no only)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          E2E_ENARA_PASSWORD: ${{ secrets.E2E_ENARA_PASSWORD }}
           LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
-        run: node check.mjs
-      - name: Role home screenshots
-        env:
-          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-        run: node shot.mjs
-      - name: Artifact (screenshots, results)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: waad-shot-${{ github.run_id }}
-          path: ${{ github.workspace }}/waad-out
-          retention-days: 14
+        run: node verify.mjs
