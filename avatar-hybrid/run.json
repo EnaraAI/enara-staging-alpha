@@ -2800,7 +2800,7 @@
     "_comment": "owner: total real repair spend cap $0.55 (ledger repair 0.466 so far -> limit 2.5921 + 0.084)"
   },
   "fullcard": {
-    "_comment": "READY, NOT RUN (waits for the owner's go): H100 with no brain (avatar bbc2a66c3 + batched voice + chunked listener c23ef91b8, brain replayed), 4 then 6 students x 3 min in one start; set jobs to [\"fullcard\"] and dispatch",
+    "_comment": "READY, NOT RUN (waits for the owner's go): H100 with no brain (avatar bbc2a66c3 + batched voice + live listener fewer_partials d5129ad56, brain replayed), 4 then 6 students x 3 min in one start; set jobs to [\"fullcard\"] and dispatch",
     "env": {
       "AV_LOAD_SHARED": "1",
       "AV_SPAN": "0",
@@ -2820,7 +2820,7 @@
       "AV_LOAD_TTS_NANO_SEQS": "16",
       "AV_BATCH": "1",
       "AV_LOAD_STT_FILE": "/opt/stt/listen_presets.py",
-      "AV_LOAD_STT_ARGS": "--preset chunked",
+      "AV_LOAD_STT_ARGS": "--preset fewer_partials",
       "AV_LOAD_LLM_REPLAY": "1",
       "AV_LOAD_LLM_DELAY_MS": "650"
     },
@@ -2829,7 +2829,7 @@
     "rate_usd_h": 5.11,
     "_budget_comment": "budget_usd = this start's own cap ($1.20 proposed, not yet approved); cost = this container's time x rate_usd_h",
     "stt_preset": {
-      "default": "chunked"
+      "default": "fewer_partials"
     },
     "level_map": {
       "2": "4",
