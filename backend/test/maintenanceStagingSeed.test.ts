@@ -176,3 +176,84 @@ describe('on the test cluster', () => {
     expect((await call('post', '/full-seed', { action: 'status' })).status).toBe(200);
   });
 });
+
+// The fushaTashkeel eval on the server (src/maintenance/tashkeelEval.ts): our served tutor model only, budgeted as the Saudi demo
+// school's call, one question per request; nothing about the model's settings in the reply.
+describe('tashkeel eval (POST /tashkeel-eval)', () => {
+  const MODEL_KEY = 'model-key-'.repeat(4);
+  const LLM = { TUTOR_LLM_PROVIDER: 'own', TUTOR_LLM_ENDPOINT: 'https://served-model.example/v1', TUTOR_LLM_MODEL: 'served-gemma', TUTOR_LLM_API_KEY: MODEL_KEY, AI_UNPAUSED_SCHOOLS: 'SA-RIYADH-DEMO:5', AI_TEST_SPEND_CAP_USD: '5', AI_TEST_SPEND_ID: 'tashkeel-eval-test' };
+  const REPLY = '[g:nod] الدَّوْرَةُ الْمَائِيَّةُ هِيَ رِحْلَةُ الْمَاءِ بَيْنَ الْبَحْرِ وَالسَّمَاءِ كُلَّ 365 يَوْمًا. هَلْ تَعْرِفُ كَيْفَ يَتَبَخَّرُ؟';
+  const sse = (text: string) => new Response(
+    [{ model: 'served-gemma', choices: [{ delta: { content: text } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 60 } }]
+      .map((d) => `data: ${JSON.stringify(d)}\n\n`).join('') + 'data: [DONE]\n\n',
+    { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+  );
+  let modelCalls: { url: string; body: { model?: string; messages?: { content?: unknown }[] }; auth?: string }[] = [];
+  const realFetch = globalThis.fetch;
+  beforeEach(async () => {
+    setEnv({ ...HTTP, MAINTENANCE_TOKEN: undefined, AI_PAUSED: undefined, ...LLM });
+    await mongoose.connection.db!.dropDatabase();
+    modelCalls = [];
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.startsWith('https://served-model.example/')) return realFetch(input, init);
+      modelCalls.push({ url, body: JSON.parse(String(init?.body ?? '{}')), auth: (init?.headers as Record<string, string>)?.Authorization });
+      return sse(REPLY);
+    });
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    setEnv(Object.fromEntries(Object.keys(LLM).map((k) => [k, undefined])));
+  });
+
+  it('401 without the token, 400 for a bad index, 404 when switched off', async () => {
+    expect((await call('post', '/tashkeel-eval', { index: 0 }, 'Bearer nope')).status).toBe(401);
+    for (const index of [-1, 56, 1.5, '0', undefined]) expect((await call('post', '/tashkeel-eval', { index })).status).toBe(400);
+    setEnv({ MAINTENANCE_ENDPOINTS_ENABLED: undefined });
+    expect((await call('post', '/tashkeel-eval', { index: 0 })).status).toBe(404);
+    expect(modelCalls).toHaveLength(0);
+  });
+
+  it('one question through the served model: the live call request, the first full sentence and its voiced form', async () => {
+    const r = await call('post', '/tashkeel-eval', { index: 0 });
+    expect(r.status).toBe(200);
+    expect(modelCalls).toHaveLength(1);
+    expect(modelCalls[0].body.model).toBe('served-gemma');
+    const prompt = JSON.stringify(modelCalls[0].body.messages);
+    expect(prompt).toContain('tashkeel');
+    expect(prompt).toContain('الدورة المائية');
+    const row = r.body.row;
+    expect(r.body.of).toBe(56);
+    expect(row).toMatchObject({ index: 0, subject: 'Science', model: 'served-gemma', mainModel: true, low: false });
+    expect(row.sentence).toBe('الدَّوْرَةُ الْمَائِيَّةُ هِيَ رِحْلَةُ الْمَاءِ بَيْنَ الْبَحْرِ وَالسَّمَاءِ كُلَّ 365 يَوْمًا.');
+    expect(row.voiced).toContain('كُلَّ ثَلَاثِمِئَةٍ وَخَمْسَةٍ وَسِتِّينَ يَوْمًا');
+    expect(row.coverage).toBeGreaterThan(0.9);
+    // Nothing about the model's settings in the reply.
+    expect(r.text).not.toContain(MODEL_KEY);
+    expect(r.text).not.toContain('served-model.example');
+    // Metered like the Saudi school's call.
+    expect(await mongoose.connection.collection('ai_calls').countDocuments({ institutionId: 'SA-RIYADH-DEMO' })).toBeGreaterThan(0);
+  });
+
+  it('never Anthropic: refused (nothing sent) when the tutor model is not our served one', async () => {
+    setEnv({ TUTOR_LLM_PROVIDER: undefined, ANTHROPIC_API_KEY: 'sk-ant-not-used-' + 'x'.repeat(30) });
+    const r = await call('post', '/tashkeel-eval', { index: 0 });
+    expect(r.status).toBe(409);
+    expect(modelCalls).toHaveLength(0);
+    setEnv({ ANTHROPIC_API_KEY: undefined });
+  });
+
+  it('the AI pause applies as to the Saudi school: refused without its exemption', async () => {
+    setEnv({ AI_UNPAUSED_SCHOOLS: undefined }); // a staging server is paused unless AI_PAUSED=false
+    const r = await call('post', '/tashkeel-eval', { index: 0 });
+    expect([r.status, r.body.error]).toEqual([409, 'AI_PAUSED']);
+    expect(modelCalls).toHaveLength(0);
+  });
+
+  it('the provider status only on a model error', async () => {
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => (String(input).startsWith('https://served-model.example/') ? new Response('{"error":"bad key served-model.example"}', { status: 401 }) : realFetch(input, init)));
+    const r = await call('post', '/tashkeel-eval', { index: 1 });
+    expect([r.status, r.body.error]).toEqual([502, 'tutor model HTTP 401']);
+    expect(r.text).not.toContain('served-model.example');
+  });
+});

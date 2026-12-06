@@ -1,7 +1,8 @@
-# fushaTashkeel eval (owner, 6 Dec 2026): 50 real tutor fusha sentences from the MAIN tutor model (our served Gemma, endpoint and
-# model from deploy/lms-test.flags.json; no fallback, no Anthropic), scored word by word against open reference diacritisers
-# (CAMeL Tools, Mishkal). By hand, or on a push to the run branch. The key is the repository secret TUTOR_LLM_API_KEY (it must be
-# the key the Gemma endpoint accepts; KSA lms-test has no tutor-eval maintenance route to run it there).
+# fushaTashkeel eval (owner, 6 Dec 2026): 50 real tutor fusha sentences, made ON the KSA lms-test server with its own tutor-model
+# settings (our served model; never Anthropic), one question per request to the guarded staging route
+# POST /api/maintenance/tashkeel-eval (backend/src/maintenance/tashkeelEval.ts). Scored here word by word against open reference
+# diacritisers (CAMeL Tools, Mishkal), with and without case endings, plus five voiced examples. The maintenance token is the
+# repository secret LMSTEST_MAINTENANCE_TOKEN (never printed). By hand, or on a push to the run branch.
 name: tashkeel-eval
 on:
   workflow_dispatch:
@@ -13,42 +14,31 @@ jobs:
   eval:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: npm ci
-        working-directory: backend
       - name: Reference diacritisers
         run: |
           python -m pip install --quiet camel-tools mishkal || python -m pip install --quiet mishkal
           camel_data -i disambig-bert-unfactored-msa || camel_data -i disambig-mle-calima-msa-r13 || true
-      - name: 50 tutor fusha sentences from the main model
+      - name: 50 tutor fusha sentences from the KSA lms-test server
         working-directory: backend
         env:
-          TUTOR_LLM_API_KEY: ${{ secrets.TUTOR_LLM_API_KEY }}
-          NODE_ENV: test
-          MONGODB_URI: mongodb://127.0.0.1:9/unused-by-the-eval
-          JWT_SECRET: eval-jwt-secret-32-characters-minimum-xx
-          INGEST_HMAC_SECRET: eval-hmac-secret-32-characters-minimum-x
-          CORS_ALLOWED_ORIGINS: http://localhost:5173
-          ENARA_ENGINE_V2: avatarGestures,arabicRegister,fushaTashkeel
-        run: |
-          flag() { node -e "const f=require('../deploy/lms-test.flags.json');console.log(f.features.find(x=>x.flags['$1']).flags['$1'])"; }
-          export TUTOR_LLM_PROVIDER=own TUTOR_LLM_ENDPOINT="$(flag TUTOR_LLM_ENDPOINT)" TUTOR_LLM_MODEL="$(flag TUTOR_LLM_MODEL)"
-          # The request builder needs an Anthropic key to be configured; with the main model set it is never called.
-          export ANTHROPIC_API_KEY=unused-by-the-eval
-          npx tsx src/scripts/tashkeelEval.ts --out tashkeel-sentences.json
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node scripts/tashkeel_eval_fetch.mjs tashkeel-sentences.json
       - name: Score
         working-directory: backend
         run: |
           python -I scripts/tashkeel_eval_score.py tashkeel-sentences.json tashkeel-score.json
-          python -c "import json;r=json.load(open('tashkeel-score.json'));print(json.dumps(r['references'],indent=1))" >> "$GITHUB_STEP_SUMMARY"
+          python -c "import json;r=json.load(open('tashkeel-score.json'));print(json.dumps({'summary':r['summary'],'references':r['references']},indent=1,ensure_ascii=False))" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
