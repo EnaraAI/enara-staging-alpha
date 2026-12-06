@@ -2578,9 +2578,9 @@
   ]
  },
  "livetest": {
-  "entry": "build",
-  "app": "tts-ft-build",
-  "args": "--names smoke:smoke,quick:quick",
+  "entry": "train",
+  "app": "tts-ft-train",
+  "args": "--run smoke1 --man smoke --gpus H100:1 --ngpu 1 --max-steps 20 --batch 4 --minutes 15 --save-every 10",
   "av_body": "0",
   "av_load": "0",
   "file": "modal_voxft.py",
