@@ -218,6 +218,37 @@ jobs:
           echo "reason=$(tr -d '\r\n' <<<"$REASON" | cut -c1-200)" >> "$GITHUB_OUTPUT"
           echo "outcome: $outcome"
 
+  # A merge that changes ENARA's own listening service (files under deploy/modal/enara-listen) also redeploys that service
+  # (a change to its workflow file alone does not: nothing in the service changed). The merge is
+  # made with the workflow token, which starts no push-triggered workflow, so the enara-listen workflow is started from here
+  # (it runs unit checks, deploys, runs the smoke test and rolls back if that fails).
+  listen:
+    name: Listening service (only when the merge changed it)
+    needs: [merge]
+    if: always() && needs.merge.result == 'success' && needs.merge.outputs.merge_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.merge.outputs.merge_sha }}
+          fetch-depth: 2
+      - name: Start enara-listen if the merge changed it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -q '^deploy/modal/enara-listen/'; then
+            gh api -X POST "repos/$REPO/actions/workflows/enara-listen.yml/dispatches" \
+              -f ref=lms-test-live -f 'inputs[smoke]=true' -f 'inputs[preset]=fewer_partials'
+            echo "enara-listen deploy started (listening service changed in this merge)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "listening service unchanged: nothing to deploy"
+          fi
+
   report:
     name: Report
     needs: [guard, merge, deploy]
