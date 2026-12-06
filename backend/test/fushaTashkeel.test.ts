@@ -167,6 +167,7 @@ async function call(studentId: string, said: string, pieces: string[], opts: { s
   const { TutorMessage } = await import('../src/models/TutorMessage');
   const stored = (await TutorMessage.find({ sessionId: id }).lean()) as unknown as { role: string; text: string }[];
   return {
+    id,
     lines,
     content: lines.filter((l) => typeof l.content === 'string').map((l) => l.content).join(''),
     says: lines.filter((l) => typeof l.say === 'string').map((l) => l.say as string),
@@ -210,6 +211,26 @@ describe('the live call with fushaTashkeel', () => {
       mocks.synth.mockClear();
       const r = await call('stu-tk', EGY_Q, ['3 + 4 = 7']);
       expect(r.voiced).toEqual(['3 + 4 = 7']);
+    });
+  });
+
+  it('the speech cap counts each sentence as written: without tashkeel, numbers not read out (the same speech time as any call)', async () => {
+    const { AvatarSession } = await import('../src/models/AvatarSession');
+    const spoken = async (id: string) => ((await AvatarSession.findOne({ id }).lean()) as unknown as { spokenChars?: number }).spokenChars;
+    await withSwitch(ON, async () => {
+      const MATHS = 'إِذَا كَانَ س + 3 = 7، فَإِنَّ س = 4.';
+      const r = await call('stu-tk', FUSHA_Q, [MATHS]);
+      const plain = stripTashkeel('إِذَا كَانَ س + 3 = 7،').length + stripTashkeel('فَإِنَّ س = 4.').length;
+      expect(await spoken(r.id)).toBe(plain);
+      expect(r.voiced.join('').length).toBeGreaterThan(2 * plain); // what the voice got: tashkeel and the numbers as words
+    });
+    // The video tutor's own voice (Anam asks for each sentence): counted the same way.
+    await withSwitch(ON, async () => {
+      const r = await call('stu-tk', FUSHA_Q, [FULL], { speak: false });
+      const before = (await spoken(r.id)) ?? 0;
+      const s = await request(app).post('/api/avatar/speak').set('Authorization', await auth('stu-tk')).send({ session_id: r.id, text: FULL, language: 'arabic' });
+      expect(s.status).toBe(200);
+      expect((await spoken(r.id)) ?? 0).toBe(before + BARE.length);
     });
   });
 
