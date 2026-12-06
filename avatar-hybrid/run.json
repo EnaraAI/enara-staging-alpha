@@ -2578,9 +2578,9 @@
   ]
  },
  "livetest": {
-  "entry": "bake",
-  "app": "tts-bake-magpie",
-  "args": "--model magpie --only f15,e05,e07,e09",
+  "entry": "score",
+  "app": "tts-asr",
+  "args": "--manifests avatar-hybrid/voice/asr_items.json",
   "av_body": "0",
   "av_load": "0",
   "file": "modal_tts.py",
