@@ -98,9 +98,10 @@ export async function runEnvCheck(deps: { fetch?: Fetch; env?: NodeJS.ProcessEnv
   } else add('tutor model (DeepSeek)', ['TUTOR_LLM_*'], 'not_configured', false);
 
   // Mishkat scoring service: one tiny answer per language (scores nothing that is stored); proves the endpoint and the shared token.
+  // 60 s and no retry: a cold container may take that long to wake, and a check should not fail on a cold start.
   if (env.MISHKAT_ENDPOINT || env.MISHKAT_TOKEN) {
     for (const lang of ['en', 'ar'] as const) {
-      const m = await scoreWithMishkat({ lang, type: 'short_answer', text: lang === 'en' ? 'I like reading books.' : 'أحب قراءة الكتب.' }, { env, fetchImpl: f });
+      const m = await scoreWithMishkat({ lang, type: 'short_answer', text: lang === 'en' ? 'I like reading books.' : 'أحب قراءة الكتب.' }, { env, fetchImpl: f, timeoutMs: 60_000, coldRetryMs: 0 });
       add(`Mishkat (${lang})`, ['MISHKAT_ENDPOINT', 'MISHKAT_TOKEN'], m.status === 'ok' ? 'ok' : m.reason === 'not_configured' ? 'not_configured' : m.reason === 'http_error' ? 'rejected' : 'error', false,
         m.status === 'ok' ? `model ${m.version}` : m.reason);
     }

@@ -8,6 +8,8 @@ import { productionMarker } from './testSession';
 import { seedLmsTest } from './lmsTestSeed';
 import { REGISTRY, SeedRefused, ensureSaudiSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, saudiBatches, seedPassword } from './fullSeed/run';
 import { runEnvCheck } from './envCheck';
+import { mockLmsRouter } from './mockLms';
+import { runHealthCheck, setupHealthCheck } from './healthCheck';
 import { CourseInstance } from '../models/CourseInstance';
 import { Curriculum } from '../models/Curriculum';
 import { Institution } from '../models/Institution';
@@ -30,6 +32,9 @@ import { User } from '../models/User';
 //   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | status | family-status | saudi-status
 //   GET  /seed-counts              users per role, schools, courses and the weeks of history (counts only, no names or emails)
 //   POST /env-check                read-only check of every environment variable (names and states only)
+//   POST /health-check/setup       the deploy health check's fake school and mock LMS (healthCheck.ts), as on the test cluster
+//   POST /health-check/run         login -> launch -> exchange -> submit -> grade against that mock LMS (fake data only)
+//   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
 
 export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'status', 'family-status', 'saudi-status'] as const;
 
@@ -74,8 +79,12 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
   next();
 });
 
+// The mock LMS for the deploy health check, as on the test cluster: its protocol endpoints have their own checks instead of the
+// maintenance token; its sign-in needs the token (mockLms.ts).
+router.use('/mock-lms', mockLmsRouter);
+
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/health-check/setup', '/health-check/run'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -125,6 +134,27 @@ router.post('/full-seed', async (req, res, next) => {
 router.get('/seed-counts', async (_req, res, next) => {
   try {
     res.json(await seedCounts());
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Deploy health check (healthCheck.ts), the same handlers as the shared maintenance router on the test cluster.
+router.post('/health-check/setup', async (_req, res, next) => {
+  try {
+    const out = await setupHealthCheck();
+    logger.info('maintenance_health_setup', { ok: out.ok, code: out.code, server: 'staging' });
+    res.status(out.ok ? 200 : 409).json(out);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/health-check/run', async (req, res, next) => {
+  try {
+    const out = await runHealthCheck({ authorization: String(req.headers.authorization) });
+    logger.info('maintenance_health_run', { ok: out.ok, failed: out.steps.filter((s) => !s.ok).map((s) => s.name).join(','), server: 'staging' });
+    res.json(out); // 200 either way: the body's ok and steps say what failed
   } catch (e) {
     next(e);
   }

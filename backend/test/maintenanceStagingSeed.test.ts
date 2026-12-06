@@ -110,7 +110,7 @@ describe('HTTP on the staging server', () => {
   });
 
   it('the other maintenance routes stay closed (404)', async () => {
-    for (const path of ['/migrate', '/health-check/setup', '/enrollment-backfill', '/llm-ping']) expect((await call('post', path)).status).toBe(404);
+    for (const path of ['/migrate', '/enrollment-backfill', '/llm-ping', '/health-check/remove']) expect((await call('post', path)).status).toBe(404);
     expect((await call('get', '/status')).status).toBe(404);
   });
 
@@ -159,6 +159,19 @@ describe('HTTP on the staging server', () => {
     const learner = await users().findOne({ role: 'student', email: /@lms-test\.example$/ });
     const s = await request(await app()).post('/api/maintenance/test-session').set('Authorization', `Bearer ${TOKEN}`).send({ email: learner!.email, minutes: 5 });
     expect(s.status).toBe(200);
+  });
+
+  it('the deploy health check is served here too (token needed); without LTI it says so instead of 404', async () => {
+    expect((await call('post', '/health-check/setup', {}, 'Bearer nope')).status).toBe(401);
+    expect((await call('post', '/health-check/run', {}, '')).status).toBe(401);
+    const setup = await call('post', '/health-check/setup');
+    expect(setup.status).toBe(409);
+    expect(setup.body.code).toBe('lti_not_enabled');
+    const run = await call('post', '/health-check/run');
+    expect(run.status).toBe(200);
+    expect(run.body.ok).toBe(false);
+    // the mock LMS's sign-in needs the maintenance token here as on the test cluster
+    expect((await request(await app()).get('/api/maintenance/mock-lms/auth')).status).toBe(401);
   });
 
   it('env check (read-only) answers', async () => {
