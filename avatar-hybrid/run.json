@@ -1,7 +1,7 @@
 {
   "_comment": "jobs: one Actions job + one ephemeral Modal app each ('stage' or 'stage:arg'); 'billing' = Modal's billing report for today's avatar-hybrid apps.",
   "jobs": [
-    "fccheck"
+    "fullcard"
   ],
   "factory": {
     "_comment": "5 Dec owner GO: character factory (modal_factory.py). Test photos are AI-generated teachers from our avatar branches (avatar-head teacher_f_portrait, avatar-gen teacher_m_front), not real people and not the current teacher.",
@@ -2833,14 +2833,15 @@
       "default": "fewer_partials"
     },
     "level_map": {
-      "2": "8",
-      "4": "12",
-      "6": "16",
+      "2": "skip",
+      "4": "skip",
+      "6": "skip",
       "8": "skip",
       "12": "skip"
     },
     "listen_separate": true,
     "spent_before_usd": 1.2,
-    "engine_rate_usd_h": 7.5
+    "engine_rate_usd_h": 7.5,
+    "_prebuild": "image build only (every level skipped, no card start); on go: level_map 2->8, 4->12, 6->16"
   }
 }
