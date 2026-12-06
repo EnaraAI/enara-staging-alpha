@@ -1,6 +1,6 @@
 {
- "_comment": "avatar scale test (claude/lms-avatar-scale): test app avatar-scale-test only. run: video = deploy, side-by-side video, smoke level, stop; ramp = deploy, baseline levels, new levels (stop at the first failing), stop; stop = stop + bill only.",
- "run": "none",
+ "_comment": "avatar scale test (claude/lms-avatar-scale): test app avatar-scale-test only. run: ramp/video/probe = deploy, then one job in one start: boot probe (stops all on a hang or error), video, baseline (today's avatar), new levels (stop at the first failing), then stop + bill; none = stop + bill only.",
+ "run": "ramp",
  "video": true,
  "baseline": [
   3,
@@ -10,12 +10,13 @@
  "levels": [
   3,
   6,
-  9,
+  8,
+  10,
   13
  ],
  "secs": 120,
- "cap_usd": 2.0,
- "spent_before_usd": 0.85,
- "_comment_spent": "start 1 (11:17-11:36 PM Cairo) and start 2 (11:39-11:55 PM) both hung before any output (no app log captured: a buffered filter). Bill read at 11:56 PM: $0.86, still catching up (container time of both is about $1.5). Stopped: the retry allowance is used; waiting for the owner.",
- "probe": false
+ "cap_usd": 1.12,
+ "spent_before_usd": 0.0,
+ "_comment_spent": "Starts 1 and 2 (11:17-11:55 PM Cairo, 6 Dec) hung before any output (about $1.5 of container time). Owner go at about 12:00 AM: probe first, then the full run, up to $1.20 more for this start. cap_usd is this start's own spend (container clock), kept under $1.20 with room for the stop.",
+ "probe": true
 }
