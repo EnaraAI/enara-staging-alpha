@@ -146,7 +146,8 @@ def asr(key):
 
 SYSTEM = (
     "أنت مدرّس ودود في منصة إينارا التعليمية تتحدث مع طالب صوتيًا. أجب بجملة أو جملتين قصيرتين فقط، بلغة الطالب: "
-    "إن تكلّم بالعربية فأجب بعربية فصحى بسيطة، وإن تكلّم بالإنجليزية فأجب بالإنجليزية. اكتب الأرقام كلمات. "
+    "إن تكلّم بالعربية فأجب بعربية فصحى بسيطة مشكولة تشكيلًا كاملًا على كل حرف، وإن تكلّم بالإنجليزية فأجب بالإنجليزية. "
+    "اكتب الأرقام والرموز كلمات، ولا تستخدم الرموز التعبيرية. "
     "ابدأ ردّك دائمًا بوسم شعور واحد بين قوسين مربعين من هذه: [happy] [gentle] [calm] [curious] [excited]."
 )
 
@@ -211,6 +212,19 @@ def web():
         if model not in WHISPER and model not in QWEN:
             raise HTTPException(400)
         await asr(model).warm.spawn.aio()
+        spec = await cfg.get.aio("tts_fn")
+        if spec and spec.get("warm_text") and time.time() - state.get("tts_warm_t", 0) > 240:
+            state["tts_warm_t"] = time.time()
+
+            async def warm_tts():
+                try:
+                    obj = modal.Cls.from_name(spec["app"], spec["cls"])()
+                    async for _ in getattr(obj, spec["fn"]).remote_gen.aio(
+                            **{spec.get("text_arg", "text"): spec["warm_text"], **(spec.get("fixed") or {}), "lang": "en"}):
+                        pass
+                except Exception:
+                    pass
+            asyncio.create_task(warm_tts())
         return {"ok": True}
 
     @api.get("/p/{k}/status")
@@ -218,7 +232,7 @@ def web():
         ok(k)
         out = {"llm": False, "tts": bool(await cfg.get.aio("tts_fn"))}
         try:
-            async with httpx.AsyncClient(timeout=4) as c:
+            async with httpx.AsyncClient(timeout=4, follow_redirects=True) as c:
                 r = await c.get(llm_url() + "/v1/models", headers=hdr)
                 out["llm"] = r.status_code == 200
         except Exception:
@@ -299,7 +313,7 @@ def web():
 
         async def gen():
             try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as c:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30), follow_redirects=True) as c:
                     async with c.stream("POST", llm_url() + "/v1/chat/completions", headers=hdr, json=payload) as r:
                         if r.status_code != 200:
                             yield json.dumps({"error": r.status_code}) + "\n"
@@ -315,21 +329,18 @@ def web():
 
         return StreamingResponse(gen(), media_type="application/x-ndjson")
 
-    @api.post("/p/{k}/speak")
-    async def speak(k: str, req: Request):
-        ok(k)
+    async def _speak(body):
         spec = await cfg.get.aio("tts_fn")
         if not spec:
             raise HTTPException(503)
-        body = await req.json()
         a, f = spec["app"], spec["fn"]
         kw = {spec.get("text_arg", "text"): str(body.get("text", ""))[:600]}
         for src, dst in (spec.get("args") or {}).items():
-            if body.get(src) is not None:
+            if body.get(src) not in (None, ""):
                 kw[dst] = body[src]
+        kw.update(spec.get("fixed") or {})
         if spec.get("cls"):
-            obj = modal.Cls.from_name(a, spec["cls"])()
-            fn = getattr(obj, f)
+            fn = getattr(modal.Cls.from_name(a, spec["cls"])(), f)
         else:
             fn = modal.Function.from_name(a, f)
 
@@ -340,7 +351,17 @@ def web():
             else:
                 yield await fn.remote.aio(**kw)
 
-        return StreamingResponse(gen(), media_type=spec.get("mime", "audio/mpeg"))
+        return StreamingResponse(gen(), media_type=spec.get("mime", "audio/mpeg"), headers={"Cache-Control": "no-store"})
+
+    @api.post("/p/{k}/speak")
+    async def speak(k: str, req: Request):
+        ok(k)
+        return await _speak(await req.json())
+
+    @api.get("/p/{k}/speak")
+    async def speak_get(k: str, text: str = "", gender: str = "m", mood: str = "", lang: str = "ar"):
+        ok(k)  # GET so the audio element plays the stream as it arrives
+        return await _speak({"text": text, "gender": gender, "mood": mood, "lang": lang})
 
     @api.get("/{rest:path}")
     async def nothing(rest: str):

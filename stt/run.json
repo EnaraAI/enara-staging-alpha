@@ -5,5 +5,22 @@
  "race": [],
  "report": false,
  "billing": true,
- "tts": null
+ "tts": {
+  "app": "enara-voice",
+  "cls": "Voice",
+  "fn": "speak",
+  "stream": true,
+  "mime": "audio/mpeg",
+  "text_arg": "text",
+  "args": {
+   "gender": "gender",
+   "mood": "mood",
+   "lang": "lang"
+  },
+  "fixed": {
+   "fmt": "mp3_22050_32",
+   "max_seconds": 30
+  },
+  "warm_text": "Hi."
+ }
 }

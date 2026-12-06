@@ -97,7 +97,7 @@ async function poll(){
   try{
     const r = await (await fetch(base+'/status?model='+$('model').value)).json();
     pill('pLlm', r.llm?'on':'wait', r.llm?'المدرّس: جاهز':'المدرّس: بيصحى… (أول مرة حوالي ٤ دقايق)');
-    ttsOk = r.tts; pill('pTts', r.tts?'on':'', r.tts?'الصوت: جاهز':'الصوت: لسه بيتجهز');
+    ttsOk = r.tts; pill('pTts', r.tts?'on':'', r.tts?'الصوت: شغّال':'الصوت: لسه بيتجهز');
   }catch(_){}
   setTimeout(poll, 4000);
 }
@@ -195,19 +195,19 @@ function show(box, all, done){
   box.querySelector('.md').innerHTML = mood ? `<span class="mood">${esc(names[mood]||mood)}</span>` : '';
   return {mood, body};
 }
-async function speak(box, text, mood){
+function speak(box, text, mood){
   const t0 = performance.now();
-  try{
-    const lang = /[؀-ۿ]/.test(text) ? 'ar' : 'en';
-    const r = await fetch(base+'/speak', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({text, gender: $('voice').value, mood, lang})});
-    if (!r.ok) return;
-    const blob = await r.blob(); const a = new Audio(URL.createObjectURL(blob));
-    playing = true; a.onended = a.onerror = () => { playing = false; };
-    await a.play();
+  const lang = /[\u0600-\u06FF]/.test(text) ? 'ar' : 'en';
+  const q = new URLSearchParams({text, gender: $('voice').value, mood: mood || '', lang});
+  const a = new Audio(base + '/speak?' + q.toString());
+  playing = true;
+  const done = () => { playing = false; };
+  a.onended = done; a.onerror = done; a.onpause = done;
+  a.addEventListener('playing', () => {
     const s = document.createElement('span'); s.innerHTML = `الصوت بدأ بعد <b>${fmt(performance.now() - t0)}</b>`; box.querySelector('.m').appendChild(s);
-  }catch(_){ playing = false; }
+  }, {once: true});
+  a.play().catch(done);
 }
-
 // --- mic ---
 const WORK = `class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('p',P)`;
 async function startMic(){
