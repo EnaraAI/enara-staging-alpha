@@ -4181,7 +4181,8 @@ def _fc_sentences(text: str) -> list:
 
 
 if AV_LOAD_LLM:
-    @app.function(image=img, cpu=1, memory=2048, timeout=1800,
+    @app.function(image=img.add_local_file(str(HERE / "cardtest/fullcard_replies.json"), "/root/fc_replies.json")
+                  if AV_LOAD_LLM_REPLAY else img, cpu=1, memory=2048, timeout=1800,
                   volumes={"/sttw": modal.Volume.from_name("stt-race-work").read_only()})
     async def fs_room(secs: float = 120.0, idx: int = 0, speak_ratio: float = 0.45) -> dict:
         import asyncio
