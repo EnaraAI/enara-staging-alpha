@@ -53,9 +53,8 @@ def trace():
                               "gaps": [round((ts[k + 1]["start"] - ts[k]["end"]) / 16000, 2) for k in range(len(ts) - 1)]})
 
     class Stub:  # the real Stream with a decoder that answers at once
-        torch = torch
-
         def __init__(self, **c):
+            self.torch = torch
             self.cfg = dict(partial_every=0.8, window=12.0, spec_after=0.12, end_silence=0.32, min_speech=0.25, vad_on=0.5,
                             vad_off=0.35, reopen=1.0)
             self.cfg.update(c)
