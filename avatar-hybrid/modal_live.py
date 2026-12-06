@@ -307,8 +307,10 @@ def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in
               # Meta Omnilingual (omnilingual-asr 0.2.0 needs Python 3.11: uv's own 3.11 in /opt/stt, own torch 2.8 cu128)
               .apt_install("build-essential", "zlib1g-dev", "libbz2-dev", "liblzma-dev")
               # kenlm compiles against Python.h: uv's own Python keeps its headers under its install folder
-              .run_commands("python3 -m pip install -q uv==0.5.11 && uv venv -q -p 3.11 /opt/stt && "
-                            "export CPATH=$(ls -d /root/.local/share/uv/python/cpython-3.11*/include/python3.11 | head -1) && "
+              # (a system 3.11 has no headers here, so uv's managed 3.11 only; CPATH from that Python's own sysconfig)
+              .run_commands("python3 -m pip install -q uv==0.5.11 && uv venv -q --python-preference only-managed -p 3.11 /opt/stt && "
+                            "export CPATH=$(/opt/stt/bin/python -c 'import sysconfig; print(sysconfig.get_paths()[\"include\"])') && "
+                            "ls $CPATH/Python.h && "
                             "VIRTUAL_ENV=/opt/stt uv pip install -q -r /opt/stt_req.txt")
               .run_commands("HF_HOME=/opt/stt/hf FAIRSEQ2_CACHE_DIR=/opt/stt/fs2 XDG_CACHE_HOME=/opt/stt/cache /opt/stt/bin/python -c \"from "
                             "omnilingual_asr.models.inference.pipeline import ASRInferencePipeline as P; "
