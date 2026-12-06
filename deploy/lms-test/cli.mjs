@@ -168,6 +168,9 @@ async function saudiSeed() {
   const line = `Saudi school (${r.json.batch}): ${r.json.ran ? `written now, ${r.json.total} records` : `already there, ${r.json.total} records`}`;
   console.log(line);
   summary(`**${line}**`);
+  // The Waad Academy demo school rides on the same step (batch, written now or already there, or why it was skipped).
+  const w = r.json.waad;
+  if (w) { const wl = `Waad school (${w.batch ?? '?'}): ${w.skipped ? `skipped: ${String(w.skipped).slice(0, 160)}` : w.ran ? `written now, ${w.total} records` : `already there, ${w.total} records`}`; console.log(wl); summary(`**${wl}**`); }
 }
 
 async function checkSite() {

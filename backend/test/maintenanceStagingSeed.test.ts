@@ -121,6 +121,18 @@ describe('HTTP on the staging server', () => {
     }
   });
 
+  it('ensure-saudi also writes the Waad school once; waad-status counts it; remove-waad is refused (owner, 6 Dec 2026)', async () => {
+    const first = await call('post', '/full-seed', { action: 'ensure-saudi' });
+    expect(first.status).toBe(200);
+    expect(first.body.waad).toMatchObject({ ran: true });
+    expect(first.text.includes(PASSWORD)).toBe(false);
+    expect((await call('post', '/full-seed', { action: 'ensure-saudi' })).body.waad).toMatchObject({ ran: false });
+    const st = await call('post', '/full-seed', { action: 'waad-status' });
+    expect(st.status).toBe(200);
+    expect(st.body.total).toBeGreaterThan(1000);
+    expect((await call('post', '/full-seed', { action: 'remove-waad' })).status).toBe(400);
+  }, 120_000);
+
   it('refuses a password in the body (only the server password is used)', async () => {
     expect((await call('post', '/seed-lms-test', { password: 'q'.repeat(20) })).status).toBe(400);
     expect((await call('post', '/full-seed', { action: 'run-saudi', password: 'q'.repeat(20) })).status).toBe(400);

@@ -25,9 +25,15 @@ import { LessonProgress } from '../../models/LessonProgress';
 import { ErrorToWorkOn } from '../../models/ErrorToWorkOn';
 import { LearnerProfile, SessionSummary, StudyHabitDaily } from '../../models/LearnerMemory';
 import { ReviewItem } from '../../models/ReviewItem';
-import { StudentObjectiveMastery } from '../../models/StudentObjectiveMastery';
+import { MasteryHistory, StudentObjectiveMastery } from '../../models/StudentObjectiveMastery';
 import { TutorSession } from '../../models/TutorSession';
 import { TutorMessage } from '../../models/TutorMessage';
+import { UsageEvent } from '../../models/UsageEvent';
+import { LearningIntervention } from '../../models/LearningIntervention';
+import { LearningEvidence } from '../../models/LearningEvidence';
+import { DiagnosticSession } from '../../models/DiagnosticSession';
+import { StudentMisconception } from '../../models/StudentMisconception';
+import { StudentCredit } from '../../models/StudentCredit';
 import { AvatarSession } from '../../models/AvatarSession';
 import { LearningEvent } from '../../models/LearningEvent';
 import { UsageLedger } from '../../models/UsageLedger';
@@ -49,7 +55,7 @@ const MODELS: Record<ModelName, Model<any>> = {
   Invitation, LmsOnboarding, Assessment, AssessmentVersion, Assignment, AssessmentAttempt, GradeLedgerEntry, LessonProgress, ErrorToWorkOn, SessionSummary,
   LearnerProfile, StudyHabitDaily, ReviewItem, StudentObjectiveMastery, TutorSession, TutorMessage, AvatarSession, LearningEvent, UsageLedger, ParentEmailSend, ReminderLog,
   SchoolTimetableEntry, SchoolDailyAttendance, SchoolAnnouncement, SchoolImport, ParentNotification, SchoolInstalment, SchoolBusRoute, SchoolBusAssignment, SchoolBusNotice, SchoolRequest, SchoolConsentForm, SchoolConsent,
-  BusHome, BusLiveSettings, SaBehaviourNote, SaBook, SaNafsItem,
+  BusHome, BusLiveSettings, SaBehaviourNote, SaBook, SaNafsItem, UsageEvent, LearningIntervention, LearningEvidence, MasteryHistory, DiagnosticSession, StudentMisconception, StudentCredit,
 };
 
 export class SeedRefused extends Error {}
@@ -245,6 +251,15 @@ export async function runWaadSeed(password?: string, now = new Date(), env: Node
     }
     counts[coll] = rows.length;
   }
+  // Documents an earlier Waad batch wrote that this plan no longer has (e.g. waad-v1's grade-7 lessons on the KG courses) are
+  // removed, so a new batch replaces the old data instead of adding to it. Only seed-registered documents are touched.
+  const keep = new Set<string>(); for (const [coll, { rows }] of byCollection) for (const r of rows) keep.add(`${coll}:${String(r._id)}`);
+  const stale = (await registry.find({ batch: { $regex: '^waad-v[0-9]+$', $ne: WAAD_BATCH } }, { projection: { collection: 1, ref: 1 } }).toArray()).filter((r) => !keep.has(String(r._id)));
+  const staleBy = new Map<string, unknown[]>(); for (const r of stale) { const c = String(r.collection); if (!staleBy.has(c)) staleBy.set(c, []); staleBy.get(c)!.push(r.ref); }
+  let removed = 0;
+  for (const [c, ids] of staleBy) for (let i = 0; i < ids.length; i += 1000) removed += (await mongoose.connection.collection(c).deleteMany({ _id: { $in: ids.slice(i, i + 1000) } } as any)).deletedCount;
+  if (stale.length) await registry.deleteMany({ _id: { $in: stale.map((r) => r._id) } } as any);
+  if (removed) counts.staleRemoved = removed;
   forgetFeatureFlags(WAAD_SCHOOL_ID);
   return { batch: WAAD_BATCH, school: WAAD_SCHOOL_ID, counts, total: built.docs.length, users: built.users.map(({ key: _k, userId: _u, ...u }) => u) };
 }
