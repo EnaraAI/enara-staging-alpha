@@ -1605,7 +1605,7 @@ class _BodyPipe:
             while self.q:
                 self.q.popleft()[0].set()
 
-    def call(self, head, x):
+    def send(self, head, x):
         import threading
 
         w = [threading.Event(), None]
@@ -1614,12 +1614,42 @@ class _BodyPipe:
             self.p.stdin.write(head)
             self.p.stdin.write(x)
             self.p.stdin.flush()
+        return w
+
+    @staticmethod
+    def wait(w):
         if not w[0].wait(30) or w[1] is None:
             raise RuntimeError("body child gave no answer")
         return w[1]
 
 
 _BODY_PIPES = {}
+
+
+def _body_batched(self):  # AV_BATCH=1 and this lesson shares the card's one body child
+    return os.environ.get("AV_BATCH") == "1" and getattr(self, "plock", None) is not None
+
+
+def _child_body_send(self, x, expr, reset, fr, brand=None):
+    """AV_BATCH: send one chunk to the shared child now (in order); returns a function that waits for its frames.
+    A lesson can then ask for its next chunk on time while this one is still being made (no round-trip stall)."""
+    import json
+
+    import numpy as np
+
+    fb = BW * BH * 3 // 2
+    with self.plock:
+        bp = _BODY_PIPES.get(id(self.p))
+        if bp is None or bp.p is not self.p:
+            bp = _BODY_PIPES[id(self.p)] = _BodyPipe(self.p)
+    w = bp.send((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0)}) + "\n").encode(),
+                x.astype(np.float32).tobytes())
+
+    def frames():
+        h, buf = bp.wait(w)
+        self.body_ms.append(float(h[2]))
+        return [(brand or self.brand_body)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
+    return frames
 
 
 def _child_chunk_body(self, x, expr, reset, fr, brand=None):  # one 200 ms chunk (5 clip frames) through the body child
@@ -1630,15 +1660,8 @@ def _child_chunk_body(self, x, expr, reset, fr, brand=None):  # one 200 ms chunk
     import contextlib
 
     fb = BW * BH * 3 // 2
-    if os.environ.get("AV_BATCH") == "1" and getattr(self, "plock", None) is not None:  # a shared child, batched
-        with self.plock:
-            bp = _BODY_PIPES.get(id(self.p))
-            if bp is None or bp.p is not self.p:
-                bp = _BODY_PIPES[id(self.p)] = _BodyPipe(self.p)
-        h, buf = bp.call((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0)}) + "\n")
-                         .encode(), x.astype(np.float32).tobytes())
-        self.body_ms.append(float(h[2]))
-        return [(brand or self.brand_body)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
+    if _body_batched(self):  # a shared child, batched
+        return _child_body_send(self, x, expr, reset, fr, brand)()
     with (getattr(self, "plock", None) or contextlib.nullcontext()):  # a child shared by several lessons
         self.p.stdin.write((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0),
                                         **({"nospan": True} if getattr(self, "nospan", False) else {})}) + "\n").encode())
@@ -2104,6 +2127,13 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
             if item is None:
                 return
             tk, frames, pcm, ep = item
+            if asyncio.isfuture(frames):  # AV_BATCH: this chunk's frames, asked for on time
+                try:
+                    frames = await frames
+                except Exception as e:  # noqa: BLE001
+                    print("body chunk failed:", type(e).__name__, e, flush=True)
+                    ctl["stop"] = True
+                    return
             if ep != ctl["epoch"]:  # interrupted or stopped after this chunk was made: its sound is cut
                 pcm = np.zeros_like(pcm)
             d = tk - time.time()
@@ -2208,8 +2238,12 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
             beat()
         cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
         tg = time.time()
-        frames = await loop.run_in_executor(None, step, mix(a, a + AV_WIN, "a16", 1), cur["expr"] if cur else "",
-                                            k == 0)
+        if body and _body_batched(self):  # AV_BATCH: ask now, the frames are awaited by publish (several in flight)
+            frames = loop.run_in_executor(None, _child_body_send(self, mix(a, a + AV_WIN, "a16", 1),
+                                                                 cur["expr"] if cur else "", k == 0, sched.next5(), fit))
+        else:
+            frames = await loop.run_in_executor(None, step, mix(a, a + AV_WIN, "a16", 1), cur["expr"] if cur else "",
+                                                k == 0)
         st["gen_ms_max"] = max(st["gen_ms_max"], round((time.time() - tg) * 1000)) if k > 2 else 0
         pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, mix(a, a + AV_CHUNK, "a48", R48), ctl["epoch"]))
         k += 1
