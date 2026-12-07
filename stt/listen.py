@@ -112,7 +112,7 @@ class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
                  context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None, hold=None, partial_batch_s=None,
-                 direct=False):
+                 direct=False, fast=False):
         if preset:  # a named setting wins over the single arguments
             p = PRESETS[preset]
             partial_every, window, context = p["partial_every"], p["window"], p["context"]
@@ -149,6 +149,7 @@ class Listener:
         # direct (7 Dec, scale test): Omnilingual decodes in memory on the one GPU worker thread (no wav files, no fairseq2 data
         # pipeline threads, no cuda.empty_cache after every batch); the same model call and the same greedy decode.
         self.direct = bool(direct) and self.kind == "omni"
+        self.fast = bool(fast) and self.direct  # fast greedy decode loop (7 Dec, round 2), see _greedy
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
         self.decodes = 0
@@ -192,8 +193,59 @@ class Listener:
                     w = torch.nn.functional.pad(w, (0, SR // 10 - len(w)))
                 items.append((postprocess_waveform(w, True, self.pipe.dtype, None, 0, 0), c))
             batch = self.pipe._create_batch_simple(items)
-            out = self.pipe._apply_model_wav2vec2llama(batch)
+            if getattr(self, "fast", False):
+                out = self._greedy(batch, max(len(a) for a in audios) / SR)
+            else:
+                out = self.pipe._apply_model_wav2vec2llama(batch)
         return [(t or "").strip() for t in out]
+
+    def _greedy(self, batch, audio_s):
+        """Omnilingual's own decode with beam 1 (the pipeline's setting), without its beam bookkeeping: the same model calls and
+        the same chosen tokens, but no copy of the whole KV cache every token (state_bag.reorder), a KV buffer sized to this batch
+        instead of 8192 steps, and a GPU->CPU stop check every 8 tokens instead of every token."""
+        torch = self.torch
+        from fairseq2.nn import BatchLayout, IncrementalStateBag
+        gen = self.pipe.beam_search_generator
+        model = gen.model
+        ctx, ctx_lens, _ = model(batch, return_decoder_inputs=True)
+        ctx, ctx_lens = ctx[0], list(ctx_lens[0])
+        B, dev, dt = ctx.size(0), ctx.device, ctx.dtype
+        T = min(int(model.max_generation_length), int(max(ctx_lens)) + 48 + int(30 * audio_s))
+        dec = torch.zeros([B, T, model.model_dim], device=dev, dtype=dt)
+        dec[:, :ctx.size(1)] = ctx
+        clen = torch.tensor(ctx_lens, device=dev)
+        out = torch.full((B, T), gen.pad_idx, dtype=torch.int, device=dev)
+        bag = IncrementalStateBag(max_num_steps=T)
+        m = int(min(ctx_lens)) - 1
+        model.llama_decoder(seqs=dec[:, :m], seqs_layout=BatchLayout.of(dec[:, :m], [m] * B), state_bag=bag)
+        bag.increment_step_nr(m)
+        eos = torch.zeros(B, dtype=torch.bool, device=dev)
+        t = m
+        while True:
+            x = dec[:, t:t + 1]
+            h = model.llama_decoder(seqs=x, seqs_layout=BatchLayout.of(x, [1] * B), state_bag=bag)
+            bag.increment_step_nr(1)
+            tok = model.final_proj(h).squeeze(1).argmax(-1).int()
+            tok = torch.where(eos, torch.full_like(tok, gen.eos_idx), tok)  # ended rows stay ended
+            waiting = t < clen - 1  # rows whose own context is longer: no token yet
+            tok = torch.where(waiting, torch.full_like(tok, gen.pad_idx), tok)
+            out[:, t] = tok
+            eos = tok == gen.eos_idx
+            emb = model.embed_text(tok.unsqueeze(1), dtype=dt).to(dt).squeeze(1)
+            dec[:, t + 1] = torch.where(waiting.unsqueeze(1), dec[:, t + 1], emb)
+            if t % 250 == 0 and t > m:  # the library's runaway-repeat stop (compression ratio)
+                cw = gen.config.compression_window
+                cpu = out[:, max(0, t - cw):t].cpu().numpy()
+                r = torch.tensor([gen.compression_ratio(np.array_str(cpu[i]).replace("\n", "")) for i in range(B)], device=dev)
+                eos = eos | ((r > gen.config.compression_threshold) & (t > clen + cw))
+            t += 1
+            if t >= T - 4 or ((t - m) % 8 == 0 and bool(eos.all())):
+                break
+        valid = (out != gen.pad_idx) & (out != gen.bos_idx) & (out != gen.eos_idx)
+        texts = []
+        for i in range(B):
+            texts.append(self.pipe.token_decoder(out[i][valid[i]].to(torch.int64)))
+        return texts
 
     def _omni_files(self, audios, lang):
         import os
@@ -560,4 +612,6 @@ if __name__ == "__main__":
             tune["batch_all"] = True
         if "--direct" in sys.argv:
             tune["direct"] = True
+        if "--fast" in sys.argv:
+            tune["direct"] = tune["fast"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))

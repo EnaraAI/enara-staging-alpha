@@ -16,7 +16,9 @@ concurrency:
 env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-  ARGS: '["--preset","chunked_lean","--batch-all","--max-batch","16","--direct"]'
+  # round 1 (d22503ae5): chunked_lean + batch-all + direct -> fails at 3 on both cards. Round 2: the fast greedy loop, finals alone
+  # and first, partials in small same-language batches (at most 4, at most 6 s of audio, held while a student pauses).
+  ARGS: '["--preset","chunked_lean","--max-batch","4","--fast"]'
 jobs:
   unit:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
@@ -37,8 +39,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { gpu: L4, app: stt-listen-scale-l4, budget: '0.18' }
-          - { gpu: L40S, app: stt-listen-scale-l40s, budget: '0.30' }
+          - { gpu: L4, app: stt-listen-scale-l4, budget: '0.12' }
+          - { gpu: L40S, app: stt-listen-scale-l40s, budget: '0.24' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

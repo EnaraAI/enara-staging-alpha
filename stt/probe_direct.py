@@ -43,8 +43,8 @@ def main():
     t = time.time()
     L = listen.Listener(model="omni")
     out = {"load_s": round(time.time() - t, 1)}
-    for mode in ("files", "direct"):
-        L.direct = mode == "direct"
+    for mode in ("files", "direct", "fast"):
+        L.direct, L.fast = mode != "files", mode == "fast"
         for a in (clips[0][3], clips[1][3]):  # warm this path
             L.decode([a], "ar")
         one, ms1 = [], []
@@ -66,12 +66,19 @@ def main():
         out[mode] = {"wer_one": round(100 * e / n, 1), "wer_batch16": round(100 * eb / n, 1),
                      "wer_per_set": {k: round(100 * v[0] / v[1], 1) for k, v in per.items()},
                      "decode_ms_one_p50": round(float(np.median(ms1))), "decode_ms_batch16": round(msb),
-                     "texts": one[:6]}
-    f, d = out["files"], out["direct"]
-    out["same_text_one"] = sum(1 for a, b in zip(f["texts"], d["texts"]) if a == b)
-    out["speedup_one"] = round(f["decode_ms_one_p50"] / max(1, d["decode_ms_one_p50"]), 2)
-    out["speedup_batch16"] = round(f["decode_ms_batch16"] / max(1, d["decode_ms_batch16"]), 2)
-    out["pass"] = d["wer_one"] <= f["wer_one"] + 1.0 and d["wer_batch16"] <= f["wer_batch16"] + 1.0
+                     "texts": one, "batch_texts": batch}
+    f, d, q = out["files"], out["direct"], out["fast"]
+    n = len(clips)
+    for k, x in (("direct", d), ("fast", q)):
+        out[f"{k}_same_text_one"] = f"{sum(1 for a, b in zip(f['texts'], x['texts']) if a == b)}/{n}"
+        out[f"{k}_same_text_batch"] = f"{sum(1 for a, b in zip(f['batch_texts'], x['batch_texts']) if a == b)}/{n}"
+        out[f"{k}_speedup_one"] = round(f["decode_ms_one_p50"] / max(1, x["decode_ms_one_p50"]), 2)
+        out[f"{k}_speedup_batch16"] = round(f["decode_ms_batch16"] / max(1, x["decode_ms_batch16"]), 2)
+    same = sum(1 for a, b in zip(f["texts"], q["texts"]) if a == b)
+    out["pass"] = same >= n - 1 and q["wer_one"] <= f["wer_one"] and q["wer_batch16"] <= f["wer_batch16"] + 1.0
+    for x in (f, d, q):  # keep the line short: the first 4 texts only
+        x.pop("batch_texts")
+        x["texts"] = x["texts"][:4]
     print("PROBE " + json.dumps(out, ensure_ascii=False), flush=True)
 
 
