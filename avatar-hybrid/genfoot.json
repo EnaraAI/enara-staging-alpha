@@ -1,6 +1,6 @@
 {
  "$comment": "Generated training footage of the live teacher (avatar-hybrid/genfoot.py, run by .github/workflows/avatar-genfoot.yml on a push of this file to claude/lms-avatar-gen-footage). stage: preflight (CPU check only) | pilot (talk + listen + qc) | qc (re-check clips already on the volume). Owner 7 Dec: whole task cap $60, pilot under ~$5, stop after the pilot.",
- "stage": "qc",
+ "stage": "full",
  "task_cap_usd": 60,
  "factory_sha": "07e2ae601bcb8749c8d2f4f0123874b33fdfd930",
  "pilot": {
@@ -188,5 +188,128 @@
   ]
  },
  "_comment_run2": "Run 2 (8:50 PM Cairo): run 1 (47872083548) crash-looped in the CPU preflight for 1 h 50 min (genfoot.json read at import inside the containers; $0.004, no GPU), cancelled at the 8:45 PM cut-off. Cut down: 720p talk 3 segments (10.1 s), 480p talk 5 segments (16.5 s), 4 listening clips.",
- "_comment_run3": "Run 3 (9:05 PM Cairo): run 2 (47894680293) generated t720_waist 10.1 s, t480_head 16.5 s, l_nod, l_blink, l_glance (l_smile skipped by the listen budget; Modal bill $3.11) but qc crashed (MTCNN boxes are object arrays). qc only, on the clips on the volume."
+ "_comment_run3": "Run 3 (9:05 PM Cairo): run 2 (47894680293) generated t720_waist 10.1 s, t480_head 16.5 s, l_nod, l_blink, l_glance (l_smile skipped by the listen budget; Modal bill $3.11) but qc crashed (MTCNN boxes are object arrays). qc only, on the clips on the volume.",
+ "task_spent_usd": 3.14,
+ "full": {
+  "$comment": "Owner 7 Dec (after the pilot): reduced full set, ~10-15 min talking (480p head crop) + ~5 min listening, whole task cap $60 incl. the $3.14 spent; projected total kept <= $55. Two chunks (talk_range / listen_range), one workflow run each; clips already on the volume are kept (a rerun resumes). Rates measured in the pilot: talk 480p $0.033 per video-second, listen $0.28 per 5.06 s clip + $0.17 model load per container.",
+  "root": "/work/genfoot/full",
+  "chunk_cap_usd": 25.0,
+  "tts_est_usd": 0.6,
+  "qc_est_usd": 0.0,
+  "qc": false,
+  "talk_range": [
+   0,
+   15
+  ],
+  "listen_range": [
+   0,
+   30
+  ],
+  "text_sources": {
+   "fusha": [
+    "/work/voice/ft/data/clartts.jsonl",
+    "/work/voice/ft/data/arvoice.jsonl"
+   ],
+   "egy": [
+    "/work/voice/ft/data/nile.jsonl",
+    "/work/voice/ft/data/egyemo.jsonl"
+   ],
+   "en": [
+    "/work/voice/ft/data/lj.jsonl",
+    "/work/voice/ft/data/hifi.jsonl"
+   ]
+  },
+  "talk": {
+   "n": 30,
+   "segments": 8,
+   "parallel": 5,
+   "est_clip_usd": 0.9,
+   "langs": [
+    "fusha",
+    "egy",
+    "en"
+   ],
+   "crop": [
+    518,
+    0,
+    544,
+    704
+   ],
+   "resolution": "480p",
+   "patch": [
+    10,
+    10,
+    130,
+    130
+   ],
+   "prompt": "A realistic young man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, is talking to the camera in front of a plain light grey studio wall, soft even studio light, head and shoulders shot. He speaks clearly and articulates every word: his mouth opens naturally as he talks, his lips move with every syllable and his upper teeth are clearly visible when he speaks. Calm, friendly, small natural head movements and nods, natural blinking. Stable locked-off camera, realistic skin texture, high quality, photorealistic."
+  },
+  "listen": {
+   "per_behaviour": 10,
+   "per_container": 10,
+   "frames": 81,
+   "est_clip_usd": 0.15,
+   "load_usd": 0.17,
+   "budget_usd": 2.0,
+   "patch": [
+    10,
+    10,
+    130,
+    130
+   ],
+   "scene": "Real video, head and shoulders shot of a man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, standing in front of a plain light grey studio wall, facing the camera, soft even studio light. ",
+   "common": "He is listening to a student who is talking to him; he does not talk, his lips stay closed and relaxed the whole time. Calm, natural, unhurried and subtle movement at normal speed, like a real person on a video call. Only his head, face and shoulders move a little. His eyes are open and alive, with natural blinks; no squinting, no frowning. He stays on the same spot. At the end he is back in exactly the same relaxed pose as at the start, facing and looking at the camera. Same person, same face, same clothes, evenly lit plain light grey wall with no shadows on it, static locked-off camera, no camera movement, no zoom, no cuts, photorealistic, sharp, in focus.",
+   "behaviours": [
+    {
+     "name": "nod",
+     "action": "He listens attentively and nods slowly two times in agreement, a small relaxed nod each time, keeping his eyes on the camera."
+    },
+    {
+     "name": "blink",
+     "action": "He listens quietly and attentively, looking at the camera, and blinks slowly and naturally a few times, his face calm and interested."
+    },
+    {
+     "name": "glance",
+     "action": "He listens, glances briefly down and to the side as if thinking about what he hears, then his eyes come back to the camera; his lips stay closed."
+    },
+    {
+     "name": "smile",
+     "action": "He listens with a warm, interested look, and a small, gentle closed-mouth smile slowly appears on his face, then softens again."
+    },
+    {
+     "name": "still",
+     "action": "He listens attentively and stays almost still, breathing calmly, his shoulders rising and falling very slightly, a natural blink, looking at the camera."
+    },
+    {
+     "name": "tilt",
+     "action": "He listens with interest, tilting his head very slightly to one side for a moment with a soft attentive expression, then straightens his head, looking at the camera."
+    }
+   ],
+   "crop": [
+    518,
+    0,
+    544,
+    704
+   ],
+   "_comment": "7 Dec owner (via coordinator): the live avatar shows only head and shoulders (live.json framing head; modal_live.head_box: HEAD_CX 788, H 440, aspect 1.15 -> x 535-1041, y 0-440 of the 1280x720 stream = start.png's own pixels). Listening is generated at the SAME 544x704 head crop as talking (x 518-1062, y 0-704 of start.png, contains the live window), first and last frame = that crop of start.png, so the clips chain at the head view. est_clip_usd is a guess (about 3.6x fewer pixels than the pilot's 1280x1088 clips at $0.28); the generation-only guard uses the measured cost after the first clip."
+  },
+  "qc_rules": {
+   "face_detect_min": 0.95,
+   "id_mean_min": 0.8,
+   "id_p05_min": 0.65,
+   "flicker_max": 1.0,
+   "drift_max": 4.0,
+   "jumps_max": 2,
+   "teeth_frac_min": 0.06,
+   "dark_frac_min": 0.04,
+   "listen_dark_frac_min": 0.12,
+   "teeth_visible_min": 0.0,
+   "talk_open_min": 0.5,
+   "listen_mouth_open_max": 0.1,
+   "end_mad_max": 6.0,
+   "_comment": "Pilot calibration: the teeth heuristic under-counts LongCat teeth (pilot talk 9-19% while the close-ups show clear teeth), so teeth is reported, not gated; talking is gated on the mouth really opening (>= 50% of speech frames). Listening 'mouth open' needs a dark share > 0.12 (the closed lip line reached 0.04-0.1 in l_glance)."
+  },
+  "_framing": "Head and shoulders only (owner, 7 Dec): talking AND listening at the 544x704 head crop of start.png; no waist / 720p talking."
+ },
+ "_comment_full": "Chunk 1 = talk 0-15 + listen 0-30 (cap $25); chunk 2 = talk 15-30 + listen 30-60 + qc of everything (cap $25)."
 }

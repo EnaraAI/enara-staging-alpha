@@ -20,6 +20,7 @@ Every function prints `SPEND <stage> <usd>` from Modal list prices. No secret is
 """
 import io
 import json
+import math
 import os
 import sys
 import time
@@ -42,8 +43,23 @@ LC = "/work/longcat"
 app = modal.App(APP)
 work = modal.Volume.from_name("avatar-hybrid-work")
 
-lc_image = wan_image = qc_image = modal.Image.debian_slim()  # placeholders (not built unless the stage needs them)
-if modal.is_local() and STAGE in ("pilot", "talk"):
+lc_image = wan_image = qc_image = voice_image = modal.Image.debian_slim()  # placeholders (built only when needed)
+VOX_SHA = "300e4260b509066151d623dc9c0aa922cf82232b"  # OpenBMB/VoxCPM code, as deploy/modal/enara-voice (single engine)
+VOX_REV = "7936080b41163874f38610f46f438e2c0757f9fd"  # openbmb/VoxCPM2 weights, as enara-voice
+VOICE_LORA = "/voice/lora/e1_s1400"  # the live voice's fine-tune (deploy/modal/enara-voice/config.json "lora")
+VREFS = "/work/voice/refs"  # the live voice's reference clips ({ar,en}_m_calm.wav)
+PREFIX = {"neutral": "", "calm": "(calm, slow and clear teaching tone)", "gentle": "(gentle, soft and kind tone)",
+          "happy": "(happy, warm and praising tone)", "curious": "(curious, interested questioning tone)",
+          "excited": "(excited, energetic and enthusiastic tone)"}  # enara-voice PREFIX (same as the training)
+FULL_STAGES = ("full", "full_talk", "full_listen")
+
+
+def _vox_prefetch():
+    from huggingface_hub import snapshot_download
+    snapshot_download("openbmb/VoxCPM2", revision=VOX_REV, local_dir="/models/VoxCPM2")
+
+
+if modal.is_local() and STAGE in ("pilot", "talk") + FULL_STAGES:
     # LongCat-Video-Avatar 1.6, the factory's image (modal_hybrid._lc) step for step (cached layers)
     LC_REV = "58eb336edc5c8c63389838727e40b8c18434e54e"
     lc_image = (
@@ -67,7 +83,7 @@ if modal.is_local() and STAGE in ("pilot", "talk"):
         .add_local_dir(HERE / "inputs" / "mtcmp", "/root/inputs/mtcmp", ignore=IGN)
         .add_local_file(HERE / "inputs" / "demo_m2_v2.wav", "/root/inputs/demo_m2_v2.wav")
     )
-if modal.is_local() and STAGE in ("pilot", "listen"):
+if modal.is_local() and STAGE in ("pilot", "listen") + FULL_STAGES:
     # the factory's gen_image (modal_hybrid._gen) minus what the clips do not use; hyb/wan.py at the pinned commit
     wan_image = (
         modal.Image.debian_slim(python_version="3.11")
@@ -83,7 +99,18 @@ if modal.is_local() and STAGE in ("pilot", "listen"):
               "PYTHONUNBUFFERED": "1"})
         .add_local_file(EXT / "hyb" / "wan.py", "/root/hyb/wan.py")
     )
-if modal.is_local() and STAGE in ("pilot", "qc", "preflight"):
+if modal.is_local() and STAGE in ("full", "full_talk"):
+    # our live voice: VoxCPM2 + the LoRA, enara-voice's "single" engine image (one sentence at a time)
+    voice_image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .apt_install("ffmpeg", "git", "libsndfile1")
+        .run_commands(f"git clone -q https://github.com/OpenBMB/VoxCPM /opt/VoxCPM && cd /opt/VoxCPM && "
+                      f"git checkout -q {VOX_SHA}", "pip install -q /opt/VoxCPM")
+        .pip_install("soxr==0.5.0.post1", "hf_transfer==0.1.8", "huggingface_hub[hf_transfer]")
+        .env({"HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1"})
+        .run_function(_vox_prefetch)
+    )
+if modal.is_local() and STAGE in ("pilot", "qc", "preflight") + FULL_STAGES:
     # QC: facenet-pytorch (MIT code; MTCNN + InceptionResnetV1 VGGFace2) and DINOv2-small (Apache-2.0); CPU only
     qc_image = (
         modal.Image.debian_slim(python_version="3.11")
@@ -148,7 +175,8 @@ def read_mp4(path, every=1):
 
 
 # ------------------------------------------------------------------------------------------------ preflight
-@app.function(image=qc_image, volumes={"/work": work}, cpu=2, memory=4096, timeout=600)
+@app.function(image=qc_image, cpu=2, memory=4096, timeout=600,
+              volumes={"/work": work, "/voice": modal.Volume.from_name("enara-voice").read_only()})
 def preflight() -> dict:
     """What the pilot needs on the volume (CPU, cents): start frame, prepared A14B, LongCat weights."""
     m = Meter("preflight", 2, 4)
@@ -166,9 +194,99 @@ def preflight() -> dict:
             "old_talk": [str(p) for p in sorted(Path("/work/whole").glob("lc_real720*.mp4"))][:4],
             "genfoot": sorted(str(p) for p in Path("/work/genfoot").rglob("*.mp4"))[:40]
             if Path("/work/genfoot").exists() else []}
+    info["voice"] = {"refs": sorted(p.name for p in Path(VREFS).glob("*_m_calm.wav")) if Path(VREFS).exists() else [],
+                     "lora": Path(VOICE_LORA).is_dir(),
+                     "text_sets": {p.name: round(p.stat().st_size / 1e6, 1)
+                                   for p in sorted(Path("/work/voice/ft/data").glob("*.jsonl"))[:30]}
+                     if Path("/work/voice/ft/data").exists() else {}}
     info["ok"] = bool(info["start"] == [1280, 1088] and info["a14b_done"] and all(info["longcat_gb"].values())
                       and info["lc_lora"])
     return m.done(info)
+
+
+# ------------------------------------------------------------------------------------------------ speech (our voice)
+def _texts(sources, n_min=40, n_max=190, seed=7):
+    """Teaching-length sentences per language from the voice fine-tune's text sets on the volume (read only)."""
+    import random
+
+    out = {}
+    for lang, files in sources.items():
+        rows = []
+        for f in files:
+            if not Path(f).exists():
+                continue
+            with open(f, encoding="utf-8") as fh:
+                for ln in fh:
+                    try:
+                        r = json.loads(ln)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    t = (r.get("text_diac") or r.get("text") or "").strip()
+                    if n_min <= len(t) <= n_max:
+                        rows.append(t)
+        rows = sorted(set(rows))
+        random.Random(seed).shuffle(rows)
+        out[lang] = rows
+    return out
+
+
+@app.function(image=voice_image, gpu="L40S", cpu=4, memory=16384, timeout=3600, retries=0,
+              volumes={"/work": work, "/voice": modal.Volume.from_name("enara-voice").read_only()})
+def tts(clips: list, root: str, sources: dict, secs: float) -> dict:
+    """Per talking clip: about `secs` of speech in the live teacher's voice (VoxCPM2 + LoRA e1_s1400, the live male
+    reference of the clip's language), sentence by sentence with a varied teaching mood, 0.35 s gaps, 16 kHz mono.
+    clips: [{"name", "lang": fusha|egy|en, "seed"}] -> <root>/audio/<name>.wav + <name>.json (text timeline).
+    Existing wavs are kept (resume). A sentence longer than 0.14 s per character (VoxCPM babbling) is dropped."""
+    import numpy as np
+    import soundfile as sf
+    import soxr
+    from voxcpm import VoxCPM
+
+    m = Meter("tts", 4, 16, "L40S")
+    D = Path(root) / "audio"
+    D.mkdir(parents=True, exist_ok=True)
+    todo = [c for c in clips if not (D / f"{c['name']}.wav").exists()]
+    if not todo:
+        return m.done({"made": 0, "kept": len(clips)})
+    T = _texts(sources)
+    _log("texts " + json.dumps({k: len(v) for k, v in T.items()}))
+    kw = {"lora_weights_path": VOICE_LORA} if Path(VOICE_LORA).is_dir() else {}
+    vm = VoxCPM.from_pretrained("/models/VoxCPM2", load_denoiser=False, optimize=False, **kw)
+    sr = vm.tts_model.sample_rate
+    moods = ["calm", "neutral", "happy", "curious", "excited", "gentle"]
+    used = {k: 0 for k in T}
+    info, gen_t, dropped = {}, 0.0, 0
+    for c in todo:
+        lang = c["lang"]
+        pool = T.get(lang) or []
+        ref = f"{VREFS}/{'en' if lang == 'en' else 'ar'}_m_calm.wav"
+        parts, tl, pos, k = [], [], 0.0, 0
+        while pos < secs and pool and k < 80:
+            text = pool[used[lang] % len(pool)]
+            used[lang] += 1
+            mood = moods[(used[lang] + c.get("seed", 0)) % len(moods)]
+            t = time.time()
+            ch = [np.asarray(x, np.float32).reshape(-1) for x in vm.generate_streaming(
+                text=PREFIX[mood] + text, reference_wav_path=ref, cfg_value=2.0, inference_timesteps=10)]
+            gen_t += time.time() - t
+            k += 1
+            y = soxr.resample(np.concatenate(ch), sr, 16000) if ch else np.zeros(0, np.float32)
+            if len(y) < 8000 or len(y) / 16000 > 0.14 * len(text) + 1.5:
+                dropped += 1
+                continue
+            tl.append({"t0": round(pos, 2), "t1": round(pos + len(y) / 16000, 2), "mood": mood, "text": text})
+            parts += [y, np.zeros(5600, np.float32)]
+            pos += len(y) / 16000 + 0.35
+        a = np.concatenate(parts) if parts else np.zeros(int(secs * 16000), np.float32)
+        a = a / max(1e-6, float(np.abs(a).max())) * 0.9
+        sf.write(D / f"{c['name']}.wav", a, 16000)
+        (D / f"{c['name']}.json").write_text(json.dumps({"lang": lang, "secs": round(len(a) / 16000, 2), "timeline": tl},
+                                                        ensure_ascii=False, indent=1))
+        info[c["name"]] = {"lang": lang, "secs": round(len(a) / 16000, 2), "sentences": len(tl)}
+        work.commit()
+        _log(f"tts {c['name']} {info[c['name']]}")
+    return m.done({"made": len(info), "kept": len(clips) - len(todo), "clips": info, "gen_s": round(gen_t, 1),
+                   "dropped": dropped, "lora": bool(kw)})
 
 
 # ------------------------------------------------------------------------------------------------ talk (LongCat)
@@ -195,14 +313,14 @@ def _speech_wav(parts, secs, dst):
     return round(len(y) / 16000, 2)
 
 
-@app.function(image=lc_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=5400, retries=0)
+@app.function(image=lc_image, gpu="H100", volumes={"/work": work}, cpu=8, memory=131072, timeout=3000, retries=0,
+              max_containers=5)
 def talk(job: dict, root: str) -> dict:
     """LongCat-Video-Avatar 1.6 on a crop of the start frame (native pixels) + teacher speech; the factory's lc_run
     settings (ai2v, 8-step distill, loraB, mix_steps 4). 93 frames + 80 per continuation at 25 fps."""
     import shutil
     import subprocess
 
-    import math
     from PIL import Image
 
     m = Meter(f"talk_{job['tag']}", 8, 128, "H100")
@@ -217,7 +335,15 @@ def talk(job: dict, root: str) -> dict:
     nseg = int(job["segments"])
     dur = (93 + (nseg - 1) * 80) / 25 + 0.5
     wav = R / f"{job['tag']}.wav"
-    secs = _speech_wav([(f"/root/inputs/{p}", s) for p, s in job["audio"]], dur, str(wav))
+    if job.get("wav"):  # full set: the clip's own speech (tts stage), cut / padded to the clip length
+        import numpy as np
+        import soundfile as sf
+        a, sr = sf.read(job["wav"], dtype="float32")
+        n = int(dur * sr)
+        sf.write(str(wav), np.pad(a[:n], (0, max(0, n - len(a)))), sr)
+        secs = round(n / sr, 2)
+    else:
+        secs = _speech_wav([(f"/root/inputs/{p}", s) for p, s in job["audio"]], dur, str(wav))
     spec = {"prompt": job["prompt"], "cond_image": str(img), "cond_audio": {"person1": str(wav)}}
     js = f"/tmp/{job['tag']}.json"
     Path(js).write_text(json.dumps(spec))
@@ -252,7 +378,7 @@ def talk(job: dict, root: str) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ listen (A14B)
-@app.cls(image=wan_image, gpu="H100", volumes={"/work": work}, timeout=3600, scaledown_window=2, max_containers=1,
+@app.cls(image=wan_image, gpu="H100", volumes={"/work": work}, timeout=3600, scaledown_window=2, max_containers=5,
          memory=65536, cpu=8, retries=0)
 class Listen:
     @modal.enter()
@@ -270,10 +396,13 @@ class Listen:
         self.load_s = round(time.time() - self.t0, 1)
 
     @modal.method()
-    def gen(self, jobs: list, root: str, common: str, scene: str, frames: int, budget_usd: float) -> list:
+    def gen(self, jobs: list, root: str, common: str, scene: str, frames: int, budget_usd: float,
+            est_clip_usd: float = 0.3, crop: list = None) -> list:
         """Each job: {name, action, seed}. 16 fps original kept (<root>/listen/<name>.mp4, crf 12); starts AND ends
         on start.png (first-last frame), so the clips chain with the gesture clips. Stops before a clip that would
-        pass budget_usd (this container's list-price spend)."""
+        pass budget_usd. The guard counts GENERATION spend only (model load is paid once per container and reported
+        apart): the pilot's guard counted the 126 s load too and skipped a clip it could afford. Clips already on the
+        volume are kept (resume)."""
         import numpy as np
         import torch
         from PIL import Image
@@ -282,14 +411,20 @@ class Listen:
 
         rate = GPU_S["H100"] + 8 * CPU_CORE_S + 64 * MEM_GIB_S
         img = Image.open(START).convert("RGB")
+        if crop:  # head-and-shoulders crop of start.png at its own pixels (the live "head" framing lies inside it)
+            x0, y0, w, h = crop
+            img = img.crop((x0, y0, x0 + w, y0 + h))
         s0 = np.asarray(img, np.float32)
         d = Path(root) / "listen"
         d.mkdir(parents=True, exist_ok=True)
-        out, per = [], None
+        out, per, spent = [], float(est_clip_usd), 0.0
+        call_t0 = time.time()
         for j in jobs:
-            spent = (time.time() - self.t0) * rate
-            if per and spent + per > budget_usd:
-                out.append({"name": j["name"], "skipped": f"budget (${spent:.2f} spent, next ~${per:.2f})"})
+            if (d / f"{j['name']}.mp4").exists():
+                out.append({"name": j["name"], "reused": True, "video": str(d / f"{j['name']}.mp4")})
+                continue
+            if spent + per > budget_usd:
+                out.append({"name": j["name"], "skipped": f"budget (${spent:.2f} of generation spent, next ~${per:.2f})"})
                 continue
             if self.err:
                 out.append({"name": j["name"], "error": f"A14B load failed: {self.err}"})
@@ -300,7 +435,8 @@ class Listen:
                 arr = self.g.gen(img, prompt, int(j["seed"]), img.size[0], img.size[1], frames=frames, steps=4,
                                  negative=NEGATIVE_B, last=img)
                 gen_s = round(time.time() - t, 1)
-                per = gen_s * rate
+                per = max(per if spent else 0.0, gen_s * rate)
+                spent += gen_s * rate
                 write_mp4(d / f"{j['name']}.mp4", arr, A14B_FPS)
                 work.commit()
                 g = arr[:, ::4, ::4].astype(np.float32)
@@ -314,8 +450,11 @@ class Listen:
             except Exception as e:  # noqa: BLE001
                 out.append({"name": j["name"], "error": repr(e)[:600]})
             torch.cuda.empty_cache()
-        print(f"SPEND listen {(time.time() - self.t0) * rate:.4f} (load {self.load_s}s)", flush=True)
-        return out + [{"_container": True, "load_s": self.load_s, "usd": round((time.time() - self.t0) * rate, 4)}]
+        first = not getattr(self, "_billed_load", False)
+        self._billed_load = True
+        usd = (time.time() - call_t0) * rate + (self.load_s * rate if first else 0.0)
+        print(f"SPEND listen {usd:.4f} (gen ${spent:.3f}, load {self.load_s}s)", flush=True)
+        return out + [{"_container": True, "load_s": self.load_s, "gen_usd": round(spent, 4), "usd": round(usd, 4)}]
 
 
 # ------------------------------------------------------------------------------------------------ QC
@@ -474,11 +613,21 @@ def _qc_one(c, tools, ref, rules):
         tv = np.array([mo["teeth"] for _, mo in mm]) if mm else np.zeros(1)
         dk = np.array([mo["dark"] for _, mo in mm]) if mm else np.zeros(1)
         r.update({"teeth_visible_frac": round(float((tv > th).mean()), 3), "teeth_share_mean": round(float(tv.mean()), 4),
-                  "mouth_open_frac": round(float((dk > rules["dark_frac_min"]).mean()), 3),
+                  "mouth_open_frac": round(float((dk > rules["dark_frac_min" if c["kind"] == "talk" else
+                                                               "listen_dark_frac_min"]).mean()), 3),
                   "mouth_dark_share_mean": round(float(dk.mean()), 4), "teeth_thresh": round(th, 4),
                   "mouth_w_px": round(float(np.median([mo["mouth_w"] for _, mo in mouths])), 1)})
         best = sorted(mm, key=lambda q: -q[1]["teeth"])[:4] + sorted(mm, key=lambda q: -q[1]["dark"])[:2]
         r["_mouth_samples"] = [(int(i), mo["crop"]) for i, mo in best]
+    if c["kind"] == "listen":  # returns to the start pose (chains)?
+        from PIL import Image
+        im0 = Image.open(START).convert("RGB")
+        if c.get("crop"):
+            x0, y0, w, h = c["crop"]
+            im0 = im0.crop((x0, y0, x0 + w, y0 + h))
+        s0 = np.asarray(im0, np.float32)
+        r["end_mad"] = round(float(np.abs(frames[-1].astype(np.float32) - s0).mean()), 2)
+        r["start_mad"] = round(float(np.abs(frames[0].astype(np.float32) - s0).mean()), 2)
     if c.get("gen"):
         r.update({k: c["gen"][k] for k in ("start_mad", "end_mad", "max_mad_from_start", "gen_s", "usd") if k in c["gen"]})
     why = []
@@ -494,6 +643,8 @@ def _qc_one(c, tools, ref, rules):
         why.append(f"lighting drift {r['light_drift']} > {rules['drift_max']}")
     if r["face_jumps"] > rules["jumps_max"]:
         why.append(f"{r['face_jumps']} face jumps")
+    if c["kind"] == "talk" and r.get("mouth_open_frac", 0) < rules.get("talk_open_min", 0):
+        why.append(f"mouth opens in only {r.get('mouth_open_frac', 0):.0%} of speech frames")
     if c["kind"] == "talk" and r.get("teeth_visible_frac", 0) < rules["teeth_visible_min"]:
         why.append(f"teeth visible in {r.get('teeth_visible_frac', 0):.0%} of speech frames < {rules['teeth_visible_min']:.0%}")
     if c["kind"] == "listen":
@@ -621,6 +772,201 @@ def qc(clips: list, root: str, rules: dict, montage: list) -> dict:
                    "files": {"genfoot_pilot.png": sheet, "genfoot_pilot.mp4": mp4.read_bytes()}})
 
 
+# ------------------------------------------------------------------------------------------------ QC, full set
+def _ref(tools):
+    import numpy as np
+    from PIL import Image
+
+    st = np.asarray(Image.open(START).convert("RGB"))
+    d = _detect(tools[0], st[None])[0]
+    e1, e2 = _embed(tools[1], tools[2], tools[3], st, d[0])
+    mo = _mouth(st, d[0], d[1])
+    return {"fn": e1, "dino": e2, "teeth_base": mo["teeth"] if mo else 0.0}, st
+
+
+@app.function(image=qc_image, volumes={"/work": work}, cpu=8, memory=24576, timeout=1800, retries=1,
+              max_containers=12)
+def qc_clip(c: dict, rules: dict) -> dict:
+    """One clip's checks (as qc) + small thumbnails for the sheet: 6 frames (190 px high) and up to 6 mouth crops."""
+    import numpy as np
+    from PIL import Image
+
+    m = Meter(f"qc_{c['name']}", 8, 24)
+    if not Path(c["video"]).exists():
+        return m.done({"name": c["name"], "kind": c["kind"], "pass": False, "why": ["no video"]})
+    tools = _face_tools()
+    ref, _ = _ref(tools)
+    r, frames = _qc_one(c, tools, ref, rules)
+    n = len(frames)
+    th = []
+    for i in np.linspace(0, n - 1, 6).round():
+        t = Image.fromarray(frames[int(i)])
+        th.append(_jpg(t.resize((int(t.width * 190 / t.height), 190), Image.LANCZOS), 85))
+    mo = [_jpg(Image.fromarray(frames[i][ya:yb, xa:xb]).resize((110, 68), Image.LANCZOS), 88)
+          for i, (xa, ya, xb, yb) in r.get("_mouth_samples", [])[:6]]
+    clean = {k: v for k, v in r.items() if not k.startswith("_")}
+    return m.done({**clean, "_thumbs": th, "_mouths": mo})
+
+
+@app.function(image=qc_image, volumes={"/work": work}, cpu=4, memory=8192, timeout=1800)
+def qc_report(res: list, root: str, montage: list, rows: list, name: str) -> dict:
+    """Sheet of the chosen rows (from qc_clip thumbnails) + labelled montage + qc json, saved under root."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    m = Meter("qc_report", 4, 8)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 15)
+    by = {r["name"]: r for r in res}
+    out = []
+    for nm in rows:
+        r = by.get(nm)
+        if not r or not r.get("_thumbs"):
+            continue
+        tiles = [Image.open(io.BytesIO(b)) for b in r["_thumbs"]]
+        mouths = [Image.open(io.BytesIO(b)) for b in r.get("_mouths", [])]
+        W = sum(t.width for t in tiles) + 3 * 110 + 20
+        row = Image.new("RGB", (W, 236), (255, 255, 255) if r["pass"] else (255, 228, 228))
+        x = 0
+        for t in tiles:
+            row.paste(t, (x, 46))
+            x += t.width
+        for k, mo in enumerate(mouths):
+            row.paste(mo, (x + 10 + (k % 3) * 110, 46 + (k // 3) * 72))
+        d = ImageDraw.Draw(row)
+        d.text((6, 3), f"{r['name']} [{r['kind']}] " + ("PASS" if r["pass"] else "REJECT: " + "; ".join(r["why"])),
+               fill=(0, 0, 0), font=font)
+        d.text((6, 23), f"{r['secs']}s {r['size']} face {r['face_w_px']}px  id facenet {r['id_facenet_mean']} (p05 "
+               f"{r['id_facenet_p05']}) dino {r['id_dino_mean']}  teeth {r.get('teeth_visible_frac')}  open "
+               f"{r.get('mouth_open_frac')}  flicker {r['wall_flicker']} drift {r['light_drift']} jumps {r['face_jumps']}",
+               fill=(40, 40, 40), font=font)
+        out.append(row)
+    W = max([r.width for r in out] + [800])
+    sheet = Image.new("RGB", (W, 236 * max(1, len(out))), "white")
+    for k, r in enumerate(out):
+        sheet.paste(r, (0, 236 * k))
+    if sheet.width > 2400:
+        sheet = sheet.resize((2400, int(sheet.height * 2400 / sheet.width)), Image.LANCZOS)
+    b = io.BytesIO()
+    sheet.save(b, format="PNG", optimize=True)
+    segs = [(s["video"], s.get("wav"), s["t0"], s["secs"], s["label"] + ("" if by.get(s["name"], {}).get("pass")
+                                                                         else " (rejected)"))
+            for s in montage if Path(s["video"]).exists()]
+    mp4 = Path(root) / f"{name}.mp4"
+    if segs:
+        _montage(segs, mp4)
+    clean = [{k: v for k, v in r.items() if not k.startswith("_")} for r in res]
+    Path(root, f"{name}.png").write_bytes(b.getvalue())
+    Path(root, "qc.json").write_text(json.dumps({"clips": clean}, indent=1))
+    work.commit()
+    return m.done({"files": {f"{name}.png": b.getvalue(), **({f"{name}.mp4": mp4.read_bytes()} if segs else {})}})
+
+
+def full_main(O, save):
+    """Full set, one chunk per workflow run (genfoot.json "full"): speech for every talking clip (cheap, once), then
+    talking clips [talk_range] (one LongCat call per clip, at most 5 at once, a spend check before each start) and
+    listening clips [listen_range] (A14B containers of `per_container` clips) side by side; QC of everything on the
+    volume when "qc" is set. Clips already on the volume are kept, so a rerun resumes."""
+    F = CFG["full"]
+    root, cap = F["root"], float(F["chunk_cap_usd"])
+    T, L = F["talk"], F["listen"]
+    spend = {}
+    t_all = [{"name": f"c{k:02d}", "lang": T["langs"][k % len(T["langs"])], "seed": k} for k in range(T["n"])]
+    ta, tb = F["talk_range"]
+    la, lb = F["listen_range"]
+    l_all = [{"name": f"{b['name']}_{k:02d}", "seed": 1000 + 10 * i + k, "action": b["action"]}
+             for k in range(L["per_behaviour"]) for i, b in enumerate(L["behaviours"])]
+    est = ((tb - ta) * T["est_clip_usd"] + (lb - la) * L["est_clip_usd"]
+           + math.ceil((lb - la) / L["per_container"]) * L["load_usd"] + F["tts_est_usd"] + F["qc_est_usd"])
+    print(f"ESTIMATE chunk ${est:.2f} of chunk cap ${cap:.2f}: talk {tb - ta} clips, listen {lb - la} clips", flush=True)
+    if est > cap:
+        print("STOP: the estimate does not fit the chunk cap", flush=True)
+        return
+    lis = []
+    if STAGE in ("full", "full_listen") and lb > la:
+        jobs = l_all[la:lb]
+        for i in range(0, len(jobs), L["per_container"]):
+            lis.append(Listen().gen.spawn(jobs[i:i + L["per_container"]], root, L["common"], L["scene"], L["frames"],
+                                          L["budget_usd"], L["est_clip_usd"], L.get("crop")))
+        print(f"LISTEN spawned {len(lis)} containers for {len(jobs)} clips", flush=True)
+    talk_res = []
+    if STAGE in ("full", "full_talk") and tb > ta:
+        tr = tts.remote(t_all[ta:tb], root, F["text_sources"], (93 + (T["segments"] - 1) * 80) / 25 + 0.6)
+        spend["tts"] = tr.get("usd", 0)
+        print("TTS", json.dumps(tr, ensure_ascii=False)[:2000], flush=True)
+        queue = [dict(tag=c["name"], crop=T["crop"], resolution=T["resolution"], segments=T["segments"],
+                      prompt=T["prompt"], wav=f"{root}/audio/{c['name']}.wav") for c in t_all[ta:tb]]
+        running, t_spent = [], 0.0
+        budget_t = cap - est + (tb - ta) * T["est_clip_usd"]  # what the talking part may spend in this chunk
+        while queue or running:
+            while queue and len(running) < T["parallel"]:
+                if t_spent + (len(running) + 1) * T["est_clip_usd"] > budget_t:
+                    print(f"TALK STOP budget: ${t_spent:.2f} spent, {len(running)} running, {len(queue)} left", flush=True)
+                    queue = []
+                    break
+                j = queue.pop(0)
+                running.append((j["tag"], talk.spawn(j, root)))
+            keep = []
+            for tag, fc in running:
+                try:
+                    r = fc.get(timeout=5)
+                except (TimeoutError, modal.exception.TimeoutError):
+                    keep.append((tag, fc))
+                    continue
+                except Exception as e:  # noqa: BLE001
+                    r = {"tag": tag, "error": repr(e)[:400]}
+                t_spent += r.get("usd", 0)
+                talk_res.append(r)
+                print("TALK", json.dumps(r)[:1500], f"(talk spend ${t_spent:.2f})", flush=True)
+            running = keep
+            time.sleep(20)
+        spend["talk"] = round(t_spent, 3)
+    lis_res = []
+    for fc in lis:
+        try:
+            lis_res += fc.get()
+        except Exception as e:  # noqa: BLE001
+            lis_res.append({"error": repr(e)[:400]})
+    for r in lis_res:
+        print("LISTEN", json.dumps(r)[:800], flush=True)
+    spend["listen"] = round(sum(r.get("usd", 0) for r in lis_res if r.get("_container")), 3)
+    save({"talk": talk_res, "listen": lis_res}, "gen_full.json")
+    if F.get("qc"):
+        clips = [{"name": c["name"], "kind": "talk", "video": f"{root}/talk/{c['name']}.mp4",
+                  "wav": f"{root}/talk/{c['name']}.wav", "patch": T["patch"]} for c in t_all]
+        clips += [{"name": j["name"], "kind": "listen", "video": f"{root}/listen/{j['name']}.mp4", "patch": L["patch"],
+                   "crop": L.get("crop")} for j in l_all]
+        res = list(qc_clip.map(clips, kwargs={"rules": F["qc_rules"]}, return_exceptions=True))
+        res = [r if isinstance(r, dict) else {"name": "?", "kind": "?", "pass": False, "why": [repr(r)[:200]]}
+               for r in res]
+        spend["qc"] = round(sum(r.get("usd", 0) for r in res), 3)
+        made = [r for r in res if r.get("why") != ["no video"]]
+        tk = [r for r in made if r["kind"] == "talk"]
+        ls = [r for r in made if r["kind"] == "listen"]
+        pick = ([r["name"] for r in tk if r["pass"]][:4] + [r["name"] for r in tk if not r["pass"]][:2]
+                + [r["name"] for r in ls if r["pass"]][:5] + [r["name"] for r in ls if not r["pass"]][:2])
+        good_t = [r["name"] for r in tk if r["pass"]][:2]
+        good_l = [r["name"] for r in ls if r["pass"]][:6]
+        mont = [{"name": n, "video": f"{root}/talk/{n}.mp4", "wav": f"{root}/talk/{n}.wav", "t0": 2, "secs": 7,
+                 "label": f"TALK {n} (LongCat 480p, our voice)"} for n in good_t]
+        mont += [{"name": n, "video": f"{root}/listen/{n}.mp4", "t0": 0.8, "secs": 3.2, "label": f"LISTEN {n}"}
+                 for n in good_l]
+        rep_ = qc_report.remote(res, root, mont, pick, "genfoot_full_sample")
+        spend["qc_report"] = rep_.get("usd", 0)
+        for nm, b in rep_.pop("files", {}).items():
+            (O / nm).write_bytes(b)
+        clean = [{k: v for k, v in r.items() if not k.startswith("_")} for r in res]
+        save(clean, "qc_full.json")
+        summ = {"talk_made": len(tk), "talk_pass": sum(r["pass"] for r in tk),
+                "talk_min_pass": round(sum(r.get("secs", 0) for r in tk if r["pass"]) / 60, 2),
+                "listen_made": len(ls), "listen_pass": sum(r["pass"] for r in ls),
+                "listen_min_pass": round(sum(r.get("secs", 0) for r in ls if r["pass"]) / 60, 2),
+                "rejected": {r["name"]: r["why"] for r in made if not r["pass"]}}
+        save(summ, "qc_summary.json")
+        print("QC_SUMMARY", json.dumps(summ), flush=True)
+    tot = round(sum(spend.values()), 3)
+    save({"list_price_usd": spend, "total_usd": tot}, "spend.json")
+    print(f"SPEND_TOTAL ${tot} (list prices) {json.dumps(spend)}", flush=True)
+
+
 # ------------------------------------------------------------------------------------------------ entry
 @app.local_entrypoint()
 def main(out: str = "out"):
@@ -642,6 +988,15 @@ def main(out: str = "out"):
         if not pf["ok"]:
             print("STOP: the volume lacks what the pilot needs", flush=True)
         return
+    if STAGE in FULL_STAGES:
+        v = pf.get("voice", {})
+        need = {f for fs in CFG["full"]["text_sources"].values() for f in fs}
+        have = {f"/work/voice/ft/data/{n}" for n in v.get("text_sets", {})}
+        if not ({"ar_m_calm.wav", "en_m_calm.wav"} <= set(v.get("refs", [])) and v.get("lora")
+                and all(any(f in have for f in fs) for fs in CFG["full"]["text_sources"].values())):
+            print(f"STOP: voice refs / LoRA / text sets missing: {json.dumps(v)} need {sorted(need)}", flush=True)
+            return
+        return full_main(O, save)
     est = P["qc_est_usd"] + (sum(j["est_usd"] for j in P["talk"]) + P["listen"]["est_usd"] if STAGE != "qc" else 0)
     print(f"ESTIMATE ${est:.2f} of cap ${cap:.2f}", flush=True)
     if est > cap:
