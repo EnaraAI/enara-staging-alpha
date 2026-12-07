@@ -224,7 +224,7 @@ def run_level(gpu, lv, keep=None):
                         "early": sum(1 for tt, _ in ft if tt < end - 0.05), "tail_lost": bool(ft) and ft[-1][0] < end - 0.05,
                         "missing": not ft, "err": sum(1 for _, m in f if m.get("err")),
                         "empty": sum(1 for _, m in f if not (m.get("text") or "").strip()), "wer_e": e, "wer_n": nw,
-                        "text": " ".join(m["text"] for _, m in ft)[:140], "ref": c["ref"][:140]})
+                        "text": " ".join(m["text"] for _, m in ft)[:4000], "ref": c["ref"][:4000]})
 
     async def level():
         s0 = await stats()
