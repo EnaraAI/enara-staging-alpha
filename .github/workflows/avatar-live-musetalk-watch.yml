@@ -1,0 +1,113 @@
+# MuseTalk live teacher, the owner's live watch (7 Dec): one real-time lesson room on the card-load TEST app
+# (avatar-live-load, MuseTalk), NOT lms-test and NOT production. The gateway's /api/join gives the room and a view-only
+# (subscribe-only) LiveKit token; the LiveKit meet-page link goes ONLY into a 1-day artifact (never into a log; the
+# token is masked). The teacher speaks the 3-minute water-cycle lesson (our voice service's audio of 7 Dec,
+# avatar-hybrid/watch/lines) twice, through the gateway like the LMS. Then the room closes and the test app stops.
+# Runs on a push of avatar-hybrid/watch/run.json ("run": true) to the branch below.
+name: Avatar live MuseTalk watch
+on:
+  push:
+    branches: ['claude/lms-avatar-musetalk-watch-run']
+    paths: ['avatar-hybrid/watch/run.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-live-musetalk
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  F: 'token|secret|password|libwebrtc'
+  GW: https://avatar.84-13-140-120.sslip.io
+jobs:
+  watch:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      AV_APP_NAME: avatar-live-load
+      PYTHONUNBUFFERED: '1'
+      TZ: Africa/Cairo
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: echo "run=$(jq -r '.run' avatar-hybrid/watch/run.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.plan.outputs.run == 'true'
+        with: { python-version: '3.11' }
+      - name: setup (the test app must be idle)
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          pip install -q modal
+          n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-load")] | length' || echo 0)
+          [ "${n:-0}" = 0 ] || { echo "avatar-live-load has $n running container(s): busy"; exit 1; }
+      - name: deploy the test app (MuseTalk, 3 seats)
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          J=avatar-hybrid/live.json; R=musetalk
+          export AV_BODY=1 AV_LOAD=1 AV_LOAD_SHARED=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
+          export AV_LOAD_SLOTS=3 AV_LOAD_CPU=$(jq -r ".$R.card_cpu" $J) AV_LOAD_MEM=32768 AV_BATCH=$(jq -r ".$R.batch" $J) AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
+          export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
+          modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -E "deployed|rror|Traceback"
+      - name: the room and the owner's view-only link (artifact only)
+        if: steps.plan.outputs.run == 'true'
+        id: join
+        run: |
+          mkdir -p "$RUNNER_TEMP/link" out/watch; umask 077
+          python3 - <<'PY'
+          import json, os, time, urllib.parse, urllib.request
+          j = json.load(urllib.request.urlopen(os.environ["GW"] + "/api/join", timeout=20))
+          print("::add-mask::" + j["token"], flush=True)
+          lk = "https://meet.livekit.io/custom?" + urllib.parse.urlencode({"liveKitUrl": j["url"], "token": j["token"]})
+          d = os.environ["RUNNER_TEMP"] + "/link"
+          open(d + "/watch_link.txt", "w").write(lk + "\n")
+          open(d + "/README.txt", "w").write("Open watch_link.txt in Chrome or Safari. On the first screen turn the camera and mic off, then Join. "
+                                             "View only. The teacher appears about 3 minutes after this file, the lesson 2 minutes after that.\n")
+          open(os.environ["GITHUB_OUTPUT"], "a").write("room=%s\nat=%d\n" % (j["room"], int(time.time())))
+          print("room ready at " + time.strftime("%-I:%M %p"))
+          PY
+      - name: link artifact (1 day)
+        if: steps.plan.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-link
+          path: ${{ runner.temp }}/link
+          retention-days: 1
+      - name: the teacher, then the 3-minute lesson twice
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          S=$(jq -r '.lead_s // 120' avatar-hybrid/watch/run.json); P=$(jq -r '.plays // 2' avatar-hybrid/watch/run.json)
+          echo "start $(date '+%-I:%M %p')"
+          env -u AV_APP_NAME modal run avatar-hybrid/watch/mtwatch.py --room "${{ steps.join.outputs.room }}" --speak-at $(( ${{ steps.join.outputs.at }} + S )) --plays "$P" --out out/watch 2>&1 \
+            | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-1500
+          echo "end $(date '+%-I:%M %p')"
+      - name: the teacher's own log (renderer, MuseTalk lines)
+        if: always() && steps.plan.outputs.run == 'true'
+        run: |
+          timeout 60 modal app logs avatar-live-load --since 40m --tail 400 2>&1 | grep -viE "$F" | grep -E "AV_SESSION_JSON|MT_BOOT|MT_STATS|LOAD_BOOT|renderer|failed during startup|Traceback" | cut -c1-600 | tail -25 | tee out/watch/teacher.txt || true
+      - name: stop + bill
+        if: always() && steps.plan.outputs.run == 'true'
+        run: |
+          modal app stop -y avatar-live-load 2>&1 | grep -viE "$F" || true
+          modal app stop -y avatar-live-mt-watch 2>&1 | grep -viE "$F" || true
+          sleep 8
+          modal container list --json 2>/dev/null | jq -r '.[] | (.["App Name"] // .app_name // "?")' | sort | uniq -c | sed 's/^/RUNNING /' || true
+          modal billing report --for today --resolution h --json > bill.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill.json")); rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          except Exception as e:
+              print("no bill json", type(e).__name__); raise SystemExit
+          for app in ("avatar-live-load", "avatar-live-mt-watch", "avatar-live-mt-driver", "avatar-live-body"):
+              print("BILL_TOTAL %s today $%.3f" % (app, sum(float(r.get("cost") or 0) for r in rows if r.get("description") == app or r.get("object_name") == app)))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outputs.run == 'true'
+        with:
+          name: watch-result
+          path: out/watch
+          retention-days: 14
