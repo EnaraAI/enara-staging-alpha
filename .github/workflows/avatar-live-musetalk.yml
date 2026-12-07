@@ -327,6 +327,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mt-coldcheck, path: out, retention-days: 7, if-no-files-found: ignore }
+  logs:
+    # read-only: avatar-live-body's containers and the last minutes of its log (no container started, $0)
+    needs: cfg
+    if: needs.cfg.outputs.mode == 'logs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          echo "== now $(date -u +%T) UTC"
+          echo "== containers"; modal container list --json 2>/dev/null | jq -c '.[] | select(((.["App Name"] // .app_name // "") | test("avatar-live")) ) | del(.["Container ID"])' || true
+          echo "== avatar-live-body last 12 min"; timeout 60 modal app logs avatar-live-body --since 12m --timestamps 2>&1 | grep -viE "$F" | cut -c1-300 | grep -vE "^\s*$" | tail -80 || true
+          echo "== app list"; modal app list 2>&1 | grep -iE "avatar|gateway" | head -10 || true
   stop:
     # always after a check: the test app and the driver stopped (no warm container), what is left, today's bill
     needs: [cfg, check, deploy, rollback, coldcheck]
