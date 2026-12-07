@@ -81,6 +81,12 @@ PRESETS = {
     # (claude/lms-stt-scale stt/vad_cover.py). Whisper English pool with it: 0 lost sentence ends up to 30 students per L40S.
     "chunked_lean_v2": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
                             hold=0.05, partial_batch_s=6.0, lead=0.6, vad_reset=True),
+    # the same for Omnilingual (7 Dec, owner GO): a 0.3 s lead-in (with 0.6 s its long Egyptian finals took 1.69 s at p95). Ramp
+    # audio, real detector, 20 students: sentence starts cut 13 -> 0, speech never decoded 37.9 -> 14.5 s. Card (2 processes, L40S,
+    # strict rules): 5 students pass (final p95 1.28 s, 0 lost sentence ends, WER 25.2 % normalised against 35.9 % before),
+    # 6 do not (p95 1.73 s); so 5 per card with it (listen.json per_card).
+    "chunked_lean_v2_omni": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
+                                 hold=0.05, partial_batch_s=6.0, lead=0.3, vad_reset=True),
 }
 # Queue settings any preset may add (6 Dec, late; off when missing):
 #   hold          : when a student pauses, no new partial starts for this many seconds, so their final's decode (due 0.12 s
@@ -496,7 +502,7 @@ def _decode_worker_main(fd):
 
 
 # ------------------------------------------------------------------------------------------- deploy settings
-SETTINGS_DEFAULT = dict(procs=1, preset="fewer_partials", decode="files")  # the service before listen.json (6 Dec)
+SETTINGS_DEFAULT = dict(procs=1, preset="fewer_partials", decode="files", per_card=None)  # the service before listen.json (6 Dec)
 STUDENTS_PER_PROC = 3  # measured: one decode process holds 3 live students on an L40S (7 Dec)
 DECODES = {"files": dict(direct=False, fast=False), "fast": dict(direct=True, fast=True)}
 
@@ -525,7 +531,15 @@ def load_settings(path=None, env=None):
         raise ValueError(f"unknown preset {s['preset']!r} (known: {', '.join(PRESETS)})")
     if s["decode"] not in DECODES:
         raise ValueError(f"unknown decode {s['decode']!r} (known: {', '.join(DECODES)})")
-    s["per_card"] = STUDENTS_PER_PROC * s["procs"]
+    # per_card in listen.json lowers the seats per card (7 Dec: chunked_lean_v2_omni decodes 0.3 s more audio per sentence, so 2
+    # processes hold 5, not 6); never more than STUDENTS_PER_PROC per process, so the rollback to 1 process still gives 3.
+    most = STUDENTS_PER_PROC * s["procs"]
+    try:
+        s["per_card"] = min(most, int(s["per_card"])) if s.get("per_card") not in (None, "") else most
+    except (TypeError, ValueError):
+        raise ValueError(f"per_card must be a whole number, not {s['per_card']!r}")
+    if s["per_card"] < 1:
+        raise ValueError("per_card must be at least 1")
     s["en"] = en_settings(path, env)
     return s
 

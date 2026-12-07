@@ -1,8 +1,9 @@
 {
- "why": "7 Dec 2026, owner GO: two decode processes per L40S card, 6 students per card (scale test round 4: final p95 1.48 s, WER 34.7 %, 0 lost tails, 19.1 EGP per student-hour). Rollback: procs 1 (one process, 3 students per card), in a PR or by running the enara-listen workflow by hand with procs = 1.",
+ "why": "7 Dec 2026, owner GO: two decode processes per L40S card. Since the voice-detector fix (preset chunked_lean_v2_omni: 0.3 s kept before the detected speech start, detector reset after each final) 5 students per card: scale test final p95 1.28 s, 0 lost sentence ends, WER 25.2 % normalised (was 35.9 %), 22.4 EGP per student-hour; 6 ran at p95 1.73 s. Rollback: preset chunked_lean with per_card 6 (the setting before), or procs 1 (one process, 3 per card), in a PR or by running the enara-listen workflow by hand.",
  "procs": 2,
- "preset": "chunked_lean",
+ "preset": "chunked_lean_v2_omni",
  "decode": "fast",
+ "per_card": 5,
  "en": {
   "why": "7 Dec 2026, owner: listening by lesson language. English lessons: Whisper large-v3-turbo with chunked_lean_v2 (voice-detector fix) on an L4, 20 students per card (scale test: final p95 0.77 s, English WER 3.1 % normalised, 0 lost sentence ends, 2.6 EGP per student-hour). Off: on = false (or the LMS switch ourListenEn off) and English lessons listen with Omnilingual as before.",
   "on": true,
