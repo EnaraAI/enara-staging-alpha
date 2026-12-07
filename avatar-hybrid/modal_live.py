@@ -341,8 +341,10 @@ def _mt_venv(im):  # AV_RENDERER=musetalk: MuseTalk 1.5 in its own venv (the lig
         # volume on non-empty path", 7 Dec run 2: the transformers import had written /work/hf)
         "rm -rf /tmp/mthf /work && mkdir -p /work",
         # 7 Dec owner GO (scale): TensorRT fp16 for the UNet + decoder (AV_MT_TRT=1 only); /work left empty again
-        *(["VIRTUAL_ENV=/opt/mt uv pip install -q tensorrt-cu12==10.3.0 onnx==1.16.2 && "
-           "/opt/mt/bin/python -c 'import tensorrt; print(tensorrt.__version__)' && rm -rf /work && mkdir -p /work"]
+        *(["VIRTUAL_ENV=/opt/mt uv pip install -q tensorrt-cu12==10.3.0 tensorrt-cu12-bindings==10.3.0 "
+           "tensorrt-cu12-libs==10.3.0 onnx==1.16.2 && "
+           "(/opt/mt/bin/python -c 'import tensorrt; print(\"TRT\", tensorrt.__version__)' || echo 'TRT import needs the GPU') && "
+           "rm -rf /work && mkdir -p /work"]
           if os.environ.get("AV_MT_TRT") == "1" else []))
 
 
