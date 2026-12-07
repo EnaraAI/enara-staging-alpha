@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Scan the counter
+      - name: One tutor turn as a Saudi seed learner
         env:
           LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
-        run: node deploy/lms-test/aicap/run.mjs
+        run: node deploy/lms-test/aicap/verify.mjs
