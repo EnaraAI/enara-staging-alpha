@@ -12,6 +12,7 @@ import { SyncRefused, syncSeedPasswords } from './seedPasswordSync';
 import { BUDGET_ERROR_CODES } from '../services/aiBudget';
 import { TASHKEEL_EVAL_QUESTIONS, TashkeelEvalRefused, tashkeelEvalOne } from './tashkeelEval';
 import { mockLmsRouter } from './mockLms';
+import { stagingAiBudget } from './stagingAiBudget';
 import { runHealthCheck, setupHealthCheck } from './healthCheck';
 import { CourseInstance } from '../models/CourseInstance';
 import { Curriculum } from '../models/Curriculum';
@@ -42,6 +43,8 @@ import { User } from '../models/User';
 //                                  (seedPasswordSync.ts; run by .github/workflows/lms-seed-password-sync.yml with the GitHub secret)
 //   POST /tashkeel-eval {index}    one question of the fushaTashkeel eval through our served tutor model (maintenance/tashkeelEval.ts;
 //                                  never Anthropic; budgeted as the Saudi demo school's call; one at a time). No keys or settings in the reply.
+//   POST /ai-budget {action}       status | raise: the Saudi demo schools' AI caps up to the staging floor (stagingAiBudget.ts;
+//                                  owner, 7 Dec 2026; amounts only, no names; never lowers a cap, never touches another school)
 //   POST /health-check/setup       the deploy health check's fake school and mock LMS (healthCheck.ts), as on the test cluster
 //   POST /health-check/run         login -> launch -> exchange -> submit -> grade against that mock LMS (fake data only)
 //   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
@@ -94,7 +97,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
 router.use('/mock-lms', mockLmsRouter);
 
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -194,6 +197,19 @@ router.post('/env-check', async (_req, res, next) => {
   try {
     const out = await runEnvCheck();
     logger.info('maintenance_env_check', { ok: out.ok, server: 'staging', notOk: out.checks.filter((c) => c.state !== 'ok').map((c) => `${c.name}:${c.state}`).join(',') });
+    res.json(out);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/ai-budget', async (req, res, next) => {
+  const action = (req.body as { action?: unknown } | undefined)?.action;
+  if (action !== 'status' && action !== 'raise') { res.status(400).json({ error: 'action: status | raise' }); return; }
+  try {
+    const out = await stagingAiBudget(action);
+    logger.info('maintenance_staging_ai_budget', { action, changed: out.schools.filter((x) => Object.keys(x.changed).length).map((x) => x.institutionId) });
+    res.set('Cache-Control', 'no-store');
     res.json(out);
   } catch (e) {
     next(e);
