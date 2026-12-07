@@ -1,0 +1,302 @@
+# The live half-body teacher (Modal app avatar-live-body, avatar-hybrid/modal_live.py) with MuseTalk 1.5 or the
+# LivePortrait child (avatar-hybrid/live.json "renderer": the switch). 7 Dec owner GO (PLAN_MUSETALK_LIVE).
+# Modes:
+#   check    test app avatar-live-load4f only (production untouched): CPU-only install check, boot probe, then the card
+#            load test with real LiveKit viewers through the gateway (cases from musetalk_run.json), stop at the first
+#            case that does not hold. The test app is stopped at the end.
+#   deploy   avatar-live-body with live.json, then a health check (one real lesson through the gateway); a failed
+#            check rolls back to the previous deploy (modal app rollback). Started by lms-deploy after a merge into
+#            lms-test-live that changes avatar-hybrid/, or by hand.
+#   rollback modal app rollback avatar-live-body (the previous deploy).
+# Push to the work branch runs musetalk_run.json "run". No secret is printed (secrets only as secrets.X).
+# The test app is named avatar-live-load4f: the avatar gateway routes "load": true lessons to that fixed URL
+# (enaraai--avatar-live-load4f-speak); any other name gets HTTP 404 there (7 Dec run 4).
+name: Avatar live MuseTalk
+on:
+  push:
+    branches: ['claude/lms-avatar-musetalk-live']
+    paths: ['avatar-hybrid/musetalk_run.json']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check | deploy | rollback'
+        required: true
+        default: deploy
+permissions:
+  contents: read
+concurrency:
+  group: avatar-live-musetalk
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  F: 'token|secret|password|libwebrtc'
+  DRIVER: avatar-live-mt-driver
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.c.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          m="${{ github.event.inputs.mode }}"
+          [ -n "$m" ] || m=$(jq -r '.run // "none"' avatar-hybrid/musetalk_run.json 2>/dev/null || echo none)
+          echo "mode=$m" >> "$GITHUB_OUTPUT"; echo "mode $m"; jq -c . avatar-hybrid/live.json
+  check:
+    needs: cfg
+    if: needs.cfg.outputs.mode == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      AV_APP_NAME: avatar-live-load4f
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: setup
+        run: |
+          pip install -q modal
+          mkdir -p out/load
+          # the test app is shared with other card tests: never take it over while it serves lessons
+          n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-load4f")] | length' || echo 0)
+          [ "${n:-0}" = 0 ] || { echo "avatar-live-load4f has $n running container(s): busy, not deploying"; exit 1; }
+      - name: deploy the test app (MuseTalk, N lessons on one card)
+        run: |
+          J=avatar-hybrid/live.json; R=musetalk
+          export AV_BODY=1 AV_LOAD=1 AV_LOAD_SHARED=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
+          export AV_LOAD_SLOTS=$(jq -r ".slots // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_SLOTS=${AV_LOAD_SLOTS:-$(jq -r ".$R.per_card" $J)}; export AV_LOAD_CPU=$(jq -r ".cpu // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_CPU=${AV_LOAD_CPU:-$(jq -r ".$R.card_cpu" $J)}; export AV_LOAD_MEM=32768 AV_BATCH=$(jq -r ".$R.batch" $J) AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
+          export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
+          echo "slots $AV_LOAD_SLOTS cpu $AV_LOAD_CPU batch $AV_BATCH fps $AV_FPS_OUT"
+          modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"
+      - name: app log (follow)
+        run: |
+          touch out/applog.txt
+          nohup setsid bash -c 'timeout 4200 modal app logs -f avatar-live-load4f 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt' >/dev/null 2>&1 &
+          sleep 5; echo "started, $(wc -l < out/applog.txt) lines so far"
+      - name: CPU-only check (no GPU)
+        timeout-minutes: 14
+        run: |
+          python3 - <<'PY' | tee out/cpucheck.txt
+          import json, subprocess, time, modal, modal.exception
+          fc = modal.Function.from_name("avatar-live-load4f", "mt_check").spawn()
+          t0 = time.time(); r = None
+          while r is None:
+              try:
+                  r = fc.get(timeout=60)
+              except (TimeoutError, modal.exception.TimeoutError):
+                  el = int(time.time() - t0)
+                  cs = subprocess.run("modal container list --json 2>/dev/null | jq -c '[.[] | select((.[\"App Name\"] // .app_name // \"\") == \"avatar-live-load4f\") | del(.[\"Container ID\"])]'",
+                                      shell=True, capture_output=True, text=True).stdout.strip()
+                  lg = subprocess.run("timeout 40 modal app logs avatar-live-load4f --since 20m --tail 40 2>&1 | grep -viE \"$F\" | grep -E 'failed during startup|crash-looping|Runner failed|Traceback|rror' | tail -3",
+                                      shell=True, capture_output=True, text=True).stdout.strip()
+                  print(f"WAIT {el} s containers={cs[:400]} startup_errors={lg[-400:]!r}", flush=True)
+                  if "failed during startup" in lg or "crash-looping" in lg:
+                      print("CHECK_FAIL the container does not start"); fc.cancel(); raise SystemExit(4)
+                  if el > 720:
+                      print("CHECK_HANG no answer after 720 s"); fc.cancel(); raise SystemExit(3)
+          print("MT_CHECK " + json.dumps({k: v for k, v in r.items() if k != "err"}))
+          if not r.get("ok"):
+              print("ERR " + str(r.get("err"))[-800:]); raise SystemExit(1)
+          PY
+      - name: boot probe (one card, the MuseTalk child must start)
+        run: |
+          python3 - <<'PY' | tee out/probe.txt &
+          import json, modal
+          b = modal.Cls.from_name("avatar-live-load4f", "TeacherLoad")().stats.remote()["boot"]
+          print("PROBE " + json.dumps(b, default=str)[:3000])
+          ok = b.get("renderer") == "musetalk" and b.get("mode") == "body" and b.get("slots") == b.get("wanted")
+          raise SystemExit(0 if ok else 1)
+          PY
+          P=$!; t=0; rc=0
+          while kill -0 $P 2>/dev/null; do
+            sleep 10; t=$((t+10))
+            if [ $t -ge 900 ]; then echo "PROBE_HANG no answer after 900 s"; kill $P; rc=3; break; fi
+            if [ $((t % 60)) = 0 ]; then timeout 40 modal app logs avatar-live-load4f --since 20m --tail 60 2>&1 | grep -viE "$F" | grep -E "failed during startup|crash-looping|Runner failed" | tail -3 >> out/applog.txt || true; fi
+            if grep -qE "Traceback|musetalk failed|did not start|failed during startup|crash-looping|OOM|Killed" out/applog.txt 2>/dev/null; then
+              sleep 15; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
+            fi
+          done
+          [ $rc = 0 ] && { wait $P || rc=$?; }
+          grep -E "AV_RENDERER|MT_BOOT|LOAD_BOOT|Traceback|rror" out/applog.txt | tail -30 || true
+          exit $rc
+      - name: card load test (real LiveKit viewers, stop at the first case that does not hold)
+        run: |
+          C=$(jq -r '.cases // ""' avatar-hybrid/musetalk_run.json); S=$(jq -r '.secs // 75' avatar-hybrid/musetalk_run.json)
+          [ -n "$C" ] || { echo "no load cases: CPU check and boot probe only"; exit 0; }
+          V=$(jq -r '.viewer_cpu // 4' avatar-hybrid/musetalk_run.json); echo "viewer CPUs $V"
+          env -u AV_APP_NAME AV_APP_NAME=$DRIVER AV_VIEWER_CPU=$V modal run avatar-hybrid/modal_live.py::cardload --out out/load --cases "$C" --secs "$S" --rec-s 15 --app-name avatar-live-load4f 2>&1 \
+            | grep --line-buffered -viE "$F" | grep --line-buffered -E "CARD_|Error|rror|Traceback" | cut -c1-2500
+      - name: verdict per case
+        if: always()
+        run: |
+          export CARD_CPU=$(jq -r '.cpu // empty' avatar-hybrid/musetalk_run.json); CARD_CPU=${CARD_CPU:-$(jq -r .musetalk.card_cpu avatar-hybrid/live.json)}
+          grep -E "MT_SLOW|MT_STATS" out/applog.txt | cut -c1-300 | tail -40 || true
+          python3 - <<'PY'
+          import json, glob, os, subprocess
+          R, EGP = 1.99 + float(os.environ.get("CARD_CPU", "8")) * 0.0472 + 32 * 0.008, 53.5
+          t = subprocess.run(["bash", "-c", "TZ=Africa/Cairo date '+%-I:%M %p'"], capture_output=True, text=True).stdout.strip()
+          for f in sorted(glob.glob("out/load/load*.json"), key=lambda p: int(''.join(c for c in os.path.basename(p) if c.isdigit()) or 0)):
+              if "room" in f:
+                  continue
+              c = json.load(open(f)); n = c["n"]; rs = c["rooms"]
+              ws = [x.get("worker") or {} for x in rs]
+              secs = max([w.get("on_air_s", 0) for w in ws] + [1])
+              und = sum(w.get("late", 0) for w in ws) / max(1, n) / (secs / 60)
+              fps = min([x.get("recv_fps", 0) for x in rs] + [99]); gaps = sum(x.get("video_gaps_over_200ms", 0) for x in rs)
+              ok = sum(1 for x in rs if x.get("worker") and not x.get("error")) == n and fps >= 19 and gaps == 0 and und < 5
+              cores = [s.get("cores") for s in c.get("samples", []) if s.get("cores") is not None]
+              gpu = [s.get("gpu_util") for s in c.get("samples", []) if s.get("gpu_util") is not None]
+              p95 = max([w.get("chunk_ms_p95") or 0 for w in ws] + [0])
+              print(f"LEVEL {n}: {'PASS' if ok else 'FAIL'}, viewer fps min {fps}, underruns {und:.1f}/student/min, gaps>200ms {gaps}, "
+                    f"chunk p95 {p95} ms, GPU busy {round(sum(gpu)/len(gpu)) if gpu else '?'}% (max {max(gpu) if gpu else '?'}), "
+                    f"CPU {round(sum(cores)/len(cores),1) if cores else '?'} cores (max {max(cores) if cores else '?'}), "
+                    f"renderer {sorted({str(w.get('renderer')) for w in ws})}, {R * EGP / n:.1f} EGP per student-hour, {t}")
+              lt = sum(w.get("late", 0) for w in ws); vc = [x.get("viewer_cpu_cores") for x in rs if x.get("viewer_cpu_cores") is not None]
+              print(f"  CARD_SIDE {n}: late chunks {lt}, chunk p95 max {p95} ms -> {'card on time' if lt == 0 else 'card behind'}; "
+                    f"VIEWER_SIDE: cpu cores used max {max(vc) if vc else '?'}, loop stalls>80ms {sum(x.get('loop_stalls_over_80ms', 0) for x in rs)} "
+                    f"(max {max([x.get('loop_stall_max_ms') or 0 for x in rs] + [0])} ms), gaps with a viewer stall {sum(x.get('gaps_with_viewer_stall', 0) for x in rs)}"
+                    f"/{gaps}, gaps in the recording window {sum(x.get('gaps_in_rec_window', 0) for x in rs)}/{gaps}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-check, path: out, retention-days: 7, if-no-files-found: ignore }
+  deploy:
+    needs: cfg
+    if: needs.cfg.outputs.mode == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      AV_APP_NAME: avatar-live-body
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: before
+        run: |
+          pip install -q modal
+          mkdir -p out/health
+          modal app history avatar-live-body 2>&1 | grep -viE "$F" | head -6 | tee out/history_before.txt || true
+      - name: deploy avatar-live-body
+        run: |
+          J=avatar-hybrid/live.json; R=$(jq -r .renderer $J)
+          export AV_BODY=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
+          export AV_PER_CARD=$(jq -r ".$R.per_card" $J) AV_CARDS=$(jq -r ".$R.cards" $J) AV_BATCH=$(jq -r ".$R.batch" $J) AV_CARD_CPU=$(jq -r ".$R.card_cpu" $J)
+          [ "$R" = musetalk ] && export AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
+          export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
+          echo "renderer $R, lessons per card $AV_PER_CARD, cards $AV_CARDS, batch $AV_BATCH, cpu $AV_CARD_CPU" | tee out/deployed.txt
+          modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"
+      - name: app log (follow)
+        run: |
+          (timeout 1500 modal app logs -f avatar-live-body 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt &)
+          sleep 2; echo started
+      - name: health check (one real lesson through the gateway), rollback if it fails
+        id: health
+        run: |
+          rc=0
+          env -u AV_APP_NAME AV_APP_NAME=$DRIVER timeout 900 modal run avatar-hybrid/modal_live.py::card3proof --out out/health --n 1 --secs 45 --rec-s 20 2>&1 \
+            | grep --line-buffered -viE "$F" | grep --line-buffered -E "CARD3_SUMMARY|Error|rror|Traceback" | cut -c1-2500 || rc=$?
+          R=$(jq -r .renderer avatar-hybrid/live.json)
+          ok=$(python3 - "$R" <<'PY'
+          import json, sys
+          try:
+              s = json.load(open("out/health/card3proof.json"))["summary"]
+          except Exception as e:
+              print("no"); raise SystemExit
+          good = s["lessons_ok"] == 1 and not s["errors"] and (s.get("renderer") or [None])[0] == sys.argv[1] \
+              and min(x or 0 for x in s["viewer_recv_fps"]) >= 15
+          print("yes" if good else "no")
+          PY
+          )
+          T=$(TZ=Africa/Cairo date '+%-I:%M %p')
+          if [ "$ok" = yes ] && [ $rc = 0 ]; then
+            echo "DEPLOY avatar-live-body $(cat out/deployed.txt): healthy at $T" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "health check failed: rolling back"
+            modal app rollback avatar-live-body 2>&1 | grep -viE "$F" || true
+            echo "DEPLOY avatar-live-body $(cat out/deployed.txt): health check FAILED, rolled back to the previous deploy at $T" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E "AV_RENDERER|MT_BOOT|CARD |Traceback|rror" out/applog.txt | tail -30 || true
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-deploy, path: out, retention-days: 7, if-no-files-found: ignore }
+  rollback:
+    needs: cfg
+    if: needs.cfg.outputs.mode == 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          modal app rollback avatar-live-body 2>&1 | grep -viE "$F"
+          modal app history avatar-live-body 2>&1 | grep -viE "$F" | head -5
+          echo "DEPLOY avatar-live-body: rolled back by hand at $(TZ=Africa/Cairo date '+%-I:%M %p')" | tee -a "$GITHUB_STEP_SUMMARY"
+  diag:
+    # why a test-app container does not start: Modal's own recent log lines (system lines too), the MuseTalk volume,
+    # and the CPU check as an ephemeral app with the client's status lines (10 min at most). No GPU.
+    needs: cfg
+    if: needs.cfg.outputs.mode == 'diag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Modal's view
+        run: |
+          pip install -q modal
+          modal --version
+          echo "== app list"; modal app list 2>&1 | grep -iE "avatar-live|State|App ID" | grep -viE "$F" | head -20 || true
+          echo "== avatar-live-load4f recent log (system lines too)"; timeout 90 modal app logs avatar-live-load4f --since 40m --tail 1500 --timestamps 2>&1 | grep -viE "$F" | grep -vE "^\S+ \S+ *$" | cut -c1-400 > applog_recent.txt || true; grep -cE . applog_recent.txt || true; grep -E "LOAD_|MT_|AV_SESSION|session|room|rror|Traceback|failed|renderer|READY|child|livekit|Killed|OOM" applog_recent.txt | tail -120 || true
+          echo "== volume"; modal volume ls avatar-light-musetalk / 2>&1 | head -20 || true; modal volume ls avatar-light-musetalk mat 2>&1 | head -10 || true
+          echo "== volume list"; modal volume list 2>&1 | grep -iE "musetalk|hybrid-work|Name" | head || true
+      - name: the CPU check as an ephemeral app (status lines)
+        run: |
+          export AV_BODY=1 AV_RENDERER=musetalk AV_FPS_OUT=20 AV_SPAN=0 AV_APP_NAME=avatar-live-mt-diag
+          timeout 600 modal run avatar-hybrid/modal_live.py::mt_check 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-400 | tail -80 || echo "RC $?"
+          modal app stop -y avatar-live-mt-diag 2>/dev/null || true
+  stop:
+    # always after a check: the test app and the driver stopped (no warm container), what is left, today's bill
+    needs: [cfg, check, deploy, diag]
+    if: always() && needs.cfg.outputs.mode != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          if [ "${{ needs.cfg.outputs.mode }}" = check ]; then modal app stop -y avatar-live-load4f 2>&1 | grep -viE "$F" || true; fi
+          modal app stop -y "$DRIVER" 2>&1 | grep -viE "$F" || true
+          sleep 8
+          modal container list --json 2>/dev/null | jq -r '.[] | (.["App Name"] // .app_name // "?")' | sort | uniq -c | sed 's/^/RUNNING /' || true
+          modal billing report --for today --resolution h --json > bill.json 2>/dev/null || modal billing report --for today --json > bill.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no bill json", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          for app in ("avatar-live-load4f", "avatar-live-body", "avatar-live-mt-driver", "avatar-live-mt-diag"):
+              tot = sum(float(r.get("cost") or 0) for r in rows if r.get("description") == app or r.get("object_name") == app)
+              print("BILL_TOTAL %s today $%.3f" % (app, tot))
+          PY
