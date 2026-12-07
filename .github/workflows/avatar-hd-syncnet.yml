@@ -1,5 +1,5 @@
 # Lip sync (SyncNet, CPU) of the 13-lesson card-check recordings: today's 720p head teacher (run 47833644766) against the HD x1.25
-# set (run 47857892338), owner 7 Dec 2026: no HD deploy before lip sync is measured. Reads the two runs' mt-check artifacts only;
+# set (run 47857892338) and the steadied HD x1.25 set (run 47865249942, claude/lms-avatar-hd), owner 7 Dec 2026: no HD deploy before lip sync is measured. Reads the two runs' mt-check artifacts only;
 # no Modal, no site, nothing secret. Runs on a push to its own branch.
 name: Avatar HD lip sync
 on:
@@ -20,6 +20,8 @@ jobs:
         with: { name: mt-check, run-id: 47833644766, github-token: '${{ secrets.GITHUB_TOKEN }}', path: a720 }
       - uses: actions/download-artifact@v4
         with: { name: mt-check, run-id: 47857892338, github-token: '${{ secrets.GITHUB_TOKEN }}', path: ahd }
+      - uses: actions/download-artifact@v4
+        with: { name: mt-check, run-id: 47865249942, github-token: '${{ secrets.GITHUB_TOKEN }}', path: ahd3 }
       - name: SyncNet on every recorded room
         working-directory: deploy/lms-test/musetalk
         run: |
@@ -30,7 +32,7 @@ jobs:
           git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
           curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
           curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
-          for set in a720 ahd; do
+          for set in a720 ahd ahd3; do
             for f in $(find "$GITHUB_WORKSPACE/$set" -name 'load13_room*.mp4' | sort); do
               d="$RUNNER_TEMP/$set/$(basename "$f" .mp4)"; mkdir -p "$d"; cp "$f" "$d/lesson.mp4"
               dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/lesson.mp4")
