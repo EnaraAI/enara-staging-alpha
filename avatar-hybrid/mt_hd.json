@@ -1,6 +1,6 @@
 {
  "$comment": "claude/lms-avatar-hd: what a push of this file runs (.github/workflows/avatar-mt-hd.yml, app avatar-mt-hd-prep): a comma list of dump | compose | prep; params go to compose (hyb/hdmatte.py).",
- "run": "none",
+ "run": "rescale,prep",
  "_r1": "Run 1 (4:49 PM Cairo): stopped before any compute (plate json not on this branch; copied from claude/avatar-live-factory).",
  "params": {
   "mode": "stable",
@@ -8,7 +8,8 @@
   "motion_lo": 12,
   "motion_hi": 40,
   "band_sigma_t": 6,
-  "band_px": 8
+  "band_px": 8,
+  "scale": 1.25
  },
  "sync_artifacts": {
   "base720": 16067300373
@@ -18,5 +19,6 @@
  "_study": "Local study on the dumped source + matte (head window, 504x440 scale, mean abs frame-to-frame diff on a 7 px band around the person): lb_compose old 1.98 (shipped 720p clip 1.99); stable sigma 3 gated 1.42; sigma 6 gated + band 4: 1.05; sigma 12 matte only: 1.94; sigma 12 + band colour sigma 6 (8 px): 0.74. The band's colour smoothing does the work (the source's own hair edge flickers). Chosen: sigma 12, band 6 / 8 px, a weak motion gate (12..40 grey levels) so real motion is never smeared.",
  "_r4": "Run 4 (owner: result by 7 PM Cairo): compose (HD listen clip -> /work/livebody/hd) then prep (materials -> /mat_hd) in one push.",
  "_r4_result": "Run 4 (5:11 PM Cairo): HD listen clip saved (76 frames, 1320x660, matte 33 s, total 314 s on an L4); materials 76/76 faces, mouth box 200x274 px (720p: about 133x182), paste region 416 px, eye distance 89 px. Clip shimmer in the head window: shipped 720p 1.97 -> HD 0.88 (-55%). App bill $0.149 today.",
- "_r3_result": "Run 3: no SyncNet score: avatar-sync-work holds the checkpoint, the scorer's code (avatar-sync/syncscore) is not on the volume or in this repo. Not scored."
+ "_r3_result": "Run 3: no SyncNet score: avatar-sync-work holds the checkpoint, the scorer's code (avatar-sync/syncscore) is not on the volume or in this repo. Not scored.",
+ "_r5": "Run 5 (owner GO 5:30 PM Cairo): the HD set at 1.25x the 720p head window: the 1.5 canvas resized to 1100x550 (/work/livebody/hd125) + its materials (/mat_hd125)."
 }

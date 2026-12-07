@@ -418,7 +418,8 @@ av_live = (_mt_venv(_voice_venvs(
                  "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1"), "AV_MT_TRT": os.environ.get("AV_MT_TRT", "0"),
                  "AV_MT_CMP": os.environ.get("AV_MT_CMP", "0"),
                  "AV_MT_PIPE2": os.environ.get("AV_MT_PIPE2", "0"),
-                 "AV_MT_HD": os.environ.get("AV_MT_HD", "0")} if AV_MT else {}),
+                 "AV_MT_HD": os.environ.get("AV_MT_HD", "0"),
+                 "AV_MT_HD_SCALE": os.environ.get("AV_MT_HD_SCALE", "1.25")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -468,9 +469,9 @@ if AV_MT:
                 nf = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
                                          "stream=nb_read_frames", "-of", "csv=p=0", f"{HD_DIR}/g_listen.mp4"],
                                         capture_output=True, text=True).stdout.strip() or 0)
-                code_hd = ("import json, numpy as np; z = np.load('%s/mat_hd/lib.npz'); print('MT_HD ' + json.dumps("
+                code_hd = ("import json, numpy as np; z = np.load('%s/%s/lib.npz'); print('MT_HD ' + json.dumps("
                            "{'lens': [int(x) for x in z['lens']], 'boxes': int(len(z['box'])), 'RS': int(z['RS']), "
-                           "'size': [int(x) for x in z['size']]}))") % MT_DIR
+                           "'size': [int(x) for x in z['size']]}))") % (MT_DIR, HD_MAT)
                 r2 = subprocess.run(["/opt/mt/bin/python", "-c", code_hd], capture_output=True, text=True, timeout=120)
                 z_ = next((json.loads(ln[6:]) for ln in r2.stdout.splitlines() if ln.startswith("MT_HD ")), {})
                 out["hd"] = {"clip_frames": nf, **z_}
@@ -614,7 +615,11 @@ HEAD_ASPECT = 1.15  # the desktop panel's w/h, when the page sends no aspect
 # AV_MT_HD=1 (musetalk_run.json / live.json "hd"); half_body keeps the 8 clips at 1280x720. The head window is the
 # 720p one x1.5 (centre 1182 of 1920 = 660 of the canvas, 660 tall): about 760x660 for the desktop panel.
 AV_MT_HD = os.environ.get("AV_MT_HD", "0") == "1"
-HD_DIR = "/work/livebody/hd"
+# 7 Dec owner (5:30 PM): the head window's size as a multiple of the 720p one. 1.5 = the 1080p canvas (about 756x660
+# out); 1.25 = that canvas scaled by 1.25/1.5 (1100x550, about 630x550 out: less to cut, brand and encode per lesson)
+AV_MT_HD_SCALE = float(os.environ.get("AV_MT_HD_SCALE", "1.25") or 1.25)
+_HD_SFX = "" if round(AV_MT_HD_SCALE, 3) == 1.5 else str(int(round(AV_MT_HD_SCALE * 100)))
+HD_DIR, HD_MAT = f"/work/livebody/hd{_HD_SFX}", f"mat_hd{_HD_SFX}"  # clip folder on /work, materials folder on /mtw
 HEAD_720 = (BW_720, BH_720, HEAD_CX, HEAD_Y0, HEAD_H) = (1280, 720, HEAD_CX, HEAD_Y0, HEAD_H)
 # head framing: a calmer brow envelope (eye area twitch, 7 Dec owner) for either set
 HEAD_BROWS = {"brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35}
@@ -625,9 +630,10 @@ def _hd_set():
     import json
     try:
         m = json.loads(Path(HD_DIR, "meta.json").read_text())
-        if not (Path(HD_DIR, "g_listen.mp4").exists() and Path(MT_DIR, "mat_hd/lib.npz").exists()):
+        if not (Path(HD_DIR, "g_listen.mp4").exists() and Path(MT_DIR, HD_MAT, "lib.npz").exists()):
             return None
-        return int(m["w"]), int(m["h"]), 1182 - int(m["x0_1080"]), int(round(HEAD_720[4] * 1.5 / 2)) * 2
+        return (int(m["w"]), int(m["h"]), int(m.get("head_cx", 1182 - int(m["x0_1080"]))),
+                int(m.get("head_h", int(round(HEAD_720[4] * 1.5 / 2)) * 2)))
     except Exception:  # noqa: BLE001
         return None
 
@@ -1692,7 +1698,7 @@ def _child_start(self, cid, ch):
         print("AV_RENDERER musetalk: HD head set asked for but not on the volumes, the 720p clips instead", flush=True)
     if hd:
         BW, BH, HEAD_CX, HEAD_H = hd
-    mt_cfg = ({"dir": HD_DIR, "names": ["g_listen"], "mat": f"{MT_DIR}/mat_hd/lib.npz", "w": BW, "h": BH, "face_px": 256}
+    mt_cfg = ({"dir": HD_DIR, "names": ["g_listen"], "mat": f"{MT_DIR}/{HD_MAT}/lib.npz", "w": BW, "h": BH, "face_px": 256}
               if hd else {"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz"})
     if AV_FRAMING == "head":
         mt_cfg.update(HEAD_BROWS)
@@ -1728,7 +1734,7 @@ def _child_start(self, cid, ch):
                     break
             self.mt_pipe = _CardPipe(self.p, self.mt_mm, ring["shm_slots"]) if ring else None
             self.char, self.renderer = cid, "musetalk"
-            self.mt_set = "hd" if hd else "720"
+            self.mt_set = f"hd x{AV_MT_HD_SCALE:g}" if hd else "720"
             print("AV_RENDERER musetalk ready in", round(__import__("time").time() - t_, 1), "s, clips", self.lens,
                   "set", self.mt_set, f"{BW}x{BH}", flush=True)
             return

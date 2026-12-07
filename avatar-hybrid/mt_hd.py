@@ -34,6 +34,13 @@ OUT = "/work/livebody/hd"
 # up to 2.0 fits (head_box clamps the aspect to 0.5..2.0).
 HD_W, HD_H, HD_X0 = 1320, 660, 1182 - 660
 
+
+def set_dirs(scale):
+    """(clip dir, materials dir) of the HD head set at `scale` x the 720p head window: 1.5 = the 1080p canvas as
+    composed (/work/livebody/hd, /mat_hd); 1.25 = the same canvas scaled by 1.25/1.5 (1100x550: hd125, mat_hd125)."""
+    s = round(float(scale), 3)
+    return (OUT, "/mtw/mat_hd") if s == 1.5 else (f"{OUT}{int(round(s * 100))}", f"/mtw/mat_hd{int(round(s * 100))}")
+
 gpu_img = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "libgl1", "libglib2.0-0")
@@ -153,8 +160,39 @@ BROW_LO = [[46, 53, 52, 65, 55], [276, 283, 282, 295, 285]]
 LID = [[159, 158, 160], [386, 385, 387]]
 
 
+@app.function(image=cpu_img, cpu=4.0, memory=8192, timeout=900, volumes={"/work": work})
+def rescale(scale: float) -> dict:
+    """7 Dec owner (5:30 PM): the HD clip at a smaller head window (scale x the 720p window, e.g. 1.25): the 1.5 canvas
+    resized by scale/1.5 (area filter), same compose, saved beside it with its own meta."""
+    import subprocess
+
+    import cv2
+    import numpy as np
+    from PIL import Image
+    work.reload()
+    d, _ = set_dirs(scale)
+    k = float(scale) / 1.5
+    fr = _read(f"{OUT}/g_listen.mp4")
+    n, H, W = fr.shape[:3]
+    w2, h2 = int(round(W * k / 2)) * 2, int(round(H * k / 2)) * 2
+    r = np.stack([cv2.resize(x, (w2, h2), interpolation=cv2.INTER_AREA) for x in fr])
+    Path(d).mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w2}x{h2}", "-r", "25",
+                    "-i", "-", "-c:v", "libx264", "-crf", "8", "-preset", "medium", "-pix_fmt", "yuv444p",
+                    f"{d}/g_listen.mp4"], input=r.tobytes(), check=True)
+    st = np.asarray(Image.open(f"{OUT}/start.png").convert("RGB"))
+    Image.fromarray(cv2.resize(st, (w2, h2), interpolation=cv2.INTER_AREA)).save(f"{d}/start.png")
+    meta = json.loads(Path(OUT, "meta.json").read_text())
+    meta.update(w=w2, h=h2, scale=float(scale), from_dir=OUT, head_cx=int(round((1182 - meta["x0_1080"]) * k / 2)) * 2,
+                head_h=int(round(440 * float(scale) / 2)) * 2,
+                made=time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()))
+    Path(d, "meta.json").write_text(json.dumps(meta))
+    work.commit()
+    return {"info": {"dir": d, "size": [w2, h2], "frames": n, "head_cx": meta["head_cx"], "head_h": meta["head_h"]}}
+
+
 @app.function(image=cpu_img, cpu=8.0, memory=16384, timeout=1500, volumes={"/mtw": mtv, "/work": work})
-def prep() -> dict:
+def prep(scale: float = 1.5) -> dict:
     """CPU only: the light test's prep (mtlight.prep) on the HD listen clip: MediaPipe face track, MuseTalk's mouth box,
     its blend mask (face parsing, 'jaw' mode), the paste region, eyebrow geometry -> /mtw/mat_hd/lib.npz."""
     import cv2
@@ -172,7 +210,8 @@ def prep() -> dict:
     import torch
     torch.set_num_threads(8)
     fp = FaceParsing(left_cheek_width=90, right_cheek_width=90)
-    fr = _read(f"{OUT}/g_listen.mp4")
+    cdir, mdir = set_dirs(scale)
+    fr = _read(f"{cdir}/g_listen.mp4")
     n, H, W = fr.shape[:3]
     ft = lips.FaceTrack()
     lms = [ft.landmarks(f) for f in fr]
@@ -229,8 +268,8 @@ def prep() -> dict:
         ax1, ay1 = min(xe, rx + RS, xs + mk.shape[1]), min(ye, ry + RS, ys + mk.shape[0])
         if ax1 > ax0 and ay1 > ay0:
             mreg[k, ay0 - ry:ay1 - ry, ax0 - rx:ax1 - rx] = mk[ay0 - ys:ay1 - ys, ax0 - xs:ax1 - xs]
-    Path("/mtw/mat_hd").mkdir(exist_ok=True)
-    np.savez_compressed("/mtw/mat_hd/lib.npz",
+    Path(mdir).mkdir(exist_ok=True)
+    np.savez_compressed(f"{mdir}/lib.npz",
                         box=np.array([r["box"] for r in rows], np.int32), cbox=np.array([r["cbox"] for r in rows], np.int32),
                         reg=reg, RS=np.array(RS), mask=mreg, alpha=np.array([r["alpha"] for r in rows], np.float32),
                         ok=np.array([r["ok"] for r in rows]), yaw=np.array([r["yaw"] for r in rows], np.float32),
@@ -299,8 +338,10 @@ def main(mode: str = "dump", out: str = "out/hd", params: str = "{}"):
         src = Path(json.loads(params).get("dir", "out/load"))
         r = sync.remote({f"{src.name}_{p.name}": p.read_bytes() for p in sorted(src.glob("*.mp4"))})
     else:
-        fn = {"dump": dump, "compose": compose, "prep": prep}[mode]
-        r = fn.remote(json.loads(params)) if mode == "compose" else fn.remote()
+        pa = json.loads(params)
+        fn = {"dump": dump, "compose": compose, "prep": prep, "rescale": rescale}[mode]
+        r = (fn.remote(pa) if mode == "compose" else fn.remote(float(pa.get("scale", 1.5))) if mode in ("prep", "rescale")
+             else fn.remote())
     for k, v in (r.get("files") or {}).items():
         (d / k).write_bytes(v)
     info = r.get("info", r)
