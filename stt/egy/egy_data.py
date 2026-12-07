@@ -299,8 +299,8 @@ def build(src: str, rnd: str) -> dict:
         wavs = {}
         for dp, _, fs in os.walk("/cache/datasets/muavic_ar/mtedx"):
             for f in fs:
-                if f.endswith(".flac"):
-                    wavs.setdefault(f, os.path.join(dp, f))
+                if f.endswith((".flac", ".wav")):
+                    wavs.setdefault(os.path.splitext(f)[0], os.path.join(dp, f))
         talks = sorted({s["wav"] for s in segs})
         rng.shuffle(talks)
         tot, keep_t = 0.0, set()
@@ -314,13 +314,16 @@ def build(src: str, rnd: str) -> dict:
             tot += per_talk[t]
         items = []
         for s, tx in zip(segs, txt):
-            if s["wav"] in keep_t and s["wav"] in wavs:
-                items.append(((wavs[s["wav"]], float(s["offset"]), float(s["duration"])), None, tx, s.get("speaker_id") or s["wav"]))
+            w = wavs.get(os.path.splitext(os.path.basename(str(s["wav"])))[0])
+            if s["wav"] in keep_t and w:
+                items.append(((w, float(s["offset"]), float(s["duration"])), None, tx, s.get("speaker_id") or s["wav"]))
                 if len(items) >= 512:
                     add(items)
                     items = []
         add(items)
         st["talks"] = len(keep_t)
+        st["audio_files"] = len(wavs)
+        st["example_wav"] = str(segs[0]["wav"]) if segs else None
     flush("train", True)
     flush("dev", True)
     pool.close()
@@ -350,6 +353,10 @@ def finalize(rnd: str, stats: list) -> dict:
             found[f"voice:{ds_}"] = round(sum(json.loads(x)["dur"] for x in open(p, encoding="utf-8")) / 3600, 2)
     found["cache:lrwar"] = 6.76
     found["cache:muavic_ar(train)"] = 16.1
+    old = f"/data/{rnd}/inventory.json"
+    if os.path.exists(old):  # a partial rebuild (--only) keeps the other sources' lines
+        done = {x["src"] for x in stats}
+        stats = [x for x in json.load(open(old))["sources"] if x["src"] not in done] + stats
     inv = {"round": rnd, "sources": stats, "train_hours_by_lang":
            {r["language"]: round(r["hours"], 2) for r in tr.group_by("language").agg(pl.col("hours").sum()).to_dicts()},
            "on_volumes": found, "not_used": SKIP}

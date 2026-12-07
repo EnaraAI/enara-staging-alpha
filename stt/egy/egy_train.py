@@ -183,7 +183,7 @@ def _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mod
     return prog
 
 
-@app.function(image=img, gpu="H100", cpu=16, memory=98304, timeout=4 * 3600, retries=0,
+@app.function(image=img, gpu="H100", cpu=8, memory=65536, timeout=3 * 3600, retries=0,
               volumes={"/data": data_vol, "/ckpt": ckpt_vol})
 def train(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, beta: float = 0.6, elems: int = 960_000,
           accum: int = 2, freeze: int = 0, save_every: int = 500, ckpt_mode: str = "off", max_min: int = 90) -> dict:
