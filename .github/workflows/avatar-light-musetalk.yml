@@ -1,7 +1,8 @@
 # Lighter live teacher renderer, model 1: MuseTalk 1.5 (7 Dec owner plan PLAN_LIGHT_AVATAR). Test app
 # avatar-light-musetalk only (deployed for the run, stopped by the stop job, which always runs).
 # avatar-hybrid/cardtest/mtlight.json says what runs: prep (CPU only), video (boot probe + 30 s video),
-# ramp (boot probe + levels, stopping at the first failing level), none (stop + bill only).
+# ramp (boot probe + levels, stopping at the first failing level), lesson (our live voice speaks
+# avatar-hybrid/cardtest/mtlesson.json, then boot probe + the 3-minute lesson video), none (stop + bill only).
 # Nothing on lms-test or test.enara.app is touched. No secret is printed.
 name: Avatar light MuseTalk
 on:
@@ -31,7 +32,7 @@ jobs:
           jq -c . avatar-hybrid/cardtest/mtlight.json
   deploy:
     needs: cfg
-    if: needs.cfg.outputs.run == 'prep' || needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp'
+    if: needs.cfg.outputs.run == 'prep' || needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'lesson'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -65,7 +66,7 @@ jobs:
   gpu:
     # one L40S start: boot probe first (stops everything on a hang or a boot error), then the video or the levels
     needs: [cfg, deploy]
-    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp')
+    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp' || needs.cfg.outputs.run == 'lesson')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -81,9 +82,18 @@ jobs:
       - name: setup and app log
         run: |
           pip install -q modal numpy==2.2.6
-          mkdir -p out/probe out/video
+          mkdir -p out/probe out/video out/voice out/lesson
           # modal app logs without -f only fetches the recent entries and exits: poll it every 20 s
           (for i in $(seq 1 150); do timeout 25 modal app logs $MTL_APP --since 60m --tail 2000 --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs.tmp && mv out/applogs.tmp out/applogs.txt; sleep 20; done &)
+      - name: voice (our live voice service, before the GPU boots)
+        id: voice
+        if: needs.cfg.outputs.run == 'lesson'
+        run: |
+          rc=0; timeout 900 python3 avatar-hybrid/cardtest/mtlight_call.py voice out/voice 2>&1 | grep --line-buffered -viE "$F" | cut -c1-1500 || rc=$?
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.voice.outcome != 'skipped'
+        with: { name: mtl-voice, path: out/voice, retention-days: 7, if-no-files-found: ignore }
       - name: probe
         id: probe
         run: |
@@ -112,6 +122,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && steps.video.outcome != 'skipped'
         with: { name: mtl-video, path: out/video, retention-days: 7, if-no-files-found: ignore }
+      - name: lesson
+        id: lesson
+        if: success() && needs.cfg.outputs.run == 'lesson'
+        run: |
+          rc=0; timeout 900 python3 avatar-hybrid/cardtest/mtlight_call.py lesson out/voice out/lesson 2>&1 | grep --line-buffered -viE "$F" | cut -c1-3000 || rc=$?
+          tail -15 out/applogs.txt || true; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.lesson.outcome != 'skipped'
+        with: { name: mtl-lesson, path: out/lesson, retention-days: 7, if-no-files-found: ignore }
       - name: level 1
         id: l1
         if: ${{ !cancelled() && steps.probe.outcome == 'success' && needs.cfg.outputs.run == 'ramp' }}
@@ -199,4 +218,7 @@ jobs:
                   tot += float(r.get("cost") or 0)
                   print("BILL", {k: v for k, v in r.items() if k in ("interval_start", "description", "object_name", "resource", "cost")})
           print("BILL_TOTAL avatar-light-musetalk today $%.3f" % tot)
+          for r in rows:  # the live voice app (called for the lesson video; its rows include lms-test's own use)
+              if "enara-voice" in json.dumps(r):
+                  print("BILL_VOICE", {k: v for k, v in r.items() if k in ("interval_start", "description", "object_name", "resource", "cost")})
           PY

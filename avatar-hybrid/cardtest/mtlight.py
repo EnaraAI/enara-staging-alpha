@@ -226,8 +226,70 @@ def _musetalk_cwd():
         sys.path.insert(0, "/root/hyb")
 
 
+# ------------------------------------------------------------------------------------------- our live voice
+# 7 Dec (3-minute lesson video): the sentences are spoken by the deployed live voice service exactly as the LMS backend
+# calls it (backend/src/services/ourVoice.ts on lms-test-live): POST {ENARA_VOICE_URL}/tts/stream with the Bearer token
+# (Modal secret enara-voice-auth, the token the service itself checks; read here, never printed), voice m, lang ar,
+# pcm_16000, max_seconds = expectedMaxSeconds(text). Nothing on lms-test changes: the service is only called.
+VOICE_URL = "https://enaraai--enara-voice-tts.us-east.modal.run"  # deploy/lms-test.flags.json ENARA_VOICE_URL
+VOICE_MOOD = {"warm": "gentle", "calm": "calm", "happy": "happy", "curious": "curious", "excited": "excited"}
+vimg = modal.Image.debian_slim(python_version="3.11")
+
+
+def _max_seconds(text):  # ourVoice.expectedMaxSeconds
+    import re
+    letters = len(re.sub(r"\s+", " ", re.sub("[ً-ْٰـ]", "", text)).strip())
+    return min(60, max(3, math.ceil(2 + letters * 0.14)))
+
+
+@app.function(image=vimg, cpu=1.0, memory=1024, timeout=900, max_containers=1,
+              secrets=[modal.Secret.from_name("enara-voice-auth")])
+def voice(lines: list) -> dict:
+    import concurrent.futures
+    import urllib.request
+    tok = os.environ.get("ENARA_VOICE_TOKEN", "")
+    if len(tok) < 32:
+        return {"error": "voice token missing"}
+    hdr = {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}
+    out, t0 = {}, time.time()
+    try:  # warmOurVoice: wake a container first
+        rq = urllib.request.Request(VOICE_URL + "/warm", data=b"", headers=hdr, method="POST")
+        with urllib.request.urlopen(rq, timeout=300) as r:
+            w = json.loads(r.read())
+        out["warm"] = {k: w.get(k) for k in ("load_s", "gpu", "model", "engine", "snapshot")}
+    except Exception as e:  # noqa: BLE001
+        out["warm_error"] = type(e).__name__ + " " + str(e)[:200]
+    out["warm_s"] = round(time.time() - t0, 1)
+
+    def one(i):
+        ln, err = lines[i], ""
+        body = {"text": ln["text"], "voice": "m", "lang": "ar", "mood": VOICE_MOOD.get(ln["mood"], ""),
+                "format": "pcm_16000", "max_seconds": _max_seconds(ln["text"])}
+        for _ in range(3):
+            t = time.time()
+            try:
+                rq = urllib.request.Request(VOICE_URL + "/tts/stream", data=json.dumps(body).encode(), headers=hdr,
+                                            method="POST")
+                with urllib.request.urlopen(rq, timeout=240) as r:
+                    model, eng, pcm = r.headers.get("X-Voice-Model"), r.headers.get("X-Voice-Engine"), r.read()
+                cap = int(body["max_seconds"] * 32000)  # the backend cuts the stream at the same length
+                return {"i": i, "pcm": pcm[:min(len(pcm), cap) // 2 * 2], "model": model, "engine": eng,
+                        "gen_s": round(time.time() - t, 1), "audio_s": round(len(pcm) / 32000, 2), "cut": len(pcm) > cap,
+                        "voice_mood": body["mood"], "max_seconds": body["max_seconds"]}
+            except Exception as e:  # noqa: BLE001
+                err = type(e).__name__ + " " + str(e)[:200]
+                time.sleep(3)
+        return {"i": i, "error": err}
+
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        out["lines"] = list(ex.map(one, range(len(lines))))
+    out["wall_s"] = round(time.time() - t0, 1)
+    print("MTL_VOICE " + json.dumps({k: v for k, v in out.items() if k != "lines"}), flush=True)
+    return out
+
+
 # ------------------------------------------------------------------------------------------- CPU prep
-BROW_UP = [[70, 63, 105, 66, 107], [336, 296, 334, 293, 300]]
+BROW_UP =[[70, 63, 105, 66, 107], [336, 296, 334, 293, 300]]
 BROW_LO = [[46, 53, 52, 65, 55], [276, 283, 282, 295, 285]]
 LID = [[159, 158, 160], [386, 385, 387]]
 
@@ -764,6 +826,63 @@ class MT:
         meta.update(wall_s=round(time.time() - t0, 1), cost_usd=self._cost())
         meta = json.loads(json.dumps(meta, default=float))  # plain types only (the caller has no numpy)
         print("MTL_VIDEO " + json.dumps(meta), flush=True)
+        return {"meta": meta, "files": files}
+
+    @modal.method()
+    def lesson(self, lines: list, pcms: list) -> dict:
+        """The 3-minute lesson: our live voice's sentences (pcm 16 kHz) one after another with a short pause each, each
+        with its mood (brows) and gesture (clip schedule), through the same per-tick Engine.step as the live path
+        (fast TAESD decoder, one student), 1280x720 20 fps, the logo burned in; H.264 + AAC."""
+        if self.boot_error:
+            return {"meta": {"boot_error": self.boot_error}}
+        return self.gx.submit(self._lesson, lines, pcms).result()
+
+    def _lesson(self, lines, pcms):
+        import subprocess
+        import wave
+
+        import numpy as np
+        t0 = time.time()
+        segs, t, marks = [], 0.8, []
+        for ln, b in zip(lines, pcms):
+            a = np.frombuffer(b, np.int16).astype(np.float32) / 32768.0
+            segs.append({"start": int(t * 16000), "a16": a, "mood": ln["mood"], "gesture": ln["gesture"]})
+            marks.append([round(t, 2), round(t + len(a) / 16000, 2), ln["mood"], ln["gesture"]])
+            t += len(a) / 16000 + float(ln.get("pause", 1.0))
+        n_ch = int((t + 0.4) * 16000) // AV_CHUNK + 1
+        audio = np.zeros(n_ch * AV_CHUNK, np.float32)
+        for s in segs:
+            audio[s["start"]:s["start"] + len(s["a16"])] = s["a16"]
+        with wave.open("/tmp/lesson.wav", "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
+        ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}",
+                               "-r", "20", "-i", "pipe:0", "-i", "/tmp/lesson.wav", "-map", "0:v", "-map", "1:a",
+                               "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+                               "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-movflags", "+faststart", "/tmp/lesson.mp4"],
+                              stdin=subprocess.PIPE)
+        ln_ = Lesson(70, t, None, LENS, script=segs)
+        self.eng.state.clear()
+        ms, brows, alph, clips = [], [], [], []
+        for kk in range(n_ch):
+            j = ln_.job(kk)
+            brows += j["brow"]
+            alph += j["alpha"]
+            clips += [GESTURES[f[0]] for f in j["fr"]]
+            data, _n, m = self.eng.step([j], True)
+            ms.append(m["wall"])
+            ff.stdin.write(data)
+        ff.stdin.close()
+        rc = ff.wait()
+        self.eng.state.clear()
+        cs = {g: round(clips.count(g) / 20, 1) for g in GESTURES}
+        meta = {"secs": round(n_ch * 0.2, 2), "frames": n_ch * 4, "ticks": n_ch, "ffmpeg_rc": rc, "tick_ms": _q(ms),
+                "brow_max": round(float(max(brows)), 2), "brow_mean": round(float(np.mean(brows)), 2),
+                "mouth_on_share": round(float(np.mean([a > 0 for a in alph])), 3), "clip_secs": cs, "marks": marks,
+                "wall_s": round(time.time() - t0, 1), "cost_usd": self._cost()}
+        meta = json.loads(json.dumps(meta, default=float))
+        print("MTL_LESSON " + json.dumps({k: v for k, v in meta.items() if k != "marks"}), flush=True)
+        files = {"lesson_3min_water_cycle.mp4": Path("/tmp/lesson.mp4").read_bytes()} if rc == 0 else {}
         return {"meta": meta, "files": files}
 
     @modal.method()

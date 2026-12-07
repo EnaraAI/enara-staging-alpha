@@ -1,6 +1,6 @@
 {
  "_comment": "MuseTalk 1.5 light renderer test (claude/lms-avatar-light-musetalk, owner go 7 Dec on PLAN_LIGHT_AVATAR). Test app avatar-light-musetalk only. run: prep = CPU-only check (weights, face track, masks); video = boot probe + 30 s video; ramp = boot probe + levels 60 s each, stop at the first fail; none = stop + bill only. cap_usd = the GPU start's container clock cap (task cap $0.90 Modal bill in total).",
- "run": "none",
+ "run": "lesson",
  "levels": [
   10,
   13,
@@ -19,5 +19,6 @@
  "bench": false,
  "_comment_ramp_r6_result": "Run 6 (8:26-8:29 AM Cairo): boot warm-up with a 16-student start had no slow tick, yet 10 failed again (16 underruns/student/min, 20 gaps up to 619 ms, all in the first 3.3 s; the first 5 ticks took 377-617 ms with 2-9 students talking, 75 ms after); p95 122 ms, GPU 26%, 14.0 EGP. Cause: PyTorch's tuned-kernel cache is per thread and each level stepped on a new thread. Bill $0.493 at 8:29 AM.",
  "_comment_ramp_r7": "Run 7: one GPU thread for the container's life (warm-up, probe, levels); no bench in the probe; levels 10-13-16 x 60 s, stop at the first fail; container clock cap $0.28 (bill stays under $0.85).",
- "_comment_ramp_r7_result": "Run 7 (8:30-8:36 AM Cairo, one L40S, fast decoder, one GPU thread): probe clean (boot 59 s); 10 passes (0 underruns, 0 gaps, step p95 139 ms, GPU 56%, 14.0 EGP); 13 passes (0 underruns, 0 gaps, longest gap 78 ms, step p95 158 ms, GPU 45% mean / 94% peak, 10.8 EGP); 16 passes at the edge (0 underruns, 0 gaps, step p95 191 ms, max 199 ms, 8.8 EGP). Bill $0.674 at 8:36 AM; no app or container left. Config none."
+ "_comment_ramp_r7_result": "Run 7 (8:30-8:36 AM Cairo, one L40S, fast decoder, one GPU thread): probe clean (boot 59 s); 10 passes (0 underruns, 0 gaps, step p95 139 ms, GPU 56%, 14.0 EGP); 13 passes (0 underruns, 0 gaps, longest gap 78 ms, step p95 158 ms, GPU 45% mean / 94% peak, 10.8 EGP); 16 passes at the edge (0 underruns, 0 gaps, step p95 191 ms, max 199 ms, 8.8 EGP). Bill $0.674 at 8:36 AM; no app or container left. Config none.",
+ "_comment_lesson": "Lesson video (coordinator for the owner, 7 Dec): our live voice service (as lms-test calls it) speaks the 21 water-cycle lines of mtlesson.json, then one L40S start: boot probe + the 3-minute lesson through the live per-tick step (fast TAESD decoder, brows from the tags, gesture clips per line, logo, 1280x720 20 fps). Cap $0.50 bill for this video."
 }
