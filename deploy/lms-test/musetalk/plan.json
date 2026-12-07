@@ -1,17 +1,67 @@
 {
- "$comment": "One real lesson on lms-test.enara.app with the MuseTalk live teacher (docs/lms/PLAN_MUSETALK_LIVE.md, after the deploy). A push of this file to claude/lms-avatar-musetalk-lesson-run runs .github/workflows/lms-test-musetalk-lesson.yml once. run: true records; false does nothing.",
- "run": false,
- "learner": {
-  "email": "hassan.shaker@school.enara.app",
-  "fallback": ["nadine.soliman@school.enara.app"],
-  "voice": "adult",
-  "subject": "english"
- },
- "firstWaitS": 14,
- "afterTurnS": 22,
- "turns": [
-  "Hello. Can you give me one short question about this lesson, please?",
-  "I think the answer is: I get up at seven o'clock every morning.",
-  "Thank you. Can you explain that again in a simpler way, please?"
- ]
+ "$comment": "Real lessons on lms-test.enara.app with the MuseTalk live teacher and the smart board (docs/lms/PLAN_MUSETALK_LIVE.md, after the deploy). A push of this file to claude/lms-avatar-musetalk-lesson-run runs .github/workflows/lms-test-musetalk-lesson.yml once. run: true records; false does nothing. lessons[].on: false skips one. Saudi seed school (Arabic interface, fusha). mode dry: sign in and reach the Start call button only (no call, no Modal spend).",
+ "run": true,
+ "lessons": [
+  {
+   "key": "science_water_cycle",
+   "learner": {
+    "email": "student02@riyadh.school.enara.app",
+    "fallback": [
+     "student03@riyadh.school.enara.app"
+    ],
+    "voice": "ar"
+   },
+   "nav": {
+    "my": [
+     "My learning",
+     "دروسي"
+    ],
+    "course": [
+     "^العلوم",
+     "العلوم"
+    ],
+    "lesson": [
+     "حالات المادة"
+    ]
+   },
+   "firstWaitS": 14,
+   "afterTurnS": 30,
+   "turns": [
+    "مرحبا يا أستاذ. اشرح لي دورة الماء في الطبيعة خطوة خطوة على السبورة من فضلك.",
+    "ماذا يحدث لبخار الماء عندما يرتفع ويبرد في السماء؟",
+    "شكرا. هل يمكنك أن تلخص لي مراحل دورة الماء الأربع؟"
+   ]
+  },
+  {
+   "key": "maths_equation",
+   "on": true,
+   "learner": {
+    "email": "student04@riyadh.school.enara.app",
+    "fallback": [
+     "student05@riyadh.school.enara.app"
+    ],
+    "voice": "ar"
+   },
+   "nav": {
+    "my": [
+     "My learning",
+     "دروسي"
+    ],
+    "course": [
+     "^الرياضيات",
+     "الرياضيات"
+    ],
+    "lesson": [
+     "حل المعادلات"
+    ]
+   },
+   "firstWaitS": 12,
+   "afterTurnS": 28,
+   "turns": [
+    "مرحبا يا أستاذ. كيف أحل المعادلة س زائد تسعة يساوي أربعة؟ اشرحها لي على السبورة.",
+    "إذن س تساوي سالب خمسة. هل هذا صحيح؟"
+   ]
+  }
+ ],
+ "mode": "dry"
 }

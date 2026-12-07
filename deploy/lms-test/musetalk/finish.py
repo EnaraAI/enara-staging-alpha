@@ -1,29 +1,49 @@
-# The recorded lesson (lesson.webm from lesson.mjs) -> lesson.mp4 (H.264 + AAC) and 4 stills taken while the teacher
-# speaks (the loudest 0.5 s windows of the teacher's own audio, at least 8 s apart), plus a stats line.
-# Usage: python finish.py <out dir>
+# One recorded lesson (a lesson dir from lesson.mjs) -> lesson.mp4 (the teacher's room stream + voice, H.264 + AAC; for the
+# lip-sync check), page.mp4 (the whole page, board + tutor, with the teacher's voice laid in at the right time) and 4 stills
+# of the page taken while the teacher speaks (the loudest 0.5 s windows of the teacher's own audio, at least 8 s apart).
+# Usage: python finish.py <lesson dir>
 import json, os, subprocess, sys
 
 import numpy as np
 
-out = sys.argv[1]
-src, mp4 = os.path.join(out, 'lesson.webm'), os.path.join(out, 'lesson.mp4')
+d = sys.argv[1]
 run = lambda *a: subprocess.run(a, check=True, capture_output=True)
+
+
+def probe(p):
+    j = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', p],
+                                  check=True, capture_output=True, text=True).stdout)
+    v = next(s for s in j['streams'] if s['codec_type'] == 'video')
+    return float(j['format']['duration']), v, any(s['codec_type'] == 'audio' for s in j['streams'])
+
+
+src, mp4 = os.path.join(d, 'lesson.webm'), os.path.join(d, 'lesson.mp4')
 run('ffmpeg', '-y', '-loglevel', 'error', '-fflags', '+genpts', '-i', src, '-c:v', 'libx264', '-preset', 'veryfast',
     '-crf', '20', '-pix_fmt', 'yuv420p', '-r', '20', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', mp4)
-probe = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', mp4],
-                                  check=True, capture_output=True, text=True).stdout)
-dur = float(probe['format']['duration'])
-v = next(s for s in probe['streams'] if s['codec_type'] == 'video')
-has_audio = any(s['codec_type'] == 'audio' for s in probe['streams'])
+dur, v, has_audio = probe(mp4)
+stats = {'stream_seconds': round(dur, 1), 'stream_size': f"{v['width']}x{v['height']}", 'audio': has_audio}
 
+# the whole page: Playwright's page video (from the page's creation) + the teacher's voice (from the recorder's start)
+meta = json.load(open(os.path.join(d, 'lesson.json'))) if os.path.exists(os.path.join(d, 'lesson.json')) else {}
+pw, page = os.path.join(d, 'page.webm'), os.path.join(d, 'page.mp4')
+shot_src, off = mp4, 0.0
+if os.path.exists(pw) and has_audio and meta.get('rec') and meta.get('page_epoch'):
+    off = max(0.0, (meta['rec']['epoch'] - meta['page_epoch']) / 1000)
+    run('ffmpeg', '-y', '-loglevel', 'error', '-i', pw, '-itsoffset', f'{off:.3f}', '-i', src, '-map', '0:v', '-map', '1:a',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-r', '25', '-c:a', 'aac', '-b:a', '128k',
+        '-movflags', '+faststart', page)
+    pdur, pv, _ = probe(page)
+    stats.update(page_seconds=round(pdur, 1), page_size=f"{pv['width']}x{pv['height']}", voice_offset_s=round(off, 2))
+    shot_src = page
+
+# 4 stills while the teacher speaks (times on the stream's clock, shifted onto the page video's clock)
+pcm = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', mp4, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'],
+                     check=True, capture_output=True).stdout if has_audio else b''
 times = []
-if has_audio:
-    pcm = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', mp4, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'],
-                         check=True, capture_output=True).stdout
+if pcm:
     a = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
-    win = 8000
-    n = len(a) // win
-    rms = np.sqrt((a[:n * win].reshape(n, win) ** 2).mean(1) + 1e-12)
+    n = len(a) // 8000
+    rms = np.sqrt((a[:n * 8000].reshape(n, 8000) ** 2).mean(1) + 1e-12)
     for i in np.argsort(-rms):
         t = i * 0.5 + 0.25
         if rms[i] < 0.01 or t < 1 or t > dur - 1:
@@ -32,12 +52,13 @@ if has_audio:
             times.append(t)
         if len(times) == 4:
             break
-while len(times) < 4:  # silent or short recording: spread evenly
+while len(times) < 4:
     times.append(dur * (len(times) + 1) / 5)
 times.sort()
 for k, t in enumerate(times, 1):
-    run('ffmpeg', '-y', '-loglevel', 'error', '-ss', f'{t:.2f}', '-i', mp4, '-frames:v', '1', os.path.join(out, f'still_{k}_{t:.0f}s.png'))
-stats = {'seconds': round(dur, 1), 'size': f"{v['width']}x{v['height']}", 'frames': int(v.get('nb_frames') or 0),
-         'audio': has_audio, 'stills_s': [round(t, 1) for t in times]}
-json.dump(stats, open(os.path.join(out, 'video.json'), 'w'))
-print('VIDEO', json.dumps(stats))
+    run('ffmpeg', '-y', '-loglevel', 'error', '-ss', f'{t + off:.2f}', '-i', shot_src, '-frames:v', '1',
+        os.path.join(d, f'still_{k}_{t:.0f}s.png'))
+stats['stills_s'] = [round(t, 1) for t in times]
+stats['stills_from'] = os.path.basename(shot_src)
+json.dump(stats, open(os.path.join(d, 'video.json'), 'w'))
+print('VIDEO', os.path.basename(d.rstrip('/')), json.dumps(stats))
