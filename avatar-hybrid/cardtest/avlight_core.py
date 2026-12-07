@@ -186,12 +186,13 @@ class Renderer:
     job: {"sid", "x": float32 audio (AV_WIN samples from the chunk start), "fr": 5 x [clip, frame, xf], "mood", "reset"}"""
 
     def __init__(self, model, lib, device, dtype, logo_boxes=None, brow_px=0.45, mel_off=-0.08, bucket=16,
-                 color_fix=True):
+                 color_fix=True, a_alpha=1.0):
         self.m, self.L, self.dev, self.dt = model, lib, device, dtype
         self.mel = Mel(device)
         self.mask = lower_mask(device)
         self.logo = logo_boxes or []
         self.brow_px, self.mel_off, self.bucket, self.color_fix = brow_px, mel_off, bucket, color_fix
+        self.a_alpha = a_alpha  # Wav2Lip audio strength (LiveTalking's a_alpha): 1.6 opens the mouth more, still clean
         self.S = {}  # per student: previous audio, brow state, last base frame index
         R = lib.R
         self.yy, self.xx = torch.meshgrid(torch.arange(R, device=device, dtype=torch.float32) + 0.5,
@@ -255,7 +256,7 @@ class Renderer:
         inp = torch.cat([face.clone().index_fill_(2, torch.arange(128, 256, device=dev), 0), face], 1)
         if dev != "cpu":
             inp = inp.contiguous(memory_format=torch.channels_last)
-        pred = self.m(mw.to(self.dt), inp)[:n].flip(1).float()  # BGR -> RGB
+        pred = self.m(mw.to(self.dt), inp, self.a_alpha)[:n].flip(1).float()  # BGR -> RGB
         if dev != "cpu":
             torch.cuda.synchronize()
         tm["model"] = (time.perf_counter() - t1) * 1000

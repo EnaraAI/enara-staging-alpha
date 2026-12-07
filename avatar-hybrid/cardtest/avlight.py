@@ -142,7 +142,7 @@ class Light:
                 raise RuntimeError("weights missing on the volume: run cpucheck first")
             model = avlight_w2l.load(str(p), "cuda", torch.float16).to(memory_format=torch.channels_last)
             self.rd = C.Renderer(model, self.lib, "cuda", torch.float16,
-                                 C.logo_boxes(M.LogoI420(M.LOGO_PNG, C.W, C.H), "cuda"), bucket=16)
+                                 C.logo_boxes(M.LogoI420(M.LOGO_PNG, C.W, C.H), "cuda"), bucket=16, a_alpha=1.6)
             self.stage = torch.empty((MAXB, C.FB), dtype=torch.uint8, device="cuda")
             self.ring = torch.empty((RING_N, C.FB), dtype=torch.uint8).pin_memory()
             self.ring_np = self.ring.numpy()

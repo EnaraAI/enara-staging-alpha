@@ -38,7 +38,7 @@ def render(body_dir, audio_dir, weights, yunet, out_dir, device=None, opts=None)
     logo = C.logo_boxes(M.LogoI420(str(HERE.parent / "inputs/brand/enara-logo.png") if not Path(M.LOGO_PNG).exists()
                                    else M.LOGO_PNG, C.W, C.H), dev)
     rd = C.Renderer(model, lib, dev, dt, logo, brow_px=opts.get("brow_px", 0.45), mel_off=opts.get("mel_off", -0.08),
-                    bucket=4)
+                    bucket=4, a_alpha=opts.get("a_alpha", 1.6))
     segs, t, marks = S.video_script(pool)
     n_ch = int(t * 16000) // M.AV_CHUNK + 1
     ls = S.Lesson(71, t, None, lens, script=segs)

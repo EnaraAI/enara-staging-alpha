@@ -71,13 +71,15 @@ class Wav2Lip(nn.Module):
         self.output_block = nn.Sequential(_c(80, 32, 3, 1, 1), nn.Conv2d(32, 3, kernel_size=1, stride=1, padding=0),
                                           nn.Sigmoid())
 
-    def forward(self, mel, face):
+    def forward(self, mel, face, a_alpha=1.0):
         feats = []
         x = face
         for f in self.face_encoder_blocks:
             x = f(x)
             feats.append(x)
         x = self.audio_encoder(mel)
+        if a_alpha != 1.0:  # LiveTalking's audio strength (larger = wider mouth movement)
+            x = x * a_alpha
         for f in self.face_decoder_blocks:
             x = torch.cat((f(x), feats.pop()), dim=1)
         return self.output_block(x)

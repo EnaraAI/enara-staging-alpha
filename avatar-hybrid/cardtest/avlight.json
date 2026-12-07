@@ -1,6 +1,6 @@
 {
  "_comment": "Light avatar scout, model 3 (claude/lms-avatar-light-scout, owner go 7 Dec ~7:45 AM Cairo): Wav2Lip 256 lower face over today's real clips, batched per tick, fp16, brow warp. Test app avatar-light-scout only. run: none | cpucheck (no GPU) | probe (boot + GPU still) | ramp (probe, then the levels, 60 s each, stop at the first fail); stop + bill always.",
- "run": "cpucheck",
+ "run": "none",
  "gpu": "L40S",
  "secs": 60,
  "levels": [
@@ -12,5 +12,7 @@
  ],
  "cap_usd": 0.9,
  "spent_before_usd": 0.0,
- "_comment_cpucheck": "Run 1 (8:10 AM Cairo): CPU-only check: weights onto the avatar-light-scout volume, model shapes, clips and face boxes (saved), 2 CPU ticks, frame hand-over."
+ "_comment_cpucheck": "Run 1 (8:10 AM Cairo): CPU-only check: weights onto the avatar-light-scout volume, model shapes, clips and face boxes (saved), 2 CPU ticks, frame hand-over.",
+ "_comment_cpucheck_result": "Run 1 (8:10-8:12 AM Cairo): CPU check clean: weights 214.7 MB on the volume, 53.6 M params, out (4, 3, 256, 256); clips 76x6 + 101x2 (same as today); face boxes saved; frame hand-over ok. Bill $0.010.",
+ "_comment_quality": "Quality video (8:30 AM Cairo, made on the CPU with the same renderer, no GPU spend): picture is the real clip and sharp, but the lips barely open and show no teeth (silent source clips, Wav2Lip copies the closed mouth); audio strength 1.6 helps a little; clearly worse than today. Ramp NOT run (plan: drop a clearly worse model before measuring). Config none."
 }
