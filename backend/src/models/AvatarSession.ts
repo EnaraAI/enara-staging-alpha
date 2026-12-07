@@ -77,7 +77,7 @@ export interface IAvatarSession extends Document {
   // smartScreen proof lessons: this call has the board although the switch is off (ciSmartScreenOverride), and its last drawing's
   // record (which model drew it and how long it took), shown to that test call only.
   smartScreenTest?: boolean;
-  boardLog?: { model: string; by: 'primary' | 'fallback'; ms: number; kind: string; parts: number };
+  boardLog?: { model: string; by: 'primary' | 'fallback' | 'none'; ms: number; firstMs?: number; kind: string; parts: number; question?: string };
   avatarFallbacks?: number;
   createdAt: Date;
 }

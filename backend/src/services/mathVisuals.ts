@@ -6,12 +6,17 @@
 export type NumberLine = { kind: 'numberline'; start: number; change: number };
 export type Fractions = { kind: 'fractions'; bars: { num: number; den: number }[]; op?: '+' | '-' };
 export type Shape = { kind: 'shape'; shape: 'rectangle' | 'square' | 'triangle' | 'circle'; width?: number; height?: number; base?: number; radius?: number; unit?: string; show?: 'area' | 'perimeter' };
-export type MathSpec = NumberLine | Fractions | Shape;
+// smartBoard (owner, 7 Dec 2026: "a balance scale for س + 9 = 4, with the steps shown visually"): a one-unknown linear equation
+// a·x + b = c, drawn by code as a balance built up step by step (the scale, then the same thing done to both sides, then the answer).
+export type Equation = { kind: 'equation'; a: number; b: number; c: number; unknown: string };
+export type MathSpec = NumberLine | Fractions | Shape | Equation;
 
 export const MATH_SPEC_FORMAT = `For a number line, fractions or a shape with measurements, ALWAYS use one of these (code draws them exactly; never draw them in svg):
 {"kind":"numberline","title":"...","start":7,"change":-3}   (start, then add change: -3 = take away 3)
 {"kind":"fractions","title":"...","bars":[{"num":2,"den":8},{"num":3,"den":8}],"op":"+"}   (op "+" or "-" adds the result bar; leave it out to just show the bars)
-{"kind":"shape","title":"...","shape":"rectangle","width":7,"height":3,"unit":"cm","show":"perimeter"}   (shape: rectangle, square, triangle (base, height), circle (radius); show: area or perimeter)`;
+{"kind":"shape","title":"...","shape":"rectangle","width":7,"height":3,"unit":"cm","show":"perimeter"}   (shape: rectangle, square, triangle (base, height), circle (radius); show: area or perimeter)
+{"kind":"equation","title":"...","a":1,"b":6,"c":10,"unknown":"x"}   (an equation with one unknown, a·x + b = c: x - 3 = 8 is a 1, b -3, c 8; 2x = 10 is a 2, b 0, c 10; "unknown" is the letter used, e.g. "x" or "س"; drawn as a balance, solved step by step)
+Use the numbers of the student's OWN question; the numbers above are only examples of the format.`;
 
 const num = (v: unknown): number | undefined => { const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN; return Number.isFinite(n) ? n : undefined; };
 const int = (v: unknown, lo: number, hi: number): number | undefined => { const n = num(v); return n !== undefined && Number.isInteger(n) && n >= lo && n <= hi ? n : undefined; };
@@ -38,6 +43,11 @@ export function parseMathSpec(raw: Record<string, unknown>): MathSpec | null {
       if (shape === 'square') s.height = s.width = s.width ?? s.height;
       const ok = shape === 'circle' ? s.radius : shape === 'triangle' ? s.base && s.height : s.width && s.height;
       return ok ? s : null;
+    }
+    case 'equation': {
+      const a = int(raw.a ?? 1, -12, 12); const b = int(raw.b ?? 0, -100, 100); const c = int(raw.c, -100, 100);
+      const unknown = typeof raw.unknown === 'string' && /^\S{1,2}$/.test(raw.unknown.trim()) ? raw.unknown.trim() : 'x';
+      return a !== undefined && a !== 0 && b !== undefined && c !== undefined ? { kind: 'equation', a, b, c, unknown } : null;
     }
     default:
       return null;
@@ -131,7 +141,57 @@ function shape(s: Shape, rtl: boolean): { svg: string; result: string } {
   return { svg: svg(Math.round(y + h + 50), b), result };
 }
 
+// The balance: one row per step, each a <g data-step> (the board builds it up; the Visual Aid shows all of it).
+const RED = '#d9480f';
+function equation(s: Equation, rtl: boolean): { svg: string; result: string } {
+  // A number as the learner reads it (Arabic digits on an Arabic board), kept left to right inside Arabic text.
+  const N = (n: number) => { const t = digits(`${n < 0 ? '−' : ''}${fmt(Math.abs(n), false)}`, rtl); return rtl ? `\u2066${t}\u2069` : t; };
+  const term = (a: number) => (a === 1 ? s.unknown : a === -1 ? `−${s.unknown}` : `${N(a)}${s.unknown}`);
+  const side = (a: number, b: number) => (a === 0 ? N(b) : b === 0 ? term(a) : `${term(a)} ${b < 0 ? '−' : '+'} ${N(Math.abs(b))}`);
+  const x = (s.c - s.b) / s.a;
+  // Each row: the two pans (the unknown's side and the number side), what is on them, and what is done to both sides.
+  type Pan = { a: number; b: number };
+  const rows: { l: Pan; r: Pan; op?: string; text?: string }[] = [{ l: { a: s.a, b: s.b }, r: { a: 0, b: s.c } }];
+  const takeB = `${s.b > 0 ? '−' : '+'} ${N(Math.abs(s.b))}`;
+  // x + b = c: the same thing done to both pans gets its own step (the scale, what is taken from both sides, the answer).
+  if (s.a === 1 && s.b !== 0) rows.push({ l: { a: s.a, b: s.b }, r: { a: 0, b: s.c }, op: takeB, text: `${side(s.a, s.b)} ${takeB} = ${N(s.c)} ${takeB}` });
+  if (s.b !== 0) rows.push({ l: { a: s.a, b: 0 }, r: { a: 0, b: s.c - s.b }, ...(s.a === 1 ? {} : { op: takeB }) });
+  if (s.a !== 1) rows.push({ l: { a: 1, b: 0 }, r: { a: 0, b: x }, op: `÷ ${N(s.a)}` });
+  if (rows.length === 1) rows.push({ l: { a: 1, b: 0 }, r: { a: 0, b: x } });
+  const H = 150;
+  const [ux, nx] = rtl ? [420, 180] : [180, 420]; // the unknown's pan on the side where the equation starts
+  const pan = (cx: number, y: number, p: Pan) => {
+    // The things on a pan: one box per unknown (up to 4, else one box "3x"), one weight with the number.
+    const boxes: string[] = [];
+    if (p.a !== 0) {
+      const many = Math.abs(p.a) > 4 || p.a < 0; const k = many ? 1 : p.a;
+      for (let i = 0; i < k; i++) boxes.push(`B:${many ? term(p.a) : s.unknown}`);
+    }
+    if (p.b !== 0 || p.a === 0) boxes.push(`W:${N(p.b)}`);
+    const w = 46; const gap = 8; const total = boxes.length * w + (boxes.length - 1) * gap; let bx = cx - total / 2; let out = '';
+    for (const bxs of boxes) {
+      const [kind, label] = [bxs.slice(0, 1), bxs.slice(2)];
+      out += kind === 'B'
+        ? `<rect x="${bx}" y="${y - 40}" width="${w}" height="36" rx="6" fill="${BLUE}"/>${T(bx + w / 2, y - 16, label, { color: '#ffffff', weight: 700, size: 17 })}`
+        : `<path d="M${bx + 8} ${y - 4} L${bx + 12} ${y - 40} L${bx + w - 12} ${y - 40} L${bx + w - 8} ${y - 4} Z" fill="${LIGHT}" stroke="${BLUE}" stroke-width="2"/>${T(bx + w / 2, y - 16, label, { weight: 700, size: 16 })}`;
+      bx += w + gap;
+    }
+    return `<path d="M${cx - 90} ${y} Q${cx} ${y + 14} ${cx + 90} ${y}" fill="none" stroke="${INK}" stroke-width="3"/><line x1="${cx}" y1="${y - 74}" x2="${cx}" y2="${y - 44}" stroke="#94a3b8" stroke-width="2"/>${out}`;
+  };
+  let body = '';
+  rows.forEach((row, i) => {
+    const y0 = 14 + i * H; const beam = y0 + 40; const panY = y0 + 112;
+    let g = `<line x1="${Math.min(ux, nx) - 10}" y1="${beam}" x2="${Math.max(ux, nx) + 10}" y2="${beam}" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>`;
+    g += `<path d="M300 ${beam} L284 ${beam + 30} L316 ${beam + 30} Z" fill="${INK}"/>`;
+    g += pan(ux, panY, row.l) + pan(nx, panY, row.r);
+    g += T(300, y0 + 18, row.text ?? `${side(row.l.a, row.l.b)} = ${side(row.r.a, row.r.b)}`, { size: 19, weight: 700, color: i === rows.length - 1 ? BLUE : INK });
+    if (row.op) g += T(ux, beam - 8, row.op, { size: 17, weight: 700, color: RED }) + T(nx, beam - 8, row.op, { size: 17, weight: 700, color: RED });
+    body += `<g data-step="${i + 1}">${g}</g>`;
+  });
+  return { svg: svg(rows.length * H + 20, body), result: '' };
+}
+
 /** The picture (an svg) and the result line, both worked out by code. */
 export function drawMath(s: MathSpec, rtl: boolean): { svg: string; result: string } {
-  return s.kind === 'numberline' ? numberLine(s, rtl) : s.kind === 'fractions' ? fractions(s, rtl) : shape(s, rtl);
+  return s.kind === 'numberline' ? numberLine(s, rtl) : s.kind === 'fractions' ? fractions(s, rtl) : s.kind === 'equation' ? equation(s, rtl) : shape(s, rtl);
 }

@@ -18,6 +18,23 @@ export interface BoardState {
 export const EMPTY_BOARD: BoardState = { html: null, drawing: false, revealed: 0 };
 /** Reveal everything (the turn ended with parts never mentioned). */
 export const ALL_PARTS = 99;
+/** The board never jumps (7 Dec 2026): when several parts are due at once (a board that arrives late, the end of a reply), they
+ *  appear one after another, this far apart; a single new part appears at once. */
+export const STEP_MS = 700;
+
+/** A board page's id and version (the server streams one drawing as several versions of the same id). */
+export function boardMeta(html: string | null): { id: string | null; rev: number } {
+  if (!html) return { id: null, rev: 0 };
+  const id = /<meta name="enara-board-id" content="([^"]*)"/.exec(html)?.[1] ?? null;
+  const rev = Number(/<meta name="enara-board-rev" content="(\d+)"/.exec(html)?.[1] ?? 0);
+  return { id, rev };
+}
+/** Whether `next` should replace `prev` on the board: not an older version of the same drawing (a poll that lags the stream). */
+export function newerBoard(prev: string | null, next: string): boolean {
+  if (!prev || prev === next) return prev !== next;
+  const a = boardMeta(prev); const b = boardMeta(next);
+  return !(a.id && a.id === b.id && b.rev < a.rev);
+}
 
 const TEXT = {
   ar: {
@@ -72,22 +89,45 @@ export const SmartScreen: React.FC<{
 }> = ({ board, lang: callLang, listening, onAnswer, className = '' }) => {
   const { html, drawing, revealed } = board;
   const frameRef = useRef<HTMLIFrameElement>(null);
+  // The frame's page: replaced only by a NEW drawing; a newer version of the same drawing goes into the frame as a message.
+  const [frameHtml, setFrameHtml] = useState<string | null>(html);
+  const frameId = boardMeta(frameHtml).id;
   const [parts, setParts] = useState(0);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<number | null>(null);
   const [zoom, setZoom] = useState(false);
   const [answer, setAnswer] = useState('');
+  // How many parts are shown now: it climbs to what is due one part at a time (STEP_MS apart), never in one jump.
+  const [shown, setShown] = useState(0);
+  const lastStepAt = useRef(0);
   const lang = boardLang(html, callLang);
   const t = TEXT[lang];
-  const live = Math.min(revealed, parts);
+  const due = Math.min(revealed, parts);
+  const live = Math.min(shown, due);
   const at = view === null ? live : Math.min(view, live);
 
-  // A new drawing: back to "now", wait for its page to count its parts.
   useEffect(() => {
+    const id = boardMeta(html).id;
+    if (html && id && id === frameId) {
+      // The same drawing, further along: into the frame without reloading it.
+      if (ready) frameRef.current?.contentWindow?.postMessage({ board: 'content', html }, '*');
+      return;
+    }
+    // A new drawing: back to "now", wait for its page to count its parts.
+    setFrameHtml(html);
     setReady(false);
     setParts(0);
     setView(null);
+    setShown(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [html]);
+  useEffect(() => {
+    if (shown > due) { setShown(due); return; }
+    if (shown === due) return;
+    const wait = Math.max(0, lastStepAt.current + STEP_MS - Date.now());
+    const timer = setTimeout(() => { lastStepAt.current = Date.now(); setShown((n) => Math.min(n + 1, due)); }, wait);
+    return () => clearTimeout(timer);
+  }, [shown, due]);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
@@ -100,6 +140,11 @@ export const SmartScreen: React.FC<{
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+  // The frame became ready after a newer version arrived: give it the latest one.
+  useEffect(() => {
+    if (ready && html && html !== frameHtml && boardMeta(html).id === frameId) frameRef.current?.contentWindow?.postMessage({ board: 'content', html }, '*');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
   const post = useCallback(() => {
     // The frame is sandboxed (an opaque origin), so the message cannot name it; it carries only step numbers.
     frameRef.current?.contentWindow?.postMessage({ board: 'show', upto: at, focus: view === null ? at : view, zoom }, '*');
@@ -161,11 +206,11 @@ export const SmartScreen: React.FC<{
         data-testid="smart-board"
         className="relative flex min-h-0 flex-1 flex-col bg-[#f5f7fa] bg-[radial-gradient(rgba(0,86,210,.16)_1px,transparent_1.4px)] bg-[length:26px_26px] px-2 py-2 sm:px-5 sm:py-3"
       >
-        {html ? (
+        {frameHtml ? (
           <iframe
             ref={frameRef}
             data-testid="smart-board-frame"
-            srcDoc={html}
+            srcDoc={frameHtml}
             // Its own script only (the server's page: the model's text escaped, its drawing sanitised); no access to this page.
             sandbox="allow-scripts"
             title={t.title}

@@ -380,7 +380,8 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   if (serverVoice) warmOurListen();
   // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test). Not for the avatar room.
   // smartScreen: the switch, or (proof lessons on lms-test) this call only, for a seed learner with the CI token.
-  const smartTest = !smartScreenOn() && (await ciSmartScreenOverride(req.headers as Record<string, unknown>, req.user!.email));
+  // With the switch on for everyone, the override still marks a proof lesson's call (the board's model and timing are reported to it).
+  const smartTest = await ciSmartScreenOverride(req.headers as Record<string, unknown>, req.user!.email);
   const smartCall = smartScreenOn() || smartTest;
   const expressive: ExpressiveCall & { test?: boolean } = avatarRoom || voiceOnly ? { on: false } : await startExpressiveCall({ headers: req.headers as Record<string, unknown>, institutionId: req.user!.institutionId, studentId: req.user!.studentId, avatarId: face?.avatarId || requireAnam().avatarId });
   let sessionToken: string | undefined;
@@ -798,7 +799,7 @@ export const avatarFallback = asyncHandler(async (_req: AuthRequest, _res: Respo
 export const getAvatarArtifact = asyncHandler(async (req: AuthRequest, res: Response) => {
   const session = await findOwnSession(req);
   // smartScreen proof lessons only: which model drew the board and how long it took.
-  res.json({ html: session.artifactHtml || null, ...(session.smartScreenTest && session.boardLog && session.artifactHtml ? { board: session.boardLog } : {}) });
+  res.json({ html: session.artifactHtml || null, ...(session.smartScreenTest && session.boardLog ? { board: session.boardLog } : {}) });
 });
 
 // The tutor announcing a visual in its own words ("I'm putting a table on the screen").
@@ -807,9 +808,17 @@ export const SAYS_ON_SCREEN = /\b(on (the|your) screen|on the panel|putting (up 
 // A student turn worth a picture: a question or request of four words or more,
 // not a greeting or a one-word answer.
 export function wantsAutoVisual(text: string): boolean {
-  const words = text.trim().split(/\s+/).filter(Boolean);
+  // A greeting or thanks before the question ("مرحبا يا أستاذ. كيف أحل ...", 7 Dec 2026) does not hide the question after it.
+  const GREETING = /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|bye|goodbye|اهلا|أهلا|مرحبا|شكرا|ماشي|تمام|اه|لا)(?=$|[\s,.!?،؟])/i;
+  let rest = text.trim();
+  if (GREETING.test(rest)) {
+    const cut = rest.search(/[.!?؟،,]\s/);
+    if (cut < 0) return false;
+    rest = rest.slice(cut + 1).trim();
+  }
+  const words = rest.split(/\s+/).filter(Boolean);
   if (words.length < 4) return false;
-  return !/^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|bye|goodbye|اهلا|أهلا|مرحبا|شكرا|ماشي|تمام|اه|لا)(?=$|[\s,.!?،؟])/i.test(text.trim());
+  return !GREETING.test(rest);
 }
 
 export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -993,12 +1002,30 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       { $unset: { artifactHtml: 1 }, $inc: { visualsShown: 1, visualSeq: 1 }, $set: { lastVisualTurn: turnNo } },
       { new: true },
     ).select('visualSeq').lean();
+    // smartScreen: the board streams (problem 3, 7 Dec 2026): its title, then each finished part, goes to the browser on this reply's
+    // stream at once ({"boardPage"}) and is saved for the polling after the reply; the same board id, a higher rev each time.
+    const boardId = smart ? randomUUID().slice(0, 12) : undefined;
+    const saveBoard = (html: string) => started.then((row) => AvatarSession.updateOne({ id: session.id, visualSeq: row?.visualSeq ?? 0 }, { artifactHtml: html }));
+    let lastSave: Promise<unknown> = Promise.resolve();
     const drawn = smart
-      ? generateBoard({ question, context }).then((board) => {
-          if (board) logger.info('smart_board_drawn', { session: session.id, kind: board.kind, parts: board.parts, model: board.model, fallback: board.fallback, ms: board.ms, redo: board.redo });
+      ? generateBoard({
+          question,
+          context,
+          id: boardId,
+          onUpdate: (u) => {
+            if (!closed && !replyEnded) res.write(JSON.stringify({ boardPage: u.html, boardRev: u.rev }) + '\n');
+            lastSave = lastSave.then(() => saveBoard(u.html)).catch(() => undefined);
+          },
+        }).then(async (board) => {
+          if (board) logger.info('smart_board_drawn', { session: session.id, kind: board.kind, parts: board.parts, model: board.model, fallback: board.fallback, ms: board.ms, firstMs: board.firstMs, redo: board.redo });
           else logger.warn('smart_board_none', { session: session.id, ms: Date.now() - turnStartedAt });
-          if (board && session.smartScreenTest) {
-            const boardLog = { model: board.model, by: board.fallback ? ('fallback' as const) : ('primary' as const), ms: board.ms, kind: board.kind, parts: board.parts };
+          await lastSave;
+          if (board && !closed && !replyEnded) res.write(JSON.stringify({ boardPage: board.html, boardRev: 99 }) + '\n');
+          if (session.smartScreenTest) {
+            // Proof lessons only: which model drew it, how fast, and the learner words it was drawn from.
+            const boardLog = board
+              ? { model: board.model, by: board.fallback ? ('fallback' as const) : ('primary' as const), ms: board.ms, firstMs: board.firstMs, kind: board.kind, parts: board.parts, question: question.slice(0, 300) }
+              : { model: 'none', by: 'none' as const, ms: Date.now() - turnStartedAt, kind: 'none', parts: 0, question: question.slice(0, 300) };
             waitUntil(AvatarSession.updateOne({ id: session.id }, { $set: { boardLog } }).catch(() => undefined));
           }
           return board?.html ?? null;
@@ -1013,8 +1040,10 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const visualRequested = Boolean(last && isVisualRequest(last.content));
   // Every call gets a visual: the first real question (not a greeting) draws one
   // even if nobody asked. Not while an assignment limits the tutor to hints.
+  // smartScreen (problem 3, 7 Dec 2026): the board draws what the tutor explains now, so EVERY real question starts a new board as the
+  // turn starts (alongside the tutor's first sentence, never after it); a question opened with a greeting counts.
   const autoVisual =
-    !visualRequested && kind === 'turn' && !session.visualsShown && tutorPolicy.policy !== 'hints_only' && wantsAutoVisual(last!.content);
+    !visualRequested && kind === 'turn' && (smart || !session.visualsShown) && tutorPolicy.policy !== 'hints_only' && wantsAutoVisual(last!.content);
   if (visualRequested || autoVisual) startVisual(last!.content);
 
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
@@ -1029,6 +1058,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // The browser stops reading when the student talks over the tutor: stop
   // generating and speaking for this turn.
   let closed = false;
+  // smartScreen: the board's updates go on this stream only until it ends (then the browser's polling picks them up).
+  let replyEnded = false;
   res.on('close', () => {
     closed = true;
     wakeSpeech();
@@ -1420,6 +1451,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     totalMs: Date.now() - turnStartedAt,
     sentences: speech.sentences,
     closedEarly: closed,
+    // smartScreen: how this reply drove the board (tags written by the tutor, "look at the board" sentences).
+    ...(board ? { boardTags: board.reveals.filter((r) => r.rule === 'tag').length, boardRefs: board.reveals.filter((r) => r.rule === 'board reference').length, boardStarted: visualStarted } : {}),
     ...(speech.avatarReply ? { avatarSentences: speech.avatarSent, avatarFallback: speech.fellBack } : {}),
     ...(fushaTurn ? { fusha: true, tashkeelCoverage: spoken ? Math.round(tashkeelCoverage(spoken).coverage * 100) / 100 : null, tashkeelLow } : {}),
   });
@@ -1428,5 +1461,6 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   if (avatarSpeakingOn() && firstMs !== undefined && !closed) {
     waitUntil(AvatarSession.updateOne({ id: session.id }, { $push: { latencyMs: { $each: [firstMs], $slice: -LATENCY_KEEP } } }).then(() => undefined, () => undefined));
   }
+  replyEnded = true;
   res.end();
 });

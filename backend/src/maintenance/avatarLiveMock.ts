@@ -177,7 +177,21 @@ avatarLiveMock.post('/query-stream', async (req: Request, res: Response) => {
 // and each sentence's reveal are the REAL ones (services/smartBoard.ts LiveBoard, services/liveSpeech.ts); the drawing is a fixed
 // spec rendered by the REAL board page (renderBoardSpec) instead of the tutor model. POST /board-stream answers like /query-stream
 // (ENARA's own voice, inline audio); GET /board-artifact is the session's drawing (as GET /api/avatar/artifact/:id).
-const BOARD_SCRIPTS: Record<'en' | 'ar' | 'answer' | 'opening', { text: string[]; spec?: BoardSpec }> = {
+// plants: the tutor writes NO board tags (as the real model did on 7 Dec 2026); the board still counts up 1, 2, 3 with the sentences
+// after the first, and arrives on the reply stream ({"boardPage"}: the title, then 2 parts, then all 3, one board id) like the real
+// streamed drawing.
+const PLANT_SVG = '<svg viewBox="0 0 600 300" width="100%" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="300" fill="#ffffff"/>' +
+  '<g data-step="1"><circle cx="90" cy="70" r="36" fill="#fbbf24"/><text x="90" y="135" font-size="16" text-anchor="middle">Sunlight</text></g>' +
+  '<g data-step="2"><path d="M300 260 L300 150" stroke="#15803d" stroke-width="6"/><text x="300" y="285" font-size="16" text-anchor="middle">Water</text></g>' +
+  '<g data-step="3"><ellipse cx="300" cy="130" rx="60" ry="26" fill="#22c55e"/><text x="470" y="130" font-size="16" text-anchor="middle">Sugar made</text></g></svg>';
+const plantPage = (upto: number, rev: number) => renderBoardSpec(
+  { kind: 'svg', title: 'How plants make food', rtl: false, svg: upto ? PLANT_SVG.replace(/<g data-step="(\d)">[\s\S]*?<\/g>/g, (g, n) => (Number(n) <= upto ? g : '')) : '<svg viewBox="0 0 600 300" xmlns="http://www.w3.org/2000/svg"></svg>' } as BoardSpec,
+  (svg) => svg, { pictures: new Map(), id: 'plants-1', rev }).html;
+const BOARD_SCRIPTS: Record<'en' | 'ar' | 'answer' | 'opening' | 'plants', { text: string[]; spec?: BoardSpec; streamed?: boolean }> = {
+  plants: {
+    streamed: true,
+    text: ['Plants make their own food and I will draw it for you. ', 'First, the leaves catch the sunlight. ', 'Then the roots bring up the water. ', 'Now the leaf makes sugar from them. ', 'What does the plant need first?'],
+  },
   opening: { text: ['Hello! Today we learn about the world around us. ', 'What would you like to see?'] },
   en: {
     spec: { kind: 'steps', title: 'The water cycle', rtl: false, items: ['The sun heats the sea', 'Water vapour rises', 'Vapour cools into clouds', 'Rain falls back down'] } as BoardSpec,
@@ -195,7 +209,7 @@ avatarLiveMock.post('/board-reset', (_req: Request, res: Response) => { boardHtm
 avatarLiveMock.post('/board-stream', async (req: Request, res: Response) => {
   const body = (req.body ?? {}) as { kind?: string; messages?: { role?: string; content?: string }[] };
   const last = [...(Array.isArray(body.messages) ? body.messages : [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
-  const script = body.kind === 'opening' ? BOARD_SCRIPTS.opening : /[؀-ۿ]/.test(last) ? BOARD_SCRIPTS.ar : /rain|water/i.test(last) ? BOARD_SCRIPTS.en : BOARD_SCRIPTS.answer;
+  const script = body.kind === 'opening' ? BOARD_SCRIPTS.opening : /[؀-ۿ]/.test(last) ? BOARD_SCRIPTS.ar : /plant/i.test(last) ? BOARD_SCRIPTS.plants : /rain|water/i.test(last) ? BOARD_SCRIPTS.en : BOARD_SCRIPTS.answer;
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('X-Enara-Speech', 'inline');
@@ -206,6 +220,12 @@ avatarLiveMock.post('/board-stream', async (req: Request, res: Response) => {
     boardHtml = renderBoardSpec(script.spec, (svg) => svg, { pictures: new Map() }).html;
     res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
   }
+  if (script.streamed) {
+    // The streamed drawing: the title at once, then the parts as they are written (the real generator's {"boardPage"} lines).
+    res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+    boardHtml = plantPage(3, 3);
+    [[0, 1, 0], [2, 2, 300], [3, 3, 800]].forEach(([upto, rev, ms]) => setTimeout(() => { if (!closed) res.write(JSON.stringify({ boardPage: plantPage(upto, rev), boardRev: rev }) + '\n'); }, ms));
+  }
   const board = new LiveBoard();
   let n = 0;
   const speech = new LiveSpeech({
@@ -213,7 +233,7 @@ avatarLiveMock.post('/board-stream', async (req: Request, res: Response) => {
     closed: () => closed,
     // The first sentence of a drawn reply plays 4 s (the board's page arrives meanwhile), the others 1.5 s: 16 kHz 16-bit mono.
     synthesize: async () => {
-      const seconds = script.spec && n++ === 0 ? 4 : 1.5;
+      const seconds = (script.spec || script.streamed) && n++ === 0 ? 4 : 1.5;
       // In 0.1 s chunks: the browser paces a sentence by the audio it has already sent, so the next sentence starts on time.
       return new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < Math.round(seconds * 10); i++) c.enqueue(new Uint8Array(3200)); c.close(); } });
     },

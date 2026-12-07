@@ -13,7 +13,7 @@ import { shot } from '../lib/state';
 // reaches the tutor like speech; English and Arabic (right to left, "انظر إلى السبورة" reveals); the phone layout (small tutor on
 // top, board below, no sideways scroll); the student stepping back and zooming; and with the switch off, today's Visual Aid panel.
 
-interface Line { say?: string; s?: number; board?: string; visual?: string; content?: string }
+interface Line { say?: string; s?: number; board?: string; visual?: string; content?: string; boardPage?: string; boardRev?: number }
 
 const VISUAL = '<div style="font-family:sans-serif;padding:12px"><h3>How plants make food</h3><p>water + carbon dioxide + light → sugar + oxygen</p></div>';
 
@@ -144,6 +144,49 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     await expect(frame.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(frame.getByText('خروج الحملة من مصر')).toBeVisible();
     await shot(page, '67-smart-screen-ar');
+    await endCall(call);
+    await call.context.close();
+  });
+
+  // 7 Dec 2026 (real lessons): the real tutor wrote no board tags, so the board showed nothing while it talked and then jumped to
+  // "Step 5 of 5". Now: with no tags, the board counts up one part per new sentence (after the reply's first one), never jumping; the
+  // drawing streams onto the board on the reply (its title, then 2 parts, then 3) without the board's frame reloading.
+  test('no board tags: the board still counts up 1, 2, 3 with the sentences; the streamed drawing never reloads the board', async ({ browser }) => {
+    test.setTimeout(4 * 60_000);
+    const call = await liveCallSession(browser, { features: { captions: true, smartScreen: true } });
+    const { page } = call;
+    const replies = await smartCall(page, call);
+    await openCoursePage(call);
+    await startCall(call);
+    await captionsOn(page);
+    const screen = page.getByTestId('smart-screen');
+    await expect(screen).toBeVisible({ timeout: 30_000 });
+    await turnDone(page);
+    await call.learnerSays('How do plants make food?');
+    // The title arrives first, on the reply: the board is there before the tutor's first sentence ends.
+    const frame = page.frameLocator('[data-testid="smart-board-frame"]');
+    await expect(frame.getByText('How plants make food')).toBeVisible({ timeout: 30_000 });
+    await frame.locator('body').evaluate(() => { (window as unknown as { __same: number }).__same = 1; });
+    await expect(screen).toHaveAttribute('data-parts', '3', { timeout: 30_000 });
+    await turnDone(page);
+    const r = replies[replies.length - 1];
+    // No tags anywhere: the tutor wrote none, and none was shown.
+    expect(said(r).every((l) => l.board === undefined)).toBe(true);
+    for (const l of r.lines) expect(JSON.stringify(l.say ?? l.content ?? '')).not.toMatch(/\[\s*b\s*:|b:next/);
+    // The drawing came on the reply as versions of one board.
+    const pages = r.lines.filter((l) => typeof l.boardPage === 'string');
+    expect(pages.map((l) => l.boardRev)).toEqual([1, 2, 3]);
+    expect(new Set(pages.map((l) => /enara-board-id" content="([^"]+)"/.exec(l.boardPage!)?.[1])).size).toBe(1);
+    // 1, 2, 3, each as its sentence starts (the second, third and fourth sentence), never a jump.
+    const sentences = said(r).map((l) => l.say!);
+    const counted = (await steps(page)).filter((s) => s.parts === 3 && s.step > 0);
+    expect(counted.map((s) => s.step)).toEqual([1, 2, 3]);
+    counted.forEach((s, i) => expect(s.caption, `part ${s.step} with its sentence`).toContain(sentences[i + 1]));
+    await expect(page.getByTestId('smart-step-no')).toHaveText('Step 3 of 3');
+    await expect(frame.getByText('Sugar made')).toBeVisible();
+    // The same frame all along (the newer versions went into it; it never reloaded).
+    expect(await frame.locator('body').evaluate(() => (window as unknown as { __same?: number }).__same)).toBe(1);
+    await shot(page, '67-smart-screen-no-tags');
     await endCall(call);
     await call.context.close();
   });
