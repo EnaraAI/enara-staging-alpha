@@ -1,8 +1,16 @@
 {
  "_comment": "MuseTalk 1.5 light renderer test (claude/lms-avatar-light-musetalk, owner go 7 Dec on PLAN_LIGHT_AVATAR). Test app avatar-light-musetalk only. run: prep = CPU-only check (weights, face track, masks); video = boot probe + 30 s video; ramp = boot probe + levels 60 s each, stop at the first fail; none = stop + bill only. cap_usd = the GPU start's container clock cap (task cap $0.90 Modal bill in total).",
- "run": "prep", "_r": 2,
- "levels": [3, 6, 10, 13, 16],
+ "run": "video",
+ "levels": [
+  3,
+  6,
+  10,
+  13,
+  16
+ ],
  "secs": 60,
  "cap_usd": 0.45,
- "tiny": 0
+ "tiny": 0,
+ "_comment_prep": "Run 2 (8:07-8:11 AM Cairo, CPU only): weights on the volume (UNet 3.4 GB, SD-VAE, whisper-tiny, face parsing, TAESD); 658 clip frames, face found in all 658; mouth box about 133x182 px; paste region 288 px; eye distance about 59 px. Run 1 failed at the image build (mediapipe 0.10.14 gone from PyPI), no compute.",
+ "_comment_video": "Video (owner go): one L40S start: boot probe (bench all talking at 1-16 students, both decoders), then 30 s of today's video script with the full SD-VAE decoder and the fast TAESD decoder."
 }
