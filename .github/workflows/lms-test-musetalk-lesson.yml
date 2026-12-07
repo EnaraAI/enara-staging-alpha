@@ -65,7 +65,7 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
           modal app list --json 2>/dev/null | jq -r '.[] | (.Description // .description // .name // "")' | grep -iE "gemma|deepseek|enara-voice|enara-listen|avatar-live-body" | sort -u | tee "$RUNNER_TEMP/apps.txt" || true
-          GEM=$(grep -i gemma "$RUNNER_TEMP/apps.txt" | head -1); DS=$(grep -i deepseek "$RUNNER_TEMP/apps.txt" | head -1)
+          GEM=$(grep -i gemma "$RUNNER_TEMP/apps.txt" | head -1 || true); DS=$(grep -i deepseek "$RUNNER_TEMP/apps.txt" | head -1 || true)
           echo "gemma app: ${GEM:-none}, deepseek app: ${DS:-none}"
           python3 bill.py before | tee "$RUNNER_TEMP/bill_before.txt"
           nohup modal app logs -f avatar-live-body > "$RUNNER_TEMP/body.log" 2>&1 &
@@ -118,7 +118,8 @@ jobs:
       - name: Which renderer the teacher used (from its own log)
         if: always() && steps.plan.outputs.run == 'true'
         run: |
-          sleep 10; kill "$(cat "$RUNNER_TEMP/logs.pid")" 2>/dev/null || true; pkill -f "modal app logs" 2>/dev/null || true
+          mkdir -p "$LESSON_OUT"; sleep 10; kill "$(cat "$RUNNER_TEMP/logs.pid" 2>/dev/null)" 2>/dev/null || true; pkill -f "modal app logs" 2>/dev/null || true
+          touch "$RUNNER_TEMP/body.log"
           { grep -o '"renderer": *"[a-z]*"' "$RUNNER_TEMP/body.log" | sort | uniq -c || echo "no session line in the log"; } | sed 's/^/RENDERER /' | tee -a "$GITHUB_STEP_SUMMARY" | tee "$LESSON_OUT/renderer.txt"
           grep -c "MT_STATS\|MT_BOOT" "$RUNNER_TEMP/body.log" | sed 's/^/MT lines: /' || true
       - name: Which model drew the board (Gemma / DeepSeek app logs) and the Modal bill after
