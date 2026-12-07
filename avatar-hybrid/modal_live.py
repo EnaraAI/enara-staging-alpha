@@ -2763,6 +2763,11 @@ if AV_PER_CARD > 1:
                   AV_PER_CARD, "fps", os.environ.get("AV_FPS_OUT"), "span", os.environ.get("AV_SPAN"), flush=True)
 
         @modal.method()
+        def ping(self) -> dict:
+            """Wake-up only (clip "avw"): the container's start (@enter) loads the teacher; nothing else runs."""
+            return {"card": self.card, "ready": True}
+
+        @modal.method()
         async def session(self, token: str, room_name: str, character_id: str = "", aspect: float = 0.0,
                           seat_key: str = "") -> dict:
             import json
@@ -3230,6 +3235,16 @@ def _duration(data: bytes, mime: str) -> float:
 @modal.concurrent(max_inputs=16)
 @modal.fastapi_endpoint(method="POST")
 def speak(body: dict) -> dict:
+    # 7 Dec owner (option b): the LMS server wakes a teacher card when a learner opens the call screen, so the card is
+    # (nearly) up by the time the call starts. Bearer only (the LMS server's AVATAR_FACTORY_TOKEN); no room, no token, no GPU
+    # work beyond the card's own start (it scales down again after scaledown_window if no lesson comes).
+    if str(body.get("clip", "")) == "avw":
+        if not _authed(body):
+            return {"ok": False, "http": 401, "why": "unauthorized"}
+        if AV_PER_CARD > 1:
+            TeacherCard(card=0).ping.spawn()
+            return {"ok": True, "warm": "card 0"}
+        return {"ok": True, "warm": "none"}
     tok = str(body.get("token", ""))
     if not 20 < len(tok) < 2000:
         return {"ok": False}
