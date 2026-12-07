@@ -18,16 +18,9 @@ img = (modal.Image.debian_slim(python_version="3.11")
                     extra_index_url="https://download.pytorch.org/whl/cpu")
        .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py"))
 
-VARIANTS = {
-    "now (chunked_lean)": {},
-    "lead 0.6": {"lead": 0.6},
-    "vad_on 0.4": {"vad_on": 0.4},
-    "reset after final": {"vad_reset": True},
-    "lead 0.6 + vad_on 0.4": {"lead": 0.6, "vad_on": 0.4},
-    "lead 0.6 + vad_on 0.4 + vad_off 0.25": {"lead": 0.6, "vad_on": 0.4, "vad_off": 0.25},
-    "lead 0.6 + vad_on 0.4 + end 0.45": {"lead": 0.6, "vad_on": 0.4, "end_silence": 0.45},
-    "lead 0.6 + reset": {"lead": 0.6, "vad_reset": True},
-}
+VARIANTS = {"chunked_lean (before)": {"preset": "chunked_lean"}, "chunked_lean_v2 (fix)": {"preset": "chunked_lean_v2"}}
+GATE = "chunked_lean_v2 (fix)"  # no sentence start cut, and the 4 English clips that lost their ends on the card keep them
+GATE_CLIPS = ("en_0076", "en_0116", "en_0120", "en_0133")
 
 
 @app.function(image=img, volumes={"/work": vol}, cpu=8, memory=8192, timeout=1500)
@@ -80,7 +73,8 @@ def cover(students, seconds, variants):
             out[name] = {"clips": len(rows), "cut_start": sum(r["cut_start"] for r in rows),
                          "cut_end": sum(r["cut_end"] for r in rows), "split": sum(r["finals"] > 1 for r in rows),
                          "speech_lost_s": round(sum(r["lost_s"] for r in rows), 2),
-                         "bad": [r for r in rows if r["cut_start"] or r["cut_end"]][:12]}
+                         "bad": [r for r in rows if r["cut_start"] or r["cut_end"]][:12],
+                         "gate_clips": [r for r in rows if r["id"] in GATE_CLIPS]}
             print("COVER", name, json.dumps({k: v for k, v in out[name].items() if k != "bad"}), flush=True)
     return out
 
@@ -155,4 +149,11 @@ def main(students: int = 6, seconds: float = 60.0, out: str = "out"):
     r = cover.remote(students, seconds, VARIANTS)
     json.dump(r, open(f"{out}/vad_cover_{students}.json", "w"), indent=1)
     for name, v in r.items():
-        print("COVER", name, json.dumps({k: v[k] for k in v if k != "bad"}))
+        print("COVER", name, json.dumps({k: v[k] for k in v if k not in ("bad", "gate_clips")}))
+    g = r[GATE]
+    worst = max([c["lost_s"] for c in g["gate_clips"]] or [0.0])
+    ok = g["cut_start"] == 0 and worst <= 0.15  # a final decodes 0.12 s past the detected end
+    print(f"GATE {'pass' if ok else 'FAIL'}: {GATE}: {g['cut_start']} sentence starts cut; the 4 English clips "
+          f"({len(g['gate_clips'])} plays) lose at most {worst:.2f} s")
+    if not ok:
+        raise SystemExit(1)

@@ -301,8 +301,54 @@ threading.Thread(target=W._worker, daemon=True).start()
 time.sleep(0.4)
 check("worker finals batch: all waiting finals in one batch, the partial after", W.calls == [[2.0, 5.0, 4.0], [3.0]], f"batches {W.calls}")
 
+# 6b. the voice-detector fix (7 Dec): reset after each final, a 0.6 s lead-in, and the Whisper lesson prompt on every job
+class ResetVad:
+    def __init__(self):
+        self.resets = 0
+        self.f = fake_vad()
+
+    def __call__(self, f, sr):
+        return self.f(f, sr)
+
+    def reset_states(self):
+        self.resets += 1
+
+
+L2 = SimL("chunked_lean_v2")
+L2.cfg.update({k: v for k, v in listen.VAD_DEFAULTS.items() if k not in L2.cfg})
+vads = []
+L2.make_vad = lambda: vads.append(ResetVad()) or vads[-1]
+
+
+async def _two():
+    st = listen.Stream(L2, "en", None)
+    got = []
+    st.cb = lambda e: got.append(e) if e["type"] == "final" else None
+    pcm = (np.clip(np.concatenate([speech(words(0, 6) + [("p", 1.5)] + words(6, 12)), np.zeros(3 * SR, "float32")]), -1, 1)
+           * 32767).astype("<i2").tobytes()
+    for k in range(0, len(pcm), 640):
+        st.push(pcm[k:k + 640])
+        L2.tick((k // 2 + 320) / SR)
+    for _ in range(200):
+        L2.tick(L2.now + 0.05)
+    return got
+got = asyncio.run(_two())
+check("chunked_lean_v2: the detector is reset after each final", vads and vads[0].resets == 2, f"resets {vads[0].resets if vads else None}")
+check("chunked_lean_v2: two sentences, every word once", [e["text"] for e in got] == [text(0, 6), text(6, 12)], f"{[e['text'] for e in got]}")
+check("chunked_lean_v2: 0.6 s kept before the speech start", listen.PRESETS["chunked_lean_v2"]["lead"] == 0.6)
+
+
+class WhL:
+    kind, cfg, torch, make_vad = "whisper", SimL("chunked_lean").cfg, FakeTorch, staticmethod(fake_vad)
+
+
+st = listen.Stream(WhL, "en", None, prompt="evaporation  condensation\nتبخر")
+check("Whisper lesson prompt: every job of the lesson carries it", st.lang == ("en", "evaporation condensation تبخر"), f"{st.lang}")
+WhL.kind = "omni"
+check("Omnilingual: no prompt (the 1B model has no text input)", listen.Stream(WhL, "ar", None, prompt="x").lang == "ar")
+
 # 7. the named settings
-for name in ("today", "fewer_partials", "finals_only", "chunked", "chunked_lean"):
+for name in ("today", "fewer_partials", "finals_only", "chunked", "chunked_lean", "chunked_lean_v2"):
     check(f"preset {name} exists", name in listen.PRESETS)
 f, L = run("chunked_lean", speech(long_plan(60)))
 check("chunked_lean: 26 s of speech, one final with every word", [e["text"] for _, e in f] == [text(0, 60)])

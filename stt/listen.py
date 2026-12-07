@@ -73,6 +73,11 @@ PRESETS = {
     # last 4 s, at most 6 s of partial audio per batch, and no new partial batch for 0.05 s after spec_after when a student pauses
     "chunked_lean": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
                          hold=0.05, partial_batch_s=6.0),
+    # chunked_lean with the voice-detector fix (7 Dec): 0.6 s kept before the detected speech start, and the detector's memory
+    # reset after each final. On the ramp's audio (CPU check, real detector, 20 students) sentence starts cut 13 -> 0 and speech
+    # never decoded 37.9 s -> 7.4 s (what is left are trailing sounds under 0.4 s).
+    "chunked_lean_v2": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
+                            hold=0.05, partial_batch_s=6.0, lead=0.6, vad_reset=True),
 }
 # Queue settings any preset may add (6 Dec, late; off when missing):
 #   hold          : when a student pauses, no new partial starts for this many seconds, so their final's decode (due 0.12 s
@@ -196,15 +201,26 @@ class Listener:
             return self._omni(audios, lang)
         if isinstance(lang, list):
             lang = lang[0]
+        prompt = None
+        if isinstance(lang, tuple):  # (language, lesson vocabulary prompt): see Stream
+            lang, prompt = lang
         torch = self.torch
         feats = self.proc(audios, sampling_rate=SR, return_tensors="pt").input_features.to(self.device, torch.float16)
         longest = max(len(a) for a in audios) / SR
         kw = {"task": "transcribe", "max_new_tokens": int(min(220, 16 + 14 * longest))}  # stops runaway repeats
         if lang in ("ar", "en"):
             kw["language"] = lang
+        if prompt:  # Whisper's initial prompt: the lesson's key terms make those spellings likelier
+            cache = self.__dict__.setdefault("_prompts", {})
+            if prompt not in cache:
+                cache[prompt] = self.proc.get_prompt_ids(prompt, return_tensors="pt").to(self.device)
+            kw["prompt_ids"] = cache[prompt]
         with torch.inference_mode():
             ids = self.model.generate(feats, **kw)
-        return [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
+        out = [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
+        if prompt:  # some versions return the prompt in front of the text
+            out = [t[len(prompt):].strip() if t.startswith(prompt) else t for t in out]
+        return out
 
     def _omni(self, audios, lang):
         if getattr(self, "direct", False):
@@ -405,9 +421,10 @@ class Listener:
                                                            "stale": stale}))
             self.cv.notify()
 
-    def stream(self, lang="ar", on_event=None):
-        """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab"."""
-        return Stream(self, lang, on_event)
+    def stream(self, lang="ar", on_event=None, prompt=None):
+        """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab".
+        prompt: the lesson's key terms (Whisper only; Omnilingual 1B has no text prompt and ignores it)."""
+        return Stream(self, lang, on_event, prompt)
 
 
 def _decode_proc(conn, kw):
@@ -449,8 +466,10 @@ class Stream:
     final only waits for the last piece (the tail). A short tail is decoded with the piece before it as context (only the new
     words are kept); so is a short utterance that starts within `context` seconds of the previous final."""
 
-    def __init__(self, L, lang, on_event):
+    def __init__(self, L, lang, on_event, prompt=None):
         self.L, self.lang, self.cb = L, lang, on_event or (lambda e: None)
+        if prompt and getattr(L, "kind", "") == "whisper":  # jobs of one lesson carry its prompt; batches only join equal ones
+            self.lang = (lang, " ".join(str(prompt).split())[:400])
         self.c = L.cfg
         make_vad = getattr(L, "make_vad", None)
         if make_vad is None:
@@ -674,7 +693,7 @@ async def serve(port=8765, model="omni", **tune):
     async def handler(ws):
         q = parse_qs(urlparse(ws.request.path).query)
         out = asyncio.Queue()
-        s = L.stream(q.get("lang", ["ar"])[0], on_event=out.put_nowait)
+        s = L.stream(q.get("lang", ["ar"])[0], on_event=out.put_nowait, prompt=q.get("prompt", [None])[0])
 
         async def sender():
             while True:

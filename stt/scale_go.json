@@ -1,9 +1,9 @@
-{"go":"2026-12-07 (3) lost-tail hunt: the exact L4 turbo level that lost 2 tails (6 students, 60 s), with the utterance event log",
- "cards":["L4"],
- "levels":[6],
+{"go":"2026-12-07 English-lessons pool confirm: Whisper turbo + voice-detector fix (chunked_lean_v2) + lesson prompt on half the students; L4 15/20 and L40S 25/30 in parallel; strict rules (lost tails 0)",
+ "cards":["L4","L40S"],
+ "levels":{"L4":[15,20],"L40S":[25,30]},
  "model":"turbo",
- "tag":"_debug6",
- "args":["--preset","chunked_lean","--max-batch","8"],
- "lv_extra":{"debug":true,"dump":true},
+ "tag":"_en_v2",
+ "args":["--preset","chunked_lean_v2","--max-batch","8"],
+ "lv_extra":{"all_lang":"en","prompt":"English lesson. Key words: evaporation, condensation, precipitation, photosynthesis, vocabulary, grammar, paragraph."},
  "probe":false,
- "budget":{"L4":"0.06"}}
+ "budget":{"L4":"0.10","L40S":"0.22"}}

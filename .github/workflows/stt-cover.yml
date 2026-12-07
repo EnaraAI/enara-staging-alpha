@@ -24,7 +24,7 @@ jobs:
       - name: Cover, 6 and 20 students
         run: |
           set -o pipefail
-          for n in 6 20; do modal run stt/vad_cover.py --students $n 2>&1 | grep -E "^COVER|Error|Traceback" || true; done
+          for n in 6 20; do modal run stt/vad_cover.py --students $n 2>&1 | grep -E "^(COVER|GATE)|Error|Traceback"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: stt-cover, path: out, retention-days: 14, if-no-files-found: ignore }

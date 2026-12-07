@@ -173,6 +173,9 @@ def run_level(gpu, lv, keep=None):
         pool = arabic if i % 2 == 0 else english
         lang = "ar" if i % 2 == 0 else "en"
         k0 = (i // 2) * 5
+        if lv.get("all_lang") == "en":  # an English-lessons pool (7 Dec routing): every student English, varied clip order
+            pool, lang, k0 = english, "en", (i * 3) % len(english)
+        prompted = bool(lv.get("prompt")) and i % 2 == 0  # half the students carry the lesson prompt: WER with and without
         plan, off = [], 0.0
         k = 0
         while off < lv["seconds"]:
@@ -190,7 +193,9 @@ def run_level(gpu, lv, keep=None):
         try:
             # students don't start in lockstep; join_s (scale test): they join spread over that many seconds, in no order
             await asyncio.sleep((i * 0.618034 % 1.0) * lv["join_s"] if lv.get("join_s") else i * 0.37)
-            async with websockets.connect(f"{URL}?lang={lang}", max_size=None) as ws:
+            from urllib.parse import quote
+            q = f"lang={lang}" + (f"&prompt={quote(lv['prompt'])}" if prompted else "")
+            async with websockets.connect(f"{URL}?{q}", max_size=None) as ws:
                 async def rx():
                     async for m in ws:
                         ev.append((time.time(), json.loads(m)))
@@ -219,7 +224,7 @@ def run_level(gpu, lv, keep=None):
             f = [(tt, m) for tt, m in fins if lo <= tt < hi]
             ft = [(tt, m) for tt, m in f if (m.get("text") or "").strip()]
             e, nw = wer(c["ref"], " ".join(m["text"] for _, m in ft))
-            res.append({"student": i, "set": c["set"], "id": c["id"], "speech_s": round(c["sp1"] - c["sp0"], 2),
+            res.append({"student": i, "prompted": prompted, "set": c["set"], "id": c["id"], "speech_s": round(c["sp1"] - c["sp0"], 2),
                         "finals": len(ft), "lag_s": round(ft[-1][0] - end, 2) if ft else None,
                         "early": sum(1 for tt, _ in ft if tt < end - 0.05), "tail_lost": bool(ft) and ft[-1][0] < end - 0.05,
                         "missing": not ft, "err": sum(1 for _, m in f if m.get("err")),
@@ -277,6 +282,12 @@ def run_level(gpu, lv, keep=None):
            "gpu_share_per_student_pct": round(100 * busy / wall / lv["students"], 1),
            "gpu_util_smi_pct": round(sum(util) / len(util), 1) if util else None, "server_cpu_cores": srv_cores,
            "students_rig_cpu_cores": rig_cores, "decodes": s1.get("decodes", 0) - s0.get("decodes", 0)}
+    if lv.get("prompt"):  # WER of the students with the lesson prompt and of those without, per set
+        for st in ("en", "kids", "fusha", "egy", "mixed"):
+            for flag, tag in ((True, "prompt"), (False, "noprompt")):
+                rs = [r for r in res if r["set"] == st and r["prompted"] == flag]
+                if rs:
+                    out[f"wer_{st}_{tag}"] = round(100 * sum(r["wer_e"] for r in rs) / sum(r["wer_n"] for r in rs), 1)
     for st in ("fusha", "egy", "mixed", "en", "kids"):
         rs = [r for r in res if r["set"] == st]
         if rs:
