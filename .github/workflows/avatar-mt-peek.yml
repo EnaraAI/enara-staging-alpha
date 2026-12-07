@@ -22,6 +22,7 @@ jobs:
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q modal
@@ -37,6 +38,12 @@ jobs:
             echo "EVAL $t: $d"
             gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=success -f context="mtft-eval-$t" -f description="${d:0:139}" >/dev/null 2>&1 || echo "status post failed"
           done
+      - name: stop the training app when mt_peek.json says stop (stop rule)
+        if: always()
+        run: |
+          if [ "$(jq -r '.stop // false' avatar-hybrid/mt_peek.json)" = true ]; then
+            echo "STOP avatar-mtft at $(TZ=Africa/Cairo date '+%-I:%M %p')"; modal app stop avatar-mtft 2>&1 | grep -viE "token|secret" || true
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mt-peek, path: ev, retention-days: 7, if-no-files-found: ignore }
