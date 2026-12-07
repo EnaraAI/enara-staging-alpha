@@ -1,0 +1,42 @@
+# Read only (no Modal compute): the fine-tune's eval results on the volume (avatar-hybrid-work /mtft/eval/<tag>/result.json)
+# as one commit status per checkpoint ("mtft-eval-<tag>") and in the job log. A push of avatar-hybrid/mt_peek.json runs it.
+# claude/lms-avatar-mt-finetune. No secret is printed.
+name: Avatar MuseTalk fine-tune peek
+on:
+  push:
+    branches: ['claude/lms-avatar-mt-finetune']
+    paths: ['avatar-hybrid/mt_peek.json']
+permissions:
+  contents: read
+  statuses: write
+concurrency:
+  group: avatar-mt-peek
+  cancel-in-progress: false
+jobs:
+  peek:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: eval results
+        run: |
+          mkdir -p ev
+          modal volume get --force avatar-hybrid-work /mtft/progress.jsonl ev/progress.jsonl >/dev/null 2>&1 || true
+          tail -3 ev/progress.jsonl 2>/dev/null || true
+          for t in $(modal volume ls avatar-hybrid-work /mtft/eval 2>/dev/null | grep -oE "eval/[A-Za-z0-9_]+" | sed 's|eval/||'); do
+            modal volume get --force avatar-hybrid-work /mtft/eval/$t/result.json ev/$t.json >/dev/null 2>&1 || continue
+            d=$(jq -r '[(.held_out // ["c12","c13"])[] as $c | .[$c] | select(. != null) | "\(.sync.lse_c)/\(.sync.offset) sh\(.pic.mouth_lapvar_760) si\(.pic.silhouette_band) md\(.pic.mouth)"] | join(" ; ")' ev/$t.json 2>/dev/null)
+            [ -n "$d" ] || d=$(jq -r '"c12 \(.c12.sync.lse_c)/\(.c12.sync.offset) sh\(.c12.pic.mouth_lapvar_760) si\(.c12.pic.silhouette_band) md\(.c12.pic.mouth) ; c13 \(.c13.sync.lse_c)/\(.c13.sync.offset) sh\(.c13.pic.mouth_lapvar_760) si\(.c13.pic.silhouette_band) md\(.c13.pic.mouth) \(.error // "" | .[0:40])"' ev/$t.json)
+            echo "EVAL $t: $d"
+            gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=success -f context="mtft-eval-$t" -f description="${d:0:139}" >/dev/null 2>&1 || echo "status post failed"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-peek, path: ev, retention-days: 7, if-no-files-found: ignore }
