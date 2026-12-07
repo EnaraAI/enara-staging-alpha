@@ -38,6 +38,10 @@ jobs:
             echo "EVAL $t: $d"
             gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=success -f context="mtft-eval-$t" -f description="${d:0:139}" >/dev/null 2>&1 || echo "status post failed"
           done
+          for t in $(jq -r '.mp4 // [] | .[]' avatar-hybrid/mt_peek.json); do  # rendered held-out clips of these tags
+            for c in c12 c13; do modal volume get --force avatar-hybrid-work /mtft/eval/$t/$c.mp4 ev/eval_${t}_$c.mp4 >/dev/null 2>&1 || echo "no $t/$c.mp4"; done
+          done
+          ls -la ev
       - name: stop the training app when mt_peek.json says stop (stop rule)
         if: always()
         run: |
