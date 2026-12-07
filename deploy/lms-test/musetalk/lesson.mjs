@@ -243,6 +243,7 @@ async function lesson(browser, L) {
     if (plan.mode === 'dry') { result.dry = 'reached the lesson page with its Live AI Tutor button (call screen not opened)'; return result; }
     await page.getByRole('button', { name: /Start call|ابدأ المكالمة/ }).first().click();
     log('  call started');
+    await page.mouse.move(2, 2).catch(() => undefined); // the pointer off the board (a resting pointer shows tooltips in the recording)
     const inRoom = await page.waitForFunction(() => { const v = document.querySelector('[data-testid="live-avatar-room"] video'); return v && v.videoWidth > 0 && v.currentTime > 0.5; }, null, { timeout: 150_000 }).then(() => true, () => false);
     await snap(page, dir, '4-connected');
     if (!inRoom) { result.errors.push('teacher video did not start'); return result; }
