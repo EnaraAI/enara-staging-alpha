@@ -1,5 +1,5 @@
 # MuseTalk live teacher, the owner's live watch (7 Dec): one real-time lesson room on the card-load TEST app
-# (avatar-live-load, MuseTalk), NOT lms-test and NOT production. The gateway's /api/join gives the room and a view-only
+# (avatar-live-load4f, MuseTalk), NOT lms-test and NOT production. The gateway's /api/join gives the room and a view-only
 # (subscribe-only) LiveKit token; the LiveKit meet-page link goes ONLY into a 1-day artifact (never into a log; the
 # token is masked). The teacher speaks the 3-minute water-cycle lesson (our voice service's audio of 7 Dec,
 # avatar-hybrid/watch/lines) twice, through the gateway like the LMS. Then the room closes and the test app stops.
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      AV_APP_NAME: avatar-live-load
+      AV_APP_NAME: avatar-live-load4f
       PYTHONUNBUFFERED: '1'
       TZ: Africa/Cairo
     defaults:
@@ -42,8 +42,8 @@ jobs:
         if: steps.plan.outputs.run == 'true'
         run: |
           pip install -q modal
-          n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-load")] | length' || echo 0)
-          [ "${n:-0}" = 0 ] || { echo "avatar-live-load has $n running container(s): busy"; exit 1; }
+          n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-load4f")] | length' || echo 0)
+          [ "${n:-0}" = 0 ] || { echo "avatar-live-load4f has $n running container(s): busy"; exit 1; }
       - name: deploy the test app (MuseTalk, 3 seats)
         if: steps.plan.outputs.run == 'true'
         run: |
@@ -87,11 +87,11 @@ jobs:
       - name: the teacher's own log (renderer, MuseTalk lines)
         if: always() && steps.plan.outputs.run == 'true'
         run: |
-          timeout 60 modal app logs avatar-live-load --since 40m --tail 400 2>&1 | grep -viE "$F" | grep -E "AV_SESSION_JSON|MT_BOOT|MT_STATS|LOAD_BOOT|renderer|failed during startup|Traceback" | cut -c1-600 | tail -25 | tee out/watch/teacher.txt || true
+          timeout 60 modal app logs avatar-live-load4f --since 40m --tail 400 2>&1 | grep -viE "$F" | grep -E "AV_SESSION_JSON|MT_BOOT|MT_STATS|LOAD_BOOT|renderer|failed during startup|Traceback" | cut -c1-600 | tail -25 | tee out/watch/teacher.txt || true
       - name: stop + bill
         if: always() && steps.plan.outputs.run == 'true'
         run: |
-          modal app stop -y avatar-live-load 2>&1 | grep -viE "$F" || true
+          modal app stop -y avatar-live-load4f 2>&1 | grep -viE "$F" || true
           modal app stop -y avatar-live-mt-watch 2>&1 | grep -viE "$F" || true
           sleep 8
           modal container list --json 2>/dev/null | jq -r '.[] | (.["App Name"] // .app_name // "?")' | sort | uniq -c | sed 's/^/RUNNING /' || true
@@ -102,7 +102,7 @@ jobs:
               d = json.load(open("bill.json")); rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
           except Exception as e:
               print("no bill json", type(e).__name__); raise SystemExit
-          for app in ("avatar-live-load", "avatar-live-mt-watch", "avatar-live-mt-driver", "avatar-live-body"):
+          for app in ("avatar-live-load4f", "avatar-live-mt-watch", "avatar-live-mt-driver", "avatar-live-body"):
               print("BILL_TOTAL %s today $%.3f" % (app, sum(float(r.get("cost") or 0) for r in rows if r.get("description") == app or r.get("object_name") == app)))
           PY
       - uses: actions/upload-artifact@v4

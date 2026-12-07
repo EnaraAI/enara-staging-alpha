@@ -1,4 +1,4 @@
-"""MuseTalk live teacher, the owner's live watch (7 Dec): ONE lesson room on the card-load TEST app (avatar-live-load,
+"""MuseTalk live teacher, the owner's live watch (7 Dec): ONE lesson room on the card-load TEST app (avatar-live-load4f,
 MuseTalk renderer), driven through the avatar gateway exactly like the LMS (avs with "load": true, then the tutor
 contract avq: one sentence of our voice service's audio at a time, with its gesture), so the owner watches it live
 in the LiveKit meet page. lms-test and production are not touched. The room and the owner's view-only token come from
@@ -53,7 +53,7 @@ def drive(room: str, lines: list, speak_at: float, plays: int = 2, gap_s: float 
     say("START", json.dumps(start))
     if not start.get("ok"):
         return {"error": "the teacher did not start", "start": start}
-    tl = modal.Cls.from_name("avatar-live-load", "TeacherLoad")()
+    tl = modal.Cls.from_name("avatar-live-load4f", "TeacherLoad")()
     ready, boot = None, {}
     while time.time() - t0 < 900:
         try:
