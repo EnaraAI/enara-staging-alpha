@@ -1,9 +1,8 @@
-{"go":"2026-12-07 owner ask: Whisper turbo + chunked_lean_v2, all-English, L40S 40 and 50 students, strict, stop at first fail",
+{"go":"2026-12-07 Arabic pool confirm at 5: Omnilingual 1B, 2 decode processes, chunked_lean_v2, L40S 5 students, strict rules, mixed clips (owner yes)",
  "cards":["L40S"],
- "levels":[40,50],
- "model":"turbo",
- "tag":"_en_v2",
- "args":["--preset","chunked_lean_v2","--max-batch","8"],
- "lv_extra":{"all_lang":"en","prompt":"English lesson. Key words: evaporation, condensation, precipitation, photosynthesis, vocabulary, grammar, paragraph."},
+ "levels":[5],
+ "model":"omni",
+ "tag":"_omni_v2",
+ "args":["--preset","chunked_lean_v2","--max-batch","4","--fast","--workers","2"],
  "probe":false,
- "budget":{"L40S":"0.13"}}
+ "budget":{"L40S":"0.09"}}
