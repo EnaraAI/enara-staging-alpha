@@ -10,6 +10,11 @@ Fast path:
   stop, with the decode already done. If they talk again, it is thrown away.
 - One GPU worker thread for all streams. Finals go first, then speculative finals, then partials, so three lessons
   never queue a final behind someone else's partial.
+- (7 Dec, live on lms-test) workers=2: two decode processes on the card, each with its own model copy and its own GPU thread;
+  this process keeps the VAD and the queue, and whichever decode process is free takes the next job (finals first). With the
+  chunked_lean setting and the fast greedy loop (direct=True, fast=True) one L40S held 6 students this way (final p95 1.48 s,
+  WER 34.7 %, no lost sentence ends; scale test round 4 on claude/lms-stt-scale); one process holds 3.
+  The service's setting is listen.json (load_settings): procs 2 or 1 (the rollback: 1 process, 3 students per card).
 
 Use in process:
     L = Listener()                          # loads once per card
@@ -62,11 +67,24 @@ def omni_lang(lang):
 # context: when the student talks again within this many seconds of a final, the new piece is decoded together with the previous
 # one (up to CONTEXT_AUDIO_S of it) and only the new words are sent; a short last piece alone often comes back empty or garbled.
 PRESETS = {
-    "today": dict(partial_every=0.8, window=12.0, context=0.0),
-    "fewer_partials": dict(partial_every=1.6, window=6.0, context=1.0),
-    "finals_only": dict(partial_every=1e9, window=6.0, context=1.0),
+    "today": dict(partial_every=0.8, window=12.0, context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0),
+    "fewer_partials": dict(partial_every=1.6, window=6.0, context=1.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0),
+    "finals_only": dict(partial_every=1e9, window=6.0, context=1.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0),
+    # long speech in committed pieces (6 Dec, late): no decode covers more than about chunk_max + 3 s
+    "chunked": dict(partial_every=1.6, window=6.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0),
+    # chunked, with finals put first in the queue (6 Dec, late; best of the CPU close sim on a shared card): partials on the
+    # last 4 s, at most 6 s of partial audio per batch, and no new partial batch for 0.05 s after spec_after when a student pauses
+    "chunked_lean": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
+                         hold=0.05, partial_batch_s=6.0),
 }
+# Queue settings any preset may add (6 Dec, late; off when missing):
+#   hold          : when a student pauses, no new partial starts for this many seconds, so their final's decode (due 0.12 s
+#                   later) does not wait behind a batch of partials (a decode cannot be stopped once started)
+#   partial_batch_s: a batch of partials holds at most this many seconds of audio in all (bounds that wait too)
+#   commit_prio   : queue place of a piece committed inside long speech (finals 1, partials 2): behind finals
+QUEUE_DEFAULTS = dict(hold=0.0, partial_batch_s=0.0, commit_prio=1.5)
 CONTEXT_AUDIO_S = 8.0
+TAIL_CONTEXT_S = 2.5  # a tail with less speech than this is decoded with the piece before it
 
 
 AR_FOLD = str.maketrans({"ى": "ي", "ة": "ه", "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ؤ": "و", "ئ": "ي"})
@@ -98,15 +116,22 @@ def strip_context(full, ctx):
 class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
-                 context=0.0, preset=None):
+                 context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None, hold=None, partial_batch_s=None,
+                 direct=False, fast=False, workers=1):
         if preset:  # a named setting wins over the single arguments
             p = PRESETS[preset]
             partial_every, window, context = p["partial_every"], p["window"], p["context"]
+            chunk_min, chunk_pause, chunk_max = p["chunk_min"], p["chunk_pause"], p["chunk_max"]
+        queue = {**QUEUE_DEFAULTS, **{k: v for k, v in (PRESETS[preset] if preset else {}).items() if k in QUEUE_DEFAULTS},
+                 **{k: v for k, v in (("hold", hold), ("partial_batch_s", partial_batch_s)) if v is not None}}
         # batch_all (cost work, 6 Dec): every waiting job of every stream and language goes to the GPU in one batch (finals first),
         # up to max_batch; window is how much recent speech a partial decodes.
         import torch
         self.torch, self.device, self.kind = torch, device, "omni" if model.startswith("omni") else "whisper"
-        if self.kind == "omni":
+        self.workers = int(workers or 1) if self.kind == "omni" else 1
+        if self.workers > 1:  # (7 Dec) N decode processes, each its own model copy and GPU thread; this process only routes
+            partial_every = partial_every or 0.8
+        elif self.kind == "omni":
             from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
             import os
             extra = {"dtype": getattr(torch, os.environ["OMNI_DTYPE"])} if os.environ.get("OMNI_DTYPE") else {}  # T4: float16
@@ -125,12 +150,27 @@ class Listener:
                 self.model.generation_config = GenerationConfig.from_pretrained(base, revision=brev)
             partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
-                        min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, context=context)
+                        min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, context=context,
+                        chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max, **queue)
         self.preset = preset or "custom"
         self.max_batch, self.batch_all = max_batch, batch_all
+        # direct (7 Dec, scale test): Omnilingual decodes in memory on the one GPU worker thread (no wav files, no fairseq2 data
+        # pipeline threads, no cuda.empty_cache after every batch); the same model call and the same greedy decode.
+        self.direct = bool(direct) and self.kind == "omni"
+        self.fast = bool(fast) and self.direct  # fast greedy decode loop (7 Dec, round 2), see _greedy
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
         self.decodes = 0
+        self.hold_until = 0.0  # no new partial batch before this time (see "hold")
+        self.procs = []  # decode processes (workers > 1)
+        if self.workers > 1:
+            kw = dict(model=model, device=device, direct=direct, fast=fast)
+            self.procs = [DecodeProc(kw) for _ in range(self.workers)]
+            for p in self.procs:  # each loads its model and warms up (both load at the same time)
+                p.wait_ready()
+            for p in self.procs:  # one routing thread per process: whichever is free takes the next job (finals first)
+                threading.Thread(target=self._worker, args=(p.decode,), daemon=True).start()
+            return
         threading.Thread(target=self._worker, daemon=True).start()
         self.decode([np.zeros(SR, dtype="float32")], "ar")  # first call compiles kernels
         self.decode([np.zeros(SR, dtype="float32")] * 3, "ar")
@@ -152,6 +192,38 @@ class Listener:
         return [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
 
     def _omni(self, audios, lang):
+        if getattr(self, "direct", False):
+            return self._omni_direct(audios, lang)
+        return self._omni_files(audios, lang)
+
+    def _omni_direct(self, audios, lang):
+        torch = self.torch
+        from omnilingual_asr.datasets.utils.audio import postprocess_waveform
+        codes = [omni_lang(x) for x in lang] if isinstance(lang, list) else [omni_lang(lang)] * len(audios)
+        if not all(codes):
+            codes = [None] * len(audios)
+        with torch.inference_mode():
+            items = []
+            for a, c in zip(audios, codes):
+                w = torch.from_numpy(np.ascontiguousarray(a[-39 * SR:], dtype=np.float32))
+                if len(w) < SR // 10:  # too short for the encoder: pad as silence
+                    w = torch.nn.functional.pad(w, (0, SR // 10 - len(w)))
+                items.append((postprocess_waveform(w, True, self.pipe.dtype, None, 0, 0), c))
+            batch = self.pipe._create_batch_simple(items)
+            if getattr(self, "fast", False):
+                out = self._greedy(batch, max(len(a) for a in audios) / SR)
+            else:
+                out = self.pipe._apply_model_wav2vec2llama(batch)
+        return [(t or "").strip() for t in out]
+
+    def _greedy(self, batch, audio_s):
+        """Omnilingual's own decode with beam 1 (the pipeline's setting), without its beam bookkeeping (greedy_tokens)."""
+        gen = self.pipe.beam_search_generator
+        ctx, ctx_lens, _ = gen.model(batch, return_decoder_inputs=True)
+        rows = greedy_tokens(self.torch, gen.model, gen, ctx[0], list(ctx_lens[0]), audio_s)
+        return [self.pipe.token_decoder(r) for r in rows]
+
+    def _omni_files(self, audios, lang):
         import os
         import tempfile
         import uuid
@@ -175,22 +247,41 @@ class Listener:
                 except OSError:
                     pass
 
-    def _worker(self):
+    def _worker(self, decode=None):
+        decode = decode or self.decode
         while True:
             with self.cv:
-                while not self.q:
-                    self.cv.wait()
+                while True:
+                    while not self.q:
+                        self.cv.wait()
+                    wait = self.hold_until - time.time()
+                    if self.q[0][0] >= 2 and wait > 0:  # only partials waiting and a student just paused: their final first
+                        self.cv.wait(timeout=wait)
+                        continue
+                    break
                 prio, _, job = heapq.heappop(self.q)
                 jobs = [job]
+                cap, tot = self.cfg["partial_batch_s"] * SR, len(job["audio"])
                 if self.batch_all:  # everything waiting, finals first (the heap order), each with its own language
+                    rest = []  # partials over the batch's partial-audio cap wait for the next batch
+                    tot = tot if prio >= 2 else 0  # the cap counts partial audio only
                     while self.q and len(jobs) < self.max_batch:
-                        jobs.append(heapq.heappop(self.q)[2])
+                        item = heapq.heappop(self.q)
+                        if item[0] >= 2 and cap and tot and tot + len(item[2]["audio"]) > cap:
+                            rest.append(item)
+                            continue
+                        jobs.append(item[2])
+                        tot += len(item[2]["audio"]) if item[0] >= 2 else 0
+                    for item in rest:
+                        heapq.heappush(self.q, item)
                 elif prio == 2:  # batch every waiting partial that has the same language
                     rest = []
                     while self.q:
                         item = heapq.heappop(self.q)
-                        if item[0] == 2 and item[2]["lang"] == job["lang"] and len(jobs) < self.max_batch:
+                        if (item[0] == 2 and item[2]["lang"] == job["lang"] and len(jobs) < self.max_batch
+                                and (not cap or tot + len(item[2]["audio"]) <= cap)):
                             jobs.append(item[2])
+                            tot += len(item[2]["audio"])
                         else:
                             rest.append(item)
                     for item in rest:
@@ -207,8 +298,13 @@ class Listener:
             t = time.time()
             try:
                 langs = [j["lang"] for j in jobs]
-                texts = self.decode([j["audio"] for j in jobs], langs if self.batch_all else jobs[0]["lang"])
+                texts = decode([j["audio"] for j in jobs], langs if self.batch_all else jobs[0]["lang"])
                 err = None
+            except ProcessGone as e:  # this decode process died: its batch is reported as failed (not handed to the other
+                # process: audio that crashed one could crash both), and this routing thread ends; the other process goes on
+                for j in jobs:
+                    j["loop"].call_soon_threadsafe(j["done"], "", 0, len(jobs), e)
+                return
             except Exception as e:  # never kill the worker; report on the stream
                 texts, err = [""] * len(jobs), e
             ms = (time.time() - t) * 1000
@@ -217,33 +313,226 @@ class Listener:
             for j, txt in zip(jobs, texts):
                 j["loop"].call_soon_threadsafe(j["done"], txt, int(ms), len(jobs), err)
 
+    def hold_partials(self, seconds):
+        with self.cv:
+            self.hold_until = max(self.hold_until, time.time() + seconds)
+
     def submit(self, prio, audio, lang, loop, done, stale=None):
         with self.cv:
             heapq.heappush(self.q, (prio, next(self.seq), {"audio": audio, "lang": lang, "loop": loop, "done": done,
-                                                           "stale": stale}))
+                                                           "stale": stale, "prio": prio}))
             self.cv.notify()
 
     def stream(self, lang="ar", on_event=None):
         """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab"."""
         return Stream(self, lang, on_event)
 
+    def procs_alive(self):
+        """Decode processes still serving (workers > 1); 1 when this process decodes itself."""
+        return sum(1 for p in self.procs if p.alive) if self.procs else 1
+
+    def proc_stats(self):
+        return [{"decodes": p.decodes, "alive": p.alive} for p in self.procs]
+
+
+def greedy_tokens(torch, model, gen, ctx, ctx_lens, audio_s):
+    """The fast greedy loop (7 Dec, scale test round 2): Omnilingual's decode with beam 1 (the pipeline's setting), without its
+    beam bookkeeping: the same model calls and the same chosen tokens, but no copy of the whole KV cache every token
+    (state_bag.reorder), a KV buffer sized to this batch instead of 8192 steps, and a GPU->CPU stop check every 8 tokens instead
+    of every token. ctx: the decoder context inputs [B, S, D] and each row's length. Returns each row's tokens (no pad/bos/eos)."""
+    from fairseq2.nn import BatchLayout, IncrementalStateBag
+    B, dev, dt = ctx.size(0), ctx.device, ctx.dtype
+    T = min(int(model.max_generation_length), int(max(ctx_lens)) + 48 + int(30 * audio_s))
+    dec = torch.zeros([B, T, model.model_dim], device=dev, dtype=dt)
+    dec[:, :ctx.size(1)] = ctx
+    clen = torch.tensor(ctx_lens, device=dev)
+    out = torch.full((B, T), gen.pad_idx, dtype=torch.int, device=dev)
+    bag = IncrementalStateBag(max_num_steps=T)
+    m = int(min(ctx_lens)) - 1
+    model.llama_decoder(seqs=dec[:, :m], seqs_layout=BatchLayout.of(dec[:, :m], [m] * B), state_bag=bag)
+    bag.increment_step_nr(m)
+    eos = torch.zeros(B, dtype=torch.bool, device=dev)
+    t = m
+    while True:
+        x = dec[:, t:t + 1]
+        h = model.llama_decoder(seqs=x, seqs_layout=BatchLayout.of(x, [1] * B), state_bag=bag)
+        bag.increment_step_nr(1)
+        tok = model.final_proj(h).squeeze(1).argmax(-1).int()
+        tok = torch.where(eos, torch.full_like(tok, gen.eos_idx), tok)  # ended rows stay ended
+        waiting = t < clen - 1  # rows whose own context is longer: no token yet
+        tok = torch.where(waiting, torch.full_like(tok, gen.pad_idx), tok)
+        out[:, t] = tok
+        eos = tok == gen.eos_idx
+        emb = model.embed_text(tok.unsqueeze(1), dtype=dt).to(dt).squeeze(1)
+        dec[:, t + 1] = torch.where(waiting.unsqueeze(1), dec[:, t + 1], emb)
+        if t % 250 == 0 and t > m:  # the library's runaway-repeat stop (compression ratio)
+            cw = gen.config.compression_window
+            cpu = out[:, max(0, t - cw):t].cpu().numpy()
+            r = torch.tensor([gen.compression_ratio(np.array_str(cpu[i]).replace("\n", "")) for i in range(B)], device=dev)
+            eos = eos | ((r > gen.config.compression_threshold) & (t > clen + cw))
+        t += 1
+        if t >= T - 4 or ((t - m) % 8 == 0 and bool(eos.all())):
+            break
+    valid = (out != gen.pad_idx) & (out != gen.bos_idx) & (out != gen.eos_idx)
+    return [out[i][valid[i]].to(torch.int64) for i in range(B)]
+
+
+# ------------------------------------------------------------------------------------------- decode processes
+class ProcessGone(Exception):
+    """A decode process exited (its socket closed)."""
+
+
+class DecodeProc:
+    """One decode process (workers > 1): `python listen.py decode-worker <fd>`, its own model copy and GPU thread, talking to
+    its routing thread over a private socket pair (the same Connection as multiprocessing's Pipe). A plain child process, so it
+    does not re-import whatever started this one (Modal's container entrypoint)."""
+    cmd = None  # tests swap in a fake decode process: [python, script]; the fd is appended
+    READY_S = 900  # model load and warm-up
+
+    def __init__(self, kw):
+        import json
+        import os
+        import socket
+        import subprocess
+        import sys
+        from multiprocessing.connection import Connection
+        mine, theirs = socket.socketpair()
+        cmd = list(self.cmd or [sys.executable, os.path.abspath(__file__), "decode-worker"]) + [str(theirs.fileno())]
+        env = dict(os.environ, ENARA_LISTEN_WORKER_KW=json.dumps(kw))
+        self.p = subprocess.Popen(cmd, pass_fds=[theirs.fileno()], env=env)
+        theirs.close()
+        self.conn = Connection(mine.detach())
+        self.alive, self.decodes, self.lock = False, 0, threading.Lock()
+        import atexit
+        atexit.register(self.stop)
+
+    def wait_ready(self, timeout=None):
+        t_end = time.time() + (timeout or self.READY_S)
+        while not self.conn.poll(1.0):
+            if self.p.poll() is not None:
+                raise RuntimeError(f"decode process exited while loading (code {self.p.returncode})")
+            if time.time() > t_end:
+                self.stop()
+                raise RuntimeError("decode process not ready in time")
+        try:
+            msg = self.conn.recv()
+        except (EOFError, OSError):
+            self.p.wait(timeout=10)
+            raise RuntimeError(f"decode process exited while loading (code {self.p.returncode})")
+        if msg != "ready":
+            raise RuntimeError(f"decode process did not start: {str(msg)[:300]}")
+        self.alive = True
+
+    def decode(self, audios, lang):
+        with self.lock:
+            try:
+                self.conn.send((audios, lang))
+                kind, val = self.conn.recv()
+            except (EOFError, OSError) as e:
+                self.alive = False
+                raise ProcessGone(str(e)) from e
+        if kind == "err":
+            raise RuntimeError(val)
+        self.decodes += 1
+        return val
+
+    def stop(self):
+        self.alive = False
+        try:
+            if self.p.poll() is None:
+                self.p.terminate()
+        except Exception:
+            pass
+
+
+def serve_decodes(conn, decode):
+    """The decode process's loop: decode what the routing thread sends, until it closes the socket."""
+    while True:
+        try:
+            audios, lang = conn.recv()
+        except (EOFError, OSError):
+            return
+        try:
+            conn.send(("ok", decode(audios, lang)))
+        except Exception as e:
+            conn.send(("err", f"{type(e).__name__}: {e}"))
+
+
+def _decode_worker_main(fd):
+    """Entry of a decode process: load the model (one process, its own GPU thread), say ready, serve."""
+    import json
+    import os
+    from multiprocessing.connection import Connection
+    conn = Connection(int(fd))
+    try:
+        L = Listener(**json.loads(os.environ["ENARA_LISTEN_WORKER_KW"]))
+    except Exception as e:
+        conn.send(f"load failed: {type(e).__name__}: {e}")
+        raise
+    conn.send("ready")
+    serve_decodes(conn, L.decode)
+
+
+# ------------------------------------------------------------------------------------------- deploy settings
+SETTINGS_DEFAULT = dict(procs=1, preset="fewer_partials", decode="files")  # the service before listen.json (6 Dec)
+STUDENTS_PER_PROC = 3  # measured: one decode process holds 3 live students on an L40S (7 Dec)
+DECODES = {"files": dict(direct=False, fast=False), "fast": dict(direct=True, fast=True)}
+
+
+def load_settings(path=None, env=None):
+    """The service's settings: listen.json next to this file (or `path`), then ENARA_LISTEN_PROCS / _PRESET / _DECODE from the
+    environment (a deploy by hand, or the values baked into the image). Raises ValueError on a setting that cannot run."""
+    import json
+    import os
+    env = os.environ if env is None else env
+    s = dict(SETTINGS_DEFAULT)
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "listen.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            s.update({k: v for k, v in json.load(f).items() if k in SETTINGS_DEFAULT})
+    for k, name in (("procs", "ENARA_LISTEN_PROCS"), ("preset", "ENARA_LISTEN_PRESET"), ("decode", "ENARA_LISTEN_DECODE")):
+        if (env.get(name) or "").strip():
+            s[k] = env[name].strip()
+    try:
+        s["procs"] = int(s["procs"])
+    except (TypeError, ValueError):
+        raise ValueError(f"procs must be 1 or 2, not {s['procs']!r}")
+    if s["procs"] not in (1, 2):
+        raise ValueError(f"procs must be 1 or 2, not {s['procs']}")
+    if s["preset"] not in PRESETS:
+        raise ValueError(f"unknown preset {s['preset']!r} (known: {', '.join(PRESETS)})")
+    if s["decode"] not in DECODES:
+        raise ValueError(f"unknown decode {s['decode']!r} (known: {', '.join(DECODES)})")
+    s["per_card"] = STUDENTS_PER_PROC * s["procs"]
+    return s
+
 
 class Stream:
+    """One lesson's audio. An utterance (speech up to a pause of END_SILENCE) is sent as one final.
+    Long speech is decoded in committed pieces (chunk_min/chunk_pause/chunk_max): at an internal pause once at least chunk_min
+    seconds are waiting, or at the first dip after chunk_max, so a decode never covers more than about chunk_max + 3 s, and the
+    final only waits for the last piece (the tail). A short tail is decoded with the piece before it as context (only the new
+    words are kept); so is a short utterance that starts within `context` seconds of the previous final."""
+
     def __init__(self, L, lang, on_event):
-        from silero_vad import load_silero_vad
         self.L, self.lang, self.cb = L, lang, on_event or (lambda e: None)
         self.c = L.cfg
-        self.vad = load_silero_vad()  # small (2 MB), CPU, one per stream because it keeps state
+        make_vad = getattr(L, "make_vad", None)
+        if make_vad is None:
+            from silero_vad import load_silero_vad
+            make_vad = load_silero_vad
+        self.vad = make_vad()  # small (2 MB), CPU, one per stream because it keeps state
         self.pend = np.zeros(0, dtype="float32")  # not yet run through the VAD
-        self.utt = []  # audio of the current utterance (with a short lead-in)
+        self.utt = []  # audio not yet committed to a piece (with a short lead-in at the start of an utterance)
         self.lead = np.zeros(0, dtype="float32")
         self.u, self.speaking, self.speech_s, self.quiet_s = 0, False, 0.0, 0.0
+        self.unc_speech_s = 0.0  # speech in the uncommitted audio
         self.since_partial, self.partial_busy = 0.0, False
-        self.spec = None  # {"u", "n", "text"|None, "gpu_ms"}
-        self.ended_at = None
+        self.spec = None  # speculative decode of the tail: a piece
+        self.cur = None  # the utterance being heard: {"u", "pieces", "tail", "end_t", "sent"}
         self.t = 0.0  # seconds of audio heard
-        self.prev = None  # the last finished utterance: {"audio", "t" (when it ended), "text" (once sent)}
-        self.ctx = None  # the previous utterance, when this one started within `context` seconds of it
+        self.prev = None  # the last piece of the last finished utterance, for context: {"piece", "t"}
+        self.ctx_prev = None  # that piece, when this utterance started within `context` seconds of it
 
     # ------------------------------------------------------------------------------------------- audio in
     def push(self, pcm: bytes):
@@ -259,32 +548,56 @@ class Stream:
             p = float(self.vad(torch.from_numpy(f), SR))
         dt = FRAME / SR
         self.t += dt
+        c = self.c
         if not self.speaking:
             self.lead = np.concatenate([self.lead, f])[-int(0.25 * SR):]
-            if p >= self.c["vad_on"]:
+            if p >= c["vad_on"]:
                 self.speaking, self.utt, self.speech_s, self.quiet_s = True, [self.lead.copy()], 0.0, 0.0
+                self.unc_speech_s = 0.0
                 pv = self.prev
-                self.ctx = pv if pv is not None and self.c["context"] and self.t - pv["t"] <= self.c["context"] else None
+                self.ctx_prev = pv["piece"] if pv is not None and c["context"] and self.t - pv["t"] <= c["context"] else None
+                self.cur = {"u": self.u, "pieces": [], "tail": None, "end_t": None, "sent": False}
                 self.since_partial, self.spec = 0.0, None
             return
         self.utt.append(f)
-        if p >= self.c["vad_off"]:
+        if p >= c["vad_off"]:
+            if self.quiet_s:  # they talked again
+                spec = self.spec
+                if spec is not None and spec["alone"] and self.quiet_s >= c["chunk_pause"]:
+                    self._promote(spec)  # a pause inside long speech: the decode already running becomes a committed piece
+                self.quiet_s, self.spec = 0.0, None  # otherwise drop the speculative final
             self.speech_s += dt
+            self.unc_speech_s += dt
             self.since_partial += dt
-            if self.quiet_s:
-                self.quiet_s, self.spec = 0.0, None  # they talked again: drop the speculative final
-            if self.since_partial >= self.c["partial_every"] and not self.partial_busy:
+            unc_s = self._unc_s()
+            if c["chunk_max"] and unc_s >= c["chunk_max"] + 3.0:  # no dip at all for a long time: commit anyway
+                self._commit()
+            elif c["chunk_max"] and unc_s >= c["chunk_max"] and p < c["vad_on"]:  # the first soft dip after chunk_max
+                self._commit()
+            elif self.since_partial >= c["partial_every"] and not self.partial_busy:
                 self._partial()
             return
         self.quiet_s += dt
-        if self.speech_s < self.c["min_speech"]:
-            if self.quiet_s >= self.c["end_silence"]:
+        if self.speech_s < c["min_speech"]:
+            if self.quiet_s >= c["end_silence"]:
                 self.speaking = False  # a click or a breath, not speech
             return
-        if self.spec is None and self.quiet_s >= self.c["spec_after"]:
-            self._speculate()
-        if self.quiet_s >= self.c["end_silence"]:
-            self._finish(time.time() - (self.quiet_s - self.c["end_silence"]))
+        if self.quiet_s <= dt + 1e-9 and self.spec is None and self.unc_speech_s >= c["min_speech"] and c.get("hold"):
+            hold = getattr(self.L, "hold_partials", None)  # a final is due in spec_after: no new partial batch before it
+            if hold is not None:
+                hold(c["spec_after"] + c["hold"])
+        if self.spec is None and self.quiet_s >= c["spec_after"] and self.unc_speech_s >= c["min_speech"]:
+            # Long speech before this pause (not counting the pause): the decode stands alone and, if they go on talking after a
+            # pause of chunk_pause or more, it is kept as a committed piece. Otherwise it is only the final's early start.
+            # (Before 6 Dec, late: the pause itself counted toward chunk_min, and a sentence of about 5 s was decoded twice:
+            # the final's early decode was dropped at chunk_pause and the same audio committed again, on the final's path.)
+            unc_before = self._unc_s() - self.quiet_s
+            self._speculate(alone=bool(c["chunk_min"]) and unc_before >= c["chunk_min"])
+        if self.quiet_s >= c["end_silence"]:
+            self._finish(time.time() - (self.quiet_s - c["end_silence"]))
+
+    def _unc_s(self):
+        return sum(len(x) for x in self.utt) / SR
 
     def _audio(self, window=None):
         a = np.concatenate(self.utt) if self.utt else np.zeros(0, dtype="float32")
@@ -296,76 +609,107 @@ class Stream:
         self.since_partial, self.partial_busy = 0.0, True
         sent = time.time()
         a = self._audio(self.c["window"])
+        cur = self.cur
 
         def done(text, gpu_ms, batch, err):
             self.partial_busy = False
             if text is not None and u == self.u and self.speaking and text and not JUNK.match(text):
-                self.cb({"type": "partial", "u": u, "text": text, "gpu_ms": gpu_ms, "batch": batch,
+                before = " ".join(p["text"] for p in cur["pieces"] if p["text"])  # committed pieces come first on screen
+                self.cb({"type": "partial", "u": u, "text": (before + " " + text).strip(), "gpu_ms": gpu_ms, "batch": batch,
                          "audio_s": round(len(a) / SR, 2), "lag_ms": int((time.time() - sent) * 1000)})
         self.L.submit(2, a, self.lang, loop, done, stale=lambda: u != self.u)
 
-    # ------------------------------------------------------------------------------------------ finals
-    def _final_audio(self):
-        a = self._audio()
-        if self.ctx is None:
-            return a, None
-        return np.concatenate([self.ctx["audio"], a])[-int(39 * SR):], self.ctx
+    # ------------------------------------------------------------------------------------------ pieces
+    def _piece(self, ctx=None):
+        """A piece of the current utterance from the uncommitted audio; a short one gets the piece before it as context."""
+        own = self._audio()
+        a = own if ctx is None else np.concatenate([ctx["own_audio"], own])[-int(39 * SR):]
+        return {"own_audio": own[-int(CONTEXT_AUDIO_S * SR):], "audio": a, "ctx": ctx, "text": None, "own": None,
+                "gpu_ms": 0, "err": False, "audio_s": round(len(a) / SR, 2), "alone": ctx is None, "n": len(self.utt)}
 
-    def _speculate(self):
-        loop, u = asyncio.get_running_loop(), self.u
-        spec = self.spec = {"u": u, "n": len(self.utt), "text": None}
-        a, spec["ctx"] = self._final_audio()
+    def _tail_ctx(self):
+        cur = self.cur
+        if cur["pieces"]:  # inside a long utterance: a short tail is decoded with the last committed piece
+            return cur["pieces"][-1] if self.unc_speech_s < TAIL_CONTEXT_S else None
+        return self.ctx_prev  # a short utterance right after the previous final (fix 1)
+
+    def _submit(self, prio, piece, stale=None):
+        loop, cur = asyncio.get_running_loop(), self.cur
 
         def done(text, gpu_ms, batch, err):
-            if text is None:
+            if text is None:  # skipped as stale
                 return
-            spec.update(text=text, gpu_ms=gpu_ms, audio_s=round(len(a) / SR, 2), err=err is not None)
-            if spec.get("waiting"):
-                self._emit(spec, spec["waiting"])
-        self.L.submit(1, a, self.lang, loop, done, stale=lambda: self.spec is not spec and not spec.get("waiting"))
+            piece.update(text="" if JUNK.match(text or "") else (text or ""), gpu_ms=gpu_ms, err=err is not None)
+            self._try_emit(cur)
+        self.L.submit(prio, piece["audio"], self.lang, loop, done, stale=stale)
+
+    def _commit(self):
+        cur = self.cur
+        piece = self._piece()  # long enough to stand alone: no context
+        cur["pieces"].append(piece)
+        self.utt, self.unc_speech_s, self.spec, self.since_partial = [], 0.0, None, 0.0
+        self._submit(self.c.get("commit_prio", 1.5), piece)  # behind other students' finals, ahead of partials
+
+    def _promote(self, spec):
+        """They talked again after a pause inside long speech: the early decode of the audio up to the pause is kept as a piece."""
+        spec["kept"] = True
+        self.cur["pieces"].append(spec)
+        self.utt = self.utt[spec["n"]:]  # the pause after the decoded audio (and this frame) start the next piece
+        self.unc_speech_s, self.since_partial = 0.0, 0.0
+
+    def _speculate(self, alone=False):
+        spec = self.spec = self._piece(None if alone else self._tail_ctx())
+        spec["alone"], spec["n"] = alone, len(self.utt)
+        cur = self.cur
+        self._submit(1, spec, stale=lambda: not spec.get("kept") and self.spec is not spec and cur["tail"] is not spec)
 
     def _finish(self, end_t):
-        spec = self.spec
+        cur = self.cur
         self.speaking = False
         self.u += 1
-        if self.c["context"]:
-            self.prev = {"audio": self._audio()[-int(CONTEXT_AUDIO_S * SR):], "t": self.t, "text": None}
-            if spec is not None:
-                spec["prev"] = self.prev
-        if spec is None:  # forced end before any quiet: decode now, first in line
-            self._speculate_now(end_t)
+        cur["end_t"] = end_t
+        if self.unc_speech_s >= self.c["min_speech"]:  # speech after the last commit: the tail
+            tail = self.spec
+            if tail is None:  # forced end before any quiet: decode now, first in line
+                tail = self._piece(self._tail_ctx())
+                cur["tail"] = tail
+                self._submit(0, tail)
+            else:
+                cur["tail"] = tail
+        last = cur["tail"] or (cur["pieces"][-1] if cur["pieces"] else None)
+        if self.c["context"] and last is not None:
+            self.prev = {"piece": last, "t": self.t}
+        self.spec = None
+        self._try_emit(cur)
+
+    @staticmethod
+    def _own_text(piece):
+        """What this piece's own audio said: its decode, minus the context piece's words when it had one."""
+        if piece["own"] is None:
+            text, ctx = piece["text"] or "", piece["ctx"]
+            if ctx is not None and text:
+                text = strip_context(text, ctx["own"]) if ctx["own"] is not None else text
+            piece["own"] = text
+        return piece["own"]
+
+    def _try_emit(self, cur):
+        if cur is None or cur["sent"] or cur["end_t"] is None:
             return
-        if spec["text"] is None:
-            spec["waiting"] = end_t
-        else:
-            self._emit(spec, end_t)
-
-    def _speculate_now(self, end_t):
-        loop = asyncio.get_running_loop()
-        a, ctx = self._final_audio()
-        spec = {"u": self.u - 1, "text": None, "waiting": end_t, "ctx": ctx, "prev": self.prev}
-
-        def done(text, gpu_ms, batch, err):
-            spec.update(text=text, gpu_ms=gpu_ms, audio_s=round(len(a) / SR, 2), err=err is not None)
-            self._emit(spec, end_t)
-        self.L.submit(0, a, self.lang, loop, done)
-
-    def _emit(self, spec, end_t):
-        if spec.get("sent"):
-            return
-        spec["sent"] = True
-        text = "" if JUNK.match(spec["text"] or "") else spec["text"]
-        ctx = spec.get("ctx")
-        if ctx is not None and text:
-            full = text
-            text = strip_context(full, ctx.get("text") or "")
-            if ctx.get("text") is None:  # previous final not back yet (should not happen: finals decode in order)
-                text = full
-        if spec.get("prev") is not None:  # what this piece's own audio said, for the next piece's context
-            spec["prev"]["text"] = text
-        self.cb({"type": "final", "u": spec["u"], "text": text, "gpu_ms": spec.get("gpu_ms", 0),
-                 "audio_s": spec.get("audio_s", 0), "lag_ms": int((time.time() - end_t) * 1000),
-                 **({"err": True} if spec.get("err") else {})})
+        parts = cur["pieces"] + ([cur["tail"]] if cur["tail"] is not None else [])
+        if any(p["text"] is None for p in parts):
+            return  # a piece is still being decoded
+        cur["sent"] = True
+        for p in parts:
+            if p["ctx"] is not None and p["ctx"]["own"] is None and p["ctx"]["text"] is not None:
+                self._own_text(p["ctx"])
+        text = " ".join(t for t in (self._own_text(p) for p in parts) if t).strip()
+        ev = {"type": "final", "u": cur["u"], "text": text, "gpu_ms": sum(p["gpu_ms"] for p in parts),
+              "audio_s": round(sum(p["audio_s"] for p in parts), 2), "lag_ms": int((time.time() - cur["end_t"]) * 1000)}
+        if len(parts) > 1:
+            ev["pieces"] = len(parts)
+        if any(p["err"] for p in parts):
+            ev["err"] = True
+        self.cb(ev)
 
     async def end(self):
         """Force a final now (push-to-talk released)."""
@@ -419,11 +763,20 @@ if __name__ == "__main__":
 
     def arg(name, cast=str, default=None):
         return cast(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
-    if len(sys.argv) > 1 and sys.argv[1] == "serve":
+    if len(sys.argv) > 2 and sys.argv[1] == "decode-worker":  # started by DecodeProc
+        _decode_worker_main(sys.argv[2])
+    elif len(sys.argv) > 1 and sys.argv[1] == "serve":
         tune = {k: v for k, v in (("end_silence", arg("--end-silence", float)), ("spec_after", arg("--spec-after", float)),
                                   ("partial_every", arg("--partial-every", float)), ("window", arg("--window", float)),
-                                  ("max_batch", arg("--max-batch", int)), ("context", arg("--context", float)),
+                                  ("max_batch", arg("--max-batch", int)), ("context", arg("--context", float)), ("chunk_min", arg("--chunk-min", float)),
+                                  ("chunk_max", arg("--chunk-max", float)), ("chunk_pause", arg("--chunk-pause", float)),
                                   ("preset", arg("--preset", str))) if v is not None}
         if "--batch-all" in sys.argv:
             tune["batch_all"] = True
+        if "--direct" in sys.argv:
+            tune["direct"] = True
+        if arg("--workers", int):
+            tune["workers"] = arg("--workers", int)
+        if "--fast" in sys.argv:
+            tune["direct"] = tune["fast"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))

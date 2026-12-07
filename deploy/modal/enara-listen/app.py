@@ -7,12 +7,13 @@ The token is minted by the LMS server for one lesson (backend/src/services/ourLi
 sig = HMAC-SHA256(service key, "v1.<expiry>.<lang>.<session>"). The service key is derived from the CI maintenance token
 (.github/workflows/enara-listen.yml), so no secret is set by hand. lang: egy (Egyptian), msa (fusha), en, or none.
 
-The engine is listen.py (the same file the avatar card runs): Silero VAD per stream, a partial every 0.8 s of speech, and the
-final decoded as soon as the student has been quiet 0.12 s and sent at 0.32 s. One container holds the model once and serves many
-lessons; an open lesson keeps it up (an open websocket is a live input), and it shuts down 5 minutes after the last one closes.
+The engine is listen.py (the same file the avatar card runs): Silero VAD per stream, live partials while the student talks, and the
+final decoded as soon as the student has been quiet 0.12 s and sent at 0.32 s. Since 7 Dec one container (one L40S) runs two
+decode processes, each with its own copy of the model, and serves 6 lessons (listen.json; procs 1 = one process, 3 lessons); an open lesson keeps it up (an open websocket is a live input), and it shuts down 5 minutes after the last one closes.
 POST /warm (Bearer service key) starts it at the lesson's start; GET /health is for checks (it starts the container too).
 """
 import os
+import sys
 import time
 
 import modal
@@ -28,10 +29,18 @@ def _omni_download():
     ASRInferencePipeline(model_card=OMNI_CARD)
 
 
-# Listening setting (6 Dec): "fewer_partials" = partials every 1.6 s on the last 6 s + the short piece after a pause decoded with
-# its context (no more lost sentence ends). Switch back to the settings before 6 Dec: run the enara-listen workflow by hand with
-# preset = today (it redeploys with ENARA_LISTEN_PRESET=today). Names: listen.PRESETS.
-PRESET = os.environ.get("ENARA_LISTEN_PRESET") or "fewer_partials"
+# The service's setting (7 Dec, owner GO): listen.json, read by listen.load_settings.
+#   procs 2 : two decode processes on the L40S (each its own model copy and GPU thread), 6 students per card (scale test round 4)
+#   procs 1 : the rollback: one process, 3 students per card. Change listen.json in a PR (the pipeline deploys it), or run the
+#             enara-listen workflow by hand with procs = 1.
+# preset (listen.PRESETS) and decode (fast = in-memory decode with the fast greedy loop; files = the decode before 7 Dec) are
+# in the same file. A deploy by hand may override each with ENARA_LISTEN_PROCS / _PRESET / _DECODE; the values used are baked into
+# the image, so the container runs exactly what was deployed.
+sys.path.insert(0, HERE)
+import listen as _listen  # noqa: E402  (numpy only at import)
+
+S = _listen.load_settings()
+PRESET, PROCS, DECODE, PER_CARD = S["preset"], S["procs"], S["decode"], S["per_card"]
 
 image = (
     modal.Image.debian_slim(python_version="3.11")  # omnilingual-asr allows Python <= 3.12.0 only
@@ -43,7 +52,7 @@ image = (
     .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
     .run_function(_omni_download, gpu="L40S", timeout=1800)  # the weights are in the image: nothing downloads at start
     .pip_install("silero-vad==6.3", "packaging==24.2", "fastapi[standard]==0.115.6", "torch==2.8.0")
-    .env({"ENARA_LISTEN_PRESET": PRESET})
+    .env({"ENARA_LISTEN_PRESET": PRESET, "ENARA_LISTEN_PROCS": str(PROCS), "ENARA_LISTEN_DECODE": DECODE})
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
 )
 
@@ -72,20 +81,25 @@ def check_token(tok: str, key: str, now: float):
     return parts[2], parts[3]
 
 
+# Room per container (a card): PER_CARD lessons (3 per decode process), plus 2 for /warm and /health. A second container starts
+# for more (lms-test: at most 2 cards). Decode processes need CPU for the VAD and the queue: the 2-process setting runs with the
+# scale test's 6 cores and 12 GB (round 4); 1 process keeps the size it always had.
+#   Measured 6 Dec (one process, one L40S): 3 students keep the card ~79 % busy with the final ~1 s after they stop.
+#   Measured 7 Dec (two processes, chunked_lean, fast greedy loop): 6 students, final p95 1.48 s, WER 34.7 %, 0 lost tails.
+SIZE = dict(cpu=6.0, memory=12288) if PROCS > 1 else {}
+
+
 @app.cls(image=image, gpu="L40S", min_containers=0, max_containers=2, scaledown_window=300, timeout=MAX_LESSON_S + 600,
-         secrets=[modal.Secret.from_name("enara-listen-auth")])
-# Measured 6 Dec (stt-omni-bench, one L40S): one live student keeps the card ~29% busy (a partial every 0.8 s of speech), 3 at
-# once ~79% with the final still ~1 s after they stop; memory stays ~11 GB whatever the count. So 3 lessons per container, a
-# second container for more (lms-test: at most 2, so 6-8 live students), plus room for /warm and /health.
-@modal.concurrent(max_inputs=5, target_inputs=3)
+         secrets=[modal.Secret.from_name("enara-listen-auth")], **SIZE)
+@modal.concurrent(max_inputs=PER_CARD + 2, target_inputs=PER_CARD)
 class Listen:
     @modal.enter()
     def load(self):
         import sys
         sys.path.insert(0, "/root")
-        from listen import Listener
+        from listen import DECODES, Listener
         t = time.time()
-        self.L = Listener("omni", preset=os.environ.get("ENARA_LISTEN_PRESET") or "fewer_partials")
+        self.L = Listener("omni", preset=PRESET, workers=PROCS, max_batch=4, **DECODES[DECODE])
         self.load_s = round(time.time() - t, 1)
         self.key = os.environ.get("ENARA_LISTEN_TOKEN", "")
 
@@ -103,7 +117,10 @@ class Listen:
 
         @api.get("/health")
         async def health():
-            return {"ok": True, "model": OMNI_CARD, "preset": L.preset}
+            alive = L.procs_alive()
+            body = {"ok": alive == PROCS, "model": OMNI_CARD, "preset": L.preset, "procs": PROCS, "procs_alive": alive,
+                    "decode": DECODE, "per_card": PER_CARD, "decodes": [p["decodes"] for p in L.proc_stats()] or [L.decodes]}
+            return body if body["ok"] else JSONResponse(body, status_code=503)
 
         @api.post("/warm")
         async def warm(req: Request):
