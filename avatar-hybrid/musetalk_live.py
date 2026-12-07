@@ -166,6 +166,111 @@ class Engine:
         pred = self.mt.unet.model(lat, self.timesteps, encoder_hidden_states=pe).sample
         return self.mt.tiny.decode(pred.to(self.mt.dtype)).sample
 
+    def _trt_run(self, lat, prompts, nb):
+        torch = self.torch
+        ctx = self.trt["ctx"]
+        lp = self._pad(lat, nb).contiguous()  # NCHW, as exported
+        pp = self._pad(prompts, nb).to(self.mt.dtype).contiguous()
+        out = torch.empty((nb, 3, 256, 256), dtype=self.trt["out_dtype"], device=self.dev)
+        ctx.set_input_shape("lat", tuple(lp.shape))
+        ctx.set_input_shape("pr", tuple(pp.shape))
+        ctx.set_tensor_address("lat", lp.data_ptr())
+        ctx.set_tensor_address("pr", pp.data_ptr())
+        ctx.set_tensor_address("img", out.data_ptr())
+        if not ctx.execute_async_v3(torch.cuda.current_stream().cuda_stream):
+            raise RuntimeError("TensorRT enqueue failed")
+        return out
+
+    def build_trt(self, log):
+        """7 Dec owner GO: the UNet + fast decoder as ONE TensorRT fp16 engine (batch 8..BMAX, opt BMAX), built on this
+        L40S at boot from an ONNX export, cached on the work volume (/work/mt_trt) for the next boots."""
+        self.trt, self.use_trt = None, False
+        if self.dev == "cpu" or os.environ.get("AV_MT_TRT", "0") != "1":
+            return
+        torch = self.torch
+        t = time.time()
+        try:
+            import tensorrt as trt
+            bmax = int(math.ceil(NMAX * len(KEEP) / BUCKET) * BUCKET)
+            gpu = torch.cuda.get_device_name().replace(" ", "_")
+            cdir = "/work/mt_trt"
+            plan_p = f"{cdir}/unet_taesd_b{bmax}_trt{trt.__version__}_{gpu}.plan"
+            logger = trt.Logger(trt.Logger.WARNING)
+            if os.path.exists(plan_p):
+                plan = open(plan_p, "rb").read()
+                log["trt_cached"] = True
+            else:
+                mt = self.mt
+
+                class Wrap(torch.nn.Module):
+                    def forward(self_, lat, pr):
+                        pe = mt.pe(pr)
+                        pred = mt.unet.model(lat, mt.timesteps, encoder_hidden_states=pe).sample
+                        return mt.tiny.decode(pred.to(mt.dtype)).sample
+
+                onnx_p = "/tmp/mt_trt/m.onnx"
+                os.makedirs("/tmp/mt_trt", exist_ok=True)
+                lat = self.LAT[:BUCKET].contiguous()
+                pr = torch.zeros((BUCKET, 50, 384), dtype=mt.dtype, device=self.dev)
+                with torch.no_grad():
+                    torch.onnx.export(Wrap().eval(), (lat, pr), onnx_p, input_names=["lat", "pr"], output_names=["img"],
+                                      dynamic_axes={"lat": {0: "B"}, "pr": {0: "B"}, "img": {0: "B"}}, opset_version=17,
+                                      do_constant_folding=True)
+                log["trt_onnx_s"] = round(time.time() - t, 1)
+                builder = trt.Builder(logger)
+                net = builder.create_network(0)
+                parser = trt.OnnxParser(net, logger)
+                if not parser.parse_from_file(onnx_p):
+                    raise RuntimeError("onnx parse: " + "; ".join(str(parser.get_error(i)) for i in range(parser.num_errors))[:300])
+                cfg_ = builder.create_builder_config()
+                cfg_.set_flag(trt.BuilderFlag.FP16)
+                cfg_.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, 8 << 30)
+                cfg_.builder_optimization_level = int(os.environ.get("AV_MT_TRT_OPT", "2"))
+                prof = builder.create_optimization_profile()
+                prof.set_shape("lat", (BUCKET, 8, 32, 32), (bmax, 8, 32, 32), (bmax, 8, 32, 32))
+                prof.set_shape("pr", (BUCKET, 50, 384), (bmax, 50, 384), (bmax, 50, 384))
+                cfg_.add_optimization_profile(prof)
+                t2 = time.time()
+                plan = builder.build_serialized_network(net, cfg_)
+                if plan is None:
+                    raise RuntimeError("TensorRT build failed")
+                plan = bytes(plan)
+                log["trt_build_s"] = round(time.time() - t2, 1)
+                try:
+                    os.makedirs(cdir, exist_ok=True)
+                    open(plan_p + ".tmp", "wb").write(plan)
+                    os.replace(plan_p + ".tmp", plan_p)
+                except Exception as e:  # noqa: BLE001
+                    log["trt_cache_err"] = repr(e)[:120]
+            eng = trt.Runtime(logger).deserialize_cuda_engine(plan)
+            ctx = eng.create_execution_context()
+            od = {trt.DataType.HALF: torch.float16, trt.DataType.FLOAT: torch.float32}[eng.get_tensor_dtype("img")]
+            self.trt, self.use_trt = {"eng": eng, "ctx": ctx, "out_dtype": od}, True
+            # quality vs eager (the graphs) on real latents, every bucket; warms each shape once
+            g_ = torch.Generator(device=self.dev).manual_seed(1)
+            worst, mse, cnt = 0.0, 0.0, 0
+            with torch.no_grad():
+                for nb in range(BUCKET, bmax + 1, BUCKET):
+                    li = torch.randint(0, self.N, (nb,), device=self.dev, generator=g_)
+                    lat = self.LAT.index_select(0, li)
+                    pr = (torch.randn((nb, 50, 384), device=self.dev, generator=g_) * 0.5).to(self.mt.dtype)
+                    self.use_trt = False
+                    a = (self.faces(lat, pr) * 255).round()
+                    self.use_trt = True
+                    b = (self.faces(lat, pr) * 255).round()
+                    worst = max(worst, float((a - b).abs().max()))
+                    mse += float(((a - b) ** 2).mean())
+                    cnt += 1
+            torch.cuda.synchronize()
+            m_ = mse / max(1, cnt)
+            log.update(trt=True, trt_s=round(time.time() - t, 1), trt_face_max_diff=worst,
+                       trt_face_psnr=round(10 * math.log10(255 ** 2 / m_), 2) if m_ > 0 else 99.0)
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            print("MT_TRT failed, eager instead: " + repr(e)[:300] + " " + traceback.format_exc()[-600:], file=sys.stderr, flush=True)
+            self.trt, self.use_trt = None, False
+            log["trt"] = False
+
     def capture(self, log):
         """CUDA graphs (7 Dec owner GO): the UNet + decoder of each bucket (8, 16, .. frames) captured once at boot on
         this thread, after the warm-up tuned every shape: one replay instead of ~1,000 kernel launches per step. Each
@@ -214,6 +319,8 @@ class Engine:
         torch = self.torch
         n = lat.shape[0]
         nb = int(math.ceil(n / BUCKET) * BUCKET)
+        if getattr(self, "trt", None) is not None and self.use_trt:  # TensorRT fp16 engine (UNet + decoder)
+            return (self._trt_run(lat, prompts, nb)[:n].float() / 2 + 0.5).clamp(0, 1)
         gr = getattr(self, "graphs", {}).get(nb)
         if gr is not None:  # the bucket's graph: inputs into its static buffers (padded as eager pads), one replay
             g, sl, sp, so = gr
@@ -362,7 +469,7 @@ class Engine:
             e.record()
             self.prof.append((name, e))
 
-    def profile(self, jobs, log, reps=5):
+    def profile(self, jobs, log, reps=5, key="stage_ms_13"):
         """GPU time per stage of one real-size step (boot log): where the ~100 ms floor at 13 lessons goes."""
         torch = self.torch
         if self.dev == "cpu":
@@ -385,7 +492,7 @@ class Engine:
                 prev = e
             self.prof = None
         self.state.clear()
-        log["stage_ms_13"] = {k: round(v, 1) for k, v in acc.items()}
+        log[key] = {k: round(v, 1) for k, v in acc.items()}
 
     def step(self, jobs):
         """Synchronous form (tests, warm-up): the bytes of all frames (4 per job, in job order), live frame count."""
@@ -540,15 +647,94 @@ class Writer:
             os._exit(3)
 
 
+def compare_video(eng, log):
+    """Side-by-side check for the owner: the same 30 s (10 s each of fusha, Egyptian, English) through the live step
+    with eager (left) and TensorRT (right); mp4s in /tmp/mtcmp (the card's mtcmp method returns them) + pixel numbers."""
+    import subprocess
+    t = time.time()
+    od = "/tmp/mtcmp"
+    os.makedirs(od, exist_ok=True)
+    auds = []
+    for lang in ("fusha", "egyptian", "english"):
+        r = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f"/opt/mtlib/mtcmp/{lang}.flac", "-t", "10", "-ac", "1",
+                            "-ar", "16000", "-f", "f32le", "-"], capture_output=True, check=True)
+        a = np.frombuffer(r.stdout, np.float32)
+        auds.append(np.concatenate([a, np.zeros(160000 - len(a), np.float32)]) if len(a) < 160000 else a[:160000])
+    audio = np.concatenate(auds)
+    nch = len(audio) // AV_CHUNK
+    ci = 0  # the first gesture clip
+    res = {}
+    for name, use in (("eager", False), ("trt", True)):
+        eng.use_trt = use
+        eng.state.clear()
+        L_ = Lesson()
+        frames = []
+        for k in range(nch):
+            x = audio[k * AV_CHUNK:k * AV_CHUNK + AV_WIN]
+            x = np.concatenate([x, np.zeros(AV_WIN - len(x), np.float32)]) if len(x) < AV_WIN else x
+            req = {"reset": k == 0, "expr": "", "fr": [[ci, (k * 5 + q) % eng.lens[ci], 1.0] for q in range(5)]}
+            data, _n = eng.step([L_.job(77, req, x)])
+            frames.append(data)
+        res[name] = b"".join(frames)
+        open(f"{od}/{name}.yuv", "wb").write(res[name])
+    eng.use_trt = True
+    eng.state.clear()
+    a = np.frombuffer(res["eager"], np.uint8).reshape(-1, FB)
+    b = np.frombuffer(res["trt"], np.uint8).reshape(-1, FB)
+    d = np.abs(a.astype(np.int16) - b.astype(np.int16))
+    yd = d[:, :W * H].reshape(-1, H, W)
+    rx, ry = (int(v) for v in eng.reg[0])
+    reg = yd[:, ry:ry + eng.RS, rx:rx + eng.RS].astype(np.float64)
+    mse_f = float((d.astype(np.float64) ** 2).mean())
+    mse_r = float((reg ** 2).mean())
+    log["cmp"] = {"frames": int(len(a)), "max_diff": int(d.max()), "psnr_frame": round(10 * math.log10(255 ** 2 / mse_f), 2) if mse_f else 99,
+                  "psnr_face_region_y": round(10 * math.log10(255 ** 2 / mse_r), 2) if mse_r else 99,
+                  "pixels_over_8": round(float((d > 8).mean()) * 100, 4)}
+    wav = f"{od}/audio.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", "16000", "-ac", "1", "-i", "-", wav],
+                   input=audio.tobytes(), check=True)
+    for name in ("eager", "trt"):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}", "-r", "20",
+                        "-i", f"{od}/{name}.yuv", "-i", wav, "-c:v", "libx264", "-crf", "18", "-preset", "veryfast",
+                        "-c:a", "aac", "-shortest", f"{od}/{name}.mp4"], check=True)
+        os.remove(f"{od}/{name}.yuv")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{od}/eager.mp4", "-i", f"{od}/trt.mp4", "-filter_complex",
+                    "[0:v]drawtext=text='eager':x=20:y=20:fontsize=36:fontcolor=white[l];"
+                    "[1:v]drawtext=text='TensorRT':x=20:y=20:fontsize=36:fontcolor=white[r];[l][r]hstack",
+                    "-map", "0:a", "-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-c:a", "copy", f"{od}/side.mp4"], check=False)
+    if not os.path.exists(f"{od}/side.mp4"):  # no font for the labels: left = eager, right = TensorRT
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{od}/eager.mp4", "-i", f"{od}/trt.mp4", "-filter_complex",
+                        "[0:v][1:v]hstack", "-map", "0:a", "-c:v", "libx264", "-crf", "20", "-preset", "veryfast", "-c:a", "copy",
+                        f"{od}/side.mp4"], check=False)
+    log["cmp_s"] = round(time.time() - t, 1)
+
+
 def main():
     log = {}
     t0 = time.time()
     eng = Engine(log)
     warm(eng, log)
     eng.capture(log)
+    eng.build_trt(log)
     if hasattr(eng, "_fake"):
-        eng.profile([eng._fake(i, 30, [1.0] * len(KEEP)) for i in range(NMAX)], log)
+        n13 = min(13, NMAX)
+        jobs13 = [eng._fake(i, 30, [1.0] * len(KEEP)) for i in range(n13)]
+        if eng.trt is not None:
+            eng.use_trt = False
+            eng.profile(jobs13, log, key="stage_ms_13_eager")
+            eng.use_trt = True
+            eng.profile(jobs13, log, key="stage_ms_13_trt")
+            eng.profile([eng._fake(i, 30, [1.0] * len(KEEP)) for i in range(NMAX)], log, key=f"stage_ms_{NMAX}_trt")
+        else:
+            eng.profile(jobs13, log)
+    if eng.trt is not None and os.environ.get("AV_MT_CMP", "0") == "1":
+        try:
+            compare_video(eng, log)
+        except Exception as e:  # noqa: BLE001
+            print("MT_CMP failed: " + repr(e)[:300], file=sys.stderr, flush=True)
     log["boot_s"] = round(time.time() - t0, 1)
+    for k_ in [k for k in log if k.startswith(("stage_ms", "trt", "cmp"))]:  # one short line each (the app log cuts long lines)
+        print(f"MT_RES {k_} " + json.dumps(log[k_]), file=sys.stderr, flush=True)
     print("MT_BOOT " + json.dumps(log), file=sys.stderr, flush=True)
     try:  # 1 MB pipes: 72 MB a tick at 13 lessons in 64 KB pieces costs a core (7 Dec profile)
         import fcntl

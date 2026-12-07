@@ -339,7 +339,11 @@ def _mt_venv(im):  # AV_RENDERER=musetalk: MuseTalk 1.5 in its own venv (the lig
         "HF_HOME=/tmp/mthf /opt/mt/bin/python -c 'import torch, diffusers, transformers; print(torch.__version__, diffusers.__version__)' && "
         # /work is the volume's mount point: the image must leave it empty, else no container starts ("cannot mount
         # volume on non-empty path", 7 Dec run 2: the transformers import had written /work/hf)
-        "rm -rf /tmp/mthf /work && mkdir -p /work")
+        "rm -rf /tmp/mthf /work && mkdir -p /work",
+        # 7 Dec owner GO (scale): TensorRT fp16 for the UNet + decoder (AV_MT_TRT=1 only); /work left empty again
+        *(["VIRTUAL_ENV=/opt/mt uv pip install -q tensorrt-cu12==10.3.0 onnx==1.16.2 && "
+           "/opt/mt/bin/python -c 'import tensorrt; print(tensorrt.__version__)' && rm -rf /work && mkdir -p /work"]
+          if os.environ.get("AV_MT_TRT") == "1" else []))
 
 
 def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in their own venvs, own torch
@@ -407,7 +411,8 @@ av_live = (_mt_venv(_voice_venvs(
           "AV_DELAY_S": os.environ.get("AV_DELAY_S", "0.35"),  # generate -> show slack per chunk (latency vs safety)
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right"), **_LOAD_ENV, **_CARD_ENV,  # top-left | top-right
           **({"AV_RENDERER": "musetalk", "AV_MT_GATHER_MS": os.environ.get("AV_MT_GATHER_MS", "40"),
-                 "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1")} if AV_MT else {}),
+                 "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1"), "AV_MT_TRT": os.environ.get("AV_MT_TRT", "0"),
+                 "AV_MT_CMP": os.environ.get("AV_MT_CMP", "0")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -416,6 +421,8 @@ av_live = (_mt_venv(_voice_venvs(
 if AV_MT:  # the MuseTalk child and its MuseTalk wrapper
     av_live = (av_live.add_local_file(str(HERE / "musetalk_live.py"), "/opt/mtlib/musetalk_live.py")
                .add_local_file(str(HERE / "hyb/lips.py"), "/opt/mtlib/lips.py"))
+    if os.environ.get("AV_MT_CMP") == "1":  # the eager vs TensorRT side-by-side audio (fusha, Egyptian, English)
+        av_live = av_live.add_local_dir(str(HERE / "inputs/mtcmp"), "/opt/mtlib/mtcmp")
 if AV_MT:
     @app.function(image=av_live, cpu=2, memory=4096, timeout=600, volumes={"/work": work, **MT_VOLS})
     def mt_check() -> dict:
@@ -2842,6 +2849,11 @@ if AV_LOAD:
                 self.boot["stt_preset"] = (os.environ.get("AV_LOAD_STT_ARGS", "").split("--preset")[-1].split() or ["today"])[0] \
                     if "--preset" in os.environ.get("AV_LOAD_STT_ARGS", "") else "today"
             self.boot["av_batch"] = os.environ.get("AV_BATCH", "0")
+            if os.environ.get("AV_MT_TRT") == "1":  # the TensorRT engine the child built: kept for the next boots
+                try:
+                    work.commit()
+                except Exception as e:  # noqa: BLE001
+                    print("commit", e, flush=True)
             print("LOAD_BOOT", json.dumps(self.boot), flush=True)
 
         @modal.method()
@@ -2868,6 +2880,11 @@ if AV_LOAD:
             p_ = Path("/tmp/av_prof.json")
             return {"boot": self.boot, "prof": json.loads(p_.read_text()) if p_.exists() else None,
                     "crops": {q.stem: q.read_bytes() for q in Path("/tmp").glob("prof_*.png")}}
+
+        @modal.method()
+        def mtcmp(self) -> dict:
+            """the MuseTalk child's eager vs TensorRT comparison (AV_MT_CMP=1): mp4s made at boot"""
+            return {q.name: q.read_bytes() for q in Path("/tmp/mtcmp").glob("*.mp4")}
 
         @modal.method()
         def stt_restart(self, preset: str = "fewer_partials") -> dict:

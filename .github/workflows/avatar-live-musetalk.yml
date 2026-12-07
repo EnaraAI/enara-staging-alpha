@@ -72,6 +72,7 @@ jobs:
           export AV_BODY=1 AV_LOAD=1 AV_LOAD_SHARED=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
           export AV_LOAD_SLOTS=$(jq -r ".slots // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_SLOTS=${AV_LOAD_SLOTS:-$(jq -r ".$R.per_card" $J)}; export AV_LOAD_CPU=$(jq -r ".cpu // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_CPU=${AV_LOAD_CPU:-$(jq -r ".$R.card_cpu" $J)}; export AV_LOAD_MEM=32768 AV_BATCH=$(jq -r ".$R.batch" $J) AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
           export AV_MT_PHASES=$(jq -r ".phases // empty" avatar-hybrid/musetalk_run.json); AV_MT_PHASES=${AV_MT_PHASES:-$(jq -r ".$R.phases // 1" $J)}
+          export AV_MT_TRT=$(jq -r ".trt // 0" avatar-hybrid/musetalk_run.json) AV_MT_CMP=$(jq -r ".cmp // 0" avatar-hybrid/musetalk_run.json)
           export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
           echo "slots $AV_LOAD_SLOTS cpu $AV_LOAD_CPU batch $AV_BATCH fps $AV_FPS_OUT phases $AV_MT_PHASES"
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"
@@ -124,8 +125,20 @@ jobs:
             fi
           done
           [ $rc = 0 ] && { wait $P || rc=$?; }
-          grep -E "AV_RENDERER|MT_BOOT|LOAD_BOOT|Traceback|rror" out/applog.txt | tail -30 || true
+          grep -E "AV_RENDERER|MT_BOOT|MT_RES|MT_TRT|LOAD_BOOT|Traceback|rror" out/applog.txt | cut -c1-400 | tail -30 || true
           exit $rc
+      - name: eager vs TensorRT videos (musetalk_run.json cmp)
+        if: always()
+        run: |
+          [ "$(jq -r '.cmp // 0' avatar-hybrid/musetalk_run.json)" = 1 ] || exit 0
+          python3 - <<'PY'
+          import modal, pathlib
+          d = pathlib.Path("out/mtcmp"); d.mkdir(parents=True, exist_ok=True)
+          fs = modal.Cls.from_name("avatar-live-load4f", "TeacherLoad")().mtcmp.remote()
+          for k, v in fs.items():
+              (d / k).write_bytes(v)
+          print("MTCMP files", {k: len(v) for k, v in fs.items()})
+          PY
       - name: card load test (real LiveKit viewers, stop at the first case that does not hold)
         run: |
           C=$(jq -r '.cases // ""' avatar-hybrid/musetalk_run.json); S=$(jq -r '.secs // 75' avatar-hybrid/musetalk_run.json)
