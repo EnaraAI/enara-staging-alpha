@@ -29,7 +29,7 @@ import modal
 
 HERE = Path(__file__).parent
 EXT = HERE.parent / "ext" / "avatar-hybrid"  # factory sources at the commit pinned in genfoot.json (workflow)
-CFG = json.loads((HERE / "genfoot.json").read_text())
+CFG = json.loads((HERE / "genfoot.json").read_text()) if modal.is_local() else {}  # runner side only; functions get args
 APP = os.environ.get("GF_APP", "avatar-genfoot-pilot")
 STAGE = os.environ.get("GF_STAGE", "pilot")
 CPU_CORE_S, MEM_GIB_S = 0.0000131, 0.00000222
@@ -632,7 +632,7 @@ def main(out: str = "out"):
     def save(res, name):
         (O / name).write_text(json.dumps(res, indent=1, ensure_ascii=False, default=str))
 
-    pf = preflight.remote()
+    pf = preflight.spawn().get(timeout=600)  # never wait on a crash-looping container
     spend["preflight"] = pf["usd"]
     print("PREFLIGHT", json.dumps(pf), flush=True)
     save(pf, "preflight.json")

@@ -11,22 +11,68 @@
    {
     "tag": "t720_waist",
     "_comment": "832x1088 crop of start.png at its own pixels (x 374-1206, head centred), LongCat 720p bucket (832x1088): face ~240 px. Measured on 3 Dec: ~62 s of H100 per 1 s of video.",
-    "crop": [374, 0, 832, 1088],
+    "crop": [
+     374,
+     0,
+     832,
+     1088
+    ],
     "resolution": "720p",
-    "segments": 5,
-    "audio": [["mtcmp/fusha.flac", 6.0], ["mtcmp/egyptian.flac", 5.5], ["mtcmp/english.flac", 5.5]],
-    "patch": [20, 20, 200, 220],
-    "est_usd": 1.7,
+    "segments": 3,
+    "audio": [
+     [
+      "mtcmp/fusha.flac",
+      4.0
+     ],
+     [
+      "mtcmp/egyptian.flac",
+      3.4
+     ],
+     [
+      "mtcmp/english.flac",
+      3.4
+     ]
+    ],
+    "patch": [
+     20,
+     20,
+     200,
+     220
+    ],
+    "est_usd": 1.1,
     "prompt": "A realistic young man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, is talking to the camera in front of a plain light grey studio wall, soft even studio light. He speaks clearly and articulates every word: his mouth opens naturally as he talks, his lips move with every syllable and his upper teeth are clearly visible when he speaks. Calm, friendly, small natural head movements and nods, natural blinking, his hands rest together in front of his waist. Stable locked-off camera, realistic skin texture, sharp fabric texture, high quality, photorealistic."
    },
    {
     "tag": "t480_head",
     "_comment": "544x704 head-and-shoulders crop of start.png at its own pixels (x 518-1062, y 0-704), LongCat 480p bucket (544x704): the SAME face pixels (~240 px) at about 60% of the 720p cost. The cheap route for the full set if it passes.",
-    "crop": [518, 0, 544, 704],
+    "crop": [
+     518,
+     0,
+     544,
+     704
+    ],
     "resolution": "480p",
     "segments": 5,
-    "audio": [["mtcmp/fusha.flac", 6.0], ["mtcmp/egyptian.flac", 5.5], ["mtcmp/english.flac", 5.5]],
-    "patch": [10, 10, 130, 130],
+    "audio": [
+     [
+      "mtcmp/fusha.flac",
+      6.0
+     ],
+     [
+      "mtcmp/egyptian.flac",
+      5.5
+     ],
+     [
+      "mtcmp/english.flac",
+      5.5
+     ]
+    ],
+    "patch": [
+     10,
+     10,
+     130,
+     130
+    ],
     "est_usd": 1.05,
     "prompt": "A realistic young man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, is talking to the camera in front of a plain light grey studio wall, soft even studio light, head and shoulders shot. He speaks clearly and articulates every word: his mouth opens naturally as he talks, his lips move with every syllable and his upper teeth are clearly visible when he speaks. Calm, friendly, small natural head movements and nods, natural blinking. Stable locked-off camera, realistic skin texture, high quality, photorealistic."
    }
@@ -37,28 +83,53 @@
     "kind": "talk",
     "_comment": "Already on the volume (3 Dec, LongCat 720p from the real portrait photo, 22.9 s, demo fusha audio): checked for free with the same metrics, not regenerated.",
     "video": "/work/whole/lc_real720full.mp4",
-    "patch": [20, 20, 160, 160]
+    "patch": [
+     20,
+     20,
+     160,
+     160
+    ]
    }
   ],
   "listen": {
    "_comment": "The factory's waist-up clip generator: Wan2.2 I2V-A14B + Lightning 4 steps at the start frame's own size (1280x1088), first AND last frame = start.png (chains with the gesture clips). 81 frames = 5.06 s at 16 fps.",
    "frames": 81,
-   "est_usd": 1.3,
-   "budget_usd": 1.5,
-   "patch": [40, 40, 360, 360],
+   "est_usd": 1.05,
+   "budget_usd": 1.3,
+   "patch": [
+    40,
+    40,
+    360,
+    360
+   ],
    "scene": "Real video, waist-up medium shot of a man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, standing in front of a plain light grey studio wall, facing the camera, soft even studio light. ",
    "common": "He is listening to a student who is talking to him; he does not talk, his lips stay closed and relaxed the whole time. Calm, natural, unhurried and subtle movement at normal speed, like a real person on a video call. His hands stay resting together in front of his waist the whole time; only his head, face and shoulders move a little. His eyes are open and alive, with natural blinks; no squinting, no frowning. He stays on the same spot. At the end he is back in exactly the same relaxed pose as at the start, facing and looking at the camera. Same person, same face, same clothes, evenly lit plain light grey wall with no shadows on it, static locked-off camera, no camera movement, no zoom, no cuts, photorealistic, sharp, in focus.",
    "jobs": [
-    {"name": "l_nod", "seed": 101, "action": "He listens attentively and nods slowly two times in agreement, a small relaxed nod each time, keeping his eyes on the camera."},
-    {"name": "l_blink", "seed": 102, "action": "He listens quietly and attentively, looking at the camera, and blinks slowly and naturally a few times, his face calm and interested."},
-    {"name": "l_glance", "seed": 103, "action": "He listens, glances briefly down and to the side as if thinking about what he hears, then his eyes come back to the camera."},
-    {"name": "l_smile", "seed": 104, "action": "He listens with a warm, interested look, and a small, gentle closed-mouth smile slowly appears on his face, then softens again."},
-    {"name": "l_still", "seed": 105, "action": "He listens attentively and stays almost still, breathing calmly, his shoulders rising and falling very slightly, a natural blink, looking at the camera."}
+    {
+     "name": "l_nod",
+     "seed": 101,
+     "action": "He listens attentively and nods slowly two times in agreement, a small relaxed nod each time, keeping his eyes on the camera."
+    },
+    {
+     "name": "l_blink",
+     "seed": 102,
+     "action": "He listens quietly and attentively, looking at the camera, and blinks slowly and naturally a few times, his face calm and interested."
+    },
+    {
+     "name": "l_glance",
+     "seed": 103,
+     "action": "He listens, glances briefly down and to the side as if thinking about what he hears, then his eyes come back to the camera."
+    },
+    {
+     "name": "l_smile",
+     "seed": 104,
+     "action": "He listens with a warm, interested look, and a small, gentle closed-mouth smile slowly appears on his face, then softens again."
+    }
    ]
   },
   "qc_rules": {
    "face_detect_min": 0.95,
-   "id_mean_min": 0.70,
+   "id_mean_min": 0.7,
    "id_p05_min": 0.55,
    "flicker_max": 1.0,
    "drift_max": 3.0,
@@ -66,17 +137,55 @@
    "teeth_frac_min": 0.02,
    "dark_frac_min": 0.04,
    "teeth_visible_min": 0.25,
-   "listen_mouth_open_max": 0.10,
+   "listen_mouth_open_max": 0.1,
    "end_mad_max": 6.0
   },
   "montage": [
-   {"name": "t720_waist", "video": "/work/genfoot/pilot/talk/t720_waist.mp4", "wav": "/work/genfoot/pilot/talk/t720_waist.wav", "t0": 0, "secs": 8, "label": "TALK 720p (LongCat, our voice) t720_waist"},
-   {"name": "t480_head", "video": "/work/genfoot/pilot/talk/t480_head.mp4", "wav": "/work/genfoot/pilot/talk/t480_head.wav", "t0": 8, "secs": 6, "label": "TALK 480p head crop t480_head"},
-   {"name": "l_nod", "video": "/work/genfoot/pilot/listen/l_nod.mp4", "t0": 0.8, "secs": 3.2, "label": "LISTEN nod (Wan A14B)"},
-   {"name": "l_blink", "video": "/work/genfoot/pilot/listen/l_blink.mp4", "t0": 0.8, "secs": 3.2, "label": "LISTEN slow blink"},
-   {"name": "l_glance", "video": "/work/genfoot/pilot/listen/l_glance.mp4", "t0": 0.8, "secs": 3.2, "label": "LISTEN glance and return"},
-   {"name": "l_smile", "video": "/work/genfoot/pilot/listen/l_smile.mp4", "t0": 0.8, "secs": 3.2, "label": "LISTEN small smile"},
-   {"name": "l_still", "video": "/work/genfoot/pilot/listen/l_still.mp4", "t0": 0.8, "secs": 3.2, "label": "LISTEN attentive still"}
+   {
+    "name": "t720_waist",
+    "video": "/work/genfoot/pilot/talk/t720_waist.mp4",
+    "wav": "/work/genfoot/pilot/talk/t720_waist.wav",
+    "t0": 0,
+    "secs": 8,
+    "label": "TALK 720p (LongCat, our voice) t720_waist"
+   },
+   {
+    "name": "t480_head",
+    "video": "/work/genfoot/pilot/talk/t480_head.mp4",
+    "wav": "/work/genfoot/pilot/talk/t480_head.wav",
+    "t0": 4,
+    "secs": 9,
+    "label": "TALK 480p head crop t480_head"
+   },
+   {
+    "name": "l_nod",
+    "video": "/work/genfoot/pilot/listen/l_nod.mp4",
+    "t0": 0.8,
+    "secs": 3.2,
+    "label": "LISTEN nod (Wan A14B)"
+   },
+   {
+    "name": "l_blink",
+    "video": "/work/genfoot/pilot/listen/l_blink.mp4",
+    "t0": 0.8,
+    "secs": 3.2,
+    "label": "LISTEN slow blink"
+   },
+   {
+    "name": "l_glance",
+    "video": "/work/genfoot/pilot/listen/l_glance.mp4",
+    "t0": 0.8,
+    "secs": 3.2,
+    "label": "LISTEN glance and return"
+   },
+   {
+    "name": "l_smile",
+    "video": "/work/genfoot/pilot/listen/l_smile.mp4",
+    "t0": 0.8,
+    "secs": 3.2,
+    "label": "LISTEN small smile"
+   }
   ]
- }
+ },
+ "_comment_run2": "Run 2 (8:50 PM Cairo): run 1 (47872083548) crash-looped in the CPU preflight for 1 h 50 min (genfoot.json read at import inside the containers; $0.004, no GPU), cancelled at the 8:45 PM cut-off. Cut down: 720p talk 3 segments (10.1 s), 480p talk 5 segments (16.5 s), 4 listening clips."
 }
