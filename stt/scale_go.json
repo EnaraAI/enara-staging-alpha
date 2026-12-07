@@ -1,8 +1,8 @@
-{"go":"2026-12-07 Arabic pool confirm at 5: Omnilingual 1B, 2 decode processes, chunked_lean_v2, L40S 5 students, strict rules, mixed clips (owner yes)",
+{"go":"2026-12-07 Arabic pool: Omnilingual 2 processes, chunked_lean_v2_omni (lead 0.3 + reset), L40S 5 then 6, strict",
  "cards":["L40S"],
- "levels":[5],
+ "levels":[5,6],
  "model":"omni",
- "tag":"_omni_v2",
- "args":["--preset","chunked_lean_v2","--max-batch","4","--fast","--workers","2"],
+ "tag":"_omni_v2l3",
+ "args":["--preset","chunked_lean_v2_omni","--max-batch","4","--fast","--workers","2"],
  "probe":false,
- "budget":{"L40S":"0.09"}}
+ "budget":{"L40S":"0.12"}}
