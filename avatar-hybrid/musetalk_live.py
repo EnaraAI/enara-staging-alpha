@@ -21,6 +21,8 @@ import sys
 import time
 
 out = os.fdopen(os.dup(1), "wb")
+for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):  # 7 Dec: small CPU pools, the card's
+    os.environ.setdefault(_v, os.environ.get("MT_CPU_THREADS", "2"))   # LiveKit encoders share these cores
 os.dup2(2, 1)  # anything a library prints goes to stderr; stdout carries only the protocol
 
 import numpy as np  # noqa: E402
@@ -54,6 +56,7 @@ class Engine:
     def __init__(self, log):
         import torch
         import torch.nn.functional as F
+        torch.set_num_threads(int(os.environ.get("MT_CPU_THREADS", "2")))
         self.torch, self.F = torch, F
         t = time.time()
         sys.path.insert(0, "/opt/mtlib")
@@ -380,6 +383,7 @@ def main():
             alive = more(left)
             jobs += parse()
         t1 = time.perf_counter()
+        c1 = os.times()
         rounds = []  # the same lesson twice: its earlier chunk first (its state)
         cnt = {}
         for i, (req, x) in enumerate(jobs):
@@ -403,6 +407,12 @@ def main():
         ms = (time.perf_counter() - t1) * 1000
         if ms > 180:
             ST["slow"] += 1
+            if ST["slow"] <= 60:  # wall vs this process's own CPU: busy here, or waiting (GPU / starved of cores)
+                c2 = os.times()
+                print("MT_SLOW " + json.dumps({"ms": round(ms), "cpu_ms": round((c2.user - c1.user + c2.system - c1.system) * 1000),
+                                               "gather_ms": round((t1 - tf) * 1000), "jobs": len(jobs), "rounds": len(rounds),
+                                               "lessons": len(act), "load1": round(os.getloadavg()[0], 1)}),
+                      file=sys.stderr, flush=True)
         for b in res:
             out.write(f"CH 4 {ms:.1f}\n".encode())
             out.write(b)
