@@ -168,6 +168,7 @@ function equation(s: Equation, rtl: boolean): { svg: string; result: string } {
       for (let i = 0; i < k; i++) boxes.push(`B:${many ? term(p.a) : s.unknown}`);
     }
     if (p.b !== 0 || p.a === 0) boxes.push(`W:${N(p.b)}`);
+    if (rtl) boxes.reverse(); // read right to left: the unknown on the right
     const w = 46; const gap = 8; const total = boxes.length * w + (boxes.length - 1) * gap; let bx = cx - total / 2; let out = '';
     for (const bxs of boxes) {
       const [kind, label] = [bxs.slice(0, 1), bxs.slice(2)];
