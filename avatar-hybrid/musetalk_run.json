@@ -27,5 +27,6 @@
  "_comment_s4_result": "Scale run 4 (12:20-12:24 PM Cairo): boot GPU profile of a 13-lesson all-talking step: UNet + fast decoder 126 ms, whisper 9.5 ms, paste 2.6 ms (graphs identical to eager). Chunks reach the child 7.5 ms after their tick (p50; p95 40, max 195). Level 13 FAIL: 770 late chunks (61 underruns/student/min, max 256 ms), time to frames p50 104 / p95 148 ms, GPU 56%. The UNet is the floor: 13 talking lessons need ~126 ms of GPU per 200 ms tick inside a 150 ms budget. 16 not run; stopped (bill +$0.16).",
  "trt": 1,
  "cmp": 1,
- "_comment_s5": "Scale run 5 (owner GO, 7 Dec): TensorRT fp16 engine for the UNet + fast decoder (batch 8-80, built on the L40S at boot, cached in /work/mt_trt), quality vs eager at boot (max diff, PSNR) and a 30 s eager | TensorRT side-by-side (fusha, Egyptian, English; out/mtcmp), boot GPU profile at 13 and 20 lessons; card load 13 -> 16 -> 20 (45 s, 20 seats), stop at the first that does not hold; delay_s 0.15. Budget $0.40."
+ "_comment_s5": "Scale run 5 (owner GO, 7 Dec): TensorRT fp16 engine for the UNet + fast decoder (batch 8-80, built on the L40S at boot, cached in /work/mt_trt), quality vs eager at boot (max diff, PSNR) and a 30 s eager | TensorRT side-by-side (fusha, Egyptian, English; out/mtcmp), boot GPU profile at 13 and 20 lessons; card load 13 -> 16 -> 20 (45 s, 20 seats), stop at the first that does not hold; delay_s 0.15. Budget $0.40.",
+ "_comment_s5b": "Run 5b (12:49 PM): run 5 stopped at the image build (no tensorrt_bindings, $0); wheels now explicit."
 }
