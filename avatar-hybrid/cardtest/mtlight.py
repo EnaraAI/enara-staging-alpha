@@ -36,7 +36,7 @@ img = (
     .pip_install("torch==2.4.1", "torchvision==0.19.1", index_url="https://download.pytorch.org/whl/cu121")
     .pip_install("diffusers==0.30.2", "transformers==4.39.2", "accelerate==0.28.0", "huggingface_hub==0.30.2",
                  "hf_transfer==0.1.9", "numpy==1.26.4", "opencv-python-headless==4.10.0.84", "librosa==0.11.0",
-                 "soundfile==0.12.1", "einops==0.8.1", "omegaconf==2.3.0", "mediapipe==0.10.14", "scipy==1.13.1",
+                 "soundfile==0.12.1", "einops==0.8.1", "omegaconf==2.3.0", "mediapipe==0.10.15", "scipy==1.13.1",
                  "Pillow==10.4.0")
     .run_commands(f"git clone -q https://github.com/TMElyralab/MuseTalk /opt/MuseTalk && cd /opt/MuseTalk && "
                   f"git checkout -q {MUSETALK_REV}")
