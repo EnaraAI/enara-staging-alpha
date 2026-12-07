@@ -94,7 +94,7 @@ regime:
   validate_every_n_steps: {steps}
   checkpoint_every_n_steps: {save_every}
   save_model_only: "all"
-  keep_last_n_checkpoints: 2
+  keep_last_n_checkpoints: 4
   publish_metrics_every_n_steps: 25
 common:
   no_sweep_dir: true
@@ -316,7 +316,7 @@ def _save_local(name, obj):
 @app.local_entrypoint()
 def pipeline(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, beta: float = 0.6, elems: int = 960_000,
              accum: int = 2, freeze: int = 0, save_every: int = 500, ckpt_mode: str = "off", max_min: int = 90,
-             eval_all: bool = False):
+             eval_all: bool = False, eval_base: bool = True):
     tr = train.remote(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min)
     _save_local(f"train_{run}", tr)
     cards = tr.get("cards") or []
@@ -324,7 +324,7 @@ def pipeline(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, bet
         print("DONE no checkpoint to evaluate", flush=True)
         return
     pick = cards if eval_all else cards[-1:]
-    ev = evaluate.remote(",".join(pick), True, f"{run}")
+    ev = evaluate.remote(",".join(pick), eval_base, f"{run}")
     _save_local(f"eval_{run}", ev)
     for r in _table(ev):
         print("EVAL TABLE " + r, flush=True)
