@@ -189,21 +189,21 @@
  },
  "_comment_run2": "Run 2 (8:50 PM Cairo): run 1 (47872083548) crash-looped in the CPU preflight for 1 h 50 min (genfoot.json read at import inside the containers; $0.004, no GPU), cancelled at the 8:45 PM cut-off. Cut down: 720p talk 3 segments (10.1 s), 480p talk 5 segments (16.5 s), 4 listening clips.",
  "_comment_run3": "Run 3 (9:05 PM Cairo): run 2 (47894680293) generated t720_waist 10.1 s, t480_head 16.5 s, l_nod, l_blink, l_glance (l_smile skipped by the listen budget; Modal bill $3.11) but qc crashed (MTCNN boxes are object arrays). qc only, on the clips on the volume.",
- "task_spent_usd": 3.14,
+ "task_spent_usd": 20.97,
  "full": {
   "$comment": "Owner 7 Dec (after the pilot): reduced full set, ~10-15 min talking (480p head crop) + ~5 min listening, whole task cap $60 incl. the $3.14 spent; projected total kept <= $55. Two chunks (talk_range / listen_range), one workflow run each; clips already on the volume are kept (a rerun resumes). Rates measured in the pilot: talk 480p $0.033 per video-second, listen $0.28 per 5.06 s clip + $0.17 model load per container.",
   "root": "/work/genfoot/full",
   "chunk_cap_usd": 25.0,
   "tts_est_usd": 0.6,
-  "qc_est_usd": 0.0,
-  "qc": false,
+  "qc_est_usd": 1.5,
+  "qc": true,
   "talk_range": [
-   0,
-   15
+   15,
+   30
   ],
   "listen_range": [
-   0,
-   30
+   30,
+   60
   ],
   "text_sources": {
    "fusha": [
@@ -223,7 +223,7 @@
    "n": 30,
    "segments": 8,
    "parallel": 5,
-   "est_clip_usd": 0.9,
+   "est_clip_usd": 0.85,
    "langs": [
     "fusha",
     "egy",
@@ -248,7 +248,7 @@
    "per_behaviour": 10,
    "per_container": 10,
    "frames": 81,
-   "est_clip_usd": 0.15,
+   "est_clip_usd": 0.12,
    "load_usd": 0.17,
    "budget_usd": 2.0,
    "patch": [
@@ -311,6 +311,7 @@
   },
   "_framing": "Head and shoulders only (owner, 7 Dec): talking AND listening at the 544x704 head crop of start.png; no waist / 720p talking."
  },
- "_comment_full": "Chunk 1 = talk 0-15 + listen 0-30 (cap $25); chunk 2 = talk 15-30 + listen 30-60 + qc of everything (cap $25).",
- "_retrigger": "7 Dec 10:03 PM: run 47900370748 was lost in the GitHub Actions outage (stuck, cannot be cancelled); this push restarts chunk 1. Clips already on the volume are skipped."
+ "_comment_full": "Chunk 2 = talk 15-30 + listen 30-60 + QC of all 90 clips + sample montage (cap $25).",
+ "_retrigger": "7 Dec 10:03 PM: run 47900370748 was lost in the GitHub Actions outage (stuck, cannot be cancelled); this push restarts chunk 1. Clips already on the volume are skipped.",
+ "_comment_chunk1": "Chunk 1 (run 47906622373, 10:02-10:47 PM Cairo): 15 talking clips (c00-c14, 26.12 s, 19-22 GPU-s per video-s, $0.75-0.87 each), 30 listening clips (head crop, $3.29 with 3 model loads), 15 speech wavs ($0.33). List $15.52; Modal bill avatar-genfoot-full $17.82; task total $20.97."
 }
