@@ -1,9 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { meteredMessage } from './aiGateway';
+import { meteredMessage, meteredStream } from './aiGateway';
 import { textTokenBound } from './priceCatalog';
 import { getConfig } from '../config/env';
 import { deepseekClient, deepseekReady, tutorModel } from './llmProvider';
-import { BOARD_FORMAT, renderBoardSpec } from './smartBoard';
+import { BOARD_FORMAT, boardDrawPrompt, partialBoardSpec, renderBoardSpec, repairBoardSpec, type BoardSpec } from './smartBoard';
 import { logger } from '../utils/logging';
 import { parseVisualSpec, renderVisualSpec, VISUAL_SPEC_FORMAT, type VisualSpec } from './visualSpec';
 import { VISUAL_RULES_EXTRA, contentProblems, fixSvgLayout, svgProblems } from './visualCheck';
@@ -49,7 +49,7 @@ export function sanitizeVisualHtml(value: string): string {
 // The student explicitly asking to see something: a drawing, diagram, picture,
 // table or chart, in English or (Egyptian) Arabic.
 const VISUAL_REQUEST =
-  /\b(draw|diagram|picture|image|visual|visuali[sz]e|chart|graph|table|sketch|illustrat\w*|artifact|show me|on (the )?screen|mind ?map)\b|ارسم|ارسملي|رسمة|رسم|صورة|صوره|شكل|جدول|مخطط|وريني|ورّيني|اعرض|وضح بالرسم|خريطة ذهنية/i;
+  /\b(draw|diagram|picture|image|visual|visuali[sz]e|chart|graph|table|sketch|illustrat\w*|artifact|show me|on (the )?screen|on (the )?board|mind ?map)\b|السبورة|ارسم|ارسملي|رسمة|رسم|صورة|صوره|شكل|جدول|مخطط|وريني|ورّيني|اعرض|وضح بالرسم|خريطة ذهنية/i;
 
 export function isVisualRequest(text: string): boolean {
   return VISUAL_REQUEST.test(text);
@@ -270,21 +270,58 @@ async function writeVisualPage(params: Parameters<typeof generateVisualAid>[0]):
 // OpenAI-compatible adapter (llmProvider.ts: the main model, then its fallback when the main one is down or slow): with that adapter not
 // configured there is no board drawing at all. This path never builds or calls an Anthropic client.
 let boardClient: Anthropic | undefined;
-export interface BoardDrawing { html: string; parts: number; kind: string; model: string; fallback: boolean; ms: number; redo: boolean }
-export async function generateBoard(params: { question: string; context?: string }): Promise<BoardDrawing | null> {
+export interface BoardDrawing { html: string; parts: number; kind: string; model: string; fallback: boolean; ms: number; redo: boolean; firstMs?: number }
+/** A version of the board while it is written: the title first, then each finished part (the same id, a higher rev). */
+export interface BoardUpdate { html: string; parts: number; rev: number; ms: number }
+// The board's own rules on top of BOARD_FORMAT (the Visual Aid's VISUAL_RULES_EXTRA without "a table or list for rules": graphics only).
+const BOARD_RULES_EXTRA = [
+  'Never make up facts about the student (their family, age, name, likes) or sentences in their voice that they did not say.',
+  'Never write people\'s names from the student\'s message (speech-to-text often mishears them).',
+  'In a picture: at most 6 objects, each labelled once, the label in clear space above or below its object and never on a line; no decoration.',
+].join(' ');
+export async function generateBoard(params: { question: string; context?: string; id?: string; onUpdate?: (u: BoardUpdate) => void }): Promise<BoardDrawing | null> {
   if (!deepseekReady()) return null;
   const started = Date.now();
   const client = (boardClient ??= deepseekClient(40_000));
   const model = tutorModel()!;
-  const { question, context } = params;
+  const { question, context, id, onUpdate } = params;
   const conversation = [context, question].filter(Boolean).join('\n');
   let served = model;
-  const ask = async (note?: string): Promise<VisualSpec | null> => {
-    const bound = { inputTokens: textTokenBound(question, context, BOARD_FORMAT, VISUAL_RULES_EXTRA, note ?? '') + 1500, outputTokens: 3000 };
-    const response = await meteredMessage({ feature: 'avatar_visual', modelName: model, bound }, () => client.messages.create({
+  let rev = 0;
+  let firstMs: number | undefined;
+  const render = (spec: BoardSpec) => renderBoardSpec(spec, sanitizeVisualHtml, { isolate: isolateEquations, id, rev: ++rev });
+  const content = (note?: string) => boardDrawPrompt({ question, context }) + BOARD_FORMAT + '\n' + BOARD_RULES_EXTRA + (note ? `\n\n${note}` : '');
+  const bound = (note?: string) => ({ inputTokens: textTokenBound(question, context, BOARD_FORMAT, BOARD_RULES_EXTRA, note ?? '') + 1500, outputTokens: 3000 });
+  // The first drawing is streamed: each time a new part is finished (or the title), the board gets the drawing so far.
+  const askStreamed = async (): Promise<VisualSpec | null> => {
+    const out: { final?: Anthropic.Message } = {};
+    let text = ''; let shown = -1;
+    const body = { model, max_tokens: 2400, messages: [{ role: 'user' as const, content: content() }] };
+    for await (const event of meteredStream({ feature: 'avatar_visual', modelName: model, bound: bound() }, () => client.messages.stream(body) as never, out)) {
+      const e = event as { type?: string; delta?: { type?: string; text?: string } };
+      if (e.type !== 'content_block_delta' || e.delta?.type !== 'text_delta' || !e.delta.text) continue;
+      text += e.delta.text;
+      if (!onUpdate || !/[}"\]>]/.test(e.delta.text)) continue; // a part can only finish on one of these
+      const partial = partialBoardSpec(text);
+      if (!partial) continue;
+      const page = render(repairBoardSpec(partial).spec);
+      if (page.parts <= shown) { rev--; continue; }
+      shown = page.parts;
+      firstMs ??= Date.now() - started;
+      onUpdate({ html: page.html, parts: page.parts, rev, ms: Date.now() - started });
+    }
+    const final = out.final;
+    served = final?.model || served;
+    if (!final || final.stop_reason === 'refusal' || final.stop_reason === 'max_tokens') return null;
+    const spec = parseVisualSpec(text);
+    if (!spec) logger.warn('smart_board_spec_unusable', { chars: text.length });
+    return spec;
+  };
+  const ask = async (note: string): Promise<VisualSpec | null> => {
+    const response = await meteredMessage({ feature: 'avatar_visual', modelName: model, bound: bound(note) }, () => client.messages.create({
       model,
       max_tokens: 3000,
-      messages: [{ role: 'user', content: visualPrompt({ question, context, requested: true }) + BOARD_FORMAT + '\n' + VISUAL_RULES_EXTRA + (note ? `\n\n${note}` : '') }],
+      messages: [{ role: 'user', content: content(note) }],
     }));
     served = response.model || served;
     if (response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens') return null;
@@ -293,25 +330,35 @@ export async function generateBoard(params: { question: string; context?: string
     if (!spec) logger.warn('smart_board_spec_unusable', { chars: text.length });
     return spec;
   };
+  // The layout checks plus the owner's graphics-only rule (a text board is repaired, or rejected).
+  const check = (spec: BoardSpec) => {
+    const c = checkVisual(spec as Shown, conversation);
+    const r = repairBoardSpec(c.spec as BoardSpec);
+    return { spec: r.spec, problems: [...r.problems, ...c.problems], text: r.problems.length };
+  };
   try {
-    let spec = await ask();
+    let spec = await askStreamed();
     if (!spec || spec.kind === 'none') return null;
-    let checked = checkVisual(spec, conversation);
+    let checked = check(spec);
     let redo = false;
     if (checked.problems.length) {
       redo = true;
-      spec = await ask(`YOUR LAST VISUAL WAS REJECTED. Fix this and keep it simple:\n${checked.problems.map((x) => `- ${x}`).join('\n')}`);
+      logger.info('smart_board_redo', { problems: checked.problems.length, text: checked.text, kind: spec.kind });
+      spec = await ask(`YOUR LAST DRAWING WAS REJECTED. Fix this and keep it a simple picture:\n${checked.problems.map((x) => `- ${x}`).join('\n')}`);
       if (spec && spec.kind !== 'none') {
-        const again = checkVisual(spec, conversation);
-        if (again.problems.length < checked.problems.length) checked = again;
+        const again = check(spec);
+        if (again.text < checked.text || (again.text === checked.text && again.problems.length < checked.problems.length)) checked = again;
       }
     }
+    // Still text, or still broken: no board (never a text card on the board).
     const hard = checked.problems.filter((x) => !x.startsWith('a small '));
-    const shown = hard.length ? fallbackCard(checked.spec) : checked.spec;
-    if (!shown) return null;
-    const board = renderBoardSpec(shown, sanitizeVisualHtml, { isolate: isolateEquations });
+    if (hard.length) {
+      logger.warn('smart_board_rejected', { problems: hard.length, text: checked.text });
+      return null;
+    }
+    const board = render(checked.spec);
     const fallbackModel = process.env.TUTOR_LLM_FALLBACK_MODEL?.trim();
-    return { ...board, kind: shown.kind, model: served, fallback: Boolean(fallbackModel && served === fallbackModel && served !== model), ms: Date.now() - started, redo };
+    return { ...board, kind: checked.spec.kind, model: served, fallback: Boolean(fallbackModel && served === fallbackModel && served !== model), ms: Date.now() - started, redo, firstMs: firstMs ?? Date.now() - started };
   } catch (error) {
     logger.warn('smart_board_failed', { message: (error as Error).message });
     return null;
