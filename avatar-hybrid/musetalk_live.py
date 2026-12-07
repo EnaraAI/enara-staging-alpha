@@ -158,15 +158,72 @@ class Engine:
     def _pad(self, t, n):
         return t if t.shape[0] == n else self.torch.cat([t, t[-1:].expand(n - t.shape[0], *t.shape[1:])])
 
+    def _fwd(self, lat, prompts):  # audio prompts + UNet + fast decoder for a padded batch (eager)
+        pe = self.mt.pe(prompts)
+        pred = self.mt.unet.model(lat, self.timesteps, encoder_hidden_states=pe).sample
+        return self.mt.tiny.decode(pred.to(self.mt.dtype)).sample
+
+    def capture(self, log):
+        """CUDA graphs (7 Dec owner GO): the UNet + decoder of each bucket (8, 16, .. frames) captured once at boot on
+        this thread, after the warm-up tuned every shape: one replay instead of ~1,000 kernel launches per step. Each
+        graph is checked against eager on real latents; any difference > 1 grey level and graphs are off."""
+        torch = self.torch
+        self.graphs = {}
+        if self.dev == "cpu" or os.environ.get("MT_GRAPHS", "1") == "0":
+            return
+        t = time.time()
+        bmax = int(math.ceil(NMAX * len(KEEP) / BUCKET) * BUCKET)
+        g_ = torch.Generator(device=self.dev).manual_seed(0)
+        worst = 0.0
+        try:
+            with torch.no_grad():
+                for nb in range(BUCKET, bmax + 1, BUCKET):
+                    li = torch.randint(0, self.N, (nb,), device=self.dev, generator=g_)
+                    lat = self.LAT.index_select(0, li).contiguous(memory_format=torch.channels_last)
+                    pr = (torch.randn((nb, 50, 384), device=self.dev, generator=g_) * 0.5).to(self.mt.dtype)
+                    sl, sp = lat.clone(memory_format=torch.channels_last), pr.clone()
+                    st = torch.cuda.Stream()
+                    st.wait_stream(torch.cuda.current_stream())
+                    with torch.cuda.stream(st):
+                        for _ in range(2):
+                            self._fwd(sl, sp)
+                    torch.cuda.current_stream().wait_stream(st)
+                    g = torch.cuda.CUDAGraph()
+                    with torch.cuda.graph(g):
+                        so = self._fwd(sl, sp)
+                    ref = self._fwd(lat, pr)
+                    g.replay()
+                    a = ((ref.float() / 2 + 0.5).clamp(0, 1) * 255).round()
+                    b = ((so.float() / 2 + 0.5).clamp(0, 1) * 255).round()
+                    worst = max(worst, float((a - b).abs().max()))
+                    self.graphs[nb] = (g, sl, sp, so)
+            torch.cuda.synchronize()
+        except Exception as e:  # noqa: BLE001
+            print("MT_GRAPH failed, eager instead: " + repr(e)[:300], file=sys.stderr, flush=True)
+            self.graphs = {}
+        if worst > 1.0:
+            print(f"MT_GRAPH differs from eager by {worst} grey levels: eager instead", file=sys.stderr, flush=True)
+            self.graphs = {}
+        log.update(graphs=sorted(self.graphs), graph_vs_eager_max=worst, graph_s=round(time.time() - t, 1))
+
     def faces(self, lat, prompts):
         """lat (F, 8, 32, 32), prompts (F, 50, 384) -> (F, 3, 256, 256) RGB [0, 1], fast TAESD decoder."""
         torch = self.torch
         n = lat.shape[0]
         nb = int(math.ceil(n / BUCKET) * BUCKET)
-        lat = self._pad(lat, nb).contiguous(memory_format=torch.channels_last)
-        pe = self.mt.pe(self._pad(prompts, nb).to(self.mt.dtype))
-        pred = self.mt.unet.model(lat, self.timesteps, encoder_hidden_states=pe).sample
-        img = self.mt.tiny.decode(pred.to(self.mt.dtype)).sample
+        gr = getattr(self, "graphs", {}).get(nb)
+        if gr is not None:  # the bucket's graph: inputs into its static buffers (padded as eager pads), one replay
+            g, sl, sp, so = gr
+            sl[:n].copy_(lat)
+            sp[:n].copy_(prompts)
+            if nb > n:
+                sl[n:].copy_(lat[-1:].expand(nb - n, *lat.shape[1:]))
+                sp[n:].copy_(prompts[-1:].expand(nb - n, *prompts.shape[1:]))
+            g.replay()
+            img = so
+        else:
+            lat = self._pad(lat, nb).contiguous(memory_format=torch.channels_last)
+            img = self._fwd(lat, self._pad(prompts, nb).to(self.mt.dtype))
         return (img[:n].float() / 2 + 0.5).clamp(0, 1)
 
     def _log_mel(self, x):
@@ -438,6 +495,7 @@ def main():
     t0 = time.time()
     eng = Engine(log)
     warm(eng, log)
+    eng.capture(log)
     log["boot_s"] = round(time.time() - t0, 1)
     print("MT_BOOT " + json.dumps(log), file=sys.stderr, flush=True)
     try:  # 1 MB pipes: 72 MB a tick at 13 lessons in 64 KB pieces costs a core (7 Dec profile)
@@ -451,6 +509,8 @@ def main():
     wr = Writer(eng)
     RB, JB = bytearray(), AV_WIN * 4
     LS, seen = {}, {}
+    import collections
+    HM, WM = [], collections.deque(maxlen=200)
     ST = {"steps": 0, "chunks": 0, "max_batch": 0, "live_frames": 0, "slow": 0, "stale": 0, "merged": 0}
 
     def parse():
@@ -531,15 +591,21 @@ def main():
                 "gather_ms": round((t1 - tf) * 1000), "jobs": len(jobs), "lessons": len(cnt), "behind": max(cnt.values()),
                 "act": len(act)}
 
+        HM.append(host_ms)
+
         def done(ms, info=info):
+            WM.append(ms)
             if ms > 180:
                 ST["slow"] += 1
                 if ST["slow"] <= 60:  # time to frames ready vs the GPU thread's own launch time
                     print("MT_SLOW " + json.dumps({"ms": round(ms), **info, "load1": round(os.getloadavg()[0], 1)}),
                           file=sys.stderr, flush=True)
         wr.put(b, nf, len(ej), t1, ev, done)
-        if ST["steps"] % 1000 == 0:
-            print("MT_STATS " + json.dumps(ST), file=sys.stderr, flush=True)
+        if ST["steps"] % 200 == 0:  # the GPU thread's own launch time and time to frames, last 200 steps
+            q = lambda v, f: round(sorted(v)[min(len(v) - 1, int(len(v) * f))], 1) if v else None  # noqa: E731
+            print("MT_STATS " + json.dumps({**ST, "host_ms_p50": q(HM, 0.5), "host_ms_p95": q(HM, 0.95),
+                                            "ms_p50": q(list(WM), 0.5), "ms_p95": q(list(WM), 0.95)}), file=sys.stderr, flush=True)
+            HM.clear()
 
 
 if __name__ == "__main__":

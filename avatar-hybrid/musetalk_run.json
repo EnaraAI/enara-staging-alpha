@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "none",
+ "run": "check",
  "cases": "13,16",
  "secs": 45,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -20,5 +20,6 @@
  "_comment_s1_result": "Scale run 1 (11:40-11:46 AM Cairo): CPU check + boot probe pass (boot 36 s). Level 10: card on time (0 late chunks, chunk p95 104 ms, GPU 31%, card CPU 4.0 cores), 5 viewer gaps 216-262 ms in 3 rooms (like level 6 before) -> FAIL on the gap rule only. Level 13: chunk p95 126 ms (was 1,131), 88 late chunks (40-95 ms late, mostly in the first 10 s and the last 5 s) = 7.0 underruns per student per min (limit 5), 79 viewer gaps (74 in 2 rooms) -> FAIL. Bill read: about +$0.26. Cap $0.30: stopped.",
  "phases": 1,
  "_comment_s2": "Scale run 2 (owner GO, 7 Dec): two phase slots on the card clock (lessons 100 ms apart, about 7 per step), delay_s stays 0.15. CPU check, boot probe, level 13 (45 s); 16 only if 13 holds on the card side (cardload stops at >= 5 underruns/student/min). Budget $0.45 with the deploy health check.",
- "_comment_s2_result": "Scale run 2 (11:50-11:54 AM Cairo): phases 2 at level 13 FAIL: child step p95 86 ms (was 126) but 373 late chunks (30 underruns/student/min, max 379 ms), 110 viewer gaps, GPU 55%: two launches per tick cost more than they save. 16 not run. Back to phases 1."
+ "_comment_s2_result": "Scale run 2 (11:50-11:54 AM Cairo): phases 2 at level 13 FAIL: child step p95 86 ms (was 126) but 373 late chunks (30 underruns/student/min, max 379 ms), 110 viewer gaps, GPU 55%: two launches per tick cost more than they save. 16 not run. Back to phases 1.",
+ "_comment_s3": "Scale run 3 (owner GO, 7 Dec): CUDA graphs for the UNet + fast decoder, one per 8-frame bucket, captured at boot after the warm-up and checked against eager (MT_BOOT graph_vs_eager_max); phases 1, delay_s 0.15. CPU check, boot probe, level 13 (45 s), 16 only if 13 holds. MT_STATS every 200 steps: launch time (host_ms) and time to frames."
 }
