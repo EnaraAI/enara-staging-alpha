@@ -160,9 +160,10 @@ jobs:
             export ENARA_LISTEN_URL="$url"; echo "endpoint: $url"
             url_en=$(grep -oE "https://[a-z0-9.-]*enara-listen-listenen-web[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
             export ENARA_LISTEN_URL_EN="$url_en"; echo "English pool endpoint: ${url_en:-none}"
-            want_en=$(python -c "import json; print(next((g['flags'].get('ENARA_LISTEN_URL_EN','') for g in json.load(open('deploy/lms-test.flags.json'))['features'] if 'ENARA_LISTEN_URL_EN' in g.get('flags', {})), ''))" 2>/dev/null || true)
-            if [ -n "$url_en" ] && [ -n "$want_en" ] && [ "$url_en" != "$want_en" ]; then
-              echo "::error::the English pool's address ($url_en) is not the one the LMS uses ($want_en, deploy/lms-test.flags.json)"; return 1
+            # the LMS derives the English pool's address from the main one (backend ourListen.ts englishPoolUrl): it must match
+            want_en=$(echo "$url" | sed -E 's/--enara-listen-listen-web/--enara-listen-listenen-web/')
+            if [ -n "$url_en" ] && [ "$url_en" != "$want_en" ]; then
+              echo "::error::the English pool's address ($url_en) is not the one the LMS derives ($want_en)"; return 1
             fi
           }
           cp $D/smoke.py "$RUNNER_TEMP/smoke.py"  # the check stays this one, whatever is redeployed

@@ -43,7 +43,7 @@ beforeAll(async () => {
     JWT_AUDIENCE: 'enara-platform', INGEST_HMAC_SECRET: 'test-hmac-secret-32-characters-minimum', CORS_ALLOWED_ORIGINS: 'http://localhost:5173',
     ENARA_ORCHESTRATOR_URL: 'http://127.0.0.1:9999', ENARA_API_KEY: 'test-orchestrator-key', AI_ENGINE_URL: 'http://127.0.0.1:9998', AWS_S3_BUCKET: 'test-bucket',
     TRUST_PROXY: 'false', SERVE_LOCAL_UPLOADS: 'false', ELEVENLABS_API_KEY: 'el-key',
-    ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_URL_EN: LISTEN_URL_EN, MAINTENANCE_CI_TOKEN: CI,
+    ENARA_LISTEN_URL: LISTEN_URL, MAINTENANCE_CI_TOKEN: CI,
   });
   delete process.env.ENARA_LISTEN_TOKEN;
   (await import('../src/config/env')).resetConfigForTests();
@@ -65,7 +65,6 @@ beforeAll(async () => {
 afterAll(async () => {
   globalThis.fetch = realFetch;
   delete process.env.ENARA_LISTEN_URL;
-  delete process.env.ENARA_LISTEN_URL_EN;
   delete process.env.MAINTENANCE_CI_TOKEN;
   await mongoose.disconnect();
   await mongo.stop();
@@ -93,7 +92,7 @@ describe('ourListen config and lesson token', () => {
   const key = createHmac('sha256', CI).update('enara-listen/v1').digest('hex');
 
   it('takes only the ENARA Modal enara-listen https address, and derives the key from the CI maintenance token', () => {
-    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, MAINTENANCE_CI_TOKEN: CI })).toEqual({ url: LISTEN_URL, key });
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, MAINTENANCE_CI_TOKEN: CI })).toEqual({ url: LISTEN_URL, key, urlEn: LISTEN_URL_EN });
     expect(L.ourListenConfig({ ENARA_LISTEN_URL: `${LISTEN_URL}/`, MAINTENANCE_CI_TOKEN: CI })?.url).toBe(LISTEN_URL);
     const own = 'x'.repeat(40);
     expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_TOKEN: own, MAINTENANCE_CI_TOKEN: CI })?.key).toBe(own);
@@ -128,9 +127,14 @@ describe('engine by lesson language (ourListenEn)', () => {
   const key = createHmac('sha256', CI).update('enara-listen/v1').digest('hex');
   const cfg = { url: LISTEN_URL, key, urlEn: LISTEN_URL_EN };
 
-  it('reads the English pool address (same address rules) and ignores a bad one', () => {
-    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_URL_EN: `${LISTEN_URL_EN}/`, MAINTENANCE_CI_TOKEN: CI })).toEqual(cfg);
-    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_URL_EN: 'https://evil.example.com', MAINTENANCE_CI_TOKEN: CI })?.urlEn).toBeUndefined();
+  it('the English pool address follows from ENARA_LISTEN_URL (same app, class ListenEn); nothing else is derived', () => {
+    expect(L.englishPoolUrl(LISTEN_URL)).toBe(LISTEN_URL_EN);
+    expect(L.englishPoolUrl('https://enaraai--enara-listen-listen-web.modal.run')).toBe('https://enaraai--enara-listen-listenen-web.modal.run');
+    for (const other of ['https://enaraai--enara-listen-other.modal.run', 'https://evil.example.com', LISTEN_URL_EN]) expect(L.englishPoolUrl(other), other).toBeUndefined();
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, MAINTENANCE_CI_TOKEN: CI })).toEqual(cfg);
+    // a server that sets its own (valid) English address keeps it; a bad one falls back to the derived address
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_URL_EN: 'https://enaraai--enara-listen-x-web.modal.run', MAINTENANCE_CI_TOKEN: CI })?.urlEn).toBe('https://enaraai--enara-listen-x-web.modal.run');
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_URL_EN: 'https://evil.example.com', MAINTENANCE_CI_TOKEN: CI })?.urlEn).toBe(LISTEN_URL_EN);
   });
 
   it('English lessons go to Whisper only with the switch on and the address set; Arabic and unknown stay on Omnilingual', () => {

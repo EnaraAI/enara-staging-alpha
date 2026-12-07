@@ -14,7 +14,11 @@ export const LiveAvatarModal: React.FC<Props> = (props) => {
   useEffect(() => { void relayBase(); }, []);
   // ourVoice: wake the teacher's voice while the student is still on the lesson page (its GPU takes about 2 minutes cold), so
   // the call does not start in silence. The server sends at most one wake a minute; nothing waits on it and it never fails the page.
+  // mainWake (7 Dec 2026): the same request wakes the main tutor model (our Gemma, which draws the board), and again when the learner
+  // opens the call screen (the server sends at most one wake a minute; only while a learner is on the page, never on a schedule).
   useEffect(() => { if (props.isStudent) void avatarFetch('/warm', { method: 'POST' }).catch(() => undefined); }, [props.isStudent]);
+  // The call screen opened: the same wakes, plus the live teacher's card (owner, 7 Dec 2026: its cold start is about 70 s).
+  useEffect(() => { if (props.isStudent && props.isOpen) void avatarFetch('/warm', { method: 'POST', body: { when: 'call' } }).catch(() => undefined); }, [props.isStudent, props.isOpen]);
   if (!opened && !props.isOpen) return null;
   return (
     <React.Suspense fallback={props.isOpen ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 text-white" aria-busy="true">Loading…</div> : null}>

@@ -50,6 +50,12 @@ export const LIVE_AVATAR_FEATURES = new Set(['avatar_session', 'avatar_visual', 
 // Grading of the answers is ordinary grading and stays under the cap.
 export const SPEAKING_EXAM_FEATURES = new Set(['speaking_exam_stt', 'speaking_exam_tts', 'conversation_exam']);
 const TEST_SPEND_EXEMPT = new Set([...LIVE_AVATAR_FEATURES, ...SPEAKING_EXAM_FEATURES]);
+// Our own served models are not held under the test-spend cap either (owner, 7 Dec 2026: the cap had filled and blocked the tutor
+// for testers). They run on our Modal GPUs, which bill per container-second, not per call: our voice (enara_voice), our avatar room
+// (avatar_gateway) and, decided by the gateway (aiGateway.ownServedCall, `ownServed`), our main tutor model (Gemma). Paid providers
+// (Anthropic, ElevenLabs, Anam, the DeepSeek fallback, orchestrator, ingestion engine) stay capped. School budgets, pauses and rate
+// limits still apply, and usage is still recorded.
+export const OWN_SERVED_PROVIDERS: ReadonlySet<string> = new Set(['enara_voice', 'avatar_gateway']);
 // Operations with no catalogue price or reported usage (P0c).
 export const UNKNOWN_PRICED_TOOLS = ['anam:avatar_session', 'elevenlabs:stt', 'elevenlabs:speaking_exam_stt', 'orchestrator:tutor_chat', 'ingestion_engine:curriculum_ingestion'];
 /** Per-call ceilings that apply when the school configured none for the tool. Our own avatar room (the avatar gateway, no Anam)
@@ -254,6 +260,8 @@ export interface BudgetTicket {
   kind?: IBudgetReservation['kind'];
   // A test-spend reservation (key + ':test_spend') is held for this attempt.
   testSpend?: boolean;
+  // Our own served model was asked (no test-spend reservation); a paid fallback answer is counted after the fact.
+  ownServed?: boolean;
 }
 
 export interface ReserveInput {
@@ -265,6 +273,8 @@ export interface ReserveInput {
   upperBoundUsd?: number | null;
   ttlMs?: number;
   now?: Date;
+  // Our own served model answers this call (aiGateway.ownServedCall): not held under the test-spend cap.
+  ownServed?: boolean;
 }
 
 // Grading whose budget cannot be checked still runs; its exposure is recorded
@@ -331,6 +341,10 @@ async function reserveTestSpend(input: ReserveInput): Promise<string | undefined
     logger.info(LIVE_AVATAR_FEATURES.has(input.feature) ? 'ai_test_spend_exempt_live_avatar' : 'ai_test_spend_exempt_speaking_exam', { feature: input.feature, provider: input.provider });
     return undefined;
   }
+  if (input.ownServed || OWN_SERVED_PROVIDERS.has(input.provider)) {
+    logger.info('ai_test_spend_exempt_own_served', { feature: input.feature, provider: input.provider });
+    return undefined;
+  }
   const key = testSpendKey(input.key);
   let bound = typeof input.upperBoundUsd === 'number' && Number.isFinite(input.upperBoundUsd) ? input.upperBoundUsd : undefined;
   try {
@@ -381,6 +395,58 @@ async function reserveTestSpend(input: ReserveInput): Promise<string | undefined
     if (error instanceof AiBudgetError) throw error;
     storeAlert('ai_test_spend_unavailable', { what: 'test_spend', error: serializeError(error) });
     throw new AiBudgetError('AI_BUDGET_UNAVAILABLE');
+  }
+}
+
+/** Whether the environment test-spend counter has room for `usd` more (true when no cap is set). Read by the tutor model adapter
+ *  before a turn of our own model goes to the paid fallback (llmProvider.setFallbackGate). Fails closed: false when it cannot read. */
+export async function testSpendRoom(usd: number): Promise<boolean> {
+  const cap = getConfig().aiTestSpend;
+  if (!cap) return true;
+  try {
+    if (!connected()) return false;
+    const c = await BudgetCounter.findById(TEST_SPEND_ENVIRONMENT_COUNTER).select('committedMicros').lean();
+    return Number(c?.committedMicros ?? 0) + toMicros(usd) <= toMicros(cap.capUsd);
+  } catch (error) {
+    logger.warn('ai_test_spend_room_unreadable', { error: serializeError(error) });
+    return false;
+  }
+}
+
+/** A turn of our own model that the paid fallback answered (aiGateway.finishAttempt): its cost goes on the test-spend counters after
+ *  the fact, as settled spend, with a settled reservation record for reconciliation. The fallback was only used while the counter had
+ *  room (testSpendRoom), so the cap is exceeded by one turn at most. Idempotent per attempt key. */
+export async function addTestSpend(input: { key: string; feature: string; provider: string; institutionId?: string; userId?: string; usd: number; now?: Date }): Promise<void> {
+  if (isDemoSessionInstitution(input.institutionId)) return;
+  const cap = getConfig().aiTestSpend;
+  if (!cap || !(input.usd >= 0)) return;
+  const now = input.now ?? new Date();
+  const amount = toMicros(input.usd);
+  const counters = [TEST_SPEND_ENVIRONMENT_COUNTER, `test_spend:${cap.id}`];
+  try {
+    if (!connected()) throw new Error('database not connected');
+    await ensureEnvironmentCounter();
+    try {
+      await BudgetReservation.create({
+        _id: testSpendKey(input.key), institutionId: TEST_SPEND_TENANT, userId: input.userId, feature: input.feature, provider: input.provider,
+        kind: 'test_spend', amountMicros: amount, actualMicros: amount, counters, status: 'settled', createdAt: now, settledAt: now,
+        expiresAt: new Date(now.getTime() + DEFAULT_RESERVATION_TTL_MS),
+      });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) return; // already counted
+      throw error;
+    }
+    const expiresAt = new Date(now.getTime() + 400 * 86400_000);
+    for (const id of counters) {
+      await BudgetCounter.updateOne(
+        { _id: id },
+        { $inc: { committedMicros: amount, settledMicros: amount }, $setOnInsert: { institutionId: TEST_SPEND_TENANT, unknownMicros: 0, alerts: [], expiresAt } },
+        { upsert: true },
+      );
+    }
+    logger.info('ai_test_spend_fallback_counted', { feature: input.feature, provider: input.provider });
+  } catch (error) {
+    storeAlert('ai_test_spend_unrecorded', { what: 'test_spend', error: serializeError(error) });
   }
 }
 

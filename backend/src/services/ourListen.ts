@@ -10,10 +10,11 @@
 //   - Warm: a call's start wakes the service (warmOurListen; about 40 s cold), and an open call keeps it up; it stops 5 minutes
 //     after the last call ends.
 //   - Engine by lesson language (owner, 7 Dec 2026): English lessons listen with Whisper large-v3-turbo (the English pool of the same
-//     service, ENARA_LISTEN_URL_EN; scale test: 20 students per L4, English WER 3 %, 2.6 EGP per student-hour), Arabic and unknown
+//     service: class ListenEn of the same Modal app, so its address is ENARA_LISTEN_URL with -listen-web -> -listenen-web; scale test: 20 students per L4, English WER 3 %, 2.6 EGP per student-hour), Arabic and unknown
 //     lessons with Meta Omnilingual as before. Engine switch `ourListenEn` (named-only): off, or no English address, sends every
 //     lesson to Omnilingual as before. Whisper gets the lesson's own key terms (title and target vocabulary) as its prompt.
-// Config (process env): ENARA_LISTEN_URL and ENARA_LISTEN_URL_EN (deploy/lms-test.flags.json), ENARA_LISTEN_TOKEN or, when unset, the
+// Config (process env): ENARA_LISTEN_URL (deploy/lms-test.flags.json; the English pool's address follows from it, or
+// ENARA_LISTEN_URL_EN where a server sets it), ENARA_LISTEN_TOKEN or, when unset, the
 // key derived from MAINTENANCE_CI_TOKEN (HMAC-SHA256 with "enara-listen/v1": the same derivation as .github/workflows/enara-listen.yml).
 import { createHmac } from 'crypto';
 import { waitUntil } from '@vercel/functions';
@@ -36,8 +37,16 @@ export function ourListenConfig(env: NodeJS.ProcessEnv = process.env): OurListen
   const own = (env.ENARA_LISTEN_TOKEN || '').trim();
   const ci = (env.MAINTENANCE_CI_TOKEN || '').trim();
   const key = own.length >= 32 ? own : ci.length >= 32 ? deriveListenKey(ci) : '';
-  const urlEn = (env.ENARA_LISTEN_URL_EN || '').trim().replace(/\/+$/, '');
-  return key ? { url, key, ...(URL_OK.test(urlEn) && urlEn !== url ? { urlEn } : {}) } : null;
+  const ownEn = (env.ENARA_LISTEN_URL_EN || '').trim().replace(/\/+$/, '');
+  const urlEn = URL_OK.test(ownEn) && ownEn !== url ? ownEn : englishPoolUrl(url);
+  return key ? { url, key, ...(urlEn ? { urlEn } : {}) } : null;
+}
+
+/** The English pool's address: the same Modal app, class ListenEn (deploy/modal/enara-listen/app.py), so Modal names its web endpoint
+ *  "<workspace>--enara-listen-listenen-web" where the Omnilingual one is "...-listen-web". Undefined for any other address. */
+export function englishPoolUrl(url: string): string | undefined {
+  const en = url.replace(/^(https:\/\/[a-z0-9-]+--enara-listen)-listen-web(\.[a-z0-9-]{1,30})?\.modal\.run$/, '$1-listenen-web$2.modal.run');
+  return en !== url && URL_OK.test(en) ? en : undefined;
 }
 
 export type ListenEngine = 'omni' | 'whisper';

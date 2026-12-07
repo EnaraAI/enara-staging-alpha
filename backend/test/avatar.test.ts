@@ -295,6 +295,11 @@ describe('live avatar', () => {
     expect(wantsAutoVisual('What is the job of a pilot?')).toBe(true);
     expect(wantsAutoVisual('ازاي أقول صباح الخير بالانجليزي؟')).toBe(true);
     for (const t of ['Hi', 'thank you so much teacher', 'ok', 'Yes I am a student', 'شكرا يا مس جدا']) expect(wantsAutoVisual(t)).toBe(false);
+    // 7 Dec 2026: a question after a greeting or thanks still counts (the real lessons opened "مرحبا يا أستاذ." and got no board).
+    expect(wantsAutoVisual('مرحبا يا أستاذ. كيف أحل المعادلة س زائد تسعة يساوي أربعة؟ اشرحها لي على السبورة.')).toBe(true);
+    expect(wantsAutoVisual('شكرا. هل يمكنك أن تلخص لي مراحل دورة الماء الأربع؟')).toBe(true);
+    expect(wantsAutoVisual('Hello teacher. How does rain form in the clouds?')).toBe(true);
+    expect(wantsAutoVisual('مرحبا يا أستاذ.')).toBe(false);
   });
 
   it('keeps equations readable inside Arabic visuals', async () => {

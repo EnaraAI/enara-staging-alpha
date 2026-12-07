@@ -76,7 +76,8 @@ export function parseVisualSpec(text: string): VisualSpec | null {
     }
     case 'numberline':
     case 'fractions':
-    case 'shape': {
+    case 'shape':
+    case 'equation': {
       const math = parseMathSpec(raw);
       return math ? { ...base, kind: 'math', math, caption: str(raw.caption, 200) || undefined } : null;
     }

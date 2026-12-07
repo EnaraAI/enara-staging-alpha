@@ -412,6 +412,7 @@ av_live = (_mt_venv(_voice_venvs(
           "AV_LOGO_MARGIN_1080": os.environ.get("AV_LOGO_MARGIN_1080", "16"),  # top and side margin, px at 1080p
           "AV_DELAY_S": os.environ.get("AV_DELAY_S", "0.35"),  # generate -> show slack per chunk (latency vs safety)
           "AV_AUDIO_LEAD_S": os.environ.get("AV_AUDIO_LEAD_S", "0"),  # voice handed to LiveKit this much before its frames
+          "AV_FRAMING": os.environ.get("AV_FRAMING", "half_body"),  # "head": head and shoulders only (live.json framing)
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right"), **_LOAD_ENV, **_CARD_ENV,  # top-left | top-right
           **({"AV_RENDERER": "musetalk", "AV_MT_GATHER_MS": os.environ.get("AV_MT_GATHER_MS", "40"),
                  "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1"), "AV_MT_TRT": os.environ.get("AV_MT_TRT", "0"),
@@ -583,6 +584,24 @@ class LogoI420:
 # output's corner. No aspect = today's frame, unchanged.
 BODY_SPAN = (323, 1110)  # x range (1280x720 body stream) of all 8 live gestures: point's arm left, ask's hand right
 BODY_CX = 786  # the teacher's centre at rest
+# 7 Dec owner: head and shoulders only (no hands). A fixed window of the 1280x720 body stream around the head, at the
+# stream's own pixels (no scaling): head centre x 788, hair top about y 40, shoulders about y 330 (lms-test recording,
+# 7 Dec 11:53 AM). The listen clip only (no gesture clips), so the head stays inside it. live.json "framing": "head" |
+# "half_body" (today's frame, the switch back).
+AV_FRAMING = os.environ.get("AV_FRAMING", "half_body")
+HEAD_CX, HEAD_Y0, HEAD_H = 788, 0, 440
+HEAD_ASPECT = 1.15  # the desktop panel's w/h, when the page sends no aspect
+
+
+def head_box(w: int, h: int, aspect: float):
+    """(out w, out h, x0, y0, pad_top): the head-and-shoulders window for a panel of `aspect`."""
+    ev = lambda v: int(round(v / 2)) * 2  # noqa: E731  (I420: even sizes and offsets)
+    aspect = min(max(float(aspect or HEAD_ASPECT), 0.5), 2.0)
+    h2 = min(ev(HEAD_H), h - HEAD_Y0)
+    w2 = min(ev(aspect * h2), w)
+    if w2 < aspect * h2 - 1:  # a very wide panel: keep the width, take less height
+        h2 = ev(w2 / aspect)
+    return w2, h2, ev(min(max(HEAD_CX - w2 / 2, 0), w - w2)), HEAD_Y0, 0
 
 
 def fit_box(w: int, h: int, aspect: float, span=None, cx=None):
@@ -609,9 +628,9 @@ def fit_box(w: int, h: int, aspect: float, span=None, cx=None):
 class FitI420:
     """Cut / pad an I420 frame to the panel's aspect, then the logo in the new frame's corner."""
 
-    def __init__(self, w, h, aspect, span=None, cx=None, logo=True):
+    def __init__(self, w, h, aspect, span=None, cx=None, logo=True, head=False):
         self.w, self.h = w, h
-        self.ow, self.oh, self.x0, self.y0, self.pad = fit_box(w, h, aspect, span, cx)
+        self.ow, self.oh, self.x0, self.y0, self.pad = head_box(w, h, aspect) if head else fit_box(w, h, aspect, span, cx)
         self.size = (self.ow, self.oh)
         self.logo = None
         if logo and os.environ.get("AV_LOGO", "1") != "0":
@@ -2205,8 +2224,10 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
     loop = asyncio.get_running_loop()
     body = self.mode == "body"
     VW, VH = (BW, BH) if body else (AV_W, AV_H)
-    fit = (await loop0.run_in_executor(None, lambda: FitI420(VW, VH, aspect, BODY_SPAN if body else None, BODY_CX))
-           if aspect else None)
+    head = body and AV_FRAMING == "head"  # head and shoulders: always cut, the page's aspect or the desktop panel's
+    fit = (await loop0.run_in_executor(None, lambda: FitI420(VW, VH, aspect, BODY_SPAN if body else None, BODY_CX,
+                                                             head=head))
+           if (aspect or head) else None)
     if fit:
         VW, VH = fit.size
     sched = BodySched(self.lens) if body else None
@@ -2527,6 +2548,8 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                 ctl["last_seq"] = new["seq"]
             if body:  # the gesture starts with the sentence's first audio (the chunk it starts in)
                 g = new["gesture"] if new["gesture"] in GESTURES else "explain"
+                if head:  # head and shoulders: the calm listen clip throughout (the sentence's expression still moves the brows)
+                    g = "listen"
                 sched.start(g)
                 gest_log.append(g)
             on_air = t0 + AV_DELAY + start / 16000
@@ -2738,6 +2761,11 @@ if AV_PER_CARD > 1:
             print("CARD", self.card, "ready in", round(time.time() - t, 1), "s, mode", self.mode, "renderer",
                   getattr(self, "renderer", "liveportrait"), "lessons",
                   AV_PER_CARD, "fps", os.environ.get("AV_FPS_OUT"), "span", os.environ.get("AV_SPAN"), flush=True)
+
+        @modal.method()
+        def ping(self) -> dict:
+            """Wake-up only (clip "avw"): the container's start (@enter) loads the teacher; nothing else runs."""
+            return {"card": self.card, "ready": True}
 
         @modal.method()
         async def session(self, token: str, room_name: str, character_id: str = "", aspect: float = 0.0,
@@ -3207,6 +3235,16 @@ def _duration(data: bytes, mime: str) -> float:
 @modal.concurrent(max_inputs=16)
 @modal.fastapi_endpoint(method="POST")
 def speak(body: dict) -> dict:
+    # 7 Dec owner (option b): the LMS server wakes a teacher card when a learner opens the call screen, so the card is
+    # (nearly) up by the time the call starts. Bearer only (the LMS server's AVATAR_FACTORY_TOKEN); no room, no token, no GPU
+    # work beyond the card's own start (it scales down again after scaledown_window if no lesson comes).
+    if str(body.get("clip", "")) == "avw":
+        if not _authed(body):
+            return {"ok": False, "http": 401, "why": "unauthorized"}
+        if AV_PER_CARD > 1:
+            TeacherCard(card=0).ping.spawn()
+            return {"ok": True, "warm": "card 0"}
+        return {"ok": True, "warm": "none"}
     tok = str(body.get("token", ""))
     if not 20 < len(tok) < 2000:
         return {"ok": False}

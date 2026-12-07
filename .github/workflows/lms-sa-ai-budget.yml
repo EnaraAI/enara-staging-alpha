@@ -1,0 +1,44 @@
+# The Saudi demo schools' AI caps on lms-test.enara.app ONLY (owner, 7 Dec 2026: the Saudi test learner's tutor answered "This
+# school's AI allowance for now has been reached"). Calls the staging route POST /api/maintenance/ai-budget
+# (backend/src/maintenance/stagingAiBudget.ts): status, then raise (each cap below the staging floor up to it; never lowers a cap,
+# never another school), then status again. Amounts only. The maintenance token reaches the request only as an environment
+# variable and the Authorization header; it is never printed. test.enara.app is frozen: the guard checks the lms-test server.
+# Runs on a push to its own run branch.
+name: lms-test Saudi AI allowance
+on:
+  push:
+    branches: ['claude/lms-sa-ai-budget-run']
+permissions:
+  contents: read
+concurrency:
+  group: lms-sa-ai-budget
+  cancel-in-progress: false
+jobs:
+  budget:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Guard (the lms-test server, never test.enara.app)
+        run: node deploy/lms-test/cli.mjs guard
+      - name: Status, raise, status
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: |
+          node - <<'JS'
+          const SITE = 'https://lms-test.enara.app';
+          const call = async (action) => {
+            const r = await fetch(`${SITE}/api/maintenance/ai-budget`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.LMSTEST_MAINTENANCE_TOKEN}` }, body: JSON.stringify({ action }) });
+            const t = await r.text();
+            if (!r.ok) { console.log(`${action}: HTTP ${r.status} ${t.slice(0, 200)}`); process.exit(1); }
+            const j = JSON.parse(t);
+            for (const s of j.schools) console.log(`${action.padEnd(6)} ${s.institutionId}: budget ${s.budget}, enforced ${s.enforced}, paused ${s.paused}, caps ${JSON.stringify(s.before)}, changed ${JSON.stringify(s.changed)}, today $${s.spend.today.committedUsd} (unknown $${s.spend.today.unknownUsd}), month $${s.spend.month.committedUsd}, top learner today $${s.spend.topUserTodayUsd}`);
+          };
+          await call('status'); await call('raise'); await call('status');
+          JS
