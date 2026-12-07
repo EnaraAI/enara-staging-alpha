@@ -186,6 +186,9 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     await expect(frame.getByText('Sugar made')).toBeVisible();
     // The same frame all along (the newer versions went into it; it never reloaded).
     expect(await frame.locator('body').evaluate(() => (window as unknown as { __same?: number }).__same)).toBe(1);
+    // No floating "Smart Board" tooltip over the drawing: the frame is named for screen readers only (re-test, 7 Dec 2026).
+    await expect(page.getByTestId('smart-board-frame')).not.toHaveAttribute('title', /.*/);
+    await expect(page.getByTestId('smart-board-frame')).toHaveAttribute('aria-label', 'Smart Board');
     await shot(page, '67-smart-screen-no-tags');
     await endCall(call);
     await call.context.close();

@@ -55,7 +55,7 @@ vi.mock('../src/services/aiGateway', async (orig) => ({
   },
 }));
 
-import { LiveBoard, renderBoardSpec, boardPrompt, boardDrawPrompt, boardTextProblems, partialBoardSpec, repairBoardSpec, type BoardSpec } from '../src/services/smartBoard';
+import { LiveBoard, renderBoardSpec, boardPrompt, boardDrawPrompt, boardTextProblems, dropBackground, partialBoardSpec, repairBoardSpec, type BoardSpec } from '../src/services/smartBoard';
 import { generateBoard } from '../src/services/avatarVisuals';
 
 const plain = (svg: string) => svg;
@@ -293,5 +293,31 @@ describe('the board while it is being written', () => {
     expect(await generateBoard({ question: 'How does rain form?' })).toMatchObject({ kind: 'svg', redo: true });
     llm.replies = [JSON.stringify({ kind: 'steps', title: 'Water cycle', items: ['a b c', 'd e f'] }), JSON.stringify({ kind: 'table', title: 'T', headers: ['a'], rows: [['b']] })];
     expect(await generateBoard({ question: 'How does rain form?' })).toBeNull();
+  });
+});
+
+// Re-test, 7 Dec 2026 (after PR #281): an empty white box before the first part, an Arabic board shown left to right, and a drawing
+// rejected for its layout leaving half a picture on the board.
+describe('re-test fixes', () => {
+  it('the drawing\'s white background is left out (no empty white box before the first part); other rects stay', () => {
+    const { html } = renderBoardSpec({ kind: 'math', title: 'x + 9 = 4', rtl: false, math: { kind: 'equation', a: 1, b: 9, c: 4, unknown: 'x' } } as BoardSpec, plain, { pictures: new Map() });
+    expect(html).not.toMatch(/<rect width="600" height="\d+" fill="#ffffff"\/>/);
+    expect(dropBackground('<svg viewBox="0 0 600 360"><rect width="600" height="360" fill="#ffffff"/><g data-step="1"><rect x="1" width="50" fill="#ffffff"/></g></svg>'))
+      .toBe('<svg viewBox="0 0 600 360"><g data-step="1"><rect x="1" width="50" fill="#ffffff"/></g></svg>');
+    expect(dropBackground('<svg viewBox="0 0 600 360"><rect width="600" height="360" fill="#0056D2"/></svg>')).toContain('fill="#0056D2"');
+  });
+  it('an Arabic board is right to left even without "rtl" (Arabic digits on the balance too)', () => {
+    const { html } = renderBoardSpec({ kind: 'math', title: 'حل المعادلة: س + 9 = 4', rtl: false, math: { kind: 'equation', a: 1, b: 9, c: 4, unknown: 'س' } } as BoardSpec, plain, { pictures: new Map() });
+    expect(html).toMatch(/<html[^>]*\sdir="rtl"/);
+    expect(html).toContain('س = \u2066−٥\u2069');
+  });
+  it('a drawing with layout flaws only is kept (it is already on the board); a text board is still rejected', async () => {
+    llm.ready = true; llm.served = 'gemma-4-31b';
+    // A label with a line straight through it, twice (the redo is no better): kept.
+    const crossed = '<svg viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg"><g data-step="1"><circle cx="100" cy="100" r="30" fill="#fbbf24"/></g>' +
+      '<g data-step="2"><text x="300" y="200" font-size="16">Vapour</text><line x1="250" y1="195" x2="380" y2="195" stroke="#0056D2" stroke-width="3"/></g></svg>';
+    llm.replies = [JSON.stringify({ kind: 'svg', title: 'Water', svg: crossed }), JSON.stringify({ kind: 'svg', title: 'Water', svg: crossed })];
+    const kept = await generateBoard({ question: 'What happens to water vapour?' });
+    expect(kept).toMatchObject({ kind: 'svg', parts: 2 });
   });
 });

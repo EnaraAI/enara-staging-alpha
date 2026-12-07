@@ -70,7 +70,8 @@ THE BOARD IS BUILT UP PART BY PART while the tutor explains, in the order of the
 - KEEP IT SMALL AND FAST (the board appears while you write it): the whole svg under about 2,000 characters, each part a few
   simple shapes (circle, rect, line, path, ellipse, polygon) and at most one label; no gradients, filters, shadows, patterns,
   defs or decoration; the first part early in the svg.
-- svg rules: shapes first, labels font-size 14 to 18, labels at least 14px from each other and from lines, 24px margin inside the
+- svg rules: shapes first, labels font-size 14 to 18, labels at least 14px from each other and from lines (never draw a line,
+  arrow or path across a label: put the label beside it), 24px margin inside the
   viewBox, white background, blue #0056D2 accents.`;
 
 /** What the board draws: the learner's LATEST question when there is one (the lesson is background only). */
@@ -172,8 +173,17 @@ const BOARD_SCRIPT = `<script>
 
 const step = (n: number) => ` data-step="${n}"`;
 
+/** The drawing's own white background (its first element, the size of the whole picture) is left out on the board: before the first
+ *  part appears it showed as an empty white box (maths re-test, 7 Dec 2026); the board's paper is the background. */
+export function dropBackground(svg: string): string {
+  return svg.replace(/^(\s*<svg\b[^>]*>\s*)<rect\b(?=[^>]*\bwidth=["']?(?:100%|[4-9]\d\d|1\d\d\d)\b)(?=[^>]*\bfill=["']?(?:#fff\b|#ffffff\b|white\b))[^>]*?(?:\/>|>\s*<\/rect>)/i, '$1');
+}
+const ARABIC = /[\u0600-\u06FF]/;
+
 /** The board page for a spec: its parts marked data-step 1..n in order (the title stays visible). */
 export function renderBoardSpec(spec: BoardSpec, sanitizeSvg: (svg: string) => string, opts: { isolate?: (html: string) => string; pictures?: Map<string, string>; id?: string; rev?: number } = {}): { html: string; parts: number } {
+  // An Arabic board is right to left even when the model left out "rtl" (maths re-test: the title read "س + 4 = 9", English header).
+  if (!spec.rtl && ARABIC.test(spec.title ?? '')) spec = { ...spec, rtl: true };
   const pictures = opts.pictures ?? pictureIndex();
   const isolate = opts.isolate ?? ((h: string) => h);
   const out: string[] = [];
@@ -209,12 +219,12 @@ export function renderBoardSpec(spec: BoardSpec, sanitizeSvg: (svg: string) => s
       // An equation's balance carries its own steps (<g data-step>); the other drawings are one part, then their result.
       const m = drawMath(spec.math, Boolean(spec.rtl));
       const own = [...m.svg.matchAll(/\sdata-step="(\d+)"/g)].map((x) => Number(x[1]));
-      if (own.length) { n = Math.max(...own); out.push(sanitizeSvg(m.svg)); } else out.push(`<div class="part"${step(++n)}>${sanitizeSvg(m.svg)}</div>`);
+      if (own.length) { n = Math.max(...own); out.push(sanitizeSvg(dropBackground(m.svg))); } else out.push(`<div class="part"${step(++n)}>${sanitizeSvg(m.svg)}</div>`);
       if (m.result) out.push(`<p class="part math"${step(++n)} style="font-weight:700;color:#0b3d91">${esc(m.result)}</p>`);
       break;
     }
     case 'svg': {
-      const svg = sanitizeSvg(spec.svg);
+      const svg = sanitizeSvg(dropBackground(spec.svg));
       const steps = [...svg.matchAll(/\sdata-step\s*=\s*["']?(\d+)/gi)].map((m) => Number(m[1])).filter((s) => s >= 1 && s <= 12);
       if (steps.length) {
         n = Math.max(...steps);
