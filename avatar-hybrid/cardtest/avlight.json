@@ -1,0 +1,16 @@
+{
+ "_comment": "Light avatar scout, model 3 (claude/lms-avatar-light-scout, owner go 7 Dec ~7:45 AM Cairo): Wav2Lip 256 lower face over today's real clips, batched per tick, fp16, brow warp. Test app avatar-light-scout only. run: none | cpucheck (no GPU) | probe (boot + GPU still) | ramp (probe, then the levels, 60 s each, stop at the first fail); stop + bill always.",
+ "run": "cpucheck",
+ "gpu": "L40S",
+ "secs": 60,
+ "levels": [
+  3,
+  6,
+  10,
+  13,
+  16
+ ],
+ "cap_usd": 0.9,
+ "spent_before_usd": 0.0,
+ "_comment_cpucheck": "Run 1 (8:10 AM Cairo): CPU-only check: weights onto the avatar-light-scout volume, model shapes, clips and face boxes (saved), 2 CPU ticks, frame hand-over."
+}

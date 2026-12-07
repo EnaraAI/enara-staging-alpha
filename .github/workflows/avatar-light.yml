@@ -1,0 +1,213 @@
+# Light avatar scout, model 3 (7 Dec owner plan "lighter teacher model"). Test app avatar-light-scout only (deployed for
+# the run, stopped at the end by the stop job, which always runs). avatar-hybrid/cardtest/avlight.json says what runs.
+# Avatar only: no brain, voice or listener. Nothing on lms-test or test.enara.app is touched. No secret is printed.
+name: Avatar light scout
+on:
+  push:
+    branches: ['claude/lms-avatar-light-scout']
+    paths: ['avatar-hybrid/cardtest/avlight.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-light-scout
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  AVL_APP: avatar-light-scout
+  J: avatar-hybrid/cardtest/avlight.json
+  F: 'token|secret|password|libwebrtc'
+  PYTHONUNBUFFERED: '1'
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+      l1: ${{ steps.c.outputs.l1 }}
+      l2: ${{ steps.c.outputs.l2 }}
+      l3: ${{ steps.c.outputs.l3 }}
+      l4: ${{ steps.c.outputs.l4 }}
+      l5: ${{ steps.c.outputs.l5 }}
+      cap: ${{ steps.c.outputs.cap }}
+      secs: ${{ steps.c.outputs.secs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          echo "run=$(jq -r .run $J)" >> "$GITHUB_OUTPUT"
+          echo "secs=$(jq -r '.secs // 60' $J)" >> "$GITHUB_OUTPUT"
+          for i in 1 2 3 4 5; do echo "l$i=$(jq -r --argjson i $i '.levels[$i - 1] // ""' $J)" >> "$GITHUB_OUTPUT"; done
+          echo "cap=$(jq -r '(.cap_usd - .spent_before_usd)' $J)" >> "$GITHUB_OUTPUT"
+          jq -c . $J
+  deploy:
+    needs: cfg
+    if: needs.cfg.outputs.run == 'cpucheck' || needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ramp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          export AVL_GPU=$(jq -r '.gpu // "L40S"' $J)
+          modal deploy avatar-hybrid/cardtest/avlight.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
+  cpucheck:
+    needs: [cfg, deploy]
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.run == 'cpucheck'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          mkdir -p out
+          rc=0; timeout 900 python3 avatar-hybrid/cardtest/avlight_call.py cpucheck out 2>&1 | grep -viE "$F" | cut -c1-6000 || rc=$?
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avl-cpucheck, path: out, retention-days: 7, if-no-files-found: ignore }
+  probe:
+    # boot only (one GPU start); stops everything if the boot hangs or fails. The app log is fetched by app ID every
+    # 20 s while it runs (modal app logs without -f only returns the recent entries and exits).
+    needs: [cfg, deploy]
+    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'probe' || needs.cfg.outputs.run == 'ramp')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          mkdir -p out
+          ID=$(modal app list --json 2>/dev/null | python3 -c "import json,sys;a=[x for x in json.load(sys.stdin) if '$AVL_APP' in json.dumps(x) and 'stopped' not in str(x.get('State') or x.get('state') or '').lower()];print((a[0].get('App ID') or a[0].get('app_id') or '') if a else '')" || true)
+          echo "app id: ${ID:-none}"
+          (for i in $(seq 1 60); do timeout 25 modal app logs ${ID:-$AVL_APP} --since 30m --tail 400 --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs.tmp && mv out/applogs.tmp out/applogs.txt; sleep 20; done &)
+          python3 avatar-hybrid/cardtest/avlight_call.py info out > out/info.txt 2>&1 &
+          P=$!; t=0; rc=0
+          while kill -0 $P 2>/dev/null; do
+            sleep 10; t=$((t+10))
+            if [ $t -ge 900 ]; then echo "PROBE_HANG no answer after 900 s"; kill $P; rc=3; break; fi
+            if [ -f out/applogs.txt ] && grep -qE "AVL_BOOT_ERROR|Traceback|failed during startup|Killed|OOM" out/applogs.txt && [ $t -ge 40 ]; then
+              sleep 20; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
+            fi
+          done
+          [ $rc = 0 ] && { wait $P || rc=$?; }
+          grep -viE "$F" out/info.txt | cut -c1-3000 || true
+          echo "=== app log"; [ -f out/applogs.txt ] && grep -viE "$F" out/applogs.txt | grep -E "AVL|Traceback|Error|rror" | tail -60 || true
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avl-probe, path: out, retention-days: 7, if-no-files-found: ignore }
+  l1:
+    needs: [cfg, probe]
+    if: needs.probe.result == 'success' && needs.cfg.outputs.run == 'ramp' && needs.cfg.outputs.l1 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal; mkdir -p out
+          timeout 600 python3 avatar-hybrid/cardtest/avlight_call.py level ${{ needs.cfg.outputs.l1 }} ${{ needs.cfg.outputs.secs }} ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avl-l1, path: out, retention-days: 7, if-no-files-found: ignore }
+  l2:
+    needs: [cfg, l1]
+    if: needs.l1.result == 'success' && needs.cfg.outputs.l2 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal; mkdir -p out
+          timeout 600 python3 avatar-hybrid/cardtest/avlight_call.py level ${{ needs.cfg.outputs.l2 }} ${{ needs.cfg.outputs.secs }} ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avl-l2, path: out, retention-days: 7, if-no-files-found: ignore }
+  l3:
+    needs: [cfg, l2]
+    if: needs.l2.result == 'success' && needs.cfg.outputs.l3 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal; mkdir -p out
+          timeout 600 python3 avatar-hybrid/cardtest/avlight_call.py level ${{ needs.cfg.outputs.l3 }} ${{ needs.cfg.outputs.secs }} ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avl-l3, path: out, retention-days: 7, if-no-files-found: ignore }
+  l4:
+    needs: [cfg, l3]
+    if: needs.l3.result == 'success' && needs.cfg.outputs.l4 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal; mkdir -p out
+          timeout 600 python3 avatar-hybrid/cardtest/avlight_call.py level ${{ needs.cfg.outputs.l4 }} ${{ needs.cfg.outputs.secs }} ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avl-l4, path: out, retention-days: 7, if-no-files-found: ignore }
+  l5:
+    needs: [cfg, l4]
+    if: needs.l4.result == 'success' && needs.cfg.outputs.l5 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal; mkdir -p out
+          timeout 600 python3 avatar-hybrid/cardtest/avlight_call.py level ${{ needs.cfg.outputs.l5 }} ${{ needs.cfg.outputs.secs }} ${{ needs.cfg.outputs.cap }} out 2>&1 | grep --line-buffered -viE "$F"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: avl-l5, path: out, retention-days: 7, if-no-files-found: ignore }
+  stop:
+    # always: stop the test app (no warm container), list what is left, today's bill for it
+    needs: [cfg, deploy, cpucheck, probe, l1, l2, l3, l4, l5]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          modal app stop -y $AVL_APP 2>&1 | grep -viE "$F" || true
+          sleep 8
+          modal app list 2>/dev/null | grep -i "$AVL_APP" || echo "no $AVL_APP app listed"
+          modal container list 2>/dev/null | grep -i "$AVL_APP" || echo "no $AVL_APP container running"
+          modal billing report --for today --resolution h --json > bill.json 2>/dev/null || modal billing report --for today --json > bill.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json, os
+          app = os.environ["AVL_APP"]
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no bill json", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          tot = 0.0
+          for r in rows:
+              if app in json.dumps(r):
+                  tot += float(r.get("cost") or 0)
+                  print("BILL", {k: v for k, v in r.items() if k in ("interval_start", "description", "object_name", "resource", "cost")})
+          print("BILL_TOTAL %s today $%.3f" % (app, tot))
+          PY
