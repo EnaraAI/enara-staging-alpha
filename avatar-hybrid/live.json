@@ -1,0 +1,23 @@
+{
+ "$comment": "The live half-body teacher on lms-test (Modal app avatar-live-body, avatar-hybrid/modal_live.py), deployed by .github/workflows/avatar-live-musetalk.yml: after a merge into lms-test-live that changes avatar-hybrid/ (lms-deploy starts it), or by hand. renderer: musetalk = MuseTalk 1.5 (fast TAESD decoder, all lessons of a card in one GPU step, brows) for the default teacher; liveportrait = the LivePortrait + SPADE child as before. ROLLBACK (the switch): set \"renderer\": \"liveportrait\" (the deploy then uses the rollback block's per_card / batch) and merge, or run the workflow by hand with mode rollback (modal app rollback to the previous deploy). Characters without MuseTalk materials always get the LivePortrait child.",
+ "renderer": "musetalk",
+ "musetalk": {
+  "per_card": 13,
+  "cards": 3,
+  "batch": 1,
+  "card_cpu": 8,
+  "gather_ms": 40,
+  "_comment": "7 Dec: 13 lessons per L40S passed the GPU ramp (claude/lms-avatar-light-musetalk run 7: 0 underruns, step p95 158 ms, 10.8 EGP per student-hour); the card load test with real LiveKit viewers sets the number shipped."
+ },
+ "liveportrait": {
+  "per_card": 3,
+  "cards": 3,
+  "batch": 0,
+  "card_cpu": 8,
+  "_comment": "6 Dec owner GO (PLAN_3_PER_CARD): 3 lessons per card, 3 cards. The rollback."
+ },
+ "fps_out": 20,
+ "span": 0,
+ "delay_s": "0.15",
+ "logo": {"pos": "top-right", "height_1080": 75, "alpha": 0.55, "margin_1080": 16}
+}

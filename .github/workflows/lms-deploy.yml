@@ -249,6 +249,35 @@ jobs:
             echo "listening service unchanged: nothing to deploy"
           fi
 
+  # A merge that changes the live teacher's renderer (avatar-hybrid/: modal_live.py, the MuseTalk child, live.json with
+  # the renderer switch) also redeploys the Modal app avatar-live-body: avatar-live-musetalk.yml deploys it, runs one
+  # real lesson through the gateway as its health check and rolls back to the previous deploy if that fails.
+  renderer:
+    name: Live teacher renderer (only when the merge changed it)
+    needs: [merge]
+    if: always() && needs.merge.result == 'success' && needs.merge.outputs.merge_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.merge.outputs.merge_sha }}
+          fetch-depth: 2
+      - name: Start avatar-live-musetalk (deploy) if the merge changed the renderer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^avatar-hybrid/(modal_live\.py|musetalk_live\.py|live\.json|hyb/lips\.py)$'; then
+            gh api -X POST "repos/$REPO/actions/workflows/avatar-live-musetalk.yml/dispatches" -f ref=lms-test-live -f 'inputs[mode]=deploy'
+            echo "avatar-live-body deploy started (renderer changed in this merge)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "renderer unchanged: nothing to deploy"
+          fi
+
   report:
     name: Report
     needs: [guard, merge, deploy]
