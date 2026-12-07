@@ -25,6 +25,8 @@ import { WebAudioSink } from '../../services/webAudioSink';
 import type { AvatarRoomHandle, AvatarRoomInfo } from '../../services/avatarRoom';
 import { classifyMicError, isInFrame, micMessage } from '../../services/micCheck';
 import { MicProblemNotice, useMicGate, type MicProblem } from '../MicCheck';
+import { OpenInNewTab } from '../OpenInNewTab';
+import { MicOffNotice } from './MicOffNotice';
 import { LiveUsageLine, NO_CALLS_LEFT, clock, noCallsLeft, useLiveUsage } from './LiveUsage';
 import { fetchMyLiveUsage, type LiveUsage } from '../../services/apiService';
 
@@ -138,10 +140,22 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const mic = useMicGate('avatar', { showOnLoad: true });
   const micRef = useRef(mic);
   micRef.current = mic;
+  // No microphone (owner, 7 Dec 2026): a missing or refused microphone no longer stops the call. The call starts anyway (face,
+  // voice, board), nothing listens, the learner types in the board's answer box, and a small notice offers to try the mic again.
+  // null: the microphone works (or the call has not started).
+  const [noMic, setNoMicState] = useState<MicProblem | null>(null);
+  const noMicRef = useRef<MicProblem | null>(null);
+  const setNoMic = useCallback((p: MicProblem | null) => {
+    noMicRef.current = p;
+    setNoMicState(p);
+  }, []);
+  const [micRetrying, setMicRetrying] = useState(false);
+  // A microphone error during the call (the voice's own, or the video tutor's): the call goes on with typed answers.
   const micFailed = useCallback((p: MicProblem) => {
     micRef.current.fail(p);
-    setError(`${micMessage(p, 'en').title} / ${micMessage(p, 'ar').title}`);
-  }, []);
+    setNoMic(p);
+    voiceRef.current?.setMicMuted(true);
+  }, [setNoMic]);
   const newTabTarget = useCallback(() => lmsNewTabTarget({ page: newTabPage ?? (isStudent ? 'courses' : null) }), [isStudent, newTabPage]);
 
   const sessionIdRef = useRef<string | null>(null);
@@ -336,6 +350,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
 
   const resetUi = useCallback(() => {
     micRef.current.clear();
+    setNoMic(null);
+    setMicRetrying(false);
     setExpressiveUi(null);
     voiceSwitchedRef.current = false;
     setProvider(null);
@@ -361,7 +377,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     voiceMutedRef.current = false;
     setMicMuted(false);
     setVoiceMuted(false);
-  }, []);
+  }, [setNoMic]);
 
   const switchToTavus = useCallback(async (reason: string) => {
     const sessionId = sessionIdRef.current;
@@ -677,7 +693,15 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   // smartScreen: a written answer reaches the tutor like something said (and, said over the tutor, stops its reply).
   const answerTyped = useCallback((text: string) => {
     const voice = voiceRef.current;
-    if (!voice) return;
+    if (!voice) {
+      // The video tutor listens itself (no ENARA voice in this call): the written answer goes to it as if said.
+      try {
+        anamClientRef.current?.sendUserMessage(text);
+      } catch {
+        // not connected (yet)
+      }
+      return;
+    }
     voice.answerTyped();
     caption('learner', text, 'replace');
     caption('learner', '', 'close');
@@ -735,8 +759,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       onListenWaiting: (waiting) => setStatus(waiting ? LISTEN_WAITING : 'Listening…'),
     });
     voiceRef.current = voice;
-    // liveMute: a reconnect keeps the learner's microphone choice.
-    if (micMutedRef.current) voice.setMicMuted(true);
+    // liveMute: a reconnect keeps the learner's microphone choice. No microphone: nothing listens (the learner types).
+    if (micMutedRef.current || noMicRef.current) voice.setMicMuted(true);
     voice
       .startListening()
       .then(() => {
@@ -753,7 +777,11 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           return;
         }
         console.error('[AVATAR] Voice start failed', e);
+        // The call goes on without listening: the tutor still opens the lesson and the learner types (the notice offers the mic again).
         micFailed(classifyMicError(e, isInFrame()));
+        if (voiceRef.current !== voice || closingRef.current) return;
+        setStatus('Listening…');
+        if (voiceHistoryRef.current.length === 0) void answerSpokenTurn(null, undefined, 'opening');
       });
   }, [answerSpokenTurn, caption, clearSilenceTimer, micFailed, switchToAvatarVoice]);
 
@@ -857,9 +885,9 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     const elevenlabs = speechModeRef.current === 'elevenlabs';
     // The video service's signalling goes through Enara's relay when it answers.
     const relay = allowRelay ? await relayBase() : null;
-    // In ElevenLabs mode the microphone goes to ElevenLabs, not to Anam.
+    // In ElevenLabs mode the microphone goes to ElevenLabs, not to Anam. No microphone: the video tutor asks for none either.
     const client = createClient(sessionToken, {
-      ...(elevenlabs ? { disableInputAudio: true } : {}),
+      ...(elevenlabs || noMicRef.current ? { disableInputAudio: true } : {}),
       // SDK 4.29.1 reads the gateway only under `api` (a top-level apiGateway is ignored, so calls went direct).
       ...(relay ? { api: { apiGateway: { enabled: true, baseUrl: `${relay}/v`, wsPath: '/v/ws' } } } : {}),
     });
@@ -934,8 +962,10 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     client.addListener(AnamEvent.CONNECTION_CLOSED, async (reason: unknown) => {
       console.warn('[AVATAR] video connection closed', reason);
       if (String(reason) === MIC_PERMISSION_DENIED_REASON) {
+        // The video tutor needs no microphone: connect again with its input off; the learner types.
         micFailed(isInFrame() ? 'blocked_in_frame' : 'denied');
-        setLoading(false);
+        if (!closingRef.current && anamClientRef.current === client) void restartRef.current();
+        else setLoading(false);
         return;
       }
       if (closingRef.current || anamClientRef.current !== client) return;
@@ -1084,7 +1114,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       }
       startPolling(data.session_id);
       // avatarSpeaking: the server says when pronunciation clips may be recorded (adult learner, provider ready).
-      if (data.pronunciation && !clipRecorderRef.current) {
+      if (data.pronunciation && !clipRecorderRef.current && !noMicRef.current) {
         const rec = new UtteranceRecorder();
         rec.start().then(() => { clipRecorderRef.current = rec; }, () => rec.stop());
       }
@@ -1177,6 +1207,33 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       // not connected yet: applied when the session is ready
     }
   }, [clearSilenceTimer]);
+
+  // No microphone: "Try the microphone again" (a microphone plugged in later, or now allowed). It works: listening starts in this
+  // same call (the video tutor, which listens itself, reconnects keeping the conversation). Still not: the notice stays, with the
+  // new reason.
+  const retryMic = useCallback(async () => {
+    if (micRetrying) return;
+    setMicRetrying(true);
+    try {
+      const status = await micRef.current.check();
+      if (closingRef.current) return;
+      if (status !== 'ok') {
+        setNoMic(status);
+        return;
+      }
+      setNoMic(null);
+      micRef.current.clear();
+      micMutedRef.current = false;
+      setMicMuted(false);
+      if (speechModeRef.current === 'elevenlabs') {
+        voiceRef.current?.setMicMuted(false);
+      } else if (anamClientRef.current) {
+        void restartRef.current();
+      }
+    } finally {
+      setMicRetrying(false);
+    }
+  }, [micRetrying, setNoMic]);
 
   // liveMute: tutor voice off/on. The tutor keeps talking (the face keeps
   // moving); only what the learner hears is silenced: the video's sound, or
@@ -1337,7 +1394,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             <p className="text-slate-400 text-xs">
               {lessonTitle}
               {/* liveMute: never "Listening…" while the learner's microphone is off. */}
-              {features.mute && micMuted && status === 'Listening…' ? ' · Microphone off · الميكروفون مُغلَق' : status ? ` · ${status}` : ''}
+              {/* No microphone: never "Listening…" either. */}
+              {((features.mute && micMuted) || noMic) && status === 'Listening…' ? ' · Microphone off · الميكروفون مُغلَق' : status ? ` · ${status}` : ''}
             </p>
           </div>
           <button
@@ -1363,18 +1421,19 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             <button
               type="button"
               data-testid="live-mic-toggle"
-              data-state={micMuted ? 'off' : 'on'}
-              onClick={toggleMic}
-              aria-label={micMuted
+              data-state={micMuted || noMic ? 'off' : 'on'}
+              // No microphone: the button tries the microphone again (as the notice's button does).
+              onClick={noMic ? () => void retryMic() : toggleMic}
+              aria-label={micMuted || noMic
                 ? 'Microphone off: the tutor cannot hear you. Turn it on · الميكروفون مُغلَق: لا يسمعك المعلّم. شغِّله'
                 : 'Microphone on: the tutor can hear you. Turn it off · الميكروفون يعمل: يسمعك المعلّم. أغلِقه'}
               className={`flex items-center gap-2 h-9 px-3 rounded-lg text-xs font-bold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 ${
-                micMuted ? 'bg-rose-600 text-white hover:bg-rose-500' : 'bg-white/10 text-white hover:bg-white/20'
+                micMuted || noMic ? 'bg-rose-600 text-white hover:bg-rose-500' : 'bg-white/10 text-white hover:bg-white/20'
               }`}
             >
-              {micMuted ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
-              <span className={smart ? 'hidden sm:inline' : undefined}>{micMuted ? 'Microphone off' : 'Microphone on'}</span>
-              <span lang="ar" dir="rtl" className={smart ? 'hidden sm:inline' : undefined}>{micMuted ? 'الميكروفون مُغلَق' : 'الميكروفون يعمل'}</span>
+              {micMuted || noMic ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+              <span className={smart ? 'hidden sm:inline' : undefined}>{micMuted || noMic ? 'Microphone off' : 'Microphone on'}</span>
+              <span lang="ar" dir="rtl" className={smart ? 'hidden sm:inline' : undefined}>{micMuted || noMic ? 'الميكروفون مُغلَق' : 'الميكروفون يعمل'}</span>
             </button>
             <button
               type="button"
@@ -1426,6 +1485,24 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {/* No microphone: a small notice (the call goes on; the learner types), with "Try the microphone again". */}
+        {noMic && (provider === 'anam' || provider === 'voice') && (
+          <MicOffNotice
+            problem={noMic}
+            retrying={micRetrying}
+            onRetry={() => void retryMic()}
+            extra={noMic === 'blocked_in_frame' ? (
+              <OpenInNewTab
+                target={newTabTarget}
+                feature="avatar"
+                arabic
+                label="Open in a new tab · افتح في علامة تبويب جديدة"
+                className="h-8 px-3 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold disabled:opacity-60"
+              />
+            ) : undefined}
+          />
         )}
 
         {showEnding && endsIn !== null && (
@@ -1488,8 +1565,13 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
               <button
                 onClick={() => {
                   unlockAudio();
-                  // The mic probe runs before the call (and its SDKs) start.
-                  void mic.check().then((status) => { if (status === 'ok') setLanguageChoice('auto'); });
+                  // The mic probe runs before the call (and its SDKs) start. No microphone (or a refused one): the call starts
+                  // anyway and the learner types (owner, 7 Dec 2026).
+                  void mic.check().then((status) => {
+                    setNoMic(status === 'ok' ? null : status);
+                    if (status !== 'ok') mic.clear();
+                    setLanguageChoice('auto');
+                  });
                 }}
                 className="px-8 py-3 bg-teal-600 hover:bg-teal-500 text-white text-base font-bold rounded-xl transition-all"
               >
@@ -1518,7 +1600,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           {error && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-white z-30 bg-black">
               <AlertCircle size={32} className="text-rose-400" />
-              {mic.problem ? (
+              {mic.problem && !noMic ? (
                 <div className="max-w-md w-full px-4">
                   <MicProblemNotice problem={mic.problem} feature="avatar" arabic tone="dark" target={newTabTarget} />
                 </div>
@@ -1531,9 +1613,11 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
                   const until = Date.now() + 5000;
                   setRetryWaitUntil(until);
                   setTimeout(() => setRetryTick((n) => n + 1), 5000);
-                  // A mic problem: probe again first; the call starts only once the mic works.
+                  // Probe the mic again first; without one the call still starts (the learner types).
                   void mic.check().then((status) => {
-                    if (status === 'ok') void start(languageChoice && languageChoice !== 'auto' ? languageChoice : undefined);
+                    setNoMic(status === 'ok' ? null : status);
+                    if (status !== 'ok') mic.clear();
+                    void start(languageChoice && languageChoice !== 'auto' ? languageChoice : undefined);
                   });
                 }}
                 className="flex items-center gap-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl transition-all"
@@ -1645,7 +1729,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             <SmartScreen
               board={board}
               lang={anamLanguageRef.current === 'arabic' ? 'ar' : 'en'}
-              listening={status === 'Listening…' && !micMuted}
+              listening={status === 'Listening…' && !micMuted && !noMic}
               onAnswer={answerTyped}
               className="flex-1 m-2 mt-0 lg:m-3"
             />
