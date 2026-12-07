@@ -1,11 +1,12 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "diag",
+ "run": "check",
  "cases": "3,6,10,13",
  "secs": 60,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
  "_comment_r2": "Run 2 (9:45 AM Cairo): run 1's CPU check stalled with no output (cancelled 9:38 AM, $0.006); now with a 12 min limit and a state print each minute. Then the boot probe, then the card load test 3 -> 6 -> 10 -> 13 lessons, 60 s each (cap $1).",
  "_comment_r3": "Run 3 (9:57 AM Cairo): run 2's CPU check container never started (12 min, no container, no log). diag = Modal's view + the CPU check as an ephemeral app with its status lines. No GPU.",
  "_comment_r4": "Run 4 (10:00 AM Cairo): diag found it: 'cannot mount volume on non-empty path: /work' (the MuseTalk venv build's transformers import wrote /work/hf into the image). Fixed in _mt_venv (HF_HOME=/tmp, /work left empty). Again: CPU check, boot probe, card load 3 -> 6 -> 10 -> 13, 60 s each.",
- "_comment_r5": "Run 5 (10:14 AM Cairo): run 4 passed the CPU check and the boot probe (MuseTalk child up in 39 s) but level 3 got no video in any room within 600 s. diag = the test app's own recent log."
+ "_comment_r5": "Run 5 (10:14 AM Cairo): run 4 passed the CPU check and the boot probe (MuseTalk child up in 39 s) but level 3 got no video in any room within 600 s. diag = the test app's own recent log.",
+ "_comment_r6": "Run 6 (10:35 AM Cairo): the cause of run 4's empty rooms: the gateway sends test lessons to avatar-live-load4f (HTTP 404, our app was avatar-live-load). The test app now deploys as avatar-live-load4f. CPU check, boot probe, card load 3 -> 6 -> 10 -> 13, 60 s each."
 }

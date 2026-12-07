@@ -1,7 +1,7 @@
 # The live half-body teacher (Modal app avatar-live-body, avatar-hybrid/modal_live.py) with MuseTalk 1.5 or the
 # LivePortrait child (avatar-hybrid/live.json "renderer": the switch). 7 Dec owner GO (PLAN_MUSETALK_LIVE).
 # Modes:
-#   check    test app avatar-live-load only (production untouched): CPU-only install check, boot probe, then the card
+#   check    test app avatar-live-load4f only (production untouched): CPU-only install check, boot probe, then the card
 #            load test with real LiveKit viewers through the gateway (cases from musetalk_run.json), stop at the first
 #            case that does not hold. The test app is stopped at the end.
 #   deploy   avatar-live-body with live.json, then a health check (one real lesson through the gateway); a failed
@@ -9,6 +9,8 @@
 #            lms-test-live that changes avatar-hybrid/, or by hand.
 #   rollback modal app rollback avatar-live-body (the previous deploy).
 # Push to the work branch runs musetalk_run.json "run". No secret is printed (secrets only as secrets.X).
+# The test app is named avatar-live-load4f: the avatar gateway routes "load": true lessons to that fixed URL
+# (enaraai--avatar-live-load4f-speak); any other name gets HTTP 404 there (7 Dec run 4).
 name: Avatar live MuseTalk
 on:
   push:
@@ -48,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 80
     env:
-      AV_APP_NAME: avatar-live-load
+      AV_APP_NAME: avatar-live-load4f
       PYTHONUNBUFFERED: '1'
     defaults:
       run:
@@ -62,8 +64,8 @@ jobs:
           pip install -q modal
           mkdir -p out/load
           # the test app is shared with other card tests: never take it over while it serves lessons
-          n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-load")] | length' || echo 0)
-          [ "${n:-0}" = 0 ] || { echo "avatar-live-load has $n running container(s): busy, not deploying"; exit 1; }
+          n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-load4f")] | length' || echo 0)
+          [ "${n:-0}" = 0 ] || { echo "avatar-live-load4f has $n running container(s): busy, not deploying"; exit 1; }
       - name: deploy the test app (MuseTalk, N lessons on one card)
         run: |
           J=avatar-hybrid/live.json; R=musetalk
@@ -75,23 +77,23 @@ jobs:
       - name: app log (follow)
         run: |
           touch out/applog.txt
-          nohup setsid bash -c 'timeout 4200 modal app logs -f avatar-live-load 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt' >/dev/null 2>&1 &
+          nohup setsid bash -c 'timeout 4200 modal app logs -f avatar-live-load4f 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt' >/dev/null 2>&1 &
           sleep 5; echo "started, $(wc -l < out/applog.txt) lines so far"
       - name: CPU-only check (no GPU)
         timeout-minutes: 14
         run: |
           python3 - <<'PY' | tee out/cpucheck.txt
           import json, subprocess, time, modal, modal.exception
-          fc = modal.Function.from_name("avatar-live-load", "mt_check").spawn()
+          fc = modal.Function.from_name("avatar-live-load4f", "mt_check").spawn()
           t0 = time.time(); r = None
           while r is None:
               try:
                   r = fc.get(timeout=60)
               except (TimeoutError, modal.exception.TimeoutError):
                   el = int(time.time() - t0)
-                  cs = subprocess.run("modal container list --json 2>/dev/null | jq -c '[.[] | select((.[\"App Name\"] // .app_name // \"\") == \"avatar-live-load\") | del(.[\"Container ID\"])]'",
+                  cs = subprocess.run("modal container list --json 2>/dev/null | jq -c '[.[] | select((.[\"App Name\"] // .app_name // \"\") == \"avatar-live-load4f\") | del(.[\"Container ID\"])]'",
                                       shell=True, capture_output=True, text=True).stdout.strip()
-                  lg = subprocess.run("timeout 40 modal app logs avatar-live-load --since 20m --tail 40 2>&1 | grep -viE \"$F\" | grep -E 'failed during startup|crash-looping|Runner failed|Traceback|rror' | tail -3",
+                  lg = subprocess.run("timeout 40 modal app logs avatar-live-load4f --since 20m --tail 40 2>&1 | grep -viE \"$F\" | grep -E 'failed during startup|crash-looping|Runner failed|Traceback|rror' | tail -3",
                                       shell=True, capture_output=True, text=True).stdout.strip()
                   print(f"WAIT {el} s containers={cs[:400]} startup_errors={lg[-400:]!r}", flush=True)
                   if "failed during startup" in lg or "crash-looping" in lg:
@@ -106,7 +108,7 @@ jobs:
         run: |
           python3 - <<'PY' | tee out/probe.txt &
           import json, modal
-          b = modal.Cls.from_name("avatar-live-load", "TeacherLoad")().stats.remote()["boot"]
+          b = modal.Cls.from_name("avatar-live-load4f", "TeacherLoad")().stats.remote()["boot"]
           print("PROBE " + json.dumps(b, default=str)[:3000])
           ok = b.get("renderer") == "musetalk" and b.get("mode") == "body" and b.get("slots") == b.get("wanted")
           raise SystemExit(0 if ok else 1)
@@ -115,7 +117,7 @@ jobs:
           while kill -0 $P 2>/dev/null; do
             sleep 10; t=$((t+10))
             if [ $t -ge 900 ]; then echo "PROBE_HANG no answer after 900 s"; kill $P; rc=3; break; fi
-            if [ $((t % 60)) = 0 ]; then timeout 40 modal app logs avatar-live-load --since 20m --tail 60 2>&1 | grep -viE "$F" | grep -E "failed during startup|crash-looping|Runner failed" | tail -3 >> out/applog.txt || true; fi
+            if [ $((t % 60)) = 0 ]; then timeout 40 modal app logs avatar-live-load4f --since 20m --tail 60 2>&1 | grep -viE "$F" | grep -E "failed during startup|crash-looping|Runner failed" | tail -3 >> out/applog.txt || true; fi
             if grep -qE "Traceback|musetalk failed|did not start|failed during startup|crash-looping|OOM|Killed" out/applog.txt 2>/dev/null; then
               sleep 15; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
             fi
@@ -127,7 +129,7 @@ jobs:
         run: |
           C=$(jq -r '.cases // ""' avatar-hybrid/musetalk_run.json); S=$(jq -r '.secs // 75' avatar-hybrid/musetalk_run.json)
           [ -n "$C" ] || { echo "no load cases: CPU check and boot probe only"; exit 0; }
-          env -u AV_APP_NAME AV_APP_NAME=$DRIVER modal run avatar-hybrid/modal_live.py::cardload --out out/load --cases "$C" --secs "$S" --rec-s 15 --app-name avatar-live-load 2>&1 \
+          env -u AV_APP_NAME AV_APP_NAME=$DRIVER modal run avatar-hybrid/modal_live.py::cardload --out out/load --cases "$C" --secs "$S" --rec-s 15 --app-name avatar-live-load4f 2>&1 \
             | grep --line-buffered -viE "$F" | grep --line-buffered -E "CARD_|Error|rror|Traceback" | cut -c1-2500
       - name: verdict per case
         if: always()
@@ -255,7 +257,7 @@ jobs:
           pip install -q modal
           modal --version
           echo "== app list"; modal app list 2>&1 | grep -iE "avatar-live|State|App ID" | grep -viE "$F" | head -20 || true
-          echo "== avatar-live-load recent log (system lines too)"; timeout 90 modal app logs avatar-live-load --since 40m --tail 1500 --timestamps 2>&1 | grep -viE "$F" | grep -vE "^\S+ \S+ *$" | cut -c1-400 > applog_recent.txt || true; grep -cE . applog_recent.txt || true; grep -E "LOAD_|MT_|AV_SESSION|session|room|rror|Traceback|failed|renderer|READY|child|livekit|Killed|OOM" applog_recent.txt | tail -120 || true
+          echo "== avatar-live-load4f recent log (system lines too)"; timeout 90 modal app logs avatar-live-load4f --since 40m --tail 1500 --timestamps 2>&1 | grep -viE "$F" | grep -vE "^\S+ \S+ *$" | cut -c1-400 > applog_recent.txt || true; grep -cE . applog_recent.txt || true; grep -E "LOAD_|MT_|AV_SESSION|session|room|rror|Traceback|failed|renderer|READY|child|livekit|Killed|OOM" applog_recent.txt | tail -120 || true
           echo "== volume"; modal volume ls avatar-light-musetalk / 2>&1 | head -20 || true; modal volume ls avatar-light-musetalk mat 2>&1 | head -10 || true
           echo "== volume list"; modal volume list 2>&1 | grep -iE "musetalk|hybrid-work|Name" | head || true
       - name: the CPU check as an ephemeral app (status lines)
@@ -274,7 +276,7 @@ jobs:
         with: { python-version: '3.11' }
       - run: |
           pip install -q modal
-          if [ "${{ needs.cfg.outputs.mode }}" = check ]; then modal app stop -y avatar-live-load 2>&1 | grep -viE "$F" || true; fi
+          if [ "${{ needs.cfg.outputs.mode }}" = check ]; then modal app stop -y avatar-live-load4f 2>&1 | grep -viE "$F" || true; fi
           modal app stop -y "$DRIVER" 2>&1 | grep -viE "$F" || true
           sleep 8
           modal container list --json 2>/dev/null | jq -r '.[] | (.["App Name"] // .app_name // "?")' | sort | uniq -c | sed 's/^/RUNNING /' || true
@@ -286,7 +288,7 @@ jobs:
           except Exception as e:
               print("no bill json", type(e).__name__); raise SystemExit
           rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
-          for app in ("avatar-live-load", "avatar-live-body", "avatar-live-mt-driver", "avatar-live-mt-diag"):
+          for app in ("avatar-live-load4f", "avatar-live-body", "avatar-live-mt-driver", "avatar-live-mt-diag"):
               tot = sum(float(r.get("cost") or 0) for r in rows if r.get("description") == app or r.get("object_name") == app)
               print("BILL_TOTAL %s today $%.3f" % (app, tot))
           PY
