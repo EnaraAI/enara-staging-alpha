@@ -1,7 +1,7 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "none",
- "cases": "3,6",
+ "run": "check",
+ "cases": "13",
  "secs": 45,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
  "_comment_r2": "Run 2 (9:45 AM Cairo): run 1's CPU check stalled with no output (cancelled 9:38 AM, $0.006); now with a 12 min limit and a state print each minute. Then the boot probe, then the card load test 3 -> 6 -> 10 -> 13 lessons, 60 s each (cap $1).",
@@ -11,5 +11,8 @@
  "_comment_r6": "Run 6 (10:35 AM Cairo): the cause of run 4's empty rooms: the gateway sends test lessons to avatar-live-load4f (HTTP 404, our app was avatar-live-load). The test app now deploys as avatar-live-load4f. CPU check, boot probe, card load 3 -> 6 -> 10 -> 13, 60 s each.",
  "cpu": 16,
  "_comment_r7": "Run 7 (10:35 AM Cairo): run 6 = level 3 nearly clean (1 gap), level 6 fail (chunk p95 613 ms, GPU 24%, CPU 2.5 cores: neither full). GPU or CPU? Same renderer, card CPU 8 -> 16, small CPU thread pools in the MuseTalk process, MT_SLOW timing per slow step. Levels 3 and 6 only, 45 s each (cap: $0.35 left of $1.30).",
- "_comment_r7_result": "Run 7 (10:41 AM): 16 cores: level 3 PASS; level 6 card never late (20 fps, 0 underruns, p95 50 ms), 4 viewer gaps 216-246 ms. Spend $1.27 of $1.30: stopped."
+ "_comment_r7_result": "Run 7 (10:41 AM): 16 cores: level 3 PASS; level 6 card never late (20 fps, 0 underruns, p95 50 ms), 4 viewer gaps 216-246 ms. Spend $1.27 of $1.30: stopped.",
+ "slots": 13,
+ "viewer_cpu": 6,
+ "_comment_r8": "Run 8 (11:20 AM Cairo, owner: test 10 and 13, +$0.35, cap $1.65): level 13 on the 16-core card (13 seats), viewers 6 CPUs (were 4), each viewer now reports its own CPU use and event-loop stalls against each video gap (is the viewer the bottleneck?). 13 first: if it holds, 10 holds too; 10 runs only if 13 fails and money is left."
 }

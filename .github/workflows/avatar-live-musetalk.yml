@@ -70,7 +70,7 @@ jobs:
         run: |
           J=avatar-hybrid/live.json; R=musetalk
           export AV_BODY=1 AV_LOAD=1 AV_LOAD_SHARED=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
-          export AV_LOAD_SLOTS=$(jq -r ".$R.per_card" $J) AV_LOAD_CPU=$(jq -r ".cpu // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_CPU=${AV_LOAD_CPU:-$(jq -r ".$R.card_cpu" $J)}; export AV_LOAD_MEM=32768 AV_BATCH=$(jq -r ".$R.batch" $J) AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
+          export AV_LOAD_SLOTS=$(jq -r ".slots // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_SLOTS=${AV_LOAD_SLOTS:-$(jq -r ".$R.per_card" $J)}; export AV_LOAD_CPU=$(jq -r ".cpu // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_CPU=${AV_LOAD_CPU:-$(jq -r ".$R.card_cpu" $J)}; export AV_LOAD_MEM=32768 AV_BATCH=$(jq -r ".$R.batch" $J) AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
           export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
           echo "slots $AV_LOAD_SLOTS cpu $AV_LOAD_CPU batch $AV_BATCH fps $AV_FPS_OUT"
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"
@@ -129,15 +129,17 @@ jobs:
         run: |
           C=$(jq -r '.cases // ""' avatar-hybrid/musetalk_run.json); S=$(jq -r '.secs // 75' avatar-hybrid/musetalk_run.json)
           [ -n "$C" ] || { echo "no load cases: CPU check and boot probe only"; exit 0; }
-          env -u AV_APP_NAME AV_APP_NAME=$DRIVER modal run avatar-hybrid/modal_live.py::cardload --out out/load --cases "$C" --secs "$S" --rec-s 15 --app-name avatar-live-load4f 2>&1 \
+          V=$(jq -r '.viewer_cpu // 4' avatar-hybrid/musetalk_run.json); echo "viewer CPUs $V"
+          env -u AV_APP_NAME AV_APP_NAME=$DRIVER AV_VIEWER_CPU=$V modal run avatar-hybrid/modal_live.py::cardload --out out/load --cases "$C" --secs "$S" --rec-s 15 --app-name avatar-live-load4f 2>&1 \
             | grep --line-buffered -viE "$F" | grep --line-buffered -E "CARD_|Error|rror|Traceback" | cut -c1-2500
       - name: verdict per case
         if: always()
         run: |
+          export CARD_CPU=$(jq -r '.cpu // empty' avatar-hybrid/musetalk_run.json); CARD_CPU=${CARD_CPU:-$(jq -r .musetalk.card_cpu avatar-hybrid/live.json)}
           grep -E "MT_SLOW|MT_STATS" out/applog.txt | cut -c1-300 | tail -40 || true
           python3 - <<'PY'
           import json, glob, os, subprocess
-          R, EGP = 1.99 + 8 * 0.0472 + 32 * 0.008, 53.5
+          R, EGP = 1.99 + float(os.environ.get("CARD_CPU", "8")) * 0.0472 + 32 * 0.008, 53.5
           t = subprocess.run(["bash", "-c", "TZ=Africa/Cairo date '+%-I:%M %p'"], capture_output=True, text=True).stdout.strip()
           for f in sorted(glob.glob("out/load/load*.json"), key=lambda p: int(''.join(c for c in os.path.basename(p) if c.isdigit()) or 0)):
               if "room" in f:
@@ -155,6 +157,11 @@ jobs:
                     f"chunk p95 {p95} ms, GPU busy {round(sum(gpu)/len(gpu)) if gpu else '?'}% (max {max(gpu) if gpu else '?'}), "
                     f"CPU {round(sum(cores)/len(cores),1) if cores else '?'} cores (max {max(cores) if cores else '?'}), "
                     f"renderer {sorted({str(w.get('renderer')) for w in ws})}, {R * EGP / n:.1f} EGP per student-hour, {t}")
+              lt = sum(w.get("late", 0) for w in ws); vc = [x.get("viewer_cpu_cores") for x in rs if x.get("viewer_cpu_cores") is not None]
+              print(f"  CARD_SIDE {n}: late chunks {lt}, chunk p95 max {p95} ms -> {'card on time' if lt == 0 else 'card behind'}; "
+                    f"VIEWER_SIDE: cpu cores used max {max(vc) if vc else '?'}, loop stalls>80ms {sum(x.get('loop_stalls_over_80ms', 0) for x in rs)} "
+                    f"(max {max([x.get('loop_stall_max_ms') or 0 for x in rs] + [0])} ms), gaps with a viewer stall {sum(x.get('gaps_with_viewer_stall', 0) for x in rs)}"
+                    f"/{gaps}, gaps in the recording window {sum(x.get('gaps_in_rec_window', 0) for x in rs)}/{gaps}")
           PY
       - uses: actions/upload-artifact@v4
         if: always()

@@ -3539,7 +3539,7 @@ def _tts_replies() -> list:
               else "explain"} for j, i in enumerate(ids.split())] for ids, mo in plan]
 
 
-@app.function(image=img, cpu=4, memory=4096, timeout=1200, volumes={"/work": work},
+@app.function(image=img, cpu=float(os.environ.get("AV_VIEWER_CPU", "4")), memory=4096, timeout=1200, volumes={"/work": work},
               secrets=[modal.Secret.from_name("avatar-factory-auth")])
 async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: float = 1.2, idx: int = 0,
                        prod: bool = False, tts: bool = False, stt: bool = False, speak_ratio: float = 0.0) -> dict:
@@ -3640,6 +3640,16 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
     res["first_video_s"] = round(time.time() - t0, 2)
     await asyncio.sleep(1.0 + 0.37 * (idx % 8))  # rooms do not all speak on the same beat
     st["rec"], tr = rec_s > 0, time.time()
+    lags, c0 = [], os.times()  # 7 Dec: is the viewer itself the bottleneck? its event loop's stalls and its own CPU
+
+    async def lagmon():
+        while True:
+            t_ = time.perf_counter()
+            await asyncio.sleep(0.05)
+            d_ = time.perf_counter() - t_ - 0.05
+            if d_ > 0.08:
+                lags.append((time.time() - d_, time.time()))
+    lagtask = asyncio.ensure_future(lagmon())
     posts, seq, k = [], 0, idx
     while tts and time.time() - tr < secs:  # the card voice test: the tutor's replies as text, voiced on the card
         R = _tts_replies()
@@ -3731,6 +3741,13 @@ async def av_load_room(site: str, secs: float = 180.0, rec_s: float = 0.0, gap: 
         p_["t_post"] = round(p_["t_post"] - tr, 3)
     va = np.array([v for v in vall if tr <= v <= t_end])
     gaps = np.diff(va) if len(va) > 1 else np.zeros(0)
+    lagtask.cancel()
+    c1 = os.times()
+    gi = [i for i in range(len(gaps)) if gaps[i] > 0.2]
+    stall = [i for i in gi if any(a_ < va[i + 1] and b_ > va[i] for a_, b_ in lags)]
+    res.update(viewer_cpu_cores=round((c1.user - c0.user + c1.system - c0.system) / max(1e-3, t_end - tr), 2),
+               loop_stalls_over_80ms=len(lags), loop_stall_max_ms=round(max([(b_ - a_) * 1000 for a_, b_ in lags] or [0])),
+               gaps_with_viewer_stall=len(stall), gaps_in_rec_window=sum(1 for i in gi if va[i] - tr < rec_s + 1))
     res.update(posts=posts, latency_ms=sorted(lat), secs=round(t_end - tr, 1), t_speak0=tr, t_end=t_end,
                recv_fps=round((len(va) - 1) / max(1e-3, va[-1] - va[0]), 2) if len(va) > 1 else 0,
                video_gaps_over_200ms=int((gaps > 0.2).sum()), video_gap_max_ms=round(float(gaps.max()) * 1000) if len(gaps) else None,
