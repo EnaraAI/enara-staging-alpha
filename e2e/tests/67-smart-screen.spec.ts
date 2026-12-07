@@ -173,9 +173,9 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     // No tags anywhere: the tutor wrote none, and none was shown.
     expect(said(r).every((l) => l.board === undefined)).toBe(true);
     for (const l of r.lines) expect(JSON.stringify(l.say ?? l.content ?? '')).not.toMatch(/\[\s*b\s*:|b:next/);
-    // The drawing came on the reply as versions of one board.
+    // The drawing came on the reply as versions of one board (the third, with all 3 parts, through the polling).
     const pages = r.lines.filter((l) => typeof l.boardPage === 'string');
-    expect(pages.map((l) => l.boardRev)).toEqual([1, 2, 3]);
+    expect(pages.map((l) => l.boardRev)).toEqual([1, 2]);
     expect(new Set(pages.map((l) => /enara-board-id" content="([^"]+)"/.exec(l.boardPage!)?.[1])).size).toBe(1);
     // 1, 2, 3, each as its sentence starts (the second, third and fourth sentence), never a jump.
     const sentences = said(r).map((l) => l.say!);

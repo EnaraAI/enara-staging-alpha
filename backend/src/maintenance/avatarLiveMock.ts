@@ -178,8 +178,8 @@ avatarLiveMock.post('/query-stream', async (req: Request, res: Response) => {
 // spec rendered by the REAL board page (renderBoardSpec) instead of the tutor model. POST /board-stream answers like /query-stream
 // (ENARA's own voice, inline audio); GET /board-artifact is the session's drawing (as GET /api/avatar/artifact/:id).
 // plants: the tutor writes NO board tags (as the real model did on 7 Dec 2026); the board still counts up 1, 2, 3 with the sentences
-// after the first, and arrives on the reply stream ({"boardPage"}: the title, then 2 parts, then all 3, one board id) like the real
-// streamed drawing.
+// after the first, and arrives on the reply stream ({"boardPage"}: the title, then 2 parts, one board id) like the real streamed
+// drawing; the last version (all 3 parts) comes through the polling, as after a reply.
 const PLANT_SVG = '<svg viewBox="0 0 600 300" width="100%" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="300" fill="#ffffff"/>' +
   '<g data-step="1"><circle cx="90" cy="70" r="36" fill="#fbbf24"/><text x="90" y="135" font-size="16" text-anchor="middle">Sunlight</text></g>' +
   '<g data-step="2"><path d="M300 260 L300 150" stroke="#15803d" stroke-width="6"/><text x="300" y="285" font-size="16" text-anchor="middle">Water</text></g>' +
@@ -223,8 +223,10 @@ avatarLiveMock.post('/board-stream', async (req: Request, res: Response) => {
   if (script.streamed) {
     // The streamed drawing: the title at once, then the parts as they are written (the real generator's {"boardPage"} lines).
     res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+    // On the reply: the title, then 2 parts; the whole drawing (version 3) only through the polling, so it reaches the board's
+    // frame as a newer version of the drawing already there.
     boardHtml = plantPage(3, 3);
-    [[0, 1, 0], [2, 2, 300], [3, 3, 800]].forEach(([upto, rev, ms]) => setTimeout(() => { if (!closed) res.write(JSON.stringify({ boardPage: plantPage(upto, rev), boardRev: rev }) + '\n'); }, ms));
+    for (const [upto, rev] of [[0, 1], [2, 2]]) res.write(JSON.stringify({ boardPage: plantPage(upto, rev), boardRev: rev }) + '\n');
   }
   const board = new LiveBoard();
   let n = 0;
