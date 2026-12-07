@@ -595,7 +595,7 @@ class Engine:
         data = self.pinned[:nf].numpy().tobytes()
         t4 = time.perf_counter()
         ms.update(d2h=(t4 - t3) * 1000, wall=(t4 - t0) * 1000, live_frames=len(live), live=len({owner[k] for k in live}),
-                  frames=nf)
+                  frames=nf, regions=len(regk), enc=nb if live else 0)
         return data, [len(KEEP)] * len(jobs), ms
 
 
@@ -640,6 +640,20 @@ class MT:
             for n in range(2, 17, 2):
                 self.eng.step(jobs[:n], tiny)
         self.eng.state.clear()
+        # then a realistic start: 16 students' first 16 s run through the step as fast as it goes (students starting
+        # and stopping talk, partial-tick mouth fades, brows), so the shapes a live start meets are all seen once
+        # (run 5: 10 students failed only on 400-600 ms ticks in the first 3.5 s of the level)
+        t2 = time.time()
+        slow = []
+        for tiny in ((True, False) if os.environ.get("MTL_WARM_BOTH", "0") == "1" else (True,)):
+            ls = [Lesson(i, 60, self.pool, LENS) for i in range(16)]
+            for kk in range(80):
+                m = self.eng.step([q.job(kk) for q in ls], tiny)[2]
+                if m["wall"] > 250:
+                    slow.append([kk, round(m["wall"]), m["live_frames"], m["regions"], m["enc"]])
+        self.eng.state.clear()
+        self.boot_log["warm_lesson_s"] = round(time.time() - t2, 1)
+        self.boot_log["warm_lesson_slow_ticks"] = slow[:20]
         torch.cuda.synchronize()
         self.boot_log["warm_s"] = round(time.time() - t, 1)
 
@@ -796,6 +810,7 @@ class MT:
 
         def run(js):
             r = self.eng.step(js, tiny)
+            r[2]["at"] = round(time.time() - T0, 2)
             steps.append(r[2])
             return r
 
@@ -826,7 +841,9 @@ class MT:
         step = {"tick_ms": _q([s["wall"] for s in steps]), "tick_ms_live": _q([s["wall"] for s in lv]),
                 "per_student_ms": _q([s["wall"] / s["live"] for s in lv]), "audio_ms": _q([s.get("audio") for s in lv]),
                 "net_ms": _q([s.get("net") for s in lv]), "post_ms": _q([s.get("post") for s in steps]),
-                "d2h_ms": _q([s.get("d2h") for s in steps]), "talking_students": _q([s["live"] for s in steps])}
+                "d2h_ms": _q([s.get("d2h") for s in steps]), "talking_students": _q([s["live"] for s in steps]),
+                "slow_ticks": [{k: (round(v, 1) if isinstance(v, float) else v) for k, v in s.items()} for s in steps
+                               if s["wall"] > 200][:20]}
         fps_min = min(p["fps"] for p in per)
         lpm = max(p["late_per_min"] for p in per)
         g200 = sum(p["gaps_over_200ms"] for p in per)
