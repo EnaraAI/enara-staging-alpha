@@ -1,9 +1,8 @@
-{"go":"2026-12-07 English-lessons pool confirm: Whisper turbo + voice-detector fix (chunked_lean_v2) + lesson prompt on half the students; L4 15/20 and L40S 25/30 in parallel; strict rules (lost tails 0)",
- "cards":["L4","L40S"],
- "levels":{"L4":[15,20],"L40S":[25,30]},
- "model":"turbo",
- "tag":"_en_v2",
- "args":["--preset","chunked_lean_v2","--max-batch","8"],
- "lv_extra":{"all_lang":"en","prompt":"English lesson. Key words: evaporation, condensation, precipitation, photosynthesis, vocabulary, grammar, paragraph."},
+{"go":"2026-12-07 Arabic pool confirm: Omnilingual 1B, 2 decode processes, chunked_lean_v2 (voice-detector fix), L40S 6 and 8 students, strict rules, mixed clips",
+ "cards":["L40S"],
+ "levels":[6,8],
+ "model":"omni",
+ "tag":"_omni_v2",
+ "args":["--preset","chunked_lean_v2","--max-batch","4","--fast","--workers","2"],
  "probe":false,
- "budget":{"L4":"0.10","L40S":"0.22"}}
+ "budget":{"L40S":"0.15"}}
