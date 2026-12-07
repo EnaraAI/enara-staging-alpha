@@ -1,11 +1,20 @@
 {
  "$comment": "claude/lms-avatar-hd: what a push of this file runs (.github/workflows/avatar-mt-hd.yml, app avatar-mt-hd-prep): a comma list of dump | compose | prep; params go to compose (hyb/hdmatte.py).",
- "run": "sync",
+ "run": "compose,prep",
  "_r1": "Run 1 (4:49 PM Cairo): stopped before any compute (plate json not on this branch; copied from claude/avatar-live-factory).",
- "params": {},
+ "params": {
+  "mode": "stable",
+  "sigma_t": 12,
+  "motion_lo": 12,
+  "motion_hi": 40,
+  "band_sigma_t": 6,
+  "band_px": 8
+ },
  "sync_artifacts": {
   "base720": 16067300373
  },
  "_r2": "Run 2 (4:51 PM Cairo): dump ok (source 76 frames 1280x1088, matte 32 s on an L4, $0.006). Local study: our compose in lb_compose's old mode matches the shipped 720p clip (mean abs 0.53).",
- "_r3": "Run 3: SyncNet scorer (modal_hybrid._score) on the 720p head run's recordings (run 47833644766), the baseline for the mouth bar."
+ "_r3": "Run 3: SyncNet scorer (modal_hybrid._score) on the 720p head run's recordings (run 47833644766), the baseline for the mouth bar.",
+ "_study": "Local study on the dumped source + matte (head window, 504x440 scale, mean abs frame-to-frame diff on a 7 px band around the person): lb_compose old 1.98 (shipped 720p clip 1.99); stable sigma 3 gated 1.42; sigma 6 gated + band 4: 1.05; sigma 12 matte only: 1.94; sigma 12 + band colour sigma 6 (8 px): 0.74. The band's colour smoothing does the work (the source's own hair edge flickers). Chosen: sigma 12, band 6 / 8 px, a weak motion gate (12..40 grey levels) so real motion is never smeared.",
+ "_r4": "Run 4 (owner: result by 7 PM Cairo): compose (HD listen clip -> /work/livebody/hd) then prep (materials -> /mat_hd) in one push."
 }
