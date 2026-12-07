@@ -1,0 +1,57 @@
+# HD head-and-shoulders teacher (claude/lms-avatar-hd, 7 Dec owner): one-off Modal jobs of avatar-hybrid/mt_hd.py
+# (app avatar-mt-hd-prep, never production). avatar-hybrid/mt_hd.json "run": a comma list of dump | compose | prep,
+# run in order; "params" go to compose. Outputs come back as the artifact mt-hd. No secret is printed.
+name: Avatar MuseTalk HD prep
+on:
+  push:
+    branches: ['claude/lms-avatar-hd']
+    paths: ['avatar-hybrid/mt_hd.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-mt-hd
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  F: 'token|secret|password'
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          mkdir -p out
+          J=avatar-hybrid/mt_hd.json; jq -c . $J
+          P=$(jq -c '.params // {}' $J)
+          for m in $(jq -r '.run // "none"' $J | tr ',' ' '); do
+            [ "$m" = none ] && continue
+            echo "== $m $(TZ=Africa/Cairo date '+%-I:%M %p')"
+            modal run avatar-hybrid/mt_hd.py::main --mode "$m" --out out --params "$P" 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-3000
+          done
+          ls -la out
+      - name: bill
+        if: always()
+        run: |
+          modal billing report --for today --json > bill.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no bill json", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          for app in ("avatar-mt-hd-prep", "avatar-live-load4f", "avatar-live-mt-driver"):
+              tot = sum(float(r.get("cost") or 0) for r in rows if r.get("description") == app or r.get("object_name") == app)
+              print("BILL_TOTAL %s today $%.3f" % (app, tot))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-hd, path: out, retention-days: 7, if-no-files-found: ignore }
