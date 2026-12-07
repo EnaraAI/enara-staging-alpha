@@ -255,7 +255,7 @@ jobs:
           pip install -q modal
           modal --version
           echo "== app list"; modal app list 2>&1 | grep -iE "avatar-live|State|App ID" | grep -viE "$F" | head -20 || true
-          echo "== avatar-live-load recent log (system lines too)"; timeout 60 modal app logs avatar-live-load --since 3h --tail 200 --timestamps 2>&1 | grep -viE "$F" | cut -c1-300 | tail -60 || true
+          echo "== avatar-live-load recent log (system lines too)"; timeout 90 modal app logs avatar-live-load --since 40m --tail 1500 --timestamps 2>&1 | grep -viE "$F" | grep -vE "^\S+ \S+ *$" | cut -c1-400 > applog_recent.txt || true; grep -cE . applog_recent.txt || true; grep -E "LOAD_|MT_|AV_SESSION|session|room|rror|Traceback|failed|renderer|READY|child|livekit|Killed|OOM" applog_recent.txt | tail -120 || true
           echo "== volume"; modal volume ls avatar-light-musetalk / 2>&1 | head -20 || true; modal volume ls avatar-light-musetalk mat 2>&1 | head -10 || true
           echo "== volume list"; modal volume list 2>&1 | grep -iE "musetalk|hybrid-work|Name" | head || true
       - name: the CPU check as an ephemeral app (status lines)
