@@ -20,7 +20,8 @@ import { GestureTagFilter, refersToBoard } from './liveGestures';
 import { stripTashkeel } from './tashkeel';
 import { drawMath } from './mathVisuals';
 import { pictureIndex } from './kidsPictures';
-import { VISUAL_SPEC_FORMAT, type VisualSpec } from './visualSpec';
+import { parseVisualSpec, type VisualSpec } from './visualSpec';
+import { MATH_SPEC_FORMAT } from './mathVisuals';
 
 export const smartScreenOn = (): boolean => engineV2('smartScreen');
 
@@ -47,13 +48,42 @@ export type BoardSpec = Exclude<VisualSpec, { kind: 'none' }>;
 // ---------------------------------------------------------------------------------------------------------------------
 // 1. What the drawing model is asked for (on top of the visual engine's own format and rules).
 
-export const BOARD_FORMAT = `${VISUAL_SPEC_FORMAT}
+// Owner rule (7 Dec 2026): the board is for GRAPHICS and visual explanations ONLY: diagrams, drawings, light animation and visual
+// metaphors that explain the idea, built up step by step with the speech. No text-heavy content (no paragraphs, no summary sentence
+// under the drawing); only short labels on the drawing, and an equation only as part of a visual (a balance for س + 9 = 4). The board
+// shows what the tutor is explaining right now: when the learner asks a question, the learner's question.
+export const BOARD_FORMAT = `Reply with ONLY one JSON object, no Markdown fences. Write "kind" first, then "title", then the drawing.
+THE BOARD SHOWS GRAPHICS ONLY: a drawing, a diagram or a visual metaphor that explains the idea. No sentences, no paragraphs, no
+summary or note under it, no tables or bullet text. Text only as short labels ON the drawing (at most 4 words each, at most 8 labels)
+and a short title (at most 6 words). Write it in the language of the student's message ("rtl":true when it is in Arabic).
+Shapes you may use:
+{"kind":"svg","title":"...","svg":"<svg viewBox=\\"0 0 600 360\\" width=\\"100%\\" xmlns=\\"http://www.w3.org/2000/svg\\">...</svg>"}   (a real picture: a process, a cycle, where things are, particles, forces, a comparison drawn as pictures)
+${MATH_SPEC_FORMAT}
+{"kind":"list","title":"...","items":[{"term":"...","picture":"apple"}]}   (only for words with a picture each: "picture" is one simple English word, the term at most 3 words)
+For a maths equation with one unknown ALWAYS use "equation" (a balance, solved step by step); for a number line, fractions or a shape
+with measurements ALWAYS use those shapes (code draws them exactly; never draw them in svg).
 THE BOARD IS BUILT UP PART BY PART while the tutor explains, in the order of the explanation:
-- table rows, list items, steps, dialogue lines and timeline events appear one by one: put them in the order they will be explained (at most 6);
-- in "list" items you may add "picture":"<one simple English word>" (apple, cat, rain, sun ...) for a picture of a word;
-- in "svg": wrap each part in <g data-step="1">, <g data-step="2"> ... in explaining order (at most 6; the background and frame need no data-step).
-  Light motion is allowed with these classes only: class="flow" on a path or line (an arrow moving along it: a cycle, a flow), class="grow"
-  on a bar rect (it grows up), class="drift" on small circles (particles moving; add data-speed="1", "2" or "3" for faster). No other animation.`;
+- in "svg": wrap each part in <g data-step="1">, <g data-step="2"> ... in explaining order (2 to 6 parts; the background needs no
+  data-step). Light motion is allowed with these classes only: class="flow" on a path or line (an arrow moving along it: a cycle, a
+  flow), class="grow" on a bar rect (it grows up), class="drift" on small circles (particles moving; add data-speed="1", "2" or "3"
+  for faster). No other animation.
+- KEEP IT SMALL AND FAST (the board appears while you write it): the whole svg under about 2,000 characters, each part a few
+  simple shapes (circle, rect, line, path, ellipse, polygon) and at most one label; no gradients, filters, shadows, patterns,
+  defs or decoration; the first part early in the svg.
+- svg rules: shapes first, labels font-size 14 to 18, labels at least 14px from each other and from lines, 24px margin inside the
+  viewBox, white background, blue #0056D2 accents.`;
+
+/** What the board draws: the learner's LATEST question when there is one (the lesson is background only). */
+export function boardDrawPrompt(params: { question: string; context?: string }): string {
+  return (
+    'You draw the smart board next to an AI tutor who is talking with a school student.\n\n' +
+    (params.context ? `<background>${params.context}</background>\n` : '') +
+    `<student_latest_message>${params.question}</student_latest_message>\n\n` +
+    "DRAW WHAT THE STUDENT'S LATEST MESSAGE ASKS ABOUT, with the student's own numbers and words. The lesson and the earlier " +
+    'conversation are background only (use them when the student says "this" or "it"); never draw the lesson topic, or an example from ' +
+    'the format below, instead of the question.\n'
+  );
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 2. The board page.
@@ -95,6 +125,7 @@ svg{width:100%;height:auto;display:block;max-height:62vh}
 [data-step]{opacity:0;transform:translateY(6px);transition:opacity .45s ease,transform .45s ease,filter .3s}
 [data-step].on{opacity:1;transform:none}
 [data-step].on.past{opacity:.6}
+body.still [data-step]{transition:none}
 .part.now{background:#fff;outline:2px solid #0056D2;box-shadow:0 18px 34px -22px rgba(7,21,48,.55)}
 .part.now .n{background:#0056D2}
 g[data-step]{transform:none}
@@ -113,18 +144,28 @@ g[data-step].now{filter:drop-shadow(0 0 6px rgba(0,86,210,.75))}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.grow{transform:none}}
 </style>`;
 
-// Ours only (the model's text is escaped and its SVG sanitised): show the parts up to the step the app posts.
+// Ours only (the model's text is escaped and its SVG sanitised): show the parts up to the step the app posts. The board streams: the
+// app posts each newer version of the same drawing ({board:'content', html}: more parts, the same id) and only the drawing inside
+// is replaced, so the frame never reloads and the parts already shown stay on without animating again.
 const BOARD_SCRIPT = `<script>
 (function(){
-  var els=[].slice.call(document.querySelectorAll('[data-step]'));
-  var parts=els.reduce(function(m,e){return Math.max(m,+e.getAttribute('data-step')||0)},0);
+  var els=[],parts=0,last=[0,0,false];
+  function scan(){els=[].slice.call(document.querySelectorAll('[data-step]'));parts=els.reduce(function(m,e){return Math.max(m,+e.getAttribute('data-step')||0)},0);}
   function show(upto,focus,zoom){
+    last=[upto,focus,zoom];
     els.forEach(function(e){var s=+e.getAttribute('data-step')||0;
       e.classList.toggle('on',s<=upto);e.classList.toggle('now',s===focus);e.classList.toggle('past',s<focus);});
     document.body.classList.toggle('zoom',!!zoom);
     var f=document.querySelector('.now');if(f&&f.scrollIntoView)f.scrollIntoView({block:'nearest',behavior:'smooth'});
   }
-  window.addEventListener('message',function(e){var d=e.data;if(e.source!==parent||!d||d.board!=='show')return;show(+d.upto||0,+d.focus||0,d.zoom);});
+  window.addEventListener('message',function(e){var d=e.data;if(e.source!==parent||!d)return;
+    if(d.board==='show'){show(+d.upto||0,+d.focus||0,d.zoom);return;}
+    if(d.board==='content'&&typeof d.html==='string'){
+      var v=document.querySelector('.v'),nv=new DOMParser().parseFromString(d.html,'text/html').querySelector('.v');if(!v||!nv)return;
+      document.body.classList.add('still');v.innerHTML=nv.innerHTML;scan();show(last[0],last[1],last[2]);
+      setTimeout(function(){document.body.classList.remove('still')},60);parent.postMessage({board:'ready',parts:parts},'*');}
+  });
+  scan();
   parent.postMessage({board:'ready',parts:parts},'*');
 })();
 </script>`;
@@ -132,7 +173,7 @@ const BOARD_SCRIPT = `<script>
 const step = (n: number) => ` data-step="${n}"`;
 
 /** The board page for a spec: its parts marked data-step 1..n in order (the title stays visible). */
-export function renderBoardSpec(spec: BoardSpec, sanitizeSvg: (svg: string) => string, opts: { isolate?: (html: string) => string; pictures?: Map<string, string> } = {}): { html: string; parts: number } {
+export function renderBoardSpec(spec: BoardSpec, sanitizeSvg: (svg: string) => string, opts: { isolate?: (html: string) => string; pictures?: Map<string, string>; id?: string; rev?: number } = {}): { html: string; parts: number } {
   const pictures = opts.pictures ?? pictureIndex();
   const isolate = opts.isolate ?? ((h: string) => h);
   const out: string[] = [];
@@ -165,10 +206,11 @@ export function renderBoardSpec(spec: BoardSpec, sanitizeSvg: (svg: string) => s
       break;
     case 'math': {
       // Drawn and worked out by code (mathVisuals.ts): the drawing, then its result.
+      // An equation's balance carries its own steps (<g data-step>); the other drawings are one part, then their result.
       const m = drawMath(spec.math, Boolean(spec.rtl));
-      out.push(`<div class="part"${step(++n)}>${sanitizeSvg(m.svg)}</div>`);
+      const own = [...m.svg.matchAll(/\sdata-step="(\d+)"/g)].map((x) => Number(x[1]));
+      if (own.length) { n = Math.max(...own); out.push(sanitizeSvg(m.svg)); } else out.push(`<div class="part"${step(++n)}>${sanitizeSvg(m.svg)}</div>`);
       if (m.result) out.push(`<p class="part math"${step(++n)} style="font-weight:700;color:#0b3d91">${esc(m.result)}</p>`);
-      if (spec.caption) out.push(`<p class="cap">${esc(spec.caption)}</p>`);
       break;
     }
     case 'svg': {
@@ -181,15 +223,124 @@ export function renderBoardSpec(spec: BoardSpec, sanitizeSvg: (svg: string) => s
         // No parts marked: the whole picture is one part.
         out.push(`<div${step(++n)}>${svg}</div>`);
       }
-      if (spec.caption) out.push(`<p class="cap">${esc(spec.caption)}</p>`);
       break;
     }
   }
-  if (spec.note) out.push(`<p class="note">${esc(spec.note)}</p>`);
-  const html = `<!doctype html><html${spec.rtl ? ' dir="rtl" lang="ar"' : ' lang="en"'}><head><meta charset="utf-8"><meta name="enara-board" content="${n}">` +
+  // Owner rule (graphics only): no note or caption under the drawing.
+  const meta = opts.id ? `<meta name="enara-board-id" content="${esc(opts.id)}"><meta name="enara-board-rev" content="${opts.rev ?? 0}">` : '';
+  const html = `<!doctype html><html${spec.rtl ? ' dir="rtl" lang="ar"' : ' lang="en"'}><head><meta charset="utf-8"><meta name="enara-board" content="${n}">${meta}` +
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Noto+Naskh+Arabic:wght@500&family=Source+Sans+3:wght@400;600&display=swap">' +
     `${BOARD_STYLE}</head><body><div class="v">${isolate(out.join(''))}</div>${BOARD_SCRIPT}</body></html>`;
   return { html, parts: n };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 2b. Graphics only (owner rule, 7 Dec 2026): a board that is mostly text is repaired when it can be (a long title cut, a picture list
+//     without its details) and otherwise rejected (the drawing model gets one redo with the reasons; then no board).
+
+const words = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
+const svgLabels = (svg: string) => [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/gi)].map((m) => m[1].replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/gi, ' ').trim()).filter(Boolean);
+const DRAWN = /<(path|rect|circle|ellipse|line|polyline|polygon|image|use)\b/i;
+export const BOARD_LIMITS = { title: 8, label: 5, labelChars: 32, labels: 10, labelWords: 40, term: 4 } as const;
+
+/** Why a board is text rather than a picture (empty: fine). */
+export function boardTextProblems(spec: BoardSpec): string[] {
+  const p: string[] = [];
+  if (spec.title && words(spec.title) > BOARD_LIMITS.title) p.push(`the title is a sentence: at most ${BOARD_LIMITS.title - 2} words`);
+  switch (spec.kind) {
+    case 'table': case 'steps': case 'dialogue': case 'timeline':
+      p.push(`a text board ("${spec.kind}"): the board shows graphics only. Draw it as a picture ("svg" with parts) or a code-drawn maths shape, with short labels only`);
+      break;
+    case 'list':
+      if (spec.items.some((i) => !i.picture)) p.push('a list without pictures is text: give every item a "picture", or draw it as an "svg"');
+      if (spec.items.some((i) => words(i.term) > BOARD_LIMITS.term || i.detail)) p.push('list items are labels only: at most 3 words, no detail');
+      break;
+    case 'svg': {
+      const labels = svgLabels(spec.svg);
+      if (/<foreignObject\b/i.test(spec.svg)) p.push('no text blocks (foreignObject) in the drawing');
+      if (!DRAWN.test(spec.svg.replace(/<rect\b[^>]*width="(100%|600)"[^>]*>/gi, ''))) p.push('there is no drawing, only text: draw the idea with shapes');
+      const long = labels.filter((l) => words(l) > BOARD_LIMITS.label || l.length > BOARD_LIMITS.labelChars);
+      if (long.length) p.push(`labels must be short (at most 4 words): "${long[0].slice(0, 40)}" is a sentence`);
+      if (labels.length > BOARD_LIMITS.labels) p.push(`too much text: ${labels.length} labels (at most 8)`);
+      else if (labels.reduce((n, l) => n + words(l), 0) > BOARD_LIMITS.labelWords) p.push('too much text on the drawing: fewer, shorter labels');
+      break;
+    }
+    case 'math':
+      break;
+  }
+  return p;
+}
+
+/** The board without what can be dropped (the note, the caption, a picture list's details; a long title cut to 6 words), and what is
+ *  still wrong after that (empty: show it). */
+export function repairBoardSpec(spec: BoardSpec): { spec: BoardSpec; problems: string[] } {
+  let s = { ...spec } as BoardSpec & { note?: string; caption?: string };
+  delete s.note;
+  if ('caption' in s) delete s.caption;
+  if (s.title && words(s.title) > BOARD_LIMITS.title) s.title = s.title.trim().split(/\s+/).slice(0, BOARD_LIMITS.title - 2).join(' ');
+  if (s.kind === 'list' && s.items.every((i) => i.picture)) s = { ...s, items: s.items.map((i) => ({ term: i.term.trim().split(/\s+/).slice(0, 3).join(' '), picture: i.picture })) };
+  return { spec: s, problems: boardTextProblems(s) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 2c. The board while it is being written (problem 3, 7 Dec 2026: the first item in under 2 s). The drawing model's JSON is read as it
+//     streams: the title as soon as it is complete, then every finished part (a list item, an svg <g data-step> group, a code-drawn
+//     maths shape once its numbers are in).
+
+/** The longest prefix of `text` that closes into valid JSON: cut after the last finished value, then close what is open. */
+function closedPrefix(text: string): string | null {
+  const stack: string[] = [];
+  let inStr = false; let escp = false; let best: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (escp) escp = false;
+      else if (ch === '\\') escp = true;
+      else if (ch === '"') { inStr = false; if (stack[stack.length - 1] === '[') best = text.slice(0, i + 1) + [...stack].reverse().map((c) => (c === '{' ? '}' : ']')).join(''); }
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') {
+      stack.pop();
+      best = text.slice(0, i + 1) + [...stack].reverse().map((c) => (c === '{' ? '}' : ']')).join('');
+      if (!stack.length) return best;
+    }
+  }
+  return best;
+}
+const jsonString = (raw: string): string | null => { try { return JSON.parse(`"${raw}"`) as string; } catch { return null; } };
+
+/** What the board can show of a reply still being written (null: nothing yet, not even a title). */
+export function partialBoardSpec(text: string): BoardSpec | null {
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  const body = text.slice(start);
+  const kind = /"kind"\s*:\s*"(\w+)"/.exec(body)?.[1];
+  const rawTitle = /"title"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
+  const title = rawTitle !== undefined ? jsonString(rawTitle) ?? undefined : undefined;
+  if (!kind || !title) return null;
+  const rtl = /"rtl"\s*:\s*true/.test(body) || /[\u0600-\u06FF]/.test(title);
+  const bare = { kind: 'list', title, rtl, items: [] } as unknown as BoardSpec; // the title alone
+  if (kind === 'svg') {
+    const at = /"svg"\s*:\s*"/.exec(body);
+    if (!at) return bare;
+    const rest = body.slice(at.index + at[0].length);
+    const end = /(?:^|[^\\])(?:\\\\)*"/.exec(rest);
+    let raw = end ? rest.slice(0, end.index + end[0].length - 1) : rest;
+    if (!end) {
+      // Unfinished: up to the last finished part, then the svg closed.
+      // (some models write "<\\/g>" in JSON)
+      const cut = Math.max(raw.lastIndexOf('</g>') + 4, raw.lastIndexOf('<\\/g>') + 5);
+      if (cut < 5) return bare;
+      raw = `${raw.slice(0, cut)}</svg>`;
+    }
+    const svg = jsonString(raw);
+    return svg && /^<svg\b[\s\S]*<\/svg>$/i.test(svg.trim()) ? ({ kind: 'svg', title, rtl, svg: svg.trim() } as BoardSpec) : bare;
+  }
+  const closed = closedPrefix(body);
+  const spec = closed ? parseVisualSpec(closed) : null;
+  return spec && spec.kind !== 'none' ? ({ ...spec, title, rtl } as BoardSpec) : bare;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -200,13 +351,14 @@ export const BOARD_TAG = 'next';
 /** The tutor's instruction for this turn: a board being built for the answer, one already on screen, or none. */
 export function boardPrompt(state: 'new' | 'shown' | 'none'): string {
   const tag =
-    'Board tags: start a spoken sentence with [b:next] when that sentence explains the NEXT part of the drawing on the board (it appears ' +
-    'as you start the sentence). Explain the parts in order, one sentence each, at most 6 tags. Only a sentence with [b:next] may say ' +
-    '"look at the board" (انظر إلى السبورة). The tags are removed before the student sees or hears anything: never mention them, put ' +
-    'nothing else in [b:...], and keep any other tag or hidden line exactly as you were told.';
-  if (state === 'new') return `A drawing for your answer is being put on the student's board, built up part by part in the order of your explanation (its steps, rows, items, events or stages). ${tag}`;
+    'BOARD TAGS (required): the drawing appears on the board ONLY through your tags. Start EVERY sentence that explains the NEXT part of ' +
+    'the drawing with [b:next] (the part appears as you start that sentence): explain the parts in order, one sentence per part, ' +
+    'starting with your first or second sentence, at most 6 tags. Example: "[b:next] أولًا، تُسخِّن الشمس ماء البحر." Only a sentence ' +
+    'with [b:next] may say "look at the board" (انظر إلى السبورة). The tags are removed before the student sees or hears anything: ' +
+    'never mention them, put nothing else in [b:...], and keep any other tag or hidden line exactly as you were told.';
+  if (state === 'new') return `A drawing of what you are explaining is being put on the student's board right now, built up part by part in the order of your explanation (its stages, steps or parts). ${tag}`;
   if (state === 'shown') return `The student's board still shows the drawing from before; if you explain more of it, ${tag}`;
-  return 'There is no drawing on the board right now: do not tell the student to look at the board.';
+  return `There is no drawing on the board right now: do not tell the student to look at the board unless you start your reply with ${'[SHOW]'}. If you do start with [SHOW], a drawing is built on the board while you talk: then ${tag}`;
 }
 
 const ENDS_SENTENCE = /[.!?؟…]["')\]»]*\s*$/;

@@ -1,4 +1,4 @@
-import { wakeOnLessonStart, warmOnOpen } from '../services/llmWarmup';
+import { wakeMainModelForPage, wakeOnLessonStart, warmOnOpen } from '../services/llmWarmup';
 import { Router } from 'express';
 import { checkVoiceNow } from '../services/elevenlabsVoice';
 import { warmOurVoiceForPage } from '../services/ourVoice';
@@ -27,10 +27,12 @@ router.use(authMiddleware);
 router.get('/voice-check', async (_req, res, next) => {
   try { res.json(await checkVoiceNow()); } catch (e) { next(e); }
 });
-// ourVoice: a lesson page that offers the live call opened: wake the teacher's voice now (about 2 min cold), not at the first sentence.
+// ourVoice: a lesson page that offers the live call opened: wake the teacher's voice now (about 2 min cold), not at the first sentence;
+// mainWake: and the main tutor model (our Gemma), so the lesson's answers and its board come from it rather than the fallback.
 router.post('/warm', (_req, res) => {
   res.status(204).end();
   warmOurVoiceForPage();
+  wakeMainModelForPage();
 });
 router.post('/session', warmOnOpen, wakeOnLessonStart, startAvatarSession); // warm-up ping / main model wake in the background (llmWarmup.ts)
 router.post('/query-stream', streamAvatarAnswer);

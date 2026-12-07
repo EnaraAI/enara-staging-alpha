@@ -61,3 +61,16 @@ export function wakeOnLessonStart(_req: Request, _res: Response, next: NextFunct
   if (engineV2('mainWake') && deepseekReady()) waitUntil(wakeMainModel().then(() => undefined, () => undefined));
   next();
 }
+
+// Problem 4 (7 Dec 2026: the board was drawn by the fallback while Gemma woke up): the lesson page that offers the live call wakes the
+// main model too, when it opens (POST /api/avatar/warm, the same moment as the teacher's voice), so it is up before the call starts.
+// Only because a learner is on the page: at most one page wake a minute per server, nothing on a schedule, no warm card.
+const PAGE_WAKE_EVERY_MS = 60_000;
+let lastPageWake = 0;
+/** Wakes the main tutor model for a lesson page that just opened. Returns whether a wake was sent. */
+export function wakeMainModelForPage(now: number = Date.now(), wake: () => Promise<unknown> = () => wakeMainModel()): boolean {
+  if (!engineV2('mainWake') || !deepseekReady() || now - lastPageWake < PAGE_WAKE_EVERY_MS) return false;
+  lastPageWake = now;
+  waitUntil(wake().then(() => undefined, () => undefined));
+  return true;
+}

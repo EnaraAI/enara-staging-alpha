@@ -32,6 +32,15 @@ vi.mock('../src/services/llmProvider', async (orig) => ({
           stop_reason: 'end_turn',
           content: [{ type: 'text', text: llm.replies.shift() ?? '{"kind":"none"}' }],
         }),
+        // The streamed drawing: the reply in small pieces (as the model writes it), then its final message.
+        stream: () => {
+          const text = llm.replies.shift() ?? '{"kind":"none"}';
+          async function* events() {
+            for (let i = 0; i < text.length; i += 7) yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(i, i + 7) } };
+          }
+          const final = { model: llm.served, stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } };
+          return { [Symbol.asyncIterator]: () => events(), finalMessage: async () => final, abort: () => undefined };
+        },
       },
     };
   },
@@ -39,12 +48,23 @@ vi.mock('../src/services/llmProvider', async (orig) => ({
 vi.mock('../src/services/aiGateway', async (orig) => ({
   ...(await orig<typeof import('../src/services/aiGateway')>()),
   meteredMessage: (_meta: unknown, call: () => Promise<unknown>) => call(),
+  meteredStream: async function* (_meta: unknown, open: () => AsyncIterable<unknown> & { finalMessage(): Promise<unknown> }, out: { final?: unknown } = {}) {
+    const st = open();
+    for await (const e of st) yield e;
+    out.final = await st.finalMessage();
+  },
 }));
 
-import { LiveBoard, renderBoardSpec, boardPrompt, type BoardSpec } from '../src/services/smartBoard';
+import { LiveBoard, renderBoardSpec, boardPrompt, boardDrawPrompt, boardTextProblems, partialBoardSpec, repairBoardSpec, type BoardSpec } from '../src/services/smartBoard';
 import { generateBoard } from '../src/services/avatarVisuals';
 
 const plain = (svg: string) => svg;
+// A drawing with 4 parts and short labels (what the board should get).
+const CYCLE = '<svg viewBox="0 0 600 360" width="100%" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="360" fill="#ffffff"/>' +
+  '<g data-step="1"><circle cx="80" cy="80" r="30" fill="#fbbf24"/><text x="80" y="140" font-size="16">Sun</text></g>' +
+  '<g data-step="2"><path class="flow" d="M150 280 C200 200 260 160 300 120" stroke="#0056D2" fill="none"/><text x="200" y="250" font-size="16">Evaporation</text></g>' +
+  '<g data-step="3"><ellipse cx="380" cy="90" rx="60" ry="28" fill="#cbd5e1"/><text x="380" y="40" font-size="16">Condensation</text></g>' +
+  '<g data-step="4"><line x1="380" y1="130" x2="380" y2="250" stroke="#0056D2"/><text x="440" y="200" font-size="16">Rain</text></g></svg>';
 const steps = (html: string) => [...html.matchAll(/data-step="(\d+)"/g)].map((m) => Number(m[1]));
 async function collect(board: LiveBoard, pieces: string[]): Promise<string> {
   async function* src() { for (const p of pieces) yield p; }
@@ -135,7 +155,11 @@ describe('LiveBoard: board tags', () => {
   it('the instruction per state', () => {
     expect(boardPrompt('new')).toContain('[b:next]');
     expect(boardPrompt('shown')).toContain('[b:next]');
-    expect(boardPrompt('none')).not.toContain('[b:next]');
+    // No board yet: never "look at the board"; but a reply that starts one with [SHOW] tags its parts (7 Dec 2026: the tutor started a
+    // board with [SHOW] after being told there was none, wrote no tags, and the board showed nothing until it jumped to the end).
+    expect(boardPrompt('none')).toMatch(/do not tell the student to look at the board unless you start your reply with \[SHOW\]/);
+    expect(boardPrompt('none')).toMatch(/If you do start with \[SHOW\][\s\S]*\[b:next\]/);
+    expect(boardPrompt('new')).toMatch(/EVERY sentence that explains the NEXT part/);
   });
 });
 
@@ -157,18 +181,117 @@ describe('generateBoard: the tutor model only', () => {
   });
 
   it('drawn by Gemma: its parts, the model and the time are reported', async () => {
-    llm.replies = [JSON.stringify({ kind: 'steps', title: 'Water cycle', items: ['The sun heats the sea', 'Vapour rises', 'Clouds form', 'Rain falls'] })];
+    llm.replies = [JSON.stringify({ kind: 'svg', title: 'Water cycle', svg: CYCLE })];
     const b = await generateBoard({ question: 'How does rain form?' });
-    expect(b).toMatchObject({ kind: 'steps', parts: 4, model: 'gemma-4-31b', fallback: false });
+    expect(b).toMatchObject({ kind: 'svg', parts: 4, model: 'gemma-4-31b', fallback: false });
     expect(typeof b!.ms).toBe('number');
     expect(anthropicCalls.n).toBe(0);
   });
 
   it('served by the fallback: reported as fallback', async () => {
     llm.served = 'deepseek-chat';
-    llm.replies = [JSON.stringify({ kind: 'timeline', title: 'Events', items: [{ when: '1798', text: 'Expedition' }, { when: '1801', text: 'Withdrawal' }] })];
-    const b = await generateBoard({ question: 'Timeline please' });
-    expect(b).toMatchObject({ kind: 'timeline', model: 'deepseek-chat', fallback: true });
+    llm.replies = [JSON.stringify({ kind: 'equation', title: 'x + 9 = 4', a: 1, b: 9, c: 4, unknown: 'x' })];
+    const b = await generateBoard({ question: 'How do I solve x + 9 = 4?' });
+    expect(b).toMatchObject({ kind: 'math', model: 'deepseek-chat', fallback: true, parts: 3 });
     expect(anthropicCalls.n).toBe(0);
+  });
+});
+
+// Owner rule (7 Dec 2026): the board is graphics only. A board that is mostly text is repaired when it can be and otherwise rejected.
+describe('graphics only: text boards are repaired or rejected', () => {
+  const svg = (inner: string) => ({ kind: 'svg', title: 'Water cycle', rtl: false, svg: `<svg viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg">${inner}</svg>` }) as BoardSpec;
+  it('a drawing with short labels passes', () => {
+    expect(boardTextProblems({ kind: 'svg', title: 'Water cycle', rtl: false, svg: CYCLE } as BoardSpec)).toEqual([]);
+  });
+  it.each([
+    ['steps', { kind: 'steps', title: 'Water cycle', rtl: false, items: ['The sun heats the sea', 'Vapour rises'] }],
+    ['table', { kind: 'table', title: 'States', rtl: false, headers: ['a', 'b'], rows: [['1', '2']] }],
+    ['timeline', { kind: 'timeline', title: 'History', rtl: false, items: [{ when: '1798', text: 'Expedition' }] }],
+    ['dialogue', { kind: 'dialogue', title: 'Talk', rtl: false, lines: [{ speaker: 'A', text: 'Hi' }] }],
+  ])('a text board (%s) is rejected', (_k, spec) => {
+    expect(boardTextProblems(spec as BoardSpec).join(' ')).toMatch(/graphics only/);
+    expect(repairBoardSpec(spec as BoardSpec).problems.length).toBeGreaterThan(0);
+  });
+  it('an svg that is a paragraph, or many labels, or no drawing at all, is rejected', () => {
+    expect(boardTextProblems(svg('<circle r="4"/><text x="10" y="20">Water evaporates from the sea when the sun heats it every day</text>')).join(' ')).toMatch(/labels must be short/);
+    expect(boardTextProblems(svg(`<circle r="4"/>${Array.from({ length: 12 }, (_, i) => `<text x="1" y="${i * 20}">w${i}</text>`).join('')}`)).join(' ')).toMatch(/too much text/);
+    expect(boardTextProblems(svg('<rect width="600" height="360" fill="#fff"/><text x="10" y="20">Rain</text>')).join(' ')).toMatch(/no drawing/);
+    expect(boardTextProblems(svg('<circle r="4"/><foreignObject><p>text</p></foreignObject>')).join(' ')).toMatch(/foreignObject/);
+  });
+  it('repaired: the note and caption dropped, a long title cut, a picture list keeps its labels only', () => {
+    const r = repairBoardSpec({ kind: 'svg', title: 'This is the full water cycle that happens in nature every day', rtl: false, svg: CYCLE, note: 'Water moves around the Earth in a cycle.', caption: 'A summary sentence.' } as BoardSpec);
+    expect(r.problems).toEqual([]);
+    expect((r.spec as { note?: string }).note).toBeUndefined();
+    expect((r.spec as { caption?: string }).caption).toBeUndefined();
+    expect(r.spec.title!.split(' ').length).toBe(6);
+    const words = repairBoardSpec({ kind: 'list', title: 'Fruit', rtl: false, items: [{ term: 'apple', picture: 'apple', detail: 'a red fruit that grows on trees' }] } as BoardSpec);
+    expect(words.problems).toEqual([]);
+    expect(words.spec).toMatchObject({ items: [{ term: 'apple', picture: 'apple' }] });
+    expect(repairBoardSpec({ kind: 'list', title: 'Rules', rtl: false, items: [{ term: 'Always capitalise names' }] } as BoardSpec).problems.join(' ')).toMatch(/without pictures/);
+  });
+  it('the board page never shows a note or a caption under the drawing', () => {
+    const { html } = renderBoardSpec({ kind: 'svg', title: 'Water cycle', rtl: false, svg: CYCLE, note: 'SUMMARY NOTE', caption: 'SUMMARY CAPTION' } as BoardSpec, plain, { pictures: new Map() });
+    expect(html).not.toContain('SUMMARY');
+  });
+  it('a maths equation is a balance built up in steps (x + 9 = 4 → x = −5), in Arabic too', () => {
+    const { html, parts } = renderBoardSpec({ kind: 'math', title: 'س + ٩ = ٤', rtl: true, math: { kind: 'equation', a: 1, b: 9, c: 4, unknown: 'س' } } as BoardSpec, plain, { pictures: new Map() });
+    expect(parts).toBe(3);
+    expect(steps(html)).toEqual([1, 2, 3]);
+    expect(html).toContain('− \u2066٩\u2069'); // the same taken from both sides
+    expect(html).toContain('س = \u2066−٥\u2069'); // the answer, worked out by code
+    const two = renderBoardSpec({ kind: 'math', title: '2x + 3 = 11', rtl: false, math: { kind: 'equation', a: 2, b: 3, c: 11, unknown: 'x' } } as BoardSpec, plain, { pictures: new Map() });
+    expect(two.parts).toBe(3);
+    expect(two.html).toContain('x = 4');
+    expect(two.html).toContain('÷ 2');
+  });
+  it('the drawing prompt puts the learner\'s latest question first, the lesson as background', () => {
+    const p = boardDrawPrompt({ question: 'كيف أحل المعادلة س + 9 = 4؟', context: 'Lesson: Percentages' });
+    expect(p).toContain('<student_latest_message>كيف أحل المعادلة س + 9 = 4؟</student_latest_message>');
+    expect(p).toMatch(/DRAW WHAT THE STUDENT'S LATEST MESSAGE ASKS ABOUT/);
+    expect(p).toMatch(/never draw the lesson topic/);
+  });
+});
+
+// Problem 3 (7 Dec 2026: the first board item took 6-10 s): the drawing is read while it is written.
+describe('the board while it is being written', () => {
+  const full = JSON.stringify({ kind: 'svg', title: 'Water cycle', svg: CYCLE });
+  it('nothing before the title; the title alone; then each finished part', () => {
+    expect(partialBoardSpec('{"kind":"svg","tit')).toBeNull();
+    const titled = partialBoardSpec('{"kind":"svg","title":"Water cycle","svg":"<svg view');
+    expect(titled?.title).toBe('Water cycle');
+    expect(renderBoardSpec(titled!, plain, { pictures: new Map() }).parts).toBe(0);
+    const cut = full.indexOf('<g data-step=\\"3\\"');
+    const two = partialBoardSpec(full.slice(0, cut + 10))!;
+    expect(two.kind).toBe('svg');
+    expect(renderBoardSpec(two, plain, { pictures: new Map() }).parts).toBe(2);
+    expect(renderBoardSpec(partialBoardSpec(full)!, plain, { pictures: new Map() }).parts).toBe(4);
+    // A model that escapes "/" in its JSON ("<\\/g>") streams the same way.
+    const slashed = full.replace(/\//g, '\\/');
+    const cut2 = slashed.indexOf('<g data-step=\\"3\\"');
+    expect(renderBoardSpec(partialBoardSpec(slashed.slice(0, cut2 + 10))!, plain, { pictures: new Map() }).parts).toBe(2);
+  });
+  it('a picture list grows item by item; a maths shape appears once its numbers are in', () => {
+    const list = '{"kind":"list","title":"Fruit","items":[{"term":"apple","picture":"apple"},{"term":"pe';
+    expect(partialBoardSpec(list)).toMatchObject({ kind: 'list', items: [{ term: 'apple' }] });
+    expect(partialBoardSpec('{"kind":"equation","title":"x + 9 = 4","a":1,"b":9')).toMatchObject({ title: 'x + 9 = 4' });
+    expect(partialBoardSpec('{"kind":"equation","title":"x + 9 = 4","a":1,"b":9,"c":4,"unknown":"x"}')).toMatchObject({ kind: 'math' });
+  });
+  it('generateBoard sends the title, then each part, as one board (same id, higher version)', async () => {
+    llm.ready = true; llm.served = 'gemma-4-31b';
+    llm.replies = [full];
+    const updates: { html: string; parts: number; rev: number }[] = [];
+    const b = await generateBoard({ question: 'How does rain form?', id: 'b1', onUpdate: (u) => updates.push(u) });
+    expect(b).toMatchObject({ parts: 4, model: 'gemma-4-31b' });
+    expect(updates.map((u) => u.parts)).toEqual([0, 1, 2, 3, 4]);
+    expect(updates.every((u) => u.html.includes('<meta name="enara-board-id" content="b1">'))).toBe(true);
+    expect(updates.map((u) => u.rev)).toEqual([...updates.map((u) => u.rev)].sort((x, y) => x - y));
+    expect(typeof b!.firstMs).toBe('number');
+  });
+  it('a text board gets one redo; a redo that draws is used, one that is still text gives no board', async () => {
+    llm.ready = true;
+    llm.replies = [JSON.stringify({ kind: 'steps', title: 'Water cycle', items: ['The sun heats the sea', 'Rain falls'] }), JSON.stringify({ kind: 'svg', title: 'Water cycle', svg: CYCLE })];
+    expect(await generateBoard({ question: 'How does rain form?' })).toMatchObject({ kind: 'svg', redo: true });
+    llm.replies = [JSON.stringify({ kind: 'steps', title: 'Water cycle', items: ['a b c', 'd e f'] }), JSON.stringify({ kind: 'table', title: 'T', headers: ['a'], rows: [['b']] })];
+    expect(await generateBoard({ question: 'How does rain form?' })).toBeNull();
   });
 });
