@@ -337,6 +337,9 @@ def scale_many(gpu, lvs, budget, probe="probe_direct.py"):
         probe = json.loads(line[-1][6:]) if line else {"pass": False, "error": (pr.stdout + pr.stderr)[-1500:]}
     except StopIteration:
         probe = {"pass": True, "skipped": "probe passed in earlier rounds (same decode path)"}
+    except subprocess.TimeoutExpired as e:  # keep what the probe finished (one MODEL line per model)
+        got = (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+        probe = {"pass": False, "error": "probe time limit", "models": [x for x in got.splitlines() if x.startswith("MODEL ")]}
     except Exception as e:  # never raise at boot: report and stop
         probe = {"pass": False, "error": f"{type(e).__name__}: {e}"[:500]}
     probe["spent_usd"] = round((time.time() - t0) * rate, 3)
