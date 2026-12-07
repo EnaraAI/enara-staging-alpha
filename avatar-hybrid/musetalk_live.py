@@ -202,11 +202,18 @@ class Engine:
             else:
                 mt = self.mt
 
-                class Wrap(torch.nn.Module):
+                class Wrap(torch.nn.Module):  # the modules as children: their weights export as initializers
+                    def __init__(self_):
+                        super().__init__()
+                        self_.pe, self_.unet, self_.dec = mt.pe, mt.unet.model, mt.tiny
+                        self_.register_buffer("ts", mt.timesteps.clone())
+
                     def forward(self_, lat, pr):
-                        pe = mt.pe(pr)
-                        pred = mt.unet.model(lat, mt.timesteps, encoder_hidden_states=pe).sample
-                        return mt.tiny.decode(pred.to(mt.dtype)).sample
+                        pred = self_.unet(lat, self_.ts, encoder_hidden_states=self_.pe(pr)).sample
+                        return self_.dec.decode(pred.to(mt.dtype)).sample
+
+                for m_ in (mt.pe, mt.unet.model, mt.tiny):
+                    m_.requires_grad_(False)
 
                 onnx_p = "/tmp/mt_trt/m.onnx"
                 os.makedirs("/tmp/mt_trt", exist_ok=True)

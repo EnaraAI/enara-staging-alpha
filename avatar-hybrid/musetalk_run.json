@@ -28,5 +28,6 @@
  "trt": 1,
  "cmp": 1,
  "_comment_s5": "Scale run 5 (owner GO, 7 Dec): TensorRT fp16 engine for the UNet + fast decoder (batch 8-80, built on the L40S at boot, cached in /work/mt_trt), quality vs eager at boot (max diff, PSNR) and a 30 s eager | TensorRT side-by-side (fusha, Egyptian, English; out/mtcmp), boot GPU profile at 13 and 20 lessons; card load 13 -> 16 -> 20 (45 s, 20 seats), stop at the first that does not hold; delay_s 0.15. Budget $0.40.",
- "_comment_s5b": "Run 5b (12:49 PM): run 5 stopped at the image build (no tensorrt_bindings, $0); wheels now explicit."
+ "_comment_s5b": "Run 5b (12:49 PM): run 5 stopped at the image build (no tensorrt_bindings, $0); wheels now explicit.",
+ "_comment_s5b_result": "Run 5b (12:47-12:55 PM): TensorRT export failed (weights traced as constants: 'tensor that requires grad'), the card ran eager: boot profile 13 lessons UNet+decoder 121-128 ms, whisper 9, paste 2; level 13 FAIL 20.5 underruns/student/min (tick arrival p50 4 / max 72 ms). Run 5c: modules exported as children, grads off."
 }
