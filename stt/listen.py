@@ -426,6 +426,16 @@ def _remote(conn):
     return decode
 
 
+import os as _os
+DEBUG = _os.environ.get("LISTEN_DEBUG") == "1"  # (7 Dec) one line per utterance event, for the lost-tail hunt
+
+
+def _dbg(**kw):
+    if DEBUG:
+        import json as _j
+        print("DBG " + _j.dumps(kw, ensure_ascii=False, default=str), flush=True)
+
+
 class Stream:
     """One lesson's audio. An utterance (speech up to a pause of END_SILENCE) is sent as one final.
     Long speech is decoded in committed pieces (chunk_min/chunk_pause/chunk_max): at an internal pause once at least chunk_min
@@ -556,6 +566,8 @@ class Stream:
         loop, cur = asyncio.get_running_loop(), self.cur
 
         def done(text, gpu_ms, batch, err):
+            _dbg(ev="done", u=cur["u"] if cur else None, t=round(self.t, 2), prio=prio, piece=id(piece) % 9973,
+                 ctx=piece["ctx"] is not None, audio_s=piece["audio_s"], text=text, err=str(err) if err else None)
             if text is None:  # skipped as stale
                 return
             piece.update(text="" if JUNK.match(text or "") else (text or ""), gpu_ms=gpu_ms, err=err is not None)
@@ -584,6 +596,8 @@ class Stream:
 
     def _finish(self, end_t):
         cur = self.cur
+        _dbg(ev="finish", u=cur["u"], t=round(self.t, 2), unc=round(self.unc_speech_s, 2), speech=round(self.speech_s, 2),
+             spec=id(self.spec) % 9973 if self.spec else None, pieces=len(cur["pieces"]))
         self.speaking = False
         self.u += 1
         cur["end_t"] = end_t
@@ -615,6 +629,7 @@ class Stream:
         if cur is None or cur["sent"] or cur["end_t"] is None:
             return
         parts = cur["pieces"] + ([cur["tail"]] if cur["tail"] is not None else [])
+        _dbg(ev="try_emit", u=cur["u"], t=round(self.t, 2), parts=[(id(p) % 9973, p["text"] is not None) for p in parts])
         if any(p["text"] is None for p in parts):
             return  # a piece is still being decoded
         cur["sent"] = True
@@ -628,6 +643,7 @@ class Stream:
             ev["pieces"] = len(parts)
         if any(p["err"] for p in parts):
             ev["err"] = True
+        _dbg(ev="emit", u=cur["u"], t=round(self.t, 2), text=text, parts=[(p["text"], p["ctx"] is not None) for p in parts])
         self.cb(ev)
 
     async def end(self):

@@ -1,9 +1,9 @@
-{"go":"2026-12-07 smaller models, in parallel (budget +$0.30): Whisper turbo on the L40S, Whisper turbo Egyptian fine-tune on the L4; 6/10/15/20/30; lost tails reported as fails but do not stop the ramp (the L4 turbo run lost 2 tails at 6 students with the GPU 29% busy: not load)",
- "cards":["L4","L40S"],
- "levels":[6,10,15,20,30],
- "model":{"L4":"egy","L40S":"turbo"},
- "tag":{"L4":"_egy","L40S":"_turbo"},
+{"go":"2026-12-07 lost-tail hunt: Whisper turbo, L4, 2 students (the English one gets only the 4 clips that lost tails), utterance event log",
+ "cards":["L4"],
+ "levels":[2],
+ "model":"turbo",
+ "tag":"_debug",
  "args":["--preset","chunked_lean","--max-batch","8"],
- "go_on_despite":["lost tails"],
+ "lv_extra":{"seconds":45,"debug":true,"dump":true,"only":["en_0076","en_0116","en_0120","en_0133"]},
  "probe":false,
- "budget":{"L4":"0.14","L40S":"0.24"}}
+ "budget":{"L4":"0.05"}}

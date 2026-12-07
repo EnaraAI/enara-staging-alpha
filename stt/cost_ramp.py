@@ -135,7 +135,7 @@ def run_level(gpu, lv, keep=None):
                            text=True).stdout
         return round(int(q.strip().splitlines()[0]) / 1024, 2)
 
-    env = dict(os.environ, **({"OMNI_DTYPE": lv["dtype"]} if lv.get("dtype") else {}))
+    env = dict(os.environ, **({"OMNI_DTYPE": lv["dtype"]} if lv.get("dtype") else {}), **({"LISTEN_DEBUG": "1"} if lv.get("debug") else {}))
     t = time.time()
     p = keep.get("p")
     if p is not None and (p.poll() is not None or keep.get("args") != lv.get("args", [])):
@@ -158,7 +158,8 @@ def run_level(gpu, lv, keep=None):
     if not kept:
         def drain():  # the server's output must keep flowing (a full pipe would stall it)
             for line in p.stdout:
-                pass
+                if line.startswith("DBG ") or "Traceback" in line or "Error" in line or "Exception" in line:
+                    keep.setdefault("srv_log", []).append(line.rstrip()[:600])
         threading.Thread(target=drain, daemon=True).start()
     keep["p"], keep["args"] = p, lv.get("args", [])
     URL = "ws://127.0.0.1:8765/ws"
@@ -292,6 +293,8 @@ def run_level(gpu, lv, keep=None):
     out["clips_detail"] = res
     if dumps:
         out["dump"] = dumps
+    if lv.get("debug"):
+        out["server_log"] = keep.get("srv_log", [])[-3000:]
     return out
 
 
