@@ -420,7 +420,10 @@ av_live = (_mt_venv(_voice_venvs(
                  "AV_MT_PIPE2": os.environ.get("AV_MT_PIPE2", "0"),
                  "AV_MT_HD": os.environ.get("AV_MT_HD", "0"),
                  "AV_MT_HD_SCALE": os.environ.get("AV_MT_HD_SCALE", "1.25"),
-                 "AV_MT_STAB": os.environ.get("AV_MT_STAB", "0")} if AV_MT else {}),
+                 "AV_MT_STAB": os.environ.get("AV_MT_STAB", "0"),
+                 # claude/lms-avatar-mt-finetune: the UNet the MuseTalk child loads (hyb/lips.py MT_UNET); "" = the
+                 # released MuseTalk 1.5 UNet (today). live.json / musetalk_run.json "unet".
+                 "MT_UNET": os.environ.get("AV_MT_UNET", "")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")

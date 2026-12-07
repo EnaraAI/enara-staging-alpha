@@ -268,7 +268,13 @@ class Engine:
             bmax = max(bneed, int(os.environ.get("AV_MT_TRT_BMAX", "80")))
             gpu = torch.cuda.get_device_name().replace(" ", "_")
             cdir = "/work/mt_trt"
-            plan_p = f"{cdir}/unet_taesd_b{bmax}_trt{trt.__version__}_{gpu}.plan"
+            # a fine-tuned UNet (MT_UNET) gets its own cached engine: the name carries the weights file's name and size,
+            # so a test card never loads (or leaves) an engine built from other weights
+            utag = ""
+            if os.environ.get("MT_UNET"):
+                up = os.environ["MT_UNET"]
+                utag = "_" + os.path.basename(os.path.dirname(up)) + "-" + os.path.splitext(os.path.basename(up))[0] + f"-{os.path.getsize(up)}"
+            plan_p = f"{cdir}/unet_taesd_b{bmax}_trt{trt.__version__}_{gpu}{utag}.plan"
             logger = trt.Logger(trt.Logger.WARNING)
             if os.path.exists(plan_p):
                 plan = open(plan_p, "rb").read()
