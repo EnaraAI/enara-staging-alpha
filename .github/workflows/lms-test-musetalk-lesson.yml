@@ -18,7 +18,7 @@ jobs:
   lesson:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     defaults:
       run:
         working-directory: deploy/lms-test/musetalk
@@ -74,6 +74,31 @@ jobs:
       - name: lesson.mp4 and 4 stills
         if: always() && steps.plan.outputs.run == 'true'
         run: if [ -s "$LESSON_OUT/lesson.webm" ]; then python finish.py "$LESSON_OUT" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "no recording"; fi
+      - name: Lip sync of the live recording (SyncNet, CPU only)
+        if: always() && steps.plan.outputs.run == 'true'
+        timeout-minutes: 25
+        run: |
+          [ -s "$LESSON_OUT/lesson.mp4" ] || { echo "no recording"; exit 0; }
+          SN="$RUNNER_TEMP/sn"; mkdir -p "$SN"
+          pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q opencv-python-headless==4.10.0.84 python_speech_features==0.6 scipy==1.13.1 numpy==1.26.4
+          git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
+          curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
+          curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
+          python syncjobs.py "$LESSON_OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+          python -I syncnet_eval.py "$SN" "$LESSON_OUT/sync_jobs.json" "$LESSON_OUT/sync.json" | tee "$LESSON_OUT/sync.txt"
+          python3 - "$LESSON_OUT/sync.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          sp = [x for x in r if x["label"].startswith("teacher speaks")]
+          w = sum(x["n_frames"] for x in sp) or 1
+          c = sum(x["lse_c"] * x["n_frames"] for x in sp) / w
+          offs = sorted(x["offset_frames"] for x in sp)
+          print(f"SYNC speech stretches {len(sp)} ({w / 25:.0f} s): LSE-C {c:.2f}, offsets {offs} (frames of 40 ms, + = mouth late)")
+          for x in r:
+              if not x["label"].startswith("teacher speaks"):
+                  print(f"SYNC {x['label']}: offset {x['offset_frames']:+d}, LSE-C {x['lse_c']:.2f}, LSE-D {x['lse_d']:.2f}, LSE-C at 0 {x['lse_c_at0']:.2f}")
+          PY
       - name: Which renderer the teacher used (from its own log)
         if: always() && steps.plan.outputs.run == 'true'
         run: |
