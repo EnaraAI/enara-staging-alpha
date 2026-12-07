@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "check",
+ "run": "none",
  "cases": "10,13",
  "secs": 45,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -16,5 +16,6 @@
  "viewer_cpu": 2,
  "_comment_r8": "Run 8 (11:20 AM Cairo, owner: test 10 and 13, +$0.35, cap $1.65): level 13 on the 16-core card (13 seats), viewers 6 CPUs (were 4), each viewer now reports its own CPU use and event-loop stalls against each video gap (is the viewer the bottleneck?). 13 first: if it holds, 10 holds too; 10 runs only if 13 fails and money is left.",
  "_comment_r8_result": "Run 8 (11:17 AM): level 13 FAIL (MuseTalk process CPU-bound on one core; viewers 0.2 of 6 CPUs, no stalls). Spend $1.52 of $1.65: stopped.",
- "_comment_s1": "Scale run 1 (claude/lms-avatar-musetalk-scale): the child does one batched GPU step per card tick (lessons on the card's 200 ms clock, a lesson's queued chunks merged, never extra rounds), paste as one GPU scatter, one async D2H, replies written by a second thread from pinned memory (1 MB pipes), no hidden GPU syncs. CPU check, boot probe, levels 10 then 13, 45 s each, viewers 2 CPUs (they used 0.2). Cap $0.30."
+ "_comment_s1": "Scale run 1 (claude/lms-avatar-musetalk-scale): the child does one batched GPU step per card tick (lessons on the card's 200 ms clock, a lesson's queued chunks merged, never extra rounds), paste as one GPU scatter, one async D2H, replies written by a second thread from pinned memory (1 MB pipes), no hidden GPU syncs. CPU check, boot probe, levels 10 then 13, 45 s each, viewers 2 CPUs (they used 0.2). Cap $0.30.",
+ "_comment_s1_result": "Scale run 1 (11:40-11:46 AM Cairo): CPU check + boot probe pass (boot 36 s). Level 10: card on time (0 late chunks, chunk p95 104 ms, GPU 31%, card CPU 4.0 cores), 5 viewer gaps 216-262 ms in 3 rooms (like level 6 before) -> FAIL on the gap rule only. Level 13: chunk p95 126 ms (was 1,131), 88 late chunks (40-95 ms late, mostly in the first 10 s and the last 5 s) = 7.0 underruns per student per min (limit 5), 79 viewer gaps (74 in 2 rooms) -> FAIL. Bill read: about +$0.26. Cap $0.30: stopped."
 }
