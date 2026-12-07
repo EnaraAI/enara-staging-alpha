@@ -683,6 +683,7 @@ class MT:
         self.eng.state.clear()
         out = {"cost_usd": self._cost(), "boot": self.boot_log, "bench_all_talking": bench,
                "gpu_mem_mb": max([m for (_t, _u, m) in self.gpu] or [0]), "up_s": round(time.time() - self.t_start)}
+        out = json.loads(json.dumps(out, default=float))
         print("MTL_INFO " + json.dumps(out), flush=True)
         return out
 
@@ -727,7 +728,7 @@ class MT:
                             "-r", "20", "-i", f"/tmp/{tag}.yuv", "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
                             "-pix_fmt", "yuv420p", f"/tmp/{tag}.mp4"], check=True)
             files[f"musetalk_{tag}.mp4"] = Path(f"/tmp/{tag}.mp4").read_bytes()
-            meta[tag] = {"tick_ms": _q(ms), "brow_max": round(max(brows), 2), "brow_mean": round(float(np.mean(brows)), 2),
+            meta[tag] = {"tick_ms": _q(ms), "brow_max": round(float(max(brows)), 2), "brow_mean": round(float(np.mean(brows)), 2),
                          "mouth_on_share": round(float(np.mean([a > 0 for a in alph])), 3)}
         audio = np.zeros(n_ch * AV_CHUNK, np.float32)
         for s in segs:
@@ -738,6 +739,7 @@ class MT:
         files["audio.wav"] = Path("/tmp/audio.wav").read_bytes()
         self.eng.state.clear()
         meta.update(wall_s=round(time.time() - t0, 1), cost_usd=self._cost())
+        meta = json.loads(json.dumps(meta, default=float))  # plain types only (the caller has no numpy)
         print("MTL_VIDEO " + json.dumps(meta), flush=True)
         return {"meta": meta, "files": files}
 
@@ -838,5 +840,6 @@ class MT:
                "gpu_mem_mb": max([m for (tt, _u, m) in self.gpu if T0 <= tt <= t1] or [0]),
                "egp_per_student_hour": round(RATE * EGP / n, 1), "usd_per_card_hour": round(RATE, 2),
                "cost_usd": self._cost(), "students": per}
+        res = json.loads(json.dumps(res, default=float))  # plain types only (the caller has no numpy)
         print("MTL_LEVEL " + json.dumps({k: v for k, v in res.items() if k != "students"}), flush=True)
         return res

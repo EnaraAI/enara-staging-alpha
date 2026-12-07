@@ -80,7 +80,7 @@ jobs:
         with: { python-version: '3.11' }
       - name: setup and app log
         run: |
-          pip install -q modal
+          pip install -q modal numpy==2.2.6
           mkdir -p out/probe out/video
           # modal app logs without -f only fetches the recent entries and exits: poll it every 20 s
           (for i in $(seq 1 150); do timeout 25 modal app logs $MTL_APP --since 60m --tail 2000 --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs.tmp && mv out/applogs.tmp out/applogs.txt; sleep 20; done &)
