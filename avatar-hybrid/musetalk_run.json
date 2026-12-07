@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "none",
+ "run": "check",
  "cases": "13",
  "secs": 60,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -26,17 +26,18 @@
  "_comment_s4": "Scale run 4 (owner GO, 7 Dec): steps keyed to the card-clock tick each chunk was sent for (a tick's step waits for its lessons until tick + 60 ms; late arrivals join the oldest waiting tick's step, never a step of their own), CUDA graphs kept, the copy down on its own stream, boot profile of GPU time per stage at 13 lessons (MT_BOOT stage_ms_13), arrival lag per tick in MT_STATS. Whisper stays on the 30 s window: features from a shorter window are not identical. CPU check, boot probe, level 13 (45 s), 16 only if 13 holds. Budget $0.30.",
  "_comment_s4_result": "Scale run 4 (12:20-12:24 PM Cairo): boot GPU profile of a 13-lesson all-talking step: UNet + fast decoder 126 ms, whisper 9.5 ms, paste 2.6 ms (graphs identical to eager). Chunks reach the child 7.5 ms after their tick (p50; p95 40, max 195). Level 13 FAIL: 770 late chunks (61 underruns/student/min, max 256 ms), time to frames p50 104 / p95 148 ms, GPU 56%. The UNet is the floor: 13 talking lessons need ~126 ms of GPU per 200 ms tick inside a 150 ms budget. 16 not run; stopped (bill +$0.16).",
  "trt": 1,
- "cmp": 0,
  "_comment_s5": "Scale run 5 (owner GO, 7 Dec): TensorRT fp16 engine for the UNet + fast decoder (batch 8-80, built on the L40S at boot, cached in /work/mt_trt), quality vs eager at boot (max diff, PSNR) and a 30 s eager | TensorRT side-by-side (fusha, Egyptian, English; out/mtcmp), boot GPU profile at 13 and 20 lessons; card load 13 -> 16 -> 20 (45 s, 20 seats), stop at the first that does not hold; delay_s 0.15. Budget $0.40.",
  "_comment_s5b": "Run 5b (12:49 PM): run 5 stopped at the image build (no tensorrt_bindings, $0); wheels now explicit.",
  "_comment_s5b_result": "Run 5b (12:47-12:55 PM): TensorRT export failed (weights traced as constants: 'tensor that requires grad'), the card ran eager: boot profile 13 lessons UNet+decoder 121-128 ms, whisper 9, paste 2; level 13 FAIL 20.5 underruns/student/min (tick arrival p50 4 / max 72 ms). Run 5c: modules exported as children, grads off.",
  "pipe2": 1,
  "bill_base": 2.85,
- "cap_usd": 0.5,
+ "cap_usd": null,
  "est_usd": 0.18,
  "trt_build_usd": 0.17,
  "_comment_s5c_result": "Run 5c (12:57-1:05 PM): TensorRT engine built in 208 s (cached on avatar-hybrid-work mt_trt). Boot profile 13 lessons: UNet+decoder 123 ms eager -> 83 ms TensorRT; 20 lessons TensorRT 121.5 ms. Faces vs eager: max 8 grey levels, PSNR 58.5 dB; 30 s clip max 6, PSNR 82.8 dB (face region 71.4 dB). SyncNet all 30 s: eager LSE-C 5.30 / LSE-D 9.10, TensorRT 5.33 / 9.08. Owner: no visible difference. Level 13 FAIL: card chunk p50 69 / p95 105 ms, GPU 29%, but the parent sent chunks late (29 ms p50, 94 p95, 204 max).",
  "_comment_s6": "Scale run 6 (owner GO, 7 Dec, hard cap $0.40 from bill_base): the parent's fast path (AV_MT_PIPE2): a card-clock sender thread (one write per tick), frames back through a shared-memory ring, a pusher thread per lesson. CPU check with a stub child (4 cores): 13 lessons 0 late chunks, send after tick p95 0.5 ms (old path: 29 late, max 99 ms); 20 lessons late on the stub's GPU time (140 ms). TensorRT from the cache. Budget guard before the card. Boot probe, 13 -> 16 -> 20 (45 s), stop at the first fail.",
  "_comment_s6_result": "Run 6 (1:16-1:22 PM Cairo; TensorRT from the cache, 5 s): level 13: card chunk p50 77 / p95 103 ms, GPU 26%, parent sends 33 ms before the tick (p50; p95 -1, max 43 ms); 38 late chunks, all in the first 10 s while lessons start (2.9 underruns/student/min, limit 5); 12 of 13 rooms 19.8-20 fps, one room 18.6 fps with one 3.2 s gap -> strict verdict FAIL (fps >= 19, 0 gaps), card side holds. Level 16 FAIL (1,006 late chunks, chunk p95 193 ms, GPU 60%). 20 not run. Bill about +$0.27 of the $0.40 cap: stopped.",
- "_comment_s7": "Scale run 7 (owner GO via main, 7 Dec): 13-only confirm run, 60 s: does run 6's single-room 3.2 s viewer gap repeat? Cap raised to $0.50 from bill_base. Same build as run 6."
+ "_comment_s7": "Scale run 7 (owner GO via main, 7 Dec): 13-only confirm run, 60 s: does run 6's single-room 3.2 s viewer gap repeat? Cap raised to $0.50 from bill_base. Same build as run 6.",
+ "framing": "head",
+ "_comment_head1": "7 Dec 4:10 PM Cairo (branch claude/lms-avatar-head, owner GO): head and shoulders only (framing head, listen clip) at 13 lessons on one card with real LiveKit viewers, 60 s, 15 s recorded per room; TensorRT and the fast path as in production. Bar: every room ok, viewer fps >= 19, no gap over 200 ms, underruns < 5 per student per minute; the recordings show the head window."
 }
