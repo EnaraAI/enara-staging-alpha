@@ -1,6 +1,6 @@
 {
  "_comment": "MuseTalk 1.5 light renderer test (claude/lms-avatar-light-musetalk, owner go 7 Dec on PLAN_LIGHT_AVATAR). Test app avatar-light-musetalk only. run: prep = CPU-only check (weights, face track, masks); video = boot probe + 30 s video; ramp = boot probe + levels 60 s each, stop at the first fail; none = stop + bill only. cap_usd = the GPU start's container clock cap (task cap $0.90 Modal bill in total).",
- "run": "video",
+ "run": "ramp",
  "levels": [
   3,
   6,
@@ -10,9 +10,10 @@
  ],
  "secs": 60,
  "cap_usd": 0.45,
- "tiny": 0,
+ "tiny": 1,
  "_comment_prep": "Run 2 (8:07-8:11 AM Cairo, CPU only): weights on the volume (UNet 3.4 GB, SD-VAE, whisper-tiny, face parsing, TAESD); 658 clip frames, face found in all 658; mouth box about 133x182 px; paste region 288 px; eye distance about 59 px. Run 1 failed at the image build (mediapipe 0.10.14 gone from PyPI), no compute.",
  "_comment_video": "Video (owner go): one L40S start: boot probe (bench all talking at 1-16 students, both decoders), then 30 s of today's video script with the full SD-VAE decoder and the fast TAESD decoder.",
  "_comment_video_r3": "Run 3 (8:12-8:14 AM Cairo): probe clean (boot 50 s); all-talking tick: full SD-VAE 4 students 183 ms, 8 = 348 ms, 13 = 600 ms; fast TAESD decoder 8 = 89 ms, 13 = 151 ms, 16 = 181 ms. The video was made but lost on the way back (numpy types in the reply; fixed). Video again.",
- "_r": 4
+ "_comment_video_r4": "Run 4 (8:15-8:17 AM Cairo): probe clean; 29 s video made with both decoders (tick for one student: full 105 ms, fast 43 ms); side by side with today's sent to main at 8:18 AM. Looks: no patch edge, mouth softer and less open than today, keeps the clips' own head motion. Bill $0.175 at 8:17 AM.",
+ "_comment_ramp": "Ramp (owner go): one L40S start, fast TAESD decoder (the full decoder needs 183 ms per tick at 4 students all talking, so it cannot reach 13); probe, then 3-6-10-13-16 x 60 s, stop at the first failing level. Container clock cap $0.45 (task cap $0.90 bill)."
 }
