@@ -21,9 +21,9 @@ describe('the plan', () => {
   const links = docsOf('ParentLearnerLink');
 
   it('13 parents for 32 learners, parent01..13@, Saudi names, no school on the account (as the full seed)', () => {
-    expect(SAUDI_BATCH).toBe('saudi-v12');
+    expect(SAUDI_BATCH).toBe('saudi-v13');
     expect(parents.map((p) => p.email)).toEqual(Array.from({ length: 13 }, (_, i) => `parent${String(i + 1).padStart(2, '0')}@${SAUDI_EMAIL_DOMAIN}`));
-    expect(docsOf('Student')).toHaveLength(32);
+    expect(docsOf('Student')).toHaveLength(33); // v13 adds the test learner (no parent)
     for (const p of parents) {
       expect(p.name).toMatch(/^[؀-ۿ ]+$/);
       expect(p.name.split(' ')).toHaveLength(3);
@@ -47,7 +47,7 @@ describe('the plan', () => {
     expect(s25.name.split(' ').slice(1)).toEqual(s1.name.split(' ').slice(1));
     expect(s26.name.split(' ').slice(1)).toEqual(s13.name.split(' ').slice(1));
     expect(userOf(`parent01@${SAUDI_EMAIL_DOMAIN}`).name).toBe(s1.name.split(' ').slice(1).join(' '));
-    expect(new Set(docsOf('Student').map((s) => s.name)).size).toBe(32);
+    expect(new Set(docsOf('Student').map((s) => s.name)).size).toBe(33);
   });
 
   it('link states as the full seed: owner (first guardian) or full (second), active with consent given; one pending', () => {
@@ -113,7 +113,7 @@ describe('the seed (in-memory database)', () => {
     expect(await mongoose.connection.collection('users').countDocuments({ role: 'parent' })).toBe(0);
     const env = { SEED_USER_PASSWORD: PW };
     const out = await ensureSaudiSeed(NOW, env);
-    expect(out).toMatchObject({ batch: 'saudi-v12', ran: true });
+    expect(out).toMatchObject({ batch: 'saudi-v13', ran: true });
     expect(JSON.stringify(out)).not.toContain(PW);
     const { runSaudiSeed } = await import('../src/maintenance/fullSeed/run');
     await runSaudiSeed(undefined, NOW, env); // a re-run in place
@@ -134,9 +134,9 @@ describe('the seed (in-memory database)', () => {
     expect(listed).toContain(studentOf(1).id);
     expect(listed).toContain(studentOf(25).id);
 
-    await removeFullSeed('saudi-v12');
+    await removeFullSeed('saudi-v13');
     expect(await db.collection('users').countDocuments({ role: 'parent' })).toBe(0);
     expect(await db.collection('parent_learner_links').countDocuments({})).toBe(0);
-    expect((await fullSeedStatus('saudi-v12')).total).toBe(0);
+    expect((await fullSeedStatus('saudi-v13')).total).toBe(0);
   });
 });

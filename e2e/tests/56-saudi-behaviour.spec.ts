@@ -46,7 +46,7 @@ test.describe.serial('56 · Saudi pack: behaviour notes and the periodic report'
     await a.page.getByTestId('sa-beh-tab-report').click();
     const table = a.page.getByTestId('sa-beh-table');
     await expect(table).toBeVisible({ timeout: 30_000 });
-    await expect(table.locator('tbody tr')).toHaveCount(32);
+    await expect(table.locator('tbody tr')).toHaveCount(33); // with v13's test learner
     await expect(a.page.getByTestId('sa-beh-report')).toContainText('رسمي جزئياً'); // 80 + 20 official (PR 10); points per note ENARA's
     await shot(a.page, 'saudi-56-02-report');
     await a.page.emulateMedia({ media: 'print' });

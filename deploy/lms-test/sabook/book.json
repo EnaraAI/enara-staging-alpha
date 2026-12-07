@@ -1,0 +1,138 @@
+{
+ "$comment": "The book sa-book-load.yml loads into the Saudi demo school's trial class (seed saudi-v13; owner go, 7 Dec 2026). Titles and page numbers only: the book's text is never committed. The file is the MOE student book of grade 7 (first intermediate), semester 2, 1447 (SuperGoal 1, Student Book units 9-16 + Workbook), from its direct source link in the Saudi data index (claude/lms-saudi-data-index, docs/saudi/data/COLLECTION_INDEX.csv; the grade 7 semester 1 row has no direct link). It is a scanned book (no text layer): every page is read with Tesseract OCR. Printed page = PDF page + 69 (Student Book) or + 105 (Workbook). Lessons and titles must match SA_ENGLISH_BOOK in backend/src/maintenance/fullSeed/saudiPlan.ts (test/saudiEnglishBook.test.ts).",
+ "run": false,
+ "source": {
+  "url": "https://www.wajibati.net/wp-content/uploads/2026/01/kk-angez7f2_1_ns1t1av32j.pdf",
+  "bytes": 31811884,
+  "pages": 161,
+  "indexRow": "english grade07_int1 S2 student book 1447"
+ },
+ "school": "SA-RIYADH-DEMO",
+ "curriculumId": "CUR-SA-ENG7S2",
+ "teacher": "reem.alharbi@riyadh.school.enara.app",
+ "learner": "tester01@riyadh.school.enara.app",
+ "studentBookOffset": 69,
+ "workbookOffset": 105,
+ "lessons": [
+  {
+   "id": "L1",
+   "title": "Unit 9: What Do You Do?",
+   "studentBook": [
+    78,
+    85
+   ],
+   "workbook": [
+    223,
+    226
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "Unit 10: What's School Like?",
+   "studentBook": [
+    86,
+    93
+   ],
+   "workbook": [
+    227,
+    230
+   ]
+  },
+  {
+   "id": "L3",
+   "title": "Unit 11: What Time Do You Get Up?",
+   "studentBook": [
+    94,
+    101
+   ],
+   "workbook": [
+    231,
+    234
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "Unit 12: What Can You Do There?",
+   "studentBook": [
+    102,
+    109
+   ],
+   "workbook": [
+    235,
+    238
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "Expansion: Units 9-12",
+   "studentBook": [
+    110,
+    117
+   ],
+   "workbook": [
+    239,
+    240
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "Unit 13: What Are You Going to Wear There?",
+   "studentBook": [
+    118,
+    125
+   ],
+   "workbook": [
+    241,
+    244
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "Unit 14: Let's Celebrate",
+   "studentBook": [
+    126,
+    133
+   ],
+   "workbook": [
+    245,
+    248
+   ]
+  },
+  {
+   "id": "L8",
+   "title": "Unit 15: Then and Now",
+   "studentBook": [
+    134,
+    141
+   ],
+   "workbook": [
+    249,
+    252
+   ]
+  },
+  {
+   "id": "L9",
+   "title": "Unit 16: What Did You Do Last Week?",
+   "studentBook": [
+    142,
+    149
+   ],
+   "workbook": [
+    253,
+    256
+   ]
+  },
+  {
+   "id": "L10",
+   "title": "Expansion: Units 13-16",
+   "studentBook": [
+    150,
+    154
+   ],
+   "workbook": [
+    257,
+    258
+   ]
+  }
+ ]
+}

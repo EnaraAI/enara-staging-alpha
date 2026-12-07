@@ -1,0 +1,70 @@
+# The Saudi demo school's English book on lms-test.enara.app ONLY (owner go, 7 Dec 2026; seed saudi-v13): downloads the MOE student
+# book named in deploy/lms-test/sabook/book.json from its direct source link (no R2 key), checks it is the same file (size, %PDF, page
+# count), reads each lesson's pages (text layer, else Tesseract OCR), and the school's English teacher uploads one text file per lesson
+# through the ordinary lesson-document route. Then the $0 check: the test learner signs in (HTTP status only), sees the English course,
+# and every lesson has passages. The book's text stays in the runner's temp folder: never committed, never an artifact, never printed.
+# Secrets only as secrets.X, through the environment; the CLI masks the session tokens. test.enara.app is frozen: never called.
+# No AI calls. Runs on a push of book.json to the run branch below ("run": true; "mode": "check" signs in and counts only).
+name: lms-test Saudi book load
+on:
+  push:
+    branches: ['claude/lms-saudi-book-load-run']
+    paths: ['deploy/lms-test/sabook/book.json']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-saudi-book-load
+  cancel-in-progress: false
+jobs:
+  load:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: plan
+        id: plan
+        run: |
+          echo "run=$(python3 -c 'import json;print(str(json.load(open("deploy/lms-test/sabook/book.json"))["run"]).lower())')" >> "$GITHUB_OUTPUT"
+          echo "mode=$(python3 -c 'import json;print(json.load(open("deploy/lms-test/sabook/book.json")).get("mode","load"))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.plan.outputs.run == 'true'
+        with:
+          node-version: 22
+      - name: Guard (the lms-test server, never test.enara.app)
+        if: steps.plan.outputs.run == 'true'
+        run: node deploy/lms-test/cli.mjs guard
+      - name: Tools (poppler, Tesseract English)
+        if: steps.plan.outputs.run == 'true' && steps.plan.outputs.mode != 'check'
+        run: sudo apt-get -qq update && sudo apt-get -qq install -y poppler-utils tesseract-ocr tesseract-ocr-eng >/dev/null
+      - name: The book (direct source link; size, %PDF and page count checked)
+        if: steps.plan.outputs.run == 'true' && steps.plan.outputs.mode != 'check'
+        run: |
+          read -r URL BYTES PAGES < <(python3 -c 'import json;s=json.load(open("deploy/lms-test/sabook/book.json"))["source"];print(s["url"],s["bytes"],s["pages"])')
+          curl -sSfL --retry 2 --max-time 600 -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' -o "$RUNNER_TEMP/book.pdf" "$URL"
+          test "$(head -c 5 "$RUNNER_TEMP/book.pdf")" = '%PDF-' || { echo 'not a PDF'; exit 1; }
+          test "$(stat -c %s "$RUNNER_TEMP/book.pdf")" = "$BYTES" || { echo "size $(stat -c %s "$RUNNER_TEMP/book.pdf"), expected $BYTES"; exit 1; }
+          test "$(pdfinfo "$RUNNER_TEMP/book.pdf" | awk '/^Pages:/{print $2}')" = "$PAGES" || { echo 'page count differs'; exit 1; }
+          echo "book: $BYTES bytes, $PAGES pages (same file as the index)"
+      - name: Read the lessons' pages (text layer, else OCR); counts only
+        if: steps.plan.outputs.run == 'true' && steps.plan.outputs.mode != 'check'
+        run: python3 -I deploy/lms-test/sabook/ocr.py deploy/lms-test/sabook/book.json "$RUNNER_TEMP/book.pdf" "$RUNNER_TEMP/lesson-text" | tee "$RUNNER_TEMP/ocr.json"
+      - name: The teacher uploads each lesson's text; the tester's $0 check
+        if: steps.plan.outputs.run == 'true'
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          {
+            echo "### Saudi book load ($(TZ=Africa/Cairo date '+%-I:%M %p') Cairo)"
+            if [ -f "$RUNNER_TEMP/ocr.json" ]; then
+              python3 -c 'import json,sys;t=[json.loads(l) for l in open(sys.argv[1]) if l.startswith("{\"total\"")][0]["total"];print(f"- read: {t[\"lessons\"]} lessons, {t[\"pagesWithText\"]}/{t[\"pages\"]} pages with text, {t[\"pagesOcr\"]} via OCR")' "$RUNNER_TEMP/ocr.json"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" = check ]; then node deploy/lms-test/sabook/load.mjs deploy/lms-test/sabook/book.json --check-only
+          else node deploy/lms-test/sabook/load.mjs deploy/lms-test/sabook/book.json "$RUNNER_TEMP/lesson-text"; fi
+      - name: Remove the book and its text from the runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/book.pdf" "$RUNNER_TEMP/lesson-text"
