@@ -101,9 +101,9 @@
       "flags": { "LMS_SA_NAFS_SCHOOLS": "SA-RIYADH-DEMO,SA-JEDDAH-WAAD" }
     },
     {
-      "name": "Saudi pack, PR 9: AI on for SA-RIYADH-DEMO only while AI stays paused for every other school on lms-test; the lms-test tutor model (DeepSeek on Modal), a daily cap of $5 for the school (edit the number after the colon), the global test-spend cap stays the hard stop, every call metered in the usage ledger",
+      "name": "Saudi pack, PR 9: AI on for SA-RIYADH-DEMO only while AI stays paused for every other school on lms-test; the lms-test tutor model (DeepSeek on Modal), a daily cap of $25 per school since 7 Dec 2026 (owner: the Saudi test learner's tutor hit the $5 cap; edit the number after the colon), the global test-spend cap stays the hard stop, every call metered in the usage ledger",
       "docs": "docs/saudi/SAUDI_PACK.md",
-      "flags": { "AI_UNPAUSED_SCHOOLS": "SA-RIYADH-DEMO:5,SA-JEDDAH-WAAD:5" }
+      "flags": { "AI_UNPAUSED_SCHOOLS": "SA-RIYADH-DEMO:25,SA-JEDDAH-WAAD:25" }
     },
     {
       "name": "Saudi pack, PR 18: 25 database connections per instance on lms-test instead of 10, so a burst of requests (30 gradings at the end of a lesson) waits less for a free connection and gets fewer 'The service is busy' answers (owner-approved, 2 Dec 2026)",
