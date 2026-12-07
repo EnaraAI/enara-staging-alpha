@@ -195,12 +195,16 @@ CHAIN_SRC = "/work/genfoot/full/listen"  # generated listening clips: 544x704 cr
 CHAIN_CROP = (518, 0, 544, 704)
 
 
-@app.function(image=gpu_img, gpu="L4", cpu=8, memory=49152, timeout=3000, volumes={"/work": work})
-def chain_compose(params: dict) -> dict:
-    """claude/lms-avatar-mt-finetune, plan step 2 (owner GO 7 Dec): the generated listening clips as an HD head set for
-    a random chain. Each clip: 16 -> 25 fps (motion-compensated), pasted back into the compose source frame at its crop
-    (edges feathered 24 px into the source's own still pixels), the same stable-matte compose as the HD listen clip,
-    cut to the head canvas and scaled to the x1.25 set (1100x550) -> /work/livebody/hdchain125/<name>.mp4 + meta."""
+def _chain_dir(scale):
+    return f"{OUT}chain{int(round(float(scale) * 100))}"
+
+
+@app.function(image=gpu_img, gpu="L4", cpu=8, memory=49152, timeout=1500, volumes={"/work": work})
+def chain_one(nm: str, params: dict) -> dict:
+    """claude/lms-avatar-mt-finetune, plan step 2 (owner GO 7 Dec): ONE generated listening clip -> the HD chain set.
+    16 -> 25 fps (motion-compensated), pasted back into the compose source frame at its crop (edges feathered 24 px
+    into the source's own still pixels), the same stable-matte compose as the HD listen clip, cut to the head canvas
+    and scaled to the x1.25 set (1100x550) -> /work/livebody/hdchain125/<name>.mp4 (+ .json). Kept if already there."""
     import subprocess
 
     import cv2
@@ -210,11 +214,12 @@ def chain_compose(params: dict) -> dict:
     import hdmatte
     t = time.time()
     work.reload()
-    plate = json.loads(Path("/root/plate.json").read_text())
-    names = params["names"]
     scale = float(params.get("scale", 1.25))
-    d = f"{OUT}chain{int(round(scale * 100))}"
+    d = _chain_dir(scale)
+    if Path(d, f"{nm}.json").exists() and Path(d, f"{nm}.mp4").exists():
+        return {**json.loads(Path(d, f"{nm}.json").read_text()), "reused": True}
     Path(d).mkdir(parents=True, exist_ok=True)
+    plate = json.loads(Path("/root/plate.json").read_text())
     base = np.asarray(Image.open(params.get("start", SRC_START)).convert("RGB"))
     x0, y0, cw, ch = CHAIN_CROP
     fe = 24
@@ -222,41 +227,50 @@ def chain_compose(params: dict) -> dict:
     ramp = np.clip((np.arange(cw) + 0.5) / fe, 0, 1)
     wm *= np.minimum(ramp, ramp[::-1])[None, :]
     wm *= np.clip((ch - np.arange(ch) - 0.5) / fe, 0, 1)[:, None]  # top edge is the frame's own edge: no feather
-    m = hdmatte.Matter()
     k = scale / 1.5
     w2, h2 = int(round(HD_W * k / 2)) * 2, int(round(HD_H * k / 2)) * 2
-    info, lens = {}, []
-    for nm in names:
-        src = f"{CHAIN_SRC}/{nm}.mp4"
-        r = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-vf",
-                            "minterpolate=fps=25:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
-                            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True)
-        cl = np.frombuffer(r.stdout, np.uint8).reshape(-1, ch, cw, 3)
-        fr = np.repeat(base[None], len(cl), 0)
-        reg = fr[:, y0:y0 + ch, x0:x0 + cw].astype(np.float32)
-        fr[:, y0:y0 + ch, x0:x0 + cw] = (reg * (1 - wm[None, :, :, None]) + cl.astype(np.float32) * wm[None, :, :, None]).round().astype(np.uint8)
-        a = m(fr, batch=8)
-        res, ci = hdmatte.compose_clip(fr, a, plate, params.get("compose", {}))
-        cut = res[:, :HD_H, HD_X0:HD_X0 + HD_W]
-        sm = np.stack([cv2.resize(x, (w2, h2), interpolation=cv2.INTER_AREA) for x in cut])
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w2}x{h2}", "-r", "25",
-                        "-i", "-", "-c:v", "libx264", "-crf", "8", "-preset", "medium", "-pix_fmt", "yuv444p",
-                        f"{d}/{nm}.mp4"], input=np.ascontiguousarray(sm).tobytes(), check=True)
-        e2e = float(np.abs(sm[0].astype(np.float32) - sm[-1].astype(np.float32)).mean())
-        lens.append(int(len(sm)))
-        info[nm] = {"frames_16": int(round(len(cl) * 16 / 25)), "frames_25": int(len(sm)), "end_vs_start_mad": round(e2e, 2), **ci}
-        print("MT_HD_CHAIN " + json.dumps({nm: info[nm]}), flush=True)
-        del fr, a, res, cut
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{CHAIN_SRC}/{nm}.mp4", "-vf",
+                        "minterpolate=fps=25:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
+                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True)
+    cl = np.frombuffer(r.stdout, np.uint8).reshape(-1, ch, cw, 3)
+    fr = np.repeat(base[None], len(cl), 0)
+    reg = fr[:, y0:y0 + ch, x0:x0 + cw].astype(np.float32)
+    fr[:, y0:y0 + ch, x0:x0 + cw] = (reg * (1 - wm[None, :, :, None]) + cl.astype(np.float32) * wm[None, :, :, None]).round().astype(np.uint8)
+    del reg
+    a = hdmatte.Matter()(fr, batch=8)
+    t_m = time.time() - t
+    res, ci = hdmatte.compose_clip(fr, a, plate, params.get("compose", {}))
+    cut = res[:, :HD_H, HD_X0:HD_X0 + HD_W]
+    sm = np.stack([cv2.resize(x, (w2, h2), interpolation=cv2.INTER_AREA) for x in cut])
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w2}x{h2}", "-r", "25",
+                    "-i", "-", "-c:v", "libx264", "-crf", "8", "-preset", "medium", "-pix_fmt", "yuv444p",
+                    f"{d}/{nm}.mp4"], input=np.ascontiguousarray(sm).tobytes(), check=True)
+    info = {"name": nm, "frames_25": int(len(sm)), "w": w2, "h": h2,
+            "end_vs_start_mad": round(float(np.abs(sm[0].astype(np.float32) - sm[-1].astype(np.float32)).mean()), 2),
+            "matte_s": round(t_m, 1), "total_s": round(time.time() - t, 1), **ci}
+    Path(d, f"{nm}.json").write_text(json.dumps(info))
+    work.commit()
+    print("MT_HD_CHAIN " + json.dumps(info), flush=True)
+    return info
+
+
+@app.function(image=cpu_img, cpu=1, memory=2048, timeout=300, volumes={"/work": work})
+def chain_meta(params: dict, infos: list) -> dict:
+    import subprocess
+    work.reload()
+    scale = float(params.get("scale", 1.25))
+    d = _chain_dir(scale)
+    names = [i["name"] for i in infos if i.get("frames_25")]
     hm = json.loads(Path(set_dirs(scale)[0], "meta.json").read_text())
-    meta = {"w": w2, "h": h2, "x0_1080": HD_X0, "head_cx": hm["head_cx"], "head_h": hm["head_h"], "scale": scale,
-            "chain": True, "names": names, "lens": lens, "src": CHAIN_SRC, "compose": params.get("compose", {}),
-            "made": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}
+    meta = {"w": infos[0]["w"], "h": infos[0]["h"], "x0_1080": HD_X0, "head_cx": hm["head_cx"], "head_h": hm["head_h"],
+            "scale": scale, "chain": True, "names": names, "lens": [i["frames_25"] for i in infos if i.get("frames_25")],
+            "src": CHAIN_SRC, "compose": params.get("compose", {}), "made": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}
     Path(d, "meta.json").write_text(json.dumps(meta))
     work.commit()
     first = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{d}/{names[0]}.mp4", "-frames:v", "1", "-f", "image2pipe",
                             "-vcodec", "png", "-"], capture_output=True).stdout
-    return {"info": {"dir": d, "lens": lens, "clips": info, "total_s": round(time.time() - t, 1)},
-            "files": {"chain_first.png": first, **{f"chain_{n}.mp4": Path(d, f"{n}.mp4").read_bytes() for n in names[:3]}}}
+    return {"info": {"dir": d, "names": names, "lens": meta["lens"], "clips": infos},
+            "files": {"chain_first.png": first, **{f"chain_{n}.mp4": Path(d, f"{n}.mp4").read_bytes() for n in names[:4]}}}
 
 
 @app.function(image=cpu_img, cpu=8.0, memory=16384, timeout=1500, volumes={"/mtw": mtv, "/work": work})
@@ -418,9 +432,12 @@ def main(mode: str = "dump", out: str = "out/hd", params: str = "{}"):
         r = sync.remote({f"{src.name}_{p.name}": p.read_bytes() for p in sorted(src.glob("*.mp4"))})
     else:
         pa = json.loads(params)
-        fn = {"dump": dump, "compose": compose, "prep": prep, "rescale": rescale, "chain": chain_compose,
-              "chainprep": prep}[mode]
-        r = (fn.remote(pa) if mode in ("compose", "chain") else fn.remote(float(pa.get("scale", 1.5)), True) if mode == "chainprep"
+        if mode == "chain":  # one L4 container per listening clip, then the set's meta
+            infos = [i for i in chain_one.map(pa["names"], kwargs={"params": pa}, return_exceptions=True)
+                     if isinstance(i, dict) or print("MT_HD_CHAIN_FAIL", repr(i)[:400], flush=True)]
+            r = chain_meta.remote(pa, infos)
+        fn = {"dump": dump, "compose": compose, "prep": prep, "rescale": rescale, "chain": None, "chainprep": prep}[mode]
+        r = (r if mode == "chain" else fn.remote(pa) if mode == "compose" else fn.remote(float(pa.get("scale", 1.5)), True) if mode == "chainprep"
              else fn.remote(float(pa.get("scale", 1.5))) if mode in ("prep", "rescale") else fn.remote())
     for k, v in (r.get("files") or {}).items():
         (d / k).write_bytes(v)
