@@ -1,0 +1,31 @@
+# Copies the generated pilot clips (talk + listen) from the Modal volume avatar-hybrid-work into a run artifact.
+# Read only: no app runs, no GPU. No secret is printed.
+name: Avatar genfoot fetch clips
+on:
+  push:
+    branches: ['claude/lms-avatar-gen-footage']
+    paths: ['.github/workflows/avatar-genfoot-fetch.yml']
+permissions:
+  contents: read
+jobs:
+  fetch:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: get clips
+        run: |
+          mkdir -p clips
+          modal volume ls avatar-hybrid-work /genfoot/pilot/talk 2>&1 | grep -viE "token|secret" || true
+          modal volume ls avatar-hybrid-work /genfoot/pilot/listen 2>&1 | grep -viE "token|secret" || true
+          modal volume get --force avatar-hybrid-work /genfoot/pilot/talk clips/ 2>&1 | grep -viE "token|secret" || true
+          modal volume get --force avatar-hybrid-work /genfoot/pilot/listen clips/ 2>&1 | grep -viE "token|secret" || true
+          find clips -type f -exec ls -la {} \;
+      - uses: actions/upload-artifact@v4
+        with: { name: genfoot-clips, path: clips }
