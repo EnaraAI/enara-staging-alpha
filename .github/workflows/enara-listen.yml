@@ -1,44 +1,134 @@
-# enara-listen: deploy ENARA's own listening (Meta Omnilingual ASR, deploy/modal/enara-listen) to Modal, smoke-test it with real
-# student clips, stop the smoke container, and print Modal's own billing for it. The service scales to zero: lessons keep it up.
-# Secrets: MODAL_TOKEN_ID / MODAL_TOKEN_SECRET (deploy), LMSTEST_MAINTENANCE_TOKEN (the service key is derived from it:
-# HMAC-SHA256(key = that token, "enara-listen/v1"), the same derivation the LMS server makes from its MAINTENANCE_CI_TOKEN, so no new
-# secret is set by hand anywhere). Nothing secret is printed.
+# enara-listen: ENARA's own listening (Meta Omnilingual ASR, deploy/modal/enara-listen) on Modal. The service scales to zero:
+# lessons keep it up. Its setting is deploy/modal/enara-listen/listen.json (7 Dec: 2 decode processes per L40S, 6 students per
+# card; rollback switch: procs 1 = one process, 3 per card).
+#
+#   checks  every run, before any card time: unit checks (no torch), then the CPU check (the card's library versions on the
+#           runner: the fast greedy loop against the library's decode on a tiny decoder, and the 2-process path with the real VAD
+#           and real student clips, fake decode processes).
+#   probe   a push to a claude/lms-stt-* work branch: the boot probe, one L40S on the throwaway app enara-listen-probe (never the
+#           live service): the engine boots as the service would and real clips pass (text, final under 1.5 s, both processes).
+#   deploy  lms-test-live only (started by lms-deploy.yml after a merge that changes the service, by a direct push, or by hand):
+#           deploy, then the health check (wake the card first, then real clips: every final non-empty and under 1.5 s after the
+#           student stops, every decode process alive and used). A failed check redeploys the last setting that passed its check
+#           (kept in the Modal Dict enara-listen-deploys; Modal's own app rollback is not on our plan), checks that too, and the
+#           run fails loudly either way. Then the check container is stopped (no 5-minute idle bill) and today's bill printed.
+# Secrets: MODAL_TOKEN_ID / MODAL_TOKEN_SECRET, LMSTEST_MAINTENANCE_TOKEN (the service key is derived from it: HMAC-SHA256(key =
+# that token, "enara-listen/v1"), the same derivation the LMS server makes, so no new secret is set by hand). Nothing secret is
+# printed. test.enara.app is frozen: nothing here calls it.
 name: enara-listen
 on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: run the smoke test after the deploy
+        description: kept for older callers; the health check always runs after a deploy
         default: 'true'
+      procs:
+        description: decode processes per card (empty = listen.json; 1 = the rollback, 3 students per card; 2 = 6 per card)
+        default: ''
       preset:
-        description: listening setting (fewer_partials = live default; today = the settings before 6 Dec; finals_only)
-        default: 'fewer_partials'
+        description: listening setting (empty = listen.json; chunked_lean, fewer_partials, today, finals_only, chunked)
+        default: ''
   push:
-    branches: ['lms-test-live']  # a direct push; merges by the pipeline start this workflow from lms-deploy.yml instead
+    branches: ['lms-test-live', 'claude/lms-stt-*']  # lms-test-live: a direct push (pipeline merges start it from lms-deploy.yml)
     paths: ['deploy/modal/enara-listen/**', '.github/workflows/enara-listen.yml']
 permissions:
   contents: read
 concurrency:
-  group: enara-listen
+  group: enara-listen-${{ github.ref == 'refs/heads/lms-test-live' && 'deploy' || github.ref }}
   cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  D: deploy/modal/enara-listen
 jobs:
-  deploy:
+  checks:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
-      ENARA_LISTEN_PRESET: ${{ inputs.preset || 'fewer_partials' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q -U modal websockets==14.1 numpy==1.26.4 soundfile==0.13.1
-      - name: Unit checks (no GPU)
-        run: python deploy/modal/enara-listen/test_listen.py
+      - name: Unit checks (no GPU, no torch)
+        run: python $D/test_listen.py
+      - name: The service's setting (listen.json and this run's inputs)
+        env:
+          ENARA_LISTEN_PROCS: ${{ inputs.procs }}
+          ENARA_LISTEN_PRESET: ${{ inputs.preset }}
+        run: python -c "import sys; sys.path.insert(0, '$D'); import app; print('setting', app.S, 'max_inputs', app.PER_CARD + 2, 'size', app.SIZE)"
+      - name: Student clips (fusha, Egyptian, English, code-switch; from the STT race set)
+        run: python $D/clips.py clips
+      - name: Install the card's library versions (the CUDA build of torch runs on the CPU here)
+        run: |
+          sudo apt-get install -y -q libsndfile1 > /dev/null
+          pip install -q torch==2.8.0 torchaudio==2.8.0
+          pip install -q omnilingual-asr==0.2.0 torch==2.8.0 torchaudio==2.8.0 pyarrow==20.0.0 silero-vad==6.3 packaging==24.2 numpy==1.26.4
+      - name: CPU check (fast greedy loop = library decode; 2 decode processes with the real VAD and real clips)
+        run: python $D/cpu_check.py clips
+
+  probe:
+    needs: checks
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/claude/lms-stt-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal numpy==1.26.4
+      - name: Boot probe (one L40S, throwaway app enara-listen-probe; at most 7 minutes of card time)
+        run: |
+          set -o pipefail
+          modal run $D/probe.py --out probe.json 2>&1 | grep -viE "token|secret" | grep -E "^PROBE|Error|Traceback|rror:|^  File" | cut -c1-4000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: enara-listen-probe, path: probe.json, retention-days: 7, if-no-files-found: ignore }
+      - name: Modal bill for listening (today)
+        if: always()
+        run: python $D/bill.py
+
+  deploy:
+    needs: checks
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.ref == 'refs/heads/lms-test-live' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 50 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal websockets==14.1 numpy==1.26.4 soundfile==0.13.1
+      - name: The setting to deploy, and the last one that passed its check (to go back to)
+        env:
+          ENARA_LISTEN_PROCS: ${{ inputs.procs }}
+          ENARA_LISTEN_PRESET: ${{ inputs.preset }}
+        run: |
+          python - <<'EOF'
+          import os, subprocess, sys
+          sys.path.insert(0, os.environ["D"])
+          import listen
+          import modal
+          s = listen.load_settings()
+          sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+          good = modal.Dict.from_name("enara-listen-deploys", create_if_missing=True).get("good")
+          if good and good.get("sha"):
+              prev, how = good, f"the last deploy that passed its check ({good.get('at', '?')})"
+          else:  # no record yet: the service as it was before the last change to it on lms-test-live
+              last = subprocess.run(["git", "log", "--first-parent", "-1", "--format=%H", "--", os.environ["D"]],
+                                    capture_output=True, text=True).stdout.strip()
+              base = subprocess.run(["git", "rev-parse", last + "^1"], capture_output=True, text=True).stdout.strip() if last else ""
+              prev, how = {"sha": base, "procs": "", "preset": "", "decode": ""}, "no record yet: the service before its last change"
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"DEPLOY_SHA={sha}\nPREV_SHA={prev['sha']}\n")
+              for k in ("procs", "preset", "decode"):
+                  f.write(f"ENARA_LISTEN_{k.upper()}={s[k]}\nENARA_LISTEN_WANT_{k.upper()}={s[k]}\nPREV_{k.upper()}={prev.get(k) or ''}\n")
+          print(f"deploy {sha[:9]}: {s['procs']} decode process(es), {s['per_card']} per card, {s['preset']}, decode {s['decode']}")
+          print(f"rollback target {prev['sha'][:9] or 'NONE'} ({how}): procs {prev.get('procs') or 'its default'}, "
+                f"preset {prev.get('preset') or 'its default'}, decode {prev.get('decode') or 'its default'}")
+          EOF
       - name: Service key (derived, never echoed) into the Modal secret
         run: |
           test ${#CI_TOKEN} -ge 32 || { echo "LMSTEST_MAINTENANCE_TOKEN missing or short"; exit 1; }
@@ -52,66 +142,56 @@ jobs:
               f.write("ENARA_LISTEN_TOKEN=" + tok + "\n")
           print("secret enara-listen-auth set")
           EOF
-      - name: Deploy
-        id: deploy
+      - name: Student clips for the health check
+        run: python $D/clips.py clips
+      - name: Deploy, then the health check (wake, then real clips); a failed check redeploys the last good setting, loudly
         run: |
           set -o pipefail
-          modal deploy deploy/modal/enara-listen/app.py 2>&1 | tee deploy.log | grep -viE "token|secret"
-          url=$(grep -oE "https://[a-z0-9.-]*enara-listen-listen-web[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
-          test -n "$url"
-          echo "ENARA_LISTEN_URL=$url" >> "$GITHUB_ENV"
-          echo "endpoint: $url"
-      - name: Student clips for the smoke test (fusha, Egyptian, English, code-switch; from the STT race set)
-        if: github.event_name == 'push' || inputs.smoke == 'true'
-        run: |
-          mkdir -p clips
-          modal volume get stt-race-work sets/manifest.json clips/all.json --force > /dev/null
-          python - <<'EOF'
-          import json, subprocess
-          m = json.load(open("clips/all.json"))
-          pick = []
-          for st, n in (("fusha", 1), ("egy", 1), ("en", 1), ("mixed", 2)):
-              pick += sorted([x for x in m if x["set"] == st and x["dur"] > 2.5], key=lambda x: x["dur"])[:n]
-          for x in pick:
-              subprocess.run(["modal", "volume", "get", "stt-race-work", f"sets/{x['set']}/{x['id']}.wav", f"clips/{x['id']}.wav",
-                              "--force"], check=True, stdout=subprocess.DEVNULL)
-          json.dump(pick, open("clips/manifest.json", "w"), ensure_ascii=False)
-          print([(x["id"], x["dur"]) for x in pick])
+          T() { TZ=Africa/Cairo date '+%-I:%M %p'; }
+          deploy() {  # deploys $D as it is on disk; sets ENARA_LISTEN_URL
+            local rc=0; modal deploy $D/app.py > deploy.log 2>&1 || rc=$?
+            grep -viE "token|secret" deploy.log | grep -vE "^\s*(├|└|│)" || true
+            [ "$rc" = 0 ] || { echo "modal deploy failed ($rc)"; return 1; }
+            url=$(grep -oE "https://[a-z0-9.-]*enara-listen-listen-web[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
+            test -n "$url" || return 1
+            export ENARA_LISTEN_URL="$url"; echo "endpoint: $url"
+          }
+          cp $D/smoke.py "$RUNNER_TEMP/smoke.py"  # the check stays this one, whatever is redeployed
+          if deploy && python "$RUNNER_TEMP/smoke.py" clips; then
+            python - <<'EOF'
+          import datetime, os, modal
+          rec = {k: os.environ[f"ENARA_LISTEN_{k.upper()}"] for k in ("procs", "preset", "decode")}
+          rec.update(sha=os.environ["DEPLOY_SHA"], at=datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"))
+          modal.Dict.from_name("enara-listen-deploys", create_if_missing=True).put("good", rec)
+          print("recorded as the last good setting:", rec)
           EOF
-      - name: Smoke test (cold start, refused token, real clips through a lesson token)
-        if: github.event_name == 'push' || inputs.smoke == 'true'
-        run: python deploy/modal/enara-listen/smoke.py clips
-      - name: Roll back (the smoke test failed on lms-test-live) to the service as it was before the last merge
-        if: failure() && steps.deploy.outcome == 'success' && github.ref == 'refs/heads/lms-test-live'
-        run: |
-          git checkout HEAD^1 -- deploy/modal/enara-listen
-          modal deploy deploy/modal/enara-listen/app.py 2>&1 | grep -viE "token|secret"
-          echo "ROLLED BACK to $(git rev-parse --short HEAD^1)"
-      - name: Stop the smoke container (no 5-minute idle bill)
+            echo "DEPLOY enara-listen ${DEPLOY_SHA:0:9}: healthy at $(T): $(cat clips/health_line.txt)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bad="$(cat clips/health_line.txt 2>/dev/null || echo 'the deploy itself failed')"
+          echo "::error::enara-listen health check FAILED: $bad. Redeploying the last good setting (${PREV_SHA:0:9})."
+          if [ -z "$PREV_SHA" ] || ! { rm -rf $D && git fetch -q --no-tags --depth=1 origin "$PREV_SHA" && git checkout "$PREV_SHA" -- $D; }; then
+            echo "::error::ROLLBACK FAILED: no previous setting to redeploy. A person must look now."
+            echo "DEPLOY enara-listen ${DEPLOY_SHA:0:9}: health check FAILED at $(T) ($bad); ROLLBACK FAILED (no previous files); a person must look now" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          export ENARA_LISTEN_PROCS="$PREV_PROCS" ENARA_LISTEN_PRESET="$PREV_PRESET" ENARA_LISTEN_DECODE="$PREV_DECODE"
+          export ENARA_LISTEN_WANT_PROCS="${PREV_PROCS:-1}" ENARA_LISTEN_WANT_PRESET="${PREV_PRESET:-fewer_partials}" ENARA_LISTEN_WANT_DECODE="$PREV_DECODE"
+          rm -f clips/health_line.txt
+          if deploy && python "$RUNNER_TEMP/smoke.py" clips; then
+            echo "DEPLOY enara-listen ${DEPLOY_SHA:0:9}: health check FAILED at $(T) ($bad); ROLLED BACK to ${PREV_SHA:0:9}, its check healthy: $(cat clips/health_line.txt)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::ROLLBACK FAILED: the redeploy of ${PREV_SHA:0:9} did not pass its check. A person must look now."
+            echo "DEPLOY enara-listen ${DEPLOY_SHA:0:9}: health check FAILED at $(T) ($bad); ROLLBACK to ${PREV_SHA:0:9} FAILED its check too ($(cat clips/health_line.txt 2>/dev/null)); a person must look now" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 1
+      - name: Stop the check container (no 5-minute idle bill)
         if: always()
         run: |
-          modal container list --json 2>/dev/null | python -c "import sys,json; [print(c['container_id']) for c in json.load(sys.stdin) if c.get('app_name')=='enara-listen']" | while read c; do modal container stop "$c" > /dev/null 2>&1 || true; done
+          modal container list --json 2>/dev/null | python -c "import sys,json; [print(c.get('Container ID') or c.get('container_id')) for c in json.load(sys.stdin) if (c.get('App Name') or c.get('app_name')) == 'enara-listen']" | while read c; do modal container stop "$c" > /dev/null 2>&1 && echo "stopped a container" || true; done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: enara-listen-smoke, path: clips/smoke.json, retention-days: 7, if-no-files-found: ignore }
-      - name: Modal billing for enara-listen (today, hourly)
+        with: { name: enara-listen-health, path: clips/smoke.json, retention-days: 7, if-no-files-found: ignore }
+      - name: Modal bill for listening (today)
         if: always()
-        run: |
-          sleep 60
-          modal billing report --for today --resolution h --json > bill.json 2> bill.err || modal billing report --for today --json > bill.json 2>> bill.err || true
-          python - <<'EOF'
-          import json, collections
-          try:
-              d = json.load(open("bill.json"))
-          except Exception as e:
-              print("no billing json", type(e).__name__); raise SystemExit
-          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
-          per = collections.Counter()
-          for r in rows:
-              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or "")
-              if "enara-listen" in name or "stt-" in name:
-                  per[name] += float(r.get("cost") or 0)
-          for k, v in per.most_common():
-              print(f"BILL {v:8.3f}  {k}")
-          print(f"TOTAL listening today: ${sum(per.values()):.2f}")
-          EOF
+        run: git checkout -q HEAD -- $D && python $D/bill.py
