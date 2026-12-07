@@ -196,7 +196,10 @@ class Engine:
         t = time.time()
         try:
             import tensorrt as trt
-            bmax = int(math.ceil(NMAX * len(KEEP) / BUCKET) * BUCKET)
+            bneed = int(math.ceil(NMAX * len(KEEP) / BUCKET) * BUCKET)
+            # one engine shape for every card size (batch 8..80, opt 80): the engine the load tests ran and cached is the
+            # one production loads (no 3.5 min build at a production boot)
+            bmax = max(bneed, int(os.environ.get("AV_MT_TRT_BMAX", "80")))
             gpu = torch.cuda.get_device_name().replace(" ", "_")
             cdir = "/work/mt_trt"
             plan_p = f"{cdir}/unet_taesd_b{bmax}_trt{trt.__version__}_{gpu}.plan"
@@ -262,7 +265,7 @@ class Engine:
             g_ = torch.Generator(device=self.dev).manual_seed(1)
             worst, mse, cnt = 0.0, 0.0, 0
             with torch.no_grad():
-                for nb in range(BUCKET, bmax + 1, BUCKET):
+                for nb in range(BUCKET, bneed + 1, BUCKET):
                     li = torch.randint(0, self.N, (nb,), device=self.dev, generator=g_)
                     lat = self.LAT.index_select(0, li)
                     pr = (torch.randn((nb, 50, 384), device=self.dev, generator=g_) * 0.5).to(self.mt.dtype)
