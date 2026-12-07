@@ -20,7 +20,8 @@ deploy)
   [ "$R" = musetalk ] && export AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J) AV_MT_PHASES=$(jq -r ".$R.phases // 1" $J) AV_MT_TRT=$(jq -r ".$R.trt // 0" $J) AV_MT_PIPE2=$(jq -r ".$R.pipe2 // 0" $J)
   export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
   export AV_AUDIO_LEAD_S=$(jq -r ".$R.audio_lead_s // 0" $J)  # the voice this much before its frames (lip sync on screen)
-  echo "renderer $R, lessons per card $AV_PER_CARD, cards $AV_CARDS, batch $AV_BATCH, cpu $AV_CARD_CPU, audio lead $AV_AUDIO_LEAD_S s" | tee out/deployed_$R.txt
+  export AV_FRAMING=$(jq -r ".framing // \"half_body\"" $J)  # head = head and shoulders only (7 Dec owner)
+  echo "renderer $R, lessons per card $AV_PER_CARD, cards $AV_CARDS, batch $AV_BATCH, cpu $AV_CARD_CPU, audio lead $AV_AUDIO_LEAD_S s, framing $AV_FRAMING" | tee out/deployed_$R.txt
   modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -E "deployed|rror|Traceback|Created"
   ;;
 health)
