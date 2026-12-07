@@ -17,7 +17,7 @@ case "$cmd" in
 deploy)
   export AV_APP_NAME=avatar-live-body AV_BODY=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
   export AV_PER_CARD=$(jq -r ".$R.per_card" $J) AV_CARDS=$(jq -r ".$R.cards" $J) AV_BATCH=$(jq -r ".$R.batch" $J) AV_CARD_CPU=$(jq -r ".$R.card_cpu" $J)
-  [ "$R" = musetalk ] && export AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
+  [ "$R" = musetalk ] && export AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J) AV_MT_PHASES=$(jq -r ".$R.phases // 1" $J)
   export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
   echo "renderer $R, lessons per card $AV_PER_CARD, cards $AV_CARDS, batch $AV_BATCH, cpu $AV_CARD_CPU" | tee out/deployed_$R.txt
   modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -E "deployed|rror|Traceback|Created"

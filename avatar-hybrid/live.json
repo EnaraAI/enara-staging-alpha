@@ -5,12 +5,13 @@
  "warm_cards": 0,
  "_comment_deploy": "7 Dec (after the 11:58 AM deploy: card clean, viewer 13.9 fps after a 55 s cold start, and Modal's app rollback is not on our plan): the health check wakes the card with one short lesson first, then measures one lesson from its first video frame (bar stays 15 fps); a failed check redeploys rollback_renderer and checks it, and says loudly if that fails too. warm_cards: cards kept always up (0 = none, as with the old renderer; each costs about 3 USD per hour on 16 cores).",
  "musetalk": {
-  "per_card": 6,
+  "per_card": 10,
   "cards": 3,
   "batch": 1,
   "card_cpu": 16,
   "gather_ms": 40,
-  "_comment": "7 Dec card load test with real LiveKit viewers (test app, runs 6-8): 8 cores: 6 lessons fell behind (encoders starved the MuseTalk process). 16 cores: 3 lessons pass; 6 lessons never late on the card (20 fps, 0 underruns, chunk p95 50 ms, GPU 26%), 4 short gaps 216-246 ms after the card; 13 lessons fail (one CPU core in the MuseTalk process is the limit: own CPU = wall time per slow step; GPU 40%, card CPU 2 of 16 cores; viewers not the cause). 10 not tested (budget). Ships 6 per card. 3.0 $/card-hour = about 27 EGP per student-hour."
+  "_comment": "7 Dec card load test with real LiveKit viewers (test app). Before the scale fix: 6 per card on 16 cores (13 failed: one CPU core in the MuseTalk process). Scale fix (claude/lms-avatar-musetalk-scale: one batched GPU step per 200 ms card tick, replies from pinned memory on a writer thread): level 10 card on time (0 late chunks, chunk p95 104 ms, GPU 31%, CPU 4 cores; 5 viewer gaps 216-262 ms, like level 6 before) -> owner GO: 10 per card. Level 13: chunk p95 126 ms but 7 underruns/student/min (limit 5); two phases (phases 2) were worse (30). phases = slots on the card clock (1 = all lessons in one step per tick). ROLLBACK: renderer liveportrait (per_card 3), or per_card 6.",
+  "phases": 1
  },
  "liveportrait": {
   "per_card": 3,
