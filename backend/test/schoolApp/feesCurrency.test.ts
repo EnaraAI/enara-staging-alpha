@@ -33,17 +33,17 @@ describe('currency from the country', () => {
   });
 });
 
-describe('the Saudi demo school seed (saudi-v12): fees in SAR', () => {
+describe('the Saudi demo school seed (saudi-v12, still in v13): fees in SAR', () => {
   const now = new Date('2026-12-06T10:00:00Z');
   const plan = buildSaudiPlan(now);
   const of = (model: string) => plan.docs.filter((d) => d.model === model).map((d) => d.doc as Record<string, any>);
   it('the fees and notifications sections on; 3 instalments per learner in SAR; one overdue and one upcoming for student01', () => {
-    expect(SAUDI_BATCH).toBe('saudi-v12');
+    expect(SAUDI_BATCH).toBe('saudi-v13');
     const school = of('Institution')[0];
     expect(school.country).toBe('SA');
     expect(school.schoolApp.sections).toMatchObject({ fees: true, notifications: true });
     const fees = of('SchoolInstalment');
-    const students = of('Student');
+    const students = of('Student').filter((s) => s.batchId !== 'GRP-SA-7T'); // v13's test learner has no fee record
     expect(fees).toHaveLength(students.length * 3);
     expect(fees.every((f) => f.currency === 'SAR' && f.institutionId === SAUDI_SCHOOL_ID && [6000, 8000].includes(f.amount))).toBe(true);
     const s01 = fees.filter((f) => f.studentId === students.find((s) => s.email.startsWith('student01@'))!.id).sort((a, b) => a.number - b.number);

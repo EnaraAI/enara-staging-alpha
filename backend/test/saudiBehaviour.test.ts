@@ -76,7 +76,7 @@ describe('notes and reports (in-memory database)', () => {
   it('the periodic report: principal and named counsellors see the school; a teacher only their classes; others nothing', async () => {
     const all = await B.periodicReport(admin, SAUDI_SCHOOL_ID, {});
     expect(all.wholeSchool).toBe(true);
-    expect(all.rows).toHaveLength(32);
+    expect(all.rows).toHaveLength(33); // with v13's test learner (trial class 7T)
     const r1 = all.rows.find((r) => r.id === 'STU-SA-001')!;
     expect(r1.behaviour.mark).toBe(82);
     expect(r1.academic.tests).toBe(4); // 3 end-of-term tests + the NAFS-style practice (PR 12)
@@ -89,7 +89,7 @@ describe('notes and reports (in-memory database)', () => {
     await saveSaConfig(SAUDI_SCHOOL_ID, { ...config, behaviour: { ...config.behaviour, counsellorIds: [math.id] } }, admin.id);
     const c = await B.periodicReport(math, SAUDI_SCHOOL_ID, {});
     expect(c.wholeSchool).toBe(true);
-    expect(c.rows).toHaveLength(32);
+    expect(c.rows).toHaveLength(33);
   });
 
   it('take-backs: the author within a day, the principal any time; not another teacher', async () => {

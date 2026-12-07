@@ -14,7 +14,7 @@ import { currencyOfCountry } from '../../schoolApp/schoolCurrency';
 import { findOutcome, NAFS_DISCLAIMER } from '../../saudi/nafs/framework';
 
 /** Bump when the plan changes: the deploy step re-runs the seed only for a batch it has not written yet. */
-export const SAUDI_BATCH = 'saudi-v12'; // v12: fees in SAR (the parents app's fees and in-app notifications sections on; 3 tuition instalments per learner, some overdue, some due within a week with the 7-day reminder sent); v11: parents (parent01..13@, linked to their children, consent given, weekly summaries on the Riyadh day); v10: NAFS items tagged to official outcomes, plus approved reading and science items (PR 13); v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
+export const SAUDI_BATCH = 'saudi-v13'; // v13: the English teacher, the trial class 7T with the test learner tester01@ and the English course on the MOE book SuperGoal 1, semester 2 (titles and pages only; the lesson text is loaded by sa-book-load.yml, never in the repo); v12: fees in SAR (the parents app's fees and in-app notifications sections on; 3 tuition instalments per learner, some overdue, some due within a week with the 7-day reminder sent); v11: parents (parent01..13@, linked to their children, consent given, weekly summaries on the Riyadh day); v10: NAFS items tagged to official outcomes, plus approved reading and science items (PR 13); v9: NAFS-style practice items and a released practice test for 7A (PR 12); v8: the textbook structure of grade 7, semester 1 (PR 11); v7: the official 2025 defaults in the school's settings (PR 10); v5: behaviour notes; v2: four-part names (as in Noor); v3: the maths question bank (table of specifications); v4: attendance (parent report)
 export const SAUDI_SCHOOL_ID = 'SA-RIYADH-DEMO';
 const SAUDI_COUNTRY = 'SA';
 export const SAUDI_SCHOOL_NAME = 'مدارس الرياض الأهلية (تجريبية)';
@@ -175,7 +175,33 @@ const STAFF = [
   { key: 'math', first: 'نورة', last: 'العتيبي', email: `noura.alotaibi@${SAUDI_EMAIL_DOMAIN}`, role: 'teacher', state: 'معلمة الرياضيات' },
   { key: 'science', first: 'فهد', last: 'الشهري', email: `fahad.alshehri@${SAUDI_EMAIL_DOMAIN}`, role: 'teacher', state: 'معلم العلوم' },
   { key: 'arabic', first: 'سارة', last: 'الدوسري', email: `sara.aldosari@${SAUDI_EMAIL_DOMAIN}`, role: 'teacher', state: 'معلمة لغتي' },
+  // v13: the English teacher (the trial class 7T's English course).
+  { key: 'english', first: 'ريم', last: 'الحربي', email: `reem.alharbi@${SAUDI_EMAIL_DOMAIN}`, role: 'teacher', state: 'معلمة اللغة الإنجليزية' },
 ] as const;
+
+// v13 (owner go, 7 Dec 2026): a test account on the live tutor with a real Saudi book. The trial class 7T («الأول المتوسط (تجريبي)»)
+// has one learner, tester01@, and one course: English on the MOE student book of grade 7 (first intermediate), semester 2, 1447
+// (SuperGoal 1, McGraw-Hill adaptation; Student Book units 9-16 and their Workbook pages). Only titles and page numbers are here.
+// The lesson text is read from the book by .github/workflows/sa-book-load.yml (OCR) and uploaded as each lesson's file by the
+// English teacher; it is never committed. deploy/lms-test/sabook/book.json holds the same lessons with the PDF's page numbers
+// (test/saudiEnglishBook.test.ts keeps the two the same). Printed page = PDF page + 69 in the Student Book part.
+export const SA_TRIAL_GROUP = 'GRP-SA-7T';
+export const SA_TESTER_EMAIL = `tester01@${SAUDI_EMAIL_DOMAIN}`;
+export const SA_ENGLISH_CURRICULUM = 'CUR-SA-ENG7S2';
+export const SA_ENGLISH_TEACHER_EMAIL = `reem.alharbi@${SAUDI_EMAIL_DOMAIN}`;
+export interface SaBookLesson { id: string; title: string; studentBook: [number, number]; workbook: [number, number] }
+export const SA_ENGLISH_BOOK: SaBookLesson[] = [
+  { id: 'L1', title: 'Unit 9: What Do You Do?', studentBook: [78, 85], workbook: [223, 226] },
+  { id: 'L2', title: "Unit 10: What's School Like?", studentBook: [86, 93], workbook: [227, 230] },
+  { id: 'L3', title: 'Unit 11: What Time Do You Get Up?', studentBook: [94, 101], workbook: [231, 234] },
+  { id: 'L4', title: 'Unit 12: What Can You Do There?', studentBook: [102, 109], workbook: [235, 238] },
+  { id: 'L5', title: 'Expansion: Units 9-12', studentBook: [110, 117], workbook: [239, 240] },
+  { id: 'L6', title: 'Unit 13: What Are You Going to Wear There?', studentBook: [118, 125], workbook: [241, 244] },
+  { id: 'L7', title: "Unit 14: Let's Celebrate", studentBook: [126, 133], workbook: [245, 248] },
+  { id: 'L8', title: 'Unit 15: Then and Now', studentBook: [134, 141], workbook: [249, 252] },
+  { id: 'L9', title: 'Unit 16: What Did You Do Last Week?', studentBook: [142, 149], workbook: [253, 256] },
+  { id: 'L10', title: 'Expansion: Units 13-16', studentBook: [150, 154], workbook: [257, 258] },
+];
 
 export function buildSaudiPlan(now: Date): FullSeedPlan {
   const R = rng(20261130);
@@ -443,6 +469,32 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
         }
       }
     }
+  }
+  // v13: the trial class 7T, its test learner and the English course (see SA_ENGLISH_BOOK). Its own block at the end, so the random
+  // streams and every earlier document stay the same.
+  {
+    const teacher = uid('sa.english'); const at = ago(2, 8);
+    const curriculum = SA_ENGLISH_CURRICULUM; const cid = 'CLS-SA-7T-ENG';
+    add('Curriculum', curriculum, {
+      id: curriculum, name: 'English: SuperGoal 1 (Semester 2)', institutionId: school, courseName: 'English', type: 'National', level: 'الصف الأول المتوسط', languages: ['English'],
+      summary: "English for grade 7 (first intermediate), semester 2: the Ministry of Education's SuperGoal 1 Student Book, units 9-16, with their Workbook pages.",
+      description: 'SuperGoal 1, semester 2 (1447)', lastUpdated: at.toISOString().slice(0, 10), subjectsCount: SA_ENGLISH_BOOK.length, status: 'deployed', origin: 'live', createdBy: teacher,
+      chapters: SA_ENGLISH_BOOK.map((l) => ({ id: `${curriculum}-${l.id}`, title: l.title, description: `Student Book pages ${l.studentBook[0]}-${l.studentBook[1]}; Workbook pages ${l.workbook[0]}-${l.workbook[1]}.`, uploads: [] })),
+      createdAt: at, updatedAt: at,
+    });
+    add('Batch', SA_TRIAL_GROUP, { id: SA_TRIAL_GROUP, name: 'الأول المتوسط (تجريبي)', institutionId: school, academicYear: YEAR, studentCount: 1, origin: 'live', learnerAgeBand: 'teen', createdAt: at, updatedAt: at });
+    add('CourseInstance', cid, { id: cid, courseId: 'ENG', courseName: 'English – الأول المتوسط (تجريبي)', institutionId: school, visibility: 'student', isDemo: false, academicYear: YEAR, batchId: SA_TRIAL_GROUP,
+      curriculumId: curriculum, studentIds: [], instructorIds: [teacher], origin: 'live', createdAt: at, updatedAt: at });
+    const id = 'STU-SA-T01'; const name = 'طالب تجريبي';
+    add('Student', id, { id, name, email: SA_TESTER_EMAIL, grade: 'الصف الأول المتوسط', avatar: 'طت', institutionId: school, batchId: SA_TRIAL_GROUP, academicYear: YEAR, learnerAgeBand: 'teen',
+      schoolStudentNumber: '4479001', uiMode: 'standard', uiLanguage: 'en', learningGoal: 'school', status: 'on track', progress: 0, avgScore: 0, origin: 'live', createdAt: at, updatedAt: at });
+    user('sa.tester01', name, SA_TESTER_EMAIL, 'student', 'الأول المتوسط (تجريبي): حساب تجريبي للمدرّس الحي، مادة English', { studentId: id }, at);
+    add('ClassEnrollment', `${id}:${SA_TRIAL_GROUP}`, { id: `enr-${id.toLowerCase()}-${SA_TRIAL_GROUP.toLowerCase()}`, institutionId: school, studentId: id, scope: 'group', targetId: SA_TRIAL_GROUP, role: 'learner', status: 'active', source: 'manual', startedAt: at, createdBy: admin, createdAt: at, updatedAt: at });
+    // PR 11: the book's structure (titles and printed pages), confirmed and linked, so the tutor cites the unit and pages.
+    const code = subjectCode('اللغة الإنجليزية');
+    add('SaBook', 'ENG-G7-S2', { id: 'sabk_seed_eng_g7s2', institutionId: school, grade: 7, semester: 2, subject: code, subjectName: 'اللغة الإنجليزية', edition: 'SuperGoal 1، كتاب الطالب وكتاب النشاط، 1447',
+      curriculumId: curriculum, status: 'confirmed', source: 'seed', createdBy: teacher, confirmedBy: teacher, confirmedAt: at, createdAt: at, updatedAt: at,
+      units: SA_ENGLISH_BOOK.map((l, i) => ({ n: i + 1, title: l.title, code: lessonCode(code, 7, 2, i + 1), lessons: [{ n: 1, title: l.title, code: lessonCode(code, 7, 2, i + 1, 1), pageFrom: l.studentBook[0], pageTo: l.studentBook[1], lessonIds: [`${curriculum}-${l.id}`] }] })) });
   }
   return { docs, users, codes: [] };
 }

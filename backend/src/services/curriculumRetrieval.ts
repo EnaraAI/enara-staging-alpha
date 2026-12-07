@@ -214,6 +214,24 @@ export async function smallScopePassages(params: { institutionId: string; curric
   }));
 }
 
+// avatarSources: the first `max` passages of one lesson, in reading order (same scope as retrieveCurriculumSources: school,
+// curriculum, document-safety gate). For a live call whose spoken turn matched nothing, so the teacher still teaches from the
+// current lesson's own pages.
+export async function lessonPassages(params: { institutionId?: string; curriculumId?: string; lessonId?: string; max: number }): Promise<RetrievedSource[]> {
+  if (!params.lessonId || params.max <= 0) return [];
+  const scope = await passageScope(params);
+  if (!scope) return [];
+  const chunks = await CurriculumChunk.find({ ...scope, lessonId: params.lessonId })
+    .select('id text fileName fileUrl uploadId page sectionLabel lessonId chunkIndex')
+    .sort({ fileName: 1, chunkIndex: 1, id: 1 })
+    .limit(params.max)
+    .lean();
+  return chunks.map((c, i) => ({
+    n: i + 1, chunkId: c.id, text: c.text, fileName: c.fileName, fileUrl: c.fileUrl, uploadId: c.uploadId,
+    page: c.page, sectionLabel: c.sectionLabel, lessonId: c.lessonId, score: 0,
+  }));
+}
+
 // A citation marker [n]. Arabic answers may write n in Arabic-Indic (١) or
 // Extended Arabic-Indic (۱) digits (F-9); citationNumber reads all three.
 export const CITATION_MARKER = /\[([0-9\u0660-\u0669\u06F0-\u06F9]{1,2})\]/g;

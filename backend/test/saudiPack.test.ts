@@ -74,7 +74,7 @@ describe('the Saudi school plan', () => {
     expect(docsOf('Institution')).toEqual([expect.objectContaining({ id: SAUDI_SCHOOL_ID, name: SAUDI_SCHOOL_NAME, country: 'SA', timeZone: 'Asia/Riyadh', emailLanguage: 'ar' })]);
     expect(docsOf('Institution')[0].saPack).toMatchObject({ country: 'SA', passMark: 50 });
     expect(docsOf('User').filter((u) => u.role === 'admin').map((u) => u.email)).toEqual([SAUDI_ADMIN_EMAIL]);
-    expect(docsOf('User').filter((u) => u.role === 'teacher')).toHaveLength(3);
+    expect(docsOf('User').filter((u) => u.role === 'teacher')).toHaveLength(4); // v13: the English teacher
   });
 
   it('every document passes its model; ids are fixed between runs', () => {
@@ -84,7 +84,7 @@ describe('the Saudi school plan', () => {
 
   it('students have a school number and never a national id; no "fake" wording anywhere', () => {
     const students = docsOf('Student');
-    expect(students).toHaveLength(32);
+    expect(students).toHaveLength(33); // 32 learners in 7A, 7B and 2P, and v13's test learner in the trial class 7T
     for (const s of students) expect(s.schoolStudentNumber).toMatch(/^44\d{5,}$/);
     const json = JSON.stringify(plan.docs);
     expect(json).not.toMatch(/nationalId|national_id|السجل المدني|رقم الهوية|iqama/i);
