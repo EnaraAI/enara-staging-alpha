@@ -11,7 +11,9 @@
   "card_cpu": 16,
   "gather_ms": 40,
   "_comment": "7 Dec card load test with real LiveKit viewers (test app). Before the scale fix: 6 per card on 16 cores (13 failed: one CPU core in the MuseTalk process). Scale fix (claude/lms-avatar-musetalk-scale: one batched GPU step per 200 ms card tick, replies from pinned memory on a writer thread): level 10 card on time (0 late chunks, chunk p95 104 ms, GPU 31%, CPU 4 cores; 5 viewer gaps 216-262 ms, like level 6 before) -> owner GO: 10 per card. Level 13: chunk p95 126 ms but 7 underruns/student/min (limit 5); two phases (phases 2) were worse (30). phases = slots on the card clock (1 = all lessons in one step per tick). ROLLBACK: renderer liveportrait (per_card 3), or per_card 6.",
-  "phases": 1
+  "phases": 1,
+  "audio_lead_s": 0.1,
+  "_comment_audio_lead": "7 Dec: SyncNet on two real lms-test lessons: the mouth led the voice by 80-120 ms on the learner's screen (offset -2 to -3 frames; offline MuseTalk 0). audio_lead_s hands each chunk's voice to LiveKit that much before its frames; delay_s (the chunk budget) is unchanged."
  },
  "liveportrait": {
   "per_card": 3,

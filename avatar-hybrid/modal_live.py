@@ -405,6 +405,7 @@ av_live = (_mt_venv(_voice_venvs(
           "AV_LOGO_HEIGHT_1080": os.environ.get("AV_LOGO_HEIGHT_1080", "75"),  # logo px tall at 1080p
           "AV_LOGO_MARGIN_1080": os.environ.get("AV_LOGO_MARGIN_1080", "16"),  # top and side margin, px at 1080p
           "AV_DELAY_S": os.environ.get("AV_DELAY_S", "0.35"),  # generate -> show slack per chunk (latency vs safety)
+          "AV_AUDIO_LEAD_S": os.environ.get("AV_AUDIO_LEAD_S", "0"),  # voice handed to LiveKit this much before its frames
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right"), **_LOAD_ENV, **_CARD_ENV,  # top-left | top-right
           **({"AV_RENDERER": "musetalk", "AV_MT_GATHER_MS": os.environ.get("AV_MT_GATHER_MS", "40"),
                  "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1")} if AV_MT else {}),
@@ -473,6 +474,10 @@ HEAD_EXPR = {"praise": "praise", "encourage": "enc", "ask": "curious"}  # head-o
 AUDIO_MAX, AUDIO_PART = 2 * 1024 * 1024, 512 * 1024  # one sentence's audio; queue items stay well under Modal's limit
 AV_CHUNK, AV_WIN = 3200, 6480  # 16 kHz samples: 200 ms of video per chunk; the model reads 405 ms (200 ms look-ahead)
 AV_DELAY = float(os.environ.get("AV_DELAY_S", "0.35"))  # seconds between generating a chunk and showing it
+# 7 Dec (MuseTalk live lip sync): LiveKit's audio source queues the voice before it plays, the frames go out at once, so on
+# the learner's screen the mouth led the voice by 80-120 ms (SyncNet on a real lms-test lesson). The voice of each chunk is
+# handed over this much earlier (the frames and AV_DELAY, the chunk budget, unchanged); per renderer in live.json.
+AV_AUDIO_LEAD = max(0.0, min(float(os.environ.get("AV_AUDIO_LEAD_S", "0") or 0), AV_DELAY - 0.02))
 AV_SESSIONS = 3  # 6 Dec owner: up to 3 lessons at once per app, one session per GPU container (min 0: paid only while used)
 AV_SEATS = AV_CARDS * AV_PER_CARD if AV_PER_CARD > 1 else AV_SESSIONS  # lessons at once (the multi-lesson card: cards x 3)
 AV_IDLE_END, AV_MAX_S = 120.0, 3720.0  # the session ends after 2 quiet minutes, or 62 minutes in total (6 Dec owner: a lesson is 1 hour)
@@ -2251,6 +2256,21 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
     st = {"late": 0, "late_max_ms": 0, "chunks": 0, "gen_ms_max": 0, "says": 0, "say_lag_ms": [], "sentences": [],
           "interrupts": 0, "stale": 0, "bad_audio": 0, "late_at": []}
 
+    aq: asyncio.Queue = asyncio.Queue()
+
+    async def audio_out():  # AV_AUDIO_LEAD > 0: each chunk's voice goes to LiveKit AV_AUDIO_LEAD before its frames
+        while True:
+            item = await aq.get()
+            if item is None:
+                return
+            ta, pcm, ep = item
+            d = ta - time.time()
+            if d > 0:
+                await asyncio.sleep(d)
+            if ep != ctl["epoch"]:  # interrupted or stopped after this chunk was made: its sound is cut
+                pcm = np.zeros_like(pcm)
+            asyncio.ensure_future(asrc.capture_frame(rtc.AudioFrame(pcm.tobytes(), SR, 1, len(pcm))))
+
     async def publish():  # each chunk: 200 ms of audio + 5 frames, at their own times
         while True:
             item = await pq.get()
@@ -2273,7 +2293,8 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                 st["late"] += 1; st["late_max_ms"] = max(st["late_max_ms"], round(-d * 1000))
                 if len(st["late_at"]) < 80:  # when (s into the lesson) and how late (ms): where underruns come from
                     st["late_at"].append([round(tk - t0, 1), round(-d * 1000)])
-            asyncio.ensure_future(asrc.capture_frame(rtc.AudioFrame(pcm.tobytes(), SR, 1, len(pcm))))
+            if not AV_AUDIO_LEAD:  # else audio_out() has handed this chunk's voice over already
+                asyncio.ensure_future(asrc.capture_frame(rtc.AudioFrame(pcm.tobytes(), SR, 1, len(pcm))))
             for j, f in enumerate(frames):
                 d = tk + j * 0.2 / max(1, len(frames)) - time.time()
                 if d > 0:
@@ -2290,6 +2311,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
 
     R48 = SR // 16000
     tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
+    taud = asyncio.ensure_future(audio_out()) if AV_AUDIO_LEAD else None
     t0, k, why, intr_seen, talking = time.time(), 0, "idle", 0, False
     if body and _body_batched(self) and getattr(self, "renderer", "") == "musetalk":
         # 7 Dec (MuseTalk scale): every lesson of the card on one 200 ms card clock (the wall clock's 200 ms grid,
@@ -2382,12 +2404,18 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
             frames = await loop.run_in_executor(None, step, mix(a, a + AV_WIN, "a16", 1), cur["expr"] if cur else "",
                                                 k == 0)
         st["gen_ms_max"] = max(st["gen_ms_max"], round((time.time() - tg) * 1000)) if k > 2 else 0
-        pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, mix(a, a + AV_CHUNK, "a48", R48), ctl["epoch"]))
+        pcm48 = mix(a, a + AV_CHUNK, "a48", R48)
+        if AV_AUDIO_LEAD:
+            aq.put_nowait((t0 + AV_DELAY + k * 0.2 - AV_AUDIO_LEAD, pcm48, ctl["epoch"]))
+        pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, pcm48, ctl["epoch"]))
         k += 1
     ctl["stop"] = True
     _MT_PH.pop(getattr(self, "sid", 0), None)
     pq.put_nowait(None)
     await tpub
+    if taud is not None:
+        aq.put_nowait(None)
+        await taud
     tp.cancel()
     try:
         await livestate.pop.aio(room_name)
