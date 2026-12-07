@@ -327,9 +327,10 @@ export function partialBoardSpec(text: string): BoardSpec | null {
     let raw = end ? rest.slice(0, end.index + end[0].length - 1) : rest;
     if (!end) {
       // Unfinished: up to the last finished part, then the svg closed.
-      const cut = raw.lastIndexOf('</g>');
-      if (cut < 0) return bare;
-      raw = `${raw.slice(0, cut + 4)}</svg>`;
+      // (some models write "<\\/g>" in JSON)
+      const cut = Math.max(raw.lastIndexOf('</g>') + 4, raw.lastIndexOf('<\\/g>') + 5);
+      if (cut < 5) return bare;
+      raw = `${raw.slice(0, cut)}</svg>`;
     }
     const svg = jsonString(raw);
     return svg && /^<svg\b[\s\S]*<\/svg>$/i.test(svg.trim()) ? ({ kind: 'svg', title, rtl, svg: svg.trim() } as BoardSpec) : bare;

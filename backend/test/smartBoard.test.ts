@@ -265,6 +265,10 @@ describe('the board while it is being written', () => {
     expect(two.kind).toBe('svg');
     expect(renderBoardSpec(two, plain, { pictures: new Map() }).parts).toBe(2);
     expect(renderBoardSpec(partialBoardSpec(full)!, plain, { pictures: new Map() }).parts).toBe(4);
+    // A model that escapes "/" in its JSON ("<\\/g>") streams the same way.
+    const slashed = full.replace(/\//g, '\\/');
+    const cut2 = slashed.indexOf('<g data-step=\\"3\\"');
+    expect(renderBoardSpec(partialBoardSpec(slashed.slice(0, cut2 + 10))!, plain, { pictures: new Map() }).parts).toBe(2);
   });
   it('a picture list grows item by item; a maths shape appears once its numbers are in', () => {
     const list = '{"kind":"list","title":"Fruit","items":[{"term":"apple","picture":"apple"},{"term":"pe';
