@@ -339,7 +339,13 @@ def _mt_venv(im):  # AV_RENDERER=musetalk: MuseTalk 1.5 in its own venv (the lig
         "HF_HOME=/tmp/mthf /opt/mt/bin/python -c 'import torch, diffusers, transformers; print(torch.__version__, diffusers.__version__)' && "
         # /work is the volume's mount point: the image must leave it empty, else no container starts ("cannot mount
         # volume on non-empty path", 7 Dec run 2: the transformers import had written /work/hf)
-        "rm -rf /tmp/mthf /work && mkdir -p /work")
+        "rm -rf /tmp/mthf /work && mkdir -p /work",
+        # 7 Dec owner GO (scale): TensorRT fp16 for the UNet + decoder (AV_MT_TRT=1 only); /work left empty again
+        *(["VIRTUAL_ENV=/opt/mt uv pip install -q tensorrt-cu12==10.3.0 tensorrt-cu12-bindings==10.3.0 "
+           "tensorrt-cu12-libs==10.3.0 onnx==1.16.2 && "
+           "(/opt/mt/bin/python -c 'import tensorrt; print(\"TRT\", tensorrt.__version__)' || echo 'TRT import needs the GPU') && "
+           "rm -rf /work && mkdir -p /work"]
+          if os.environ.get("AV_MT_TRT") == "1" else []))
 
 
 def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in their own venvs, own torch
@@ -408,7 +414,9 @@ av_live = (_mt_venv(_voice_venvs(
           "AV_AUDIO_LEAD_S": os.environ.get("AV_AUDIO_LEAD_S", "0"),  # voice handed to LiveKit this much before its frames
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right"), **_LOAD_ENV, **_CARD_ENV,  # top-left | top-right
           **({"AV_RENDERER": "musetalk", "AV_MT_GATHER_MS": os.environ.get("AV_MT_GATHER_MS", "40"),
-                 "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1")} if AV_MT else {}),
+                 "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1"), "AV_MT_TRT": os.environ.get("AV_MT_TRT", "0"),
+                 "AV_MT_CMP": os.environ.get("AV_MT_CMP", "0"),
+                 "AV_MT_PIPE2": os.environ.get("AV_MT_PIPE2", "0")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -417,6 +425,8 @@ av_live = (_mt_venv(_voice_venvs(
 if AV_MT:  # the MuseTalk child and its MuseTalk wrapper
     av_live = (av_live.add_local_file(str(HERE / "musetalk_live.py"), "/opt/mtlib/musetalk_live.py")
                .add_local_file(str(HERE / "hyb/lips.py"), "/opt/mtlib/lips.py"))
+    if os.environ.get("AV_MT_CMP") == "1":  # the eager vs TensorRT side-by-side audio (fusha, Egyptian, English)
+        av_live = av_live.add_local_dir(str(HERE / "inputs/mtcmp"), "/opt/mtlib/mtcmp")
 if AV_MT:
     @app.function(image=av_live, cpu=2, memory=4096, timeout=600, volumes={"/work": work, **MT_VOLS})
     def mt_check() -> dict:
@@ -1621,13 +1631,25 @@ def _child_start(self, cid, ch):
             and Path(MT_DIR, "mat/lib.npz").exists()):
         try:  # MuseTalk 1.5 for the default teacher; today's child below if it does not start
             t_ = __import__("time").time()
+            nles = max(AV_PER_CARD, AV_LOAD_SLOTS if AV_LOAD else 1)
+            ring = {}
+            if MT_PIPE2:  # frames come back through a shared-memory ring (memfd, handed to the child)
+                import mmap
+                slots = MT_RING * nles
+                fd = os.memfd_create("mt_ring")
+                os.ftruncate(fd, slots * 4 * BW * BH * 3 // 2)
+                self.mt_mm = mmap.mmap(fd, slots * 4 * BW * BH * 3 // 2)
+                ring = {"shm_fd": fd, "shm_slots": slots}
             self.p = subprocess.Popen(
-                ["/opt/mt/bin/python", "/opt/mtlib/musetalk_live.py", json.dumps({
+                [os.environ.get("AV_MT_PY", "/opt/mt/bin/python"), os.environ.get("AV_MT_CHILD", "/opt/mtlib/musetalk_live.py"), json.dumps({
                     "dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz",
-                    "models": f"{MT_DIR}/musetalk/models", "lessons": max(AV_PER_CARD, AV_LOAD_SLOTS if AV_LOAD else 1),
+                    "models": f"{MT_DIR}/musetalk/models", "lessons": nles, **ring,
                     "gather_ms": float(os.environ.get("AV_MT_GATHER_MS", "40"))})],
-                cwd="/opt/MuseTalk", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                cwd=os.environ.get("AV_MT_CWD", "/opt/MuseTalk"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                pass_fds=(ring["shm_fd"],) if ring else (),
                 env={**os.environ, "HF_HOME": f"{MT_DIR}/hf", "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1"})
+            if ring:
+                os.close(ring["shm_fd"])
             while True:
                 line = self.p.stdout.readline()
                 if not line:
@@ -1635,6 +1657,7 @@ def _child_start(self, cid, ch):
                 if line.startswith(b"READY {"):
                     self.mode, self.lens = "body", json.loads(line[6:])["clips"]
                     break
+            self.mt_pipe = _CardPipe(self.p, self.mt_mm, ring["shm_slots"]) if ring else None
             self.char, self.renderer = cid, "musetalk"
             print("AV_RENDERER musetalk ready in", round(__import__("time").time() - t_, 1), "s, clips", self.lens, flush=True)
             return
@@ -1748,6 +1771,90 @@ MT_PHASES = max(1, int(os.environ.get("AV_MT_PHASES", "1") or 1))  # MuseTalk ca
 _MT_PH = {}  # lesson sid -> its phase slot on this card
 
 
+MT_PIPE2 = os.environ.get("AV_MT_PIPE2", "0") == "1"  # 7 Dec owner GO: the parent's fast path (below)
+MT_LEAD = float(os.environ.get("AV_MT_LEAD_S", "0.04"))  # a lesson makes its chunk this long before its tick
+MT_RING = 8  # shared-memory reply slots per lesson seat
+
+
+class _CardPipe:
+    """AV_MT_PIPE2 (7 Dec owner GO, MuseTalk 13 per card): the card's link to its MuseTalk child, off the event loop.
+    - A sender thread on the card clock: lessons drop their chunk for tick tk (made MT_LEAD early); the thread sends
+      every chunk of the oldest tick in ONE write as soon as all the card's lessons have dropped theirs, or at tk.
+    - Frames come back through shared memory (a memfd ring the child writes; the pipe carries one header line per
+      chunk with its slot): the parent reads views, no frame bytes through the pipe.
+    - Its tick lateness (send time - tk) is kept for the stats."""
+
+    def __init__(self, p, mm, slots):
+        import collections
+        import threading
+        self.p, self.mm, self.slots = p, mm, slots
+        self.cv = threading.Condition()
+        self.box, self.q, self.seen = [], collections.deque(), {}
+        self.lag = collections.deque(maxlen=5000)
+        threading.Thread(target=self._send, daemon=True).start()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def drop(self, sid, tk, head, x):
+        import threading
+        w = [threading.Event(), None]
+        with self.cv:
+            self.box.append((tk, sid, head, x, w))
+            self.cv.notify()
+        return w
+
+    def _send(self):
+        import time
+        while True:
+            with self.cv:
+                while not self.box:
+                    self.cv.wait()
+                while True:
+                    n = min(b[0] for b in self.box)
+                    now = time.time()
+                    act = {s_ for s_, ts in self.seen.items() if now - ts < 1.0}
+                    have = {b[1] for b in self.box if b[0] <= n + 1e-3}
+                    if act <= have or now >= n:
+                        break
+                    self.cv.wait(min(n - now, 0.05))
+                take = [b for b in self.box if b[0] <= n + 1e-3]
+                self.box = [b for b in self.box if b[0] > n + 1e-3]
+                now = time.time()
+                for tk, sid, _h, _x, w in take:
+                    self.seen[sid] = now
+                    self.lag.append((now - tk) * 1000)
+                    self.q.append(w)
+            try:
+                self.p.stdin.write(b"".join(h + x for _tk, _s, h, x, _w in take))
+                self.p.stdin.flush()
+            except Exception as e:  # noqa: BLE001
+                print("card pipe send:", type(e).__name__, e, flush=True)
+                for *_r, w in take:
+                    w[0].set()
+
+    def _read(self):
+        cb = 4 * BW * BH * 3 // 2
+        try:
+            while True:
+                h = self.p.stdout.readline().split()
+                if not h:
+                    break
+                sl = int(h[3])
+                w = self.q.popleft()
+                w[1] = (h, memoryview(self.mm)[sl * cb:(sl + 1) * cb])
+                w[0].set()
+        except Exception as e:  # noqa: BLE001
+            print("card pipe read:", type(e).__name__, e, flush=True)
+        finally:
+            while self.q:
+                self.q.popleft()[0].set()
+
+    def stats(self):
+        v = sorted(self.lag)
+        q = lambda f: round(v[min(len(v) - 1, int(len(v) * f))], 1) if v else None  # noqa: E731
+        return {"send_after_tick_ms_p50": q(0.5), "send_after_tick_ms_p95": q(0.95), "send_after_tick_ms_max": q(1.0),
+                "send_n": len(v)}
+
+
 def _mt_phase_take(sid):
     """The least-used phase slot among the card's running lessons (sid's own earlier slot not counted)."""
     _MT_PH.pop(sid, None)
@@ -1776,7 +1883,7 @@ def _child_body_send(self, x, expr, reset, fr, brand=None):
         if bp is None or bp.p is not self.p:
             bp = _BODY_PIPES[id(self.p)] = _BodyPipe(self.p)
     w = bp.send((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0),
-                             "ph": getattr(self, "mt_ph", 0)}) + "\n").encode(),
+                             "ph": getattr(self, "mt_ph", 0), "tk": getattr(self, "mt_tk", None)}) + "\n").encode(),
                 x.astype(np.float32).tobytes())
 
     def frames():
@@ -2310,7 +2417,51 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         return o
 
     R48 = SR // 16000
-    tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
+    fast = body and _body_batched(self) and getattr(self, "mt_pipe", None) is not None  # AV_MT_PIPE2
+    if fast:  # 7 Dec owner GO: this lesson's frames are fetched, branded and pushed on its own thread, off the loop
+        import queue as queue_
+        import threading
+        tq = queue_.Queue()
+
+        def pusher():
+            fb = BW * BH * 3 // 2
+            br = fit or self.brand_body
+            while True:
+                item = tq.get()
+                if item is None:
+                    return
+                tk, w, pcm, ep = item
+                if not w[0].wait(30) or w[1] is None:
+                    print("body chunk failed: no answer", flush=True)
+                    ctl["stop"] = True
+                    return
+                h, mv = w[1]
+                self.body_ms.append(float(h[2]))
+                frames = [br(mv[j * fb:(j + 1) * fb]) for j in range(int(h[1]))]  # copies out of the ring
+                del mv
+                frames = [f if isinstance(f, (bytes, bytearray)) else bytes(f) for f in frames]
+                if ep != ctl["epoch"]:
+                    pcm = np.zeros_like(pcm)
+                d = tk - time.time()
+                if d > 0:
+                    time.sleep(d)
+                elif d < -0.04:
+                    st["late"] += 1
+                    st["late_max_ms"] = max(st["late_max_ms"], round(-d * 1000))
+                    if len(st["late_at"]) < 80:
+                        st["late_at"].append([round(tk - t0, 1), round(-d * 1000)])
+                if not AV_AUDIO_LEAD:  # else audio_out() has handed this chunk's voice over already
+                    asyncio.run_coroutine_threadsafe(asrc.capture_frame(rtc.AudioFrame(pcm.tobytes(), SR, 1, len(pcm))), loop)
+                for j, f in enumerate(frames):
+                    d = tk + j * 0.2 / max(1, len(frames)) - time.time()
+                    if d > 0:
+                        time.sleep(d)
+                    vs.capture_frame(rtc.VideoFrame(VW, VH, rtc.VideoBufferType.I420, f))
+        tpush = threading.Thread(target=pusher, daemon=True)
+        tpush.start()
+        tp, tpub = asyncio.ensure_future(poll()), None
+    else:
+        tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
     taud = asyncio.ensure_future(audio_out()) if AV_AUDIO_LEAD else None
     t0, k, why, intr_seen, talking = time.time(), 0, "idle", 0, False
     if body and _body_batched(self) and getattr(self, "renderer", "") == "musetalk":
@@ -2321,7 +2472,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         self.mt_ph = _mt_phase_take(getattr(self, "sid", 0))
         t0 = (int(t0 / 0.2) + 1) * 0.2 + self.mt_ph * 0.2 / MT_PHASES
     while True:
-        d = t0 + k * 0.2 - time.time()
+        d = t0 + k * 0.2 - (MT_LEAD if fast else 0.0) - time.time()  # fast: the chunk is made MT_LEAD before its tick
         if d > 0:
             await asyncio.sleep(d)
         now = time.time()
@@ -2397,7 +2548,19 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
             beat()
         cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
         tg = time.time()
+        if fast:  # dropped for the card's sender thread (one write per tick for the whole card)
+            tk_ = round(t0 + k * 0.2, 3)
+            head = (json.dumps({"expr": cur["expr"] if cur else "", "reset": k == 0, "fr": sched.next5(),
+                                "sid": getattr(self, "sid", 0), "ph": 0, "tk": tk_}) + "\n").encode()
+            w = self.mt_pipe.drop(getattr(self, "sid", 0), tk_, head, mix(a, a + AV_WIN, "a16", 1).astype(np.float32).tobytes())
+            pcm48 = mix(a, a + AV_CHUNK, "a48", R48)
+            if AV_AUDIO_LEAD:  # the voice AV_AUDIO_LEAD before its frames (lip sync on screen, #280)
+                aq.put_nowait((t0 + AV_DELAY + k * 0.2 - AV_AUDIO_LEAD, pcm48, ctl["epoch"]))
+            tq.put((t0 + AV_DELAY + k * 0.2, w, pcm48, ctl["epoch"]))
+            k += 1
+            continue
         if body and _body_batched(self):  # AV_BATCH: ask now, the frames are awaited by publish (several in flight)
+            self.mt_tk = round(t0 + k * 0.2, 3)  # this chunk's card-clock tick: the MuseTalk child steps per tick
             frames = loop.run_in_executor(None, _child_body_send(self, mix(a, a + AV_WIN, "a16", 1),
                                                                  cur["expr"] if cur else "", k == 0, sched.next5(), fit))
         else:
@@ -2411,8 +2574,14 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         k += 1
     ctl["stop"] = True
     _MT_PH.pop(getattr(self, "sid", 0), None)
-    pq.put_nowait(None)
-    await tpub
+    if fast:
+        tq.put(None)
+        await loop.run_in_executor(None, tpush.join)
+        st.update(self.mt_pipe.stats())
+        print("PARENT_TICK " + json.dumps(self.mt_pipe.stats()), flush=True)
+    else:
+        pq.put_nowait(None)
+        await tpub
     if taud is not None:
         aq.put_nowait(None)
         await taud
@@ -2498,6 +2667,7 @@ class _Slot:
             share.plock = share.__dict__.get("plock") or threading.Lock()
             self.p, self.char, self.mode, self.lens, self.plock = share.p, share.char, share.mode, share.lens, share.plock
             self.renderer = getattr(share, "renderer", "liveportrait")
+            self.mt_pipe = getattr(share, "mt_pipe", None)
         else:
             self._start("", None)
 
@@ -2513,6 +2683,7 @@ class _CardSlot:
     _start, _chunk, _chunk_body = _child_start, _child_chunk, _child_chunk_body
     p, char, mode, lens, plock = _fwd("p"), _fwd("char"), _fwd("mode"), _fwd("lens"), _fwd("plock")
     renderer = _fwd("renderer")
+    mt_pipe = _fwd("mt_pipe")
 
     def __init__(self, card, i):
         self.card, self.i, self.sid, self.busy, self.body_ms = card, i, i, False, []
@@ -2869,6 +3040,11 @@ if AV_LOAD:
                 self.boot["stt_preset"] = (os.environ.get("AV_LOAD_STT_ARGS", "").split("--preset")[-1].split() or ["today"])[0] \
                     if "--preset" in os.environ.get("AV_LOAD_STT_ARGS", "") else "today"
             self.boot["av_batch"] = os.environ.get("AV_BATCH", "0")
+            if os.environ.get("AV_MT_TRT") == "1":  # the TensorRT engine the child built: kept for the next boots
+                try:
+                    work.commit()
+                except Exception as e:  # noqa: BLE001
+                    print("commit", e, flush=True)
             print("LOAD_BOOT", json.dumps(self.boot), flush=True)
 
         @modal.method()
@@ -2895,6 +3071,11 @@ if AV_LOAD:
             p_ = Path("/tmp/av_prof.json")
             return {"boot": self.boot, "prof": json.loads(p_.read_text()) if p_.exists() else None,
                     "crops": {q.stem: q.read_bytes() for q in Path("/tmp").glob("prof_*.png")}}
+
+        @modal.method()
+        def mtcmp(self) -> dict:
+            """the MuseTalk child's eager vs TensorRT comparison (AV_MT_CMP=1): mp4s made at boot"""
+            return {q.name: q.read_bytes() for q in Path("/tmp/mtcmp").glob("*.mp4")}
 
         @modal.method()
         def stt_restart(self, preset: str = "fewer_partials") -> dict:

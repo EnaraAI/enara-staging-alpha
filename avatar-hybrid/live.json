@@ -5,13 +5,16 @@
  "warm_cards": 0,
  "_comment_deploy": "7 Dec (after the 11:58 AM deploy: card clean, viewer 13.9 fps after a 55 s cold start, and Modal's app rollback is not on our plan): the health check wakes the card with one short lesson first, then measures one lesson from its first video frame (bar stays 15 fps); a failed check redeploys rollback_renderer and checks it, and says loudly if that fails too. warm_cards: cards kept always up (0 = none, as with the old renderer; each costs about 3 USD per hour on 16 cores).",
  "musetalk": {
-  "per_card": 10,
+  "per_card": 13,
   "cards": 3,
   "batch": 1,
   "card_cpu": 16,
   "gather_ms": 40,
   "_comment": "7 Dec card load test with real LiveKit viewers (test app). Before the scale fix: 6 per card on 16 cores (13 failed: one CPU core in the MuseTalk process). Scale fix (claude/lms-avatar-musetalk-scale: one batched GPU step per 200 ms card tick, replies from pinned memory on a writer thread): level 10 card on time (0 late chunks, chunk p95 104 ms, GPU 31%, CPU 4 cores; 5 viewer gaps 216-262 ms, like level 6 before) -> owner GO: 10 per card. Level 13: chunk p95 126 ms but 7 underruns/student/min (limit 5); two phases (phases 2) were worse (30). phases = slots on the card clock (1 = all lessons in one step per tick). ROLLBACK: renderer liveportrait (per_card 3), or per_card 6.",
   "phases": 1,
+  "trt": 1,
+  "pipe2": 1,
+  "_comment_13": "7 Dec (draft, owner decides): 13 per card with TensorRT fp16 for the UNet + fast decoder (engine built on the L40S at the first boot, ~210 s, then cached on the work volume; owner saw no difference; SyncNet equal) and the parent's fast path (card-clock sender thread, shared-memory frame ring, per-lesson pusher thread). Card load test run 6: level 13 card side 2.9 underruns/student/min (all in the first 10 s), chunk p95 103 ms, GPU 26%; one room 18.6 fps from one 3.2 s gap; 16 fails. ROLLBACK: per_card 10 with trt 0 and pipe2 0 (the #277 setup), or renderer liveportrait.",
   "audio_lead_s": 0.1,
   "_comment_audio_lead": "7 Dec: SyncNet on two real lms-test lessons: the mouth led the voice by 80-120 ms on the learner's screen (offset -2 to -3 frames; offline MuseTalk 0). audio_lead_s hands each chunk's voice to LiveKit that much before its frames; delay_s (the chunk budget) is unchanged."
  },

@@ -17,7 +17,7 @@ case "$cmd" in
 deploy)
   export AV_APP_NAME=avatar-live-body AV_BODY=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
   export AV_PER_CARD=$(jq -r ".$R.per_card" $J) AV_CARDS=$(jq -r ".$R.cards" $J) AV_BATCH=$(jq -r ".$R.batch" $J) AV_CARD_CPU=$(jq -r ".$R.card_cpu" $J)
-  [ "$R" = musetalk ] && export AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J) AV_MT_PHASES=$(jq -r ".$R.phases // 1" $J)
+  [ "$R" = musetalk ] && export AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J) AV_MT_PHASES=$(jq -r ".$R.phases // 1" $J) AV_MT_TRT=$(jq -r ".$R.trt // 0" $J) AV_MT_PIPE2=$(jq -r ".$R.pipe2 // 0" $J)
   export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
   export AV_AUDIO_LEAD_S=$(jq -r ".$R.audio_lead_s // 0" $J)  # the voice this much before its frames (lip sync on screen)
   echo "renderer $R, lessons per card $AV_PER_CARD, cards $AV_CARDS, batch $AV_BATCH, cpu $AV_CARD_CPU, audio lead $AV_AUDIO_LEAD_S s" | tee out/deployed_$R.txt
