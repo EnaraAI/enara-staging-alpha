@@ -1,0 +1,65 @@
+# SyncNet (CPU only, no site, no Modal) on the teacher streams of a finished lesson run (lms-test-musetalk-lesson.yml):
+# downloads that run's artifact, scores each lesson.mp4 (deploy/lms-test/musetalk/syncjobs.py + syncnet_eval.py).
+# Runs on a push of deploy/lms-test/musetalk/sync_run.json {"run_id": ...} to the branch below.
+name: lms-test MuseTalk lip sync
+on:
+  push:
+    branches: ['claude/lms-avatar-musetalk-lesson-run']
+    paths: ['deploy/lms-test/musetalk/sync_run.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: deploy/lms-test/musetalk
+        shell: bash -eo pipefail {0}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LESSON_OUT: ${{ github.workspace }}/lesson-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: the lesson run's videos
+        run: |
+          R=$(jq -r .run_id sync_run.json)
+          gh run download "$R" -R "$GITHUB_REPOSITORY" -n "musetalk-lesson-$R" -D "$LESSON_OUT"
+          ls "$LESSON_OUT"/*/lesson.mp4
+      - name: SyncNet
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          SN="$RUNNER_TEMP/sn"; mkdir -p "$SN"
+          pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q opencv-python-headless==4.10.0.84 python_speech_features==0.6 scipy==1.13.1 numpy==1.26.4
+          git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
+          curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
+          curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
+          for d in "$LESSON_OUT"/*/; do
+            [ -s "$d/lesson.mp4" ] || continue
+            k=$(basename "$d")
+            python syncjobs.py "$d" | sed "s|^|$k |" | tee -a "$GITHUB_STEP_SUMMARY"
+            python -I syncnet_eval.py "$SN" "$d/sync_jobs.json" "$d/sync.json" > "$d/sync.txt" || { echo "syncnet failed for $k"; tail -5 "$d/sync.txt"; continue; }
+            python3 - "$d/sync.json" <<'PY' | sed "s|^|$k |" | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          sp = [x for x in r if x["label"].startswith("teacher speaks")]
+          w = sum(x["n_frames"] for x in sp) or 1
+          c = sum(x["lse_c"] * x["n_frames"] for x in sp) / w
+          print(f"SYNC speech stretches {len(sp)} ({w / 25:.0f} s): LSE-C {c:.2f}, offsets {sorted(x['offset_frames'] for x in sp)} (frames of 40 ms, + = mouth late)")
+          for x in r:
+              if not x["label"].startswith("teacher speaks"):
+                  print(f"SYNC {x['label']}: offset {x['offset_frames']:+d}, LSE-C {x['lse_c']:.2f}, LSE-D {x['lse_d']:.2f}, LSE-C at 0 {x['lse_c_at0']:.2f}")
+          PY
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: musetalk-sync-${{ github.run_id }}
+          path: |
+            ${{ github.workspace }}/lesson-out/*/sync*.json
+            ${{ github.workspace }}/lesson-out/*/sync.txt
+          retention-days: 14
