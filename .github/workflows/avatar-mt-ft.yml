@@ -69,14 +69,6 @@ jobs:
         timeout-minutes: 215
         run: |
           S=$(jq -r .stage avatar-hybrid/mt_ft.json); echo "stage $S $(TZ=Africa/Cairo date '+%-I:%M %p')"
-          if [ "$S" = chain ]; then  # plan step 2: the listening clips as an HD chain set (mt_hd.py chain + chainprep)
-            for m in chain chainprep; do
-              MT_HD_APP=avatar-mtft-chain modal run avatar-hybrid/mt_hd.py::main --mode $m --out out/chain --params "$(jq -c .chain avatar-hybrid/mt_ft.json)" 2>&1 \
-                | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-4000 \
-                | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
-            done
-            exit 0
-          fi
           modal run avatar-hybrid/mt_ft.py --stage "$S" --cfg avatar-hybrid/mt_ft.json --out out 2>&1 \
             | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-4000 \
             | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
@@ -84,7 +76,6 @@ jobs:
         if: always()
         run: |
           modal app stop avatar-mtft 2>/dev/null || true
-          modal app stop avatar-mtft-chain 2>/dev/null || true
       - name: Modal bill after the run
         if: always()
         run: |

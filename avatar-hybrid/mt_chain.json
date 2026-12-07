@@ -1,0 +1,13 @@
+{
+ "$comment": "Plan step 2 (listening motion), run by .github/workflows/avatar-mt-chain.yml on a push of this file: the generated listening clips -> HD chain set (/work/livebody/hdchain125 + /mtw/mat_hdchain125). Prepared, not deployed: modal_live AV_MT_LISTEN=chain uses it (random chain, ChainSched).",
+ "run": "chain,chainprep",
+ "est_usd": 1.5,
+ "reserve_usd": 16.0,
+ "_reserve": "the running fine-tune's estimate (train stage), held until its bill is in",
+ "params": {
+  "scale": 1.25,
+  "names": ["blink_01", "blink_03", "glance_00", "glance_01", "nod_00", "nod_01", "smile_00", "smile_01", "still_00", "still_01", "still_02", "tilt_01", "tilt_02"],
+  "compose": {"mode": "stable", "sigma_t": 12, "motion_lo": 12, "motion_hi": 40, "band_sigma_t": 6, "band_px": 8}
+ },
+ "_names": "13 of the 24 listening clips that passed the genfoot QC (run 47916141177: blink_00/02/04, smile_03, still_03, tilt_00 rejected): 2 per behaviour, 3 of still. Compose params = the live HD listen clip's (mt_hd.json params)."
+}
