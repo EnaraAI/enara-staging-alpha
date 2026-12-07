@@ -1,6 +1,7 @@
 {
  "$comment": "The book sa-book-load.yml loads into the Saudi demo school's trial class (seed saudi-v13; owner go, 7 Dec 2026). Titles and page numbers only: the book's text is never committed. The file is the MOE student book of grade 7 (first intermediate), semester 2, 1447 (SuperGoal 1, Student Book units 9-16 + Workbook), from its direct source link in the Saudi data index (claude/lms-saudi-data-index, docs/saudi/data/COLLECTION_INDEX.csv; the grade 7 semester 1 row has no direct link). It is a scanned book (no text layer): every page is read with Tesseract OCR. Printed page = PDF page + 69 (Student Book) or + 105 (Workbook). Lessons and titles must match SA_ENGLISH_BOOK in backend/src/maintenance/fullSeed/saudiPlan.ts (test/saudiEnglishBook.test.ts).",
  "run": true,
+ "attempt": 2,
  "source": {
   "url": "https://www.wajibati.net/wp-content/uploads/2026/01/kk-angez7f2_1_ns1t1av32j.pdf",
   "bytes": 31811884,
