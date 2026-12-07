@@ -237,8 +237,6 @@ def prep() -> dict:
     """CPU only (no GPU): MuseTalk weights to our volume (pinned revisions), then per clip frame of today's teacher:
     MediaPipe face track, MuseTalk's mouth box, its blend mask (face parsing, 'jaw' mode), the paste region and the
     eyebrow geometry. Saved to /work/mat/lib.npz; returns a summary and a debug still."""
-    import io
-
     import cv2
     import numpy as np
     t0 = time.time()
@@ -611,9 +609,14 @@ class MT:
         threading.Thread(target=self._gpu_sampler, daemon=True).start()
         print("MTL boot: enter", flush=True)
         try:  # never raise from enter (a raise restarts the container in a loop, unseen): keep the error, answer with it
+            import concurrent.futures
+            # ONE thread does all GPU work for the container's life: PyTorch keeps its tuned-kernel cache per thread,
+            # so warm-up on one thread and steps on another re-tuned every shape live (runs 5 and 6: 400-600 ms ticks
+            # in the first 3 s of each level)
+            self.gx = concurrent.futures.ThreadPoolExecutor(1)
             self.pool = _pool()
-            self.eng = Engine(self.boot_log)
-            self._warm()
+            self.eng = self.gx.submit(Engine, self.boot_log).result()
+            self.gx.submit(self._warm).result()
         except Exception:  # noqa: BLE001
             self.boot_error = traceback.format_exc()[-3000:]
             print("MTL_BOOT_ERROR " + self.boot_error, flush=True)
@@ -674,11 +677,14 @@ class MT:
         return round((time.time() - self.t_start + 60) / 3600 * RATE, 3)
 
     @modal.method()
-    def info(self) -> dict:
+    def info(self, bench_on: bool = True) -> dict:
         """Boot probe: boot timings, plus a micro bench of one tick at 1..16 students all talking (both decoders)."""
-        import numpy as np
         if self.boot_error:
             return {"boot_error": self.boot_error, "cost_usd": self._cost()}
+        return self.gx.submit(self._info, bench_on).result()
+
+    def _info(self, bench_on):
+        import numpy as np
         bench = {}
         ls = [Lesson(i, 60, self.pool, LENS) for i in range(16)]
         jobs = []
@@ -689,7 +695,7 @@ class MT:
             j["brow"] = [5.0] * 4
             j["ctx"] = q.mix(j["ctx_beg"], j["ctx_beg"] + CTX)
             jobs.append(j)
-        for tiny in (False, True):
+        for tiny in ((False, True) if bench_on else ()):
             for n in (1, 4, 8, 13, 16):
                 r = [self.eng.step(jobs[:n], tiny)[2] for _ in range(4)][1:]
                 bench[f"{'taesd' if tiny else 'sdvae'}_{n}"] = {k: round(float(np.median([x[k] for x in r])), 1)
@@ -705,12 +711,15 @@ class MT:
     def video(self, secs_each: float = 9.0) -> dict:
         """About 30 s of today's video script (same sentences, gestures and clip schedule as avscale.video): the
         MuseTalk renders (full SD-VAE decoder and the tiny TAESD decoder), 1280x720 20 fps, plus their audio."""
+        if self.boot_error:
+            return {"meta": {"boot_error": self.boot_error}}
+        return self.gx.submit(self._video, secs_each).result()
+
+    def _video(self, secs_each):
         import subprocess
         import wave
 
         import numpy as np
-        if self.boot_error:
-            return {"meta": {"boot_error": self.boot_error}}
         t0 = time.time()
         segs, t, marks = [], 0.3, []
         for lg in LANGS:
@@ -762,7 +771,6 @@ class MT:
         """n students at once for secs seconds, judged as avscale.level: 20 fps, no hand-over gap over 200 ms,
         underruns (a tick's frames later than due by > 40 ms) under 5 per student per minute."""
         import asyncio
-        import concurrent.futures
 
         import numpy as np
         if self.boot_error:
@@ -771,7 +779,6 @@ class MT:
             return {"budget_stop": True, "cost_usd": self._cost(), "cap_usd": cap_usd}
         ls = [Lesson(i, secs, self.pool, LENS) for i in range(n)]
         self.eng.state.clear()
-        ex = concurrent.futures.ThreadPoolExecutor(1)  # the GPU step: one tick at a time, all students in it
         steps = []
         for q in ls:
             q.pq = asyncio.Queue()
@@ -820,7 +827,7 @@ class MT:
             if d > 0:
                 await asyncio.sleep(d)
             js = [q.job(kk) for q in ls]
-            fut = loop.run_in_executor(ex, run, js)
+            fut = loop.run_in_executor(self.gx, run, js)  # the container's one GPU thread, one tick at a time
             for q in ls:
                 q.pq.put_nowait((tk + delay, fut))
         for q in ls:

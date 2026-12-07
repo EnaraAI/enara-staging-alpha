@@ -7,7 +7,7 @@
   16
  ],
  "secs": 60,
- "cap_usd": 0.3,
+ "cap_usd": 0.28,
  "tiny": 1,
  "_comment_prep": "Run 2 (8:07-8:11 AM Cairo, CPU only): weights on the volume (UNet 3.4 GB, SD-VAE, whisper-tiny, face parsing, TAESD); 658 clip frames, face found in all 658; mouth box about 133x182 px; paste region 288 px; eye distance about 59 px. Run 1 failed at the image build (mediapipe 0.10.14 gone from PyPI), no compute.",
  "_comment_video": "Video (owner go): one L40S start: boot probe (bench all talking at 1-16 students, both decoders), then 30 s of today's video script with the full SD-VAE decoder and the fast TAESD decoder.",
@@ -15,5 +15,8 @@
  "_comment_video_r4": "Run 4 (8:15-8:17 AM Cairo): probe clean; 29 s video made with both decoders (tick for one student: full 105 ms, fast 43 ms); side by side with today's sent to main at 8:18 AM. Looks: no patch edge, mouth softer and less open than today, keeps the clips' own head motion. Bill $0.175 at 8:17 AM.",
  "_comment_ramp": "Ramp (owner go): one L40S start, fast TAESD decoder (the full decoder needs 183 ms per tick at 4 students all talking, so it cannot reach 13); probe, then 3-6-10-13-16 x 60 s, stop at the first failing level. Container clock cap $0.45 (task cap $0.90 bill).",
  "_comment_ramp_r5": "Run 5 (8:19-8:25 AM Cairo, fast decoder): probe clean; 3 passes (0 underruns, step p95 47 ms, GPU 13%, 46.8 EGP); 6 passes (1 underrun/student/min from one 417 ms tick at 2 s, p95 69 ms, GPU 34%, 23.4 EGP); 10 fails (13 underruns/student/min, 20 gaps up to 601 ms, all in the first 3.5 s: 2-3 ticks of 400-600 ms while students start talking; 0 after that; p95 123 ms, GPU 43%, 14.0 EGP). Bill $0.371 at 8:25 AM.",
- "_comment_ramp_r6": "Run 6: boot warm-up adds a realistic 16-student start (80 ticks, as fast as it goes) so a live start meets no new shape; slow ticks (>200 ms) logged with their batch shapes; levels 10-13-16 x 60 s, stop at the first fail; container clock cap $0.30."
+ "_comment_ramp_r6": "Run 6: boot warm-up adds a realistic 16-student start (80 ticks, as fast as it goes) so a live start meets no new shape; slow ticks (>200 ms) logged with their batch shapes; levels 10-13-16 x 60 s, stop at the first fail; container clock cap $0.30.",
+ "bench": false,
+ "_comment_ramp_r6_result": "Run 6 (8:26-8:29 AM Cairo): boot warm-up with a 16-student start had no slow tick, yet 10 failed again (16 underruns/student/min, 20 gaps up to 619 ms, all in the first 3.3 s; the first 5 ticks took 377-617 ms with 2-9 students talking, 75 ms after); p95 122 ms, GPU 26%, 14.0 EGP. Cause: PyTorch's tuned-kernel cache is per thread and each level stepped on a new thread. Bill $0.493 at 8:29 AM.",
+ "_comment_ramp_r7": "Run 7: one GPU thread for the container's life (warm-up, probe, levels); no bench in the probe; levels 10-13-16 x 60 s, stop at the first fail; container clock cap $0.28 (bill stays under $0.85)."
 }

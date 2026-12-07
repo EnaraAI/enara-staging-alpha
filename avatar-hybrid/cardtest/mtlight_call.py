@@ -20,7 +20,11 @@ if cmd == "prep":
     raise SystemExit(1 if r.get("error") else 0)
 C = modal.Cls.from_name(APP, "MT")()
 if cmd == "info":
-    r = C.info.remote()
+    try:
+        bench_on = bool(json.loads(Path("avatar-hybrid/cardtest/mtlight.json").read_text()).get("bench", True))
+    except Exception:  # noqa: BLE001
+        bench_on = True
+    r = C.info.remote(bench_on)
     (out / "info.json").write_text(json.dumps(r, indent=1))
     print("MTL_INFO " + json.dumps(r))
     raise SystemExit(5 if r.get("boot_error") else 0)
