@@ -1,0 +1,10 @@
+{
+ "$comment": "Lip sync gate for the generated talking clips (.github/workflows/avatar-genfoot-sync.yml). Owner 7 Dec: full generation only if LSE-C >= 5.0 and |offset| <= 2 (live HD avatar: LSE-C 5.13 / 5.18 at offset 0 / +1). old_lc_real720full = the 3 Dec LongCat clip, reference only.",
+ "scorer_sha": "7b535303ec28ed1a966a20f5eda160228504b5c1",
+ "gate": {"lse_c_min": 5.0, "offset_max": 2},
+ "clips": [
+  {"name": "t480_head", "video": "/genfoot/pilot/talk/t480_head.mp4", "wav": "/genfoot/pilot/talk/t480_head.wav"},
+  {"name": "t720_waist", "video": "/genfoot/pilot/talk/t720_waist.mp4", "wav": "/genfoot/pilot/talk/t720_waist.wav"},
+  {"name": "old_lc_real720full", "video": "/whole/lc_real720full.mp4"}
+ ]
+}
