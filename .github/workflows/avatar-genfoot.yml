@@ -1,0 +1,88 @@
+# Generated training footage of the live teacher (avatar-hybrid/genfoot.py). A push of avatar-hybrid/genfoot.json to
+# claude/lms-avatar-gen-footage runs its "stage" as an ephemeral Modal app (never a deploy; the live app
+# avatar-live-body is not touched). The factory's hyb/wan.py is fetched read-only at genfoot.json "factory_sha".
+# Budget guard: Modal's own bill for today's avatar-genfoot apps must leave room for the run's estimate under the cap.
+# Only small outputs come back (montage, contact sheet, json); the clips stay on the volume. No secret is printed.
+name: Avatar generated footage
+on:
+  push:
+    branches: ['claude/lms-avatar-gen-footage']
+    paths: ['avatar-hybrid/genfoot.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-genfoot
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: factory sources (pinned, read only)
+        run: |
+          sha=$(jq -r .factory_sha avatar-hybrid/genfoot.json)
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p ext && git archive "$sha" avatar-hybrid/hyb/wan.py | tar -x -C ext
+          ls ext/avatar-hybrid/hyb
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: budget guard (Modal bill today for avatar-genfoot apps + this run's estimate <= task cap)
+        run: |
+          mkdir -p out
+          modal billing report --for today --json > bill0.json 2> /dev/null || echo '[]' > bill0.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/genfoot.json"))
+          try:
+              d = json.load(open("bill0.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          mine = sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-genfoot"))
+          tot = sum(float(r.get("cost") or 0) for r in rows)
+          print(f"BILL today: avatar-genfoot apps ${mine:.3f}; whole workspace ${tot:.2f}")
+          json.dump({"genfoot_today_usd": round(mine, 3), "workspace_today_usd": round(tot, 2)}, open("out/bill_before.json", "w"))
+          if c["stage"] != "preflight" and mine + float(c["pilot"]["cap_usd"]) > float(c.get("task_cap_usd", 60)):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: run on Modal
+        run: |
+          export GF_STAGE=$(jq -r .stage avatar-hybrid/genfoot.json) GF_APP=avatar-genfoot-pilot
+          echo "stage $GF_STAGE"
+          modal run avatar-hybrid/genfoot.py --out out 2>&1 | grep --line-buffered -viE "token|secret|password"
+      - name: stop the app (no warm containers)
+        if: always()
+        run: modal app stop avatar-genfoot-pilot 2>/dev/null || true
+      - name: Modal bill after the run
+        if: always()
+        run: |
+          sleep 60
+          modal billing report --for today --json > bill1.json 2> /dev/null || echo '[]' > bill1.json
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill1.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = {}
+          for r in rows:
+              n = str(r.get("description") or r.get("object_name") or "")
+              if n.startswith("avatar-genfoot"):
+                  per[n] = per.get(n, 0) + float(r.get("cost") or 0)
+          print("BILL after:", json.dumps(per))
+          json.dump(per, open("out/bill_after.json", "w"))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: genfoot-out, path: out, retention-days: 7, if-no-files-found: ignore }
