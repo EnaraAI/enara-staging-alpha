@@ -92,8 +92,8 @@ def _one(arg):
 
     class L:
         cfg = {**dict(spec_after=0.12, end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35), **listen.QUEUE_DEFAULTS,
-               **listen.VAD_DEFAULTS, **listen.PRESETS["chunked_lean"]}
-        cfg.update(tune)
+               **listen.VAD_DEFAULTS, **listen.PRESETS[tune.get("preset", "chunked_lean")]}
+        cfg.update({k: v for k, v in tune.items() if k != "preset"})
 
         @staticmethod
         def submit(prio, audio, lang, loop, done, stale=None):
