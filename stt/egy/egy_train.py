@@ -195,11 +195,13 @@ def _sets():
     import soundfile as sf
     man = json.load(open("/work/sets/manifest.json"))
     out = {}
-    for st, lang, hi in (("egy", "ar", 16), ("fusha", "ar", 10), ("en", "en", 10), ("mixed", "ar", 10), ("kids", "en", 10)):
+    for key, lang, hi in (("egy", "ar", 16), ("fusha", "ar", 10), ("fusha_msa", "msa", 10), ("en", "en", 10), ("mixed", "ar", 10),
+                          ("kids", "en", 10)):
+        st = key.split("_")[0]  # fusha_msa: the fusha clips with the fusha hint (lessons with lang msa)
         ms = [m for m in man if m["set"] == st]
         pick = sorted([m for m in ms if 2.0 < m["dur"] <= hi], key=lambda m: m["dur"])
         probe, ramp = {m["id"] for m in pick[:6]}, {m["id"] for m in pick[:14]}
-        out[st] = [dict(id=m["id"], ref=m["ref"], lang=lang, dur=m["dur"], probe=m["id"] in probe, ramp=m["id"] in ramp,
+        out[key] = [dict(id=m["id"], ref=m["ref"], lang=lang, dur=m["dur"], probe=m["id"] in probe, ramp=m["id"] in ramp,
                         a=sf.read(f"/work/sets/{st}/{m['id']}.wav", dtype="float32")[0]) for m in ms if m["dur"] <= 40]
     return out
 
