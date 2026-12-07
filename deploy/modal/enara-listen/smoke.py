@@ -6,6 +6,9 @@
      at once (both decode processes busy).
 Pass: every clip has a non-empty final, every final within FINAL_LIMIT_S of the student stopping, and (2 processes) every
 process decoded. Prints the numbers as JSON and one line "HEALTH ..."; nothing secret is printed.
+English pool (7 Dec, listening by lesson language): with ENARA_LISTEN_URL_EN set, the same for the Whisper pool: wake, /health says
+engine whisper (and the main pool says omni), the English clip streamed through it with a non-empty final under 1.5 s.
+ENARA_LISTEN_WANT_EN=1 (listen.json en.on) makes a missing English pool a failure.
 Usage: python smoke.py <clips dir with manifest.json and <id>.wav files>
 Env: ENARA_LISTEN_URL, ENARA_LISTEN_TOKEN (the service key); ENARA_LISTEN_WANT_PROCS / _PRESET / _DECODE: the setting this deploy
 must run (a service from before 7 Dec reports no processes: it counts as 1).
@@ -26,6 +29,8 @@ import websockets
 URL = os.environ["ENARA_LISTEN_URL"].rstrip("/")
 KEY = os.environ["ENARA_LISTEN_TOKEN"]
 WS = URL.replace("https://", "wss://") + "/ws"
+URL_EN = (os.environ.get("ENARA_LISTEN_URL_EN") or "").rstrip("/")
+WANT_EN = os.environ.get("ENARA_LISTEN_WANT_EN") == "1"
 FINAL_LIMIT_S = 1.5
 
 
@@ -34,8 +39,8 @@ def token(lang, session="smoke", ttl=600):
     return body + "." + hmac.new(KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
 
 
-def http(path, method="GET", auth=None, timeout=600):
-    req = urllib.request.Request(URL + path, method=method, data=b"" if method == "POST" else None,
+def http(path, method="GET", auth=None, timeout=600, base=None):
+    req = urllib.request.Request((base or URL) + path, method=method, data=b"" if method == "POST" else None,
                                  headers={"Authorization": f"Bearer {auth}"} if auth else {})
     t = time.time()
     try:
@@ -68,12 +73,12 @@ def speech_end(a):
     return (loud[-1] + 1) * 0.02 if len(loud) else len(a) / 16000
 
 
-async def clip(path, lang, ref, session="smoke"):
+async def clip(path, lang, ref, session="smoke", ws_base=None):
     a = sf.read(path, dtype="float32")[0]
     sp1 = speech_end(a)
     pcm = (np.clip(a, -1, 1) * 32767).astype("<i2").tobytes() + bytes(int(1.5 * 16000) * 2)
     try:
-        async with websockets.connect(f"{WS}?t={token(lang, session)}", max_size=None) as ws:
+        async with websockets.connect(f"{ws_base or WS}?t={token(lang, session)}", max_size=None) as ws:
             assert json.loads(await ws.recv())["type"] == "ready"
             ev = []
 
@@ -152,12 +157,35 @@ def main():
     if want["procs"] > 1 and not (isinstance(out["decodes_per_proc"], list) and len(out["decodes_per_proc"]) == want["procs"]
                                   and all(out["decodes_per_proc"])):
         problems.append(f"not every decode process decoded ({out['decodes_per_proc']})")
+    if WANT_EN and not URL_EN:
+        problems.append("the English pool is on in listen.json but the deploy has no English address")
+    if hbody.get("engine", "omni") != "omni":
+        problems.append(f"the main pool answers engine {hbody.get('engine')}, wanted omni")
+    if URL_EN:  # the English lessons' pool (Whisper): wake, health, the English clip through it
+        est, ebody, esecs = http("/warm", "POST", KEY, base=URL_EN)
+        ehst, ehb, _ = http("/health", base=URL_EN)
+        en_clips = [m for m in man if m["set"] == "en"]
+        ec = [asyncio.run(clip(os.path.join(d, m["id"] + ".wav"), "en", m["ref"], "smoke-en",
+                               URL_EN.replace("https://", "wss://") + "/ws")) for m in en_clips]
+        out["english_pool"] = {"warm": {"status": est, "seconds": esecs}, "health": ehst, "engine": (ehb or {}).get("engine"),
+                               "preset": (ehb or {}).get("preset"), "per_card": (ehb or {}).get("per_card"), "clips": ec}
+        if est != 200 or ehst != 200:
+            problems.append(f"English pool: wake {est}, health {ehst}")
+        if (ehb or {}).get("engine") != "whisper":
+            problems.append(f"English pool answers engine {(ehb or {}).get('engine')}, wanted whisper")
+        if not ec or any(not c["text"] for c in ec):
+            problems.append("English pool: an English clip without text")
+        late = [c["final_after_stop_s"] for c in ec if c["final_after_stop_s"] is None or c["final_after_stop_s"] >= FINAL_LIMIT_S]
+        if late:
+            problems.append(f"English pool: final at or over {FINAL_LIMIT_S} s ({late})")
     out["problems"] = problems
     print(json.dumps(out, ensure_ascii=False, indent=1))
     json.dump(out, open(os.path.join(d, "smoke.json"), "w"), ensure_ascii=False, indent=1)
     line = (f"cold start {secs} s, {len(out['clips'])} real clips ({len(out['clips']) - len(empty)} with text), final after the "
             f"student stops: median {out['final_median_s']} s, max {out['final_max_s']} s (limit {FINAL_LIMIT_S} s), "
-            f"{run['procs_alive']}/{run['procs']} decode process(es), {run['per_card']} per card, {run['preset']}")
+            f"{run['procs_alive']}/{run['procs']} decode process(es), {run['per_card']} per card, {run['preset']}"
+            + (f"; English pool (Whisper): cold start {out['english_pool']['warm']['seconds']} s, final after stop "
+               f"{[c['final_after_stop_s'] for c in out['english_pool']['clips']]} s" if URL_EN else "; no English pool"))
     print(("HEALTH PASS " if not problems else "HEALTH FAIL ") + line + ("" if not problems else " | " + "; ".join(problems)))
     with open(os.path.join(d, "health_line.txt"), "w") as f:
         f.write(line + ("" if not problems else " | " + "; ".join(problems)))

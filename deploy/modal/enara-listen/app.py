@@ -41,6 +41,7 @@ import listen as _listen  # noqa: E402  (numpy only at import)
 
 S = _listen.load_settings()
 PRESET, PROCS, DECODE, PER_CARD = S["preset"], S["procs"], S["decode"], S["per_card"]
+EN = S["en"]  # the English lessons' pool (Whisper), its own class and address: listen.json "en"
 
 image = (
     modal.Image.debian_slim(python_version="3.11")  # omnilingual-asr allows Python <= 3.12.0 only
@@ -53,6 +54,25 @@ image = (
     .run_function(_omni_download, gpu="L40S", timeout=1800)  # the weights are in the image: nothing downloads at start
     .pip_install("silero-vad==6.3", "packaging==24.2", "fastapi[standard]==0.115.6", "torch==2.8.0")
     .env({"ENARA_LISTEN_PRESET": PRESET, "ENARA_LISTEN_PROCS": str(PROCS), "ENARA_LISTEN_DECODE": DECODE})
+    .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
+)
+
+# The English pool's image: Whisper (transformers) with its weights baked in, no Omnilingual.
+WHISPER = _listen.MODELS[EN["model"]]
+
+
+def _whisper_download():
+    from huggingface_hub import snapshot_download
+    for repo, rev in {WHISPER[0], WHISPER[1]}:
+        snapshot_download(repo, revision=rev, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
+
+
+image_en = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("torch==2.8.0", "torchaudio==2.8.0", "numpy==1.26.4", "transformers==4.46.3", "silero-vad==6.3", "packaging==24.2",
+                 "fastapi[standard]==0.115.6", "huggingface_hub")
+    .env({"HF_HOME": "/models/hf"})
+    .run_function(_whisper_download, timeout=1800)  # the weights are in the image: nothing downloads at start
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
 )
 
@@ -105,77 +125,115 @@ class Listen:
 
     @modal.asgi_app()
     def web(self):
-        import asyncio
-        import hmac
-        import json
-
-        from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-        from fastapi.responses import JSONResponse
-
-        api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
         L = self.L
 
-        @api.get("/health")
-        async def health():
+        def health():
             alive = L.procs_alive()
-            body = {"ok": alive == PROCS, "model": OMNI_CARD, "preset": L.preset, "procs": PROCS, "procs_alive": alive,
-                    "decode": DECODE, "per_card": PER_CARD, "decodes": [p["decodes"] for p in L.proc_stats()] or [L.decodes]}
-            return body if body["ok"] else JSONResponse(body, status_code=503)
+            return {"ok": alive == PROCS, "engine": "omni", "model": OMNI_CARD, "preset": L.preset, "procs": PROCS,
+                    "procs_alive": alive, "decode": DECODE, "per_card": PER_CARD,
+                    "decodes": [p["decodes"] for p in L.proc_stats()] or [L.decodes]}
+        return make_api(self, health)
 
-        @api.post("/warm")
-        async def warm(req: Request):
-            auth = req.headers.get("authorization", "")
-            if not self.key or not hmac.compare_digest(auth, f"Bearer {self.key}"):
-                return JSONResponse({"error": "unauthorized"}, status_code=401)
-            return {"ok": True, "ready": True, "load_s": self.load_s}
 
-        @api.websocket("/ws")
-        async def ws(sock: WebSocket, t: str = ""):
-            who = check_token(t, self.key, time.time())
-            if not who:
-                await sock.close(code=4401)
-                return
-            await sock.accept()
-            out: asyncio.Queue = asyncio.Queue()
-            s = L.stream(LANGS[who[0]], on_event=out.put_nowait)
-            opened = last = time.time()
+def make_api(owner, health_body):
+    """The service's web API (both pools): GET /health, POST /warm, the lesson websocket /ws?t=<token>[&prompt=<lesson terms>]."""
+    import asyncio
+    import hmac
+    import json
 
-            async def sender():
-                while True:
-                    await sock.send_text(json.dumps(await out.get(), ensure_ascii=False))
-            tx = asyncio.create_task(sender())
-            await sock.send_text(json.dumps({"type": "ready"}))
-            try:
-                while True:
-                    try:
-                        m = await asyncio.wait_for(sock.receive(), timeout=60)
-                    except asyncio.TimeoutError:
-                        m = None
-                    now = time.time()
-                    if now - opened > MAX_LESSON_S or now - last > IDLE_CLOSE_S:
-                        break
-                    if m is None:
-                        continue
-                    if m.get("type") == "websocket.disconnect":
-                        break
-                    if m.get("bytes"):
-                        last = now
-                        s.push(m["bytes"])
-                    elif m.get("text"):
-                        try:
-                            c = json.loads(m["text"])
-                        except ValueError:
-                            continue
-                        if c.get("type") == "end":
-                            await s.end()
-            except WebSocketDisconnect:
-                pass
-            finally:
-                await asyncio.sleep(0)
-                tx.cancel()
+    from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+    from fastapi.responses import JSONResponse
+
+    api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    L = owner.L
+
+    @api.get("/health")
+    async def health():
+        body = health_body()
+        return body if body["ok"] else JSONResponse(body, status_code=503)
+
+    @api.post("/warm")
+    async def warm(req: Request):
+        auth = req.headers.get("authorization", "")
+        if not owner.key or not hmac.compare_digest(auth, f"Bearer {owner.key}"):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return {"ok": True, "ready": True, "load_s": owner.load_s}
+
+    @api.websocket("/ws")
+    async def ws(sock: WebSocket, t: str = "", prompt: str = ""):
+        who = check_token(t, owner.key, time.time())
+        if not who:
+            await sock.close(code=4401)
+            return
+        await sock.accept()
+        out: asyncio.Queue = asyncio.Queue()
+        s = L.stream(LANGS[who[0]], on_event=out.put_nowait, prompt=prompt[:400] or None)  # prompt: Whisper only
+        opened = last = time.time()
+
+        async def sender():
+            while True:
+                await sock.send_text(json.dumps(await out.get(), ensure_ascii=False))
+        tx = asyncio.create_task(sender())
+        await sock.send_text(json.dumps({"type": "ready"}))
+        try:
+            while True:
                 try:
-                    await sock.close()
-                except Exception:
-                    pass
+                    m = await asyncio.wait_for(sock.receive(), timeout=60)
+                except asyncio.TimeoutError:
+                    m = None
+                now = time.time()
+                if now - opened > MAX_LESSON_S or now - last > IDLE_CLOSE_S:
+                    break
+                if m is None:
+                    continue
+                if m.get("type") == "websocket.disconnect":
+                    break
+                if m.get("bytes"):
+                    last = now
+                    s.push(m["bytes"])
+                elif m.get("text"):
+                    try:
+                        c = json.loads(m["text"])
+                    except ValueError:
+                        continue
+                    if c.get("type") == "end":
+                        await s.end()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await asyncio.sleep(0)
+            tx.cancel()
+            try:
+                await sock.close()
+            except Exception:
+                pass
 
-        return api
+    return api
+
+
+if EN["on"]:
+    # The English lessons' pool (owner, 7 Dec 2026): Whisper large-v3-turbo, chunked_lean_v2, EN["per_card"] lessons per card.
+    #   Measured 7 Dec (claude/lms-stt-scale, all-English students, strict rules, 0 lost sentence ends): L4 15 and 20 students
+    #   (final p95 0.57 / 0.77 s), L40S 25 and 30 (0.54 / 0.58 s); English WER 3.0-3.5 % normalised.
+    @app.cls(image=image_en, gpu=EN["gpu"], min_containers=0, max_containers=EN["max_cards"], scaledown_window=300,
+             timeout=MAX_LESSON_S + 600, secrets=[modal.Secret.from_name("enara-listen-auth")], cpu=2.0, memory=8192)
+    @modal.concurrent(max_inputs=EN["per_card"] + 2, target_inputs=EN["per_card"])
+    class ListenEn:
+        @modal.enter()
+        def load(self):
+            import sys
+            sys.path.insert(0, "/root")
+            from listen import Listener
+            t = time.time()
+            self.L = Listener(EN["model"], preset=EN["preset"], max_batch=8)
+            self.load_s = round(time.time() - t, 1)
+            self.key = os.environ.get("ENARA_LISTEN_TOKEN", "")
+
+        @modal.asgi_app()
+        def web(self):
+            L = self.L
+
+            def health():
+                return {"ok": True, "engine": "whisper", "model": WHISPER[0][0], "preset": L.preset, "per_card": EN["per_card"],
+                        "gpu": EN["gpu"], "decodes": [L.decodes]}
+            return make_api(self, health)

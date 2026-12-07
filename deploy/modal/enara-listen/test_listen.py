@@ -391,5 +391,71 @@ finally:
     del os.environ["FAKE_FAIL_LOAD"]
     listen.DecodeProc.cmd = None
 
+# 9. listening by lesson language (7 Dec): the English pool's settings, the voice-detector fix, the Whisper lesson prompt
+e = listen.load_settings(os.path.join(HERE, "listen.json"), env={})["en"]
+check("English pool: Whisper turbo on an L4, 20 per card, chunked_lean_v2, on", (e["on"], e["model"], e["gpu"], e["per_card"], e["preset"])
+      == (True, "turbo", "L4", 20, "chunked_lean_v2"), f"{e}")
+check("English pool off by hand: ENARA_LISTEN_EN=off", listen.load_settings(os.path.join(HERE, "listen.json"),
+                                                                            env={"ENARA_LISTEN_EN": "off"})["en"]["on"] is False)
+check("no listen.json: no English pool", listen.load_settings(os.path.join(HERE, "no-such-file.json"), env={})["en"]["on"] is False)
+import json as _json  # noqa: E402
+import tempfile as _tf  # noqa: E402
+for bad_en in ({"gpu": "T4"}, {"per_card": 0}, {"model": "nope"}, {"preset": "nope"}):
+    with _tf.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        _json.dump({"en": {"on": True, **bad_en}}, f)
+    try:
+        listen.load_settings(f.name, env={})
+        check(f"English pool setting {bad_en} refused", False)
+    except ValueError:
+        check(f"English pool setting {bad_en} refused", True)
+check("chunked_lean_v2: 0.6 s lead-in and the detector reset after each final",
+      listen.PRESETS["chunked_lean_v2"].get("lead") == 0.6 and listen.PRESETS["chunked_lean_v2"].get("vad_reset") is True)
+
+
+class _ResetVad:
+    def __init__(self):
+        self.resets, self.f = 0, fake_vad()
+
+    def __call__(self, f, sr):
+        return self.f(f, sr)
+
+    def reset_states(self):
+        self.resets += 1
+
+
+L2 = SimL("chunked_lean_v2")
+L2.cfg.update({k: v for k, v in listen.VAD_DEFAULTS.items() if k not in L2.cfg})
+L2.cfg.update({k: v for k, v in listen.PRESETS["chunked_lean_v2"].items()})
+_v = []
+L2.make_vad = lambda: _v.append(_ResetVad()) or _v[-1]
+
+
+async def _two():
+    st = listen.Stream(L2, "en", None)
+    got2 = []
+    st.cb = lambda ev: got2.append(ev) if ev["type"] == "final" else None
+    pcm = (np.clip(np.concatenate([speech(words(0, 6) + [("p", 1.5)] + words(6, 12)), np.zeros(3 * SR, "float32")]), -1, 1)
+           * 32767).astype("<i2").tobytes()
+    for k in range(0, len(pcm), 640):
+        st.push(pcm[k:k + 640])
+        L2.tick((k // 2 + 320) / SR)
+    for _ in range(200):
+        L2.tick(L2.now + 0.05)
+    return got2
+got2 = asyncio.run(_two())
+check("chunked_lean_v2: the detector is reset after each final", bool(_v) and _v[0].resets == 2, f"{_v[0].resets if _v else None}")
+check("chunked_lean_v2: two sentences, every word once", [ev["text"] for ev in got2] == [text(0, 6), text(6, 12)],
+      f"{[ev['text'] for ev in got2]}")
+
+
+class _Wh:
+    kind, cfg, torch, make_vad = "whisper", SimL("chunked_lean").cfg, FakeTorch, staticmethod(fake_vad)
+
+
+check("Whisper lesson prompt rides on every job of the lesson",
+      listen.Stream(_Wh, "en", None, prompt="The water  cycle\nevaporation").lang == ("en", "The water cycle evaporation"))
+_Wh.kind = "omni"
+check("Omnilingual ignores the prompt (no text input)", listen.Stream(_Wh, "ar", None, prompt="x").lang == "ar")
+
 print(f"listen unit checks: {len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)
