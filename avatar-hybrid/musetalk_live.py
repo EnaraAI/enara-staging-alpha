@@ -9,7 +9,7 @@ they are (no GPU work).
 
 Same protocol as modal_live.AV_BODY_RUNNER: stdin, per chunk: one JSON line {expr, reset, fr, sid} + AV_WIN float32
 samples (16 kHz, 200 ms + 205 ms look-ahead); stdout: "READY {"clips": [...]}" once, then, per chunk in the order
-asked, "CH n ms\n" + n I420 frames (1280x720, no logo: the parent burns it in). Every chunk waiting when the card is
+asked, "CH n ms\n" + n I420 frames (W x H of the clip set: 1280x720, or the HD head canvas; no logo: the parent burns it in). Every chunk waiting when the card is
 free is rendered in ONE GPU step (plus a short wait for the other lessons of the same tick). All GPU work runs on this
 process's main thread: PyTorch keeps its tuned-kernel cache per thread (the light test's runs 5-6 stalled without it).
 """
@@ -31,8 +31,17 @@ cfg = json.loads(sys.argv[1])
 BODY, NAMES, MAT, MODELS = cfg["dir"], cfg["names"], cfg["mat"], cfg["models"]
 NMAX = int(cfg.get("lessons", 13))
 GATHER = float(cfg.get("gather_ms", 40)) / 1000
-W, H = 1280, 720
+# 7 Dec owner (claude/lms-avatar-hd): the canvas size comes with the clip set. 1280x720 = the 8 half-body clips;
+# the HD head set is the listen clip composed at 1920x1080, cut to its head canvas (mt_hd.py, e.g. 1320x660).
+W, H = int(cfg.get("w", 1280)), int(cfg.get("h", 720))
 FB = W * H * 3 // 2
+# The 256 px MuseTalk face is pasted from a FACE_PX copy: 128 for the 720p clips (face box about 135 px, as the light
+# test), 256 for the HD set (face box about 200 px: the full face, no softening down and up again)
+FACE_PX = int(cfg.get("face_px", 128))
+# Brow envelope per kept frame (avscale_child._brows): attack / release of the lift. 0.45 / 0.12 = the light test;
+# head framing (eyes large on screen) uses a calmer envelope and a smoothed speech level (7 Dec owner: eye twitch)
+BROW_ATT, BROW_REL = float(cfg.get("brow_attack", 0.45)), float(cfg.get("brow_release", 0.12))
+BROW_EMA = float(cfg.get("brow_level_ema", 1.0))  # 1.0 = the level of each 60 ms window as is (the light test)
 KEEP = [0, 1, 2, 4]  # 20 fps: 4 of the 5 clip frames of a chunk (the card runs at AV_FPS_OUT 20)
 AV_CHUNK, AV_WIN = 3200, 6480
 CTX = 4 * 16000  # whisper context per chunk: the last 4 s up to the end of the look-ahead
@@ -438,7 +447,7 @@ class Engine:
                 rt_ = libt.index_select(0, rk)
                 R = self.REG.index_select(0, rt_).float().div(255)
                 if live:
-                    f128 = F.interpolate(face, size=(128, 128), mode="area")
+                    f128 = face if FACE_PX >= 256 else F.interpolate(face, size=(FACE_PX, FACE_PX), mode="area")
                     fr_ = F.grid_sample(f128, self.GRID.index_select(0, lt), mode="bilinear", padding_mode="border",
                                         align_corners=False)
                     m = self.MASK.index_select(0, lt) * alv[:, None, None, None]
@@ -528,7 +537,7 @@ class Lesson:
     def reset(self):
         self.hist = np.zeros(0, np.float32)
         self.kk = 0
-        self.B = {"lvl": -30.0, "b": 0.0, "quiet": 99}
+        self.B = {"lvl": -30.0, "b": 0.0, "quiet": 99, "e": 0.0}
 
     def brows(self, x, mood):  # avscale_child._brows (the light test's brows), unchanged
         base, gain = MOODS.get(mood or "", MOODS["calm"])
@@ -542,8 +551,9 @@ class Lesson:
             else:
                 B["quiet"] += 1
             e_ = min(1.0, max(0.0, (db - B["lvl"]) / 6.0)) if B["quiet"] == 0 else 0.0
-            tgt = (base + gain * e_) if B["quiet"] < 12 else 0.0
-            B["b"] += (tgt - B["b"]) * (0.45 if tgt > B["b"] else 0.12)
+            B["e"] += (e_ - B["e"]) * BROW_EMA  # BROW_EMA 1.0: e_ as is (the light test)
+            tgt = (base + gain * B["e"]) if B["quiet"] < 12 else 0.0
+            B["b"] += (tgt - B["b"]) * (BROW_ATT if tgt > B["b"] else BROW_REL)
             o.append(B["b"])
         return o
 
