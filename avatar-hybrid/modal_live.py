@@ -406,7 +406,8 @@ av_live = (_mt_venv(_voice_venvs(
           "AV_LOGO_MARGIN_1080": os.environ.get("AV_LOGO_MARGIN_1080", "16"),  # top and side margin, px at 1080p
           "AV_DELAY_S": os.environ.get("AV_DELAY_S", "0.35"),  # generate -> show slack per chunk (latency vs safety)
           "AV_LOGO_POS": os.environ.get("AV_LOGO_POS", "top-right"), **_LOAD_ENV, **_CARD_ENV,  # top-left | top-right
-          **({"AV_RENDERER": "musetalk", "AV_MT_GATHER_MS": os.environ.get("AV_MT_GATHER_MS", "40")} if AV_MT else {}),
+          **({"AV_RENDERER": "musetalk", "AV_MT_GATHER_MS": os.environ.get("AV_MT_GATHER_MS", "40"),
+                 "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -1738,6 +1739,19 @@ class _BodyPipe:
 
 
 _BODY_PIPES = {}
+MT_PHASES = max(1, int(os.environ.get("AV_MT_PHASES", "1") or 1))  # MuseTalk card clock slots (live.json musetalk.phases)
+_MT_PH = {}  # lesson sid -> its phase slot on this card
+
+
+def _mt_phase_take(sid):
+    """The least-used phase slot among the card's running lessons (sid's own earlier slot not counted)."""
+    _MT_PH.pop(sid, None)
+    use = [0] * MT_PHASES
+    for v in _MT_PH.values():
+        use[v % MT_PHASES] += 1
+    ph = min(range(MT_PHASES), key=lambda i: (use[i], i))
+    _MT_PH[sid] = ph
+    return ph
 
 
 def _body_batched(self):  # AV_BATCH=1 and this lesson shares the card's one body child
@@ -1756,7 +1770,8 @@ def _child_body_send(self, x, expr, reset, fr, brand=None):
         bp = _BODY_PIPES.get(id(self.p))
         if bp is None or bp.p is not self.p:
             bp = _BODY_PIPES[id(self.p)] = _BodyPipe(self.p)
-    w = bp.send((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0)}) + "\n").encode(),
+    w = bp.send((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0),
+                             "ph": getattr(self, "mt_ph", 0)}) + "\n").encode(),
                 x.astype(np.float32).tobytes())
 
     def frames():
@@ -2279,7 +2294,10 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
     if body and _body_batched(self) and getattr(self, "renderer", "") == "musetalk":
         # 7 Dec (MuseTalk scale): every lesson of the card on one 200 ms card clock (the wall clock's 200 ms grid,
         # shared by the card's lessons), so the child serves all of a tick's chunks in ONE batched step
-        t0 = (int(t0 / 0.2) + 1) * 0.2 + float(os.environ.get("AV_MT_PHASE_S", "0.0"))
+        # 7 Dec (owner GO): AV_MT_PHASES slots on that clock, 200 ms / P apart; a lesson takes the least-used slot, so
+        # each step serves about 1/P of the card's lessons (shorter steps, same delay_s)
+        self.mt_ph = _mt_phase_take(getattr(self, "sid", 0))
+        t0 = (int(t0 / 0.2) + 1) * 0.2 + self.mt_ph * 0.2 / MT_PHASES
     while True:
         d = t0 + k * 0.2 - time.time()
         if d > 0:
@@ -2367,6 +2385,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         pq.put_nowait((t0 + AV_DELAY + k * 0.2, frames, mix(a, a + AV_CHUNK, "a48", R48), ctl["epoch"]))
         k += 1
     ctl["stop"] = True
+    _MT_PH.pop(getattr(self, "sid", 0), None)
     pq.put_nowait(None)
     await tpub
     tp.cancel()
@@ -3868,6 +3887,10 @@ def cardload(out: str = "out", cases: str = "1,8,12", secs: float = 180.0, rec_s
                         boot_stt={k_: allc["boot"].get(k_) for k_ in ("stt_ready", "stt_wait_s", "gpu_after_stt")})
         allc["cases"].append(summ)
         print("CARD_CASE " + json.dumps(summ), flush=True)
+        und_ = summ["underruns_total"] / max(1, n) / (max(1.0, secs_n) / 60)
+        if summ["rooms_ok"] < n or und_ >= 5:  # 7 Dec: stop at the first level the card does not hold (saves the card)
+            print(f"CARD_STOP level {n} does not hold ({und_:.1f} underruns/student/min, {summ['rooms_ok']}/{n} rooms)", flush=True)
+            break
         if summ["rooms_ok"] < n or summ["recv_fps_min"] < 15 or summ["underruns_total"] > 20 * n:  # this many does not hold
             print(f"CARD_STOP case {n} does not hold: no bigger case", flush=True)
             break

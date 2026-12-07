@@ -480,7 +480,8 @@ def main():
             jobs = parse()
         tf = time.perf_counter()
         now = time.time()
-        act = {s for s, ts in seen.items() if now - ts < 1.0}
+        ph0 = int(jobs[0][0].get("ph", 0))  # the card clock's phase slot of this step: wait only for its lessons
+        act = {s for s, (ts, ph) in seen.items() if now - ts < 1.0 and ph == ph0}
         while alive:  # the card tick: the other lessons' chunks of this tick, if they come within GATHER
             if act <= {int(j.get("sid", 0)) for j, _x in jobs}:
                 break
@@ -504,7 +505,7 @@ def main():
         ej, seenk = [], {}
         for req, x in jobs:
             sid = int(req.get("sid", 0))
-            seen[sid] = now
+            seen[sid] = (now, int(req.get("ph", 0)))
             j = LS.setdefault(sid, Lesson()).job(sid, req, x)
             seenk[sid] = seenk.get(sid, 0) + 1
             if cnt[sid] - seenk[sid] >= KEEPQ:
