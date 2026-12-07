@@ -67,6 +67,9 @@ THE BOARD IS BUILT UP PART BY PART while the tutor explains, in the order of the
   data-step). Light motion is allowed with these classes only: class="flow" on a path or line (an arrow moving along it: a cycle, a
   flow), class="grow" on a bar rect (it grows up), class="drift" on small circles (particles moving; add data-speed="1", "2" or "3"
   for faster). No other animation.
+- KEEP IT SMALL AND FAST (the board appears while you write it): the whole svg under about 2,000 characters, each part a few
+  simple shapes (circle, rect, line, path, ellipse, polygon) and at most one label; no gradients, filters, shadows, patterns,
+  defs or decoration; the first part early in the svg.
 - svg rules: shapes first, labels font-size 14 to 18, labels at least 14px from each other and from lines, 24px margin inside the
   viewBox, white background, blue #0056D2 accents.`;
 

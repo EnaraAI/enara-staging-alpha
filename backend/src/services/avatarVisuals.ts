@@ -296,7 +296,7 @@ export async function generateBoard(params: { question: string; context?: string
   const askStreamed = async (): Promise<VisualSpec | null> => {
     const out: { final?: Anthropic.Message } = {};
     let text = ''; let shown = -1;
-    const body = { model, max_tokens: 3000, messages: [{ role: 'user' as const, content: content() }] };
+    const body = { model, max_tokens: 2400, messages: [{ role: 'user' as const, content: content() }] };
     for await (const event of meteredStream({ feature: 'avatar_visual', modelName: model, bound: bound() }, () => client.messages.stream(body) as never, out)) {
       const e = event as { type?: string; delta?: { type?: string; text?: string } };
       if (e.type !== 'content_block_delta' || e.delta?.type !== 'text_delta' || !e.delta.text) continue;
