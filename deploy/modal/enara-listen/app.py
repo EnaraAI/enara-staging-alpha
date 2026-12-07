@@ -53,8 +53,10 @@ image = (
     .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
     .run_function(_omni_download, gpu="L40S", timeout=1800)  # the weights are in the image: nothing downloads at start
     .pip_install("silero-vad==6.3", "packaging==24.2", "fastapi[standard]==0.115.6", "torch==2.8.0")
-    .env({"ENARA_LISTEN_PRESET": PRESET, "ENARA_LISTEN_PROCS": str(PROCS), "ENARA_LISTEN_DECODE": DECODE})
+    .env({"ENARA_LISTEN_PRESET": PRESET, "ENARA_LISTEN_PROCS": str(PROCS), "ENARA_LISTEN_DECODE": DECODE,
+          "ENARA_LISTEN_EN": "on" if EN["on"] else "off"})  # the container defines the same classes as this deploy
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
+    .add_local_file(os.path.join(HERE, "listen.json"), "/root/listen.json")
 )
 
 # The English pool's image: Whisper (transformers) with its weights baked in, no Omnilingual.
@@ -71,7 +73,10 @@ image_en = (
     # the build container, where listen.py is not there yet (the first probe of this pool failed on that).
     .run_commands(*[f"python -c \"from huggingface_hub import snapshot_download as d; d('{repo}', revision='{rev}', "
                     f"allow_patterns=['*.json', '*.safetensors', '*.txt', '*.model'])\"" for repo, rev in sorted({WHISPER[0], WHISPER[1]})])
+    .env({"ENARA_LISTEN_PRESET": PRESET, "ENARA_LISTEN_PROCS": str(PROCS), "ENARA_LISTEN_DECODE": DECODE,
+          "ENARA_LISTEN_EN": "on" if EN["on"] else "off"})
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
+    .add_local_file(os.path.join(HERE, "listen.json"), "/root/listen.json")
 )
 
 LANGS = {"egy": "ar", "msa": "msa", "en": "en", "none": ""}
