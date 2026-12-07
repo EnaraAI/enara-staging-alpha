@@ -1,6 +1,6 @@
 {
  "$comment": "Generated training footage of the live teacher (avatar-hybrid/genfoot.py, run by .github/workflows/avatar-genfoot.yml on a push of this file to claude/lms-avatar-gen-footage). stage: preflight (CPU check only) | pilot (talk + listen + qc) | qc (re-check clips already on the volume). Owner 7 Dec: whole task cap $60, pilot under ~$5, stop after the pilot.",
- "stage": "pilot",
+ "stage": "qc",
  "task_cap_usd": 60,
  "factory_sha": "07e2ae601bcb8749c8d2f4f0123874b33fdfd930",
  "pilot": {
@@ -187,5 +187,6 @@
    }
   ]
  },
- "_comment_run2": "Run 2 (8:50 PM Cairo): run 1 (47872083548) crash-looped in the CPU preflight for 1 h 50 min (genfoot.json read at import inside the containers; $0.004, no GPU), cancelled at the 8:45 PM cut-off. Cut down: 720p talk 3 segments (10.1 s), 480p talk 5 segments (16.5 s), 4 listening clips."
+ "_comment_run2": "Run 2 (8:50 PM Cairo): run 1 (47872083548) crash-looped in the CPU preflight for 1 h 50 min (genfoot.json read at import inside the containers; $0.004, no GPU), cancelled at the 8:45 PM cut-off. Cut down: 720p talk 3 segments (10.1 s), 480p talk 5 segments (16.5 s), 4 listening clips.",
+ "_comment_run3": "Run 3 (9:05 PM Cairo): run 2 (47894680293) generated t720_waist 10.1 s, t480_head 16.5 s, l_nod, l_blink, l_glance (l_smile skipped by the listen budget; Modal bill $3.11) but qc crashed (MTCNN boxes are object arrays). qc only, on the clips on the volume."
 }

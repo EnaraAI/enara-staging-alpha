@@ -335,6 +335,7 @@ def _face_tools():
 def _detect(mt, frames):
     """Per frame: (box, 5 landmarks) of the largest face, or None."""
     from PIL import Image
+    import numpy as np
 
     res = []
     for i in range(0, len(frames), 8):
@@ -344,8 +345,9 @@ def _detect(mt, frames):
             if b is None or len(b) == 0:
                 res.append(None)
                 continue
-            k = max(range(len(b)), key=lambda q: (b[q][2] - b[q][0]) * (b[q][3] - b[q][1]))
-            res.append((b[k], l[k], float(p[k])) if p[k] > 0.9 else None)
+            k = max(range(len(b)), key=lambda q: float((b[q][2] - b[q][0]) * (b[q][3] - b[q][1])))
+            res.append((np.asarray(b[k], np.float64), np.asarray(l[k], np.float64), float(p[k]))
+                       if float(p[k]) > 0.9 else None)
     return res
 
 
