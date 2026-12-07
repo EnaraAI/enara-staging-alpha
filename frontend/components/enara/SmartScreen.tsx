@@ -213,7 +213,9 @@ export const SmartScreen: React.FC<{
             srcDoc={frameHtml}
             // Its own script only (the server's page: the model's text escaped, its drawing sanitised); no access to this page.
             sandbox="allow-scripts"
-            title={t.title}
+            // Named for screen readers with aria-label, not title: a frame's title shows as a floating tooltip over the drawing wherever
+            // the pointer rests (re-test, 7 Dec 2026).
+            aria-label={t.title}
             className="min-h-0 w-full flex-1 border-0 bg-transparent"
           />
         ) : (

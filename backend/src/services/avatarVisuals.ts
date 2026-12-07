@@ -289,7 +289,8 @@ export async function generateBoard(params: { question: string; context?: string
   let served = model;
   let rev = 0;
   let firstMs: number | undefined;
-  const render = (spec: BoardSpec) => renderBoardSpec(spec, sanitizeVisualHtml, { isolate: isolateEquations, id, rev: ++rev });
+  const arabic = /[\u0600-\u06FF]/.test(question);
+  const render = (spec: BoardSpec) => renderBoardSpec(arabic && !spec.rtl ? { ...spec, rtl: true } : spec, sanitizeVisualHtml, { isolate: isolateEquations, id, rev: ++rev });
   const content = (note?: string) => boardDrawPrompt({ question, context }) + BOARD_FORMAT + '\n' + BOARD_RULES_EXTRA + (note ? `\n\n${note}` : '');
   const bound = (note?: string) => ({ inputTokens: textTokenBound(question, context, BOARD_FORMAT, BOARD_RULES_EXTRA, note ?? '') + 1500, outputTokens: 3000 });
   // The first drawing is streamed: each time a new part is finished (or the title), the board gets the drawing so far.
@@ -350,12 +351,14 @@ export async function generateBoard(params: { question: string; context?: string
         if (again.text < checked.text || (again.text === checked.text && again.problems.length < checked.problems.length)) checked = again;
       }
     }
-    // Still text, or still broken: no board (never a text card on the board).
-    const hard = checked.problems.filter((x) => !x.startsWith('a small '));
-    if (hard.length) {
-      logger.warn('smart_board_rejected', { problems: hard.length, text: checked.text });
+    // Still text: no board (never a text card on the board). Only layout flaws left (a line near a label): the drawing stays, since it
+    // is already on the board while it streamed (science re-test, 7 Dec 2026: rejected drawings left a title or half a picture).
+    if (checked.text) {
+      logger.warn('smart_board_rejected', { problems: checked.problems.length, text: checked.text });
       return null;
     }
+    const flaws = checked.problems.filter((x) => !x.startsWith('a small '));
+    if (flaws.length) logger.info('smart_board_kept_with_layout_flaws', { problems: flaws.length, kind: checked.spec.kind });
     const board = render(checked.spec);
     const fallbackModel = process.env.TUTOR_LLM_FALLBACK_MODEL?.trim();
     return { ...board, kind: checked.spec.kind, model: served, fallback: Boolean(fallbackModel && served === fallbackModel && served !== model), ms: Date.now() - started, redo, firstMs: firstMs ?? Date.now() - started };
