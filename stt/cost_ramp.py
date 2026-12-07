@@ -52,6 +52,7 @@ img = (
     .pip_install("silero-vad==6.3", "packaging==24.2", "websockets==14.1", "torch==2.8.0")
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
     .add_local_file(os.path.join(HERE, "probe_direct.py"), "/root/probe_direct.py")
+    .add_local_file(os.path.join(HERE, "omni_graph.py"), "/root/omni_graph.py")
 )
 
 DIAC = re.compile(r"[ً-ْٰـ]")

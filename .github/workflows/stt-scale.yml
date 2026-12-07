@@ -30,8 +30,23 @@ jobs:
       - run: pip install -q numpy==1.26.4
       - name: Unit checks (listen.py, CPU, no model)
         run: python stt/test_listen.py
+  graphcheck:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Install the model library (CPU torch, as on the card otherwise)
+        run: |
+          sudo apt-get install -y -q libsndfile1 > /dev/null
+          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q omnilingual-asr==0.2.0 torch==2.8.0 torchaudio==2.8.0 pyarrow==20.0.0 --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Fixed-cache decode vs the library's decode (tiny random decoder, CPU)
+        run: python stt/test_graph.py
   card:
-    needs: unit
+    needs: [unit, graphcheck]
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -53,7 +68,7 @@ jobs:
           set -o pipefail
           if ! python -c "import json,sys; sys.exit(0 if '${{ matrix.gpu }}' in json.load(open('stt/scale_go.json')).get('cards',['L4','L40S']) else 1)"; then echo "card not in this round"; exit 0; fi
           budget=$(python -c "import json; print(json.load(open('stt/scale_go.json')).get('budget',{}).get('${{ matrix.gpu }}','${{ matrix.budget }}'))")
-          plan=$(python -c "import json,os; g=json.load(open('stt/scale_go.json')); a=json.loads(os.environ['ARGS'])+g.get('extra',[]); print(json.dumps([{'name':f'n{n}'+g.get('tag',''),'students':n,'seconds':60,'join_s':10,'args':a,'no_probe':not g.get('probe',True)} for n in g.get('levels',[3,6,10,15,20,30])]))")
+          plan=$(python -c "import json,os; g=json.load(open('stt/scale_go.json')); a=g.get('args') or json.loads(os.environ['ARGS']); a=a+g.get('extra',[]); print(json.dumps([{'name':f'n{n}'+g.get('tag',''),'students':n,'seconds':60,'join_s':10,'args':a,'no_probe':not g.get('probe',True)} for n in g.get('levels',[3,6,10,15,20,30])]))")
           modal run stt/cost_ramp.py::scale --gpu ${{ matrix.gpu }} --budget $budget --out out --plan "$plan" 2>&1 | grep -E "^(PROBE|LEVEL|STOP)|bad:|Error|Traceback" || true
       - uses: actions/upload-artifact@v4
         if: always()

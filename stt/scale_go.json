@@ -1,1 +1,1 @@
-{"go":"2026-12-07 scale round 4: L40S, 2 decode processes, 6 students (coordinator idea; cap $0.60, bill so far $0.446)","cards":["L40S"],"levels":[6],"extra":["--workers","2"],"tag":"_w2","probe":false,"budget":{"L40S":"0.10"}}
+{"go":"2026-12-07 CUDA graph decode (owner GO, $0.50): CPU check, card probe (same text gate), then L40S 6/10/15/20/30","cards":["L40S"],"levels":[6,10,15,20,30],"args":["--preset","chunked_lean","--max-batch","8","--graph","--finals-batch"],"tag":"_graph","probe":true,"budget":{"L40S":"0.45"}}

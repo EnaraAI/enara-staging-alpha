@@ -112,7 +112,7 @@ class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
                  context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None, hold=None, partial_batch_s=None,
-                 direct=False, fast=False, workers=1):
+                 direct=False, fast=False, workers=1, graph=False, finals_batch=False):
         if preset:  # a named setting wins over the single arguments
             p = PRESETS[preset]
             partial_every, window, context = p["partial_every"], p["window"], p["context"]
@@ -153,6 +153,11 @@ class Listener:
         # pipeline threads, no cuda.empty_cache after every batch); the same model call and the same greedy decode.
         self.direct = bool(direct) and self.kind == "omni"
         self.fast = bool(fast) and self.direct  # fast greedy decode loop (7 Dec, round 2), see _greedy
+        self.graph = bool(graph) and self.kind == "omni"  # fixed KV cache + CUDA graph per token (omni_graph.py)
+        if self.graph:
+            self.direct = True
+        self._gd = None
+        self.finals_batch = bool(finals_batch)  # finals waiting together are decoded together (never with partials)
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
         self.decodes = 0
@@ -163,7 +168,8 @@ class Listener:
             conns = []
             for _ in range(self.workers):
                 a, b = ctx.Pipe()
-                ctx.Process(target=_decode_proc, args=(b, dict(model=model, device=device, direct=direct, fast=fast)),
+                ctx.Process(target=_decode_proc, args=(b, dict(model=model, device=device, direct=direct, fast=fast,
+                                                                   graph=graph)),
                             daemon=True).start()
                 conns.append(a)
             for c in conns:  # each loads its model and warms up
@@ -210,11 +216,31 @@ class Listener:
                     w = torch.nn.functional.pad(w, (0, SR // 10 - len(w)))
                 items.append((postprocess_waveform(w, True, self.pipe.dtype, None, 0, 0), c))
             batch = self.pipe._create_batch_simple(items)
-            if getattr(self, "fast", False):
+            if getattr(self, "graph", False):
+                out = self._graph_decode(batch, max(len(a) for a in audios) / SR)
+            elif getattr(self, "fast", False):
                 out = self._greedy(batch, max(len(a) for a in audios) / SR)
             else:
                 out = self.pipe._apply_model_wav2vec2llama(batch)
         return [(t or "").strip() for t in out]
+
+    def _graph_decode(self, batch, audio_s):
+        gen = self.pipe.beam_search_generator
+        model = gen.model
+        if self._gd is None:
+            import os
+            import sys
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import omni_graph
+            self._gd = omni_graph.GraphDecoder(model, gen, self.device, self.pipe.dtype)
+            self._gd.capture()
+        ctx, ctx_lens, _ = model(batch, return_decoder_inputs=True)
+        ctx, ctx_lens = ctx[0], [int(x) for x in ctx_lens[0]]
+        toks = self._gd.decode(ctx, ctx_lens) if self._gd.fits(ctx_lens, audio_s, ctx.size(0)) else None
+        if toks is None:  # longer than the fixed cache: the old way
+            self.graph_fallbacks = getattr(self, "graph_fallbacks", 0) + 1
+            return self._greedy(batch, audio_s)
+        return [self.pipe.token_decoder(t) for t in toks]
 
     def _greedy(self, batch, audio_s):
         """Omnilingual's own decode with beam 1 (the pipeline's setting), without its beam bookkeeping: the same model calls and
@@ -315,6 +341,15 @@ class Listener:
                         tot += len(item[2]["audio"]) if item[0] >= 2 else 0
                     for item in rest:
                         heapq.heappush(self.q, item)
+                elif prio < 2 and getattr(self, "finals_batch", False):  # other finals waiting now go with this one (any language)
+                    rest = []
+                    while self.q and len(jobs) < self.max_batch:
+                        item = heapq.heappop(self.q)
+                        (jobs.append(item[2]) if item[0] < 2 else rest.append(item))
+                        if item[0] >= 2:
+                            break  # the heap is ordered: only partials are left
+                    for item in rest:
+                        heapq.heappush(self.q, item)
                 elif prio == 2:  # batch every waiting partial that has the same language
                     rest = []
                     while self.q:
@@ -339,7 +374,7 @@ class Listener:
             t = time.time()
             try:
                 langs = [j["lang"] for j in jobs]
-                texts = decode([j["audio"] for j in jobs], langs if self.batch_all else jobs[0]["lang"])
+                texts = decode([j["audio"] for j in jobs], langs if self.batch_all or len(set(langs)) > 1 else langs[0])
                 err = None
             except Exception as e:  # never kill the worker; report on the stream
                 texts, err = [""] * len(jobs), e
@@ -654,6 +689,10 @@ if __name__ == "__main__":
             tune["direct"] = True
         if arg("--workers", int):
             tune["workers"] = arg("--workers", int)
+        if "--graph" in sys.argv:
+            tune["graph"] = True
+        if "--finals-batch" in sys.argv:
+            tune["finals_batch"] = True
         if "--fast" in sys.argv:
             tune["direct"] = tune["fast"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))

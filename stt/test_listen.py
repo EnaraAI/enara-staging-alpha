@@ -291,6 +291,16 @@ threading.Thread(target=W._worker, daemon=True).start()
 time.sleep(0.4)
 check("worker batch-all: finals first, then partials up to the cap", W.calls == [[5.0, 4.0, 3.0, 3.0], [3.0]], f"batches {W.calls}")
 
+W = worker(partial_batch_s=6.0)  # finals batch (7 Dec, graph decode): finals waiting together go together, never with partials
+W.finals_batch, W.max_batch = True, 8
+W.submit(2, np.zeros(3 * SR, dtype="float32"), "en", Loop, noop)
+W.submit(1, np.zeros(5 * SR, dtype="float32"), "ar", Loop, noop)
+W.submit(0, np.zeros(2 * SR, dtype="float32"), "en", Loop, noop)
+W.submit(1, np.zeros(4 * SR, dtype="float32"), "en", Loop, noop)
+threading.Thread(target=W._worker, daemon=True).start()
+time.sleep(0.4)
+check("worker finals batch: all waiting finals in one batch, the partial after", W.calls == [[2.0, 5.0, 4.0], [3.0]], f"batches {W.calls}")
+
 # 7. the named settings
 for name in ("today", "fewer_partials", "finals_only", "chunked", "chunked_lean"):
     check(f"preset {name} exists", name in listen.PRESETS)
