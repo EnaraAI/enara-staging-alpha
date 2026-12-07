@@ -1,0 +1,29 @@
+# lms-ai-test-cap (7 Dec 2026): reads the environment AI test-spend counter on lms-test ($0, read only), and with action "release"
+# gives back only exposure of attempts rejected before any work (existing route, Saudi pack PR 18 mechanism). Maintenance token from
+# the pipeline secret, never printed. Runs on a push to its own branch only. test.enara.app is frozen and never called.
+name: lms ai test cap
+on:
+  push:
+    branches: ['claude/lms-ai-test-cap-run']
+    paths: ['deploy/lms-test/aicap/**', '.github/workflows/lms-ai-test-cap.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lms-ai-test-cap
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scan the counter
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node deploy/lms-test/aicap/run.mjs
