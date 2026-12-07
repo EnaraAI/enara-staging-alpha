@@ -400,15 +400,19 @@ class AvScale:
         print("AVS_BOOT " + json.dumps({"boot_s": round(time.time() - self.t_start, 1), **self.boot_log}), flush=True)
 
     def _gpu_sampler(self):
+        # one nvidia-smi query per 0.5 s, stamped when it answers: the earlier "-lms 500" stream went through a block
+        # buffered pipe, so its lines arrived in late bursts and were stamped minutes after they were measured
         import subprocess
-        p = subprocess.Popen(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits",
-                              "-lms", "500"], stdout=subprocess.PIPE, text=True)
-        for line in p.stdout:
+        while True:
+            t0 = time.time()
             try:
-                u, m = (float(x) for x in line.strip().split(","))
+                r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"],
+                                   capture_output=True, text=True, timeout=5)
+                u, m = (float(x) for x in r.stdout.strip().splitlines()[0].split(","))
                 self.gpu.append((time.time(), u, m))
-            except ValueError:
+            except Exception:  # noqa: BLE001
                 pass
+            time.sleep(max(0.05, 0.5 - (time.time() - t0)))
 
     def _cost(self):
         return round((time.time() - self.t_start + 60) / 3600 * RATE, 3)  # + about a minute of start before enter
