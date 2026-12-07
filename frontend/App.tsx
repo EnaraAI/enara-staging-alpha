@@ -506,14 +506,17 @@ const App: React.FC = () => {
         <div className="flex-1 flex overflow-hidden relative">
           <div className="flex-1 flex flex-col overflow-hidden">
             {/* Sub Navigation */}
-            <div className="bg-white border-b border-gray-200 px-4 sm:px-8 py-2 overflow-x-auto whitespace-nowrap no-scrollbar shrink-0">
-              <div className="flex gap-4 sm:gap-8">
+            {/* Phone (owner, 7 Dec 2026): tabs scroll sideways, a fade on the right says there is more, the open tab scrolls into view. */}
+            <div className="relative shrink-0">
+            <div className="bg-white border-b border-gray-200 px-4 sm:px-8 py-2 overflow-x-auto whitespace-nowrap no-scrollbar">
+              <div className="flex gap-5 sm:gap-8 pe-6 sm:pe-0">
                 {[['dashboard', 'Home'], ['courses', 'My learning'], ...(progressEnabled ? [['progress', 'My progress']] : []), ...(assignmentsEnabled ? [['assignments-student', 'Assignments']] : []), ...(studyPlanEnabled ? [['study-plan', 'Study plan']] : []), ...(showAssessmentsTab ? [['assessments', 'Assessments']] : []), ['results', 'Results']].map(([tab, label]) => (
                   <button
                     key={tab}
                     data-tour={tab}
+                    ref={state.page === tab ? (el) => { if (el && el.dataset.shown !== '1') { el.dataset.shown = '1'; el.scrollIntoView?.({ block: 'nearest', inline: 'center' }); } } : (el) => { if (el) el.dataset.shown = ''; }}
                     onClick={() => navigate(tab)}
-                    className={`py-3 px-1 text-[15px] font-semibold transition-colors border-b-2 ${
+                    className={`py-3 px-1 text-sm sm:text-[15px] font-semibold transition-colors border-b-2 ${
                       state.page === tab 
                       ? 'border-teal-600 text-teal-700' 
                       : 'border-transparent text-slate-500 hover:text-slate-700'
@@ -523,6 +526,8 @@ const App: React.FC = () => {
                   </button>
                 ))}
               </div>
+            </div>
+            <div aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-white to-transparent" />
             </div>
             
             <main className="flex-1 overflow-y-auto p-4 sm:p-8">
