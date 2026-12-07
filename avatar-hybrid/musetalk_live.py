@@ -59,6 +59,60 @@ if cfg.get("shm_fd") is not None:  # the parent's reply ring (memfd): frames go 
 VAD_DB = -42.0  # a 20 ms frame louder than this is speech (the brows' own threshold)
 
 
+# 7 Dec owner (6:20 PM): in head framing the head must not sway. The listen clip's head drifts 2-3 px side to side and
+# the ping-pong loop reverses it. Each library frame is moved (sub-pixel, edges repeated) so its face centre (half the
+# MuseTalk box centre, half the eye line) sits at the clip's mean; the per-frame centres are smoothed over 5 frames
+# (mirrored ends) first so landmark noise never becomes jitter, and the move is clamped to STAB_MAX px. The materials
+# (box, paste region, mask, brows) move with it, so mouth, blinks and brows are kept as they were.
+STAB = bool(cfg.get("stab", False))
+STAB_MAX = float(cfg.get("stab_max", 8.0))
+# 7 Dec owner (6:22 PM): realistic, not frozen: only part of the sway is taken out (x 80%, y 50%), so a slow drift of
+# about half a pixel and the breathing stay; the whole frame moves, so the neck and shoulders never slide against the head
+STAB_KX, STAB_KY = float(cfg.get("stab_kx", 0.8)), float(cfg.get("stab_ky", 0.5))
+
+
+def stabilise(frames, box, reg, mask, brow, lens, RS):
+    import cv2
+    box = box.astype(np.float64)
+    brow = np.array(brow, np.float64)
+    c = np.stack([0.5 * (box[:, 0] + box[:, 2]) / 2 + 0.5 * brow[:, :, 0].mean(1),
+                  0.5 * (box[:, 1] + box[:, 3]) / 2 + 0.5 * brow[:, :, 3].mean(1)], 1)
+    off0 = np.concatenate([[0], np.cumsum(lens)[:-1]]).astype(int)
+    cs = np.empty_like(c)
+    for o_, n in zip(off0, lens):  # per clip, centred 5-frame mean, mirrored at the ends (the loop is ping-pong)
+        seg = c[o_:o_ + n]
+        idx = np.abs(np.arange(-2, n + 2))
+        idx = np.where(idx > n - 1, 2 * (n - 1) - idx, idx)
+        pad = seg[idx]
+        cs[o_:o_ + n] = np.stack([np.convolve(pad[:, d], np.ones(5) / 5, mode="valid") for d in range(2)], 1)
+    tgt = cs[:lens[0]].mean(0)  # the listen clip's mean face position: the one the head framing shows
+    o = np.clip((tgt - cs) * np.array([STAB_KX, STAB_KY]), -STAB_MAX, STAB_MAX)
+    H_, W_ = frames.shape[1:3]
+    out = np.empty_like(frames)
+    regn = reg.astype(np.int64).copy()
+    maskn = np.empty_like(mask)
+    for k in range(len(frames)):
+        M = np.float32([[1, 0, o[k, 0]], [0, 1, o[k, 1]]])
+        out[k] = cv2.warpAffine(frames[k], M, (W_, H_), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        r = np.round(o[k] / 2) * 2  # the paste region moves by whole even pixels (I420); the mask takes the rest
+        regn[k, 0] = int(min(max(reg[k, 0] + r[0], 0), W_ - RS))
+        regn[k, 1] = int(min(max(reg[k, 1] + r[1], 0), H_ - RS))
+        res = o[k] - (regn[k] - reg[k])
+        Mm = np.float32([[1, 0, res[0]], [0, 1, res[1]]])
+        maskn[k] = cv2.warpAffine(mask[k], Mm, (RS, RS), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    boxn = np.round(box + np.concatenate([o, o], 1)).astype(np.int64)
+    boxn[:, [0, 2]] = np.clip(boxn[:, [0, 2]], 0, W_)
+    boxn[:, [1, 3]] = np.clip(boxn[:, [1, 3]], 0, H_)
+    brow[:, :, 0] += o[:, None, 0]
+    brow[:, :, 1] += o[:, None, 1]
+    brow[:, :, 3] += o[:, None, 1]
+    r0 = cs[:lens[0]] + o[:lens[0]] - tgt  # what is left of the listen clip's face motion
+    info = {"raw_range_px": [round(float(np.ptp(c[:lens[0], 0])), 2), round(float(np.ptp(c[:lens[0], 1])), 2)],
+            "left_range_px": [round(float(np.ptp(r0[:, 0])), 2), round(float(np.ptp(r0[:, 1])), 2)],
+            "max_move_px": round(float(np.abs(o).max()), 2)}
+    return out, boxn, regn.astype(reg.dtype), maskn, brow.astype(np.float32), info
+
+
 def read_clip(path):
     import subprocess
     r = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -96,6 +150,9 @@ class Engine:
         self.RS = RS = int(z["RS"])
         self.N = N = int(sum(lens))
         self.off = np.concatenate([[0], np.cumsum(lens)[:-1]]).astype(int)
+        mask_np, brow_np = z["mask"], z["brow"]
+        if STAB:  # head framing: every library frame moved so the face stays put (the clip's own sway, ping-pong)
+            frames, box, reg, mask_np, brow_np, log["stab"] = stabilise(frames, box, reg, mask_np, brow_np, lens, RS)
         self.reg = reg
         log["clips_s"] = round(time.time() - t, 1)
         t = time.time()
@@ -131,8 +188,8 @@ class Engine:
         gx = ((rg[:, 0, None] + u[None] - bx[:, 0, None]) / (bx[:, 2] - bx[:, 0])[:, None]) * 2 - 1
         gy = ((rg[:, 1, None] + u[None] - bx[:, 1, None]) / (bx[:, 3] - bx[:, 1])[:, None]) * 2 - 1
         self.GRID = torch.stack([gx[:, None, :].expand(N, RS, RS), gy[:, :, None].expand(N, RS, RS)], -1).contiguous()
-        self.MASK = (torch.from_numpy(z["mask"]).to(dev).float() / 255 * torch.from_numpy(z["alpha"]).to(dev)[:, None, None])[:, None]
-        brow, iod = torch.from_numpy(z["brow"]).to(dev), torch.from_numpy(z["iod"]).to(dev)
+        self.MASK = (torch.from_numpy(mask_np).to(dev).float() / 255 * torch.from_numpy(z["alpha"]).to(dev)[:, None, None])[:, None]
+        brow, iod = torch.from_numpy(np.ascontiguousarray(brow_np, np.float32)).to(dev), torch.from_numpy(z["iod"]).to(dev)
         X = rg[:, 0, None] + u[None] - 0.5
         Y = rg[:, 1, None] + u[None] - 0.5
         sm = lambda t_: t_.clamp(0, 1) ** 2 * (3 - 2 * t_.clamp(0, 1))  # noqa: E731
@@ -803,7 +860,7 @@ def main():
         except Exception as e:  # noqa: BLE001
             print("MT_CMP failed: " + repr(e)[:300], file=sys.stderr, flush=True)
     log["boot_s"] = round(time.time() - t0, 1)
-    for k_ in [k for k in log if k.startswith(("stage_ms", "trt", "cmp"))]:  # one short line each (the app log cuts long lines)
+    for k_ in [k for k in log if k.startswith(("stage_ms", "trt", "cmp", "stab"))]:  # one short line each (the app log cuts long lines)
         print(f"MT_RES {k_} " + json.dumps(log[k_]), file=sys.stderr, flush=True)
     print("MT_BOOT " + json.dumps(log), file=sys.stderr, flush=True)
     try:  # 1 MB pipes: 72 MB a tick at 13 lessons in 64 KB pieces costs a core (7 Dec profile)
