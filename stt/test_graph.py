@@ -35,9 +35,8 @@ class Tiny(nn.Module):  # the parts of Wav2Vec2LlamaModel the decode uses
         self.final_proj = Linear(D, V, bias=False)
         self.model_dim, self.max_generation_length = D, T
         self.target_vocab_info = VocabularyInfo(size=V, unk_idx=0, bos_idx=1, eos_idx=2, pad_idx=3)
-        with torch.no_grad():  # EOS comes reasonably soon, but not at once
-            self.final_proj.weight[2] *= 0.0
-            self.final_proj.weight[2] += 0.02 * torch.randn(D)
+        with torch.no_grad():  # EOS now and then: some rows end, others run to the cap (both paths checked)
+            self.final_proj.weight[2] *= 1.5
 
     def embed_text(self, seqs, dtype):
         return self.text_frontend(seqs).to(dtype)
@@ -59,17 +58,16 @@ for seed, lens in ((0, [20]), (1, [20, 26]), (2, [18, 18, 31]), (3, [22, 17, 25,
     gen = Wav2Vec2LlamaBeamSearchSeq2SeqGenerator(model=model, config=Wav2Vec2LlamaBeamSearchConfig(nbest=1, length_norm=False),
                                                   streaming_config=Wav2Vec2LlamaStreamingConfig())
     g = omni_graph.GraphDecoder(model, gen, "cpu", torch.float32, t_max=T, use_graphs=False)
+    g.cap_ok = True
     with torch.inference_mode():
         ctx = torch.randn(len(lens), max(lens), D)
         want = lib(model, gen, ctx, lens)
         got = g.decode(ctx, lens)
-    if got is None:  # ran to the cache end: the library stops at the same place (max_generation_length)
-        check(f"seed {seed} rows {len(lens)}: did not end before the cache end", False)
-        continue
     got = [x.tolist() for x in got]
+    ended = sum(1 for w in want if len(w) < T - 3 - min(lens))
     check(f"seed {seed}, {len(lens)} rows (bucket {next(b for b in omni_graph.BUCKETS if b >= len(lens))}), "
           f"context {min(lens)}-{max(lens)}: same tokens", got == want, f"lib {want} vs fixed-cache {got}" if got != want else
-          f"{[len(w) for w in want]} tokens")
+          f"{[len(w) for w in want]} tokens, {ended} rows ended by EOS")
 
 print(f"graph decode checks: {len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)

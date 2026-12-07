@@ -45,6 +45,7 @@ class GraphDecoder:
             self.pos = torch.zeros(1, dtype=torch.long, device=self.dev)
             self.keys = torch.arange(self.T, device=self.dev)
         self.graphs = {}
+        self.cap_ok = False
 
     # ------------------------------------------------------------------------------------------------ one token
     def _rope(self, x, cf):  # x (b, 1, H, hd); cf (1, hd/2) complex: fairseq2 RotaryEncoder.forward, incremental, unpadded
@@ -173,8 +174,10 @@ class GraphDecoder:
             t += 1
             if (t - m) % CHECK_EVERY == 0 and bool(self.eos[:b].all()):
                 break
-            if t >= self.T - 2:
-                return None
+            if t - 1 == self.T - 4:  # the library stops after this step (max_generation_length - 4)
+                if self.cap_ok:  # checks only: the library's model has max_generation_length == T here
+                    break
+                return None  # on the card the library would go on (8192): decode this one the old way
         out = self.out[:B, :t]
         valid = (out != gen.pad_idx) & (out != gen.bos_idx) & (out != gen.eos_idx)
         return [out[i][valid[i]].to(torch.int64) for i in range(B)]
