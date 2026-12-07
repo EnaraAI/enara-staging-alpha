@@ -42,6 +42,8 @@ import { lessonPrompt, lessonToken, listenEngine, listenLang, listenSocketUrl, o
 import { Curriculum } from '../models/Curriculum';
 import { sanitizeLanguageSpec } from '../services/languageTeachingContext';
 import { resolveTutorFace } from '../services/tutorFaceService';
+import { avatarSourcesOn, liveCallSources, liveSourcesPrompt } from '../services/liveSources';
+import type { RetrievedSource } from '../services/curriculumRetrieval';
 import {
   curriculumFromCourse,
   isDirectTutorModelConfigured,
@@ -920,6 +922,11 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const textbookP: Promise<string> = fullTeach && session.lessonId
     ? import('../saudi/curriculum/curriculum').then(async (m) => { const ref = await m.textbookRef(session.institutionId, session.lessonId); return ref ? m.textbookLine(ref) : ''; }).catch(() => '')
     : Promise.resolve('');
+  // avatarSources: the course passages for this turn (the learner's words; the current lesson's first passages when they match
+  // nothing, or for the opening), as the text chat gets them. Runs beside the rest of the setup; never fails the turn.
+  const sourcesP: Promise<RetrievedSource[]> = avatarSourcesOn() && session.studentId
+    ? courseP.then((c) => liveCallSources({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, query: last?.content ?? '' })).catch(() => [])
+    : Promise.resolve([]);
   const plannerInputs = async () => {
     if (!fullTeach || kind !== 'turn' || !engineV2('planner2')) return {};
     const [c, raw] = await Promise.all([courseP, storedRawP]);
@@ -970,6 +977,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // The engine reads stored turn state, so it gets the stored history (chat and voice turns alike), not the browser's copy.
   const storedRaw = await storedRawP;
   const textbook = await textbookP;
+  const liveSources = await sourcesP;
   const storedHistory = languageHistoryFrom(storedRaw);
   const languagePrep = session.studentId && course.curriculumId
     ? await prepareLanguageContext({ institutionId: session.institutionId, curriculumId: course.curriculumId, lessonId: session.lessonId, studentId: session.studentId, sessionId: session.id, courseId: session.courseId, message: last?.content ?? '', history: storedHistory, hintsOnly: tutorPolicy.policy === 'hints_only', masteryStatus: plan?.masteryStatus, planPrimary: plan?.teaching.primary, objectiveId: plan?.teaching.objectiveId, objectiveCode: plan?.objectiveCode,
@@ -1254,6 +1262,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       // liveExpressive, every other subject: the reply opens with the hidden grading line, so its cue follows the verdict.
       pedagogy: arbitratePedagogy([plan?.prompt, textbook || undefined, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
       planActive: Boolean(plan),
+      // avatarSources: the lesson's own passages (liveSources.ts).
+      ...(liveSources.length ? { sourcesPrompt: liveSourcesPrompt(liveSources) } : {}),
       ...(gestures ? { gestureTags: true } : {}),
       ...(board ? { boardPrompt: boardPrompt(visualStarted ? 'new' : boardOnScreen ? 'shown' : 'none') } : {}),
       ...(languagePrep?.parts ? { languageContextStable: languagePrep.parts.stable, languageContextDynamic: `${languagePrep.parts.dynamic}${speakingLines}${heardLines}` } : { languageContext: languagePrep?.prompt ? `${languagePrep.prompt}${speakingLines}${heardLines}` : languagePrep?.prompt }),

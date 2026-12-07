@@ -14,7 +14,8 @@ test.describe.serial('59 · Saudi pack: curriculum structure', () => {
     await maintenance('POST', '/full-seed', { action: 'run-saudi', password: secrets.enaraPassword });
     const teacher = await enaraApi.post<{ token: string; user: Record<string, unknown> }>('/api/auth/login', '', { email: TEACHER, password: secrets.enaraPassword });
     const list = await enaraApi.get('/api/sa/curriculum', teacher.token);
-    expect(list.books.filter((b: { grade: number; status: string }) => b.grade === 7 && b.status === 'confirmed').length).toBe(3);
+    expect(list.books.filter((b: { grade: number; semester: number; status: string }) => b.grade === 7 && b.semester === 1 && b.status === 'confirmed').length).toBe(3);
+    expect(list.books.filter((b: { grade: number; semester: number; status: string }) => b.grade === 7 && b.semester === 2 && b.status === 'confirmed').length).toBe(1); // v13: the trial class's English book
     expect(list.codeNote).toContain('ليست رموزاً رسمية');
 
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA' });

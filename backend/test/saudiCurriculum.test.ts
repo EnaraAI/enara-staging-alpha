@@ -65,7 +65,10 @@ describe('books (in-memory database)', () => {
   beforeEach(() => { ai.calls.length = 0; ai.fail = false; });
 
   it('the seed: grade 7, semester 1, maths, science and لغتي الخالدة, confirmed, linked, labelled as a demonstration', async () => {
-    const list = await C.listBooks(math, SAUDI_SCHOOL_ID);
+    const all = await C.listBooks(math, SAUDI_SCHOOL_ID);
+    // v13: the trial class's English book (grade 7, semester 2: the MOE book's real units and pages) is the school's fourth book.
+    expect(all.books.filter((b) => b.semester === 2).map((b) => [b.subjectName, b.grade, b.status])).toEqual([['اللغة الإنجليزية', 7, 'confirmed']]);
+    const list = { ...all, books: all.books.filter((b) => b.semester === 1) };
     expect(list.books.map((b) => b.subjectName).sort()).toEqual(['الرياضيات', 'العلوم', 'لغتي الخالدة'].sort());
     expect(list.books.every((b) => b.grade === 7 && b.semester === 1 && b.status === 'confirmed' && b.source === 'seed')).toBe(true);
     expect(list.codeNote).toMatch(/ليست رموزاً رسمية/);

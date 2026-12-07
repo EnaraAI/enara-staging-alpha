@@ -20,7 +20,7 @@ test.describe.serial('50 · Saudi pack: the Saudi school and its settings', () =
     const out = await maintenance('POST', '/full-seed', { action: 'run-saudi', password: secrets.enaraPassword });
     expect(out).toMatchObject({ school: 'SA-RIYADH-DEMO' });
     expect(out.batch).toMatch(/^saudi-v\d+$/); // the current Saudi batch (bumped when the demo data changes)
-    expect(out.counts.students).toBe(32);
+    expect(out.counts.students).toBe(33); // 32 learners and v13's test learner (trial class 7T)
     expect(JSON.stringify(out)).not.toContain(secrets.enaraPassword);
     expect(await maintenance('POST', '/full-seed', { action: 'ensure-saudi' })).toMatchObject({ ran: false });
 
