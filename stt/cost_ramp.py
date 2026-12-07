@@ -332,7 +332,7 @@ def scale_many(gpu, lvs, budget, probe="probe_direct.py"):
     try:
         if lvs and lvs[0].get("no_probe"):  # the same decode path already passed its probe in earlier rounds
             raise StopIteration
-        pr = subprocess.run([sys.executable, "/root/" + probe], capture_output=True, text=True, timeout=1200)
+        pr = subprocess.run([sys.executable, "/root/" + probe], capture_output=True, text=True, timeout=420)  # bounds the probe cost
         line = [x for x in pr.stdout.splitlines() if x.startswith("PROBE ")]
         probe = json.loads(line[-1][6:]) if line else {"pass": False, "error": (pr.stdout + pr.stderr)[-1500:]}
     except StopIteration:
