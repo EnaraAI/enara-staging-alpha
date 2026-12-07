@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "check",
+ "run": "none",
  "cases": "13,16",
  "secs": 45,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -21,5 +21,6 @@
  "phases": 1,
  "_comment_s2": "Scale run 2 (owner GO, 7 Dec): two phase slots on the card clock (lessons 100 ms apart, about 7 per step), delay_s stays 0.15. CPU check, boot probe, level 13 (45 s); 16 only if 13 holds on the card side (cardload stops at >= 5 underruns/student/min). Budget $0.45 with the deploy health check.",
  "_comment_s2_result": "Scale run 2 (11:50-11:54 AM Cairo): phases 2 at level 13 FAIL: child step p95 86 ms (was 126) but 373 late chunks (30 underruns/student/min, max 379 ms), 110 viewer gaps, GPU 55%: two launches per tick cost more than they save. 16 not run. Back to phases 1.",
- "_comment_s3": "Scale run 3 (owner GO, 7 Dec): CUDA graphs for the UNet + fast decoder, one per 8-frame bucket, captured at boot after the warm-up and checked against eager (MT_BOOT graph_vs_eager_max); phases 1, delay_s 0.15. CPU check, boot probe, level 13 (45 s), 16 only if 13 holds. MT_STATS every 200 steps: launch time (host_ms) and time to frames."
+ "_comment_s3": "Scale run 3 (owner GO, 7 Dec): CUDA graphs for the UNet + fast decoder, one per 8-frame bucket, captured at boot after the warm-up and checked against eager (MT_BOOT graph_vs_eager_max); phases 1, delay_s 0.15. CPU check, boot probe, level 13 (45 s), 16 only if 13 holds. MT_STATS every 200 steps: launch time (host_ms) and time to frames.",
+ "_comment_s3_result": "Scale run 3 (12:02-12:06 PM Cairo): graphs for 8..56 frames captured in 3.1 s, identical to eager (max diff 0 grey levels); GPU thread launch time p50 12 ms / p95 55 ms (was ~100). Level 13 FAIL: 674 late chunks (53 underruns/student/min, max 245 ms, most in the first 15 s), time to frames p50 104 / p95 155 ms, GPU 50%. With the GPU thread free, it starts steps for the first 1-3 lessons of a tick after the 40 ms gather (MT_SLOW: 1-job steps at ~200 ms), so stragglers cost extra GPU steps. 16 not run. Budget spent: stopped."
 }
