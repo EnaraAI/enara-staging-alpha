@@ -66,13 +66,37 @@ jobs:
           # the test app is shared with other card tests: never take it over while it serves lessons
           n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-load4f")] | length' || echo 0)
           [ "${n:-0}" = 0 ] || { echo "avatar-live-load4f has $n running container(s): busy, not deploying"; exit 1; }
+      - name: budget guard (musetalk_run.json bill_base / cap_usd / est_usd; no card unless the run fits)
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          c = json.load(open("avatar-hybrid/musetalk_run.json"))
+          if c.get("cap_usd") is None:
+              print("no budget guard set"); raise SystemExit(0)
+          raw = subprocess.run("modal billing report --for today --json", shell=True, capture_output=True, text=True).stdout
+          try:
+              d = json.loads(raw)
+          except Exception:
+              print("BUDGET_STOP bill not readable"); raise SystemExit(1)
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          tot = sum(float(r.get("cost") or 0) for r in rows if r.get("description") in ("avatar-live-load4f", "avatar-live-mt-driver") or r.get("object_name") in ("avatar-live-load4f", "avatar-live-mt-driver"))
+          est = float(c.get("est_usd", 0.3))
+          ls = subprocess.run("modal volume ls avatar-hybrid-work mt_trt 2>/dev/null", shell=True, capture_output=True, text=True).stdout
+          if c.get("trt") and ".plan" not in ls:
+              est += float(c.get("trt_build_usd", 0.17))
+              print("TensorRT engine not cached: the build is added to the estimate")
+          spent = tot - float(c["bill_base"])
+          print(f"BUDGET today load4f+driver ${tot:.3f}, spent since base ${spent:.3f}, this run about ${est:.2f}, cap ${c['cap_usd']}")
+          if spent + est > float(c["cap_usd"]):
+              print("BUDGET_STOP this run does not fit the cap"); raise SystemExit(1)
+          PY
       - name: deploy the test app (MuseTalk, N lessons on one card)
         run: |
           J=avatar-hybrid/live.json; R=musetalk
           export AV_BODY=1 AV_LOAD=1 AV_LOAD_SHARED=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
           export AV_LOAD_SLOTS=$(jq -r ".slots // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_SLOTS=${AV_LOAD_SLOTS:-$(jq -r ".$R.per_card" $J)}; export AV_LOAD_CPU=$(jq -r ".cpu // empty" avatar-hybrid/musetalk_run.json); AV_LOAD_CPU=${AV_LOAD_CPU:-$(jq -r ".$R.card_cpu" $J)}; export AV_LOAD_MEM=32768 AV_BATCH=$(jq -r ".$R.batch" $J) AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J)
           export AV_MT_PHASES=$(jq -r ".phases // empty" avatar-hybrid/musetalk_run.json); AV_MT_PHASES=${AV_MT_PHASES:-$(jq -r ".$R.phases // 1" $J)}
-          export AV_MT_TRT=$(jq -r ".trt // 0" avatar-hybrid/musetalk_run.json) AV_MT_CMP=$(jq -r ".cmp // 0" avatar-hybrid/musetalk_run.json)
+          export AV_MT_TRT=$(jq -r ".trt // 0" avatar-hybrid/musetalk_run.json) AV_MT_CMP=$(jq -r ".cmp // 0" avatar-hybrid/musetalk_run.json) AV_MT_PIPE2=$(jq -r ".pipe2 // 0" avatar-hybrid/musetalk_run.json)
           export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
           echo "slots $AV_LOAD_SLOTS cpu $AV_LOAD_CPU batch $AV_BATCH fps $AV_FPS_OUT phases $AV_MT_PHASES"
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"

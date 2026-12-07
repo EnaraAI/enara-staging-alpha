@@ -41,7 +41,12 @@ BROW_K = float(cfg.get("brow_k", 0.007))  # brow lift in px per unit per px of e
 MOODS = {"calm": (1.0, 3.0), "warm": (2.0, 4.0), "happy": (3.5, 5.0), "curious": (6.5, 5.0), "excited": (4.5, 8.0)}
 EXPR_MOOD = {"enc": "warm", "praise": "happy", "curious": "curious", "focus": "calm", "empathy": "warm"}
 TICK_WAIT = float(cfg.get("tick_wait_ms", 60)) / 1000  # a tick's step waits for its lessons until tick + this
-KEEPQ = int(cfg.get("keepq", 2))  # a lesson behind: only its newest KEEPQ chunks of a step get a mouth
+KEEPQ = int(cfg.get("keepq", 2))
+RING, RING_N = None, int(cfg.get("shm_slots", 0))
+if cfg.get("shm_fd") is not None:  # the parent's reply ring (memfd): frames go there, the pipe carries headers
+    import mmap as _mmap
+    _RM = _mmap.mmap(int(cfg["shm_fd"]), RING_N * 4 * FB)
+    RING = np.frombuffer(_RM, np.uint8)  # a lesson behind: only its newest KEEPQ chunks of a step get a mouth
 VAD_DB = -42.0  # a 20 ms frame louder than this is speech (the brows' own threshold)
 
 
@@ -618,7 +623,7 @@ class Writer:
         self.free, self.q = queue.Queue(), queue.Queue()
         for _ in range(slots):
             self.free.put(None)  # buffers are made on first use and grown when a merged step needs more frames
-        self.err = None
+        self.err, self.slot = None, 0
         threading.Thread(target=self._run, daemon=True).start()
 
     def buf(self, nf):
@@ -638,13 +643,25 @@ class Writer:
                 if ev is not None:
                     ev.synchronize()
                 ms = (time.perf_counter() - t_start) * 1000
-                mv = memoryview(b.numpy()).cast("B")
                 per = len(KEEP) * FB
-                for i in range(nch):
-                    out.write(f"CH {len(KEEP)} {ms:.1f}\n".encode())
-                    out.write(mv[i * per:(i + 1) * per])
-                out.flush()
-                del mv
+                if RING is not None:  # 7 Dec: frames into the parent's shared-memory ring, one header line per chunk
+                    src = b.numpy().reshape(-1)
+                    hd = []
+                    for i in range(nch):
+                        sl = self.slot % RING_N
+                        self.slot += 1
+                        np.copyto(RING[sl * per:(sl + 1) * per], src[i * per:(i + 1) * per])
+                        hd.append(f"CH {len(KEEP)} {ms:.1f} {sl}\n")
+                    out.write("".join(hd).encode())
+                    out.flush()
+                    del src
+                else:
+                    mv = memoryview(b.numpy()).cast("B")
+                    for i in range(nch):
+                        out.write(f"CH {len(KEEP)} {ms:.1f}\n".encode())
+                        out.write(mv[i * per:(i + 1) * per])
+                    out.flush()
+                    del mv
                 self.free.put(b)
                 cb(ms)
                 self.q.task_done()
@@ -716,9 +733,41 @@ def compare_video(eng, log):
     log["cmp_s"] = round(time.time() - t, 1)
 
 
+class StubEngine:
+    """MT_STUB=1 (the parent's CPU check, no GPU): the real protocol, ring and writer, with the card's measured GPU time
+    per step (TensorRT, 7 Dec boot profile: about 12 ms + 6.4 ms per talking lesson) instead of the model."""
+
+    class Ev:
+        def __init__(self, t):
+            self.t = t
+
+        def synchronize(self):
+            d = self.t - time.time()
+            if d > 0:
+                time.sleep(d)
+
+    def __init__(self, log):
+        import torch
+        self.torch, self.dev, self.state, self.trt = torch, "cpu", {}, None
+        self.lens = [76] * len(NAMES)
+        self.busy = 0.0
+        log["stub"] = True
+
+    def launch(self, jobs, dst):
+        nl = sum(1 for j in jobs if max(j["alpha"]) > 0)
+        t = max(time.time(), self.busy) + (12 + 6.4 * nl) / 1000
+        self.busy = t
+        return len(jobs) * len(KEEP), nl * len(KEEP), StubEngine.Ev(t)
+
+
 def main():
     log = {}
     t0 = time.time()
+    if os.environ.get("MT_STUB") == "1":
+        eng = StubEngine(log)
+        out.write(("READY " + json.dumps({"clips": eng.lens, "renderer": "musetalk"}) + "\n").encode())
+        out.flush()
+        return serve(eng)
     eng = Engine(log)
     warm(eng, log)
     eng.capture(log)
@@ -751,6 +800,10 @@ def main():
         print("MT_PIPE " + repr(e)[:200], file=sys.stderr, flush=True)
     out.write(("READY " + json.dumps({"clips": eng.lens, "renderer": "musetalk"}) + "\n").encode())
     out.flush()
+    serve(eng)
+
+
+def serve(eng):
     wr = Writer(eng)
     RB, JB = bytearray(), AV_WIN * 4
     LS, seen = {}, {}
