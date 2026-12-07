@@ -230,9 +230,38 @@ jobs:
           modal app rollback avatar-live-body 2>&1 | grep -viE "$F"
           modal app history avatar-live-body 2>&1 | grep -viE "$F" | head -5
           echo "DEPLOY avatar-live-body: rolled back by hand at $(TZ=Africa/Cairo date '+%-I:%M %p')" | tee -a "$GITHUB_STEP_SUMMARY"
+  diag:
+    # why a test-app container does not start: Modal's own recent log lines (system lines too), the MuseTalk volume,
+    # and the CPU check as an ephemeral app with the client's status lines (10 min at most). No GPU.
+    needs: cfg
+    if: needs.cfg.outputs.mode == 'diag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Modal's view
+        run: |
+          pip install -q modal
+          modal --version
+          echo "== app list"; modal app list 2>&1 | grep -iE "avatar-live|State|App ID" | grep -viE "$F" | head -20 || true
+          echo "== avatar-live-load recent log (system lines too)"; timeout 60 modal app logs avatar-live-load --since 3h --tail 200 --timestamps 2>&1 | grep -viE "$F" | cut -c1-300 | tail -60 || true
+          echo "== volume"; modal volume ls avatar-light-musetalk / 2>&1 | head -20 || true; modal volume ls avatar-light-musetalk mat 2>&1 | head -10 || true
+          echo "== volume list"; modal volume list 2>&1 | grep -iE "musetalk|hybrid-work|Name" | head || true
+      - name: the CPU check as an ephemeral app (status lines)
+        run: |
+          export AV_BODY=1 AV_RENDERER=musetalk AV_FPS_OUT=20 AV_SPAN=0 AV_APP_NAME=avatar-live-mt-diag
+          timeout 600 modal run avatar-hybrid/modal_live.py::mt_check 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-400 | tail -80 || echo "RC $?"
+          modal app stop -y avatar-live-mt-diag 2>/dev/null || true
   stop:
     # always after a check: the test app and the driver stopped (no warm container), what is left, today's bill
-    needs: [cfg, check, deploy]
+    needs: [cfg, check, deploy, diag]
     if: always() && needs.cfg.outputs.mode != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -253,7 +282,7 @@ jobs:
           except Exception as e:
               print("no bill json", type(e).__name__); raise SystemExit
           rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
-          for app in ("avatar-live-load", "avatar-live-body", "avatar-live-mt-driver"):
+          for app in ("avatar-live-load", "avatar-live-body", "avatar-live-mt-driver", "avatar-live-mt-diag"):
               tot = sum(float(r.get("cost") or 0) for r in rows if r.get("description") == app or r.get("object_name") == app)
               print("BILL_TOTAL %s today $%.3f" % (app, tot))
           PY
