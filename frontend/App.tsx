@@ -29,7 +29,7 @@ export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionU
 import { getSessionUser as sessionUser } from './services/apiService';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ChevronRight } from 'lucide-react';
 
 // Speed (lms-speed-3): every page loads on demand, so the first screen downloads only the shell
 // (sign-in, layout) and the page it shows; PageSuspense shows while a page's code arrives.
@@ -527,7 +527,9 @@ const App: React.FC = () => {
                 ))}
               </div>
             </div>
-            <div aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-white to-transparent" />
+            <div aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-white via-white/80 to-transparent flex items-center justify-end pe-1">
+              <ChevronRight size={18} className="text-slate-400" />
+            </div>
             </div>
             
             <main className="flex-1 overflow-y-auto p-4 sm:p-8">

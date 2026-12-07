@@ -1541,7 +1541,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
                   {myTutor.current?.imageUrl ? (
                     <img src={myTutor.current.imageUrl} alt="" className="w-14 h-16 rounded-lg object-cover" />
                   ) : (
-                    <div className="w-14 h-16 rounded-lg bg-white/10" aria-hidden="true" />
+                    <img src="/tutor/default-head.jpg" alt="" className="w-14 h-16 rounded-lg object-cover" />
                   )}
                   <div className="text-left">
                     <p className="text-xs text-slate-400 m-0">Your tutor</p>
