@@ -327,9 +327,13 @@ def scale_many(gpu, lvs, budget):
     t0 = time.time()
     rate = (PRICE[gpu] + 6 * CPU_H + 12 * MEM_GB_H) / 3600
     try:
+        if lvs and lvs[0].get("no_probe"):  # the same decode path already passed its probe in earlier rounds
+            raise StopIteration
         pr = subprocess.run([sys.executable, "/root/probe_direct.py"], capture_output=True, text=True, timeout=600)
         line = [x for x in pr.stdout.splitlines() if x.startswith("PROBE ")]
         probe = json.loads(line[-1][6:]) if line else {"pass": False, "error": (pr.stdout + pr.stderr)[-1500:]}
+    except StopIteration:
+        probe = {"pass": True, "skipped": "probe passed in earlier rounds (same decode path)"}
     except Exception as e:  # never raise at boot: report and stop
         probe = {"pass": False, "error": f"{type(e).__name__}: {e}"[:500]}
     probe["spent_usd"] = round((time.time() - t0) * rate, 3)

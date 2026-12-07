@@ -112,7 +112,7 @@ class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
                  context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None, hold=None, partial_batch_s=None,
-                 direct=False, fast=False):
+                 direct=False, fast=False, workers=1):
         if preset:  # a named setting wins over the single arguments
             p = PRESETS[preset]
             partial_every, window, context = p["partial_every"], p["window"], p["context"]
@@ -123,7 +123,10 @@ class Listener:
         # up to max_batch; window is how much recent speech a partial decodes.
         import torch
         self.torch, self.device, self.kind = torch, device, "omni" if model.startswith("omni") else "whisper"
-        if self.kind == "omni":
+        self.workers = int(workers or 1) if self.kind == "omni" else 1
+        if self.workers > 1:  # (7 Dec) N decode processes, each its own model copy and GPU thread; this process only routes
+            partial_every = partial_every or 0.8
+        elif self.kind == "omni":
             from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
             import os
             extra = {"dtype": getattr(torch, os.environ["OMNI_DTYPE"])} if os.environ.get("OMNI_DTYPE") else {}  # T4: float16
@@ -154,6 +157,20 @@ class Listener:
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
         self.decodes = 0
         self.hold_until = 0.0  # no new partial batch before this time (see "hold")
+        if self.workers > 1:
+            import multiprocessing as mp
+            ctx = mp.get_context("spawn")
+            conns = []
+            for _ in range(self.workers):
+                a, b = ctx.Pipe()
+                ctx.Process(target=_decode_proc, args=(b, dict(model=model, device=device, direct=direct, fast=fast)),
+                            daemon=True).start()
+                conns.append(a)
+            for c in conns:  # each loads its model and warms up
+                assert c.recv() == "ready"
+            for c in conns:  # one routing thread per process: whichever is free takes the next job (finals first)
+                threading.Thread(target=self._worker, args=(_remote(c),), daemon=True).start()
+            return
         threading.Thread(target=self._worker, daemon=True).start()
         self.decode([np.zeros(SR, dtype="float32")], "ar")  # first call compiles kernels
         self.decode([np.zeros(SR, dtype="float32")] * 3, "ar")
@@ -271,7 +288,8 @@ class Listener:
                 except OSError:
                     pass
 
-    def _worker(self):
+    def _worker(self, decode=None):
+        decode = decode or self.decode
         while True:
             with self.cv:
                 while True:
@@ -321,7 +339,7 @@ class Listener:
             t = time.time()
             try:
                 langs = [j["lang"] for j in jobs]
-                texts = self.decode([j["audio"] for j in jobs], langs if self.batch_all else jobs[0]["lang"])
+                texts = decode([j["audio"] for j in jobs], langs if self.batch_all else jobs[0]["lang"])
                 err = None
             except Exception as e:  # never kill the worker; report on the stream
                 texts, err = [""] * len(jobs), e
@@ -344,6 +362,28 @@ class Listener:
     def stream(self, lang="ar", on_event=None):
         """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab"."""
         return Stream(self, lang, on_event)
+
+
+def _decode_proc(conn, kw):
+    """A decode process (workers > 1): its own model copy; decodes what its routing thread sends."""
+    L = Listener(**kw)
+    conn.send("ready")
+    while True:
+        audios, lang = conn.recv()
+        try:
+            conn.send(("ok", L.decode(audios, lang)))
+        except Exception as e:
+            conn.send(("err", f"{type(e).__name__}: {e}"))
+
+
+def _remote(conn):
+    def decode(audios, lang):
+        conn.send((audios, lang))
+        kind, val = conn.recv()
+        if kind == "err":
+            raise RuntimeError(val)
+        return val
+    return decode
 
 
 class Stream:
@@ -612,6 +652,8 @@ if __name__ == "__main__":
             tune["batch_all"] = True
         if "--direct" in sys.argv:
             tune["direct"] = True
+        if arg("--workers", int):
+            tune["workers"] = arg("--workers", int)
         if "--fast" in sys.argv:
             tune["direct"] = tune["fast"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))
