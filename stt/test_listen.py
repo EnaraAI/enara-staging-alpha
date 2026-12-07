@@ -281,6 +281,16 @@ W.submit(2, np.zeros(3 * SR, dtype="float32"), "en", Loop, noop)
 time.sleep(0.2)
 check("worker: without a pause, a partial starts at once", W.calls == [[3.0]], f"calls {W.calls}")
 
+W = worker(partial_batch_s=6.0)  # batch-all (7 Dec): finals first, every final joins, partials only up to the cap
+W.batch_all, W.max_batch = True, 16
+for _ in range(3):
+    W.submit(2, np.zeros(3 * SR, dtype="float32"), "en", Loop, noop)
+W.submit(1, np.zeros(5 * SR, dtype="float32"), "ar", Loop, noop)
+W.submit(1, np.zeros(4 * SR, dtype="float32"), "en", Loop, noop)
+threading.Thread(target=W._worker, daemon=True).start()
+time.sleep(0.4)
+check("worker batch-all: finals first, then partials up to the cap", W.calls == [[5.0, 4.0, 3.0, 3.0], [3.0]], f"batches {W.calls}")
+
 # 7. the named settings
 for name in ("today", "fewer_partials", "finals_only", "chunked", "chunked_lean"):
     check(f"preset {name} exists", name in listen.PRESETS)

@@ -1,0 +1,84 @@
+# Listening scale test (7 Dec, coordinator go): how many live students one card serves with every fix on (chunked_lean preset,
+# batch-all with finals first, direct in-memory decode on the one GPU worker thread). Unit checks on the runner first; then L4
+# and L40S IN PARALLEL, each its own test app and container: boot probe (direct vs file decode on real clips), then levels
+# 3, 6, 10, 15, 20, 30 (60 s each, students join spread over 10 s), stop at the first fail or at the card's budget.
+# Test apps stt-listen-scale-l4 / -l40s only; the live enara-listen is never touched. test.enara.app: frozen.
+name: STT scale
+on:
+  push:
+    branches: ['claude/lms-stt-scale']
+    paths: ['stt/scale_go.json']
+permissions:
+  contents: read
+concurrency:
+  group: stt-scale
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  ARGS: '["--preset","chunked_lean","--batch-all","--max-batch","16","--direct"]'
+jobs:
+  unit:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q numpy==1.26.4
+      - name: Unit checks (listen.py, CPU, no model)
+        run: python stt/test_listen.py
+  card:
+    needs: unit
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { gpu: L4, app: stt-listen-scale-l4, budget: '0.18' }
+          - { gpu: L40S, app: stt-listen-scale-l40s, budget: '0.30' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - name: Probe and ramp
+        env:
+          STT_APP: ${{ matrix.app }}
+        run: |
+          set -o pipefail
+          plan=$(python -c "import json,os; a=json.loads(os.environ['ARGS']); print(json.dumps([{'name':f'n{n}','students':n,'seconds':60,'join_s':10,'args':a} for n in (3,6,10,15,20,30)]))")
+          modal run stt/cost_ramp.py::scale --gpu ${{ matrix.gpu }} --budget ${{ matrix.budget }} --out out --plan "$plan" 2>&1 | grep -E "^(PROBE|LEVEL|STOP)|bad:|Error|Traceback" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'stt-scale-${{ matrix.gpu }}', path: out, retention-days: 14, if-no-files-found: ignore }
+  billing:
+    needs: card
+    if: always() && github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q -U modal
+      - run: |
+          sleep 60
+          modal billing report --for today --json > bill.json 2> /dev/null || true
+          python - <<'PY'
+          import json, collections
+          try:
+              d = json.load(open("bill.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = collections.Counter()
+          for r in rows:
+              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or "")
+              if name.startswith("stt-listen-scale"):
+                  per[name] += float(r.get("cost") or 0)
+                  print("ROW", json.dumps({k: v for k, v in r.items() if k not in ("tags",)})[:300])
+          for k, v in per.most_common():
+              print(f"BILL {v:8.3f}  {k}")
+          print(f"TOTAL scale test today: ${sum(per.values()):.3f}")
+          PY

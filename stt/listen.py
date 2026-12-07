@@ -111,7 +111,8 @@ def strip_context(full, ctx):
 class Listener:
     def __init__(self, model="omni", device="cuda", partial_every=None, window=12.0, spec_after=0.12,
                  end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, max_batch=4, batch_all=False,
-                 context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None, hold=None, partial_batch_s=None):
+                 context=0.0, chunk_min=0.0, chunk_pause=0.2, chunk_max=0.0, preset=None, hold=None, partial_batch_s=None,
+                 direct=False):
         if preset:  # a named setting wins over the single arguments
             p = PRESETS[preset]
             partial_every, window, context = p["partial_every"], p["window"], p["context"]
@@ -145,6 +146,9 @@ class Listener:
                         chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max, **queue)
         self.preset = preset or "custom"
         self.max_batch, self.batch_all = max_batch, batch_all
+        # direct (7 Dec, scale test): Omnilingual decodes in memory on the one GPU worker thread (no wav files, no fairseq2 data
+        # pipeline threads, no cuda.empty_cache after every batch); the same model call and the same greedy decode.
+        self.direct = bool(direct) and self.kind == "omni"
         self.q, self.seq, self.cv = [], itertools.count(), threading.Condition()
         self.busy_s = 0.0  # GPU wall time spent decoding, all streams
         self.decodes = 0
@@ -170,6 +174,28 @@ class Listener:
         return [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
 
     def _omni(self, audios, lang):
+        if getattr(self, "direct", False):
+            return self._omni_direct(audios, lang)
+        return self._omni_files(audios, lang)
+
+    def _omni_direct(self, audios, lang):
+        torch = self.torch
+        from omnilingual_asr.datasets.utils.audio import postprocess_waveform
+        codes = [omni_lang(x) for x in lang] if isinstance(lang, list) else [omni_lang(lang)] * len(audios)
+        if not all(codes):
+            codes = [None] * len(audios)
+        with torch.inference_mode():
+            items = []
+            for a, c in zip(audios, codes):
+                w = torch.from_numpy(np.ascontiguousarray(a[-39 * SR:], dtype=np.float32))
+                if len(w) < SR // 10:  # too short for the encoder: pad as silence
+                    w = torch.nn.functional.pad(w, (0, SR // 10 - len(w)))
+                items.append((postprocess_waveform(w, True, self.pipe.dtype, None, 0, 0), c))
+            batch = self.pipe._create_batch_simple(items)
+            out = self.pipe._apply_model_wav2vec2llama(batch)
+        return [(t or "").strip() for t in out]
+
+    def _omni_files(self, audios, lang):
         import os
         import tempfile
         import uuid
@@ -208,8 +234,17 @@ class Listener:
                 jobs = [job]
                 cap, tot = self.cfg["partial_batch_s"] * SR, len(job["audio"])
                 if self.batch_all:  # everything waiting, finals first (the heap order), each with its own language
+                    rest = []  # partials over the batch's partial-audio cap wait for the next batch
+                    tot = tot if prio >= 2 else 0  # the cap counts partial audio only
                     while self.q and len(jobs) < self.max_batch:
-                        jobs.append(heapq.heappop(self.q)[2])
+                        item = heapq.heappop(self.q)
+                        if item[0] >= 2 and cap and tot and tot + len(item[2]["audio"]) > cap:
+                            rest.append(item)
+                            continue
+                        jobs.append(item[2])
+                        tot += len(item[2]["audio"]) if item[0] >= 2 else 0
+                    for item in rest:
+                        heapq.heappush(self.q, item)
                 elif prio == 2:  # batch every waiting partial that has the same language
                     rest = []
                     while self.q:
@@ -523,4 +558,6 @@ if __name__ == "__main__":
                                   ("preset", arg("--preset", str))) if v is not None}
         if "--batch-all" in sys.argv:
             tune["batch_all"] = True
+        if "--direct" in sys.argv:
+            tune["direct"] = True
         asyncio.run(serve(arg("--port", int, 8765), arg("--model", str, "omni"), **tune))
