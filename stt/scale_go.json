@@ -1,1 +1,9 @@
-{"go":"2026-12-07 smaller models: Whisper large-v3-turbo live ramp on the L4 (6/10/15/20, stop at first fail); WER per language from the ramp clips; remaining budget about $0.15","cards":["L4"],"levels":[6,10,15,20],"model":"turbo","args":["--preset","chunked_lean","--max-batch","8"],"tag":"_turbo","probe":false,"budget":{"L4":"0.12"}}
+{"go":"2026-12-07 smaller models, in parallel (budget +$0.30): Whisper turbo on the L40S, Whisper turbo Egyptian fine-tune on the L4; 6/10/15/20/30; lost tails reported as fails but do not stop the ramp (the L4 turbo run lost 2 tails at 6 students with the GPU 29% busy: not load)",
+ "cards":["L4","L40S"],
+ "levels":[6,10,15,20,30],
+ "model":{"L4":"egy","L40S":"turbo"},
+ "tag":{"L4":"_egy","L40S":"_turbo"},
+ "args":["--preset","chunked_lean","--max-batch","8"],
+ "go_on_despite":["lost tails"],
+ "probe":false,
+ "budget":{"L4":"0.14","L40S":"0.24"}}

@@ -34,6 +34,13 @@ CPU_H, MEM_GB_H, EGP = 0.0000131 * 3600, 0.00000222 * 3600, 53.5  # Modal $ per 
 P95_LIMIT, WER_LIMIT = 1.5, 38.5
 
 
+def _whisper_download():  # Whisper candidates baked into the image (no download at boot)
+    from huggingface_hub import snapshot_download
+    for repo, rev in (("openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"),
+                      ("mohammedaly22/whisper-large-v3-turbo-egyptian-code-switching", "2d9f6140a9a4e340541a3183e1700bafb336fd75")):
+        snapshot_download(repo, revision=rev, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
+
+
 def _omni_download():
     from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
     ASRInferencePipeline(model_card=OMNI_CARD)
@@ -51,6 +58,7 @@ img = (
     .run_function(_omni_download, gpu="L40S", timeout=1800)
     .pip_install("silero-vad==6.3", "packaging==24.2", "websockets==14.1", "torch==2.8.0")
     .pip_install("transformers==4.46.3", "torch==2.8.0")  # Whisper candidates (7 Dec, smaller models)
+    .run_function(_whisper_download, timeout=1200)
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
     .add_local_file(os.path.join(HERE, "probe_direct.py"), "/root/probe_direct.py")
     .add_local_file(os.path.join(HERE, "omni_graph.py"), "/root/omni_graph.py")
@@ -355,7 +363,7 @@ def scale_many(gpu, lvs, budget, probe="probe_direct.py"):
         r = run_level(gpu, lv, keep)
         r["spent_usd"] = round((time.time() - t0) * rate, 3)
         yield r
-        if not r["pass"]:
+        if not r["pass"] and not set(r["why_fail"]) <= set(lv.get("go_on_despite", [])):
             return
 
 
