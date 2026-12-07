@@ -38,11 +38,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: Install the model library (CPU torch, as on the card otherwise)
+      - name: Install the model library (the card's versions; the CUDA build of torch runs on the CPU here)
         run: |
           sudo apt-get install -y -q libsndfile1 > /dev/null
-          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -q omnilingual-asr==0.2.0 torch==2.8.0 torchaudio==2.8.0 pyarrow==20.0.0 --extra-index-url https://download.pytorch.org/whl/cpu
+          pip install -q torch==2.8.0 torchaudio==2.8.0
+          pip install -q omnilingual-asr==0.2.0 torch==2.8.0 torchaudio==2.8.0 pyarrow==20.0.0
       - name: Fixed-cache decode vs the library's decode (tiny random decoder, CPU)
         run: python stt/test_graph.py
   card:
