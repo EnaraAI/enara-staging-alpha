@@ -30,10 +30,10 @@ for g in segs:
     else:
         joined.append(g)
 speech = [g for g in joined if g[1] - g[0] >= 3.0]
-vf = 'crop=558:314:506:28,scale=640:360:flags=bicubic' if v['size'] == '1280x720' else ''
+vf = 'crop=558:314:506:28,scale=640:360:flags=bicubic' if v.get('stream_size', v.get('size')) == '1280x720' else ''
 jobs = {'sources': {'live': {'video': mp4, 'vf': vf, 'audio': mp4}},
         'evals': [{'label': 'live lesson, whole recording', 'src': 'live'},
                   {'label': 'live lesson, whole, audio +300 ms (sanity)', 'src': 'live', 'shift_ms': 300, 'sanity': 'shift'}]
                  + [{'label': f'teacher speaks {a_:.1f}-{b_:.1f} s', 'src': 'live', 'a': a_, 'b': b_} for a_, b_ in speech]}
 json.dump(jobs, open(os.path.join(out, 'sync_jobs.json'), 'w'), indent=1)
-print('SYNC_JOBS', len(speech), 'speech stretches,', round(sum(b - a for a, b in speech), 1), 's of', v['seconds'], 's; crop', vf or 'none')
+print('SYNC_JOBS', len(speech), 'speech stretches,', round(sum(b - a for a, b in speech), 1), 's of', v.get('stream_seconds', v.get('seconds')), 's; crop', vf or 'none')
