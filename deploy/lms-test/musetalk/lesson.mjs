@@ -173,8 +173,12 @@ async function lesson(browser, L) {
   for (const email of [L.learner.email, ...(L.learner.fallback ?? [])]) { auth = await login(email); if (auth.token) { result.email = email.split('@')[0]; break; } result.errors.push(`login ${email.split('@')[0]} ${auth.status} ${auth.code}`); }
   if (!auth?.token) return result;
   await site('/api/auth/tour/complete', { method: 'POST', headers: { Authorization: `Bearer ${auth.token}` } }).catch(() => undefined);
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, permissions: ['microphone'],
-    recordVideo: { dir: join(dir, 'pagevid'), size: { width: 1440, height: 900 } } });
+  // plan.device "phone": an iPhone-sized page (393x852, touch, mobile user agent) to see the call screen as a phone shows it
+  const phone = plan.device === 'phone';
+  const vp = phone ? { width: 393, height: 852 } : { width: 1440, height: 900 };
+  const context = await browser.newContext({ viewport: vp, deviceScaleFactor: phone ? 2 : 1, permissions: ['microphone'],
+    ...(phone ? { isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}),
+    recordVideo: { dir: join(dir, 'pagevid'), size: vp } });
   await context.addInitScript(([token, user]) => {
     if (window.top !== window) return;
     try { for (const store of [localStorage, sessionStorage]) { store.setItem('enara_token', token); store.setItem('enara_user', JSON.stringify({ ...user, tourPending: false })); store.setItem('enara_ui_role', 'student'); } } catch { /* blocked */ }
