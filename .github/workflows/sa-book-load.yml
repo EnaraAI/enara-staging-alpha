@@ -60,7 +60,7 @@ jobs:
           {
             echo "### Saudi book load ($(TZ=Africa/Cairo date '+%-I:%M %p') Cairo)"
             if [ -f "$RUNNER_TEMP/ocr.json" ]; then
-              python3 -c 'import json,sys;t=[json.loads(l) for l in open(sys.argv[1]) if l.startswith("{\"total\"")][0]["total"];print(f"- read: {t[\"lessons\"]} lessons, {t[\"pagesWithText\"]}/{t[\"pages\"]} pages with text, {t[\"pagesOcr\"]} via OCR")' "$RUNNER_TEMP/ocr.json"
+              jq -r 'select(.total) | .total | "- read: \(.lessons) lessons, \(.pagesWithText)/\(.pages) pages with text, \(.pagesOcr) via OCR"' "$RUNNER_TEMP/ocr.json" || true
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$MODE" = check ]; then node deploy/lms-test/sabook/load.mjs deploy/lms-test/sabook/book.json --check-only
