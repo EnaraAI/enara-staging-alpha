@@ -247,7 +247,7 @@ jobs:
         with: { name: mt-rollback, path: out, retention-days: 7, if-no-files-found: ignore }
   stop:
     # always after a check: the test app and the driver stopped (no warm container), what is left, today's bill
-    needs: [cfg, check, deploy, diag]
+    needs: [cfg, check, deploy, rollback]
     if: always() && needs.cfg.outputs.mode != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 10
