@@ -420,7 +420,7 @@ av_live = (_mt_venv(_voice_venvs(
                  "AV_MT_PIPE2": os.environ.get("AV_MT_PIPE2", "0"),
                  "AV_MT_HD": os.environ.get("AV_MT_HD", "0"),
                  "AV_MT_HD_SCALE": os.environ.get("AV_MT_HD_SCALE", "1.25"),
-                 "AV_MT_STAB": os.environ.get("AV_MT_STAB", "1")} if AV_MT else {}),
+                 "AV_MT_STAB": os.environ.get("AV_MT_STAB", "0")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -1703,8 +1703,8 @@ def _child_start(self, cid, ch):
               if hd else {"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz"})
     if AV_FRAMING == "head":
         mt_cfg.update(HEAD_BROWS)
-        # 7 Dec owner (6:20 PM): the head stays put (the library frames are moved with the face; AV_MT_STAB=0 = off)
-        mt_cfg["stab"] = os.environ.get("AV_MT_STAB", "1") == "1"
+        # 7 Dec owner (6:20 PM): the head stays put (the library frames moved with the face; AV_MT_STAB=1 = on, off by default: run 47865249942 added jitter)
+        mt_cfg["stab"] = os.environ.get("AV_MT_STAB", "0") == "1"
     if (AV_MT and bdir == BODY_DEFAULT and not cid and os.environ.get("AV_FPS_OUT") == "20"
             and Path(MT_DIR, "mat/lib.npz").exists()):
         try:  # MuseTalk 1.5 for the default teacher; today's child below if it does not start

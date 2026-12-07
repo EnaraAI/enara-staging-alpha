@@ -1,6 +1,6 @@
 {
  "$comment": "claude/lms-avatar-hd: what a push of this file runs (.github/workflows/avatar-mt-hd.yml, app avatar-mt-hd-prep): a comma list of dump | compose | prep; params go to compose (hyb/hdmatte.py).",
- "run": "measure",
+ "run": "none",
  "_r1": "Run 1 (4:49 PM Cairo): stopped before any compute (plate json not on this branch; copied from claude/avatar-live-factory).",
  "params": {
   "mode": "stable",
@@ -32,5 +32,6 @@
   "right": "hd3",
   "out": "avatar_hd3_compare"
  },
- "_r6": "Run 6: measures (silhouette, eyes, mouth sharpness, head/shoulder motion by phase correlation) on the recordings of the 720p head run, HD x1.25 and HD x1.25 steadied, + the 30 s compare video (no Modal)."
+ "_r6": "Run 6: measures (silhouette, eyes, mouth sharpness, head/shoulder motion by phase correlation) on the recordings of the 720p head run, HD x1.25 and HD x1.25 steadied, + the 30 s compare video (no Modal).",
+ "_r6_result": "Run 6 (6:3x PM Cairo): recording measures in mt-hd artifact (measure.txt). Steadied x1.25 (run 47865249942) vs x1.25 (47857892338): head motion range by phase correlation 3-20 s, at 504x440: 4.0 x 3.8 px vs 9.5 x 6.8 (720p 9.6 x 6.5); but frame-to-frame head step 0.47 vs 0.36-0.58 at 10-14 s, shoulders dy range 2.4 vs 0.6 px and silhouette band 2.4-3.4 vs 0.9-1.2: the whole-frame move follows noisy landmark centres (raw range 8.5 px) and makes the outline move again. Steadying is OFF by default (AV_MT_STAB=0)."
 }
