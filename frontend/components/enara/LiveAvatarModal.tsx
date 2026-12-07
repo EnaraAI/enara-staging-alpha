@@ -1471,7 +1471,14 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
               </button>
             )}
             {features.timeUsed && (
-              <div data-testid="live-call-usage" className="ml-auto text-[11px] sm:text-xs leading-tight text-slate-300 text-right">
+              <>
+              {/* Phone (owner, 7 Dec 2026): one short line next to the buttons instead of two long ones under them. */}
+              {smart && (
+                <p aria-hidden="true" className="sm:hidden ml-auto m-0 text-[11px] leading-tight text-slate-300 text-right tabular-nums">
+                  {clock(callSeconds)}{callsLeft !== null && <> · {callsLeft} left · <span lang="ar" dir="rtl">متبقية {callsLeft}</span></>}
+                </p>
+              )}
+              <div data-testid="live-call-usage" className={`ml-auto text-[11px] sm:text-xs leading-tight text-slate-300 text-right ${smart ? 'hidden sm:block' : ''}`}>
                 <p className="m-0">
                   This call <span data-testid="live-call-clock">{clock(callSeconds)}</span>
                   {todayMinutes !== null && <> · Today <span data-testid="live-call-today">{todayMinutes}</span> min</>}
@@ -1483,6 +1490,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
                   {callsLeft !== null && <> · المكالمات المتبقية اليوم: {callsLeft}</>}
                 </p>
               </div>
+              </>
             )}
           </div>
         )}
@@ -1632,7 +1640,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             data-testid="live-avatar-frame"
             data-layout={smart ? 'smart-screen' : undefined}
             className={`relative transition-all duration-500 shrink-0 ${
-              smart ? 'flex flex-row lg:flex-col gap-2 lg:gap-3 p-2 lg:p-3 lg:ps-0 h-[148px] lg:h-full w-full lg:w-[34%]'
+              smart ? 'flex flex-row justify-center lg:justify-start lg:flex-col gap-2 lg:gap-3 p-2 lg:p-3 lg:ps-0 h-[200px] sm:h-[220px] lg:h-full w-full lg:w-[34%]'
                 : artifactHtml ? 'h-[38%] lg:h-full w-full lg:w-[34%]' : 'h-full w-full'
             }`}
           >
