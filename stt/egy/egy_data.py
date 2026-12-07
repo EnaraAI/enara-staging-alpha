@@ -26,7 +26,7 @@ cache_vol = modal.Volume.from_name("avatar-data-cache")
 hw_vol = modal.Volume.from_name("avatar-hybrid-work")
 SR = 16000
 
-img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg", "libsndfile1")
+img = (modal.Image.debian_slim(python_version="3.11").apt_install("ffmpeg", "libsndfile1").env({"HF_HUB_DOWNLOAD_TIMEOUT": "60"})
        .pip_install("huggingface_hub==0.26.2", "pyarrow==20.0.0", "soundfile==0.13.1", "numpy==1.26.4", "soxr==0.5.0.post1",
                     "pyyaml==6.0.2", "polars==1.31.0"))
 
@@ -90,8 +90,21 @@ def test_guard():
     import pyarrow.parquet as pq
     from huggingface_hub import hf_hub_download
     refs = [m["ref"] for m in json.load(open("/race/sets/manifest.json"))]
-    p = hf_hub_download("MohamedEssam/Egyptian-ASR-Test-YouTube", "data/test-00000-of-00001.parquet", repo_type="dataset")
-    refs += [r for r in pq.read_table(p, columns=["sentence"]).column("sentence").to_pylist()]
+    cache = "/data/guard_egy_test_refs.json"  # the 100 Egyptian test refs, fetched once (HF timeouts hit 5 parallel fetches)
+    if os.path.exists(cache):
+        refs += json.load(open(cache))
+    else:
+        for k in range(5):
+            try:
+                p = hf_hub_download("MohamedEssam/Egyptian-ASR-Test-YouTube", "data/test-00000-of-00001.parquet",
+                                    repo_type="dataset")
+                break
+            except Exception:  # noqa: BLE001
+                import time
+                time.sleep(10 * (k + 1))
+        egy = [r for r in pq.read_table(p, columns=["sentence"]).column("sentence").to_pylist()]
+        json.dump(egy, open(cache, "w"), ensure_ascii=False)
+        refs += egy
     grams, texts = set(), []
     for r in refs:
         w = norm(r)

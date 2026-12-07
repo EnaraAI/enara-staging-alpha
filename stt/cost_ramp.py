@@ -140,6 +140,8 @@ def run_level(gpu, lv, keep=None):
         return round(int(q.strip().splitlines()[0]) / 1024, 2)
 
     env = dict(os.environ, **({"OMNI_DTYPE": lv["dtype"]} if lv.get("dtype") else {}), **({"LISTEN_DEBUG": "1"} if lv.get("debug") else {}))
+    if str(lv.get("model", "")).startswith("omni:"):  # (7 Dec, Egyptian track) a fine-tuned card on the stt-egy-ckpt volume
+        env["FAIRSEQ2_USER_ASSET_DIR"] = "/ckpt/cards"
     t = time.time()
     p = keep.get("p")
     if p is not None and (p.poll() is not None or keep.get("args") != lv.get("args", [])):
@@ -344,7 +346,8 @@ def ramp_h100_many(gpu, lvs):  # every level in one container: one start, no idl
 
 
 FN = {"L40S": ramp_l40s, "L4": ramp_l4, "T4": ramp_t4}
-SCALE_KW = dict(image=img, volumes={"/work": vol}, timeout=1800, cpu=6, memory=12288)
+SCALE_KW = dict(image=img, volumes={"/work": vol, "/ckpt": modal.Volume.from_name("stt-egy-ckpt", create_if_missing=True)},
+                timeout=1800, cpu=6, memory=12288)
 
 
 def scale_many(gpu, lvs, budget, probe="probe_direct.py"):

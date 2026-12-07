@@ -53,6 +53,14 @@ OMNI_CARDS = {"omni": OMNI_CARD, "omni_ctc1b": "omniASR_CTC_1B", "omni_ctc300m":
 OMNI_LANG = {"ar": "arz_Arab", "egy": "arz_Arab", "msa": "arb_Arab", "fusha": "arb_Arab", "en": "eng_Latn", "": None}
 
 
+def omni_card(model):
+    """the fairseq2 card of a model name: omni / omni_ctc1b / ... or "omni:<card>" (7 Dec, Egyptian track: a fine-tuned card,
+    found through FAIRSEQ2_USER_ASSET_DIR)"""
+    if model and model.startswith("omni:"):
+        return model[5:]
+    return OMNI_CARDS.get(model, OMNI_CARD)
+
+
 def omni_lang(lang):
     return lang if lang and "_" in lang else OMNI_LANG.get(lang or "", None)
 
@@ -143,9 +151,9 @@ class Listener:
             import os
             extra = {"dtype": getattr(torch, os.environ["OMNI_DTYPE"])} if os.environ.get("OMNI_DTYPE") else {}  # T4: float16
             try:
-                self.pipe = ASRInferencePipeline(model_card=OMNI_CARDS.get(model, OMNI_CARD), device=device, **extra)
+                self.pipe = ASRInferencePipeline(model_card=omni_card(model), device=device, **extra)
             except TypeError:  # older signature: picks the GPU itself
-                self.pipe = ASRInferencePipeline(model_card=OMNI_CARDS.get(model, OMNI_CARD))
+                self.pipe = ASRInferencePipeline(model_card=omni_card(model))
             partial_every = partial_every or 0.8  # a decode takes about 0.3-0.9 s: a partial every 0.8 s of speech
         else:
             from transformers import GenerationConfig, WhisperForConditionalGeneration, WhisperProcessor
@@ -241,7 +249,7 @@ class Listener:
                     w = torch.nn.functional.pad(w, (0, SR // 10 - len(w)))
                 items.append((postprocess_waveform(w, True, self.pipe.dtype, None, 0, 0), c))
             batch = self.pipe._create_batch_simple(items)
-            if "CTC" in OMNI_CARDS.get(getattr(self, "model_name", "omni"), ""):
+            if "CTC" in omni_card(getattr(self, "model_name", "omni")):
                 out = self.pipe._apply_model_wav2vec2asr(batch)
             elif getattr(self, "graph", False):
                 out = self._graph_decode(batch, max(len(a) for a in audios) / SR)
