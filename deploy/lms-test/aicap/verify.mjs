@@ -36,3 +36,4 @@ await api(`/api/me/tutor/sessions/${encodeURIComponent(sid)}`, { method: 'DELETE
 const ok = m.ok && code !== 'AI_TEST_SPEND_CAP';
 console.log(`VERIFY ${ok ? 'OK' : 'FAILED'}`);
 process.exit(ok ? 0 : 1);
+// run 2026-12-07T13:02:11Z
