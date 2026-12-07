@@ -1,0 +1,8 @@
+{
+ "_comment": "MuseTalk 1.5 light renderer test (claude/lms-avatar-light-musetalk, owner go 7 Dec on PLAN_LIGHT_AVATAR). Test app avatar-light-musetalk only. run: prep = CPU-only check (weights, face track, masks); video = boot probe + 30 s video; ramp = boot probe + levels 60 s each, stop at the first fail; none = stop + bill only. cap_usd = the GPU start's container clock cap (task cap $0.90 Modal bill in total).",
+ "run": "prep",
+ "levels": [3, 6, 10, 13, 16],
+ "secs": 60,
+ "cap_usd": 0.45,
+ "tiny": 0
+}

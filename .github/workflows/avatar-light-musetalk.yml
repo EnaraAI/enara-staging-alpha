@@ -1,0 +1,202 @@
+# Lighter live teacher renderer, model 1: MuseTalk 1.5 (7 Dec owner plan PLAN_LIGHT_AVATAR). Test app
+# avatar-light-musetalk only (deployed for the run, stopped by the stop job, which always runs).
+# avatar-hybrid/cardtest/mtlight.json says what runs: prep (CPU only), video (boot probe + 30 s video),
+# ramp (boot probe + levels, stopping at the first failing level), none (stop + bill only).
+# Nothing on lms-test or test.enara.app is touched. No secret is printed.
+name: Avatar light MuseTalk
+on:
+  push:
+    branches: ['claude/lms-avatar-light-musetalk']
+    paths: ['avatar-hybrid/cardtest/mtlight.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-light-musetalk
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  MTL_APP: avatar-light-musetalk
+  F: 'token|secret|password'
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: |
+          echo "run=$(jq -r .run avatar-hybrid/cardtest/mtlight.json)" >> "$GITHUB_OUTPUT"
+          jq -c . avatar-hybrid/cardtest/mtlight.json
+  deploy:
+    needs: cfg
+    if: needs.cfg.outputs.run == 'prep' || needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          modal deploy avatar-hybrid/cardtest/mtlight.py 2>&1 | grep --line-buffered -viE "$F" | grep -vE "Created (web )?function|Created objects|^\s*(├|└|│)"
+  prep:
+    # CPU only: weights to the volume, face track, masks, brow geometry
+    needs: [cfg, deploy]
+    if: needs.deploy.result == 'success' && needs.cfg.outputs.run == 'prep'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -o pipefail
+          pip install -q modal
+          mkdir -p out
+          rc=0; timeout 1500 python3 avatar-hybrid/cardtest/mtlight_call.py prep out 2>&1 | grep -viE "$F" | cut -c1-4000 || rc=$?
+          timeout 60 modal app logs $MTL_APP --since 30m --tail 400 --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs.txt || true
+          tail -40 out/applogs.txt; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mtl-prep, path: out, retention-days: 7, if-no-files-found: ignore }
+  gpu:
+    # one L40S start: boot probe first (stops everything on a hang or a boot error), then the video or the levels
+    needs: [cfg, deploy]
+    if: needs.deploy.result == 'success' && (needs.cfg.outputs.run == 'video' || needs.cfg.outputs.run == 'ramp')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      J: avatar-hybrid/cardtest/mtlight.json
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: setup and app log
+        run: |
+          pip install -q modal
+          mkdir -p out/probe out/video
+          # modal app logs without -f only fetches the recent entries and exits: poll it every 20 s
+          (for i in $(seq 1 150); do timeout 25 modal app logs $MTL_APP --since 60m --tail 2000 --timestamps 2>&1 | grep -viE "$F" | cut -c1-600 > out/applogs.tmp && mv out/applogs.tmp out/applogs.txt; sleep 20; done &)
+      - name: probe
+        id: probe
+        run: |
+          python3 avatar-hybrid/cardtest/mtlight_call.py info out/probe > out/probe/info.txt 2>&1 &
+          P=$!; t=0; rc=0
+          while kill -0 $P 2>/dev/null; do
+            sleep 10; t=$((t+10))
+            if [ $t -ge 600 ]; then echo "PROBE_HANG no answer after 600 s"; kill $P; rc=3; break; fi
+            if [ -f out/applogs.txt ] && grep -qE "MTL_BOOT_ERROR|Traceback|failed during startup|Killed|OOM" out/applogs.txt && [ $t -ge 30 ]; then
+              sleep 20; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
+            fi
+          done
+          [ $rc = 0 ] && { wait $P || rc=$?; }
+          grep -viE "$F" out/probe/info.txt | cut -c1-3000 || true
+          echo "=== app log"; grep -viE "$F" out/applogs.txt 2>/dev/null | tail -80 | tee out/probe/applogs_probe.txt || true
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mtl-probe, path: out/probe, retention-days: 7, if-no-files-found: ignore }
+      - name: video
+        id: video
+        if: success() && needs.cfg.outputs.run == 'video'
+        run: |
+          rc=0; timeout 600 python3 avatar-hybrid/cardtest/mtlight_call.py video out/video 2>&1 | grep --line-buffered -viE "$F" | cut -c1-3000 || rc=$?
+          tail -15 out/applogs.txt || true; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.video.outcome != 'skipped'
+        with: { name: mtl-video, path: out/video, retention-days: 7, if-no-files-found: ignore }
+      - name: level 1
+        id: l1
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' && needs.cfg.outputs.run == 'ramp' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels[0] // empty' $J); [ -n "$N" ] || { echo "no level 1"; exit 1; }
+          rc=0; timeout 420 python3 avatar-hybrid/cardtest/mtlight_call.py level $N $(jq -r .secs $J) $(jq -r .cap_usd $J) $(jq -r '.tiny // 0' $J) out/l1 2>&1 | grep --line-buffered -viE "$F" | cut -c1-3000 || rc=$?
+          tail -8 out/applogs.txt || true; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.l1.outcome != 'skipped'
+        with: { name: mtl-l1, path: out/l1, retention-days: 7, if-no-files-found: ignore }
+      - name: level 2
+        id: l2
+        if: ${{ !cancelled() && steps.l1.outcome == 'success' && needs.cfg.outputs.run == 'ramp' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels[1] // empty' $J); [ -n "$N" ] || { echo "no level 2"; exit 1; }
+          rc=0; timeout 420 python3 avatar-hybrid/cardtest/mtlight_call.py level $N $(jq -r .secs $J) $(jq -r .cap_usd $J) $(jq -r '.tiny // 0' $J) out/l2 2>&1 | grep --line-buffered -viE "$F" | cut -c1-3000 || rc=$?
+          tail -8 out/applogs.txt || true; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.l2.outcome != 'skipped'
+        with: { name: mtl-l2, path: out/l2, retention-days: 7, if-no-files-found: ignore }
+      - name: level 3
+        id: l3
+        if: ${{ !cancelled() && steps.l2.outcome == 'success' && needs.cfg.outputs.run == 'ramp' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels[2] // empty' $J); [ -n "$N" ] || { echo "no level 3"; exit 1; }
+          rc=0; timeout 420 python3 avatar-hybrid/cardtest/mtlight_call.py level $N $(jq -r .secs $J) $(jq -r .cap_usd $J) $(jq -r '.tiny // 0' $J) out/l3 2>&1 | grep --line-buffered -viE "$F" | cut -c1-3000 || rc=$?
+          tail -8 out/applogs.txt || true; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.l3.outcome != 'skipped'
+        with: { name: mtl-l3, path: out/l3, retention-days: 7, if-no-files-found: ignore }
+      - name: level 4
+        id: l4
+        if: ${{ !cancelled() && steps.l3.outcome == 'success' && needs.cfg.outputs.run == 'ramp' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels[3] // empty' $J); [ -n "$N" ] || { echo "no level 4"; exit 1; }
+          rc=0; timeout 420 python3 avatar-hybrid/cardtest/mtlight_call.py level $N $(jq -r .secs $J) $(jq -r .cap_usd $J) $(jq -r '.tiny // 0' $J) out/l4 2>&1 | grep --line-buffered -viE "$F" | cut -c1-3000 || rc=$?
+          tail -8 out/applogs.txt || true; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.l4.outcome != 'skipped'
+        with: { name: mtl-l4, path: out/l4, retention-days: 7, if-no-files-found: ignore }
+      - name: level 5
+        id: l5
+        if: ${{ !cancelled() && steps.l4.outcome == 'success' && needs.cfg.outputs.run == 'ramp' }}
+        continue-on-error: true
+        run: |
+          N=$(jq -r '.levels[4] // empty' $J); [ -n "$N" ] || { echo "no level 5"; exit 1; }
+          rc=0; timeout 420 python3 avatar-hybrid/cardtest/mtlight_call.py level $N $(jq -r .secs $J) $(jq -r .cap_usd $J) $(jq -r '.tiny // 0' $J) out/l5 2>&1 | grep --line-buffered -viE "$F" | cut -c1-3000 || rc=$?
+          tail -8 out/applogs.txt || true; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.l5.outcome != 'skipped'
+        with: { name: mtl-l5, path: out/l5, retention-days: 7, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mtl-applogs, path: out/applogs.txt, retention-days: 7, if-no-files-found: ignore }
+  stop:
+    # always: stop the test app (no warm container), list what is left, today's bill for it
+    needs: [cfg, deploy, prep, gpu]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          modal app stop -y $MTL_APP 2>&1 | grep -viE "$F" || true
+          sleep 8
+          modal app list 2>/dev/null | grep -i "avatar-light-musetalk" || echo "no avatar-light-musetalk app listed"
+          modal container list 2>/dev/null | grep -i "avatar-light-musetalk" || echo "no avatar-light-musetalk container running"
+          modal billing report --for today --resolution h --json > bill.json 2>/dev/null || modal billing report --for today --json > bill.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("no bill json", type(e).__name__); raise SystemExit
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          tot = 0.0
+          for r in rows:
+              if "avatar-light-musetalk" in json.dumps(r):
+                  tot += float(r.get("cost") or 0)
+                  print("BILL", {k: v for k, v in r.items() if k in ("interval_start", "description", "object_name", "resource", "cost")})
+          print("BILL_TOTAL avatar-light-musetalk today $%.3f" % tot)
+          PY
