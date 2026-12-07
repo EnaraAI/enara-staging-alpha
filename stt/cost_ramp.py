@@ -59,6 +59,10 @@ img = (
     .pip_install("silero-vad==6.3", "packaging==24.2", "websockets==14.1", "torch==2.8.0")
     .pip_install("transformers==4.46.3", "torch==2.8.0")  # Whisper candidates (7 Dec, smaller models)
     .run_function(_whisper_download, timeout=1200)
+)
+img_base = img  # (7 Dec, Egyptian track) the same cached layers, before the local files: egy_train.py builds on it
+img = (
+    img
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
     .add_local_file(os.path.join(HERE, "probe_direct.py"), "/root/probe_direct.py")
     .add_local_file(os.path.join(HERE, "omni_graph.py"), "/root/omni_graph.py")
