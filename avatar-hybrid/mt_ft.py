@@ -444,6 +444,26 @@ def collect(tags: list, with_mp4: bool) -> dict:
     return {"res": res, "files": files}
 
 
+@app.function(image=img, cpu=8, memory=16384, timeout=2400)
+def score_files(files: dict) -> dict:
+    """Card-test recordings (bytes by name): the same lip sync scorer and picture measures as evalck."""
+    out = {}
+    for name, b in files.items():
+        d = Path(f"/tmp/cs/{Path(name).stem}")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "lesson.mp4").write_bytes(b)
+        res = {"sync": _sync(d)}
+        m = _sh([sys.executable, "-I", "/opt/mtlib/hd_measure.py", str(d / "lesson.mp4"), "1", "14"])
+        ln = next((x for x in m.stdout.splitlines() if x.startswith("HDM ")), None)
+        res["pic"] = json.loads(ln[4:]) if ln else {"error": (m.stderr or m.stdout)[-400:]}
+        out[name] = res
+        print("MTFT_CARD " + json.dumps({"rec": name, "lse_c": res["sync"].get("lse_c"), "offset": res["sync"].get("offset"),
+                                         "speech_lse_c": res["sync"].get("speech_lse_c_mean"),
+                                         **{k: res["pic"].get(k) for k in ("silhouette_band", "mouth", "mouth_lapvar_760", "eyes")}}),
+              flush=True)
+    return out
+
+
 def _table(res):
     rows = []
     for t, r in res.items():
@@ -495,6 +515,11 @@ def main(stage: str = "probe", cfg: str = "avatar-hybrid/mt_ft.json", out: str =
     if stage == "eval":
         for t, p in C.get("eval", {}).items():
             res[t] = evalck.remote(t, p, C)
+    if stage == "cardscore":  # recordings of card-test runs, downloaded by the workflow into card/<run>/
+        fs = {f"{p.parent.parent.name}_{p.name}": p.read_bytes() for p in sorted(Path("card").glob("*/load/load*_room*.mp4"))}
+        print("MTFT_CARD_FILES " + json.dumps({k: len(v) for k, v in fs.items()}), flush=True)
+        r = score_files.remote(fs)
+        (o / "cardscore.json").write_text(json.dumps(r, indent=1))
     if stage in ("prep", "train", "eval", "collect"):
         cr = collect.remote(C.get("collect_tags", []), C.get("collect_mp4", True))
         for k, v in cr["files"].items():

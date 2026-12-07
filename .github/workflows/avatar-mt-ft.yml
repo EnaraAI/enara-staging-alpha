@@ -12,6 +12,7 @@ on:
     paths: ['avatar-hybrid/mt_ft.json']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: avatar-mt-ft
   cancel-in-progress: false
@@ -69,6 +70,13 @@ jobs:
         timeout-minutes: 215
         run: |
           S=$(jq -r .stage avatar-hybrid/mt_ft.json); echo "stage $S $(TZ=Africa/Cairo date '+%-I:%M %p')"
+          if [ "$S" = cardscore ]; then  # card-test recordings (mt-check artifacts of the runs in card_runs)
+            for rid in $(jq -r '.card_runs[]' avatar-hybrid/mt_ft.json); do
+              aid=$(GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/runs/$rid/artifacts --jq '.artifacts[] | select(.name=="mt-check") | .id')
+              mkdir -p card/$rid; GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/artifacts/$aid/zip > card/a.zip && unzip -q -o card/a.zip 'load/*.mp4' -d card/$rid && rm card/a.zip
+            done
+            ls -R card | head -20
+          fi
           modal run avatar-hybrid/mt_ft.py --stage "$S" --cfg avatar-hybrid/mt_ft.json --out out 2>&1 \
             | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-4000 \
             | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
