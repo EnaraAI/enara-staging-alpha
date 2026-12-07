@@ -74,13 +74,27 @@ jobs:
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"
       - name: app log (follow)
         run: |
-          (timeout 4200 modal app logs -f avatar-live-load 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt &)
-          sleep 2; echo started
+          touch out/applog.txt
+          nohup setsid bash -c 'timeout 4200 modal app logs -f avatar-live-load 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt' >/dev/null 2>&1 &
+          sleep 5; echo "started, $(wc -l < out/applog.txt) lines so far"
       - name: CPU-only check (no GPU)
+        timeout-minutes: 14
         run: |
           python3 - <<'PY' | tee out/cpucheck.txt
-          import json, modal
-          r = modal.Function.from_name("avatar-live-load", "mt_check").remote()
+          import json, subprocess, time, modal, modal.exception
+          fc = modal.Function.from_name("avatar-live-load", "mt_check").spawn()
+          t0 = time.time(); r = None
+          while r is None:
+              try:
+                  r = fc.get(timeout=60)
+              except (TimeoutError, modal.exception.TimeoutError):
+                  el = int(time.time() - t0)
+                  cs = subprocess.run("modal container list --json 2>/dev/null | jq -c '[.[] | select((.[\"App Name\"] // .app_name // \"\") == \"avatar-live-load\") | del(.[\"Container ID\"])]'",
+                                      shell=True, capture_output=True, text=True).stdout.strip()
+                  lg = subprocess.run("tail -3 out/applog.txt 2>/dev/null", shell=True, capture_output=True, text=True).stdout.strip()
+                  print(f"WAIT {el} s containers={cs[:400]} log_lines={sum(1 for _ in open('out/applog.txt'))} last={lg[-300:]!r}", flush=True)
+                  if el > 720:
+                      print("CHECK_HANG no answer after 720 s"); fc.cancel(); raise SystemExit(3)
           print("MT_CHECK " + json.dumps({k: v for k, v in r.items() if k != "err"}))
           if not r.get("ok"):
               print("ERR " + str(r.get("err"))[-800:]); raise SystemExit(1)

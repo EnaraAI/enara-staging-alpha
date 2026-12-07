@@ -419,6 +419,7 @@ if AV_MT:
         the default teacher's gesture clips frame for frame."""
         import json
         import subprocess
+        print("MT_CHECK_START", flush=True)
         code = (
             "import json, sys, subprocess, numpy as np; sys.path.insert(0, '/opt/mtlib'); import torch, diffusers, transformers, cv2, librosa; "
             "import lips; z = np.load('%s/mat/lib.npz'); "
@@ -429,9 +430,14 @@ if AV_MT:
             "'lens': [int(x) for x in z['lens']], 'clip_frames': n, 'boxes': int(len(z['box'])), 'RS': int(z['RS']), "
             "'clips_ok': all(a >= b for a, b in zip(n, z['lens'])) and len(n) == len(z['lens'])}))"
         ) % (MT_DIR, BODY_DEFAULT, json.dumps(GESTURES))
-        r = subprocess.run(["/opt/mt/bin/python", "-c", code], capture_output=True, text=True, cwd="/opt/MuseTalk",
-                           env={**os.environ, "HF_HOME": f"{MT_DIR}/hf", "HF_HUB_OFFLINE": "1"})
-        out = {"rc": r.returncode, "err": r.stderr[-1500:]}
+        try:
+            r = subprocess.run(["/opt/mt/bin/python", "-c", code], capture_output=True, text=True, cwd="/opt/MuseTalk",
+                               env={**os.environ, "HF_HOME": f"{MT_DIR}/hf", "HF_HUB_OFFLINE": "1"}, timeout=420)
+            out = {"rc": r.returncode, "err": r.stderr[-1500:]}
+        except subprocess.TimeoutExpired as e:
+            r = subprocess.CompletedProcess(e.cmd, -9, (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or ""), "")
+            out = {"rc": -9, "err": "the MuseTalk import / clip check took over 420 s"}
+        print("MT_CHECK_SUB rc=%s" % out["rc"], flush=True)
         for ln in r.stdout.splitlines():
             if ln.startswith("MT_CHECK "):
                 out.update(json.loads(ln[9:]))

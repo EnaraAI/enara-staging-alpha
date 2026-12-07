@@ -1,7 +1,8 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
  "run": "check",
- "cases": "",
- "secs": 75,
- "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet)."
+ "cases": "3,6,10,13",
+ "secs": 60,
+ "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
+ "_comment_r2": "Run 2 (9:45 AM Cairo): run 1's CPU check stalled with no output (cancelled 9:38 AM, $0.006); now with a 12 min limit and a state print each minute. Then the boot probe, then the card load test 3 -> 6 -> 10 -> 13 lessons, 60 s each (cap $1)."
 }
