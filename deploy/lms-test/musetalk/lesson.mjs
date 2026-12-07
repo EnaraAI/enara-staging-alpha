@@ -28,10 +28,26 @@ const re = (s) => new RegExp(s, 'i');
 async function site(path, init = {}) {
   return fetch(assertSiteUrl(`${SITE}${path}`), { redirect: 'manual', ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 60_000) });
 }
+const CI_TOKEN = process.env.LMSTEST_MAINTENANCE_TOKEN;
+// A seed learner's session: lms-test's own route for automated checks (POST /api/maintenance/test-session, at most 30 min,
+// no password; backend/src/maintenance/testSession.ts), else the seed password. The page gets the full user from /api/auth/me.
 async function login(email) {
-  const r = await site('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
-  const j = await r.json().catch(() => ({}));
-  return r.ok && j.token ? { token: j.token, user: j.user } : { status: r.status, code: j.code ?? j.error?.code ?? null };
+  let token = null; let status = null; let code = null;
+  if (CI_TOKEN) {
+    const r = await site('/api/maintenance/test-session', { method: 'POST', headers: { Authorization: `Bearer ${CI_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, minutes: 30 }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.token) token = j.token; else { status = r.status; code = j.code ?? null; }
+  }
+  if (!token && PW) {
+    const r = await site('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.token) return { token: j.token, user: j.user };
+    status = `${status ?? '-'}/${r.status}`; code = `${code ?? '-'}/${j.code ?? '-'}`;
+  }
+  if (!token) return { status, code };
+  const me = await site('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
+  const mj = await me.json().catch(() => ({}));
+  return { token, user: mj.user ?? mj };
 }
 
 // ---------- learner speech (Piper)
@@ -241,7 +257,7 @@ async function lesson(browser, L) {
 
 async function main() {
   if (!plan.run) { summary('plan.json run is false: nothing recorded'); return; }
-  if (!PW) throw new Error('SEED_USER_PASSWORD is not set');
+  if (!PW && !CI_TOKEN) throw new Error('neither LMSTEST_MAINTENANCE_TOKEN nor SEED_USER_PASSWORD is set');
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
   let fail = 0;

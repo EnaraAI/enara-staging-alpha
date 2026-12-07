@@ -77,6 +77,7 @@ jobs:
         if: steps.plan.outputs.run == 'true'
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
         run: |
           echo "start $(date '+%-I:%M %p') Cairo"
           node lesson.mjs
