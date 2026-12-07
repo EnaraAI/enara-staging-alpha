@@ -283,9 +283,53 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mt-rollback, path: out, retention-days: 7, if-no-files-found: ignore }
+  coldcheck:
+    # 7 Dec: production avatar-live-body, no deploy: wait until the card is cold (no container), then the health check's
+    # two lessons (wake = the cold start to the first video, then one measured lesson on the warm card), with the app log
+    # time-stamped and the container list polled, to split the cold start (scheduling / image / boot / child).
+    needs: cfg
+    if: needs.cfg.outputs.mode == 'coldcheck'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: wait until avatar-live-body is cold
+        run: |
+          pip install -q modal
+          mkdir -p out/health
+          for i in $(seq 1 60); do
+            n=$(modal container list --json 2>/dev/null | jq '[.[] | select((.["App Name"] // .app_name // "") == "avatar-live-body")] | length' || echo 0)
+            echo "$(date -u +%T) containers $n"; [ "$n" = 0 ] && exit 0; sleep 10
+          done
+          echo "still warm after 10 min"; exit 1
+      - name: app log + container poll (time-stamped)
+        run: |
+          nohup setsid bash -c 'timeout 1500 modal app logs -f --timestamps avatar-live-body 2>&1 | grep --line-buffered -viE "$F" | cut -c1-400 > out/applog.txt' >/dev/null 2>&1 &
+          nohup setsid bash -c 'for i in $(seq 1 400); do echo "$(date -u +%T.%3N) $(modal container list --json 2>/dev/null | jq -c "[.[] | select((.[\"App Name\"] // .app_name // \"\") == \"avatar-live-body\") | (.[\"Start Time\"] // .start_time // .created_at // \"?\")]")"; sleep 3; done > out/containers.txt' >/dev/null 2>&1 &
+          sleep 3; echo started
+      - name: wake (cold start) + measured lesson
+        run: |
+          echo "WAKE_REQUEST_UTC $(date -u +%T.%3N)"
+          bash avatar-hybrid/deploy_body.sh health musetalk || echo "HEALTH_RC $?"
+      - name: timeline
+        if: always()
+        run: |
+          echo "== first container seen"; grep -v '\[\]' out/containers.txt | head -2 || true
+          echo "== app log boot lines"; grep -E "LOAD_BOOT|CARD_BOOT|AV_RENDERER|MT_BOOT|MT_RES trt|AV LIVE|enter|ready|Traceback" out/applog.txt | head -30 || true
+          echo "== first log lines"; head -8 out/applog.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-coldcheck, path: out, retention-days: 7, if-no-files-found: ignore }
   stop:
     # always after a check: the test app and the driver stopped (no warm container), what is left, today's bill
-    needs: [cfg, check, deploy, rollback]
+    needs: [cfg, check, deploy, rollback, coldcheck]
     if: always() && needs.cfg.outputs.mode != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 10
