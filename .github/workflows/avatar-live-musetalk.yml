@@ -91,8 +91,11 @@ jobs:
                   el = int(time.time() - t0)
                   cs = subprocess.run("modal container list --json 2>/dev/null | jq -c '[.[] | select((.[\"App Name\"] // .app_name // \"\") == \"avatar-live-load\") | del(.[\"Container ID\"])]'",
                                       shell=True, capture_output=True, text=True).stdout.strip()
-                  lg = subprocess.run("tail -3 out/applog.txt 2>/dev/null", shell=True, capture_output=True, text=True).stdout.strip()
-                  print(f"WAIT {el} s containers={cs[:400]} log_lines={sum(1 for _ in open('out/applog.txt'))} last={lg[-300:]!r}", flush=True)
+                  lg = subprocess.run("timeout 40 modal app logs avatar-live-load --since 20m --tail 40 2>&1 | grep -viE \"$F\" | grep -E 'failed during startup|crash-looping|Runner failed|Traceback|rror' | tail -3",
+                                      shell=True, capture_output=True, text=True).stdout.strip()
+                  print(f"WAIT {el} s containers={cs[:400]} startup_errors={lg[-400:]!r}", flush=True)
+                  if "failed during startup" in lg or "crash-looping" in lg:
+                      print("CHECK_FAIL the container does not start"); fc.cancel(); raise SystemExit(4)
                   if el > 720:
                       print("CHECK_HANG no answer after 720 s"); fc.cancel(); raise SystemExit(3)
           print("MT_CHECK " + json.dumps({k: v for k, v in r.items() if k != "err"}))
@@ -112,7 +115,8 @@ jobs:
           while kill -0 $P 2>/dev/null; do
             sleep 10; t=$((t+10))
             if [ $t -ge 900 ]; then echo "PROBE_HANG no answer after 900 s"; kill $P; rc=3; break; fi
-            if grep -qE "Traceback|musetalk failed|did not start|failed during startup|OOM|Killed" out/applog.txt 2>/dev/null; then
+            if [ $((t % 60)) = 0 ]; then timeout 40 modal app logs avatar-live-load --since 20m --tail 60 2>&1 | grep -viE "$F" | grep -E "failed during startup|crash-looping|Runner failed" | tail -3 >> out/applog.txt || true; fi
+            if grep -qE "Traceback|musetalk failed|did not start|failed during startup|crash-looping|OOM|Killed" out/applog.txt 2>/dev/null; then
               sleep 15; kill -0 $P 2>/dev/null && { echo "PROBE_FAIL error in the app log"; kill $P; rc=4; break; }
             fi
           done

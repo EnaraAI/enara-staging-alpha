@@ -336,7 +336,10 @@ def _mt_venv(im):  # AV_RENDERER=musetalk: MuseTalk 1.5 in its own venv (the lig
         "numpy==1.26.4 opencv-python-headless==4.10.0.84 librosa==0.11.0 soundfile==0.12.1 einops==0.8.1 omegaconf==2.3.0 "
         "scipy==1.13.1 Pillow==10.4.0 && "
         f"git clone -q https://github.com/TMElyralab/MuseTalk /opt/MuseTalk && cd /opt/MuseTalk && git checkout -q {MT_REV} && "
-        "/opt/mt/bin/python -c 'import torch, diffusers, transformers; print(torch.__version__, diffusers.__version__)'")
+        "HF_HOME=/tmp/mthf /opt/mt/bin/python -c 'import torch, diffusers, transformers; print(torch.__version__, diffusers.__version__)' && "
+        # /work is the volume's mount point: the image must leave it empty, else no container starts ("cannot mount
+        # volume on non-empty path", 7 Dec run 2: the transformers import had written /work/hf)
+        "rm -rf /tmp/mthf /work && mkdir -p /work")
 
 
 def _voice_venvs(im):  # the card voice test only: VoxCPM2 (and the listener) in their own venvs, own torch
