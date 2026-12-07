@@ -302,15 +302,20 @@ check("fewer_partials unchanged (partials every 1.6 s)", listen.PRESETS["fewer_p
 # 8. the service's setting (listen.json) and its rollback switch
 HERE = os.path.dirname(os.path.abspath(__file__))
 s = listen.load_settings(os.path.join(HERE, "listen.json"), env={})
-check("listen.json: 2 decode processes, 6 per card, chunked_lean, fast decode",
-      (s["procs"], s["per_card"], s["preset"], s["decode"]) == (2, 6, "chunked_lean", "fast"), f"got {s}")
+check("listen.json: 2 decode processes, 5 per card, chunked_lean_v2_omni, fast decode",
+      (s["procs"], s["per_card"], s["preset"], s["decode"]) == (2, 5, "chunked_lean_v2_omni", "fast"), f"got {s}")
+s = listen.load_settings(os.path.join(HERE, "listen.json"), env={"ENARA_LISTEN_PRESET": "chunked_lean"})
+check("the setting before, by hand: chunked_lean keeps listen.json's 5 per card unless per_card changes",
+      (s["preset"], s["per_card"]) == ("chunked_lean", 5), f"got {s}")
+check("chunked_lean_v2_omni: 0.3 s lead-in and the detector reset",
+      listen.PRESETS["chunked_lean_v2_omni"].get("lead") == 0.3 and listen.PRESETS["chunked_lean_v2_omni"].get("vad_reset") is True)
 s = listen.load_settings(os.path.join(HERE, "listen.json"), env={"ENARA_LISTEN_PROCS": "1"})
 check("rollback switch: procs 1 gives 3 per card", (s["procs"], s["per_card"]) == (1, 3), f"got {s}")
 s = listen.load_settings(os.path.join(HERE, "no-such-file.json"), env={})
 check("no listen.json: the service as before (1 process, fewer_partials, file decode)",
       (s["procs"], s["per_card"], s["preset"], s["decode"]) == (1, 3, "fewer_partials", "files"), f"got {s}")
 s = listen.load_settings(os.path.join(HERE, "listen.json"), env={"ENARA_LISTEN_PRESET": "", "ENARA_LISTEN_PROCS": " "})
-check("empty overrides keep listen.json", (s["procs"], s["preset"]) == (2, "chunked_lean"), f"got {s}")
+check("empty overrides keep listen.json", (s["procs"], s["preset"]) == (2, "chunked_lean_v2_omni"), f"got {s}")
 for bad in ({"ENARA_LISTEN_PROCS": "3"}, {"ENARA_LISTEN_PROCS": "two"}, {"ENARA_LISTEN_PRESET": "nope"},
             {"ENARA_LISTEN_DECODE": "graph"}):
     try:

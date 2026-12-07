@@ -30,7 +30,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Student, Assessment } from '../types';
 
 import { MessageContent } from './MessageContent';
-import { UsageChip } from './UsageChip';
 
 interface AIAssistantProps {
   students: Student[];
@@ -299,7 +298,6 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-sm">{isStudent ? 'Enara AI Tutor' : 'Enara Data Agent'}</h3>
-                  {isStudent && <UsageChip features={['chat', 'voice', 'visualize']} />}
                   <div className="flex items-center gap-1.5">
                     <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{isStudent ? 'Ready to help' : 'Analyzing Live Data'}</span>

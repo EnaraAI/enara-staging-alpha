@@ -48,7 +48,6 @@ import { Course, Lesson, Module, ChatMessage } from '../types';
 import { generateSpeech } from '../services/geminiService';
 import { LiveAvatarModal } from '../components/enara/LiveAvatarModalLazy';
 import { LiveUsageLine, NO_CALLS_LEFT, noCallsLeft, useLiveUsage } from '../components/enara/LiveUsage';
-import { UsageChip } from '../components/UsageChip';
 
 interface CoursePageProps {
   initialCourseId?: string | null;
@@ -831,7 +830,8 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
   return (
     <div className="flex flex-col lg:h-full lg:min-h-[560px] bg-white border border-[#e5e7eb] rounded-lg overflow-hidden">
       {/* Course title bar */}
-      <div className="px-4 sm:px-6 py-3 border-b border-[#e5e7eb] flex items-center gap-3 shrink-0">
+      {/* Phone (owner, 7 Dec 2026): the title gets the whole first row; Outline and Tutor sit on their own row under it. */}
+      <div className="px-4 sm:px-6 py-3 border-b border-[#e5e7eb] flex flex-wrap lg:flex-nowrap items-center gap-x-3 gap-y-2 shrink-0">
         <button
           type="button"
           onClick={() => setView('selection')}
@@ -841,8 +841,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
           <ChevronLeft size={18} />
         </button>
         <div className="min-w-0 flex-1">
-          <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">{selectedCourse.title}</h2>
-          <UsageChip features={['avatar_session', 'stt', 'tts', 'avatar_visual']} label="Tutor calls" />
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 line-clamp-2 lg:truncate break-words">{selectedCourse.title}</h2>
           <div className="flex items-center gap-2 mt-1">
             <div className="h-1.5 w-28 sm:w-40 bg-slate-100 rounded-full overflow-hidden" role="progressbar" aria-valuenow={overallProgress} aria-valuemin={0} aria-valuemax={100} aria-label="Course progress">
               <div className="h-full bg-teal-600 rounded-full" style={{ width: `${overallProgress}%` }} />
@@ -850,10 +849,11 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
             <span className="text-xs text-slate-600 whitespace-nowrap">Course progress {overallProgress}%</span>
           </div>
         </div>
+        <div className="lg:hidden basis-full sm:basis-auto flex gap-2">
         <button
           type="button"
           onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-          className="lg:hidden flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#e5e7eb] text-slate-700 text-xs font-bold hover:bg-slate-50 shrink-0"
+          className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#e5e7eb] text-slate-700 text-sm font-bold hover:bg-slate-50 shrink-0"
           aria-expanded={isSidebarOpen}
           aria-controls="course-outline"
         >
@@ -862,12 +862,13 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
         <button
           type="button"
           onClick={() => setIsTutorMinimized(!isTutorMinimized)}
-          className="lg:hidden flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#e5e7eb] text-slate-700 text-xs font-bold hover:bg-slate-50 shrink-0"
+          className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#e5e7eb] text-slate-700 text-sm font-bold hover:bg-slate-50 shrink-0"
           aria-expanded={!isTutorMinimized}
           aria-controls="ai-tutor-panel"
         >
           <Bot size={14} aria-hidden="true" /> Tutor
         </button>
+        </div>
       </div>
 
       <div className="flex flex-col lg:flex-row flex-1 min-h-0">
