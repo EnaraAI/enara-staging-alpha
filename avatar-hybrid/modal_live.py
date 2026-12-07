@@ -424,7 +424,8 @@ av_live = (_mt_venv(_voice_venvs(
                  # claude/lms-avatar-mt-finetune: the UNet the MuseTalk child loads (hyb/lips.py MT_UNET); "" = the
                  # released MuseTalk 1.5 UNet (today). live.json / musetalk_run.json "unet".
                  "MT_UNET": os.environ.get("AV_MT_UNET", ""),
-                 "AV_MT_LISTEN": os.environ.get("AV_MT_LISTEN", "loop")} if AV_MT else {}),
+                 "AV_MT_LISTEN": os.environ.get("AV_MT_LISTEN", "loop"),
+                 "AV_MT_COLOR": os.environ.get("AV_MT_COLOR", "0")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -1747,6 +1748,8 @@ def _child_start(self, cid, ch):
         mt_cfg.update(HEAD_BROWS)
         # 7 Dec owner (6:20 PM): the head stays put (the library frames moved with the face; AV_MT_STAB=1 = on, off by default: run 47865249942 added jitter)
         mt_cfg["stab"] = os.environ.get("AV_MT_STAB", "0") == "1"
+    # claude/lms-avatar-mt-finetune: the generated lower face colour-matched to the library frame (LAB, skin ring)
+    mt_cfg["color_match"] = os.environ.get("AV_MT_COLOR", "0") == "1"
     if (AV_MT and bdir == BODY_DEFAULT and not cid and os.environ.get("AV_FPS_OUT") == "20"
             and Path(MT_DIR, "mat/lib.npz").exists()):
         try:  # MuseTalk 1.5 for the default teacher; today's child below if it does not start

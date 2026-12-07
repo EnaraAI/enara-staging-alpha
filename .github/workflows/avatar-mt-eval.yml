@@ -1,0 +1,104 @@
+# Extra evals / card scoring of the fine-tune (avatar-hybrid/mt_ft.py stage eval|cardscore|collect with avatar-hybrid/mt_eval.json,
+# app avatar-mtft-eval) while avatar-mt-ft.yml holds its own queue. Same budget guard (all avatar-mtft* apps). No secret is printed.
+name: Avatar MuseTalk fine-tune eval
+on:
+  push:
+    branches: ['claude/lms-avatar-mt-finetune']
+    paths: ['avatar-hybrid/mt_eval.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: avatar-mt-eval
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  PYTHONUNBUFFERED: '1'
+  F: 'token|secret|password'
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: scorer (pinned, read only)
+        run: |
+          sha=$(jq -r .scorer_sha avatar-hybrid/mt_eval.json)
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p ext/sc && git archive "$sha" deploy/lms-test/musetalk/syncjobs.py deploy/lms-test/musetalk/syncnet_eval.py | tar -x -C ext/sc
+          ls ext/sc/deploy/lms-test/musetalk
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: budget guard (Modal bill of the avatar-mtft apps + this stage's estimate <= task cap)
+        run: |
+          mkdir -p out
+          modal billing report --for today --json > bill_t.json 2>/dev/null || echo '[]' > bill_t.json
+          modal billing report --for yesterday --json > bill_y.json 2>/dev/null || echo '[]' > bill_y.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/mt_eval.json"))
+          def mine(fn):
+              try:
+                  d = json.load(open(fn))
+              except Exception:
+                  return 0.0, 0.0
+              rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+              m = sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-mtft"))
+              return m, sum(float(r.get("cost") or 0) for r in rows)
+          t, tw = mine("bill_t.json"); y, _ = mine("bill_y.json")
+          bill = t + y  # the task began 7 Dec (UTC); yesterday counts once the UTC day has turned
+          spent = max(bill, float(c.get("spent_usd", 0)))
+          st = c["stage"]; est = float(c["est_usd"].get(st, 1.0))
+          print(f"BILL avatar-mtft apps today ${t:.3f} + yesterday ${y:.3f}; workspace today ${tw:.2f}")
+          print(f"BUDGET task spent ${spent:.2f} + stage {st} estimate ${est:.2f} vs cap ${c['task_cap_usd']}")
+          json.dump({"mtft_usd": round(bill, 3), "spent": round(spent, 3), "stage": st, "est": est}, open("out/bill_before.json", "w"))
+          if spent + est > float(c["task_cap_usd"]):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: run on Modal (fail fast on a crash-looping runner)
+        timeout-minutes: 45
+        run: |
+          S=$(jq -r .stage avatar-hybrid/mt_eval.json); echo "stage $S $(TZ=Africa/Cairo date '+%-I:%M %p')"
+          if [ "$S" = cardscore ]; then  # card-test recordings (mt-check artifacts of the runs in card_runs)
+            for rid in $(jq -r '.card_runs[]' avatar-hybrid/mt_eval.json); do
+              aid=$(GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/runs/$rid/artifacts --jq '.artifacts[] | select(.name=="mt-check") | .id')
+              mkdir -p card/$rid; GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/artifacts/$aid/zip > card/a.zip && unzip -q -o card/a.zip 'load/*.mp4' -d card/$rid && rm card/a.zip
+            done
+            ls -R card | head -20
+          fi
+          MTFT_APP=avatar-mtft-eval modal run avatar-hybrid/mt_ft.py --stage "$S" --cfg avatar-hybrid/mt_eval.json --out out 2>&1 \
+            | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-4000 \
+            | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
+      - name: stop the app (no warm containers)
+        if: always()
+        run: |
+          modal app stop avatar-mtft-eval 2>/dev/null || true
+      - name: Modal bill after the run
+        if: always()
+        run: |
+          sleep 60
+          modal billing report --for today --json > bill1.json 2>/dev/null || echo '[]' > bill1.json
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill1.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = {}
+          for r in rows:
+              n = str(r.get("description") or r.get("object_name") or "")
+              if n.startswith("avatar-mtft") or n == "avatar-live-load4f":
+                  per[n] = round(per.get(n, 0) + float(r.get("cost") or 0), 3)
+          print("BILL after (today UTC):", json.dumps(per))
+          json.dump(per, open("out/bill_after.json", "w"))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-eval-out, path: out, retention-days: 7, if-no-files-found: ignore }

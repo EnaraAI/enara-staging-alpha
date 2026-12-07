@@ -252,7 +252,8 @@ def evalck(tag: str, unet: str, C: dict) -> dict:
     meta = json.loads(Path(C["hd_dir"], "meta.json").read_text())
     cfg = {"dir": C["hd_dir"], "names": ["g_listen"], "mat": f"/mtw/{C['hd_mat']}/lib.npz", "w": int(meta["w"]),
            "h": int(meta["h"]), "face_px": 256, "models": "/mtw/musetalk/models", "lessons": 1,
-           "brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35, "stab": False}
+           "brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35, "stab": False,
+           "color_match": bool(C.get("eval_color_match", {}).get(tag, False))}
     od = Path(f"{ROOT}/eval/{tag}")
     od.mkdir(parents=True, exist_ok=True)
     clips = []
