@@ -63,8 +63,9 @@ WHISPER = _listen.MODELS[EN["model"]]
 
 image_en = (
     modal.Image.debian_slim(python_version="3.11")
+    .apt_install("libsndfile1")
     .pip_install("torch==2.8.0", "torchaudio==2.8.0", "numpy==1.26.4", "transformers==4.46.3", "silero-vad==6.3", "packaging==24.2",
-                 "fastapi[standard]==0.115.6", "huggingface_hub")
+                 "fastapi[standard]==0.115.6", "huggingface_hub", "soundfile==0.13.1")  # soundfile: the probe reads clips with it
     .env({"HF_HOME": "/models/hf"})
     # the weights are in the image: nothing downloads at start. A shell download, not run_function: run_function imports app.py in
     # the build container, where listen.py is not there yet (the first probe of this pool failed on that).

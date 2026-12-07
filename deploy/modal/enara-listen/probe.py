@@ -145,9 +145,14 @@ def boot_en():
 @app.local_entrypoint()
 def main(out: str = "probe.json"):
     calls = [boot.spawn()] + ([boot_en.spawn()] if live.EN["on"] else [])  # both pools at once
-    r = calls[0].get()
+    def get(c):  # one pool's failure must not hide the other's result
+        try:
+            return c.get()
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"[:600]}
+    r = get(calls[0])
     if live.EN["on"]:
-        r = {**r, "english_pool": calls[1].get()}
+        r = {**r, "english_pool": get(calls[1])}
         r["ok"] = bool(r.get("ok")) and bool(r["english_pool"].get("ok"))
     print("PROBE " + json.dumps(r, ensure_ascii=False))
     with open(out, "w") as f:
