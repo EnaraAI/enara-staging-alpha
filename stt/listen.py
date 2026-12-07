@@ -80,6 +80,10 @@ PRESETS = {
 #   partial_batch_s: a batch of partials holds at most this many seconds of audio in all (bounds that wait too)
 #   commit_prio   : queue place of a piece committed inside long speech (finals 1, partials 2): behind finals
 QUEUE_DEFAULTS = dict(hold=0.0, partial_batch_s=0.0, commit_prio=1.5)
+# Voice-detector settings any preset may add (7 Dec, lost sentence starts/ends; off when missing):
+#   lead      : seconds of audio kept before the detector's speech start (default 0.25)
+#   vad_reset : reset the detector's memory after each final (the next sentence starts from a clean state)
+VAD_DEFAULTS = dict(lead=0.25, vad_reset=False)
 CONTEXT_AUDIO_S = 8.0
 TAIL_CONTEXT_S = 2.5  # a tail with less speech than this is decoded with the piece before it
 
@@ -149,7 +153,9 @@ class Listener:
             partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
                         min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, context=context,
-                        chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max, **queue)
+                        chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max, **queue,
+                        **{**VAD_DEFAULTS, **{k: v for k, v in (PRESETS[preset] if preset else {}).items()
+                                              if k in VAD_DEFAULTS or k in ("vad_on", "vad_off")}})
         self.preset = preset or "custom"
         self.max_batch, self.batch_all = max_batch, batch_all
         # direct (7 Dec, scale test): Omnilingual decodes in memory on the one GPU worker thread (no wav files, no fairseq2 data
@@ -479,7 +485,7 @@ class Stream:
         self.t += dt
         c = self.c
         if not self.speaking:
-            self.lead = np.concatenate([self.lead, f])[-int(0.25 * SR):]
+            self.lead = np.concatenate([self.lead, f])[-int(c.get("lead", 0.25) * SR):]
             if p >= c["vad_on"]:
                 self.speaking, self.utt, self.speech_s, self.quiet_s = True, [self.lead.copy()], 0.0, 0.0
                 self.unc_speech_s = 0.0
@@ -596,6 +602,8 @@ class Stream:
 
     def _finish(self, end_t):
         cur = self.cur
+        if self.c.get("vad_reset") and hasattr(self.vad, "reset_states"):
+            self.vad.reset_states()
         _dbg(ev="finish", u=cur["u"], t=round(self.t, 2), unc=round(self.unc_speech_s, 2), speech=round(self.speech_s, 2),
              spec=id(self.spec) % 9973 if self.spec else None, pieces=len(cur["pieces"]))
         self.speaking = False
