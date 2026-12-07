@@ -1,6 +1,6 @@
 {
  "$comment": "Generated training footage of the live teacher (avatar-hybrid/genfoot.py, run by .github/workflows/avatar-genfoot.yml on a push of this file to claude/lms-avatar-gen-footage). stage: preflight (CPU check only) | pilot (talk + listen + qc) | qc (re-check clips already on the volume). Owner 7 Dec: whole task cap $60, pilot under ~$5, stop after the pilot.",
- "stage": "full",
+ "stage": "full_qc",
  "task_cap_usd": 60,
  "factory_sha": "07e2ae601bcb8749c8d2f4f0123874b33fdfd930",
  "pilot": {
@@ -195,15 +195,15 @@
   "root": "/work/genfoot/full",
   "chunk_cap_usd": 25.0,
   "tts_est_usd": 0.6,
-  "qc_est_usd": 1.5,
+  "qc_est_usd": 1.0,
   "qc": true,
   "talk_range": [
-   15,
-   30
+   0,
+   15
   ],
   "listen_range": [
-   30,
-   60
+   0,
+   30
   ],
   "text_sources": {
    "fusha": [
@@ -309,9 +309,17 @@
    "end_mad_max": 6.0,
    "_comment": "Pilot calibration: the teeth heuristic under-counts LongCat teeth (pilot talk 9-19% while the close-ups show clear teeth), so teeth is reported, not gated; talking is gated on the mouth really opening (>= 50% of speech frames). Listening 'mouth open' needs a dark share > 0.12 (the closed lip line reached 0.04-0.1 in l_glance)."
   },
-  "_framing": "Head and shoulders only (owner, 7 Dec): talking AND listening at the 544x704 head crop of start.png; no waist / 720p talking."
+  "_framing": "Head and shoulders only (owner, 7 Dec): talking AND listening at the 544x704 head crop of start.png; no waist / 720p talking.",
+  "qc_talk": [
+   0,
+   15
+  ],
+  "qc_listen": [
+   0,
+   30
+  ]
  },
- "_comment_full": "Chunk 2 = talk 15-30 + listen 30-60 + QC of all 90 clips + sample montage (cap $25).",
+ "_comment_full": "Owner 7 Dec 10:50 PM: stop after chunk 1 (15 talking + 30 listening clips); chunk 2 (run 47915516566) was cancelled while pending, no spend. full_qc = QC of chunk 1's clips only (CPU) + the sample montage / sheet.",
  "_retrigger": "7 Dec 10:03 PM: run 47900370748 was lost in the GitHub Actions outage (stuck, cannot be cancelled); this push restarts chunk 1. Clips already on the volume are skipped.",
  "_comment_chunk1": "Chunk 1 (run 47906622373, 10:02-10:47 PM Cairo): 15 talking clips (c00-c14, 26.12 s, 19-22 GPU-s per video-s, $0.75-0.87 each), 30 listening clips (head crop, $3.29 with 3 model loads), 15 speech wavs ($0.33). List $15.52; Modal bill avatar-genfoot-full $17.82; task total $20.97."
 }

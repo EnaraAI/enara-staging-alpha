@@ -51,7 +51,8 @@ VREFS = "/work/voice/refs"  # the live voice's reference clips ({ar,en}_m_calm.w
 PREFIX = {"neutral": "", "calm": "(calm, slow and clear teaching tone)", "gentle": "(gentle, soft and kind tone)",
           "happy": "(happy, warm and praising tone)", "curious": "(curious, interested questioning tone)",
           "excited": "(excited, energetic and enthusiastic tone)"}  # enara-voice PREFIX (same as the training)
-FULL_STAGES = ("full", "full_talk", "full_listen")
+FULL_STAGES = ("full", "full_talk", "full_listen", "full_qc")
+GEN_STAGES = ("full", "full_talk", "full_listen")
 
 
 def _vox_prefetch():
@@ -59,7 +60,7 @@ def _vox_prefetch():
     snapshot_download("openbmb/VoxCPM2", revision=VOX_REV, local_dir="/models/VoxCPM2")
 
 
-if modal.is_local() and STAGE in ("pilot", "talk") + FULL_STAGES:
+if modal.is_local() and STAGE in ("pilot", "talk") + GEN_STAGES:
     # LongCat-Video-Avatar 1.6, the factory's image (modal_hybrid._lc) step for step (cached layers)
     LC_REV = "58eb336edc5c8c63389838727e40b8c18434e54e"
     lc_image = (
@@ -83,7 +84,7 @@ if modal.is_local() and STAGE in ("pilot", "talk") + FULL_STAGES:
         .add_local_dir(HERE / "inputs" / "mtcmp", "/root/inputs/mtcmp", ignore=IGN)
         .add_local_file(HERE / "inputs" / "demo_m2_v2.wav", "/root/inputs/demo_m2_v2.wav")
     )
-if modal.is_local() and STAGE in ("pilot", "listen") + FULL_STAGES:
+if modal.is_local() and STAGE in ("pilot", "listen") + GEN_STAGES:
     # the factory's gen_image (modal_hybrid._gen) minus what the clips do not use; hyb/wan.py at the pinned commit
     wan_image = (
         modal.Image.debian_slim(python_version="3.11")
@@ -874,6 +875,9 @@ def full_main(O, save):
     la, lb = F["listen_range"]
     l_all = [{"name": f"{b['name']}_{k:02d}", "seed": 1000 + 10 * i + k, "action": b["action"]}
              for k in range(L["per_behaviour"]) for i, b in enumerate(L["behaviours"])]
+    if STAGE == "full_qc":  # QC only, on the clips already made (owner 7 Dec: stop after chunk 1)
+        (ta, tb), (la, lb) = (0, 0), (0, 0)
+        F = dict(F, qc=True)
     est = ((tb - ta) * T["est_clip_usd"] + (lb - la) * L["est_clip_usd"]
            + math.ceil((lb - la) / L["per_container"]) * L["load_usd"] + F["tts_est_usd"] + F["qc_est_usd"])
     print(f"ESTIMATE chunk ${est:.2f} of chunk cap ${cap:.2f}: talk {tb - ta} clips, listen {lb - la} clips", flush=True)
@@ -930,10 +934,12 @@ def full_main(O, save):
     spend["listen"] = round(sum(r.get("usd", 0) for r in lis_res if r.get("_container")), 3)
     save({"talk": talk_res, "listen": lis_res}, "gen_full.json")
     if F.get("qc"):
+        qa, qb = F.get("qc_talk", [0, T["n"]])
+        xa, xb = F.get("qc_listen", [0, len(l_all)])
         clips = [{"name": c["name"], "kind": "talk", "video": f"{root}/talk/{c['name']}.mp4",
-                  "wav": f"{root}/talk/{c['name']}.wav", "patch": T["patch"]} for c in t_all]
+                  "wav": f"{root}/talk/{c['name']}.wav", "patch": T["patch"]} for c in t_all[qa:qb]]
         clips += [{"name": j["name"], "kind": "listen", "video": f"{root}/listen/{j['name']}.mp4", "patch": L["patch"],
-                   "crop": L.get("crop")} for j in l_all]
+                   "crop": L.get("crop")} for j in l_all[xa:xb]]
         res = list(qc_clip.map(clips, kwargs={"rules": F["qc_rules"]}, return_exceptions=True))
         res = [r if isinstance(r, dict) else {"name": "?", "kind": "?", "pass": False, "why": [repr(r)[:200]]}
                for r in res]

@@ -54,6 +54,10 @@ jobs:
             dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/lesson.mp4")
             echo "{\"stream_seconds\": $dur, \"stream_size\": \"clip\"}" > "$d/video.json"
             ( cd "$S" && python syncjobs.py "$d" ) | sed "s|^|$name |"
+            adv=$(jq -r '.audio_advance_s // 0' avatar-hybrid/genfoot_sync.json)
+            if [ "$adv" != 0 ]; then  # extra row: the same clip with the audio advanced (LongCat's constant offset removed)
+              jq --argjson a "$adv" '.evals += [{"label": ("whole, audio advanced " + (($a*1000)|floor|tostring) + " ms"), "src": "live", "audio_a": $a}]' "$d/sync_jobs.json" > "$d/j.json" && mv "$d/j.json" "$d/sync_jobs.json"
+            fi
             ( cd "$S" && python -I syncnet_eval.py "$SN" "$d/sync_jobs.json" "$d/sync.json" ) > "$d/sync.txt" || { echo "$name syncnet failed"; continue; }
             sed "s|^|$name |" "$d/sync.txt" | tee -a "$GITHUB_STEP_SUMMARY"
             cp "$d/sync.json" "out/sync_$name.json"; cp "$d/sync.txt" "out/sync_$name.txt"
@@ -69,6 +73,9 @@ jobs:
               w = [r for r in rows if r.get("label", "").endswith("whole recording")][0]
               ok = w["lse_c"] >= g["lse_c_min"] and abs(w["offset_frames"]) <= g["offset_max"]
               print(f"GATE {f[9:-5]}: LSE-C {w['lse_c']} offset {w['offset_frames']:+d} LSE-D {w['lse_d']} (at 0: LSE-C {w['lse_c_at0']}) -> {'PASS' if ok else 'FAIL'}")
+              for r in rows:
+                  if "advanced" in r.get("label", ""):
+                      print(f"SHIFTED {f[9:-5]}: {r['label']}: LSE-C {r['lse_c']} offset {r['offset_frames']:+d} LSE-D {r['lse_d']} (at 0: LSE-C {r['lse_c_at0']})")
           PY
       - uses: actions/upload-artifact@v4
         if: always()
