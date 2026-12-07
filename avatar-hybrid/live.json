@@ -7,7 +7,7 @@
   "batch": 1,
   "card_cpu": 16,
   "gather_ms": 40,
-  "_comment": "7 Dec card load test with real LiveKit viewers (test app, claude/lms-avatar-musetalk-live runs 6-7): the limit is the card's CPU (the rooms' video encoding), not the GPU. 8 cores: 6 lessons fell behind (chunk p95 613 ms, GPU 24%). 16 cores: 3 lessons pass; 6 lessons never late on the card (20 fps, 0 underruns, chunk p95 50 ms, GPU 26%), 4 short viewer-side gaps of 216-246 ms. 10 and 13 not yet tested on real viewers (budget). 3.0 $/card-hour = about 27 EGP per student-hour at 6."
+  "_comment": "7 Dec card load test with real LiveKit viewers (test app, runs 6-8): 8 cores: 6 lessons fell behind (encoders starved the MuseTalk process). 16 cores: 3 lessons pass; 6 lessons never late on the card (20 fps, 0 underruns, chunk p95 50 ms, GPU 26%), 4 short gaps 216-246 ms after the card; 13 lessons fail (one CPU core in the MuseTalk process is the limit: own CPU = wall time per slow step; GPU 40%, card CPU 2 of 16 cores; viewers not the cause). 10 not tested (budget). Ships 6 per card. 3.0 $/card-hour = about 27 EGP per student-hour."
  },
  "liveportrait": {
   "per_card": 3,
