@@ -25,7 +25,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: avatar-live-musetalk
+  # production (avatar-live-body: deploy / rollback, started by hand or by lms-deploy) never queues behind a test-app check
+  group: avatar-live-musetalk-${{ github.event_name == 'workflow_dispatch' && 'prod' || 'test' }}
   cancel-in-progress: false
 env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
@@ -171,7 +172,7 @@ jobs:
     needs: cfg
     if: needs.cfg.outputs.mode == 'deploy'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       AV_APP_NAME: avatar-live-body
       PYTHONUNBUFFERED: '1'
@@ -187,71 +188,44 @@ jobs:
           pip install -q modal
           mkdir -p out/health
           modal app history avatar-live-body 2>&1 | grep -viE "$F" | head -6 | tee out/history_before.txt || true
-      - name: deploy avatar-live-body
-        run: |
-          J=avatar-hybrid/live.json; R=$(jq -r .renderer $J)
-          export AV_BODY=1 AV_RENDERER=$R AV_FPS_OUT=$(jq -r .fps_out $J) AV_SPAN=$(jq -r .span $J) AV_DELAY_S=$(jq -r .delay_s $J)
-          export AV_PER_CARD=$(jq -r ".$R.per_card" $J) AV_CARDS=$(jq -r ".$R.cards" $J) AV_BATCH=$(jq -r ".$R.batch" $J) AV_CARD_CPU=$(jq -r ".$R.card_cpu" $J)
-          [ "$R" = musetalk ] && export AV_MT_GATHER_MS=$(jq -r ".$R.gather_ms // 40" $J) AV_MT_PHASES=$(jq -r ".$R.phases // 1" $J)
-          export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
-          echo "renderer $R, lessons per card $AV_PER_CARD, cards $AV_CARDS, batch $AV_BATCH, cpu $AV_CARD_CPU" | tee out/deployed.txt
-          modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"
+      - name: deploy avatar-live-body (live.json renderer)
+        run: bash avatar-hybrid/deploy_body.sh deploy "$(jq -r .renderer avatar-hybrid/live.json)"
       - name: app log (follow)
         run: |
           (timeout 1500 modal app logs -f avatar-live-body 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt &)
           sleep 2; echo started
-      - name: health check (one real lesson through the gateway), rollback if it fails
-        id: health
+      - name: health check (wake the card, then one measured real lesson); a failed check redeploys the rollback renderer
         run: |
-          rc=0
-          env -u AV_APP_NAME AV_APP_NAME=$DRIVER timeout 900 modal run avatar-hybrid/modal_live.py::card3proof --out out/health --n 1 --secs 45 --rec-s 20 2>&1 \
-            | grep --line-buffered -viE "$F" | grep --line-buffered -E "CARD3_SUMMARY|Error|rror|Traceback" | cut -c1-2500 || rc=$?
-          R=$(jq -r .renderer avatar-hybrid/live.json)
-          ok=$(python3 - "$R" <<'PY'
-          import json, sys
-          try:
-              s = json.load(open("out/health/card3proof.json"))["summary"]
-          except Exception as e:
-              print("no"); raise SystemExit
-          good = s["lessons_ok"] == 1 and not s["errors"] and (s.get("renderer") or [None])[0] == sys.argv[1] \
-              and min(x or 0 for x in s["viewer_recv_fps"]) >= 15
-          print("yes" if good else "no")
-          PY
-          )
-          T=$(TZ=Africa/Cairo date '+%-I:%M %p')
-          if [ "$ok" = yes ] && [ $rc = 0 ]; then
-            echo "DEPLOY avatar-live-body $(cat out/deployed.txt): healthy at $T" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "health check failed: rolling back"
-            modal app rollback avatar-live-body 2>&1 | grep -viE "$F" || true
-            echo "DEPLOY avatar-live-body $(cat out/deployed.txt): health check FAILED, rolled back to the previous deploy at $T" | tee -a "$GITHUB_STEP_SUMMARY"
-            grep -E "AV_RENDERER|MT_BOOT|CARD |Traceback|rror" out/applog.txt | tail -30 || true
+          R=$(jq -r .renderer avatar-hybrid/live.json); P=$(jq -r '.rollback_renderer // "liveportrait"' avatar-hybrid/live.json)
+          T() { TZ=Africa/Cairo date '+%-I:%M %p'; }
+          if bash avatar-hybrid/deploy_body.sh health "$R"; then
+            bash avatar-hybrid/deploy_body.sh warm || echo "WARM setting not applied (the deploy stays)"
+            echo "DEPLOY avatar-live-body $(cat out/deployed_$R.txt): healthy at $(T)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          grep -E "AV_RENDERER|MT_BOOT|CARD |Traceback|rror" out/applog.txt | tail -20 || true
+          if [ "$P" = "$R" ]; then
+            echo "DEPLOY avatar-live-body $(cat out/deployed_$R.txt): health check FAILED at $(T); NO ROLLBACK POSSIBLE (rollback renderer is the same); avatar-live-body runs this deploy" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          echo "health check failed: redeploying the rollback renderer $P"
+          if bash avatar-hybrid/deploy_body.sh deploy "$P" && bash avatar-hybrid/deploy_body.sh health "$P"; then
+            echo "DEPLOY avatar-live-body $(cat out/deployed_$R.txt): health check FAILED; rolled back to $(cat out/deployed_$P.txt), its check healthy at $(T)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::ROLLBACK FAILED: avatar-live-body redeploy of $P did not pass its check. A person must look now."
+            echo "DEPLOY avatar-live-body $(cat out/deployed_$R.txt): health check FAILED and ROLLBACK to $P FAILED at $(T); avatar-live-body state needs a person" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mt-deploy, path: out, retention-days: 7, if-no-files-found: ignore }
   rollback:
+    # by hand: redeploy the rollback renderer (live.json rollback_renderer, default liveportrait) and check it
+    # (Modal's own app rollback is not on our plan)
     needs: cfg
     if: needs.cfg.outputs.mode == 'rollback'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
-      - run: |
-          set -o pipefail
-          pip install -q modal
-          modal app rollback avatar-live-body 2>&1 | grep -viE "$F"
-          modal app history avatar-live-body 2>&1 | grep -viE "$F" | head -5
-          echo "DEPLOY avatar-live-body: rolled back by hand at $(TZ=Africa/Cairo date '+%-I:%M %p')" | tee -a "$GITHUB_STEP_SUMMARY"
-  diag:
-    # why a test-app container does not start: Modal's own recent log lines (system lines too), the MuseTalk volume,
-    # and the CPU check as an ephemeral app with the client's status lines (10 min at most). No GPU.
-    needs: cfg
-    if: needs.cfg.outputs.mode == 'diag'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       PYTHONUNBUFFERED: '1'
     defaults:
@@ -261,19 +235,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: Modal's view
-        run: |
+      - run: |
           pip install -q modal
-          modal --version
-          echo "== app list"; modal app list 2>&1 | grep -iE "avatar-live|State|App ID" | grep -viE "$F" | head -20 || true
-          echo "== avatar-live-load4f recent log (system lines too)"; timeout 90 modal app logs avatar-live-load4f --since 40m --tail 1500 --timestamps 2>&1 | grep -viE "$F" | grep -vE "^\S+ \S+ *$" | cut -c1-400 > applog_recent.txt || true; grep -cE . applog_recent.txt || true; grep -E "LOAD_|MT_|AV_SESSION|session|room|rror|Traceback|failed|renderer|READY|child|livekit|Killed|OOM" applog_recent.txt | tail -120 || true
-          echo "== volume"; modal volume ls avatar-light-musetalk / 2>&1 | head -20 || true; modal volume ls avatar-light-musetalk mat 2>&1 | head -10 || true
-          echo "== volume list"; modal volume list 2>&1 | grep -iE "musetalk|hybrid-work|Name" | head || true
-      - name: the CPU check as an ephemeral app (status lines)
-        run: |
-          export AV_BODY=1 AV_RENDERER=musetalk AV_FPS_OUT=20 AV_SPAN=0 AV_APP_NAME=avatar-live-mt-diag
-          timeout 600 modal run avatar-hybrid/modal_live.py::mt_check 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-400 | tail -80 || echo "RC $?"
-          modal app stop -y avatar-live-mt-diag 2>/dev/null || true
+          P=$(jq -r '.rollback_renderer // "liveportrait"' avatar-hybrid/live.json); T() { TZ=Africa/Cairo date '+%-I:%M %p'; }
+          if bash avatar-hybrid/deploy_body.sh deploy "$P" && bash avatar-hybrid/deploy_body.sh health "$P"; then
+            echo "DEPLOY avatar-live-body $(cat out/deployed_$P.txt): rolled back by hand, check healthy at $(T)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::ROLLBACK FAILED"; echo "DEPLOY avatar-live-body: rollback by hand to $P FAILED at $(T)" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-rollback, path: out, retention-days: 7, if-no-files-found: ignore }
   stop:
     # always after a check: the test app and the driver stopped (no warm container), what is left, today's bill
     needs: [cfg, check, deploy, diag]

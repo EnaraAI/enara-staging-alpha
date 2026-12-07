@@ -8,6 +8,7 @@ import { productionMarker } from './testSession';
 import { seedLmsTest } from './lmsTestSeed';
 import { REGISTRY, SeedRefused, ensureSaudiSeed, ensureWaadSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, runWaadSeed, saudiBatches, seedPassword, waadBatches } from './fullSeed/run';
 import { runEnvCheck } from './envCheck';
+import { SyncRefused, syncSeedPasswords } from './seedPasswordSync';
 import { BUDGET_ERROR_CODES } from '../services/aiBudget';
 import { TASHKEEL_EVAL_QUESTIONS, TashkeelEvalRefused, tashkeelEvalOne } from './tashkeelEval';
 import { mockLmsRouter } from './mockLms';
@@ -29,12 +30,16 @@ import { User } from '../models/User';
 //   4. no production marker (NODE_ENV=production without ENARA_STAGING, or a production/frozen site in FRONTEND_URL or CORS);
 // then 401 without the maintenance Bearer token.
 // Seed passwords: only the server's own SEED_USER_PASSWORD, read on the server. A password in the body is refused (never used, never
-// logged). Removing seed data, the family seed with its own password and every other maintenance route are NOT served here.
+// logged). The one exception is /seed-password-sync (owner-approved, 7 Dec 2026), which only re-hashes existing seed accounts with the
+// password in its body. Removing seed data, the family seed with its own password and every other maintenance route are NOT served here.
 //   POST /seed-lms-test            the E2E and health-check accounts (LT-SCHOOL-A/B, @lms-test.example)
 //   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | run-waad | status | family-status | saudi-status | waad-status
 //                                  (ensure-saudi also ensures the Waad Academy demo school, owner 6 Dec 2026)
 //   GET  /seed-counts              users per role, schools, courses and the weeks of history (counts only, no names or emails)
 //   POST /env-check                read-only check of every environment variable (names and states only)
+//   POST /seed-password-sync {password, dryRun?}   every seed account (seed_registry users and @lms-test.example) gets this password's
+//                                  bcrypt hash; real users are never touched; counts only, the password is never returned or logged
+//                                  (seedPasswordSync.ts; run by .github/workflows/lms-seed-password-sync.yml with the GitHub secret)
 //   POST /tashkeel-eval {index}    one question of the fushaTashkeel eval through our served tutor model (maintenance/tashkeelEval.ts;
 //                                  never Anthropic; budgeted as the Saudi demo school's call; one at a time). No keys or settings in the reply.
 //   POST /health-check/setup       the deploy health check's fake school and mock LMS (healthCheck.ts), as on the test cluster
@@ -89,7 +94,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
 router.use('/mock-lms', mockLmsRouter);
 
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -139,6 +144,19 @@ router.post('/full-seed', async (req, res, next) => {
     res.json(out);
   } catch (e) {
     if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; }
+    next(e);
+  }
+});
+
+router.post('/seed-password-sync', async (req, res, next) => {
+  try {
+    const body = (req.body ?? {}) as { password?: unknown; dryRun?: unknown };
+    const out = await syncSeedPasswords(body.password, { dryRun: body.dryRun === true });
+    logger.info('maintenance_seed_password_sync', { server: 'staging', dryRun: out.dryRun, seedUsers: out.seedUsers, updated: out.updated });
+    res.set('Cache-Control', 'no-store');
+    res.json(out);
+  } catch (e) {
+    if (e instanceof SyncRefused) { res.status(400).json({ error: e.message }); return; }
     next(e);
   }
 });

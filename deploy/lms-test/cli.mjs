@@ -9,6 +9,8 @@
 //   node deploy/lms-test/cli.mjs check-site
 //   node deploy/lms-test/cli.mjs maintenance migrate|setup|run
 //   node deploy/lms-test/cli.mjs saudi-seed            (the Saudi school, once per seed batch; docs/saudi/SAUDI_PACK.md)
+//   node deploy/lms-test/cli.mjs seed-password-sync [--dry-run]   (every seed account gets SEED_USER_PASSWORD; counts only)
+//   node deploy/lms-test/cli.mjs seed-signin-check <email>...     (password sign-in with SEED_USER_PASSWORD; HTTP status only)
 //   node deploy/lms-test/cli.mjs report
 //
 // Since 5 Dec 2026 lms-test.enara.app runs on the ENARA KSA server, which pulls
@@ -173,6 +175,46 @@ async function saudiSeed() {
   if (w) { const wl = `Waad school (${w.batch ?? '?'}): ${w.skipped ? `skipped: ${String(w.skipped).slice(0, 160)}` : w.ran ? `written now, ${w.total} records` : `already there, ${w.total} records`}`; console.log(wl); summary(`**${wl}**`); }
 }
 
+/** Never let a secret reach the log, the outputs or the summary, even inside a server message. */
+function scrub(text) {
+  let t = String(text ?? '');
+  for (const n of ['SEED_USER_PASSWORD', 'LMSTEST_MAINTENANCE_TOKEN']) { const v = process.env[n]; if (v && v.length >= 4) t = t.split(v).join('***'); }
+  return t;
+}
+
+/** Seed password sync (owner-approved, 7 Dec 2026): every seed account on lms-test (seed_registry users and @lms-test.example) gets
+ *  the password in SEED_USER_PASSWORD (the GitHub secret). It travels only in the HTTPS POST body, never on a command line or in a
+ *  log. Counts only. --dry-run: the server counts and writes nothing. */
+async function seedPasswordSync({ dryRun = false } = {}) {
+  const password = secret('SEED_USER_PASSWORD');
+  const r = await site('/api/maintenance/seed-password-sync', { method: 'POST', auth: true, body: { password, ...(dryRun ? { dryRun: true } : {}) } });
+  if (r.status !== 200 || typeof r.json?.seedUsers !== 'number') throw new Error(scrub(`seed-password-sync: ${typeof r.json?.error === 'string' ? r.json.error.slice(0, 160) : `HTTP ${r.status}`}`));
+  const roles = Object.entries(r.json.byRole ?? {}).map(([k, n]) => `${k} ${Number(n)}`).join(', ');
+  const line = r.json.dryRun
+    ? `Seed password sync (dry run): ${Number(r.json.seedUsers)} seed accounts (${roles}); nothing changed; ${Number(r.json.otherUsersUntouched)} other accounts untouched`
+    : `Seed password sync: ${Number(r.json.updated)} of ${Number(r.json.seedUsers)} seed accounts updated (${roles}); ${Number(r.json.otherUsersUntouched)} other accounts untouched`;
+  console.log(scrub(line));
+  summary(`**${scrub(line)}**`);
+  output('seed_users', Number(r.json.seedUsers));
+  output('updated', Number(r.json.updated));
+}
+
+/** Password sign-in (POST /api/auth/login) for each email with SEED_USER_PASSWORD. Prints the HTTP status only (never the token or
+ *  the password); fails unless every one is 200. */
+async function seedSigninCheck(emails) {
+  const password = secret('SEED_USER_PASSWORD');
+  if (!emails.length || emails.some((e) => !/^[^\s@]+@[^\s@]+$/.test(e))) throw new Error('seed-signin-check: one or more emails');
+  const statuses = [];
+  for (const email of emails) {
+    const r = await site('/api/auth/login', { method: 'POST', body: { email, password } });
+    statuses.push(r.status);
+    console.log(scrub(`sign-in ${email}: HTTP ${r.status}`));
+    summary(scrub(`- sign-in \`${email}\`: HTTP ${r.status}`));
+  }
+  output('signin_statuses', statuses.join(' '));
+  if (statuses.some((s) => s !== 200)) throw new Error(`seed-signin-check: HTTP ${statuses.join(', ')}`);
+}
+
 async function checkSite() {
   if (!(await siteReady())) throw new Error('/ready: mongo not ok');
   const j = await site('/.well-known/jwks.json');
@@ -249,6 +291,12 @@ try {
     case 'saudi-seed':
       await saudiSeed();
       break;
+    case 'seed-password-sync':
+      await seedPasswordSync({ dryRun: args.includes('--dry-run') });
+      break;
+    case 'seed-signin-check':
+      await seedSigninCheck(args);
+      break;
     case 'report':
       await report();
       break;
@@ -256,5 +304,5 @@ try {
       throw new Error(`unknown command ${cmd ?? ''}`);
   }
 } catch (e) {
-  fail(e instanceof GuardError ? `GUARD: ${e.message}` : e?.message ?? String(e));
+  fail(scrub(e instanceof GuardError ? `GUARD: ${e.message}` : e?.message ?? String(e)));
 }
