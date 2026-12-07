@@ -1,0 +1,42 @@
+# Lip sync (SyncNet, CPU) of the 13-lesson card-check recordings: today's 720p head teacher (run 47833644766) against the HD x1.25
+# set (run 47857892338), owner 7 Dec 2026: no HD deploy before lip sync is measured. Reads the two runs' mt-check artifacts only;
+# no Modal, no site, nothing secret. Runs on a push to its own branch.
+name: Avatar HD lip sync
+on:
+  push:
+    branches: ['claude/lms-avatar-sync-run']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/download-artifact@v4
+        with: { name: mt-check, run-id: 47833644766, github-token: '${{ secrets.GITHUB_TOKEN }}', path: a720 }
+      - uses: actions/download-artifact@v4
+        with: { name: mt-check, run-id: 47857892338, github-token: '${{ secrets.GITHUB_TOKEN }}', path: ahd }
+      - name: SyncNet on every recorded room
+        working-directory: deploy/lms-test/musetalk
+        run: |
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+          SN="$RUNNER_TEMP/sn"; mkdir -p "$SN"
+          pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q opencv-python-headless==4.10.0.84 python_speech_features==0.6 scipy==1.13.1 numpy==1.26.4
+          git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
+          curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
+          curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
+          for set in a720 ahd; do
+            for f in $(find "$GITHUB_WORKSPACE/$set" -name 'load13_room*.mp4' | sort); do
+              d="$RUNNER_TEMP/$set/$(basename "$f" .mp4)"; mkdir -p "$d"; cp "$f" "$d/lesson.mp4"
+              dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/lesson.mp4")
+              echo "{\"stream_seconds\": $dur, \"stream_size\": \"head\"}" > "$d/video.json"
+              python syncjobs.py "$d" | sed "s|^|$set $(basename "$d") |"
+              python -I syncnet_eval.py "$SN" "$d/sync_jobs.json" "$d/sync.json" > "$d/sync.txt" || { echo "$set syncnet failed"; continue; }
+              sed "s|^|$set $(basename "$d") |" "$d/sync.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+            done
+          done
