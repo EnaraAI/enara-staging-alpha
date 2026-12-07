@@ -34,6 +34,24 @@ jobs:
           P=$(jq -c '.params // {}' $J)
           for m in $(jq -r '.run // "none"' $J | tr ',' ' '); do
             [ "$m" = none ] && continue
+            if [ "$m" = measure ]; then  # recordings of check runs (mt_hd.json measure_runs: name -> run id): numbers + compare video
+              sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg fonts-dejavu-core >/dev/null
+              pip install -q numpy==1.26.4 opencv-python-headless==4.10.0.84
+              for nm in $(jq -r '.measure_runs // {} | keys[]' $J); do
+                rid=$(jq -r ".measure_runs[\"$nm\"]" $J); mkdir -p "rec/$nm"
+                aid=$(GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/runs/$rid/artifacts --jq '.artifacts[] | select(.name=="mt-check") | .id')
+                GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/artifacts/$aid/zip > rec/a.zip && unzip -q -o rec/a.zip 'load/*.mp4' -d "rec/$nm" && rm rec/a.zip
+                for f in rec/$nm/load/load13_room*.mp4; do
+                  python -I avatar-hybrid/cardtest/hd_measure.py "$f" 10 14 | tee -a out/measure.txt
+                  python -I avatar-hybrid/cardtest/hd_measure.py "$f" 3 20 | tee -a out/measure.txt
+                done
+              done
+              L=$(jq -r '.compare.left' $J); R=$(jq -r '.compare.right' $J); O=$(jq -r '.compare.out // "hd_compare"' $J)
+              if [ "$L" != null ]; then
+                bash avatar-hybrid/cardtest/hd_compare.sh rec/$L/load/load13_room0.mp4 rec/$L/load/load13_room1.mp4 rec/$R/load/load13_room0.mp4 rec/$R/load/load13_room1.mp4 out/$O.mp4 out/$O.png
+              fi
+              continue
+            fi
             if [ "$m" = sync ]; then  # SyncNet on the recordings of earlier check runs (mt_hd.json sync_artifacts: name -> artifact id)
               for nm in $(jq -r '.sync_artifacts // {} | keys[]' $J); do
                 id=$(jq -r ".sync_artifacts[\"$nm\"]" $J); mkdir -p "rec/$nm"

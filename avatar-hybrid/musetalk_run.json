@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "check",
+ "run": "none",
  "cases": "13",
  "secs": 60,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -47,5 +47,6 @@
  "hd_scale": 1.25,
  "_comment_hd2": "7 Dec 5:30 PM Cairo (owner GO): ONE more 13-lesson check, the HD set at 1.25x the 720p head window (canvas 1100x550, about 630x550 out), everything else as run 47851257028. Bar: late chunks no worse than the 720p head run (185, mostly first 3 s).",
  "_comment_hd2_result": "Result (5:49 PM Cairo, run 47857892338): HD set x1.25 (canvas 1100x550, output 632x550), 13/13 rooms ok, viewer fps min 19.96, late chunks 8 in total (0-3 per room, all between 1.0 and 5.2 s, worst 50 ms; 720p head run: 185, worst 251 ms), gaps > 200 ms 2 (720p: 47), card CPU 3.0 cores mean / 4.77 max (720p 2.3 / 3.21; x1.5: 4.7 / 5.46), GPU 23%, time to frames p95 98.6 ms. Recordings 10-14 s at 504x440: silhouette band 2.43 -> 1.06 (-56%), eyes 4.88 -> 4.65 (-5%), mouth Laplacian variance at 760x660 18.6 -> 25.5. x1.25 is the HD set's default (AV_MT_HD_SCALE).",
- "_comment_hd3": "7 Dec 6:20 PM Cairo (owner GO): ONE 13-lesson check like run 47857892338 with the head steadied: each library frame moved with the face (80% of the side sway, 50% of the vertical taken out, 5-frame smoothing, whole frame moved: no sliding), so the ping-pong turn no longer swings the head while a slow drift and breathing stay."
+ "_comment_hd3": "7 Dec 6:20 PM Cairo (owner GO): ONE 13-lesson check like run 47857892338 with the head steadied: each library frame moved with the face (80% of the side sway, 50% of the vertical taken out, 5-frame smoothing, whole frame moved: no sliding), so the ping-pong turn no longer swings the head while a slow drift and breathing stay.",
+ "_comment_hd3_result": "Result (6:25 PM Cairo, run 47865249942): steadied HD x1.25: 13/13 rooms ok, viewer fps min 19.97, late chunks 6 (0-1 per room, 0.2-5.2 s, worst 60 ms), gaps > 200 ms 19 (14 in one room, none with a card-side late chunk; 720p: 47), card CPU 3.0 mean / 4.27 max cores. Boot: face centre range in the listen clip before 8.5 x 8.5 px (raw landmarks), left after the move 1.6 x 3.8 px (canvas px), largest move 3.7 px."
 }

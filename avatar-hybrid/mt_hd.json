@@ -1,6 +1,6 @@
 {
  "$comment": "claude/lms-avatar-hd: what a push of this file runs (.github/workflows/avatar-mt-hd.yml, app avatar-mt-hd-prep): a comma list of dump | compose | prep; params go to compose (hyb/hdmatte.py).",
- "run": "none",
+ "run": "measure",
  "_r1": "Run 1 (4:49 PM Cairo): stopped before any compute (plate json not on this branch; copied from claude/avatar-live-factory).",
  "params": {
   "mode": "stable",
@@ -21,5 +21,16 @@
  "_r4_result": "Run 4 (5:11 PM Cairo): HD listen clip saved (76 frames, 1320x660, matte 33 s, total 314 s on an L4); materials 76/76 faces, mouth box 200x274 px (720p: about 133x182), paste region 416 px, eye distance 89 px. Clip shimmer in the head window: shipped 720p 1.97 -> HD 0.88 (-55%). App bill $0.149 today.",
  "_r3_result": "Run 3: no SyncNet score: avatar-sync-work holds the checkpoint, the scorer's code (avatar-sync/syncscore) is not on the volume or in this repo. Not scored.",
  "_r5": "Run 5 (owner GO 5:30 PM Cairo): the HD set at 1.25x the 720p head window: the 1.5 canvas resized to 1100x550 (/work/livebody/hd125) + its materials (/mat_hd125).",
- "_r5_result": "Run 5 (5:36 PM Cairo): /work/livebody/hd125 (1100x550, 76 frames) and /mat_hd125: 76/76 faces, mouth box 167x228 px, paste region 352 px, eye distance 74 px. App bill $0.162 today."
+ "_r5_result": "Run 5 (5:36 PM Cairo): /work/livebody/hd125 (1100x550, 76 frames) and /mat_hd125: 76/76 faces, mouth box 167x228 px, paste region 352 px, eye distance 74 px. App bill $0.162 today.",
+ "measure_runs": {
+  "a720": 47833644766,
+  "hd2": 47857892338,
+  "hd3": 47865249942
+ },
+ "compare": {
+  "left": "a720",
+  "right": "hd3",
+  "out": "avatar_hd3_compare"
+ },
+ "_r6": "Run 6: measures (silhouette, eyes, mouth sharpness, head/shoulder motion by phase correlation) on the recordings of the 720p head run, HD x1.25 and HD x1.25 steadied, + the 30 s compare video (no Modal)."
 }
