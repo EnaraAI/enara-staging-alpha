@@ -61,18 +61,15 @@ image = (
 WHISPER = _listen.MODELS[EN["model"]]
 
 
-def _whisper_download():
-    from huggingface_hub import snapshot_download
-    for repo, rev in {WHISPER[0], WHISPER[1]}:
-        snapshot_download(repo, revision=rev, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
-
-
 image_en = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("torch==2.8.0", "torchaudio==2.8.0", "numpy==1.26.4", "transformers==4.46.3", "silero-vad==6.3", "packaging==24.2",
                  "fastapi[standard]==0.115.6", "huggingface_hub")
     .env({"HF_HOME": "/models/hf"})
-    .run_function(_whisper_download, timeout=1800)  # the weights are in the image: nothing downloads at start
+    # the weights are in the image: nothing downloads at start. A shell download, not run_function: run_function imports app.py in
+    # the build container, where listen.py is not there yet (the first probe of this pool failed on that).
+    .run_commands(*[f"python -c \"from huggingface_hub import snapshot_download as d; d('{repo}', revision='{rev}', "
+                    f"allow_patterns=['*.json', '*.safetensors', '*.txt', '*.model'])\"" for repo, rev in sorted({WHISPER[0], WHISPER[1]})])
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
 )
 
