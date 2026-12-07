@@ -35,6 +35,8 @@ import { describeSnapshot, getLearnerSnapshot } from '../services/learnerSnapsho
 import { buildTeachingContext } from '../services/learningContext';
 import { currentKeyVerdict } from '../services/languageTeachingContext';
 import { registerName, replyRegister } from '../services/arabicRegister';
+import { outOfScopeLine, outOfScopeTurn } from '../services/groundedRefusal';
+import { arabicInEnglishLessonLine, LESSON_SCOPE_LINE, lessonScopeOn } from '../services/lessonScope';
 import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
 import { speakFushaNumbers } from '../services/fushaNumbers';
 import { moodOf, ourVoiceOn, warmOurVoice } from '../services/ourVoice';
@@ -1218,7 +1220,9 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const heardLines = languagePrep && kind !== 'opening' && kind !== 'nudge' ? spokenLines(last?.content ?? '') : '';
   if (lastPron) waitUntil(AvatarSession.updateOne({ id: session.id }, { $unset: { lastPronunciation: 1 } }).then(() => undefined, () => undefined));
   const languageLine = languagePrep
-    ? '(Reply only in English.)'
+    ? (lessonScopeOn() && spokenLanguage === 'arabic' && !sceneActive
+      ? arabicInEnglishLessonLine(engineV2('arabicRegister') ? registerName(replyRegister(last?.content ?? '')) : 'Egyptian Arabic')
+      : '(Reply only in English.)')
     : sceneActive
     ? (subjectRolePlay!.lang === 'ar' ? '(Reply only in formal Arabic (fusha), whatever language earlier turns used.)' : '(Reply only in English.)')
     : spokenLanguage
@@ -1297,7 +1301,11 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   };
   try {
     // liveExpressive, every other subject: the hidden grading line (with the language rule in Arabic for an Arabic-medium call).
-    const subjectCue = cueCall && !languagePrep ? subjectCueLine((spokenLanguage ?? session.language) === 'arabic') : undefined;
+    // groundedRefusal in the live call too (lessonScope, owner 7 Dec 2026): a subject question the lesson's passages do not cover.
+  const liveOutOfScope = lessonScopeOn() && !languagePrep && kind !== 'opening' && kind !== 'nudge' && last?.content
+    ? await outOfScopeTurn({ language: false, answeringPractice: false, text: last.content, sourcesFound: liveSources.length, institutionId: session.institutionId, curriculumId: course.curriculumId ?? undefined }).catch(() => false)
+    : false;
+  const subjectCue = cueCall && !languagePrep ? subjectCueLine((spokenLanguage ?? session.language) === 'arabic') : undefined;
     const modelParams: Parameters<typeof streamDirectTutorModel>[0] = {
       query,
       history: messages,
@@ -1306,7 +1314,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       mode: 'voice',
       learner: learner ? describeSnapshot(learner) : undefined,
       // liveExpressive, every other subject: the reply opens with the hidden grading line, so its cue follows the verdict.
-      pedagogy: arbitratePedagogy([plan?.prompt, textbook || undefined, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
+      pedagogy: arbitratePedagogy([plan?.prompt, textbook || undefined, policyRule(tutorPolicy.policy), subjectCue, sceneActive || subjectRolePlay?.phase === 'after' ? rolePlayLine(subjectRolePlay!) : undefined, liveOutOfScope ? outOfScopeLine() : undefined, lessonScopeOn() ? LESSON_SCOPE_LINE : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(languagePrep)),
       planActive: Boolean(plan),
       // avatarSources: the lesson's own passages (liveSources.ts).
       ...(liveSources.length ? { sourcesPrompt: liveSourcesPrompt(liveSources) } : {}),

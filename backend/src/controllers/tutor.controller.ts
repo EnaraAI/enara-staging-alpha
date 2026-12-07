@@ -13,7 +13,8 @@ import { kidsAudioVisualOn, pictureChoices } from '../services/kidsPictures';
 import { kidsSpeakingInfo } from '../services/kidsSpeaking';
 import { cleanPassage, findInjection, injectionCheckOn, INJECTION_NOTE } from '../services/injectionCheck';
 import { MISSING_MARKER_NOTE, hasTrustedMarker, needsRepair } from '../services/repairOnce';
-import { OUT_OF_SCOPE_LINE, outOfScopeTurn } from '../services/groundedRefusal';
+import { outOfScopeLine, outOfScopeTurn } from '../services/groundedRefusal';
+import { LESSON_SCOPE_LINE, lessonScopeOn } from '../services/lessonScope';
 import { asksToExplainAgain, retrieveWithRewrite, reusePassages } from '../services/retrievalBoost';
 import { gradeAllSubjectsOn, practiceOutcome, practiceTurnFrom, SUBJECT_GRADE_LINE } from '../services/subjectPractice';
 import { prepareSubjectRolePlay, completeSubjectRolePlay, subjectHistoryFrom } from '../services/rolePlaySubject';
@@ -412,7 +413,7 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
       history,
       teachingMethod: method,
       curriculum,
-      pedagogy: arbitratePedagogy([turn.plan?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? OUT_OF_SCOPE_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, engineV2('arabicRegister') && !turn.language ? registerLine(replyRegister(turn.text, (earlier as { role: string; text: string }[]).filter((m) => m.role === 'user').map((m) => m.text))) : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
+      pedagogy: arbitratePedagogy([turn.plan?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? outOfScopeLine() : undefined, lessonScopeOn() ? LESSON_SCOPE_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, engineV2('arabicRegister') && !turn.language ? registerLine(replyRegister(turn.text, (earlier as { role: string; text: string }[]).filter((m) => m.role === 'user').map((m) => m.text))) : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
       planActive: Boolean(turn.plan),
       sourcesPrompt: turn.sources.length ? sourcesPrompt(turn.sources) : undefined,
       ...(engineV2('cache') && turn.language?.parts ? { languageContextStable: turn.language.parts.stable, languageContextDynamic: turn.language.parts.dynamic } : { languageContext: turn.language?.prompt }),

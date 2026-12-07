@@ -4,6 +4,7 @@
 // and suggests asking the teacher. The turn is flagged outOfScope so teachers can see what their materials miss. English-lesson turns
 // (taught from the lesson spec) and answers to a practice item are never flagged. Named-only switch, off by default.
 import { engineV2 } from './engineV2';
+import { lessonScopeOn } from './lessonScope';
 import { CurriculumChunk } from '../models/CurriculumChunk';
 import { retrievalScope } from './curriculumRetrieval';
 
@@ -13,7 +14,10 @@ const QUESTION = /[?؟]\s*$|^\s*(what|why|how|when|where|who|which|whose|explain
 /** A learner question (not an answer, greeting or command to continue). */
 export const isQuestion = (text: string): boolean => text.trim().length >= 6 && QUESTION.test(text.trim());
 
+const REFUSE_LINE = 'NOT IN THE COURSE MATERIALS: the school\'s materials for this course do not cover this question. Do not answer it, not even briefly and not as general knowledge. Say in one short sentence, in the learner\'s language, that this is not part of the lesson and that you can only help with this lesson, then bring them back with one short question about the lesson. Do not cite any source.';
 export const OUT_OF_SCOPE_LINE = 'NOT IN THE COURSE MATERIALS: the school\'s materials for this course do not cover this question. Start with one short sentence that says so (for example "This isn\'t in your course materials."). Then you may give a short answer from general knowledge, clearly labelled as general knowledge, and suggest checking with the teacher. Do not cite any source.';
+/** The line for a flagged turn: lessonScope on (owner, 7 Dec 2026) refuses outright; off, today's general-knowledge answer. */
+export const outOfScopeLine = (): string => (lessonScopeOn() ? REFUSE_LINE : OUT_OF_SCOPE_LINE);
 
 /** Whether this course has any searchable passages in the learner's scope (so "nothing found" means "not covered"). */
 export async function courseHasMaterials(p: { institutionId?: string; curriculumId?: string }): Promise<boolean> {
