@@ -152,16 +152,36 @@ export function wakeMainModel(opts: { timeoutMs?: number; coldAfterMs?: number }
   return waking;
 }
 
+/** lms-ai-test-cap (owner, 7 Dec 2026): the main model is our own served model on Modal (TUTOR_LLM_PROVIDER=own and the endpoint is on
+ *  modal.run). Its calls are not held under the staging test-spend cap (aiGateway.ownServedCall); the fallback is a paid model and is. */
+export function ownServedPrimary(): boolean {
+  if (process.env.TUTOR_LLM_PROVIDER?.trim().toLowerCase() !== 'own' || !deepseekReady()) return false;
+  try { return new URL(targetOf(0).endpoint).hostname.endsWith('.modal.run'); } catch { return false; }
+}
+/** Whether a turn of our own model may go to the paid fallback (set by aiGateway: the test-spend cap has room). Default: yes. */
+let fallbackGate: () => Promise<boolean> = async () => true;
+export function setFallbackGate(gate: () => Promise<boolean>): void { fallbackGate = gate; }
+const mayFallBack = async (): Promise<boolean> => !ownServedPrimary() || (await fallbackGate().catch(() => false));
+
 async function post(payload: () => unknown, signal?: AbortSignal, timeout = 60_000): Promise<Response> {
   if (!fallbackReady()) return postTo(0, payload, signal, timeout, timeout);
   if (primaryDownUntil <= Date.now()) {
     try { return await postTo(0, payload, signal, timeout, Math.min(timeout, num('TUTOR_LLM_PRIMARY_WAIT_MS', 8000))); } catch (e) {
       const status = (e as { status?: number }).status;
       if (signal?.aborted || (status && status < 500 && status !== 408 && status !== 429)) throw e;
+      if (!(await mayFallBack())) {
+        // The paid fallback is held (the test-spend cap is full): our model gets the whole turn instead.
+        logger.warn('tutor_llm_fallback_held', { status: status ?? null, reason: 'test_spend_cap' });
+        if (status) throw e;
+        return postTo(0, payload, signal, timeout, timeout);
+      }
       primaryDownUntil = Date.now() + num('TUTOR_LLM_PRIMARY_RETRY_S', 60) * 1000;
       logger.warn('tutor_llm_fallback', { status: status ?? null, reason: status ? 'http' : 'no_answer_in_time' });
       wakePrimary();
     }
+  } else if (!(await mayFallBack())) {
+    logger.warn('tutor_llm_fallback_held', { status: null, reason: 'test_spend_cap' });
+    return postTo(0, payload, signal, timeout, timeout);
   }
   return postTo(1, payload, signal, timeout, timeout);
 }

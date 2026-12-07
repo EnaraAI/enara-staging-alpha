@@ -9,7 +9,8 @@ import { getCallContext } from '../utils/callContext';
 import { logger, serializeError } from '../utils/logging';
 import { errorCodeOf, recordAiCall, type TokenUsage } from './aiCalls';
 import { CURRENT_PRICE_VERSION, priceUsage, upperBoundUsd, type PriceProvider } from './priceCatalog';
-import { reserveAiBudget, settleAiBudget, type BudgetTicket } from './aiBudget';
+import { addTestSpend, reserveAiBudget, settleAiBudget, testSpendRoom, type BudgetTicket } from './aiBudget';
+import { deepseekPrices, ownServedPrimary, setFallbackGate, tutorModel } from './llmProvider';
 import { checkInstitutionAiRate } from './aiRateLimit';
 import { providerSlot, retryAfterMs, statusOf } from './providerQueue';
 import { UsageLedgerConflictError, appendUsage } from './usageLedger';
@@ -196,7 +197,29 @@ export async function reserveAttempt(meta: GatewayMeta, operationKey: string, tt
     typeof meta.boundUsd === 'number' && meta.boundUsd > 0
       ? meta.boundUsd
       : meta.bound && (provider === 'anthropic' || provider === 'elevenlabs') ? upperBoundUsd(provider, meta.modelName, meta.bound) : null;
-  return reserveAiBudget({ key: operationKey, feature: meta.feature, provider, institutionId: who.institutionId, userId: who.userId, upperBoundUsd: bound, ttlMs });
+  const ownServed = ownServedCall(meta);
+  const ticket = await reserveAiBudget({ key: operationKey, feature: meta.feature, provider, institutionId: who.institutionId, userId: who.userId, upperBoundUsd: bound, ttlMs, ownServed });
+  return ownServed ? { ...ticket, ownServed: true } : ticket;
+}
+
+/** lms-ai-test-cap (owner, 7 Dec 2026): a call to our own served main tutor model (Gemma on Modal: TUTOR_LLM_PROVIDER=own, the
+ *  endpoint on modal.run, the call names that model). Not held under the staging test-spend cap; its paid fallback is gated by the cap
+ *  (setFallbackGate below) and counted after the fact (finishAttempt). */
+export function ownServedCall(meta: Pick<GatewayMeta, 'provider' | 'modelName'>): boolean {
+  return (meta.provider ?? 'anthropic') === 'anthropic' && ownServedPrimary() && meta.modelName === tutorModel();
+}
+
+/** The worst-case cost of one fallback turn the gate leaves room for (USD). */
+export const FALLBACK_TURN_ROOM_USD = 0.05;
+setFallbackGate(() => testSpendRoom(FALLBACK_TURN_ROOM_USD));
+
+/** The cost of a turn of our own model that the paid fallback answered: the priced cost, else its tokens at TUTOR_LLM_PRICE_IN/_OUT. */
+export function fallbackTurnCost(rec: AttemptRecord): number {
+  const priced = priceAttempt(rec).costInternal;
+  if (priced !== null) return priced;
+  const p = deepseekPrices();
+  const u = rec.units ?? {};
+  return ((u.inputTokens ?? 0) + (u.cacheReadTokens ?? 0) + (u.cacheWriteTokens ?? 0)) * p.input / 1e6 + (u.outputTokens ?? 0) * p.output / 1e6;
 }
 
 // Error codes (aiCalls.errorCodeOf) of an attempt the provider rejected before doing any work: rate limited (429), request timeout
@@ -218,6 +241,11 @@ export async function finishAttempt(ticket: BudgetTicket, rec: AttemptRecord): P
     return await recordAttempt(rec);
   } finally {
     await settleAiBudget(ticket, settleCost(rec));
+    // Our own model was asked but another model answered (the paid fallback): its cost goes on the test-spend counters.
+    if (ticket.ownServed && rec.status !== 'error' && rec.status !== 'cancelled' && rec.modelName !== rec.meta.modelName) {
+      const who = owner(rec.meta);
+      await addTestSpend({ key: rec.operationKey, feature: rec.meta.feature, provider: rec.meta.provider ?? 'anthropic', institutionId: who.institutionId, userId: who.userId, usd: fallbackTurnCost(rec) });
+    }
   }
 }
 
