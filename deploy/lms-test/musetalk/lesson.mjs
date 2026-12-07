@@ -165,7 +165,16 @@ async function lesson(browser, L) {
   }, [auth.token, auth.user]);
   await context.addInitScript(INIT);
   const page = await context.newPage();
-  result.page_epoch = Date.now();  // Playwright's page video starts about here
+  result.page_epoch = Date.now();
+  if (L.callLanguage) {  // the call's language, as the session request's own field (the page's "auto" leaves it out)
+    await page.route('**/api/avatar/session', async (route) => {
+      const q = route.request();
+      if (q.method() !== 'POST') return route.continue();
+      let body = {};
+      try { body = JSON.parse(q.postData() || '{}'); } catch { /* not json */ }
+      return route.continue({ postData: JSON.stringify({ ...body, preferred_language: L.callLanguage }) });
+    });
+  }  // Playwright's page video starts about here
   const webm = join(dir, 'lesson.webm');
   writeFileSync(webm, Buffer.alloc(0));
   await page.exposeFunction('__saveChunk', (b64) => { appendFileSync(webm, Buffer.from(b64, 'base64')); return true; });
