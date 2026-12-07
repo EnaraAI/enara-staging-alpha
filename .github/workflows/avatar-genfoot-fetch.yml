@@ -23,10 +23,15 @@ jobs:
       - name: get clips
         run: |
           mkdir -p clips
-          modal volume ls avatar-hybrid-work /genfoot/pilot/talk 2>&1 | grep -viE "token|secret" || true
-          modal volume ls avatar-hybrid-work /genfoot/pilot/listen 2>&1 | grep -viE "token|secret" || true
-          modal volume get --force avatar-hybrid-work /genfoot/pilot/talk clips/ 2>&1 | grep -viE "token|secret" || true
-          modal volume get --force avatar-hybrid-work /genfoot/pilot/listen clips/ 2>&1 | grep -viE "token|secret" || true
+          modal volume ls avatar-hybrid-work /genfoot/full 2>&1 | grep -viE "token|secret" || true
+          for d in $(modal volume ls avatar-hybrid-work /genfoot/full 2>/dev/null | grep -oE "genfoot/full/[A-Za-z0-9_./-]+" | sort -u); do
+            echo "== $d"; modal volume ls avatar-hybrid-work /$d 2>&1 | head -40 | grep -viE "token|secret" || true
+          done
+          # first two finished talking clips (mp4 with their audio) + two listening clips
+          n=0; for f in $(modal volume ls avatar-hybrid-work /genfoot/full/talk 2>/dev/null | grep -oE "[A-Za-z0-9_./-]+\.mp4" | head -2); do
+            modal volume get --force avatar-hybrid-work /genfoot/full/talk/$(basename $f) clips/ 2>&1 | grep -viE "token|secret" || true; done
+          for f in $(modal volume ls avatar-hybrid-work /genfoot/full/listen 2>/dev/null | grep -oE "[A-Za-z0-9_./-]+\.mp4" | head -2); do
+            modal volume get --force avatar-hybrid-work /genfoot/full/listen/$(basename $f) clips/ 2>&1 | grep -viE "token|secret" || true; done
           find clips -type f -exec ls -la {} \;
       - uses: actions/upload-artifact@v4
-        with: { name: genfoot-clips, path: clips }
+        with: { name: genfoot-full-sample, path: clips }
