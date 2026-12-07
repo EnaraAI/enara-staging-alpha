@@ -99,6 +99,46 @@ test('saudi-seed: asks the site to ensure the Saudi school (token sent, never pr
   assert.match(refused.outputs.reason, /SEED_USER_PASSWORD is not set/);
 });
 
+test('seed-password-sync: the password goes only in the POST body with the token; counts only; never printed', () => {
+  const PW = 'seed-password-must-never-be-printed';
+  const body = { dryRun: false, seedUsers: 412, byRole: { student: 300, teacher: 60, parent: 52 }, matched: 412, updated: 412, otherUsersUntouched: 3 };
+  const ok = run(['seed-password-sync'], { sync: { body }, env: { SEED_USER_PASSWORD: PW } });
+  assert.equal(ok.status, 0, ok.stderr);
+  const call = ok.calls.find((c) => c.url === 'https://lms-test.enara.app/api/maintenance/seed-password-sync');
+  assert.equal(call.method, 'POST');
+  assert.ok(call.auth);
+  assert.deepEqual(call.body, { password: PW });
+  assert.match(ok.summary, /Seed password sync: 412 of 412 seed accounts updated \(student 300, teacher 60, parent 52\); 3 other accounts untouched/);
+  assert.equal(ok.outputs.updated, '412');
+  assert.ok(!`${ok.stdout}${ok.stderr}${ok.summary}`.includes(PW));
+  const dry = run(['seed-password-sync', '--dry-run'], { sync: { body: { ...body, dryRun: true, matched: 0, updated: 0 } }, env: { SEED_USER_PASSWORD: PW } });
+  assert.deepEqual(dry.calls.find((c) => c.url.endsWith('/seed-password-sync')).body, { password: PW, dryRun: true });
+  assert.match(dry.stdout, /dry run\): 412 seed accounts/);
+  // A refusal fails the step; a server message echoing the password would be scrubbed.
+  const refused = run(['seed-password-sync'], { sync: { status: 400, body: { error: `bad ${PW}` } }, env: { SEED_USER_PASSWORD: PW } });
+  assert.equal(refused.status, 1);
+  assert.ok(!`${refused.stdout}${refused.stderr}${refused.summary}${JSON.stringify(refused.outputs)}`.includes(PW));
+  // Without the secret nothing is sent.
+  const none = run(['seed-password-sync'], { sync: { body } });
+  assert.equal(none.status, 1);
+  assert.equal(none.calls.length, 0);
+});
+
+test('seed-signin-check: HTTP status only per account (never the token or the password); fails unless all are 200', () => {
+  const PW = 'seed-password-must-never-be-printed';
+  const emails = ['a.learner@school.enara.app', 'a.teacher@school.enara.app', 'admin@waad.school.enara.app'];
+  const ok = run(['seed-signin-check', ...emails], { logins: Object.fromEntries(emails.map((e) => [e, 200])), env: { SEED_USER_PASSWORD: PW } });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.outputs.signin_statuses, '200 200 200');
+  for (const c of ok.calls) { assert.equal(c.url, 'https://lms-test.enara.app/api/auth/login'); assert.equal(c.auth, false); }
+  const all = `${ok.stdout}${ok.stderr}${ok.summary}`;
+  assert.ok(!all.includes(PW));
+  assert.ok(!all.includes('jwt-session-token-never-printed'));
+  const bad = run(['seed-signin-check', ...emails], { logins: { [emails[0]]: 200 }, env: { SEED_USER_PASSWORD: PW } });
+  assert.equal(bad.status, 1);
+  assert.equal(bad.outputs.signin_statuses, '200 401 401');
+});
+
 test('report: one line in the step summary and a PR comment ending with the footer', () => {
   const r = run(['report'], { ...baseScenario(), env: { OUTCOME: 'rolled_back', REASON: 'health check failed at lti_launch (http_401_invalid_signature)', PR_TITLE: 'LMS phase 5', MIGRATIONS: '2026-11-19-x' } });
   assert.equal(r.status, 0);

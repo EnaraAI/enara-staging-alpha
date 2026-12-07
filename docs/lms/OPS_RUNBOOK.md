@@ -40,3 +40,7 @@ Do this only when a school confirms in writing that a student who was permanentl
 - **Free plan limits:** 30 session minutes a month (hard cap), 3 minutes per session, 1 session at a time. Real lessons are cut off at 3 minutes on this plan.
 - **Changing the key:** a new value applies only after the next deploy, i.e. the next PR into `lms-test-live`.
 - **Checking minutes:** in Lab (lab.anam.ai) → Usage, or through the Anam connector (`anam_usage_get`).
+
+## 5. Seed account passwords (lms-test)
+
+Every seed account on lms-test (seed_registry users and `@lms-test.example`, Waad Academy included) signs in with the GitHub secret `SEED_USER_PASSWORD`. A seed run hashes the server's own `SEED_USER_PASSWORD` instead, so after a seed run (or if sign-in returns 401) push lms-test-live to `claude/lms-seed-password-sync-run`: `.github/workflows/lms-seed-password-sync.yml` re-hashes the seed accounts only (`POST /api/maintenance/seed-password-sync`, counts only) and checks three sign-ins (HTTP status only). Real users are never touched.
