@@ -152,7 +152,14 @@ async function openCallScreen(page, L, dir) {
   await snap(page, dir, '1-home');
   await clickOne(page, 'My learning', n.my.flatMap((s) => [page.getByRole('button', { name: re(s) }), page.getByRole('link', { name: re(s) })]));
   await clickOne(page, 'course', n.course.map((s) => page.getByRole('button', { name: re(s) })), 90_000);
+  if (plan.device === 'phone') {  // a phone keeps the outline and the tutor panel behind their own buttons
+    await clickOne(page, 'Outline', [page.getByRole('button', { name: /^\s*Outline\s*$|المخطط/ })], 30_000);
+  }
   await clickOne(page, 'lesson', n.lesson.map((s) => page.getByRole('button', { name: re(s) })), 60_000);
+  if (plan.device === 'phone') {
+    await sleep(1500);
+    await clickOne(page, 'Tutor panel', [page.getByRole('button', { name: /^\s*Tutor\s*$|المعلم/ })], 30_000);
+  }
   await snap(page, dir, '2-lesson');
   if (plan.mode === 'dry') {  // no call screen: opening it wakes the voice and the tutor model (Modal spend)
     return page.getByRole('button', { name: /Live AI Tutor/ }).first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
