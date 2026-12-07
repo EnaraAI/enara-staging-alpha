@@ -9,14 +9,19 @@
 //     open or is not live within a few seconds, and stays on ElevenLabs for the rest of that call; ?fallback=1 asks for it here.
 //   - Warm: a call's start wakes the service (warmOurListen; about 40 s cold), and an open call keeps it up; it stops 5 minutes
 //     after the last call ends.
-// Config (process env): ENARA_LISTEN_URL (deploy/lms-test.flags.json), ENARA_LISTEN_TOKEN or, when unset, the key derived from
-// MAINTENANCE_CI_TOKEN (HMAC-SHA256 with "enara-listen/v1": the same derivation as .github/workflows/enara-listen.yml).
+//   - Engine by lesson language (owner, 7 Dec 2026): English lessons listen with Whisper large-v3-turbo (the English pool of the same
+//     service: class ListenEn of the same Modal app, so its address is ENARA_LISTEN_URL with -listen-web -> -listenen-web; scale test: 20 students per L4, English WER 3 %, 2.6 EGP per student-hour), Arabic and unknown
+//     lessons with Meta Omnilingual as before. Engine switch `ourListenEn` (named-only): off, or no English address, sends every
+//     lesson to Omnilingual as before. Whisper gets the lesson's own key terms (title and target vocabulary) as its prompt.
+// Config (process env): ENARA_LISTEN_URL (deploy/lms-test.flags.json; the English pool's address follows from it, or
+// ENARA_LISTEN_URL_EN where a server sets it), ENARA_LISTEN_TOKEN or, when unset, the
+// key derived from MAINTENANCE_CI_TOKEN (HMAC-SHA256 with "enara-listen/v1": the same derivation as .github/workflows/enara-listen.yml).
 import { createHmac } from 'crypto';
 import { waitUntil } from '@vercel/functions';
 import { engineV2 } from './engineV2';
 import { logger, serializeError } from '../utils/logging';
 
-export interface OurListenConfig { url: string; key: string }
+export interface OurListenConfig { url: string; key: string; urlEn?: string }
 export type ListenLang = 'egy' | 'msa' | 'en' | 'none';
 
 const URL_OK = /^https:\/\/enaraai--enara-listen[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
@@ -32,7 +37,38 @@ export function ourListenConfig(env: NodeJS.ProcessEnv = process.env): OurListen
   const own = (env.ENARA_LISTEN_TOKEN || '').trim();
   const ci = (env.MAINTENANCE_CI_TOKEN || '').trim();
   const key = own.length >= 32 ? own : ci.length >= 32 ? deriveListenKey(ci) : '';
-  return key ? { url, key } : null;
+  const ownEn = (env.ENARA_LISTEN_URL_EN || '').trim().replace(/\/+$/, '');
+  const urlEn = URL_OK.test(ownEn) && ownEn !== url ? ownEn : englishPoolUrl(url);
+  return key ? { url, key, ...(urlEn ? { urlEn } : {}) } : null;
+}
+
+/** The English pool's address: the same Modal app, class ListenEn (deploy/modal/enara-listen/app.py), so Modal names its web endpoint
+ *  "<workspace>--enara-listen-listenen-web" where the Omnilingual one is "...-listen-web". Undefined for any other address. */
+export function englishPoolUrl(url: string): string | undefined {
+  const en = url.replace(/^(https:\/\/[a-z0-9-]+--enara-listen)-listen-web(\.[a-z0-9-]{1,30})?\.modal\.run$/, '$1-listenen-web$2.modal.run');
+  return en !== url && URL_OK.test(en) ? en : undefined;
+}
+
+export type ListenEngine = 'omni' | 'whisper';
+
+/** Which pool listens to this lesson: English lessons go to Whisper when the switch is on and its address is set; everything else
+ *  (Arabic, unknown, or the switch off) to Omnilingual, as before. */
+export function listenEngine(cfg: OurListenConfig, lang: ListenLang, switchOn = engineV2('ourListenEn')): ListenEngine {
+  return lang === 'en' && switchOn && cfg.urlEn ? 'whisper' : 'omni';
+}
+
+/** Whisper's prompt: the lesson's own key terms only (its title and target vocabulary), at most 300 characters; nothing generic. */
+export function lessonPrompt(title: string | undefined, terms: readonly unknown[] = []): string | undefined {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of [title, ...terms]) {
+    const v = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim() : '';
+    if (!v || seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    if ([...out, v].join(', ').length > 300) break;
+    out.push(v);
+  }
+  return out.length ? out.join(', ') : undefined;
 }
 
 /** The switch is on and the service is configured. */
@@ -52,16 +88,19 @@ export function lessonToken(cfg: OurListenConfig, sessionId: string, lang: Liste
   return `${body}.${createHmac('sha256', cfg.key).update(body).digest('hex')}`;
 }
 
-/** The browser's address for one call. */
-export const listenSocketUrl = (cfg: OurListenConfig, token: string): string =>
-  `${cfg.url.replace(/^https:/, 'wss:')}/ws?t=${encodeURIComponent(token)}`;
+/** The browser's address for one call: the pool for its engine; the Whisper pool also gets the lesson prompt. */
+export const listenSocketUrl = (cfg: OurListenConfig, token: string, engine: ListenEngine = 'omni', prompt?: string): string =>
+  engine === 'whisper' && cfg.urlEn
+    ? `${cfg.urlEn.replace(/^https:/, 'wss:')}/ws?t=${encodeURIComponent(token)}${prompt ? `&prompt=${encodeURIComponent(prompt)}` : ''}`
+    : `${cfg.url.replace(/^https:/, 'wss:')}/ws?t=${encodeURIComponent(token)}`;
 
 /** Wakes the service at a call's start so the learner's first sentence is not waiting on a cold start; never waits, never fails. */
-export function warmOurListen(fetchImpl: typeof fetch = fetch): void {
+export function warmOurListen(fetchImpl: typeof fetch = fetch, lang?: ListenLang): void {
   const cfg = ourListenOn() ? ourListenConfig() : null;
   if (!cfg) return;
+  const base = lang && listenEngine(cfg, lang) === 'whisper' ? cfg.urlEn! : cfg.url;
   waitUntil(
-    fetchImpl(`${cfg.url}/warm`, { method: 'POST', headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(240_000) })
+    fetchImpl(`${base}/warm`, { method: 'POST', headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(240_000) })
       .then((r) => logger.info('our_listen_warm', { status: r.status }))
       .catch((error) => logger.warn('our_listen_warm_failed', { error: serializeError(error) })),
   );

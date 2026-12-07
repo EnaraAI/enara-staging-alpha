@@ -8,6 +8,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const LISTEN_URL = 'https://enaraai--enara-listen-listen-web.us-east.modal.run';
+const LISTEN_URL_EN = 'https://enaraai--enara-listen-listenen-web.us-east.modal.run';
 const CI = 'ci-maintenance-token-for-tests-only-0123456789';
 
 const mocks = vi.hoisted(() => ({ warm: [] as Array<{ url: string; auth: string | null }>, elevenLabs: true }));
@@ -51,7 +52,7 @@ beforeAll(async () => {
   await mongoose.connect(mongo.getUri());
   app = (await import('../src/app')).createApp();
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    if (String(url).startsWith(LISTEN_URL)) {
+    if (String(url).startsWith(LISTEN_URL) || String(url).startsWith(LISTEN_URL_EN)) {
       mocks.warm.push({ url: String(url), auth: new Headers(init?.headers).get('authorization') });
       return new Response(JSON.stringify({ ok: true, ready: true }), { status: 200 });
     }
@@ -91,7 +92,7 @@ describe('ourListen config and lesson token', () => {
   const key = createHmac('sha256', CI).update('enara-listen/v1').digest('hex');
 
   it('takes only the ENARA Modal enara-listen https address, and derives the key from the CI maintenance token', () => {
-    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, MAINTENANCE_CI_TOKEN: CI })).toEqual({ url: LISTEN_URL, key });
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, MAINTENANCE_CI_TOKEN: CI })).toEqual({ url: LISTEN_URL, key, urlEn: LISTEN_URL_EN });
     expect(L.ourListenConfig({ ENARA_LISTEN_URL: `${LISTEN_URL}/`, MAINTENANCE_CI_TOKEN: CI })?.url).toBe(LISTEN_URL);
     const own = 'x'.repeat(40);
     expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_TOKEN: own, MAINTENANCE_CI_TOKEN: CI })?.key).toBe(own);
@@ -119,6 +120,71 @@ describe('ourListen config and lesson token', () => {
     expect(L.listenLang({ language: 'english' })).toBe('en');
     expect(L.listenLang({ language: 'english', pinnedLanguage: 'arabic' })).toBe('egy');
     expect(L.listenLang({})).toBe('none');
+  });
+});
+
+describe('engine by lesson language (ourListenEn)', () => {
+  const key = createHmac('sha256', CI).update('enara-listen/v1').digest('hex');
+  const cfg = { url: LISTEN_URL, key, urlEn: LISTEN_URL_EN };
+
+  it('the English pool address follows from ENARA_LISTEN_URL (same app, class ListenEn); nothing else is derived', () => {
+    expect(L.englishPoolUrl(LISTEN_URL)).toBe(LISTEN_URL_EN);
+    expect(L.englishPoolUrl('https://enaraai--enara-listen-listen-web.modal.run')).toBe('https://enaraai--enara-listen-listenen-web.modal.run');
+    for (const other of ['https://enaraai--enara-listen-other.modal.run', 'https://evil.example.com', LISTEN_URL_EN]) expect(L.englishPoolUrl(other), other).toBeUndefined();
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, MAINTENANCE_CI_TOKEN: CI })).toEqual(cfg);
+    // a server that sets its own (valid) English address keeps it; a bad one falls back to the derived address
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_URL_EN: 'https://enaraai--enara-listen-x-web.modal.run', MAINTENANCE_CI_TOKEN: CI })?.urlEn).toBe('https://enaraai--enara-listen-x-web.modal.run');
+    expect(L.ourListenConfig({ ENARA_LISTEN_URL: LISTEN_URL, ENARA_LISTEN_URL_EN: 'https://evil.example.com', MAINTENANCE_CI_TOKEN: CI })?.urlEn).toBe(LISTEN_URL_EN);
+  });
+
+  it('English lessons go to Whisper only with the switch on and the address set; Arabic and unknown stay on Omnilingual', () => {
+    expect(L.listenEngine(cfg, 'en', true)).toBe('whisper');
+    expect(L.listenEngine(cfg, 'en', false)).toBe('omni');
+    expect(L.listenEngine({ url: LISTEN_URL, key }, 'en', true)).toBe('omni');
+    for (const lang of ['egy', 'msa', 'none'] as const) expect(L.listenEngine(cfg, lang, true)).toBe('omni');
+  });
+
+  it('the prompt is the lesson\'s own terms only (title first, no repeats, at most 300 characters); none without terms', () => {
+    expect(L.lessonPrompt('The water cycle', ['evaporation', 'Evaporation', ' condensation ', 3])).toBe('The water cycle, evaporation, condensation');
+    expect(L.lessonPrompt(undefined, [])).toBeUndefined();
+    expect(L.lessonPrompt('x', Array.from({ length: 100 }, (_, i) => `term number ${i}`))!.length).toBeLessThanOrEqual(300);
+  });
+
+  it('the Whisper address carries the prompt; the Omnilingual one never does', () => {
+    const tok = L.lessonToken(cfg, 's1', 'en');
+    expect(L.listenSocketUrl(cfg, tok, 'whisper', 'The water cycle, evaporation'))
+      .toBe(`wss://enaraai--enara-listen-listenen-web.us-east.modal.run/ws?t=${tok}&prompt=${encodeURIComponent('The water cycle, evaporation')}`);
+    expect(L.listenSocketUrl(cfg, tok, 'omni', 'ignored')).toBe(`wss://enaraai--enara-listen-listen-web.us-east.modal.run/ws?t=${tok}`);
+  });
+
+  it('a live English call: Whisper pool woken and used, with the lesson title as prompt; an Arabic call: Omnilingual', async () => {
+    await withSwitch('ourListen,ourListenEn', async () => {
+      const en = await start('english');
+      expect(en.status, JSON.stringify(en.body)).toBe(200);
+      await expect.poll(() => mocks.warm.length).toBe(1);
+      expect(mocks.warm[0].url).toBe(`${LISTEN_URL_EN}/warm`);
+      const t = await sttToken(en.body.session_id);
+      expect(t.body).toMatchObject({ provider: 'enara', lang: 'en', engine: 'whisper' });
+      const url = new URL(t.body.url);
+      expect(url.host).toBe('enaraai--enara-listen-listenen-web.us-east.modal.run');
+      expect(url.searchParams.get('prompt')).toBe('The water cycle');
+      const ar = await start('arabic');
+      const ta = await sttToken(ar.body.session_id);
+      expect(ta.body).toMatchObject({ lang: 'egy', engine: 'omni' });
+      expect(new URL(ta.body.url).host).toBe('enaraai--enara-listen-listen-web.us-east.modal.run');
+      expect(new URL(ta.body.url).searchParams.get('prompt')).toBeNull();
+    });
+  });
+
+  it('switch off: English lessons listen with Omnilingual, as before', async () => {
+    await withSwitch('ourListen', async () => {
+      const en = await start('english');
+      await expect.poll(() => mocks.warm.length).toBe(1);
+      expect(mocks.warm[0].url).toBe(`${LISTEN_URL}/warm`);
+      const t = await sttToken(en.body.session_id);
+      expect(t.body).toMatchObject({ lang: 'en', engine: 'omni' });
+      expect(new URL(t.body.url).host).toBe('enaraai--enara-listen-listen-web.us-east.modal.run');
+    });
   });
 });
 

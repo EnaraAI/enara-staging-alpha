@@ -125,6 +125,9 @@ jobs:
               f.write(f"DEPLOY_SHA={sha}\nPREV_SHA={prev['sha']}\n")
               for k in ("procs", "preset", "decode"):
                   f.write(f"ENARA_LISTEN_{k.upper()}={s[k]}\nENARA_LISTEN_WANT_{k.upper()}={s[k]}\nPREV_{k.upper()}={prev.get(k) or ''}\n")
+              # the English lessons' pool (Whisper): on in listen.json -> the check needs it; the rollback target's own flag
+              f.write(f"ENARA_LISTEN_WANT_EN={1 if s['en']['on'] else 0}\nPREV_EN={prev.get('en') or 0}\n")
+          print(f"English pool: {'on' if s['en']['on'] else 'off'} ({s['en']['model']}, {s['en']['gpu']}, {s['en']['per_card']} per card, {s['en']['preset']})")
           print(f"deploy {sha[:9]}: {s['procs']} decode process(es), {s['per_card']} per card, {s['preset']}, decode {s['decode']}")
           print(f"rollback target {prev['sha'][:9] or 'NONE'} ({how}): procs {prev.get('procs') or 'its default'}, "
                 f"preset {prev.get('preset') or 'its default'}, decode {prev.get('decode') or 'its default'}")
@@ -155,12 +158,20 @@ jobs:
             url=$(grep -oE "https://[a-z0-9.-]*enara-listen-listen-web[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
             test -n "$url" || return 1
             export ENARA_LISTEN_URL="$url"; echo "endpoint: $url"
+            url_en=$(grep -oE "https://[a-z0-9.-]*enara-listen-listenen-web[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
+            export ENARA_LISTEN_URL_EN="$url_en"; echo "English pool endpoint: ${url_en:-none}"
+            # the LMS derives the English pool's address from the main one (backend ourListen.ts englishPoolUrl): it must match
+            want_en=$(echo "$url" | sed -E 's/--enara-listen-listen-web/--enara-listen-listenen-web/')
+            if [ -n "$url_en" ] && [ "$url_en" != "$want_en" ]; then
+              echo "::error::the English pool's address ($url_en) is not the one the LMS derives ($want_en)"; return 1
+            fi
           }
           cp $D/smoke.py "$RUNNER_TEMP/smoke.py"  # the check stays this one, whatever is redeployed
           if deploy && python "$RUNNER_TEMP/smoke.py" clips; then
             python - <<'EOF'
           import datetime, os, modal
           rec = {k: os.environ[f"ENARA_LISTEN_{k.upper()}"] for k in ("procs", "preset", "decode")}
+          rec["en"] = int(os.environ.get("ENARA_LISTEN_WANT_EN") or 0)
           rec.update(sha=os.environ["DEPLOY_SHA"], at=datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"))
           modal.Dict.from_name("enara-listen-deploys", create_if_missing=True).put("good", rec)
           print("recorded as the last good setting:", rec)
@@ -177,6 +188,7 @@ jobs:
           fi
           export ENARA_LISTEN_PROCS="$PREV_PROCS" ENARA_LISTEN_PRESET="$PREV_PRESET" ENARA_LISTEN_DECODE="$PREV_DECODE"
           export ENARA_LISTEN_WANT_PROCS="${PREV_PROCS:-1}" ENARA_LISTEN_WANT_PRESET="${PREV_PRESET:-fewer_partials}" ENARA_LISTEN_WANT_DECODE="$PREV_DECODE"
+          export ENARA_LISTEN_WANT_EN="${PREV_EN:-0}" ENARA_LISTEN_EN="$([ "${PREV_EN:-0}" = 1 ] && echo on || echo off)"
           rm -f clips/health_line.txt
           if deploy && python "$RUNNER_TEMP/smoke.py" clips; then
             echo "DEPLOY enara-listen ${DEPLOY_SHA:0:9}: health check FAILED at $(T) ($bad); ROLLED BACK to ${PREV_SHA:0:9}, its check healthy: $(cat clips/health_line.txt)" | tee -a "$GITHUB_STEP_SUMMARY"

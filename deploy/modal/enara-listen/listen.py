@@ -76,6 +76,11 @@ PRESETS = {
     # last 4 s, at most 6 s of partial audio per batch, and no new partial batch for 0.05 s after spec_after when a student pauses
     "chunked_lean": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
                          hold=0.05, partial_batch_s=6.0),
+    # chunked_lean with the voice-detector fix (7 Dec): 0.6 s kept before the detected speech start, and the detector's memory
+    # reset after each final. Ramp audio, real detector, 20 students: sentence starts cut 13 -> 0, speech never decoded 37.9 -> 7.4 s
+    # (claude/lms-stt-scale stt/vad_cover.py). Whisper English pool with it: 0 lost sentence ends up to 30 students per L40S.
+    "chunked_lean_v2": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
+                            hold=0.05, partial_batch_s=6.0, lead=0.6, vad_reset=True),
 }
 # Queue settings any preset may add (6 Dec, late; off when missing):
 #   hold          : when a student pauses, no new partial starts for this many seconds, so their final's decode (due 0.12 s
@@ -83,6 +88,10 @@ PRESETS = {
 #   partial_batch_s: a batch of partials holds at most this many seconds of audio in all (bounds that wait too)
 #   commit_prio   : queue place of a piece committed inside long speech (finals 1, partials 2): behind finals
 QUEUE_DEFAULTS = dict(hold=0.0, partial_batch_s=0.0, commit_prio=1.5)
+# Voice-detector settings any preset may add (7 Dec, lost sentence starts/ends; off when missing):
+#   lead      : seconds of audio kept before the detector's speech start (default 0.25)
+#   vad_reset : reset the detector's memory after each final (the next sentence starts from a clean state)
+VAD_DEFAULTS = dict(lead=0.25, vad_reset=False)
 CONTEXT_AUDIO_S = 8.0
 TAIL_CONTEXT_S = 2.5  # a tail with less speech than this is decoded with the piece before it
 
@@ -151,7 +160,9 @@ class Listener:
             partial_every = partial_every or 0.4
         self.cfg = dict(partial_every=partial_every, window=window, spec_after=spec_after, end_silence=end_silence,
                         min_speech=min_speech, vad_on=vad_on, vad_off=vad_off, context=context,
-                        chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max, **queue)
+                        chunk_min=chunk_min, chunk_pause=chunk_pause, chunk_max=chunk_max, **queue,
+                        **{**VAD_DEFAULTS, **{k: v for k, v in (PRESETS[preset] if preset else {}).items()
+                                              if k in VAD_DEFAULTS or k in ("vad_on", "vad_off")}})
         self.preset = preset or "custom"
         self.max_batch, self.batch_all = max_batch, batch_all
         # direct (7 Dec, scale test): Omnilingual decodes in memory on the one GPU worker thread (no wav files, no fairseq2 data
@@ -181,15 +192,26 @@ class Listener:
             return self._omni(audios, lang)
         if isinstance(lang, list):
             lang = lang[0]
+        prompt = None
+        if isinstance(lang, tuple):  # (language, lesson prompt): see Stream
+            lang, prompt = lang
         torch = self.torch
         feats = self.proc(audios, sampling_rate=SR, return_tensors="pt").input_features.to(self.device, torch.float16)
         longest = max(len(a) for a in audios) / SR
         kw = {"task": "transcribe", "max_new_tokens": int(min(220, 16 + 14 * longest))}  # stops runaway repeats
         if lang in ("ar", "en"):
             kw["language"] = lang
+        if prompt:  # Whisper's initial prompt: the lesson's key terms make those spellings likelier
+            cache = self.__dict__.setdefault("_prompts", {})
+            if prompt not in cache:
+                cache[prompt] = self.proc.get_prompt_ids(prompt, return_tensors="pt").to(self.device)
+            kw["prompt_ids"] = cache[prompt]
         with torch.inference_mode():
             ids = self.model.generate(feats, **kw)
-        return [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
+        out = [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
+        if prompt:  # some versions return the prompt in front of the text
+            out = [t[len(prompt):].strip() if t.startswith(prompt) else t for t in out]
+        return out
 
     def _omni(self, audios, lang):
         if getattr(self, "direct", False):
@@ -323,9 +345,9 @@ class Listener:
                                                            "stale": stale, "prio": prio}))
             self.cv.notify()
 
-    def stream(self, lang="ar", on_event=None):
+    def stream(self, lang="ar", on_event=None, prompt=None):
         """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab"."""
-        return Stream(self, lang, on_event)
+        return Stream(self, lang, on_event, prompt)
 
     def procs_alive(self):
         """Decode processes still serving (workers > 1); 1 when this process decodes itself."""
@@ -504,7 +526,46 @@ def load_settings(path=None, env=None):
     if s["decode"] not in DECODES:
         raise ValueError(f"unknown decode {s['decode']!r} (known: {', '.join(DECODES)})")
     s["per_card"] = STUDENTS_PER_PROC * s["procs"]
+    s["en"] = en_settings(path, env)
     return s
+
+
+# The English lessons' pool (owner, 7 Dec 2026: listening by lesson language). Whisper large-v3-turbo with chunked_lean_v2 on an L4,
+# 20 students per card (scale test: final p95 0.77 s, English WER 3.1 % normalised, 0 lost sentence ends; 2.6 EGP per student-hour).
+# listen.json "en": {"on", "model", "gpu", "per_card", "preset", "max_cards"}; ENARA_LISTEN_EN=off (a deploy by hand) leaves it out.
+# The LMS sends English lessons here only with its own switch (ourListenEn) on; with the pool off they go to Omnilingual as before.
+EN_DEFAULT = dict(on=False, model="turbo", gpu="L4", per_card=20, preset="chunked_lean_v2", max_cards=2)
+EN_GPUS = ("L4", "L40S")
+
+
+def en_settings(path=None, env=None):
+    import json
+    import os
+    env = os.environ if env is None else env
+    e = dict(EN_DEFAULT)
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "listen.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            e.update({k: v for k, v in (json.load(f).get("en") or {}).items() if k in EN_DEFAULT})
+    flag = (env.get("ENARA_LISTEN_EN") or "").strip().lower()
+    if flag in ("off", "0", "false"):
+        e["on"] = False
+    elif flag in ("on", "1", "true"):
+        e["on"] = True
+    if e["model"] not in MODELS:
+        raise ValueError(f"en.model must be one of {', '.join(MODELS)}, not {e['model']!r}")
+    if e["gpu"] not in EN_GPUS:
+        raise ValueError(f"en.gpu must be one of {', '.join(EN_GPUS)}, not {e['gpu']!r}")
+    if e["preset"] not in PRESETS:
+        raise ValueError(f"unknown en.preset {e['preset']!r}")
+    try:
+        e["per_card"], e["max_cards"] = int(e["per_card"]), int(e["max_cards"])
+    except (TypeError, ValueError):
+        raise ValueError("en.per_card and en.max_cards must be whole numbers")
+    if not (1 <= e["per_card"] <= 40) or not (1 <= e["max_cards"] <= 4):
+        raise ValueError("en.per_card must be 1-40 and en.max_cards 1-4")
+    e["on"] = bool(e["on"])
+    return e
 
 
 class Stream:
@@ -514,8 +575,10 @@ class Stream:
     final only waits for the last piece (the tail). A short tail is decoded with the piece before it as context (only the new
     words are kept); so is a short utterance that starts within `context` seconds of the previous final."""
 
-    def __init__(self, L, lang, on_event):
+    def __init__(self, L, lang, on_event, prompt=None):
         self.L, self.lang, self.cb = L, lang, on_event or (lambda e: None)
+        if prompt and getattr(L, "kind", "") == "whisper":  # jobs of one lesson carry its prompt; batches only join equal ones
+            self.lang = (lang, " ".join(str(prompt).split())[:400])
         self.c = L.cfg
         make_vad = getattr(L, "make_vad", None)
         if make_vad is None:
@@ -550,7 +613,7 @@ class Stream:
         self.t += dt
         c = self.c
         if not self.speaking:
-            self.lead = np.concatenate([self.lead, f])[-int(0.25 * SR):]
+            self.lead = np.concatenate([self.lead, f])[-int(c.get("lead", 0.25) * SR):]
             if p >= c["vad_on"]:
                 self.speaking, self.utt, self.speech_s, self.quiet_s = True, [self.lead.copy()], 0.0, 0.0
                 self.unc_speech_s = 0.0
@@ -665,6 +728,8 @@ class Stream:
 
     def _finish(self, end_t):
         cur = self.cur
+        if self.c.get("vad_reset") and hasattr(self.vad, "reset_states"):
+            self.vad.reset_states()
         self.speaking = False
         self.u += 1
         cur["end_t"] = end_t

@@ -38,7 +38,9 @@ import { registerName, replyRegister } from '../services/arabicRegister';
 import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
 import { speakFushaNumbers } from '../services/fushaNumbers';
 import { moodOf, ourVoiceOn, warmOurVoice } from '../services/ourVoice';
-import { lessonToken, listenLang, listenSocketUrl, ourListenConfig, ourListenOn, warmOurListen } from '../services/ourListen';
+import { lessonPrompt, lessonToken, listenEngine, listenLang, listenSocketUrl, ourListenConfig, ourListenOn, warmOurListen } from '../services/ourListen';
+import { Curriculum } from '../models/Curriculum';
+import { sanitizeLanguageSpec } from '../services/languageTeachingContext';
 import { resolveTutorFace } from '../services/tutorFaceService';
 import { avatarSourcesOn, liveCallSources, liveSourcesPrompt } from '../services/liveSources';
 import type { RetrievedSource } from '../services/curriculumRetrieval';
@@ -379,7 +381,7 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
   // avatarSpeaking (owner go 21 Nov 2026): the avatar uses Anam's own speech-to-text and voice; ElevenLabs is not used for it.
   const serverVoice = avatarRoom || voiceOnly ? true : avatarSpeakingUsesAnamVoice() ? false : await tutorVoiceUsable();
   // ourListen: ENARA listens in this call, so wake our listening's GPU container now (about 40 s cold); never waits, never fails.
-  if (serverVoice) warmOurListen();
+  if (serverVoice) warmOurListen(fetch, listenLang({ language }));
   // liveExpressive: style by age band on a Cara 4 face (or a CI-only per-call test override on lms-test). Not for the avatar room.
   // smartScreen: the switch, or (proof lessons on lms-test) this call only, for a seed learner with the CI token.
   // With the switch on for everyone, the override still marks a proof lesson's call (the board's model and timing are reported to it).
@@ -705,6 +707,22 @@ export const submitAvatarPronunciation = asyncHandler(async (req: AuthRequest, r
   res.json({ ok: true, summary: feedback.summary, focus: words });
 });
 
+// The English listening pool's prompt (ourListenEn): the lesson's own title and target vocabulary, best effort (never fails the call).
+async function listenTerms(session: IAvatarSession): Promise<string | undefined> {
+  const terms: string[] = [];
+  try {
+    const { curriculumId } = await loadSessionCourse(session);
+    if (curriculumId && session.lessonId) {
+      const cur = await Curriculum.findOne({ id: curriculumId }, { chapters: 1 }).lean();
+      const ch = cur?.chapters?.find((c) => c.id === session.lessonId);
+      terms.push(...(sanitizeLanguageSpec(ch?.languageSpec)?.vocabulary ?? []));
+    }
+  } catch {
+    // the title alone
+  }
+  return lessonPrompt(session.lessonTitle, terms);
+}
+
 // Short-lived token the browser uses to stream the microphone to ElevenLabs
 // real-time transcription (end of each sentence and its language detected there).
 // ourVoice: a call can now start without ElevenLabs (our voice speaks); until our own listening is added (ENARA_VOICE_STT_URL, same
@@ -718,7 +736,9 @@ export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: R
   const cfg = ourListenOn() && (req.query.fallback !== '1' || !elevenLabs) ? ourListenConfig() : null;
   if (cfg) {
     const lang = listenLang(session);
-    res.json({ provider: 'enara', url: listenSocketUrl(cfg, lessonToken(cfg, String(req.params.id), lang)), lang, fallback: elevenLabs });
+    const engine = listenEngine(cfg, lang);
+    const prompt = engine === 'whisper' ? await listenTerms(session) : undefined;
+    res.json({ provider: 'enara', url: listenSocketUrl(cfg, lessonToken(cfg, String(req.params.id), lang), engine, prompt), lang, engine, fallback: elevenLabs });
     return;
   }
   if (!isElevenLabsVoiceConfigured()) {

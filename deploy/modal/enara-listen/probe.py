@@ -19,6 +19,7 @@ FINAL_LIMIT_S = 1.5
 app = modal.App("enara-listen-probe")
 vol = modal.Volume.from_name("stt-race-work")
 img = live.image.add_local_file(os.path.join(HERE, "app.py"), "/root/app.py")
+img_en = live.image_en.add_local_file(os.path.join(HERE, "app.py"), "/root/app.py")
 
 
 def speech_end(a):
@@ -94,9 +95,65 @@ def boot():
     return out
 
 
+@app.function(image=img_en, gpu=live.EN["gpu"], volumes={"/work": vol}, timeout=600, cpu=2.0, memory=8192)
+def boot_en():
+    """The English lessons' pool (Whisper): boots as the service does and streams two English clips at once, with a lesson prompt."""
+    import asyncio
+    import time
+
+    import numpy as np
+    import soundfile as sf
+    sys.path.insert(0, "/root")
+    import listen
+    out = {"settings": dict(live.EN)}
+    t = time.time()
+    try:
+        L = listen.Listener(live.EN["model"], preset=live.EN["preset"], max_batch=8)
+    except Exception as e:
+        return {"ok": False, "error": f"boot: {type(e).__name__}: {e}"[:600]}
+    out["load_s"] = round(time.time() - t, 1)
+    man = json.load(open("/work/sets/manifest.json"))
+    ms = sorted([x for x in man if x["set"] == "en" and 2.5 < x["dur"] <= 9], key=lambda x: x["dur"])[:2]
+
+    async def one(m, prompt):
+        a = sf.read(f"/work/sets/en/{m['id']}.wav", dtype="float32")[0]
+        ev = []
+        s = L.stream("en", on_event=lambda e: ev.append((time.time(), e)), prompt=prompt)
+        pcm = (np.clip(np.concatenate([a, np.zeros(int(1.5 * 16000), dtype="float32")]), -1, 1) * 32767).astype("<i2").tobytes()
+        t0 = time.time()
+        for i, k in enumerate(range(0, len(pcm), 640)):
+            s.push(pcm[k:k + 640])
+            d = t0 + (i + 1) * 0.02 - time.time()
+            if d > 0:
+                await asyncio.sleep(d)
+        await asyncio.sleep(1.0)
+        fins = [(tt, e) for tt, e in ev if e["type"] == "final" and e["text"]]
+        return {"id": m["id"], "prompt": bool(prompt), "text": " ".join(e["text"] for _, e in fins)[:120], "ref": m["ref"][:120],
+                "final_after_stop_s": round(fins[-1][0] - (t0 + speech_end(a)), 2) if fins else None,
+                "errors": sum(1 for _, e in ev if e.get("err"))}
+
+    async def both():
+        return await asyncio.gather(one(ms[0], "The water cycle, evaporation, condensation"), one(ms[1], None))
+    out["clips"] = asyncio.run(both())
+    lat = [c["final_after_stop_s"] for c in out["clips"] if c["final_after_stop_s"] is not None]
+    out["final_max_s"] = max(lat) if lat else None
+    out["ok"] = (all(c["text"] for c in out["clips"]) and len(lat) == len(out["clips"]) and max(lat) < FINAL_LIMIT_S
+                 and not any(c["errors"] for c in out["clips"]))
+    return out
+
+
 @app.local_entrypoint()
 def main(out: str = "probe.json"):
-    r = boot.remote()
+    calls = [boot.spawn()] + ([boot_en.spawn()] if live.EN["on"] else [])  # both pools at once
+    def get(c):  # one pool's failure must not hide the other's result
+        try:
+            return c.get()
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"[:600]}
+    r = get(calls[0])
+    if live.EN["on"]:
+        r = {**r, "english_pool": get(calls[1])}
+        r["ok"] = bool(r.get("ok")) and bool(r["english_pool"].get("ok"))
     print("PROBE " + json.dumps(r, ensure_ascii=False))
     with open(out, "w") as f:
         json.dump(r, f, ensure_ascii=False, indent=1)
