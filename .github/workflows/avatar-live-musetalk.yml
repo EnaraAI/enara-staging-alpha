@@ -25,7 +25,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: avatar-live-musetalk
+  # production (avatar-live-body: deploy / rollback, started by hand or by lms-deploy) never queues behind a test-app check
+  group: avatar-live-musetalk-${{ github.event_name == 'workflow_dispatch' && 'prod' || 'test' }}
   cancel-in-progress: false
 env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
