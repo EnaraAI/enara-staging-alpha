@@ -391,6 +391,7 @@ class Engine:
         for si, j in enumerate(jobs):
             for q in range(len(KEEP)):
                 ci, fi, x_ = j["fr"][q]
+                ci = int(ci) if int(ci) < len(self.lens) else 0  # a one-clip set (the HD head set): the listen clip
                 lib.append(int(self.off[int(ci)] + min(int(fi), self.lens[int(ci)] - 1)))
                 al.append(j["alpha"][q])
                 bw.append(j["brow"][q])

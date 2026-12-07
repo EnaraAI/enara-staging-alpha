@@ -1,6 +1,11 @@
 {
  "$comment": "claude/lms-avatar-hd: what a push of this file runs (.github/workflows/avatar-mt-hd.yml, app avatar-mt-hd-prep): a comma list of dump | compose | prep; params go to compose (hyb/hdmatte.py).",
- "run": "dump",
+ "run": "sync",
  "_r1": "Run 1 (4:49 PM Cairo): stopped before any compute (plate json not on this branch; copied from claude/avatar-live-factory).",
- "params": {}
+ "params": {},
+ "sync_artifacts": {
+  "base720": 16067300373
+ },
+ "_r2": "Run 2 (4:51 PM Cairo): dump ok (source 76 frames 1280x1088, matte 32 s on an L4, $0.006). Local study: our compose in lb_compose's old mode matches the shipped 720p clip (mean abs 0.53).",
+ "_r3": "Run 3: SyncNet scorer (modal_hybrid._score) on the 720p head run's recordings (run 47833644766), the baseline for the mouth bar."
 }

@@ -8,6 +8,7 @@ on:
     paths: ['avatar-hybrid/mt_hd.json']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: avatar-mt-hd
   cancel-in-progress: false
@@ -33,6 +34,15 @@ jobs:
           P=$(jq -c '.params // {}' $J)
           for m in $(jq -r '.run // "none"' $J | tr ',' ' '); do
             [ "$m" = none ] && continue
+            if [ "$m" = sync ]; then  # SyncNet on the recordings of earlier check runs (mt_hd.json sync_artifacts: name -> artifact id)
+              for nm in $(jq -r '.sync_artifacts // {} | keys[]' $J); do
+                id=$(jq -r ".sync_artifacts[\"$nm\"]" $J); mkdir -p "rec/$nm"
+                GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/artifacts/$id/zip > rec/a.zip && unzip -q -o rec/a.zip 'load/*.mp4' -d "rec/$nm" && rm rec/a.zip
+                mv rec/$nm/load/*.mp4 rec/$nm/ && rmdir rec/$nm/load
+                modal run avatar-hybrid/mt_hd.py::main --mode sync --out "out/sync_$nm" --params "{\"dir\": \"rec/$nm\"}" 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -E "MT_HD|rror|Traceback" | cut -c1-3000
+              done
+              continue
+            fi
             echo "== $m $(TZ=Africa/Cairo date '+%-I:%M %p')"
             modal run avatar-hybrid/mt_hd.py::main --mode "$m" --out out --params "$P" 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-3000
           done

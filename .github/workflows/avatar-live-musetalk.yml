@@ -14,7 +14,7 @@
 name: Avatar live MuseTalk
 on:
   push:
-    branches: ['claude/lms-avatar-musetalk-live', 'claude/lms-avatar-musetalk-scale', 'claude/lms-avatar-head']
+    branches: ['claude/lms-avatar-musetalk-live', 'claude/lms-avatar-musetalk-scale', 'claude/lms-avatar-head', 'claude/lms-avatar-hd']
     paths: ['avatar-hybrid/musetalk_run.json']
   workflow_dispatch:
     inputs:
@@ -100,7 +100,8 @@ jobs:
           export AV_MT_TRT=$(jq -r ".trt // 0" avatar-hybrid/musetalk_run.json) AV_MT_CMP=$(jq -r ".cmp // 0" avatar-hybrid/musetalk_run.json) AV_MT_PIPE2=$(jq -r ".pipe2 // 0" avatar-hybrid/musetalk_run.json)
           export AV_LOGO_POS=$(jq -r .logo.pos $J) AV_LOGO_HEIGHT_1080=$(jq -r .logo.height_1080 $J) AV_LOGO_ALPHA=$(jq -r .logo.alpha $J) AV_LOGO_MARGIN_1080=$(jq -r .logo.margin_1080 $J)
           export AV_FRAMING=$(jq -r '.framing // empty' avatar-hybrid/musetalk_run.json); AV_FRAMING=${AV_FRAMING:-$(jq -r '.framing // "half_body"' $J)}  # head = head and shoulders (7 Dec owner)
-          echo "framing $AV_FRAMING"
+          export AV_MT_HD=$(jq -r '.hd // 0' avatar-hybrid/musetalk_run.json)  # 1 = the HD head set (framing head only; claude/lms-avatar-hd)
+          echo "framing $AV_FRAMING hd $AV_MT_HD"
           echo "slots $AV_LOAD_SLOTS cpu $AV_LOAD_CPU batch $AV_BATCH fps $AV_FPS_OUT phases $AV_MT_PHASES"
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"
       - name: app log (follow)

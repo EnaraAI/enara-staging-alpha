@@ -417,7 +417,8 @@ av_live = (_mt_venv(_voice_venvs(
           **({"AV_RENDERER": "musetalk", "AV_MT_GATHER_MS": os.environ.get("AV_MT_GATHER_MS", "40"),
                  "AV_MT_PHASES": os.environ.get("AV_MT_PHASES", "1"), "AV_MT_TRT": os.environ.get("AV_MT_TRT", "0"),
                  "AV_MT_CMP": os.environ.get("AV_MT_CMP", "0"),
-                 "AV_MT_PIPE2": os.environ.get("AV_MT_PIPE2", "0")} if AV_MT else {}),
+                 "AV_MT_PIPE2": os.environ.get("AV_MT_PIPE2", "0"),
+                 "AV_MT_HD": os.environ.get("AV_MT_HD", "0")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -460,6 +461,22 @@ if AV_MT:
         w = [str(p_) for p_ in Path(f"{MT_DIR}/musetalk/models").rglob("*") if p_.is_file()]
         out.update(weights=len(w), taesd=any("taesd" in str(p_) for p_ in Path(f"{MT_DIR}/hf").rglob("*")))
         out["ok"] = out["rc"] == 0 and bool(out.get("clips_ok")) and out["weights"] > 0 and out["taesd"]
+        if AV_MT_HD and AV_FRAMING == "head":  # the HD head set: its clip, meta and materials agree
+            hd = _hd_set()
+            out["hd_set"] = list(hd) if hd else None
+            if hd:
+                nf = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                                         "stream=nb_read_frames", "-of", "csv=p=0", f"{HD_DIR}/g_listen.mp4"],
+                                        capture_output=True, text=True).stdout.strip() or 0)
+                code_hd = ("import json, numpy as np; z = np.load('%s/mat_hd/lib.npz'); print('MT_HD ' + json.dumps("
+                           "{'lens': [int(x) for x in z['lens']], 'boxes': int(len(z['box'])), 'RS': int(z['RS']), "
+                           "'size': [int(x) for x in z['size']]}))") % MT_DIR
+                r2 = subprocess.run(["/opt/mt/bin/python", "-c", code_hd], capture_output=True, text=True, timeout=120)
+                z_ = next((json.loads(ln[6:]) for ln in r2.stdout.splitlines() if ln.startswith("MT_HD ")), {})
+                out["hd"] = {"clip_frames": nf, **z_}
+                out["ok"] = out["ok"] and bool(z_) and z_.get("size") == [hd[0], hd[1]] and nf >= sum(z_.get("lens", [10**9]))
+            else:
+                out["ok"] = False
         print("MT_CHECK_JSON " + json.dumps({k: v for k, v in out.items() if k != "err"}), flush=True)
         return out
 
@@ -591,6 +608,28 @@ BODY_CX = 786  # the teacher's centre at rest
 AV_FRAMING = os.environ.get("AV_FRAMING", "half_body")
 HEAD_CX, HEAD_Y0, HEAD_H = 788, 0, 440
 HEAD_ASPECT = 1.15  # the desktop panel's w/h, when the page sends no aspect
+# 7 Dec owner (claude/lms-avatar-hd): the HD head set. The listen clip composed again at 1920x1080 from the same source
+# with a temporally stable matte (mt_hd.py, hyb/hdmatte.py) and cut to a head canvas (meta.json: 1320x660, the 1080p
+# frame's x 522..1842, rows 0..660), with its own MuseTalk materials (/mtw/mat_hd). Used only with framing "head" and
+# AV_MT_HD=1 (musetalk_run.json / live.json "hd"); half_body keeps the 8 clips at 1280x720. The head window is the
+# 720p one x1.5 (centre 1182 of 1920 = 660 of the canvas, 660 tall): about 760x660 for the desktop panel.
+AV_MT_HD = os.environ.get("AV_MT_HD", "0") == "1"
+HD_DIR = "/work/livebody/hd"
+HEAD_720 = (BW_720, BH_720, HEAD_CX, HEAD_Y0, HEAD_H) = (1280, 720, HEAD_CX, HEAD_Y0, HEAD_H)
+# head framing: a calmer brow envelope (eye area twitch, 7 Dec owner) for either set
+HEAD_BROWS = {"brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35}
+
+
+def _hd_set():
+    """(w, h, head centre x on the canvas, head window height) of the HD head set, or None when it is not there."""
+    import json
+    try:
+        m = json.loads(Path(HD_DIR, "meta.json").read_text())
+        if not (Path(HD_DIR, "g_listen.mp4").exists() and Path(MT_DIR, "mat_hd/lib.npz").exists()):
+            return None
+        return int(m["w"]), int(m["h"]), 1182 - int(m["x0_1080"]), int(round(HEAD_720[4] * 1.5 / 2)) * 2
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def head_box(w: int, h: int, aspect: float):
@@ -1646,6 +1685,17 @@ def _child_start(self, cid, ch):
     if bdir and not Path(bdir, "g_listen.feat.pt").exists():
         bdir = None  # no body library for this teacher: head-only
     self.renderer = "liveportrait"
+    global BW, BH, HEAD_CX, HEAD_H
+    BW, BH, HEAD_CX, HEAD_H = HEAD_720[0], HEAD_720[1], HEAD_720[2], HEAD_720[4]  # the 720p clips unless the HD set loads
+    hd = (_hd_set() if (AV_MT and AV_MT_HD and AV_FRAMING == "head" and bdir == BODY_DEFAULT and not cid) else None)
+    if AV_MT and AV_MT_HD and AV_FRAMING == "head" and hd is None:
+        print("AV_RENDERER musetalk: HD head set asked for but not on the volumes, the 720p clips instead", flush=True)
+    if hd:
+        BW, BH, HEAD_CX, HEAD_H = hd
+    mt_cfg = ({"dir": HD_DIR, "names": ["g_listen"], "mat": f"{MT_DIR}/mat_hd/lib.npz", "w": BW, "h": BH, "face_px": 256}
+              if hd else {"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz"})
+    if AV_FRAMING == "head":
+        mt_cfg.update(HEAD_BROWS)
     if (AV_MT and bdir == BODY_DEFAULT and not cid and os.environ.get("AV_FPS_OUT") == "20"
             and Path(MT_DIR, "mat/lib.npz").exists()):
         try:  # MuseTalk 1.5 for the default teacher; today's child below if it does not start
@@ -1661,7 +1711,7 @@ def _child_start(self, cid, ch):
                 ring = {"shm_fd": fd, "shm_slots": slots}
             self.p = subprocess.Popen(
                 [os.environ.get("AV_MT_PY", "/opt/mt/bin/python"), os.environ.get("AV_MT_CHILD", "/opt/mtlib/musetalk_live.py"), json.dumps({
-                    "dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz",
+                    **mt_cfg,
                     "models": f"{MT_DIR}/musetalk/models", "lessons": nles, **ring,
                     "gather_ms": float(os.environ.get("AV_MT_GATHER_MS", "40"))})],
                 cwd=os.environ.get("AV_MT_CWD", "/opt/MuseTalk"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1678,7 +1728,9 @@ def _child_start(self, cid, ch):
                     break
             self.mt_pipe = _CardPipe(self.p, self.mt_mm, ring["shm_slots"]) if ring else None
             self.char, self.renderer = cid, "musetalk"
-            print("AV_RENDERER musetalk ready in", round(__import__("time").time() - t_, 1), "s, clips", self.lens, flush=True)
+            self.mt_set = "hd" if hd else "720"
+            print("AV_RENDERER musetalk ready in", round(__import__("time").time() - t_, 1), "s, clips", self.lens,
+                  "set", self.mt_set, f"{BW}x{BH}", flush=True)
             return
         except Exception as e:  # noqa: BLE001
             print("AV_RENDERER musetalk failed, today's child instead:", type(e).__name__, str(e)[:300], flush=True)
@@ -1687,6 +1739,7 @@ def _child_start(self, cid, ch):
             except Exception:  # noqa: BLE001
                 pass
             self.p = None
+            BW, BH, HEAD_CX, HEAD_H = HEAD_720[0], HEAD_720[1], HEAD_720[2], HEAD_720[4]
     if bdir:
         Path("/tmp/av_body_runner.py").write_text(AV_BODY_RUNNER)
         args = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/av_body_runner.py",
@@ -2620,6 +2673,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
            "end": why, **st, "chunks": k, "character": character_id or "default", "mode": self.mode,
            "fps_out": os.environ.get("AV_FPS_OUT", "25"), "span": os.environ.get("AV_SPAN", "1"),
            "per_card": AV_PER_CARD, "seat_key": seat_key, "renderer": getattr(self, "renderer", None) or "liveportrait",
+           "mt_set": getattr(self, "mt_set", None), "canvas": [BW, BH] if body else None,
            "container": os.environ.get("MODAL_TASK_ID", "?"),
            "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
            **(room.stats(t0 + AV_DELAY + 1.0) if nolk else {}),
@@ -2691,6 +2745,7 @@ class _Slot:
             self.p, self.char, self.mode, self.lens, self.plock = share.p, share.char, share.mode, share.lens, share.plock
             self.renderer = getattr(share, "renderer", "liveportrait")
             self.mt_pipe = getattr(share, "mt_pipe", None)
+            self.mt_set = getattr(share, "mt_set", None)
         else:
             self._start("", None)
 
@@ -2707,6 +2762,7 @@ class _CardSlot:
     p, char, mode, lens, plock = _fwd("p"), _fwd("char"), _fwd("mode"), _fwd("lens"), _fwd("plock")
     renderer = _fwd("renderer")
     mt_pipe = _fwd("mt_pipe")
+    mt_set = _fwd("mt_set")
 
     def __init__(self, card, i):
         self.card, self.i, self.sid, self.busy, self.body_ms = card, i, i, False, []
@@ -3025,7 +3081,8 @@ if AV_LOAD:
                              shared=AV_LOAD_SHARED, span=os.environ.get("AV_SPAN", "1"),
                              fps=os.environ.get("AV_FPS_OUT", "25"),
                              gpu_after=_gpu_now(), mode=self.slots[0].mode if self.slots else None,
-                             renderer=getattr(self.slots[0], "renderer", None) if self.slots else None)
+                             renderer=getattr(self.slots[0], "renderer", None) if self.slots else None,
+                             mt_set=getattr(self.slots[0], "mt_set", None) if self.slots else None, canvas=[BW, BH])
             if AV_LOAD_TTS:
                 import urllib.request
                 tv = time.time()

@@ -265,12 +265,42 @@ def prep() -> dict:
     return {"info": out, "files": {"prep_debug.png": png.tobytes()}}
 
 
+syncvol = modal.Volume.from_name("avatar-sync-work").read_only()  # the Arabic SyncNet scorer (modal_hybrid._score)
+
+
+@app.function(image=cpu_img, gpu="L4", cpu=4, memory=16384, timeout=1200, volumes={"/sync": syncvol})
+def sync(files: dict) -> dict:
+    """SyncNet scores of recorded clips (bytes by name), as modal_hybrid._score (the same scorer and checkpoint)."""
+    import traceback
+    sys.path[:0] = ["/opt/sync", "/sync"]
+    out = {"ls_sync": sorted(p.name for p in Path("/sync").iterdir())[:40]}
+    try:
+        from syncscore import score
+    except Exception as e:  # noqa: BLE001
+        return {"info": {**out, "error": "no scorer: " + repr(e)[:300] + traceback.format_exc()[-800:]}}
+    for name, b in files.items():
+        p = Path("/tmp") / name
+        p.write_bytes(b)
+        try:
+            r = score(str(p), ckpt="/sync/syncscore/ckpt/syncnet_ar.pt")
+            out[name] = {k: (v if isinstance(v, (int, float, str, bool, type(None))) else str(v)[:80])
+                         for k, v in r.items() if not isinstance(v, (list, dict)) or k in ("offset",)}
+        except Exception as e:  # noqa: BLE001
+            out[name] = {"error": repr(e)[:300] + traceback.format_exc()[-600:]}
+        print("MT_HD_SYNC", name, json.dumps(out[name], default=str)[:600], flush=True)
+    return {"info": out}
+
+
 @app.local_entrypoint()
 def main(mode: str = "dump", out: str = "out/hd", params: str = "{}"):
     d = Path(out)
     d.mkdir(parents=True, exist_ok=True)
-    fn = {"dump": dump, "compose": compose, "prep": prep}[mode]
-    r = fn.remote(json.loads(params)) if mode == "compose" else fn.remote()
+    if mode == "sync":  # every mp4 in --params {"dir": ...} (the check's recordings)
+        src = Path(json.loads(params).get("dir", "out/load"))
+        r = sync.remote({f"{src.name}_{p.name}": p.read_bytes() for p in sorted(src.glob("*.mp4"))})
+    else:
+        fn = {"dump": dump, "compose": compose, "prep": prep}[mode]
+        r = fn.remote(json.loads(params)) if mode == "compose" else fn.remote()
     for k, v in (r.get("files") or {}).items():
         (d / k).write_bytes(v)
     info = r.get("info", r)
