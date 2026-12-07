@@ -1,1 +1,1 @@
-{"go":"2026-12-07 (3) CUDA graph decode (owner GO, $0.50): CPU check, card probe (same text gate), then L40S 6/10/15/20/30","cards":["L40S"],"levels":[6,10,15,20,30],"args":["--preset","chunked_lean","--max-batch","8","--graph","--finals-batch"],"tag":"_graph","probe":true,"budget":{"L40S":"0.45"}}
+{"go":"2026-12-07 smaller models: accuracy and speed probe on the L40S (Omnilingual LLM 1B today, CTC 1B, CTC 300M, Whisper turbo, Whisper turbo Egyptian), no ramp","cards":["L40S"],"levels":[],"probe_script":"probe_models.py","budget":{"L40S":"0.20"}}

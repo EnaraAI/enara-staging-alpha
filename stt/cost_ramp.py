@@ -50,9 +50,11 @@ img = (
     .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
     .run_function(_omni_download, gpu="L40S", timeout=1800)
     .pip_install("silero-vad==6.3", "packaging==24.2", "websockets==14.1", "torch==2.8.0")
+    .pip_install("transformers==4.46.3", "torch==2.8.0")  # Whisper candidates (7 Dec, smaller models)
     .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py")
     .add_local_file(os.path.join(HERE, "probe_direct.py"), "/root/probe_direct.py")
     .add_local_file(os.path.join(HERE, "omni_graph.py"), "/root/omni_graph.py")
+    .add_local_file(os.path.join(HERE, "probe_models.py"), "/root/probe_models.py")
 )
 
 DIAC = re.compile(r"[ً-ْٰـ]")
@@ -133,7 +135,7 @@ def run_level(gpu, lv, keep=None):
         p.wait(timeout=30)
         p = keep["p"] = None
     kept = p is not None
-    p = p or subprocess.Popen([sys.executable, "/root/listen.py", "serve", "--port", "8765", "--model", "omni", *lv.get("args", [])],
+    p = p or subprocess.Popen([sys.executable, "/root/listen.py", "serve", "--port", "8765", "--model", lv.get("model", "omni"), *lv.get("args", [])],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     log = []
     while not kept:
@@ -319,7 +321,7 @@ FN = {"L40S": ramp_l40s, "L4": ramp_l4, "T4": ramp_t4}
 SCALE_KW = dict(image=img, volumes={"/work": vol}, timeout=1800, cpu=6, memory=12288)
 
 
-def scale_many(gpu, lvs, budget):
+def scale_many(gpu, lvs, budget, probe="probe_direct.py"):
     """Scale test (7 Dec): boot probe (direct vs file decode, same clips), then the levels on one kept server; yields each result
     as it exists; stops at the first failed level, or before a level that would take the container past `budget` dollars."""
     import subprocess
@@ -330,7 +332,7 @@ def scale_many(gpu, lvs, budget):
     try:
         if lvs and lvs[0].get("no_probe"):  # the same decode path already passed its probe in earlier rounds
             raise StopIteration
-        pr = subprocess.run([sys.executable, "/root/probe_direct.py"], capture_output=True, text=True, timeout=600)
+        pr = subprocess.run([sys.executable, "/root/" + probe], capture_output=True, text=True, timeout=1200)
         line = [x for x in pr.stdout.splitlines() if x.startswith("PROBE ")]
         probe = json.loads(line[-1][6:]) if line else {"pass": False, "error": (pr.stdout + pr.stderr)[-1500:]}
     except StopIteration:
@@ -355,20 +357,20 @@ def scale_many(gpu, lvs, budget):
 
 
 @app.function(gpu="L4", **SCALE_KW)
-def scale_l4(gpu, lvs, budget):
-    yield from scale_many(gpu, lvs, budget)
+def scale_l4(gpu, lvs, budget, probe="probe_direct.py"):
+    yield from scale_many(gpu, lvs, budget, probe)
 
 
 @app.function(gpu="L40S", **SCALE_KW)
-def scale_l40s(gpu, lvs, budget):
-    yield from scale_many(gpu, lvs, budget)
+def scale_l40s(gpu, lvs, budget, probe="probe_direct.py"):
+    yield from scale_many(gpu, lvs, budget, probe)
 
 
 @app.local_entrypoint()
-def scale(gpu: str = "L4", plan: str = "[]", out: str = "out", budget: float = 0.2):
+def scale(gpu: str = "L4", plan: str = "[]", out: str = "out", budget: float = 0.2, probe: str = "probe_direct.py"):
     os.makedirs(out, exist_ok=True)
     fn = {"L4": scale_l4, "L40S": scale_l40s}[gpu]
-    for r in fn.remote_gen(gpu, json.loads(plan), budget):
+    for r in fn.remote_gen(gpu, json.loads(plan), budget, probe):
         if "probe" in r:
             json.dump(r["probe"], open(f"{out}/probe_{gpu}.json", "w"), ensure_ascii=False, indent=1)
             print("PROBE " + json.dumps(r["probe"], ensure_ascii=False)[:3000], flush=True)

@@ -48,6 +48,8 @@ JUNK = re.compile(r"^\s*(?:اشتركوا في القناة|ترجمة نانس�
 
 # Meta Omnilingual ASR (owner's pick, 6 Dec): the 1B LLM card. Its language codes; "ar" means Egyptian (our learners' Arabic).
 OMNI_CARD = "omniASR_LLM_1B"
+# (7 Dec, smaller models) other Omnilingual cards by model name; CTC cards decode in one forward pass (no token loop)
+OMNI_CARDS = {"omni": OMNI_CARD, "omni_ctc1b": "omniASR_CTC_1B", "omni_ctc300m": "omniASR_CTC_300M"}
 OMNI_LANG = {"ar": "arz_Arab", "egy": "arz_Arab", "msa": "arb_Arab", "fusha": "arb_Arab", "en": "eng_Latn", "": None}
 
 
@@ -123,6 +125,7 @@ class Listener:
         # up to max_batch; window is how much recent speech a partial decodes.
         import torch
         self.torch, self.device, self.kind = torch, device, "omni" if model.startswith("omni") else "whisper"
+        self.model_name = model
         self.workers = int(workers or 1) if self.kind == "omni" else 1
         if self.workers > 1:  # (7 Dec) N decode processes, each its own model copy and GPU thread; this process only routes
             partial_every = partial_every or 0.8
@@ -131,9 +134,9 @@ class Listener:
             import os
             extra = {"dtype": getattr(torch, os.environ["OMNI_DTYPE"])} if os.environ.get("OMNI_DTYPE") else {}  # T4: float16
             try:
-                self.pipe = ASRInferencePipeline(model_card=OMNI_CARD, device=device, **extra)
+                self.pipe = ASRInferencePipeline(model_card=OMNI_CARDS.get(model, OMNI_CARD), device=device, **extra)
             except TypeError:  # older signature: picks the GPU itself
-                self.pipe = ASRInferencePipeline(model_card=OMNI_CARD)
+                self.pipe = ASRInferencePipeline(model_card=OMNI_CARDS.get(model, OMNI_CARD))
             partial_every = partial_every or 0.8  # a decode takes about 0.3-0.9 s: a partial every 0.8 s of speech
         else:
             from transformers import GenerationConfig, WhisperForConditionalGeneration, WhisperProcessor
@@ -216,7 +219,9 @@ class Listener:
                     w = torch.nn.functional.pad(w, (0, SR // 10 - len(w)))
                 items.append((postprocess_waveform(w, True, self.pipe.dtype, None, 0, 0), c))
             batch = self.pipe._create_batch_simple(items)
-            if getattr(self, "graph", False):
+            if "CTC" in OMNI_CARDS.get(getattr(self, "model_name", "omni"), ""):
+                out = self.pipe._apply_model_wav2vec2asr(batch)
+            elif getattr(self, "graph", False):
                 out = self._graph_decode(batch, max(len(a) for a in audios) / SR)
             elif getattr(self, "fast", False):
                 out = self._greedy(batch, max(len(a) for a in audios) / SR)
