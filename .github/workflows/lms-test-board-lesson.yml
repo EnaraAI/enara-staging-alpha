@@ -1,0 +1,119 @@
+# Smart board fix re-test (PR #281, owner go 7 Dec 2026), from the MuseTalk lesson proof harness: real lessons on lms-test.enara.app ONLY,
+# after the deploy, through the real path (seed learner -> live AI tutor -> our voice service -> the live teacher room,
+# the smart board beside it). deploy/lms-test/musetalk/lesson.mjs records the whole page and the teacher's stream;
+# finish.py makes page.mp4 + lesson.mp4 + 4 stills per lesson; SyncNet (CPU) checks the stream's lip sync; the Gemma and
+# DeepSeek apps' own logs (markers only, never text) tell which model drew the board; the renderer comes from the
+# avatar-live-body log. The Modal bill of the apps a lesson wakes is printed before and after. Runs on a push of plan.json
+# to the run branch below. test.enara.app is frozen: never called. Secrets only as secrets.X; nothing secret is printed.
+name: lms-test smart board lesson recording
+on:
+  push:
+    branches: ['claude/lms-smart-board-lesson-run']
+    paths: ['deploy/lms-test/musetalk/plan.json']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-smart-board-lesson
+  cancel-in-progress: false
+jobs:
+  lesson:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: deploy/lms-test/musetalk
+        shell: bash -eo pipefail {0}
+    env:
+      LESSON_OUT: ${{ github.workspace }}/lesson-out
+      PIPER_VOICES: ${{ github.workspace }}/piper-voices
+      TZ: Africa/Cairo
+    steps:
+      - uses: actions/checkout@v4
+      - name: plan
+        id: plan
+        run: echo "run=$(python3 -c 'import json;print(str(json.load(open("plan.json"))["run"]).lower())')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.plan.outputs.run == 'true'
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        if: steps.plan.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+      - name: Synthetic learner voice (Piper), ffmpeg, Modal CLI
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb >/dev/null
+          nproc | sed 's/^/runner cores: /'
+          pip install -q piper-tts==1.8.0 numpy modal
+          mkdir -p "$PIPER_VOICES"
+          for m in en/en_US/ryan/medium/en_US-ryan-medium ar/ar_JO/kareem/medium/ar_JO-kareem-medium; do
+            b=$(basename "$m")
+            curl -sfL -o "$PIPER_VOICES/$b.onnx" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx"
+            curl -sfL -o "$PIPER_VOICES/$b.onnx.json" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx.json"
+          done
+      - name: Browser (Google Chrome)
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chrome
+      - name: 'Modal: bill before, then follow the teacher, Gemma and DeepSeek logs (markers only)'
+        if: steps.plan.outputs.run == 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          modal app list --json 2>/dev/null | jq -r '.[] | (.Description // .description // .name // "")' | grep -iE "gemma|deepseek|enara-voice|enara-listen|avatar-live-body" | sort -u | tee "$RUNNER_TEMP/apps.txt" || true
+          GEM=$(grep -i gemma "$RUNNER_TEMP/apps.txt" | head -1 || true); DS=$(grep -i deepseek "$RUNNER_TEMP/apps.txt" | head -1 || true)
+          echo "gemma app: ${GEM:-none}, deepseek app: ${DS:-none}"
+          python3 bill.py before | tee "$RUNNER_TEMP/bill_before.txt"
+          nohup modal app logs -f avatar-live-body > "$RUNNER_TEMP/body.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/logs.pid"
+          if [ -n "$GEM" ]; then nohup bash -c "modal app logs -f '$GEM' 2>&1 | python3 modelwatch.py > '$RUNNER_TEMP/gemma.marks'" >/dev/null 2>&1 & fi
+          if [ -n "$DS" ]; then nohup bash -c "modal app logs -f '$DS' 2>&1 | python3 modelwatch.py > '$RUNNER_TEMP/deepseek.marks'" >/dev/null 2>&1 & fi
+          sleep 3
+      - name: The lesson (sign in, start the call, speak, record)
+        if: steps.plan.outputs.run == 'true'
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: |
+          echo "start $(date '+%-I:%M %p') Cairo"
+          # The page is recorded from a virtual screen at 30 fps (headed Chrome + ffmpeg x11grab), not Playwright's page video
+          # (choppy on the runner: 24% repeated frames on 7 Dec).
+          export PAGE_X11=1 DISPLAY=:99
+          Xvfb :99 -screen 0 1440x1000x24 -nolisten tcp >/dev/null 2>&1 &
+          sleep 2
+          node lesson.mjs
+          echo "end $(date '+%-I:%M %p') Cairo"
+      - name: page.mp4, lesson.mp4 and 4 stills per lesson
+        if: always() && steps.plan.outputs.run == 'true'
+        run: |
+          for d in "$LESSON_OUT"/*/; do
+            if [ -s "$d/lesson.webm" ]; then python finish.py "$d" | tee -a "$GITHUB_STEP_SUMMARY" || echo "finish failed for $d"; else echo "no recording in $d"; fi
+          done
+      - name: Which renderer the teacher used (from its own log)
+        if: always() && steps.plan.outputs.run == 'true'
+        run: |
+          mkdir -p "$LESSON_OUT"; sleep 10; kill "$(cat "$RUNNER_TEMP/logs.pid" 2>/dev/null)" 2>/dev/null || true; pkill -f "modal app logs" 2>/dev/null || true
+          touch "$RUNNER_TEMP/body.log"
+          { grep -o '"renderer": *"[a-z]*"' "$RUNNER_TEMP/body.log" | sort | uniq -c || echo "no session line in the log"; } | sed 's/^/RENDERER /' | tee -a "$GITHUB_STEP_SUMMARY" | tee "$LESSON_OUT/renderer.txt"
+          grep -c "MT_STATS\|MT_BOOT" "$RUNNER_TEMP/body.log" | sed 's/^/MT lines: /' || true
+      - name: Which model drew the board (Gemma / DeepSeek app logs) and the Modal bill after
+        if: always() && steps.plan.outputs.run == 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          python3 report.py "$LESSON_OUT" "$RUNNER_TEMP/gemma.marks" "$RUNNER_TEMP/deepseek.marks" | tee -a "$GITHUB_STEP_SUMMARY" || true
+          sleep 60  # the bill catches up
+          python3 bill.py after "$RUNNER_TEMP/bill_before.txt" | tee -a "$GITHUB_STEP_SUMMARY" | tee "$LESSON_OUT/bill.txt" || true
+      - name: Artifact (the lesson video, stills, step screens)
+        if: always() && steps.plan.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-board-lesson-${{ github.run_id }}
+          path: ${{ github.workspace }}/lesson-out
+          retention-days: 14

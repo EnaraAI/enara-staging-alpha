@@ -31,10 +31,13 @@ for k in sorted(os.listdir(out)):
         d = [m for t, m in D if t0 - 1000 <= t < t1]
         bat = L.get('board_after_turn') or []
         b = bat[i] if i < len(bat) else {}
-        drew = b.get('board_page_ms') is not None
+        drew = b.get('board_page_ms') is not None or b.get('first_item_ms') is not None
         who = ('gemma' if 'BOARD' in g else 'deepseek' if 'BOARD' in d else
                ('gemma (2+ requests)' if len(g) >= 2 else 'deepseek (fallback)' if d else 'not seen in either log')) if drew else 'no board this turn'
-        rows.append({'turn': i + 1, 'board_page_ms': b.get('board_page_ms'), 'first_step_shown_ms': b.get('first_step_shown_ms'),
+        # the server's own word (the model that answered the drawing request), then the Modal app logs
+        rows.append({'turn': i + 1, 'server_model': b.get('model'), 'server_by': (b.get('board_log') or {}).get('by'),
+                     'first_item_ms': b.get('first_item_ms'), 'steps': b.get('steps_counted'), 'heard': b.get('heard'),
+                     'board_page_ms': b.get('board_page_ms'), 'first_step_shown_ms': b.get('first_step_shown_ms'),
                      'gemma_reqs': len(g), 'gemma_board': g.count('BOARD'), 'deepseek_reqs': len(d), 'deepseek_board': d.count('BOARD'),
                      'board_model': who})
     json.dump(rows, open(os.path.join(out, k, 'board_model.json'), 'w'), indent=1)

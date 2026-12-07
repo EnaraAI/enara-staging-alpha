@@ -26,14 +26,24 @@ stats = {'stream_seconds': round(dur, 1), 'stream_size': f"{v['width']}x{v['heig
 # the whole page: Playwright's page video (from the page's creation) + the teacher's voice (from the recorder's start)
 meta = json.load(open(os.path.join(d, 'lesson.json'))) if os.path.exists(os.path.join(d, 'lesson.json')) else {}
 pw, page = os.path.join(d, 'page.webm'), os.path.join(d, 'page.mp4')
+if os.path.exists(os.path.join(d, 'page_x11.mkv')):  # the 30 fps screen recording, when there is one
+    pw = os.path.join(d, 'page_x11.mkv')
 shot_src, off = mp4, 0.0
 if os.path.exists(pw) and has_audio and meta.get('rec') and meta.get('page_epoch'):
     off = max(0.0, (meta['rec']['epoch'] - meta['page_epoch']) / 1000)
     run('ffmpeg', '-y', '-loglevel', 'error', '-i', pw, '-itsoffset', f'{off:.3f}', '-i', src, '-map', '0:v', '-map', '1:a',
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-r', '25', '-c:a', 'aac', '-b:a', '128k',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-r', '30' if pw.endswith('.mkv') else '25', '-c:a', 'aac', '-b:a', '128k',
         '-movflags', '+faststart', page)
     pdur, pv, _ = probe(page)
-    stats.update(page_seconds=round(pdur, 1), page_size=f"{pv['width']}x{pv['height']}", voice_offset_s=round(off, 2))
+    stats.update(page_seconds=round(pdur, 1), page_size=f"{pv['width']}x{pv['height']}", voice_offset_s=round(off, 2), page_source=os.path.basename(pw))
+    # smoothness: the share of page frames that repeat the one before (mpdecimate drops near-identical frames)
+    try:
+        n_in = int(subprocess.run(['ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', page], check=True, capture_output=True, text=True).stdout.strip())
+        dec = subprocess.run(['ffmpeg', '-v', 'error', '-i', page, '-vf', 'mpdecimate=hi=64*4:lo=64:frac=0.1', '-an', '-f', 'framemd5', '-'], check=True, capture_output=True, text=True).stdout
+        n_out = sum(1 for ln in dec.splitlines() if ln and not ln.startswith('#'))
+        stats.update(page_fps=30 if pw.endswith('.mkv') else 25, page_repeat_pct=round(100 * (1 - n_out / max(1, n_in)), 1))
+    except Exception as e:  # noqa: BLE001
+        stats['page_repeat_pct'] = f'not measured ({type(e).__name__})'
     shot_src = page
 
 # 4 stills while the teacher speaks (times on the stream's clock, shifted onto the page video's clock)

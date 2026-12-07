@@ -1,4 +1,4 @@
-// MuseTalk live teacher + smart board proof (7 Dec, owner GO): real lessons on lms-test.enara.app ONLY, through the real
+// Smart board fix re-test (PR #281, 7 Dec) on the MuseTalk live teacher + smart board proof harness: real lessons on lms-test.enara.app ONLY, through the real
 // path: a seed learner signs in (the shared seed password from the GitHub secret SEED_USER_PASSWORD), opens a lesson's
 // live AI tutor in Google Chrome, starts the call and speaks a few turns with a synthetic voice (Piper, ./tts.py) through
 // a fake microphone. ENARA answers (tutor model -> our voice service -> the live teacher room) and builds the smart board.
@@ -29,6 +29,7 @@ async function site(path, init = {}) {
   return fetch(assertSiteUrl(`${SITE}${path}`), { redirect: 'manual', ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 60_000) });
 }
 const CI_TOKEN = process.env.LMSTEST_MAINTENANCE_TOKEN;
+const X11 = process.env.PAGE_X11 === '1' && Boolean(process.env.DISPLAY);
 // A seed learner's session: lms-test's own route for automated checks (POST /api/maintenance/test-session, at most 30 min,
 // no password; backend/src/maintenance/testSession.ts), else the seed password. The page gets the full user from /api/auth/session.
 async function login(email) {
@@ -101,7 +102,8 @@ const INIT = () => {
     const f = document.querySelector('[data-testid="smart-board-frame"]');
     const st = document.querySelector('[data-testid="smart-step-no"]');
     const drawing = !!document.querySelector('[data-testid="smart-board-empty"] .animate-pulse');
-    const cur = `${f ? 'frame' : drawing ? 'drawing' : 'empty'}|${st ? st.textContent : ''}`;
+    const sc = document.querySelector('[data-testid="smart-screen"]');
+    const cur = `${f ? 'frame' : drawing ? 'drawing' : 'empty'}|${st ? st.textContent : ''}|${sc ? sc.getAttribute('data-step') : ''}/${sc ? sc.getAttribute('data-parts') : ''}`;
     if (cur !== last) { last = cur; window.__board.push({ t: Date.now(), s: cur }); }
   }, 100);
   let rec = null;
@@ -168,27 +170,40 @@ async function lesson(browser, L) {
   const dir = join(OUT, L.key);
   mkdirSync(join(dir, 'debug'), { recursive: true });
   mkdirSync(join(dir, 'pagevid'), { recursive: true });
-  const result = { key: L.key, email: null, start: null, rec: null, turns: [], board: [], artifact: [], errors: [] };
+  const result = { key: L.key, email: null, start: null, rec: null, turns: [], board: [], artifact: [], replies: [], errors: [] };
   let auth = null;
   for (const email of [L.learner.email, ...(L.learner.fallback ?? [])]) { auth = await login(email); if (auth.token) { result.email = email.split('@')[0]; break; } result.errors.push(`login ${email.split('@')[0]} ${auth.status} ${auth.code}`); }
   if (!auth?.token) return result;
   await site('/api/auth/tour/complete', { method: 'POST', headers: { Authorization: `Bearer ${auth.token}` } }).catch(() => undefined);
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, permissions: ['microphone'],
-    recordVideo: { dir: join(dir, 'pagevid'), size: { width: 1440, height: 900 } } });
+  const context = X11
+    ? await browser.newContext({ viewport: null, permissions: ['microphone'] })
+    : await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, permissions: ['microphone'],
+      recordVideo: { dir: join(dir, 'pagevid'), size: { width: 1440, height: 900 } } });
   await context.addInitScript(([token, user]) => {
     if (window.top !== window) return;
     try { for (const store of [localStorage, sessionStorage]) { store.setItem('enara_token', token); store.setItem('enara_user', JSON.stringify({ ...user, tourPending: false })); store.setItem('enara_ui_role', 'student'); } } catch { /* blocked */ }
   }, [auth.token, auth.user]);
   await context.addInitScript(INIT);
   const page = await context.newPage();
-  result.page_epoch = Date.now();
+  // The whole page at 30 fps (x11grab of the virtual screen, below the browser's bar).
+  let x11 = null;
+  if (X11) {
+    // The browser's own bar is above the page: the capture starts below it (the page is 1440 x 912 on a 1440 x 1000 screen).
+    const ui = await page.evaluate(() => window.outerHeight - window.innerHeight).catch(() => 87);
+    result.page_epoch = Date.now() + 150; // ffmpeg's first frame, about
+    x11 = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'x11grab', '-framerate', '30', '-video_size', '1440x900', '-draw_mouse', '0', '-i', `${process.env.DISPLAY}.0+0,${Math.max(0, Math.min(100, ui))}`,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20', '-pix_fmt', 'yuv420p', join(dir, 'page_x11.mkv')], { stdio: ['pipe', 'ignore', 'inherit'] });
+    await sleep(500);
+  } else result.page_epoch = Date.now();
   if (L.callLanguage) {  // the call's language, as the session request's own field (the page's "auto" leaves it out)
     await page.route('**/api/avatar/session', async (route) => {
       const q = route.request();
       if (q.method() !== 'POST') return route.continue();
       let body = {};
       try { body = JSON.parse(q.postData() || '{}'); } catch { /* not json */ }
-      return route.continue({ postData: JSON.stringify({ ...body, preferred_language: L.callLanguage }) });
+      // The proof-lesson marker (CI token + seed learner on lms-test): the server reports the board's model and timing to this call.
+      const headers = { ...q.headers(), ...(CI_TOKEN ? { 'x-enara-smart-screen': 'on', 'x-enara-ci-token': CI_TOKEN } : {}) };
+      return route.continue({ headers, postData: JSON.stringify({ ...body, preferred_language: L.callLanguage }) });
     });
   }  // Playwright's page video starts about here
   const webm = join(dir, 'lesson.webm');
@@ -202,12 +217,25 @@ async function lesson(browser, L) {
   });
   page.on('response', async (r) => {
     const u = r.url();
+    if (u.endsWith('/api/avatar/query-stream') && r.request().method() === 'POST') {
+      const at = Date.now();
+      let body = {};
+      try { body = JSON.parse(r.request().postData() || '{}'); } catch { /* not json */ }
+      const heard = [...(body.messages || [])].reverse().find((m) => m.role === 'user')?.content ?? null;
+      const text = await r.text().catch(() => '');
+      const lines = text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+      const says = lines.filter((l) => typeof l.say === 'string');
+      result.replies.push({ epoch: at, kind: body.kind ?? 'turn', heard: body.kind === 'turn' ? heard : null, sentences: says.length,
+        tagged: says.filter((l) => l.board === 'next').length, drawing: lines.some((l) => l.visual === 'drawing'),
+        board_pages: lines.filter((l) => typeof l.boardPage === 'string').map((l) => l.boardRev), said: says.map((l) => l.say).slice(0, 12) });
+      return;
+    }
     if (u.endsWith('/api/avatar/session') && r.request().method() === 'POST') {
       const j = await r.json().catch(() => null);
       result.start = j ? { status: r.status(), speech: j.speech ?? null, features: j.features ?? null, language: j.language ?? j.lang ?? null } : { status: r.status() };
     } else if (/\/api\/avatar\/artifact\//.test(u)) {
       const j = await r.json().catch(() => null);
-      if (j && j.html && result.artifact.length < 200) result.artifact.push({ epoch: Date.now(), bytes: j.html.length, board: j.board ?? null });
+      if (j && (j.html || j.board) && result.artifact.length < 300) result.artifact.push({ epoch: Date.now(), bytes: j.html ? j.html.length : 0, board: j.board ?? null });
     }
   });
   try {
@@ -240,7 +268,8 @@ async function lesson(browser, L) {
     await snap(page, dir, '5-end');
     await page.locator('.fixed.inset-0 button').filter({ has: page.locator('svg.lucide-x') }).first().click({ timeout: 5000 }).catch(() => undefined);
     await sleep(2000);
-    const vp = await page.video()?.path().catch(() => null);
+    const vp = X11 ? null : await page.video()?.path().catch(() => null);
+    if (x11) { x11.stdin.write('q'); await new Promise((r) => { x11.on('exit', r); setTimeout(r, 10_000); }); }
     await context.close().catch(() => undefined);
     if (vp && existsSync(vp)) renameSync(vp, join(dir, 'page.webm'));
   }
@@ -249,8 +278,15 @@ async function lesson(browser, L) {
   result.board_after_turn = reqs.map((t0, i) => {
     const t1 = reqs[i + 1] ?? Infinity;
     const art = result.artifact.find((a) => a.epoch >= t0 && a.epoch < t1);
-    const step = result.board.find((b) => b.t >= t0 && b.t < t1 && b.s.startsWith('frame|') && /\d/.test(b.s));
-    return { turn: i + 1, board_page_ms: art ? art.epoch - t0 : null, first_step_shown_ms: step ? step.t - t0 : null, model: art?.board?.model ?? null };
+    const win = result.board.filter((b) => b.t >= t0 && b.t < t1);
+    const frame = win.find((b) => b.s.startsWith('frame|'));
+    const step = win.find((b) => b.s.startsWith('frame|') && Number(b.s.split('|')[2]?.split('/')[0]) > 0);
+    const counted = []; for (const b of win) { const n = Number(b.s.split('|')[2]?.split('/')[0]); if (b.s.startsWith('frame|') && n > 0 && n !== counted[counted.length - 1]) counted.push(n); }
+    const arts = result.artifact.filter((a) => a.epoch >= t0 && a.epoch < t1 + 30000 && a.board);
+    const reply = result.replies.find((x) => x.epoch >= t0 && x.epoch < (t1 === Infinity ? Infinity : t1 + 60000));
+    return { turn: i + 1, heard: reply?.heard ?? null, tagged: reply?.tagged ?? null, sentences: reply?.sentences ?? null, streamed_pages: reply?.board_pages ?? null,
+      first_item_ms: frame ? frame.t - t0 : null, first_step_shown_ms: step ? step.t - t0 : null, steps_counted: counted,
+      board_page_ms: art ? art.epoch - t0 : null, model: arts.length ? arts[arts.length - 1].board.model : null, board_log: arts.length ? arts[arts.length - 1].board : null };
   });
   return result;
 }
@@ -259,15 +295,16 @@ async function main() {
   if (!plan.run) { summary('plan.json run is false: nothing recorded'); return; }
   if (!PW && !CI_TOKEN) throw new Error('neither LMSTEST_MAINTENANCE_TOKEN nor SEED_USER_PASSWORD is set');
   const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ headless: !X11, channel: 'chrome', args: ['--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...(X11 ? ['--window-size=1440,1000', '--window-position=0,0', '--disable-infobars', '--noerrdialogs'] : [])] });
   let fail = 0;
   try {
     for (const L of plan.lessons.filter((x) => x.on !== false)) {
       log(`LESSON ${L.key}`);
       const r = await lesson(browser, L);
       writeFileSync(join(OUT, L.key, 'lesson.json'), JSON.stringify(r, null, 1));
-      const bt = (r.board_after_turn || []).filter((x) => x.board_page_ms !== null || x.first_step_shown_ms !== null);
+      const bt = (r.board_after_turn || []).filter((x) => x.board_page_ms !== null || x.first_step_shown_ms !== null).map((x) => ({ turn: x.turn, first_item_ms: x.first_item_ms, first_step_shown_ms: x.first_step_shown_ms }));
       summary(`LESSON ${L.key} learner=${r.email ?? '-'} start=${JSON.stringify({ status: r.start?.status, smartScreen: r.start?.features?.smartScreen ?? null, speech: r.start?.speech ?? null })} rec=${JSON.stringify(r.rec)} learner_turns=${r.turns.filter((x) => x.kind === 'learner').length} tutor_turns=${r.turns.filter((x) => x.kind === 'tutor_turn_request').length} recorded_s=${r.recorded_s?.toFixed?.(1)} errors=${JSON.stringify(r.errors)}`);
+      for (const b of r.board_after_turn || []) if (b.heard || b.first_item_ms !== null) summary(`TURN ${L.key} ${JSON.stringify({ turn: b.turn, heard: b.heard, tagged: b.tagged, sentences: b.sentences, streamed: b.streamed_pages, first_item_ms: b.first_item_ms, first_step_ms: b.first_step_shown_ms, steps: b.steps_counted, model: b.model, by: b.board_log?.by ?? null, board_question: b.board_log?.question ?? null, kind: b.board_log?.kind ?? null })}`);
       summary(`BOARD ${L.key} ${JSON.stringify(bt)} steps_seen=${JSON.stringify([...new Set(r.board.map((b) => b.s))].slice(0, 12))}`);
       if (!r.rec && !r.dry) fail++;
     }
