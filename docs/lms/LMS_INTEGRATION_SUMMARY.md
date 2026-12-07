@@ -211,7 +211,9 @@ As of 18 Nov 2026 (Cairo time). Repo: `EnaraAI/enara-staging-alpha`. Live branch
   - Arabic lessons listen for Egyptian (it reads fusha and Arabic-English mixing as well); English lessons listen for English.
   - The browser falls back to ElevenLabs by itself if ours can't open, and while ours is cold (3.5 s); ours takes over once it's up.
   - To turn it off: remove `ourListen` from `ENARA_ENGINE_V2` in `deploy/lms-test.flags.json`.
-  - Setting (6 Dec, evening): `fewer_partials`. Live words every 1.6 s instead of 0.8 s, and a short piece after a pause is decoded with the piece before it, so sentence ends are no longer lost. Back to the earlier settings: run the `enara-listen` workflow by hand with preset `today`. Merging a change to `deploy/modal/enara-listen` now deploys it, runs the smoke test and rolls back if that fails.
+  - Setting (7 Dec, owner GO): two decode processes per L40S card, 6 students per card (was 1 process, 3 per card), with `chunked_lean` (long speech in pieces, finals first, partials in small capped batches) and the fast greedy decode loop. Scale test: final p95 1.48 s, WER 34.7 %, no lost sentence ends, 19.1 EGP per student-hour. The setting is `deploy/modal/enara-listen/listen.json`.
+  - Rollback to 1 process / 3 per card: set `"procs": 1` in `listen.json` (a PR through the pipeline), or run the `enara-listen` workflow by hand with procs `1`.
+  - Merging a change to `deploy/modal/enara-listen` deploys it, then the health check wakes the card and streams real clips (every final non-empty and under 1.5 s, both processes alive and used). A failed check redeploys the last setting that passed (Modal's own app rollback is not on our plan) and fails loudly. A push to a `claude/lms-stt-*` branch runs the unit and CPU checks and a boot probe on a throwaway app.
 
 **Backlog**
 - "Move a student to another school".
