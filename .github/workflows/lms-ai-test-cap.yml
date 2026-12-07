@@ -26,4 +26,4 @@ jobs:
       - name: One tutor turn as a Saudi seed learner
         env:
           LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
-        run: node deploy/lms-test/aicap/verify.mjs
+        run: node deploy/lms-test/aicap/liveturn.mjs
