@@ -48,3 +48,20 @@
 - **Frozen:** nothing on test.enara.app.
 - **Spending:** no Anthropic API.
 - **Secrets:** used only as `${{ secrets.X }}`, never printed.
+
+## 7 Dec 2026: head and shoulders, then the HD head set (owner)
+- 4:55 PM: head-and-shoulders framing live (`live.json` framing head; the listen clip only; switch back: half_body).
+- HD head set (PR #293, owner GO 6:50 PM): the listen clip composed again at 1080p with a steadier matte and edge-band colour
+  smoothing, head window x1.25 (632x550 out), MuseTalk materials rebuilt (mouth box 167x228 px), calmer brows in head framing.
+  Card check at 13 lessons per card (run 47857892338) against the 720p head run (47833644766):
+
+  | | 720p head | HD x1.25 |
+  |---|---|---|
+  | Rooms ok / viewer fps min | 13/13 / 19.71 | 13/13 / 19.96 |
+  | Late chunks / gaps > 200 ms | 185 / 47 | 8 / 2 |
+  | Silhouette shimmer (band diff) | 2.43 | 1.06 |
+  | Mouth sharpness (Laplacian var.) | 18.6 | 25.5 |
+  | SyncNet LSE-C, whole recording (2 rooms) | 1.25 / 1.83 | 3.09 / 3.19 |
+
+  Switch back: `musetalk.hd` 0. Head steadying (`stab`) stays off: run 47865249942 halved the sway but brought the
+  shoulder shimmer back and lowered LSE-C; the sway is to be solved with real listening clips (realism plan step 2).

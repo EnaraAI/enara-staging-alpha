@@ -9,7 +9,7 @@ they are (no GPU work).
 
 Same protocol as modal_live.AV_BODY_RUNNER: stdin, per chunk: one JSON line {expr, reset, fr, sid} + AV_WIN float32
 samples (16 kHz, 200 ms + 205 ms look-ahead); stdout: "READY {"clips": [...]}" once, then, per chunk in the order
-asked, "CH n ms\n" + n I420 frames (1280x720, no logo: the parent burns it in). Every chunk waiting when the card is
+asked, "CH n ms\n" + n I420 frames (W x H of the clip set: 1280x720, or the HD head canvas; no logo: the parent burns it in). Every chunk waiting when the card is
 free is rendered in ONE GPU step (plus a short wait for the other lessons of the same tick). All GPU work runs on this
 process's main thread: PyTorch keeps its tuned-kernel cache per thread (the light test's runs 5-6 stalled without it).
 """
@@ -31,8 +31,17 @@ cfg = json.loads(sys.argv[1])
 BODY, NAMES, MAT, MODELS = cfg["dir"], cfg["names"], cfg["mat"], cfg["models"]
 NMAX = int(cfg.get("lessons", 13))
 GATHER = float(cfg.get("gather_ms", 40)) / 1000
-W, H = 1280, 720
+# 7 Dec owner (claude/lms-avatar-hd): the canvas size comes with the clip set. 1280x720 = the 8 half-body clips;
+# the HD head set is the listen clip composed at 1920x1080, cut to its head canvas (mt_hd.py, e.g. 1320x660).
+W, H = int(cfg.get("w", 1280)), int(cfg.get("h", 720))
 FB = W * H * 3 // 2
+# The 256 px MuseTalk face is pasted from a FACE_PX copy: 128 for the 720p clips (face box about 135 px, as the light
+# test), 256 for the HD set (face box about 200 px: the full face, no softening down and up again)
+FACE_PX = int(cfg.get("face_px", 128))
+# Brow envelope per kept frame (avscale_child._brows): attack / release of the lift. 0.45 / 0.12 = the light test;
+# head framing (eyes large on screen) uses a calmer envelope and a smoothed speech level (7 Dec owner: eye twitch)
+BROW_ATT, BROW_REL = float(cfg.get("brow_attack", 0.45)), float(cfg.get("brow_release", 0.12))
+BROW_EMA = float(cfg.get("brow_level_ema", 1.0))  # 1.0 = the level of each 60 ms window as is (the light test)
 KEEP = [0, 1, 2, 4]  # 20 fps: 4 of the 5 clip frames of a chunk (the card runs at AV_FPS_OUT 20)
 AV_CHUNK, AV_WIN = 3200, 6480
 CTX = 4 * 16000  # whisper context per chunk: the last 4 s up to the end of the look-ahead
@@ -48,6 +57,60 @@ if cfg.get("shm_fd") is not None:  # the parent's reply ring (memfd): frames go 
     _RM = _mmap.mmap(int(cfg["shm_fd"]), RING_N * 4 * FB)
     RING = np.frombuffer(_RM, np.uint8)  # a lesson behind: only its newest KEEPQ chunks of a step get a mouth
 VAD_DB = -42.0  # a 20 ms frame louder than this is speech (the brows' own threshold)
+
+
+# 7 Dec owner (6:20 PM): in head framing the head must not sway. The listen clip's head drifts 2-3 px side to side and
+# the ping-pong loop reverses it. Each library frame is moved (sub-pixel, edges repeated) so its face centre (half the
+# MuseTalk box centre, half the eye line) sits at the clip's mean; the per-frame centres are smoothed over 5 frames
+# (mirrored ends) first so landmark noise never becomes jitter, and the move is clamped to STAB_MAX px. The materials
+# (box, paste region, mask, brows) move with it, so mouth, blinks and brows are kept as they were.
+STAB = bool(cfg.get("stab", False))
+STAB_MAX = float(cfg.get("stab_max", 8.0))
+# 7 Dec owner (6:22 PM): realistic, not frozen: only part of the sway is taken out (x 80%, y 50%), so a slow drift of
+# about half a pixel and the breathing stay; the whole frame moves, so the neck and shoulders never slide against the head
+STAB_KX, STAB_KY = float(cfg.get("stab_kx", 0.8)), float(cfg.get("stab_ky", 0.5))
+
+
+def stabilise(frames, box, reg, mask, brow, lens, RS):
+    import cv2
+    box = box.astype(np.float64)
+    brow = np.array(brow, np.float64)
+    c = np.stack([0.5 * (box[:, 0] + box[:, 2]) / 2 + 0.5 * brow[:, :, 0].mean(1),
+                  0.5 * (box[:, 1] + box[:, 3]) / 2 + 0.5 * brow[:, :, 3].mean(1)], 1)
+    off0 = np.concatenate([[0], np.cumsum(lens)[:-1]]).astype(int)
+    cs = np.empty_like(c)
+    for o_, n in zip(off0, lens):  # per clip, centred 5-frame mean, mirrored at the ends (the loop is ping-pong)
+        seg = c[o_:o_ + n]
+        idx = np.abs(np.arange(-2, n + 2))
+        idx = np.where(idx > n - 1, 2 * (n - 1) - idx, idx)
+        pad = seg[idx]
+        cs[o_:o_ + n] = np.stack([np.convolve(pad[:, d], np.ones(5) / 5, mode="valid") for d in range(2)], 1)
+    tgt = cs[:lens[0]].mean(0)  # the listen clip's mean face position: the one the head framing shows
+    o = np.clip((tgt - cs) * np.array([STAB_KX, STAB_KY]), -STAB_MAX, STAB_MAX)
+    H_, W_ = frames.shape[1:3]
+    out = np.empty_like(frames)
+    regn = reg.astype(np.int64).copy()
+    maskn = np.empty_like(mask)
+    for k in range(len(frames)):
+        M = np.float32([[1, 0, o[k, 0]], [0, 1, o[k, 1]]])
+        out[k] = cv2.warpAffine(frames[k], M, (W_, H_), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        r = np.round(o[k] / 2) * 2  # the paste region moves by whole even pixels (I420); the mask takes the rest
+        regn[k, 0] = int(min(max(reg[k, 0] + r[0], 0), W_ - RS))
+        regn[k, 1] = int(min(max(reg[k, 1] + r[1], 0), H_ - RS))
+        res = o[k] - (regn[k] - reg[k])
+        Mm = np.float32([[1, 0, res[0]], [0, 1, res[1]]])
+        maskn[k] = cv2.warpAffine(mask[k], Mm, (RS, RS), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    boxn = np.round(box + np.concatenate([o, o], 1)).astype(np.int64)
+    boxn[:, [0, 2]] = np.clip(boxn[:, [0, 2]], 0, W_)
+    boxn[:, [1, 3]] = np.clip(boxn[:, [1, 3]], 0, H_)
+    brow[:, :, 0] += o[:, None, 0]
+    brow[:, :, 1] += o[:, None, 1]
+    brow[:, :, 3] += o[:, None, 1]
+    r0 = cs[:lens[0]] + o[:lens[0]] - tgt  # what is left of the listen clip's face motion
+    info = {"raw_range_px": [round(float(np.ptp(c[:lens[0], 0])), 2), round(float(np.ptp(c[:lens[0], 1])), 2)],
+            "left_range_px": [round(float(np.ptp(r0[:, 0])), 2), round(float(np.ptp(r0[:, 1])), 2)],
+            "max_move_px": round(float(np.abs(o).max()), 2)}
+    return out, boxn, regn.astype(reg.dtype), maskn, brow.astype(np.float32), info
 
 
 def read_clip(path):
@@ -87,6 +150,9 @@ class Engine:
         self.RS = RS = int(z["RS"])
         self.N = N = int(sum(lens))
         self.off = np.concatenate([[0], np.cumsum(lens)[:-1]]).astype(int)
+        mask_np, brow_np = z["mask"], z["brow"]
+        if STAB:  # head framing: every library frame moved so the face stays put (the clip's own sway, ping-pong)
+            frames, box, reg, mask_np, brow_np, log["stab"] = stabilise(frames, box, reg, mask_np, brow_np, lens, RS)
         self.reg = reg
         log["clips_s"] = round(time.time() - t, 1)
         t = time.time()
@@ -122,8 +188,8 @@ class Engine:
         gx = ((rg[:, 0, None] + u[None] - bx[:, 0, None]) / (bx[:, 2] - bx[:, 0])[:, None]) * 2 - 1
         gy = ((rg[:, 1, None] + u[None] - bx[:, 1, None]) / (bx[:, 3] - bx[:, 1])[:, None]) * 2 - 1
         self.GRID = torch.stack([gx[:, None, :].expand(N, RS, RS), gy[:, :, None].expand(N, RS, RS)], -1).contiguous()
-        self.MASK = (torch.from_numpy(z["mask"]).to(dev).float() / 255 * torch.from_numpy(z["alpha"]).to(dev)[:, None, None])[:, None]
-        brow, iod = torch.from_numpy(z["brow"]).to(dev), torch.from_numpy(z["iod"]).to(dev)
+        self.MASK = (torch.from_numpy(mask_np).to(dev).float() / 255 * torch.from_numpy(z["alpha"]).to(dev)[:, None, None])[:, None]
+        brow, iod = torch.from_numpy(np.ascontiguousarray(brow_np, np.float32)).to(dev), torch.from_numpy(z["iod"]).to(dev)
         X = rg[:, 0, None] + u[None] - 0.5
         Y = rg[:, 1, None] + u[None] - 0.5
         sm = lambda t_: t_.clamp(0, 1) ** 2 * (3 - 2 * t_.clamp(0, 1))  # noqa: E731
@@ -382,6 +448,7 @@ class Engine:
         for si, j in enumerate(jobs):
             for q in range(len(KEEP)):
                 ci, fi, x_ = j["fr"][q]
+                ci = int(ci) if int(ci) < len(self.lens) else 0  # a one-clip set (the HD head set): the listen clip
                 lib.append(int(self.off[int(ci)] + min(int(fi), self.lens[int(ci)] - 1)))
                 al.append(j["alpha"][q])
                 bw.append(j["brow"][q])
@@ -438,7 +505,7 @@ class Engine:
                 rt_ = libt.index_select(0, rk)
                 R = self.REG.index_select(0, rt_).float().div(255)
                 if live:
-                    f128 = F.interpolate(face, size=(128, 128), mode="area")
+                    f128 = face if FACE_PX >= 256 else F.interpolate(face, size=(FACE_PX, FACE_PX), mode="area")
                     fr_ = F.grid_sample(f128, self.GRID.index_select(0, lt), mode="bilinear", padding_mode="border",
                                         align_corners=False)
                     m = self.MASK.index_select(0, lt) * alv[:, None, None, None]
@@ -528,7 +595,7 @@ class Lesson:
     def reset(self):
         self.hist = np.zeros(0, np.float32)
         self.kk = 0
-        self.B = {"lvl": -30.0, "b": 0.0, "quiet": 99}
+        self.B = {"lvl": -30.0, "b": 0.0, "quiet": 99, "e": 0.0}
 
     def brows(self, x, mood):  # avscale_child._brows (the light test's brows), unchanged
         base, gain = MOODS.get(mood or "", MOODS["calm"])
@@ -542,8 +609,9 @@ class Lesson:
             else:
                 B["quiet"] += 1
             e_ = min(1.0, max(0.0, (db - B["lvl"]) / 6.0)) if B["quiet"] == 0 else 0.0
-            tgt = (base + gain * e_) if B["quiet"] < 12 else 0.0
-            B["b"] += (tgt - B["b"]) * (0.45 if tgt > B["b"] else 0.12)
+            B["e"] += (e_ - B["e"]) * BROW_EMA  # BROW_EMA 1.0: e_ as is (the light test)
+            tgt = (base + gain * B["e"]) if B["quiet"] < 12 else 0.0
+            B["b"] += (tgt - B["b"]) * (BROW_ATT if tgt > B["b"] else BROW_REL)
             o.append(B["b"])
         return o
 
@@ -792,7 +860,7 @@ def main():
         except Exception as e:  # noqa: BLE001
             print("MT_CMP failed: " + repr(e)[:300], file=sys.stderr, flush=True)
     log["boot_s"] = round(time.time() - t0, 1)
-    for k_ in [k for k in log if k.startswith(("stage_ms", "trt", "cmp"))]:  # one short line each (the app log cuts long lines)
+    for k_ in [k for k in log if k.startswith(("stage_ms", "trt", "cmp", "stab"))]:  # one short line each (the app log cuts long lines)
         print(f"MT_RES {k_} " + json.dumps(log[k_]), file=sys.stderr, flush=True)
     print("MT_BOOT " + json.dumps(log), file=sys.stderr, flush=True)
     try:  # 1 MB pipes: 72 MB a tick at 13 lessons in 64 KB pieces costs a core (7 Dec profile)
