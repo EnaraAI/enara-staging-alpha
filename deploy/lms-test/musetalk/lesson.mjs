@@ -30,7 +30,7 @@ async function site(path, init = {}) {
 }
 const CI_TOKEN = process.env.LMSTEST_MAINTENANCE_TOKEN;
 // A seed learner's session: lms-test's own route for automated checks (POST /api/maintenance/test-session, at most 30 min,
-// no password; backend/src/maintenance/testSession.ts), else the seed password. The page gets the full user from /api/auth/me.
+// no password; backend/src/maintenance/testSession.ts), else the seed password. The page gets the full user from /api/auth/session.
 async function login(email) {
   let token = null; let status = null; let code = null;
   if (CI_TOKEN) {
@@ -45,7 +45,7 @@ async function login(email) {
     status = `${status ?? '-'}/${r.status}`; code = `${code ?? '-'}/${j.code ?? '-'}`;
   }
   if (!token) return { status, code };
-  const me = await site('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
+  const me = await site('/api/auth/session', { headers: { Authorization: `Bearer ${token}` } });
   const mj = await me.json().catch(() => ({}));
   return { token, user: mj.user ?? mj };
 }
