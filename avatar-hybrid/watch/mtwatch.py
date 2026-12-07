@@ -42,16 +42,17 @@ def drive(room: str, lines: list, speak_at: float, plays: int = 2, gap_s: float 
             code, out = e.code, {}
         except Exception as e:  # noqa: BLE001
             code, out = 0, {"why": type(e).__name__}
-        return {"http": code, "ms": round((time.time() - t) * 1000), **{k: v for k, v in out.items() if k in ("ok", "why", "mode", "seq", "duration_s", "queue_depth")}}
+        return {"http": code, "ms": round((time.time() - t) * 1000), **{k: v for k, v in out.items() if k in ("ok", "why", "mode", "seq", "duration_s", "queue_depth", "worker", "load")}}
 
     t0 = time.time()
     for attempt in range(4):
         start = post({"room": room, "clip": "avs", "body": True, "load": True})
-        if start.get("http") == 200 and start.get("ok"):
+        w_ = start.get("worker")
+        if start.get("http") == 200 and start.get("ok") and not (isinstance(w_, dict) and w_.get("ok") is False):
             break
         time.sleep(2 + attempt)
     say("START", json.dumps(start))
-    if not start.get("ok"):
+    if not start.get("ok") or (isinstance(start.get("worker"), dict) and start["worker"].get("ok") is False):
         return {"error": "the teacher did not start", "start": start}
     tl = modal.Cls.from_name("avatar-live-load4f", "TeacherLoad")()
     ready, boot = None, {}
