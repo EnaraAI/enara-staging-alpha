@@ -1,6 +1,6 @@
 {
  "$comment": "Real lessons on lms-test.enara.app with the MuseTalk live teacher and the smart board (docs/lms/PLAN_MUSETALK_LIVE.md, after the deploy). A push of this file to claude/lms-smart-board-lesson-run runs .github/workflows/lms-test-board-lesson.yml once (smart board fix re-test, PR #281). run: true records; false does nothing. lessons[].on: false skips one. Main seed school learners (English interface); the call is in Arabic (callLanguage: the session request's preferred_language), the learner speaks fusha. mode dry: sign in and reach the Start call button only (no call, no Modal spend).",
- "run": false,
+ "run": true,
  "lessons": [
   {
    "key": "science_water_cycle",
@@ -70,5 +70,5 @@
   }
  ],
  "_note_lessons": "12:08 PM: The water cycle and Simple equations are locked for this learner; the science call opens in States of matter (asks about the water cycle), the maths call in Percentages (asks the equation).",
- "_run": "smart board fix re-test (PR #281, owner go 7 Dec 2026, budget $1.20): parked until PR #281 is deployed to lms-test"
+ "_run": "smart board fix re-test (PR #281, owner go 7 Dec 2026, budget $1.20): runs once PR #281 is deployed to lms-test"
 }
