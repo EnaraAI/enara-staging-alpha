@@ -206,7 +206,8 @@ class Lesson:
                 j = (idx * 3 + turn * 2) % len(ps)
                 for q in range(rng.choice((2, 2, 3))):
                     s = ps[(j + q) % len(ps)]
-                    self.segs.append({"start": int(t * 16000), "a16": s["a16"], "mood": s["mood"], "gesture": s["gesture"]})
+                    self.segs.append({"start": int(t * 16000), "a16": s["a16"], "mood": s["mood"], "gesture": s["gesture"],
+                                      "lang": lg})
                     t += len(s["a16"]) / 16000 + 0.12
                 t += rng.uniform(5.5, 9.5)  # the student's turn: their clip, 1.5 s of silence, brain, first audio
                 turn += 1
@@ -553,7 +554,7 @@ class AvScale:
 
     @modal.method()
     async def level(self, mode: str, n: int, secs: float = 150.0, delay: float = 0.35, cap_usd: float = 99.0,
-                    res: str = "today") -> dict:
+                    res: str = "today", rec: str = "", clip: float = 35.0) -> dict:
         """n lessons at once for secs seconds. mode 'base' = today's path, 'new' = the batched path; res (new only):
         'today' (face 512, 1280x720), '720' (face 320, 1280x720), '480' (face 224, 854x480)."""
         md = MODES.get(res, MODES["today"])
@@ -572,8 +573,10 @@ class AvScale:
         loop = asyncio.get_running_loop()
         steps = []
         slots = [self._slot(i) for i in range(n)] if mode == "base" else None
+        recs = {int(x) for x in rec.split(",") if x.strip()}
         for q in ls:
             q.pq = asyncio.Queue()
+            q.rt, q.rf = [], (open(f"/tmp/rec{q.idx}.yuv", "wb") if q.idx in recs else None)
 
         async def publish(q):
             while True:
@@ -605,6 +608,9 @@ class AvScale:
                         await asyncio.sleep(d)
                     rtc.VideoFrame(ow, oh, rtc.VideoBufferType.I420, f)  # as the live worker hands each frame over
                     q.ft.append(time.time())
+                    if q.rf is not None and T0 + delay + 1.0 <= q.ft[-1] <= T0 + delay + clip + 3.0:
+                        q.rf.write(bytes(f))  # what this student's client gets, stamped when it is handed over
+                        q.rt.append(q.ft[-1])
 
         pubs = [asyncio.ensure_future(publish(q)) for q in ls]
         c0, nt = M._cpu_secs(), int(secs / 0.2)
@@ -687,7 +693,117 @@ class AvScale:
                "usd_per_card_hour": round(RATE, 2), "cost_usd": self._cost(), "students": per,
                "child_err": _tail(mode, 1500) if any(p["err"] for p in per) or self.pnew.poll() is not None else ""}
         print("AVS_LEVEL " + json.dumps({k: v for k, v in res.items() if k != "students"}), flush=True)
+        if recs:
+            for q in ls:
+                if q.rf is not None:
+                    q.rf.close()
+            try:
+                res["_mp4"], res["video_meta"] = self._rec_video([q for q in ls if q.idx in sorted(recs)], T0 + delay,
+                                                                 clip, n, fb, ow, oh)
+            except Exception as e:  # noqa: BLE001
+                res["_mp4"], res["video_meta"] = b"", {"error": repr(e)[:1500]}
+            print("AVS_RECVIDEO " + json.dumps(res["video_meta"])[:3000], flush=True)
         return res
+
+    def _rec_video(self, qs, P0, clip, n, fb, ow, oh):
+        """Side by side of what two students' clients got during the level: each output tick (20 fps) shows the last
+        frame handed over by then, so a late frame shows as a freeze; the teacher audio on the lesson clock (student A
+        left channel, B right). Top row the whole frame, bottom row the face zoomed."""
+        import bisect
+        import subprocess
+        import wave
+
+        import numpy as np
+        from PIL import Image, ImageDraw, ImageFont
+        t0 = time.time()
+        off = 2.0  # seconds after the first frame time, so the clip starts in the steady state
+        no = int(clip * 20)
+        meta = {"clip_s": clip, "students": []}
+        for c, q in enumerate(qs):
+            src = open(f"/tmp/rec{q.idx}.yuv", "rb")
+            dst = open(f"/tmp/out{c}.yuv", "wb")
+            last, run_, frz = -1, 0, []
+            for i in range(no):
+                k = max(0, bisect.bisect_right(q.rt, P0 + off + i * 0.05) - 1)
+                run_ = run_ + 1 if k == last else 0
+                if run_ == 0 and last >= 0:
+                    frz.append(0)
+                if run_ >= 2:  # the same frame on 3+ ticks in a row = the client waited
+                    frz.append(run_)
+                last = k
+                src.seek(k * fb)
+                dst.write(src.read(fb))
+            src.close(); dst.close()
+            gaps = np.diff([x for x in q.rt if P0 + off <= x <= P0 + off + clip]) if q.rt else np.array([0.0])
+            meta["students"].append({"idx": q.idx, "frames_in_clip": int(len(gaps) + 1),
+                                     "gap_max_ms": round(float(gaps.max()) * 1000) if len(gaps) else None,
+                                     "gaps_over_200ms": int((gaps > 0.2).sum()), "gaps_over_100ms": int((gaps > 0.1).sum())})
+        a0 = int(off * 16000)
+        L = qs[0].mix(a0, a0 + int(clip * 16000))
+        R = qs[1].mix(a0, a0 + int(clip * 16000)) if len(qs) > 1 else L
+        st = np.stack([L, R], 1)
+        with wave.open("/tmp/rec_audio.wav", "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes((np.clip(st, -1, 1) * 32767).astype(np.int16).tobytes())
+
+        def font(sz):
+            try:
+                return ImageFont.load_default(size=sz)
+            except Exception:  # noqa: BLE001
+                return ImageFont.load_default()
+        LN = {"fusha": "Fusha", "egyptian": "Egyptian", "english": "English"}
+        ins, ov = [], []
+        for c, q in enumerate(qs):  # the language label follows the student's current teacher turn
+            segs = sorted(q.segs, key=lambda z: z["start"])
+            cuts = []
+            for z in segs:
+                tt = max(0.0, (z["start"] - a0) / 16000)
+                if tt >= clip:
+                    break
+                if not cuts or cuts[-1][1] != z["lang"]:
+                    if cuts and tt <= 0:
+                        cuts[-1] = (0.0, z["lang"])
+                    else:
+                        cuts.append((tt, z["lang"]))
+            if not cuts or cuts[0][0] > 0:
+                cuts.insert(0, (0.0, cuts[0][1] if cuts else "fusha"))
+            for j, (ta, lg) in enumerate(cuts):
+                tb = cuts[j + 1][0] if j + 1 < len(cuts) else clip + 1
+                im = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+                d = ImageDraw.Draw(im)
+                txt = f"Student {'AB'[c]}  \u00b7  H100 \u00b7 {n} students at once  \u00b7  {LN.get(lg, lg)}"
+                x_ = 8 + 640 * c
+                d.rectangle((x_ - 4, 4, x_ + 12 * len(txt) + 8, 36), fill=(0, 0, 0, 160))
+                d.text((x_, 6), txt, font=font(22), fill=(255, 255, 255, 255))
+                d.rectangle((x_ - 4, 364, x_ + 150, 394), fill=(0, 0, 0, 160))
+                d.text((x_, 366), "face zoom", font=font(22), fill=(255, 255, 255, 255))
+                fn = f"/tmp/rec_lab{c}_{j}.png"
+                im.save(fn)
+                ins += ["-i", fn]
+                ov.append((ta, tb))
+        cx, cy, side = self.boot_log["new"]["crop0"]
+        fs = side / 2.4
+        hh = int(min(oh, 2.6 * fs)) // 2 * 2
+        ww = int(min(ow, hh * 16 / 9)) // 2 * 2
+        x0 = int(min(max(cx - ww / 2, 0), ow - ww)) // 2 * 2
+        y0 = int(min(max(cy + 0.1 * fs - hh / 2, 0), oh - hh)) // 2 * 2
+        cz = f"crop={ww}:{hh}:{x0}:{y0},scale=640:360:flags=bicubic"
+        fc = (f"[0:v]split[a1][a2];[1:v]split[b1][b2];[a1]scale=640:360[at];[b1]scale=640:360[bt];[a2]{cz}[ab];[b2]{cz}[bb];"
+              f"[at][bt]hstack=2[top];[ab][bb]hstack=2[bot];[top][bot]vstack[v0]")
+        last = "v0"
+        for i, (ta, tb) in enumerate(ov):
+            fc += f";[{last}][{3 + i}:v]overlay=0:0:enable='between(t,{ta:.2f},{tb:.2f})'[w{i}]"
+            last = f"w{i}"
+        raw = ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-r", "20", "-s", f"{ow}x{oh}"]
+        cmd = (["ffmpeg", "-loglevel", "error", "-y"] + raw + ["-i", "/tmp/out0.yuv"] + raw
+               + ["-i", f"/tmp/out{1 if len(qs) > 1 else 0}.yuv", "-i", "/tmp/rec_audio.wav"] + ins
+               + ["-filter_complex", fc, "-map", f"[{last}]", "-map", "2:a", "-c:v", "libx264", "-preset", "veryfast",
+                  "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-shortest", "/tmp/rec_side.mp4"])
+        er = subprocess.run(cmd, capture_output=True, text=True)
+        mp4 = Path("/tmp/rec_side.mp4").read_bytes() if Path("/tmp/rec_side.mp4").exists() else b""
+        meta.update(ffmpeg_err=er.stderr[-800:], build_s=round(time.time() - t0, 1), mp4_bytes=len(mp4),
+                    zoom=[x0, y0, ww, hh], labels=[[round(a, 2), round(b, 2)] for a, b in ov], cost_usd=self._cost())
+        return mp4, meta
 
 
 class _NewChild:

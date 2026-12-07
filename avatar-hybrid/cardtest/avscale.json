@@ -1,15 +1,13 @@
 {
  "_comment": "avatar scale test (claude/lms-avatar-scale): test app avatar-scale-test only. run: ramp/video/probe = deploy, then one job in one start: boot probe (stops all on a hang or error), video, baseline (today's avatar), new levels (stop at the first failing), then stop + bill; none = stop + bill only.",
- "run": "none",
+ "run": "ramp",
  "video": false,
  "secs": 60,
- "cap_usd": 0.47,
+ "cap_usd": 0.3,
  "spent_before_usd": 0.0,
  "_comment_spent": "Run 7 (12:28-12:43 AM Cairo, owner go): probe clean, video, today at 3 and 6, new at 3, 6, 8 (cancelled at 10: the level steps lacked pipefail, so the stop at the first failing level did not happen; fixed). Bill at 12:43 AM: $1.672 for avatar-scale-test today. Config none.",
  "levels720": [
-  10,
-  13,
-  16
+  8
  ],
  "levels480": [],
  "_comment_res": "Resolution test (owner go ~12:50 AM): face decoder at S=40 (face 320 px) on 1280x720 and S=28 (224 px) on 854x480 (the face is shown at about 290 px at 720p, 193 px at 480p). One start: probe, 30 s video (today | 720 | 480), 720 ramp 3-5-6-8, 480 ramp 3-6-8-10-13, each stops at its first failing level; 75 s per level to fit the cap ($0.80 bill; cap_usd is this start's container clock).",
@@ -28,5 +26,8 @@
  "_comment_mb_h100_cpu": "Run 13 (1:59 AM Cairo) CPU check: imports ok; H100 checkpoint and HuBERT ONNX on the volume; no mb13 engines yet (built at boot).",
  "_comment_mb_h100_result": "Run 14 (2:00-2:08 AM Cairo, H100): engines built in 206 s (/work/avtr1/H100/mb13); probe clean; 3 passes (lip 16 ms/tick, 87.8 EGP), 6 passes (GPU 67%, lip 16 ms, 43.9 EGP), 8 passes (GPU 69%, lip p50 16 / p95 51 ms, 32.9 EGP); 10 not run: budget stop (container clock 0.675 of 0.74). Bill: $2.391 on 6 Dec (UTC) + $0.572 on 7 Dec at 2:08 AM. Config none.",
  "_comment_mb_h100_b": "H100 continue (owner go ~2:10 AM 7 Dec): saved batch-13 engines (/work/avtr1/H100/mb13, no build); probe, 10-13-16 x 60 s, stop at the first fail; 16 runs as two batched motion calls (13 + 3) on the same engines, no rebuild. GPU sampler fixed (one query per 0.5 s; the old stream arrived late through a buffered pipe). Cap $0.50 bill (bill 7 Dec $0.616 before; container clock cap 0.47).",
- "_comment_mb_h100_b_result": "Run 16 (2:38-2:41 AM Cairo, H100, saved engines, no build): probe clean; 10 fails (191 underruns/student/min, 900 gaps, GPU 79% with the fixed sampler, lip 74 ms/tick waiting on warp 68 + decoder 76 ms, 26.3 EGP). Highest pass stays 8. Bill 7 Dec at 2:41 AM: $0.687. Config none."
+ "_comment_mb_h100_b_result": "Run 16 (2:38-2:41 AM Cairo, H100, saved engines, no build): probe clean; 10 fails (191 underruns/student/min, 900 gaps, GPU 79% with the fixed sampler, lip 74 ms/tick waiting on warp 68 + decoder 76 ms, 26.3 EGP). Highest pass stays 8. Bill 7 Dec at 2:41 AM: $0.687. Config none.",
+ "rec": "0,2",
+ "clip": 35,
+ "_comment_rec": "Student-view video (owner go ~2:45 AM 7 Dec): one H100 start, saved engines, probe, one 8-student level of 60 s; students 0 (starts in fusha) and 2 (starts in English) recorded as their clients get the frames (stamped at hand-over); 35 s side by side A | B with face zoom row, label 'H100 · 8 students at once' + language, audio A left / B right. Cap $0.35 bill (7 Dec bill $0.783 before; container clock cap 0.30)."
 }

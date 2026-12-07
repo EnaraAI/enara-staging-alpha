@@ -39,7 +39,16 @@ if cmd == "video":
     raise SystemExit(0 if r["mp4"] else 1)
 mode, n, secs, cap = sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
 res = sys.argv[6] if len(sys.argv) > 7 else "today"
-r = C.level.remote(mode, n, secs, 0.35, cap, res)
+try:
+    _cfg = json.loads(Path("avatar-hybrid/cardtest/avscale.json").read_text())
+except Exception:  # noqa: BLE001
+    _cfg = {}
+r = C.level.remote(mode, n, secs, 0.35, cap, res, str(_cfg.get("rec", "")), float(_cfg.get("clip", 35)))
+mp4 = r.pop("_mp4", b"")
+if mp4:
+    (out / f"students_side_by_side_{n}.mp4").write_bytes(mp4)
+if r.get("video_meta"):
+    print("AVS_RECVIDEO " + json.dumps(r["video_meta"])[:3000] + " mp4_bytes=%d" % len(mp4))
 (out / f"{mode}{res}_{n}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False))
 if r.get("budget_stop"):
     print("AVS_BUDGET_STOP " + json.dumps(r))
