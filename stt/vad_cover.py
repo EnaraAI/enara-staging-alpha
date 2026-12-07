@@ -18,7 +18,8 @@ img = (modal.Image.debian_slim(python_version="3.11")
                     extra_index_url="https://download.pytorch.org/whl/cpu")
        .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py"))
 
-VARIANTS = {"chunked_lean (before)": {"preset": "chunked_lean"}, "chunked_lean_v2 (fix)": {"preset": "chunked_lean_v2"}}
+VARIANTS = {"chunked_lean (before)": {"preset": "chunked_lean"}, "chunked_lean_v2 (fix)": {"preset": "chunked_lean_v2"},
+            "chunked_lean_v2_omni (lead 0.3)": {"preset": "chunked_lean_v2_omni"}}
 GATE = "chunked_lean_v2 (fix)"  # no sentence start cut, and the 4 English clips that lost their ends on the card keep them
 GATE_CLIPS = ("en_0076", "en_0116", "en_0120", "en_0133")
 

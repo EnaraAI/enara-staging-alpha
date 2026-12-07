@@ -78,6 +78,9 @@ PRESETS = {
     # never decoded 37.9 s -> 7.4 s (what is left are trailing sounds under 0.4 s).
     "chunked_lean_v2": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
                             hold=0.05, partial_batch_s=6.0, lead=0.6, vad_reset=True),
+    # the same for Omnilingual (7 Dec): a 0.3 s lead-in (each final decodes 0.3 s less than v2; v2 put its p95 at 1.69 s)
+    "chunked_lean_v2_omni": dict(partial_every=1.6, window=4.0, context=1.0, chunk_min=5.0, chunk_pause=0.2, chunk_max=8.0,
+                                 hold=0.05, partial_batch_s=6.0, lead=0.3, vad_reset=True),
 }
 # Queue settings any preset may add (6 Dec, late; off when missing):
 #   hold          : when a student pauses, no new partial starts for this many seconds, so their final's decode (due 0.12 s
