@@ -14,7 +14,7 @@
 name: Avatar live MuseTalk
 on:
   push:
-    branches: ['claude/lms-avatar-musetalk-live']
+    branches: ['claude/lms-avatar-musetalk-live', 'claude/lms-avatar-musetalk-scale']
     paths: ['avatar-hybrid/musetalk_run.json']
   workflow_dispatch:
     inputs:

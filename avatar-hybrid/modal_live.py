@@ -609,7 +609,8 @@ class FitI420:
 
         w, h, ow, oh, x0, y0, pad = self.w, self.h, self.ow, self.oh, self.x0, self.y0, self.pad
         b = np.frombuffer(frame, np.uint8)
-        out = np.empty(ow * oh * 3 // 2, np.uint8)
+        ob = bytearray(ow * oh * 3 // 2)  # written in place (was np.empty + tobytes + bytearray: 2 extra copies)
+        out = np.frombuffer(ob, np.uint8)
         planes = ((0, w, h, 0, ow, oh, 1), (w * h, w // 2, h // 2, ow * oh, ow // 2, oh // 2, 2),
                   (w * h * 5 // 4, w // 2, h // 2, ow * oh * 5 // 4, ow // 2, oh // 2, 2))
         for off, pw, ph, oo, qw, qh, d in planes:
@@ -619,8 +620,8 @@ class FitI420:
             dst[p_:] = src[ys:ys + qh - p_, xs:xs + qw]
             if p_:
                 dst[:p_] = src[ys:ys + 1, xs:xs + qw]  # the wall's top row, repeated up
-        out = bytearray(out.tobytes())
-        return self.logo(out) if self.logo else out
+        del out
+        return self.logo(ob) if self.logo else ob
 
     def stats(self) -> dict:
         return {"fit": {"out": [self.ow, self.oh], "x0": self.x0, "y0": self.y0, "pad_top": self.pad},
@@ -1761,7 +1762,8 @@ def _child_body_send(self, x, expr, reset, fr, brand=None):
     def frames():
         h, buf = bp.wait(w)
         self.body_ms.append(float(h[2]))
-        return [(brand or self.brand_body)(buf[k:k + fb]) for k in range(0, len(buf), fb)]
+        mv, b_ = memoryview(buf), (brand or self.brand_body)  # slices without copies (the brand copies once)
+        return [f if isinstance(f, (bytes, bytearray)) else bytes(f) for f in (b_(mv[k:k + fb]) for k in range(0, len(buf), fb))]
     return frames
 
 
@@ -2274,6 +2276,10 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
     R48 = SR // 16000
     tp, tpub = asyncio.ensure_future(poll()), asyncio.ensure_future(publish())
     t0, k, why, intr_seen, talking = time.time(), 0, "idle", 0, False
+    if body and _body_batched(self) and getattr(self, "renderer", "") == "musetalk":
+        # 7 Dec (MuseTalk scale): every lesson of the card on one 200 ms card clock (the wall clock's 200 ms grid,
+        # shared by the card's lessons), so the child serves all of a tick's chunks in ONE batched step
+        t0 = (int(t0 / 0.2) + 1) * 0.2 + float(os.environ.get("AV_MT_PHASE_S", "0.0"))
     while True:
         d = t0 + k * 0.2 - time.time()
         if d > 0:
