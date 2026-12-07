@@ -54,7 +54,7 @@ import { buildCourseTree } from '../services/studentCourseService';
 import { logger, serializeError } from '../utils/logging';
 import { waitUntil } from '@vercel/functions';
 import { detectLanguage, detectLanguageSwitch } from '../services/avatarLanguage';
-import { generateBoard, generateVisualAid, isVisualRequest } from '../services/avatarVisuals';
+import { generateBoard, generateVisualAid, isVisualRequest, type BoardDrawing, type BoardUpdate } from '../services/avatarVisuals';
 import { boardPrompt, ciSmartScreenOverride, LiveBoard, smartScreenOn } from '../services/smartBoard';
 import {
   createTranscriptionToken,
@@ -898,6 +898,22 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const tutorPolicy = session.studentId ? await cachedAssignmentTutorPolicy(session.studentId) : { policy: null };
   if (tutorPolicy.policy === 'blocked') throw new AppError('The AI tutor is off while an assignment is open', 403, 'TUTOR_BLOCKED');
 
+  // smartScreen (re-test, 7 Dec 2026: the first board item came 3-6 s into the turn, about 2.4 s of it the drawing model itself): a real
+  // question's board starts NOW, before the teaching plan and the rest of the setup; its versions wait here until the turn puts the
+  // board up (startVisual below, the same question), then follow at once.
+  const earlyBoard = (() => {
+    const q = last?.content;
+    if (!q || kind !== 'turn' || body.speak !== true || !(smartScreenOn() || session.smartScreenTest === true) || tutorPolicy.policy === 'hints_only') return null;
+    if (!isVisualRequest(q) && !wantsAutoVisual(q)) return null;
+    const recent = messages.slice(-4).map((m) => `${m.role === 'user' ? 'Student' : 'Tutor'}: ${m.content}`).join('\n');
+    const id = randomUUID().slice(0, 12);
+    const waiting: BoardUpdate[] = [];
+    let sink: ((u: BoardUpdate) => void) | null = null;
+    const promise = generateBoard({ question: q, context: [session.lessonTitle ? `Lesson: ${session.lessonTitle}` : '', recent].filter(Boolean).join('\n'), id, onUpdate: (u) => (sink ? sink(u) : waiting.push(u)) });
+    // Handed over on the next tick: the reply's headers and its {"visual":"drawing"} line go first (written in the same tick as attach).
+    return { question: q, id, promise, attach: (fn: (u: BoardUpdate) => void) => { setImmediate(() => { sink = fn; waiting.splice(0).forEach(fn); }); } };
+  })();
+
   // Independent setup runs in parallel: every millisecond here is silence on the call.
   // Student turns are counted so the tutor puts up a new visual only every few
   // turns (seen live: one on every answer); asked-for visuals always draw.
@@ -1012,19 +1028,18 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     ).select('visualSeq').lean();
     // smartScreen: the board streams (problem 3, 7 Dec 2026): its title, then each finished part, goes to the browser on this reply's
     // stream at once ({"boardPage"}) and is saved for the polling after the reply; the same board id, a higher rev each time.
-    const boardId = smart ? randomUUID().slice(0, 12) : undefined;
     const saveBoard = (html: string) => started.then((row) => AvatarSession.updateOne({ id: session.id, visualSeq: row?.visualSeq ?? 0 }, { artifactHtml: html }));
     let lastSave: Promise<unknown> = Promise.resolve();
-    const drawn = smart
-      ? generateBoard({
-          question,
-          context,
-          id: boardId,
-          onUpdate: (u) => {
-            if (!closed && !replyEnded) res.write(JSON.stringify({ boardPage: u.html, boardRev: u.rev }) + '\n');
-            lastSave = lastSave.then(() => saveBoard(u.html)).catch(() => undefined);
-          },
-        }).then(async (board) => {
+    const onUpdate = (u: BoardUpdate) => {
+      if (!closed && !replyEnded) res.write(JSON.stringify({ boardPage: u.html, boardRev: u.rev }) + '\n');
+      lastSave = lastSave.then(() => saveBoard(u.html)).catch(() => undefined);
+    };
+    // The board started early for this very question, else a new one now.
+    const early = smart && earlyBoard && earlyBoard.question === question ? earlyBoard : null;
+    if (early) early.attach(onUpdate);
+    const boardP: Promise<BoardDrawing | null> | null = !smart ? null : early ? early.promise : generateBoard({ question, context, id: randomUUID().slice(0, 12), onUpdate });
+    const drawn = boardP
+      ? boardP.then(async (board) => {
           if (board) logger.info('smart_board_drawn', { session: session.id, kind: board.kind, parts: board.parts, model: board.model, fallback: board.fallback, ms: board.ms, firstMs: board.firstMs, redo: board.redo });
           else logger.warn('smart_board_none', { session: session.id, ms: Date.now() - turnStartedAt });
           await lastSave;
