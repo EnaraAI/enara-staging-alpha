@@ -1,0 +1,17 @@
+{
+ "$comment": "One real lesson on lms-test.enara.app with the MuseTalk live teacher (docs/lms/PLAN_MUSETALK_LIVE.md, after the deploy). A push of this file to claude/lms-avatar-musetalk-lesson-run runs .github/workflows/lms-test-musetalk-lesson.yml once. run: true records; false does nothing.",
+ "run": false,
+ "learner": {
+  "email": "hassan.shaker@school.enara.app",
+  "fallback": ["nadine.soliman@school.enara.app"],
+  "voice": "adult",
+  "subject": "english"
+ },
+ "firstWaitS": 14,
+ "afterTurnS": 22,
+ "turns": [
+  "Hello. Can you give me one short question about this lesson, please?",
+  "I think the answer is: I get up at seven o'clock every morning.",
+  "Thank you. Can you explain that again in a simpler way, please?"
+ ]
+}

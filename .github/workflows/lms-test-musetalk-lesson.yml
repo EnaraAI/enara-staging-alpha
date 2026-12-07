@@ -1,0 +1,89 @@
+# MuseTalk live teacher (docs/lms/PLAN_MUSETALK_LIVE.md): record ONE real lesson on lms-test.enara.app ONLY, after the
+# deploy, through the real path (seed learner -> live AI tutor -> our voice service -> the live teacher room).
+# deploy/lms-test/musetalk/lesson.mjs records the teacher as the learner's page receives it; finish.py makes lesson.mp4
+# and 4 stills. The renderer each session used is read from the avatar-live-body log (AV_SESSION_JSON, the renderer
+# field only). Runs on a push of plan.json to the run branch below. test.enara.app is frozen: never called.
+# Secrets only as secrets.X; nothing secret is printed.
+name: lms-test MuseTalk lesson recording
+on:
+  push:
+    branches: ['claude/lms-avatar-musetalk-lesson-run']
+    paths: ['deploy/lms-test/musetalk/plan.json']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-musetalk-lesson
+  cancel-in-progress: false
+jobs:
+  lesson:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: deploy/lms-test/musetalk
+        shell: bash -eo pipefail {0}
+    env:
+      LESSON_OUT: ${{ github.workspace }}/lesson-out
+      PIPER_VOICES: ${{ github.workspace }}/piper-voices
+      TZ: Africa/Cairo
+    steps:
+      - uses: actions/checkout@v4
+      - name: plan
+        id: plan
+        run: echo "run=$(python3 -c 'import json;print(str(json.load(open("plan.json"))["run"]).lower())')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.plan.outputs.run == 'true'
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        if: steps.plan.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+      - name: Synthetic learner voice (Piper), ffmpeg, Modal CLI
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q piper-tts==1.8.0 numpy modal
+          mkdir -p "$PIPER_VOICES"
+          m=en/en_US/ryan/medium/en_US-ryan-medium; b=$(basename "$m")
+          curl -sfL -o "$PIPER_VOICES/$b.onnx" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx"
+          curl -sfL -o "$PIPER_VOICES/$b.onnx.json" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx.json"
+      - name: Browser (Google Chrome)
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chrome
+      - name: Teacher log (follow, renderer only)
+        if: steps.plan.outputs.run == 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          nohup modal app logs -f avatar-live-body > "$RUNNER_TEMP/body.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/logs.pid"
+      - name: The lesson (sign in, start the call, speak, record)
+        if: steps.plan.outputs.run == 'true'
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: |
+          echo "start $(date '+%-I:%M %p') Cairo"
+          node lesson.mjs
+          echo "end $(date '+%-I:%M %p') Cairo"
+      - name: lesson.mp4 and 4 stills
+        if: always() && steps.plan.outputs.run == 'true'
+        run: if [ -s "$LESSON_OUT/lesson.webm" ]; then python finish.py "$LESSON_OUT" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "no recording"; fi
+      - name: Which renderer the teacher used (from its own log)
+        if: always() && steps.plan.outputs.run == 'true'
+        run: |
+          sleep 10; kill "$(cat "$RUNNER_TEMP/logs.pid")" 2>/dev/null || true
+          { grep -o '"renderer": *"[a-z]*"' "$RUNNER_TEMP/body.log" | sort | uniq -c || echo "no session line in the log"; } | sed 's/^/RENDERER /' | tee -a "$GITHUB_STEP_SUMMARY" | tee "$LESSON_OUT/renderer.txt"
+          grep -c "MT_STATS\|MT_BOOT" "$RUNNER_TEMP/body.log" | sed 's/^/MT lines: /' || true
+      - name: Artifact (the lesson video, stills, step screens)
+        if: always() && steps.plan.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: musetalk-lesson-${{ github.run_id }}
+          path: ${{ github.workspace }}/lesson-out
+          retention-days: 14
