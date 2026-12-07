@@ -18,7 +18,11 @@
   "pipe2": 1,
   "_comment_13": "7 Dec (draft, owner decides): 13 per card with TensorRT fp16 for the UNet + fast decoder (engine built on the L40S at the first boot, ~210 s, then cached on the work volume; owner saw no difference; SyncNet equal) and the parent's fast path (card-clock sender thread, shared-memory frame ring, per-lesson pusher thread). Card load test run 6: level 13 card side 2.9 underruns/student/min (all in the first 10 s), chunk p95 103 ms, GPU 26%; one room 18.6 fps from one 3.2 s gap; 16 fails. ROLLBACK: per_card 10 with trt 0 and pipe2 0 (the #277 setup), or renderer liveportrait.",
   "audio_lead_s": 0.1,
-  "_comment_audio_lead": "7 Dec: SyncNet on two real lms-test lessons: the mouth led the voice by 80-120 ms on the learner's screen (offset -2 to -3 frames; offline MuseTalk 0). audio_lead_s hands each chunk's voice to LiveKit that much before its frames; delay_s (the chunk budget) is unchanged."
+  "_comment_audio_lead": "7 Dec: SyncNet on two real lms-test lessons: the mouth led the voice by 80-120 ms on the learner's screen (offset -2 to -3 frames; offline MuseTalk 0). audio_lead_s hands each chunk's voice to LiveKit that much before its frames; delay_s (the chunk budget) is unchanged.",
+  "hd": 1,
+  "hd_scale": 1.25,
+  "stab": 0,
+  "_comment_hd": "7 Dec owner (6:50 PM): the HD head set ON: listen clip composed at 1080p with a steadier matte, head window x1.25 (632x550), calmer brows. Card check run 47857892338: 13/13 rooms, viewer fps min 19.96, 8 late chunks (720p: 185), silhouette shimmer -56%, mouth sharper x1.37, SyncNet LSE-C 3.1 vs 1.5. Switch back: hd 0. stab stays 0 (run 47865249942 added jitter)."
  },
  "liveportrait": {
   "per_card": 3,
