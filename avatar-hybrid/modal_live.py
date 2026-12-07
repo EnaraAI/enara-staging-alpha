@@ -423,7 +423,8 @@ av_live = (_mt_venv(_voice_venvs(
                  "AV_MT_STAB": os.environ.get("AV_MT_STAB", "0"),
                  # claude/lms-avatar-mt-finetune: the UNet the MuseTalk child loads (hyb/lips.py MT_UNET); "" = the
                  # released MuseTalk 1.5 UNet (today). live.json / musetalk_run.json "unet".
-                 "MT_UNET": os.environ.get("AV_MT_UNET", "")} if AV_MT else {}),
+                 "MT_UNET": os.environ.get("AV_MT_UNET", ""),
+                 "AV_MT_LISTEN": os.environ.get("AV_MT_LISTEN", "loop")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -471,7 +472,8 @@ if AV_MT:
             out["hd_set"] = list(hd) if hd else None
             if hd:
                 nf = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
-                                         "stream=nb_read_frames", "-of", "csv=p=0", f"{HD_DIR}/g_listen.mp4"],
+                                         "stream=nb_read_frames", "-of", "csv=p=0",
+                                         f"{HD_DIR}/{json.loads(Path(HD_DIR, 'meta.json').read_text())['names'][0] if AV_MT_CHAIN else 'g_listen'}.mp4"],
                                         capture_output=True, text=True).stdout.strip() or 0)
                 code_hd = ("import json, numpy as np; z = np.load('%s/%s/lib.npz'); print('MT_HD ' + json.dumps("
                            "{'lens': [int(x) for x in z['lens']], 'boxes': int(len(z['box'])), 'RS': int(z['RS']), "
@@ -479,7 +481,7 @@ if AV_MT:
                 r2 = subprocess.run(["/opt/mt/bin/python", "-c", code_hd], capture_output=True, text=True, timeout=120)
                 z_ = next((json.loads(ln[6:]) for ln in r2.stdout.splitlines() if ln.startswith("MT_HD ")), {})
                 out["hd"] = {"clip_frames": nf, **z_}
-                out["ok"] = out["ok"] and bool(z_) and z_.get("size") == [hd[0], hd[1]] and nf >= sum(z_.get("lens", [10**9]))
+                out["ok"] = out["ok"] and bool(z_) and z_.get("size") == [hd[0], hd[1]] and nf >= (z_.get("lens", [10**9])[0] if AV_MT_CHAIN else sum(z_.get("lens", [10**9])))
             else:
                 out["ok"] = False
         print("MT_CHECK_JSON " + json.dumps({k: v for k, v in out.items() if k != "err"}), flush=True)
@@ -624,6 +626,12 @@ AV_MT_HD = os.environ.get("AV_MT_HD", "0") == "1"
 AV_MT_HD_SCALE = float(os.environ.get("AV_MT_HD_SCALE", "1.25") or 1.25)
 _HD_SFX = "" if round(AV_MT_HD_SCALE, 3) == 1.5 else str(int(round(AV_MT_HD_SCALE * 100)))
 HD_DIR, HD_MAT = f"/work/livebody/hd{_HD_SFX}", f"mat_hd{_HD_SFX}"  # clip folder on /work, materials folder on /mtw
+# claude/lms-avatar-mt-finetune (plan step 2): AV_MT_LISTEN "chain" = the generated listening clips (mt_hd.py chain /
+# chainprep: /work/livebody/hdchain125, /mtw/mat_hdchain125) played as a random chain instead of the one listen clip
+# ping-pong; every clip starts and ends on the start pose, so a cut between clips is seamless. "loop" (default) = today.
+AV_MT_CHAIN = os.environ.get("AV_MT_LISTEN", "loop") == "chain"
+if AV_MT_CHAIN:
+    HD_DIR, HD_MAT = f"/work/livebody/hdchain{_HD_SFX or '150'}", f"mat_hdchain{_HD_SFX or '150'}"
 HEAD_720 = (BW_720, BH_720, HEAD_CX, HEAD_Y0, HEAD_H) = (1280, 720, HEAD_CX, HEAD_Y0, HEAD_H)
 # head framing: a calmer brow envelope (eye area twitch, 7 Dec owner) for either set
 HEAD_BROWS = {"brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35}
@@ -634,7 +642,8 @@ def _hd_set():
     import json
     try:
         m = json.loads(Path(HD_DIR, "meta.json").read_text())
-        if not (Path(HD_DIR, "g_listen.mp4").exists() and Path(MT_DIR, HD_MAT, "lib.npz").exists()):
+        first = m["names"][0] if AV_MT_CHAIN else "g_listen"
+        if not (Path(HD_DIR, f"{first}.mp4").exists() and Path(MT_DIR, HD_MAT, "lib.npz").exists()):
             return None
         return (int(m["w"]), int(m["h"]), int(m.get("head_cx", 1182 - int(m["x0_1080"]))),
                 int(m.get("head_h", int(round(HEAD_720[4] * 1.5 / 2)) * 2)))
@@ -1654,6 +1663,34 @@ class BodySched:
         return fr
 
 
+class ChainSched:
+    """AV_MT_LISTEN chain (head framing, HD chain set): the listening clips one after another in random order (never
+    the same clip twice in a row), always forward. Every clip starts and ends on the start pose, so the cut between
+    two clips is seamless and a sentence start does not restart anything (the mouth is drawn on whatever plays)."""
+
+    def __init__(self, lens, seed=None):
+        import random
+        self.lens, self.rng = lens, random.Random(seed)
+        self.c, self.i = self.rng.randrange(len(lens)), 0
+
+    def start(self, gesture):
+        pass
+
+    def next5(self):
+        fr = []
+        for _ in range(5):
+            fr.append([self.c, self.i, 1.0])
+            self.i += 1
+            if self.i >= self.lens[self.c]:
+                nxt = self.rng.randrange(len(self.lens) - 1) if len(self.lens) > 1 else 0
+                self.c, self.i = (nxt + (nxt >= self.c) if len(self.lens) > 1 else 0), 0
+        return fr
+
+
+def _sched(self):
+    return ChainSched(self.lens) if getattr(self, "mt_chain", False) else BodySched(self.lens)
+
+
 CHAR_INDEX = "/work/chars/index.json"  # the character factory's registry (modal_factory.py)
 
 
@@ -1702,7 +1739,9 @@ def _child_start(self, cid, ch):
         print("AV_RENDERER musetalk: HD head set asked for but not on the volumes, the 720p clips instead", flush=True)
     if hd:
         BW, BH, HEAD_CX, HEAD_H = hd
-    mt_cfg = ({"dir": HD_DIR, "names": ["g_listen"], "mat": f"{MT_DIR}/{HD_MAT}/lib.npz", "w": BW, "h": BH, "face_px": 256}
+    self.mt_chain = bool(hd and AV_MT_CHAIN)
+    hd_names = json.loads(Path(HD_DIR, "meta.json").read_text())["names"] if self.mt_chain else ["g_listen"]
+    mt_cfg = ({"dir": HD_DIR, "names": hd_names, "mat": f"{MT_DIR}/{HD_MAT}/lib.npz", "w": BW, "h": BH, "face_px": 256}
               if hd else {"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz"})
     if AV_FRAMING == "head":
         mt_cfg.update(HEAD_BROWS)
@@ -2106,7 +2145,7 @@ class TeacherAV:
             if k < n:
                 a[k * AV_CHUNK:k * AV_CHUNK + L] = sp16[:L][:len(a) - k * AV_CHUNK]
                 starts[k] = (g, ex, L)
-        sched = BodySched(self.lens)
+        sched = _sched(self)
         self.body_ms, wall, frames, expr, end = [], [], [], "", -1
         t_first = None
         for k in range(n):
@@ -2295,7 +2334,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
            if (aspect or head) else None)
     if fit:
         VW, VH = fit.size
-    sched = BodySched(self.lens) if body else None
+    sched = _sched(self) if body else None
     self.body_ms = []
     gest_log = []
 
