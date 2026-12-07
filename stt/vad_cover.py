@@ -97,7 +97,6 @@ def _one(arg):
     import listen
 
     class L:
-        torch = torch
         cfg = dict(spec_after=0.12, end_silence=0.32, min_speech=0.25, vad_on=0.5, vad_off=0.35, **listen.QUEUE_DEFAULTS,
                    **listen.VAD_DEFAULTS, **listen.PRESETS["chunked_lean"])
         cfg.update(tune)
@@ -110,6 +109,7 @@ def _one(arg):
         def hold_partials(s):
             pass
 
+    L.torch = torch
     spans, starts = [], []
 
     async def go():
