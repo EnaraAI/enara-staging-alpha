@@ -40,6 +40,7 @@ BUCKET = 8  # UNet / decoder batches padded to multiples of 8 frames (each shape
 BROW_K = float(cfg.get("brow_k", 0.007))  # brow lift in px per unit per px of eye distance
 MOODS = {"calm": (1.0, 3.0), "warm": (2.0, 4.0), "happy": (3.5, 5.0), "curious": (6.5, 5.0), "excited": (4.5, 8.0)}
 EXPR_MOOD = {"enc": "warm", "praise": "happy", "curious": "curious", "focus": "calm", "empathy": "warm"}
+TICK_WAIT = float(cfg.get("tick_wait_ms", 60)) / 1000  # a tick's step waits for its lessons until tick + this
 KEEPQ = int(cfg.get("keepq", 2))  # a lesson behind: only its newest KEEPQ chunks of a step get a mouth
 VAD_DB = -42.0  # a 20 ms frame louder than this is speech (the brows' own threshold)
 
@@ -135,6 +136,8 @@ class Engine:
         self.BD = (field * BROW_K * iod[:, None, None] * 2 / RS).contiguous()
         self.BASE = torch.stack([(u * 2 / RS - 1)[None, :].expand(RS, RS), (u * 2 / RS - 1)[:, None].expand(RS, RS)], -1)
         self.state = {}
+        self.prof = None
+        self.copy_stream = torch.cuda.Stream() if dev != "cpu" else None
         self.timesteps = torch.tensor([0], device=dev)
         R2 = RS // 2  # the paste as one scatter: flat I420 offsets of the region (Y, then U, V) at x = y = 0
         iy, jy = torch.meshgrid(torch.arange(RS), torch.arange(RS), indexing="ij")
@@ -279,6 +282,7 @@ class Engine:
                     seg = np.stack([jobs[s]["ctx"] for s in part] + [jobs[part[-1]]["ctx"]] * (nb - len(part)))
                     fl.append(self.mt.encode(self._log_mel(self._up(seg)))[:len(part)])
                 feat = fl[0] if len(fl) == 1 else torch.cat(fl)  # (n_live_jobs, 1500, 5, 384)
+                self._mark("whisper")
                 idx = np.empty((len(live), 10), np.int64)
                 rows = np.empty(len(live), np.int64)
                 for r_, k in enumerate(live):
@@ -299,6 +303,7 @@ class Engine:
                 lat = self.LAT.index_select(0, lt)
                 bmax = int(math.ceil(NMAX * len(KEEP) / BUCKET) * BUCKET)  # warmed UNet shapes only
                 face = torch.cat([self.faces(lat[c0:c0 + bmax], prompts[c0:c0 + bmax]) for c0 in range(0, nl, bmax)])
+                self._mark("unet_decode")
             if regk:
                 regk_a = np.asarray(regk, np.int64)
                 rg = self.reg[lib_a[regk_a]].astype(np.int64)
@@ -335,14 +340,58 @@ class Engine:
                 else:
                     S["cut"] = None
                 S["last"] = outf[k]
-            dst[:nf].copy_(outf, non_blocking=True)
-        return nf, len(live)
+            self._mark("paste")
+            ev = None
+            if self.dev == "cpu":
+                dst[:nf].copy_(outf)
+            else:  # the copy down on its own stream: the next step's GPU work overlaps it
+                cs = self.copy_stream
+                cs.wait_stream(torch.cuda.current_stream())
+                with torch.cuda.stream(cs):
+                    dst[:nf].copy_(outf, non_blocking=True)
+                    ev = torch.cuda.Event(blocking=True)
+                    ev.record(cs)
+                outf.record_stream(cs)
+                if self.prof is not None:
+                    self.prof.append(("d2h", ev))
+        return nf, len(live), ev
+
+    def _mark(self, name):  # stage timing for the boot profile only (no cost otherwise)
+        if self.prof is not None:
+            e = self.torch.cuda.Event(enable_timing=True)
+            e.record()
+            self.prof.append((name, e))
+
+    def profile(self, jobs, log, reps=5):
+        """GPU time per stage of one real-size step (boot log): where the ~100 ms floor at 13 lessons goes."""
+        torch = self.torch
+        if self.dev == "cpu":
+            return
+        acc = {}
+        for _ in range(reps):
+            self.prof = []
+            dst = torch.empty((len(jobs) * len(KEEP), FB), dtype=torch.uint8, pin_memory=True)
+            torch.cuda.synchronize()
+            t0 = torch.cuda.Event(enable_timing=True)
+            t0.record()
+            _n, _l, ev = self.launch(jobs, dst)
+            ev.synchronize()
+            torch.cuda.synchronize()
+            prev = t0
+            for name, e in self.prof:
+                if name == "d2h":
+                    continue
+                acc[name] = acc.get(name, 0.0) + prev.elapsed_time(e) / reps
+                prev = e
+            self.prof = None
+        self.state.clear()
+        log["stage_ms_13"] = {k: round(v, 1) for k, v in acc.items()}
 
     def step(self, jobs):
         """Synchronous form (tests, warm-up): the bytes of all frames (4 per job, in job order), live frame count."""
         nf = len(jobs) * len(KEEP)
         dst = self.torch.empty((nf, FB), dtype=self.torch.uint8, pin_memory=self.dev != "cpu")
-        nf, nl = self.launch(jobs, dst)
+        nf, nl, _ev = self.launch(jobs, dst)
         if self.dev != "cpu":
             self.torch.cuda.synchronize()
         return dst.numpy().tobytes(), nl
@@ -427,6 +476,7 @@ def warm(eng, log):
                 "brow": [3.0] * 4, "ctx_beg": kk * AV_CHUNK + AV_WIN - CTX,
                 "ctx": (rng.standard_normal(CTX) * 0.05).astype(np.float32)}
 
+    eng._fake = fake
     for n in range(1, NMAX + 1):
         eng.step([fake(i, 20, [1.0] * 4) for i in range(n)])
     for kk in range(40):  # partial mouths, some lessons quiet: every bucket again in mixed shapes
@@ -496,6 +546,8 @@ def main():
     eng = Engine(log)
     warm(eng, log)
     eng.capture(log)
+    if hasattr(eng, "_fake"):
+        eng.profile([eng._fake(i, 30, [1.0] * len(KEEP)) for i in range(NMAX)], log)
     log["boot_s"] = round(time.time() - t0, 1)
     print("MT_BOOT " + json.dumps(log), file=sys.stderr, flush=True)
     try:  # 1 MB pipes: 72 MB a tick at 13 lessons in 64 KB pieces costs a core (7 Dec profile)
@@ -510,7 +562,7 @@ def main():
     RB, JB = bytearray(), AV_WIN * 4
     LS, seen = {}, {}
     import collections
-    HM, WM = [], collections.deque(maxlen=200)
+    HM, WM, AR = [], collections.deque(maxlen=200), collections.deque(maxlen=2000)
     ST = {"steps": 0, "chunks": 0, "max_batch": 0, "live_frames": 0, "slow": 0, "stale": 0, "merged": 0}
 
     def parse():
@@ -531,28 +583,39 @@ def main():
         return True
 
     alive = True
+    pend = []  # (tick time, req, audio): chunks waiting for their tick's step
+
+    def take():
+        for req, x in parse():
+            tk = req.get("tk")  # the card-clock time the lesson sent this chunk for (s); older parents: arrival
+            tk = round(float(tk), 2) if tk is not None else round(time.time() * 5) / 5
+            AR.append((time.time() - tk) * 1000)
+            pend.append((tk, req, x))
+
     while alive:
-        jobs = parse()
-        while not jobs:
+        take()
+        while not pend:
             if not more(None):
                 wr.q.join()  # the last replies out before the end
                 return
-            jobs = parse()
+            take()
         tf = time.perf_counter()
+        n = min(p_[0] for p_ in pend)  # the oldest tick waiting: its step, with every chunk of that tick or older
         now = time.time()
-        ph0 = int(jobs[0][0].get("ph", 0))  # the card clock's phase slot of this step: wait only for its lessons
-        act = {s for s, (ts, ph) in seen.items() if now - ts < 1.0 and ph == ph0}
-        while alive:  # the card tick: the other lessons' chunks of this tick, if they come within GATHER
-            if act <= {int(j.get("sid", 0)) for j, _x in jobs}:
+        act = {s for s, (ts, _ph) in seen.items() if now - ts < 1.0}
+        while alive:  # wait for the tick's other lessons until tick + TICK_WAIT (wall clock); never a step for a
+            if act <= {int(r.get("sid", 0)) for t_, r, _x in pend if t_ <= n + 1e-3}:  # few early chunks of it
                 break
-            left = GATHER - (time.perf_counter() - tf)
+            left = n + TICK_WAIT - time.time()
             if left <= 0:
                 break
             alive = more(left)
-            jobs += parse()
-        if alive:  # anything else already here joins this step too
+            take()
+        if alive:
             more(0)
-            jobs += parse()
+            take()
+        jobs = [(r, x) for t_, r, x in pend if t_ <= n + 1e-3]
+        pend[:] = [p_ for p_ in pend if p_[0] > n + 1e-3]
         t1 = time.perf_counter()
         c1 = os.times()
         # ONE batched step for every chunk waiting, in arrival order (a lesson's chunks stay in order: its state).
@@ -575,11 +638,7 @@ def main():
             ej.append(j)
         nf = len(ej) * len(KEEP)
         b = wr.buf(nf)
-        nf, nlive = eng.launch(ej, b)
-        ev = None
-        if eng.dev != "cpu":
-            ev = eng.torch.cuda.Event(blocking=True)
-            ev.record()
+        nf, nlive, ev = eng.launch(ej, b)
         ST["steps"] += 1
         ST["chunks"] += len(ej)
         ST["live_frames"] += nlive
@@ -588,7 +647,7 @@ def main():
         host_ms = (time.perf_counter() - t1) * 1000
         c2 = os.times()
         info = {"cpu_ms": round((c2.user - c1.user + c2.system - c1.system) * 1000), "host_ms": round(host_ms),
-                "gather_ms": round((t1 - tf) * 1000), "jobs": len(jobs), "lessons": len(cnt), "behind": max(cnt.values()),
+                "gather_ms": round((t1 - tf) * 1000), "tick_lag_ms": round((time.time() - n) * 1000), "jobs": len(jobs), "lessons": len(cnt), "behind": max(cnt.values()),
                 "act": len(act)}
 
         HM.append(host_ms)
@@ -604,7 +663,9 @@ def main():
         if ST["steps"] % 200 == 0:  # the GPU thread's own launch time and time to frames, last 200 steps
             q = lambda v, f: round(sorted(v)[min(len(v) - 1, int(len(v) * f))], 1) if v else None  # noqa: E731
             print("MT_STATS " + json.dumps({**ST, "host_ms_p50": q(HM, 0.5), "host_ms_p95": q(HM, 0.95),
-                                            "ms_p50": q(list(WM), 0.5), "ms_p95": q(list(WM), 0.95)}), file=sys.stderr, flush=True)
+                                            "ms_p50": q(list(WM), 0.5), "ms_p95": q(list(WM), 0.95),
+                                            "arrive_after_tick_ms_p50": q(list(AR), 0.5), "arrive_p95": q(list(AR), 0.95),
+                                            "arrive_max": q(list(AR), 1.0)}), file=sys.stderr, flush=True)
             HM.clear()
 
 

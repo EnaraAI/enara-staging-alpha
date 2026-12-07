@@ -1771,7 +1771,7 @@ def _child_body_send(self, x, expr, reset, fr, brand=None):
         if bp is None or bp.p is not self.p:
             bp = _BODY_PIPES[id(self.p)] = _BodyPipe(self.p)
     w = bp.send((json.dumps({"expr": expr, "reset": reset, "fr": fr, "sid": getattr(self, "sid", 0),
-                             "ph": getattr(self, "mt_ph", 0)}) + "\n").encode(),
+                             "ph": getattr(self, "mt_ph", 0), "tk": getattr(self, "mt_tk", None)}) + "\n").encode(),
                 x.astype(np.float32).tobytes())
 
     def frames():
@@ -2376,6 +2376,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
         tg = time.time()
         if body and _body_batched(self):  # AV_BATCH: ask now, the frames are awaited by publish (several in flight)
+            self.mt_tk = round(t0 + k * 0.2, 3)  # this chunk's card-clock tick: the MuseTalk child steps per tick
             frames = loop.run_in_executor(None, _child_body_send(self, mix(a, a + AV_WIN, "a16", 1),
                                                                  cur["expr"] if cur else "", k == 0, sched.next5(), fit))
         else:
