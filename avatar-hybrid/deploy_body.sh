@@ -22,7 +22,7 @@ deploy)
   export AV_AUDIO_LEAD_S=$(jq -r ".$R.audio_lead_s // 0" $J)  # the voice this much before its frames (lip sync on screen)
   export AV_FRAMING=$(jq -r ".framing // \"half_body\"" $J)  # head = head and shoulders only (7 Dec owner)
   [ "$R" = musetalk ] && export AV_MT_HD=$(jq -r ".$R.hd // 0" $J) AV_MT_HD_SCALE=$(jq -r ".$R.hd_scale // 1.25" $J) AV_MT_STAB=$(jq -r ".$R.stab // 0" $J)  # HD head set (7 Dec owner)
-  [ "$R" = musetalk ] && export AV_MT_UNET=$(jq -r ".$R.unet // \"\"" $J) AV_MT_LISTEN=$(jq -r ".$R.listen // \"loop\"" $J)  # fine-tuned UNet + calm base (8 Dec owner)
+  [ "$R" = musetalk ] && export AV_MT_UNET=$(jq -r ".$R.unet // \"\"" $J) AV_MT_LISTEN=$(jq -r ".$R.listen // \"loop\"" $J) AV_MT_LIVE_MOTION="$(jq -c ".$R.live_motion // {}" $J)"  # fine-tuned UNet + calm base (8 Dec owner)
   echo "renderer $R, lessons per card $AV_PER_CARD, cards $AV_CARDS, batch $AV_BATCH, cpu $AV_CARD_CPU, audio lead $AV_AUDIO_LEAD_S s, framing $AV_FRAMING, hd ${AV_MT_HD:-0} x${AV_MT_HD_SCALE:-}, unet ${AV_MT_UNET:-released}, listen ${AV_MT_LISTEN:-loop}" | tee out/deployed_$R.txt
   modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -E "deployed|rror|Traceback|Created"
   ;;
