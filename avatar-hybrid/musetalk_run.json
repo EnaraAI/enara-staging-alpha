@@ -30,7 +30,7 @@
  "_comment_s5b": "Run 5b (12:49 PM): run 5 stopped at the image build (no tensorrt_bindings, $0); wheels now explicit.",
  "_comment_s5b_result": "Run 5b (12:47-12:55 PM): TensorRT export failed (weights traced as constants: 'tensor that requires grad'), the card ran eager: boot profile 13 lessons UNet+decoder 121-128 ms, whisper 9, paste 2; level 13 FAIL 20.5 underruns/student/min (tick arrival p50 4 / max 72 ms). Run 5c: modules exported as children, grads off.",
  "pipe2": 1,
- "bill_base": 1.9,
+ "bill_base": 2.1,
  "cap_usd": 1.0,
  "est_usd": 0.45,
  "trt_build_usd": 0.17,
@@ -70,5 +70,7 @@
  "_comment_m2_result": "Result (run 48004942056, 8:50 AM): 13/13 rooms, viewer fps min 19.93, 20 late chunks (1.2 underruns per student per min, max 58 ms), 10 gaps > 200 ms, frames p95 100.6 ms, launch p50 17.5 ms: the 0-8 bar is not met.",
  "_comment_c1": "8 Dec (owner: head-jerk fix without the speaking set): checkpoint 4 + calmst (stabilised blink_01, forward loop, no ping-pong). Bars: 0-8 late chunks (9-30: once more), lip sync no worse than 47993905691, silhouette <= ~1.0, head steps > 0.6 px clearly below 74 / 94.",
  "_comment_c1_result": "Result (run 48007740286, 9:14 AM): 13/13 rooms, viewer fps min 19.93, 0 late chunks, 13 gaps > 200 ms (none with a viewer stall), frames p95 105.4 ms. Recordings: speech LSE-C 7.76 / 7.78, whole 5.47 / 5.17 (offset -1 / -2); head steps > 0.6 px 7 / 8 (calm 74 / 94); silhouette band 2.01 / 2.56 (calm 0.79 / 0.84): FAILS the silhouette bar (~1.0): the whole-frame sub-pixel shifts of the stabilisation make the outline shimmer.",
- "_comment_h1": "8 Dec: checkpoint 4 + calmhm (blink_01 with only the head stabilised, feathered ellipse; forward loop). Bars: late 0-8 (9-30: once more), lip sync no worse than 47993905691, silhouette <= ~1.0, head steps > 0.6 px clearly below 74 / 94."
+ "_comment_h1": "8 Dec: checkpoint 4 + calmhm (blink_01 with only the head stabilised, feathered ellipse; forward loop). Bars: late 0-8 (9-30: once more), lip sync no worse than 47993905691, silhouette <= ~1.0, head steps > 0.6 px clearly below 74 / 94.",
+ "_comment_h1_result": "Result (run 48012016936, 9:44 AM): 13/13 rooms, fps min 19.92, 28 late chunks (1.6 underruns per student per min), 48 gaps; head steps > 0.6 px 45 / 27 (recordings of 27 / 15 s), silhouette 0.88 / 1.02. Late 9-30: run once more (rule).",
+ "_comment_h2": "Run 2 of the same (coordinator rule: 9-30 late chunks -> once more)."
 }
