@@ -33,7 +33,8 @@ jobs:
           args=$(python -c "import json; print(' '.join(json.load(open('stt/egy/go.json')).get('args', [])))")
           echo "stage=$stage args=$args"
           case "$stage" in
-            data)  modal run stt/egy/egy_data.py $args 2>&1 | grep -E "^(SRC|INV|SRCFAIL)|Error|Traceback|error" ;;
+            data)  modal run stt/egy/egy_data.py::main $args 2>&1 | grep -E "^(SRC|INV|SRCFAIL)|Error|Traceback|error" ;;
+            testset) modal run stt/egy/egy_data.py::testset $args 2>&1 | grep -E "^TESTSET|Error|Traceback|error" ;;
             *)     modal run stt/egy/egy_train.py::$stage $args 2>&1 | grep -E "^(STEP|TRAIN|EVAL|PROBE|SMOKE|DONE|CKPT|LOG)|Error|Traceback|error|OOM" ;;
           esac
       - uses: actions/upload-artifact@v4

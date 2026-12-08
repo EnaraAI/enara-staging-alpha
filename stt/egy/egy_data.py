@@ -347,6 +347,178 @@ def build(src: str, rnd: str) -> dict:
     return st
 
 
+QWORDS = ("ليه", "ازاي", "إزاي", "ايه", "إيه", "فين", "امتى", "إمتى", "امتي", "مين", "كام", "هل", "اي", "أي")
+NUMWORDS = ("واحد", "اتنين", "تلاته", "تلاتة", "اربعه", "أربعة", "خمسه", "خمسة", "سته", "ستة", "سبعه", "سبعة", "تمنيه",
+            "تمانية", "تسعه", "تسعة", "عشره", "عشرة", "مية", "مية", "ميه", "ألف", "الف", "نمره", "نمرة", "رقم")
+
+
+@app.function(image=img, cpu=4, memory=16384, timeout=1800, retries=0, volumes={"/data": data_vol, "/race": race_vol},
+              secrets=[modal.Secret.from_name("stt-race-hf")])
+def build_testset(n_pod: int = 100, n_eval: int = 50, max_per_spk: int = 3) -> dict:
+    """(8 Dec, owner choice B) a fairer Egyptian test, closer to how students talk: short (2-10 s) single-speaker sentences.
+    A  masri-podcast 'heldout_speakers' split (never trained on): speakers and episodes checked against the WHOLE podcast
+       train + validation metadata; machine transcripts (the dataset's ASR, confidence >= 0.9) - said plainly in the report.
+    B  MasriSpeech-Eval ground-truth recordings (short conversational Egyptian; transcripts look human, source undocumented).
+    Both: no 5-word run shared with any training text of rounds 1-2, and no sentence equal to one.
+    Questions and number words are taken first (school-like), then the rest at random. -> /data/egytest2/{wav, manifest.json}"""
+    import random
+
+    import numpy as np
+    import pyarrow.dataset as pds
+    import pyarrow.parquet as pq
+    import soundfile as sf
+    from huggingface_hub import HfApi, HfFileSystem, hf_hub_download
+
+    rng = random.Random(11)
+    fs = HfFileSystem()
+    st = {}
+    # training text guard (every text of r1 and r2, train and dev)
+    grams, sents = set(), set()
+    for rnd in ("r1", "r2"):
+        root = f"/data/{rnd}/version=0"
+        if not os.path.isdir(root):
+            continue
+        for t in pds.dataset(root, partitioning="hive", exclude_invalid_files=True).to_table(columns=["text"]).column(
+                "text").to_pylist():
+            w = norm(t)
+            sents.add(" ".join(w))
+            grams.update(tuple(w[i:i + 5]) for i in range(len(w) - 4))
+    st["train_texts_guarded"] = len(sents)
+
+    def text_ok(t):
+        w = norm(t)
+        return " ".join(w) not in sents and not any(tuple(w[i:i + 5]) in grams for i in range(len(w) - 4))
+
+    def school(t):
+        q = "؟" in t or "?" in t or any(f" {x} " in f" {' '.join(norm(t))} " for x in QWORDS)
+        nmb = any(f" {x} " in f" {' '.join(norm(t))} " for x in NUMWORDS)
+        return q, nmb
+
+    out_dir = "/data/egytest2"
+    os.system(f"rm -rf {out_dir}")
+    os.makedirs(out_dir)
+    man = []
+
+    def put(tag, a, ref, extra):
+        cid = f"{tag}_{len([m for m in man if m['src'] == tag]):04d}"
+        sf.write(f"{out_dir}/{cid}.wav", a.astype("float32"), SR)
+        man.append({"id": cid, "src": tag, "ref": ref, "dur": round(len(a) / SR, 2), **extra})
+
+    # ---- A: podcast held-out speakers
+    repo = "masterofaudio2077/masri-podcast-300h-egyptian-only"
+    files = HfApi().list_repo_files(repo, repo_type="dataset")
+    train_meta = [f for f in files if re.match(r"^data2/(train|validation)-\d+\.parquet$", f)]
+    tr_spk, tr_ep, tr_ch = set(), set(), set()
+    for f in train_meta:
+        t = pq.read_table(f"datasets/{repo}/{f}", columns=["speaker_id", "episode_id", "channel"], filesystem=fs)
+        tr_spk.update(map(str, t.column("speaker_id").to_pylist()))
+        tr_ep.update(map(str, t.column("episode_id").to_pylist()))
+        tr_ch.update(map(str, t.column("channel").to_pylist()))
+    rows = []
+    for f in [f for f in files if re.match(r"^data2/heldout_speakers-\d+\.parquet$", f)]:
+        rows += pq.read_table(hf_hub_download(repo, f, repo_type="dataset")).to_pylist()
+    cnt = {"seen": len(rows), "spk_in_train": 0, "episode_in_train": 0, "dur": 0, "conf": 0, "digits": 0, "text_overlap": 0}
+    ok = []
+    for r in rows:
+        t = str(r.get("transcript") or "")
+        if str(r["speaker_id"]) in tr_spk:
+            cnt["spk_in_train"] += 1
+            continue
+        if str(r["episode_id"]) in tr_ep:
+            cnt["episode_in_train"] += 1
+            continue
+        if not (2.0 <= float(r["duration"]) <= 10.0):
+            cnt["dur"] += 1
+            continue
+        if float(r.get("asr_confidence") or 0) < 0.9:
+            cnt["conf"] += 1
+            continue
+        if re.search(r"[0-9٠-٩]", t):
+            cnt["digits"] += 1
+            continue
+        if not text_ok(t):
+            cnt["text_overlap"] += 1
+            continue
+        ok.append(r)
+    rng.shuffle(ok)
+    ok.sort(key=lambda r: -sum(school(r["transcript"])))  # school-like first (stable: random within each group)
+    import math
+    max_per_spk = max(max_per_spk, math.ceil(n_pod / max(1, len({r["speaker_id"] for r in ok}))))
+    cnt["per_speaker_cap"] = max_per_spk
+    per = {}
+    for r in ok:
+        if len([m for m in man if m["src"] == "pod"]) >= n_pod:
+            break
+        if per.get(r["speaker_id"], 0) >= max_per_spk:
+            continue
+        a = _audio((r["audio"]["bytes"] if isinstance(r["audio"], dict) else r["audio"], None))
+        if a is None:
+            continue
+        q, nmb = school(r["transcript"])
+        per[r["speaker_id"]] = per.get(r["speaker_id"], 0) + 1
+        put("pod", a, r["transcript"], {"spk": r["speaker_id"], "episode": r["episode_id"], "channel": r["channel"],
+                                        "conf": round(float(r["asr_confidence"]), 3), "question": q, "numbers": nmb,
+                                        "refs": "machine (dataset ASR)"})
+    cnt["speakers_heldout"] = len({r["speaker_id"] for r in rows})
+    cnt["channels_also_in_train"] = len({m["channel"] for m in man if m["src"] == "pod"} & tr_ch)
+    cnt["channels"] = len({m["channel"] for m in man if m["src"] == "pod"})
+    st["podcast"] = cnt
+    # ---- B: MasriSpeech-Eval ground truth recordings
+    repo = "MohamedGomaa30/MasriSpeech-Eval"
+    files = [f for f in HfApi().list_repo_files(repo, repo_type="dataset") if f.endswith(".parquet")]
+    rows = []
+    for f in files:
+        rows += pq.read_table(hf_hub_download(repo, f, repo_type="dataset"), columns=["id", "original_text",
+                                                                                     "groundtruth_audio"]).to_pylist()
+    cnt = {"seen": len(rows), "dur": 0, "digits": 0, "text_overlap": 0, "audio": 0}
+    cand = []
+    for r in rows:
+        t = str(r.get("original_text") or "")
+        if re.search(r"[0-9٠-٩]", t):
+            cnt["digits"] += 1
+            continue
+        if not text_ok(t):
+            cnt["text_overlap"] += 1
+            continue
+        cand.append(r)
+    rng.shuffle(cand)
+    cand.sort(key=lambda r: -sum(school(r["original_text"])))
+    for r in cand:
+        if len([m for m in man if m["src"] == "mse"]) >= n_eval:
+            break
+        g = r["groundtruth_audio"]
+        a = _audio((g.get("bytes") if isinstance(g, dict) else g, None))
+        if a is None:
+            cnt["audio"] += 1
+            continue
+        if not (2.0 <= len(a) / SR <= 10.0):
+            cnt["dur"] += 1
+            continue
+        q, nmb = school(r["original_text"])
+        put("mse", a, r["original_text"], {"orig_id": r["id"], "question": q, "numbers": nmb,
+                                           "refs": "looks human (source undocumented)"})
+    st["masrispeech_eval"] = cnt
+    json.dump(man, open(f"{out_dir}/manifest.json", "w"), ensure_ascii=False, indent=0)
+    data_vol.commit()
+    for tag in ("pod", "mse"):
+        ms = [m for m in man if m["src"] == tag]
+        st[f"{tag}_clips"] = len(ms)
+        st[f"{tag}_minutes"] = round(sum(m["dur"] for m in ms) / 60, 1)
+        st[f"{tag}_questions"] = sum(m["question"] for m in ms)
+        st[f"{tag}_numbers"] = sum(m["numbers"] for m in ms)
+        st[f"{tag}_speakers"] = len({m.get("spk") for m in ms}) if tag == "pod" else None
+    st["examples"] = [(m["id"], m["ref"]) for m in man[:3] + [m for m in man if m["src"] == "mse"][:3]]
+    return st
+
+
+@app.local_entrypoint()
+def testset(n_pod: int = 100, n_eval: int = 50):
+    st = build_testset.remote(n_pod, n_eval)
+    print("TESTSET " + json.dumps(st, ensure_ascii=False), flush=True)
+    os.makedirs("out", exist_ok=True)
+    json.dump(st, open("out/testset.json", "w"), ensure_ascii=False, indent=1)
+
+
 @app.function(image=img, cpu=2, memory=8192, timeout=1200, volumes={"/data": data_vol, "/cache": cache_vol, "/hw": hw_vol})
 def finalize(rnd: str, stats: list) -> dict:
     import polars as pl
