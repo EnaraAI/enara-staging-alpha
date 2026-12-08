@@ -1749,7 +1749,8 @@ def _child_start(self, cid, ch):
         # 7 Dec owner (6:20 PM): the head stays put (the library frames moved with the face; AV_MT_STAB=1 = on, off by default: run 47865249942 added jitter)
         mt_cfg["stab"] = os.environ.get("AV_MT_STAB", "0") == "1"
     # claude/lms-avatar-mt-finetune: the generated lower face colour-matched to the library frame (LAB, skin ring)
-    mt_cfg["color_match"] = os.environ.get("AV_MT_COLOR", "0") == "1"
+    _cm = os.environ.get("AV_MT_COLOR", "0")  # 0 = off (today); 1 / local = low-frequency LAB match; global = mean / std
+    mt_cfg["color_match"] = False if _cm in ("0", "") else ("global" if _cm == "global" else "local")
     if (AV_MT and bdir == BODY_DEFAULT and not cid and os.environ.get("AV_FPS_OUT") == "20"
             and Path(MT_DIR, "mat/lib.npz").exists()):
         try:  # MuseTalk 1.5 for the default teacher; today's child below if it does not start

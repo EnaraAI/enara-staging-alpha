@@ -75,7 +75,13 @@ STAB_KX, STAB_KY = float(cfg.get("stab_kx", 0.8)), float(cfg.get("stab_ky", 0.5)
 # to the library frame before the paste. Per channel mean / std in CIE LAB, measured on the lower-face skin ring (the
 # blend mask minus a soft ellipse over the mouth, inside the face box) of the generated face and of the library frame,
 # applied to the whole generated region (std ratio clamped to 0.7..1.4). Off by default ("color_match": false = today).
-COLOR = bool(cfg.get("color_match", False))
+# "local" (the default when on): a low-frequency LAB correction instead of one mean / std per frame: the library frame's
+# and the generated face's skin colour, each blurred over about RS/12 px with the mouth left out (normalised blur), and
+# their difference added to the generated region: regional shading (a lighter chin, a flatter jaw) follows the library
+# frame, the mouth, lips and teeth keep the generated detail.
+_cm = cfg.get("color_match", False)
+COLOR = bool(_cm)
+COLOR_MODE = "global" if _cm == "global" else "local"
 _WHITE = (0.95047, 1.0, 1.08883)
 _M = ((0.4124564, 0.3575761, 0.1804375), (0.2126729, 0.7151522, 0.0721750), (0.0193339, 0.1191920, 0.9503041))
 _MI = ((3.2404542, -1.5371385, -0.4985314), (-0.9692660, 1.8760108, 0.0415560), (0.0556434, -0.2040259, 1.0572252))
@@ -124,6 +130,20 @@ def color_match(gen, lib_mu, lib_sd, ring):
     mu, sd = lab_stats(lab, ring)
     k = (lib_sd / sd).clamp(0.7, 1.4)
     return lab2rgb((lab - mu) * k + lib_mu)
+
+
+def box_blur(x, k):
+    """two passes of a k x k box filter (about a Gaussian), reflect padded: x (B, C, H, W)"""
+    import torch.nn.functional as F
+    p = k // 2
+    for _ in range(2):
+        x = F.avg_pool2d(F.pad(x, (p, p, p, p), mode="reflect"), k, stride=1)
+    return x
+
+
+def local_ref(lab, w, k):
+    """normalised blur of lab over the weight w: the low-frequency skin colour, filled in where w is 0 (the mouth)"""
+    return box_blur(lab * w, k) / box_blur(w, k).clamp(min=1e-3)
 
 
 def stabilise(frames, box, reg, mask, brow, lens, RS):
@@ -262,13 +282,24 @@ class Engine:
         self.BD = (field * BROW_K * iod[:, None, None] * 2 / RS).contiguous()
         if COLOR:  # the ring and the library frame's own LAB stats on it, once per library frame
             self.RING = color_ring(self.GRID, self.MASK)
-            mus, sds = [], []
+            self.CK = max(5, (RS // 12) | 1)
+            if COLOR_MODE == "local":  # the skin weight keeps the chin (the global ring stops at the box)
+                gx, gy = self.GRID[..., 0], self.GRID[..., 1]
+                e = (gx / 0.42) ** 2 + ((gy - 0.48) / 0.30) ** 2
+                self.RING = (self.MASK.clamp(max=1) * ((e - 1.5) / 0.5).clamp(0, 1)[:, None]).contiguous()  # mouth + margin out
+            mus, sds, refs = [], [], []
             for i in range(0, N, 32):
                 lab_ = rgb2lab(self.REG[i:i + 32].float().div(255))
-                m_, s_ = lab_stats(lab_, self.RING[i:i + 32])
-                mus.append(m_)
-                sds.append(s_)
-            self.LMU, self.LSD = torch.cat(mus), torch.cat(sds)
+                if COLOR_MODE == "local":
+                    refs.append(local_ref(lab_, self.RING[i:i + 32], self.CK).half())
+                else:
+                    m_, s_ = lab_stats(lab_, self.RING[i:i + 32])
+                    mus.append(m_)
+                    sds.append(s_)
+            if COLOR_MODE == "local":
+                self.LREF = torch.cat(refs)
+            else:
+                self.LMU, self.LSD = torch.cat(mus), torch.cat(sds)
             log["color_match"] = {"ring_px_med": round(float(self.RING.sum((1, 2, 3)).median()), 0)}
         self.BASE = torch.stack([(u * 2 / RS - 1)[None, :].expand(RS, RS), (u * 2 / RS - 1)[:, None].expand(RS, RS)], -1)
         self.state = {}
@@ -579,7 +610,11 @@ class Engine:
                     f128 = face if FACE_PX >= 256 else F.interpolate(face, size=(FACE_PX, FACE_PX), mode="area")
                     fr_ = F.grid_sample(f128, self.GRID.index_select(0, lt), mode="bilinear", padding_mode="border",
                                         align_corners=False)
-                    if COLOR:
+                    if COLOR and COLOR_MODE == "local":
+                        lab_ = rgb2lab(fr_)
+                        fr_ = lab2rgb(lab_ + self.LREF.index_select(0, lt).float()
+                                      - local_ref(lab_, self.RING.index_select(0, lt), self.CK))
+                    elif COLOR:
                         fr_ = color_match(fr_, self.LMU.index_select(0, lt), self.LSD.index_select(0, lt),
                                           self.RING.index_select(0, lt))
                     m = self.MASK.index_select(0, lt) * alv[:, None, None, None]

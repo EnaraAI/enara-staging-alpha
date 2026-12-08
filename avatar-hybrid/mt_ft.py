@@ -253,9 +253,11 @@ def evalck(tag: str, unet: str, C: dict) -> dict:
     cfg = {"dir": C["hd_dir"], "names": ["g_listen"], "mat": f"/mtw/{C['hd_mat']}/lib.npz", "w": int(meta["w"]),
            "h": int(meta["h"]), "face_px": 256, "models": "/mtw/musetalk/models", "lessons": 1,
            "brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35, "stab": False,
-           "color_match": bool(C.get("eval_color_match", {}).get(tag, False))}
+           "color_match": C.get("eval_color_match", {}).get(tag, False)}
     od = Path(f"{ROOT}/eval/{tag}")
     od.mkdir(parents=True, exist_ok=True)
+    import shutil
+    shutil.rmtree("/tmp/ev", ignore_errors=True)  # a warm container keeps /tmp: the scorer's face-crop cache must not carry over
     clips = []
     for c in C["held_out"]:
         wav = next((p for p in (f"{GF}/talk/{c}.wav", f"{GF}/audio/{c}.wav") if Path(p).exists()))
@@ -451,6 +453,8 @@ def score_files(files: dict) -> dict:
     out = {}
     for name, b in files.items():
         d = Path(f"/tmp/cs/{Path(name).stem}")
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True, exist_ok=True)
         (d / "lesson.mp4").write_bytes(b)
         res = {"sync": _sync(d)}
