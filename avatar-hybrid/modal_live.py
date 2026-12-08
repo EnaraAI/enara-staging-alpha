@@ -644,8 +644,9 @@ if os.environ.get("AV_MT_LISTEN", "loop") == "calm":
 # AV_MT_LISTEN "calmst" (8 Dec owner: the triple head jerks): the head-stabilised calm clip(s) (mt_calm.yml from the
 # stabilised motion set: /work/livebody/hdcalmst125, /mtw/mat_hdcalmst125), played FORWARD one after another
 # (ChainSched; one clip = a forward loop: it starts and ends on the start pose), so there is no ping-pong turnaround.
-if os.environ.get("AV_MT_LISTEN", "loop") == "calmst":
-    HD_DIR, HD_MAT = f"/work/livebody/hdcalmst{_HD_SFX or '150'}", f"mat_hdcalmst{_HD_SFX or '150'}"
+if os.environ.get("AV_MT_LISTEN", "loop") in ("calmst", "calmhm"):  # calmhm: only the head stabilised (8 Dec)
+    _cs = os.environ["AV_MT_LISTEN"]
+    HD_DIR, HD_MAT = f"/work/livebody/hd{_cs}{_HD_SFX or '150'}", f"mat_hd{_cs}{_HD_SFX or '150'}"
     AV_MT_CHAIN = True
 # AV_MT_LISTEN "motion" (motion plan step 1 / 2a, 8 Dec): a speaking set and a calm listening set in one HD set
 # (/work/livebody/hdmotion125, /mtw/mat_hdmotion125; meta "roles" and "pieces"), played by MotionSched.

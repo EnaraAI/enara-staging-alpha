@@ -1,13 +1,14 @@
 {
  "$comment": "Motion plan step 1 (owner GO 8 Dec): 8 'speaking' base clips, Wan2.2 A14B (genfoot Listen generator), 544x704 head crop of start.png, first and last frame = that crop, mouth closed. avatar-motion.yml stage gen.",
- "stage": "stab+pieces",
+ "stage": "stabhm",
  "task_cap_usd": 8.0,
  "est_usd": {
   "gen": 1.2,
   "compose": 0.45,
   "prep": 0.2,
   "pieces": 0.0,
-  "stab": 0.3
+  "stab": 0.3,
+  "stabhm": 0.2
  },
  "factory_sha": "07e2ae601bcb8749c8d2f4f0123874b33fdfd930",
  "root": "/work/genfoot/full/speak",
@@ -64,7 +65,7 @@
    "action": "Subtle and animated: a small nod, a brief brow raise and a tiny head turn, eyes on the camera."
   }
  ],
- "card_spent_usd": 0.27,
+ "card_spent_usd": 0.62,
  "_card": "card_spent_usd: test-app card runs of this plan (their own guard's load4f + driver bill since 1.006 at 7:30 AM Cairo, 8 Dec).",
  "_gen_result": "Gen (run 47996912152, 8:0x AM): 8/8 clips, 81 frames at 16 fps, start / end 1.7-2.6 grey levels from the start crop, $1.16 (bill avatar-motion-gen).",
  "set": {
@@ -121,5 +122,22 @@
   "max_px": 3.0
  },
  "_stab": "Owner 8 Dec (live phone lesson run 48000596723: clusters of head steps > 0.6 px every 7-10 s): every clip of the motion set (listening and speaking) stabilised: head shift by phase correlation, Gaussian low-pass sigma 2.5 frames, whole frame moved by the difference (max 3 px), first / last frame untouched -> hdmotionst125, materials made again.",
- "_stab1_result": "Stab 1 (run 48003425525): blink_01 steps > 0.6 px 22 -> 3 (max 2.45 -> 0.7 px); the others hardly changed and s_nodbrow / s_turn showed 79-84 px 'steps': phase correlation against the start frame fails on the bigger motions. Stab 2: frame-to-frame steps (failed matches over 4 px taken as 0) summed into the path, correction ramped in/out over 4 frames at the clip ends."
+ "_stab1_result": "Stab 1 (run 48003425525): blink_01 steps > 0.6 px 22 -> 3 (max 2.45 -> 0.7 px); the others hardly changed and s_nodbrow / s_turn showed 79-84 px 'steps': phase correlation against the start frame fails on the bigger motions. Stab 2: frame-to-frame steps (failed matches over 4 px taken as 0) summed into the path, correction ramped in/out over 4 frames at the clip ends.",
+ "stabhm": {
+  "set": "chain",
+  "dst_set": "calmhm",
+  "names": [
+   "blink_01"
+  ],
+  "sigma": 2.5,
+  "max_px": 3.0,
+  "mask": [
+   550,
+   205,
+   100,
+   128,
+   9
+  ]
+ },
+ "_stabhm": "8 Dec (owner: jerk fix without shimmer). Offline study on blink_01 (forward loop, 20 fps head window): raw 98 head steps > 0.6 px / 30 s, silhouette 0.80; whole-frame sub-pixel stab 14 / 2.42; whole-pixel stab 35 / 2.26; forward loop alone 98 (the twitch is inside the clip, not the turnaround); head-only ellipse (cx 550, cy 205, 100 x 128, feather 9): 50 / 1.00 (larger ellipses: 24-25 / 1.09-1.11). This builds the head-only one -> hdcalmhm125 (AV_MT_LISTEN=calmhm)."
 }

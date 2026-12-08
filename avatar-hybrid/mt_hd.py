@@ -294,9 +294,19 @@ def stab_set(params: dict) -> dict:
     import numpy as np
     from scipy.ndimage import gaussian_filter1d
     work.reload()
-    src, dst = f"{OUT}{params['set']}125", f"{OUT}{params['set']}st125"
+    src = f"{OUT}{params['set']}125"
+    dst = f"{OUT}{params.get('dst_set') or params['set'] + 'st'}125"
     Path(dst).mkdir(parents=True, exist_ok=True)
     meta = json.loads(Path(src, "meta.json").read_text())
+    if params.get("names"):  # a subset of the set's clips
+        ln = dict(zip(meta["names"], meta["lens"]))
+        meta["names"], meta["lens"] = list(params["names"]), [ln[n_] for n_ in params["names"]]
+    hm = None
+    if params.get("mask"):  # 8 Dec: only the head moves (feathered ellipse cx, cy, ax, ay, sigma): the outline of the
+        mx_, my_, ax_, ay_, sg_ = [float(v) for v in params["mask"]]  # shoulders stays as it was (whole-frame shifts
+        hm = np.zeros((int(meta["h"]), int(meta["w"])), np.float32)  # made it shimmer: 2.0-2.5 vs 0.8)
+        cv2.ellipse(hm, (int(mx_), int(my_)), (int(ax_), int(ay_)), 0, 0, 360, 1, -1)
+        hm = cv2.GaussianBlur(hm, (0, 0), sg_)[..., None]
     sg, mx = float(params.get("sigma", 2.5)), float(params.get("max_px", 3.0))
     cx, hh = int(meta["head_cx"]), int(meta["head_h"])
     info = {}
@@ -319,6 +329,8 @@ def stab_set(params: dict) -> dict:
         for k in range(n):
             M = np.float32([[1, 0, cor[k, 0]], [0, 1, cor[k, 1]]])
             out[k] = cv2.warpAffine(fr[k], M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            if hm is not None:
+                out[k] = (out[k].astype(np.float32) * hm + fr[k].astype(np.float32) * (1 - hm)).round().astype(np.uint8)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", "25",
                         "-i", "-", "-c:v", "libx264", "-crf", "8", "-preset", "medium", "-pix_fmt", "yuv444p",
                         f"{dst}/{nm}.mp4"], input=np.ascontiguousarray(out).tobytes(), check=True)
@@ -332,7 +344,7 @@ def stab_set(params: dict) -> dict:
         if Path(src, f"{nm}.json").exists():
             shutil.copyfile(Path(src, f"{nm}.json"), Path(dst, f"{nm}.json"))
         print("MT_HD_STAB " + json.dumps({nm: info[nm]}), flush=True)
-    meta.update(stab={"sigma": sg, "max_px": mx, "from": src, "clips": info})
+    meta.update(stab={"sigma": sg, "max_px": mx, "from": src, "mask": params.get("mask"), "clips": info}, chain=True)
     meta.pop("pieces", None)
     Path(dst, "meta.json").write_text(json.dumps(meta))
     work.commit()
