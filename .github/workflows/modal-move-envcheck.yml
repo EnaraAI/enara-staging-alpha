@@ -1,0 +1,20 @@
+# lms-test's own env check (read only: names and states, no values), for the Modal move (8 Dec). lms-test.enara.app only.
+name: Modal move - lms-test env check
+on:
+  push:
+    branches: ['claude/lms-modal-move']
+    paths: ['deploy/modal-move/envcheck.txt']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: lms-test-live, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node deploy/lms-test/cli.mjs env-check 2>&1 | grep -viE "bearer|password" | cut -c1-400
