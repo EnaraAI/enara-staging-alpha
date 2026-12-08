@@ -383,6 +383,8 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
     log = {"ang": [], "dx": [], "dy": [], "eye_delta": [], "brow_dy": []}
     t_r, t_c = 0.0, 0.0
     c = np.array(mk.center)
+    corr, nblf = None, 0
+    nbl = len(ms.delta_eye_arr) if blink else 0
     # the warp track (angle, dx, dy) from the pose parameters, smoothed in time (Gaussian, warp_sigma frames at 20 fps):
     # Ditto's per-frame pose noise would otherwise become head jitter (its own renderer shows less)
     from scipy.ndimage import gaussian_filter1d
@@ -399,8 +401,10 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
         # eyes as Ditto's image mode does it (motion_stitch): the source eyes + its blink template at this frame's
         # place in the blink schedule (the DiT's own eye keypoints are not used there), gaze from the pose below
         exp = xs["exp"].copy().reshape(1, 21, 3)
+        bi = 0
         if blink:
-            de = np.asarray(ms.delta_eye_arr[ms.delta_eye_idx_list[f % len(ms.delta_eye_idx_list)]]).reshape(1, 21, 3)
+            bi = int(ms.delta_eye_idx_list[f % len(ms.delta_eye_idx_list)])
+            de = np.asarray(ms.delta_eye_arr[bi]).reshape(1, 21, 3)
             exp[0, EYE] += de[0, EYE]
         # brows: the DiT's brow keypoints, vertical component only (Ditto's own image mode keeps the source brows)
         dexp = (d["exp"] - d0["exp"]).reshape(1, 21, 3)
@@ -416,6 +420,16 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
         t1 = time.time()
         delta = cv2.warpAffine(R - R0, Mc[:2], (W, H), flags=cv2.INTER_LINEAR)
         comp = base + mk.eye * delta
+        if bi > 0:  # a blink phase: the rendered lids themselves (as a pre-rendered blink atlas would show them), colour-
+            # matched to our base by a low-frequency correction; cross-faded over the blink (sin ramp) so open eyes
+            # keep our sharp base. A pure difference blend only half-closes the lids over our sharper open eye.
+            if corr is None:
+                R0c = cv2.warpAffine(R0, Mc[:2], (W, H), flags=cv2.INTER_LINEAR)
+                corr = cv2.GaussianBlur(base0.astype(np.float32) - R0c, (0, 0), max(2.0, 0.05 * mk.face[2]))
+            w_ = min(1.0, 2.0 * math.sin(math.pi * bi / max(2, nbl)))
+            Rc = cv2.warpAffine(R, Mc[:2], (W, H), flags=cv2.INTER_LINEAR) + corr
+            comp = comp + mk.eye * w_ * (Rc - comp)
+            nblf += 1
         ang, mx_, my_ = WP[min(j, len(WP) - 1)].tolist()
         mv = np.array([mx_, my_])
         n_ = float(np.hypot(*mv))
@@ -445,6 +459,7 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
     o.close()
     res.update(frames_20=o.n, lp_render_ms_per_frame=round(1000 * t_r / max(1, o.n), 2),
                blend_warp_cpu_ms_per_frame=round(1000 * t_c / max(1, o.n), 2), blink_template=bool(blink),
+               blink_frames=nblf, blink_phases=nbl,
                warp={"ang_range_deg": rg(log["ang"]), "dx_range_px": rg(log["dx"]), "dy_range_px": rg(log["dy"]),
                      "max_shift_px": round(max_px, 1)},
                eye_delta_mean=round(float(np.mean(log["eye_delta"])), 3), brow_dy_range=rg(log["brow_dy"]))
