@@ -23,8 +23,16 @@ jobs:
       - name: get clips
         run: |
           mkdir -p clips
-          # 8 Dec: is the volume still readable while the workspace is disabled? (list only)
-          for d in /mtft/ckpt /avbody2 /livebody /; do echo "== $d"; modal volume ls avatar-hybrid-work $d 2>&1 | grep -viE "token|secret" | head -30 || true; done
-          modal volume list 2>&1 | grep -viE "token|secret" | head -30 || true
+          # 8 Dec: inventory for the backup / move (names and sizes only)
+          modal volume list --json 2>/dev/null | python3 -c "import json,sys;[print('VOL',v.get('Name') or v.get('name')) for v in json.load(sys.stdin)]" || true
+          for v in avatar-hybrid-work mishkat-7b-ft mishkat-bundles; do
+            for d in / /mtft/ckpt /mtw /livebody /genfoot/full /ft /ft/r3 /avbody2; do
+              modal volume ls --json $v $d 2>/dev/null | python3 -c "import json,sys
+try:
+  rows=json.load(sys.stdin)
+except Exception: sys.exit()
+for r in rows: print('$v', r.get('Filename') or r.get('filename'), r.get('Type') or r.get('type'), r.get('Size') or r.get('size'))" || true
+            done
+          done
       - uses: actions/upload-artifact@v4
         with: { name: genfoot-speak, path: clips }
