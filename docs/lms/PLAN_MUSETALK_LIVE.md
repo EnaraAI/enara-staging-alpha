@@ -125,3 +125,10 @@ Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workf
 - Listen-only stabilised calm set (`AV_MT_LISTEN=calmst`: stabilised blink_01, forward loop) + checkpoint 4, card run
   48007740286: 0 late chunks, 13 gaps; speech LSE-C 7.76 / 7.78, whole 5.47 / 5.17 (offset -1 / -2); head steps > 0.6 px
   7 / 8 (calm 74 / 94); silhouette band 2.01 / 2.56 (calm 0.79 / 0.84): fails the silhouette bar (~1.0). Not for deploy.
+- Head-only stabilised calm clip (`AV_MT_LISTEN=calmhm`: blink_01, only the head moved, feathered ellipse
+  cx 550 / cy 205 / 100 x 128 px / feather 9 at 1100x550; forward loop, no ping-pong; /work/livebody/hdcalmhm125,
+  /mtw/mat_hdcalmhm125). Offline: forward loop alone does not help (the twitch is inside the clip); whole-frame
+  stabilising (sub-pixel 2.42, whole-pixel 2.26) moves the shoulders' outline. Card runs with checkpoint 4:
+  48012016936 (28 late chunks, repeated by rule) and 48013480467: 0 late chunks, 43 viewer-side gaps; speech LSE-C
+  7.68 / 7.60, whole 5.05 / 5.15 (offset -2 / -2) vs calm 6.99 / 7.16, 4.81 / 4.74; head steps > 0.6 px 42 / 47
+  (calm 74 / 94); silhouette 0.94 / 1.03 (calm 0.79 / 0.84). Passes the owner's bars. Deploy: `"listen": "calmhm"`.
