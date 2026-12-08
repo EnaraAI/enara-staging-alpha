@@ -1,11 +1,12 @@
 {
  "$comment": "Motion plan step 1 (owner GO 8 Dec): 8 'speaking' base clips, Wan2.2 A14B (genfoot Listen generator), 544x704 head crop of start.png, first and last frame = that crop, mouth closed. avatar-motion.yml stage gen.",
- "stage": "compose",
+ "stage": "compose+pieces",
  "task_cap_usd": 8.0,
  "est_usd": {
   "gen": 1.2,
-  "compose": 0.9,
-  "prep": 0.2
+  "compose": 0.45,
+  "prep": 0.2,
+  "pieces": 0.0
  },
  "factory_sha": "07e2ae601bcb8749c8d2f4f0123874b33fdfd930",
  "root": "/work/genfoot/full/speak",
@@ -62,7 +63,7 @@
    "action": "Subtle and animated: a small nod, a brief brow raise and a tiny head turn, eyes on the camera."
   }
  ],
- "card_spent_usd": 0.25,
+ "card_spent_usd": 0.27,
  "_card": "card_spent_usd: test-app card runs of this plan (their own guard's load4f + driver bill since 1.006 at 7:30 AM Cairo, 8 Dec).",
  "_gen_result": "Gen (run 47996912152, 8:0x AM): 8/8 clips, 81 frames at 16 fps, start / end 1.7-2.6 grey levels from the start crop, $1.16 (bill avatar-motion-gen).",
  "set": {
@@ -73,7 +74,7 @@
    "blink_01",
    "still_01",
    "s_nod",
-   "s_brow",
+   "s_nodbrow",
    "s_turn"
   ],
   "reuse": {
@@ -87,7 +88,7 @@
    ],
    "speak": [
     "s_nod",
-    "s_brow",
+    "s_nodbrow",
     "s_turn"
    ]
   },
@@ -100,5 +101,15 @@
    "band_px": 8
   }
  },
- "_set": "Motion set (5 clips, 620 frames): listening blink_01 + still_01 (the calmest two, already composed), speaking s_nod, s_brow, s_turn (small max change from the start pose: 9-14 grey levels; s_lean 22 left out)."
+ "_set": "Motion set (5 clips, 620 frames): listening blink_01 + still_01 (the calmest two, already composed), speaking s_nod, s_brow, s_turn (small max change from the start pose: 9-14 grey levels; s_lean 22 left out).",
+ "pieces_from": {
+  "nod": [
+   "s_nod"
+  ],
+  "brow": [
+   "s_nodbrow"
+  ]
+ },
+ "_compose1_result": "Compose 1 (run 47998931713): s_nod, s_brow, s_turn composed (end vs start 0.5-1.4), materials 620/620 faces, mouth box 166x232; bill avatar-motion-compose $0.81.",
+ "_owner_8dec": "Owner: s_brow out (brow raise too strong), s_nodbrow in (lighter raise with a nod); the question cue uses s_nodbrow. Only s_nodbrow is composed now; the rest are kept."
 }
