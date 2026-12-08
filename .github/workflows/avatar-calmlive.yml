@@ -1,0 +1,64 @@
+# calmlive (8 Dec owner: "the head still sways"; branch claude/lms-avatar-calmlock): the still base for the live head
+# set on the NEW Modal workspace (MODAL2, docs/lms/MODAL_MOVE.md): frame 0 of the calm clip + the clip's blink in the
+# eye region only (avatar-hybrid/mt_hd.py still, app avatar-calmlive-build, CPU), then its MuseTalk materials
+# (chainprep, CPU) -> /work/livebody/hdcalmlive125 + /mtw/mat_hdcalmlive125. New folders only; nothing live changes.
+# Budget guard: the bill of the avatar-calmlive* apps + card_spent_usd + this run's estimate <= task_cap_usd.
+# A push of avatar-hybrid/calmlive.json runs it. No secret is printed.
+name: Avatar calmlive base
+on:
+  push:
+    branches: ['claude/lms-avatar-calmlock']
+    paths: ['avatar-hybrid/calmlive.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-calmlive
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+  PYTHONUNBUFFERED: '1'
+  F: 'token|secret|password'
+jobs:
+  build:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: budget guard
+        run: |
+          modal billing report --for today --json > bt.json 2>/dev/null || echo '[]' > bt.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/calmlive.json"))
+          try:
+              d = json.load(open("bt.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          mine = sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-calmlive"))
+          spent = mine + float(c.get("card_spent_usd", 0))
+          print(f"BUDGET avatar-calmlive apps ${mine:.3f} + card runs ${float(c.get('card_spent_usd', 0)):.3f} + this run ~${c['est_usd']} vs cap ${c['task_cap_usd']}")
+          if spent + float(c["est_usd"]) > float(c["task_cap_usd"]):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: build on Modal (fail fast on a crash-looping runner)
+        timeout-minutes: 30
+        run: |
+          mkdir -p out
+          ff() { grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-3000 | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'; }
+          MT_HD_APP=avatar-calmlive-build modal run avatar-hybrid/mt_hd.py::main --mode still --out out --params "$(jq -c .still avatar-hybrid/calmlive.json)" 2>&1 | ff
+          MT_HD_APP=avatar-calmlive-build modal run avatar-hybrid/mt_hd.py::main --mode chainprep --out out --params '{"scale": 1.25, "set": "calmlive"}' 2>&1 | ff
+      - name: stop the app
+        if: always()
+        run: modal app stop avatar-calmlive-build 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: calmlive-out, path: out, retention-days: 7, if-no-files-found: ignore }

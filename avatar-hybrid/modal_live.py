@@ -425,7 +425,11 @@ av_live = (_mt_venv(_voice_venvs(
                  # released MuseTalk 1.5 UNet (today). live.json / musetalk_run.json "unet".
                  "MT_UNET": os.environ.get("AV_MT_UNET", ""),
                  "AV_MT_LISTEN": os.environ.get("AV_MT_LISTEN", "loop"),
-                 "AV_MT_COLOR": os.environ.get("AV_MT_COLOR", "0")} if AV_MT else {}),
+                 "AV_MT_COLOR": os.environ.get("AV_MT_COLOR", "0"),
+                 "AV_PROF": os.environ.get("AV_PROF", "0"),
+                 "AV_MT_MOTION": os.environ.get("AV_MT_MOTION", ""),
+                 "AV_MT_SET": os.environ.get("AV_MT_SET", ""),
+                 "AV_MT_LIVE_MOTION": os.environ.get("AV_MT_LIVE_MOTION", "") or "{}"} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -433,7 +437,8 @@ av_live = (_mt_venv(_voice_venvs(
 )
 if AV_MT:  # the MuseTalk child and its MuseTalk wrapper
     av_live = (av_live.add_local_file(str(HERE / "musetalk_live.py"), "/opt/mtlib/musetalk_live.py")
-               .add_local_file(str(HERE / "hyb/lips.py"), "/opt/mtlib/lips.py"))
+               .add_local_file(str(HERE / "hyb/lips.py"), "/opt/mtlib/lips.py")
+               .add_local_file(str(HERE / "hyb/livemotion.py"), "/opt/mtlib/livemotion.py"))
     if os.environ.get("AV_MT_CMP") == "1":  # the eager vs TensorRT side-by-side audio (fusha, Egyptian, English)
         av_live = av_live.add_local_dir(str(HERE / "inputs/mtcmp"), "/opt/mtlib/mtcmp")
 if AV_MT:
@@ -638,6 +643,26 @@ if AV_MT_CHAIN:
 # ping-pong), so the card's work per step is the same as today's: /work/livebody/hdcalm125, /mtw/mat_hdcalm125.
 if os.environ.get("AV_MT_LISTEN", "loop") == "calm":
     HD_DIR, HD_MAT = f"/work/livebody/hdcalm{_HD_SFX or '150'}", f"mat_hdcalm{_HD_SFX or '150'}"
+# AV_MT_LISTEN "calmst" (8 Dec owner: the triple head jerks): the head-stabilised calm clip(s) (mt_calm.yml from the
+# stabilised motion set: /work/livebody/hdcalmst125, /mtw/mat_hdcalmst125), played FORWARD one after another
+# (ChainSched; one clip = a forward loop: it starts and ends on the start pose), so there is no ping-pong turnaround.
+# calmlive (8 Dec owner): a still base (the start pose, only the eyes' blink from the clip: hdcalmlive125) played as
+# "hold the still frame, blink at random 2-6 s" (StillSched); all head motion is made live in the MuseTalk child
+# (hyb/livemotion.py: drift, roll, small nods, per lesson) from live.json musetalk.live_motion (AV_MT_LIVE_MOTION).
+AV_MT_LIVE = os.environ.get("AV_MT_LISTEN", "loop") == "calmlive"
+if os.environ.get("AV_MT_LISTEN", "loop") in ("calmst", "calmhm", "calmlock", "calmlive"):  # calmhm: only the head stabilised;
+    # calmlock: the head locked to the start pose (8 Dec owner: "the head still sways"), shoulders untouched
+    _cs = os.environ["AV_MT_LISTEN"]
+    HD_DIR, HD_MAT = f"/work/livebody/hd{_cs}{_HD_SFX or '150'}", f"mat_hd{_cs}{_HD_SFX or '150'}"
+    AV_MT_CHAIN = True
+# AV_MT_LISTEN "motion" (motion plan step 1 / 2a, 8 Dec): a speaking set and a calm listening set in one HD set
+# (/work/livebody/hdmotion125, /mtw/mat_hdmotion125; meta "roles" and "pieces"), played by MotionSched.
+# AV_MT_MOTION "sets" = switch sets on speech start / end; "rhythm" = 2a, pieces chosen by the voice's rhythm.
+AV_MT_SETS = os.environ.get("AV_MT_LISTEN", "loop") == "motion"
+if AV_MT_SETS:
+    _ms = os.environ.get("AV_MT_SET", "motion") or "motion"  # motion | motionst (head-stabilised, 8 Dec)
+    HD_DIR, HD_MAT = f"/work/livebody/hd{_ms}{_HD_SFX or '150'}", f"mat_hd{_ms}{_HD_SFX or '150'}"
+    AV_MT_CHAIN = True  # several clips: names / lens from the set's meta
 HEAD_720 = (BW_720, BH_720, HEAD_CX, HEAD_Y0, HEAD_H) = (1280, 720, HEAD_CX, HEAD_Y0, HEAD_H)
 # head framing: a calmer brow envelope (eye area twitch, 7 Dec owner) for either set
 HEAD_BROWS = {"brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35}
@@ -1624,6 +1649,52 @@ while True:
 """
 
 
+# claude/lms-avatar-motion (8 Dec, plan step 1: why the card falls behind): AV_PROF=1 records, for the card's process,
+# every Python garbage-collection pause >= 5 ms (generation, ms, wall time) and every event-loop stall >= 30 ms (a 10 ms
+# sampler that wakes late), printed as PARENT_PROF at the end of each lesson. Off by default (no cost).
+_PROF = {"on": False, "gc": [], "lag": [], "t0": None}
+
+
+def _prof_start(loop):
+    import asyncio
+    import gc as _gc
+    import time
+    if _PROF["on"] or os.environ.get("AV_PROF", "0") != "1":
+        return
+    _PROF.update(on=True, t0=time.time())
+    st_ = {}
+
+    def cb(phase, info):
+        if phase == "start":
+            st_["t"] = time.perf_counter()
+        elif "t" in st_:
+            ms = (time.perf_counter() - st_.pop("t")) * 1000
+            if ms >= 5 and len(_PROF["gc"]) < 400:
+                _PROF["gc"].append([round(time.time() - _PROF["t0"], 2), info.get("generation"), round(ms, 1),
+                                    info.get("collected", 0)])
+    _gc.callbacks.append(cb)
+
+    async def sampler():
+        while True:
+            t = time.perf_counter()
+            await asyncio.sleep(0.01)
+            lag = (time.perf_counter() - t - 0.01) * 1000
+            if lag >= 30 and len(_PROF["lag"]) < 400:
+                _PROF["lag"].append([round(time.time() - _PROF["t0"], 2), round(lag, 1)])
+    loop.create_task(sampler())
+
+
+def _prof_dump(tag):
+    import json
+    if not _PROF["on"]:
+        return
+    g, l_ = _PROF["gc"], _PROF["lag"]
+    print("PARENT_PROF " + json.dumps({"tag": tag, "gc_n": len(g), "gc_ms_max": max([x[2] for x in g] + [0]),
+                                     "gc_ms_sum": round(sum(x[2] for x in g), 1), "gc_gen2": sum(1 for x in g if x[1] == 2),
+                                     "lag_n": len(l_), "lag_ms_max": max([x[1] for x in l_] + [0]),
+                                     "gc": g[:10], "lag": l_[:16]}), flush=True)
+
+
 def _pct(v, key):
     import numpy as np
     if not v:
@@ -1693,7 +1764,127 @@ class ChainSched:
         return fr
 
 
+class MotionSched:
+    """Two sets in one library (motion plan step 1): calm listening clips while the teacher is silent, speaking clips
+    while he talks, each set chained in random order. Every clip starts and ends on the start pose; a switch of set
+    (speech start / end) goes to the new set's clip start with the 4-frame crossfade (none when already at the pose).
+    rhythm (step 2a, CPU only): while speaking, a stressed syllable (a 20 ms energy jump of 6 dB over the running
+    level after >= 150 ms of lower level) jumps to a nod piece, a question sentence (expr curious / gesture ask) to a
+    brow-raise piece, a pause (>= 0.4 s quiet inside speech) to a calm clip; at most one piece per 1.2 s. A piece is
+    (clip, first frame); the clip then plays on to its end (back at the start pose)."""
+    XF = (0.25, 0.5, 0.75, 1.0)
+
+    def __init__(self, lens, roles, pieces=None, rhythm=False, seed=None):
+        import random
+        self.lens, self.rng, self.rhythm = lens, random.Random(seed), rhythm
+        self.sets = {"listen": list(roles.get("listen") or [0]), "speak": list(roles.get("speak") or roles.get("listen") or [0])}
+        self.pieces = pieces or {}
+        self.mode, self.talking, self.xf = "listen", False, []
+        self.c, self.i = self.rng.choice(self.sets["listen"]), 0
+        self.lvl, self.low, self.quiet, self.since, self.q_cue = -40.0, 0, 0, 99, False
+        self.log = {"switch": 0, "nod": 0, "brow": 0, "pause": 0}
+
+    def _go(self, c, i=0):
+        at_pose = self.i == 0 or self.i >= self.lens[self.c] - 1
+        self.xf = [] if (at_pose and i == 0) else list(self.XF)
+        self.c, self.i = c, i
+
+    def _pick(self, mode):
+        pool = [x for x in self.sets[mode] if x != self.c] or self.sets[mode]
+        return self.rng.choice(pool)
+
+    def start(self, gesture):  # a sentence starts (BodySched interface): speech is on
+        self.talking = True
+
+    def cue(self, expr, gesture):  # the sentence's expression / gesture: a question raises the brows (rhythm)
+        self.q_cue = self.rhythm and (expr == "curious" or gesture == "ask")
+
+    def audio(self, x):  # the chunk's 16 kHz samples (look-ahead included: only the first 200 ms are used)
+        if not (self.rhythm and self.mode == "speak"):
+            return
+        import numpy as np
+        x = np.asarray(x[:3200], np.float32)
+        ev = None
+        for k in range(len(x) // 320):
+            seg = x[k * 320:(k + 1) * 320]
+            db = 20 * np.log10(float(np.sqrt((seg * seg).mean())) + 1e-6)
+            if db < -42:
+                self.quiet += 1
+                self.low += 1
+                continue
+            if db > self.lvl + 6 and self.low >= 8:
+                ev = ev or "nod"
+            self.low = self.low + 1 if db < self.lvl + 2 else 0
+            self.lvl += 0.05 * (db - self.lvl)
+            if self.quiet >= 20:
+                ev = "pause"
+            self.quiet = 0
+        if self.quiet >= 20 and ev is None:
+            ev = "pause"
+        self.since += 1
+        if self.q_cue and self.since >= 6 and self.pieces.get("brow"):  # a question: the brow raise first
+            ev, self.q_cue = "brow", False
+        if ev and self.since >= 6:
+            pcs = self.pieces.get(ev) or []
+            if ev == "pause":
+                self._go(self._pick("listen"), 0)
+            elif pcs:
+                c, f0 = pcs[self.rng.randrange(len(pcs))]
+                self._go(int(c), int(f0))
+            else:
+                return
+            self.since = 0
+            self.log[ev] += 1
+
+    def next5(self):
+        want = "speak" if self.talking else "listen"
+        if want != self.mode:
+            self.mode = want
+            self._go(self._pick(want), 0)
+            self.log["switch"] += 1
+        fr = []
+        for _ in range(5):
+            xf = self.xf.pop(0) if self.xf else 1.0
+            fr.append([self.c, self.i, xf])
+            self.i += 1
+            if self.i >= self.lens[self.c]:
+                self.c, self.i = self._pick(self.mode), 0
+        return fr
+
+
+class StillSched:
+    """calmlive: hold the still frame (library frame 0); at random 2-6 s gaps (livemotion.BlinkTimer) play the blink
+    segment [b0..b1] once and go back to the still frame. The head's motion is added by the MuseTalk child."""
+
+    def __init__(self, lens, blink, cfg, seed=0):
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parent / "hyb"))
+        _sys.path.insert(0, "/opt/mtlib")
+        import livemotion
+        self.lens, (self.b0, self.b1) = lens, (int(blink[0]), int(blink[1]))
+        self.bt, self.i, self.t = livemotion.BlinkTimer(cfg, seed), 0, 0.0
+
+    def start(self, gesture):
+        pass
+
+    def next5(self):
+        fr = []
+        for _ in range(5):
+            if self.i == 0 and self.bt.due(self.t):
+                self.i = self.b0
+            fr.append([0, self.i, 1.0])
+            self.i = self.i + 1 if 0 < self.i < self.b1 else 0
+            self.t += 0.04
+        return fr
+
+
 def _sched(self):
+    st_ = getattr(self, "mt_still", None)
+    if st_:
+        return StillSched(self.lens, st_["blink"], st_["cfg"], seed=int(getattr(self, "sid", 0) or 0))
+    mm = getattr(self, "mt_motion", None)
+    if mm:
+        return MotionSched(self.lens, mm.get("roles") or {}, mm.get("pieces"), rhythm=os.environ.get("AV_MT_MOTION") == "rhythm")
     return ChainSched(self.lens) if getattr(self, "mt_chain", False) else BodySched(self.lens)
 
 
@@ -1746,7 +1937,10 @@ def _child_start(self, cid, ch):
     if hd:
         BW, BH, HEAD_CX, HEAD_H = hd
     self.mt_chain = bool(hd and AV_MT_CHAIN)
-    hd_names = json.loads(Path(HD_DIR, "meta.json").read_text())["names"] if self.mt_chain else ["g_listen"]
+    _hm = json.loads(Path(HD_DIR, "meta.json").read_text()) if self.mt_chain else {}
+    hd_names = _hm["names"] if self.mt_chain else ["g_listen"]
+    self.mt_motion = ({"roles": {k: [hd_names.index(n) for n in v if n in hd_names] for k, v in (_hm.get("roles") or {}).items()},
+                       "pieces": _hm.get("pieces")} if (hd and AV_MT_SETS) else None)
     mt_cfg = ({"dir": HD_DIR, "names": hd_names, "mat": f"{MT_DIR}/{HD_MAT}/lib.npz", "w": BW, "h": BH, "face_px": 256}
               if hd else {"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz"})
     if AV_FRAMING == "head":
@@ -1756,6 +1950,9 @@ def _child_start(self, cid, ch):
     # claude/lms-avatar-mt-finetune: the generated lower face colour-matched to the library frame (LAB, skin ring)
     _cm = os.environ.get("AV_MT_COLOR", "0")  # 0 = off (today); 1 / local = low-frequency LAB match; global = mean / std
     mt_cfg["color_match"] = False if _cm in ("0", "") else ("global" if _cm == "global" else "local")
+    if hd and AV_MT_LIVE:  # calmlive: the child makes the head's micro-motion (live.json musetalk.live_motion)
+        mt_cfg["live_motion"] = json.loads(os.environ.get("AV_MT_LIVE_MOTION") or "{}")
+        self.mt_still = {"blink": _hm.get("blink") or [1, max(1, int(_hm["lens"][0]) - 1)], "cfg": mt_cfg["live_motion"]}
     if (AV_MT and bdir == BODY_DEFAULT and not cid and os.environ.get("AV_FPS_OUT") == "20"
             and Path(MT_DIR, "mat/lib.npz").exists()):
         try:  # MuseTalk 1.5 for the default teacher; today's child below if it does not start
@@ -2494,6 +2691,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                     cmds.append(c)
 
     pq: asyncio.Queue = asyncio.Queue()
+    _prof_start(__import__("asyncio").get_event_loop())
     st = {"late": 0, "late_max_ms": 0, "chunks": 0, "gen_ms_max": 0, "says": 0, "say_lag_ms": [], "sentences": [],
           "interrupts": 0, "stale": 0, "bad_audio": 0, "late_at": []}
 
@@ -2661,6 +2859,8 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                 ctl["last_seq"] = new["seq"]
             if body:  # the gesture starts with the sentence's first audio (the chunk it starts in)
                 g = new["gesture"] if new["gesture"] in GESTURES else "explain"
+                if hasattr(sched, "cue"):  # MotionSched: the sentence's expression / gesture (2a)
+                    sched.cue(new.get("expr", ""), new.get("gesture", ""))
                 if head:  # head and shoulders: the calm listen clip throughout (the sentence's expression still moves the brows)
                     g = "listen"
                 sched.start(g)
@@ -2683,6 +2883,9 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         if k % 50 == 0:  # the seat's heartbeat (10 s)
             beat()
         cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
+        if body and hasattr(sched, "audio"):  # MotionSched: speech on / off and the chunk's voice (CPU only)
+            sched.talking = bool(cur)
+            sched.audio(mix(a, a + AV_CHUNK, "a16", 1))
         tg = time.time()
         if fast:  # dropped for the card's sender thread (one write per tick for the whole card)
             tk_ = round(t0 + k * 0.2, 3)
@@ -2736,11 +2939,13 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
            "mt_set": getattr(self, "mt_set", None), "canvas": [BW, BH] if body else None,
            "container": os.environ.get("MODAL_TASK_ID", "?"),
            "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
+           **({"motion": sched.log} if body and hasattr(sched, "log") else {}),
            **(room.stats(t0 + AV_DELAY + 1.0) if nolk else {}),
            **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
            **(fit.stats() if fit else (getattr(self, "logo_body", None) if body else self.logo).stats()
               if (getattr(self, "logo_body", None) if body else self.logo) else {"logo": "off"})}
     print("AV_SESSION_JSON " + json.dumps(res), flush=True)
+    _prof_dump(getattr(self, "sid", 0))
     try:  # for the proof recorder: the worker's own numbers (late chunks, queue -> air); it pops them
         await livestate.put.aio("res:" + room_name, res)
     except Exception:  # noqa: BLE001
