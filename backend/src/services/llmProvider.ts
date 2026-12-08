@@ -14,6 +14,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../utils/logging';
 import { type ChatCall, type ChatMsg, type DsParts, dsParts, gradedReply, isGraded } from './deepseekTutor';
+import { MODAL_WS, derivedKey } from './modalWorkspace';
 
 // Main model + fallback (owner, 5 Dec 2026): the main tutor model can be our own served model (any OpenAI-compatible server, e.g. vLLM),
 // with a second OpenAI-compatible endpoint as the fallback. TUTOR_LLM_PROVIDER=own is the same adapter as "deepseek" (the name of the
@@ -28,9 +29,16 @@ export const tutorProvider = (): 'deepseek' | 'anthropic' => (['deepseek', 'own'
 export const tutorModel = (): string | undefined => process.env.TUTOR_LLM_MODEL?.trim() || undefined;
 const env = (k: string) => process.env[k]?.trim() || '';
 type Target = { endpoint: string; key: string; model: string };
-const targetOf = (i: number): Target => (i === 0
-  ? { endpoint: env('TUTOR_LLM_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_MODEL') }
-  : { endpoint: env('TUTOR_LLM_FALLBACK_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_FALLBACK_API_KEY') || env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_FALLBACK_MODEL') });
+// 8 Dec 2026 (Modal move): an endpoint on our tutor-relay app (deploy/modal/tutor-relay) takes the key derived from MAINTENANCE_CI_TOKEN
+// ("tutor-llm/v1"; the relay's Modal secret holds the same value) instead of TUTOR_LLM_API_KEY, so no key is set by hand.
+const RELAY_HOST = new RegExp(`^https://${MODAL_WS}--tutor-relay-web(\\.[a-z0-9-]{1,30})?\\.modal\\.run/`);
+const keyFor = (endpoint: string, own: string): string => (RELAY_HOST.test(`${endpoint}/`) && derivedKey('tutor-llm/v1')) || own;
+const targetOf = (i: number): Target => {
+  const t = i === 0
+    ? { endpoint: env('TUTOR_LLM_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_MODEL') }
+    : { endpoint: env('TUTOR_LLM_FALLBACK_ENDPOINT').replace(/\/+$/, ''), key: env('TUTOR_LLM_FALLBACK_API_KEY') || env('TUTOR_LLM_API_KEY'), model: env('TUTOR_LLM_FALLBACK_MODEL') };
+  return { ...t, key: keyFor(t.endpoint, t.key) };
+};
 /** The fallback endpoint is used only when it is fully configured. */
 export const fallbackReady = (): boolean => { const t = targetOf(1); return Boolean(t.endpoint && t.key && t.model); };
 let cur = 0; // the target of the request being built (set synchronously right before the request is built and sent)

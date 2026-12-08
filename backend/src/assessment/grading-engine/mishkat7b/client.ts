@@ -9,6 +9,7 @@
 // timeout (10 s: a cold start takes 2-3 minutes and is not waited for), an HTTP error, a network error or a reply that does not match
 // the contract are all "unavailable", and the answer keeps v3b's grade. No retries on the grading path. Nothing is logged here (the
 // caller logs reasons and counts; never the answer, the question or the token).
+import { derivedKey } from '../../../services/modalWorkspace';
 
 export type Mishkat7bType = 'essay' | 'short_answer';
 export interface Mishkat7bLevel { points: number; descriptor: string }
@@ -39,7 +40,9 @@ const MAX_TEXT = 20_000;
 /** The service's base address (MISHKAT7B_ENDPOINT, with any trailing slash or /grade removed), or null when it or the token is missing. */
 export function mishkat7bConfig(env: NodeJS.ProcessEnv = process.env): { base: string; token: string } | null {
   const raw = (env.MISHKAT7B_ENDPOINT ?? '').trim();
-  const token = (env.MISHKAT7B_TOKEN ?? '').trim();
+  // 8 Dec 2026 (Modal move): the key derived from MAINTENANCE_CI_TOKEN ("mishkat7b/v1"; the service's Modal secret holds the same value),
+  // else MISHKAT7B_TOKEN as before
+  const token = derivedKey('mishkat7b/v1', env) || (env.MISHKAT7B_TOKEN ?? '').trim();
   if (!raw || !token || !/^https?:\/\//.test(raw)) return null;
   return { base: raw.replace(/\/+$/, '').replace(/\/grade$/, ''), token };
 }

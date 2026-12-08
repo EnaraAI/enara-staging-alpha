@@ -20,11 +20,12 @@ import { createHmac } from 'crypto';
 import { waitUntil } from '@vercel/functions';
 import { engineV2 } from './engineV2';
 import { logger, serializeError } from '../utils/logging';
+import { MODAL_WS } from './modalWorkspace';
 
 export interface OurListenConfig { url: string; key: string; urlEn?: string }
 export type ListenLang = 'egy' | 'msa' | 'en' | 'none';
 
-const URL_OK = /^https:\/\/enaraai--enara-listen[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
+const URL_OK = new RegExp(`^https://${MODAL_WS}--enara-listen[a-z0-9-]{0,60}(\\.[a-z0-9-]{1,30})?\\.modal\\.run$`);
 const SESSION_OK = /^[A-Za-z0-9_-]{1,80}$/;
 /** A token outlives the longest call (the hard stop ends a call well before). */
 export const TOKEN_TTL_S = 3 * 3600;
