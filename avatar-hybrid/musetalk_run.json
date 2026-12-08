@@ -50,9 +50,11 @@
  "_comment_hd3": "7 Dec 6:20 PM Cairo (owner GO): ONE 13-lesson check like run 47857892338 with the head steadied: each library frame moved with the face (80% of the side sway, 50% of the vertical taken out, 5-frame smoothing, whole frame moved: no sliding), so the ping-pong turn no longer swings the head while a slow drift and breathing stay.",
  "_comment_hd3_result": "Result (6:25 PM Cairo, run 47865249942): steadied HD x1.25: 13/13 rooms ok, viewer fps min 19.97, late chunks 6 (0-1 per room, 0.2-5.2 s, worst 60 ms), gaps > 200 ms 19 (14 in one room, none with a card-side late chunk; 720p: 47), card CPU 3.0 mean / 4.27 max cores. Boot: face centre range in the listen clip before 8.5 x 8.5 px (raw landmarks), left after the move 1.6 x 3.8 px (canvas px), largest move 3.7 px.",
  "unet": "/work/mtft/ckpt/unet-6979.pth",
- "listen": "chain",
+ "listen": "loop",
  "color_match": 0,
  "_comment_ft1": "8 Dec 2:4x AM Cairo (claude/lms-avatar-mt-finetune, owner GO 7 Dec 10:45 PM, plan step 3): the same 13-lesson HD x1.25 card check as run 47857892338, with the fine-tuned UNet (checkpoint 4, unet-6979), the listening-clip chain (AV_MT_LISTEN chain, /work/livebody/hdchain125) and the local colour match. Test app avatar-live-load4f only; the TensorRT engine for this UNet is built at boot under its own cache name. bill_base 0 = the 8 Dec (UTC) bill of load4f + driver.",
  "_comment_ft1_result": "Result (run 47955242491, 2:45 AM): boot ok (renderer musetalk, hd x1.25, chain set 8 clips / 992 frames, GPU mem 34.4 GB), 13/13 rooms ok, viewer fps min 19.65, 1 gap > 200 ms, but 212 late chunks (13.3 underruns per student per min, bar 5; HD run 47857892338: 8), time to frames p50 96.9 / p95 133 ms, host launch p50 90 ms. FAIL on timing.",
- "_comment_ft2": "Run 2: the same without the colour match (the only per-frame GPU work added on the paste path), to find what costs the time."
+ "_comment_ft2": "Run 2: the same without the colour match (the only per-frame GPU work added on the paste path), to find what costs the time.",
+ "_comment_ft2_result": "Result (run 47956752794, 2:51 AM): without the colour match the host launch time falls 90 -> 17.6 ms (p50) and time to frames is p50 79 / p95 105 ms (HD run: p95 98.6), but still 176 late chunks (10.1 underruns per student per min) and 65 gaps > 200 ms: FAIL. The colour match costs ~70 ms of host time per step; the rest is something else.",
+ "_comment_ft3": "Run 3: fine-tuned UNet with today's listen clip (no chain, no colour match): the UNet alone against the HD run 47857892338."
 }
