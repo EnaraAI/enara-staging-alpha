@@ -55,7 +55,7 @@ def _cards(extra=()):
 
 CONFIG = """
 model:
-  name: "omniASR_LLM_1B"
+  name: "{init}"
 dataset:
   name: "egy_{rnd}"
   train_split: "train"
@@ -63,7 +63,7 @@ dataset:
   storage_mode: "MIXTURE_PARQUET"
   task_mode: "ASR"
   mixture_parquet_storage_config:
-    dataset_summary_path: "/data/{rnd}/language_distribution_0.tsv"
+    dataset_summary_path: "{tsv}"
     beta_corpus: {beta}
     beta_language: 1.0
   asr_task_config:
@@ -101,7 +101,13 @@ common:
 """
 
 
-def _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min):
+# corpus -> its Omnilingual language code (egy_data.SRC), for a hand-set mixture (round 3)
+CORPUS_LANG = {"masri_podcast": "arz_Arab", "masri100": "arz_Arab", "masri_elders": "arz_Arab", "mtedx_ar": "arb_Arab",
+               "clartts": "arb_Arab", "libritts": "eng_Latn", "so762_kids": "eng_Latn"}
+
+
+def _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min, init="omniASR_LLM_1B",
+           weights=""):
     import re
     import subprocess
     import threading
@@ -111,7 +117,13 @@ def _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mod
     _cards()
     out = f"/ckpt/{run}"
     os.makedirs(out, exist_ok=True)
-    cfg = CONFIG.format(rnd=rnd, beta=beta, elems=elems, lr=lr, freeze=freeze, accum=accum, steps=steps,
+    tsv = f"/data/{rnd}/language_distribution_0.tsv"
+    if weights:  # (round 3) a hand-set mixture: the tsv only sets sampling weights; with beta 1 they are these shares
+        tsv = f"{out}/mixture.tsv"
+        rows = [w.split(":") for w in weights.split(",") if w]
+        open(tsv, "w").write("corpus\tlanguage\thours\n" + "".join(f"{c}\t{CORPUS_LANG[c]}\t{float(h)}\n" for c, h in rows))
+        beta = 1.0
+    cfg = CONFIG.format(init=init, tsv=tsv, rnd=rnd, beta=beta, elems=elems, lr=lr, freeze=freeze, accum=accum, steps=steps,
                         save_every=save_every, ckpt_mode=ckpt_mode)
     open(f"{out}/config.yaml", "w").write(cfg)
     prog = {"run": run, "round": rnd, "steps": steps, "step": 0, "start": time.time(), "lines": [], "state": "starting"}
@@ -186,8 +198,9 @@ def _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mod
 @app.function(image=img, gpu="H100", cpu=8, memory=65536, timeout=3 * 3600, retries=0,
               volumes={"/data": data_vol, "/ckpt": ckpt_vol})
 def train(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, beta: float = 0.6, elems: int = 960_000,
-          accum: int = 2, freeze: int = 0, save_every: int = 500, ckpt_mode: str = "off", max_min: int = 90) -> dict:
-    return _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min)
+          accum: int = 2, freeze: int = 0, save_every: int = 500, ckpt_mode: str = "off", max_min: int = 90,
+          init: str = "omniASR_LLM_1B", weights: str = "") -> dict:
+    return _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min, init, weights)
 
 
 def _sets_egy2():
@@ -208,7 +221,7 @@ def _sets():
     import soundfile as sf
     man = json.load(open("/work/sets/manifest.json"))
     out = {}
-    for key, lang, hi in (("egy", "ar", 16), ("fusha", "ar", 10), ("fusha_msa", "msa", 10), ("en", "en", 10), ("mixed", "ar", 10),
+    for key, lang, hi in (("egy", "ar", 16), ("fusha", "ar", 10), ("en", "en", 10), ("mixed", "ar", 10),
                           ("kids", "en", 10)):
         st = key.split("_")[0]  # fusha_msa: the fusha clips with the fusha hint (lessons with lang msa)
         ms = [m for m in man if m["set"] == st]
@@ -303,7 +316,7 @@ def _evaluate(cards, base, tag, which):
         keys.append((c, "omni_" + c))
     if which == "egy2":
         data_vol.reload()
-    sets = _sets_egy2() if which == "egy2" else _sets()
+    sets = _sets_egy2() if which == "egy2" else {**_sets(), **_sets_egy2()} if which == "both" else _sets()
     out = {"tag": tag, "which": which, "models": {}}
     for name, key in keys:
         try:
@@ -346,15 +359,16 @@ def _save_local(name, obj):
 @app.local_entrypoint()
 def pipeline(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, beta: float = 0.6, elems: int = 960_000,
              accum: int = 2, freeze: int = 0, save_every: int = 500, ckpt_mode: str = "off", max_min: int = 90,
-             eval_all: bool = False, eval_base: bool = True):
-    tr = train.remote(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min)
+             eval_all: bool = False, eval_base: bool = True, init: str = "omniASR_LLM_1B", weights: str = "",
+             eval_last: int = 1, which: str = "main"):
+    tr = train.remote(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min, init, weights)
     _save_local(f"train_{run}", tr)
     cards = tr.get("cards") or []
     if not cards:
         print("DONE no checkpoint to evaluate", flush=True)
         return
-    pick = cards if eval_all else cards[-1:]
-    ev = evaluate.remote(",".join(pick), eval_base, f"{run}")
+    pick = cards if eval_all else cards[-eval_last:]
+    ev = evaluate.remote(",".join(pick), eval_base, f"{run}", which)
     _save_local(f"eval_{run}", ev)
     for r in _table(ev):
         print("EVAL TABLE " + r, flush=True)

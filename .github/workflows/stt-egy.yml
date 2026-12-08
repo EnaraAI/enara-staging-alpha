@@ -15,7 +15,6 @@ concurrency:
 env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}  # 8 Dec: the new workspace (the old one hit its spend limit)
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
-  EGY_NO_RACE: '1'  # stt-race-work is not on the new workspace
   PYTHONUNBUFFERED: '1'
 jobs:
   stage:
@@ -43,6 +42,7 @@ jobs:
           echo "stage=$stage args=$args"
           case "$stage" in
             data)  modal run stt/egy/egy_data.py::main $args 2>&1 | grep -E "^(SRC|INV|SRCFAIL)|Error|Traceback|error" ;;
+            copy_train) bash stt/egy/copy_data.sh && modal run stt/egy/egy_train.py::pipeline $args 2>&1 | grep -E "^(STEP|TRAIN|EVAL|DONE|LOG)|Error|Traceback|error|OOM" ;;
             copy_eval) bash stt/egy/copy_vols.sh && modal run stt/egy/egy_train.py::eval_only $args 2>&1 | grep -E "^(EVAL|DONE)|Error|Traceback|error" ;;
             testset) modal run stt/egy/egy_data.py::testset $args 2>&1 | grep -E "^TESTSET|Error|Traceback|error" ;;
             *)     modal run stt/egy/egy_train.py::$stage $args 2>&1 | grep -E "^(STEP|TRAIN|EVAL|PROBE|SMOKE|DONE|CKPT|LOG)|Error|Traceback|error|OOM" ;;
