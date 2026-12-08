@@ -425,7 +425,9 @@ av_live = (_mt_venv(_voice_venvs(
                  # released MuseTalk 1.5 UNet (today). live.json / musetalk_run.json "unet".
                  "MT_UNET": os.environ.get("AV_MT_UNET", ""),
                  "AV_MT_LISTEN": os.environ.get("AV_MT_LISTEN", "loop"),
-                 "AV_MT_COLOR": os.environ.get("AV_MT_COLOR", "0")} if AV_MT else {}),
+                 "AV_MT_COLOR": os.environ.get("AV_MT_COLOR", "0"),
+                 "AV_PROF": os.environ.get("AV_PROF", "0"),
+                 "AV_MT_MOTION": os.environ.get("AV_MT_MOTION", "")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -1624,6 +1626,52 @@ while True:
 """
 
 
+# claude/lms-avatar-motion (8 Dec, plan step 1: why the card falls behind): AV_PROF=1 records, for the card's process,
+# every Python garbage-collection pause >= 5 ms (generation, ms, wall time) and every event-loop stall >= 30 ms (a 10 ms
+# sampler that wakes late), printed as PARENT_PROF at the end of each lesson. Off by default (no cost).
+_PROF = {"on": False, "gc": [], "lag": [], "t0": None}
+
+
+def _prof_start(loop):
+    import asyncio
+    import gc as _gc
+    import time
+    if _PROF["on"] or os.environ.get("AV_PROF", "0") != "1":
+        return
+    _PROF.update(on=True, t0=time.time())
+    st_ = {}
+
+    def cb(phase, info):
+        if phase == "start":
+            st_["t"] = time.perf_counter()
+        elif "t" in st_:
+            ms = (time.perf_counter() - st_.pop("t")) * 1000
+            if ms >= 5 and len(_PROF["gc"]) < 400:
+                _PROF["gc"].append([round(time.time() - _PROF["t0"], 2), info.get("generation"), round(ms, 1),
+                                    info.get("collected", 0)])
+    _gc.callbacks.append(cb)
+
+    async def sampler():
+        while True:
+            t = time.perf_counter()
+            await asyncio.sleep(0.01)
+            lag = (time.perf_counter() - t - 0.01) * 1000
+            if lag >= 30 and len(_PROF["lag"]) < 400:
+                _PROF["lag"].append([round(time.time() - _PROF["t0"], 2), round(lag, 1)])
+    loop.create_task(sampler())
+
+
+def _prof_dump(tag):
+    import json
+    if not _PROF["on"]:
+        return
+    g, l_ = _PROF["gc"], _PROF["lag"]
+    print("PARENT_PROF " + json.dumps({"tag": tag, "gc_n": len(g), "gc_ms_max": max([x[2] for x in g] + [0]),
+                                     "gc_ms_sum": round(sum(x[2] for x in g), 1), "gc_gen2": sum(1 for x in g if x[1] == 2),
+                                     "lag_n": len(l_), "lag_ms_max": max([x[1] for x in l_] + [0]),
+                                     "gc": g[:10], "lag": l_[:16]}), flush=True)
+
+
 def _pct(v, key):
     import numpy as np
     if not v:
@@ -2494,6 +2542,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                     cmds.append(c)
 
     pq: asyncio.Queue = asyncio.Queue()
+    _prof_start(__import__("asyncio").get_event_loop())
     st = {"late": 0, "late_max_ms": 0, "chunks": 0, "gen_ms_max": 0, "says": 0, "say_lag_ms": [], "sentences": [],
           "interrupts": 0, "stale": 0, "bad_audio": 0, "late_at": []}
 
@@ -2741,6 +2790,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
            **(fit.stats() if fit else (getattr(self, "logo_body", None) if body else self.logo).stats()
               if (getattr(self, "logo_body", None) if body else self.logo) else {"logo": "off"})}
     print("AV_SESSION_JSON " + json.dumps(res), flush=True)
+    _prof_dump(getattr(self, "sid", 0))
     try:  # for the proof recorder: the worker's own numbers (late chunks, queue -> air); it pops them
         await livestate.put.aio("res:" + room_name, res)
     except Exception:  # noqa: BLE001

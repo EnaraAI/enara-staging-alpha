@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "none",
+ "run": "check",
  "cases": "13",
  "secs": 60,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -30,9 +30,9 @@
  "_comment_s5b": "Run 5b (12:49 PM): run 5 stopped at the image build (no tensorrt_bindings, $0); wheels now explicit.",
  "_comment_s5b_result": "Run 5b (12:47-12:55 PM): TensorRT export failed (weights traced as constants: 'tensor that requires grad'), the card ran eager: boot profile 13 lessons UNet+decoder 121-128 ms, whisper 9, paste 2; level 13 FAIL 20.5 underruns/student/min (tick arrival p50 4 / max 72 ms). Run 5c: modules exported as children, grads off.",
  "pipe2": 1,
- "bill_base": 0.0,
- "cap_usd": 1.6,
- "est_usd": 0.5,
+ "bill_base": 1.006,
+ "cap_usd": 1.0,
+ "est_usd": 0.45,
  "trt_build_usd": 0.17,
  "_comment_s5c_result": "Run 5c (12:57-1:05 PM): TensorRT engine built in 208 s (cached on avatar-hybrid-work mt_trt). Boot profile 13 lessons: UNet+decoder 123 ms eager -> 83 ms TensorRT; 20 lessons TensorRT 121.5 ms. Faces vs eager: max 8 grey levels, PSNR 58.5 dB; 30 s clip max 6, PSNR 82.8 dB (face region 71.4 dB). SyncNet all 30 s: eager LSE-C 5.30 / LSE-D 9.10, TensorRT 5.33 / 9.08. Owner: no visible difference. Level 13 FAIL: card chunk p50 69 / p95 105 ms, GPU 29%, but the parent sent chunks late (29 ms p50, 94 p95, 204 max).",
  "_comment_s6": "Scale run 6 (owner GO, 7 Dec, hard cap $0.40 from bill_base): the parent's fast path (AV_MT_PIPE2): a card-clock sender thread (one write per tick), frames back through a shared-memory ring, a pusher thread per lesson. CPU check with a stub child (4 cores): 13 lessons 0 late chunks, send after tick p95 0.5 ms (old path: 29 late, max 99 ms); 20 lessons late on the stub's GPU time (140 ms). TensorRT from the cache. Budget guard before the card. Boot probe, 13 -> 16 -> 20 (45 s), stop at the first fail.",
@@ -50,7 +50,7 @@
  "_comment_hd3": "7 Dec 6:20 PM Cairo (owner GO): ONE 13-lesson check like run 47857892338 with the head steadied: each library frame moved with the face (80% of the side sway, 50% of the vertical taken out, 5-frame smoothing, whole frame moved: no sliding), so the ping-pong turn no longer swings the head while a slow drift and breathing stay.",
  "_comment_hd3_result": "Result (6:25 PM Cairo, run 47865249942): steadied HD x1.25: 13/13 rooms ok, viewer fps min 19.97, late chunks 6 (0-1 per room, 0.2-5.2 s, worst 60 ms), gaps > 200 ms 19 (14 in one room, none with a card-side late chunk; 720p: 47), card CPU 3.0 mean / 4.27 max cores. Boot: face centre range in the listen clip before 8.5 x 8.5 px (raw landmarks), left after the move 1.6 x 3.8 px (canvas px), largest move 3.7 px.",
  "unet": "/work/mtft/ckpt/unet-6979.pth",
- "listen": "calm",
+ "listen": "chain",
  "color_match": 0,
  "_comment_ft1": "8 Dec 2:4x AM Cairo (claude/lms-avatar-mt-finetune, owner GO 7 Dec 10:45 PM, plan step 3): the same 13-lesson HD x1.25 card check as run 47857892338, with the fine-tuned UNet (checkpoint 4, unet-6979), the listening-clip chain (AV_MT_LISTEN chain, /work/livebody/hdchain125) and the local colour match. Test app avatar-live-load4f only; the TensorRT engine for this UNet is built at boot under its own cache name. bill_base 0 = the 8 Dec (UTC) bill of load4f + driver.",
  "_comment_ft1_result": "Result (run 47955242491, 2:45 AM): boot ok (renderer musetalk, hd x1.25, chain set 8 clips / 992 frames, GPU mem 34.4 GB), 13/13 rooms ok, viewer fps min 19.65, 1 gap > 200 ms, but 212 late chunks (13.3 underruns per student per min, bar 5; HD run 47857892338: 8), time to frames p50 96.9 / p95 133 ms, host launch p50 90 ms. FAIL on timing.",
@@ -61,5 +61,7 @@
  "_comment_ft4": "Run 4 (owner 8 Dec 'he still shakes his head'): checkpoint 4 + the calm base (blink_01, one 124-frame clip in today's layout, ping-pong: face-box centre range 3.5 x 1.5 px vs today's listen clip 5.75 x 9.5 px, step 0.24 vs 0.47 px/frame). Bar: 0-8 late chunks.",
  "_comment_ft4_result": "Result (run 47991823408, 7:12 AM): 13/13 rooms, viewer fps min 19.87, 2 gaps > 200 ms, 73 late chunks (4.2 underruns per student per min, under the 5 bar), time to frames p50 75 / p95 99.6 ms, host launch p50 17.7 ms (the same as run 3, 0 late chunks): the bar of 0-8 late chunks is not met.",
  "_comment_ft5": "Run 5 (coordinator 8 Dec): the same as run 4 (checkpoint 4 + calm base) again: does the late-chunk burst repeat?",
- "_comment_ft5_result": "Result (run 47993905691, 7:27 AM): 13/13 rooms, viewer fps min 19.96, 4 late chunks (0.2 underruns per student per min; max 47 ms late), 7 gaps > 200 ms (none with a viewer stall), launch p50 16.9 ms, frames p95 104.5 ms: the run-4 burst did not repeat."
+ "_comment_ft5_result": "Result (run 47993905691, 7:27 AM): 13/13 rooms, viewer fps min 19.96, 4 late chunks (0.2 underruns per student per min; max 47 ms late), 7 gaps > 200 ms (none with a viewer stall), launch p50 16.9 ms, frames p95 104.5 ms: the run-4 burst did not repeat.",
+ "prof": 1,
+ "_comment_m1": "8 Dec (motion plan step 1, owner GO; cap $8 for steps 1 + 2a): profile why the 8-clip chain put the card behind (runs 47955242491 / 47956752794: 212 / 176 late chunks, child step time unchanged, chunks reaching the child late, logo and send times 2-3x). The chain set again with AV_PROF=1: every GC pause >= 5 ms and every event-loop stall >= 30 ms of the card's process (PARENT_PROF lines). bill_base = load4f + driver at 8 Dec 7:30 AM."
 }
