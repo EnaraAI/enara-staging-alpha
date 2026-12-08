@@ -25,8 +25,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 from cost_ramp import img_base, norm  # noqa: E402  (the cached Omnilingual image; the WER normalisation)
 
 app = modal.App(os.environ.get("EGY_APP") or "stt-egy-train")
-data_vol = modal.Volume.from_name("stt-egy-data", create_if_missing=True)
-ckpt_vol = modal.Volume.from_name("stt-egy-ckpt", create_if_missing=True)
+data_vol = modal.Volume.from_name("stt-egy-data")  # never create: a missing volume must fail loudly
+ckpt_vol = modal.Volume.from_name("stt-egy-ckpt")  # never create: a missing volume must fail loudly
 race_vol = modal.Volume.from_name("stt-race-work")
 OASR_TAG = "0.2.0"  # the recipe code of the installed library version
 
