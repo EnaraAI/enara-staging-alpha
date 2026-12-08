@@ -23,7 +23,8 @@ jobs:
       - name: get clips
         run: |
           mkdir -p clips
-          modal volume get --force avatar-hybrid-work /genfoot/full/speak clips/ 2>&1 | grep -viE "token|secret" || true
-          find clips -type f -exec ls -la {} \;
+          # 8 Dec: is the volume still readable while the workspace is disabled? (list only)
+          for d in /mtft/ckpt /avbody2 /livebody /; do echo "== $d"; modal volume ls avatar-hybrid-work $d 2>&1 | grep -viE "token|secret" | head -30 || true; done
+          modal volume list 2>&1 | grep -viE "token|secret" | head -30 || true
       - uses: actions/upload-artifact@v4
         with: { name: genfoot-speak, path: clips }
