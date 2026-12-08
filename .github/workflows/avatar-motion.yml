@@ -1,0 +1,104 @@
+# Motion plan steps 1 / 2a (claude/lms-avatar-mt-finetune, owner GO 8 Dec, cap $8): "speaking" base clips with the
+# listening clips' generator (avatar-hybrid/motion_gen.py, app avatar-motion-gen), composed as an HD set with the calm
+# listening clips (mt_hd.py chain / chainprep, app avatar-motion-compose) on NEW folders; nothing live changes.
+# A push of avatar-hybrid/motion_gen.json runs its "stage": gen | compose | gen+compose. Budget guard: the Modal bill
+# of the avatar-motion* apps (today + yesterday UTC) + card_spent_usd (test-app card runs, from their own guards) + this
+# stage's estimate <= task_cap_usd. Timeouts and a fail-fast on a crash-looping runner; apps stopped under always().
+# No secret is printed. (Not the genfoot workflow: that one stays disabled.)
+name: Avatar motion clips
+on:
+  push:
+    branches: ['claude/lms-avatar-mt-finetune']
+    paths: ['avatar-hybrid/motion_gen.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-motion
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  PYTHONUNBUFFERED: '1'
+  F: 'token|secret|password'
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: factory sources (pinned, read only)
+        run: |
+          sha=$(jq -r .factory_sha avatar-hybrid/motion_gen.json)
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p ext && git archive "$sha" avatar-hybrid/hyb/wan.py | tar -x -C ext
+          ls ext/avatar-hybrid/hyb
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: budget guard
+        run: |
+          mkdir -p out
+          modal billing report --for today --json > bt.json 2>/dev/null || echo '[]' > bt.json
+          modal billing report --for yesterday --json > by.json 2>/dev/null || echo '[]' > by.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/motion_gen.json"))
+          def mine(fn):
+              try:
+                  d = json.load(open(fn))
+              except Exception:
+                  return 0.0
+              rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+              return sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-motion"))
+          bill = mine("bt.json") + mine("by.json")
+          spent = bill + float(c.get("card_spent_usd", 0))
+          est = sum(float(c["est_usd"].get(s, 1.0)) for s in c["stage"].split("+"))
+          print(f"BUDGET avatar-motion apps ${bill:.3f} + card runs ${float(c.get('card_spent_usd', 0)):.3f} + stage {c['stage']} ~${est:.2f} vs cap ${c['task_cap_usd']}")
+          if spent + est > float(c["task_cap_usd"]):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: run on Modal (fail fast on a crash-looping runner)
+        timeout-minutes: 70
+        run: |
+          J=avatar-hybrid/motion_gen.json
+          ff() { grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-3000 | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'; }
+          for s in $(jq -r .stage $J | tr '+' ' '); do
+            echo "== $s $(TZ=Africa/Cairo date '+%-I:%M %p')"
+            case "$s" in
+              gen) MG_APP=avatar-motion-gen modal run avatar-hybrid/motion_gen.py --cfg $J --out out 2>&1 | ff ;;
+              compose) for m in chain chainprep; do
+                         MT_HD_APP=avatar-motion-compose modal run avatar-hybrid/mt_hd.py::main --mode $m --out out/set --params "$(jq -c .set $J)" 2>&1 | ff
+                       done ;;
+            esac
+          done
+      - name: stop the apps
+        if: always()
+        run: |
+          modal app stop avatar-motion-gen 2>/dev/null || true
+          modal app stop avatar-motion-compose 2>/dev/null || true
+      - name: bill after
+        if: always()
+        run: |
+          sleep 45
+          modal billing report --for today --json > b1.json 2>/dev/null || echo '[]' > b1.json
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("b1.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = {}
+          for r in rows:
+              n = str(r.get("description") or r.get("object_name") or "")
+              if n.startswith("avatar-motion") or n in ("avatar-live-load4f", "avatar-live-mt-driver"):
+                  per[n] = round(per.get(n, 0) + float(r.get("cost") or 0), 3)
+          print("BILL after (today UTC):", json.dumps(per))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: motion-out, path: out, retention-days: 7, if-no-files-found: ignore }

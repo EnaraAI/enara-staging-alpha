@@ -1,0 +1,67 @@
+{
+ "$comment": "Motion plan step 1 (owner GO 8 Dec): 8 'speaking' base clips, Wan2.2 A14B (genfoot Listen generator), 544x704 head crop of start.png, first and last frame = that crop, mouth closed. avatar-motion.yml stage gen.",
+ "stage": "gen",
+ "task_cap_usd": 8.0,
+ "est_usd": {
+  "gen": 1.2,
+  "compose": 1.0,
+  "prep": 0.2
+ },
+ "factory_sha": "07e2ae601bcb8749c8d2f4f0123874b33fdfd930",
+ "root": "/work/genfoot/full/speak",
+ "crop": [
+  518,
+  0,
+  544,
+  704
+ ],
+ "frames": 81,
+ "est_clip_usd": 0.12,
+ "budget_usd": 1.3,
+ "scene": "Real video, head and shoulders shot of a man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, standing in front of a plain light grey studio wall, facing the camera, soft even studio light. ",
+ "common": "He is explaining something to a student on a video call; the voice is added later, so his lips stay closed and relaxed the whole time. Calm, natural, engaged body language at normal speed, like a good teacher talking on a video call; only his head, face, brows and shoulders move a little. His eyes are open and alive, looking at the camera, with natural blinks; no squinting, no frowning. He stays on the same spot. At the end he is back in exactly the same relaxed pose as at the start, facing and looking at the camera. Same person, same face, same clothes, evenly lit plain light grey wall with no shadows on it, static locked-off camera, no camera movement, no zoom, no cuts, photorealistic, sharp, in focus.",
+ "jobs": [
+  {
+   "name": "s_nod",
+   "seed": 201,
+   "action": "He makes two small emphatic nods as if stressing words while explaining, keeping his eyes on the camera."
+  },
+  {
+   "name": "s_brow",
+   "seed": 202,
+   "action": "He raises his eyebrows slightly for a moment as if asking a question, then they relax again."
+  },
+  {
+   "name": "s_lean",
+   "seed": 203,
+   "action": "He leans very slightly forward toward the camera as if making a point, then settles back."
+  },
+  {
+   "name": "s_turn",
+   "seed": 204,
+   "action": "He turns his head a little to one side and back again, as if thinking while he explains."
+  },
+  {
+   "name": "s_tilt",
+   "seed": 205,
+   "action": "He tilts his head slightly to one side for a moment with an engaged look, then straightens."
+  },
+  {
+   "name": "s_beat",
+   "seed": 206,
+   "action": "He moves his head down a little in rhythm three times, like stressing words, very subtle."
+  },
+  {
+   "name": "s_nodbrow",
+   "seed": 207,
+   "action": "He gives one small nod with slightly raised brows, engaged and friendly, then relaxes."
+  },
+  {
+   "name": "s_engaged",
+   "seed": 208,
+   "action": "Subtle and animated: a small nod, a brief brow raise and a tiny head turn, eyes on the camera."
+  }
+ ],
+ "card_spent_usd": 0.5,
+ "_card": "card_spent_usd: test-app card runs of this plan (their own guard's load4f + driver bill since 1.006 at 7:30 AM Cairo, 8 Dec)."
+}

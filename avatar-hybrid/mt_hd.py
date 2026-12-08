@@ -195,8 +195,8 @@ CHAIN_SRC = "/work/genfoot/full/listen"  # generated listening clips: 544x704 cr
 CHAIN_CROP = (518, 0, 544, 704)
 
 
-def _chain_dir(scale):
-    return f"{OUT}chain{int(round(float(scale) * 100))}"
+def _chain_dir(scale, set_="chain"):
+    return f"{OUT}{set_}{int(round(float(scale) * 100))}"
 
 
 @app.function(image=gpu_img, gpu="L4", cpu=8, memory=49152, timeout=1500, volumes={"/work": work})
@@ -215,10 +215,17 @@ def chain_one(nm: str, params: dict) -> dict:
     t = time.time()
     work.reload()
     scale = float(params.get("scale", 1.25))
-    d = _chain_dir(scale)
+    d = _chain_dir(scale, params.get("set", "chain"))
     if Path(d, f"{nm}.json").exists() and Path(d, f"{nm}.mp4").exists():
         return {**json.loads(Path(d, f"{nm}.json").read_text()), "reused": True}
     Path(d).mkdir(parents=True, exist_ok=True)
+    rd = (params.get("reuse") or {}).get(nm)  # a clip already composed in another set: copied, not composed again
+    if rd and Path(rd, f"{nm}.json").exists():
+        import shutil
+        for ext in ("mp4", "json"):
+            shutil.copyfile(Path(rd, f"{nm}.{ext}"), Path(d, f"{nm}.{ext}"))
+        work.commit()
+        return {**json.loads(Path(d, f"{nm}.json").read_text()), "copied_from": rd}
     plate = json.loads(Path("/root/plate.json").read_text())
     base = np.asarray(Image.open(params.get("start", SRC_START)).convert("RGB"))
     x0, y0, cw, ch = CHAIN_CROP
@@ -229,7 +236,7 @@ def chain_one(nm: str, params: dict) -> dict:
     wm *= np.clip((ch - np.arange(ch) - 0.5) / fe, 0, 1)[:, None]  # top edge is the frame's own edge: no feather
     k = scale / 1.5
     w2, h2 = int(round(HD_W * k / 2)) * 2, int(round(HD_H * k / 2)) * 2
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{CHAIN_SRC}/{nm}.mp4", "-vf",
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{params.get('src', CHAIN_SRC)}/{nm}.mp4", "-vf",
                         "minterpolate=fps=25:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
                         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True)
     cl = np.frombuffer(r.stdout, np.uint8).reshape(-1, ch, cw, 3)
@@ -259,12 +266,12 @@ def chain_meta(params: dict, infos: list) -> dict:
     import subprocess
     work.reload()
     scale = float(params.get("scale", 1.25))
-    d = _chain_dir(scale)
+    d = _chain_dir(scale, params.get("set", "chain"))
     names = [i["name"] for i in infos if i.get("frames_25")]
     hm = json.loads(Path(set_dirs(scale)[0], "meta.json").read_text())
     meta = {"w": infos[0]["w"], "h": infos[0]["h"], "x0_1080": HD_X0, "head_cx": hm["head_cx"], "head_h": hm["head_h"],
             "scale": scale, "chain": True, "names": names, "lens": [i["frames_25"] for i in infos if i.get("frames_25")],
-            "src": CHAIN_SRC, "compose": params.get("compose", {}), "made": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}
+            "src": params.get("src", CHAIN_SRC), "roles": params.get("roles"), "compose": params.get("compose", {}), "made": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())}
     Path(d, "meta.json").write_text(json.dumps(meta))
     work.commit()
     first = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{d}/{names[0]}.mp4", "-frames:v", "1", "-f", "image2pipe",
@@ -274,7 +281,7 @@ def chain_meta(params: dict, infos: list) -> dict:
 
 
 @app.function(image=cpu_img, cpu=8.0, memory=16384, timeout=1500, volumes={"/mtw": mtv, "/work": work})
-def prep(scale: float = 1.5, chain: bool = False) -> dict:
+def prep(scale: float = 1.5, chain=False) -> dict:
     """CPU only: the light test's prep (mtlight.prep) on the HD listen clip: MediaPipe face track, MuseTalk's mouth box,
     its blend mask (face parsing, 'jaw' mode), the paste region, eyebrow geometry -> /mtw/mat_hd/lib.npz."""
     import cv2
@@ -294,7 +301,8 @@ def prep(scale: float = 1.5, chain: bool = False) -> dict:
     fp = FaceParsing(left_cheek_width=90, right_cheek_width=90)
     cdir, mdir = set_dirs(scale)
     if chain:  # the random-chain set: every clip of its meta, one lib.npz with lens per clip
-        cdir, mdir = f"{OUT}chain{int(round(scale * 100))}", f"/mtw/mat_hdchain{int(round(scale * 100))}"
+        set_ = chain if isinstance(chain, str) else "chain"  # the set's name: chain | motion | ...
+        cdir, mdir = f"{OUT}{set_}{int(round(scale * 100))}", f"/mtw/mat_hd{set_}{int(round(scale * 100))}"
         cm = json.loads(Path(cdir, "meta.json").read_text())
         parts = [_read(f"{cdir}/{nm}.mp4")[:ln] for nm, ln in zip(cm["names"], cm["lens"])]
         lens_ = [len(p_) for p_ in parts]
@@ -437,7 +445,7 @@ def main(mode: str = "dump", out: str = "out/hd", params: str = "{}"):
                      if isinstance(i, dict) or print("MT_HD_CHAIN_FAIL", repr(i)[:400], flush=True)]
             r = chain_meta.remote(pa, infos)
         fn = {"dump": dump, "compose": compose, "prep": prep, "rescale": rescale, "chain": None, "chainprep": prep}[mode]
-        r = (r if mode == "chain" else fn.remote(pa) if mode == "compose" else fn.remote(float(pa.get("scale", 1.5)), True) if mode == "chainprep"
+        r = (r if mode == "chain" else fn.remote(pa) if mode == "compose" else fn.remote(float(pa.get("scale", 1.5)), pa.get("set", True)) if mode == "chainprep"
              else fn.remote(float(pa.get("scale", 1.5))) if mode in ("prep", "rescale") else fn.remote())
     for k, v in (r.get("files") or {}).items():
         (d / k).write_bytes(v)
