@@ -120,5 +120,6 @@
   "sigma": 2.5,
   "max_px": 3.0
  },
- "_stab": "Owner 8 Dec (live phone lesson run 48000596723: clusters of head steps > 0.6 px every 7-10 s): every clip of the motion set (listening and speaking) stabilised: head shift by phase correlation, Gaussian low-pass sigma 2.5 frames, whole frame moved by the difference (max 3 px), first / last frame untouched -> hdmotionst125, materials made again."
+ "_stab": "Owner 8 Dec (live phone lesson run 48000596723: clusters of head steps > 0.6 px every 7-10 s): every clip of the motion set (listening and speaking) stabilised: head shift by phase correlation, Gaussian low-pass sigma 2.5 frames, whole frame moved by the difference (max 3 px), first / last frame untouched -> hdmotionst125, materials made again.",
+ "_stab1_result": "Stab 1 (run 48003425525): blink_01 steps > 0.6 px 22 -> 3 (max 2.45 -> 0.7 px); the others hardly changed and s_nodbrow / s_turn showed 79-84 px 'steps': phase correlation against the start frame fails on the bigger motions. Stab 2: frame-to-frame steps (failed matches over 4 px taken as 0) summed into the path, correction ramped in/out over 4 frames at the clip ends."
 }

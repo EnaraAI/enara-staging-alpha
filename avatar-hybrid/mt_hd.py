@@ -305,12 +305,16 @@ def stab_set(params: dict) -> dict:
         n, H, W = fr.shape[:3]
         x0, x1, y0, y1 = max(0, cx - 120), min(W, cx + 120), int(hh * 0.08), int(hh * 0.6)
         g = fr[:, y0:y1, x0:x1].astype(np.float32).mean(-1)
-        ref = g[:3].mean(0)
         win = cv2.createHanningWindow((x1 - x0, y1 - y0), cv2.CV_32F)
-        sh = np.array([cv2.phaseCorrelate(ref, x, win)[0] for x in g])  # (n, 2) head shift vs the start pose
+        # frame-to-frame steps (small shifts: phase correlation is reliable there; a step over 4 px is a failed match,
+        # taken as 0), summed into the head's path from the start pose
+        stp = np.array([cv2.phaseCorrelate(g[k - 1], g[k], win)[0] for k in range(1, n)])
+        stp[np.hypot(stp[:, 0], stp[:, 1]) > 4.0] = 0.0
+        sh = np.concatenate([[[0.0, 0.0]], np.cumsum(stp, 0)])
         sm = np.stack([gaussian_filter1d(sh[:, k], sg, mode="mirror") for k in range(2)], 1)
         cor = np.clip(sm - sh, -mx, mx)
-        cor[0] = cor[-1] = 0.0  # first and last frame stay the start pose (the clips still chain)
+        ramp = np.minimum(1.0, np.minimum(np.arange(n), np.arange(n)[::-1]) / 4.0)[:, None]
+        cor = cor * ramp  # first and last frames stay the start pose (the clips still chain)
         out = np.empty_like(fr)
         for k in range(n):
             M = np.float32([[1, 0, cor[k, 0]], [0, 1, cor[k, 1]]])
