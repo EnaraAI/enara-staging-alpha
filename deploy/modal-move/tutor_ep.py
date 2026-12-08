@@ -58,12 +58,14 @@ print("ENDPOINTS_BEFORE", have[:600])
 if NAME not in have:
     r = sh("endpoint", "create", "--shared", "--name", NAME, "--model", model)
     print("CREATE rc", r.returncode, (r.stdout + r.stderr)[-600:])
-info = json.loads(sh("endpoint", "info", NAME, "--json", check=True).stdout)
+t0 = time.time()
+while True:
+    info = json.loads(sh("endpoint", "info", NAME, "--json", check=True).stdout)
+    if info.get("service_url") or time.time() - t0 > 600:
+        break
+    time.sleep(15)
 print("INFO", json.dumps({k: v for k, v in info.items() if "token" not in k.lower() and "secret" not in k.lower()})[:800])
-url = next((v for k, v in info.items() if isinstance(v, str) and v.startswith("https://")), "")
-for k in ("url", "URL", "web_url", "base_url"):
-    if isinstance(info.get(k), str):
-        url = info[k]
+url = info.get("service_url") or ""
 url = url.rstrip("/")
 print("EP_URL", url)
 open("ep_url.txt", "w").write(url)
