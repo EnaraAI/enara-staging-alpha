@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "check",
+ "run": "none",
  "cases": "13",
  "secs": 60,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -72,5 +72,6 @@
  "_comment_c1_result": "Result (run 48007740286, 9:14 AM): 13/13 rooms, viewer fps min 19.93, 0 late chunks, 13 gaps > 200 ms (none with a viewer stall), frames p95 105.4 ms. Recordings: speech LSE-C 7.76 / 7.78, whole 5.47 / 5.17 (offset -1 / -2); head steps > 0.6 px 7 / 8 (calm 74 / 94); silhouette band 2.01 / 2.56 (calm 0.79 / 0.84): FAILS the silhouette bar (~1.0): the whole-frame sub-pixel shifts of the stabilisation make the outline shimmer.",
  "_comment_h1": "8 Dec: checkpoint 4 + calmhm (blink_01 with only the head stabilised, feathered ellipse; forward loop). Bars: late 0-8 (9-30: once more), lip sync no worse than 47993905691, silhouette <= ~1.0, head steps > 0.6 px clearly below 74 / 94.",
  "_comment_h1_result": "Result (run 48012016936, 9:44 AM): 13/13 rooms, fps min 19.92, 28 late chunks (1.6 underruns per student per min), 48 gaps; head steps > 0.6 px 45 / 27 (recordings of 27 / 15 s), silhouette 0.88 / 1.02. Late 9-30: run once more (rule).",
- "_comment_h2": "Run 2 of the same (coordinator rule: 9-30 late chunks -> once more)."
+ "_comment_h2": "Run 2 of the same (coordinator rule: 9-30 late chunks -> once more).",
+ "_comment_h2_result": "Result (run 48013480467, 9:50 AM): 13/13 rooms, fps min 19.98, 0 late chunks, 43 gaps (none with a viewer stall); head steps > 0.6 px 42 / 47 (calm 74 / 94), silhouette 0.94 / 1.03 (1-14 s)."
 }
