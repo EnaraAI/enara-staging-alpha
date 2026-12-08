@@ -21,3 +21,36 @@ jobs:
         with: { python-version: '3.11' }
       - run: pip install -q modal
       - run: python3 deploy/modal-backup/inventory.py deploy/modal-backup/inventory.json 2>&1 | grep -viE "token|secret"
+  backup:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: copy out of the volumes
+        run: |
+          df -h . | tail -1
+          python3 - <<'PYX'
+          import json, os, subprocess
+          for vol, path, group in json.load(open("deploy/modal-backup/backup.json"))["items"]:
+              dst = os.path.join("bk", group, vol + path.replace("/", "__"))
+              os.makedirs(os.path.dirname(dst), exist_ok=True)
+              r = subprocess.run(["modal", "volume", "get", "--force", vol, path, dst], capture_output=True, text=True)
+              print("GET", vol, path, "->", dst, "rc", r.returncode, (r.stderr or "")[-200:].replace("\n", " ") if r.returncode else "")
+          PYX
+          du -sh bk/* || true
+          find bk -type f -size +1M -exec ls -la {} \; | awk '{print $5, $9}'
+      - uses: actions/upload-artifact@v4
+        with: { name: mishkat-r3, path: bk/mishkat-r3, retention-days: 30, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: avatar-unet, path: bk/avatar-unet, retention-days: 30, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: avatar-live, path: bk/avatar-live, retention-days: 30, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: avatar-footage, path: bk/avatar-footage, retention-days: 30, compression-level: 0 }
