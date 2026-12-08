@@ -111,3 +111,14 @@ Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workf
   themselves as fast as run 3: launch p50 17.7 ms, frames p95 99.6 ms), 2 gaps. The 0-8 late-chunk bar is not met in
   this one run. Repeat (run 47993905691): 4 late chunks (no burst), 7 gaps, speech LSE-C 6.99 / 7.16, whole 4.81 / 4.74 at
   offset -1 / -3 (checkpoint-4 run 47957629349: 6.89 / 8.23, 4.84 / 5.23 at -1 / -2). Deploy keys (not done): `"unet"` as above plus `"listen": "calm"` exported as `AV_MT_LISTEN`.
+
+## 8 Dec 2026: motion plan step 1 (speaking / listening sets), NOT deployed (step 2a skipped by the owner)
+- Profiling (card run 47996721545, `AV_PROF=1`): late chunks are run-to-run, not the clip set (chain 212 / 176 / 4,
+  calm 73 / 4). The card process's event loop stalls 30-115 ms in the first ~7 s; GC is not it (2 pauses of 26 ms).
+- Speaking clips: 8 Wan2.2 A14B clips at the head crop (`motion_gen.py`, `avatar-motion.yml`); set (owner):
+  listening blink_01 + still_01, speaking s_nod + s_nodbrow + s_turn, head-stabilised (frame-to-frame phase
+  correlation, Gaussian sigma 2.5 frames, max 3 px): `/work/livebody/hdmotionst125`, `/mtw/mat_hdmotionst125`;
+  `AV_MT_LISTEN=motion`, `AV_MT_SET=motionst`, `AV_MT_MOTION=sets` (MotionSched).
+- Card run 48004942056: 20 late chunks (bar 0-8: not met), 10 gaps; speech LSE-C 6.68 / 7.56, whole 4.88 / 4.65
+  (offset -3 / -3) vs calm run 47993905691 6.99 / 7.16, 4.81 / 4.74; head steps > 0.6 px in the recordings 7 / 8
+  (calm base 74 / 94, clusters of ~30 every ~10 s; live phone lesson 48000596723: 261 in 92 s, 12 clusters).
