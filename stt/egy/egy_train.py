@@ -273,10 +273,24 @@ def _eval_one(card_key, sets):
     return res
 
 
-@app.function(image=img, gpu="L40S", cpu=8, memory=49152, timeout=3600, retries=0,
-              volumes={"/work": race_vol, "/ckpt": ckpt_vol, "/data": data_vol})
+# EGY_NO_RACE=1 (8 Dec, new Modal workspace without stt-race-work): the main-sets evaluation is left without its volume
+_EV_VOLS = {"/ckpt": ckpt_vol, "/data": data_vol, **({} if os.environ.get("EGY_NO_RACE") == "1" else {"/work": race_vol})}
+
+
+@app.function(image=img, gpu="L40S", cpu=8, memory=49152, timeout=3600, retries=0, volumes=_EV_VOLS)
 def evaluate(cards: str, base: bool = True, tag: str = "", which: str = "main") -> dict:
     """cards: comma list of fine-tuned card names (from /ckpt/cards); base: also the live model"""
+    return _evaluate(cards, base, tag, which)
+
+
+@app.function(image=img, gpu="L40S", cpu=8, memory=49152, timeout=3600, retries=0,
+              volumes={"/ckpt": ckpt_vol, "/data": data_vol})
+def evaluate_egy2(cards: str, base: bool = True, tag: str = "") -> dict:
+    """(8 Dec, new Modal workspace) the student-like test only: needs stt-egy-ckpt and stt-egy-data, not stt-race-work"""
+    return _evaluate(cards, base, tag, "egy2")
+
+
+def _evaluate(cards, base, tag, which):
     sys.path.insert(0, "/root")
     ckpt_vol.reload()
     _cards()
@@ -349,7 +363,7 @@ def pipeline(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, bet
 
 @app.local_entrypoint()
 def eval_only(cards: str = "", base: bool = True, tag: str = "eval", which: str = "main"):
-    ev = evaluate.remote(cards, base, tag, which)
+    ev = evaluate_egy2.remote(cards, base, tag) if which == "egy2" else evaluate.remote(cards, base, tag, which)
     _save_local(f"eval_{tag}", ev)
     for r in _table(ev):
         print("EVAL TABLE " + r, flush=True)
