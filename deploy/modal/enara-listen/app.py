@@ -51,6 +51,10 @@ image = (
     .pip_install("omnilingual-asr==0.2.0", "torch==2.8.0", "torchaudio==2.8.0", "soundfile==0.13.1",
                  "pyarrow==20.0.0")  # fairseq2 keeps numpy 1.26; newer pyarrow needs numpy 2
     .env({"XDG_CACHE_HOME": "/models/cache", "FAIRSEQ2_CACHE_DIR": "/models/cache/fairseq2"})
+    # run_function imports this file in the build container, and this file imports listen (8 Dec 2026: a fresh build on the new
+    # workspace failed without it; the old workspace had the layer cached)
+    .add_local_file(os.path.join(HERE, "listen.py"), "/root/listen.py", copy=True)
+    .add_local_file(os.path.join(HERE, "listen.json"), "/root/listen.json", copy=True)
     .run_function(_omni_download, gpu="L40S", timeout=1800)  # the weights are in the image: nothing downloads at start
     .pip_install("silero-vad==6.3", "packaging==24.2", "fastapi[standard]==0.115.6", "torch==2.8.0")
     .env({"ENARA_LISTEN_PRESET": PRESET, "ENARA_LISTEN_PROCS": str(PROCS), "ENARA_LISTEN_DECODE": DECODE,

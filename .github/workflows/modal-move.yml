@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: modal-move
+  group: modal-move-${{ github.sha }}
   cancel-in-progress: false
 env:
   F: 'token|secret|password|libwebrtc'
@@ -128,7 +128,7 @@ jobs:
           PY
   avatar:
     needs: [cfg, secrets-new]
-    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-avatar'
+    if: needs.cfg.outputs.step == 'deploy' || contains(needs.cfg.outputs.step, 'deploy-avatar')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -196,7 +196,7 @@ jobs:
         with: { name: move-avatar-health, path: out, retention-days: 7, if-no-files-found: ignore }
   mishkat:
     needs: [cfg, secrets-new]
-    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-mishkat'
+    if: needs.cfg.outputs.step == 'deploy' || contains(needs.cfg.outputs.step, 'deploy-mishkat')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -224,7 +224,7 @@ jobs:
           modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
   voice:
     needs: [cfg, secrets-new]
-    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-voice'
+    if: needs.cfg.outputs.step == 'deploy' || contains(needs.cfg.outputs.step, 'deploy-voice')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -252,7 +252,7 @@ jobs:
           modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
   listen:
     needs: [cfg, secrets-new]
-    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-listen'
+    if: needs.cfg.outputs.step == 'deploy' || contains(needs.cfg.outputs.step, 'deploy-listen')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

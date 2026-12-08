@@ -14,14 +14,16 @@ def call(path, body=None, auth=True, timeout=600):
             return r.status, json.loads(r.read() or b"{}"), round(time.time() - t, 1)
     except urllib.error.HTTPError as e:
         return e.code, {}, round(time.time() - t, 1)
+    except Exception as e:  # noqa: BLE001  (a cold start can outlast the read timeout)
+        return 0, {"err": type(e).__name__}, round(time.time() - t, 1)
 
 
 print("MK no token /grade:", call("/grade", {}, auth=False, timeout=120)[0])
-print("MK warm:", call("/warm", {}, timeout=120)[0])
+print("MK warm:", call("/warm", {}, timeout=60)[0])
 t0 = time.time()
 while True:
     c, b, s = call("/health", timeout=120)
-    if c == 200 and b.get("ok") and b.get("loadSec") is not None or time.time() - t0 > 900:
+    if c == 200 and b.get("ok") and b.get("loadSec") is not None or time.time() - t0 > 1200:
         break
     time.sleep(10)
 print("MK health:", c, b, "after", round(time.time() - t0), "s")
@@ -33,7 +35,11 @@ req = {"lang": "en", "type": "short_answer", "subject": "science", "grade_level"
            {"points": 1, "descriptor": "Mentions speed but not which is faster."},
            {"points": 2, "descriptor": "States that light travels faster than sound."}]}],
        "answer": "Because light is much faster than sound, so the light reaches our eyes first and the sound comes later."}
-c, b, s = call("/grade", req)
+for _ in range(3):
+    c, b, s = call("/grade", req, timeout=600)
+    if c == 200:
+        break
+    print("MK grade try:", c, b, s)
 print("MK grade:", c, json.dumps(b)[:600], f"{s} s")
 ok = c == 200 and b.get("criteria") and b["criteria"][0].get("level") is not None
 print("MK_RESULT", "ok" if ok else "FAILED")
