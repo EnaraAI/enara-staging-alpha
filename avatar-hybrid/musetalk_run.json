@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "check",
+ "run": "none",
  "cases": "13",
  "secs": 60,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -56,5 +56,6 @@
  "_comment_ft1_result": "Result (run 47955242491, 2:45 AM): boot ok (renderer musetalk, hd x1.25, chain set 8 clips / 992 frames, GPU mem 34.4 GB), 13/13 rooms ok, viewer fps min 19.65, 1 gap > 200 ms, but 212 late chunks (13.3 underruns per student per min, bar 5; HD run 47857892338: 8), time to frames p50 96.9 / p95 133 ms, host launch p50 90 ms. FAIL on timing.",
  "_comment_ft2": "Run 2: the same without the colour match (the only per-frame GPU work added on the paste path), to find what costs the time.",
  "_comment_ft2_result": "Result (run 47956752794, 2:51 AM): without the colour match the host launch time falls 90 -> 17.6 ms (p50) and time to frames is p50 79 / p95 105 ms (HD run: p95 98.6), but still 176 late chunks (10.1 underruns per student per min) and 65 gaps > 200 ms: FAIL. The colour match costs ~70 ms of host time per step; the rest is something else.",
- "_comment_ft3": "Run 3: fine-tuned UNet with today's listen clip (no chain, no colour match): the UNet alone against the HD run 47857892338."
+ "_comment_ft3": "Run 3: fine-tuned UNet with today's listen clip (no chain, no colour match): the UNet alone against the HD run 47857892338.",
+ "_comment_ft3_result": "Result (run 47957629349, 2:56 AM): fine-tuned UNet with today's listen clip: 13/13 rooms, viewer fps min 19.98, 0 late chunks, 0 underruns (card on time; time to frames p95 104 ms), 57 gaps > 200 ms on the viewer side (the verdict needs 0; HD run 47857892338 had 2). The chain set (runs 47955242491 / 47956752794: 212 / 176 late chunks) is what puts the card behind; the colour match adds ~70 ms of host time per step. Neither is ready for 13 per card."
 }
