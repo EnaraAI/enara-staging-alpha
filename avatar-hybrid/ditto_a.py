@@ -71,7 +71,7 @@ ditto_img = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0")
     .pip_install("torch==2.5.1", "torchvision==0.20.1", index_url="https://download.pytorch.org/whl/cu121")
-    .pip_install("onnxruntime-gpu==1.20.1", "mediapipe==0.10.15", "numpy==1.26.4", "opencv-python-headless==4.10.0.84",
+    .pip_install("onnxruntime-gpu==1.20.2", "mediapipe==0.10.15", "numpy==1.26.4", "opencv-python-headless==4.10.0.84",
                  "scikit-image==0.24.0", "scipy==1.13.1", "librosa==0.10.2.post1", "imageio==2.36.1",
                  "imageio-ffmpeg==0.5.1", "filetype==1.2.0", "tqdm==4.67.1", "einops==0.8.1",
                  "huggingface_hub==0.26.5", "soundfile==0.12.1")
