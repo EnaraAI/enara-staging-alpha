@@ -382,8 +382,8 @@ def _rows(scores):
         h, lf = m.get("head", {}), m.get("life", {})
         out.append(f"DITTO_ROW {s['clip']:<8} {s['arm']:<12} LSE-C {sy.get('lse_c')} off {sy.get('offset')} speech "
                    f"{sy.get('speech_lse_c_mean')} | head range {h.get('path_range_x')}x{h.get('path_range_y')} steps>0.6 "
-                   f"{h.get('steps_over_0.6')} ({h.get('steps_over_0.6_per_min')}/min) clusters {h.get('clusters')} jerk "
-                   f"{h.get('jerk')} | blinks/min {lf.get('blinks_per_min')} brow range {lf.get('brow_range')} | "
+                   f"{h.get('steps_over_0.6')} ({h.get('steps_over_0.6_per_min')}/min) clusters {h.get('clusters')} jitter "
+                   f"{h.get('jitter_steps_over_0.6')} ({h.get('jitter_clusters')} cl) jerk {h.get('jerk')} | blinks/min {lf.get('blinks_per_min')} brow range {lf.get('brow_range')} | "
                    f"silhouette {p.get('silhouette_band')} mouth sharp {p.get('mouth_lapvar_760')} eyes {p.get('eyes')}")
     return out
 

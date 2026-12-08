@@ -325,17 +325,45 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
     res = {"motion_frames": rec["n"], "pose": pose_stats(rec["motion"]), "full_canvas_run_s": rec["run_s"]}
     # the full Ditto render of the canvas, cut to the window (reference arm)
     fc = read_video(f"{od}/full_canvas.mp4.tmp.mp4")
+    idx = frames_20(len(fc))
     o = Out(f"{od}/full_canvas_lesson.mp4", w2, hh, 20, wav)
-    for f in frames_20(len(fc)):
+    for f in idx:
         o.put(fc[f, :hh, x0:x0 + w2])
     o.close()
-    del fc
     si = rec["src_info"]
     xs, f_s, Mc = si["x_s_info_lst"][0], si["f_s_lst"][0], si["M_c2o_lst"][0]
     motion = rec["motion"]
     d0 = motion[0]
+    s2i = sdk.avatar_registrar.source2info
+    # 2D head warp calibration: the head's 2D similarity in Ditto's OWN render of this canvas (MediaPipe rigid points:
+    # eye corners, nose bridge, forehead, upper face outline; frame 0 as reference), fitted as a linear map of Ditto's
+    # pose parameters (d pitch, d yaw, d roll, d tx, d ty vs its first frame). The cheap path then uses ONLY the pose
+    # parameters through that map (what a live path can do; the map is fitted once per avatar).
+    t1 = time.time()
+    p0 = mp_points(s2i, fc[0])[RIGID]
+    rows, obs = [], []
+    for f in idx:
+        try:
+            p = mp_points(s2i, fc[f])[RIGID]
+        except RuntimeError:
+            continue
+        _s, a_, _t = sim_fit(p0, p)
+        m_ = p.mean(0) - p0.mean(0)
+        obs.append([a_, m_[0], m_[1]])
+        rows.append(pose_feat(motion[min(f, len(motion) - 1)], d0))
+    del fc
+    X, Y = np.array(rows), np.array(obs)
+    coef = np.linalg.lstsq(X, Y, rcond=None)[0]
+    pred = X @ coef
+    r2 = [round(float(1 - ((Y[:, k] - pred[:, k]) ** 2).sum() / max(1e-9, ((Y[:, k] - Y[:, k].mean()) ** 2).sum())), 3)
+          for k in range(3)]
+    rg = lambda v: round(float(np.percentile(v, 98) - np.percentile(v, 2)), 3)  # noqa: E731
+    res["warp_fit"] = {"frames": len(rows), "r2_ang_dx_dy": r2, "observed_range_ang_dx_dy": [rg(Y[:, k]) for k in range(3)],
+                       "coef": np.round(coef, 4).tolist(), "fit_s": round(time.time() - t1, 1)}
+    prog({"stage": "warp_fit", "clip": clip, **res["warp_fit"]})
     x_s = transform_keypoint(xs).astype(np.float32)
     stitch = sdk.motion_stitch.stitch_net
+    ms = sdk.motion_stitch
 
     def render(info):
         x_d = stitch(x_s, transform_keypoint(info).astype(np.float32))
@@ -343,20 +371,24 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
     R0 = render(copy.deepcopy(xs))
     base0 = cv2.cvtColor(cv2.imread(canvas_png), cv2.COLOR_BGR2RGB)
     H, W = base0.shape[:2]
-    mk = Masks(sdk.avatar_registrar.source2info, base0, P)
+    mk = Masks(s2i, base0, P)
     res["masks"] = {"face": [round(v, 1) for v in mk.face], **mk.area}
-    ps, ys, rs = deg(xs["pitch"]), deg(xs["yaw"]), deg(xs["roll"])
+    ps, ys = deg(xs["pitch"]), deg(xs["yaw"])
     clamp = float(P.get("clamp_deg", 5.0))
-    fh = mk.face[3]
-    max_px = math.sin(math.radians(clamp)) * fh  # the shift a +-5 deg turn gives at face height
-    to_canvas = lambda p: (np.c_[(p + 1) / 2 * 512, np.ones(len(p))] @ Mc[:2].T)  # noqa: E731  kp [-1,1] -> canvas px
-    k0 = to_canvas(x_s[0, :, :2])
+    max_px = math.sin(math.radians(clamp)) * mk.face[3]  # the shift a +-5 deg turn gives at face height
+    blink = ms.delta_eye_arr is not None and ms.drive_eye
     reader = subprocess.Popen(["ffmpeg", "-v", "error", "-i", canvas_mp4, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                               stdout=subprocess.PIPE)
     o = Out(f"{od}/lesson.mp4", w2, hh, 20, wav)
-    idx = frames_20(len(motion))
     log = {"ang": [], "dx": [], "dy": [], "eye_delta": [], "brow_dy": []}
     t_r, t_c = 0.0, 0.0
+    c = np.array(mk.center)
+    # the warp track (angle, dx, dy) from the pose parameters, smoothed in time (Gaussian, warp_sigma frames at 20 fps):
+    # Ditto's per-frame pose noise would otherwise become head jitter (its own renderer shows less)
+    from scipy.ndimage import gaussian_filter1d
+    WP = np.array([pose_feat(motion[min(f, len(motion) - 1)], d0, clamp) @ coef for f in idx])
+    if float(P.get("warp_sigma", 2.0)) > 0:
+        WP = gaussian_filter1d(WP, float(P.get("warp_sigma", 2.0)), axis=0, mode="nearest")
     for j in range(10 ** 7):
         buf = reader.stdout.read(W * H * 3)
         if len(buf) < W * H * 3:
@@ -364,10 +396,15 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
         base = np.frombuffer(buf, np.uint8).reshape(H, W, 3).astype(np.float32)
         f = idx[min(j, len(idx) - 1)]
         d = motion[min(f, len(motion) - 1)]
-        dexp = (d["exp"] - d0["exp"]).reshape(1, 21, 3)
+        # eyes as Ditto's image mode does it (motion_stitch): the source eyes + its blink template at this frame's
+        # place in the blink schedule (the DiT's own eye keypoints are not used there), gaze from the pose below
         exp = xs["exp"].copy().reshape(1, 21, 3)
-        exp[0, EYE] += dexp[0, EYE]
-        exp[0, BROW] += float(P.get("brow_gain", 1.0)) * dexp[0, BROW]
+        if blink:
+            de = np.asarray(ms.delta_eye_arr[ms.delta_eye_idx_list[f % len(ms.delta_eye_idx_list)]]).reshape(1, 21, 3)
+            exp[0, EYE] += de[0, EYE]
+        # brows: the DiT's brow keypoints, vertical component only (Ditto's own image mode keeps the source brows)
+        dexp = (d["exp"] - d0["exp"]).reshape(1, 21, 3)
+        exp[0, BROW, 1] += float(P.get("brow_gain", 1.0)) * dexp[0, BROW, 1]
         dp = [max(-clamp, min(clamp, deg(d[k_]) - deg(d0[k_]))) for k_ in ("pitch", "yaw", "roll")]
         g = _fix_gaze([ys, ps], {"exp": exp.reshape(1, 63).copy(), "yaw": np.array([ys + dp[1]], np.float32),
                                  "pitch": np.array([ps + dp[0]], np.float32)})
@@ -379,21 +416,14 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
         t1 = time.time()
         delta = cv2.warpAffine(R - R0, Mc[:2], (W, H), flags=cv2.INTER_LINEAR)
         comp = base + mk.eye * delta
-        # 2D head warp: similarity fitted to Ditto's pose-only keypoint motion (exp held at the source)
-        pinf = copy.deepcopy(xs)
-        pinf.update(pitch=np.array([ps + dp[0]], np.float32), yaw=np.array([ys + dp[1]], np.float32),
-                    roll=np.array([rs + dp[2]], np.float32), t=xs["t"] + (d["t"] - d0["t"]))
-        k1 = to_canvas(transform_keypoint(pinf)[0, :, :2])
-        s_, ang, _ = sim_fit(k0, k1)
-        c = np.array(mk.center)
-        mv = (k1.mean(0) - k0.mean(0))
+        ang, mx_, my_ = WP[min(j, len(WP) - 1)].tolist()
+        mv = np.array([mx_, my_])
         n_ = float(np.hypot(*mv))
         if n_ > max_px:
             mv = mv * max_px / n_
         ang = max(-clamp, min(clamp, ang))
-        s_ = max(0.98, min(1.02, s_))
         th = math.radians(ang)
-        Rm = s_ * np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+        Rm = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
         # inverse map, displacement weighted by the head mask (neck and shoulders stay)
         qx, qy = mk.gx - c[0], mk.gy - c[1]
         fx = Rm[0, 0] * qx + Rm[0, 1] * qy + c[0] + mv[0] - mk.gx
@@ -413,14 +443,26 @@ def cheap_arm(sdk, clip, wav, canvas_png, canvas_mp4, win, od, prog, P):
     reader.stdout.close()
     reader.wait()
     o.close()
-    rg = lambda v: round(float(np.percentile(v, 98) - np.percentile(v, 2)), 3)  # noqa: E731
     res.update(frames_20=o.n, lp_render_ms_per_frame=round(1000 * t_r / max(1, o.n), 2),
-               blend_warp_cpu_ms_per_frame=round(1000 * t_c / max(1, o.n), 2),
+               blend_warp_cpu_ms_per_frame=round(1000 * t_c / max(1, o.n), 2), blink_template=bool(blink),
                warp={"ang_range_deg": rg(log["ang"]), "dx_range_px": rg(log["dx"]), "dy_range_px": rg(log["dy"]),
                      "max_shift_px": round(max_px, 1)},
                eye_delta_mean=round(float(np.mean(log["eye_delta"])), 3), brow_dy_range=rg(log["brow_dy"]))
     json.dump({k: [round(x, 4) for x in v] for k, v in log.items()}, open(f"{od}/cheap_log.json", "w"))
     return res
+
+
+RIGID = [33, 133, 362, 263, 168, 6, 197, 195, 5, 4, 10, 151, 9, 8, 127, 234, 93, 356, 454, 323, 162, 389, 21, 251, 54,
+         284, 103, 332, 67, 297, 109, 338]  # MediaPipe points that move with the head, not with the mouth or lids
+
+
+def pose_feat(d, d0, clamp=None):
+    """[d pitch, d yaw, d roll (deg), d tx, d ty, 1] of a Ditto motion frame vs its first frame (clamped if asked)"""
+    v = [deg(d[k]) - deg(d0[k]) for k in ("pitch", "yaw", "roll")]
+    if clamp is not None:
+        v = [max(-clamp, min(clamp, x)) for x in v]
+    t = (d["t"] - d0["t"]).reshape(-1)
+    return np.array(v + [float(t[0]), float(t[1]), 1.0])
 
 
 def bench(sdk, online_kwargs, reps=20):

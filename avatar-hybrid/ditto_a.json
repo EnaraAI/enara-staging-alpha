@@ -48,12 +48,14 @@
   "eye_dilate": 0.05,
   "eye_feather": 0.035,
   "eye_below": 0.04,
-  "brow_up": 0.07
+  "brow_up": 0.07,
+  "warp_sigma": 2.0
  },
  "_smoke1": "Smoke 1 (run 48009517739, 9:19 AM): stopped before any compute: Modal refuses Python 3.10 images; the Ditto image is now 3.11. Bill avatar-ditto-a $0.001.",
  "_smoke2": "Smoke 2 (run 48009949386, 9:22 AM): image build only: onnxruntime-gpu 1.20.1 is not on the mirror, now 1.20.2.",
  "first_s": 15,
  "_smoke3": "Smoke 3 (run 48010758141) cancelled at 9:29 AM before any GPU step: owner asked for ONE short full Ditto clip first (stage first: c12, 15 s, ditto_A_first.mp4).",
  "_first1": "First 1 (run 48011318364, 9:31 AM): the MuseTalk image build was stopped by Modal ('external shut-down', the cancelled run's build); retried.",
- "_first_result": "First (run 48012200022, 9:39-9:40 AM, L40S): full Ditto render of the head crop, c12 first 15 s: 29.6 s render (1.97 s per s of video, offline cfg 50 steps, PyTorch), HuBERT on CUDA 0.47 s, load 10.5 s; pose range pitch 11.8 / yaw 12.0 / roll 2.5 deg; landmark203 = LivePortrait's, no InsightFace file. Bill avatar-ditto-a $0.058."
+ "_first_result": "First (run 48012200022, 9:39-9:40 AM, L40S): full Ditto render of the head crop, c12 first 15 s: 29.6 s render (1.97 s per s of video, offline cfg 50 steps, PyTorch), HuBERT on CUDA 0.47 s, load 10.5 s; pose range pitch 11.8 / yaw 12.0 / roll 2.5 deg; landmark203 = LivePortrait's, no InsightFace file. Bill avatar-ditto-a $0.058.",
+ "_smoke4": "Smoke 4 (run 48013068348, 9:44-9:51 AM, $0.47): whole chain works on c12 8 s. Fixed after it: (1) the cheap path's eyes took the DiT's eye keypoints (stuck raised / furrowed brows, wide eyes): Ditto's image mode does NOT use them, it adds its blink template to the source eyes and gaze from the pose; the cheap path now does the same, brows = DiT brow keypoints, vertical only. (2) the head warp from keypoint centroids moved 24 px vs 14 px in Ditto's own render: now a linear map from Ditto's pose parameters, fitted to MediaPipe rigid points tracked on Ditto's render of the same canvas (R2 reported), smoothed sigma 2 frames. (3) head measure on hair / forehead / brows (rows 4-30 %) so speech and blinks do not count as head motion; jitter = steps of the path minus its slow part."
 }

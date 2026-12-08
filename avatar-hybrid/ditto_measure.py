@@ -1,6 +1,6 @@
 """Ditto stage A measures on one head-window recording (claude/lms-avatar-ditto). usage: ditto_measure.py rec.mp4 [t0 t1]
 Head motion at the window's own pixels, the same way the motion set's stabiliser counts it (mt_hd.stab_set): frame-to-
-frame phase correlation of the head region (centre +-120 px, rows 8-60 % of the window), a step over 4 px is a failed
+frame phase correlation of the head region (centre +-120 px, rows 4-30 % of the window: hair, forehead, brows; no mouth, no lids), a step over 4 px is a failed
 match (taken as 0); step = max(|dx|, |dy|).
 - steps_over_0.6 (count and per minute), clusters (steps over 0.6 px less than 0.5 s apart are one cluster)
 - path range p2..p98 (x, y), mean |step|, jerk (mean |second difference| of the path)
@@ -28,7 +28,7 @@ def frames(p, t0, t1):
 def head(f, fps):
     n, h, w = f.shape[:3]
     cx = w // 2
-    x0, x1, y0, y1 = max(0, cx - 120), min(w, cx + 120), int(h * 0.08), int(h * 0.6)
+    x0, x1, y0, y1 = max(0, cx - 120), min(w, cx + 120), int(h * 0.04), int(h * 0.30)
     g = f[:, y0:y1, x0:x1].astype(np.float32).mean(-1)
     win = cv2.createHanningWindow((x1 - x0, y1 - y0), cv2.CV_32F)
     stp = np.array([cv2.phaseCorrelate(g[k - 1], g[k], win)[0] for k in range(1, n)])
@@ -44,12 +44,25 @@ def head(f, fps):
             cl += 1
         last = i
     mins = n / fps / 60
+    # jerks: the path minus its slow part (Gaussian sigma 2.5 frames, as the motion set's stabiliser): steps over 0.6 px
+    # of what is left are jitter, not a nod or a turn
+    from scipy.ndimage import gaussian_filter1d
+    hf = path - np.stack([gaussian_filter1d(path[:, k], 2.5, mode="mirror") for k in range(2)], 1)
+    hs = np.abs(np.diff(hf, axis=0)).max(1)
+    jb = np.nonzero(hs > 0.6)[0]
+    jcl, last = 0, -10 ** 9
+    for i in jb:
+        if i - last > 0.5 * fps:
+            jcl += 1
+        last = i
     rg = lambda v: round(float(np.percentile(v, 98) - np.percentile(v, 2)), 2)  # noqa: E731
     return {"frames": int(n), "fps": round(fps, 2), "steps_over_0.6": int(len(big)),
             "steps_over_0.6_per_min": round(len(big) / mins, 1), "clusters": cl, "clusters_per_min": round(cl / mins, 1),
             "step_max": round(float(st.max()), 2), "step_mean": round(float(st.mean()), 3),
             "path_range_x": rg(path[:, 0]), "path_range_y": rg(path[:, 1]),
-            "jerk": round(float(np.abs(np.diff(path, 2, axis=0)).max(1).mean()), 3), "failed_matches": int(bad.sum())}
+            "jerk": round(float(np.abs(np.diff(path, 2, axis=0)).max(1).mean()), 3), "failed_matches": int(bad.sum()),
+            "jitter_steps_over_0.6": int(len(jb)), "jitter_per_min": round(len(jb) / mins, 1), "jitter_clusters": jcl,
+            "jitter_clusters_per_min": round(jcl / mins, 1)}
 
 
 def face_life(f, fps):
