@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['claude/lms-modal-*']
-    paths: ['deploy/modal-move/verify.txt', 'deploy/modal-move/verify.py', '.github/workflows/modal-verify.yml']
+    paths: ['deploy/modal-move/verify.txt', 'deploy/modal-move/tutor_check.py', 'deploy/modal-move/verify.py', '.github/workflows/modal-verify.yml']
 permissions:
   contents: read
 jobs:
@@ -36,6 +36,16 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: python3 deploy/modal-move/verify.py old 2>&1 | grep -viE "token_id|token_secret|\b(ak|as)-[A-Za-z0-9]{8}" | tee -a out.txt
+      - name: tutor (relay usage today, relay log, Gemma weights), $0
+        env:
+          N_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          N_SEC: ${{ secrets.MODAL2_TOKEN_SECRET }}
+          O_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          O_SEC: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          MODAL_TOKEN_ID=$N_ID MODAL_TOKEN_SECRET=$N_SEC python3 deploy/modal-move/tutor_check.py new 2>&1 | grep -viE "token_id|token_secret"
+          MODAL_TOKEN_ID=$N_ID MODAL_TOKEN_SECRET=$N_SEC timeout 40 modal app logs tutor-relay --since 3h 2>&1 | grep -E "TUTOR_RELAY_DAY" | tail -6 | sed 's/^/RELAY_LOG /' || true
+          MODAL_TOKEN_ID=$O_ID MODAL_TOKEN_SECRET=$O_SEC python3 deploy/modal-move/tutor_check.py old 2>&1 | grep -viE "token_id|token_secret"
       - name: reachability ($0, no GPU)
         run: |
           c() { printf 'REACH %-60s ' "$1"; curl -s -m 15 -o body.txt -w '%{http_code} %{time_total}s ' "$1" || true; head -c 300 body.txt | tr '\n' ' ' | grep -viE "token|secret" ; echo; }
