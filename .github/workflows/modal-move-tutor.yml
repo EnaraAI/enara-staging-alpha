@@ -1,0 +1,23 @@
+# 8 Dec (owner): the tutor model as a Modal Shared Endpoint (per token) on the new workspace; one short chat call. No secret printed.
+name: Modal move - tutor endpoint
+on:
+  push:
+    branches: ['claude/lms-modal-move']
+    paths: ['deploy/modal-move/tutor.txt']
+permissions:
+  contents: read
+jobs:
+  ep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - run: python3 deploy/modal-move/tutor_ep.py 2>&1 | grep -vE "MODAL_TOKEN|ws-[A-Za-z0-9]"
+      - run: |
+          modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
