@@ -54,6 +54,7 @@ jobs:
             copy_eval) bash stt/egy/copy_vols.sh && modal run stt/egy/egy_train.py::eval_only $args 2>&1 | grep -E "^(EVAL|DONE)|Error|Traceback|error" ;;
             testset) modal run stt/egy/egy_data.py::testset $args 2>&1 | grep -E "^TESTSET|Error|Traceback|error" ;;
             testset3) modal run stt/egy/egy_sets.py::testset3 $args 2>&1 | grep -E "^(TESTSET|TEXTCHECK)|Error|Traceback|error" ;;
+            stylecheck) modal run stt/egy/egy_sets.py::stylecheck $args 2>&1 | grep -E "^STYLE|Error|Traceback|error" ;;
             eval_fix) modal run stt/egy/egy_train.py::eval_fix $args 2>&1 | grep -E "^(EVAL|DONE)|Error|Traceback|error" ;;
             *)     modal run stt/egy/egy_train.py::$stage $args 2>&1 | grep -E "^(STEP|TRAIN|EVAL|PROBE|SMOKE|DONE|CKPT|LOG)|Error|Traceback|error|OOM" ;;
           esac

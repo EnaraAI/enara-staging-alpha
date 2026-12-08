@@ -155,6 +155,70 @@ def text_check(rnd: str = "r2") -> dict:
     return {"round": rnd, "per_corpus": st, "examples": ex}
 
 
+# (8 Dec, after section 2) fusha-style vs Egyptian-style words, after norm() (alef forms folded, ة -> ه, ى -> ي)
+MSA_W = {"الذي", "التي", "الذين", "هذا", "هذه", "هؤلاء", "سوف", "لماذا", "ماذا", "ليس", "ليست", "اريد", "نريد", "يجب", "حيث",
+         "لكن", "ولكن", "كيف", "متي", "اين", "الان", "جدا", "لان", "لذلك", "عندما", "شيء", "ايضا"}
+EGY_W = {"ده", "دي", "دا", "دول", "اللي", "مش", "عايز", "عايزه", "ليه", "ازاي", "كده", "كدا", "دلوقتي", "بتاع", "بتاعت", "فين",
+         "ايه", "بقي", "مفيش", "امتي", "احنا", "انتو", "عشان", "علشان", "حاجه", "اوي", "برضه", "برضو", "يعني"}
+
+
+def style(text):
+    w = norm(text)
+    m = sum(x in MSA_W for x in w)
+    e = sum(x in EGY_W for x in w)
+    return m, e, len(w)
+
+
+@app.function(image=img, cpu=4, memory=16384, timeout=1200, retries=0, volumes={"/data": data_vol})
+def style_check(rnd: str = "r2") -> dict:
+    """read-only: per corpus, rows with fusha-style words and their share; the same for the test references (egytest2, egytest3).
+    msa_heavy = 2+ fusha-style words and more fusha-style than Egyptian-style words"""
+    import pyarrow.dataset as pds
+    t = pds.dataset(f"/data/{rnd}/version=0", partitioning="hive", exclude_invalid_files=True).to_table(
+        columns=["text", "corpus", "split", "audio_size"])
+    out = {}
+
+    def add(key, text, sec=0.0):
+        s = out.setdefault(key, {"rows": 0, "words": 0, "msa_words": 0, "egy_words": 0, "msa_heavy": 0, "msa_heavy_hours": 0.0,
+                                 "any_msa": 0, "examples": []})
+        m, e, n = style(text)
+        s["rows"] += 1
+        s["words"] += n
+        s["msa_words"] += m
+        s["egy_words"] += e
+        s["any_msa"] += m > 0
+        if m >= 2 and m > e:
+            s["msa_heavy"] += 1
+            s["msa_heavy_hours"] += sec / 3600
+            if len(s["examples"]) < 3:
+                s["examples"].append(text[:120])
+    for text, corpus, split, size in zip(*(t.column(c).to_pylist() for c in ("text", "corpus", "split", "audio_size"))):
+        if split == "train":
+            add(corpus, text, size / SR)
+    for name in ("egytest2", "egytest3"):
+        p = f"/data/{name}/manifest.json"
+        if os.path.exists(p):
+            for m in json.load(open(p)):
+                add(f"test:{name}:{m['src']}", m["ref"])
+    for s in out.values():
+        s["msa_per_100w"] = round(100 * s["msa_words"] / max(1, s["words"]), 2)
+        s["egy_per_100w"] = round(100 * s["egy_words"] / max(1, s["words"]), 2)
+        s["msa_heavy_pct"] = round(100 * s["msa_heavy"] / max(1, s["rows"]), 1)
+        s["msa_heavy_hours"] = round(s["msa_heavy_hours"], 2)
+    return out
+
+
+@app.local_entrypoint()
+def stylecheck(rnd: str = "r2"):
+    st = style_check.remote(rnd)
+    for k, v in st.items():
+        print("STYLE " + k + " " + json.dumps({x: y for x, y in v.items() if x != "examples"}, ensure_ascii=False), flush=True)
+        for e in v["examples"]:
+            print("STYLE   e.g. " + e, flush=True)
+    os.makedirs("out", exist_ok=True)
+    json.dump(st, open("out/stylecheck.json", "w"), ensure_ascii=False, indent=1)
+
+
 @app.local_entrypoint()
 def testset3(n: int = 300, n_dev: int = 100):
     st = build_testset3.remote(n, n_dev)

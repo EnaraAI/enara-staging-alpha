@@ -82,3 +82,4 @@ Round 3 (`r3a`) made things worse: «أنا أنا…» loops on 6 of 60 egy cli
 | r3a s1500 | 21.8 | 11.6 | 50.2 | 41.5 | 48.5 |
 
   The tuned models win only on the clips whose references are the podcast dataset's own ASR output; on human references they do not beat base. Tokens per audio second: p99 19.6, max 27.5 (cap for section 2: 25 per second + 16).
+- 8 Dec, 3:10 PM, section 2 (run 48059455284): loop fix v1 (cap 25 tokens/s + 16, loop stop, compression check every 16 tokens) keeps every set within 0.4 points except the looping ones (egy: r2a s3600 36.7 -> 33.9, 32.7 with fallback to base); v2 (repetition penalty 1.15) is worse on most sets and is dropped. No checkpoint passes section 1: on human references (egy2-mse, egy3) r2a s3600 is worse than base (egy3 test 42.7 vs 40.4), and fusha/en are 0.6-1.0 over. The tuned model writes some Egyptian as fusha («أريد أن» for «عايزاك»). Spend since the GO: $4.96.
