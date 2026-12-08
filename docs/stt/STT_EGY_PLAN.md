@@ -72,3 +72,13 @@ Round 3 (`r3a`) made things worse: «أنا أنا…» loops on 6 of 60 egy cli
 ## Progress (Cairo time)
 - 8 Dec: plan written; owner GO and data decision (about 2:15 PM).
 - **Time:** sections 0–2 by about 6:00 PM today. Section 3 plus the A/B PR on 9 Dec. A/B readout on 10 Dec.
+- 8 Dec, 2:30 PM, section 0 (run 48057104236): egy3 = MasriSpeech-Eval, human references, 300 clips (dev 100 / test 200, 26 min), checked against every r1/r2 training text. r2 training texts with a loop: 0.44% (podcast), 0.11% (masri100).
+- 8 Dec, 2:50 PM, section 0 (run 48057854357, today's decode):
+
+| Model | egy2 all | egy2 pod (machine refs) | egy2 mse | egy3 dev | egy3 test |
+|---|---|---|---|---|---|
+| base (live) | 28.3 | 23.8 | 40.8 | 36.4 | 40.8 |
+| r2a s3600 | 19.7 | 11.9 | 41.2 | 38.2 | 43.0 |
+| r3a s1500 | 21.8 | 11.6 | 50.2 | 41.5 | 48.5 |
+
+  The tuned models win only on the clips whose references are the podcast dataset's own ASR output; on human references they do not beat base. Tokens per audio second: p99 19.6, max 27.5 (cap for section 2: 25 per second + 16).

@@ -2,7 +2,7 @@
 
 Research copy only. listen.py and the live enara-listen are not changed. evaluate attaches greedy_fix to a Listener in place of
 its _greedy, with these options:
-  k          token cap per audio second: T = longest prefix + 8 + k * audio s. None keeps listen.py's cap (prefix + 48 + 30/s).
+  k          token cap per audio second: T = longest prefix + 16 + k * audio s. None keeps listen.py's cap (prefix + 48 + 30/s).
   loop_stop  every 16 tokens, a row whose newest tokens are one block of p <= 32 tokens repeated R >= 4 times (R * p >= 16) is
              ended, and the repeats after the first block are dropped.
   rep        repetition penalty on the tokens of the last 32 steps (1.0 = off), HF style: positive logits / rep, negative * rep.
@@ -16,8 +16,9 @@ import numpy as np
 OFF = dict(k=None, loop_stop=False, rep=1.0, comp_every=250)
 VARIANTS = {
     "v0": dict(OFF),                                                    # today's decode
-    "v1": dict(k=None, loop_stop=True, rep=1.0, comp_every=16),         # loop stop + compression check every 16 tokens
-    "v2": dict(k=None, loop_stop=True, rep=1.15, comp_every=16),        # v1 + repetition penalty 1.15
+    # k = 25: section 0 measured p99 19.6 and max 27.5 tokens per audio second (base and tuned, egy2 + egy3); +16 tokens slack
+    "v1": dict(k=25, loop_stop=True, rep=1.0, comp_every=16),           # cap + loop stop + compression check every 16 tokens
+    "v2": dict(k=25, loop_stop=True, rep=1.15, comp_every=16),          # v1 + repetition penalty 1.15
 }
 
 
@@ -67,7 +68,7 @@ def greedy_fix(self, batch, audio_s, opt):
     if opt.get("k") is None:
         T = min(int(model.max_generation_length), int(max(ctx_lens)) + 48 + int(30 * audio_s))
     else:
-        T = min(int(model.max_generation_length), int(max(ctx_lens)) + 8 + int(opt["k"] * max(audio_s, 1.0)))
+        T = min(int(model.max_generation_length), int(max(ctx_lens)) + 16 + int(opt["k"] * max(audio_s, 1.0)))
     dec = torch.zeros([B, T, model.model_dim], device=dev, dtype=dt)
     dec[:, :ctx.size(1)] = ctx
     clen = torch.tensor(ctx_lens, device=dev)
