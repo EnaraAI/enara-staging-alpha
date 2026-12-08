@@ -472,7 +472,10 @@ if AV_MT:
                 out.update(json.loads(ln[9:]))
         w = [str(p_) for p_ in Path(f"{MT_DIR}/musetalk/models").rglob("*") if p_.is_file()]
         out.update(weights=len(w), taesd=any("taesd" in str(p_) for p_ in Path(f"{MT_DIR}/hf").rglob("*")))
-        out["ok"] = out["rc"] == 0 and bool(out.get("clips_ok")) and out["weights"] > 0 and out["taesd"]
+        # the 720p gesture clips are needed only without the HD head set (8 Dec Modal move: the new workspace has the
+        # HD sets, not /work/livebody/default/g_*.mp4)
+        _need720 = not (AV_MT_HD and AV_FRAMING == "head")
+        out["ok"] = out["rc"] == 0 and (bool(out.get("clips_ok")) or not _need720) and out["weights"] > 0 and out["taesd"]
         if AV_MT_HD and AV_FRAMING == "head":  # the HD head set: its clip, meta and materials agree
             hd = _hd_set()
             out["hd_set"] = list(hd) if hd else None
