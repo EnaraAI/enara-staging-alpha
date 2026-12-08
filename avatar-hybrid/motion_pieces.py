@@ -28,8 +28,9 @@ for ci, (nm, o, n) in enumerate(zip(names, off, lens)):
         d = cy - cy[:3].mean()  # down from the start pose
         th = max(1.5, 0.5 * float(d.max()))
         for f in range(3, n - 3):
-            if d[f] > th and d[f] == d[max(0, f - 8):f + 9].max():
-                pieces["nod"].append([ci, max(0, f - 6)])
+            if d[f] > th and d[f] == d[max(0, f - 8):f + 9].max() and d[f] > d[f - 1]:
+                if not pieces["nod"] or pieces["nod"][-1][0] != ci or f - 6 - pieces["nod"][-1][1] >= 15:
+                    pieces["nod"].append([ci, max(0, f - 6)])  # one piece per nod (plateaus of the integer boxes)
     if nm in pc["brow"]:
         f = int(np.argmax(lift))
         pieces["brow"].append([ci, max(0, f - 6)])
