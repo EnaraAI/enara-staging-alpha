@@ -1,0 +1,46 @@
+# Read-only check of the Modal workspaces our token pairs reach ($0: no deploy, no container start, no GPU wake).
+# For each pair: the workspace name, apps, volumes (+ sizes of the live paths), secret names (names only), and the web
+# addresses of the live functions by lookup. Then a $0 reachability check: the avatar gateway's health (owner's server),
+# the CPU-only tutor relay's /health, and lms-test's own health. lms-test.enara.app only; test.enara.app is frozen.
+# Started by a push of deploy/modal-move/verify.txt, or by hand. No secret is printed (secrets only as secrets.X).
+name: Modal verify (read only)
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/lms-modal-*']
+    paths: ['deploy/modal-move/verify.txt', 'deploy/modal-move/verify.py', '.github/workflows/modal-verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: new pair (MODAL_TOKEN_ID2 / MODAL_TOKEN_SECRET2)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID2 }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET2 }}
+        run: python3 deploy/modal-move/verify.py pair2 2>&1 | grep -viE "token_id|token_secret|\b(ak|as)-[A-Za-z0-9]{8}" | tee -a out.txt
+      - name: second-account pair (MODAL2_TOKEN_ID / MODAL2_TOKEN_SECRET)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: python3 deploy/modal-move/verify.py modal2 2>&1 | grep -viE "token_id|token_secret|\b(ak|as)-[A-Za-z0-9]{8}" | tee -a out.txt
+      - name: old pair (MODAL_TOKEN_ID / MODAL_TOKEN_SECRET), workspace and app list only
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: python3 deploy/modal-move/verify.py old 2>&1 | grep -viE "token_id|token_secret|\b(ak|as)-[A-Za-z0-9]{8}" | tee -a out.txt
+      - name: reachability ($0, no GPU)
+        run: |
+          c() { printf 'REACH %-60s ' "$1"; curl -s -m 15 -o body.txt -w '%{http_code} %{time_total}s ' "$1" || true; head -c 300 body.txt | tr '\n' ' ' | grep -viE "token|secret" ; echo; }
+          c https://lms-test.enara.app/api/health
+          c https://avatar.84-13-140-120.sslip.io/api/health
+          for u in $(grep -oE "URL tutor-relay web https://[^ ]+" out.txt | awk '{print $4}' | sort -u); do c "$u/health"; done
+          echo "addresses that still say enaraai-- in lms-test-live's code (only enaraai-- is accepted there):"
+          grep -rnoE "\^https:\\\\/\\\\/enaraai--[^/]{0,40}" backend/src | head -10 || true
