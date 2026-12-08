@@ -65,3 +65,28 @@
 
   Switch back: `musetalk.hd` 0. Head steadying (`stab`) stays off: run 47865249942 halved the sway but brought the
   shoulder shimmer back and lowered LSE-C; the sway is to be solved with real listening clips (realism plan step 2).
+
+## 8 Dec 2026: MuseTalk fine-tuned on the generated teacher, plus the listening chain (prepared, NOT deployed)
+Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workflows `avatar-mt-ft.yml` (prep / train),
+`avatar-mt-eval.yml`, `avatar-mt-chain.yml`, `avatar-mt-peek.yml` (read only); code `avatar-hybrid/mt_ft.py`, `mtft_eval.py`.
+- Data: 15 generated talking clips (26 s, 544x704, 25 fps); c12 (fusha) and c13 (Egyptian) held out. LongCat's -2 frame
+  offset removed (audio 80 ms later): SyncNet offset -2 -> 0 on all 15 clips.
+- Training: the official MuseTalk stage-2 loop (pinned MuseTalk commit) from the live UNet on one H100, 170 min, 9,756
+  steps; checkpoint every 30 min, each one rendered on the held-out audio by the live child code (HD x1.25 head window).
+
+| | LSE-C c12 / c13 (offset) | mouth sharpness | silhouette shimmer | mouth-box frame diff |
+|---|---|---|---|---|
+| live UNet (today) | 5.26 / 4.59 (-1) | 17.5 / 18.3 | 1.05 / 1.00 | 4.1 / 4.0 |
+| ckpt 1 (30 min) | 8.40 / 7.62 (+1) | 24.1 / 24.2 | 1.00 / 1.06 | 6.2 / 6.1 |
+| ckpt 2 (1 h) | 8.49 / 7.62 (+1) | 27.8 / 28.8 | 1.06 / 1.05 | 6.8 / 6.7 |
+| ckpt 3 (1 h 30) | 8.43 / 7.72 (+1) | 31.1 / 32.0 | 1.05 / 1.06 | 7.1 / 6.9 |
+| **ckpt 4 (2 h), chosen** | 8.34 / 7.61 (+1) | 32.5 / 33.4 | 1.02 / 1.02 | 7.0 / 6.8 |
+| ckpt 4 + local colour match | 8.18 / 7.47 (+1) | 32.5 / 33.4 | 1.05 / 1.06 | 6.9 / 6.7 |
+| ckpt 5 (2 h 30) | 8.44 / 7.69 (+1) | 32.4 / 33.2 | 1.06 / 1.06 | 6.9 / 6.7 |
+
+- Listening chain: 8 generated listening clips (QC-passed) composed as an HD chain set (`/work/livebody/hdchain125`,
+  materials `/mtw/mat_hdchain125`), played in random order (`ChainSched`), instead of the one listen clip ping-pong.
+- Deploy change (for Mohamed's decision, not done): `live.json` musetalk keys `"unet": "/work/mtft/ckpt/unet-6979.pth"`,
+  `"listen": "chain"`, `"color_match": "local"` (optional), and `deploy_body.sh` exporting them as `AV_MT_UNET`,
+  `AV_MT_LISTEN`, `AV_MT_COLOR` (the code paths are on the branch, all off by default). The TensorRT engine of the new
+  UNet is cached under its own name (built once at the first boot, about 3.5 min). Rollback: remove the three keys.
