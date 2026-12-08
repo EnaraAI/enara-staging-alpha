@@ -307,3 +307,55 @@ jobs:
         run: |
           for c in $(modal container list --json 2>/dev/null | jq -r '.[] | select((.["App Name"] // .app_name // "") == "enara-listen") | (.["Container ID"] // .container_id // .id)'); do modal container stop "$c" >/dev/null 2>&1 || true; done
           modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
+  taesd:
+    needs: cfg
+    if: contains(needs.cfg.outputs.step, 'fix-taesd')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - run: |
+          set -o pipefail; modal run deploy/modal-move/taesd.py 2>&1 | grep -E "TAESD|rror|Traceback"
+  avatar-recheck:
+    # the avatar health again (the card is already deployed and the gateway switched)
+    needs: [cfg, taesd]
+    if: always() && contains(needs.cfg.outputs.step, 'avatar-health') && needs.taesd.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      DRIVER: avatar-live-mt-driver
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0 && mkdir -p out
+      - name: stop the card that failed (it keeps today's broken child until it scales down)
+        run: |
+          for c in $(modal container list --json 2>/dev/null | jq -r '.[] | select((.["App Name"] // .app_name // "") == "avatar-live-body") | (.["Container ID"] // .container_id // .id)'); do modal container stop "$c" >/dev/null 2>&1 && echo "stopped a card container" || true; done
+      - name: app log (follow)
+        run: |
+          (timeout 1500 modal app logs -f avatar-live-body 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt &)
+          sleep 2; echo started
+      - name: health (wake the card, then one measured real lesson through the gateway)
+        run: |
+          bash avatar-hybrid/deploy_body.sh health musetalk || { grep -E "AV_RENDERER|MT_BOOT|MT_TRT|trt|CARD |Traceback|rror" out/applog.txt | tail -30; exit 1; }
+          grep -E "AV_RENDERER|trt_cached|MT_TRT" out/applog.txt | tail -5 || true
+      - name: stop the driver, bill
+        if: always()
+        run: |
+          modal app stop -y "$DRIVER" 2>&1 | grep -viE "$F" || true
+          modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: move-avatar-recheck, path: out, retention-days: 7, if-no-files-found: ignore }

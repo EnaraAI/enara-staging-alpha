@@ -1,6 +1,6 @@
 {
  "$comment": "8 Dec: move the live lms-test services from the disabled enaraai Modal workspace to the second account (MODAL2_*). step picks what the move workflow runs.",
- "step": "deploy-mishkat,deploy-listen",
+ "step": "fix-taesd,avatar-health",
  "paths": [
   [
    "avatar-hybrid-work",
@@ -103,5 +103,5 @@
    ]
   ]
  ],
- "run_at": "deploy 3 (mishkat timeout, listen build)"
+ "run_at": "avatar 2 (TAESD cache links)"
 }
