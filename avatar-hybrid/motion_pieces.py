@@ -2,7 +2,7 @@
 usage: motion_pieces.py lib.npz meta.json motion_gen.json  (meta.json is rewritten with "pieces" and "motion")
 Per clip, from the MuseTalk materials: face-box centre (head) range p2..p98 and mean frame step, px at the 1100x550
 canvas; brow lift = (eye line - brow centre) / eye distance. Pieces: nod = the frame 6 before each downward head
-peak (dy > 2 px) of the nod clips; brow (the question cue) = the frame 6 before the brow-lift peak of the brow clip."""
+peak (more than half the clip's largest dip below the start pose, at least 1.5 px) of the nod clips; brow (the question cue) = the frame 6 before the brow-lift peak of the brow clip."""
 import json
 import sys
 
@@ -25,9 +25,10 @@ for ci, (nm, o, n) in enumerate(zip(names, off, lens)):
                   "head_step": round(float(np.abs(np.diff(cx)).mean() + np.abs(np.diff(cy)).mean()), 3),
                   "brow_lift_range": round(float(lift.max() - lift.min()), 3)}
     if nm in pc["nod"]:
-        d = cy - np.median(cy)
+        d = cy - cy[:3].mean()  # down from the start pose
+        th = max(1.5, 0.5 * float(d.max()))
         for f in range(3, n - 3):
-            if d[f] > 2 and d[f] == d[max(0, f - 8):f + 9].max():
+            if d[f] > th and d[f] == d[max(0, f - 8):f + 9].max():
                 pieces["nod"].append([ci, max(0, f - 6)])
     if nm in pc["brow"]:
         f = int(np.argmax(lift))

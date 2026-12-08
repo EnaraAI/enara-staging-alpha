@@ -1,6 +1,6 @@
 {
  "$comment": "Motion plan step 1 (owner GO 8 Dec): 8 'speaking' base clips, Wan2.2 A14B (genfoot Listen generator), 544x704 head crop of start.png, first and last frame = that crop, mouth closed. avatar-motion.yml stage gen.",
- "stage": "compose+pieces",
+ "stage": "pieces",
  "task_cap_usd": 8.0,
  "est_usd": {
   "gen": 1.2,
@@ -111,5 +111,6 @@
   ]
  },
  "_compose1_result": "Compose 1 (run 47998931713): s_nod, s_brow, s_turn composed (end vs start 0.5-1.4), materials 620/620 faces, mouth box 166x232; bill avatar-motion-compose $0.81.",
- "_owner_8dec": "Owner: s_brow out (brow raise too strong), s_nodbrow in (lighter raise with a nod); the question cue uses s_nodbrow. Only s_nodbrow is composed now; the rest are kept."
+ "_owner_8dec": "Owner: s_brow out (brow raise too strong), s_nodbrow in (lighter raise with a nod); the question cue uses s_nodbrow. Only s_nodbrow is composed now; the rest are kept.",
+ "_compose2_result": "Compose 2 (run 48000979892): s_nodbrow composed (end vs start 0.83), materials 620/620 faces; head motion at 1100x550: blink_01 3.5x1.5 px, still_01 4.8x2.5, s_nod 3.3x7.3, s_nodbrow 5.5x5.5, s_turn 23.3x5.8; nod pieces 0 (threshold too strict: fixed), brow piece s_nodbrow frame 21. avatar-motion apps $2.33."
 }
