@@ -268,6 +268,21 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: python $D/clips.py clips 2>&1 | grep -viE "$F" | tail -5
+      - name: the same check clips into the new workspace's stt-race-work (so enara-listen's own workflow finds them there)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import json, modal
+          v = modal.Volume.from_name("stt-race-work", create_if_missing=True)
+          pick = json.load(open("clips/manifest.json"))
+          with v.batch_upload(force=True) as b:
+              b.put_file("clips/all.json", "/sets/manifest.json")
+              for x in pick:
+                  b.put_file(f"clips/{x['id']}.wav", f"/sets/{x['set']}/{x['id']}.wav")
+          print("stt-race-work: manifest +", len(pick), "clips")
+          PY
       - name: deploy enara-listen (listen.json as live) and its health check
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
