@@ -70,7 +70,8 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-        run: set -o pipefail; python3 deploy/modal-move/copy.py get chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"; du -sh bk/*
+        run: |
+          set -o pipefail; python3 deploy/modal-move/copy.py get chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"; du -sh bk/*
       - name: put + check (new workspace)
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
@@ -93,5 +94,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q modal==1.7.0
-      - run: set -o pipefail; modal run deploy/modal-move/hfget.py 2>&1 | grep -viE "$F" | grep -E "HFGET|rror|Traceback" | cut -c1-1500
-      - run: modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
+      - run: |
+          set -o pipefail; modal run deploy/modal-move/hfget.py 2>&1 | grep -viE "$F" | grep -E "HFGET|rror|Traceback" | cut -c1-1500
+      - run: |
+          modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
