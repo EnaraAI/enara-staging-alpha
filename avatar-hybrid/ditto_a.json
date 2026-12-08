@@ -2,19 +2,52 @@
  "$comment": "Ditto stage A (avatar-hybrid/ditto_a.py, .github/workflows/avatar-ditto.yml on a push of this file to claude/lms-avatar-ditto). Owner GO '2b stage A' 8 Dec ~9:10 AM Cairo: offline quality check, cap $10 of Modal (plan ~$8). App avatar-ditto-a only; nothing live changes. stage: probe | smoke | all.",
  "stage": "smoke",
  "task_cap_usd": 10.0,
- "est_usd": {"probe": 0.02, "smoke": 0.8, "all": 3.0},
+ "est_usd": {
+  "probe": 0.02,
+  "smoke": 0.8,
+  "all": 3.0
+ },
  "scorer_sha": "7b535303ec28ed1a966a20f5eda160228504b5c1",
  "start": "/work/avbody2/start.png",
- "crop": [518, 0, 544, 704],
+ "crop": [
+  518,
+  0,
+  544,
+  704
+ ],
  "hd_dir": "/work/livebody/hdcalm125",
  "hd_mat": "mat_hdcalm125",
  "unet": "/work/mtft/ckpt/unet-6979.pth",
  "clips": [
-  {"name": "c12", "wav": "/work/genfoot/full/talk/c12.wav", "what": "fusha, held out of the fine-tune"},
-  {"name": "c13", "wav": "/work/genfoot/full/talk/c13.wav", "what": "Egyptian, held out of the fine-tune"},
-  {"name": "fusha", "wav": "mtcmp/fusha.flac", "what": "fusha, the live MuseTalk quality-check clip"},
-  {"name": "english", "wav": "mtcmp/english.flac", "what": "English, the live MuseTalk quality-check clip"}
+  {
+   "name": "c12",
+   "wav": "/work/genfoot/full/talk/c12.wav",
+   "what": "fusha, held out of the fine-tune"
+  },
+  {
+   "name": "c13",
+   "wav": "/work/genfoot/full/talk/c13.wav",
+   "what": "Egyptian, held out of the fine-tune"
+  },
+  {
+   "name": "fusha",
+   "wav": "mtcmp/fusha.flac",
+   "what": "fusha, the live MuseTalk quality-check clip"
+  },
+  {
+   "name": "english",
+   "wav": "mtcmp/english.flac",
+   "what": "English, the live MuseTalk quality-check clip"
+  }
  ],
  "alone_clip": "fusha",
- "cheap": {"clamp_deg": 5.0, "brow_gain": 1.0, "eye_dilate": 0.05, "eye_feather": 0.035, "eye_below": 0.04, "brow_up": 0.07}
+ "cheap": {
+  "clamp_deg": 5.0,
+  "brow_gain": 1.0,
+  "eye_dilate": 0.05,
+  "eye_feather": 0.035,
+  "eye_below": 0.04,
+  "brow_up": 0.07
+ },
+ "_smoke1": "Smoke 1 (run 48009517739, 9:19 AM): stopped before any compute: Modal refuses Python 3.10 images; the Ditto image is now 3.11. Bill avatar-ditto-a $0.001."
 }

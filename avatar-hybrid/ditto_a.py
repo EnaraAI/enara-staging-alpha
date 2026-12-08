@@ -68,7 +68,7 @@ mt_img = (
 )
 
 ditto_img = (
-    modal.Image.debian_slim(python_version="3.10")
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install("git", "ffmpeg", "libgl1", "libglib2.0-0")
     .pip_install("torch==2.5.1", "torchvision==0.20.1", index_url="https://download.pytorch.org/whl/cu121")
     .pip_install("onnxruntime-gpu==1.20.1", "mediapipe==0.10.15", "numpy==1.26.4", "opencv-python-headless==4.10.0.84",
@@ -79,7 +79,7 @@ ditto_img = (
                   f"git checkout -q {DITTO_REV}")
     .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/work/ditto/hf",
           # onnxruntime's CUDA provider (HuBERT, landmark203) finds cuDNN 9 / cuBLAS from the torch wheels
-          "LD_LIBRARY_PATH": ":".join(f"/usr/local/lib/python3.10/site-packages/nvidia/{x}/lib" for x in
+          "LD_LIBRARY_PATH": ":".join(f"/usr/local/lib/python3.11/site-packages/nvidia/{x}/lib" for x in
                                       ("cudnn", "cublas", "cufft", "curand", "cuda_runtime", "cuda_nvrtc", "nvjitlink"))})
     .add_local_file(str(HERE / "ditto_core.py"), "/opt/dlib/ditto_core.py")
     .add_local_dir(str(HERE / "inputs" / "mtcmp"), "/opt/dlib/mtcmp")
