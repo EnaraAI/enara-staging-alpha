@@ -109,4 +109,5 @@ Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workf
   4.4-6.0 x 0.7-0.9 px (today 9.4-9.9 x 6.7-6.8 px), speech LSE-C 6.10 / 6.87 (today 4.25 / 4.18), whole recording
   3.67 / 2.38 at offset -4 / -5; 73 late chunks, all in one card-wide burst at 6.6-10.8 s (40-111 ms late; the steps
   themselves as fast as run 3: launch p50 17.7 ms, frames p95 99.6 ms), 2 gaps. The 0-8 late-chunk bar is not met in
-  this one run. Deploy keys (not done): `"unet"` as above plus `"listen": "calm"` exported as `AV_MT_LISTEN`.
+  this one run. Repeat (run 47993905691): 4 late chunks (no burst), 7 gaps, speech LSE-C 6.99 / 7.16, whole 4.81 / 4.74 at
+  offset -1 / -3 (checkpoint-4 run 47957629349: 6.89 / 8.23, 4.84 / 5.23 at -1 / -2). Deploy keys (not done): `"unet"` as above plus `"listen": "calm"` exported as `AV_MT_LISTEN`.
