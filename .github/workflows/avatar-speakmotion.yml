@@ -1,0 +1,70 @@
+# Speech-driven head motion (claude/lms-avatar-speakmotion, owner GO 8 Dec): offline before / after through the live
+# child code on the NEW Modal workspace (MODAL2): avatar-hybrid/speak_render.py, ephemeral app avatar-speak-render (L4).
+# 30 s of audio: 1 s quiet, fusha 9 s, 6 s quiet (listening), English 8 s, Egyptian 6 s (inputs/mtcmp). Budget guard on
+# the avatar-speak* bill. A push of avatar-hybrid/speakmotion.json runs it. No secret is printed.
+name: Avatar speak motion render
+on:
+  push:
+    branches: ['claude/lms-avatar-speakmotion']
+    paths: ['avatar-hybrid/speakmotion.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-speakmotion
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+  PYTHONUNBUFFERED: '1'
+  F: 'token|secret|password'
+jobs:
+  render:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+      - name: budget guard
+        run: |
+          modal billing report --for today --json > bt.json 2>/dev/null || echo '[]' > bt.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/speakmotion.json"))
+          try:
+              d = json.load(open("bt.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          mine = sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-speak"))
+          spent = mine + float(c.get("card_spent_usd", 0))
+          print(f"BUDGET avatar-speak apps ${mine:.3f} + card runs ${float(c.get('card_spent_usd', 0)):.3f} + this run ~${c['est_usd']} vs cap ${c['task_cap_usd']}")
+          if spent + float(c["est_usd"]) > float(c["task_cap_usd"]):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: audio
+        run: |
+          M=avatar-hybrid/inputs/mtcmp
+          ffmpeg -v error -y -f lavfi -t 1 -i anullsrc=r=16000:cl=mono -i $M/fusha.flac -f lavfi -t 6 -i anullsrc=r=16000:cl=mono -i $M/english.flac -i $M/egyptian.flac \
+            -filter_complex "[1:a]atrim=0:9,aresample=16000,aformat=channel_layouts=mono[a1];[3:a]atrim=0:8,aresample=16000,aformat=channel_layouts=mono[a2];[4:a]atrim=0:6,aresample=16000,aformat=channel_layouts=mono[a3];[0:a][a1][2:a][a2][a3]concat=n=5:v=0:a=1,apad=whole_dur=30" -t 30 -ar 16000 -ac 1 speak30.wav
+          ffprobe -v error -show_entries format=duration -of csv=p=0 speak30.wav
+      - name: render on Modal (fail fast on a crash-looping runner)
+        timeout-minutes: 30
+        run: |
+          SR_APP=avatar-speak-render modal run avatar-hybrid/speak_render.py --cfg avatar-hybrid/speakmotion.json --out out 2>&1 \
+            | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-3000 \
+            | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
+          cp speak30.wav out/
+      - name: stop the app
+        if: always()
+        run: modal app stop avatar-speak-render 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: speak-render, path: out, retention-days: 7, if-no-files-found: ignore }
