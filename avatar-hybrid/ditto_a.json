@@ -1,6 +1,6 @@
 {
  "$comment": "Ditto stage A (avatar-hybrid/ditto_a.py, .github/workflows/avatar-ditto.yml on a push of this file to claude/lms-avatar-ditto). Owner GO '2b stage A' 8 Dec ~9:10 AM Cairo: offline quality check, cap $10 of Modal (plan ~$8). App avatar-ditto-a only; nothing live changes. stage: probe | smoke | all.",
- "stage": "first",
+ "stage": "smoke",
  "task_cap_usd": 10.0,
  "est_usd": {
   "probe": 0.02,
@@ -54,5 +54,6 @@
  "_smoke2": "Smoke 2 (run 48009949386, 9:22 AM): image build only: onnxruntime-gpu 1.20.1 is not on the mirror, now 1.20.2.",
  "first_s": 15,
  "_smoke3": "Smoke 3 (run 48010758141) cancelled at 9:29 AM before any GPU step: owner asked for ONE short full Ditto clip first (stage first: c12, 15 s, ditto_A_first.mp4).",
- "_first1": "First 1 (run 48011318364, 9:31 AM): the MuseTalk image build was stopped by Modal ('external shut-down', the cancelled run's build); retried."
+ "_first1": "First 1 (run 48011318364, 9:31 AM): the MuseTalk image build was stopped by Modal ('external shut-down', the cancelled run's build); retried.",
+ "_first_result": "First (run 48012200022, 9:39-9:40 AM, L40S): full Ditto render of the head crop, c12 first 15 s: 29.6 s render (1.97 s per s of video, offline cfg 50 steps, PyTorch), HuBERT on CUDA 0.47 s, load 10.5 s; pose range pitch 11.8 / yaw 12.0 / roll 2.5 deg; landmark203 = LivePortrait's, no InsightFace file. Bill avatar-ditto-a $0.058."
 }
