@@ -24,6 +24,23 @@ print("LIBRARY_DEEPSEEK", json.dumps(ds)[:1500])
 ids = [r.get("base_model_repo_id") or r.get("model") or r.get("id") or r.get("Model") or r.get("repo_id") for r in ds]
 model = next((m for m in WANT if m in ids), None) or (ids[0] if ids else WANT[0])
 print("MODEL", model)
+# the proxy token: created once, straight into a Modal secret
+if "tutor-llm-proxy" not in sh("secret", "list", "--json").stdout:
+    t = json.loads(sh("workspace", "proxy-tokens", "create", "--name", "lms-test-tutor", "--json", check=True).stdout)
+    tid = t.get("token_id") or t.get("id") or t.get("Token ID")
+    tsec = t.get("token_secret") or t.get("secret") or t.get("Token Secret")
+    vals = [v for v in (t.values() if isinstance(t, dict) else []) if isinstance(v, str)]
+    tid = tid if str(tid).startswith("wk-") else next((v for v in vals if v.startswith("wk-")), None)
+    tsec = tsec if str(tsec).startswith("ws-") else next((v for v in vals if v.startswith("ws-")), None)
+    if not (tid and tsec):
+        print("proxy token output not understood; keys:", sorted(t) if isinstance(t, dict) else type(t).__name__); sys.exit(1)
+    print("::add-mask::" + str(tsec), flush=True)
+    sh("secret", "create", "tutor-llm-proxy", "--force", f"MODAL_PROXY_TOKEN={tid}.{tsec}", check=True)
+    print("proxy token made, kept in secret tutor-llm-proxy (keys:", sorted(t)[:6], ")")
+    os.environ["PT"] = f"{tid}.{tsec}"
+else:
+    print("secret tutor-llm-proxy exists: no new token; the call check is skipped here")
+
 have = sh("endpoint", "list", "--json").stdout
 print("ENDPOINTS_BEFORE", have[:600])
 if NAME not in have:
@@ -38,19 +55,8 @@ for k in ("url", "URL", "web_url", "base_url"):
 url = url.rstrip("/")
 print("EP_URL", url)
 
-# the proxy token: created once, straight into a Modal secret
-if "tutor-llm-proxy" not in sh("secret", "list", "--json").stdout:
-    t = json.loads(sh("workspace", "proxy-tokens", "create", "--name", "lms-test-tutor", "--json", check=True).stdout)
-    tid = t.get("token_id") or t.get("id") or t.get("Token ID")
-    tsec = t.get("token_secret") or t.get("secret") or t.get("Token Secret")
-    print("::add-mask::" + str(tsec), flush=True)
-    sh("secret", "create", "tutor-llm-proxy", "--force", f"MODAL_PROXY_TOKEN={tid}.{tsec}", check=True)
-    print("proxy token made, kept in secret tutor-llm-proxy (keys:", sorted(t)[:6], ")")
-    os.environ["PT"] = f"{tid}.{tsec}"
-else:
-    print("secret tutor-llm-proxy exists: the call check uses the relay deploy instead")
+if "PT" not in os.environ:
     sys.exit(0)
-
 H = {"Authorization": "Bearer " + os.environ["PT"], "Content-Type": "application/json"}
 
 

@@ -1,6 +1,6 @@
 {
  "$comment": "8 Dec: move the live lms-test services from the disabled enaraai Modal workspace to the second account (MODAL2_*). step picks what the move workflow runs.",
- "step": "copy",
+ "step": "deploy",
  "paths": [
   [
    "avatar-hybrid-work",
@@ -103,5 +103,5 @@
    ]
   ]
  ],
- "run_at": "copy 2"
+ "run_at": "deploy 1"
 }
