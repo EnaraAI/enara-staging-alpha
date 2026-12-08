@@ -1953,6 +1953,7 @@ def _child_start(self, cid, ch):
     # claude/lms-avatar-mt-finetune: the generated lower face colour-matched to the library frame (LAB, skin ring)
     _cm = os.environ.get("AV_MT_COLOR", "0")  # 0 = off (today); 1 / local = low-frequency LAB match; global = mean / std
     mt_cfg["color_match"] = False if _cm in ("0", "") else ("global" if _cm == "global" else "local")
+    self.mt_still = None
     if hd and AV_MT_LIVE:  # calmlive: the child makes the head's micro-motion (live.json musetalk.live_motion)
         mt_cfg["live_motion"] = json.loads(os.environ.get("AV_MT_LIVE_MOTION") or "{}")
         self.mt_still = {"blink": _hm.get("blink") or [1, max(1, int(_hm["lens"][0]) - 1)], "cfg": mt_cfg["live_motion"]}
@@ -3014,6 +3015,8 @@ class _Slot:
             self.renderer = getattr(share, "renderer", "liveportrait")
             self.mt_pipe = getattr(share, "mt_pipe", None)
             self.mt_set = getattr(share, "mt_set", None)
+            for k_ in ("mt_chain", "mt_motion", "mt_still"):  # the clip-set mode (8 Dec fix: calmlive blink loop)
+                setattr(self, k_, getattr(share, k_, None))
         else:
             self._start("", None)
 
@@ -3031,6 +3034,11 @@ class _CardSlot:
     renderer = _fwd("renderer")
     mt_pipe = _fwd("mt_pipe")
     mt_set = _fwd("mt_set")
+    # 8 Dec fix (live bug: calmlive blinked every 0.48 s): the card's clip-set mode must reach every lesson slot,
+    # else a slot's _sched() falls back to BodySched and ping-pongs the 12-frame still clip (its blink included)
+    mt_chain = _fwd("mt_chain")
+    mt_motion = _fwd("mt_motion")
+    mt_still = _fwd("mt_still")
 
     def __init__(self, card, i):
         self.card, self.i, self.sid, self.busy, self.body_ms = card, i, i, False, []
