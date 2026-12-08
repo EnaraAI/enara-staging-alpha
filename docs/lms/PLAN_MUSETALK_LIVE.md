@@ -122,3 +122,6 @@ Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workf
 - Card run 48004942056: 20 late chunks (bar 0-8: not met), 10 gaps; speech LSE-C 6.68 / 7.56, whole 4.88 / 4.65
   (offset -3 / -3) vs calm run 47993905691 6.99 / 7.16, 4.81 / 4.74; head steps > 0.6 px in the recordings 7 / 8
   (calm base 74 / 94, clusters of ~30 every ~10 s; live phone lesson 48000596723: 261 in 92 s, 12 clusters).
+- Listen-only stabilised calm set (`AV_MT_LISTEN=calmst`: stabilised blink_01, forward loop) + checkpoint 4, card run
+  48007740286: 0 late chunks, 13 gaps; speech LSE-C 7.76 / 7.78, whole 5.47 / 5.17 (offset -1 / -2); head steps > 0.6 px
+  7 / 8 (calm 74 / 94); silhouette band 2.01 / 2.56 (calm 0.79 / 0.84): fails the silhouette bar (~1.0). Not for deploy.
