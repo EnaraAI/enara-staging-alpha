@@ -640,6 +640,13 @@ if AV_MT_CHAIN:
 # ping-pong), so the card's work per step is the same as today's: /work/livebody/hdcalm125, /mtw/mat_hdcalm125.
 if os.environ.get("AV_MT_LISTEN", "loop") == "calm":
     HD_DIR, HD_MAT = f"/work/livebody/hdcalm{_HD_SFX or '150'}", f"mat_hdcalm{_HD_SFX or '150'}"
+# AV_MT_LISTEN "motion" (motion plan step 1 / 2a, 8 Dec): a speaking set and a calm listening set in one HD set
+# (/work/livebody/hdmotion125, /mtw/mat_hdmotion125; meta "roles" and "pieces"), played by MotionSched.
+# AV_MT_MOTION "sets" = switch sets on speech start / end; "rhythm" = 2a, pieces chosen by the voice's rhythm.
+AV_MT_SETS = os.environ.get("AV_MT_LISTEN", "loop") == "motion"
+if AV_MT_SETS:
+    HD_DIR, HD_MAT = f"/work/livebody/hdmotion{_HD_SFX or '150'}", f"mat_hdmotion{_HD_SFX or '150'}"
+    AV_MT_CHAIN = True  # several clips: names / lens from the set's meta
 HEAD_720 = (BW_720, BH_720, HEAD_CX, HEAD_Y0, HEAD_H) = (1280, 720, HEAD_CX, HEAD_Y0, HEAD_H)
 # head framing: a calmer brow envelope (eye area twitch, 7 Dec owner) for either set
 HEAD_BROWS = {"brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35}
@@ -1741,7 +1748,98 @@ class ChainSched:
         return fr
 
 
+class MotionSched:
+    """Two sets in one library (motion plan step 1): calm listening clips while the teacher is silent, speaking clips
+    while he talks, each set chained in random order. Every clip starts and ends on the start pose; a switch of set
+    (speech start / end) goes to the new set's clip start with the 4-frame crossfade (none when already at the pose).
+    rhythm (step 2a, CPU only): while speaking, a stressed syllable (a 20 ms energy jump of 6 dB over the running
+    level after >= 150 ms of lower level) jumps to a nod piece, a question sentence (expr curious / gesture ask) to a
+    brow-raise piece, a pause (>= 0.4 s quiet inside speech) to a calm clip; at most one piece per 1.2 s. A piece is
+    (clip, first frame); the clip then plays on to its end (back at the start pose)."""
+    XF = (0.25, 0.5, 0.75, 1.0)
+
+    def __init__(self, lens, roles, pieces=None, rhythm=False, seed=None):
+        import random
+        self.lens, self.rng, self.rhythm = lens, random.Random(seed), rhythm
+        self.sets = {"listen": list(roles.get("listen") or [0]), "speak": list(roles.get("speak") or roles.get("listen") or [0])}
+        self.pieces = pieces or {}
+        self.mode, self.talking, self.xf = "listen", False, []
+        self.c, self.i = self.rng.choice(self.sets["listen"]), 0
+        self.lvl, self.low, self.quiet, self.since, self.q_cue = -40.0, 0, 0, 99, False
+        self.log = {"switch": 0, "nod": 0, "brow": 0, "pause": 0}
+
+    def _go(self, c, i=0):
+        at_pose = self.i == 0 or self.i >= self.lens[self.c] - 1
+        self.xf = [] if (at_pose and i == 0) else list(self.XF)
+        self.c, self.i = c, i
+
+    def _pick(self, mode):
+        pool = [x for x in self.sets[mode] if x != self.c] or self.sets[mode]
+        return self.rng.choice(pool)
+
+    def start(self, gesture):  # a sentence starts (BodySched interface): speech is on
+        self.talking = True
+
+    def cue(self, expr, gesture):  # the sentence's expression / gesture: a question raises the brows (rhythm)
+        self.q_cue = self.rhythm and (expr == "curious" or gesture == "ask")
+
+    def audio(self, x):  # the chunk's 16 kHz samples (look-ahead included: only the first 200 ms are used)
+        if not (self.rhythm and self.mode == "speak"):
+            return
+        import numpy as np
+        x = np.asarray(x[:3200], np.float32)
+        ev = None
+        for k in range(len(x) // 320):
+            seg = x[k * 320:(k + 1) * 320]
+            db = 20 * np.log10(float(np.sqrt((seg * seg).mean())) + 1e-6)
+            if db < -42:
+                self.quiet += 1
+                self.low += 1
+                continue
+            if db > self.lvl + 6 and self.low >= 8:
+                ev = ev or "nod"
+            self.low = self.low + 1 if db < self.lvl + 2 else 0
+            self.lvl += 0.05 * (db - self.lvl)
+            if self.quiet >= 20:
+                ev = "pause"
+            self.quiet = 0
+        if self.quiet >= 20 and ev is None:
+            ev = "pause"
+        self.since += 1
+        if self.q_cue and self.since >= 6 and self.pieces.get("brow"):  # a question: the brow raise first
+            ev, self.q_cue = "brow", False
+        if ev and self.since >= 6:
+            pcs = self.pieces.get(ev) or []
+            if ev == "pause":
+                self._go(self._pick("listen"), 0)
+            elif pcs:
+                c, f0 = pcs[self.rng.randrange(len(pcs))]
+                self._go(int(c), int(f0))
+            else:
+                return
+            self.since = 0
+            self.log[ev] += 1
+
+    def next5(self):
+        want = "speak" if self.talking else "listen"
+        if want != self.mode:
+            self.mode = want
+            self._go(self._pick(want), 0)
+            self.log["switch"] += 1
+        fr = []
+        for _ in range(5):
+            xf = self.xf.pop(0) if self.xf else 1.0
+            fr.append([self.c, self.i, xf])
+            self.i += 1
+            if self.i >= self.lens[self.c]:
+                self.c, self.i = self._pick(self.mode), 0
+        return fr
+
+
 def _sched(self):
+    mm = getattr(self, "mt_motion", None)
+    if mm:
+        return MotionSched(self.lens, mm.get("roles") or {}, mm.get("pieces"), rhythm=os.environ.get("AV_MT_MOTION") == "rhythm")
     return ChainSched(self.lens) if getattr(self, "mt_chain", False) else BodySched(self.lens)
 
 
@@ -1794,7 +1892,10 @@ def _child_start(self, cid, ch):
     if hd:
         BW, BH, HEAD_CX, HEAD_H = hd
     self.mt_chain = bool(hd and AV_MT_CHAIN)
-    hd_names = json.loads(Path(HD_DIR, "meta.json").read_text())["names"] if self.mt_chain else ["g_listen"]
+    _hm = json.loads(Path(HD_DIR, "meta.json").read_text()) if self.mt_chain else {}
+    hd_names = _hm["names"] if self.mt_chain else ["g_listen"]
+    self.mt_motion = ({"roles": {k: [hd_names.index(n) for n in v if n in hd_names] for k, v in (_hm.get("roles") or {}).items()},
+                       "pieces": _hm.get("pieces")} if (hd and AV_MT_SETS) else None)
     mt_cfg = ({"dir": HD_DIR, "names": hd_names, "mat": f"{MT_DIR}/{HD_MAT}/lib.npz", "w": BW, "h": BH, "face_px": 256}
               if hd else {"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz"})
     if AV_FRAMING == "head":
@@ -2710,6 +2811,8 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
                 ctl["last_seq"] = new["seq"]
             if body:  # the gesture starts with the sentence's first audio (the chunk it starts in)
                 g = new["gesture"] if new["gesture"] in GESTURES else "explain"
+                if hasattr(sched, "cue"):  # MotionSched: the sentence's expression / gesture (2a)
+                    sched.cue(new.get("expr", ""), new.get("gesture", ""))
                 if head:  # head and shoulders: the calm listen clip throughout (the sentence's expression still moves the brows)
                     g = "listen"
                 sched.start(g)
@@ -2732,6 +2835,9 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
         if k % 50 == 0:  # the seat's heartbeat (10 s)
             beat()
         cur = next((s for s in segs if s["start"] <= a + AV_CHUNK // 2 < s["start"] + s["n"]), None)
+        if body and hasattr(sched, "audio"):  # MotionSched: speech on / off and the chunk's voice (CPU only)
+            sched.talking = bool(cur)
+            sched.audio(mix(a, a + AV_CHUNK, "a16", 1))
         tg = time.time()
         if fast:  # dropped for the card's sender thread (one write per tick for the whole card)
             tk_ = round(t0 + k * 0.2, 3)
@@ -2785,6 +2891,7 @@ async def _session_run(self, token: str, room_name: str, character_id: str = "",
            "mt_set": getattr(self, "mt_set", None), "canvas": [BW, BH] if body else None,
            "container": os.environ.get("MODAL_TASK_ID", "?"),
            "size": [VW, VH], "first_frame_s": round(t0 + AV_DELAY - t_in, 2), "gestures": gest_log,
+           **({"motion": sched.log} if body and hasattr(sched, "log") else {}),
            **(room.stats(t0 + AV_DELAY + 1.0) if nolk else {}),
            **(_pct(self.body_ms[3:], "chunk_ms") if body else {}),
            **(fit.stats() if fit else (getattr(self, "logo_body", None) if body else self.logo).stats()
