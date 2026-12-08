@@ -427,7 +427,8 @@ av_live = (_mt_venv(_voice_venvs(
                  "AV_MT_LISTEN": os.environ.get("AV_MT_LISTEN", "loop"),
                  "AV_MT_COLOR": os.environ.get("AV_MT_COLOR", "0"),
                  "AV_PROF": os.environ.get("AV_PROF", "0"),
-                 "AV_MT_MOTION": os.environ.get("AV_MT_MOTION", "")} if AV_MT else {}),
+                 "AV_MT_MOTION": os.environ.get("AV_MT_MOTION", ""),
+                 "AV_MT_SET": os.environ.get("AV_MT_SET", "")} if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -645,7 +646,8 @@ if os.environ.get("AV_MT_LISTEN", "loop") == "calm":
 # AV_MT_MOTION "sets" = switch sets on speech start / end; "rhythm" = 2a, pieces chosen by the voice's rhythm.
 AV_MT_SETS = os.environ.get("AV_MT_LISTEN", "loop") == "motion"
 if AV_MT_SETS:
-    HD_DIR, HD_MAT = f"/work/livebody/hdmotion{_HD_SFX or '150'}", f"mat_hdmotion{_HD_SFX or '150'}"
+    _ms = os.environ.get("AV_MT_SET", "motion") or "motion"  # motion | motionst (head-stabilised, 8 Dec)
+    HD_DIR, HD_MAT = f"/work/livebody/hd{_ms}{_HD_SFX or '150'}", f"mat_hd{_ms}{_HD_SFX or '150'}"
     AV_MT_CHAIN = True  # several clips: names / lens from the set's meta
 HEAD_720 = (BW_720, BH_720, HEAD_CX, HEAD_Y0, HEAD_H) = (1280, 720, HEAD_CX, HEAD_Y0, HEAD_H)
 # head framing: a calmer brow envelope (eye area twitch, 7 Dec owner) for either set
