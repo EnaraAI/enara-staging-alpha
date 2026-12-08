@@ -30,9 +30,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: |
-          pip install -q modal
-          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+      - timeout-minutes: 8
+        run: |
+          timeout 240 pip install -q modal
+          which ffmpeg || (timeout 300 sudo apt-get -qq update >/dev/null && timeout 300 sudo apt-get -qq install -y ffmpeg >/dev/null)
+          ffmpeg -version | head -1
       - name: budget guard
         run: |
           modal billing report --for today --json > bt.json 2>/dev/null || echo '[]' > bt.json
