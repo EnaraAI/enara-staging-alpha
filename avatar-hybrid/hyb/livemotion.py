@@ -105,12 +105,15 @@ class SpeakMotion:
         x = np.asarray(x, np.float32)
         c = self.c
         now = t0  # frames before t0 are already shown: an easing never starts before now (no jumps)
-        for k in range(len(x) // 320):
+        nfr = len(x) // 320
+        k0 = max(0, int(math.ceil((self.t_done - t0) / 0.02 - 1e-6)))  # only the 20 ms frames not seen yet
+        if k0 >= nfr:
+            return
+        e = x[k0 * 320:nfr * 320].reshape(-1, 320)
+        dbs = 20 * np.log10(np.sqrt((e * e).mean(1)) + 1e-6)  # one numpy pass (the card's CPU is shared)
+        for k in range(k0, nfr):
             t = t0 + k * 0.02
-            if t < self.t_done - 1e-6:
-                continue
-            seg = x[k * 320:(k + 1) * 320]
-            db = 20 * math.log10(float(np.sqrt((seg * seg).mean())) + 1e-6)
+            db = float(dbs[k - k0])
             sp = db > c["vad_db"]
             if sp:
                 if not self.talk or self.talk[-1][1] is not None:
