@@ -14,6 +14,7 @@ import { TASHKEEL_EVAL_QUESTIONS, TashkeelEvalRefused, tashkeelEvalOne } from '.
 import { mockLmsRouter } from './mockLms';
 import { stagingAiBudget } from './stagingAiBudget';
 import { runHealthCheck, setupHealthCheck } from './healthCheck';
+import { DemoStudentRefused, createDemoStudent, deleteDemoStudent, demoStudentStatus } from './demoStudent';
 import { CourseInstance } from '../models/CourseInstance';
 import { Curriculum } from '../models/Curriculum';
 import { Institution } from '../models/Institution';
@@ -47,6 +48,9 @@ import { User } from '../models/User';
 //                                  owner, 7 Dec 2026; amounts only, no names; never lowers a cap, never touches another school)
 //   POST /health-check/setup       the deploy health check's fake school and mock LMS (healthCheck.ts), as on the test cluster
 //   POST /health-check/run         login -> launch -> exchange -> submit -> grade against that mock LMS (fake data only)
+//   POST /demo-student {action}    create | delete | status: ONE temporary demo learner (demo@lms-test.enara.app) copied from the
+//                                  seed learner nadine.nasser's school and enrollments (owner, 8 Dec 2026; demoStudent.ts). create
+//                                  returns a fresh generated password once (never logged); delete refuses anyone but that account
 //   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
 
 export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status'] as const;
@@ -97,7 +101,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
 router.use('/mock-lms', mockLmsRouter);
 
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget', '/demo-student'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -212,6 +216,28 @@ router.post('/ai-budget', async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     res.json(out);
   } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/demo-student', async (req, res, next) => {
+  const action = (req.body as { action?: unknown } | undefined)?.action;
+  if (action !== 'create' && action !== 'delete' && action !== 'status') { res.status(400).json({ error: 'action: create | delete | status' }); return; }
+  if (hasBodyPassword(req)) { res.status(400).json({ error: "the demo password is generated on the server; don't send one" }); return; }
+  res.set('Cache-Control', 'no-store');
+  try {
+    if (action === 'status') { res.json(await demoStudentStatus()); return; }
+    if (action === 'delete') {
+      const out = await deleteDemoStudent();
+      logger.info('maintenance_demo_student', { action, deleted: out.deleted });
+      res.json(out);
+      return;
+    }
+    const out = await createDemoStudent();
+    logger.info('maintenance_demo_student', { action, created: out.created, passwordReset: out.passwordReset }); // never the password
+    res.json(out);
+  } catch (e) {
+    if (e instanceof DemoStudentRefused) { res.status(409).json({ error: e.message }); return; }
     next(e);
   }
 });

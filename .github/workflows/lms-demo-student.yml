@@ -1,0 +1,80 @@
+# ONE temporary demo student on lms-test.enara.app ONLY (owner, 8 Dec 2026: a simple login so he can try the live avatar tutor
+# call himself; deleted when he asks). Calls the staging route POST /api/maintenance/demo-student (backend/src/maintenance/
+# demoStudent.ts) with the action in deploy/lms-test/demo-student.json:
+#   create  the demo learner in the same school, group and classes as the seed learner nadine.nasser; a fresh short password is
+#           generated on the server (create again only resets it)
+#   status  whether it exists (no password)
+#   delete  removes exactly that account (the server refuses any other)
+# The password is NEVER in the log: it is masked, and the reply is written only to a run artifact ENCRYPTED to the public key in
+# demo-student.json (this repository is public, so a plain artifact would be readable by anyone). The private key never leaves the
+# machine of the person who asked. The maintenance token reaches the request only as an environment variable and the
+# Authorization header. test.enara.app is frozen: the guard checks the lms-test server.
+# Runs on a push of demo-student.json to its own run branch.
+name: lms-test demo student
+on:
+  push:
+    branches: ['claude/lms-demo-student-run']
+    paths: ['deploy/lms-test/demo-student.json']
+permissions:
+  contents: read
+concurrency:
+  group: lms-demo-student
+  cancel-in-progress: false
+jobs:
+  demo:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Guard (the lms-test server, never test.enara.app)
+        run: node deploy/lms-test/cli.mjs guard
+      - name: Run the action (password masked; reply encrypted to the artifact only)
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          OUT_DIR: ${{ runner.temp }}/demo-student
+        run: |
+          mkdir -p "$OUT_DIR"
+          node - <<'JS'
+          const fs = require('fs');
+          const crypto = require('crypto');
+          const SITE = 'https://lms-test.enara.app';
+          const cfg = JSON.parse(fs.readFileSync('deploy/lms-test/demo-student.json', 'utf8'));
+          const action = cfg.action;
+          if (!['create', 'delete', 'status'].includes(action)) { console.log('action must be create | delete | status'); process.exit(1); }
+          let pub = null;
+          if (action === 'create') {
+            if (typeof cfg.recipientPublicKey !== 'string' || !cfg.recipientPublicKey.includes('BEGIN PUBLIC KEY')) { console.log('create needs recipientPublicKey (the reply carries the password and is only written encrypted); nothing was called'); process.exit(1); }
+            pub = crypto.createPublicKey(cfg.recipientPublicKey);
+          }
+          (async () => {
+            const r = await fetch(`${SITE}/api/maintenance/demo-student`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.LMSTEST_MAINTENANCE_TOKEN}` }, body: JSON.stringify({ action }) });
+            const t = await r.text();
+            let j = null; try { j = JSON.parse(t); } catch {}
+            if (j && typeof j.password === 'string') console.log(`::add-mask::${j.password}`);
+            if (!r.ok) { console.log(`${action}: HTTP ${r.status} ${j && j.error ? j.error : ''}`); process.exit(1); }
+            const s = j.status || j;
+            console.log(`${action}: HTTP ${r.status}; created ${j.created ?? '-'}, password reset ${j.passwordReset ?? '-'}, deleted ${j.deleted ?? '-'}; exists ${s.exists}, email ${s.email}, school ${s.institutionId ?? '-'}, group ${s.groupId ?? '-'}, active enrollments ${s.activeEnrollments ?? '-'}, extra classes ${s.extraClasses ?? '-'}`);
+            if (action === 'create') {
+              // Hybrid encryption: a random AES-256-GCM key, wrapped with RSA-OAEP (SHA-256) for the recipient.
+              const key = crypto.randomBytes(32), iv = crypto.randomBytes(12);
+              const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+              const data = Buffer.concat([c.update(JSON.stringify({ site: SITE, ...j }), 'utf8'), c.final()]);
+              const wrapped = crypto.publicEncrypt({ key: pub, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, key);
+              fs.writeFileSync(`${process.env.OUT_DIR}/demo-student.enc.json`, JSON.stringify({ alg: 'RSA-OAEP-256+A256GCM', key: wrapped.toString('base64'), iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') }));
+              console.log('the encrypted reply is in the run artifact demo-student');
+            }
+          })().catch((e) => { console.log(`${action}: request failed (${e && e.name})`); process.exit(1); });
+          JS
+      - name: Upload the encrypted reply
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-student
+          path: ${{ runner.temp }}/demo-student/demo-student.enc.json
+          retention-days: 1
+          if-no-files-found: ignore
