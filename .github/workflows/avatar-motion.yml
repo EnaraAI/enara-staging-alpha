@@ -73,9 +73,11 @@ jobs:
               compose) for m in chain chainprep; do
                          MT_HD_APP=avatar-motion-compose modal run avatar-hybrid/mt_hd.py::main --mode $m --out out/set --params "$(jq -c .set $J)" 2>&1 | ff
                        done ;;
+              stab) MT_HD_APP=avatar-motion-compose modal run avatar-hybrid/mt_hd.py::main --mode stab --out out/stab --params "$(jq -c '{set: .set.set, sigma: (.stab.sigma // 2.5), max_px: (.stab.max_px // 3)}' $J)" 2>&1 | ff
+                    MT_HD_APP=avatar-motion-compose modal run avatar-hybrid/mt_hd.py::main --mode chainprep --out out/stab --params "$(jq -c '{scale: 1.25, set: (.set.set + "st")}' $J)" 2>&1 | ff ;;
               pieces) # no compute: head motion per clip + the 2a pieces (frame where each nod / brow raise starts) into the set's meta
                        pip install -q numpy==1.26.4
-                       S=$(jq -r .set.set $J); mkdir -p pc
+                       S=$(jq -r '.pieces_set // .set.set' $J); mkdir -p pc
                        modal volume get --force avatar-light-musetalk /mat_hd${S}125/lib.npz pc/lib.npz 2>&1 | grep -viE "$F" || true
                        modal volume get --force avatar-hybrid-work /livebody/hd${S}125/meta.json pc/meta.json 2>&1 | grep -viE "$F" || true
                        python3 avatar-hybrid/motion_pieces.py pc/lib.npz pc/meta.json avatar-hybrid/motion_gen.json | tee out/pieces.txt

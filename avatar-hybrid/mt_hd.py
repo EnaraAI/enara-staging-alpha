@@ -280,6 +280,61 @@ def chain_meta(params: dict, infos: list) -> dict:
             "files": {"chain_first.png": first, **{f"chain_{n}.mp4": Path(d, f"{n}.mp4").read_bytes() for n in names[:4]}}}
 
 
+@app.function(image=cpu_img, cpu=8.0, memory=16384, timeout=1500, volumes={"/work": work})
+def stab_set(params: dict) -> dict:
+    """8 Dec owner ("small head jerks in clusters"): each clip of a set gets its head's high-frequency translation
+    taken out. Per frame, the head region's shift against the clip's start (phase correlation, sub-pixel), low-passed
+    (Gaussian, sigma frames, mirrored ends); the whole frame is moved by (low-passed - raw), clamped to max_px, so the
+    slow motion (nods, turns) stays and the jerks go; the whole frame moves, so nothing slides against the head.
+    <set>125 -> <set>st125 (clips + meta; the materials are made again by chainprep)."""
+    import shutil
+    import subprocess
+
+    import cv2
+    import numpy as np
+    from scipy.ndimage import gaussian_filter1d
+    work.reload()
+    src, dst = f"{OUT}{params['set']}125", f"{OUT}{params['set']}st125"
+    Path(dst).mkdir(parents=True, exist_ok=True)
+    meta = json.loads(Path(src, "meta.json").read_text())
+    sg, mx = float(params.get("sigma", 2.5)), float(params.get("max_px", 3.0))
+    cx, hh = int(meta["head_cx"]), int(meta["head_h"])
+    info = {}
+    for nm in meta["names"]:
+        fr = _read(f"{src}/{nm}.mp4")
+        n, H, W = fr.shape[:3]
+        x0, x1, y0, y1 = max(0, cx - 120), min(W, cx + 120), int(hh * 0.08), int(hh * 0.6)
+        g = fr[:, y0:y1, x0:x1].astype(np.float32).mean(-1)
+        ref = g[:3].mean(0)
+        win = cv2.createHanningWindow((x1 - x0, y1 - y0), cv2.CV_32F)
+        sh = np.array([cv2.phaseCorrelate(ref, x, win)[0] for x in g])  # (n, 2) head shift vs the start pose
+        sm = np.stack([gaussian_filter1d(sh[:, k], sg, mode="mirror") for k in range(2)], 1)
+        cor = np.clip(sm - sh, -mx, mx)
+        cor[0] = cor[-1] = 0.0  # first and last frame stay the start pose (the clips still chain)
+        out = np.empty_like(fr)
+        for k in range(n):
+            M = np.float32([[1, 0, cor[k, 0]], [0, 1, cor[k, 1]]])
+            out[k] = cv2.warpAffine(fr[k], M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", "25",
+                        "-i", "-", "-c:v", "libx264", "-crf", "8", "-preset", "medium", "-pix_fmt", "yuv444p",
+                        f"{dst}/{nm}.mp4"], input=np.ascontiguousarray(out).tobytes(), check=True)
+        st = np.abs(np.diff(sh, axis=0)).max(1)
+        st2 = np.abs(np.diff(sh + cor, axis=0)).max(1)
+        info[nm] = {"steps_over_0.6_before": int((st > 0.6).sum()), "steps_over_0.6_after": int((st2 > 0.6).sum()),
+                    "step_max_before": round(float(st.max()), 2), "step_max_after": round(float(st2.max()), 2),
+                    "range_before": [round(float(np.ptp(sh[:, k])), 2) for k in range(2)],
+                    "range_after": [round(float(np.ptp((sh + cor)[:, k])), 2) for k in range(2)],
+                    "corr_max_px": round(float(np.abs(cor).max()), 2)}
+        if Path(src, f"{nm}.json").exists():
+            shutil.copyfile(Path(src, f"{nm}.json"), Path(dst, f"{nm}.json"))
+        print("MT_HD_STAB " + json.dumps({nm: info[nm]}), flush=True)
+    meta.update(stab={"sigma": sg, "max_px": mx, "from": src, "clips": info})
+    meta.pop("pieces", None)
+    Path(dst, "meta.json").write_text(json.dumps(meta))
+    work.commit()
+    return {"info": info}
+
+
 @app.function(image=cpu_img, cpu=8.0, memory=16384, timeout=1500, volumes={"/mtw": mtv, "/work": work})
 def prep(scale: float = 1.5, chain=False) -> dict:
     """CPU only: the light test's prep (mtlight.prep) on the HD listen clip: MediaPipe face track, MuseTalk's mouth box,
@@ -444,8 +499,10 @@ def main(mode: str = "dump", out: str = "out/hd", params: str = "{}"):
             infos = [i for i in chain_one.map(pa["names"], kwargs={"params": pa}, return_exceptions=True)
                      if isinstance(i, dict) or print("MT_HD_CHAIN_FAIL", repr(i)[:400], flush=True)]
             r = chain_meta.remote(pa, infos)
-        fn = {"dump": dump, "compose": compose, "prep": prep, "rescale": rescale, "chain": None, "chainprep": prep}[mode]
-        r = (r if mode == "chain" else fn.remote(pa) if mode == "compose" else fn.remote(float(pa.get("scale", 1.5)), pa.get("set", True)) if mode == "chainprep"
+        if mode == "stab":
+            r = stab_set.remote(pa)
+        fn = {"dump": dump, "compose": compose, "prep": prep, "rescale": rescale, "chain": None, "chainprep": prep, "stab": None}[mode]
+        r = (r if mode in ("chain", "stab") else fn.remote(pa) if mode == "compose" else fn.remote(float(pa.get("scale", 1.5)), pa.get("set", True)) if mode == "chainprep"
              else fn.remote(float(pa.get("scale", 1.5))) if mode in ("prep", "rescale") else fn.remote())
     for k, v in (r.get("files") or {}).items():
         (d / k).write_bytes(v)
