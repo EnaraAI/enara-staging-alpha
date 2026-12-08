@@ -7,7 +7,8 @@ seed (one per lesson). Pure numpy: used by the MuseTalk child (musetalk_live.py,
 cfg (live.json musetalk.live_motion; every key optional):
   drift_px [x, y]  amplitude of the drift (default [1.5, 1.0])     drift_hz [lo, hi]  its frequencies (0.05, 0.15)
   roll_deg         amplitude of the roll (0.3)                     nod_px / nod_s     a nod depth / length (2.2, 0.8)
-  nod_every [lo, hi] seconds between nods (6, 12); 0 = no nods     blink_every [lo, hi] seconds between blinks (2, 6)
+  nod_every [lo, hi] seconds between nods (6, 12); 0 = no nods     blink_min_s / blink_max_s  seconds between blinks
+                   (uniform 4-9 s, mean 6.5 s; never closer than 2.5 s; 8 Dec owner: a calm listener's rate)
   seed             added to the lesson's own seed                   mask [cx, cy, ax, ay, feather]  head ellipse (canvas px)
 """
 import math
@@ -15,7 +16,7 @@ import math
 import numpy as np
 
 DEFAULTS = {"drift_px": [1.5, 1.0], "drift_hz": [0.05, 0.15], "roll_deg": 0.3, "nod_px": 2.2, "nod_s": 0.8,
-            "nod_every": [6.0, 12.0], "blink_every": [2.0, 6.0], "seed": 0, "mask": [550, 205, 100, 128, 9]}
+            "nod_every": [6.0, 12.0], "blink_min_s": 4.0, "blink_max_s": 9.0, "seed": 0, "mask": [550, 205, 100, 128, 9]}
 
 
 def conf(cfg):
@@ -61,11 +62,21 @@ class BlinkTimer:
     def __init__(self, cfg, seed):
         self.c = conf(cfg)
         self.r = np.random.default_rng((int(seed) * 104729 + int(self.c["seed"]) + 1) & 0x7FFFFFFF)
-        self.t_next = float(self.r.uniform(*self.c["blink_every"]))
+        lo, hi = self.span()
+        self.t_next = float(self.r.uniform(lo, hi))
+
+    def span(self):
+        lo = float(self.c.get("blink_min_s", 4.0))
+        hi = float(self.c.get("blink_max_s", 9.0))
+        if "blink_every" in self.c:  # older key [lo, hi]
+            lo, hi = [float(v) for v in self.c["blink_every"]]
+        lo = max(2.5, lo)
+        return lo, max(lo, hi)
 
     def due(self, t):
         if t >= self.t_next:
-            self.t_next = t + float(self.r.uniform(*self.c["blink_every"]))
+            lo, hi = self.span()
+            self.t_next = t + float(self.r.uniform(lo, hi))
             return True
         return False
 

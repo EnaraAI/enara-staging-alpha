@@ -320,7 +320,7 @@ class Engine:
             self.HB = (hx0, hy0, hx1, hy1, mcx, mcy)
             self.HMY = torch.from_numpy(mk).to(dev)[None]
             self.HMC = torch.from_numpy(np.ascontiguousarray(mk[::2, ::2])).to(dev)[None]
-            log["live_motion"] = {"box": [hx0, hy0, hx1, hy1], **{k: lc[k] for k in ("drift_px", "nod_px", "nod_every", "blink_every")}}
+            log["live_motion"] = {"box": [hx0, hy0, hx1, hy1], **{k: lc.get(k) for k in ("drift_px", "nod_px", "nod_every", "blink_min_s", "blink_max_s")}}
         self.timesteps = torch.tensor([0], device=dev)
         R2 = RS // 2  # the paste as one scatter: flat I420 offsets of the region (Y, then U, V) at x = y = 0
         iy, jy = torch.meshgrid(torch.arange(RS), torch.arange(RS), indexing="ij")
