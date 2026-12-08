@@ -25,7 +25,12 @@ msg = [{"role": "system", "content": "You are a friendly tutor. Answer in one sh
 c, r, s = call("/v1/chat/completions", {"model": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "max_tokens": 60, "messages": msg})
 txt = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") if isinstance(r, dict) else None
 print("RELAY chat", c, s, "s", "usage", r.get("usage") if isinstance(r, dict) else r, "reply", (txt or "")[:100])
-c2, r2, s2 = call("/v1/chat/completions", {"model": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "max_tokens": 60, "stream": True, "messages": msg}, raw=True)
+for attempt in range(3):
+    time.sleep(3 + 5 * attempt)
+    c2, r2, s2 = call("/v1/chat/completions", {"model": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "max_tokens": 60, "stream": True, "messages": msg}, raw=True)
+    print("RELAY stream try", attempt + 1, c2, (r2 if c2 != 200 else "")[:300])
+    if c2 == 200:
+        break
 ev = [l for l in (r2.decode(errors="replace") if isinstance(r2, bytes) else str(r2)).splitlines() if l.startswith("data:")]
 print("RELAY stream", c2, s2, "s", len(ev), "events, last", ev[-1][:60] if ev else "")
 ok = c == 200 and bool(txt) and c2 == 200 and len(ev) > 2

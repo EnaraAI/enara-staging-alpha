@@ -18,7 +18,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q modal==1.7.0
-      - run: python3 deploy/modal-move/tutor_ep.py 2>&1 | grep -vE "MODAL_TOKEN|ws-[A-Za-z0-9]"
+      - run: |
+          if [ "$(cat deploy/modal-move/tutor.txt | head -c 5)" = relay ]; then modal endpoint info deepseek-tutor --json | jq -r .service_url > ep_url.txt; cat ep_url.txt; exit 0; fi
+          python3 deploy/modal-move/tutor_ep.py 2>&1 | grep -vE "MODAL_TOKEN|ws-[A-Za-z0-9]"
       - name: tutor-relay (derived key -> the endpoint with the proxy token), then its checks
         env:
           CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
@@ -32,6 +34,7 @@ jobs:
           modal deploy deploy/modal/tutor-relay/app.py 2>&1 | grep -viE "token|secret" | grep -vE "^\s*(├|└|│)" | tail -5
           export RELAY_URL=$(python3 -c "import modal; print(modal.Function.from_name('tutor-relay', 'web').get_web_url())")
           echo "RELAY_URL $RELAY_URL"
-          python3 deploy/modal-move/relay_check.py
+          python3 deploy/modal-move/relay_check.py || { timeout 30 modal app logs tutor-relay 2>&1 | grep -E "TUTOR_RELAY_DAY|rror|Traceback" | tail -8; exit 1; }
+          timeout 30 modal app logs tutor-relay 2>&1 | grep -E "TUTOR_RELAY_DAY" | tail -3 || true
       - run: |
           modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
