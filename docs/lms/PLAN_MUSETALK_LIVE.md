@@ -84,9 +84,21 @@ Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workf
 | ckpt 4 + local colour match | 8.18 / 7.47 (+1) | 32.5 / 33.4 | 1.05 / 1.06 | 6.9 / 6.7 |
 | ckpt 5 (2 h 30) | 8.44 / 7.69 (+1) | 32.4 / 33.2 | 1.06 / 1.06 | 6.9 / 6.7 |
 
-- Listening chain: 8 generated listening clips (QC-passed) composed as an HD chain set (`/work/livebody/hdchain125`,
-  materials `/mtw/mat_hdchain125`), played in random order (`ChainSched`), instead of the one listen clip ping-pong.
-- Deploy change (for Mohamed's decision, not done): `live.json` musetalk keys `"unet": "/work/mtft/ckpt/unet-6979.pth"`,
-  `"listen": "chain"`, `"color_match": "local"` (optional), and `deploy_body.sh` exporting them as `AV_MT_UNET`,
-  `AV_MT_LISTEN`, `AV_MT_COLOR` (the code paths are on the branch, all off by default). The TensorRT engine of the new
-  UNet is cached under its own name (built once at the first boot, about 3.5 min). Rollback: remove the three keys.
+- Card check on the test app avatar-live-load4f (13 lessons, 60 s, the HD run's settings; recordings scored with the same
+  SyncNet scorer and picture measures):
+
+| card run | late chunks | gaps > 200 ms | LSE-C room 0 / 1 (offset) | speech LSE-C | mouth sharpness | silhouette |
+|---|---|---|---|---|---|---|
+| 47857892338 live UNet (HD, today) | 8 | 2 | 3.09 / 3.19 (-4 / -3) | 4.25 / 4.18 | 21.4 / 20.6 | 1.14 / 1.18 |
+| 47957629349 checkpoint 4 only | 0 | 57 (49 in 2 rooms) | 4.84 / 5.23 (-1 / -2) | 6.89 / 8.23 | 29.6 / 30.4 | 1.18 / 1.19 |
+| 47956752794 checkpoint 4 + chain | 176 | 65 | 1.33 room 1 (room 0 recording damaged) | | | |
+| 47955242491 checkpoint 4 + chain + colour match | 212 | 1 | 1.08 / 1.46 | | | |
+
+  The 57 gaps of the checkpoint-4 run are on the delivery side: the card had 0 late chunks (time to frames p95 104 ms),
+  49 of the gaps are in 2 of 13 rooms, every gap is short (231-277 ms), no viewer stall. The chain set puts the card
+  behind (not ready); the colour match costs ~70 ms of host time per step and does not clear the chin (not ready).
+- Deploy change for checkpoint 4 alone (Mohamed's decision, not done): `avatar-hybrid/live.json` musetalk key
+  `"unet": "/work/mtft/ckpt/unet-6979.pth"`, and `avatar-hybrid/deploy_body.sh` line 24 adds
+  `AV_MT_UNET=$(jq -r ".$R.unet // \"\"" $J)`; code already on the branch: `hyb/lips.py` (MT_UNET), `musetalk_live.py`
+  (TensorRT cache name per UNet), `modal_live.py` (image env MT_UNET). The first boot builds the new TensorRT engine
+  (about 3.5 min, once). Rollback: remove the key (or "") and redeploy.
