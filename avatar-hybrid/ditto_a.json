@@ -1,11 +1,12 @@
 {
  "$comment": "Ditto stage A (avatar-hybrid/ditto_a.py, .github/workflows/avatar-ditto.yml on a push of this file to claude/lms-avatar-ditto). Owner GO '2b stage A' 8 Dec ~9:10 AM Cairo: offline quality check, cap $10 of Modal (plan ~$8). App avatar-ditto-a only; nothing live changes. stage: probe | smoke | all.",
- "stage": "smoke",
+ "stage": "first",
  "task_cap_usd": 10.0,
  "est_usd": {
   "probe": 0.02,
   "smoke": 0.8,
-  "all": 3.0
+  "all": 3.0,
+  "first": 0.4
  },
  "scorer_sha": "7b535303ec28ed1a966a20f5eda160228504b5c1",
  "start": "/work/avbody2/start.png",
@@ -50,5 +51,7 @@
   "brow_up": 0.07
  },
  "_smoke1": "Smoke 1 (run 48009517739, 9:19 AM): stopped before any compute: Modal refuses Python 3.10 images; the Ditto image is now 3.11. Bill avatar-ditto-a $0.001.",
- "_smoke2": "Smoke 2 (run 48009949386, 9:22 AM): image build only: onnxruntime-gpu 1.20.1 is not on the mirror, now 1.20.2."
+ "_smoke2": "Smoke 2 (run 48009949386, 9:22 AM): image build only: onnxruntime-gpu 1.20.1 is not on the mirror, now 1.20.2.",
+ "first_s": 15,
+ "_smoke3": "Smoke 3 (run 48010758141) cancelled at 9:29 AM before any GPU step: owner asked for ONE short full Ditto clip first (stage first: c12, 15 s, ditto_A_first.mp4)."
 }

@@ -127,8 +127,9 @@ def probe(C: dict) -> dict:
 
 
 @app.function(image=ditto_img, cpu=4, memory=8192, timeout=1800, volumes={"/work": work})
-def fetch(C: dict, smoke: bool) -> dict:
-    """Ditto weights (pinned revision, no InsightFace) + every clip's audio at 16 kHz mono (8 s in a smoke run)"""
+def fetch(C: dict, smoke: bool, first_s: float = 0.0) -> dict:
+    """Ditto weights (pinned revision, no InsightFace) + every clip's audio at 16 kHz mono (8 s in a smoke run; the
+    first clip's first `first_s` s only for the "first" stage)"""
     import hashlib
 
     from huggingface_hub import hf_hub_download
@@ -145,13 +146,13 @@ def fetch(C: dict, smoke: bool) -> dict:
     got["landmark203_sha256"] = h[:16]
     got["landmark203_is_liveportrait"] = h.startswith(LP_LANDMARK_SHA)
     got["insightface_present"] = [str(p) for p in Path(ck).rglob("*") if p.name in ("det_10g.onnx", "2d106det.onnx")]
-    ind = Path(ROOT, "in_smoke" if smoke else "in")
+    ind = Path(ROOT, "in_first" if first_s else "in_smoke" if smoke else "in")
     ind.mkdir(parents=True, exist_ok=True)
-    for c in C["clips"][:1] if smoke else C["clips"]:
+    for c in C["clips"][:1] if (smoke or first_s) else C["clips"]:
         src = c["wav"] if c["wav"].startswith("/work") else f"/opt/dlib/mtcmp/{Path(c['wav']).name}"
         cmd = ["ffmpeg", "-v", "error", "-y", "-i", src, "-ac", "1", "-ar", "16000"]
-        if smoke:
-            cmd += ["-t", "8"]
+        if smoke or first_s:
+            cmd += ["-t", str(first_s or 8)]
         subprocess.run(cmd + [f"{ind}/{c['name']}.wav"], check=True)
         got[f"wav {c['name']}"] = round(_secs(f"{ind}/{c['name']}.wav"), 2)
     work.commit()
@@ -241,6 +242,40 @@ def ditto_arms(C: dict, smoke: bool) -> dict:
     work.commit()
     res["ditto_s"] = round(time.time() - t, 1)
     return res
+
+
+@app.function(image=ditto_img, gpu="L40S", cpu=8, memory=49152, timeout=1500, volumes={"/work": work})
+def ditto_first(C: dict) -> dict:
+    """owner 8 Dec: ONE short clip first: Ditto's full render of the teacher's head crop on the first clip (c12),
+    its own 544x704 output with the audio, timed"""
+    t = time.time()
+    work.reload()
+    sys.path.insert(0, "/opt/dlib")
+    os.chdir("/opt/ditto")
+    import cv2
+
+    import ditto_core as D
+    sdk, sinfo = D.build_sdk(f"{ROOT}/ckpt")
+    t_load = time.time() - t
+    _prog({"stage": "first_sdk", "load_s": round(t_load, 1), **sinfo})
+    n = C["clips"][0]["name"]
+    wav = f"{ROOT}/in_first/{n}.wav"
+    od = Path(ROOT, "first")
+    od.mkdir(parents=True, exist_ok=True)
+    x, y, cw, ch = C["crop"]
+    st = cv2.imread(C["start"])
+    cv2.imwrite(f"{od}/start_crop.png", st[y:y + ch, x:x + cw])
+    _prog({"stage": "first_render", "state": "start", "clip": n, "secs": round(_secs(wav), 2)})
+    rec = D.run_ditto(sdk, f"{od}/start_crop.png", wav, f"{od}/full_crop.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{od}/full_crop.mp4.tmp.mp4", "-i", wav, "-map", "0:v", "-map", "1:a",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", f"{od}/ditto_A_first.mp4"], check=True)
+    work.commit()
+    info = {"clip": n, "secs": rec["secs"], "frames": rec["n"], "render_s": rec["run_s"], "hubert_s": rec["hubert_s"],
+            "render_s_per_video_s": round(rec["run_s"] / max(0.01, rec["secs"]), 2), "load_s": round(t_load, 1),
+            "total_s": round(time.time() - t, 1), "pose": D.pose_stats(rec["motion"]),
+            "hubert_providers": sinfo.get("hubert_providers"), "gpu": __import__("torch").cuda.get_device_name(0)}
+    _prog({"stage": "first_render", "state": "done", **info})
+    return {"info": info, "mp4": Path(od, "ditto_A_first.mp4").read_bytes()}
 
 
 def _sync(d):
@@ -362,6 +397,17 @@ def main(stage: str = "probe", cfg: str = "avatar-hybrid/ditto_a.json", out: str
         r = probe.remote(C)
         print("DITTO_PROBE " + json.dumps(r, default=str)[:6000], flush=True)
         (o / "probe.json").write_text(json.dumps(r, indent=1, default=str))
+        return
+    if stage == "first":  # owner 8 Dec: one short full Ditto clip before anything else
+        f = fetch.remote(C, False, float(C.get("first_s", 15)))
+        print("DITTO_FETCH " + json.dumps(f), flush=True)
+        if f.get("insightface_present"):
+            raise SystemExit("InsightFace files present: stop")
+        r = ditto_first.remote(C)
+        (o / "ditto_A_first.mp4").write_bytes(r["mp4"])
+        (o / "first.json").write_text(json.dumps(r["info"], indent=1))
+        print("DITTO_FIRST " + json.dumps(r["info"]), flush=True)
+        print("DITTO_DONE first", flush=True)
         return
     smoke = stage == "smoke"
     res = {"stage": stage, "probe": probe.remote(C)}
