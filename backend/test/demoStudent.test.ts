@@ -3,6 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ClassEnrollment } from '../src/models/ClassEnrollment';
 import { CourseInstance } from '../src/models/CourseInstance';
+import { LessonProgress } from '../src/models/LessonProgress';
 import { Student } from '../src/models/Student';
 import { User } from '../src/models/User';
 import {
@@ -32,6 +33,7 @@ async function seedTemplate() {
   await User.collection.insertOne({ email: DEMO_TEMPLATE_EMAIL, password: 'x', role: 'student', studentId: 'STU-NADINE', institutionId: 'SCH-A', name: 'Nadine Nasser' });
   await ClassEnrollment.create({ institutionId: 'SCH-A', studentId: 'STU-NADINE', scope: 'group', targetId: 'GRP-A-9', source: 'manual' });
   await ClassEnrollment.create({ institutionId: 'SCH-A', studentId: 'STU-NADINE', scope: 'class', targetId: 'CLS-OLD', source: 'manual', status: 'removed' });
+  await LessonProgress.create({ studentId: 'STU-NADINE', institutionId: 'SCH-A', courseId: 'SCI', lessonId: 'ch-1', status: 'completed' });
   await CourseInstance.collection.insertOne({ id: 'CLS-EXTRA', courseId: 'SCI', courseName: 'Science', institutionId: 'SCH-A', academicYear: '2026-2027', batchId: 'GRP-A-10', studentIds: ['STU-NADINE'] });
 }
 
@@ -61,11 +63,12 @@ describe('demo student create / delete', () => {
   it('create copies the template enrollments, create again resets the password, delete removes only the demo account', async () => {
     await seedTemplate();
     const first = await createDemoStudent();
-    expect(first).toMatchObject({ created: true, passwordReset: false, status: { exists: true, institutionId: 'SCH-A', groupId: 'GRP-A-9', activeEnrollments: 1, extraClasses: 1 } });
+    expect(first).toMatchObject({ created: true, passwordReset: false, status: { exists: true, institutionId: 'SCH-A', groupId: 'GRP-A-9', activeEnrollments: 1, extraClasses: 1, completedLessons: 1 } });
     expect(JSON.stringify(first.status)).not.toContain(first.password);
 
-    const again = await createDemoStudent();
-    expect(again).toMatchObject({ created: false, passwordReset: true });
+    await LessonProgress.deleteMany({ studentId: DEMO_STUDENT_ID });
+    const again = await createDemoStudent(); // a re-run also repairs the copied progress
+    expect(again).toMatchObject({ created: false, passwordReset: true, status: { completedLessons: 1 } });
     expect(await User.countDocuments({ email: DEMO_EMAIL })).toBe(1);
     expect((await User.collection.findOne({ email: DEMO_EMAIL }))!.tokenVersion).toBe(1);
 
@@ -74,6 +77,8 @@ describe('demo student create / delete', () => {
     expect(await demoStudentStatus()).toEqual({ exists: false, email: DEMO_EMAIL });
     expect(await User.countDocuments({ email: DEMO_EMAIL })).toBe(0);
     expect(await ClassEnrollment.countDocuments({ studentId: DEMO_STUDENT_ID })).toBe(0);
+    expect(await LessonProgress.countDocuments({ studentId: DEMO_STUDENT_ID })).toBe(0);
+    expect(await LessonProgress.countDocuments({ studentId: 'STU-NADINE' })).toBe(1);
     // The template learner is untouched.
     expect(await User.countDocuments({ email: DEMO_TEMPLATE_EMAIL })).toBe(1);
     expect(await Student.countDocuments({ id: 'STU-NADINE' })).toBe(1);
