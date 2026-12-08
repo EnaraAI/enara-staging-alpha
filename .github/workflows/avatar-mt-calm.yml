@@ -32,7 +32,7 @@ jobs:
       - run: |
           pip install -q modal numpy==1.26.4
           sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
-      - name: stabilised calm set (mt_calm.json "copy": clips of a stabilised set -> a listen-only set, no compute)
+      - name: stabilised calm set from mt_calm.json copy (clips of a stabilised set to a listen-only set, no compute)
         run: |
           [ "$(jq -r '.copy // empty' avatar-hybrid/mt_calm.json)" != "" ] || exit 0
           mkdir -p cs out
