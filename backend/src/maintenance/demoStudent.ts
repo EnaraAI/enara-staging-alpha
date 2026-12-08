@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { randomInt } from 'crypto';
 import { ClassEnrollment } from '../models/ClassEnrollment';
 import { CourseInstance } from '../models/CourseInstance';
+import { LessonProgress } from '../models/LessonProgress';
 import { Student } from '../models/Student';
 import { User } from '../models/User';
 import { recordAudit } from '../services/auditTrail';
@@ -13,7 +14,7 @@ import { permanentlyDeleteStudent } from '../services/studentErasure';
 // (stagingSeed.ts: an isolated staging server and the maintenance token), run by .github/workflows/lms-demo-student.yml.
 //   create  the demo student in the same school, group and classes as the seed learner nadine.nasser (her Student fields that decide
 //           what she sees, her active enrollments and her extra-class memberships), so her Science course, its "States of matter"
-//           lesson and the Tutor tab show the same. A fresh short password ("demo" + 4 random digits, the app's 8-character minimum)
+//           lesson and the Tutor tab show the same; her completed lessons are copied too, so the same lessons are open. A fresh short password ("demo" + 4 random digits, the app's 8-character minimum)
 //           is generated here and returned ONCE in the reply (the workflow writes it to a run artifact, never to the log). If the
 //           demo student already exists, create only resets that password (and bumps tokenVersion, so old sign-ins end).
 //   status  whether it exists, with its school, group and class counts. Never a password.
@@ -74,12 +75,30 @@ async function describe() {
     loginAccount: users.length === 1,
     activeEnrollments: await ClassEnrollment.countDocuments({ studentId: DEMO_STUDENT_ID, status: 'active' }),
     extraClasses: await CourseInstance.countDocuments({ studentIds: DEMO_STUDENT_ID }),
+    completedLessons: await LessonProgress.countDocuments({ studentId: DEMO_STUDENT_ID, status: 'completed' }),
     createdAt: s.createdAt,
   };
 }
 
 export async function demoStudentStatus() {
   return describe();
+}
+
+/**
+ * Her completed lessons, so the same lessons are open (a lesson opens when the one before it is completed:
+ * services/studentCourseService.ts). Upserted, so a re-run repairs an existing demo student. Deleted with the student
+ * (lesson_progress in services/studentErasure.ts).
+ */
+async function copyLessonProgress(templateStudentId: string, now: Date): Promise<number> {
+  const rows = await LessonProgress.find({ studentId: templateStudentId, status: 'completed' }).select('institutionId courseId lessonId').lean();
+  for (const r of rows) {
+    await LessonProgress.updateOne(
+      { studentId: DEMO_STUDENT_ID, courseId: r.courseId, lessonId: r.lessonId },
+      { $set: { status: 'completed' }, $setOnInsert: { ...(r.institutionId ? { institutionId: r.institutionId } : {}), completedAt: now } },
+      { upsert: true },
+    );
+  }
+  return rows.length;
 }
 
 export async function createDemoStudent(now = new Date()): Promise<{ created: boolean; passwordReset: boolean; password: string; status: Awaited<ReturnType<typeof describe>> }> {
@@ -100,6 +119,7 @@ export async function createDemoStudent(now = new Date()): Promise<{ created: bo
 
   if (existing && users.length === 1) {
     await User.collection.updateOne({ _id: users[0]._id as never, ...mark }, { $set: { password: hash, status: 'active', updatedAt: now }, $inc: { tokenVersion: 1 } });
+    await copyLessonProgress(tpl.id as string, now);
     await recordAudit('maintenance.demo_student_password_reset', ACTOR, { institutionId: existing.institutionId as string, type: 'student', id: DEMO_STUDENT_ID });
     return { created: false, passwordReset: true, password, status: await describe() };
   }
@@ -128,8 +148,9 @@ export async function createDemoStudent(now = new Date()): Promise<{ created: bo
   }
   // Her explicit class memberships (extra classes outside her group).
   await CourseInstance.updateMany({ studentIds: tpl.id, institutionId: tpl.institutionId }, { $addToSet: { studentIds: DEMO_STUDENT_ID } });
+  const lessons = await copyLessonProgress(tpl.id as string, now);
   await refreshGroupCounts([tpl.batchId as string]);
-  await recordAudit('maintenance.demo_student_created', ACTOR, { institutionId: tpl.institutionId as string, type: 'student', id: DEMO_STUDENT_ID }, { enrollments: rows.length });
+  await recordAudit('maintenance.demo_student_created', ACTOR, { institutionId: tpl.institutionId as string, type: 'student', id: DEMO_STUDENT_ID }, { enrollments: rows.length, completedLessons: lessons });
   return { created: true, passwordReset: false, password, status: await describe() };
 }
 
