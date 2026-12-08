@@ -1,0 +1,23 @@
+# Inventory (and later copy) of our Modal volumes while the enaraai workspace is disabled (8 Dec).
+# A push of deploy/modal-backup/*.json to claude/lms-modal-backup runs it. Read only: no app runs, no GPU. No secret is printed.
+name: Modal backup
+on:
+  push:
+    branches: ['claude/lms-modal-backup']
+    paths: ['deploy/modal-backup/*.json']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - run: python3 deploy/modal-backup/inventory.py deploy/modal-backup/inventory.json 2>&1 | grep -viE "token|secret"
