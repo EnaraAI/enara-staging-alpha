@@ -62,15 +62,15 @@ def web():
         got = (r.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         return bool(want) and bool(got) and hmac.compare_digest(got.encode(), want.encode())
 
-    def count(prompt: int = 0, completion: int = 0, status: int = 200):
+    async def count(prompt: int = 0, completion: int = 0, status: int = 200):
         day = (datetime.datetime.utcnow() + datetime.timedelta(hours=2)).strftime("%Y-%m-%d")  # Cairo (UTC+2)
         try:
-            d = usage.get(day) or {"requests": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0}
+            d = (await usage.get.aio(day)) or {"requests": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0}
             d["requests"] += 1
             d["errors"] += 0 if status < 400 else 1
             d["prompt_tokens"] += int(prompt or 0)
             d["completion_tokens"] += int(completion or 0)
-            usage.put(day, d)
+            await usage.put.aio(day, d)
         except Exception:  # noqa: BLE001  (the counter never fails a request)
             d = {"requests": "?"}
         print("TUTOR_RELAY_DAY", day, json.dumps(d), "last", status, flush=True)
@@ -114,7 +114,7 @@ def web():
                 content = json.dumps(j).encode()
             except Exception:  # noqa: BLE001
                 content = up.content
-            count(u.get("prompt_tokens"), u.get("completion_tokens"), up.status_code)
+            await count(u.get("prompt_tokens"), u.get("completion_tokens"), up.status_code)
             return Response(content, status_code=up.status_code, media_type="application/json")
 
         req = client.build_request("POST", url, headers=up_h, json=body)
@@ -122,7 +122,7 @@ def web():
         if up.status_code >= 400:
             data = await up.aread()
             await up.aclose()
-            count(status=up.status_code)
+            await count(status=up.status_code)
             return Response(data, status_code=up.status_code, media_type="application/json")
 
         async def gen():
@@ -140,7 +140,7 @@ def web():
                             u = json.loads(ln[6:]).get("usage") or u
                         except Exception:  # noqa: BLE001
                             pass
-                count((u or {}).get("prompt_tokens"), (u or {}).get("completion_tokens"), up.status_code)
+                await count((u or {}).get("prompt_tokens"), (u or {}).get("completion_tokens"), up.status_code)
 
         return StreamingResponse(gen(), status_code=up.status_code, media_type="text/event-stream")
 
