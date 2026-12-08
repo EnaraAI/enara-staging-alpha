@@ -81,6 +81,10 @@ STAB_KX, STAB_KY = float(cfg.get("stab_kx", 0.8)), float(cfg.get("stab_ky", 0.5)
 # frame, the mouth, lips and teeth keep the generated detail.
 _cm = cfg.get("color_match", False)
 COLOR = bool(_cm)
+# "calmlive" (8 Dec owner): the head's micro-motion is made here, per lesson (hyb/livemotion.py: slow drift, roll,
+# small nods; deterministic per lesson), and applied to every output frame AFTER the mouth paste by a head-only
+# feathered warp (the shoulders stay put). Off unless the config has "live_motion".
+LIVE = cfg.get("live_motion")
 COLOR_MODE = "global" if _cm == "global" else "local"
 _WHITE = (0.95047, 1.0, 1.08883)
 _M = ((0.4124564, 0.3575761, 0.1804375), (0.2126729, 0.7151522, 0.0721750), (0.0193339, 0.1191920, 0.9503041))
@@ -305,6 +309,18 @@ class Engine:
         self.state = {}
         self.prof = None
         self.copy_stream = torch.cuda.Stream() if dev != "cpu" else None
+        if LIVE is not None:  # the head region (even-aligned box around the feathered ellipse) and its masks
+            sys.path.insert(0, "/opt/mtlib")
+            import livemotion
+            lc = livemotion.conf(LIVE)
+            mcx, mcy, max_, may, msg = [float(v) for v in lc["mask"]]
+            hx0, hy0 = int(max(0, mcx - max_ - 3 * msg)) // 2 * 2, int(max(0, mcy - may - 3 * msg)) // 2 * 2
+            hx1, hy1 = int(min(W, mcx + max_ + 3 * msg + 1)) // 2 * 2, int(min(H, mcy + may + 3 * msg + 1)) // 2 * 2
+            mk = livemotion.head_mask(H, W, lc["mask"])[hy0:hy1, hx0:hx1]
+            self.HB = (hx0, hy0, hx1, hy1, mcx, mcy)
+            self.HMY = torch.from_numpy(mk).to(dev)[None]
+            self.HMC = torch.from_numpy(np.ascontiguousarray(mk[::2, ::2])).to(dev)[None]
+            log["live_motion"] = {"box": [hx0, hy0, hx1, hy1], **{k: lc.get(k) for k in ("drift_px", "nod_px", "nod_every", "blink_min_s", "blink_max_s")}}
         self.timesteps = torch.tensor([0], device=dev)
         R2 = RS // 2  # the paste as one scatter: flat I420 offsets of the region (Y, then U, V) at x = y = 0
         iy, jy = torch.meshgrid(torch.arange(RS), torch.arange(RS), indexing="ij")
@@ -546,9 +562,10 @@ class Engine:
         sync: the per-frame data goes up in 2 uploads, the paste is ONE scatter for every frame, the frames come down
         in ONE async copy into dst (pinned, (>= nf, FB) uint8). Returns (nf, n_live_frames)."""
         torch, F = self.torch, self.F
-        lib, al, bw, xf, owner = [], [], [], [], []
+        lib, al, bw, xf, owner, hmv = [], [], [], [], [], []
         for si, j in enumerate(jobs):
             for q in range(len(KEEP)):
+                hmv.append(j["hm"][q] if j.get("hm") else (0.0, 0.0, 0.0))
                 ci, fi, x_ = j["fr"][q]
                 ci = int(ci) if int(ci) < len(self.lens) else 0  # a one-clip set (the HD head set): the listen clip
                 lib.append(int(self.off[int(ci)] + min(int(fi), self.lens[int(ci)] - 1)))
@@ -627,6 +644,8 @@ class Engine:
                 Q = self.i420(R)  # (nr, RS*RS*3/2) uint8 on the GPU
                 flat = (rk[:, None] * FB + self.PAT[None] + torch.where(self.PLANE_Y[None], oy[:, None], oc[:, None]))
                 outf.view(-1).index_copy_(0, flat.view(-1), Q.view(-1))  # every region of every frame at once
+            if LIVE is not None and nf:  # every frame's head moved by its lesson's micro-motion (after the paste)
+                self._head_warp(outf, self._up(np.asarray(hmv, np.float32)))
             for k in range(nf):  # a cut between clips: short crossfade from the last frame shown (today's rule)
                 S = self.state.setdefault(jobs[owner[k]]["sid"], {"last": None, "cut": None})
                 if jobs[owner[k]]["reset"] and k % len(KEEP) == 0:
@@ -653,6 +672,30 @@ class Engine:
                 if self.prof is not None:
                     self.prof.append(("d2h", ev))
         return nf, len(live), ev
+
+    def _head_warp(self, outf, hm):
+        """outf (nf, FB) I420 uint8 in place: each frame's head region moved by hm[k] = (dx, dy, roll_deg) about the
+        head centre, blended in with the feathered head mask (Y at full, U / V at half resolution)."""
+        torch, F = self.torch, self.F
+        hx0, hy0, hx1, hy1, mcx, mcy = self.HB
+        nf, w, h = hm.shape[0], hx1 - hx0, hy1 - hy0
+        a = hm[:, 2] * (math.pi / 180)
+        c, s_ = torch.cos(a), torch.sin(a)
+        cx_n, cy_n = (mcx - hx0) / w * 2 - 1, (mcy - hy0) / h * 2 - 1
+        th = torch.zeros((nf, 2, 3), device=hm.device)  # output p -> input p: inverse of rotate(roll) then move(d)
+        th[:, 0, 0], th[:, 0, 1] = c, s_ * h / w
+        th[:, 1, 0], th[:, 1, 1] = -s_ * w / h, c
+        tx, ty = -hm[:, 0] * 2 / w, -hm[:, 1] * 2 / h
+        th[:, 0, 2] = cx_n - (th[:, 0, 0] * cx_n + th[:, 0, 1] * cy_n) + (th[:, 0, 0] * tx + th[:, 0, 1] * ty)
+        th[:, 1, 2] = cy_n - (th[:, 1, 0] * cx_n + th[:, 1, 1] * cy_n) + (th[:, 1, 0] * tx + th[:, 1, 1] * ty)
+        planes = [(outf[:, :W * H].view(nf, H, W), hx0, hy0, hx1, hy1, self.HMY)]
+        for o in (W * H, W * H * 5 // 4):
+            planes.append((outf[:, o:o + W * H // 4].view(nf, H // 2, W // 2), hx0 // 2, hy0 // 2, hx1 // 2, hy1 // 2, self.HMC))
+        for pl, x0, y0, x1, y1, m in planes:
+            r = pl[:, y0:y1, x0:x1].float()
+            g = F.affine_grid(th, (nf, 1, y1 - y0, x1 - x0), align_corners=False)
+            wv = F.grid_sample(r[:, None], g, mode="bilinear", padding_mode="border", align_corners=False)[:, 0]
+            pl[:, y0:y1, x0:x1] = (wv * m + r * (1 - m)).round().clamp(0, 255).to(torch.uint8)
 
     def _mark(self, name):  # stage timing for the boot profile only (no cost otherwise)
         if self.prof is not None:
@@ -745,6 +788,15 @@ class Lesson:
             o.append(float(max(0.0, min(1.0, k.max()))))
         return o
 
+    def head(self, sid):  # the lesson's own micro-motion (calmlive), seeded by the lesson
+        if LIVE is None:
+            return None
+        if getattr(self, "lm", None) is None:
+            sys.path.insert(0, "/opt/mtlib")
+            import livemotion
+            self.lm = livemotion.LiveMotion(LIVE, sid)
+        return [self.lm.at((self.kk * 5 + q) / 25.0) for q in KEEP]
+
     def job(self, sid, req, x):
         if req.get("reset"):
             self.reset()
@@ -757,6 +809,9 @@ class Lesson:
         if max(al) > 0:
             c = np.concatenate([self.hist[-(CTX - AV_WIN):], x])
             j["ctx"] = np.concatenate([np.zeros(CTX - len(c), np.float32), c]) if len(c) < CTX else c
+        hm = self.head(sid)
+        if hm is not None:
+            j["hm"] = hm
         self.hist = np.concatenate([self.hist, x[:AV_CHUNK]])[-CTX:]
         self.kk += 1
         return j

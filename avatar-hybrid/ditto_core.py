@@ -482,6 +482,13 @@ def bench(sdk, online_kwargs, reps=20):
         return round(1000 * (time.time() - t) / n, 2)
     chunk = (np.random.randn(6480) * 0.05).astype(np.float32)
     out["hubert_ms_per_chunk_5f"] = tm(lambda: sdk.wav2feat(chunk, chunksize=(3, 5, 2)))
+    try:  # 13 lessons' chunks in one HuBERT call (the ONNX graph may only take batch 1: then the error is logged)
+        hm = sdk.wav2feat.w2f.hubert.model
+        sess = hm if hasattr(hm, "run") else hm.session
+        x13 = np.repeat(chunk[None], 13, 0)
+        out["hubert_ms_per_call_batch13"] = tm(lambda: sess.run(None, {"input_values": x13}), n=10)
+    except Exception as e:  # noqa: BLE001
+        out["hubert_batch13_error"] = repr(e)[:200]
     a2m = sdk.audio2motion
     lm = a2m.lmdm
     seq = a2m.seq_frames
@@ -531,8 +538,9 @@ def bench(sdk, online_kwargs, reps=20):
     per_f = out["hubert_ms_per_chunk_5f"] / 5 + out["dit_ms_per_call_online"] / max(1, vo) + out["stitch_ms_per_frame"]
     out["motion_ms_per_frame_online_b1"] = round(per_f, 3)
     if "dit_ms_per_call_online_batch13" in out:
+        hub = out.get("hubert_ms_per_call_batch13", out["hubert_ms_per_chunk_5f"] * 13) / 13
         out["motion_ms_per_frame_online_13streams_batched_dit"] = round(
-            out["hubert_ms_per_chunk_5f"] / 5 + out["dit_ms_per_call_online_batch13"] / 13 / max(1, vo) + out["stitch_ms_per_frame"], 3)
+            hub / 5 + out["dit_ms_per_call_online_batch13"] / 13 / max(1, vo) + out["stitch_ms_per_frame"], 3)
     # GPU share of 13 lessons at 20 fps (260 frames/s) for the motion stage alone, batch 1 vs batched DiT
     out["share_of_card_13x20fps_b1"] = round(per_f * 260 / 1000, 3)
     if "motion_ms_per_frame_online_13streams_batched_dit" in out:

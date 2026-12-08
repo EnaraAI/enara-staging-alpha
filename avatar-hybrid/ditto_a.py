@@ -24,7 +24,7 @@ from pathlib import Path
 import modal
 
 HERE = Path(__file__).resolve().parent
-APP = os.environ.get("DITTO_APP", "avatar-ditto-a")
+APP = os.environ.get("DITTO_APP", "avatar-ditto-b")  # b: the new Modal workspace (8 Dec move); a was on enaraai
 app = modal.App(APP)
 work = modal.Volume.from_name("avatar-hybrid-work")
 mtv = modal.Volume.from_name("avatar-light-musetalk")
@@ -60,6 +60,7 @@ mt_img = (
     .env({"PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false"})
     .add_local_file(str(HERE / "hyb" / "lips.py"), "/opt/mtlib/lips.py")
     .add_local_file(str(HERE / "musetalk_live.py"), "/opt/mtlib/musetalk_live.py")
+    .add_local_file(str(HERE / "hyb" / "livemotion.py"), "/opt/mtlib/livemotion.py")
     .add_local_file(str(HERE / "ditto_mt.py"), "/opt/mtlib/ditto_mt.py")
     .add_local_file(str(HERE / "cardtest" / "hd_measure.py"), "/opt/mtlib/hd_measure.py")
     .add_local_file(str(HERE / "ditto_measure.py"), "/opt/mtlib/ditto_measure.py")
@@ -114,7 +115,11 @@ def _secs(p):
 def probe(C: dict) -> dict:
     from PIL import Image
     out = {}
-    for p in [C["start"], f"{C['hd_dir']}/meta.json", f"{C['hd_dir']}/g_listen.mp4", f"/mtw/{C['hd_mat']}/lib.npz",
+    try:
+        nm0 = (json.loads(Path(C["hd_dir"], "meta.json").read_text()).get("names") or ["g_listen"])[0]
+    except Exception:  # noqa: BLE001
+        nm0 = "g_listen"
+    for p in [C["start"], f"{C['hd_dir']}/meta.json", f"{C['hd_dir']}/{nm0}.mp4", f"/mtw/{C['hd_mat']}/lib.npz",
               C["unet"]] + [c["wav"] for c in C["clips"] if c["wav"].startswith("/work")]:
         out[p] = Path(p).stat().st_size if Path(p).exists() else "MISSING"
     try:
@@ -179,20 +184,27 @@ def mt_arms(C: dict, smoke: bool) -> dict:
     t = time.time()
     work.reload()
     meta = json.loads(Path(C["hd_dir"], "meta.json").read_text())
-    cfg = {"dir": C["hd_dir"], "names": ["g_listen"], "mat": f"/mtw/{C['hd_mat']}/lib.npz", "w": int(meta["w"]),
+    names = meta.get("names") or ["g_listen"]
+    cfg = {"dir": C["hd_dir"], "names": names, "mat": f"/mtw/{C['hd_mat']}/lib.npz", "w": int(meta["w"]),
            "h": int(meta["h"]), "face_px": 256, "models": "/mtw/musetalk/models", "lessons": 1,
            "brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35, "stab": False, "color_match": False}
     env = {**os.environ, "HF_HOME": "/mtw/hf", "HF_HUB_OFFLINE": "1", "MT_GRAPHS": "0", "MT_UNET": C["unet"]}
     clips = _clips(C, smoke)
     # the canvas's first frame: the source of the cheap path's Ditto motion (same canvas as the still base)
     c0 = Path(ROOT, "canvas0.png")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{C['hd_dir']}/g_listen.mp4", "-frames:v", "1", str(c0)], check=True)
-    info = {"cfg": cfg, "unet": C["unet"]}
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{C['hd_dir']}/{names[0]}.mp4", "-frames:v", "1", str(c0)], check=True)
+    lens = meta.get("lens") or [int(meta.get("frames", 2))]
+    blink = meta.get("blink") or [1, max(1, int(lens[0]) - 1)]  # as modal_live (calmlive)
+    info = {"cfg": cfg, "unet": C["unet"], "names": names, "blink": blink, "live_motion": C.get("live_motion")}
     for arm in ("live", "still"):
         job = {"arm": arm, "clips": [[n, w, str(_od(smoke, n, arm))] for n, w in clips],
                "head_cx": int(meta["head_cx"]), "head_h": int(meta["head_h"])}
+        acfg = dict(cfg)
+        if arm == "live" and C.get("live_motion") is not None:  # today's calmlive: micro-motion + live blink gaps
+            acfg["live_motion"] = C["live_motion"]
+            job.update(blink=blink, lm=C["live_motion"])
         _prog({"stage": f"mt_{arm}", "state": "start", "clips": [n for n, _ in clips]})
-        r = _sh([sys.executable, "/opt/mtlib/ditto_mt.py", json.dumps(cfg), json.dumps(job)], cwd="/opt/MuseTalk", env=env)
+        r = _sh([sys.executable, "/opt/mtlib/ditto_mt.py", json.dumps(acfg), json.dumps(job)], cwd="/opt/MuseTalk", env=env)
         done = [json.loads(ln[14:]) for ln in r.stderr.splitlines() if ln.startswith("DITTO_MT_DONE ")]
         if r.returncode != 0 or not done:
             info[arm] = {"error": (r.stderr or r.stdout)[-2000:]}
@@ -320,7 +332,7 @@ def score_one(item: list) -> dict:
     return res
 
 
-LABELS = {"live": "today - checkpoint 4 + calm", "cheap": "cheap path - Ditto motion + MuseTalk mouth",
+LABELS = {"live": "today - calmlive + checkpoint 4", "cheap": "cheap path - Ditto motion + MuseTalk mouth",
           "full": "full Ditto render"}  # no colons: drawtext
 
 

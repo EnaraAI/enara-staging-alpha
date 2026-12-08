@@ -1,13 +1,15 @@
 """Ditto stage A (claude/lms-avatar-ditto): offline MuseTalk renders through the LIVE child code (musetalk_live.Engine,
 eager fp16, TAESD), the same per-chunk steps as a lesson (Lesson.job), as mtft_eval.py does. Two arms per clip:
-  live   today's teacher: the calm one-clip set ping-pong, the live speech-driven brows (checkpoint 4 via MT_UNET)
+  live   today's teacher (8 Dec, live.json listen "calmlive"): the still base held, the blink segment played at the
+         live random gaps (modal_live.StillSched + livemotion.BlinkTimer), the per-lesson head micro-motion made in the
+         child (live_motion in the cfg), the live speech-driven brows (checkpoint 4 via MT_UNET)
   still  the cheap path's base: the calm set's FIRST frame held still (fr index 0 every frame), no brow warp; the whole
          canvas (W x H) is written so the Ditto eye / brow deltas and the head warp go on top of it afterwards
 Output per arm: the head window (as the card's recording shows it) and, for "still", the full canvas too, 20 fps.
 
 usage (cwd /opt/MuseTalk, MT_UNET = the UNet):
   python ditto_mt.py '<engine cfg json>' '<job json: {"arm": "live"|"still", "clips": [[name, wav, out_dir], ...],
-                                                     "head_cx": n, "head_h": n}>'
+                                                     "head_cx": n, "head_h": n, "blink": [b0, b1], "lm": {...}}>'
 """
 import json
 import math
@@ -43,6 +45,10 @@ def main():
         eng.state.clear()
         L = ML.Lesson()
         n0, i, d = eng.lens[0], 0, 1
+        bt = None
+        if job.get("blink") and not still:  # calmlive: StillSched (modal_live) with the lesson's BlinkTimer
+            import livemotion
+            bt, b0, b1, t = livemotion.BlinkTimer(job.get("lm") or {}, 77), int(job["blink"][0]), int(job["blink"][1]), 0.0
         raw = []
         for k in range(nch):
             x = audio[k * ML.AV_CHUNK:k * ML.AV_CHUNK + ML.AV_WIN]
@@ -52,6 +58,13 @@ def main():
             for _ in range(5):
                 if still:
                     fr.append([0, 0, 1.0])
+                    continue
+                if bt is not None:
+                    if i == 0 and bt.due(t):
+                        i = b0
+                    fr.append([0, i, 1.0])
+                    i = i + 1 if 0 < i < b1 else 0
+                    t += 0.04
                     continue
                 fr.append([0, i, 1.0])  # BodySched listen: ping-pong over the listen clip
                 if not 0 <= i + d < n0:

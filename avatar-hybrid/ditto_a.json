@@ -1,33 +1,33 @@
 {
- "$comment": "Ditto stage A (avatar-hybrid/ditto_a.py, .github/workflows/avatar-ditto.yml on a push of this file to claude/lms-avatar-ditto). Owner GO '2b stage A' 8 Dec ~9:10 AM Cairo: offline quality check, cap $10 of Modal (plan ~$8). App avatar-ditto-a only; nothing live changes. stage: probe | smoke | all.",
+ "$comment": "Ditto stage A (avatar-hybrid/ditto_a.py, .github/workflows/avatar-ditto.yml on a push of this file to claude/lms-avatar-ditto). Owner GO '2b stage A' 8 Dec ~9:10 AM Cairo; after the Modal move (enaraai disabled 10:10 AM) the owner's GO to finish on the new workspace (mohamedsaberelkholy, MODAL2 tokens) with about $3 more: app avatar-ditto-b; stage A total stays under $10. stage: probe | smoke | all.",
  "stage": "smoke",
- "task_cap_usd": 10.0,
+ "task_cap_usd": 4.0,
  "est_usd": {
   "probe": 0.02,
-  "smoke": 0.8,
-  "all": 3.0,
+  "smoke": 0.5,
+  "all": 1.6,
   "first": 0.4
  },
  "scorer_sha": "7b535303ec28ed1a966a20f5eda160228504b5c1",
- "start": "/work/avbody2/start.png",
+ "start": "/work/ditto/src/start.png",
  "crop": [
   518,
   0,
   544,
   704
  ],
- "hd_dir": "/work/livebody/hdcalm125",
- "hd_mat": "mat_hdcalm125",
+ "hd_dir": "/work/livebody/hdcalmlive125",
+ "hd_mat": "mat_hdcalmlive125",
  "unet": "/work/mtft/ckpt/unet-6979.pth",
  "clips": [
   {
    "name": "c12",
-   "wav": "/work/genfoot/full/talk/c12.wav",
+   "wav": "/work/ditto/src/c12.wav",
    "what": "fusha, held out of the fine-tune"
   },
   {
    "name": "c13",
-   "wav": "/work/genfoot/full/talk/c13.wav",
+   "wav": "/work/ditto/src/c13.wav",
    "what": "Egyptian, held out of the fine-tune"
   },
   {
@@ -59,5 +59,41 @@
  "_first_result": "First (run 48012200022, 9:39-9:40 AM, L40S): full Ditto render of the head crop, c12 first 15 s: 29.6 s render (1.97 s per s of video, offline cfg 50 steps, PyTorch), HuBERT on CUDA 0.47 s, load 10.5 s; pose range pitch 11.8 / yaw 12.0 / roll 2.5 deg; landmark203 = LivePortrait's, no InsightFace file. Bill avatar-ditto-a $0.058.",
  "_smoke4": "Smoke 4 (run 48013068348, 9:44-9:51 AM, $0.47): whole chain works on c12 8 s. Fixed after it: (1) the cheap path's eyes took the DiT's eye keypoints (stuck raised / furrowed brows, wide eyes): Ditto's image mode does NOT use them, it adds its blink template to the source eyes and gaze from the pose; the cheap path now does the same, brows = DiT brow keypoints, vertical only. (2) the head warp from keypoint centroids moved 24 px vs 14 px in Ditto's own render: now a linear map from Ditto's pose parameters, fitted to MediaPipe rigid points tracked on Ditto's render of the same canvas (R2 reported), smoothed sigma 2 frames. (3) head measure on hair / forehead / brows (rows 4-30 %) so speech and blinks do not count as head motion; jitter = steps of the path minus its slow part.",
  "_smoke5": "Smoke 5 (run 48014920434, 9:57-10:01 AM): warp map from pose fits Ditto's own render (R2 angle 0.94, dx 0.998, dy 0.98); cheap jitter 0 vs full 11 vs today 2; LSE-C today 7.49 / cheap 7.41 / full 6.34 (8 s). The worried / furrowed brow remained: it starts after frame 0 and comes from the DiT's brow keypoints (1, 2), which Ditto's own image mode does not use: brow_gain 0 (= Ditto: no brow drive). Bill avatar-ditto-a $0.83.",
- "_smoke6": "Smoke 6 (run 48016355643, 10:06-10:10 AM): the Ditto arms finished on c12 (warp fit R2 0.94 / 0.998 / 0.98), then Modal refused the app: 'workspace is disabled' (ConflictError) before scoring / compare. Bill avatar-ditto-a $0.991 at that point. Stopped: no retry until the workspace is enabled again; the next run is stage 'all' after one smoke check."
+ "_smoke6": "Smoke 6 (run 48016355643, 10:06-10:10 AM): the Ditto arms finished on c12 (warp fit R2 0.94 / 0.998 / 0.98), then Modal refused the app: 'workspace is disabled' (ConflictError) before scoring / compare. Bill avatar-ditto-a $0.991 at that point. Stopped: no retry until the workspace is enabled again; the next run is stage 'all' after one smoke check.",
+ "spent_old_usd": 0.991,
+ "_cap": "Guard on the new workspace: spent_old_usd (avatar-ditto-a on enaraai, $0.991) + the avatar-ditto bill here + the stage's estimate <= task_cap_usd (4.0 = the $0.99 spent + about $3 more).",
+ "copy_old": {
+  "/avbody2/start.png": "/ditto/src/start.png",
+  "/genfoot/full/talk/c12.wav": "/ditto/src/c12.wav",
+  "/genfoot/full/talk/c13.wav": "/ditto/src/c13.wav"
+ },
+ "_copy_old": "Not copied by the move: the workflow gets these from the OLD avatar-hybrid-work (old token, read only) and puts them on the new one.",
+ "live_motion": {
+  "drift_px": [
+   1.5,
+   1.0
+  ],
+  "drift_hz": [
+   0.05,
+   0.15
+  ],
+  "roll_deg": 0.3,
+  "nod_px": 2.2,
+  "nod_s": 0.8,
+  "nod_every": [
+   6,
+   12
+  ],
+  "blink_min_s": 4.0,
+  "blink_max_s": 9.0,
+  "seed": 0,
+  "mask": [
+   550,
+   205,
+   100,
+   128,
+   9
+  ]
+ },
+ "_today": "Today's teacher = live.json on lms-test-live (8 Dec): checkpoint 4 + listen calmlive (still base hdcalmlive125, live blink gaps, live_motion micro-motion in the MuseTalk child); musetalk_live.py and hyb/livemotion.py are lms-test-live's."
 }
