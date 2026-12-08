@@ -61,10 +61,10 @@ jobs:
       - name: 'Modal: bill before, then follow the teacher, Gemma and DeepSeek logs (markers only)'
         if: steps.plan.outputs.run == 'true'
         env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
         run: |
-          modal app list --json 2>/dev/null | jq -r '.[] | (.Description // .description // .name // "")' | grep -iE "gemma|deepseek|enara-voice|enara-listen|avatar-live-body" | sort -u | tee "$RUNNER_TEMP/apps.txt" || true
+          modal app list --json 2>/dev/null | jq -r '.[] | (.Description // .description // .name // "")' | grep -iE "gemma|deepseek|tutor-relay|enara-voice|enara-listen|avatar-live-body" | sort -u | tee "$RUNNER_TEMP/apps.txt" || true
           GEM=$(grep -i gemma "$RUNNER_TEMP/apps.txt" | head -1 || true); DS=$(grep -i deepseek "$RUNNER_TEMP/apps.txt" | head -1 || true)
           echo "gemma app: ${GEM:-none}, deepseek app: ${DS:-none}"
           python3 bill.py before | tee "$RUNNER_TEMP/bill_before.txt"
@@ -126,8 +126,8 @@ jobs:
       - name: Which model drew the board (Gemma / DeepSeek app logs) and the Modal bill after
         if: always() && steps.plan.outputs.run == 'true'
         env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
         run: |
           python3 report.py "$LESSON_OUT" "$RUNNER_TEMP/gemma.marks" "$RUNNER_TEMP/deepseek.marks" | tee -a "$GITHUB_STEP_SUMMARY" || true
           sleep 60  # the bill catches up
