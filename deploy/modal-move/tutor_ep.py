@@ -19,9 +19,9 @@ try:
     rows = json.loads(lib)
 except Exception:
     rows = []
-ds = [r for r in rows if "deepseek" in json.dumps(r).lower()]
+ds = [r for r in rows if "deepseek" in json.dumps(r).lower() and r.get("shared")]
 print("LIBRARY_DEEPSEEK", json.dumps(ds)[:1500])
-ids = [r.get("model") or r.get("id") or r.get("Model") or r.get("repo_id") for r in ds]
+ids = [r.get("base_model_repo_id") or r.get("model") or r.get("id") or r.get("Model") or r.get("repo_id") for r in ds]
 model = next((m for m in WANT if m in ids), None) or (ids[0] if ids else WANT[0])
 print("MODEL", model)
 have = sh("endpoint", "list", "--json").stdout
