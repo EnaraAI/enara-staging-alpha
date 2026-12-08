@@ -1,0 +1,67 @@
+{
+ "$comment": "Demo of the CURRENT live teacher (owner 8 Dec): the live voice, then the live renderer code with today's live.json (calmlive, live_motion without speak, checkpoint 4, HD head). avatar-demo.yml, new workspace.",
+ "task_cap_usd": 0.5,
+ "est_usd": 0.35,
+ "parts": [
+  {
+   "name": "egy",
+   "lang": "ar",
+   "sentences": [
+    "أهلاً يا شباب، إزيكم النهارده؟",
+    "النهارده هنتكلم عن حاجة حلوة أوي، اسمها دورة المية في الطبيعة.",
+    "تخيلوا معايا إن الشمس بتسخّن مية البحر، فالمية بتتبخر وتطلع لفوق على شكل بخار.",
+    "البخار ده لما يوصل فوق في الجو البارد، بيبرد ويتجمع ويعمل السحاب.",
+    "ولما السحاب يتقل، المية بترجع تنزل تاني على شكل مطر.",
+    "والمطر بيروح للأنهار والبحر، وترجع الحكاية من الأول.",
+    "طيب قولولي بقى، إيه أول خطوة في دورة المية؟"
+   ]
+  },
+  {
+   "name": "en",
+   "lang": "en",
+   "sentences": [
+    "Hi everyone, how are you today?",
+    "Today we're going to talk about something really cool: the water cycle.",
+    "Imagine the sun warming up the sea. The water heats up, turns into vapour, and rises into the sky.",
+    "High up, where the air is cold, the vapour cools down and gathers into clouds.",
+    "When the clouds get heavy, the water falls back down as rain.",
+    "The rain flows into rivers and back to the sea, and the whole cycle starts again.",
+    "So, can you tell me the first step of the water cycle?"
+   ]
+  }
+ ],
+ "listen_s": 2.0,
+ "hd_dir": "/work/livebody/hdcalmlive125",
+ "hd_mat": "mat_hdcalmlive125",
+ "unet": "/work/mtft/ckpt/unet-6979.pth",
+ "wav_local": "demo.wav",
+ "variants": {
+  "live": {
+   "drift_px": [
+    1.5,
+    1.0
+   ],
+   "drift_hz": [
+    0.05,
+    0.15
+   ],
+   "roll_deg": 0.3,
+   "nod_px": 2.2,
+   "nod_s": 0.8,
+   "nod_every": [
+    6,
+    12
+   ],
+   "blink_min_s": 4.0,
+   "blink_max_s": 9.0,
+   "seed": 0,
+   "mask": [
+    550,
+    205,
+    100,
+    128,
+    9
+   ]
+  }
+ }
+}

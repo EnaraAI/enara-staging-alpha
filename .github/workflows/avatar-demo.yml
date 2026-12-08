@@ -1,0 +1,102 @@
+# Demo of the CURRENT live teacher (claude/lms-avatar-demo, owner 8 Dec): the live voice (enara-voice) says a short
+# Egyptian and an English explanation, sentence by sentence as lessons do; the live renderer code renders them with
+# today's live.json (calmlive, live_motion without speak, checkpoint 4, HD head) through avatar-hybrid/speak_render.py
+# (app avatar-demo-render, L4); SyncNet per part on the runner (the live check's scorer). New Modal workspace (MODAL2).
+# A push of avatar-hybrid/demo/demo.json runs it. No secret is printed.
+name: Avatar live teacher demo
+on:
+  push:
+    branches: ['claude/lms-avatar-demo']
+    paths: ['avatar-hybrid/demo/demo.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-demo
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+  PYTHONUNBUFFERED: '1'
+  F: 'token|secret|password'
+jobs:
+  demo:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+      - name: budget guard
+        run: |
+          modal billing report --for today --json > bt.json 2>/dev/null || echo '[]' > bt.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/demo/demo.json"))
+          try:
+              d = json.load(open("bt.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          mine = sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-demo"))
+          print(f"BUDGET avatar-demo apps ${mine:.3f} + this run ~${c['est_usd']} vs cap ${c['task_cap_usd']}")
+          if mine + float(c["est_usd"]) > float(c["task_cap_usd"]):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: speech (the live voice, sentence by sentence)
+        timeout-minutes: 15
+        run: |
+          mkdir -p out
+          python3 avatar-hybrid/demo/demo_tts.py avatar-hybrid/demo/demo.json out 2>&1 | grep --line-buffered -viE "$F"
+          L=$(jq -r .listen_s avatar-hybrid/demo/demo.json)
+          ffmpeg -v error -y -f lavfi -t 0.6 -i anullsrc=r=16000:cl=mono -i out/egy.wav -f lavfi -t $L -i anullsrc=r=16000:cl=mono -i out/en.wav -f lavfi -t 0.8 -i anullsrc=r=16000:cl=mono \
+            -filter_complex "[0:a][1:a][2:a][3:a][4:a]concat=n=5:v=0:a=1" -ar 16000 -ac 1 demo.wav
+          for p in egy en; do echo "PART $p $(ffprobe -v error -show_entries format=duration -of csv=p=0 out/$p.wav)"; done
+      - name: render on Modal (fail fast on a crash-looping runner)
+        timeout-minutes: 30
+        run: |
+          SR_APP=avatar-demo-render modal run avatar-hybrid/speak_render.py --cfg avatar-hybrid/demo/demo.json --out out 2>&1 \
+            | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-3000 \
+            | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
+      - name: stop the app
+        if: always()
+        run: modal app stop avatar-demo-render 2>/dev/null || true
+      - name: SyncNet per part (the live check's scorer, pinned)
+        run: |
+          sha=7b535303ec28ed1a966a20f5eda160228504b5c1
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p sc && git archive "$sha" deploy/lms-test/musetalk/syncjobs.py deploy/lms-test/musetalk/syncnet_eval.py | tar -x -C sc
+          SN="$RUNNER_TEMP/sn"; mkdir -p "$SN"
+          pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q opencv-python-headless==4.10.0.84 python_speech_features==0.6 scipy==1.13.1 numpy==1.26.4
+          git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
+          curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
+          curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
+          S=$PWD/sc/deploy/lms-test/musetalk
+          d1=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/egy.wav); L=$(jq -r .listen_s avatar-hybrid/demo/demo.json)
+          e0=0.6; e1=$(python3 -c "print(0.6+$d1)"); n0=$(python3 -c "print(0.6+$d1+$L)")
+          for part in "egy $e0 $d1" "en $n0 100"; do
+            set -- $part; d="$RUNNER_TEMP/p/$1"; mkdir -p "$d"
+            ffmpeg -v error -y -ss $2 -t $3 -i out/speak_live.mp4 -c:v libx264 -crf 14 -c:a aac "$d/lesson.mp4"
+            dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/lesson.mp4")
+            echo "{\"stream_seconds\": $dur, \"stream_size\": \"clip\"}" > "$d/video.json"
+            ( cd "$S" && python syncjobs.py "$d" ) > /dev/null
+            ( cd "$S" && python -I syncnet_eval.py "$SN" "$d/sync_jobs.json" "$d/sync.json" ) > "$d/sync.txt"
+            python3 - "$d/sync.json" "$1" <<'PY' | tee -a out/sync.txt
+          import json, sys
+          rows = json.load(open(sys.argv[1]))
+          w = next(r for r in rows if r.get("label", "").endswith("whole recording"))
+          sp = [r for r in rows if r.get("label", "").startswith("teacher speaks")]
+          m = round(sum(r["lse_c"] for r in sp) / len(sp), 3) if sp else None
+          print(f"SYNC {sys.argv[2]}: speaking LSE-C {m} ({len(sp)} stretches), whole LSE-C {w['lse_c']} offset {w['offset_frames']:+d}")
+          PY
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: demo-out, path: out, retention-days: 7, if-no-files-found: ignore }
