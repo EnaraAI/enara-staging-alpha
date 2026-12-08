@@ -633,6 +633,11 @@ HD_DIR, HD_MAT = f"/work/livebody/hd{_HD_SFX}", f"mat_hd{_HD_SFX}"  # clip folde
 AV_MT_CHAIN = os.environ.get("AV_MT_LISTEN", "loop") == "chain"
 if AV_MT_CHAIN:
     HD_DIR, HD_MAT = f"/work/livebody/hdchain{_HD_SFX or '150'}", f"mat_hdchain{_HD_SFX or '150'}"
+# AV_MT_LISTEN "calm" (8 Dec owner: "he still shakes his head"): ONE calm generated listening clip (the steadiest
+# still_* of the chain set, mt_calm.yml) in place of today's listen clip, same layout (g_listen.mp4, one clip,
+# ping-pong), so the card's work per step is the same as today's: /work/livebody/hdcalm125, /mtw/mat_hdcalm125.
+if os.environ.get("AV_MT_LISTEN", "loop") == "calm":
+    HD_DIR, HD_MAT = f"/work/livebody/hdcalm{_HD_SFX or '150'}", f"mat_hdcalm{_HD_SFX or '150'}"
 HEAD_720 = (BW_720, BH_720, HEAD_CX, HEAD_Y0, HEAD_H) = (1280, 720, HEAD_CX, HEAD_Y0, HEAD_H)
 # head framing: a calmer brow envelope (eye area twitch, 7 Dec owner) for either set
 HEAD_BROWS = {"brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35}
