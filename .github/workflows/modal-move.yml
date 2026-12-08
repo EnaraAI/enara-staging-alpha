@@ -1,0 +1,53 @@
+# 8 Dec (owner-approved): the enaraai Modal workspace is disabled since 10:10 AM Cairo. Move the live lms-test services
+# (avatar-live-body, mishkat-allam, enara-voice, enara-listen) to the second Modal account (secrets MODAL2_TOKEN_ID / _SECRET).
+# Volumes of the old workspace are still readable with the old token (MODAL_TOKEN_*); nothing runs there.
+# A push of deploy/modal-move/run.json to claude/lms-modal-move runs run.json "step". No secret is printed (F filters output).
+name: Modal move
+on:
+  push:
+    branches: ['claude/lms-modal-move']
+    paths: ['deploy/modal-move/run.json']
+permissions:
+  contents: read
+concurrency:
+  group: modal-move
+  cancel-in-progress: false
+env:
+  F: 'token|secret|password|libwebrtc'
+  PYTHONUNBUFFERED: '1'
+jobs:
+  cfg:
+    runs-on: ubuntu-latest
+    outputs:
+      step: ${{ steps.c.outputs.step }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: c
+        run: echo "step=$(jq -r .step deploy/modal-move/run.json)" >> "$GITHUB_OUTPUT"
+  inventory:
+    needs: cfg
+    if: needs.cfg.outputs.step == 'inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: old workspace (read only)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          python3 deploy/modal-move/inventory.py deploy/modal-move/run.json 2>&1 | grep -viE "$F"
+          modal secret list --json 2>/dev/null | jq -c '[.[] | (.Name // .name)]' | sed 's/^/SECRETS_OLD /' || true
+      - name: new workspace (volumes, secrets, name, bill)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          python3 deploy/modal-move/newacct.py 2>&1 | grep -viE "$F"
+          modal deploy deploy/modal-move/probe_app.py 2>&1 | grep -viE "$F" | grep -oE "https://[a-z0-9.-]+modal\.run" | sed 's/^/PROBE_URL /' || true
+          modal app stop -y move-probe 2>&1 | grep -viE "$F" || true
+          modal billing report --for today --json 2>&1 | grep -viE "$F" | head -c 1500; echo
+          modal billing report --for "this month" --json 2>&1 | grep -viE "$F" | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' 2>/dev/null | head -c 1500; echo

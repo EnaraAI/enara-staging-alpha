@@ -1,0 +1,17 @@
+{"$comment": "8 Dec: move the live lms-test services from the disabled enaraai Modal workspace to the second account (MODAL2_*). step picks what the move workflow runs.",
+ "step": "inventory",
+ "paths": [
+  ["avatar-hybrid-work", "/mtft/ckpt/unet-6979.pth"],
+  ["avatar-hybrid-work", "/livebody/hdcalm125"],
+  ["avatar-hybrid-work", "/livebody/default"],
+  ["avatar-hybrid-work", "/voice/refs"],
+  ["avatar-hybrid-work", "/tutorproof"],
+  ["avatar-hybrid-work", "/chars"],
+  ["avatar-hybrid-work", "/mt_trt"],
+  ["avatar-light-musetalk", "/"],
+  ["enara-voice", "/lora/e1_s1400"],
+  ["enara-voice", "/"],
+  ["mishkat-7b-ft", "/r3"],
+  ["mishkat-7b-ft", "/tokenizer-fast"],
+  ["mishkat-7b-hf", "/"]
+ ]}
