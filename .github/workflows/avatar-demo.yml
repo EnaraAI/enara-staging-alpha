@@ -10,6 +10,7 @@ on:
     paths: ['avatar-hybrid/demo/demo.json']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: avatar-demo
   cancel-in-progress: false
@@ -51,11 +52,20 @@ jobs:
           if mine + float(c["est_usd"]) > float(c["task_cap_usd"]):
               print("BUDGET_STOP"); raise SystemExit(1)
           PY
-      - name: speech (the live voice, sentence by sentence)
+      - name: speech (the live voice, sentence by sentence; or the same audio as an earlier run)
         timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out
-          python3 avatar-hybrid/demo/demo_tts.py avatar-hybrid/demo/demo.json out 2>&1 | grep --line-buffered -viE "$F"
+          R=$(jq -r '.audio_from_run // empty' avatar-hybrid/demo/demo.json)
+          if [ -n "$R" ]; then
+            aid=$(gh api repos/${{ github.repository }}/actions/runs/$R/artifacts --jq '.artifacts[] | select(.name=="demo-out") | .id')
+            gh api repos/${{ github.repository }}/actions/artifacts/$aid/zip > a.zip && unzip -q -o a.zip egy.wav en.wav -d out && rm a.zip
+            echo "audio from run $R"
+          else
+            python3 avatar-hybrid/demo/demo_tts.py avatar-hybrid/demo/demo.json out 2>&1 | grep --line-buffered -viE "$F"
+          fi
           L=$(jq -r .listen_s avatar-hybrid/demo/demo.json)
           ffmpeg -v error -y -f lavfi -t 0.6 -i anullsrc=r=16000:cl=mono -i out/egy.wav -f lavfi -t $L -i anullsrc=r=16000:cl=mono -i out/en.wav -f lavfi -t 0.8 -i anullsrc=r=16000:cl=mono \
             -filter_complex "[0:a][1:a][2:a][3:a][4:a]concat=n=5:v=0:a=1" -ar 16000 -ac 1 demo.wav
@@ -85,7 +95,8 @@ jobs:
           e0=0.6; e1=$(python3 -c "print(0.6+$d1)"); n0=$(python3 -c "print(0.6+$d1+$L)")
           for part in "egy $e0 $d1" "en $n0 100"; do
             set -- $part; d="$RUNNER_TEMP/p/$1"; mkdir -p "$d"
-            ffmpeg -v error -y -ss $2 -t $3 -i out/speak_live.mp4 -c:v libx264 -crf 14 -c:a aac "$d/lesson.mp4"
+            V=$(ls out/speak_*.mp4 | head -1)
+            ffmpeg -v error -y -ss $2 -t $3 -i $V -c:v libx264 -crf 14 -c:a aac "$d/lesson.mp4"
             dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/lesson.mp4")
             echo "{\"stream_seconds\": $dur, \"stream_size\": \"clip\"}" > "$d/video.json"
             ( cd "$S" && python syncjobs.py "$d" ) > /dev/null

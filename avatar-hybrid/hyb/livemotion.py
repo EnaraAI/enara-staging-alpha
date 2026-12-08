@@ -10,6 +10,13 @@ cfg (live.json musetalk.live_motion; every key optional):
   nod_every [lo, hi] seconds between nods (6, 12); 0 = no nods     blink_min_s / blink_max_s  seconds between blinks
                    (uniform 4-9 s, mean 6.5 s; never closer than 2.5 s; 8 Dec owner: a calm listener's rate)
   seed             added to the lesson's own seed                   mask [cx, cy, ax, ay, feather]  head ellipse (canvas px)
+  speak            (8 Dec owner) motion while he talks, from the lesson own TTS audio (CPU); absent / null = off, {} = the defaults:
+     drift_px [x, y] wider drift while talking (2.5, 1.5)          nod_px / nod_s  a speech nod on a stressed onset (3.5, 0.5)
+     nod_gap_s       least time between speech nods (1.0)          onset_db  energy jump over the running level (6)
+     roll_deg        roll per phrase, total range (2.5: +-1.25)    turn_px  sideways shift per phrase (+-1.5)
+     pause_s         a pause this long starts a new phrase (0.3)   ease_s  phrase change easing (1.4)
+     attack_s / release_s  speaking weight in / out (0.8 / 1.2)   vad_db  speech level (-42 dBFS)
+  The speaking weight eases in and out, so silence is exactly the listening motion above.
 """
 import math
 
@@ -37,6 +44,12 @@ class LiveMotion:
         self.nods = []
         ne = self.c["nod_every"]
         self.t_nod = float(r.uniform(*ne)) if ne and ne[1] > 0 else None
+        sp = self.c.get("speak")
+        self.sp = SpeakMotion(sp, np.random.default_rng((int(seed) * 31 + 7) & 0x7FFFFFFF)) if isinstance(sp, dict) else None
+
+    def audio(self, x, t0):  # the lesson's audio (speech-driven motion); no-op without "speak"
+        if self.sp is not None:
+            self.sp.audio(x, t0)
 
     def _nod(self, t):
         ne = self.c["nod_every"]
@@ -53,7 +66,102 @@ class LiveMotion:
         """(dx, dy, roll_deg) at lesson time t (s): the head's offset from the still pose."""
         v = (self.w[None, :] * np.sin(2 * math.pi * self.f * t + self.p)).sum(1) / self.w.sum()
         ax, ay = self.c["drift_px"]
-        return float(ax * v[0]), float(ay * v[1] + self._nod(t)), float(self.c["roll_deg"] * v[2])
+        if self.sp is None:
+            return float(ax * v[0]), float(ay * v[1] + self._nod(t)), float(self.c["roll_deg"] * v[2])
+        w, sx, sdy, sroll = self.sp.at(t)
+        bx, by = self.sp.c["drift_px"]
+        ax, ay = ax + (bx - ax) * w, ay + (by - ay) * w  # wider drift while talking
+        return (float(ax * v[0] + sx), float(ay * v[1] + self._nod(t) * (1 - w) + sdy),
+                float(self.c["roll_deg"] * v[2] + sroll))
+
+
+SPEAK = {"drift_px": [2.5, 1.5], "nod_px": 3.5, "nod_s": 0.5, "nod_gap_s": 1.0, "onset_db": 6.0, "roll_deg": 2.5,
+         "turn_px": 1.5, "pause_s": 0.3, "ease_s": 1.4, "attack_s": 0.8, "release_s": 1.2, "vad_db": -42.0}
+
+
+def _ss(u):  # smoothstep on [0, 1]
+    u = min(1.0, max(0.0, u))
+    return u * u * (3 - 2 * u)
+
+
+class SpeakMotion:
+    """Speech-driven head motion from the lesson's audio (16 kHz chunks with their look-ahead, in time order).
+    Events: talk intervals (speaking weight), stressed onsets (speech nods, min gap), phrases (a new roll / sideways
+    target at each pause >= pause_s, eased). at(t) -> (weight, dx, dy, roll); all smooth in t."""
+
+    def __init__(self, cfg, rng):
+        self.c = dict(SPEAK)
+        self.c.update({k: v for k, v in (cfg or {}).items() if v is not None})
+        self.r = rng
+        self.t_done = 0.0                    # audio processed up to here (s)
+        self.lvl, self.low, self.last_sp = -40.0, 99, -99.0
+        self.talk = []                       # [start, end or None]
+        self.onsets = []                     # speech nod start times
+        self.phr = [(0.0, 0.0, 0.0)]         # (t, roll target, dx target)
+        self.side = 1.0
+
+    def audio(self, x, t0):
+        """x: float32 16 kHz samples starting at lesson time t0 (s); only the part after what was seen is used."""
+        x = np.asarray(x, np.float32)
+        c = self.c
+        now = t0  # frames before t0 are already shown: an easing never starts before now (no jumps)
+        for k in range(len(x) // 320):
+            t = t0 + k * 0.02
+            if t < self.t_done - 1e-6:
+                continue
+            seg = x[k * 320:(k + 1) * 320]
+            db = 20 * math.log10(float(np.sqrt((seg * seg).mean())) + 1e-6)
+            sp = db > c["vad_db"]
+            if sp:
+                if not self.talk or self.talk[-1][1] is not None:
+                    gap = t - (self.talk[-1][1] if self.talk else -99.0)
+                    if self.talk and gap < 0.25 and self.talk[-1][1] >= now:
+                        self.talk[-1][1] = None  # a short gap: the same talk (its release had not started yet)
+                    else:  # [ease-in start, release start]: eases in over attack_s, from now at the earliest
+                        self.talk.append([max(t - float(c["attack_s"]) / 2, now), None])
+                if t - self.last_sp >= c["pause_s"]:  # a pause: a new phrase, a new target (sides alternate)
+                    self.side = -self.side
+                    rr = float(c["roll_deg"]) / 2 * self.side * float(self.r.uniform(0.5, 1.0))
+                    tx = float(c["turn_px"]) * self.side * float(self.r.uniform(0.4, 1.0))
+                    self.phr.append((max(t - 0.1, now), rr, tx))
+                if db > self.lvl + float(c["onset_db"]) and self.low >= 6 and \
+                        (not self.onsets or t - self.onsets[-1] >= float(c["nod_gap_s"])):
+                    self.onsets.append(max(t - 0.06, self.t_done))
+                self.low = self.low + 1 if db < self.lvl + 2 else 0
+                self.lvl += 0.05 * (db - self.lvl)
+                self.last_sp = t
+            else:
+                self.low += 1
+                if self.talk and self.talk[-1][1] is None and t - self.last_sp > 0.25:
+                    self.talk[-1][1] = max(self.last_sp, now)
+            self.t_done = t + 0.02
+        self.onsets, self.phr = self.onsets[-8:], self.phr[-6:]
+        self.talk = self.talk[-6:]
+
+    def weight(self, t):
+        a, r = float(self.c["attack_s"]), float(self.c["release_s"])
+        w = 0.0
+        for s0, s1 in self.talk:
+            up = _ss((t - s0) / a)
+            dn = 1.0 if s1 is None or t <= s1 else _ss(1 - (t - s1) / r)
+            w = max(w, min(up, dn))
+        return w
+
+    def at(self, t):
+        c = self.c
+        w = self.weight(t)
+        dy = 0.0
+        for t0 in self.onsets:
+            if t0 <= t <= t0 + float(c["nod_s"]):
+                u = (t - t0) / float(c["nod_s"])
+                dy += float(c["nod_px"]) * 0.5 * (1 - math.cos(2 * math.pi * u))
+        prev_r, prev_x = 0.0, 0.0
+        for tp, rt, xt in self.phr:
+            if t < tp:
+                break
+            e = _ss((t - tp) / float(c["ease_s"]))
+            prev_r, prev_x = prev_r + (rt - prev_r) * e, prev_x + (xt - prev_x) * e
+        return w, prev_x * w, dy, prev_r * w
 
 
 class BlinkTimer:

@@ -1,7 +1,7 @@
 {
  "$comment": "Demo of the CURRENT live teacher (owner 8 Dec): the live voice, then the live renderer code with today's live.json (calmlive, live_motion without speak, checkpoint 4, HD head). avatar-demo.yml, new workspace.",
- "task_cap_usd": 0.5,
- "est_usd": 0.35,
+ "task_cap_usd": 0.8,
+ "est_usd": 0.2,
  "parts": [
   {
    "name": "egy",
@@ -36,7 +36,7 @@
  "unet": "/work/mtft/ckpt/unet-6979.pth",
  "wav_local": "demo.wav",
  "variants": {
-  "live": {
+  "speak": {
    "drift_px": [
     1.5,
     1.0
@@ -61,8 +61,27 @@
     100,
     128,
     9
-   ]
+   ],
+   "speak": {
+    "drift_px": [
+     2.5,
+     1.5
+    ],
+    "nod_px": 3.5,
+    "nod_s": 0.5,
+    "nod_gap_s": 1.0,
+    "onset_db": 6.0,
+    "roll_deg": 2.5,
+    "turn_px": 1.5,
+    "pause_s": 0.3,
+    "ease_s": 1.4,
+    "attack_s": 0.8,
+    "release_s": 1.2,
+    "vad_db": -42.0
+   }
   }
  },
- "_r1": "Run 1 (48086778004): hung 30 min in the runner's package install (apt), cancelled before any Modal call."
+ "_r1": "Run 1 (48086778004): hung 30 min in the runner's package install (apt), cancelled before any Modal call.",
+ "audio_from_run": 48092983922,
+ "_r2": "Run 2 (48092983922, 5:28 PM): the demo with today's live teacher (SyncNet egy 8.09, en 9.29). Run 3: the SAME audio (from run 2's artifact) with the speaking motion (live_motion.speak as on claude/lms-avatar-speakmotion-publish; its livemotion.py / musetalk_live.py)."
 }
