@@ -9,7 +9,7 @@ cfg (live.json musetalk.live_motion; every key optional):
   roll_deg         amplitude of the roll (0.3)                     nod_px / nod_s     a nod depth / length (2.2, 0.8)
   nod_every [lo, hi] seconds between nods (6, 12); 0 = no nods     blink_min_s / blink_max_s  seconds between blinks
                    (uniform 4-9 s, mean 6.5 s; never closer than 2.5 s; 8 Dec owner: a calm listener's rate)
-  seed             added to the lesson's own seed                   mask [cx, cy, ax, ay, feather]  head ellipse (canvas px)
+  seed             added to the lesson's own seed                   mask  {"type": "head", ...} (default) or the old ellipse
   speak            (8 Dec owner) motion while he talks, from the lesson own TTS audio (CPU); absent / null = off, {} = the defaults:
      drift_px [x, y] wider drift while talking (2.5, 1.5)          nod_px / nod_s  a speech nod on a stressed onset (3.5, 0.5)
      nod_gap_s       least time between speech nods (1.0)          onset_db  energy jump over the running level (6)
@@ -23,7 +23,7 @@ import math
 import numpy as np
 
 DEFAULTS = {"drift_px": [1.5, 1.0], "drift_hz": [0.05, 0.15], "roll_deg": 0.3, "nod_px": 2.2, "nod_s": 0.8,
-            "nod_every": [6.0, 12.0], "blink_min_s": 4.0, "blink_max_s": 9.0, "seed": 0, "mask": [550, 205, 100, 128, 9]}
+            "nod_every": [6.0, 12.0], "blink_min_s": 4.0, "blink_max_s": 9.0, "seed": 0, "mask": {"type": "head"}}
 
 
 def conf(cfg):
@@ -189,9 +189,29 @@ class BlinkTimer:
         return False
 
 
+HEAD = {"type": "head", "x": [385, 715], "feather": 90, "chin_y": 335, "neck_y": 400, "neck_x": [470, 630],
+        "neck_feather": 30, "shoulder_y": [255, 315], "center": [550, 205]}
+
+
 def head_mask(h, w, mask):
-    """feathered ellipse (h, w) float32 in [0, 1]"""
+    """(h, w) float32 in [0, 1]. A dict {"type": "head", ...} (8 Dec owner: the ellipse cut through the hair, which
+    then tore): weight 1 over the WHOLE head (hair, ears, face) down to the chin; it fades only across the plain wall
+    (a wide horizontal feather, above the shoulders) and down the neck (chin_y -> neck_y, inside the neck column
+    neck_x, so the collar and shoulders never move). A 5-list [cx, cy, ax, ay, feather] is the old feathered ellipse."""
     import cv2
+    if isinstance(mask, dict):
+        c = dict(HEAD)
+        c.update(mask)
+        ys, xs = np.arange(h, dtype=np.float32)[:, None], np.arange(w, dtype=np.float32)[None, :]
+        sm = lambda u: np.clip(u, 0, 1) ** 2 * (3 - 2 * np.clip(u, 0, 1))  # noqa: E731
+        x0, x1, fe = float(c["x"][0]), float(c["x"][1]), float(c["feather"])
+        wide = sm((xs - (x0 - fe)) / fe) * sm(((x1 + fe) - xs) / fe)
+        n0, n1, nf = float(c["neck_x"][0]), float(c["neck_x"][1]), float(c["neck_feather"])
+        neck = sm((xs - (n0 - nf)) / nf) * sm(((n1 + nf) - xs) / nf)
+        s0, s1 = float(c["shoulder_y"][0]), float(c["shoulder_y"][1])
+        down = sm((ys - s0) / max(1.0, s1 - s0))  # 0 above the shoulders' height, 1 below
+        vert = 1 - sm((ys - float(c["chin_y"])) / max(1.0, float(c["neck_y"]) - float(c["chin_y"])))
+        return ((wide * (1 - down) + neck * down) * vert).astype(np.float32)
     cx, cy, ax, ay, sg = mask
     m = np.zeros((h, w), np.float32)
     cv2.ellipse(m, (int(cx), int(cy)), (int(ax), int(ay)), 0, 0, 360, 1, -1)

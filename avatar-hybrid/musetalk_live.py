@@ -313,10 +313,15 @@ class Engine:
             sys.path.insert(0, "/opt/mtlib")
             import livemotion
             lc = livemotion.conf(LIVE)
-            mcx, mcy, max_, may, msg = [float(v) for v in lc["mask"]]
-            hx0, hy0 = int(max(0, mcx - max_ - 3 * msg)) // 2 * 2, int(max(0, mcy - may - 3 * msg)) // 2 * 2
-            hx1, hy1 = int(min(W, mcx + max_ + 3 * msg + 1)) // 2 * 2, int(min(H, mcy + may + 3 * msg + 1)) // 2 * 2
-            mk = livemotion.head_mask(H, W, lc["mask"])[hy0:hy1, hx0:hx1]
+            full = livemotion.head_mask(H, W, lc["mask"])  # the warp's weight; its box = where it is above zero
+            ys_, xs_ = np.nonzero(full > 1e-3)
+            hx0, hy0 = int(xs_.min()) // 2 * 2, int(ys_.min()) // 2 * 2
+            hx1, hy1 = min(W, (int(xs_.max()) + 2) // 2 * 2), min(H, (int(ys_.max()) + 2) // 2 * 2)
+            if isinstance(lc["mask"], dict):  # the head's turning point (roll): centre of the head
+                mcx, mcy = [float(v) for v in {**livemotion.HEAD, **lc["mask"]}["center"]]
+            else:
+                mcx, mcy = float(lc["mask"][0]), float(lc["mask"][1])
+            mk = np.ascontiguousarray(full[hy0:hy1, hx0:hx1])
             self.HB = (hx0, hy0, hx1, hy1, mcx, mcy)
             self.HMY = torch.from_numpy(mk).to(dev)[None]
             self.HMC = torch.from_numpy(np.ascontiguousarray(mk[::2, ::2])).to(dev)[None]

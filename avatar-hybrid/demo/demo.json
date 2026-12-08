@@ -1,7 +1,7 @@
 {
  "$comment": "Demo of the CURRENT live teacher (owner 8 Dec): the live voice, then the live renderer code with today's live.json (calmlive, live_motion without speak, checkpoint 4, HD head). avatar-demo.yml, new workspace.",
  "task_cap_usd": 0.8,
- "est_usd": 0.2,
+ "est_usd": 0.25,
  "parts": [
   {
    "name": "egy",
@@ -36,7 +36,7 @@
  "unet": "/work/mtft/ckpt/unet-6979.pth",
  "wav_local": "demo.wav",
  "variants": {
-  "speak": {
+  "today": {
    "drift_px": [
     1.5,
     1.0
@@ -61,7 +61,30 @@
     100,
     128,
     9
+   ]
+  },
+  "speakfix": {
+   "drift_px": [
+    1.5,
+    1.0
    ],
+   "drift_hz": [
+    0.05,
+    0.15
+   ],
+   "roll_deg": 0.3,
+   "nod_px": 2.2,
+   "nod_s": 0.8,
+   "nod_every": [
+    6,
+    12
+   ],
+   "blink_min_s": 4.0,
+   "blink_max_s": 9.0,
+   "seed": 0,
+   "mask": {
+    "type": "head"
+   },
    "speak": {
     "drift_px": [
      2.5,
@@ -83,5 +106,6 @@
  },
  "_r1": "Run 1 (48086778004): hung 30 min in the runner's package install (apt), cancelled before any Modal call.",
  "audio_from_run": 48092983922,
- "_r2": "Run 2 (48092983922, 5:28 PM): the demo with today's live teacher (SyncNet egy 8.09, en 9.29). Run 3: the SAME audio (from run 2's artifact) with the speaking motion (live_motion.speak as on claude/lms-avatar-speakmotion-publish; its livemotion.py / musetalk_live.py)."
+ "_r2": "Run 2 (48092983922, 5:28 PM): the demo with today's live teacher (SyncNet egy 8.09, en 9.29). Run 3: the SAME audio (from run 2's artifact) with the speaking motion (live_motion.speak as on claude/lms-avatar-speakmotion-publish; its livemotion.py / musetalk_live.py).",
+ "_r3": "Run 3 (48097431977) cancelled (owner: the ellipse mask tore the hair). Run 4: today (ellipse mask, as live) and the speaking motion with the whole-head mask (livemotion HEAD: weight 1 over all hair and ears to the chin, fading only across the wall and down the neck), same audio as run 2."
 }
