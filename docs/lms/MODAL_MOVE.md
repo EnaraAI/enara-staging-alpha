@@ -23,3 +23,14 @@ The `enaraai` Modal workspace was disabled at 10:10 AM Cairo time. With the owne
 - Research volumes. The research workflows (`avatar-mt-*`, `enara-voice-cost`) still use the old token.
 
 **Switching back.** Use the `enaraai` addresses in `deploy/lms-test.flags.json` and the `MODAL_TOKEN_*` secrets in the four workflows (`avatar-live-musetalk`, `enara-listen`, `enara-voice`, `lms-test-musetalk-lesson`). Without `MAINTENANCE_CI_TOKEN`, the server keeps using its own `AVATAR_FACTORY_TOKEN`, `MISHKAT7B_TOKEN` and `TUTOR_LLM_API_KEY`.
+
+**Checks on the new workspace (8 Dec 2026, branch `claude/lms-modal-move`).**
+
+| Service | Run | Result |
+|---|---|---|
+| Live teacher | 48037786123 | One real lesson through the gateway. Renderer musetalk, 20.0 fps, first video after 7.8 s on a warm card, 0 gaps over 200 ms, 0 underruns. |
+| Mishkat7B | 48033914014 | One grading call returned 200 (level 2/2, confidence 0.999, 2.6 s). The model loaded in 155 s. |
+| Listening | 48033914014 | The health check found no problems. Final transcripts in 0.45 s median. The English pool answered. |
+| Voice | 48032952729 | The smoke test passed (L4, first audio after 394 ms median). |
+
+The live teacher's TAESD cache on `avatar-light-musetalk` was downloaded again at the pinned revision, because the volume copy brought the files but not the cache's links. The listen image now adds `listen.py` before its build step: a fresh build imports it, and the old workspace only had that layer cached.
