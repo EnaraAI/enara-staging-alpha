@@ -1,6 +1,8 @@
 # Egyptian listening (7 Dec, owner go; PLAN_EGYPTIAN_LISTENING): data, fine-tune and evaluation of the Omnilingual 1B LLM-ASR on
 # Modal. One push of stt/egy/go.json = one stage: {"stage": "data"|"train"|"eval"|"smoke", ...}. Test apps stt-egy-* only;
-# the live enara-listen is never touched. Budget: $15 for the whole track (the billing job prints the running total).
+# the live enara-listen is never touched. Budget: $15 for the whole track to 8 Dec; owner GO 8 Dec (STT_EGY_PLAN.md): a hard cap of
+# $15 more on the new workspace, checked by stt/egy/budget.py before every stage (go.json "estimate"); each stage has a time limit
+# (go.json "timeout_min", default 60).
 # test.enara.app: frozen.
 name: STT Egyptian
 on:
@@ -20,7 +22,7 @@ jobs:
   stage:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,6 +31,10 @@ jobs:
       - name: Room on the runner for the checkpoint copy
         if: contains(github.event.head_commit.message, 'copy')
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h / | tail -1
+      - name: Budget guard (hard cap, owner GO 8 Dec)
+        run: |
+          est=$(python -c "import json; print(json.load(open('stt/egy/go.json')).get('estimate', 3))")
+          python stt/egy/budget.py --estimate "$est"
       - name: Run the stage
         env:
           OLD_ID: ${{ secrets.MODAL_TOKEN_ID }}
@@ -39,12 +45,16 @@ jobs:
           set -o pipefail
           stage=$(python -c "import json; print(json.load(open('stt/egy/go.json'))['stage'])")
           args=$(python -c "import json; print(' '.join(json.load(open('stt/egy/go.json')).get('args', [])))")
-          echo "stage=$stage args=$args"
+          tmin=$(python -c "import json; print(int(json.load(open('stt/egy/go.json')).get('timeout_min', 60)))")
+          echo "stage=$stage args=$args timeout=${tmin}min"
+          MODAL_BIN=$(command -v modal); modal() { timeout --signal=INT --kill-after=120 "${tmin}m" "$MODAL_BIN" "$@"; }
           case "$stage" in
             data)  modal run stt/egy/egy_data.py::main $args 2>&1 | grep -E "^(SRC|INV|SRCFAIL)|Error|Traceback|error" ;;
             copy_train) bash stt/egy/copy_data.sh && modal run stt/egy/egy_train.py::pipeline $args 2>&1 | grep -E "^(STEP|TRAIN|EVAL|DONE|LOG)|Error|Traceback|error|OOM" ;;
             copy_eval) bash stt/egy/copy_vols.sh && modal run stt/egy/egy_train.py::eval_only $args 2>&1 | grep -E "^(EVAL|DONE)|Error|Traceback|error" ;;
             testset) modal run stt/egy/egy_data.py::testset $args 2>&1 | grep -E "^TESTSET|Error|Traceback|error" ;;
+            testset3) modal run stt/egy/egy_sets.py::testset3 $args 2>&1 | grep -E "^(TESTSET|TEXTCHECK)|Error|Traceback|error" ;;
+            eval_fix) modal run stt/egy/egy_train.py::eval_fix $args 2>&1 | grep -E "^(EVAL|DONE)|Error|Traceback|error" ;;
             *)     modal run stt/egy/egy_train.py::$stage $args 2>&1 | grep -E "^(STEP|TRAIN|EVAL|PROBE|SMOKE|DONE|CKPT|LOG)|Error|Traceback|error|OOM" ;;
           esac
       - uses: actions/upload-artifact@v4
@@ -58,22 +68,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q -U modal
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: stt/egy/budget.py, sparse-checkout-cone-mode: false }
       - run: |
           sleep 90
-          modal billing report --for today --json > bill.json 2> /dev/null || true
-          python - <<'PY'
-          import json, collections
-          try:
-              d = json.load(open("bill.json"))
-          except Exception:
-              d = []
-          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
-          per = collections.Counter()
-          for r in rows:
-              name = str(r.get("description") or r.get("object_name") or r.get("app_name") or "")
-              if name.startswith("stt-egy"):
-                  per[name] += float(r.get("cost") or 0)
-          for k, v in per.most_common():
-              print(f"BILL {v:8.3f}  {k}")
-          print(f"TOTAL egyptian track today: ${sum(per.values()):.3f}")
-          PY
+          python stt/egy/budget.py --report

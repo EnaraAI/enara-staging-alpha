@@ -36,7 +36,8 @@ img = (img_base.apt_install("git")
        .env({"FAIRSEQ2_USER_ASSET_DIR": "/root/cards", "PYTHONUNBUFFERED": "1"})
        .add_local_file(os.path.join(os.path.dirname(HERE), "cost_ramp.py"), "/root/cost_ramp.py")
        .add_local_file(os.path.join(os.path.dirname(HERE), "listen.py"), "/root/listen.py")
-       .add_local_file(os.path.join(os.path.dirname(HERE), "omni_graph.py"), "/root/omni_graph.py"))
+       .add_local_file(os.path.join(os.path.dirname(HERE), "omni_graph.py"), "/root/omni_graph.py")
+       .add_local_file(os.path.join(HERE, "loopfix.py"), "/root/loopfix.py"))
 
 
 def _cards(extra=()):
@@ -216,6 +217,14 @@ def _sets_egy2():
     return out
 
 
+def _sets_egy3():
+    """(8 Dec, plan section 0) MasriSpeech-Eval 300 (egy_sets.build_testset3): src dev / test; lang "ar" as lessons use it"""
+    import soundfile as sf
+    man = json.load(open("/data/egytest3/manifest.json"))
+    return {"egy3": [dict(id=m["id"], ref=m["ref"], lang="ar", dur=m["dur"], probe=False, ramp=False, src=m["src"],
+                          a=sf.read(f"/data/egytest3/{m['id']}.wav", dtype="float32")[0]) for m in man]}
+
+
 def _sets():
     """the stored test clips: probe pick (cost_ramp / probe_direct: 2 s < dur <= hi, shortest 6), ramp pick (shortest 14), all"""
     import soundfile as sf
@@ -244,22 +253,29 @@ def _wer(ref, hyp):
     return d[len(h)], max(1, len(r))
 
 
-def _eval_one(card_key, sets):
+def _eval_one(card_key, sets, variant=None):
     import numpy as np
     sys.path.insert(0, "/root")
     import listen
     t = time.time()
     L = listen.Listener(model=card_key, direct=True, fast=True)
     load_s = round(time.time() - t, 1)
-    res = {"load_s": load_s, "sets": {}, "texts": {}}
+    if variant:  # (8 Dec, plan section 2) the loop-fix decode (loopfix.py); v0 = today's tokens, with per-row logging
+        import loopfix
+        loopfix.attach(L, variant)
+    res = {"load_s": load_s, "sets": {}, "texts": {}, "variant": variant, "clips": {}}
     ms_one, ms_b4 = [], []
     for st, clips in sets.items():
         hyps = []
+        fix = []
         for c in clips:
             t = time.time()
+            n0 = len(getattr(L, "_fix_log", []))
             hyps.append(L.decode([c["a"]], c["lang"])[0])
             if c["dur"] <= 16:
                 ms_one.append((time.time() - t) * 1000)
+            lg = getattr(L, "_fix_log", [])
+            fix.append(lg[-1] if len(lg) > n0 else {})
         short = [c for c in clips if c["dur"] <= 10][:16]
         for k in range(0, len(short) - 3, 4):
             t = time.time()
@@ -274,6 +290,11 @@ def _eval_one(card_key, sets):
                 a[0], a[1], a[2] = a[0] + e, a[1] + n, a[2] + 1
         res["sets"][st] = {k: {"wer": round(100 * v[0] / v[1], 1), "clips": v[2]} for k, v in agg.items()}
         res["texts"][st] = [(c["id"], h) for c, h in zip(clips, hyps)]
+        if variant:  # per clip: errors, ref words, seconds, tokens and which stop fired (the offline fallback is built from these)
+            import loopfix
+            res["clips"][st] = [dict(id=c["id"], e=_wer(c["ref"], h)[0], n=_wer(c["ref"], h)[1], dur=c["dur"], src=c.get("src"),
+                                     tok=f.get("tokens"), stop=f.get("stop"), wloop=bool(loopfix.word_loop(h)),
+                                     fast=loopfix.too_fast(h, c["dur"])) for c, h, f in zip(clips, hyps, fix)]
     res["decode_ms_one_p50"] = round(float(np.median(ms_one)))
     res["decode_ms_one_p90"] = round(float(np.percentile(ms_one, 90)))
     res["decode_ms_batch4_p50"] = round(float(np.median(ms_b4)))
@@ -332,6 +353,33 @@ def _evaluate(cards, base, tag, which):
     return out
 
 
+@app.function(image=img, gpu="L40S", cpu=8, memory=49152, timeout=2400, retries=0, volumes=_EV_VOLS)
+def evaluate_fix(name: str, variant: str, which: str, tag: str) -> dict:
+    """(8 Dec, plan sections 0 and 2) one model x one decode variant on the chosen sets, one container each (run in parallel).
+    name: "base" or a fine-tuned card; which: comma list of main, egy2, egy3"""
+    sys.path.insert(0, "/root")
+    ckpt_vol.reload()
+    data_vol.reload()
+    _cards()
+    import listen
+    key = "omni"
+    if name != "base":
+        listen.OMNI_CARDS["omni_" + name] = name
+        key = "omni_" + name
+    sets = {}
+    for w in which.split(","):
+        sets.update({"main": _sets, "egy2": _sets_egy2, "egy3": _sets_egy3}[w]())
+    try:
+        r = _eval_one(key, sets, variant)
+    except Exception as e:  # noqa: BLE001
+        r = {"error": f"{type(e).__name__}: {e}"[:600]}
+    out = {"tag": tag, "which": which, "model": name, "variant": variant, "result": r}
+    os.makedirs("/ckpt/evals", exist_ok=True)
+    json.dump(out, open(f"/ckpt/evals/{tag}_{name}_{variant}.json", "w"), ensure_ascii=False, indent=1)
+    ckpt_vol.commit()
+    return out
+
+
 @app.function(image=img, cpu=1, memory=2048, timeout=300, volumes={"/ckpt": ckpt_vol})
 def read_status(run: str) -> dict:
     ckpt_vol.reload()
@@ -381,6 +429,29 @@ def eval_only(cards: str = "", base: bool = True, tag: str = "eval", which: str 
     _save_local(f"eval_{tag}", ev)
     for r in _table(ev):
         print("EVAL TABLE " + r, flush=True)
+    print("DONE", flush=True)
+
+
+@app.local_entrypoint()
+def eval_fix(models: str = "base", variants: str = "v0", which: str = "egy2,egy3", tag: str = "fix"):
+    """every model x every variant in parallel (one L40S each); prints one EVAL line per pair and saves out/evalfix_<tag>.json"""
+    pairs = [(m, v) for m in models.split(",") if m for v in variants.split(",") if v]
+    res = []
+    for o in evaluate_fix.starmap([(m, v, which, tag) for m, v in pairs], return_exceptions=True):
+        if isinstance(o, Exception):
+            print("EVAL ERROR " + repr(o)[:400], flush=True)
+            continue
+        r = o["result"]
+        if "error" in r:
+            print(f"EVAL {o['model']} {o['variant']} ERROR {r['error'][:300]}", flush=True)
+        else:
+            cells = " | ".join(f"{st} " + " ".join(f"{k} {v['wer']}" for k, v in sv.items()) for st, sv in r["sets"].items())
+            loops = sum(c["wloop"] for cl in r["clips"].values() for c in cl)
+            stops = sum(1 for cl in r["clips"].values() for c in cl if c.get("stop"))
+            print(f"EVAL {o['model']} {o['variant']}: {cells} | word-loop clips {loops} | stops {stops} | ms one "
+                  f"{r['decode_ms_one_p50']} (p90 {r['decode_ms_one_p90']})", flush=True)
+        res.append(o)
+    _save_local(f"evalfix_{tag}", res)
     print("DONE", flush=True)
 
 
