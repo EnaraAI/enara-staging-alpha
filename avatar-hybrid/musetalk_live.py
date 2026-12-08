@@ -747,6 +747,7 @@ class Lesson:
     def reset(self):
         self.hist = np.zeros(0, np.float32)
         self.kk = 0
+        self.lm = None  # a new lesson on this slot: its own micro-motion from t = 0
         self.B = {"lvl": -30.0, "b": 0.0, "quiet": 99, "e": 0.0}
 
     def brows(self, x, mood):  # avscale_child._brows (the light test's brows), unchanged
@@ -809,6 +810,9 @@ class Lesson:
         if max(al) > 0:
             c = np.concatenate([self.hist[-(CTX - AV_WIN):], x])
             j["ctx"] = np.concatenate([np.zeros(CTX - len(c), np.float32), c]) if len(c) < CTX else c
+        if LIVE is not None:  # speech-driven head motion (live_motion.speak) hears the chunk with its look-ahead
+            self.head(sid)
+            self.lm.audio(x, self.kk * AV_CHUNK / 16000.0)
         hm = self.head(sid)
         if hm is not None:
             j["hm"] = hm
