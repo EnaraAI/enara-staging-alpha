@@ -102,3 +102,11 @@ Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workf
   `AV_MT_UNET=$(jq -r ".$R.unet // \"\"" $J)`; code already on the branch: `hyb/lips.py` (MT_UNET), `musetalk_live.py`
   (TensorRT cache name per UNet), `modal_live.py` (image env MT_UNET). The first boot builds the new TensorRT engine
   (about 3.5 min, once). Rollback: remove the key (or "") and redeploy.
+- Calm base (8 Dec owner: "he still shakes his head"): the steadiest generated listening clip (blink_01, 124 frames,
+  starts and ends on the start pose) as a one-clip set in today's layout (`AV_MT_LISTEN=calm`: /work/livebody/hdcalm125,
+  /mtw/mat_hdcalm125). Face-box centre range at the 1100x550 canvas: today's listen clip 5.75 x 9.5 px (0.47 px/frame),
+  blink_01 3.5 x 1.5 px (0.24 px/frame). Card run 47991823408 (checkpoint 4 + calm base): head motion in the recordings
+  4.4-6.0 x 0.7-0.9 px (today 9.4-9.9 x 6.7-6.8 px), speech LSE-C 6.10 / 6.87 (today 4.25 / 4.18), whole recording
+  3.67 / 2.38 at offset -4 / -5; 73 late chunks, all in one card-wide burst at 6.6-10.8 s (40-111 ms late; the steps
+  themselves as fast as run 3: launch p50 17.7 ms, frames p95 99.6 ms), 2 gaps. The 0-8 late-chunk bar is not met in
+  this one run. Deploy keys (not done): `"unet"` as above plus `"listen": "calm"` exported as `AV_MT_LISTEN`.
