@@ -1,4 +1,4 @@
-"""copy.py get|put|check CHUNK.json DIR : one chunk of [volume, path] pairs from the old workspace to a volume of the same name
+"""volcopy.py get|put|check CHUNK.json DIR : one chunk of [volume, path] pairs from the old workspace to a volume of the same name
 in the new one. get runs with the old token, put / check with the new token (env MODAL_TOKEN_*). Sizes only are printed."""
 import json, os, sys
 import modal

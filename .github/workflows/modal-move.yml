@@ -71,15 +71,15 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
-          set -o pipefail; python3 deploy/modal-move/copy.py get chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"; du -sh bk/*
+          set -o pipefail; python3 deploy/modal-move/volcopy.py get chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"; du -sh bk/*
       - name: put + check (new workspace)
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
         run: |
           set -o pipefail
-          python3 deploy/modal-move/copy.py put chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"
-          python3 deploy/modal-move/copy.py check chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"
+          python3 deploy/modal-move/volcopy.py put chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"
+          python3 deploy/modal-move/volcopy.py check chunk.json bk 2>&1 | grep -vE "MODAL_TOKEN"
   hfget:
     # the ALLaM base from Hugging Face straight into the new workspace (CPU container), then today's bill
     needs: cfg
@@ -97,4 +97,198 @@ jobs:
       - run: |
           set -o pipefail; modal run deploy/modal-move/hfget.py 2>&1 | grep -viE "$F" | grep -E "HFGET|rror|Traceback" | cut -c1-1500
       - run: |
+          modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
+  secrets-new:
+    # the services' Modal secrets in the new workspace, each derived from LMSTEST_MAINTENANCE_TOKEN (HMAC-SHA256, as enara-voice /
+    # enara-listen already do), so the LMS server derives the same values from its MAINTENANCE_CI_TOKEN. Masked, never printed.
+    needs: cfg
+    if: startsWith(needs.cfg.outputs.step, 'deploy')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - run: |
+          test ${#CI_TOKEN} -ge 32 || { echo "LMSTEST_MAINTENANCE_TOKEN missing or short"; exit 1; }
+          python3 - <<'PY'
+          import hashlib, hmac, os, subprocess
+          d = lambda tag: hmac.new(os.environ["CI_TOKEN"].encode(), tag.encode(), hashlib.sha256).hexdigest()
+          want = {"enara-voice-auth": ("ENARA_VOICE_TOKEN", "enara-voice/v1"), "enara-listen-auth": ("ENARA_LISTEN_TOKEN", "enara-listen/v1"),
+                  "avatar-factory-auth": ("AVATAR_FACTORY_TOKEN", "avatar-live/v1"), "mishkat-allam-auth": ("MISHKAT7B_TOKEN", "mishkat7b/v1"),
+                  "mishkat-allam-auth-server": ("MISHKAT7B_TOKEN_SERVER", "mishkat7b-server/v1")}
+          for name, (key, tag) in want.items():
+              v = d(tag); print("::add-mask::" + v, flush=True)
+              subprocess.run(["modal", "secret", "create", name, "--force", f"{key}={v}"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              print("secret set:", name, "key", key, flush=True)
+          PY
+  avatar:
+    needs: [cfg, secrets-new]
+    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-avatar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      AV_APP_NAME: avatar-live-body
+    outputs:
+      url: ${{ steps.d.outputs.url }}
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0 && mkdir -p out
+      - id: d
+        name: deploy avatar-live-body (live.json, renderer musetalk) to the new workspace
+        run: |
+          bash avatar-hybrid/deploy_body.sh deploy "$(jq -r .renderer avatar-hybrid/live.json)"
+          u=$(python3 -c "import modal; print(modal.Function.from_name('avatar-live-body', 'speak').get_web_url())")
+          echo "url=$u" >> "$GITHUB_OUTPUT"; echo "AVATAR_URL $u"
+  gateway:
+    # the owner's server (self-hosted runner avatar-server): the gateway's worker addresses to the new workspace
+    needs: [cfg, avatar]
+    if: needs.avatar.result == 'success'
+    runs-on: [self-hosted, avatar-server]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          B="${{ needs.avatar.outputs.url }}"; L=$(echo "$B" | sed -E 's/avatar-live-body-speak/avatar-live-load4f-speak/')
+          bash avatar-hybrid/server/gw_move.sh "$B" "$L"
+  avatar-health:
+    needs: [cfg, gateway]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      DRIVER: avatar-live-mt-driver
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0 && mkdir -p out
+      - name: app log (follow)
+        run: |
+          (timeout 1500 modal app logs -f avatar-live-body 2>&1 | grep --line-buffered -viE "$F" | cut -c1-600 > out/applog.txt &)
+          sleep 2; echo started
+      - name: health (wake the card, then one measured real lesson through the gateway)
+        run: |
+          bash avatar-hybrid/deploy_body.sh health musetalk || { grep -E "AV_RENDERER|MT_BOOT|MT_TRT|trt|CARD |Traceback|rror" out/applog.txt | tail -30; exit 1; }
+          grep -E "AV_RENDERER|trt_cached|MT_TRT" out/applog.txt | tail -5 || true
+      - name: stop the driver, bill
+        if: always()
+        run: |
+          modal app stop -y "$DRIVER" 2>&1 | grep -viE "$F" || true
+          modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: move-avatar-health, path: out, retention-days: 7, if-no-files-found: ignore }
+  mishkat:
+    needs: [cfg, secrets-new]
+    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-mishkat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: deploy mishkat-allam (same code as live, from claude/tutor-mishkat-7b) and one real grading call
+        run: |
+          set -o pipefail
+          modal deploy deploy/modal/mishkat-allam/app.py 2>&1 | grep -viE "$F" | tail -6
+          export MK_URL=$(python3 -c "import modal; print(modal.Cls.from_name('mishkat-allam', 'Mishkat')().web.get_web_url())")
+          echo "MISHKAT_URL $MK_URL"
+          export MK_TOKEN=$(python3 -c "import hmac,hashlib,os; print(hmac.new(os.environ['CI_TOKEN'].encode(), b'mishkat7b/v1', hashlib.sha256).hexdigest())")
+          echo "::add-mask::$MK_TOKEN"
+          python3 deploy/modal-move/mk_check.py
+      - name: stop the container (no idle bill), bill
+        if: always()
+        run: |
+          for c in $(modal container list --json 2>/dev/null | jq -r '.[] | select((.["App Name"] // .app_name // "") == "mishkat-allam") | (.["Container ID"] // .container_id // .id)'); do modal container stop "$c" >/dev/null 2>&1 || true; done
+          modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
+  voice:
+    needs: [cfg, secrets-new]
+    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-voice'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: deploy enara-voice (config.json as live) and its smoke test
+        run: |
+          set -o pipefail
+          export ENARA_VOICE_TOKEN=$(python3 -c "import hmac,hashlib,os; print(hmac.new(os.environ['CI_TOKEN'].encode(), b'enara-voice/v1', hashlib.sha256).hexdigest())")
+          echo "::add-mask::$ENARA_VOICE_TOKEN"
+          modal deploy deploy/modal/enara-voice/app.py 2>&1 | tee deploy.log | grep -viE "$F" | grep -vE "^\s*(├|└|│)" | tail -15
+          export ENARA_VOICE_URL=$(grep -oE "https://[a-z0-9.-]*enara-voice-tts[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
+          echo "VOICE_URL $ENARA_VOICE_URL"; test -n "$ENARA_VOICE_URL"
+          python3 deploy/modal/enara-voice/smoke.py out 2>&1 | grep -viE "$F" | tail -40
+      - name: stop containers, bill
+        if: always()
+        run: |
+          for c in $(modal container list --json 2>/dev/null | jq -r '.[] | select((.["App Name"] // .app_name // "") == "enara-voice") | (.["Container ID"] // .container_id // .id)'); do modal container stop "$c" >/dev/null 2>&1 || true; done
+          modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true
+  listen:
+    needs: [cfg, secrets-new]
+    if: needs.cfg.outputs.step == 'deploy' || needs.cfg.outputs.step == 'deploy-listen'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+      D: deploy/modal/enara-listen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0 websockets==14.1 numpy==1.26.4 soundfile==0.13.1
+      - name: student clips for the check (old workspace's stt-race-work volume, read only)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: python $D/clips.py clips 2>&1 | grep -viE "$F" | tail -5
+      - name: deploy enara-listen (listen.json as live) and its health check
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          set -o pipefail
+          export ENARA_LISTEN_TOKEN=$(python3 -c "import hmac,hashlib,os; print(hmac.new(os.environ['CI_TOKEN'].encode(), b'enara-listen/v1', hashlib.sha256).hexdigest())")
+          echo "::add-mask::$ENARA_LISTEN_TOKEN"
+          python3 deploy/modal-move/listen_want.py > want.sh && . ./want.sh && cat want.sh
+          modal deploy $D/app.py > deploy.log 2>&1 || { grep -viE "$F" deploy.log | tail -30; exit 1; }
+          grep -viE "$F" deploy.log | grep -vE "^\s*(├|└|│)" | tail -8
+          export ENARA_LISTEN_URL=$(grep -oE "https://[a-z0-9.-]*enara-listen-listen-web[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
+          export ENARA_LISTEN_URL_EN=$(grep -oE "https://[a-z0-9.-]*enara-listen-listenen-web[a-z0-9.-]*\.modal\.run" deploy.log | head -1)
+          echo "LISTEN_URL $ENARA_LISTEN_URL EN $ENARA_LISTEN_URL_EN"
+          python3 $D/smoke.py clips 2>&1 | grep -viE "$F" | tail -30
+          echo "LISTEN_HEALTH $(cat clips/health_line.txt 2>/dev/null)"
+      - name: stop containers, bill
+        if: always()
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          for c in $(modal container list --json 2>/dev/null | jq -r '.[] | select((.["App Name"] // .app_name // "") == "enara-listen") | (.["Container ID"] // .container_id // .id)'); do modal container stop "$c" >/dev/null 2>&1 || true; done
           modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true

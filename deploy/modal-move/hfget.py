@@ -16,7 +16,7 @@ def get() -> dict:
     p = snapshot_download(MODEL, revision=REV, ignore_patterns=["original/*", "*.pth", "*.bin", "*.gguf"])
     vol.commit()
     fs = sorted(os.listdir(p))
-    return {"path": p, "files": fs, "gb": round(sum(os.path.getsize(os.path.join(p, f)) for f in fs) / 1e9, 2)}
+    return {"n_files": len(fs), "safetensors": sum(f.endswith(".safetensors") for f in fs), "gb": round(sum(os.path.getsize(os.path.join(p, f)) for f in fs) / 1e9, 2)}
 
 
 @app.local_entrypoint()
