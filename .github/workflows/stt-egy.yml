@@ -13,8 +13,8 @@ concurrency:
   group: stt-egy-${{ github.sha }}
   cancel-in-progress: false
 env:
-  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID2 }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET2 }}
   PYTHONUNBUFFERED: '1'
 jobs:
   stage:
