@@ -1,6 +1,17 @@
 {
- "$comment": "Calm base (avatar-mt-calm.yml, no Modal compute): head motion of today's listen clip vs the composed generated clips; the steadiest of the candidates becomes the one-clip set /work/livebody/hdcalm125 + /mtw/mat_hdcalm125 (AV_MT_LISTEN=calm). Owner 8 Dec: 'he still shakes his head unnaturally'.",
- "candidates": ["still_", "blink_"],
+ "$comment": "Calm base (avatar-mt-calm.yml, no Modal compute). 8 Dec (owner: publish the head-jerk fix without the speaking set): the stabilised blink_01 of the motion set as a listen-only set /work/livebody/hdcalmst125 + /mtw/mat_hdcalmst125 (AV_MT_LISTEN=calmst, played forward: no ping-pong). still_01 left out: 25 steps > 0.6 px left after stabilising (blink_01: 0).",
+ "candidates": [
+  "still_",
+  "blink_"
+ ],
  "pick": "",
- "write": true
+ "write": true,
+ "copy": {
+  "from": "motionst",
+  "to": "calmst",
+  "names": [
+   "blink_01"
+  ]
+ },
+ "_r1": "Run 1 (48007454652): workflow file not valid (a colon in a step name), nothing done."
 }

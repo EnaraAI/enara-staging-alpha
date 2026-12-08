@@ -104,7 +104,10 @@ jobs:
           export AV_MT_HD_SCALE=$(jq -r '.hd_scale // 1.25' avatar-hybrid/musetalk_run.json)  # head window x the 720p one (1.5 | 1.25)
           export AV_MT_UNET=$(jq -r '.unet // ""' avatar-hybrid/musetalk_run.json)  # a fine-tuned UNet on avatar-hybrid-work ("" = the released one)
           export AV_MT_LISTEN=$(jq -r '.listen // "loop"' avatar-hybrid/musetalk_run.json)
-          export AV_MT_COLOR=$(jq -r '.color_match // 0' avatar-hybrid/musetalk_run.json)  # 1 = generated lower face colour-matched (LAB) to the library frame  # chain = the generated listening clips (HD chain set)
+          export AV_MT_COLOR=$(jq -r '.color_match // 0' avatar-hybrid/musetalk_run.json)
+          export AV_PROF=$(jq -r '.prof // 0' avatar-hybrid/musetalk_run.json)  # 1 = PARENT_PROF lines (GC pauses, event-loop stalls)
+          export AV_MT_MOTION=$(jq -r '.motion // ""' avatar-hybrid/musetalk_run.json)
+          export AV_MT_SET=$(jq -r '.set // ""' avatar-hybrid/musetalk_run.json)  # the motion set's folder name (motion | motionst)  # "" = today; sets = speaking/listening sets; rhythm = 2a  # 1 = generated lower face colour-matched (LAB) to the library frame  # chain = the generated listening clips (HD chain set)
           echo "framing $AV_FRAMING hd $AV_MT_HD scale $AV_MT_HD_SCALE unet ${AV_MT_UNET:-released} listen $AV_MT_LISTEN"
           echo "slots $AV_LOAD_SLOTS cpu $AV_LOAD_CPU batch $AV_BATCH fps $AV_FPS_OUT phases $AV_MT_PHASES"
           modal deploy avatar-hybrid/modal_live.py 2>&1 | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)"

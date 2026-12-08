@@ -32,7 +32,36 @@ jobs:
       - run: |
           pip install -q modal numpy==1.26.4
           sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+      - name: stabilised calm set from mt_calm.json copy (clips of a stabilised set to a listen-only set, no compute)
+        run: |
+          [ "$(jq -r '.copy // empty' avatar-hybrid/mt_calm.json)" != "" ] || exit 0
+          mkdir -p cs out
+          g() { modal volume get --force "$1" "$2" "$3" 2>&1 | grep -viE "token|secret" || true; }
+          FROM=$(jq -r .copy.from avatar-hybrid/mt_calm.json); TO=$(jq -r .copy.to avatar-hybrid/mt_calm.json)
+          g avatar-light-musetalk /mat_hd${FROM}125/lib.npz cs/from.npz
+          g avatar-hybrid-work /livebody/hd${FROM}125/meta.json cs/from_meta.json
+          for nm in $(jq -r '.copy.names[]' avatar-hybrid/mt_calm.json); do g avatar-hybrid-work /livebody/hd${FROM}125/$nm.mp4 cs/$nm.mp4; done
+          python3 - <<'PY'
+          import json, numpy as np
+          c = json.load(open("avatar-hybrid/mt_calm.json"))["copy"]
+          z = np.load("cs/from.npz"); m = json.load(open("cs/from_meta.json"))
+          off = dict(zip(m["names"], np.concatenate([[0], np.cumsum(m["lens"])[:-1]]).astype(int)))
+          ln = dict(zip(m["names"], m["lens"]))
+          rows = np.concatenate([np.arange(off[n], off[n] + ln[n]) for n in c["names"]])
+          out = {k: (z[k][rows] if (z[k].ndim >= 1 and len(z[k]) == len(z["box"])) else z[k]) for k in z.files}
+          out["lens"] = np.array([ln[n] for n in c["names"]])
+          np.savez_compressed("cs/lib.npz", **out)
+          meta = {k: m[k] for k in ("w", "h", "x0_1080", "head_cx", "head_h", "scale")}
+          meta.update(chain=True, names=c["names"], lens=[int(ln[n]) for n in c["names"]], calm_stab=True,
+                      src=f"/work/livebody/hd{c['from']}125", stab=m.get("stab", {}).get("clips", {}))
+          json.dump(meta, open("cs/meta.json", "w"))
+          print("CALMST " + json.dumps({"names": c["names"], "frames": int(len(rows)), "stab": {n: meta["stab"].get(n) for n in c["names"]}}))
+          PY
+          for f in $(ls cs | grep -E '\.mp4$|^meta\.json$'); do modal volume put --force avatar-hybrid-work cs/$f /livebody/hd${TO}125/$f 2>&1 | grep -viE "token|secret" || true; done
+          modal volume put --force avatar-light-musetalk cs/lib.npz /mat_hd${TO}125/lib.npz 2>&1 | grep -viE "token|secret" || true
+          modal volume ls avatar-hybrid-work /livebody/hd${TO}125 2>&1 | grep -viE "token|secret" || true
       - name: head motion + calm set
+        if: ${{ false }}
         run: |
           mkdir -p c out
           g() { modal volume get --force "$1" "$2" "$3" 2>&1 | grep -viE "token|secret" || true; }
