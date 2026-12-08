@@ -1,0 +1,90 @@
+{
+ "$comment": "Extra evals of the fine-tune (avatar-mt-eval.yml): same config as mt_ft.json, stage eval / cardscore / collect.",
+ "stage": "cardscore",
+ "task_cap_usd": 25,
+ "spent_usd": 0,
+ "est_usd": {
+  "probe": 0.05,
+  "prep": 1.0,
+  "train": 16.0,
+  "eval": 0.6,
+  "collect": 0.05,
+  "chain": 1.5,
+  "cardscore": 0.3
+ },
+ "scorer_sha": "7b535303ec28ed1a966a20f5eda160228504b5c1",
+ "clips": [
+  "c00",
+  "c01",
+  "c02",
+  "c03",
+  "c04",
+  "c05",
+  "c06",
+  "c07",
+  "c08",
+  "c09",
+  "c10",
+  "c11",
+  "c12",
+  "c13",
+  "c14"
+ ],
+ "held_out": [
+  "c12",
+  "c13"
+ ],
+ "_held_out": "c12 fusha, c13 Egyptian (the clips cycle fusha / Egyptian / English): never in train.txt; val.txt only feeds the official step-10 sample image, never a gradient.",
+ "shift_s": 0.08,
+ "_shift": "LongCat's constant -2 frame offset (SyncNet, genfoot-sync run 47898790414: offset -2 on every clip, -9/-10 with the audio delayed 300 ms): the training pair takes the audio 80 ms later, so video frame f pairs with audio frame f+2. prep scores every clip before and after (offset must come to ~0).",
+ "hd_dir": "/work/livebody/hd125",
+ "hd_mat": "mat_hd125",
+ "train": {
+  "cap_s": 10200,
+  "ckpt_every_s": 1800,
+  "progress_s": 120,
+  "_recipe": "Official stage-2 (configs/training/stage2.yaml at MuseTalk c7513c27, train.py loop and losses: L1 + VGG pyramid + GAN + mouth GAN + LatentSync sync loss) from the live UNet. Changed: our data (13 clips, HDTF layout), PositionalEncoding on the whisper prompts (the live child applies it), crop margin centred on the live crop (mean 2 / sd 2 px instead of 10 / 10: the live box already has its 10% chin margin), min face 128 px (our mouth box is about 170 px wide), one GPU, grad accumulation 2 (more updates in 3 h), warm-up 50 x 2 steps, wall-clock checkpoints, hard stop at cap_s (2 h 50 min).",
+  "cfg": {
+   "exp_name": "teacher",
+   "output_dir": "/tmp/mtftexp",
+   "unet_sub_folder": "musetalkV15ft",
+   "random_init_unet": false,
+   "resume_from_checkpoint": false,
+   "cropping_jaw2edge_margin_mean": 2,
+   "cropping_jaw2edge_margin_std": 2,
+   "data": {
+    "train_bs": 2,
+    "n_sample_frames": 16,
+    "num_workers": 6,
+    "min_face_size": 128
+   },
+   "solver": {
+    "gradient_accumulation_steps": 2,
+    "learning_rate": 5e-06,
+    "lr_warmup_steps": 50,
+    "max_train_steps": 200000
+   },
+   "checkpointing_steps": 1,
+   "total_limit": 20,
+   "val_freq": 1000000000
+  }
+ },
+ "eval": {
+  "s6979lc": "/work/mtft/ckpt/unet-6979.pth"
+ },
+ "collect_tags": [
+  "s6979lc"
+ ],
+ "collect_mp4": true,
+ "eval_color_match": {
+  "s6979lc": "local"
+ },
+ "_eval1": "Eval 1 (coordinator 1:40 AM): checkpoints 3 and 4 with the LAB colour match of the generated lower face (musetalk_live color_match), against the same checkpoints without it.",
+ "_eval1_result": "Eval 1 (run 47948374064, 1:55 AM): global LAB mean/std match: s6979cm c12 8.29 / c13 7.61, sharpness 32.0 / 32.8 (s6979 without it 8.34 / 7.61, 32.5 / 33.4); it barely moves the chin (+10.5 -> +8.9 grey levels at 1 s): the difference is regional, not one shift per frame. s5219cm's SyncNet rows are not valid (same warm container: the scorer's face-crop cache carried over; fixed).",
+ "_eval2": "Eval 2: local (low-frequency) LAB match on checkpoint 4.",
+ "card_runs": [
+  47993905691
+ ],
+ "_cardscore": "Card recordings (load13_room*.mp4) of the HD run (live UNet) and the 3 fine-tune card checks, through the same SyncNet scorer and picture measures.",
+ "_cardscore2": "Card recordings of run 4 (checkpoint 4 + calm base)."
+}

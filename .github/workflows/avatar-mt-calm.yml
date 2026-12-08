@@ -1,0 +1,93 @@
+# Calm base for the HD head set (8 Dec owner: "he still shakes his head unnaturally"; claude/lms-avatar-mt-finetune).
+# No Modal compute (volume reads / writes only): head motion (face-box centre, px at the 1100x550 canvas) of today's
+# listen clip (/work/livebody/hd125, /mtw/mat_hd125) and of each composed generated clip (/work/livebody/hdchain125,
+# /mtw/mat_hdchain125); the steadiest still_* clip becomes a ONE-clip set in today's layout (g_listen.mp4 + its rows of
+# the chain materials) at NEW folders /work/livebody/hdcalm125 and /mtw/mat_hdcalm125 (AV_MT_LISTEN=calm). Nothing
+# live changes. A push of avatar-hybrid/mt_calm.json runs it. No secret is printed.
+name: Avatar MuseTalk calm base
+on:
+  push:
+    branches: ['claude/lms-avatar-mt-finetune']
+    paths: ['avatar-hybrid/mt_calm.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-mt-calm
+  cancel-in-progress: false
+jobs:
+  calm:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install -q modal numpy==1.26.4
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+      - name: head motion + calm set
+        run: |
+          mkdir -p c out
+          g() { modal volume get --force "$1" "$2" "$3" 2>&1 | grep -viE "token|secret" || true; }
+          g avatar-light-musetalk /mat_hd125/lib.npz c/today.npz
+          g avatar-light-musetalk /mat_hdchain125/lib.npz c/chain.npz
+          g avatar-hybrid-work /livebody/hd125/meta.json c/hd_meta.json
+          g avatar-hybrid-work /livebody/hdchain125/meta.json c/chain_meta.json
+          python3 - <<'PY' | tee out/motion.txt
+          import json, numpy as np
+          cfg = json.load(open("avatar-hybrid/mt_calm.json"))
+          def mot(box, brow):
+              cx, cy = (box[:, 0] + box[:, 2]) / 2, (box[:, 1] + box[:, 3]) / 2
+              ex, ey = brow[:, :, 0].mean(1), brow[:, :, 3].mean(1)  # eye line (lid points, the brows' geometry)
+              rg = lambda v: float(np.percentile(v, 98) - np.percentile(v, 2))  # noqa: E731
+              st = lambda v: float(np.abs(np.diff(v)).mean())  # noqa: E731
+              return {"box_dx_range": round(rg(cx), 2), "box_dy_range": round(rg(cy), 2), "box_step": round(st(cx) + st(cy), 3),
+                      "eye_dx_range": round(rg(ex), 2), "eye_dy_range": round(rg(ey), 2), "eye_step": round(st(ex) + st(ey), 3)}
+          t = np.load("c/today.npz")
+          res = {"today g_listen (ping-pong)": {"frames": int(len(t["box"])), **mot(t["box"].astype(float), t["brow"])}}
+          z = np.load("c/chain.npz"); m = json.load(open("c/chain_meta.json"))
+          off = np.concatenate([[0], np.cumsum(m["lens"])[:-1]])
+          for nm, o, n in zip(m["names"], off, m["lens"]):
+              res[nm] = {"frames": int(n), "offset": int(o), **mot(z["box"][o:o + n].astype(float), z["brow"][o:o + n])}
+          for k, v in res.items():
+              print(f"MOTION {k:<28} " + json.dumps(v))
+          cand = [k for k in m["names"] if any(k.startswith(p) for p in cfg["candidates"])]
+          best = min(cand, key=lambda k: res[k]["eye_dx_range"] + res[k]["eye_dy_range"] + res[k]["box_dx_range"] + res[k]["box_dy_range"])
+          if cfg.get("pick"):
+              best = cfg["pick"]
+          print("CALM_PICK " + best + " " + json.dumps(res[best]))
+          o, n = res[best]["offset"], res[best]["frames"]
+          out = {}
+          for k in z.files:
+              a = z[k]
+              out[k] = a[o:o + n] if (a.ndim >= 1 and len(a) == len(z["box"])) else a
+          out["lens"] = np.array([n])
+          np.savez_compressed("c/calm.npz", **out)
+          hm = json.load(open("c/hd_meta.json"))
+          meta = {"w": m["w"], "h": m["h"], "x0_1080": m["x0_1080"], "head_cx": hm["head_cx"], "head_h": hm["head_h"],
+                  "scale": m["scale"], "frames": n, "src": f"/work/livebody/hdchain125/{best}.mp4", "calm": True,
+                  "motion": res[best], "motion_today": res["today g_listen (ping-pong)"]}
+          json.dump(meta, open("c/meta.json", "w"))
+          open("c/pick.txt", "w").write(best)
+          PY
+          best=$(cat c/pick.txt)
+          g avatar-hybrid-work /livebody/hdchain125/$best.mp4 c/g_listen.mp4
+          ffmpeg -v error -y -i c/g_listen.mp4 -frames:v 1 c/start.png
+          n=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 c/g_listen.mp4); echo "clip frames $n"
+          if [ "$(jq -r '.write // false' avatar-hybrid/mt_calm.json)" = true ]; then
+            for f in g_listen.mp4 start.png meta.json; do modal volume put --force avatar-hybrid-work c/$f /livebody/hdcalm125/$f 2>&1 | grep -viE "token|secret" || true; done
+            modal volume put --force avatar-light-musetalk c/calm.npz /mat_hdcalm125/lib.npz 2>&1 | grep -viE "token|secret" || true
+            modal volume ls avatar-hybrid-work /livebody/hdcalm125 2>&1 | grep -viE "token|secret" || true
+            modal volume ls avatar-light-musetalk /mat_hdcalm125 2>&1 | grep -viE "token|secret" || true
+          fi
+          cp c/meta.json c/start.png out/ ; cp c/g_listen.mp4 out/calm_g_listen.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-calm, path: out, retention-days: 7, if-no-files-found: ignore }

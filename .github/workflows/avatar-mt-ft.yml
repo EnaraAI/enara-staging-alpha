@@ -1,0 +1,146 @@
+# Fine-tune of the live MuseTalk 1.5 UNet on the generated teacher (avatar-hybrid/mt_ft.py; claude/lms-avatar-mt-finetune,
+# owner GO 7 Dec 10:45 PM Cairo, task cap $25). A push of avatar-hybrid/mt_ft.json runs its "stage" as an ephemeral
+# Modal app (avatar-mtft*: never a deploy; the live app avatar-live-body is not touched).
+# Budget guard: the Modal bill of the avatar-mtft* apps (today + yesterday UTC, and the json's recorded spend) plus the
+# stage's estimate must stay under the cap. Every GPU step has a timeout and a fail-fast on a crash-looping runner;
+# the app is stopped under always(). A second job posts live evidence (training progress lines, checkpoints and eval
+# results on the volume) as the commit status "mtft-progress" every 5 min. No secret is printed.
+name: Avatar MuseTalk fine-tune
+on:
+  push:
+    branches: ['claude/lms-avatar-mt-finetune']
+    paths: ['avatar-hybrid/mt_ft.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: avatar-mt-ft
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  PYTHONUNBUFFERED: '1'
+  F: 'token|secret|password'
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 235
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: scorer (pinned, read only)
+        run: |
+          sha=$(jq -r .scorer_sha avatar-hybrid/mt_ft.json)
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p ext/sc && git archive "$sha" deploy/lms-test/musetalk/syncjobs.py deploy/lms-test/musetalk/syncnet_eval.py | tar -x -C ext/sc
+          ls ext/sc/deploy/lms-test/musetalk
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: budget guard (Modal bill of the avatar-mtft apps + this stage's estimate <= task cap)
+        run: |
+          mkdir -p out
+          modal billing report --for today --json > bill_t.json 2>/dev/null || echo '[]' > bill_t.json
+          modal billing report --for yesterday --json > bill_y.json 2>/dev/null || echo '[]' > bill_y.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/mt_ft.json"))
+          def mine(fn):
+              try:
+                  d = json.load(open(fn))
+              except Exception:
+                  return 0.0, 0.0
+              rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+              m = sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-mtft"))
+              return m, sum(float(r.get("cost") or 0) for r in rows)
+          t, tw = mine("bill_t.json"); y, _ = mine("bill_y.json")
+          bill = t + y  # the task began 7 Dec (UTC); yesterday counts once the UTC day has turned
+          spent = max(bill, float(c.get("spent_usd", 0)))
+          st = c["stage"]; est = float(c["est_usd"].get(st, 1.0))
+          print(f"BILL avatar-mtft apps today ${t:.3f} + yesterday ${y:.3f}; workspace today ${tw:.2f}")
+          print(f"BUDGET task spent ${spent:.2f} + stage {st} estimate ${est:.2f} vs cap ${c['task_cap_usd']}")
+          json.dump({"mtft_usd": round(bill, 3), "spent": round(spent, 3), "stage": st, "est": est}, open("out/bill_before.json", "w"))
+          if spent + est > float(c["task_cap_usd"]):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: run on Modal (fail fast on a crash-looping runner)
+        timeout-minutes: 215
+        run: |
+          S=$(jq -r .stage avatar-hybrid/mt_ft.json); echo "stage $S $(TZ=Africa/Cairo date '+%-I:%M %p')"
+          if [ "$S" = cardscore ]; then  # card-test recordings (mt-check artifacts of the runs in card_runs)
+            for rid in $(jq -r '.card_runs[]' avatar-hybrid/mt_ft.json); do
+              aid=$(GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/runs/$rid/artifacts --jq '.artifacts[] | select(.name=="mt-check") | .id')
+              mkdir -p card/$rid; GH_TOKEN=${{ github.token }} gh api repos/${{ github.repository }}/actions/artifacts/$aid/zip > card/a.zip && unzip -q -o card/a.zip 'load/*.mp4' -d card/$rid && rm card/a.zip
+            done
+            ls -R card | head -20
+          fi
+          modal run avatar-hybrid/mt_ft.py --stage "$S" --cfg avatar-hybrid/mt_ft.json --out out 2>&1 \
+            | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-4000 \
+            | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
+      - name: stop the app (no warm containers)
+        if: always()
+        run: |
+          modal app stop avatar-mtft 2>/dev/null || true
+      - name: Modal bill after the run
+        if: always()
+        run: |
+          sleep 60
+          modal billing report --for today --json > bill1.json 2>/dev/null || echo '[]' > bill1.json
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill1.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = {}
+          for r in rows:
+              n = str(r.get("description") or r.get("object_name") or "")
+              if n.startswith("avatar-mtft") or n == "avatar-live-load4f":
+                  per[n] = round(per.get(n, 0) + float(r.get("cost") or 0), 3)
+          print("BILL after (today UTC):", json.dumps(per))
+          json.dump(per, open("out/bill_after.json", "w"))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-ft-out, path: out, retention-days: 7, if-no-files-found: ignore }
+  progress:
+    # live evidence while the run job works: the trainer's progress lines, checkpoints and eval results on the volume,
+    # and whether the Modal app is up, as the commit status "mtft-progress" every 5 min (and an artifact)
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 235
+    permissions:
+      contents: read
+      statuses: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: progress every 5 min
+        run: |
+          mkdir -p prog
+          for i in $(seq 1 46); do
+            sleep $([ $i = 1 ] && echo 150 || echo 300)
+            rm -f prog/p.jsonl; modal volume get --force avatar-hybrid-work /mtft/progress.jsonl prog/p.jsonl >/dev/null 2>&1 || true
+            last=$(tail -1 prog/p.jsonl 2>/dev/null | jq -c '{cairo, min, step, l1, sync, ckpts}' 2>/dev/null || echo none)
+            ck=$(modal volume ls avatar-hybrid-work /mtft/ckpt 2>/dev/null | grep -oE "unet-[0-9]+\.pth" | tr '\n' ' ' || true)
+            ev=$(modal volume ls avatar-hybrid-work /mtft/eval 2>/dev/null | grep -oE "eval/[A-Za-z0-9_]+" | sed 's|eval/||' | tr '\n' ' ' || true)
+            pr=$(modal volume ls avatar-hybrid-work /mtft/data/HDTF/meta 2>/dev/null | grep -c "prep.json" || true)
+            up=$(modal app list 2>/dev/null | grep "avatar-mtft" | grep -vic stopped || true)
+            run=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs --jq '.jobs[] | select(.name=="run") | .status' 2>/dev/null || echo "?")
+            d="$(TZ=Africa/Cairo date '+%I:%M %p') prep $pr | train $last | ckpt: $ck| eval: $ev| app up $up, run $run"
+            echo "$d" | tee -a prog/progress.txt
+            gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=pending -f context=mtft-progress -f description="${d:0:139}" >/dev/null 2>&1 || echo "status post failed"
+            [ "$run" = completed ] && break
+          done
+          gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=success -f context=mtft-progress -f description="done: $(tail -1 prog/progress.txt | cut -c1-120)" >/dev/null 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mt-ft-progress, path: prog, retention-days: 7, if-no-files-found: ignore }

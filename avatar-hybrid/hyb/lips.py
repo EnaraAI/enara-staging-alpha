@@ -155,7 +155,10 @@ class MuseTalk:
 
         self.torch = torch
         self.device = device
-        vae, unet, pe = load_all_model(unet_model_path="models/musetalkV15/unet.pth", vae_type="sd-vae",
+        # MT_UNET (claude/lms-avatar-mt-finetune): a fine-tuned UNet state dict (same keys as unet.pth); unset = the
+        # released MuseTalk 1.5 UNet, as before
+        unet_p = os.environ.get("MT_UNET") or "models/musetalkV15/unet.pth"
+        vae, unet, pe = load_all_model(unet_model_path=unet_p, vae_type="sd-vae",
                                        unet_config="models/musetalkV15/musetalk.json", device=device)
         dt = torch.float16 if fp16 else torch.float32
         self.pe = pe.to(device, dt)

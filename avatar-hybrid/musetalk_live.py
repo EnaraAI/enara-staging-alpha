@@ -71,6 +71,81 @@ STAB_MAX = float(cfg.get("stab_max", 8.0))
 STAB_KX, STAB_KY = float(cfg.get("stab_kx", 0.8)), float(cfg.get("stab_ky", 0.5))
 
 
+# claude/lms-avatar-mt-finetune (7 Dec, after the fine-tune's first compare): the generated lower face is colour-matched
+# to the library frame before the paste. Per channel mean / std in CIE LAB, measured on the lower-face skin ring (the
+# blend mask minus a soft ellipse over the mouth, inside the face box) of the generated face and of the library frame,
+# applied to the whole generated region (std ratio clamped to 0.7..1.4). Off by default ("color_match": false = today).
+# "local" (the default when on): a low-frequency LAB correction instead of one mean / std per frame: the library frame's
+# and the generated face's skin colour, each blurred over about RS/12 px with the mouth left out (normalised blur), and
+# their difference added to the generated region: regional shading (a lighter chin, a flatter jaw) follows the library
+# frame, the mouth, lips and teeth keep the generated detail.
+_cm = cfg.get("color_match", False)
+COLOR = bool(_cm)
+COLOR_MODE = "global" if _cm == "global" else "local"
+_WHITE = (0.95047, 1.0, 1.08883)
+_M = ((0.4124564, 0.3575761, 0.1804375), (0.2126729, 0.7151522, 0.0721750), (0.0193339, 0.1191920, 0.9503041))
+_MI = ((3.2404542, -1.5371385, -0.4985314), (-0.9692660, 1.8760108, 0.0415560), (0.0556434, -0.2040259, 1.0572252))
+
+
+def rgb2lab(x):
+    """(B, 3, H, W) sRGB [0, 1] -> CIE LAB (D65), float32."""
+    import torch
+    x = x.float().clamp(0, 1)
+    lin = torch.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
+    M = torch.tensor(_M, device=x.device, dtype=x.dtype)
+    xyz = torch.einsum("ij,bjhw->bihw", M, lin) / torch.tensor(_WHITE, device=x.device, dtype=x.dtype)[None, :, None, None]
+    f = torch.where(xyz > 0.008856, xyz.clamp(min=1e-8) ** (1 / 3), 7.787 * xyz + 16 / 116)
+    return torch.stack([116 * f[:, 1] - 16, 500 * (f[:, 0] - f[:, 1]), 200 * (f[:, 1] - f[:, 2])], 1)
+
+
+def lab2rgb(lab):
+    import torch
+    fy = (lab[:, 0] + 16) / 116
+    f = torch.stack([fy + lab[:, 1] / 500, fy, fy - lab[:, 2] / 200], 1)
+    xyz = torch.where(f ** 3 > 0.008856, f ** 3, (f - 16 / 116) / 7.787) * torch.tensor(_WHITE, device=lab.device, dtype=lab.dtype)[None, :, None, None]
+    lin = torch.einsum("ij,bjhw->bihw", torch.tensor(_MI, device=lab.device, dtype=lab.dtype), xyz).clamp(0, 1)
+    return torch.where(lin <= 0.0031308, 12.92 * lin, 1.055 * lin.clamp(min=1e-8) ** (1 / 2.4) - 0.055).clamp(0, 1)
+
+
+def lab_stats(lab, w):
+    """weighted per-channel mean / std: lab (B, 3, H, W), w (B, 1, H, W) -> (B, 3, 1, 1) each"""
+    ws = w.sum((2, 3), keepdim=True).clamp(min=1.0)
+    mu = (lab * w).sum((2, 3), keepdim=True) / ws
+    sd = (((lab - mu) ** 2) * w).sum((2, 3), keepdim=True).div(ws).sqrt().clamp(min=1e-3)
+    return mu, sd
+
+
+def color_ring(grid, mask):
+    """lower-face skin ring of each library frame: grid (N, RS, RS, 2) face-crop coords in [-1, 1], mask (N, 1, RS, RS)"""
+    gx, gy = grid[..., 0], grid[..., 1]
+    e = (gx / 0.42) ** 2 + ((gy - 0.48) / 0.30) ** 2  # the mouth (lower half of the 256 crop, centred)
+    core = ((1.25 - e) / 0.45).clamp(0, 1)
+    inbox = ((gx.abs() < 0.97) & (gy.abs() < 0.97) & (gy > 0.0)).float()
+    return (mask * ((1 - core) * inbox)[:, None]).contiguous()
+
+
+def color_match(gen, lib_mu, lib_sd, ring):
+    """gen (B, 3, RS, RS) RGB [0, 1] -> colour-matched to the library frame's ring stats"""
+    lab = rgb2lab(gen)
+    mu, sd = lab_stats(lab, ring)
+    k = (lib_sd / sd).clamp(0.7, 1.4)
+    return lab2rgb((lab - mu) * k + lib_mu)
+
+
+def box_blur(x, k):
+    """two passes of a k x k box filter (about a Gaussian), reflect padded: x (B, C, H, W)"""
+    import torch.nn.functional as F
+    p = k // 2
+    for _ in range(2):
+        x = F.avg_pool2d(F.pad(x, (p, p, p, p), mode="reflect"), k, stride=1)
+    return x
+
+
+def local_ref(lab, w, k):
+    """normalised blur of lab over the weight w: the low-frequency skin colour, filled in where w is 0 (the mouth)"""
+    return box_blur(lab * w, k) / box_blur(w, k).clamp(min=1e-3)
+
+
 def stabilise(frames, box, reg, mask, brow, lens, RS):
     import cv2
     box = box.astype(np.float64)
@@ -205,6 +280,27 @@ class Engine:
         edge = sm(torch.minimum(u - 0.5, RS - 0.5 - u) / 6.0)
         field = field * edge[None, :, None] * edge[None, None, :]
         self.BD = (field * BROW_K * iod[:, None, None] * 2 / RS).contiguous()
+        if COLOR:  # the ring and the library frame's own LAB stats on it, once per library frame
+            self.RING = color_ring(self.GRID, self.MASK)
+            self.CK = max(5, (RS // 12) | 1)
+            if COLOR_MODE == "local":  # the skin weight keeps the chin (the global ring stops at the box)
+                gx, gy = self.GRID[..., 0], self.GRID[..., 1]
+                e = (gx / 0.42) ** 2 + ((gy - 0.48) / 0.30) ** 2
+                self.RING = (self.MASK.clamp(max=1) * ((e - 1.5) / 0.5).clamp(0, 1)[:, None]).contiguous()  # mouth + margin out
+            mus, sds, refs = [], [], []
+            for i in range(0, N, 32):
+                lab_ = rgb2lab(self.REG[i:i + 32].float().div(255))
+                if COLOR_MODE == "local":
+                    refs.append(local_ref(lab_, self.RING[i:i + 32], self.CK).half())
+                else:
+                    m_, s_ = lab_stats(lab_, self.RING[i:i + 32])
+                    mus.append(m_)
+                    sds.append(s_)
+            if COLOR_MODE == "local":
+                self.LREF = torch.cat(refs)
+            else:
+                self.LMU, self.LSD = torch.cat(mus), torch.cat(sds)
+            log["color_match"] = {"ring_px_med": round(float(self.RING.sum((1, 2, 3)).median()), 0)}
         self.BASE = torch.stack([(u * 2 / RS - 1)[None, :].expand(RS, RS), (u * 2 / RS - 1)[:, None].expand(RS, RS)], -1)
         self.state = {}
         self.prof = None
@@ -268,7 +364,13 @@ class Engine:
             bmax = max(bneed, int(os.environ.get("AV_MT_TRT_BMAX", "80")))
             gpu = torch.cuda.get_device_name().replace(" ", "_")
             cdir = "/work/mt_trt"
-            plan_p = f"{cdir}/unet_taesd_b{bmax}_trt{trt.__version__}_{gpu}.plan"
+            # a fine-tuned UNet (MT_UNET) gets its own cached engine: the name carries the weights file's name and size,
+            # so a test card never loads (or leaves) an engine built from other weights
+            utag = ""
+            if os.environ.get("MT_UNET"):
+                up = os.environ["MT_UNET"]
+                utag = "_" + os.path.basename(os.path.dirname(up)) + "-" + os.path.splitext(os.path.basename(up))[0] + f"-{os.path.getsize(up)}"
+            plan_p = f"{cdir}/unet_taesd_b{bmax}_trt{trt.__version__}_{gpu}{utag}.plan"
             logger = trt.Logger(trt.Logger.WARNING)
             if os.path.exists(plan_p):
                 plan = open(plan_p, "rb").read()
@@ -508,6 +610,13 @@ class Engine:
                     f128 = face if FACE_PX >= 256 else F.interpolate(face, size=(FACE_PX, FACE_PX), mode="area")
                     fr_ = F.grid_sample(f128, self.GRID.index_select(0, lt), mode="bilinear", padding_mode="border",
                                         align_corners=False)
+                    if COLOR and COLOR_MODE == "local":
+                        lab_ = rgb2lab(fr_)
+                        fr_ = lab2rgb(lab_ + self.LREF.index_select(0, lt).float()
+                                      - local_ref(lab_, self.RING.index_select(0, lt), self.CK))
+                    elif COLOR:
+                        fr_ = color_match(fr_, self.LMU.index_select(0, lt), self.LSD.index_select(0, lt),
+                                          self.RING.index_select(0, lt))
                     m = self.MASK.index_select(0, lt) * alv[:, None, None, None]
                     R[li] = R[li] * (1 - m) + fr_ * m
                 if any(abs(bw[k]) > 0.05 for k in regk):  # host-side test (was a GPU->CPU sync)

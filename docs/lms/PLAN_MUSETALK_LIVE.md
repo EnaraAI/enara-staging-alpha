@@ -65,3 +65,49 @@
 
   Switch back: `musetalk.hd` 0. Head steadying (`stab`) stays off: run 47865249942 halved the sway but brought the
   shoulder shimmer back and lowered LSE-C; the sway is to be solved with real listening clips (realism plan step 2).
+
+## 8 Dec 2026: MuseTalk fine-tuned on the generated teacher, plus the listening chain (prepared, NOT deployed)
+Branch `claude/lms-avatar-mt-finetune` (owner GO 7 Dec 10:45 PM, cap $25). Workflows `avatar-mt-ft.yml` (prep / train),
+`avatar-mt-eval.yml`, `avatar-mt-chain.yml`, `avatar-mt-peek.yml` (read only); code `avatar-hybrid/mt_ft.py`, `mtft_eval.py`.
+- Data: 15 generated talking clips (26 s, 544x704, 25 fps); c12 (fusha) and c13 (Egyptian) held out. LongCat's -2 frame
+  offset removed (audio 80 ms later): SyncNet offset -2 -> 0 on all 15 clips.
+- Training: the official MuseTalk stage-2 loop (pinned MuseTalk commit) from the live UNet on one H100, 170 min, 9,756
+  steps; checkpoint every 30 min, each one rendered on the held-out audio by the live child code (HD x1.25 head window).
+
+| | LSE-C c12 / c13 (offset) | mouth sharpness | silhouette shimmer | mouth-box frame diff |
+|---|---|---|---|---|
+| live UNet (today) | 5.26 / 4.59 (-1) | 17.5 / 18.3 | 1.05 / 1.00 | 4.1 / 4.0 |
+| ckpt 1 (30 min) | 8.40 / 7.62 (+1) | 24.1 / 24.2 | 1.00 / 1.06 | 6.2 / 6.1 |
+| ckpt 2 (1 h) | 8.49 / 7.62 (+1) | 27.8 / 28.8 | 1.06 / 1.05 | 6.8 / 6.7 |
+| ckpt 3 (1 h 30) | 8.43 / 7.72 (+1) | 31.1 / 32.0 | 1.05 / 1.06 | 7.1 / 6.9 |
+| **ckpt 4 (2 h), chosen** | 8.34 / 7.61 (+1) | 32.5 / 33.4 | 1.02 / 1.02 | 7.0 / 6.8 |
+| ckpt 4 + local colour match | 8.18 / 7.47 (+1) | 32.5 / 33.4 | 1.05 / 1.06 | 6.9 / 6.7 |
+| ckpt 5 (2 h 30) | 8.44 / 7.69 (+1) | 32.4 / 33.2 | 1.06 / 1.06 | 6.9 / 6.7 |
+
+- Card check on the test app avatar-live-load4f (13 lessons, 60 s, the HD run's settings; recordings scored with the same
+  SyncNet scorer and picture measures):
+
+| card run | late chunks | gaps > 200 ms | LSE-C room 0 / 1 (offset) | speech LSE-C | mouth sharpness | silhouette |
+|---|---|---|---|---|---|---|
+| 47857892338 live UNet (HD, today) | 8 | 2 | 3.09 / 3.19 (-4 / -3) | 4.25 / 4.18 | 21.4 / 20.6 | 1.14 / 1.18 |
+| 47957629349 checkpoint 4 only | 0 | 57 (49 in 2 rooms) | 4.84 / 5.23 (-1 / -2) | 6.89 / 8.23 | 29.6 / 30.4 | 1.18 / 1.19 |
+| 47956752794 checkpoint 4 + chain | 176 | 65 | 1.33 room 1 (room 0 recording damaged) | | | |
+| 47955242491 checkpoint 4 + chain + colour match | 212 | 1 | 1.08 / 1.46 | | | |
+
+  The 57 gaps of the checkpoint-4 run are on the delivery side: the card had 0 late chunks (time to frames p95 104 ms),
+  49 of the gaps are in 2 of 13 rooms, every gap is short (231-277 ms), no viewer stall. The chain set puts the card
+  behind (not ready); the colour match costs ~70 ms of host time per step and does not clear the chin (not ready).
+- Deploy change for checkpoint 4 alone (Mohamed's decision, not done): `avatar-hybrid/live.json` musetalk key
+  `"unet": "/work/mtft/ckpt/unet-6979.pth"`, and `avatar-hybrid/deploy_body.sh` line 24 adds
+  `AV_MT_UNET=$(jq -r ".$R.unet // \"\"" $J)`; code already on the branch: `hyb/lips.py` (MT_UNET), `musetalk_live.py`
+  (TensorRT cache name per UNet), `modal_live.py` (image env MT_UNET). The first boot builds the new TensorRT engine
+  (about 3.5 min, once). Rollback: remove the key (or "") and redeploy.
+- Calm base (8 Dec owner: "he still shakes his head"): the steadiest generated listening clip (blink_01, 124 frames,
+  starts and ends on the start pose) as a one-clip set in today's layout (`AV_MT_LISTEN=calm`: /work/livebody/hdcalm125,
+  /mtw/mat_hdcalm125). Face-box centre range at the 1100x550 canvas: today's listen clip 5.75 x 9.5 px (0.47 px/frame),
+  blink_01 3.5 x 1.5 px (0.24 px/frame). Card run 47991823408 (checkpoint 4 + calm base): head motion in the recordings
+  4.4-6.0 x 0.7-0.9 px (today 9.4-9.9 x 6.7-6.8 px), speech LSE-C 6.10 / 6.87 (today 4.25 / 4.18), whole recording
+  3.67 / 2.38 at offset -4 / -5; 73 late chunks, all in one card-wide burst at 6.6-10.8 s (40-111 ms late; the steps
+  themselves as fast as run 3: launch p50 17.7 ms, frames p95 99.6 ms), 2 gaps. The 0-8 late-chunk bar is not met in
+  this one run. Repeat (run 47993905691): 4 late chunks (no burst), 7 gaps, speech LSE-C 6.99 / 7.16, whole 4.81 / 4.74 at
+  offset -1 / -3 (checkpoint-4 run 47957629349: 6.89 / 8.23, 4.84 / 5.23 at -1 / -2). Deploy keys (not done): `"unet"` as above plus `"listen": "calm"` exported as `AV_MT_LISTEN`.
