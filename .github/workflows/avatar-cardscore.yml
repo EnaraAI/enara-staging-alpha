@@ -1,0 +1,58 @@
+# Lip sync and picture measures of card-check recordings on the GitHub runner (CPU, no Modal): the mt-check artifacts
+# of the runs in avatar-hybrid/cardscore.json, scored with the live check's scorer (syncjobs.py + syncnet_eval.py at the
+# pinned commit, as avatar-genfoot-sync.yml) and cardtest/hd_measure.py. No secret is printed.
+name: Avatar card recordings score
+on:
+  push:
+    branches: ['claude/lms-avatar-calmlock']
+    paths: ['avatar-hybrid/cardscore.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: scorer (pinned) + SyncNet model
+        run: |
+          sha=$(jq -r .scorer_sha avatar-hybrid/cardscore.json)
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p sc && git archive "$sha" deploy/lms-test/musetalk/syncjobs.py deploy/lms-test/musetalk/syncnet_eval.py | tar -x -C sc
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+          SN="$RUNNER_TEMP/sn"; mkdir -p "$SN"
+          pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q opencv-python-headless==4.10.0.84 python_speech_features==0.6 scipy==1.13.1 numpy==1.26.4
+          git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
+          curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
+          curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
+      - name: score
+        run: |
+          mkdir -p out; SN="$RUNNER_TEMP/sn"; S=$PWD/sc/deploy/lms-test/musetalk
+          for rid in $(jq -r '.card_runs[]' avatar-hybrid/cardscore.json); do
+            aid=$(gh api repos/${{ github.repository }}/actions/runs/$rid/artifacts --jq '.artifacts[] | select(.name=="mt-check") | .id')
+            mkdir -p rec/$rid; gh api repos/${{ github.repository }}/actions/artifacts/$aid/zip > rec/a.zip && unzip -q -o rec/a.zip 'load/*.mp4' -d rec/$rid && rm rec/a.zip
+            for f in rec/$rid/load/load*_room*.mp4; do
+              name=${rid}_$(basename $f .mp4); d="$RUNNER_TEMP/c/$name"; mkdir -p "$d"; cp "$f" "$d/lesson.mp4"
+              dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/lesson.mp4")
+              echo "{\"stream_seconds\": $dur, \"stream_size\": \"clip\"}" > "$d/video.json"
+              ( cd "$S" && python syncjobs.py "$d" ) > /dev/null
+              ( cd "$S" && python -I syncnet_eval.py "$SN" "$d/sync_jobs.json" "$d/sync.json" ) > "$d/sync.txt" || { echo "$name syncnet failed"; continue; }
+              python3 - "$d/sync.json" "$name" <<'PY' | tee -a out/score.txt
+          import json, sys
+          rows = json.load(open(sys.argv[1]))
+          w = next(r for r in rows if r.get("label", "").endswith("whole recording"))
+          sp = [r["lse_c"] for r in rows if r.get("label", "").startswith("teacher speaks")]
+          print(f"SYNC {sys.argv[2]} whole LSE-C {w['lse_c']} offset {w['offset_frames']:+d} speech LSE-C {round(sum(sp)/len(sp), 3) if sp else None}")
+          PY
+              python -I avatar-hybrid/cardtest/hd_measure.py "$f" 1 14 | sed "s|^|$name |" | tee -a out/score.txt
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: cardscore, path: out, retention-days: 7, if-no-files-found: ignore }

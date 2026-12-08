@@ -1,6 +1,6 @@
 {
  "$comment": "What a push of this file to claude/lms-avatar-musetalk-live runs (.github/workflows/avatar-live-musetalk.yml): check = test app avatar-live-load only (CPU-only install check, boot probe, card load test with real LiveKit viewers; cases = lessons at once, secs each, stop at the first case that does not hold); none = stop + bill only. Production (avatar-live-body) is deployed only by mode deploy, after the merge.",
- "run": "check",
+ "run": "none",
  "cases": "13",
  "secs": 60,
  "_comment_r1": "Run 1: CPU-only check + boot probe on the test app (no load cases yet).",
@@ -93,5 +93,6 @@
  },
  "_comment_cl1": "8 Dec (owner: the head sways on its own; calmlive): checkpoint 4 + the still base (hdcalmlive125: start pose + the clip's blink in the eyes, played as still + random blinks every 2-6 s) + the head's own micro-motion made live in the MuseTalk child (drift 1.5 x 1.0 px at 0.05-0.15 Hz, roll 0.3 deg, a 2.2 px nod over 0.8 s every 6-12 s), new workspace. Bars: late 0-8, lip sync no worse than calm, shimmer <= ~1.0, no step over ~0.8 px.",
  "_comment_cl1_r1": "Run 1 (48047729017): stopped in the CPU check (it asked for the 720p gesture clips, not on the new workspace; the HD head set does not use them): the check now needs them only without the HD set.",
- "_comment_cl1_result": "Run 2 (48048130902, 1:21 PM): boot ok (still set 12 frames, live_motion on), 13/13 rooms, fps min 19.79, 137 late chunks (all rooms, 1-14 s), send after tick up to 136 ms (the card process's own stalls; paste with the head warp 6.5 ms vs 4.7-5.5), 18 gaps. Repeat once."
+ "_comment_cl1_result": "Run 2 (48048130902, 1:21 PM): boot ok (still set 12 frames, live_motion on), 13/13 rooms, fps min 19.79, 137 late chunks (all rooms, 1-14 s), send after tick up to 136 ms (the card process's own stalls; paste with the head warp 6.5 ms vs 4.7-5.5), 18 gaps. Repeat once.",
+ "_comment_cl2_result": "Repeat (run 48049138494, 1:26 PM): 13/13 rooms, fps min 19.95, 9 late chunks (0.6 underruns per student per min; at 7-8 s and 23-24 s; max 62 ms), 17 gaps (none with a viewer stall)."
 }
