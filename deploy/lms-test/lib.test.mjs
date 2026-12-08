@@ -84,7 +84,7 @@ test('the flags manifest: the current lms-test set, switches only', () => {
   for (const k of ['LMS_LTI_ENABLED', 'LMS_GRADE_PASSBACK_ENABLED', 'LMS_ROSTER_SYNC_ENABLED', 'LMS_DEEP_LINKING_ENABLED', 'GRADE_LEDGER_ENABLED', 'MAINTENANCE_ENDPOINTS_ENABLED']) assert.equal(flags[k], 'true', k);
   // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE, KT_METHODS)
   // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
-  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || k === 'AI_UNPAUSED_SCHOOLS' || k === 'MONGO_MAX_POOL_SIZE' || k === 'AVATAR_FACTORY_URL' || k === 'AVATAR_GATEWAY_URL' || k === 'AVATAR_GATEWAY_USD_PER_HOUR' || k === 'ENARA_VOICE_URL' || k === 'ENARA_VOICE_USD_PER_HOUR' || k === 'ENARA_LISTEN_URL' || v === 'true'));
+  assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || k === 'AI_UNPAUSED_SCHOOLS' || k === 'MONGO_MAX_POOL_SIZE' || k === 'AVATAR_FACTORY_URL' || k === 'AVATAR_GATEWAY_URL' || k === 'AVATAR_GATEWAY_USD_PER_HOUR' || k === 'ENARA_VOICE_URL' || k === 'ENARA_VOICE_USD_PER_HOUR' || k === 'ENARA_LISTEN_URL' || k === 'MISHKAT7B_ENDPOINT' || v === 'true'));
   // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
   assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO,SA-JEDDAH-WAAD');
   assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);
@@ -204,4 +204,21 @@ test('knowledge tracing: KT_ENGINE takes off | shadow | on and KT_ENGINE_ON_SCHO
   assert.throws(() => manifestFlags(m({ KT_ENGINE_KEY: 'on' })), /not a feature switch/);
   assert.equal(manifestFlags(m({ KT_METHODS: 'retrievalFirst,fadeByMastery' })).KT_METHODS, 'retrievalFirst,fadeByMastery');
   for (const bad of ['retrievalfirst', 'retrievalFirst,', 'retrievalFirst,loadCaps', 'true', '']) assert.throws(() => manifestFlags(m({ KT_METHODS: bad })), /short plain string/);
+});
+
+test('Modal move (8 Dec 2026): the second workspace is allowed for voice, listening, the tutor and Mishkat7B; no other workspace or path', () => {
+  const m = (flags) => ({ project: { name: 'enara-lms-test', id: 'prj_tuRpwEJLz1dEQOj6RSEk2xUpqtIn', target: 'production' }, features: [{ name: 'x', flags }] });
+  const ok = {
+    ENARA_VOICE_URL: 'https://mohamedsaberelkholy--enara-voice-tts.us-east.modal.run',
+    ENARA_LISTEN_URL: 'https://mohamedsaberelkholy--enara-listen-listen-web.us-east.modal.run',
+    TUTOR_LLM_ENDPOINT: 'https://mohamedsaberelkholy--tutor-relay-web.us-east.modal.run/v1',
+    MISHKAT7B_ENDPOINT: 'https://mohamedsaberelkholy--mishkat-allam-mishkat-web.us-east.modal.run',
+  };
+  for (const [k, v] of Object.entries(ok)) assert.equal(manifestFlags(m({ [k]: v }))[k], v, k);
+  assert.equal(manifestFlags(m({ MISHKAT7B_ENDPOINT: 'https://enaraai--mishkat-allam-mishkat-web.us-east.modal.run' })).MISHKAT7B_ENDPOINT, 'https://enaraai--mishkat-allam-mishkat-web.us-east.modal.run');
+  for (const bad of ['https://evil--mishkat-allam-mishkat-web.us-east.modal.run', 'http://mohamedsaberelkholy--mishkat-allam-mishkat-web.us-east.modal.run', 'https://mohamedsaberelkholy--mishkat-allam-mishkat-web.us-east.modal.run/grade', 'https://mohamedsaberelkholy--enara-voice-tts.us-east.modal.run'])
+    assert.throws(() => manifestFlags(m({ MISHKAT7B_ENDPOINT: bad })), /short plain string/, bad);
+  for (const bad of ['https://evilmohamedsaberelkholy--enara-voice-tts.modal.run', 'https://mohamedsaberelkholy-x--enara-voice-tts.modal.run'])
+    assert.throws(() => manifestFlags(m({ ENARA_VOICE_URL: bad })), /short plain string/, bad);
+  assert.throws(() => manifestFlags(m({ TUTOR_LLM_ENDPOINT: 'https://evil--tutor-relay-web.us-east.modal.run/v1' })));
 });

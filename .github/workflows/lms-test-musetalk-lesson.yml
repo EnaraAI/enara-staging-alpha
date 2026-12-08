@@ -58,8 +58,8 @@ jobs:
       - name: Teacher log (follow, renderer only)
         if: steps.plan.outputs.run == 'true'
         env:
-          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}  # 8 Dec 2026 Modal move: the second account (docs/lms/MODAL_MOVE.md)
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
         run: |
           nohup modal app logs -f avatar-live-body > "$RUNNER_TEMP/body.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/logs.pid"

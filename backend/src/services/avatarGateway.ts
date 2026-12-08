@@ -14,15 +14,18 @@ import http from 'http';
 import https from 'https';
 import { engineV2 } from './engineV2';
 import { isGesture, type Gesture } from './liveGestures';
+import { derivedKey } from './modalWorkspace';
 
 export const avatarLiveTutorOn = (): boolean => engineV2('avatarLiveTutor');
 
 export interface GatewayConfig { url: string; token: string }
 
-/** The gateway's address (AVATAR_GATEWAY_URL, not secret) and the server token (AVATAR_FACTORY_TOKEN); null unless both are set. */
+/** The gateway's address (AVATAR_GATEWAY_URL, not secret) and the server token; null unless both are set. The token is the key derived
+ *  from MAINTENANCE_CI_TOKEN ("avatar-live/v1", 8 Dec 2026 Modal move: the live worker's Modal secret avatar-factory-auth holds the same
+ *  value), else AVATAR_FACTORY_TOKEN as before. */
 export function gatewayConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig | null {
   const raw = (env.AVATAR_GATEWAY_URL ?? '').trim().replace(/\/+$/, '');
-  const token = (env.AVATAR_FACTORY_TOKEN ?? '').trim();
+  const token = derivedKey('avatar-live/v1', env) || (env.AVATAR_FACTORY_TOKEN ?? '').trim();
   if (!raw || !token) return null;
   let u: URL;
   try { u = new URL(raw); } catch { return null; }

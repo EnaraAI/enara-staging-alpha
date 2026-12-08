@@ -29,8 +29,8 @@ concurrency:
   group: avatar-live-musetalk-${{ github.event_name == 'workflow_dispatch' && 'prod' || 'test' }}
   cancel-in-progress: false
 env:
-  MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-  MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}  # 8 Dec 2026 Modal move: the second account (docs/lms/MODAL_MOVE.md)
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   F: 'token|secret|password|libwebrtc'
   DRIVER: avatar-live-mt-driver
 jobs:

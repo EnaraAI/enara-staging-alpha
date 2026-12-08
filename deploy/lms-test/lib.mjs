@@ -47,12 +47,14 @@ export function assertSiteUrl(url) {
 const FLAG_NAME = /^(LMS|ENROLLMENT|GRADE_LEDGER|MAINTENANCE_ENDPOINTS|MOODLE_TEST_WS|PARENT|SCHOOL_APP)_[A-Z0-9_]{1,60}$/;
 // Tutor engine (owner-approved): exactly this one name, not an ENARA_ prefix. Its value is a
 // comma list of engine switches (backend/src/services/engineV2.ts); FLAG_VALUE still applies.
-const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE', 'AVATAR_FACTORY_URL', 'AVATAR_GATEWAY_URL', 'AVATAR_GATEWAY_USD_PER_HOUR', 'ENARA_VOICE_URL', 'ENARA_VOICE_USD_PER_HOUR', 'ENARA_LISTEN_URL'];
+const EXTRA_FLAG_NAMES = ['ENARA_ENGINE_V2', 'TUTOR_LLM_PROVIDER', 'TUTOR_LLM_MODEL', 'TUTOR_LLM_ENDPOINT', 'TUTOR_LLM_PRICE_IN', 'TUTOR_LLM_PRICE_OUT', 'TUTOR_LLM_GRADE_REASONING', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_PRIMARY_WAIT_MS', 'TUTOR_LLM_PRIMARY_RETRY_S', 'TUTOR_LLM_WARM_MIN', 'AI_UNPAUSED_SCHOOLS', 'MONGO_MAX_POOL_SIZE', 'AVATAR_FACTORY_URL', 'AVATAR_GATEWAY_URL', 'AVATAR_GATEWAY_USD_PER_HOUR', 'ENARA_VOICE_URL', 'ENARA_VOICE_USD_PER_HOUR', 'ENARA_LISTEN_URL', 'MISHKAT7B_ENDPOINT'];
 // MONGO_MAX_POOL_SIZE (Saudi pack PR 18, owner-approved): database connections per instance, a whole number 1..100 only
 // (backend/src/config/env.ts reads it with the same bounds). The connection string itself is a secret and never set here.
 const POOL_SIZE_VALUE = /^(100|[1-9][0-9]?)$/;
 // AVATAR_FACTORY_URL (avatar characters, owner go 5 Dec 2026): only the ENARA Modal avatar-factory web address, allowed by name
 // despite 'URL'. Its key AVATAR_FACTORY_TOKEN is Sensitive and set by hand on the server, never here.
+// Our Modal workspaces (8 Dec 2026: enaraai was disabled and the live services moved to the second account; docs/lms/MODAL_MOVE.md).
+const MODAL_WS = '(?:enaraai|mohamedsaberelkholy)';
 const AVATAR_FACTORY_URL_VALUE = /^https:\/\/enaraai--avatar-factory[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
 // AVATAR_GATEWAY_URL (live avatar speaks the tutor's replies, owner go 5 Dec 2026): only the avatar gateway's https address on its
 // sslip.io name (F, CONTRACT_AVATAR_LIVE_TUTOR.md), allowed by name despite 'URL'. It reuses AVATAR_FACTORY_TOKEN; nothing secret here.
@@ -61,24 +63,27 @@ const AVATAR_GATEWAY_URL_VALUE = /^https:\/\/avatar\.(25[0-5]|2[0-4]\d|1?\d?\d)(
 // call (never to limit one); a plain number 0.01..99.9999 (backend/src/config/env.ts reads it, at most 100).
 // ENARA_LISTEN_URL (our own listening, owner 6 Dec 2026): only the ENARA Modal enara-listen web address, allowed by name despite 'URL'.
 // Its key is derived on the server from MAINTENANCE_CI_TOKEN; nothing secret here.
-const ENARA_LISTEN_URL_VALUE = /^https:\/\/enaraai--enara-listen[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
+const ENARA_LISTEN_URL_VALUE = new RegExp(`^https://${MODAL_WS}--enara-listen[a-z0-9-]{0,60}(\\.[a-z0-9-]{1,30})?\\.modal\\.run$`);
 // ENARA_VOICE_URL (our own voice, owner 6 Dec 2026): only the ENARA Modal enara-voice web address, allowed by name despite 'URL'. Its token
 // is derived on the server from MAINTENANCE_CI_TOKEN; nothing secret here. ENARA_VOICE_USD_PER_HOUR: the same number rule as below.
-const ENARA_VOICE_URL_VALUE = /^https:\/\/enaraai--enara-voice[a-z0-9-]{0,60}(\.[a-z0-9-]{1,30})?\.modal\.run$/;
+const ENARA_VOICE_URL_VALUE = new RegExp(`^https://${MODAL_WS}--enara-voice[a-z0-9-]{0,60}(\\.[a-z0-9-]{1,30})?\\.modal\\.run$`);
+// MISHKAT7B_ENDPOINT (8 Dec 2026, Modal move): only our mishkat-allam web address, allowed by name. Its key is derived on the server from
+// MAINTENANCE_CI_TOKEN ("mishkat7b/v1"); nothing secret here.
+const MISHKAT7B_ENDPOINT_VALUE = new RegExp(`^https://${MODAL_WS}--mishkat-allam-mishkat-web(\\.[a-z0-9-]{1,30})?\\.modal\\.run$`);
 const USD_PER_HOUR_VALUE = /^(0\.\d{1,4}|[1-9]\d?(\.\d{1,4})?)$/;
 // Tutor provider switch (owner, 21 Nov 2026): exact values only. The endpoint is the one approved Modal address (not a secret; the key
 // TUTOR_LLM_API_KEY is Sensitive and set by hand, never here). TUTOR_LLM_ENDPOINT is allowed despite 'URL'-like content, by name only.
 const TUTOR_LLM_VALUES = {
   TUTOR_LLM_PROVIDER: /^(anthropic|deepseek|own)$/,
   TUTOR_LLM_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
-  TUTOR_LLM_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.(direct|run)\/v1$/,
+  TUTOR_LLM_ENDPOINT: new RegExp(`^https://${MODAL_WS}--[a-z0-9-]+\\.[a-z0-9-]+\\.modal\\.(direct|run)/v1$`),
   TUTOR_LLM_PRICE_IN: /^\d{1,3}(\.\d{1,4})?$/,
   TUTOR_LLM_PRICE_OUT: /^\d{1,3}(\.\d{1,4})?$/,
   TUTOR_LLM_GRADE_REASONING: /^(none|low|high)$/,
   TUTOR_LLM_WARM_MIN: /^([1-9]|[12]\d|30)$/,
   // Main model + fallback (owner, 5 Dec 2026): a second approved Modal address; its key TUTOR_LLM_FALLBACK_API_KEY is Sensitive, set by hand.
   TUTOR_LLM_FALLBACK_MODEL: /^[A-Za-z0-9._\/-]{1,120}$/,
-  TUTOR_LLM_FALLBACK_ENDPOINT: /^https:\/\/enaraai--[a-z0-9-]+\.[a-z0-9-]+\.modal\.(direct|run)\/v1$/,
+  TUTOR_LLM_FALLBACK_ENDPOINT: new RegExp(`^https://${MODAL_WS}--[a-z0-9-]+\\.[a-z0-9-]+\\.modal\\.(direct|run)/v1$`),
   TUTOR_LLM_PRIMARY_WAIT_MS: /^\d{3,5}$/,
   TUTOR_LLM_PRIMARY_RETRY_S: /^\d{1,4}$/,
 };
@@ -101,7 +106,7 @@ const SA_SCHOOLS_FLAG = /^LMS_SA_[A-Z]{2,20}_SCHOOLS$/;
 // AI_UNPAUSED_SCHOOLS (Saudi pack PR 9): school ids for which AI runs while the site is paused, each with an optional daily cap in USD
 // (`SA-RIYADH-DEMO:5`, at most 999.99); backend/src/services/aiBudget.ts unpausedSchool. Nothing else.
 const UNPAUSED_VALUE = /^[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?(,[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?){0,19}$/;
-const flagValueOk = (key, value) => (key === 'AVATAR_GATEWAY_USD_PER_HOUR' || key === 'ENARA_VOICE_USD_PER_HOUR' ? USD_PER_HOUR_VALUE.test(value) && Number(value) > 0 : key === 'ENARA_LISTEN_URL' ? ENARA_LISTEN_URL_VALUE.test(value) : key === 'ENARA_VOICE_URL' ? ENARA_VOICE_URL_VALUE.test(value) : key === 'AVATAR_FACTORY_URL' ? AVATAR_FACTORY_URL_VALUE.test(value) : key === 'AVATAR_GATEWAY_URL' ? AVATAR_GATEWAY_URL_VALUE.test(value) : key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
+const flagValueOk = (key, value) => (key === 'AVATAR_GATEWAY_USD_PER_HOUR' || key === 'ENARA_VOICE_USD_PER_HOUR' ? USD_PER_HOUR_VALUE.test(value) && Number(value) > 0 : key === 'ENARA_LISTEN_URL' ? ENARA_LISTEN_URL_VALUE.test(value) : key === 'MISHKAT7B_ENDPOINT' ? MISHKAT7B_ENDPOINT_VALUE.test(value) : key === 'ENARA_VOICE_URL' ? ENARA_VOICE_URL_VALUE.test(value) : key === 'AVATAR_FACTORY_URL' ? AVATAR_FACTORY_URL_VALUE.test(value) : key === 'AVATAR_GATEWAY_URL' ? AVATAR_GATEWAY_URL_VALUE.test(value) : key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
 
 /**
  * Reads deploy/lms-test.flags.json: every feature's flags, merged. Refuses a
