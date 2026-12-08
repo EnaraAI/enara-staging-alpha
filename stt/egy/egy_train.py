@@ -190,6 +190,19 @@ def train(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, beta: 
     return _train(run, rnd, steps, lr, beta, elems, accum, freeze, save_every, ckpt_mode, max_min)
 
 
+def _sets_egy2():
+    """(8 Dec, owner choice B) the student-like Egyptian test (egy_data.build_testset): pod = held-out podcast speakers
+    (machine refs), mse = MasriSpeech-Eval (human-looking refs); all lang "ar" as lessons use it"""
+    import soundfile as sf
+    man = json.load(open("/data/egytest2/manifest.json"))
+    out = {}
+    for m in man:  # one set; the per-source and question splits are scored from the same decode (see _eval_one)
+        out.setdefault("egy2", []).append(dict(id=m["id"], ref=m["ref"], lang="ar", dur=m["dur"], probe=False, ramp=False,
+                                               src=m["src"], question=bool(m.get("question")),
+                                               a=sf.read(f"/data/egytest2/{m['id']}.wav", dtype="float32")[0]))
+    return out
+
+
 def _sets():
     """the stored test clips: probe pick (cost_ramp / probe_direct: 2 s < dur <= hi, shortest 6), ramp pick (shortest 14), all"""
     import soundfile as sf
@@ -242,7 +255,8 @@ def _eval_one(card_key, sets):
         agg = {}
         for c, h in zip(clips, hyps):
             e, n = _wer(c["ref"], h)
-            for key in ("all",) + (("probe",) if c["probe"] else ()) + (("ramp",) if c["ramp"] else ()):
+            for key in ("all",) + (("probe",) if c["probe"] else ()) + (("ramp",) if c["ramp"] else ()) + \
+                    ((c["src"],) if c.get("src") else ()) + (("questions",) if c.get("question") else ()):
                 a = agg.setdefault(key, [0, 0, 0])
                 a[0], a[1], a[2] = a[0] + e, a[1] + n, a[2] + 1
         res["sets"][st] = {k: {"wer": round(100 * v[0] / v[1], 1), "clips": v[2]} for k, v in agg.items()}
@@ -260,8 +274,8 @@ def _eval_one(card_key, sets):
 
 
 @app.function(image=img, gpu="L40S", cpu=8, memory=49152, timeout=3600, retries=0,
-              volumes={"/work": race_vol, "/ckpt": ckpt_vol})
-def evaluate(cards: str, base: bool = True, tag: str = "") -> dict:
+              volumes={"/work": race_vol, "/ckpt": ckpt_vol, "/data": data_vol})
+def evaluate(cards: str, base: bool = True, tag: str = "", which: str = "main") -> dict:
     """cards: comma list of fine-tuned card names (from /ckpt/cards); base: also the live model"""
     sys.path.insert(0, "/root")
     ckpt_vol.reload()
@@ -273,8 +287,10 @@ def evaluate(cards: str, base: bool = True, tag: str = "") -> dict:
     for c in [c for c in cards.split(",") if c]:
         listen.OMNI_CARDS["omni_" + c] = c
         keys.append((c, "omni_" + c))
-    sets = _sets()
-    out = {"tag": tag, "models": {}}
+    if which == "egy2":
+        data_vol.reload()
+    sets = _sets_egy2() if which == "egy2" else _sets()
+    out = {"tag": tag, "which": which, "models": {}}
     for name, key in keys:
         try:
             r = _eval_one(key, sets)
@@ -332,8 +348,8 @@ def pipeline(run: str, rnd: str = "r1", steps: int = 2000, lr: float = 5e-5, bet
 
 
 @app.local_entrypoint()
-def eval_only(cards: str = "", base: bool = True, tag: str = "eval"):
-    ev = evaluate.remote(cards, base, tag)
+def eval_only(cards: str = "", base: bool = True, tag: str = "eval", which: str = "main"):
+    ev = evaluate.remote(cards, base, tag, which)
     _save_local(f"eval_{tag}", ev)
     for r in _table(ev):
         print("EVAL TABLE " + r, flush=True)
