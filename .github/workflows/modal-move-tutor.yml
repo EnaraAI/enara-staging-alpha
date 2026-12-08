@@ -19,5 +19,19 @@ jobs:
         with: { python-version: '3.11' }
       - run: pip install -q modal==1.7.0
       - run: python3 deploy/modal-move/tutor_ep.py 2>&1 | grep -vE "MODAL_TOKEN|ws-[A-Za-z0-9]"
+      - name: tutor-relay (derived key -> the endpoint with the proxy token), then its checks
+        env:
+          CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: |
+          set -o pipefail
+          test -s ep_url.txt || { echo "no endpoint URL"; exit 1; }
+          export RELAY_UPSTREAM=$(cat ep_url.txt)
+          export RELAY_TOKEN=$(python3 -c "import hmac,hashlib,os; print(hmac.new(os.environ['CI_TOKEN'].encode(), b'tutor-llm/v1', hashlib.sha256).hexdigest())")
+          echo "::add-mask::$RELAY_TOKEN"
+          modal secret create tutor-relay-auth --force "TUTOR_RELAY_TOKEN=$RELAY_TOKEN" > /dev/null 2>&1 && echo "secret tutor-relay-auth set"
+          modal deploy deploy/modal/tutor-relay/app.py 2>&1 | grep -viE "token|secret" | grep -vE "^\s*(├|└|│)" | tail -5
+          export RELAY_URL=$(python3 -c "import modal; print(modal.Function.from_name('tutor-relay', 'web').get_web_url())")
+          echo "RELAY_URL $RELAY_URL"
+          python3 deploy/modal-move/relay_check.py
       - run: |
           modal billing report --for today --json 2>/dev/null | jq -c '[.[]? | {d: (.description // .object_name), c: .cost}]' || true

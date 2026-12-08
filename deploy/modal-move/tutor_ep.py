@@ -41,6 +41,18 @@ if "tutor-llm-proxy" not in sh("secret", "list", "--json").stdout:
 else:
     print("secret tutor-llm-proxy exists: no new token; the call check is skipped here")
 
+# the token must be allowed into the environment the endpoint lives in ("main")
+tl = sh("workspace", "proxy-tokens", "list", "--json").stdout
+try:
+    toks = json.loads(tl)
+except Exception:
+    toks = []
+for t_ in toks if isinstance(toks, list) else []:
+    if "lms-test-tutor" in json.dumps(t_):
+        tid_ = next((v for v in t_.values() if isinstance(v, str) and v.startswith("wk-")), None)
+        r = sh("workspace", "proxy-tokens", "allow", str(tid_), "main")
+        print("ALLOW rc", r.returncode, (r.stdout + r.stderr)[-200:].replace(str(tid_), "wk-…"))
+print("TOKENS", len(toks) if isinstance(toks, list) else "?", "listed; fields", sorted(toks[0]) if isinstance(toks, list) and toks else "")
 have = sh("endpoint", "list", "--json").stdout
 print("ENDPOINTS_BEFORE", have[:600])
 if NAME not in have:
@@ -54,6 +66,7 @@ for k in ("url", "URL", "web_url", "base_url"):
         url = info[k]
 url = url.rstrip("/")
 print("EP_URL", url)
+open("ep_url.txt", "w").write(url)
 
 if "PT" not in os.environ:
     sys.exit(0)
