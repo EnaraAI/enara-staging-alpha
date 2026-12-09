@@ -1,10 +1,10 @@
 {
  "$comment": "Promo video presenter (owner 9 Dec, English): .github/workflows/avatar-promo.yml runs the stages listed in 'stages' on a push of this file to claude/lms-promo-video-run. probe (CPU: what is on the volumes) | tts (the live voice, English male, one wav per sentence) | prep (CPU: talk-clip segments + MuseTalk materials -> /work/promo) | render (L4: live child code, fine-tuned UNet) | sync (SyncNet on the runner). New workspace (MODAL2).",
  "stages": [
-  "tts"
+  "render_live"
  ],
  "task_cap_usd": 3.0,
- "est_usd": 0.1,
+ "est_usd": 0.15,
  "unet": "/work/mtft/ckpt/unet-6979.pth",
  "probe_glob": "talk/*.mp4",
  "segments": [],
@@ -44,5 +44,50 @@
     "Find out more at enara dot app."
    ]
   }
- ]
+ ],
+ "hd_dir": "/work/livebody/hdcalmlive125",
+ "hd_mat": "mat_hdcalmlive125",
+ "variants": {
+  "live": {
+   "drift_px": [
+    1.5,
+    1.0
+   ],
+   "drift_hz": [
+    0.05,
+    0.15
+   ],
+   "roll_deg": 0.3,
+   "nod_px": 1.2,
+   "nod_s": 0.8,
+   "nod_every": [
+    6,
+    12
+   ],
+   "blink_min_s": 4.0,
+   "blink_max_s": 9.0,
+   "seed": 0,
+   "mask": {
+    "type": "head"
+   },
+   "speak": {
+    "drift_px": [
+     2.5,
+     1.5
+    ],
+    "nod_px": 1.5,
+    "nod_s": 0.7,
+    "nod_gap_s": 2.0,
+    "onset_db": 6.0,
+    "roll_deg": 2.5,
+    "turn_px": 1.5,
+    "pause_s": 0.3,
+    "ease_s": 1.4,
+    "attack_s": 0.8,
+    "release_s": 1.2,
+    "vad_db": -42.0
+   }
+  }
+ },
+ "_r2": "Run 2 (48275784456): 3 lines voiced again (truthful wording: Moodle LTI is 'Coming soon' on enara.app's integration page). promo.flac = the 17 lines assembled (75.6 s, lead 1.2 s, 0.35 s between lines, 0.8 s between sections, 4 s tail). Run 3: the presenter rendered with the live teacher's settings: speak_render.py (live child code), today's lms-test-live live.json musetalk block (calmlive HD x1.25 set, unet-6979, live_motion with speak, whole-head mask, zero-mean nods), then SyncNet."
 }

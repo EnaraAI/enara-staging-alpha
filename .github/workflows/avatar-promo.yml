@@ -85,6 +85,15 @@ jobs:
               | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-4000 \
               | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
           else echo skip; fi
+      - name: render with the live teacher's settings (speak_render.py, live.json musetalk block)
+        timeout-minutes: 30
+        run: |
+          if jq -e '.stages | index("render_live")' $CFG >/dev/null; then
+            SR_APP=avatar-promo modal run avatar-hybrid/speak_render.py --cfg $CFG --out out 2>&1 \
+              | grep --line-buffered -viE "$F" | grep --line-buffered -vE "^\s*(├|└|│)" | cut -c1-3000 \
+              | awk '{print; fflush()} /Runner failed|crash-looping|failed during startup/ {print "FAIL_FAST " $0; exit 3}'
+            cp out/speak_live.mp4 out/presenter.mp4
+          else echo skip; fi
       - name: stop the app
         if: always()
         run: modal app stop avatar-promo 2>/dev/null || true
