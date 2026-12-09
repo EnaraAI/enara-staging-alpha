@@ -294,7 +294,7 @@ describe('the live call with avatarLiveTutor', () => {
       expect(mocks.synth.mock.calls.length).toBe(3);
       expect(gw.calls.some((c) => c.path === '/api/interrupt')).toBe(false);
       const { AvatarSession } = await import('../src/models/AvatarSession');
-      expect((await AvatarSession.findOne({ id }).lean())!.avatarFallbacks).toBe(1);
+      await expect.poll(async () => (await AvatarSession.findOne({ id }).lean())!.avatarFallbacks).toBe(1);
       gw.mode = 'ok'; gw.calls = [];
       const next = await turn(id, ['Good. ', 'Next one.'], { said: 'ok' });
       expect(speaks().map((c) => c.body!.seq)).toEqual([2, 3, 4]);

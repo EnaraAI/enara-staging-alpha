@@ -144,3 +144,77 @@ describe('the room gets a sentence in pieces as it is voiced', () => {
     expect(estimateSeconds('x'.repeat(100))).toBe(8);
   });
 });
+
+// 9 Dec 2026, the streaming lesson's 25 s silence: our voice makes one sentence at a time per call, and a sentence's turn ends only
+// when its stream is read to the end or cancelled (ourVoice.ts callQueue, 20 s cap). A reply stopped by a barge-in left its later
+// sentences' streams open, so the next reply's voice waited the 20 s cap. A stand-in voice with the same per-call queue.
+function queuedVoice(capMs: number) {
+  let tail: Promise<void> = Promise.resolve();
+  const log = { requested: 0, cancelled: 0, capped: 0 };
+  const synth = async (): Promise<ReadableStream<Uint8Array>> => {
+    log.requested++;
+    const prev = tail;
+    let release!: () => void;
+    tail = new Promise<void>((r) => { release = r; });
+    const capped = await Promise.race([prev.then(() => false), sleep(capMs).then(() => true)]);
+    if (capped) log.capped++;
+    let i = 0;
+    return new ReadableStream<Uint8Array>({
+      async pull(c) {
+        await sleep(5);
+        if (i++ < 10) c.enqueue(new Uint8Array(3200)); else { c.close(); release(); }
+      },
+      cancel() { log.cancelled++; release(); },
+    });
+  };
+  return { synth, log };
+}
+
+describe('a reply stopped by a barge-in frees the voice at once', () => {
+  it('its unspoken sentences\' streams are cancelled and no more voice is asked; the next reply is not held for the 20 s cap', async () => {
+    const v = queuedVoice(1500);
+    let seq = 0; let epoch = 0;
+    const reply = (myEpoch: number) => new LiveSpeech({
+      write: () => undefined,
+      closed: () => false,
+      synthesize: () => v.synth(),
+      avatar: { gw: { url: 'http://127.0.0.1:1', token: 't' }, room: 'av-0123456789ab', nextSeq: async () => (epoch === myEpoch ? seq++ : null), onFallback: () => undefined },
+    });
+    const r1 = reply(0);
+    r1.say('One.'); r1.say('Two.'); r1.say('Three.');
+    await vi.waitFor(() => expect(gw.calls.length).toBeGreaterThan(0), { timeout: 2000, interval: 5 });
+    epoch++; // the learner talked over the tutor: /interrupt
+    r1.say('Four, written after the barge-in.');
+    await r1.end();
+    // The stopped reply's unspoken sentences: their streams cancelled (each frees the call's turn at once).
+    await vi.waitFor(() => expect(v.log.cancelled).toBeGreaterThanOrEqual(2), { timeout: 2000 });
+    const asked = v.log.requested;
+    r1.say('Five, after the stop was seen.');
+    await r1.end();
+    expect(v.log.requested).toBe(asked); // no voice asked once the reply is known to be stopped
+    const t0 = Date.now();
+    const r2 = reply(1);
+    gw.calls = [];
+    r2.say('The next reply.');
+    await vi.waitFor(() => expect(gw.calls.length).toBeGreaterThan(0), { timeout: 3000, interval: 5 });
+    expect(Date.now() - t0).toBeLessThan(700); // not the 1.5 s cap of this stand-in (20 s live)
+    expect(v.log.capped).toBe(0);
+    await r2.end();
+  });
+
+  it('per-piece timing: each piece reports when its sentence was said, its first audio, ready and taken (ms from the reply\'s start)', async () => {
+    const pieces: { sentence: number; seq: number; first: boolean; last: boolean; saidMs: number; voiceMs: number | null; readyMs: number; ackMs: number }[] = [];
+    let seq = 0;
+    const s = new LiveSpeech({
+      write: () => undefined, closed: () => false,
+      synthesize: async () => voice(2, 20).stream,
+      avatar: { gw: { url: 'http://127.0.0.1:1', token: 't' }, room: 'av-0123456789ab', nextSeq: async () => seq++, onFallback: () => undefined, onPiece: (t) => pieces.push(t) },
+    });
+    s.say('A sentence long enough for a few pieces of audio.');
+    await s.end();
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces[0]).toMatchObject({ sentence: 0, seq: 0, first: true });
+    expect(pieces.at(-1)!.last).toBe(true);
+    for (const p of pieces) expect(p.saidMs <= p.voiceMs! && p.voiceMs! <= p.readyMs && p.readyMs <= p.ackMs).toBe(true);
+  });
+});

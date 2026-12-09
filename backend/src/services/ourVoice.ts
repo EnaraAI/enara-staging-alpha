@@ -239,8 +239,11 @@ export async function synthesizeOurVoice(
   }
   if (prev) {
     let capTimer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([prev, new Promise<void>((r) => { capTimer = setTimeout(r, QUEUE_WAIT_MS); })]);
+    const waitedFrom = Date.now();
+    const capped = await Promise.race([prev.then(() => false), new Promise<boolean>((r) => { capTimer = setTimeout(() => r(true), QUEUE_WAIT_MS); })]);
     clearTimeout(capTimer);
+    // 9 Dec 2026: a sentence held up by an earlier stream nobody read (the 25 s silence in the streaming lesson). Logged, numbers only.
+    if (capped) logger.warn('our_voice_queue_cap', { session: opts.sessionId, waitedMs: Date.now() - waitedFrom });
   }
   try {
     return await speakNow(text, opts, cfg, key, release, fetchImpl);

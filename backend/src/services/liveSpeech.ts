@@ -28,9 +28,17 @@ export interface LiveSpeechAvatar {
   /** The session's next sentence number (increasing across the whole call), or null when the student interrupted this reply:
    *  then no more of it is sent to the room or to the browser. */
   nextSeq(): Promise<number | null>;
+  /** Per-piece timing (9 Dec 2026 streaming diagnosis): logged by the caller, numbers only. */
+  onPiece?(info: PieceTiming): void;
   /** Called once, when this reply falls back to the local voice. */
   onFallback(info: { reason: GatewayError['reason'] | 'error'; status: number | null; sentence: number; sent: number }): void;
   timeoutMs?: number;
+}
+
+export interface PieceTiming {
+  sentence: number; seq: number; bytes: number; first: boolean; last: boolean;
+  /** ms from the reply's start: the sentence was said (text ready), its first audio byte came, this piece was ready, the room took it. */
+  saidMs: number; voiceMs: number | null; readyMs: number; ackMs: number;
 }
 
 export interface LiveSpeechOptions {
@@ -111,6 +119,8 @@ export function quietCut(buf: Buffer): number {
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
+/** A voice stream this reply will not speak: cancelled as soon as it exists, so our voice's per-call turn is freed at once. */
+const dropVoice = (voiced: Promise<ReadableStream<Uint8Array> | null>) => { void voiced.then((s) => s?.cancel()).catch(() => undefined); };
 
 export class LiveSpeech {
   private chain: Promise<void> = Promise.resolve();
@@ -124,6 +134,8 @@ export class LiveSpeech {
    *  accepted). */
   avatarSent = 0;
   firstAudioAt?: number;
+
+  private readonly started = Date.now();
 
   constructor(private readonly o: LiveSpeechOptions) {
     this.avatar = o.avatar ?? null;
@@ -155,12 +167,18 @@ export class LiveSpeech {
     const n = this.count++;
     this.wakeUp();
     // PCM for both: the browser plays it, and the room gets it in pieces as it is made (a fallback needs no second voicing).
+    const saidAt = Date.now();
     const audio = this.voice(voiced, 'pcm', sentence, gesture);
-    this.chain = this.chain.then(() => this.speak(n, gesture, audio, board, shown)).catch((error) => this.o.onSpeechError?.(error));
+    this.chain = this.chain.then(() => this.speak(n, gesture, audio, board, shown, saidAt)).catch((error) => this.o.onSpeechError?.(error));
   }
 
+  // 9 Dec 2026 (the streaming lesson's 25 s silence): our voice makes ONE sentence at a time per call, and a sentence's turn ends
+  // only when its stream is read to the end or cancelled (ourVoice.ts callQueue; a stream left open holds the call for its 20 s
+  // cap). A reply stopped by a barge-in left its later sentences' streams open: nothing read them and nothing cancelled them, so
+  // the NEXT reply's voice waited 20 s (lms-test, 10:38 AM UTC: six voice requests of one call released together after 20 s). So
+  // no voice is asked once the reply is stopped, and every stream this reply will not speak is cancelled at once.
   private voice(sentence: string, format: SpeechFormat, plain: string, gesture?: Gesture): Promise<ReadableStream<Uint8Array> | null> {
-    return (this.o.closed() ? Promise.resolve(null) : this.o.synthesize(sentence, format, plain, gesture)).catch((error) => {
+    return (this.halted || this.o.closed() ? Promise.resolve(null) : this.o.synthesize(sentence, format, plain, gesture)).catch((error) => {
       this.o.onSpeechError?.(error);
       return null;
     });
@@ -202,13 +220,19 @@ export class LiveSpeech {
     }
   }
 
-  private async speak(n: number, gesture: Gesture | undefined, voiced: Promise<ReadableStream<Uint8Array> | null>, board: 'next' | undefined, shown: string): Promise<void> {
+  private async speak(n: number, gesture: Gesture | undefined, voiced: Promise<ReadableStream<Uint8Array> | null>, board: 'next' | undefined, shown: string, saidAt: number = Date.now()): Promise<void> {
     const { write } = this.o;
     const closed = () => this.halted || this.o.closed();
-    if (closed()) return;
+    if (closed()) { dropVoice(voiced); return; }
+    const sayLine = { say: shown, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}) };
+    // The browser's own voice: the sentence is announced before its audio is awaited (as before), so the caption and the wait lines follow it.
+    let announced = false;
+    if (!this.avatar) { write(sayLine); announced = true; }
     const stream = await this.waiting(voiced, n, closed);
-    if (closed()) { if (stream) void stream.cancel().catch(() => undefined); return; }
+    if (closed()) { dropVoice(voiced); return; }
+    const voiceAt = stream ? Date.now() : null;
     const reader = stream?.getReader();
+    const stopReading = () => { void reader?.cancel().catch(() => undefined); };
     // The sentence's audio so far (kept whole: a fallback speaks it from its start), and the part not yet sent to the room.
     const all: Buffer[] = [];
     let unsent: Buffer[] = [];
@@ -253,7 +277,7 @@ export class LiveSpeech {
           const want = pieces === 0 ? FIRST_PIECE_S * PCM_BYTES_PER_S : NEXT_PIECE_S * PCM_BYTES_PER_S;
           // The sentence's real length so far is known by the bytes; each piece is posted as soon as there is enough (or it ended).
           await until(() => closed() || done || carry.length + unsentBytes >= want);
-          if (closed()) return;
+          if (closed()) { stopReading(); return; }
           const buf = Buffer.concat([carry, ...unsent]);
           unsent = [];
           unsentBytes = 0;
@@ -266,9 +290,11 @@ export class LiveSpeech {
           const last = done && !carry.length;
           if (!piece.length) { if (last) break; continue; }
           if (piece.length < MIN_PIECE_BYTES) piece = Buffer.concat([piece, Buffer.alloc(MIN_PIECE_BYTES - piece.length)]);
+          const readyAt = Date.now();
           const seq = await av.nextSeq();
           if (seq === null) {
             this.halted = true;
+            stopReading();
             return;
           }
           const first = pieces === 0;
@@ -278,6 +304,9 @@ export class LiveSpeech {
           this.avatarSent++;
           this.firstAudioAt ??= Date.now();
           ackSeconds += ack.duration_s && ack.duration_s > 0 ? ack.duration_s : piece.length / PCM_BYTES_PER_S;
+          try {
+            av.onPiece?.({ sentence: n, seq, bytes: piece.length, first, last, saidMs: saidAt - this.started, voiceMs: voiceAt === null ? null : voiceAt - this.started, readyMs: readyAt - this.started, ackMs: Date.now() - this.started });
+          } catch { /* timing only */ }
           if (first && !closed()) {
             // A whole sentence in one piece: its real length; else a first guess, corrected with {avatar_s} once it is all sent.
             const seconds = last ? round2(ackSeconds) : round2(Math.max(sentBytes / PCM_BYTES_PER_S, estimateSeconds(shown)));
@@ -285,7 +314,7 @@ export class LiveSpeech {
           }
           if (last) break;
         }
-        if (closed()) return;
+        if (closed()) { stopReading(); return; }
         if (pieces > 1) write({ avatar_s: round2(ackSeconds), s: n });
         if (pieces) {
           write({ said: n });
@@ -301,11 +330,11 @@ export class LiveSpeech {
         const stop = reason === 'timeout' || pieces > 0;
         if (stop) void interruptRoom(av.gw, av.room).catch(() => undefined);
         if (!closed()) write({ avatar: 'fallback', ...(stop ? { stopped: true } : {}) });
-        if (closed()) return;
+        if (closed()) { stopReading(); return; }
       }
     }
     // Spoken here (no room, or it failed): the sentence's audio from its start, then the rest as it comes.
-    write({ say: shown, s: n, ...(gesture ? { gesture } : {}), ...(board ? { board } : {}) });
+    if (!announced) write(sayLine);
     let at = 0;
     const flush = () => {
       while (at < all.length && !closed()) {
@@ -318,6 +347,7 @@ export class LiveSpeech {
       if (done) { flush(); break; }
       await until(() => closed() || done || at < all.length);
     }
+    if (closed()) stopReading();
     await reading;
     if (!closed()) write({ said: n });
     this.o.afterSentence?.();

@@ -1182,6 +1182,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
           gw: avatarGw,
           room: avatarGw.room,
           nextSeq: () => nextAvatarSeq(session.id, session.avatarEpoch ?? 0),
+          // Per-piece timing (numbers only): when the sentence was ready, its first audio, the piece ready, the room's answer (ms from the reply's start).
+          onPiece: (t) => logger.info('avatar_piece', { session: session.id, ...t }),
           onFallback: (info) => {
             logger.warn('avatar_room_fallback', { session: session.id, ...info });
             waitUntil(AvatarSession.updateOne({ id: session.id }, { $inc: { avatarFallbacks: 1 } }).then(() => undefined, () => undefined));
