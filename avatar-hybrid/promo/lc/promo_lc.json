@@ -1,0 +1,14 @@
+{
+ "$comment": "Promo presenter with LongCat-Video-Avatar 1.6 at 480p (owner 9 Dec), new workspace (MODAL2). .github/workflows/avatar-promo-lc.yml runs 'stages' (probe | fetch | talk) on a push of this file to claude/lms-promo-video-run. Budget ~$4, HARD CAP $5 including the weight download and retries: the guard stops a run when max(Modal's bill for avatar-promo-lc today, spent_usd ledger) + est_usd would pass the cap.",
+ "stages": ["probe", "fetch"],
+ "cap_usd": 5.0,
+ "spent_usd": 0.0,
+ "est_usd": {"probe": 0.01, "fetch": 0.15, "talk": 3.3},
+ "prompt": "A realistic young man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, is talking to the camera in front of a plain light grey studio wall, soft even studio light, head and shoulders shot. He speaks clearly and articulates every word: his mouth opens naturally as he talks, his lips move with every syllable and his upper teeth are clearly visible when he speaks. Calm, friendly, small natural head movements and nods, natural blinking. Stable locked-off camera, realistic skin texture, high quality, photorealistic.",
+ "_chunks": "Times in promo.flac (75.6 s). Each chunk starts on the start frame; joins at 16.0 s and 44.0 s fall on scene changes (problem -> what Enara does, what -> schools). 93 + 80 (n-1) frames at 25 fps: 5 segments = 16.52 s, 9 = 29.32 s.",
+ "chunks": [
+  {"tag": "A", "t0": 0.0, "segments": 5},
+  {"tag": "B", "t0": 16.0, "segments": 9},
+  {"tag": "C", "t0": 44.0, "segments": 9}
+ ]
+}
