@@ -1,6 +1,8 @@
 {
  "$comment": "Promo video presenter (owner 9 Dec, English): .github/workflows/avatar-promo.yml runs the stages listed in 'stages' on a push of this file to claude/lms-promo-video-run. probe (CPU: what is on the volumes) | tts (the live voice, English male, one wav per sentence) | prep (CPU: talk-clip segments + MuseTalk materials -> /work/promo) | render (L4: live child code, fine-tuned UNet) | sync (SyncNet on the runner). New workspace (MODAL2).",
- "stages": ["probe", "tts"],
+ "stages": [
+  "tts"
+ ],
  "task_cap_usd": 3.0,
  "est_usd": 0.1,
  "unet": "/work/mtft/ckpt/unet-6979.pth",
@@ -9,6 +11,18 @@
  "xfade_frames": 8,
  "wav_local": "avatar-hybrid/promo/promo.flac",
  "parts": [
+  {
+   "name": "fix",
+   "lang": "en",
+   "sentences": [
+    "Every step is logged, as evidence a teacher can check.",
+    "Parents can see what their child has learned, with a weekly report.",
+    "And Enara is built to work inside the school's own system, like Moodle, with grades going straight to the gradebook."
+   ]
+  }
+ ],
+ "_r1": "Run 1 (48275083313): probe: /work/genfoot/full is NOT on the new workspace (nor /work/mtft/data), so the realism talk clips cannot be the base; fall back to the live settings render (speak_render.py, today's live.json musetalk block). TTS 15 sentences, 57.6 s. Run 2: three re-worded / added lines only.",
+ "parts_run1": [
   {
    "name": "en",
    "lang": "en",
