@@ -122,6 +122,27 @@ const INIT = () => {
       await window.__saveChunk(btoa(s));
     };
     rec.start(1000);
+    // the teacher's voice on the learner's side: when it starts and stops (epoch ms, 20 ms RMS over -45 dBFS, 200 ms hangover)
+    window.__voice = [];
+    try {
+      const at = a && a.captureStream ? a.captureStream().getAudioTracks() : [];
+      if (at.length) {
+        const vctx = new AudioContext();
+        const an = vctx.createAnalyser();
+        an.fftSize = 1024;
+        vctx.createMediaStreamSource(new MediaStream(at)).connect(an);
+        const buf = new Float32Array(an.fftSize);
+        let on = false; let lastLoud = 0;
+        setInterval(() => {
+          an.getFloatTimeDomainData(buf);
+          let e = 0; for (let i = 0; i < buf.length; i++) e += buf[i] * buf[i];
+          const db = 10 * Math.log10(e / buf.length + 1e-12);
+          const now = Date.now();
+          if (db > -45) { lastLoud = now; if (!on) { on = true; window.__voice.push({ t: now, on: true }); } }
+          else if (on && now - lastLoud > 200) { on = false; window.__voice.push({ t: lastLoud, on: false }); }
+        }, 20);
+      }
+    } catch { /* timing only */ }
     return { w: v.videoWidth, h: v.videoHeight, audio: !!(a && a.captureStream), epoch: window.__recEpoch };
   };
   window.__recStop = () => new Promise((resolve) => { if (!rec) return resolve(false); rec.onstop = () => setTimeout(() => resolve(true), 1500); rec.stop(); rec = null; });
@@ -224,9 +245,13 @@ async function lesson(browser, L) {
   try {
     if (!(await openCallScreen(page, L, dir)) && !(await openCallScreen(page, L, dir))) { result.errors.push('no Start call button'); return result; }
     if (plan.mode === 'dry') { result.dry = 'reached the lesson page with its Live AI Tutor button (call screen not opened)'; return result; }
+    // plan lingerS: the learner stays on the lesson page this long before Start call (the page's own wakes run meanwhile; option A)
+    if (L.lingerS) { log(`  on the lesson page for ${L.lingerS} s`); await sleep(L.lingerS * 1000); }
+    result.call_click_epoch = Date.now();
     await page.getByRole('button', { name: /Start call|ابدأ المكالمة/ }).first().click();
     log('  call started');
-    const inRoom = await page.waitForFunction(() => { const v = document.querySelector('[data-testid="live-avatar-room"] video'); return v && v.videoWidth > 0 && v.currentTime > 0.5; }, null, { timeout: 150_000 }).then(() => true, () => false);
+    const inRoom = await page.waitForFunction(() => { const v = document.querySelector('[data-testid="live-avatar-room"] video'); return v && v.videoWidth > 0 && v.currentTime > 0.5; }, null, { timeout: 150_000, polling: 100 }).then(() => true, () => false);
+    if (inRoom) result.call_to_video_ms = Date.now() - result.call_click_epoch;
     await snap(page, dir, '4-connected');
     if (!inRoom) { result.errors.push('teacher video did not start'); return result; }
     result.rec = await page.evaluate(() => window.__recStart());
@@ -236,8 +261,11 @@ async function lesson(browser, L) {
     for (const text of L.turns) {
       const t = await page.evaluate(() => window.__now());
       const epoch = Date.now();
-      const ms = await page.evaluate((b64) => window.__learnerSay(b64), await speech(dir, text, L.learner.voice));
-      result.turns.push({ kind: 'learner', at_s: Math.round(t * 10) / 10, epoch, said: text, ms });
+      const wav = await speech(dir, text, L.learner.voice);
+      const epoch2 = Date.now();
+      const ms = await page.evaluate((b64) => window.__learnerSay(b64), wav);
+      const n = result.turns.filter((x) => x.kind === 'learner').length;
+      result.turns.push({ kind: 'learner', at_s: Math.round(t * 10) / 10, epoch: epoch2, ended_epoch: Date.now(), said: text, ms, answer: (L.answerTurns ?? []).includes(n) });
       log(`  said at ${t?.toFixed(1)} s: ${text}`);
       await sleep(L.afterTurnS * 1000);
       await snap(page, dir, `turn${result.turns.filter((x) => x.kind === 'learner').length}`);
@@ -248,6 +276,7 @@ async function lesson(browser, L) {
     await page.evaluate(() => window.__recStop()).catch(() => false);
     result.recorded_s = await page.evaluate(() => window.__now()).catch(() => null);
     result.board = await page.evaluate(() => window.__board).catch(() => []);
+    result.voice = await page.evaluate(() => window.__voice || []).catch(() => []);
     await snap(page, dir, '5-end');
     await page.locator('.fixed.inset-0 button').filter({ has: page.locator('svg.lucide-x') }).first().click({ timeout: 5000 }).catch(() => undefined);
     await sleep(2000);
@@ -262,6 +291,11 @@ async function lesson(browser, L) {
     const art = result.artifact.find((a) => a.epoch >= t0 && a.epoch < t1);
     const step = result.board.find((b) => b.t >= t0 && b.t < t1 && b.s.startsWith('frame|') && /\d/.test(b.s));
     return { turn: i + 1, board_page_ms: art ? art.epoch - t0 : null, first_step_shown_ms: step ? step.t - t0 : null, model: art?.board?.model ?? null };
+  });
+  // per turn: the learner stops -> the teacher's voice starts (the first voice onset after the learner's audio ended)
+  result.turn_timing = result.turns.filter((x) => x.kind === 'learner').map((x, i) => {
+    const on = (result.voice || []).find((v) => v.on && v.t > x.ended_epoch);
+    return { turn: i + 1, answer: x.answer, stop_to_voice_ms: on ? on.t - x.ended_epoch : null };
   });
   return result;
 }
@@ -279,6 +313,7 @@ async function main() {
       writeFileSync(join(OUT, L.key, 'lesson.json'), JSON.stringify(r, null, 1));
       const bt = (r.board_after_turn || []).filter((x) => x.board_page_ms !== null || x.first_step_shown_ms !== null);
       summary(`LESSON ${L.key} learner=${r.email ?? '-'} start=${JSON.stringify({ status: r.start?.status, smartScreen: r.start?.features?.smartScreen ?? null, speech: r.start?.speech ?? null })} rec=${JSON.stringify(r.rec)} learner_turns=${r.turns.filter((x) => x.kind === 'learner').length} tutor_turns=${r.turns.filter((x) => x.kind === 'tutor_turn_request').length} recorded_s=${r.recorded_s?.toFixed?.(1)} errors=${JSON.stringify(r.errors)}`);
+      summary(`TIMING ${L.key} call_to_video_ms=${r.call_to_video_ms ?? null} linger_s=${L.lingerS ?? 0} turns=${JSON.stringify(r.turn_timing ?? [])}`);
       summary(`BOARD ${L.key} ${JSON.stringify(bt)} steps_seen=${JSON.stringify([...new Set(r.board.map((b) => b.s))].slice(0, 12))}`);
       if (!r.rec && !r.dry) fail++;
     }
