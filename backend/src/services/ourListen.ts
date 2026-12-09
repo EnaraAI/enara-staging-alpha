@@ -106,3 +106,20 @@ export function warmOurListen(fetchImpl: typeof fetch = fetch, lang?: ListenLang
       .catch((error) => logger.warn('our_listen_warm_failed', { error: serializeError(error) })),
   );
 }
+
+// Option A (owner, 9 Dec 2026, latency fix): the lesson page or its Tutor tab opened: the listening wakes then too (about 40 s cold),
+// not only at the call's start. At most one page wake a minute per server and pool; nothing on a schedule.
+export const LISTEN_PAGE_WARM_EVERY_MS = 60_000;
+const lastPageWarm = new Map<string, number>();
+/** Wakes our listening for a lesson page that just opened (the English pool for an English lesson). Returns whether a wake was sent. */
+export function warmOurListenForPage(fetchImpl: typeof fetch = fetch, lang: ListenLang = 'egy', now: number = Date.now()): boolean {
+  const cfg = ourListenOn() ? ourListenConfig() : null;
+  if (!cfg) return false;
+  const pool = listenEngine(cfg, lang);
+  if (now - (lastPageWarm.get(pool) ?? 0) < LISTEN_PAGE_WARM_EVERY_MS) return false;
+  lastPageWarm.set(pool, now);
+  warmOurListen(fetchImpl, lang);
+  return true;
+}
+/** Tests only. */
+export function resetListenPageWarm(): void { lastPageWarm.clear(); }

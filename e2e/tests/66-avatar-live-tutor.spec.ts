@@ -12,7 +12,7 @@ import { shot } from '../lib/state';
 // the test drives (the teacher's video and voice arrive, leave, come back). Nothing leaves the stack and nothing is paid.
 //
 // Covered: "avs" as the lesson opens; ENARA's voice until the teacher's video and voice arrive; each sentence's audio (MP3, over
-// one kept-alive connection) and gesture to POST /api/speak in order, seq increasing across replies, final on the last; no audio for those sentences in
+// one kept-alive connection) and gesture to POST /api/speak in order, seq increasing across replies, then the reply's end alone (final); no audio for those sentences in
 // the browser (never two voices); barge-in -> POST /api/interrupt before the next reply; a gateway error -> that reply in ENARA's
 // voice; the teacher leaving -> "avs" again for the same room, ENARA's voice meanwhile; "avx:stop" at the call's end; the visual
 // panel next to the avatar in English and Arabic; every teacher busy (503 at "avs"): the lesson in ENARA's voice, "avs" again after
@@ -47,7 +47,10 @@ const EN_VISUAL = '<div style="font-family:sans-serif;padding:12px"><h3>How plan
 const AR_VISUAL = '<div dir="rtl" style="font-family:sans-serif;padding:12px"><h3>كيف تصنع النباتات غذاءها</h3><p>ماء + ثاني أكسيد الكربون + ضوء ← سكر + أكسجين</p><svg width="120" height="80" role="img" aria-label="ورقة"><ellipse cx="60" cy="40" rx="50" ry="25" fill="#16a34a"/></svg></div>';
 
 const gwCalls = async (page: Page): Promise<GwCall[]> => ((await (await page.request.get(`${ENARA}/__e2e/avatar-gateway/calls`)).json()) as { calls: GwCall[] }).calls;
-const sentences = (calls: GwCall[]) => calls.filter((c) => c.path === '/api/speak' && c.body && typeof c.body.seq === 'number');
+const pieces = (calls: GwCall[]) => calls.filter((c) => c.path === '/api/speak' && c.body && typeof c.body.seq === 'number');
+// A reply's sentences (each with its text); the reply's end is its own piece after them (final, no text: 9 Dec latency fix).
+const sentences = (calls: GwCall[]) => pieces(calls).filter((c) => c.body!.text);
+const ends = (calls: GwCall[]) => pieces(calls).filter((c) => c.body!.final);
 const clips = (calls: GwCall[]) => calls.filter((c) => c.path === '/api/speak' && c.body?.clip);
 const gwMode = (page: Page, mode: 'ok' | 'error' | 'slow', durationS = 0.5) => page.request.post(`${ENARA}/__e2e/avatar-gateway/mode`, { data: { mode, duration_s: durationS } });
 
@@ -146,7 +149,9 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     expect(enSent.map((c) => c.body!.text)).toEqual(said(en).map((l) => l.say));
     expect(enSent.map((c) => c.body!.text)).toEqual(['Look at the picture of the leaf on the screen.', 'First, the roots take in water.', 'Second, the leaves take in sunlight.', 'What do plants make?']);
     expect(enSent.map((c) => c.body!.gesture)).toEqual(said(en).map((l) => l.gesture));
-    expect(enSent.map((c) => c.body!.final ?? false)).toEqual([false, false, false, true]);
+    expect(enSent.map((c) => c.body!.final ?? false)).toEqual([false, false, false, false]);
+    // No sentence waited for the next one: the reply's end goes alone after the last sentence (seq 4, final).
+    await expect.poll(async () => ends(await gwCalls(page)).map((c) => c.body!.seq), { timeout: 30_000 }).toEqual([4]);
     for (const c of enSent) {
       expect(c.auth).toBe('ok');
       expect(c.status).toBe(200);
@@ -176,8 +181,9 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     expect(ar.avatar).toBe(true);
     await expect.poll(async () => sentences(await gwCalls(page)).length, { timeout: 30_000 }).toBe(4 + said(ar).length);
     const arSent = sentences(await gwCalls(page)).slice(4);
-    expect(arSent.map((c) => c.body!.seq)).toEqual(said(ar).map((_, i) => 4 + i));
-    expect(arSent.map((c) => c.body!.final ?? false)).toEqual(said(ar).map((_, i, all) => i === all.length - 1));
+    expect(arSent.map((c) => c.body!.seq)).toEqual(said(ar).map((_, i) => 5 + i));
+    expect(arSent.map((c) => c.body!.final ?? false)).toEqual(said(ar).map(() => false));
+    await expect.poll(async () => ends(await gwCalls(page)).map((c) => c.body!.seq), { timeout: 30_000 }).toEqual([4, 5 + said(ar).length]);
     expect(arSent.map((c) => c.body!.text)).toEqual(said(ar).map((l) => l.say));
     expect(audioLines(ar)).toEqual([]);
     await expect(tutorCaption.last()).toContainText('ماذا تصنع النباتات؟', { timeout: 30_000 });
@@ -206,7 +212,11 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
     calls = await gwCalls(page);
     const afterFirst = calls.findIndex((c) => c.body?.text === said(after)[0].say);
     expect(afterFirst).toBeGreaterThan(interrupt);
-    const seqs = sentences(calls).map((c) => c.body!.seq!);
+    // The reply's end follows its last sentence (as its own piece).
+    const lastAfter = sentences(calls).at(-1)!.body!.seq!;
+    await expect.poll(async () => ends(await gwCalls(page)).some((c) => c.body!.seq! > lastAfter), { timeout: 30_000 }).toBe(true);
+    calls = await gwCalls(page);
+    const seqs = pieces(calls).map((c) => c.body!.seq!);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
     expect(new Set(seqs).size).toBe(seqs.length);
     await turnDone();

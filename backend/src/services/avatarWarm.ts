@@ -1,6 +1,7 @@
 // Waking the live teacher's card (owner, 7 Dec 2026, option b): when a learner opens the call screen, the LMS server asks the
 // avatar worker on Modal to start a teacher card (clip "avw", bearer AVATAR_FACTORY_TOKEN), so its ~70 s cold start runs while
-// the learner is still on the start screen. Never waits, never fails the page; at most one wake a minute per server; nothing is
+// the learner is still on the start screen. Option A (owner, 9 Dec 2026): from the lesson page or its Tutor tab opening, not only the
+// call screen. Never waits, never fails the page; at most one wake a minute per server; nothing is
 // sent unless the live teacher is on (avatarLiveTutor) and the gateway is configured.
 import { avatarLiveTutorOn, gatewayConfig } from './avatarGateway';
 import { MODAL_WS } from './modalWorkspace';

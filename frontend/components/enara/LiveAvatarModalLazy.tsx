@@ -17,7 +17,8 @@ export const LiveAvatarModal: React.FC<Props> = (props) => {
   // mainWake (7 Dec 2026): the same request wakes the main tutor model (our Gemma, which draws the board), and again when the learner
   // opens the call screen (the server sends at most one wake a minute; only while a learner is on the page, never on a schedule).
   useEffect(() => { if (props.isStudent) void avatarFetch('/warm', { method: 'POST' }).catch(() => undefined); }, [props.isStudent]);
-  // The call screen opened: the same wakes, plus the live teacher's card (owner, 7 Dec 2026: its cold start is about 70 s).
+  // Option A (owner, 9 Dec 2026): the page-open wake above also wakes the listening and the live teacher's card (about 70 s cold).
+  // The call screen opened: the same wakes again (each at most once a minute on the server).
   useEffect(() => { if (props.isStudent && props.isOpen) void avatarFetch('/warm', { method: 'POST', body: { when: 'call' } }).catch(() => undefined); }, [props.isStudent, props.isOpen]);
   if (!opened && !props.isOpen) return null;
   return (

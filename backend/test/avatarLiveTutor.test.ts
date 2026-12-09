@@ -226,20 +226,25 @@ describe('the live call with avatarLiveTutor', () => {
       const id = (await startCall()).body.session_id;
       // The student asked for a picture, so the "point" tag stays (#241's rules).
       const lines = await turn(id, REPLY, { said: 'Can you show me a picture of a leaf?' });
-      const sent = speaks();
-      expect(sent.map((c) => c.body!.seq)).toEqual([0, 1, 2]);
+      const all = speaks();
+      const sent = all.slice(0, 3);
+      expect(all.map((c) => c.body!.seq)).toEqual([0, 1, 2, 3]);
       expect(sent.map((c) => c.body!.text)).toEqual(SENTENCES);
       expect(sent.map((c) => c.body!.gesture)).toEqual(['explain', 'point', 'ask']);
-      expect(sent.map((c) => c.body!.final ?? false)).toEqual([false, false, true]);
+      // No sentence waits for the next one to learn whether it is the last: the end goes alone, 0.1 s of silence marked final.
+      expect(all.map((c) => c.body!.final ?? false)).toEqual([false, false, false, true]);
+      expect(Object.keys(all[3].body!).sort()).toEqual(['audio_b64', 'audio_mime', 'final', 'room', 'seq']);
+      expect(all[3].body!.audio_mime).toBe('audio/wav');
+      expect(Buffer.from(String(all[3].body!.audio_b64), 'base64').equals(pcmToWav(Buffer.alloc(3200)))).toBe(true);
       for (const c of sent) {
         expect(c.auth).toBe(`Bearer ${TOKEN}`);
-        expect(Object.keys(c.body!).sort()).toEqual(['audio_b64', 'audio_mime', 'room', 'seq', 'text', 'gesture', ...(c.body!.final ? ['final'] : [])].sort());
+        expect(Object.keys(c.body!).sort()).toEqual(['audio_b64', 'audio_mime', 'room', 'seq', 'text', 'gesture'].sort());
         expect(c.body!.room).toBe('av-0123456789ab');
         expect(c.body!.audio_mime).toBe('audio/mpeg');
         expect(Buffer.from(String(c.body!.audio_b64), 'base64').equals(MP3)).toBe(true);
       }
       // One kept-alive connection for the reply's sentences (no new connection per sentence).
-      expect(new Set(sent.map((c) => c.port)).size).toBe(1);
+      expect(new Set(all.map((c) => c.port)).size).toBe(1);
       // No double audio: not one audio line; each sentence is captioned with the room's duration.
       expect(lines.filter((l) => 'audio' in l)).toEqual([]);
       expect(lines.filter((l) => 'say' in l).map((l) => [l.say, l.avatar, l.gesture])).toEqual(SENTENCES.map((s, i) => [s, 1.25, ['explain', 'point', 'ask'][i]]));
@@ -248,16 +253,17 @@ describe('the live call with avatarLiveTutor', () => {
       // The next reply carries on the numbering.
       gw.calls = [];
       await turn(id, ['Water and air. ', 'Good question!'], { said: 'What else?' });
-      expect(speaks().map((c) => [c.body!.seq, c.body!.final ?? false])).toEqual([[3, false], [4, true]]);
+      expect(speaks().map((c) => [c.body!.seq, c.body!.final ?? false])).toEqual([[4, false], [5, false], [6, true]]);
     });
   });
 
-  it('without avatarGestures no gesture is sent; a one-sentence reply is final', async () => {
+  it('without avatarGestures no gesture is sent; a one-sentence reply is sent at once, then its end', async () => {
     await withSwitch('avatarLiveTutor', async () => {
       const id = (await startCall()).body.session_id;
       await turn(id, ['Plants need water.']);
-      expect(speaks().map((c) => c.body)).toEqual([expect.objectContaining({ seq: 0, final: true, text: 'Plants need water.' })]);
+      expect(speaks().map((c) => c.body)).toEqual([expect.objectContaining({ seq: 0, text: 'Plants need water.' }), expect.objectContaining({ seq: 1, final: true })]);
       expect(speaks()[0].body).not.toHaveProperty('gesture');
+      expect(speaks()[0].body).not.toHaveProperty('final');
     });
   });
 
@@ -293,7 +299,7 @@ describe('the live call with avatarLiveTutor', () => {
       expect((await AvatarSession.findOne({ id }).lean())!.avatarFallbacks).toBe(1);
       gw.mode = 'ok'; gw.calls = [];
       const next = await turn(id, ['Good. ', 'Next one.'], { said: 'ok' });
-      expect(speaks().map((c) => c.body!.seq)).toEqual([2, 3]);
+      expect(speaks().map((c) => c.body!.seq)).toEqual([2, 3, 4]);
       expect(next.filter((l) => 'audio' in l)).toEqual([]);
     });
   });
@@ -338,7 +344,7 @@ describe('the live call with avatarLiveTutor', () => {
       const top = Math.max(...speaks().map((c) => Number(c.body!.seq)));
       gw.calls = [];
       await turn(id, ['Okay. ', 'Your turn.'], { said: 'Wait.' });
-      expect(speaks().map((c) => c.body!.seq)).toEqual([top + 1, top + 2]);
+      expect(speaks().map((c) => c.body!.seq)).toEqual([top + 1, top + 2, top + 3]);
     });
   });
 
@@ -397,7 +403,7 @@ describe('the live call with avatarLiveTutor', () => {
       expect(warn.mock.calls.filter((c) => c[0] === 'avatar_teacher_unavailable').map((c) => (c[1] as { state: string }).state)).toEqual(['busy', 'limited']);
       // Once the teacher is in, replies go to the room.
       await turn(id, ['Plants need water.']);
-      expect(speaks().map((c) => c.body!.seq)).toEqual([0]);
+      expect(speaks().map((c) => c.body!.seq)).toEqual([0, 1]); // the sentence, then the reply's end
       warn.mockRestore();
     });
   });

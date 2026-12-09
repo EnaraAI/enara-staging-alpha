@@ -12,6 +12,7 @@ import {
   getTutorSession,
   deleteTutorSession,
   fetchTutorVisual,
+  avatarFetch,
 } from '../services/apiService';
 import { toast } from '../services/toastService';
 import React, { useState, useRef, useEffect } from 'react';
@@ -861,7 +862,11 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
         </button>
         <button
           type="button"
-          onClick={() => setIsTutorMinimized(!isTutorMinimized)}
+          onClick={() => {
+            // Option A (owner, 9 Dec 2026): opening the Tutor wakes the call's services too (the server sends one wake a minute at most).
+            if (isTutorMinimized) void avatarFetch('/warm', { method: 'POST' }).catch(() => undefined);
+            setIsTutorMinimized(!isTutorMinimized);
+          }}
           className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#e5e7eb] text-slate-700 text-sm font-bold hover:bg-slate-50 shrink-0"
           aria-expanded={!isTutorMinimized}
           aria-controls="ai-tutor-panel"
