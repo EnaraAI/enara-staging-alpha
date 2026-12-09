@@ -449,15 +449,42 @@ async function parallelReply(p: Parameters<typeof gradedReply>[0], c: { t0: numb
   if (!lineDone) { const m = OWN_LINE.exec(buf); if (m) { own = m[1]; buf = buf.slice(m[0].length); timings.ownLine = true; } }
   if (!redo && !stop && buf.trim()) flush(buf);
   const redoNow = redo as string[] | null;
-  if (redoNow || (stop && !tooLong)) await gradeP;
+  if (stop && !tooLong) await gradeP;
   if (redoNow) {
+    // End-to-end streaming (9 Dec 2026): the rewritten reply is streamed too, sentence by sentence, and does not wait for the grade
+    // (it uses the grade when it is already back); a later sentence that gives the answer away still ends it with "try again".
     regenerated.push(...redoNow);
     const g0 = Date.now();
     const g = grade as Grade | null;
-    const again = await p.call({ messages: [sysMsg, ...withNote(p.messages, [g ? decisionNote(g, {}) : OWN_LINE_NOTE, regenNote(redoNow)].join('\n\n'))], max_tokens: p.maxTokens, temperature: c.temperature });
+    let rbuf = ''; let rline = false; let rstop = false; let rLong = false; sent = '';
+    const rflush = (sentence: string): boolean => {
+      if (leaks(sentence)) { rstop = true; timings.cut = true; regenerated.push('answer given away mid-stream: ended with "try again"'); return false; }
+      if (cap && sent && words(sent + sentence) > cap) { rstop = true; rLong = true; timings.cut = true; return false; }
+      out(sentence); sent += sentence; return true;
+    };
+    const again = await p.call({ messages: [sysMsg, ...withNote(p.messages, [g ? decisionNote(g, {}) : OWN_LINE_NOTE, regenNote(redoNow)].join('\n\n'))], max_tokens: p.maxTokens, temperature: c.temperature, onDelta: (d) => {
+      if (rstop) return false;
+      rbuf += d;
+      if (!rline) {
+        const head = rbuf.trimStart();
+        if (/^\[\[assess/i.test(head) && !/\]\]/.test(head)) return true;
+        if (head.length < 8 && '[[assess'.startsWith(head.toLowerCase())) return true;
+        rline = true;
+        const m = OWN_LINE.exec(rbuf);
+        if (m) { own ??= m[1]; rbuf = rbuf.slice(m[0].length); }
+      }
+      let m: RegExpExecArray | null;
+      while (!rstop && (m = SENTENCE_END.exec(rbuf))) { const cut = m.index + m[0].length; const piece = rbuf.slice(0, cut); rbuf = rbuf.slice(cut); if (!rflush(piece)) break; }
+      return !rstop;
+    } });
     add(again.usage); timings.regenMs = Date.now() - g0;
-    const text = again.text.replace(OWN_LINE, (_m, line: string) => { own ??= line; return ''; }).trim();
-    out(text); sent = text;
+    // A server that ignores onDelta (no stream) answers with the whole text: spoken in one go, as before.
+    if (!rline && again.text) rbuf = again.text.replace(OWN_LINE, (_m, line: string) => { own ??= line; return ''; });
+    if (!rstop && rbuf.trim()) rflush(rbuf.trim());
+    if (rstop && !rLong) {
+      const ending = TRY_AGAIN(/[\u0600-\u06FF]/.test(sent + learnerText));
+      out(sent ? ` ${ending}` : ending); sent += sent ? ` ${ending}` : ending;
+    }
   } else if (stop && !tooLong) {
     const ending = TRY_AGAIN(/[؀-ۿ]/.test(sent + learnerText));
     out(sent ? ` ${ending}` : ending); sent += sent ? ` ${ending}` : ending;

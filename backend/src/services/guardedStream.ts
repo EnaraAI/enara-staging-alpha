@@ -4,6 +4,7 @@
 // sentence has started (one sentence of look-ahead, so a guard that needs the next sentence, like praise followed by a correction, still works).
 // At the end the guards run on the whole reply once more and anything they add (the closing ask) is spoken too. Anything already spoken can't
 // be taken back: if the final guards would change it, that is counted ("diverged") for the turn record.
+// 9 Dec 2026: the first sentence needs only the next sentence's first words (see push).
 const SENTENCE_END_IN = /[.!?؟]["'”»)]*\s|\n/;
 const HOLD_LAST = /^[\s\S]*[.!?؟]["'”»)]*\s+(?=\S)/;
 
@@ -19,7 +20,15 @@ export function guardedEmitter(guard: (text: string) => { text: string }) {
   };
   return {
     /** New visible text; returns what may be spoken now ('' while waiting). */
-    push(visible: string): string { acc += visible; return SENTENCE_END_IN.test(visible) ? flush(false) : ''; },
+    push(visible: string): string {
+      acc += visible;
+      if (SENTENCE_END_IN.test(visible)) return flush(false);
+      // End-to-end streaming (owner, 9 Dec 2026): the FIRST sentence goes to the voice as soon as the next one starts (the guards
+      // still run on everything so far, the answer-hiding one included), not when the next one ends: that waited a whole sentence
+      // of writing, and a two-sentence reply was spoken only when the model had finished. Later sentences keep the full look-ahead.
+      if (!emitted && /\S/.test(visible) && SENTENCE_END_IN.test(acc)) return flush(false);
+      return '';
+    },
     /** End of the reply: the rest that may be spoken. */
     end(): string { return flush(true); },
     get diverged() { return diverged; },

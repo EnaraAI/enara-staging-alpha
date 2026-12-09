@@ -1203,7 +1203,9 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     },
   });
   wakeSpeech = () => speech.wake();
+  let firstSayAt: number | undefined;
   const sayInline = (written: string) => {
+    firstSayAt ??= Date.now();
     // fushaTashkeel guard: a sentence with under half of its vowels marked is logged and still spoken (no diacritiser runs here).
     if (fushaTurn) {
       const t = lowTashkeel(stripMarkdownForSpeech(written));
@@ -1502,6 +1504,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     inlineSpeech,
     setupMs,
     firstTextMs: firstTextAt ? firstTextAt - turnStartedAt : null,
+    // End-to-end streaming (9 Dec 2026): when the first sentence went to the voice.
+    firstSayMs: firstSayAt ? firstSayAt - turnStartedAt : null,
     firstAudioMs: firstAudioAt ? firstAudioAt - turnStartedAt : null,
     totalMs: Date.now() - turnStartedAt,
     sentences: speech.sentences,
