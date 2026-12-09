@@ -18,8 +18,8 @@ import { LiveBoard, renderBoardSpec, type BoardSpec } from '../services/smartBoa
 //
 // /__e2e/avatar-live: the live call's server side with that gateway, built from the SAME parts as avatar.controller.ts: the gateway
 //   client (services/avatarGateway.ts), the per-sentence speech with its room path and fallback (services/liveSpeech.ts) and the
-//   gesture tags (services/liveGestures.ts). The "model" is a script and each sentence's "TTS" is 0.25 s of silence (PCM, for the
-//   browser and, in WAV pieces, for the room). POST /session
+//   gesture tags (services/liveGestures.ts). The "model" is a script and each sentence's "TTS" is 0.25 s of silence (PCM for the
+//   browser, a stand-in MP3 for the room). POST /session
 //   (a room joined, the teacher brought in as the lesson opens), /query-stream, /session/:id/interrupt, /session/:id/avatar-teacher,
 //   DELETE /session/:id ("avx:stop").
 
@@ -86,7 +86,9 @@ const SCRIPTS: Record<'opening' | 'en' | 'ar' | 'long' | 'short', string[]> = {
   long: ['[g:explain] Photosynthesis happens in the leaves. ', '[g:explain] Light gives the plant energy. ', '[g:explain] Water comes up from the roots. ', '[g:explain] Air goes in through tiny holes. ', '[g:ask] Can you tell me one of them?'],
   short: ['[g:encourage] Good question, let us look again.'],
 };
-const SILENCE_BYTES = 8000; // 0.25 s, 16 kHz 16-bit mono PCM (the browser's voice, and the room's pieces since 9 Dec 2026)
+const SILENCE_BYTES = 8000; // 0.25 s, 16 kHz 16-bit mono PCM
+// The room's "MP3" (an ID3 tag and padding; the stand-in gateway only checks the format): 1000 bytes = 0.25 s at 32 kbps.
+const FAKE_MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(997)]);
 interface LiveState { gw: GatewayConfig; room: string; seq: number; epoch: number; starts: number; startedAt: number; teacher?: TeacherState }
 // The teacher start, as the live call does it (avatar.controller.ts bringTeacher): its outcome kept for the retry rule.
 const bringTeacher = async (s: LiveState) => {
@@ -148,8 +150,8 @@ avatarLiveMock.post('/query-stream', async (req: Request, res: Response) => {
     closed: () => closed,
     synthesize: async (_sentence, format) => new ReadableStream<Uint8Array>({
       start(c) {
-        if (format !== 'pcm') throw new Error('the live call voices PCM only');
-        c.enqueue(new Uint8Array(SILENCE_BYTES / 2)); c.enqueue(new Uint8Array(SILENCE_BYTES / 2));
+        if (format === 'mp3') c.enqueue(new Uint8Array(FAKE_MP3));
+        else { c.enqueue(new Uint8Array(SILENCE_BYTES / 2)); c.enqueue(new Uint8Array(SILENCE_BYTES / 2)); }
         c.close();
       },
     }),

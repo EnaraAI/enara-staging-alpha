@@ -70,8 +70,6 @@ function amplify(pcm: Uint8Array): Uint8Array {
   return out;
 }
 
-const remoteMs = (seconds: number): number => Math.max(0, Math.min(60, Number.isFinite(seconds) ? seconds : 0)) * 1000;
-
 export class AvatarVoice {
   private connection: RealtimeConnection | OurListenConnection | null = null;
   // ourListen: 'try' until the server says which listening to use; 'none' when it offers only ElevenLabs (switch off); 'live'
@@ -108,7 +106,6 @@ export class AvatarVoice {
   // playing anything here; cancelRemote() ends those waits (the room stopped, or the teacher left).
   private remoteEpoch = 0;
   private remoteWake: (() => void) | null = null;
-  private remoteLengths = new Map<number, { ms: number; reschedule?: () => void }>();
 
   constructor(
     private readonly sessionId: string,
@@ -457,16 +454,13 @@ export class AvatarVoice {
 
   // avatarLiveTutor: a sentence the avatar room speaks for about `seconds`. Nothing is played here (never two voices), but it
   // counts as the tutor speaking: captions, talking over it (barge-in), echo filtering and the end of the turn all follow it.
-  // `id` (the sentence's number in the reply): the room gets a sentence in pieces as it is voiced, so its first length is a guess;
-  // remoteSeconds(id, seconds) gives the real one once the server knows it.
-  sayRemote(text: string, seconds: number, id?: number): void {
+  sayRemote(text: string, seconds: number): void {
     const clean = text.trim();
     if (!clean || this.stopped) return;
     const generation = this.generation;
     const remote = this.remoteEpoch;
     this.spokenText += ` ${clean}`;
-    const length = { ms: remoteMs(seconds), reschedule: undefined as undefined | (() => void) };
-    if (typeof id === 'number') this.remoteLengths.set(id, length);
+    const ms = Math.max(0, Math.min(60, Number.isFinite(seconds) ? seconds : 0)) * 1000;
     this.playback = this.playback
       .then(async () => {
         if (this.stopped || generation !== this.generation || remote !== this.remoteEpoch) return;
@@ -476,32 +470,16 @@ export class AvatarVoice {
           // captions never stop the voice
         }
         await new Promise<void>((resolve) => {
-          const started = performance.now();
-          let timer: ReturnType<typeof setTimeout>;
           const done = () => {
             clearTimeout(timer);
-            length.reschedule = undefined;
             if (this.remoteWake === done) this.remoteWake = null;
             resolve();
           };
-          timer = setTimeout(done, length.ms);
-          length.reschedule = () => {
-            clearTimeout(timer);
-            timer = setTimeout(done, Math.max(0, started + length.ms - performance.now()));
-          };
+          const timer = setTimeout(done, ms);
           this.remoteWake = done;
         });
       })
-      .catch(() => {})
-      .finally(() => { if (typeof id === 'number' && this.remoteLengths.get(id) === length) this.remoteLengths.delete(id); });
-  }
-
-  // avatarLiveTutor: the real length of a room sentence sent in pieces (sayRemote's `id`).
-  remoteSeconds(id: number, seconds: number): void {
-    const length = this.remoteLengths.get(id);
-    if (!length) return;
-    length.ms = remoteMs(seconds);
-    length.reschedule?.();
+      .catch(() => {});
   }
 
   // avatarLiveTutor: the room's queued sentences will not be spoken (it was stopped, or the teacher left).
