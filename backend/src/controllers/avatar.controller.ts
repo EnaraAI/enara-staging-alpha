@@ -1155,8 +1155,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
         const cap = speechCharsGuard(speechCapChars(plain));
         const counted = await AvatarSession.updateOne({ id: session.id, ...cap.filter }, { $inc: cap.inc });
         if (!counted.modifiedCount) return { audio: null };
-        // PCM (since 9 Dec 2026 also for the avatar room, which gets it in pieces as it is made: services/liveSpeech.ts). The step
-        // ends once the voice has the sentence (not its audio), so the next sentence is not held up.
+        // The room's sentences as MP3 (avatarLiveTutor); everything else as today (PCM). The step ends once the voice has the
+        // sentence (not its audio), so the next sentence is not held up.
         return {
           audio: format === 'mp3'
             ? synthesizeSpeech(sentence, languageOfSentence(sentence), session.voiceGender, 'mp3_22050_32', { mood: moodOf(sentence, gesture), sessionId: session.id })

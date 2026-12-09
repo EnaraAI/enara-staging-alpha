@@ -11,7 +11,7 @@ import { shot } from '../lib/state';
 // The LiveKit room is the one piece faked in the browser: the page's room module (assets/avatarRoom-*.js) is replaced by a stand-in
 // the test drives (the teacher's video and voice arrive, leave, come back). Nothing leaves the stack and nothing is paid.
 //
-// Covered: "avs" as the lesson opens; ENARA's voice until the teacher's video and voice arrive; each sentence's audio (WAV pieces as it is voiced, over
+// Covered: "avs" as the lesson opens; ENARA's voice until the teacher's video and voice arrive; each sentence's audio (MP3, over
 // one kept-alive connection) and gesture to POST /api/speak in order, seq increasing across replies, then the reply's end alone (final); no audio for those sentences in
 // the browser (never two voices); barge-in -> POST /api/interrupt before the next reply; a gateway error -> that reply in ENARA's
 // voice; the teacher leaving -> "avs" again for the same room, ENARA's voice meanwhile; "avx:stop" at the call's end; the visual
@@ -156,9 +156,8 @@ test.describe.serial('66 · Live tutor: the avatar room speaks the tutor\'s repl
       expect(c.auth).toBe('ok');
       expect(c.status).toBe(200);
       expect(c.body!.room).toBe(room);
-      // 9 Dec 2026 (streaming): the room gets the voice's PCM in WAV pieces as it is made; 0.25 s of TTS is one piece.
-      expect(c.body!.audio_mime).toBe('audio/wav');
-      expect(c.body!.audio).toEqual({ bytes: 8044, mp3: false });
+      expect(c.body!.audio_mime).toBe('audio/mpeg');
+      expect(c.body!.audio).toEqual({ bytes: 1000, mp3: true });
     }
     // One kept-alive connection to the gateway for the reply's sentences.
     expect(new Set(enSent.map((c) => c.port)).size).toBe(1);
