@@ -59,7 +59,7 @@ class LiveMotion:
         d, s = 0.0, float(self.c["nod_s"])
         for t0 in self.nods[-4:]:
             if t0 <= t <= t0 + s:
-                d += float(self.c["nod_px"]) * math.sin(math.pi * (t - t0) / s)
+                d += float(self.c["nod_px"]) * math.sin(2 * math.pi * (t - t0) / s)  # zero-mean: down, then back up past neutral (9 Dec owner: no net head drop)
         return d
 
     def at(self, t):
@@ -157,7 +157,7 @@ class SpeakMotion:
         for t0 in self.onsets:
             if t0 <= t <= t0 + float(c["nod_s"]):
                 u = (t - t0) / float(c["nod_s"])
-                dy += float(c["nod_px"]) * 0.5 * (1 - math.cos(2 * math.pi * u))
+                dy += float(c["nod_px"]) * math.sin(2 * math.pi * u)  # zero-mean nod (9 Dec owner: the head kept dropping while speaking)
         prev_r, prev_x = 0.0, 0.0
         for tp, rt, xt in self.phr:
             if t < tp:
