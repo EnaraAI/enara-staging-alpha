@@ -614,7 +614,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         }
         if (inline && typeof data.say === 'string') {
           // avatarLiveTutor: the room speaks this one (its own audio track): nothing plays here, the time still counts.
-          if (typeof data.avatar === 'number') voice.sayRemote(data.say, data.avatar);
+          if (typeof data.avatar === 'number') voice.sayRemote(data.say, data.avatar, data.s);
           else inlineSentences.set(data.s, voice.sayInline(data.say));
           // avatarGestures: the sentence's body gesture (the server removed the model's tags; never shown or spoken). Recorded on the
           // video's frame; the body avatar's /api/speak takes it as `gesture` next to its clip once that avatar is connected here.
@@ -626,6 +626,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         if (data.wait === 'voice') setTeacherPreparing(true);
         else if (typeof data.audio === 'string' || typeof data.avatar === 'number' || typeof data.said === 'number') setTeacherPreparing(false);
         if (inline && typeof data.audio === 'string') inlineSentences.get(data.s)?.push(decodeBase64(data.audio));
+        // avatarLiveTutor: a room sentence sent in pieces: its real length, once it is all in the room.
+        if (inline && typeof data.avatar_s === 'number' && typeof data.s === 'number') voice.remoteSeconds(data.s, data.avatar_s);
         if (data.voice === 'unavailable') voiceDown = true;
         // avatarLiveTutor: the room failed this reply: ENARA's voice plays the rest here; a stopped room speaks nothing more of it.
         if (data.avatar === 'fallback' && data.stopped) voice.cancelRemote();

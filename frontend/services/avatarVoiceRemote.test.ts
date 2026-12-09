@@ -59,3 +59,21 @@ test('talking over the tutor ends the room sentence at once; cancelRemote() skip
   assert.ok(performance.now() - t1 < 1000);
   assert.deepEqual(spoken, ['One.']);
 });
+
+test('a room sentence sent in pieces: its first length is a guess; remoteSeconds() moves the end of the turn to the real one', async () => {
+  const longer = new AvatarVoice('r5', sink(), { onUtterance() {}, onError() {} });
+  longer.sayRemote('Sent in pieces.', 0.05, 0);
+  longer.remoteSeconds(0, 0.25);
+  const t0 = performance.now();
+  await longer.finishTurn();
+  assert.ok(performance.now() - t0 >= 230, 'held for the real length, not the guess');
+
+  const shorter = new AvatarVoice('r6', sink(), { onUtterance() {}, onError() {} });
+  shorter.sayRemote('Shorter than guessed.', 30, 3);
+  await new Promise((r) => setTimeout(r, 20));
+  shorter.remoteSeconds(3, 0.05);
+  const t1 = performance.now();
+  await shorter.finishTurn();
+  assert.ok(performance.now() - t1 < 1000, 'ends at the real length once it is known');
+  shorter.remoteSeconds(99, 1); // an unknown sentence: nothing happens
+});
