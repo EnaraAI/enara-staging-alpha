@@ -63,6 +63,11 @@ The footage cost comes from the 7 Dec pilot rate ($0.033 per video second at 480
 
 The shared model is trained once, by `avatar-shared-train.yml` and `teachers/_shared.json`: 4 teachers, judged on a 5th face it never saw. That run is about $11, plus the footage of the new faces. Mode `shared` stays blocked until the owner approves the result and `shared_unet` is set in `teachers/_factory.json`.
 
+## Live notes
+
+- **TensorRT engine.** Each teacher's UNet needs its own TensorRT engine, about 3.5 minutes to build on the first boot. The card check (stage g) builds it on the shared engine cache, so it is ready before publish. The engine is cached under the UNet's file name, which includes the teacher id and checkpoint step: `unet-<id>-s<step>.pth`.
+- **One teacher per card.** A card serves one teacher at a time. A lesson for another teacher goes to another card, or restarts the card's model when it is idle, which takes about 40 seconds. With several published teachers, watch the cold starts before raising traffic.
+
 ## Safety
 
 - Only generated faces, or real people with consent on file. The config refuses anything else.
