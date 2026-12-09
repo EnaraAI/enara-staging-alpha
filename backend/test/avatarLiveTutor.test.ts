@@ -157,16 +157,15 @@ afterAll(async () => {
 
 // Each sentence's "TTS": 0.25 s of 16 kHz 16-bit PCM in two chunks.
 const PCM_BYTES = 8000;
-// The room's "MP3" (mp3_22050_32): 1000 bytes = 0.25 s at 32 kbps.
-const MP3_BYTES = 1000;
-const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(MP3_BYTES - 3, 7)]);
+const PCM = Buffer.concat([Buffer.alloc(PCM_BYTES / 2, 1), Buffer.alloc(PCM_BYTES / 2, 2)]);
 beforeEach(() => {
   vi.clearAllMocks();
   gw.calls = []; gw.mode = 'ok'; gw.avs = 200; gw.failFromSeq = 0;
   mocks.anamCalls = 0;
   mocks.synth.mockImplementation(async (_t: string, _l: string, _g: string, format = 'pcm_16000') => new ReadableStream<Uint8Array>({
     start(c) {
-      if (format === 'mp3_22050_32') { c.enqueue(new Uint8Array(MP3.subarray(0, 400))); c.enqueue(new Uint8Array(MP3.subarray(400))); } else { c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(1)); c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(2)); }
+      if (format !== 'pcm_16000') throw new Error(`the live call asks for PCM only, not ${format}`);
+      c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(1)); c.enqueue(new Uint8Array(PCM_BYTES / 2).fill(2));
       c.close();
     },
   }));
@@ -221,7 +220,7 @@ describe('the live call with avatarLiveTutor', () => {
     });
   });
 
-  it('a reply: each sentence\'s audio and gesture go to the room in order (seq increasing across replies, final on the last); the browser gets no audio for them', async () => {
+  it('a reply: each sentence\'s audio (WAV) and gesture go to the room in order (seq increasing across replies), then the reply\'s end as its own final piece; the browser gets no audio for them', async () => {
     await withSwitch('avatarLiveTutor,avatarGestures', async () => {
       const id = (await startCall()).body.session_id;
       // The student asked for a picture, so the "point" tag stays (#241's rules).
@@ -233,16 +232,15 @@ describe('the live call with avatarLiveTutor', () => {
       expect(sent.map((c) => c.body!.gesture)).toEqual(['explain', 'point', 'ask']);
       // No sentence waits for the next one to learn whether it is the last: the end goes alone, 0.1 s of silence marked final.
       expect(all.map((c) => c.body!.final ?? false)).toEqual([false, false, false, true]);
-      expect(Object.keys(all[3].body!).sort()).toEqual(['audio_b64', 'audio_mime', 'final', 'room', 'seq']);
-      expect(all[3].body!.audio_mime).toBe('audio/wav');
-      expect(Buffer.from(String(all[3].body!.audio_b64), 'base64').equals(pcmToWav(Buffer.alloc(3200)))).toBe(true);
       for (const c of sent) {
         expect(c.auth).toBe(`Bearer ${TOKEN}`);
         expect(Object.keys(c.body!).sort()).toEqual(['audio_b64', 'audio_mime', 'room', 'seq', 'text', 'gesture'].sort());
         expect(c.body!.room).toBe('av-0123456789ab');
-        expect(c.body!.audio_mime).toBe('audio/mpeg');
-        expect(Buffer.from(String(c.body!.audio_b64), 'base64').equals(MP3)).toBe(true);
+        expect(c.body!.audio_mime).toBe('audio/wav');
+        expect(Buffer.from(String(c.body!.audio_b64), 'base64').equals(pcmToWav(PCM))).toBe(true);
       }
+      expect(Object.keys(all[3].body!).sort()).toEqual(['audio_b64', 'audio_mime', 'final', 'room', 'seq']);
+      expect(Buffer.from(String(all[3].body!.audio_b64), 'base64').equals(pcmToWav(Buffer.alloc(3200)))).toBe(true);
       // One kept-alive connection for the reply's sentences (no new connection per sentence).
       expect(new Set(all.map((c) => c.port)).size).toBe(1);
       // No double audio: not one audio line; each sentence is captioned with the room's duration.
@@ -290,10 +288,10 @@ describe('the live call with avatarLiveTutor', () => {
       // Sentences 1 and 2 come with their audio, in full; sentence 0 (the room's) has none.
       const audio = (s: number) => Buffer.concat(lines.filter((l) => l.audio && l.s === s).map((l) => Buffer.from(String(l.audio), 'base64'))).length;
       expect([audio(0), audio(1), audio(2)]).toEqual([0, PCM_BYTES, PCM_BYTES]);
-      // The room's sentences were voiced as MP3; the two spoken here again as PCM (the browser plays PCM).
+      // Every sentence voiced once, as PCM: the room's pieces and the fallback use the same audio (no second voicing).
       const voiced = (format: string) => mocks.synth.mock.calls.filter((c) => (c[3] ?? 'pcm_16000') === format).map((c) => String(c[0]).replace(/^\[g:\w+\]\s*/, '')).sort(); // (avatarGestures off here: the script's tags stay in the text)
-      expect(voiced('mp3_22050_32')).toEqual([...SENTENCES].sort());
-      expect(voiced('pcm_16000')).toEqual([SENTENCES[1], SENTENCES[2]].sort());
+      expect(voiced('pcm_16000')).toEqual([...SENTENCES].sort());
+      expect(mocks.synth.mock.calls.length).toBe(3);
       expect(gw.calls.some((c) => c.path === '/api/interrupt')).toBe(false);
       const { AvatarSession } = await import('../src/models/AvatarSession');
       expect((await AvatarSession.findOne({ id }).lean())!.avatarFallbacks).toBe(1);
