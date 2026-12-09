@@ -4,7 +4,7 @@ name: lms-test latency check
 on:
   push:
     branches: ['claude/lms-latency-check']
-    paths: ['deploy/lms-test/latency/**', '.github/workflows/lms-latency-check.yml']
+    paths: ['deploy/lms-test/latency/logs.txt']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,24 +20,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -q httpx==0.28.1 modal
-      - name: Relay usage per day (averages only)
+      - run: pip install -q modal
+      - name: 'Modal logs of 9 Dec 10:00-11:40 UTC (the #308 and #309 lessons): avatar worker and voice, timing lines only'
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
         run: |
-          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
-          import modal
-          d = modal.Dict.from_name("tutor-relay-usage")
-          for k, v in sorted(d.items()):
-              if isinstance(v, dict) and v.get("requests"):
-                  print(f"RELAY_DAY {k} requests={v['requests']} errors={v.get('errors')} avg_prompt_tokens={v['prompt_tokens']//max(1,v['requests'])} avg_out_tokens={v['completion_tokens']//max(1,v['requests'])}")
-          PY
-      - name: Timed requests
-        env:
-          CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
-          TZ: Africa/Cairo
-        run: |
-          echo "start $(date '+%-I:%M %p') Cairo"
-          python deploy/lms-test/latency/probe.py
-          echo "end $(date '+%-I:%M %p') Cairo"
+          mkdir -p out
+          for app in avatar-live-body enara-voice; do
+            timeout 600 modal app logs "$app" --timestamps --since 2026-12-09T10:00:00 --until 2026-12-09T11:40:00 --tail 20000 2>&1 \
+              | python3 deploy/lms-test/latency/logfilter.py > "out/$app.txt" || true
+            echo "$app: $(wc -l < "out/$app.txt") timing lines" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: modal-timing-logs
+          path: out/
+          retention-days: 3
