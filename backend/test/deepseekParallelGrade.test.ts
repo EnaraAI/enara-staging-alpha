@@ -80,3 +80,40 @@ describe('liveParallelGrade', () => {
     expect(f.log.find((x) => x.kind === 'reply')!.start).toBeGreaterThanOrEqual(f.log.find((x) => x.kind === 'grade')!.end!);
   });
 });
+
+describe('liveParallelGrade: end-to-end streaming of a rewritten reply', () => {
+  it('a first sentence that fails the opening check is rewritten STREAMED: its first sentence goes out before the rewrite ends, without waiting for the grade', async () => {
+    const out: { t: number; text: string }[] = [];
+    let replies = 0;
+    const call: ChatCall = async (q) => {
+      if (q.json) { await sleep(400); return { text: '{"verdict":"INCORRECT","relevance":"ACTIVE_ITEM","next":"SAME_ITEM","expected":"oxygen"}', finish: 'end_turn', usage: u }; }
+      replies++;
+      const pieces = replies === 1 ? ['[[assess verdict=INCORRECT relevance=ACTIVE_ITEM next=SAME_ITEM]] ', 'V = πr²h. ', 'More.'] : ['Not quite. ', 'Which gas ', 'comes out? ', 'Think of the leaf.'];
+      for (const d of pieces) { await sleep(60); if (q.onDelta!(d) === false) break; }
+      return { text: '', finish: 'end_turn', usage: u };
+    };
+    const t0 = Date.now();
+    const r = await gradedReply({ system: 'NOT IN THE COURSE MATERIALS ... HIDDEN GRADING LINE (every reply, any subject): [[assess', messages: [{ role: 'user', content: 'how do i find the volume of a cylinder?' }], maxTokens: 300, parts, call, onText: (text) => out.push({ t: Date.now() - t0, text }) });
+    expect(replies).toBe(2);
+    expect(out[0].text).toMatch(/^\[\[assess/);
+    const first = out.find((x) => x.text === 'Not quite. ')!;
+    expect(first.t).toBeLessThan(400); // before the grade (400 ms) and before the rewrite ended
+    expect(out.map((x) => x.text).join('')).not.toMatch(/πr²h/);
+    expect(r.meta.regenerated.length).toBeGreaterThan(0);
+  });
+
+  it('the rewrite still stops at a sentence that gives the expected answer away', async () => {
+    let replies = 0;
+    const call: ChatCall = async (q) => {
+      if (q.json) return { text: '{"verdict":"INCORRECT","relevance":"ACTIVE_ITEM","next":"SAME_ITEM","expected":"oxygen"}', finish: 'end_turn', usage: u };
+      replies++;
+      const pieces = replies === 1 ? ['V = πr²h. '] : ['Not quite. ', 'Plants give out oxygen. ', 'Bye.'];
+      for (const d of pieces) { await sleep(30); if (q.onDelta!(d) === false) break; }
+      return { text: '', finish: 'end_turn', usage: u };
+    };
+    const out: string[] = [];
+    await gradedReply({ system: 'NOT IN THE COURSE MATERIALS ... HIDDEN GRADING LINE (every reply, any subject): [[assess', messages: [msgs[0], { role: 'user', content: 'carbon dioxide' }], maxTokens: 300, parts, call, onText: (t) => out.push(t) });
+    expect(out.join('')).not.toMatch(/oxygen/);
+    expect(out.join('')).toMatch(/Not quite\. +Try the same task again\./);
+  });
+});
