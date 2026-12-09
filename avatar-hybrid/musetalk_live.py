@@ -816,7 +816,8 @@ class Lesson:
             c = np.concatenate([self.hist[-(CTX - AV_WIN):], x])
             j["ctx"] = np.concatenate([np.zeros(CTX - len(c), np.float32), c]) if len(c) < CTX else c
         if LIVE is not None:  # speech-driven head motion (live_motion.speak) hears the chunk with its look-ahead
-            self.head(sid)
+            if getattr(self, "lm", None) is None:
+                self.head(sid)  # creates the lesson's motion
             self.lm.audio(x, self.kk * AV_CHUNK / 16000.0)
         hm = self.head(sid)
         if hm is not None:
