@@ -36,6 +36,44 @@
    "lingerS": 30
   },
   {
+   "key": "english_answer",
+   "learner": {
+    "email": "hassan.shaker@school.enara.app",
+    "fallback": [],
+    "voice": "adult"
+   },
+   "nav": {
+    "my": [
+     "My learning",
+     "دروسي"
+    ],
+    "course": [
+     "English\\s*[–-]",
+     "^English"
+    ],
+    "lesson": [
+     "Lesson 1",
+     "Unit 1",
+     "Greet",
+     "Introduc",
+     "Hello",
+     "Present",
+     "Simple"
+    ]
+   },
+   "lingerS": 30,
+   "firstWaitS": 14,
+   "afterTurnS": 25,
+   "turns": [
+    "Hello. Please ask me one short question about today's lesson.",
+    "My answer is: she goes to school every day."
+   ],
+   "answerTurns": [
+    1
+   ],
+   "callLanguage": "english"
+  },
+  {
    "key": "maths_equation",
    "on": false,
    "learner": {
@@ -70,7 +108,8 @@
   }
  ],
  "_note_lessons": "12:08 PM: The water cycle and Simple equations are locked for this learner; the science call opens in States of matter (asks about the water cycle), the maths call in Percentages (asks the equation).",
- "_run": "9 Dec ~11:45 AM: BEFORE the latency fix (baseline): per-turn timing (learner stops -> teacher voice), call start -> video after 30 s on the lesson page; lip sync",
+ "_run": "9 Dec ~12:05 PM: AFTER PR #308 (final alone, parallel grading, warm on page open): per-turn timing, call start -> video after 30 s on the page, lip sync",
  "device": "phone",
- "mode": "record"
+ "mode": "record",
+ "_note_english": "9 Dec: the English lesson (a language course, so its answer turns are graded) gives the answer-turn timing; its lesson button is matched by the first pattern found."
 }
