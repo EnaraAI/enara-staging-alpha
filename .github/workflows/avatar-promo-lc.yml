@@ -17,7 +17,7 @@ env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   PYTHONUNBUFFERED: '1'
-  F: 'token|secret|password'
+  F: 'secret|password|MODAL_TOKEN'
   CFG: avatar-hybrid/promo/lc/promo_lc.json
 jobs:
   lc:
