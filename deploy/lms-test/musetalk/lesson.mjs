@@ -237,6 +237,12 @@ async function lesson(browser, L) {
     if (u.endsWith('/api/avatar/session') && r.request().method() === 'POST') {
       const j = await r.json().catch(() => null);
       result.start = j ? { status: r.status(), speech: j.speech ?? null, features: j.features ?? null, language: j.language ?? j.lang ?? null } : { status: r.status() };
+    } else if (/\/api\/avatar\/query-stream/.test(u)) {
+      // the reply stream's speech lines (no text): which went to the room, fallbacks, waits, and when each arrived
+      const at = Date.now();
+      const txt = await r.text().catch(() => '');
+      const lines = txt.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+      (result.streams ??= []).push({ epoch: at, say_room: lines.filter((l) => typeof l.say === 'string' && typeof l.avatar === 'number').map((l) => l.avatar), say_local: lines.filter((l) => typeof l.say === 'string' && typeof l.avatar !== 'number').length, audio_lines: lines.filter((l) => typeof l.audio === 'string').length, fallback: lines.filter((l) => l.avatar === 'fallback'), avatar_s: lines.filter((l) => typeof l.avatar_s === 'number').map((l) => l.avatar_s), waits: lines.filter((l) => l.wait).length });
     } else if (/\/api\/avatar\/artifact\//.test(u)) {
       const j = await r.json().catch(() => null);
       if (j && j.html && result.artifact.length < 200) result.artifact.push({ epoch: Date.now(), bytes: j.html.length, board: j.board ?? null });
@@ -313,6 +319,7 @@ async function main() {
       writeFileSync(join(OUT, L.key, 'lesson.json'), JSON.stringify(r, null, 1));
       const bt = (r.board_after_turn || []).filter((x) => x.board_page_ms !== null || x.first_step_shown_ms !== null);
       summary(`LESSON ${L.key} learner=${r.email ?? '-'} start=${JSON.stringify({ status: r.start?.status, smartScreen: r.start?.features?.smartScreen ?? null, speech: r.start?.speech ?? null })} rec=${JSON.stringify(r.rec)} learner_turns=${r.turns.filter((x) => x.kind === 'learner').length} tutor_turns=${r.turns.filter((x) => x.kind === 'tutor_turn_request').length} recorded_s=${r.recorded_s?.toFixed?.(1)} errors=${JSON.stringify(r.errors)}`);
+      summary(`STREAMS ${L.key} ${JSON.stringify(r.streams ?? [])}`);
       summary(`TIMING ${L.key} call_to_video_ms=${r.call_to_video_ms ?? null} linger_s=${L.lingerS ?? 0} turns=${JSON.stringify(r.turn_timing ?? [])}`);
       summary(`BOARD ${L.key} ${JSON.stringify(bt)} steps_seen=${JSON.stringify([...new Set(r.board.map((b) => b.s))].slice(0, 12))}`);
       if (!r.rec && !r.dry) fail++;

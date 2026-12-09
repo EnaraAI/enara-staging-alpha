@@ -123,6 +123,16 @@ jobs:
           touch "$RUNNER_TEMP/body.log"
           { grep -o '"renderer": *"[a-z]*"' "$RUNNER_TEMP/body.log" | sort | uniq -c || echo "no session line in the log"; } | sed 's/^/RENDERER /' | tee -a "$GITHUB_STEP_SUMMARY" | tee "$LESSON_OUT/renderer.txt"
           grep -c "MT_STATS\|MT_BOOT" "$RUNNER_TEMP/body.log" | sed 's/^/MT lines: /' || true
+          # 9 Dec latency check: each sentence piece the worker took (no text) and each session's own numbers (lag, stale, bad audio)
+          grep -oE "^sentence av-[0-9a-f]+ seq [0-9]+ [0-9]+ B [a-z/]+ gesture [a-z-]+ final [A-Za-z]+" "$RUNNER_TEMP/body.log" > "$LESSON_OUT/worker_pieces.txt" || true
+          echo "WORKER pieces: $(wc -l < "$LESSON_OUT/worker_pieces.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -o 'AV_SESSION_JSON .*' "$RUNNER_TEMP/body.log" | python3 -c "
+          import json,sys
+          for ln in sys.stdin:
+              try: j=json.loads(ln.split(' ',1)[1])
+              except Exception: continue
+              print('WORKER_SESSION', json.dumps({k: j.get(k) for k in ('end','says','stale','bad_audio','interrupts','late','say_lag_ms','first_frame_s','connect_s')}), 'sentences', json.dumps([{k: x.get(k) for k in ('seq','s','queued_to_ready_ms','queued_to_air_ms')} for x in j.get('sentences', [])][:40]))
+          " | tee -a "$GITHUB_STEP_SUMMARY" "$LESSON_OUT/worker_sessions.txt" || true
       - name: Which model drew the board (Gemma / DeepSeek app logs) and the Modal bill after
         if: always() && steps.plan.outputs.run == 'true'
         env:
