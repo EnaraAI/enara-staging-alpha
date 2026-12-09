@@ -33,7 +33,8 @@
     "ماذا يحدث لبخار الماء عندما يرتفع ويبرد في السماء؟"
    ],
    "callLanguage": "arabic",
-   "lingerS": 30
+   "lingerS": 30,
+   "on": false
   },
   {
    "key": "english_answer",
@@ -66,12 +67,17 @@
    "afterTurnS": 25,
    "turns": [
     "Hello. Please ask me one short question about today's lesson.",
+    {
+     "text": "Sorry, wait. Can you say that again more slowly, please?",
+     "barge": 2
+    },
     "My answer is: she goes to school every day."
    ],
    "answerTurns": [
-    1
+    2
    ],
-   "callLanguage": "english"
+   "callLanguage": "english",
+   "on": true
   },
   {
    "key": "maths_equation",
@@ -108,7 +114,7 @@
   }
  ],
  "_note_lessons": "12:08 PM: The water cycle and Simple equations are locked for this learner; the science call opens in States of matter (asks about the water cycle), the maths call in Percentages (asks the equation).",
- "_run": "9 Dec ~1:20 PM: after #309 again, with the reply stream's speech lines and the worker's piece log saved (the 12:35 PM run heard little of the teacher in the room)",
+ "_run": "9 Dec: ONE English lesson after #311 (streaming with the barge-in fix): a barge-in on turn 2 (2 s into the reply), per-turn timing, room speech share, voice queue, lip sync",
  "device": "phone",
  "mode": "record",
  "_note_english": "9 Dec: the English lesson (a language course, so its answer turns are graded) gives the answer-turn timing; its lesson button is matched by the first pattern found."

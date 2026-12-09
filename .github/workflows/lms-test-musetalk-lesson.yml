@@ -70,6 +70,7 @@ jobs:
           python3 bill.py before | tee "$RUNNER_TEMP/bill_before.txt"
           nohup modal app logs -f avatar-live-body > "$RUNNER_TEMP/body.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/logs.pid"
+          nohup modal app logs -f enara-voice --timestamps > "$RUNNER_TEMP/voice.log" 2>&1 &
           if [ -n "$GEM" ]; then nohup bash -c "modal app logs -f '$GEM' 2>&1 | python3 modelwatch.py > '$RUNNER_TEMP/gemma.marks'" >/dev/null 2>&1 & fi
           if [ -n "$DS" ]; then nohup bash -c "modal app logs -f '$DS' 2>&1 | python3 modelwatch.py > '$RUNNER_TEMP/deepseek.marks'" >/dev/null 2>&1 & fi
           sleep 3
@@ -126,6 +127,19 @@ jobs:
           # 9 Dec latency check: each sentence piece the worker took (no text) and each session's own numbers (lag, stale, bad audio)
           grep -oE "^sentence av-[0-9a-f]+ seq [0-9]+ [0-9]+ B [a-z/]+ gesture [a-z-]+ final [A-Za-z]+" "$RUNNER_TEMP/body.log" > "$LESSON_OUT/worker_pieces.txt" || true
           echo "WORKER pieces: $(wc -l < "$LESSON_OUT/worker_pieces.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+          # our voice's requests (start, duration): a burst of requests together = sentences released by the 20 s queue cap
+          grep -E "POST /tts/stream" "$RUNNER_TEMP/voice.log" > "$LESSON_OUT/voice_requests.txt" || true
+          python3 - "$LESSON_OUT/voice_requests.txt" <<'PY2' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re, sys, datetime as D
+          rows = []
+          for ln in open(sys.argv[1]):
+              m = re.match(r"(\S+ \S+)\s.*duration: ([\d.]+) (ms|s)", ln)
+              if not m: continue
+              end = D.datetime.fromisoformat(m.group(1)).timestamp(); d = float(m.group(2)) / (1000 if m.group(3) == "ms" else 1)
+              rows.append((end - d, end, d))
+          conc = max([sum(1 for y in rows if y[0] <= x[0] < y[1]) for x in rows] or [0])
+          print(f"VOICE requests {len(rows)}, max at once {conc}, longest {max([r[2] for r in rows] or [0]):.1f} s")
+          PY2
           grep -o 'AV_SESSION_JSON .*' "$RUNNER_TEMP/body.log" | python3 -c "
           import json,sys
           for ln in sys.stdin:

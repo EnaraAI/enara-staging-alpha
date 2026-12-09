@@ -264,16 +264,25 @@ async function lesson(browser, L) {
     log(`  recording ${JSON.stringify(result.rec)}`);
     if (!result.rec) { result.errors.push('recorder did not start'); return result; }
     await sleep(L.firstWaitS * 1000);  // the call's own greeting first
-    for (const text of L.turns) {
+    // A turn is a string, or {text, barge: s}: a barge-in, said `barge` seconds after the teacher's voice starts again in the room
+    // (talking over the reply; the turn before it does not wait afterTurnS, so the tutor is still speaking).
+    const turns = L.turns.map((x) => (typeof x === 'string' ? { text: x } : x));
+    for (let i = 0; i < turns.length; i++) {
+      const { text, barge } = turns[i];
+      if (typeof barge === 'number') {
+        const since = result.turns.filter((x) => x.kind === 'learner').at(-1)?.ended_epoch ?? Date.now();
+        const until = Date.now() + 40_000;
+        while (Date.now() < until && !(await page.evaluate((t) => (window.__voice || []).some((v) => v.on && v.t > t), since).catch(() => false))) await sleep(200);
+        await sleep(barge * 1000);
+      }
       const t = await page.evaluate(() => window.__now());
-      const epoch = Date.now();
       const wav = await speech(dir, text, L.learner.voice);
       const epoch2 = Date.now();
       const ms = await page.evaluate((b64) => window.__learnerSay(b64), wav);
       const n = result.turns.filter((x) => x.kind === 'learner').length;
-      result.turns.push({ kind: 'learner', at_s: Math.round(t * 10) / 10, epoch: epoch2, ended_epoch: Date.now(), said: text, ms, answer: (L.answerTurns ?? []).includes(n) });
-      log(`  said at ${t?.toFixed(1)} s: ${text}`);
-      await sleep(L.afterTurnS * 1000);
+      result.turns.push({ kind: 'learner', at_s: Math.round(t * 10) / 10, epoch: epoch2, ended_epoch: Date.now(), said: text, ms, answer: (L.answerTurns ?? []).includes(n), ...(typeof barge === 'number' ? { barge } : {}) });
+      log(`  said at ${t?.toFixed(1)} s${typeof barge === 'number' ? ' (over the tutor)' : ''}: ${text}`);
+      if (typeof turns[i + 1]?.barge !== 'number') await sleep(L.afterTurnS * 1000);
       await snap(page, dir, `turn${result.turns.filter((x) => x.kind === 'learner').length}`);
     }
   } catch (e) {
@@ -301,7 +310,7 @@ async function lesson(browser, L) {
   // per turn: the learner stops -> the teacher's voice starts (the first voice onset after the learner's audio ended)
   result.turn_timing = result.turns.filter((x) => x.kind === 'learner').map((x, i) => {
     const on = (result.voice || []).find((v) => v.on && v.t > x.ended_epoch);
-    return { turn: i + 1, answer: x.answer, stop_to_voice_ms: on ? on.t - x.ended_epoch : null };
+    return { turn: i + 1, answer: x.answer, ...(x.barge !== undefined ? { barge: true } : {}), stop_to_voice_ms: on ? on.t - x.ended_epoch : null };
   });
   return result;
 }
@@ -320,6 +329,8 @@ async function main() {
       const bt = (r.board_after_turn || []).filter((x) => x.board_page_ms !== null || x.first_step_shown_ms !== null);
       summary(`LESSON ${L.key} learner=${r.email ?? '-'} start=${JSON.stringify({ status: r.start?.status, smartScreen: r.start?.features?.smartScreen ?? null, speech: r.start?.speech ?? null })} rec=${JSON.stringify(r.rec)} learner_turns=${r.turns.filter((x) => x.kind === 'learner').length} tutor_turns=${r.turns.filter((x) => x.kind === 'tutor_turn_request').length} recorded_s=${r.recorded_s?.toFixed?.(1)} errors=${JSON.stringify(r.errors)}`);
       summary(`STREAMS ${L.key} ${JSON.stringify(r.streams ?? [])}`);
+      const spoke = (() => { let sum = 0; let on = null; for (const v of r.voice || []) { if (v.on) on = v.t; else if (on !== null) { sum += v.t - on; on = null; } } return sum / 1000; })();
+      summary(`ROOM_SPEECH ${L.key} ${spoke.toFixed(1)} s of ${r.recorded_s?.toFixed?.(1)} s`);
       summary(`TIMING ${L.key} call_to_video_ms=${r.call_to_video_ms ?? null} linger_s=${L.lingerS ?? 0} turns=${JSON.stringify(r.turn_timing ?? [])}`);
       summary(`BOARD ${L.key} ${JSON.stringify(bt)} steps_seen=${JSON.stringify([...new Set(r.board.map((b) => b.s))].slice(0, 12))}`);
       if (!r.rec && !r.dry) fail++;
