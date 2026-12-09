@@ -1,0 +1,43 @@
+# Latency check (9 Dec 2026): timed direct requests to the tutor relay + DeepSeek shared endpoint and our voice on the new Modal
+# workspace (mohamedsaberelkholy). Read-only: no deploy, no config change. Tokens derived from LMSTEST_MAINTENANCE_TOKEN, never printed.
+name: lms-test latency check
+on:
+  push:
+    branches: ['claude/lms-latency-check']
+    paths: ['deploy/lms-test/latency/**', '.github/workflows/lms-latency-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/lms-test/latency
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q httpx==0.28.1 modal
+      - name: Relay usage per day (averages only)
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import modal
+          d = modal.Dict.from_name("tutor-relay-usage")
+          for k, v in sorted(d.items()):
+              if isinstance(v, dict) and v.get("requests"):
+                  print(f"RELAY_DAY {k} requests={v['requests']} errors={v.get('errors')} avg_prompt_tokens={v['prompt_tokens']//max(1,v['requests'])} avg_out_tokens={v['completion_tokens']//max(1,v['requests'])}")
+          PY
+      - name: Timed requests
+        env:
+          CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          TZ: Africa/Cairo
+        run: |
+          echo "start $(date '+%-I:%M %p') Cairo"
+          python deploy/lms-test/latency/probe.py
+          echo "end $(date '+%-I:%M %p') Cairo"
