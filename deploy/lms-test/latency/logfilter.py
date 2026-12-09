@@ -5,7 +5,7 @@ import json
 import re
 import sys
 
-KEEP = re.compile(r"sentence av-|AV_SESSION_JSON|tts|TTS|voice|stream|warm|ttfa|rtf|POST|seq", re.I)
+KEEP = re.compile(r"chat/completions|sentence av-|AV_SESSION_JSON|tts|TTS|voice|stream|warm|ttfa|rtf|POST|seq", re.I)
 for ln in sys.stdin:
     ln = ln.rstrip("\n")
     if not KEEP.search(ln) or re.search(r"[؀-ۿ]", ln) and "AV_SESSION_JSON" not in ln:

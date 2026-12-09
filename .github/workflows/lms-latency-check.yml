@@ -27,7 +27,7 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
         run: |
           mkdir -p out
-          for app in avatar-live-body enara-voice; do
+          for app in tutor-relay; do
             timeout 600 modal app logs "$app" --timestamps --since 2026-12-09T10:00:00 --until 2026-12-09T11:40:00 --tail 20000 2>&1 \
               | python3 deploy/lms-test/latency/logfilter.py > "out/$app.txt" || true
             echo "$app: $(wc -l < "out/$app.txt") timing lines" | tee -a "$GITHUB_STEP_SUMMARY"
