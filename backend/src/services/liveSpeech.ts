@@ -3,13 +3,16 @@
 // lines (16 kHz 16-bit mono PCM), then {said: s}.
 //
 // avatarLiveTutor (CONTRACT_AVATAR_LIVE_TUTOR.md): while the browser watches the call's avatar room, a sentence's whole audio and
-// its gesture go to the room instead (POST /api/speak with the session's next seq, `final` on the reply's last sentence), and the
+// its gesture go to the room instead (POST /api/speak with the session's next seq), and the
 // browser gets {say, s, gesture?, avatar: seconds} and {said} with no audio, so it never plays a second voice. The room's audio is
-// MP3 (ElevenLabs mp3_22050_32: a smaller upload than WAV). A gateway error or
+// MP3 (ElevenLabs mp3_22050_32: a smaller upload than WAV).
+// Latency fix (owner, 9 Dec 2026, Part 1): a sentence is sent as soon as its audio is ready. It no longer waits for the next
+// sentence to learn whether it is the reply's last (0.2-1 s on every reply): the reply's end goes to the room as its own short
+// piece (0.1 s of silence, final: true) after the last sentence. A gateway error or
 // a wait over 2 s: the reply falls back to the local voice from that sentence on ({avatar: 'fallback'} once, then the usual
 // lines); after a time-out the room is told to stop, since it might still play the sentence late. After a barge-in (the call's
 // /interrupt), nothing more of the interrupted reply is sent anywhere.
-import { GatewayError, interruptRoom, speakSentence, type GatewayConfig } from './avatarGateway';
+import { GatewayError, interruptRoom, pcmToWav, speakSentence, type GatewayConfig } from './avatarGateway';
 import type { Gesture } from './liveGestures';
 import { stripMarkdownForSpeech } from './speechText';
 
@@ -69,6 +72,8 @@ export const WAIT_FIRST_MS = 1_500;
 export const WAIT_EVERY_MS = 10_000;
 export type SpeechFormat = 'pcm' | 'mp3';
 const MP3_BITS_PER_SECOND = 32_000; // ElevenLabs mp3_22050_32
+/** The reply's end for the room: 0.1 s of 16 kHz silence (the card drops audio under 800 samples) with final: true. */
+export const FINAL_MARK_BYTES = 3_200;
 
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
@@ -158,11 +163,21 @@ export class LiveSpeech {
     }
   }
 
-  /** The reply has no more sentences: the last one is sent as `final`, then everything is spoken. */
+  /** The reply has no more sentences: everything is spoken, then the room gets the reply's end (final). */
   async end(): Promise<void> {
     this.ended = true;
     this.wakeUp();
     await this.chain;
+    const av = this.avatar;
+    if (!av || !this.avatarSent || this.halted || this.o.closed()) return;
+    try {
+      const seq = await av.nextSeq();
+      if (seq === null) return;
+      await speakSentence(av.gw, { room: av.room, seq, audio: pcmToWav(Buffer.alloc(FINAL_MARK_BYTES)), mime: 'audio/wav', final: true }, av.timeoutMs);
+    } catch (error) {
+      // Nothing is left to speak: the reply's end only marks it in the room's log.
+      this.o.onSpeechError?.(error);
+    }
   }
 
   private async speak(sentence: string, n: number, gesture: Gesture | undefined, format: SpeechFormat, voiced: Promise<ReadableStream<Uint8Array> | null>, board?: 'next', shown: string = sentence): Promise<void> {
@@ -177,10 +192,6 @@ export class LiveSpeech {
       const mp3 = stream ? await readAll(stream).catch((error) => { this.o.onSpeechError?.(error); return null; }) : null;
       if (closed()) return;
       if (this.avatar && mp3?.length) {
-        // `final` marks the reply's last sentence: wait until the next sentence exists or the reply has ended.
-        while (!this.ended && !closed() && this.count === n + 1) await new Promise<void>((resolve) => { this.wakeUp = resolve; });
-        if (closed()) return;
-        const final = this.ended && this.count === n + 1;
         const av = this.avatar;
         try {
           const seq = await av.nextSeq();
@@ -188,7 +199,7 @@ export class LiveSpeech {
             this.halted = true;
             return;
           }
-          const ack = await speakSentence(av.gw, { room: av.room, seq, audio: mp3, mime: 'audio/mpeg', gesture, text: shown, final }, av.timeoutMs);
+          const ack = await speakSentence(av.gw, { room: av.room, seq, audio: mp3, mime: 'audio/mpeg', gesture, text: shown }, av.timeoutMs);
           this.firstAudioAt ??= Date.now();
           this.avatarSent++;
           const seconds = Math.round((ack.duration_s && ack.duration_s > 0 ? ack.duration_s : (mp3.length * 8) / MP3_BITS_PER_SECOND) * 100) / 100;

@@ -104,3 +104,16 @@ describe('waking the main model when a lesson starts', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('a fallback on a disabled Modal workspace (latency fix, 9 Dec 2026)', () => {
+  it('counts as not set: enaraai is switched off, so its DeepSeek is never waited on', async () => {
+    const { fallbackReady } = await import('../src/services/llmProvider');
+    const keep = { ...process.env };
+    try {
+      Object.assign(process.env, { TUTOR_LLM_FALLBACK_ENDPOINT: 'https://enaraai--ep-deepseek-v4-1-flash-1017-server.us-west.modal.direct/v1', TUTOR_LLM_FALLBACK_MODEL: 'm', TUTOR_LLM_FALLBACK_API_KEY: 'k' });
+      expect(fallbackReady()).toBe(false);
+      process.env.TUTOR_LLM_FALLBACK_ENDPOINT = 'https://mohamedsaberelkholy--other-web.us-east.modal.run/v1';
+      expect(fallbackReady()).toBe(true);
+    } finally { process.env = keep; }
+  });
+});

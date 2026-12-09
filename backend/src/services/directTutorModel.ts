@@ -29,9 +29,10 @@ const METHOD_GUIDANCE: Record<TeachingMethod, string> = {
 const PLAN_GUIDANCE = 'Teach with the teaching method given in the learning focus below.';
 
 let client: Anthropic | undefined;
-function getClient(apiKey: string): Anthropic {
+function getClient(apiKey: string, voice = false): Anthropic {
   // Tutor provider switch (llmProvider.ts): DeepSeek on lms-test while the Anthropic key is replaced; same call shape.
-  if (deepseekReady()) return deepseekClient(50_000);
+  // voice (the live call): liveParallelGrade grades alongside the streamed reply instead of before it.
+  if (deepseekReady()) return deepseekClient(50_000, { parallelGrade: voice });
   // One client per warm instance. Fit within the 60 s serverless limit: one
   // retry, made (and metered) by the gateway rather than the SDK.
   client ??= new Anthropic({ apiKey, timeout: 25_000, maxRetries: 0 });
@@ -371,7 +372,7 @@ export async function* streamDirectTutorModel(params: TutorRequestParams, status
     const anthropicModel = body.model;
     if (deepseekReady()) (body as { model: string }).model = tutorModel()!;
     status.contextFound = (params.curriculum ? 1 : 0) + materialsCount;
-    const client = getClient(config.anthropicApiKey ?? '');
+    const client = getClient(config.anthropicApiKey ?? '', params.mode === 'voice');
     // The gateway logs ai_calls and meters each attempt; a consumer that stops
     // reading early aborts the stream.
     const out: { final?: Anthropic.Beta.BetaMessage } = {};

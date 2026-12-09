@@ -14,7 +14,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../utils/logging';
 import { type ChatCall, type ChatMsg, type DsParts, dsParts, gradedReply, isGraded } from './deepseekTutor';
-import { MODAL_WS, derivedKey } from './modalWorkspace';
+import { MODAL_WS, derivedKey, onDisabledWorkspace } from './modalWorkspace';
+import { engineV2 } from './engineV2';
 
 // Main model + fallback (owner, 5 Dec 2026): the main tutor model can be our own served model (any OpenAI-compatible server, e.g. vLLM),
 // with a second OpenAI-compatible endpoint as the fallback. TUTOR_LLM_PROVIDER=own is the same adapter as "deepseek" (the name of the
@@ -40,7 +41,10 @@ const targetOf = (i: number): Target => {
   return { ...t, key: keyFor(t.endpoint, t.key) };
 };
 /** The fallback endpoint is used only when it is fully configured. */
-export const fallbackReady = (): boolean => { const t = targetOf(1); return Boolean(t.endpoint && t.key && t.model); };
+// Latency fix Part 1 (9 Dec 2026): no independent fallback exists without a key set by hand (the only other tutor model was enaraai's
+// DeepSeek, on the disabled workspace), so a fallback on a disabled workspace counts as not set: a failing turn fails at once
+// instead of waiting on a dead address, and the main model is never skipped in its favour.
+export const fallbackReady = (): boolean => { const t = targetOf(1); return Boolean(t.endpoint && t.key && t.model) && !onDisabledWorkspace(t.endpoint); };
 let cur = 0; // the target of the request being built (set synchronously right before the request is built and sent)
 const endpoint = () => targetOf(cur).endpoint;
 const key = () => targetOf(cur).key;
@@ -330,8 +334,14 @@ function gradedStream(body: ABody, parts: DsParts, timeout: number) {
 
 /** A client with the same call shape as the Anthropic SDK (messages and beta.messages: create, stream). opts.parts overrides the
  * DeepSeek-match switches (the maintenance quality check compares with and without them). */
-export function deepseekClient(timeout: number, opts: { parts?: DsParts } = {}) {
-  const partsFor = (body: ABody) => { const p = opts.parts ?? dsParts(); return isGraded(textOf(body.system as string | Block[] | undefined)) && anyPart(p) ? p : null; };
+// parallelGrade (liveParallelGrade, latency fix Part 1, 9 Dec 2026): the live call's streamed graded turns run the grading call
+// alongside the reply (deepseekTutor.ts DsParts.parallel); every other caller keeps grade-first.
+export function deepseekClient(timeout: number, opts: { parts?: DsParts; parallelGrade?: boolean } = {}) {
+  const partsFor = (body: ABody) => {
+    const base = opts.parts ?? dsParts();
+    const p = opts.parallelGrade && engineV2('liveParallelGrade') ? { ...base, parallel: true } : base;
+    return isGraded(textOf(body.system as string | Block[] | undefined)) && anyPart(p) ? p : null;
+  };
   const messages = {
     create: async (body: ABody) => { const p = partsFor(body); return p ? graded(body, p, timeout) : fromChat((await (await post(() => toChat(body, false), undefined, timeout)).json()) as Parameters<typeof fromChat>[0]); },
     stream: (body: ABody) => { const p = partsFor(body); return p ? gradedStream(body, p, timeout) : streamOf(body, timeout); },

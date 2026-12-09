@@ -14,7 +14,14 @@
 import { foldArabic, westernDigits } from '../assessment/text/ar';
 import { engineV2 } from './engineV2';
 
-export type DsParts = { gradeFirst: boolean; answerCheck: boolean; examples: boolean; replyChecks: boolean; tuning: boolean; fast?: boolean };
+export type DsParts = { gradeFirst: boolean; answerCheck: boolean; examples: boolean; replyChecks: boolean; tuning: boolean; fast?: boolean; parallel?: boolean };
+// parallel (liveParallelGrade, latency fix Part 1, owner 9 Dec 2026; the live call only): on a streamed graded turn the grading call
+// runs AT THE SAME TIME as the reply instead of before it (it took 2-2.8 s before the first word). Trade-off: the reply is no longer
+// written from the grade. The model judges the answer in its own reply and writes its own hidden line (as before grade-first), and
+// that line is the turn's record, because it matches what the learner heard (the task it set, try again or a new item). The
+// grading call (with the code answer check) still runs: it supplies the hidden line when the model left it out (the reply then
+// waits for it, today's speed), its expected answer stops a later sentence that gives the answer away, and a disagreement with the
+// reply's own verdict is logged (gradeDisagree) so it can be measured. The text chat keeps grade-first.
 // dsFast (speed plan, owner go 21 Nov 2026): one shared prompt for both calls (the model server reuses what it read), no grading call when
 // there is nothing to grade, a smaller grading call, and a streamed reply checked sentence by sentence.
 export const dsParts = (all?: boolean): DsParts => ({
@@ -222,7 +229,7 @@ export type ChatMsg = { role: 'system' | 'user' | 'assistant'; content: string }
 type CallOut = { text: string; finish: string; usage: { input_tokens: number; output_tokens: number } };
 export type ChatCall = (p: { messages: ChatMsg[]; max_tokens: number; json?: boolean; reasoning?: string; temperature?: number; onDelta?: (t: string) => boolean | void }) => Promise<CallOut>;
 const stripLeadingMarker = (t: string) => t.replace(/^\s*\[\[assess\b[^\]]*\]\]\s*/i, '').trim();
-export type Timings = { gradeMs?: number; firstMs?: number; replyMs?: number; regenMs?: number; totalMs: number; skippedGrade?: boolean; streamed?: boolean; cut?: boolean };
+export type Timings = { gradeMs?: number; firstMs?: number; replyMs?: number; regenMs?: number; totalMs: number; skippedGrade?: boolean; streamed?: boolean; cut?: boolean; parallel?: boolean; ownLine?: boolean; gradeDisagree?: boolean };
 
 // dsFast: extra instructions go AFTER the learner's message (marked as not theirs), so the system prompt and the conversation are the same
 // bytes in the grading call and the reply call. (The chat template moves every system message to the front, which would break that.)
@@ -262,6 +269,7 @@ export async function gradedReply(p: { system: string; messages: ChatMsg[]; maxT
   const taskText = [...p.messages].reverse().find((m) => m.role === 'assistant')?.content ?? '';
   const temperature = p.parts.tuning ? Math.min(p.temperature ?? 0.3, 0.3) : p.temperature;
   const sysMsg: ChatMsg = { role: 'system', content: p.system };
+  if (p.onText && fast && p.parts.gradeFirst && p.parts.parallel) return parallelReply(p, { t0, kind, band, learnerText, taskText, temperature, sysMsg });
   let grade: Grade | null = null; let check: CheckResult = {};
   if (p.parts.gradeFirst) {
     if (fast && nothingToGrade(learnerText, taskText)) {
@@ -356,4 +364,110 @@ export async function gradedReply(p: { system: string; messages: ChatMsg[]; maxT
   timings.totalMs = Date.now() - t0;
   const text = grade && r.text ? `${marker}${r.text}` : r.text;
   return { text, finish: r.finish, usage, meta: { grade, check, regenerated, timings } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------- parallel (live call)
+/** The model's own hidden line, as the system prompt describes it, asked for in the note after the learner's message. */
+export const OWN_LINE_NOTE = 'Start your reply with the hidden line [[assess verdict=... relevance=... next=...]] in exactly the format described above (never leave it out): judge the student\'s LAST message first, then reply to it.';
+const OWN_LINE = /^\s*(\[\[assess\b[^\]]*\]\])\s*/i;
+const verdictOf = (line: string) => /\bverdict=([A-Z_]+)/i.exec(line)?.[1]?.toUpperCase() ?? null;
+const verdictClass = (v: string | null | undefined) => (!v || v === 'NOT_EVALUATED' || v === 'AMBIGUOUS' ? 'none' : RIGHT.has(v) ? 'right' : 'wrong');
+
+async function gradeOnly(p: Parameters<typeof gradedReply>[0], sysMsg: ChatMsg, learnerText: string, taskText: string, timings: Timings, add: (u: { input_tokens: number; output_tokens: number }) => void): Promise<Grade | null> {
+  if (nothingToGrade(learnerText, taskText)) {
+    timings.skippedGrade = true;
+    return { verdict: 'NOT_EVALUATED', relevance: 'NO_ACTIVE_ITEM', next: taskText.trim() ? 'SAME_ITEM' : 'NONE', criteria: [] };
+  }
+  const g0 = Date.now();
+  const g = await p.call({ messages: [sysMsg, ...withNote(p.messages, GRADE_INSTRUCTION_SHORT)], max_tokens: 160, json: true, reasoning: p.parts.tuning ? p.gradeReasoning : undefined, temperature: 0 });
+  timings.gradeMs = Date.now() - g0;
+  add(g.usage);
+  let grade = readGrade(g.text);
+  if (grade && p.parts.answerCheck && grade.relevance === 'ACTIVE_ITEM' && grade.verdict !== 'NOT_EVALUATED') {
+    let check = answerCheck(grade.answer ?? learnerText, grade.expected);
+    if (!check.verdict && check.note?.startsWith('spelling:') && RIGHT.has(grade.verdict)) check = { ...check, verdict: 'PARTIALLY_CORRECT' };
+    if (check.verdict && check.verdict !== grade.verdict && !(check.verdict === 'CORRECT' && grade.verdict === 'CORRECT_WITH_EQUIVALENT_FORMULATION')) grade = { ...grade, verdict: check.verdict };
+  }
+  return grade;
+}
+
+/** liveParallelGrade: the streamed reply and the grading call at the same time (see DsParts.parallel). */
+async function parallelReply(p: Parameters<typeof gradedReply>[0], c: { t0: number; kind: TurnKind; band: AgeBand; learnerText: string; taskText: string; temperature?: number; sysMsg: ChatMsg }) {
+  const { t0, kind, band, learnerText, taskText, sysMsg } = c;
+  const timings: Timings = { totalMs: 0, streamed: true, parallel: true };
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  const add = (u: { input_tokens: number; output_tokens: number }) => { usage.input_tokens += u.input_tokens; usage.output_tokens += u.output_tokens; };
+  let grade: Grade | null = null; let graded = false;
+  const gradeP = gradeOnly(p, sysMsg, learnerText, taskText, timings, add).catch(() => null).then((g) => { grade = g; graded = true; return g; });
+  const cap = band === 'under9' ? 45 : band === 'child' ? 80 : 0;
+  const note = [OWN_LINE_NOTE, cap ? `LENGTH: at most ${cap} words in the whole reply (a young learner).` : '', p.parts.examples ? examplesFor(kind, band) : ''].filter(Boolean).join('\n\n');
+  const regenerated: string[] = [];
+  const onText = p.onText!;
+  // What goes out: the hidden line first (the model's own, else the grade's), then the sentences. Without either line yet, the
+  // sentences wait for the grade.
+  let own: string | null = null; let marker: string | null = null; const held: string[] = []; let sent = '';
+  const emitNow = (t: string) => { if (!t) return; if (timings.firstMs === undefined) timings.firstMs = Date.now() - t0; onText(t); };
+  const openWith = (line: string) => { marker = line; if (line) onText(`${line}\n`); for (const t of held.splice(0)) emitNow(t); };
+  const out = (t: string) => {
+    if (marker !== null) return emitNow(t);
+    held.push(t);
+    if (own) openWith(own);
+    else if (graded) openWith(grade ? markerOf(grade) : '');
+  };
+  void gradeP.then((g) => { if (marker === null && !own && held.length) openWith(g ? markerOf(g) : ''); });
+  const leaks = (sentence: string) => p.parts.replyChecks && grade ? replyProblems({ reply: `${sentence} ?`, grade, kind, band, learnerText, taskText }).some((x) => x.startsWith('You gave the correct answer away')) : false;
+  let buf = ''; let first = true; let stop = false; let tooLong = false; let redo: string[] | null = null; let lineDone = false;
+  const flush = (sentence: string): boolean => {
+    if (first) {
+      first = false;
+      if (p.parts.replyChecks) {
+        const open = replyProblems({ reply: `${sentence} ?`, grade: null, kind, band, learnerText, taskText }).filter((x) => /not in their course materials|reply in (Arabic|English)/.test(x));
+        if (open.length) { redo = open; return false; }
+      }
+    }
+    if (leaks(sentence)) { stop = true; timings.cut = true; regenerated.push('answer given away mid-stream: ended with "try again"'); return false; }
+    if (cap && sent && words(sent + sentence) > cap) { stop = true; timings.cut = true; tooLong = true; return false; }
+    out(sentence); sent += sentence; return true;
+  };
+  const r0 = Date.now();
+  const r = await p.call({ messages: [sysMsg, ...withNote(p.messages, note)], max_tokens: p.maxTokens, temperature: c.temperature, onDelta: (d) => {
+    if (stop || redo) return false;
+    buf += d;
+    if (!lineDone) {
+      const head = buf.trimStart();
+      if (/^\[\[assess/i.test(head) && !/\]\]/.test(head)) return true; // the model's own line: wait for its end
+      if (head.length < 8 && '[[assess'.startsWith(head.toLowerCase())) return true; // too early to tell
+      lineDone = true;
+      const m = OWN_LINE.exec(buf);
+      if (m) { own = m[1]; buf = buf.slice(m[0].length); timings.ownLine = true; }
+    }
+    let m: RegExpExecArray | null;
+    while (!stop && !redo && (m = SENTENCE_END.exec(buf))) { const cut = m.index + m[0].length; const piece = buf.slice(0, cut); buf = buf.slice(cut); if (!flush(piece)) break; }
+    return !(stop || redo);
+  } });
+  add(r.usage);
+  if (!lineDone) { const m = OWN_LINE.exec(buf); if (m) { own = m[1]; buf = buf.slice(m[0].length); timings.ownLine = true; } }
+  if (!redo && !stop && buf.trim()) flush(buf);
+  const redoNow = redo as string[] | null;
+  if (redoNow || (stop && !tooLong)) await gradeP;
+  if (redoNow) {
+    regenerated.push(...redoNow);
+    const g0 = Date.now();
+    const g = grade as Grade | null;
+    const again = await p.call({ messages: [sysMsg, ...withNote(p.messages, [g ? decisionNote(g, {}) : OWN_LINE_NOTE, regenNote(redoNow)].join('\n\n'))], max_tokens: p.maxTokens, temperature: c.temperature });
+    add(again.usage); timings.regenMs = Date.now() - g0;
+    const text = again.text.replace(OWN_LINE, (_m, line: string) => { own ??= line; return ''; }).trim();
+    out(text); sent = text;
+  } else if (stop && !tooLong) {
+    const ending = TRY_AGAIN(/[؀-ۿ]/.test(sent + learnerText));
+    out(sent ? ` ${ending}` : ending); sent += sent ? ` ${ending}` : ending;
+  }
+  await gradeP;
+  if (marker === null) { if (own) openWith(own); else openWith(grade ? markerOf(grade) : ''); }
+  const g = grade as Grade | null;
+  if (own && g) timings.gradeDisagree = verdictClass(verdictOf(own)) !== verdictClass(g.verdict);
+  timings.replyMs = Date.now() - r0; timings.totalMs = Date.now() - t0;
+  const line = marker as string | null;
+  const text = line && sent.trim() ? `${line}\n${sent.trim()}` : sent.trim();
+  return { text, finish: r.finish, usage, meta: { grade: g, check: {}, regenerated, timings } };
 }

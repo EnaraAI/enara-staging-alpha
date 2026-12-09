@@ -9,6 +9,12 @@ export const MODAL_WORKSPACES = ['enaraai', 'mohamedsaberelkholy'] as const;
 /** Regex source for "<one of our workspaces>" in a Modal host name. */
 export const MODAL_WS = `(?:${MODAL_WORKSPACES.join('|')})`;
 
+// Workspaces that are switched off (8 Dec 2026: enaraai disabled). A service address on one of them is treated as not set: the tutor
+// model's fallback still pointed at enaraai's DeepSeek after the move, so a failing turn waited on a dead address before it failed
+// (latency fix Part 1, owner 9 Dec 2026). Remove a name here when its workspace is back.
+export const DISABLED_MODAL_WORKSPACES: readonly string[] = ['enaraai'];
+export const onDisabledWorkspace = (url: string): boolean => DISABLED_MODAL_WORKSPACES.some((w) => url.trim().toLowerCase().startsWith(`https://${w}--`));
+
 export const deriveServiceKey = (ciToken: string, label: string): string => createHmac('sha256', ciToken).update(label).digest('hex');
 
 /** The derived key for `label`, or '' when MAINTENANCE_CI_TOKEN is missing or short. */
