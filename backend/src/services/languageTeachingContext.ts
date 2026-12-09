@@ -2317,10 +2317,11 @@ export function languageStateScope(p: { institutionId?: string; studentId?: stri
 
 /** planner2 (amendment C): the code grade of the learner's message in THIS turn (the same keyVerdict the language engine computes),
  *  so the planner can decide the lesson shape on the quick-check answer now instead of one reply later. Null when not gradable. */
-export async function currentKeyVerdict(params: { institutionId?: string; curriculumId?: string; lessonId?: string; message: string; history: Turn[] }): Promise<string | null> {
+export async function currentKeyVerdict(params: { institutionId?: string; curriculumId?: string; lessonId?: string; message: string; history: Turn[]; reads?: LanguageReads }): Promise<string | null> {
   try {
     if (!params.curriculumId) return null;
-    const curriculum = await Curriculum.findOne({ id: params.curriculumId, ...(params.institutionId ? { institutionId: params.institutionId } : {}) }).select('type courseName name chapters').lean();
+    // Live call (9 Dec 2026): the same course row the turn's language reads already fetched (same id and school), when given.
+    const curriculum = params.reads ? await take(params.reads.curriculum) : await Curriculum.findOne({ id: params.curriculumId, ...(params.institutionId ? { institutionId: params.institutionId } : {}) }).select('type courseName name chapters').lean();
     if (!curriculum || !isLanguageCourse(curriculum.type)) return null;
     const chapter = (curriculum.chapters ?? []).find((c) => c.id === params.lessonId);
     const lesson = deriveLessonContext(chapter as never, curriculum.courseName || curriculum.name);
@@ -2391,6 +2392,38 @@ async function rolePlayForTurn(i: { params: { studentId?: string; message: strin
   return buildRolePlayTurn({ studentId: i.params.studentId, message: i.params.message, history: i.params.history, objectiveCode: i.params.objectiveCode, lessonText: i.lessonText, child: i.child, ageBand: i.learner.ageBand.status === 'known' ? i.learner.ageBand.value : 'unknown', level: i.learner.proficiency.value, under9: under9(i.learner.ageYears), subject: arabic ? 'arabic' : 'english', lang: arabic ? 'ar' : 'en', signals: i.signals, blocked: i.blocked, busy: i.busy });
 }
 
+// Live call setup (owner, 9 Dec 2026: about 4 s before each live reply started; the language context read the database one step at
+// a time, after the teaching plan). The turn's reads, all started together: the course first (nothing else is read for a course
+// that is not a language course), then the school's settings and age band, the learner's answered items, ESL5 record and profile
+// lines in parallel. The same reads and the same results as before, only not one after the other.
+type Settled<T> = Promise<{ ok: true; v: T } | { ok: false; e: unknown }>;
+const settle = <T,>(p: Promise<T>): Settled<T> => p.then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
+const take = async <T,>(s: Settled<T>): Promise<T> => { const r = await s; if (!r.ok) throw r.e; return r.v; };
+type CurriculumRow = { type?: string; level?: string; languages?: string[]; courseName?: string; name?: string; chapters?: Array<{ id?: string } & Record<string, unknown>> } | null;
+export interface LanguageReads {
+  curriculum: Settled<CurriculumRow>;
+  ageBand: Settled<TrustedAgeBand>;
+  prior: Settled<string[]>;
+  esl5: Settled<Esl5Record | null>;
+  profile: Settled<string[]>;
+}
+export function startLanguageReads(p: { institutionId?: string; curriculumId?: string; lessonId?: string; studentId?: string; opening: boolean }): LanguageReads {
+  const curriculum = settle(Curriculum.findOne({ id: p.curriculumId, ...(p.institutionId ? { institutionId: p.institutionId } : {}) })
+    .select('type level languages courseName name chapters').lean() as unknown as Promise<CurriculumRow>);
+  // Only for a language course (a subject course reads nothing more here).
+  const ifLanguage = <T,>(fn: () => Promise<T>, none: T): Settled<T> => settle(take(curriculum).then((c) => (c && isLanguageCourse(c.type) ? fn() : none)));
+  const institution = ifLanguage(async () => (p.institutionId ? await Institution.findOne({ id: p.institutionId }).select('learningSettings').lean() : null), null);
+  return {
+    curriculum,
+    ageBand: settle(take(curriculum).then(async (c) => (c && isLanguageCourse(c.type)
+      ? loadTrustedAgeBand({ institutionId: p.institutionId, studentId: p.studentId, learningSettings: ((await take(institution)) as { learningSettings?: unknown } | null)?.learningSettings })
+      : ({} as TrustedAgeBand)))),
+    prior: ifLanguage(async () => (engineV2('sessionMemory') && p.studentId ? priorAnsweredItems(p.studentId, p.lessonId) : []), [] as string[]),
+    esl5: ifLanguage(async () => (engineV2('reviewOpen') || engineV2('fadeKnown') ? loadEsl5Record(p.institutionId, p.studentId) : null), null),
+    profile: ifLanguage(async () => (researchAblated('learner_history') ? [] : loadProfileLines(p.institutionId, p.studentId, { opening: p.opening })), [] as string[]),
+  };
+}
+
 export async function buildLanguageTeachingContext(params: {
   institutionId?: string;
   curriculumId?: string;
@@ -2418,21 +2451,24 @@ export async function buildLanguageTeachingContext(params: {
   taskStep?: boolean;
   // reviewFirst: how many spaced reviews are due in this turn's learner brief (errorsToWorkOn, spacedReview); 0 or absent: none.
   reviewsDue?: number;
+  // Live call setup (9 Dec 2026): the turn's database reads, started earlier by the caller (startLanguageReads), else started here.
+  reads?: LanguageReads;
 }): Promise<LanguageTeachingContext | null> {
   try {
     if (!params.curriculumId) return null;
-    const curriculum = await Curriculum.findOne({ id: params.curriculumId, ...(params.institutionId ? { institutionId: params.institutionId } : {}) })
-      .select('type level languages courseName name chapters')
-      .lean();
+    const reads = params.reads ?? startLanguageReads({ ...params, opening: !params.history.some((h) => h.role === 'user') });
+    const curriculum = await take(reads.curriculum);
     if (!curriculum || !isLanguageCourse(curriculum.type)) return null;
-    const institution = params.institutionId ? await Institution.findOne({ id: params.institutionId }).select('learningSettings').lean() : null;
+    const outcomeId0 = ruleBankEntry(params.objectiveCode) ? params.objectiveCode : params.objectiveId;
+    // Started now, alongside the reads above (it needs this turn's plan objective).
+    const objectiveItemsP = settle(engineV2('exampleGuard') || engineV2('ruleBank') ? loadObjectiveItems(params.institutionId, [params.objectiveId, params.objectiveCode, outcomeId0]) : Promise.resolve([] as BankItemLike[]));
     const learnerMessages = [...params.history.filter((h) => h.role === 'user').map((h) => h.content), params.message];
     const learner = deriveLearnerContext({
       courseLevel: curriculum.level,
       courseLanguages: curriculum.languages,
       adultSchool: false,
       // r3: tenant-scoped server read (institutionId from the owner-checked session).
-      trustedAgeBand: await loadTrustedAgeBand({ institutionId: params.institutionId, studentId: params.studentId, learningSettings: (institution as { learningSettings?: unknown } | null)?.learningSettings }),
+      trustedAgeBand: await take(reads.ageBand),
       grade: params.grade,
       learnerMessages,
       objectiveStatus: params.masteryStatus,
@@ -2440,7 +2476,7 @@ export async function buildLanguageTeachingContext(params: {
     const chapter = (curriculum.chapters ?? []).find((c) => c.id === params.lessonId);
     const lesson = deriveLessonContext(chapter as never, curriculum.courseName || curriculum.name);
     const scope = languageStateScope({ institutionId: params.institutionId, studentId: params.studentId, sessionId: params.sessionId, courseId: params.courseId, curriculumId: params.curriculumId, lessonId: lesson.lessonId ?? params.lessonId });
-    const priorAnswered = engineV2('sessionMemory') && params.studentId ? await priorAnsweredItems(params.studentId, lesson.lessonId ?? params.lessonId) : [];
+    const priorAnswered = await take(reads.prior);
     const signals0 = detectTurnSignals(params.message, params.history, lesson.status === 'none' ? undefined : { title: lesson.title, spec: lesson.spec }, scope, { child: learner.ageBand.status === 'known' && learner.ageBand.value === 'child', priorAnswered });
     const moves0 = selectLanguageMoves({
       band: learner.proficiency.band,
@@ -2451,7 +2487,7 @@ export async function buildLanguageTeachingContext(params: {
       masteryStatus: params.masteryStatus,
     });
     // ESL5 (reviewOpen, fadeKnown): ENARA's own stored learner record, read only when one of those switches is on.
-    const record = engineV2('reviewOpen') || engineV2('fadeKnown') ? (await loadEsl5Record(params.institutionId, params.studentId)) ?? undefined : undefined;
+    const record = (await take(reads.esl5)) ?? undefined;
     const adjusted = esl5Adjust({ signals: signals0, moves: moves0, record, history: params.history, lessonId: lesson.lessonId, scope });
     // reviewFirst: the session's first one or two replies are the due spaced reviews (REVIEW_FIRST_PLAN): no lesson item, quick check or rule line.
     const rf = reviewFirstAdjust({ signals: adjusted.signals, moves: adjusted.moves, history: params.history, reviewsDue: params.reviewsDue });
@@ -2482,12 +2518,12 @@ export async function buildLanguageTeachingContext(params: {
     // r2: a clarification-only turn is one short question, so a tighter target.
     const clarifyOnly = moves.some((m) => m.id === 'clarify_goal') && !moves.some((m) => ['short_explanation', 'comprehension_check', 'redirect_to_lesson'].includes(m.id));
     const length = clarifyOnly ? { targetWords: Math.min(base0.targetWords, 40), maxWords: Math.min(base0.maxWords, 60), basis: `${base0.basis}:clarify` } : base0;
-    const history = researchAblated('learner_history') ? [] : await loadProfileLines(params.institutionId, params.studentId, { opening: !params.history.some((h) => h.role === 'user') });
+    const history = await take(reads.profile);
     const research = closingOn() || engineV2('hints') || researchImproved('strategy') || researchImproved('coverage') ? researchSignals(params.history, signals, lesson.spec) : undefined;
     const prevTurn = [...params.history].reverse().find((h) => h.role === 'assistant')?.languageTurn as { moves?: string[] } | null | undefined;
     // levelExplicit: decided per learner and objective; explicit-first learners get the rule before their first try (rulesToIntroduce, once per rule per session).
     const outcomeId = ruleBankEntry(params.objectiveCode) ? params.objectiveCode : params.objectiveId;
-    const teach2 = buildTeach2({ signals, lesson, moves, learner }, { objectiveId: outcomeId, history: params.history, assessmentItems: engineV2('exampleGuard') || engineV2('ruleBank') ? await loadObjectiveItems(params.institutionId, [params.objectiveId, params.objectiveCode, outcomeId]) : [] });
+    const teach2 = buildTeach2({ signals, lesson, moves, learner }, { objectiveId: outcomeId, history: params.history, assessmentItems: await take(objectiveItemsP) });
     const { explicit, ruleFirst } = quickCheck || reviewStep || inScene ? { explicit: undefined, ruleFirst: undefined } : ruleFirstDecision({ band: learner.proficiency.band, masteryStatus: params.masteryStatus, history: params.history, signals, spec: lesson.spec, moves, record, lessonId: lesson.lessonId, entry: ruleBankEntry(teach2?.entryId) });
     const base = { version: LANGUAGE_CONTEXT_VERSION, learner, lesson, signals, moves, length, ...(history.length ? { history } : {}), ...(research ? { research } : {}), ...(ruleFirst ? { ruleFirst } : {}), ...(chatStep ? { realChat: chatStep } : {}), ...(rolePlay ? { rolePlay } : {}), ...(explicit !== undefined ? { explicitFirst: explicit } : {}), ...(prevTurn?.moves?.length ? { prevMoves: prevTurn.moves } : {}), ...(params.planPrimary ? { planPrimary: params.planPrimary } : {}), ...(record ? { record } : {}), ...(teach2 ? { teach2 } : {}) } as const;
     const parts0 = engineV2('cache') ? renderLanguageContextParts(base) : undefined;

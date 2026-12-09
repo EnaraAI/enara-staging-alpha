@@ -33,7 +33,7 @@ import { releaseAiBudget } from '../services/aiBudget';
 import { releaseUsage, reserveUsage, settleUsage } from '../services/creditsService';
 import { describeSnapshot, getLearnerSnapshot } from '../services/learnerSnapshot';
 import { buildTeachingContext } from '../services/learningContext';
-import { currentKeyVerdict } from '../services/languageTeachingContext';
+import { currentKeyVerdict, startLanguageReads, type LanguageReads } from '../services/languageTeachingContext';
 import { registerName, replyRegister } from '../services/arabicRegister';
 import { outOfScopeLine, outOfScopeTurn } from '../services/groundedRefusal';
 import { arabicInEnglishLessonLine, LESSON_SCOPE_LINE, lessonScopeOn } from '../services/lessonScope';
@@ -861,9 +861,15 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     avatar?: boolean;
   };
   const turnStartedAt = Date.now();
+  // Setup breakdown (owner, 9 Dec 2026: about 4 s passed before each live reply started): when each setup step was done, in ms from
+  // the turn's start (numbers only). Logged in avatar_turn_timing and sent on the reply's headers (X-Enara-Setup).
+  const setupAt: Record<string, number> = {};
+  const done = (step: string) => { setupAt[step] ??= Date.now() - turnStartedAt; };
+  const timed = <T,>(step: string, p: Promise<T>): Promise<T> => p.then((v) => { done(step); return v; });
   const kind: TurnKind = body.kind === 'opening' || body.kind === 'nudge' ? body.kind : 'turn';
   req.params.id = String(body.session_id || '');
   const session = await findOwnSession(req);
+  done('session');
   const heardLanguage = body.language ? toLanguage(body.language) : undefined;
 
   let messages: ChatHistoryItem[] = (Array.isArray(body.messages) ? body.messages : [])
@@ -918,6 +924,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // cached (a blocked tutor must not spend anything), while the rest of the
   // setup starts in parallel below.
   const tutorPolicy = session.studentId ? await cachedAssignmentTutorPolicy(session.studentId) : { policy: null };
+  done('policy');
   if (tutorPolicy.policy === 'blocked') throw new AppError('The AI tutor is off while an assignment is open', 403, 'TUTOR_BLOCKED');
 
   // smartScreen (re-test, 7 Dec 2026: the first board item came 3-6 s into the turn, about 2.4 s of it the drawing model itself): a real
@@ -954,15 +961,22 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const sourcesP: Promise<RetrievedSource[]> = avatarSourcesOn() && session.studentId
     ? courseP.then((c) => liveCallSources({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, query: last?.content ?? '' })).catch(() => [])
     : Promise.resolve([]);
+  // Live call setup (owner, 9 Dec 2026): a language course's context reads start as soon as the course and the stored history are
+  // known, alongside the teaching plan, instead of one by one after it (services/languageTeachingContext.ts startLanguageReads).
+  const languageReadsP: Promise<LanguageReads | undefined> = session.studentId
+    ? Promise.all([courseP, storedRawP]).then(([c, raw]) => (c.curriculumId
+      ? startLanguageReads({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, studentId: session.studentId, opening: !languageHistoryFrom(raw).some((h) => h.role === 'user') })
+      : undefined)).catch(() => undefined)
+    : Promise.resolve(undefined);
   const plannerInputs = async () => {
     if (!fullTeach || kind !== 'turn' || !engineV2('planner2')) return {};
     const [c, raw] = await Promise.all([courseP, storedRawP]);
     const history = languageHistoryFrom(raw); const message = (last?.content ?? '').trim();
-    return { history, currentMessage: message, currentVerdict: await currentKeyVerdict({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, message, history }).catch(() => null) };
+    return { history, currentMessage: message, currentVerdict: await currentKeyVerdict({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, message, history, reads: await languageReadsP }).catch(() => null) };
   };
   const [course, learner, reservation, , plan, countedTurn] = await Promise.all([
-    courseP,
-    session.studentId ? getLearnerSnapshot(session.studentId) : Promise.resolve(undefined),
+    timed('course', courseP),
+    timed('learner', session.studentId ? getLearnerSnapshot(session.studentId) : Promise.resolve(undefined)),
     session.studentId && kind === 'turn'
       ? reserveUsage({ userId: req.user!.id, studentId: session.studentId, feature: 'voice', sessionId: session.id }).catch(
           (err) => {
@@ -981,8 +995,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     // 'voice'. A nudge continues the turn it follows, so it uses the plan without
     // logging another decision. Null when adaptive pedagogy is off or no
     // objective applies (the call then teaches as before).
-    session.studentId
-      ? plannerInputs().then((extra) => buildTeachingContext({
+    timed('plan', session.studentId
+      ? plannerInputs().then((extra) => { done('planInputs'); return extra; }).then((extra) => buildTeachingContext({
           institutionId: session.institutionId,
           studentId: session.studentId as string,
           lessonId: session.lessonId,
@@ -992,7 +1006,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
           record: kind !== 'nudge',
           ...extra,
         }))
-      : Promise.resolve(null),
+      : Promise.resolve(null)),
     kind === 'turn'
       ? AvatarSession.findOneAndUpdate({ id: session.id }, { $inc: { turnCount: 1 } }, { new: true }).select('turnCount').lean()
       : Promise.resolve(null),
@@ -1002,12 +1016,14 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
 
   // Language course: the SAME engine as the text chat (shared pipeline). Null for non-language courses (the call then teaches as before).
   // The engine reads stored turn state, so it gets the stored history (chat and voice turns alike), not the browser's copy.
+  done('setupAll');
   const storedRaw = await storedRawP;
   const textbook = await textbookP;
   const liveSources = await sourcesP;
+  done('history_textbook_sources');
   const storedHistory = languageHistoryFrom(storedRaw);
   const languagePrep = session.studentId && course.curriculumId
-    ? await prepareLanguageContext({ institutionId: session.institutionId, curriculumId: course.curriculumId, lessonId: session.lessonId, studentId: session.studentId, sessionId: session.id, courseId: session.courseId, message: last?.content ?? '', history: storedHistory, hintsOnly: tutorPolicy.policy === 'hints_only', masteryStatus: plan?.masteryStatus, planPrimary: plan?.teaching.primary, objectiveId: plan?.teaching.objectiveId, objectiveCode: plan?.objectiveCode,
+    ? await prepareLanguageContext({ reads: await languageReadsP, institutionId: session.institutionId, curriculumId: course.curriculumId, lessonId: session.lessonId, studentId: session.studentId, sessionId: session.id, courseId: session.courseId, message: last?.content ?? '', history: storedHistory, hintsOnly: tutorPolicy.policy === 'hints_only', masteryStatus: plan?.masteryStatus, planPrimary: plan?.teaching.primary, objectiveId: plan?.teaching.objectiveId, objectiveCode: plan?.objectiveCode,
         // avatarTeach: the same lesson-stage inputs the text chat passes (tutor.controller.ts).
         ...(fullTeach && plan?.lessonStage?.quickCheck ? { quickCheck: true } : {}),
         ...(fullTeach && plan?.lessonStage?.ladContent && ['listen', 'do', 'chant'].includes(plan.lessonStage.stage) ? { ladStep: true } : {}),
@@ -1018,6 +1034,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const subjectRolePlay = !languagePrep && session.studentId && course.curriculumId
     ? await prepareSubjectRolePlay({ institutionId: session.institutionId, studentId: session.studentId, curriculumId: course.curriculumId, lessonId: session.lessonId, lessonTitle: session.lessonTitle, sessionSubject: session.subject, message: last?.content ?? '', history: subjectHistoryFrom(storedRaw), hintsOnly: tutorPolicy.policy === 'hints_only', objectiveCode: plan?.objectiveCode, opening: kind === 'opening' })
     : undefined;
+  done('languageOrRolePlay');
   const sceneActive = rolePlayActive(subjectRolePlay);
   const scenePrep = languagePrep?.context ?? (subjectRolePlay ? { rolePlay: subjectRolePlay } : null);
 
@@ -1096,6 +1113,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   res.setHeader('X-Accel-Buffering', 'no');
   const inlineSpeech = body.speak === true && tutorVoiceConfigured();
   if (inlineSpeech) res.setHeader('X-Enara-Speech', 'inline');
+  // The setup breakdown also on the reply's headers (numbers only), so a recorded lesson can read it.
+  res.setHeader('X-Enara-Setup', JSON.stringify({ ...setupAt, headers: Date.now() - turnStartedAt }));
   res.flushHeaders();
   const setupMs = Date.now() - turnStartedAt;
   // avatarLiveTutor: wakes the speech chain when a sentence is added, the reply ends or the browser stops reading.
@@ -1425,6 +1444,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       guardedRemoved = g.removed; guardedClosingAsk = g.closingAsk;
       if (g.text) yield g.text;
     }
+    done('scope');
     await kidsKnown; // fushaTashkeel: kids mode known before the first words are shown
     for await (const chunk of chunks()) {
       if (closed) break;
@@ -1498,7 +1518,9 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   if (target) res.write(JSON.stringify({ language_switch: target }) + '\n');
   await speech.end();
   const firstAudioAt = speech.firstAudioAt;
+  const setupSteps = { ...setupAt, headers: setupMs };
   logger.info('avatar_turn_timing', {
+    setup: setupSteps,
     session: session.id,
     kind,
     inlineSpeech,
