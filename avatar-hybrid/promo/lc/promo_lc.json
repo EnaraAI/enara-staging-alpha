@@ -4,11 +4,11 @@
   "talk"
  ],
  "cap_usd": 5.0,
- "spent_usd": 0.07,
+ "spent_usd": 0.7,
  "est_usd": {
   "probe": 0.01,
   "fetch": 0.15,
-  "talk": 0.9
+  "talk": 2.1
  },
  "prompt": "A realistic young man with short black hair, wearing an open navy blue blazer over a beige crew-neck T-shirt, is talking to the camera in front of a plain light grey studio wall, soft even studio light, head and shoulders shot. He speaks clearly and articulates every word: his mouth opens naturally as he talks, his lips move with every syllable and his upper teeth are clearly visible when he speaks. Calm, friendly, small natural head movements and nods, natural blinking. Stable locked-off camera, realistic skin texture, high quality, photorealistic.",
  "_chunks": "Times in promo.flac (75.6 s). Each chunk starts on the start frame; joins at 16.0 s and 44.0 s fall on scene changes (problem -> what Enara does, what -> schools). 93 + 80 (n-1) frames at 25 fps: 5 segments = 16.52 s, 9 = 29.32 s.",
@@ -30,7 +30,9 @@
   }
  ],
  "run_tags": [
-  "A"
+  "B",
+  "C"
  ],
- "_r1": "Run 1 (48282885269): probe (nothing on the new workspace: no LongCat weights, no /work/avbody2/start.png) + fetch from Hugging Face (85 GB in 363 s; bill $0.051 incl. image build); the start frame copied from the repo (avbody_start_v2.png = the 8 Dec frame). Run 2: chunk A only (16.5 s) to check look and sync before B and C."
+ "_r1": "Run 1 (48282885269): probe (nothing on the new workspace: no LongCat weights, no /work/avbody2/start.png) + fetch from Hugging Face (85 GB in 363 s; bill $0.051 incl. image build); the start frame copied from the repo (avbody_start_v2.png = the 8 Dec frame). Run 2: chunk A only (16.5 s) to check look and sync before B and C.",
+ "_r2": "Run 2 (48284330551): chunk A, 16.52 s in 390 s on an H100 ($0.58 metered; bill $0.70 for the app today incl. image build + fetch). SyncNet while speaking LSE-C 8.97, offset -2 (LongCat's constant 80 ms, as on 8 Dec). Look checked (matches the 8 Dec sample). Run 3: chunks B and C in parallel."
 }
