@@ -1,0 +1,13 @@
+{
+ "$comment": "Example teacher for the factory's dry run (stage 'dry': stages a and b really run on the CPU, every other stage only prints its plan and cost; no Modal, no secrets). The photo is a STAND-IN: today's teacher's own portrait (a generated face), until the owner sends the trial teacher's photo. To make a real teacher: copy this file to teachers/<new id>.json, set photo / voice / mode, set stage 'all', push (docs/avatar/FACTORY.md).",
+ "id": "example",
+ "name": "Example (stand-in photo)",
+ "character_id": "c_efdd12ba8941",
+ "photo": "avatar-hybrid/inputs/teacher_m2_portrait_sq.png",
+ "consent": "generated face (not a real person)",
+ "voice": {"gender": "m"},
+ "mode": "finetune",
+ "stage": "dry",
+ "caps_usd": {"footage": 7.5, "train": 5.5, "listen": 0.6, "eval": 0.6, "card": 0.8, "video": 0.0, "total": 15.0},
+ "spent_usd": 0
+}
