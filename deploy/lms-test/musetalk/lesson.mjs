@@ -240,9 +240,11 @@ async function lesson(browser, L) {
     } else if (/\/api\/avatar\/query-stream/.test(u)) {
       // the reply stream's speech lines (no text): which went to the room, fallbacks, waits, and when each arrived
       const at = Date.now();
+      let setup = null;
+      try { setup = JSON.parse(r.headers()['x-enara-setup'] || 'null'); } catch { /* older server */ }
       const txt = await r.text().catch(() => '');
       const lines = txt.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-      (result.streams ??= []).push({ epoch: at, say_room: lines.filter((l) => typeof l.say === 'string' && typeof l.avatar === 'number').map((l) => l.avatar), say_local: lines.filter((l) => typeof l.say === 'string' && typeof l.avatar !== 'number').length, audio_lines: lines.filter((l) => typeof l.audio === 'string').length, fallback: lines.filter((l) => l.avatar === 'fallback'), avatar_s: lines.filter((l) => typeof l.avatar_s === 'number').map((l) => l.avatar_s), waits: lines.filter((l) => l.wait).length });
+      (result.streams ??= []).push({ epoch: at, setup, say_room: lines.filter((l) => typeof l.say === 'string' && typeof l.avatar === 'number').map((l) => l.avatar), say_local: lines.filter((l) => typeof l.say === 'string' && typeof l.avatar !== 'number').length, audio_lines: lines.filter((l) => typeof l.audio === 'string').length, fallback: lines.filter((l) => l.avatar === 'fallback'), avatar_s: lines.filter((l) => typeof l.avatar_s === 'number').map((l) => l.avatar_s), waits: lines.filter((l) => l.wait).length });
     } else if (/\/api\/avatar\/artifact\//.test(u)) {
       const j = await r.json().catch(() => null);
       if (j && j.html && result.artifact.length < 200) result.artifact.push({ epoch: Date.now(), bytes: j.html.length, board: j.board ?? null });
