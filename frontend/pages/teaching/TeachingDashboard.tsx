@@ -14,6 +14,7 @@ import {
   updateEducatorIntervention,
 } from '../../services/apiService';
 import { toast } from '../../services/toastService';
+import { TeacherTodaySpark } from '../spark/TeacherTodaySpark';
 
 // Teaching dashboard (Phase 3): the teacher's classes, review backlog,
 // deadlines and follow-ups; class rosters; learner profiles that keep what was
@@ -169,7 +170,8 @@ function Profile({ studentId, classId, origin, onClose }: { studentId: string; c
 }
 
 /** initialClassId: opened from an LMS course (Phase 2b course link / page link): that course's class. */
-export const TeachingDashboard: React.FC<{ initialClassId?: string }> = ({ initialClassId }) => {
+/** design 'spark' (redesign step 4) shows the overview as TeacherTodaySpark; the class and student views stay as they are. */
+export const TeachingDashboard: React.FC<{ initialClassId?: string; design?: 'classic' | 'spark'; onNavigate?: (page: string) => void; firstName?: string }> = ({ initialClassId, design = 'classic', onNavigate, firstName }) => {
   const [o, setO] = useState<any>(null);
   const [disabled, setDisabled] = useState(false);
   const [classId, setClassId] = useState<string | null>(initialClassId ?? null);
@@ -250,6 +252,10 @@ export const TeachingDashboard: React.FC<{ initialClassId?: string }> = ({ initi
         )}
       </div>
     );
+  }
+
+  if (design === 'spark') {
+    return <TeacherTodaySpark firstName={firstName} overview={o} selector={selector} onOpenClass={setClassId} onNavigate={onNavigate} actionLabel={(a) => ACTIONS[a] ?? a} />;
   }
 
   return (
