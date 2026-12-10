@@ -511,7 +511,7 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-teal-700">{staffPageAllowed(getSessionUser()?.role, 'students') ? 'School admin' : 'Teaching'}</p>
             <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Assessment Center</h1>
-            <p className="text-slate-600 mt-1">Manage institutional evaluations. Generated questions are generic templates until AI generation ships: review every question before publishing.</p>
+            <p className="text-slate-600 mt-1">Manage your assessments. Write questions here, or use Create with AI to draft them in the Assessment Builder. Review every question before publishing.</p>
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
@@ -526,7 +526,7 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
               setSelectedBatchId('');
               setIsModalOpen(true);
             }}
-            className="flex items-center justify-center gap-2 px-5 h-11 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold transition-all"
+            className="flex items-center justify-center gap-2 px-5 h-11 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold transition-all whitespace-nowrap"
           >
             <Edit size={18} /> Write questions
           </button>
@@ -534,7 +534,7 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
             <button
               type="button"
               onClick={() => onNavigate('assessment-builder')}
-              className="flex items-center justify-center gap-2 px-5 h-11 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold transition-all"
+              className="flex items-center justify-center gap-2 px-5 h-11 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold transition-all whitespace-nowrap"
             >
               <Sparkles size={18} /> Create with AI
             </button>
