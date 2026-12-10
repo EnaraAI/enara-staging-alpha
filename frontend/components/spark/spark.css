@@ -148,3 +148,5 @@
 .spark .sp-bands i{display:block;min-width:4px}
 .spark .sp-dot{width:10px;height:10px;border-radius:99px;flex:none}
 @media (max-width:560px){.spark .sp-hide-sm{display:none}.spark .sp-list>li{flex-wrap:wrap}.spark .sp-list .grow{flex:1 1 55%;min-width:55%}.spark .sp-grid.k4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.spark .sp-kpi{padding:14px}.spark .sp-kpi .v{font-size:24px;line-height:28px}.spark .sp-kpi .trend{display:none}}
+/* Printing (the Saudi tools print reports): only the page itself, without the sidebar and top bar. */
+@media print{.spark.sp-app{display:block;height:auto;overflow:visible}.spark .sp-side,.spark .sp-top,.spark .sp-scrim{display:none!important}.spark .sp-main,.spark .sp-content{overflow:visible;display:block}}

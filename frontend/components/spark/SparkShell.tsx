@@ -25,6 +25,20 @@ function useSparkFonts() {
   }, []);
 }
 
+/** The shell's own words; English by default, Arabic for the Saudi tools (step 7). */
+export interface ShellText {
+  mainMenu: string; openMenu: string; closeMenu: string; helpTour: string; search: string; searchLabel: string;
+  notifications: string; classic: string; signOut: string; yourSchool: string;
+}
+const EN: ShellText = {
+  mainMenu: 'Main menu', openMenu: 'Open menu', closeMenu: 'Close menu', helpTour: 'Help & tour', search: 'Search or jump to…',
+  searchLabel: 'Search or jump to a page', notifications: 'Notifications', classic: 'Back to the classic design', signOut: 'Sign out', yourSchool: 'Your school',
+};
+export const SHELL_TEXT_AR: ShellText = {
+  mainMenu: 'القائمة الرئيسية', openMenu: 'فتح القائمة', closeMenu: 'إغلاق القائمة', helpTour: 'المساعدة والجولة', search: 'ابحث أو انتقل إلى…',
+  searchLabel: 'ابحث أو انتقل إلى صفحة', notifications: 'الإشعارات', classic: 'العودة إلى التصميم الكلاسيكي', signOut: 'تسجيل الخروج', yourSchool: 'مدرستك',
+};
+
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 
 export interface SparkShellProps {
@@ -40,12 +54,18 @@ export interface SparkShellProps {
   banner?: React.ReactNode;
   /** Things beside the content (e.g. the AI assistant panel). */
   aside?: React.ReactNode;
+  /** 'rtl' with Arabic text for the Saudi tools; the default is English, left to right. */
+  dir?: 'ltr' | 'rtl';
+  text?: ShellText;
+  /** The product tour covers the main app's pages only. */
+  showTour?: boolean;
   children: React.ReactNode;
 }
 
 export const SparkShell: React.FC<SparkShellProps> = ({
-  groups, active, onNavigate, userName, roleLabel, scope = 'school', onLogout, banner, aside, children,
+  groups, active, onNavigate, userName, roleLabel, scope = 'school', onLogout, banner, aside, dir = 'ltr', text = EN, showTour = true, children,
 }) => {
+  const t = text;
   useSparkFonts();
   const brand = useSchoolBrand();
   const [sideOpen, setSideOpen] = useState(false);
@@ -68,15 +88,15 @@ export const SparkShell: React.FC<SparkShellProps> = ({
 
   const go = (id: string) => { onNavigate(id); setSideOpen(false); setQuery(''); setSel(0); };
   const scopeClass = scope === 'school' ? 'inst' : scope === 'enara' ? 'ent' : '';
-  const schoolName = scope === 'enara' ? 'ENARA' : brand?.name ?? 'Your school';
+  const schoolName = scope === 'enara' ? 'ENARA' : brand?.name ?? t.yourSchool;
 
   return (
-    <div className="spark sp-app" data-design="spark" dir="ltr">
+    <div className="spark sp-app" data-design="spark" dir={dir} lang={dir === 'rtl' ? 'ar' : undefined}>
       <div className={`sp-scrim${sideOpen ? ' open' : ''}`} onClick={() => setSideOpen(false)} />
-      <aside className={`sp-side${sideOpen ? ' open' : ''}`} aria-label="Main menu">
+      <aside className={`sp-side${sideOpen ? ' open' : ''}`} aria-label={t.mainMenu}>
         <div className="sp-brand">
           <EnaraLogo className="h-8 w-auto text-[#0b203c]" />
-          <button type="button" className="sp-icon-btn sp-burger" style={{ marginInlineStart: 'auto' }} onClick={() => setSideOpen(false)} aria-label="Close menu"><X size={18} /></button>
+          <button type="button" className="sp-icon-btn sp-burger" style={{ marginInlineStart: 'auto' }} onClick={() => setSideOpen(false)} aria-label={t.closeMenu}><X size={18} /></button>
         </div>
         <div className="sp-ws">
           {brand?.logoDataUrl && scope !== 'enara'
@@ -105,20 +125,22 @@ export const SparkShell: React.FC<SparkShellProps> = ({
             </React.Fragment>
           ))}
         </nav>
-        <div className="sp-nav sp-foot">
-          <button type="button" onClick={startTour} data-tour="tour-button"><Compass size={17} /><span>Help &amp; tour</span></button>
-        </div>
+        {showTour && (
+          <div className="sp-nav sp-foot">
+            <button type="button" onClick={startTour} data-tour="tour-button"><Compass size={17} /><span>{t.helpTour}</span></button>
+          </div>
+        )}
       </aside>
 
       <div className="sp-main">
         {banner}
         <header className="sp-top">
-          <button type="button" className="sp-icon-btn sp-burger" onClick={() => setSideOpen(true)} aria-label="Open menu"><Menu size={18} /></button>
+          <button type="button" className="sp-icon-btn sp-burger" onClick={() => setSideOpen(true)} aria-label={t.openMenu}><Menu size={18} /></button>
           <span className="sp-crumbs">{current?.label ?? ''}</span>
           <span className={`sp-scope${scopeClass ? ` ${scopeClass}` : ''}`}>{roleLabel}</span>
           <div className="sp-search">
             <Search size={16} />
-            <input ref={searchRef} value={query} placeholder="Search or jump to…" aria-label="Search or jump to a page"
+            <input ref={searchRef} value={query} placeholder={t.search} aria-label={t.searchLabel}
               role="combobox" aria-expanded={results.length > 0} aria-controls="sp-results"
               onChange={(e) => { setQuery(e.target.value); setSel(0); }}
               onKeyDown={(e) => {
@@ -141,8 +163,8 @@ export const SparkShell: React.FC<SparkShellProps> = ({
               </div>
             )}
           </div>
-          <ProductTour />
-          <button type="button" className="sp-icon-btn" aria-label="Notifications"><Bell size={18} /></button>
+          {showTour && <ProductTour />}
+          <button type="button" className="sp-icon-btn" aria-label={t.notifications}><Bell size={18} /></button>
           <div className="sp-me">
             <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen}>
               <span className="sp-avatar">{initials(userName)}</span>
@@ -151,10 +173,10 @@ export const SparkShell: React.FC<SparkShellProps> = ({
             {menuOpen && (
               <div className="sp-menu" role="menu">
                 <button type="button" role="menuitem" data-testid="design-classic" onClick={() => { setMenuOpen(false); setUiDesign('classic'); }}>
-                  <LayoutTemplate size={16} /> Back to the classic design
+                  <LayoutTemplate size={16} /> {t.classic}
                 </button>
                 <hr />
-                <button type="button" role="menuitem" className="danger" onClick={onLogout}><LogOut size={16} /> Sign out</button>
+                <button type="button" role="menuitem" className="danger" onClick={onLogout}><LogOut size={16} /> {t.signOut}</button>
               </div>
             )}
           </div>

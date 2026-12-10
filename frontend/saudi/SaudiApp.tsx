@@ -13,6 +13,8 @@ import { CurriculumPage } from './CurriculumPage';
 import { NafsPage } from './NafsPage';
 import { setTimeTracking } from './timer';
 import './saudi.css';
+import { BarChart3, BookOpen, ClipboardList, Clock, FileText, FolderOpen, Home, Layers, Settings, ShieldCheck, Upload, Users } from 'lucide-react';
+import { SparkShell, SHELL_TEXT_AR } from '../components/spark/SparkShell';
 
 // Saudi pack (docs/saudi/SAUDI_PACK.md): the school's Saudi tools at /sa, in Arabic, right to left. Staff of a school with the pack
 // on (LMS_SA_PACK_SCHOOLS) see the tabs of the features switched on for their school; everyone else sees that it is not available.
@@ -40,7 +42,14 @@ export function parseSaPath(pathname: string): SaRoute {
 }
 export const onSaudiPath = () => /^\/sa(\/|$)/.test(window.location.pathname);
 
-export const SaudiApp: React.FC<{ userName: string; onSignOut: () => void }> = ({ userName, onSignOut }) => {
+// Redesign step 7: in the Spark design the same tabs and pages sit inside the Spark shell, right to left.
+const TAB_ICONS: Record<SaRoute['tab'], typeof Home> = {
+  analysis: BarChart3, spec: ClipboardList, lessons: BookOpen, parents: Users, behaviour: ShieldCheck, portfolio: FolderOpen,
+  curriculum: Layers, nafs: FileText, time: Clock, import: Upload, settings: Settings,
+};
+const ROLE_AR: Record<string, string> = { teacher: 'معلم', admin: 'مدير المدرسة', academic_manager: 'مشرف أكاديمي', 'academic-manager': 'مشرف أكاديمي', 'enara-admin': 'فريق إنارة' };
+
+export const SaudiApp: React.FC<{ userName: string; onSignOut: () => void; design?: 'classic' | 'spark' }> = ({ userName, onSignOut, design = 'classic' }) => {
   const [status, setStatus] = useState<SaStatus | null>(null);
   const [failed, setFailed] = useState(false);
   const [route, setRoute] = useState<SaRoute>(() => parseSaPath(window.location.pathname));
@@ -59,30 +68,8 @@ export const SaudiApp: React.FC<{ userName: string; onSignOut: () => void }> = (
     setRoute(r);
   };
   const tabs = TABS.filter((t) => status?.features[t.feature]);
-
-  return (
-    <div className="sa-app" dir="rtl" lang="ar" data-testid="sa-app">
-      <header className="sa-header sa-no-print">
-        <div className="sa-school">
-          {status?.school.logoDataUrl ? <img className="sa-logo" src={status.school.logoDataUrl} alt="" /> : <span className="sa-logo sa-logo--mark" aria-hidden="true">{status?.school.name.trim()[0] ?? 'إ'}</span>}
-          <div>
-            <div className="sa-school-name" data-testid="sa-school-name">{status?.school.name ?? '…'}</div>
-            <div className="sa-muted">حزمة المدارس السعودية · {userName}</div>
-          </div>
-        </div>
-        <div className="sa-header-actions">
-          <a className="sa-link" href="/">الصفحة الرئيسية</a>
-          <button className="sa-link" onClick={onSignOut}>تسجيل الخروج</button>
-        </div>
-      </header>
-      {status && (
-        <nav className="sa-tabs sa-no-print" aria-label="أقسام الحزمة">
-          {tabs.map((t) => (
-            <button key={t.tab} className={`sa-tab ${route.tab === t.tab ? 'sa-tab--on' : ''}`} onClick={() => go({ tab: t.tab })} data-testid={`sa-tab-${t.tab}`}>{t.label}</button>
-          ))}
-        </nav>
-      )}
-      <main className="sa-main">
+  const pages = (
+    <>
         {failed && <div className="sa-card" data-testid="sa-off">هذه الأدوات غير مفعّلة لمدرستك.</div>}
         {!status && !failed && <div className="sa-muted" aria-busy="true">جارٍ التحميل…</div>}
         {status && route.tab === 'settings' && <SettingsPage />}
@@ -106,7 +93,50 @@ export const SaudiApp: React.FC<{ userName: string; onSignOut: () => void }> = (
           ? <SpecEditor key={route.id} id={route.id === 'new' ? undefined : route.id} schoolName={status.school.name} onSaved={(id) => go({ tab: 'spec', id })} onBack={() => go({ tab: 'spec' })} />
           : <SpecList onOpen={(id) => go({ tab: 'spec', id })} onNew={() => go({ tab: 'spec', id: 'new' })} />)}
         {status && route.tab === 'import' && (status.features.import ? <ImportPage /> : <div className="sa-card" data-testid="sa-off">الاستيراد غير مفعّل لمدرستك.</div>)}
-      </main>
+    </>
+  );
+
+  if (design === 'spark') {
+    return (
+      <SparkShell dir="rtl" text={SHELL_TEXT_AR} showTour={false} scope="school"
+        groups={[
+          { items: tabs.map((t) => ({ id: t.tab, label: t.label, icon: TAB_ICONS[t.tab] })) },
+          { items: [{ id: 'home', label: 'الصفحة الرئيسية', icon: Home }] },
+        ]}
+        active={route.tab}
+        onNavigate={(id) => (id === 'home' ? window.location.assign('/') : go({ tab: id as SaRoute['tab'] }))}
+        userName={userName} roleLabel={(status && ROLE_AR[status.role]) || 'حزمة المدارس السعودية'} onLogout={onSignOut}>
+        <div className="sa-app sa-in-shell" dir="rtl" lang="ar" data-testid="sa-app">
+          <main className="sa-main">{pages}</main>
+        </div>
+      </SparkShell>
+    );
+  }
+
+
+  return (
+    <div className="sa-app" dir="rtl" lang="ar" data-testid="sa-app">
+      <header className="sa-header sa-no-print">
+        <div className="sa-school">
+          {status?.school.logoDataUrl ? <img className="sa-logo" src={status.school.logoDataUrl} alt="" /> : <span className="sa-logo sa-logo--mark" aria-hidden="true">{status?.school.name.trim()[0] ?? 'إ'}</span>}
+          <div>
+            <div className="sa-school-name" data-testid="sa-school-name">{status?.school.name ?? '…'}</div>
+            <div className="sa-muted">حزمة المدارس السعودية · {userName}</div>
+          </div>
+        </div>
+        <div className="sa-header-actions">
+          <a className="sa-link" href="/">الصفحة الرئيسية</a>
+          <button className="sa-link" onClick={onSignOut}>تسجيل الخروج</button>
+        </div>
+      </header>
+      {status && (
+        <nav className="sa-tabs sa-no-print" aria-label="أقسام الحزمة">
+          {tabs.map((t) => (
+            <button key={t.tab} className={`sa-tab ${route.tab === t.tab ? 'sa-tab--on' : ''}`} onClick={() => go({ tab: t.tab })} data-testid={`sa-tab-${t.tab}`}>{t.label}</button>
+          ))}
+        </nav>
+      )}
+      <main className="sa-main">{pages}</main>
     </div>
   );
 };
