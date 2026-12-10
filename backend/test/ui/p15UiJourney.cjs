@@ -106,16 +106,17 @@ const bodyText = async (page) => (await page.locator('body').innerText()).replac
     check('teacher Curriculum page shows no error toasts', !(await toasts()));
     check('teacher Curriculum page hides Batches and Course Instances', (await tp.getByRole('button', { name: /^Batches$|^Course Instances$/ }).count()) === 0);
     check('header reads Teaching, not School admin', t.includes('Teaching') && !t.includes('School admin'));
-    await tp.getByRole('button', { name: 'Publish to class' }).first().click(); await tp.waitForTimeout(1200);
-    const dialog = tp.getByRole('dialog', { name: 'Publish to class' });
-    check('publish dialog lists the teacher classes', (await dialog.innerText()).includes('Fractions 6B'));
-    await dialog.locator('div', { hasText: /^Fractions 6B/ }).getByRole('button', { name: 'Publish' }).click(); await tp.waitForTimeout(1500);
-    check('lesson published to the second class', /Fractions 6B\s*Published/.test(await dialog.innerText()));
+    // Curriculum simple flow: the card's "Publish to classes" opens step 3 (Classes) of the curriculum window.
+    await tp.locator('button[title="Choose the classes that get this curriculum"]').first().click(); await tp.waitForTimeout(1500);
+    const dialog = tp.getByRole('dialog', { name: 'Edit curriculum' });
+    check('publish step lists the teacher classes', (await dialog.innerText()).includes('Fractions 6B'));
+    await dialog.locator('label', { hasText: 'Fractions 6B' }).locator('input[type=checkbox]').check();
+    await tp.screenshot({ path: `${shots}/ui_06_teacher_publish.png` });
+    await dialog.getByRole('button', { name: /^Publish to \d+ class/ }).click(); await tp.waitForTimeout(1500);
+    check('publish window closes after publishing', (await tp.getByRole('dialog', { name: 'Edit curriculum' }).count()) === 0);
     const token = await tp.evaluate(() => Object.values(localStorage).concat(Object.values(sessionStorage)).find((v) => /^ey/.test(v)));
     const classes = await (await fetch(`${base}/api/assignments/classes`, { headers: { Authorization: `Bearer ${token}` } })).json();
     check('server records the publish', classes.classes.some((c) => c.id === 'ui-cls2' && c.curriculumId));
-    await dialog.getByRole('button', { name: 'Close' }).click();
-    await tp.screenshot({ path: `${shots}/ui_06_teacher_publish.png` });
 
     await tp.getByRole('button', { name: 'Assignments', exact: true }).first().click(); await tp.waitForTimeout(2000);
     check('teacher Assessment Center makes no refused calls', tDenied.length === 0, tDenied.join(' | '));

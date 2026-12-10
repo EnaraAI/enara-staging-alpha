@@ -5,8 +5,6 @@ import {
   BookOpen, 
   Plus, 
   Upload, 
-  Link as LinkIcon, 
-  MoreVertical, 
   Search,
   Filter,
   CheckCircle2,
@@ -16,18 +14,15 @@ import {
   Trash2,
   Edit2,
   X,
-  Globe,
   Layers,
-  Copy,
-  ExternalLink,
   ChevronDown,
   ChevronUp,
-  ChevronLeft,
   Tag,
   Sparkles,
   Database,
   ShieldCheck,
-  Archive
+  Archive,
+  GraduationCap,
 } from 'lucide-react';
 import { Curriculum, Batch, Chapter, CourseInstance, Student } from '../types';
 import { ChapterQuizEditor, normalizeQuiz, quizFingerprint, quizProblems } from '../components/ChapterQuizEditor';
@@ -36,10 +31,14 @@ import {
   createCurriculum,
   updateCurriculum,
   deleteCurriculum,
-  deployCurriculum,
-  assignBatchToCurriculum,
-  unassignBatchFromCurriculum,
   uploadChapterFile,
+  fetchCurriculumClasses,
+  setCurriculumClasses,
+  fetchCurriculumFiles,
+  fetchWorkspaceUsers,
+  type CurriculumClassRow,
+  type CurriculumFileRow,
+  type WorkspaceUser,
   uploadChapterVideo,
   setChapterQuiz,
   generateChapterQuiz,
@@ -64,12 +63,38 @@ import {
 } from '../services/apiService';
 import { ArchivedGroupsPanel } from '../components/ArchivePanels';
 import { toast } from '../services/toastService';
-import { getSessionUser, fetchTeachingClasses, publishCurriculumToClass } from '../services/apiService';
+import { getSessionUser } from '../services/apiService';
 import { staffPageAllowed } from '../services/roleRouting';
 
 type CourseVisibility = 'student' | 'internal' | 'archived';
 // The backend adds `visibility` to course instances; types.ts predates it.
-type CourseInstanceRow = CourseInstance & { visibility?: CourseVisibility };
+type CourseInstanceRow = CourseInstance & { visibility?: CourseVisibility; instructorIds?: string[] };
+
+// Lesson files the server accepts (backend utils/uploadSecurity): documents and audio up to
+// 50 MB, videos (MP4 or WebM) up to 1 GB.
+const DOC_TYPES = ['pdf', 'txt', 'docx', 'pptx', 'mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a'];
+const VIDEO_TYPES = ['mp4', 'webm'];
+const extOf = (name: string) => (name.split('.').pop() || '').toLowerCase();
+const isVideoFile = (file: File) => VIDEO_TYPES.includes(extOf(file.name)) || file.type.startsWith('video/');
+function fileProblem(file: File): string | null {
+  const ext = extOf(file.name);
+  if (file.type.startsWith('video/') || ['mov', 'mkv', 'avi', 'm4v'].includes(ext)) {
+    if (!VIDEO_TYPES.includes(ext)) return 'Videos must be MP4 or WebM.';
+    return file.size > 1024 * 1024 * 1024 ? 'Videos can be up to 1 GB.' : null;
+  }
+  if (!DOC_TYPES.includes(ext)) return 'Use PDF, Word, PowerPoint, text, audio, or an MP4/WebM video.';
+  return file.size > 50 * 1024 * 1024 ? 'Files can be up to 50 MB.' : null;
+}
+// Plain words for whether the tutor can read a saved file yet.
+const FILE_STATE_LABEL: Record<string, { text: string; tone: 'ok' | 'wait' | 'bad' }> = {
+  ready: { text: 'Tutor can use it', tone: 'ok' },
+  reading: { text: 'Reading…', tone: 'wait' },
+  not_read: { text: 'Not read yet', tone: 'wait' },
+  no_text: { text: 'No text found (scanned?)', tone: 'bad' },
+  unsupported: { text: "Can't be read", tone: 'bad' },
+  failed: { text: "Couldn't read it", tone: 'bad' },
+  blocked: { text: 'Needs confirmation', tone: 'bad' },
+};
 
 const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : 'Unexpected error');
 
@@ -109,29 +134,35 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
   // Batches, class instances and the student list are school-admin data;
   // teachers work with their own curricula and publish them to their classes.
   const schoolAdmin = staffPageAllowed(getSessionUser()?.role, 'students');
-  const [publishTarget, setPublishTarget] = useState<Curriculum | null>(null);
-  const [myClasses, setMyClasses] = useState<{ id: string; courseName: string; curriculumId: string | null }[]>([]);
+  // Simple flow, one window in 3 steps: 1 Details, 2 Lessons and files, 3 Classes.
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [rightsAttested, setRightsAttested] = useState(false);
+  const [classOptions, setClassOptions] = useState<CurriculumClassRow[] | null>(null);
+  const [pickedClasses, setPickedClasses] = useState<string[]>([]);
   const [publishing, setPublishing] = useState(false);
+  const [fileStates, setFileStates] = useState<Record<string, CurriculumFileRow>>({});
+  // Class teachers (school admins pick them on the class card).
+  const [staff, setStaff] = useState<WorkspaceUser[]>([]);
+  const [teacherTarget, setTeacherTarget] = useState<CourseInstanceRow | null>(null);
+  const [pickedTeachers, setPickedTeachers] = useState<string[]>([]);
 
-  const openPublish = async (curr: Curriculum) => {
-    setPublishTarget(curr);
+  const loadClassOptions = async (id: string) => {
+    setClassOptions(null);
     try {
-      setMyClasses((await fetchTeachingClasses()).classes);
+      const { classes } = await fetchCurriculumClasses(id);
+      setClassOptions(classes);
+      setPickedClasses(classes.filter((c) => c.linked).map((c) => c.id));
     } catch (err) {
+      setClassOptions([]);
       toast.error('Could not load your classes', errorMessage(err));
     }
   };
-  const publishTo = async (classId: string) => {
-    if (!publishTarget) return;
-    setPublishing(true);
+  const loadFileStates = async (id: string) => {
     try {
-      await publishCurriculumToClass(publishTarget.id, classId);
-      setMyClasses((prev) => prev.map((c) => (c.id === classId ? { ...c, curriculumId: publishTarget.id } : c)));
-      toast.success('Published to your class', 'Students in the class can now open it.');
-    } catch (err) {
-      toast.error('Could not publish', errorMessage(err));
-    } finally {
-      setPublishing(false);
+      const { files } = await fetchCurriculumFiles(id);
+      setFileStates(Object.fromEntries(files.map((f) => [f.upload, f])));
+    } catch {
+      setFileStates({});
     }
   };
 
@@ -145,6 +176,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
       schoolAdmin ? fetchCourseInstances() : none,
       schoolAdmin ? fetchStudents() : none,
     ]);
+    if (schoolAdmin) fetchWorkspaceUsers().then((r) => setStaff(r.users.filter((u) => u.role === 'teacher' && u.status === 'active'))).catch(() => setStaff([]));
     if (c.status === 'fulfilled') setCurriculums(c.value as Curriculum[]);
     if (b.status === 'fulfilled') setBatches(b.value as Batch[]);
     if (i.status === 'fulfilled') setCourseInstances(i.value as CourseInstanceRow[]);
@@ -175,13 +207,9 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
 
   // Modal States
   const [showUploadModal, setShowUploadModal] = useState(false);
-  const [showAssignModal, setShowAssignModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [showInstanceModal, setShowInstanceModal] = useState(false);
   const [showAssignStudentModal, setShowAssignStudentModal] = useState(false);
-  const [showLinkModal, setShowLinkModal] = useState(false);
-  const [selectedLink, setSelectedLink] = useState('');
-  const [selectedCurriculum, setSelectedCurriculum] = useState<Curriculum | null>(null);
   const [selectedInstance, setSelectedInstance] = useState<CourseInstanceRow | null>(null);
   const [editingBatch, setEditingBatch] = useState<Batch | null>(null);
   const [editingCurriculum, setEditingCurriculum] = useState<Curriculum | null>(null);
@@ -285,22 +313,11 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
     setSelectedInstance(prev => (prev && prev.id === updated.id ? updated : prev));
   };
 
-  const handleAssign = async (batchId: string) => {
-    if (!selectedCurriculum) return;
-    try {
-      const res: any = await assignBatchToCurriculum(selectedCurriculum.id, batchId);
-      replaceCurriculum(res.curriculum);
-      replaceBatch(res.batch);
-      toast.success('Batch assigned', `${res.batch?.name || 'Batch'} now follows ${res.curriculum?.name || 'this curriculum'}.`);
-      setShowAssignModal(false);
-    } catch (err) {
-      toast.error('Could not assign batch', errorMessage(err));
-    }
-  };
-
-  // Uploads the files picked for each chapter; returns the curriculum as the backend now has it.
-  const uploadPendingFiles = async (curriculum: Curriculum): Promise<Curriculum> => {
+  // Uploads the files picked for each chapter; returns the curriculum as the backend now has it,
+  // and how many files failed (those stay in the list so the user can retry or remove them).
+  const uploadPendingFiles = async (curriculum: Curriculum): Promise<{ latest: Curriculum; failed: number }> => {
     let latest = curriculum;
+    let failed = 0;
     for (const [chapterId, files] of Object.entries(pendingFiles)) {
       if (!latest.chapters.some(ch => ch.id === chapterId)) continue;
       for (const file of files) {
@@ -318,11 +335,12 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
               res.compressed ? `${file.name} compressed from ${mb(res.originalBytes)} to ${mb(res.finalBytes)}.` : `${file.name} (${mb(res.finalBytes)}).`,
             );
           } else {
-            res = await uploadChapterFile(latest.id, chapterId, file);
+            res = await uploadChapterFile(latest.id, chapterId, file, rightsAttested);
           }
           if (res?.curriculum) latest = res.curriculum;
           setPendingFiles(prev => ({ ...prev, [chapterId]: (prev[chapterId] || []).filter(f => f !== file) }));
         } catch (err) {
+          failed += 1;
           toast.error(`Upload failed: ${file.name}`, errorMessage(err));
         } finally {
           setVideoProgress(null);
@@ -331,17 +349,23 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
     }
     // Keep the form in step with the backend so a retry doesn't drop or repeat uploads.
     setChapters(latest.chapters.map(ch => ({ ...ch, uploads: ch.uploads || [] })));
-    return latest;
+    return { latest, failed };
   };
 
-  const handleCreateCurriculum = async (status: 'draft' | 'deployed') => {
+  // Saves the form (creating the curriculum the first time), uploads the picked files and
+  // saves changed quizzes. Returns null when something failed, so the window stays open.
+  const saveCurriculum = async (): Promise<Curriculum | null> => {
     // Check every lesson quiz first, so nothing is half saved.
     const edited = chapters;
     const quizIssue = edited.map(ch => ({ ch, problems: quizProblems(ch.quiz?.questions || []) })).find(x => x.problems.length);
     if (quizIssue) {
-      toast.error('Check the lesson quiz', `${quizIssue.ch.title || 'A chapter'}: ${quizIssue.problems[0]}`);
+      toast.error('Check the lesson quiz', `${quizIssue.ch.title || 'A lesson'}: ${quizIssue.problems[0]}`);
       setExpandedChapters(prev => (prev.includes(quizIssue.ch.id) ? prev : [...prev, quizIssue.ch.id]));
-      return;
+      return null;
+    }
+    if (pendingDocuments && !rightsAttested) {
+      toast.error('Confirm the files first', 'Tick "I have the right to upload these files" under the lessons.');
+      return null;
     }
     setIsSaving(true);
     const payload = {
@@ -364,33 +388,65 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
       let saved: Curriculum;
       if (editingCurriculum) {
         saved = (await updateCurriculum(editingCurriculum.id, payload)) as Curriculum;
-        saved = await uploadPendingFiles(saved);
-        saved = await saveChangedQuizzes(saved, edited);
-        if (status === 'deployed' && saved.status !== 'deployed') {
-          saved = (await deployCurriculum(saved.id)) as Curriculum;
-        }
-        replaceCurriculum(saved);
-        toast.success('Curriculum saved', saved.name);
       } else {
         saved = (await createCurriculum({ ...payload, status: 'draft' })) as Curriculum;
-        // Insert right away so a failed upload or deploy below doesn't hide the new record;
-        // a retry from the still-open form then updates it instead of creating a duplicate.
+        // Insert right away so a failed upload below doesn't hide the new record;
+        // a retry from the still-open window then updates it instead of creating a duplicate.
         setCurriculums(prev => [saved, ...prev]);
-        setEditingCurriculum(saved);
-        saved = await uploadPendingFiles(saved);
-        saved = await saveChangedQuizzes(saved, edited);
-        if (status === 'deployed') {
-          saved = (await deployCurriculum(saved.id)) as Curriculum;
-        }
-        replaceCurriculum(saved);
-        toast.success(status === 'deployed' ? 'Curriculum deployed' : 'Draft saved', saved.name);
       }
-      setShowUploadModal(false);
-      resetCurriculumForm();
+      setEditingCurriculum(saved);
+      const uploaded = await uploadPendingFiles(saved);
+      saved = await saveChangedQuizzes(uploaded.latest, edited);
+      replaceCurriculum(saved);
+      setEditingCurriculum(saved);
+      void loadFileStates(saved.id);
+      if (uploaded.failed) {
+        toast.error('Some files did not upload', 'They are still in the list. Try again, or remove them.');
+        return null;
+      }
+      return saved;
     } catch (err) {
       toast.error('Could not save curriculum', errorMessage(err));
+      return null;
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const closeCurriculumWindow = () => {
+    setShowUploadModal(false);
+    resetCurriculumForm();
+  };
+
+  // Step 2: "Save draft" closes the window; "Next" saves and opens the class list.
+  const saveDraftAndClose = async () => {
+    const saved = await saveCurriculum();
+    if (!saved) return;
+    toast.success('Draft saved', saved.name);
+    closeCurriculumWindow();
+  };
+  const saveAndChooseClasses = async () => {
+    const saved = await saveCurriculum();
+    if (!saved) return;
+    setWizardStep(3);
+    void loadClassOptions(saved.id);
+  };
+
+  // Step 3: publish to exactly the ticked classes (a draft is published on the way).
+  const publishToPickedClasses = async () => {
+    if (!editingCurriculum) return;
+    setPublishing(true);
+    try {
+      const res = await setCurriculumClasses(editingCurriculum.id, pickedClasses);
+      replaceCurriculum(res.curriculum as Curriculum);
+      const n = res.classes.filter((c) => c.linked).length;
+      toast.success(n ? `Published to ${n} ${n === 1 ? 'class' : 'classes'}` : 'Taken off all classes', res.curriculum?.name);
+      if (schoolAdmin) fetchCourseInstances().then((rows) => setCourseInstances(rows as CourseInstanceRow[])).catch(() => undefined);
+      closeCurriculumWindow();
+    } catch (err) {
+      toast.error('Could not publish', errorMessage(err));
+    } finally {
+      setPublishing(false);
     }
   };
 
@@ -409,6 +465,11 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
     setPendingFiles({});
     setExpandedChapters([]);
     setEditingCurriculum(null);
+    setWizardStep(1);
+    setRightsAttested(false);
+    setClassOptions(null);
+    setPickedClasses([]);
+    setFileStates({});
   };
 
   const openEditCurriculum = (curr: Curriculum) => {
@@ -426,7 +487,18 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
     rememberQuizzes(curr.chapters || []);
     setPendingFiles({});
     setExpandedChapters([]);
+    setWizardStep(1);
+    setRightsAttested(false);
+    setClassOptions(null);
+    void loadFileStates(curr.id);
     setShowUploadModal(true);
+  };
+
+  // "Publish to classes" on a card: the same window, straight at step 3.
+  const openPublish = (curr: Curriculum) => {
+    openEditCurriculum(curr);
+    setWizardStep(3);
+    void loadClassOptions(curr.id);
   };
 
   const addChapter = () => {
@@ -459,9 +531,16 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
     );
   };
 
+  // The same types and sizes the server accepts, checked before anything is sent.
   const handleFileUpload = (chapterId: string, file: File) => {
+    const problem = fileProblem(file);
+    if (problem) {
+      toast.error(`Can't add ${file.name}`, problem);
+      return;
+    }
     setPendingFiles(prev => ({ ...prev, [chapterId]: [...(prev[chapterId] || []), file] }));
   };
+  const pendingDocuments = Object.values(pendingFiles).some(files => files.some(f => !isVideoFile(f)));
 
   const removeUpload = (chapterId: string, fileName: string) => {
     setChapters(prev => prev.map(ch => 
@@ -473,77 +552,19 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
     setPendingFiles(prev => ({ ...prev, [chapterId]: (prev[chapterId] || []).filter(f => f !== file) }));
   };
 
-  const [copySuccess, setCopySuccess] = useState<string | null>(null);
-
-  const copyDeploymentLink = async (link: string) => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(link);
-        setCopySuccess('Link copied to clipboard!');
-      } else {
-        // Fallback for iframes or non-secure contexts
-        const textArea = document.createElement("textarea");
-        textArea.value = link;
-        textArea.style.position = "absolute";
-        textArea.style.left = "-999999px";
-        document.body.prepend(textArea);
-        textArea.select();
-        try {
-          document.execCommand('copy');
-          setCopySuccess('Link copied to clipboard!');
-        } catch (error) {
-          console.error(error);
-          setCopySuccess('Failed to copy. Please copy manually: ' + link);
-        } finally {
-          textArea.remove();
-        }
-      }
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-      setCopySuccess('Failed to copy. Please copy manually: ' + link);
-    }
-    
-    setTimeout(() => setCopySuccess(null), 5000);
-  };
-
-  const handleDeploy = async (curriculumId: string) => {
-    try {
-      const deployed = (await deployCurriculum(curriculumId)) as Curriculum;
-      replaceCurriculum(deployed);
-      toast.success('Curriculum deployed', deployed.name);
-    } catch (err) {
-      toast.error('Could not deploy curriculum', errorMessage(err));
-    }
-  };
-
   const handleDeleteCurriculum = async (curr: Curriculum) => {
-    if (!window.confirm(`Delete "${curr.name}"? Batches assigned to it will be unassigned.`)) return;
+    if (!window.confirm(`Delete "${curr.name}"? Its classes stop showing it to students, and the tutor stops using its files.`)) return;
     try {
       await deleteCurriculum(curr.id);
       setCurriculums(prev => prev.filter(c => c.id !== curr.id));
       setBatches(prev => prev.map(b => (b.curriculumId === curr.id ? { ...b, curriculumId: undefined } : b)));
+      setCourseInstances(prev => prev.map(i => (i.curriculumId === curr.id ? { ...i, curriculumId: undefined } : i)));
       toast.success('Curriculum deleted', curr.name);
     } catch (err) {
       toast.error('Could not delete curriculum', errorMessage(err));
     }
   };
 
-  const unassignBatch = async (curriculumId: string, batchName: string) => {
-    const batch =
-      batches.find(b => b.name === batchName && b.curriculumId === curriculumId) ||
-      batches.find(b => b.name === batchName);
-    if (!batch) {
-      toast.error('Could not unassign batch', `Batch "${batchName}" was not found.`);
-      return;
-    }
-    try {
-      const res: any = await unassignBatchFromCurriculum(curriculumId, batch.id);
-      replaceCurriculum(res.curriculum);
-      replaceBatch(res.batch);
-    } catch (err) {
-      toast.error('Could not unassign batch', errorMessage(err));
-    }
-  };
 
   const handleSaveBatch = async () => {
     setIsSaving(true);
@@ -599,6 +620,28 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
       setIsSaving(false);
     }
   };
+
+  // Class teachers: a teacher publishes curricula only to the classes they teach.
+  const openTeacherPicker = (inst: CourseInstanceRow) => {
+    setTeacherTarget(inst);
+    setPickedTeachers(inst.instructorIds || []);
+  };
+  const saveClassTeachers = async () => {
+    if (!teacherTarget) return;
+    setIsSaving(true);
+    try {
+      const updated = (await updateCourseInstance(teacherTarget.id, { instructorIds: pickedTeachers })) as CourseInstanceRow;
+      replaceInstance(updated);
+      toast.success('Class teachers saved', teacherTarget.courseName);
+      setTeacherTarget(null);
+    } catch (err) {
+      toast.error('Could not save class teachers', errorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+  const teacherNames = (inst: CourseInstanceRow) =>
+    (inst.instructorIds || []).map((id) => staff.find((u) => u.id === id)).filter(Boolean).map((u) => u!.name || u!.email);
 
   const handleVisibilityChange = async (inst: CourseInstanceRow, visibility: CourseVisibility) => {
     try {
@@ -758,21 +801,12 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
 
   return (
     <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack relative' : "max-w-7xl mx-auto px-4 sm:px-8 py-8 animate-slide-in relative"}>
-      {copySuccess && (
-        <div className="fixed bottom-4 right-4 bg-slate-900 text-white px-6 py-3 rounded-xl shadow-xl z-50 animate-slide-in flex items-center gap-3 max-w-[calc(100vw-2rem)]">
-          <CheckCircle2 size={20} className="text-emerald-400 shrink-0" />
-          <span className="font-medium text-sm sm:text-base truncate">{copySuccess}</span>
-          <button onClick={() => setCopySuccess(null)} aria-label="Dismiss" className="ml-4 text-slate-300 hover:text-white shrink-0">
-            <X size={16} />
-          </button>
-        </div>
-      )}
       <div className={spark ? 'sp-ph' : "flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6"}>
         <div className="flex items-start gap-3">
           <div>
             <p className={spark ? 'eyebrow' : "text-xs font-bold uppercase tracking-wide text-teal-700"}>{schoolAdmin ? 'School admin' : 'Teaching'}</p>
             <h1 className={spark ? undefined : "text-3xl font-extrabold text-slate-900 mt-1"}>Curriculum Center</h1>
-            <p className={spark ? undefined : "text-slate-600 mt-1"}>Manage educational frameworks and batch assignments.</p>
+            <p className={spark ? undefined : "text-slate-600 mt-1"}>Create a curriculum, add lesson files, and publish it to your classes.</p>
           </div>
         </div>
         <div className={spark ? 'act' : "flex gap-3"}>
@@ -782,7 +816,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
               className={spark ? 'sp-btn primary' : "flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white px-4 sm:px-5 h-11 rounded-md font-semibold flex items-center justify-center gap-2 transition-all text-sm"}
             >
               <Plus size={20} />
-              Upload Curriculum
+              New curriculum
             </button>
           ) : activeTab === 'batches' ? (
             <button 
@@ -887,7 +921,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {listStatus(filteredCurriculums.length === 0, curriculums.length === 0 ? 'No curriculums yet. Click "Upload Curriculum" to create one.' : 'No curriculums match your filters.')}
+            {listStatus(filteredCurriculums.length === 0, curriculums.length === 0 ? 'No curriculums yet. Click "New curriculum" to create one.' : 'No curriculums match your filters.')}
             {!isLoading && filteredCurriculums.map((curr) => (
               <div key={curr.id} className="bg-white border border-slate-200 rounded-xl p-6 hover:border-teal-200 transition-all group relative overflow-hidden flex flex-col">
                 {/* Status Badge */}
@@ -895,7 +929,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                   <div className={`px-6 py-2 rounded-bl-2xl text-xs font-bold   ${
                     curr.status === 'deployed' ? 'bg-emerald-500 text-white' : 'bg-amber-400 text-white'
                   }`}>
-                    {curr.status}
+                    {curr.status === 'deployed' ? 'Published' : 'Draft'}
                   </div>
                 </div>
 
@@ -914,11 +948,11 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
 
                 <div className="grid grid-cols-2 gap-4 mb-4">
                   <div className="p-3 bg-slate-50 rounded-xl">
-                    <p className="text-xs font-bold text-slate-500 mb-1">Subjects</p>
+                    <p className="text-xs font-bold text-slate-500 mb-1">Lessons</p>
                     <p className="text-lg font-bold text-slate-900">{curr.subjectsCount}</p>
                   </div>
                   <div className="p-3 bg-slate-50 rounded-xl">
-                    <p className="text-xs font-bold text-slate-500 mb-1">Batches</p>
+                    <p className="text-xs font-bold text-slate-500 mb-1">Groups</p>
                     <p className="text-lg font-bold text-slate-900">{curr.assignedBatches.length}</p>
                   </div>
                 </div>
@@ -947,13 +981,10 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                     curr.assignedBatches.slice(0, 2).map((batch, idx) => (
                       <div key={idx} className="flex items-center gap-1.5 px-3 py-1 bg-teal-50 text-teal-700 text-xs font-bold rounded-full border border-teal-100">
                         {batch}
-                        <button onClick={() => unassignBatch(curr.id, batch)} className="hover:text-red-600">
-                          <X size={10} />
-                        </button>
                       </div>
                     ))
                   ) : (
-                    <span className="text-xs text-slate-500 font-bold">No batches assigned</span>
+                    <span className="text-xs text-slate-500 font-bold">Not published to a class yet</span>
                   )}
                   {curr.assignedBatches.length > 2 && (
                     <span className="text-xs text-slate-500 font-bold">+{curr.assignedBatches.length - 2} more</span>
@@ -962,47 +993,13 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
 
                 <div className="mt-auto pt-6 border-t border-slate-50 flex items-center justify-between gap-3">
                   <div className="flex gap-2">
-                    {!schoolAdmin && (
-                      <button
-                        onClick={() => openPublish(curr)}
-                        className="px-3 h-[44px] bg-teal-600 text-white rounded-md hover:bg-teal-700 transition-all text-sm font-semibold"
-                        title="Publish to my class"
-                      >
-                        Publish to class
-                      </button>
-                    )}
-                    {schoolAdmin && <button 
-                      onClick={() => {
-                        setSelectedCurriculum(curr);
-                        setShowAssignModal(true);
-                      }}
-                      className="p-3 bg-teal-600 text-white rounded-md hover:bg-teal-700 transition-all"
-                      title="Assign to Batch"
+                    <button
+                      onClick={() => openPublish(curr)}
+                      className="px-3 h-[44px] bg-teal-600 text-white rounded-md hover:bg-teal-700 transition-all text-sm font-semibold whitespace-nowrap"
+                      title="Choose the classes that get this curriculum"
                     >
-                      <LinkIcon size={18} />
-                    </button>}
-                    {curr.status === 'deployed' && (
-                      <button 
-                        onClick={() => {
-                          setSelectedLink(curr.deploymentLink || '');
-                          setShowLinkModal(true);
-                        }}
-                        className="p-3 bg-teal-50 text-teal-600 rounded-xl hover:bg-teal-100 transition-all border border-teal-100"
-                        title="View Deployment Link"
-                      >
-                        <Globe size={18} />
-                      </button>
-                    )}
-                    {schoolAdmin && curr.status !== 'deployed' && (
-                      <button
-                        onClick={() => handleDeploy(curr.id)}
-                        disabled={!curr.chapters?.length}
-                        className="p-3 bg-teal-50 text-teal-600 rounded-md hover:bg-teal-100 transition-all border border-teal-100 disabled:opacity-40"
-                        title={curr.chapters?.length ? 'Deploy Curriculum' : 'Add at least one chapter to deploy'}
-                      >
-                        <Sparkles size={18} />
-                      </button>
-                    )}
+                      {curr.status === 'deployed' ? 'Classes' : 'Publish to classes'}
+                    </button>
                     <button
                       onClick={() => openEditCurriculum(curr)}
                       className="p-3 bg-slate-50 text-slate-500 rounded-md hover:bg-slate-100 hover:text-teal-600 transition-all border border-slate-100"
@@ -1010,13 +1007,14 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                     >
                       <Edit2 size={18} />
                     </button>
-                    {schoolAdmin && <button
+                    <button
                       onClick={() => handleDeleteCurriculum(curr)}
                       className="p-3 bg-slate-50 text-slate-500 rounded-md hover:bg-red-50 hover:text-red-600 transition-all border border-slate-100"
                       title="Delete Curriculum"
+                      aria-label={`Delete ${curr.name}`}
                     >
                       <Trash2 size={18} />
-                    </button>}
+                    </button>
                   </div>
                   <div className="text-right">
                     <p className="text-xs font-bold text-slate-500">Last Updated</p>
@@ -1233,6 +1231,11 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                       <Users size={16} className="text-slate-400" />
                       <span>Students: <span className="font-semibold">{inst.studentIds.length + (inst.extraStudentIds?.length ?? 0)}</span></span>
                     </div>
+                    <div className="flex items-center gap-2 text-sm text-slate-600">
+                      <GraduationCap size={16} className="text-slate-400 shrink-0" />
+                      <span className="min-w-0 truncate">Teachers: <span className="font-semibold">{teacherNames(inst).join(', ') || 'None yet'}</span></span>
+                      <button onClick={() => openTeacherPicker(inst)} className="ml-auto text-xs font-bold text-teal-700 hover:underline shrink-0">Change</button>
+                    </div>
                     {inst.groupId && (
                       <div className="flex items-center gap-2 text-sm text-slate-600">
                         <Users size={16} className="text-slate-400" />
@@ -1317,141 +1320,6 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
         </div>
       )}
 
-      {/* Publish to class (teachers) */}
-      {publishTarget && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40" role="dialog" aria-label="Publish to class">
-          <div className="bg-white rounded-xl w-full max-w-md shadow-xl p-6">
-            <h2 className="text-xl font-bold text-slate-900">Publish to your class</h2>
-            <p className="text-sm text-slate-500 mt-1">{publishTarget.name}</p>
-            <div className="mt-4 space-y-2">
-              {myClasses.length === 0 && <p className="text-sm text-slate-600">You do not teach any class yet.</p>}
-              {myClasses.map((c) => (
-                <div key={c.id} className="flex items-center justify-between border border-slate-200 rounded-md p-3">
-                  <span className="text-sm font-semibold text-slate-800">{c.courseName}</span>
-                  {c.curriculumId === publishTarget.id ? (
-                    <span className="text-xs font-bold text-emerald-700">Published</span>
-                  ) : (
-                    <button disabled={publishing} onClick={() => publishTo(c.id)} className="px-3 py-1.5 rounded-md bg-teal-600 text-white text-sm font-semibold disabled:opacity-50">
-                      Publish
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-            <div className="mt-5 text-right">
-              <button onClick={() => setPublishTarget(null)} className="px-4 py-2 rounded-md border border-slate-300 text-sm font-semibold">Close</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Assign Modal */}
-      {showAssignModal && selectedCurriculum && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40">
-          <div className="bg-white rounded-xl w-full max-w-md shadow-xl animate-slide-in overflow-hidden">
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900">Assign Curriculum</h2>
-                <p className="text-sm text-slate-500 mt-1">Assigning: {selectedCurriculum.name}</p>
-              </div>
-              <button onClick={() => setShowAssignModal(false)} className="p-2 text-slate-500 hover:bg-slate-50 rounded-full transition-colors">
-                <X size={20} />
-              </button>
-            </div>
-            <div className="p-6 space-y-3 max-h-[400px] overflow-y-auto">
-              {batches.map((batch) => (
-                <button
-                  key={batch.id}
-                  onClick={() => handleAssign(batch.id)}
-                  disabled={batch.curriculumId === selectedCurriculum.id}
-                  className={`w-full p-4 rounded-md border text-left transition-all flex items-center justify-between group ${
-                    batch.curriculumId === selectedCurriculum.id
-                      ? 'bg-slate-50 border-slate-100 opacity-60 cursor-not-allowed'
-                      : 'border-slate-200 hover:border-teal-500 hover:bg-teal-50/30'
-                  }`}
-                >
-                  <div>
-                    <p className="font-bold text-slate-900">{batch.name}</p>
-                    <p className="text-xs text-slate-500">{batch.studentCount} Students</p>
-                  </div>
-                  {batch.curriculumId === selectedCurriculum.id ? (
-                    <CheckCircle2 className="text-emerald-500" size={20} />
-                  ) : (
-                    <Plus className="text-slate-300 group-hover:text-teal-500" size={20} />
-                  )}
-                </button>
-              ))}
-            </div>
-            <div className="p-6 bg-slate-50 flex justify-end">
-              <button 
-                onClick={() => setShowAssignModal(false)}
-                className="px-6 py-2 text-sm font-bold text-slate-600 hover:text-slate-900 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Link Preview Modal */}
-      {showLinkModal && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60">
-          <div className="bg-white rounded-xl w-full max-w-lg shadow-xl animate-slide-in overflow-hidden">
-            <div className="p-6">
-              <div className="flex justify-between items-center mb-6">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                    <Globe size={20} />
-                  </div>
-                  <h2 className="text-xl font-bold text-slate-900">Course Access Link</h2>
-                </div>
-                <button 
-                  onClick={() => setShowLinkModal(false)} 
-                  className="p-2 text-slate-500 hover:bg-slate-50 rounded-full transition-colors"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <p className="text-slate-500 text-sm mb-6">
-                Share this unique link with your students. They will be taken directly to the course content after logging in.
-              </p>
-
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 mb-8 group relative">
-                <div className="flex items-center justify-between gap-4">
-                  <code className="text-sm text-indigo-600 font-mono break-all select-all">
-                    {selectedLink}
-                  </code>
-                  <button 
-                    onClick={() => copyDeploymentLink(selectedLink)}
-                    className="shrink-0 p-3 bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:border-indigo-200 rounded-md transition-all"
-                    title="Copy to Clipboard"
-                  >
-                    <Copy size={20} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-4">
-                <button 
-                  onClick={() => setShowLinkModal(false)}
-                  className="flex-1 px-6 py-3 border border-slate-200 rounded-md font-bold text-slate-600 hover:bg-slate-50 transition-colors"
-                >
-                  Close
-                </button>
-                <button 
-                  onClick={() => window.open(selectedLink, '_blank')}
-                  className="flex-1 px-6 py-3 bg-indigo-600 text-white rounded-md font-bold hover:bg-indigo-700 transition-all flex items-center justify-center gap-2"
-                >
-                  <ExternalLink size={18} />
-                  Open Course
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Batch Modal (Create/Edit) */}
       {showBatchModal && (
@@ -1531,119 +1399,119 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
         </div>
       )}
 
-      {/* Upload Modal */}
+      {/* Curriculum window: 3 steps (1 Details, 2 Lessons and files, 3 Classes) */}
       {showUploadModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40">
-          <div className="bg-white rounded-xl w-full max-w-2xl shadow-xl animate-slide-in max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-xl w-full max-w-2xl shadow-xl animate-slide-in max-h-[90vh] overflow-y-auto" role="dialog" aria-label={editingCurriculum ? 'Edit curriculum' : 'New curriculum'}>
             <div className="p-6">
-              <div className="flex justify-between items-center mb-2">
-                <h2 className="text-2xl font-bold text-slate-900">{editingCurriculum ? 'Edit Curriculum' : 'Create Curriculum'}</h2>
-                <button 
-                  onClick={() => {
-                    setShowUploadModal(false);
-                    resetCurriculumForm();
-                  }} 
-                  className="p-2 text-slate-500 hover:bg-slate-50 rounded-full transition-colors"
-                >
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-2xl font-bold text-slate-900">{editingCurriculum ? editingCurriculum.name || 'Edit curriculum' : 'New curriculum'}</h2>
+                <button onClick={closeCurriculumWindow} aria-label="Close" className="p-2 text-slate-500 hover:bg-slate-50 rounded-full transition-colors">
                   <X size={20} />
                 </button>
               </div>
-              <p className="text-slate-500 mb-8">Define your educational framework and structure.</p>
-              
-              <div className="space-y-6">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Curriculum Name</label>
-                    <input 
-                      type="text" 
-                      value={curriculumForm.name}
-                      onChange={(e) => setCurriculumForm(prev => ({ ...prev, name: e.target.value }))}
-                      className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20" 
-                      placeholder="e.g. British Council - Year 11" 
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Course Name</label>
-                    <input 
-                      type="text" 
-                      value={curriculumForm.courseName}
-                      onChange={(e) => setCurriculumForm(prev => ({ ...prev, courseName: e.target.value }))}
-                      className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20" 
-                      placeholder="e.g. Secondary Mathematics" 
-                    />
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Type</label>
-                    <select 
-                      value={curriculumForm.type}
-                      onChange={(e) => setCurriculumForm(prev => ({ ...prev, type: e.target.value }))}
-                      className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20"
-                    >
-                      <option>National</option>
-                      <option>IGCSE</option>
-                      <option>IB</option>
-                      <option>American</option>
-                      <option>Other</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Level (AI Context)</label>
-                    <input 
-                      type="text" 
-                      value={curriculumForm.level}
-                      onChange={(e) => setCurriculumForm(prev => ({ ...prev, level: e.target.value }))}
-                      className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20" 
-                      placeholder="e.g. Grade 10 / Advanced" 
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-2">Languages (Multiple)</label>
-                  <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                    {['English', 'Arabic', 'French', 'Spanish', 'German'].map(lang => (
+              <ol className="flex items-center gap-2 mb-8" aria-label="Steps">
+                {(['Details', 'Lessons and files', 'Classes'] as const).map((label, i) => {
+                  const n = (i + 1) as 1 | 2 | 3;
+                  const reachable = n < wizardStep || (n === 2 && !!curriculumForm.name && !!curriculumForm.summary) || (n === 3 && !!editingCurriculum);
+                  return (
+                    <li key={label} className="flex-1">
                       <button
-                        key={lang}
+                        type="button"
+                        data-step={n}
+                        aria-current={wizardStep === n ? 'step' : undefined}
+                        disabled={isSaving || publishing || (n !== wizardStep && !reachable)}
                         onClick={() => {
-                          const langs = curriculumForm.languages.includes(lang)
-                            ? curriculumForm.languages.filter(l => l !== lang)
-                            : [...curriculumForm.languages, lang];
-                          setCurriculumForm(prev => ({ ...prev, languages: langs }));
+                          if (n === 3 && editingCurriculum && wizardStep !== 3) { setWizardStep(3); void loadClassOptions(editingCurriculum.id); } else setWizardStep(n);
                         }}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                          curriculumForm.languages.includes(lang)
-                            ? 'bg-teal-600 text-white'
-                            : 'bg-white text-slate-500 hover:bg-slate-100'
+                        className={`w-full text-left px-3 py-2 rounded-md border text-sm font-semibold transition-colors disabled:opacity-50 ${
+                          wizardStep === n ? 'border-teal-600 bg-teal-50 text-teal-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                         }`}
                       >
-                        {lang}
+                        <span className="block text-xs font-bold opacity-70">Step {n}</span>
+                        {label}
                       </button>
-                    ))}
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {wizardStep === 1 && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="cur-name" className="block text-sm font-bold text-slate-700 mb-2">Curriculum name</label>
+                      <input id="cur-name" type="text" value={curriculumForm.name}
+                        onChange={(e) => setCurriculumForm(prev => ({ ...prev, name: e.target.value }))}
+                        className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20" placeholder="e.g. Grade 7 Science" />
+                    </div>
+                    <div>
+                      <label htmlFor="cur-subject" className="block text-sm font-bold text-slate-700 mb-2">Subject</label>
+                      <input id="cur-subject" type="text" value={curriculumForm.courseName}
+                        onChange={(e) => setCurriculumForm(prev => ({ ...prev, courseName: e.target.value }))}
+                        className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20" placeholder="e.g. Science" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="cur-level" className="block text-sm font-bold text-slate-700 mb-2">Grade or level</label>
+                      <input id="cur-level" type="text" value={curriculumForm.level}
+                        onChange={(e) => setCurriculumForm(prev => ({ ...prev, level: e.target.value }))}
+                        className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20" placeholder="e.g. Grade 7" />
+                    </div>
+                    <div>
+                      <label htmlFor="cur-type" className="block text-sm font-bold text-slate-700 mb-2">System</label>
+                      <select id="cur-type" value={curriculumForm.type}
+                        onChange={(e) => setCurriculumForm(prev => ({ ...prev, type: e.target.value }))}
+                        className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20">
+                        <option>National</option>
+                        <option>IGCSE</option>
+                        <option>IB</option>
+                        <option>American</option>
+                        <option>Other</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="cur-summary" className="block text-sm font-bold text-slate-700 mb-2">Short summary</label>
+                    <textarea id="cur-summary" value={curriculumForm.summary}
+                      onChange={(e) => setCurriculumForm(prev => ({ ...prev, summary: e.target.value }))}
+                      rows={2} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20 resize-none"
+                      placeholder="What students learn in this curriculum. The tutor reads this too." />
+                  </div>
+                  <div>
+                    <p className="block text-sm font-bold text-slate-700 mb-2">Teaching languages</p>
+                    <div className="flex flex-wrap gap-2">
+                      {['English', 'Arabic', 'French', 'Spanish', 'German'].map(lang => (
+                        <button key={lang} type="button" aria-pressed={curriculumForm.languages.includes(lang)}
+                          onClick={() => {
+                            const langs = curriculumForm.languages.includes(lang)
+                              ? curriculumForm.languages.filter(l => l !== lang)
+                              : [...curriculumForm.languages, lang];
+                            setCurriculumForm(prev => ({ ...prev, languages: langs }));
+                          }}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all ${
+                            curriculumForm.languages.includes(lang) ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}>
+                          {lang}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-2">Curriculum Summary (Mandatory for AI)</label>
-                  <textarea 
-                    value={curriculumForm.summary}
-                    onChange={(e) => setCurriculumForm(prev => ({ ...prev, summary: e.target.value }))}
-                    rows={2}
-                    className="w-full px-4 py-3 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20 resize-none" 
-                    placeholder="Provide a high-level summary for AI context..."
-                  />
-                </div>
-
+              {wizardStep === 2 && (
+                <div className="space-y-6">
                 <div>
                   <div className="flex justify-between items-center mb-4">
-                    <label className="text-sm font-bold text-slate-700">Chapter Structure</label>
+                    <label className="text-sm font-bold text-slate-700">Lessons</label>
                     <button 
                       onClick={addChapter}
                       className="text-teal-600 text-xs font-bold flex items-center gap-1 hover:underline"
                     >
-                      <Plus size={14} /> Add Chapter
+                      <Plus size={14} /> Add lesson
                     </button>
                   </div>
                   
@@ -1663,7 +1531,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                               value={chapter.title}
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) => updateChapter(chapter.id, { title: e.target.value })}
-                              placeholder="Chapter Title"
+                              placeholder="Lesson title"
                               className="bg-transparent font-medium text-slate-900 border-none focus:ring-0 p-0 placeholder:text-slate-400"
                             />
                           </div>
@@ -1688,20 +1556,31 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                               onChange={(e) => updateChapter(chapter.id, { description: e.target.value })}
                               rows={2}
                               className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-xs focus:ring-2 focus:ring-teal-500/20 resize-none" 
-                              placeholder="Chapter description..."
+                              placeholder="What this lesson covers (optional)"
                             />
                             
                             <div className="space-y-2">
-                              <p className="text-xs font-bold text-slate-500">Multi-Uploads</p>
+                              <p className="text-xs font-bold text-slate-500">Files</p>
                               <div className="flex flex-wrap gap-2">
                                   {chapter.uploads.map((file, fIdx) => (
                                     <div 
                                       key={fIdx} 
-                                      title={file}
+                                      title={fileStates[file]?.detail || file}
                                       className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 transition-all"
                                     >
                                       <FileText size={12} />
                                       {uploadLabel(file)}
+                                      {fileStates[file] && FILE_STATE_LABEL[fileStates[file].state] && (
+                                        <span
+                                          data-file-state={fileStates[file].state}
+                                          className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                                            FILE_STATE_LABEL[fileStates[file].state].tone === 'ok' ? 'bg-emerald-50 text-emerald-700'
+                                              : FILE_STATE_LABEL[fileStates[file].state].tone === 'bad' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'
+                                          }`}
+                                        >
+                                          {FILE_STATE_LABEL[fileStates[file].state].text}
+                                        </span>
+                                      )}
                                       <button 
                                         onClick={(e) => {
                                           e.stopPropagation();
@@ -1717,7 +1596,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                                     <div 
                                       key={`pending-${fIdx}`} 
                                       onClick={() => handleOpenMaterial(file)}
-                                      title="Uploads when you save"
+                                      title="Uploads when you save or go to the next step"
                                       className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 text-slate-700 text-xs font-medium rounded-lg border border-dashed border-slate-300 cursor-pointer hover:bg-white hover:border-teal-200 transition-all"
                                     >
                                       <FileText size={12} />
@@ -1738,6 +1617,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                                   Upload
                                   <input 
                                     type="file" 
+                                    accept=".pdf,.txt,.docx,.pptx,.mp3,.wav,.ogg,.flac,.aac,.m4a,.mp4,.webm"
                                     className="hidden" 
                                     onChange={(e) => {
                                       const file = e.target.files?.[0];
@@ -1763,7 +1643,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                                     return chapter.quiz?.questions || [];
                                   }
                                 } : undefined}
-                                generateHint={editingCurriculum?.chapters?.some(c => c.id === chapter.id) ? undefined : 'Save the curriculum once, then AI can draft a quiz from this chapter.'}
+                                generateHint={editingCurriculum?.chapters?.some(c => c.id === chapter.id) ? undefined : 'Save the curriculum once, then AI can draft a quiz from this lesson.'}
                               />
                             </div>
                           </div>
@@ -1772,68 +1652,132 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                     ))}
                     {chapters.length === 0 && (
                       <div className="p-6 border-2 border-dashed border-slate-100 rounded-xl text-center">
-                        <p className="text-sm text-slate-500">No chapters added yet. Click "Add Chapter" to start building the structure.</p>
+                        <p className="text-sm text-slate-500">No lessons yet. Click "Add lesson", then add its files.</p>
                       </div>
                     )}
                   </div>
                 </div>
-                {/* Dynamic Auto-Generated Tags Preview */}
-                <div className="p-4 bg-teal-50/80 rounded-xl border border-teal-100/90 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
-                      <Sparkles size={14} className="text-teal-600" /> Automatic Taxonomy Tags
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-xs font-bold">
-                      Preview
-                    </span>
-                  </div>
-                  <p className="text-xs text-teal-800 leading-relaxed">
-                    Enara generates taxonomy tags from your course subject, academic level, and curriculum system:
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {generateCourseAutoTags({
-                      name: curriculumForm.name || 'New Course',
-                      courseName: curriculumForm.courseName,
-                      type: curriculumForm.type,
-                      level: curriculumForm.level,
-                      summary: curriculumForm.summary,
-                      description: curriculumForm.description
-                    }).map((tag, tIdx) => (
-                      <span key={tIdx} className="px-2.5 py-1 bg-white text-teal-800 font-mono font-bold text-xs rounded-xl border border-teal-200 shadow-2xs">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                  {pendingDocuments && (
+                    <label className="flex items-start gap-3 p-3 rounded-md border border-amber-200 bg-amber-50 text-sm text-slate-800 cursor-pointer">
+                      <input type="checkbox" checked={rightsAttested} onChange={(e) => setRightsAttested(e.target.checked)} className="mt-0.5 h-4 w-4" />
+                      <span>I have the right to upload these files, and Enara may read them so the tutor can use them.</span>
+                    </label>
+                  )}
+                  <p className="text-xs text-slate-500">PDF, Word, PowerPoint, text and audio up to 50 MB; MP4 or WebM videos up to 1 GB.</p>
                 </div>
-              </div>
+              )}
+
+              {wizardStep === 3 && (
+                <div className="space-y-3">
+                  <p className="text-sm text-slate-600">
+                    Tick the classes that get this curriculum. Students in them see it right away, and the tutor uses its files.
+                    {editingCurriculum?.status !== 'deployed' && ' It is published when you press the button.'}
+                  </p>
+                  {classOptions === null && <p className="text-sm text-slate-500" role="status">Loading your classes…</p>}
+                  {classOptions?.length === 0 && (
+                    <p className="text-sm text-slate-700 p-4 rounded-md bg-slate-50 border border-slate-200">
+                      {schoolAdmin ? 'There are no classes yet. Create one in the Course Instances tab, then come back.' : "You don't teach any class yet. Ask your school admin to add you to a class."}
+                    </p>
+                  )}
+                  {classOptions?.map((c) => (
+                    <label key={c.id} className="flex items-center gap-3 p-3 rounded-md border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4"
+                        checked={pickedClasses.includes(c.id)}
+                        onChange={(e) => setPickedClasses(prev => (e.target.checked ? [...prev, c.id] : prev.filter(id => id !== c.id)))}
+                      />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900 truncate">{c.courseName}</span>
+                        <span className="block text-xs text-slate-500 truncate">
+                          {[c.batchName, c.academicYear].filter(Boolean).join(' · ')}
+                          {c.curriculumName && !pickedClasses.includes(c.id) && ` · now uses ${c.curriculumName}`}
+                          {c.curriculumName && pickedClasses.includes(c.id) && ` · replaces ${c.curriculumName}`}
+                        </span>
+                      </span>
+                      {c.linked && <span className="text-xs font-bold text-emerald-700">Published</span>}
+                    </label>
+                  ))}
+                </div>
+              )}
 
               {videoProgress && (
                 <p role="status" aria-live="polite" className="mt-6 text-sm font-semibold text-teal-700">
                   {videoProgress}. Keep this tab open.
                 </p>
               )}
-              <div className="flex flex-col sm:flex-row gap-4 mt-10">
-                <button 
-                  onClick={() => handleCreateCurriculum('draft')}
-                  disabled={!curriculumForm.name || !curriculumForm.summary || isSaving}
-                  className="flex-1 px-6 py-3 border border-slate-200 rounded-md font-bold text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  <Database size={16} />
-                  {isSaving ? 'Saving...' : editingCurriculum?.status === 'deployed' ? 'Save Changes' : 'Save Draft'}
-                </button>
-                <button 
-                  onClick={() => handleCreateCurriculum('deployed')}
-                  disabled={!curriculumForm.name || !curriculumForm.summary || chapters.length === 0 || isSaving || editingCurriculum?.status === 'deployed'}
-                  className="flex-1 px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold transition-all disabled:opacity-50 disabled:hover:scale-100 flex items-center justify-center gap-2"
-                >
-                  <Sparkles size={16} />
-                  {isSaving ? 'Deploying...' : editingCurriculum?.status === 'deployed' ? 'Deployed' : 'Save & Deploy'}
-                </button>
+
+              <div className="flex flex-col-reverse sm:flex-row gap-3 mt-8">
+                {wizardStep > 1 && (
+                  <button type="button" onClick={() => setWizardStep((wizardStep - 1) as 1 | 2)} disabled={isSaving || publishing}
+                    className="px-5 py-3 border border-slate-200 rounded-md font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+                    Back
+                  </button>
+                )}
+                <div className="flex-1" />
+                {wizardStep === 1 && (
+                  <button type="button" onClick={() => setWizardStep(2)} disabled={!curriculumForm.name || !curriculumForm.summary}
+                    className="px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold disabled:opacity-50">
+                    Next: lessons and files
+                  </button>
+                )}
+                {wizardStep === 2 && (
+                  <>
+                    <button type="button" onClick={saveDraftAndClose} disabled={isSaving || (pendingDocuments && !rightsAttested)}
+                      className="px-6 py-3 border border-slate-200 rounded-md font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 flex items-center justify-center gap-2">
+                      <Database size={16} />
+                      {isSaving ? 'Saving…' : editingCurriculum?.status === 'deployed' ? 'Save changes' : 'Save draft'}
+                    </button>
+                    <button type="button" onClick={saveAndChooseClasses} disabled={isSaving || chapters.length === 0 || (pendingDocuments && !rightsAttested)}
+                      title={chapters.length === 0 ? 'Add at least one lesson first' : undefined}
+                      className="px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold disabled:opacity-50">
+                      {isSaving ? 'Saving…' : 'Next: choose classes'}
+                    </button>
+                  </>
+                )}
+                {wizardStep === 3 && (
+                  <button type="button" onClick={publishToPickedClasses}
+                    disabled={publishing || classOptions === null || (pickedClasses.length === 0 && !classOptions.some(c => c.linked))}
+                    className="px-6 py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold disabled:opacity-50">
+                    {publishing ? 'Publishing…'
+                      : pickedClasses.length === 0 ? 'Take off all classes'
+                      : `Publish to ${pickedClasses.length} ${pickedClasses.length === 1 ? 'class' : 'classes'}`}
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </div>
       )}
+      {/* Class teachers */}
+      {teacherTarget && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40" role="dialog" aria-label="Class teachers">
+          <div className="bg-white rounded-xl w-full max-w-md shadow-xl p-6">
+            <h2 className="text-xl font-bold text-slate-900">Class teachers</h2>
+            <p className="text-sm text-slate-500 mt-1">{teacherTarget.courseName}. Teachers can publish curricula to the classes they teach.</p>
+            <div className="mt-4 space-y-2 max-h-[50vh] overflow-y-auto">
+              {staff.length === 0 && <p className="text-sm text-slate-600">No teacher accounts yet. Invite teachers from People first.</p>}
+              {staff.map((u) => (
+                <label key={u.id} className="flex items-center gap-3 p-3 rounded-md border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                  <input type="checkbox" className="h-4 w-4" checked={pickedTeachers.includes(u.id)}
+                    onChange={(e) => setPickedTeachers(prev => (e.target.checked ? [...prev, u.id] : prev.filter(id => id !== u.id)))} />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-slate-900 truncate">{u.name || u.email}</span>
+                    <span className="block text-xs text-slate-500 truncate">{u.email}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-5 flex justify-end gap-3">
+              <button onClick={() => setTeacherTarget(null)} className="px-4 py-2 rounded-md border border-slate-300 text-sm font-semibold">Cancel</button>
+              <button onClick={saveClassTeachers} disabled={isSaving} className="px-4 py-2 rounded-md bg-teal-600 text-white text-sm font-semibold disabled:opacity-50">
+                {isSaving ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Instance Modal (Create) */}
       {showInstanceModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40">
@@ -1894,14 +1838,14 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-2">Linked Curriculum (Optional)</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-2">Curriculum (optional, published only)</label>
                   <select 
                     value={instanceForm.curriculumId}
                     onChange={(e) => setInstanceForm(prev => ({ ...prev, curriculumId: e.target.value }))}
                     className="w-full px-4 h-11 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-teal-500/20"
                   >
                     <option value="">Select Curriculum</option>
-                    {curriculums.map(c => (
+                    {curriculums.filter(c => c.status === 'deployed').map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                   </select>

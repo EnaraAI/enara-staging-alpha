@@ -447,14 +447,32 @@ async function directUpload<T>(start: string, startBody: Record<string, unknown>
 export const fetchTutorVisual = (params: { lessonTitle?: string; lessonText?: string; courseId?: string; prompt?: string }) =>
   request<{ html: string }>('POST', '/api/me/tutor/visualize', params);
 
-export function uploadChapterFile(curriculumId: string, chapterId: string, file: File) {
+// rightsAttested: the uploader confirmed they may upload the file for processing
+// (required where the school's documents safety gate is on).
+export function uploadChapterFile(curriculumId: string, chapterId: string, file: File, rightsAttested = false) {
   const base = `/api/curriculums/${encodeURIComponent(curriculumId)}/chapters/${encodeURIComponent(chapterId)}`;
-  return directUpload<any>(`${base}/file-uploads`, {}, `${base}/file-uploads/complete`, {}, file, () => {
+  return directUpload<any>(`${base}/file-uploads`, {}, `${base}/file-uploads/complete`, { rightsAttested }, file, () => {
     const form = new FormData();
     form.append('file', file);
+    form.append('rightsAttested', rightsAttested ? 'true' : 'false');
     return request('POST', `${base}/uploads`, form, true);
   });
 }
+
+// Curriculum simple flow: the classes a user may publish to, and "Publish to these classes".
+export interface CurriculumClassRow {
+  id: string; courseName: string; batchId: string; batchName: string | null; academicYear: string;
+  curriculumId: string | null; curriculumName: string | null; linked: boolean;
+}
+export const fetchCurriculumClasses = (id: string) =>
+  request<{ classes: CurriculumClassRow[] }>('GET', `/api/curriculums/${encodeURIComponent(id)}/classes`);
+export const setCurriculumClasses = (id: string, classIds: string[]) =>
+  request<{ curriculum: any; classes: CurriculumClassRow[] }>('PUT', `/api/curriculums/${encodeURIComponent(id)}/classes`, { classIds });
+// Whether the tutor can read each lesson file yet.
+export type CurriculumFileState = 'ready' | 'reading' | 'failed' | 'no_text' | 'unsupported' | 'blocked' | 'not_read';
+export interface CurriculumFileRow { lessonId: string; upload: string; state: CurriculumFileState; detail: string | null; passages: number | null }
+export const fetchCurriculumFiles = (id: string) =>
+  request<{ files: CurriculumFileRow[] }>('GET', `/api/curriculums/${encodeURIComponent(id)}/files`);
 
 // Lesson videos: compressed in the browser, then PUT straight to R2 with a signed
 // URL (they're too large to pass through the API), then attached to the chapter.
