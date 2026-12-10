@@ -15,6 +15,7 @@ import {
 import { toast } from '../services/toastService';
 import { NextStepsCard } from '../components/proactive/NextStepsCard';
 import { MyErrorsToWorkOnCard } from '../components/MyErrorsToWorkOnCard';
+import { StudentHomeSpark } from './spark/StudentHomeSpark';
 
 interface StudentDashboardProps {
   onStartAssessment: (id: string) => void;
@@ -22,6 +23,10 @@ interface StudentDashboardProps {
   onOpenCourse?: (courseId: string) => void;
   onAskTutor?: (message: string) => void;
   assessments: Assessment[];
+  /** 'spark': the Enara Spark Home (redesign step 3); the classic dashboard otherwise. */
+  design?: 'classic' | 'spark';
+  /** Opens the AI tutor panel (Spark Home's tutor card). */
+  onOpenTutor?: () => void;
 }
 
 // GET /api/me/dashboard
@@ -77,7 +82,7 @@ const Card: React.FC<{ className?: string; children: React.ReactNode }> = ({ cla
   <div className={`bg-white border border-[#e5e7eb] rounded-xl ${className}`}>{children}</div>
 );
 
-export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartAssessment, onNavigate, onOpenCourse, onAskTutor, assessments }) => {
+export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartAssessment, onNavigate, onOpenCourse, onAskTutor, assessments, design = 'classic', onOpenTutor }) => {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [results, setResults] = useState<ResultItem[]>([]);
@@ -235,6 +240,38 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartAsses
   }
 
   const firstName = dashboard.student?.name?.split(' ')[0] || 'there';
+
+  if (design === 'spark') {
+    return (
+      <StudentHomeSpark
+        firstName={firstName}
+        classes={switcherClasses.map(c => ({ id: c.id, name: c.name }))}
+        currentClass={myClasses?.current || 'all'}
+        onChooseClass={chooseClass}
+        resume={resumeCourseId ? {
+          courseId: resumeCourseId,
+          courseTitle: resumeTitle,
+          lessonTitle: resumeLesson?.title || (resumeProgress >= 100 ? 'Course complete' : resumeTree ? 'No lessons yet' : 'Loading lesson...'),
+          lessonNumber: resumeIdx >= 0 ? resumeIdx + 1 : undefined,
+          lessonCount: resumeLessons.length || undefined,
+          progress: resumeProgress,
+        } : null}
+        courses={shownCourses}
+        dueSoon={dueSoon.map(a => ({ ...a, questionsCount: a.questionsCount ?? (Array.isArray(a.questions) ? a.questions.length : undefined) }))}
+        results={results}
+        week={week}
+        achievementsUnlocked={achievements.filter(a => a.unlocked).length}
+        onOpenCourse={openCourse}
+        onNavigate={onNavigate}
+        onStartAssessment={onStartAssessment}
+        onOpenTutor={onOpenTutor}
+        extras={<>
+          <NextStepsCard onAskTutor={onAskTutor} onOpenCourse={id => openCourse(id)} />
+          <MyErrorsToWorkOnCard onAskTutor={onAskTutor ? () => onAskTutor('Can we practise the points from my last test?') : undefined} />
+        </>}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-9 text-[#1f1f1f]">

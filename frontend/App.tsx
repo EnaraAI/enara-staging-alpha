@@ -5,7 +5,9 @@ import { AccountLink, accountLinkFromLocation } from './pages/AccountLink';
 import { DemoPortal } from './pages/DemoPortal';
 import { StudentLayout, AdminSidebar, Header, staffMenuItems } from './components/Layout';
 import { SparkShell } from './components/spark/SparkShell';
-import { groupNav, type NavGroup } from './components/spark/navGroups';
+import { groupNav } from './components/spark/navGroups';
+import { sectionOfPage, studentSections, type StudentSectionId } from './components/spark/studentNav';
+import { SparkTabs } from './components/spark/Cards';
 import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
 import { LmsPicker, onLmsPickerPath } from './pages/LmsPicker';
@@ -32,7 +34,7 @@ export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionU
 import { getSessionUser as sessionUser } from './services/apiService';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
-import { BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, FileCheck, Home, LayoutDashboard, LineChart, Trophy, Users } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, ClipboardCheck, Home, LayoutDashboard, LineChart, MessageSquare, Users } from 'lucide-react';
 
 // Speed (lms-speed-3): every page loads on demand, so the first screen downloads only the shell
 // (sign-in, layout) and the page it shows; PageSuspense shows while a page's code arrives.
@@ -502,7 +504,7 @@ const App: React.FC = () => {
     const studentTabs: string[][] = [['dashboard', 'Home'], ['courses', 'My learning'], ...(progressEnabled ? [['progress', 'My progress']] : []), ...(assignmentsEnabled ? [['assignments-student', 'Assignments']] : []), ...(studyPlanEnabled ? [['study-plan', 'Study plan']] : []), ...(showAssessmentsTab ? [['assessments', 'Assessments']] : []), ['results', 'Results']];
     const studentPages = (
               <PageSuspense>
-              {state.page === 'dashboard' && <StudentDashboard onStartAssessment={startAssessment} onNavigate={navigate} onOpenCourse={openCourse} onAskTutor={handleAskTutor} assessments={assessments} />}
+              {state.page === 'dashboard' && <StudentDashboard onStartAssessment={startAssessment} onNavigate={navigate} onOpenCourse={openCourse} onAskTutor={handleAskTutor} assessments={assessments} design={design} onOpenTutor={() => setIsTutorOpen(true)} />}
               {state.page === 'courses' && <CoursePage initialCourseId={state.sharedCourseId} />}
               {state.page === 'progress' && <KnowledgeMap onAskTutor={handleAskTutor} onOpenCourses={() => navigate('courses')} />}
               {state.page === 'results' && <TestResults completedIds={state.completedAssessmentIds} onAskTutor={handleAskTutor} />}
@@ -565,12 +567,25 @@ const App: React.FC = () => {
           </React.Suspense>
     );
     if (design === 'spark') {
-      const icons: Record<string, NavGroup['items'][number]['icon']> = { dashboard: Home, courses: BookOpen, progress: LineChart, 'assignments-student': ClipboardCheck, 'study-plan': CalendarDays, assessments: FileCheck, results: Trophy };
+      // Redesign step 3: five sections; each keeps its pages as tabs (components/spark/studentNav.ts).
+      const sections = studentSections({ progress: progressEnabled, assignments: assignmentsEnabled, studyPlan: studyPlanEnabled, oldAssessments: showAssessmentsTab });
+      const icons: Record<StudentSectionId, typeof Home> = { home: Home, courses: BookOpen, assignments: ClipboardCheck, tutor: MessageSquare, progress: LineChart };
+      const section = sectionOfPage(sections, state.page);
       return (
-        <SparkShell groups={[{ items: studentTabs.map(([id, label]) => ({ id, label, icon: icons[id] ?? Home })) }]} active={state.page} onNavigate={navigate}
+        <SparkShell
+          groups={[{ items: sections.map((s) => ({ id: s.id, label: s.label, icon: icons[s.id] })) }]}
+          active={section?.id ?? ''}
+          onNavigate={(id) => {
+            if (id === 'tutor') { setIsTutorOpen(true); return; }
+            const target = sections.find((s) => s.id === id);
+            if (target?.tabs[0]) navigate(target.tabs[0].page);
+          }}
           userName={userName} roleLabel="Student" scope="student" onLogout={handleLogout}
           banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={studentAssistant}>
-          <div className="p-4 sm:p-8">{studentPages}</div>
+          <div className="p-4 sm:p-8">
+            {section && <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />}
+            {studentPages}
+          </div>
         </SparkShell>
       );
     }
