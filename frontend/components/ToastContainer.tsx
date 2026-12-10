@@ -35,6 +35,7 @@ export const ToastContainer: React.FC = () => {
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
+            data-toast={item.type}
             className={`pointer-events-auto flex items-start gap-3 p-4 rounded-2xl shadow-xl border text-sm backdrop-blur-md ${
               item.type === 'error'
                 ? 'bg-rose-900/95 text-rose-50 border-rose-700/60 shadow-rose-950/30'

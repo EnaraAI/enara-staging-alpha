@@ -9,6 +9,7 @@ import { ProductTour, startTour } from '../ProductTour';
 import { setUiDesign } from '../../services/uiDesign';
 import { matchNav, type NavGroup } from './navGroups';
 import './spark.css';
+import './sparkSkin.css';
 
 const FONTS_ID = 'spark-fonts';
 const FONTS_HREF = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap';
