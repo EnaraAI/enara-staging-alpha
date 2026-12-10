@@ -1,4 +1,5 @@
 
+import { useUiDesign } from '../services/useUiDesign';
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   BookOpen, 
@@ -92,6 +93,7 @@ function generateCourseAutoTags(course: { name: string; courseName?: string; typ
 }
 
 export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
+  const spark = useUiDesign() === 'spark';
   const [activeTab, setActiveTab] = useState<'curriculums' | 'batches' | 'instances'>('curriculums');
   const [curriculums, setCurriculums] = useState<Curriculum[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -755,7 +757,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 animate-slide-in relative">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack relative' : "max-w-7xl mx-auto px-4 sm:px-8 py-8 animate-slide-in relative"}>
       {copySuccess && (
         <div className="fixed bottom-4 right-4 bg-slate-900 text-white px-6 py-3 rounded-xl shadow-xl z-50 animate-slide-in flex items-center gap-3 max-w-[calc(100vw-2rem)]">
           <CheckCircle2 size={20} className="text-emerald-400 shrink-0" />
@@ -765,8 +767,9 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
           </button>
         </div>
       )}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+      <div className={spark ? 'sp-ph' : "flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6"}>
         <div className="flex items-start gap-3">
+          {!spark && (
           <button 
             onClick={() => window.history.back()} 
             className="mt-1 p-2 text-slate-600 hover:text-slate-900 hover:bg-white border border-transparent hover:border-slate-200 rounded-md transition-colors"
@@ -775,17 +778,18 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
           >
             <ChevronLeft size={24} />
           </button>
+          )}
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-teal-700">{schoolAdmin ? 'School admin' : 'Teaching'}</p>
-            <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Curriculum Center</h1>
-            <p className="text-slate-600 mt-1">Manage educational frameworks and batch assignments.</p>
+            <p className={spark ? 'eyebrow' : "text-xs font-bold uppercase tracking-wide text-teal-700"}>{schoolAdmin ? 'School admin' : 'Teaching'}</p>
+            <h1 className={spark ? undefined : "text-3xl font-extrabold text-slate-900 mt-1"}>Curriculum Center</h1>
+            <p className={spark ? undefined : "text-slate-600 mt-1"}>Manage educational frameworks and batch assignments.</p>
           </div>
         </div>
-        <div className="flex gap-3">
+        <div className={spark ? 'act' : "flex gap-3"}>
           {activeTab === 'curriculums' ? (
             <button 
               onClick={() => setShowUploadModal(true)}
-              className="flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white px-4 sm:px-5 h-11 rounded-md font-semibold flex items-center justify-center gap-2 transition-all text-sm"
+              className={spark ? 'sp-btn primary' : "flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white px-4 sm:px-5 h-11 rounded-md font-semibold flex items-center justify-center gap-2 transition-all text-sm"}
             >
               <Plus size={20} />
               Upload Curriculum
@@ -793,7 +797,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
           ) : activeTab === 'batches' ? (
             <button 
               onClick={() => openBatchModal()}
-              className="flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white px-4 sm:px-5 h-11 rounded-md font-semibold flex items-center justify-center gap-2 transition-all text-sm"
+              className={spark ? 'sp-btn primary' : "flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white px-4 sm:px-5 h-11 rounded-md font-semibold flex items-center justify-center gap-2 transition-all text-sm"}
             >
               <Plus size={20} />
               New Batch
@@ -801,7 +805,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
           ) : (
             <button 
               onClick={() => setShowInstanceModal(true)}
-              className="flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white px-4 sm:px-5 h-11 rounded-md font-semibold flex items-center justify-center gap-2 transition-all text-sm"
+              className={spark ? 'sp-btn primary' : "flex-1 sm:flex-none bg-teal-600 hover:bg-teal-700 text-white px-4 sm:px-5 h-11 rounded-md font-semibold flex items-center justify-center gap-2 transition-all text-sm"}
             >
               <Plus size={20} />
               New Instance
@@ -811,34 +815,37 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-6 sm:gap-8 border-b border-slate-200 mb-8 overflow-x-auto no-scrollbar">
+      <div hidden={spark && !schoolAdmin} className={spark ? 'sp-tabs' : "flex gap-6 sm:gap-8 border-b border-slate-200 mb-8 overflow-x-auto no-scrollbar"} role={spark ? 'tablist' : undefined}>
         <button 
           onClick={() => setActiveTab('curriculums')}
+          role={spark ? 'tab' : undefined} aria-selected={spark ? activeTab === 'curriculums' : undefined}
           className={`pb-4 text-sm font-bold transition-all relative whitespace-nowrap ${
             activeTab === 'curriculums' ? 'text-teal-700' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           Curriculums
-          {activeTab === 'curriculums' && <div className="absolute bottom-0 left-0 w-full h-0.5 bg-teal-600 rounded-full" />}
+          {!spark && activeTab === 'curriculums' && <div className="absolute bottom-0 left-0 w-full h-0.5 bg-teal-600 rounded-full" />}
         </button>
         {schoolAdmin && (<>
         <button 
           onClick={() => setActiveTab('batches')}
+          role={spark ? 'tab' : undefined} aria-selected={spark ? activeTab === 'batches' : undefined}
           className={`pb-4 text-sm font-bold transition-all relative whitespace-nowrap ${
             activeTab === 'batches' ? 'text-teal-700' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           Batches
-          {activeTab === 'batches' && <div className="absolute bottom-0 left-0 w-full h-0.5 bg-teal-600 rounded-full" />}
+          {!spark && activeTab === 'batches' && <div className="absolute bottom-0 left-0 w-full h-0.5 bg-teal-600 rounded-full" />}
         </button>
         <button 
           onClick={() => setActiveTab('instances')}
+          role={spark ? 'tab' : undefined} aria-selected={spark ? activeTab === 'instances' : undefined}
           className={`pb-4 text-sm font-bold transition-all relative whitespace-nowrap ${
             activeTab === 'instances' ? 'text-teal-700' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           Course Instances
-          {activeTab === 'instances' && <div className="absolute bottom-0 left-0 w-full h-0.5 bg-teal-600 rounded-full" />}
+          {!spark && activeTab === 'instances' && <div className="absolute bottom-0 left-0 w-full h-0.5 bg-teal-600 rounded-full" />}
         </button>
         </>)}
       </div>

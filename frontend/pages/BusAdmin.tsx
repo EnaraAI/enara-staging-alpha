@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useUiDesign } from '../services/useUiDesign';
 import { apiRequest } from '../services/apiService';
 import { LangSwitch, initialLang, type Lang } from './LmsSchoolStatus';
 
@@ -57,6 +58,7 @@ const errText = (e: unknown, fb: string) => (e as { message?: string })?.message
 const when = (iso: string, lang: Lang) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso));
 
 export const BusAdmin: React.FC = () => {
+  const spark = useUiDesign() === 'spark';
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = TEXT[lang];
   const [v, setV] = useState<View | null>(null);
@@ -68,13 +70,14 @@ export const BusAdmin: React.FC = () => {
 
   if (!v) return <section className={card} data-testid="bus-admin"><h2 className="text-lg font-semibold">{t.title}</h2><p className="text-sm text-slate-600">{err ?? t.loading}</p></section>;
   return (
-    <div className="space-y-5" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="bus-admin">
-      <section className={card}>
-        <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold text-slate-900">{t.title}</h2><LangSwitch lang={lang} setLang={setLang} /></div>
-        <p className="text-sm text-slate-600">{t.intro}</p>
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "space-y-5"} dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="bus-admin">
+      {spark && <div className="sp-ph"><div><div className="eyebrow">{lang === 'ar' ? 'الأشخاص' : 'People'}</div><h1>{t.title}</h1><p>{t.intro}</p></div><div className="act"><LangSwitch lang={lang} setLang={setLang} /></div></div>}
+      {(!spark || !v.sectionOn || note) && <section className={spark ? 'sp-card sp-stack' : card}>
+        {!spark && <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold text-slate-900">{t.title}</h2><LangSwitch lang={lang} setLang={setLang} /></div>}
+        {!spark && <p className="text-sm text-slate-600">{t.intro}</p>}
         {!v.sectionOn && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="bus-admin-section-off">{t.sectionOff}</p>}
         {note && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-800" role="status" data-testid="bus-admin-note">{note}</p>}
-      </section>
+      </section>}
       <Settings t={t} v={v} act={act} />
       <Supervisors t={t} lang={lang} v={v} act={act} />
       <Pins t={t} v={v} act={act} />
