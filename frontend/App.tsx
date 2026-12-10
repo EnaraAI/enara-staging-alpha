@@ -509,7 +509,7 @@ const App: React.FC = () => {
               {state.page === 'dashboard' && <StudentDashboard onStartAssessment={startAssessment} onNavigate={navigate} onOpenCourse={openCourse} onAskTutor={handleAskTutor} assessments={assessments} design={design} onOpenTutor={() => setIsTutorOpen(true)} />}
               {state.page === 'courses' && <CoursePage initialCourseId={state.sharedCourseId} />}
               {state.page === 'progress' && <KnowledgeMap onAskTutor={handleAskTutor} onOpenCourses={() => navigate('courses')} />}
-              {state.page === 'results' && <TestResults completedIds={state.completedAssessmentIds} onAskTutor={handleAskTutor} />}
+              {state.page === 'results' && <TestResults completedIds={state.completedAssessmentIds} onAskTutor={handleAskTutor} onOpenStudyPlan={studyPlanEnabled ? () => navigate('study-plan') : undefined} />}
               {state.page === 'assignments-student' && <StudentAssignments onAskTutor={handleAskTutor} initialAssignmentId={state.lmsTarget?.assignmentId} />}
               {state.page === 'study-plan' && <StudyPlan onAskTutor={handleAskTutor} onNavigate={navigate} />}
               {/* LMS Phase 8: the tutor, live avatar or diagnostic activity an LMS launch opened (no grade). */}
@@ -760,7 +760,7 @@ const App: React.FC = () => {
           {/* LMS emails (D2): a teacher from the LMS is asked once whether Enara may email them. */}
           {isLmsSession() && !isLmsPreview() && sessionUser()?.role === 'teacher' && <LmsEmailOptIn />}
           {state.page === 'dashboard' && <AdminDashboard onNavigate={navigate} students={students} setStudents={setStudents} onViewStudent={viewStudentProfile} onViewDeepAnalytics={viewStudentDeepAnalytics} design={design} />}
-          {state.page === 'course-intelligence' && <CourseTeacherAnalytics onViewStudent={viewStudentDeepAnalytics} />}
+          {state.page === 'course-intelligence' && <CourseTeacherAnalytics onViewStudent={viewStudentDeepAnalytics} onNavigate={staffPageAllowed(sessionUser()?.role, 'lesson-planner') ? navigate : undefined} />}
           {state.page === 'institution-analytics' && <InstitutionAnalytics />}
           {state.page === 'student-analytics' && state.selectedStudent && (
             <StudentDeepAnalytics student={state.selectedStudent} onBack={() => navigate('dashboard')} />
@@ -773,6 +773,7 @@ const App: React.FC = () => {
               setStudents={setStudents} 
               onViewStudent={viewStudentProfile} 
               onViewDeepAnalytics={viewStudentDeepAnalytics}
+              onImport={sessionUser()?.role === 'admin' ? () => navigate('people') : undefined}
             />
           )}
           {(state.page === 'engagement' || state.page === 'analytics') && <ResearchInsights />}
@@ -812,7 +813,7 @@ const App: React.FC = () => {
           {state.page === 'governance' && <div className="p-20 text-center text-slate-400">Platform Governance & Security</div>}
           {state.page === 'compliance' && <div className="p-20 text-center text-slate-400">Accessibility & Compliance Audits</div>}
           {state.page === 'curriculum' && <CurriculumCenter />}
-          {state.page === 'assignments' && <AssessmentCenter assessments={assessments} setAssessments={setAssessments} />}
+          {state.page === 'assignments' && <AssessmentCenter assessments={assessments} setAssessments={setAssessments} onNavigate={staffPageAllowed(sessionUser()?.role, 'assessment-builder') ? navigate : undefined} />}
           {state.page === 'credits' && <AICredits />}
           {state.page === 'settings' && <div className="p-20 text-center text-slate-400">Institution Configuration</div>}
           {state.page === 'student-profile' && state.selectedStudent && (

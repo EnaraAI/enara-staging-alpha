@@ -18,7 +18,6 @@ import {
   Mic,
   MicOff,
   History,
-  Filter,
   Calendar,
   Search,
   ChevronDown,
@@ -199,6 +198,23 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [dateFilter, setDateFilter] = useState('All Time');
   const [topicFilter, setTopicFilter] = useState('All Topics');
+  const [historySearch, setHistorySearch] = useState('');
+  // History tab: the questions asked in this chat, narrowed by the search box, the date and the topic.
+  const userMessages = messages.filter((m) => m.role === 'user');
+  const historyTopics = Array.from(new Set(userMessages.map((m) => m.topic).filter(Boolean))) as string[];
+  const historyItems = userMessages.filter((m) => {
+    const q = historySearch.trim().toLowerCase();
+    if (q && !String(m.text ?? '').toLowerCase().includes(q)) return false;
+    if (topicFilter !== 'All Topics' && m.topic !== topicFilter) return false;
+    if (dateFilter !== 'All Time' && m.timestamp) {
+      const start = new Date(); start.setHours(0, 0, 0, 0);
+      const t = m.timestamp.getTime();
+      if (dateFilter === 'Today' && t < start.getTime()) return false;
+      if (dateFilter === 'Yesterday' && (t >= start.getTime() || t < start.getTime() - 86400000)) return false;
+      if (dateFilter === 'Last 7 Days' && t < start.getTime() - 6 * 86400000) return false;
+    }
+    return true;
+  });
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
   // Mic / new tab: a short mic probe on the first click, before voice input
@@ -443,12 +459,12 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                     <input 
                       type="text" 
                       placeholder="Search history..."
+                      aria-label="Search history"
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
                       className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-teal-500/20"
                     />
                   </div>
-                  <button className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-400 hover:text-teal-600 transition-colors">
-                    <Filter size={16} />
-                  </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="relative">
@@ -473,10 +489,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                       className="w-full pl-8 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-bold text-slate-600 outline-none appearance-none"
                     >
                       <option>All Topics</option>
-                      <option>General</option>
-                      <option>Algebra</option>
-                      <option>Biology</option>
-                      <option>Performance</option>
+                      {historyTopics.map((topic) => <option key={topic}>{topic}</option>)}
                     </select>
                     <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" size={12} />
                   </div>
@@ -485,8 +498,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
 
               {/* History List */}
               <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                {messages.filter(m => m.role === 'user').map((msg, i) => (
-                  <div key={`hist-msg-${i}-${msg.timestamp?.getTime() || i}`} className="p-4 bg-white rounded-2xl border border-slate-100 shadow-sm hover:border-teal-200 transition-all cursor-pointer group">
+                {historyItems.map((msg, i) => (
+                  <div key={`hist-msg-${i}-${msg.timestamp?.getTime() || i}`} role="button" tabIndex={0} onClick={() => setActiveTab('chat')} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab('chat'); } }} className="p-4 bg-white rounded-2xl border border-slate-100 shadow-sm hover:border-teal-200 transition-all cursor-pointer group">
                     <div className="flex justify-between items-start mb-2">
                       <span className="px-2 py-0.5 bg-teal-50 text-teal-600 text-[9px] font-black uppercase tracking-widest rounded-md">
                         {msg.topic}
@@ -509,7 +522,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                     </div>
                   </div>
                 ))}
-                {messages.filter(m => m.role === 'user').length === 0 && (
+                {historyItems.length === 0 && (
                   <div className="flex flex-col items-center justify-center py-12 text-center">
                     <History size={40} className="text-slate-200 mb-4" />
                     <p className="text-sm font-bold text-slate-400">No chat history found</p>

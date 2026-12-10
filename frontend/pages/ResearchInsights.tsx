@@ -41,7 +41,6 @@ import {
   ActivityStatus,
 } from '../services/apiService';
 import { toast } from '../services/toastService';
-import { generateInterventionPlan } from '../services/geminiService';
 
 // ---- Formatting helpers (null → "—") ----
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v}%`);
@@ -113,9 +112,6 @@ export const ResearchInsights: React.FC = () => {
   const [compareBatch1, setCompareBatch1] = React.useState('');
   const [compareBatch2, setCompareBatch2] = React.useState('');
   const [selectedSubject, setSelectedSubject] = React.useState<string | null>(null);
-  const [isGeneratingPlan, setIsGeneratingPlan] = React.useState(false);
-  const [showInterventionModal, setShowInterventionModal] = React.useState(false);
-  const [interventionPlan, setInterventionPlan] = React.useState<any>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -231,29 +227,6 @@ export const ResearchInsights: React.FC = () => {
       .filter(f => counts[f] > 0)
       .map(f => `${counts[f]} with ${FLAG_LABELS[f].toLowerCase()}`)
       .join(', ');
-
-  const openPlan = async (params: { batchName: string; issue: string; studentCount: number }) => {
-    setIsGeneratingPlan(true);
-    try {
-      const plan = await generateInterventionPlan(params);
-      setInterventionPlan(plan);
-      setShowInterventionModal(true);
-    } catch (error) {
-      console.error("Failed to generate intervention plan:", error);
-      toast.error('Could not generate intervention plan', error instanceof Error ? error.message : 'Unexpected error');
-    } finally {
-      setIsGeneratingPlan(false);
-    }
-  };
-
-  const handleFetchIntervention = () => {
-    if (!interventionBatch) return;
-    openPlan({
-      batchName: interventionBatch.name,
-      issue: `${interventionBatch.atRisk} of ${interventionBatch.students} students at risk (${describeFlags(interventionBatch.flagCounts) || 'no flags recorded'}). Batch average score ${pct(interventionBatch.avgScore)}, ${pct(interventionBatch.activeRate)} active in the last ${overview?.windowDays ?? 30} days.`,
-      studentCount: interventionBatch.atRisk,
-    });
-  };
 
   const selectStudent = (id: string) => {
     setViewMode('students');
@@ -530,16 +503,6 @@ export const ResearchInsights: React.FC = () => {
                     {interventionBatch.atRisk} of {interventionBatch.students} students are at risk{describeFlags(interventionBatch.flagCounts) ? ` (${describeFlags(interventionBatch.flagCounts)})` : ''}.
                   </p>
                 </div>
-              )}
-              {interventionBatch && (
-                <button
-                  onClick={handleFetchIntervention}
-                  disabled={isGeneratingPlan}
-                  className="self-start h-11 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold flex items-center gap-2 disabled:opacity-50"
-                >
-                  {isGeneratingPlan ? <Activity size={16} className="animate-spin" /> : <Compass size={16} />}
-                  {isGeneratingPlan ? 'Strategizing...' : 'View intervention plan'}
-                </button>
               )}
             </section>
           </div>
@@ -1133,18 +1096,6 @@ export const ResearchInsights: React.FC = () => {
                           ))}
                         </ul>
                       )}
-                      <button
-                        onClick={() => openPlan({
-                          batchName: selectedMetrics.name,
-                          issue: focusItems.length ? focusItems.join('; ') : `Status: ${selectedMetrics.status}, average score ${pct(selectedMetrics.avgScore)}`,
-                          studentCount: 1,
-                        })}
-                        disabled={isGeneratingPlan}
-                        className="h-11 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold flex items-center gap-2 disabled:opacity-50"
-                      >
-                        {isGeneratingPlan ? <Activity size={16} className="animate-spin" /> : <Compass size={16} />}
-                        {isGeneratingPlan ? 'Strategizing...' : 'Generate support plan'}
-                      </button>
                     </section>
                   </div>
                 </div>
@@ -1256,85 +1207,6 @@ export const ResearchInsights: React.FC = () => {
         </div>
       )}
 
-      {/* Intervention Plan Modal */}
-      <AnimatePresence>
-        {showInterventionModal && interventionPlan && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowInterventionModal(false)}
-              className="absolute inset-0 bg-slate-900/50"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="intervention-title"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              className="relative w-full max-w-2xl max-h-[90vh] bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden flex flex-col"
-            >
-              <div className="px-6 py-5 border-b border-slate-200 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold text-teal-700 flex items-center gap-1.5">
-                    <ShieldAlert size={14} />
-                    Template intervention plan (not AI)
-                  </p>
-                  <h2 id="intervention-title" className="text-xl font-extrabold text-slate-900 mt-1">{interventionPlan.title}</h2>
-                  <p className="text-sm text-slate-600 mt-1">{interventionPlan.objective}</p>
-                </div>
-                <button
-                  onClick={() => setShowInterventionModal(false)}
-                  aria-label="Close"
-                  className="p-2 rounded-md text-slate-500 hover:bg-slate-100"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-6 flex-1 overflow-y-auto custom-scrollbar">
-                <section>
-                  <h3 className="text-base font-bold text-slate-900 mb-2">Risk analysis</h3>
-                  <p className="text-sm text-slate-700">{interventionPlan.riskAnalysis}</p>
-                </section>
-
-                <section>
-                  <h3 className="text-base font-bold text-slate-900 mb-3">Remedial action steps</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {(interventionPlan.remedialSteps || []).map((step: any, idx: number) => (
-                      <div key={idx} className="p-4 rounded-lg border border-slate-200">
-                        <span className="rounded-full px-2.5 py-1 text-xs font-bold bg-blue-50 text-blue-800">{step.targetGroup}</span>
-                        <h4 className="font-bold text-slate-900 mt-2">{step.title}</h4>
-                        <p className="text-sm text-slate-600 mt-1">{step.description}</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
-                <section>
-                  <h3 className="text-base font-bold text-slate-900 mb-2">Long-term monitoring</h3>
-                  <p className="text-sm text-slate-700">{interventionPlan.monitoringStrategy}</p>
-                </section>
-              </div>
-
-              <div className="px-6 py-4 border-t border-slate-200 flex flex-wrap justify-end gap-3">
-                <button
-                  onClick={() => setShowInterventionModal(false)}
-                  className="h-10 px-4 border border-slate-300 bg-white text-slate-700 rounded-md font-bold hover:bg-slate-50"
-                >
-                  Close
-                </button>
-                <button className="h-10 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold flex items-center gap-2">
-                  <FileText size={18} />
-                  Export plan
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

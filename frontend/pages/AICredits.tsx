@@ -12,7 +12,6 @@ import {
   Loader2,
   Building2,
   Calendar,
-  MoreVertical,
   AlertTriangle as ShieldAlert
 } from 'lucide-react';
 import { 
@@ -186,9 +185,6 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
         <Calendar className="text-slate-500" size={16} />
         Last {report.periodDays} days
       </div>
-      <button className="h-10 w-10 flex items-center justify-center bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50" aria-label="Download report" title="Download report">
-        <Download size={18} />
-      </button>
     </div>
   );
 
@@ -281,7 +277,7 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
                 </div>
               ))}
             </div>
-            <button className="mt-6 text-sm text-teal-700 font-semibold hover:underline flex items-center gap-1">
+            <button type="button" onClick={() => setSelectedView('classes')} className="mt-6 text-sm text-teal-700 font-semibold hover:underline flex items-center gap-1">
               View detailed breakdown
               <ChevronRight size={14} />
             </button>
@@ -482,13 +478,12 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
                 <th className={thCls}>Credits used</th>
                 <th className={thCls}>Allocation</th>
                 <th className={thCls}>Status</th>
-                <th className={`${thCls} text-right`}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {highConsumers.length === 0 && (
                 <tr className="border-t border-slate-100">
-                  <td colSpan={6} className="px-5 py-10 text-center text-slate-600">No students match.</td>
+                  <td colSpan={5} className="px-5 py-10 text-center text-slate-600">No students match.</td>
                 </tr>
               )}
               {highConsumers.map((user, i) => (
@@ -520,11 +515,6 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
                     }`}>
                       {user.status}
                     </span>
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <button className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md" aria-label={`More actions for ${user.name}`}>
-                      <MoreVertical size={18} />
-                    </button>
                   </td>
                 </tr>
               ))}

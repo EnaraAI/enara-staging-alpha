@@ -120,14 +120,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, stud
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-start gap-3">
-          <button
-            onClick={() => window.history.back()}
-            className="mt-1 p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md"
-            title="Go Back"
-            aria-label="Go back"
-          >
-            <ChevronLeft size={20} />
-          </button>
           <div>
             <h1 className="text-3xl font-extrabold text-slate-900">School overview</h1>
             <p className="text-slate-600 mt-1">

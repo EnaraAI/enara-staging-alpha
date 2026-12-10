@@ -19,7 +19,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
 import { MessageContent } from '../components/MessageContent';
-import { stripMarkdownForSpeech } from '../services/speechText';
 import {
   PlayCircle,
   Lock,
@@ -31,7 +30,6 @@ import {
   X,
   Maximize2,
   Bot,
-  Volume2,
   Send,
   Video,
   File,
@@ -48,7 +46,6 @@ import {
   Download,
 } from 'lucide-react';
 import { Course, Lesson, Module, ChatMessage } from '../types';
-import { generateSpeech } from '../services/geminiService';
 import { LiveAvatarModal } from '../components/enara/LiveAvatarModalLazy';
 import { LiveUsageLine, NO_CALLS_LEFT, noCallsLeft, useLiveUsage } from '../components/enara/LiveUsage';
 
@@ -120,7 +117,6 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
   ]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [isReadingId, setIsReadingId] = useState<string | null>(null);
   const [tutorSessionId, setTutorSessionId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
@@ -372,50 +368,6 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
       const message = errorMessage(err, 'The tutor is unavailable right now.');
       toast.error('AI Tutor error', message);
       showReply(`Sorry, I couldn't reach the tutor: ${message}`);
-    }
-  };
-
-  const handleReadAloud = async (message: ChatMessage) => {
-    if (isReadingId === message.id) {
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-        audioContextRef.current = null;
-      }
-      setIsReadingId(null);
-      return;
-    }
-
-    setIsReadingId(message.id);
-    const audioData = await generateSpeech(stripMarkdownForSpeech(message.text));
-    
-    if (audioData) {
-      const decodedData = atob(audioData);
-      const uint8Array = new Uint8Array(decodedData.length);
-      for (let i = 0; i < decodedData.length; i++) {
-        uint8Array[i] = decodedData.charCodeAt(i);
-      }
-
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-      }
-      audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
-
-      const ctx = audioContextRef.current;
-      const dataInt16 = new Int16Array(uint8Array.buffer);
-      const audioBuffer = ctx.createBuffer(1, dataInt16.length, 24000);
-      const channelData = audioBuffer.getChannelData(0);
-      for (let i = 0; i < dataInt16.length; i++) {
-        channelData[i] = dataInt16[i] / 32768.0;
-      }
-
-      const source = ctx.createBufferSource();
-      source.buffer = audioBuffer;
-      source.connect(ctx.destination);
-      source.onended = () => setIsReadingId(null);
-      source.start();
-    } else {
-      setIsReadingId(null);
-      toast.info('Read aloud is not available yet', 'Use the live tutor to hear explanations spoken.');
     }
   };
 
@@ -707,18 +659,6 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
                         className="w-full h-auto object-cover"
                         referrerPolicy="no-referrer"
                       />
-                    </div>
-                  )}
-                  {msg.role === 'ai' && (
-                    <div className="mt-2 pt-2 border-t border-[#e5e7eb] flex items-center">
-                      <button
-                        type="button"
-                        onClick={() => handleReadAloud(msg)}
-                        className={`p-1 rounded-md transition-colors ${isReadingId === msg.id ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-white'}`}
-                        aria-label={isReadingId === msg.id ? 'Stop reading aloud' : 'Read aloud'}
-                      >
-                        <Volume2 size={14} />
-                      </button>
                     </div>
                   )}
                 </div>
