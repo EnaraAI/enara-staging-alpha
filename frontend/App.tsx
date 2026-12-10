@@ -857,7 +857,7 @@ const App: React.FC = () => {
         userName={userName} roleLabel={isTeacher ? 'Teacher' : 'School admin'} scope={isTeacher ? 'teacher' : 'school'}
         onLogout={handleLogout} banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={staffAssistant}>
         {section && section.tabs.length > 1 && (
-          <div className="px-4 sm:px-8 pt-6">
+          <div className="px-4 sm:px-8 pt-6 sp-tabwrap">
             <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />
           </div>
         )}

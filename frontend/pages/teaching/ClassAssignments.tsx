@@ -16,6 +16,9 @@ import {
 import { toast } from '../../services/toastService';
 import { SubmissionReview } from './GradingReview';
 import { GradeHistory } from './GradeHistory';
+import { KpiCard, SparkBadge, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
+import { CheckCircle2, ClipboardList, Clock, UserX } from 'lucide-react';
 import { DEFAULT_SPEAKING, SpeakingAttemptsPanel, SpeakingPreview, SpeakingSettingsFields, speakingPayload } from './SpeakingExamSettings';
 
 // Class assignments (Phase 3): give a published assessment version to a
@@ -149,6 +152,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
   const [extend, setExtend] = useState<{ studentId: string; name: string } | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const [ext, setExt] = useState({ dueAt: toLocalInput(new Date(Date.now() + 2 * 86400000)), reason: '' });
+  const spark = useUiDesign() === 'spark';
 
   useEffect(() => {
     fetchTeachingClasses()
@@ -182,10 +186,33 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
     }
   };
 
-  if (disabled) return <p className="max-w-4xl mx-auto p-8 text-slate-700">The teaching workflow isn't enabled for your school.</p>;
+  const msg = spark ? 'sp-page p-4 sm:p-8 sp-muted' : 'max-w-4xl mx-auto p-8 text-slate-700';
+  if (disabled) return <p className={msg}>The teaching workflow isn't enabled for your school.</p>;
   if (classes === null) return <div className="p-8 flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
-  if (!classes.length) return <p className="max-w-4xl mx-auto p-8 text-slate-700">No classes to show. Teachers see the classes they teach.</p>;
-  if (review) return <div className="max-w-4xl mx-auto p-6"><SubmissionReview attemptId={review} onClose={() => { setReview(null); if (detail) openDetail(detail.assignment.id); }} /></div>;
+  if (!classes.length) return <p className={msg}>No classes to show. Teachers see the classes they teach.</p>;
+  if (review) return <div className={spark ? 'p-4 sm:p-8 max-w-4xl' : 'max-w-4xl mx-auto p-6'}><SubmissionReview attemptId={review} onClose={() => { setReview(null); if (detail) openDetail(detail.assignment.id); }} /></div>;
+
+  // Modals shared by both designs.
+  const dialogs = (
+    <>
+      {creating && <CreateAssignment classes={classes} onClose={() => setCreating(false)} onDone={() => { setCreating(false); loadList(); }} />}
+      {history && detail && <GradeHistory assignmentId={detail.assignment.id} studentId={history} onClose={() => { setHistory(null); openDetail(detail.assignment.id); }} />}
+      {extend && detail && (
+        <Modal title={`Extension for ${extend.name}`} onClose={() => setExtend(null)}>
+          <label className="block text-sm">New due date<input type="datetime-local" className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm" value={ext.dueAt} onChange={(e) => setExt({ ...ext, dueAt: e.target.value })} /></label>
+          <label className="block text-sm">Reason<input className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm" value={ext.reason} onChange={(e) => setExt({ ...ext, reason: e.target.value })} /></label>
+          <p className="text-xs text-slate-500">The original due date is kept; this extension is recorded with your name and the reason.</p>
+          <div className="flex justify-end"><button disabled={!ext.reason} onClick={() => act(() => grantAssignmentExtension(detail.assignment.id, extend.studentId, new Date(ext.dueAt).toISOString(), ext.reason), 'Extension granted').then(() => setExtend(null))} className="px-3 py-2 text-sm rounded-lg bg-indigo-700 text-white font-semibold disabled:opacity-50">Grant</button></div>
+        </Modal>
+      )}
+    </>
+  );
+
+  if (spark) return (
+    <AssignmentsSpark classes={classes} classId={classId} onClass={setClassId} list={list} detail={detail}
+      onCreate={() => setCreating(true)} onOpen={openDetail} onBack={() => setDetail(null)} act={act}
+      onReview={setReview} onHistory={setHistory} onExtend={setExtend} dialogs={dialogs} />
+  );
 
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-4">
@@ -275,3 +302,100 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
     </div>
   );
 };
+
+// The Enara Spark version (docs/ux/UX_REDESIGN_PLAN.md, phase 2): a list of the class's assignments first,
+// then one assignment at a time with its counts, its actions and the class roster.
+const ROSTER_TONE: Record<string, 'danger' | 'warning' | 'success' | 'info' | 'neutral'> = {
+  missing: 'danger', grading_delayed: 'danger', awaiting_review: 'warning', released: 'success', graded: 'info', submitted: 'info', grading: 'info',
+};
+const A_TONE: Record<string, 'success' | 'info' | 'neutral' | 'warning'> = { active: 'success', scheduled: 'info', draft: 'warning', closed: 'neutral', archived: 'neutral' };
+const dt = (d: string) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+
+function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, onOpen, onBack, act, onReview, onHistory, onExtend, dialogs }: {
+  classes: any[]; classId: string; onClass: (id: string) => void; list: any[] | null; detail: any; onCreate: () => void; onOpen: (id: string) => void; onBack: () => void;
+  act: (fn: () => Promise<any>, ok: string) => Promise<void>; onReview: (id: string) => void; onHistory: (id: string) => void; onExtend: (s: { studentId: string; name: string }) => void; dialogs: React.ReactNode;
+}) {
+  const a = detail?.assignment;
+  const sm = detail?.summary;
+  return (
+    <div className="sp-page p-4 sm:p-8 sp-stack" data-testid="assignments-spark">
+      {!detail ? (
+        <>
+          <SparkPageHeader eyebrow="Assign" title="Assignments" help="Give a published assessment to a class, see who handed in, and release results."
+            actions={<>
+              <select aria-label="Class" value={classId} onChange={(e) => onClass(e.target.value)} className="border rounded-lg px-3 py-2 text-sm bg-white">{classes.map((c) => <option key={c.id} value={c.id}>{c.courseName}</option>)}</select>
+              <button type="button" className="sp-btn primary" onClick={onCreate}><Plus size={16} /> New assignment</button>
+            </>} />
+          <SparkCard title={classes.find((c) => c.id === classId)?.courseName ?? 'Assignments'} aside={list?.length ? <SparkBadge>{list.length}</SparkBadge> : undefined}>
+            {!list ? <p className="sp-empty"><Loader2 className="w-4 h-4 animate-spin inline" /> Loading…</p> : !list.length ? (
+              <p className="sp-empty">No assignments for this class yet. Use New assignment to give it a published assessment.</p>
+            ) : (
+              <div className="sp-scroll">
+                <table className="sp-table stack">
+                  <thead><tr><th>Assignment</th><th>Status</th><th className="sp-hide-sm">Due</th><th aria-label="Open" /></tr></thead>
+                  <tbody>
+                    {list.map((x) => (
+                      <tr key={x.id}>
+                        <td><div className="t" dir="auto">{x.title}</div><LmsActivityLine activities={x.lmsActivities} archived={x.state === 'archived'} compact /></td>
+                        <td><SparkBadge tone={A_TONE[x.status] ?? 'neutral'}>{A_STATUS[x.status] ?? x.status}</SparkBadge></td>
+                        <td className="sp-hide-sm tabular-nums">{dt(x.dueAt)}</td>
+                        <td className="end" style={{ textAlign: 'end' }}><button type="button" className="sp-btn secondary sm" data-open={x.id} onClick={() => onOpen(x.id)}>Open</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SparkCard>
+        </>
+      ) : (
+        <>
+          <div><button type="button" className="sp-btn ghost sm" onClick={onBack}>← All assignments</button></div>
+          <SparkPageHeader eyebrow={A_STATUS[a.status] ?? a.status} title={<span dir="auto">{a.title}</span>}
+            help={`Version ${a.assessmentVersion} · due ${dt(a.dueAt)} (${a.timeZone}) · ${a.releasePolicy === 'manual' ? 'results held until you release them' : 'results released automatically'}`}
+            actions={<>
+              {a.state === 'draft' && <button type="button" className="sp-btn primary" onClick={() => act(() => assignmentAction(a.id, 'publish'), 'Published')}>Publish</button>}
+              {a.state === 'published' && <button type="button" className="sp-btn secondary" onClick={() => window.confirm('Close now? Students can no longer submit.') && act(() => assignmentAction(a.id, 'close'), 'Closed')}>Close</button>}
+              {a.state === 'closed' && <button type="button" className="sp-btn secondary" onClick={() => act(() => assignmentAction(a.id, 'reopen'), 'Reopened')}>Reopen</button>}
+              <button type="button" className="sp-btn primary" onClick={() => act(() => releaseAllResults(a.id), 'Results released')}>Release final results</button>
+              {a.state !== 'archived' && <button type="button" className="sp-btn ghost" onClick={() => window.confirm('Archive? Submissions and grades are kept.') && act(() => assignmentAction(a.id, 'archive'), 'Archived')}>Archive</button>}
+            </>} />
+          <LmsActivityLine activities={a.lmsActivities} archived={a.state === 'archived'} />
+          <div className="sp-grid k4">
+            <KpiCard label="Awaiting review" value={sm.awaitingReview} icon={ClipboardList} note={`${sm.graded} final, not released`} />
+            <KpiCard label="Missing" value={sm.missing} icon={UserX} tone={sm.missing ? 'warn' : 'default'} note="not handed in by the due date" />
+            <KpiCard label="Not started" value={sm.notStarted} icon={Clock} note={`${sm.inProgress} in progress`} />
+            <KpiCard label="Released" value={sm.released} icon={CheckCircle2} note={`of ${sm.students} students`} />
+          </div>
+          {a.format === 'english_conversation' && <SpeakingAttemptsPanel assignmentId={a.id} />}
+          <SparkCard title="Students" aside={<SparkBadge>{detail.roster.length}</SparkBadge>}>
+            <div className="sp-scroll">
+              <table className="sp-table stack">
+                <thead><tr><th>Student</th><th>Status</th><th className="sp-hide-sm">Due</th><th>Score</th><th aria-label="Actions" /></tr></thead>
+                <tbody>
+                  {detail.roster.map((r: any) => (
+                    <tr key={r.studentId}>
+                      <td><div className="t">{r.name}</div></td>
+                      <td>
+                        <SparkBadge tone={ROSTER_TONE[r.status] ?? 'neutral'}>{STATUS[r.status] ?? r.status}</SparkBadge>{r.late && <> <SparkBadge tone="warning">late</SparkBadge></>}
+                        {r.newerAttemptWaiting && <div className="s" data-testid="newer-attempt-waiting">Newer attempt waiting for review{r.lastReleasedScore != null ? ` (released result: ${r.lastReleasedScore})` : ''}</div>}
+                      </td>
+                      <td className="sp-hide-sm tabular-nums">{new Date(r.dueAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</td>
+                      <td className="tabular-nums">{r.score ?? '–'}{r.lmsValueDiffers ? <> <SparkBadge tone="warning">Changed in LMS</SparkBadge></> : null}</td>
+                      <td className="end" style={{ textAlign: 'end', whiteSpace: 'nowrap' }}>
+                        {r.latestAttemptId && <button type="button" className="sp-btn secondary sm" onClick={() => onReview(r.latestAttemptId)}>Review</button>}{' '}
+                        {detail.gradeLedger && <button type="button" className="sp-btn ghost sm" onClick={() => onHistory(r.studentId)}>History</button>}{' '}
+                        <button type="button" className="sp-btn ghost sm" onClick={() => onExtend({ studentId: r.studentId, name: r.name })}>Extend</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SparkCard>
+        </>
+      )}
+      {dialogs}
+    </div>
+  );
+}

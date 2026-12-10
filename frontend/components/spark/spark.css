@@ -174,3 +174,6 @@
 .spark .sp-table.stack td.end{margin-inline-start:auto}
 .spark .sp-table.stack tbody tr:hover td{background:none}
 }
+/* A section's tabs sit right above the page: the page's own top padding shrinks so they read as one. */
+.spark .sp-tabwrap .sp-tabs{margin-bottom:0}
+.spark .sp-tabwrap + .sp-page,.spark .sp-tabwrap + * > .sp-page:first-child{padding-top:20px}
