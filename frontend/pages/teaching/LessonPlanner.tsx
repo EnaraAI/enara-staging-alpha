@@ -16,6 +16,8 @@ import {
 import { toast } from '../../services/toastService';
 import { SourcePicker } from '../../components/SourcePicker';
 import { UsageChip } from '../../components/UsageChip';
+import { SparkBadge, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
 
 // Lesson planner (Phase 3): AI drafts a plan from the lesson, objectives and
 // course passages; the teacher edits it. Regenerating a section never touches
@@ -40,6 +42,8 @@ export const LessonPlanner: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<any>({ classId: '', lessonId: '', objectiveIds: [] as string[], uploadIds: [] as string[], durationMinutes: 45, learnerLevel: '', goals: '', preferences: '', language: 'en' });
   const [objectives, setObjectives] = useState<any[]>([]);
+  const [showNew, setShowNew] = useState(false);
+  const spark = useUiDesign() === 'spark';
 
   const load = () => fetchLessonPlans().then((r) => setPlans(r.plans)).catch((err) => { if (isFeatureDisabled(err)) setDisabled(true); setPlans([]); });
   useEffect(() => {
@@ -91,21 +95,12 @@ export const LessonPlanner: React.FC = () => {
     }
   };
 
-  if (disabled) return <p className="max-w-4xl mx-auto p-8 text-slate-700">The teaching workflow isn't enabled for your school.</p>;
+  if (disabled) return <p className={spark ? 'sp-page p-4 sm:p-8 sp-muted' : 'max-w-4xl mx-auto p-8 text-slate-700'}>The teaching workflow isn't enabled for your school.</p>;
   if (plans === null) return <div className="p-8 flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
   const field = 'mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm';
   const total = plan ? plan.sections.reduce((n: number, s: any) => n + (Number(s.durationMinutes) || 0), 0) : 0;
-
-  return (
-    <div className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6">
-      <aside className="space-y-4">
-        <h1 className="text-xl font-bold text-slate-900">Lesson planner</h1>
-        {aiOn && <UsageChip features={['ai_lesson_plan', 'ai_lesson_plan_section']} label="AI drafts" />}
-        {!aiOn ? (
-          <p role="status" className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-4">AI lesson planning is switched off for your school. Your school administrator can ask ENARA to turn it on. Plans you already have are listed below.</p>
-        ) : (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-slate-800">New AI draft</h2>
+  const draftFields = (
+    <>
           {!classes.length ? <p className="text-sm text-slate-500">None of your classes has a curriculum yet.</p> : (
             <>
               <label className="block text-sm">Class<select className={field} value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value, lessonId: '', objectiveIds: [] })}>{classes.map((c) => <option key={c.id} value={c.id}>{c.courseName}</option>)}</select></label>
@@ -126,28 +121,16 @@ export const LessonPlanner: React.FC = () => {
               <button disabled={busy} onClick={generate} className="w-full inline-flex justify-center items-center gap-1 px-3 py-2 text-sm rounded-lg bg-violet-700 text-white font-semibold disabled:opacity-50">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Draft a plan</button>
             </>
           )}
-        </div>
-        )}
-        <div>
-          <h2 className="text-sm font-semibold text-slate-800 mb-1">Your plans</h2>
-          {!plans.length ? <p className="text-sm text-slate-500">None yet.</p> : (
-            <ul className="space-y-1">{plans.map((p) => (
-              <li key={p.id}><button onClick={() => open(p.id)} className={`w-full text-left rounded-lg px-3 py-2 text-sm border ${plan?.id === p.id ? 'border-indigo-500 bg-indigo-50' : 'border-transparent hover:bg-slate-100'}`}>
-                <span className="block font-medium truncate">{p.title}</span><span className="text-xs text-slate-500">{p.status === 'saved' ? `Saved v${p.version}` : 'Draft'} · {p.durationMinutes} min</span>
-              </button></li>
-            ))}</ul>
-          )}
-        </div>
-      </aside>
-      <main>
-        {!plan ? <p className="text-slate-600">Draft a new plan or open one of yours.</p> : (
+    </>
+  );
+  const planEditor = plan ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <input aria-label="Plan title" className="text-xl font-bold text-slate-900 border-b border-transparent focus:border-slate-300 outline-none flex-1 min-w-0" value={plan.title} onChange={(e) => { setPlan({ ...plan, title: e.target.value }); setDirty(true); }} />
               <div className="flex gap-2">
-                <button disabled={busy || !dirty} onClick={() => run(saveDraft, 'Draft saved')} className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm disabled:opacity-40">Save draft</button>
-                <button disabled={busy} onClick={() => run(async () => { if (dirty) await saveDraft(); setPlan(await saveLessonPlanVersion(plan.id)); }, 'Version saved')} className="px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-sm font-semibold">Save version</button>
-                <button onClick={() => window.confirm('Archive this plan?') && run(async () => { await archiveLessonPlan(plan.id); setPlan(null); }, 'Archived')} className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm">Archive</button>
+                <button disabled={busy || !dirty} onClick={() => run(saveDraft, 'Draft saved')} className={spark ? 'sp-btn secondary' : 'px-3 py-1.5 rounded-lg border border-slate-300 text-sm disabled:opacity-40'}>Save draft</button>
+                <button disabled={busy} onClick={() => run(async () => { if (dirty) await saveDraft(); setPlan(await saveLessonPlanVersion(plan.id)); }, 'Version saved')} className={spark ? 'sp-btn primary' : 'px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-sm font-semibold'}>Save version</button>
+                <button onClick={() => window.confirm('Archive this plan?') && run(async () => { await archiveLessonPlan(plan.id); setPlan(null); }, 'Archived')} className={spark ? 'sp-btn ghost' : 'px-3 py-1.5 rounded-lg border border-slate-300 text-sm'}>Archive</button>
               </div>
             </div>
             <p className="text-sm text-slate-600">{dirty ? <span className="text-amber-700 font-semibold">Unsaved changes · </span> : null}{plan.status === 'saved' ? `Saved as version ${plan.version}` : 'Draft'} · {total} of {plan.durationMinutes} minutes planned · AI-written sections are marked until you edit them.</p>
@@ -173,7 +156,74 @@ export const LessonPlanner: React.FC = () => {
             ))}
             {plan.versions?.length > 0 && <p className="text-xs text-slate-500">Saved versions: {plan.versions.map((v: any) => `v${v.version} (${new Date(v.savedAt).toLocaleDateString()})`).join(', ')}</p>}
           </div>
+  ) : null;
+
+  // Enara Spark (docs/ux/UX_REDESIGN_PLAN.md, phase 2): your plans first, then one plan at a time.
+  if (spark) return (
+    <div className="sp-page p-4 sm:p-8 sp-stack" data-testid="planner-spark">
+      {!plan ? (
+        <>
+          <SparkPageHeader eyebrow="Teach" title="Lesson plans"
+            help="AI drafts a plan from the lesson, its objectives and your course material. You edit it and save numbered versions. Lessons themselves never change."
+            actions={aiOn && classes.length ? <button type="button" className="sp-btn primary" aria-expanded={showNew} onClick={() => setShowNew(!showNew)}><Sparkles size={16} /> Draft a plan</button> : undefined} />
+          {aiOn && <div><UsageChip features={['ai_lesson_plan', 'ai_lesson_plan_section']} label="AI drafts" /></div>}
+          {!aiOn && <SparkCard><p role="status" className="sp-empty">AI lesson planning is switched off for your school. Your school administrator can ask ENARA to turn it on. Plans you already have are listed below.</p></SparkCard>}
+          {aiOn && (showNew || !classes.length) && <div className="max-w-2xl"><SparkCard title="New AI draft"><div className="space-y-2">{draftFields}</div></SparkCard></div>}
+          <SparkCard title="Your plans" aside={plans.length ? <SparkBadge>{plans.length}</SparkBadge> : undefined}>
+            {!plans.length ? <p className="sp-empty">No plans yet.{aiOn ? ' Use Draft a plan to make your first one.' : ''}</p> : (
+              <div className="sp-scroll">
+                <table className="sp-table stack">
+                  <thead><tr><th>Plan</th><th>Status</th><th className="sp-hide-sm">Length</th><th aria-label="Open" /></tr></thead>
+                  <tbody>
+                    {plans.map((p) => (
+                      <tr key={p.id}>
+                        <td><div className="t" dir="auto">{p.title}</div></td>
+                        <td><SparkBadge tone={p.status === 'saved' ? 'success' : 'warning'}>{p.status === 'saved' ? `Saved v${p.version}` : 'Draft'}</SparkBadge></td>
+                        <td className="sp-hide-sm tabular-nums">{p.durationMinutes} min</td>
+                        <td className="end" style={{ textAlign: 'end' }}><button type="button" className="sp-btn secondary sm" data-open={p.id} onClick={() => open(p.id)}>Open</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SparkCard>
+        </>
+      ) : (
+        <>
+          <div><button type="button" className="sp-btn ghost sm" onClick={() => (!dirty || window.confirm('Leave without saving your changes?')) && (setPlan(null), setDirty(false))}>← All plans</button></div>
+          <div className="max-w-4xl">{planEditor}</div>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6">
+      <aside className="space-y-4">
+        <h1 className="text-xl font-bold text-slate-900">Lesson planner</h1>
+        {aiOn && <UsageChip features={['ai_lesson_plan', 'ai_lesson_plan_section']} label="AI drafts" />}
+        {!aiOn ? (
+          <p role="status" className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-4">AI lesson planning is switched off for your school. Your school administrator can ask ENARA to turn it on. Plans you already have are listed below.</p>
+        ) : (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-slate-800">New AI draft</h2>
+          {draftFields}
+        </div>
         )}
+        <div>
+          <h2 className="text-sm font-semibold text-slate-800 mb-1">Your plans</h2>
+          {!plans.length ? <p className="text-sm text-slate-500">None yet.</p> : (
+            <ul className="space-y-1">{plans.map((p) => (
+              <li key={p.id}><button onClick={() => open(p.id)} className={`w-full text-left rounded-lg px-3 py-2 text-sm border ${plan?.id === p.id ? 'border-indigo-500 bg-indigo-50' : 'border-transparent hover:bg-slate-100'}`}>
+                <span className="block font-medium truncate">{p.title}</span><span className="text-xs text-slate-500">{p.status === 'saved' ? `Saved v${p.version}` : 'Draft'} · {p.durationMinutes} min</span>
+              </button></li>
+            ))}</ul>
+          )}
+        </div>
+      </aside>
+      <main>
+        {!plan ? <p className="text-slate-600">Draft a new plan or open one of yours.</p> : planEditor}
       </main>
     </div>
   );

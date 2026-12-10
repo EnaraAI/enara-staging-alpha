@@ -177,3 +177,14 @@
 /* A section's tabs sit right above the page: the page's own top padding shrinks so they read as one. */
 .spark .sp-tabwrap .sp-tabs{margin-bottom:0}
 .spark .sp-tabwrap + .sp-page,.spark .sp-tabwrap + * > .sp-page:first-child{padding-top:20px}
+/* Forms inside Spark pages (phase 2): labelled fields in a grid that wraps on phones. */
+.spark .sp-fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.spark .sp-fields label{display:flex;flex-direction:column;gap:6px;font:500 13px var(--font-sans);color:var(--muted-foreground)}
+.spark .sp-fields .wide{grid-column:1/-1}
+.spark .sp-in{height:38px;border:1px solid var(--input);border-radius:var(--radius-md);padding:0 10px;background:var(--card);color:var(--foreground);font:400 14px var(--font-sans);width:100%}
+.spark textarea.sp-in{height:auto;min-height:90px;padding:8px 10px}
+.spark .sp-in:focus{outline:none;border-color:var(--electric);box-shadow:0 0 0 3px rgba(47,107,255,.15)}
+.spark .sp-meta{font-size:12.5px;color:var(--muted-foreground)}
+.spark .sp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.spark .sp-quote{background:var(--muted);border-radius:var(--radius-md);padding:10px 12px;white-space:pre-wrap;font-size:14px}
+.spark .sp-btn:disabled{opacity:.45;cursor:not-allowed}
