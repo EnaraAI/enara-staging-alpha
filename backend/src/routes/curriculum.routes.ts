@@ -17,6 +17,8 @@ import {
   removeChapterUpload,
   getBatchesForAssignment,
   publishCurriculumToClass,
+  listCurriculumClasses,
+  setCurriculumClasses,
   setChapterQuiz,
   generateChapterQuiz,
 } from '../controllers/curriculum.controller';
@@ -32,8 +34,9 @@ const upload = multer({
 const router = Router();
 
 // P1: authors (teachers and admins) work on their own content; school-wide
-// actions (deploy, delete, batch assignment) need content:manage_school,
-// which teachers do not hold by default. Controllers scope every lookup.
+// actions (deploy, batch assignment) need content:manage_school, which
+// teachers do not hold by default. Teachers may delete their own curriculum
+// and publish it to the classes they teach. Controllers scope every lookup.
 const manageSchool = requirePermission('content:manage_school');
 router.use(authMiddleware, requirePermission('content:author'));
 
@@ -42,7 +45,9 @@ router.get('/:id', getCurriculum);
 router.post('/', createCurriculum);
 router.patch('/:id', updateCurriculum);
 router.patch('/:id/deploy', manageSchool, deployCurriculum);
-router.delete('/:id', manageSchool, deleteCurriculum);
+router.delete('/:id', deleteCurriculum);
+router.get('/:id/classes', requirePermission('content:publish'), listCurriculumClasses);
+router.put('/:id/classes', requirePermission('content:publish'), setCurriculumClasses);
 router.post('/:id/publish-to-class', requirePermission('content:publish', 'class:teach'), publishCurriculumToClass);
 
 router.get('/:id/batches', manageSchool, getBatchesForAssignment);
