@@ -66,7 +66,9 @@ test.describe.serial('20 · Parents: every subject the child studies', () => {
     const held = maths.subject.results.find((r: { id: string }) => r.id === st.held);
     expect(held).toMatchObject({ score: null, waiting: true });
     expect(maths.subject.results.find((r: { title: string }) => r.title === st.titles.maths)).toMatchObject({ score: 75 });
-    expect(JSON.stringify(maths.recommendations)).not.toContain('100');
+    // The held quiz scored 100%: that score must not reach the advice. Quiz titles carry a run timestamp,
+    // which can itself contain "100", so look for the score (100% / 100٪), not the bare digits.
+    expect(JSON.stringify(maths.recommendations)).not.toMatch(/100\s*[%٪]/);
 
     // UI, phone width: chips and one card per subject.
     const chips = page.getByTestId('pp-subjects');
