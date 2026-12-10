@@ -7,10 +7,12 @@ import {
   type StaffAccountRole, type WorkspaceInvitation, type WorkspaceUser,
 } from '../../services/apiService';
 import { toast } from '../../services/toastService';
+import { StaffImport } from './StaffImport';
 
 // People (Workspace Admin, P22): the school's accounts and invitations.
 // Create a teacher or academic manager with a password (shown once; they
-// choose their own at the first sign-in), or invite by email (the link is
+// choose their own at the first sign-in), many at once from a CSV file
+// (StaffImport), or invite by email (the link is
 // shown once, to copy if email is not set up). Give a teacher or academic
 // manager a new password when they forget it, revoke open invitations, and
 // disable or re-enable accounts. A disabled account cannot sign in and is
@@ -31,7 +33,7 @@ export const People: React.FC = () => {
   const me = getSessionUser();
   const spark = useUiDesign() === 'spark';
   const [roleFilter, setRoleFilter] = useState('all');
-  const [mode, setMode] = useState<'create' | 'invite'>('create');
+  const [mode, setMode] = useState<'create' | 'import' | 'invite'>('create');
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<StaffAccountRole>('teacher');
@@ -137,7 +139,7 @@ export const People: React.FC = () => {
   );
   const modeTabs = (
     <div role="tablist" aria-label="How to add the person" className={spark ? 'sp-tabs' : 'inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-sm'}>
-      {([['create', 'Create with a password'], ['invite', 'Send an invitation']] as const).map(([id, label]) => (
+      {([['create', 'Create with a password'], ['import', 'Upload a CSV file'], ['invite', 'Send an invitation']] as const).map(([id, label]) => (
         <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)}
           className={spark ? undefined : `px-3 py-1.5 rounded-md font-semibold ${mode === id ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600'}`}>{label}</button>
       ))}
@@ -151,7 +153,7 @@ export const People: React.FC = () => {
     const shown = roleFilter === 'all' ? all : all.filter((u) => u.role === roleFilter);
     return (
       <div className="sp-page p-4 sm:p-8 sp-stack">
-        <SparkPageHeader eyebrow="People" title="Accounts" help="Create accounts for teachers and academic managers, invite people by email, and disable accounts that should no longer have access." />
+        <SparkPageHeader eyebrow="People" title="Accounts" help="Create accounts for teachers and academic managers (one at a time or from a CSV file), invite people by email, and disable accounts that should no longer have access." />
         <div className="sp-grid k4">
           <KpiCard label="Accounts" value={users ? all.length : '…'} icon={Users} />
           <KpiCard label="Active" value={users ? all.filter((u) => u.status === 'active').length : '…'} icon={UserCheck} />
@@ -162,7 +164,7 @@ export const People: React.FC = () => {
         <SparkCard title="Add someone">
           <div className="sp-stack">
           {modeTabs}
-          {mode === 'create' ? (
+          {mode === 'import' ? <StaffImport spark onCreated={load} /> : mode === 'create' ? (
             <form onSubmit={createAccount} className="sp-stack" aria-label="Create an account">
               <div className="sp-fields">
                 <label>Name<input className="sp-in" value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} placeholder="Sara Ali" /></label>
@@ -241,7 +243,7 @@ export const People: React.FC = () => {
 
       {credentialsBox}
       {modeTabs}
-      {mode === 'create' ? (
+      {mode === 'import' ? <StaffImport spark={false} onCreated={load} /> : mode === 'create' ? (
         <form onSubmit={createAccount} aria-label="Create an account" className="bg-white border border-slate-200 rounded-xl p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_180px_1fr_auto] items-end">
           <label className="block text-sm">Name<input className={field} value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} placeholder="Sara Ali" /></label>
           <label className="block text-sm">Email<input type="email" required className={field} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="sara@school.edu" /></label>

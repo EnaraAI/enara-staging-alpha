@@ -7,7 +7,7 @@ import { isGlobalAdmin, requireInstitutionId } from '../auth/authorization';
 import { Institution } from '../models/Institution';
 import { Invitation } from '../models/AccountToken';
 import { User } from '../models/User';
-import { ADMIN_CREATABLE_ROLES, generateTemporaryPassword, hashPassword } from '../services/staffAccounts';
+import { ADMIN_CREATABLE_ROLES, generateTemporaryPassword, hashPassword, MAX_IMPORT_ROWS, staffRoleFrom } from '../services/staffAccounts';
 import { acceptInvitation, createInvitation, INVITABLE_ROLES } from '../services/accountTokens';
 import { ensurePlainObject, getOptionalString, normalizeEmail, rejectMongoOperators, validatePassword } from '../utils/validation';
 import { getConfig } from '../config/env';
@@ -96,6 +96,69 @@ router.post('/users', asyncHandler(async (req: AuthRequest, res: Response) => {
     user: { id: user._id.toString(), email: user.email, name: user.name, role: user.role, status: user.status, origin: user.origin ?? 'live', permissions: [...permissionsFor(user)], grants: [] },
     // Shown once to the admin; only the hash is stored.
     password,
+  });
+}));
+
+// Creates many teacher and academic manager accounts at once, from the rows of
+// a CSV file the browser has read (name, email, role). With dryRun nothing is
+// created: each row comes back as ready or with the reason it can't be. A real
+// run creates the ready rows only and returns each temporary password once
+// (the admin downloads them as a file); everyone must choose their own
+// password at the first sign-in.
+router.post('/users/import', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const institutionId = await workspaceOf(req);
+  const body = ensurePlainObject(req.body);
+  rejectMongoOperators(body);
+  if (!Array.isArray(body.rows) || !body.rows.length) throw new AppError('The file has no rows', 400, 'VALIDATION_ERROR');
+  if (body.rows.length > MAX_IMPORT_ROWS) throw new AppError(`Up to ${MAX_IMPORT_ROWS} people per file. Split the file and upload the rest after.`, 400, 'TOO_MANY_ROWS');
+  const dryRun = body.dryRun === true;
+  type Row = { line: number; name: string; email: string; role?: string; status: 'ready' | 'created' | 'skipped'; reason?: string; password?: string };
+  const seen = new Set<string>();
+  const rows: Row[] = body.rows.map((raw: unknown, i: number) => {
+    const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const line = typeof r.line === 'number' && Number.isInteger(r.line) && r.line > 0 ? r.line : i + 2;
+    const name = typeof r.name === 'string' ? r.name.trim().slice(0, 120) : '';
+    const rawEmail = typeof r.email === 'string' ? r.email.trim().toLowerCase() : '';
+    const out: Row = { line, name, email: rawEmail.slice(0, 254), status: 'ready' };
+    let email: string;
+    try { email = normalizeEmail(rawEmail); } catch { return { ...out, status: 'skipped', reason: rawEmail ? 'Email is not valid' : 'Email is missing' }; }
+    const role = staffRoleFrom(r.role);
+    if (!role) return { ...out, status: 'skipped', reason: 'Role must be Teacher or Academic Manager' };
+    if (seen.has(email)) return { ...out, role, status: 'skipped', reason: 'This email is on an earlier row' };
+    seen.add(email);
+    return { ...out, email, role, name: name || email.split('@')[0] };
+  });
+  const ready = rows.filter((r) => r.status === 'ready');
+  const taken = new Set((await User.find({ email: { $in: ready.map((r) => r.email) } }).select('email').lean()).map((u) => u.email));
+  for (const r of ready) if (taken.has(r.email)) Object.assign(r, { status: 'skipped', reason: 'An account with this email already exists' });
+  if (!dryRun) {
+    for (const r of rows.filter((x) => x.status === 'ready')) {
+      const password = generateTemporaryPassword();
+      try {
+        const user = await User.create({ email: r.email, password: await hashPassword(password), role: r.role, name: r.name, institutionId, mustChangePassword: true });
+        await Invitation.updateMany({ institutionId, email: r.email, status: 'pending' }, { $set: { status: 'revoked' } });
+        Object.assign(r, { status: 'created', password, id: user._id.toString() });
+      } catch (error) {
+        // Someone made the same account a moment ago (unique email).
+        const duplicate = (error as { code?: number }).code === 11000;
+        Object.assign(r, { status: 'skipped', reason: duplicate ? 'An account with this email already exists' : 'Could not be created; try this row again' });
+      }
+    }
+    const created = rows.filter((r) => r.status === 'created');
+    logger.info('staff_accounts_imported', { institutionId, created: created.length, skipped: rows.length - created.length, importedBy: req.user!.id });
+    if (created.length) {
+      await recordAudit('users_imported', req.user, { institutionId, type: 'user', id: 'import' }, {
+        created: created.length, skipped: rows.length - created.length, teachers: created.filter((r) => r.role === 'teacher').length,
+        academicManagers: created.filter((r) => r.role === 'academic_manager').length,
+      });
+    }
+  }
+  res.status(dryRun ? 200 : 201).json({
+    dryRun,
+    rows,
+    ready: rows.filter((r) => r.status === 'ready').length,
+    created: rows.filter((r) => r.status === 'created').length,
+    skipped: rows.filter((r) => r.status === 'skipped').length,
   });
 }));
 

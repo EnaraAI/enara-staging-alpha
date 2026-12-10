@@ -27,3 +27,17 @@ export function generateTemporaryPassword(): string {
 }
 
 export const hashPassword = (password: string) => bcrypt.hash(password, getConfig().bcryptRounds);
+
+// CSV import (bulk): the role column may say it in plain words, in English or Arabic.
+const ROLE_WORDS: Record<string, AdminCreatableRole> = {
+  teacher: 'teacher', teachers: 'teacher', instructor: 'teacher', 'معلم': 'teacher', 'معلمة': 'teacher', 'مدرس': 'teacher', 'مدرسة': 'teacher',
+  academic_manager: 'academic_manager', 'academic manager': 'academic_manager', 'academic-manager': 'academic_manager', am: 'academic_manager',
+  'مدير أكاديمي': 'academic_manager', 'مديرة أكاديمية': 'academic_manager', 'مدير اكاديمي': 'academic_manager', 'مديرة اكاديمية': 'academic_manager',
+};
+export function staffRoleFrom(value: unknown): AdminCreatableRole | undefined {
+  if (typeof value !== 'string') return undefined;
+  return ROLE_WORDS[value.trim().toLowerCase().replace(/\s+/g, ' ')];
+}
+
+/** Rows per import: each password hash takes a moment, and the request must finish in time. */
+export const MAX_IMPORT_ROWS = 50;
