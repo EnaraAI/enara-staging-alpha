@@ -13,7 +13,8 @@ import { kidsAudioVisualOn, pictureChoices } from '../services/kidsPictures';
 import { kidsSpeakingInfo } from '../services/kidsSpeaking';
 import { cleanPassage, findInjection, injectionCheckOn, INJECTION_NOTE } from '../services/injectionCheck';
 import { MISSING_MARKER_NOTE, hasTrustedMarker, needsRepair } from '../services/repairOnce';
-import { outOfScopeLine, outOfScopeTurn } from '../services/groundedRefusal';
+import { NO_COURSE_MATERIAL_LINE, outOfScopeLine, outOfScopeTurn } from '../services/groundedRefusal';
+import { recordAlert } from '../services/auditTrail';
 import { LESSON_SCOPE_LINE, lessonScopeOn } from '../services/lessonScope';
 import { asksToExplainAgain, retrieveWithRewrite, reusePassages } from '../services/retrievalBoost';
 import { gradeAllSubjectsOn, practiceOutcome, practiceTurnFrom, SUBJECT_GRADE_LINE } from '../services/subjectPractice';
@@ -270,8 +271,13 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
           enaraSectionId = lesson.enaraSectionId;
         }
       }
-    } catch {
-      // Keep session context if course lookup fails mid-chat
+    } catch (error) {
+      // T2: never carry on with the course a session had before. A course the
+      // student can no longer open (or a failed lookup) answers this turn
+      // without course material; a real failure is logged.
+      const denied = error instanceof AppError && error.statusCode >= 400 && error.statusCode < 500;
+      if (!denied) logger.warn('tutor_course_lookup_failed', { sessionId: session.id, courseId, error: serializeError(error) });
+      session.curriculumId = undefined;
     }
   }
 
@@ -302,10 +308,10 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
     .filter(Boolean)
     .join('\n');
 
-  if (!enaraCourseId) {
-    enaraCourseId = getConfig().enaraDefaultCourseId;
-    enaraSectionId = undefined;
-  }
+  // T1: no shared default course. A course whose curriculum is not linked to
+  // an orchestrator course is answered by the direct model from the school's
+  // own passages; with no curriculum at all the tutor says it can't see one.
+  const noCourseMaterial = !resolvedCurriculumId;
 
   // Assignment tutor policy: refused while a 'no tutor' assignment is open;
   // 'hints only' adds a rule. Such chats (and handoffs) use the direct model,
@@ -386,17 +392,25 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
     // ragReuse: "explain again" re-uses the passages the previous reply cited (same scope); otherwise search.
     const lastCited = [...earlier].reverse().find((m) => m.role === 'ai')?.meta?.citations?.map((c) => c.chunkId).filter(Boolean) as string[] | undefined;
     const reused = retrievalAllowed && asksToExplainAgain(turn.text) && lastCited?.length
-      ? await reusePassages({ institutionId: session.institutionId, curriculumId: session.curriculumId, chunkIds: lastCited }).catch(() => [])
+      ? await reusePassages({ institutionId: session.institutionId, curriculumId: resolvedCurriculumId, chunkIds: lastCited }).catch(() => [])
       : [];
     // ragRewrite: when the search finds nothing, one keyword rewrite (English + Arabic) and one more search.
-    turn.sources = reused.length ? reused : retrievalAllowed
+    // T4: a failed search is logged and reported, never mistaken for "nothing matched".
+    let searchFailed = false;
+    const searchError = (error: unknown) => {
+      searchFailed = true;
+      logger.warn('tutor_retrieval_failed', { sessionId: session.id, curriculumId: resolvedCurriculumId, error: serializeError(error) });
+      void recordAlert('tutor_retrieval_failed', 'warning', { sessionId: session.id, curriculumId: resolvedCurriculumId }, session.institutionId).catch(() => undefined);
+    };
+    turn.sources = reused.length ? reused : retrievalAllowed && resolvedCurriculumId
       ? (await retrieveWithRewrite({
           institutionId: session.institutionId,
-          curriculumId: session.curriculumId,
+          // T3: the curriculum resolved (and enrolment-checked) in this turn, never one stored on the session.
+          curriculumId: resolvedCurriculumId,
           query: turn.text,
           lessonId: session.lessonId,
           objectiveId: session.objectiveId,
-        }).catch(() => ({ sources: [] as RetrievedSource[] }))).sources
+        }).catch((error) => { searchError(error); return { sources: [] as RetrievedSource[] }; })).sources
       : [];
     // injectionCheck: offending sentences in passages are removed; a learner message that tries to change the instructions gets a safety note.
     if (injectionCheckOn()) {
@@ -407,13 +421,15 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
     }
     // groundedRefusal: no passage for a learner question in a course that has materials -> say so, flag the turn.
     const prevAskedPractice = ['NEW_ITEM', 'SAME_ITEM'].includes(String(([...earlier].reverse().find((m) => m.role === 'ai')?.meta as { practiceTurn?: { next?: string } } | undefined)?.practiceTurn?.next ?? ''));
-    turn.outOfScope = await outOfScopeTurn({ language: Boolean(turn.language), answeringPractice: prevAskedPractice, text: turn.text, sourcesFound: turn.sources.length, institutionId: session.institutionId, curriculumId: session.curriculumId }).catch(() => false);
+    // T11: only a search that really ran (retrieval on for the school, the turn's own curriculum, no error) can say "not in the lesson".
+    const searched = retrievalAllowed && Boolean(resolvedCurriculumId) && !searchFailed && !reused.length;
+    turn.outOfScope = searched && await outOfScopeTurn({ language: Boolean(turn.language), answeringPractice: prevAskedPractice, text: turn.text, sourcesFound: turn.sources.length, institutionId: session.institutionId, curriculumId: resolvedCurriculumId }).catch(() => false);
     return {
       query: enrichedQuery,
       history,
       teachingMethod: method,
       curriculum,
-      pedagogy: arbitratePedagogy([turn.plan?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? outOfScopeLine() : undefined, lessonScopeOn() ? LESSON_SCOPE_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, engineV2('arabicRegister') && !turn.language ? registerLine(replyRegister(turn.text, (earlier as { role: string; text: string }[]).filter((m) => m.role === 'user').map((m) => m.text))) : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
+      pedagogy: arbitratePedagogy([turn.plan?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? outOfScopeLine() : undefined, lessonScopeOn() && !noCourseMaterial ? LESSON_SCOPE_LINE : undefined, noCourseMaterial && !turn.language ? NO_COURSE_MATERIAL_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, engineV2('arabicRegister') && !turn.language ? registerLine(replyRegister(turn.text, (earlier as { role: string; text: string }[]).filter((m) => m.role === 'user').map((m) => m.text))) : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
       planActive: Boolean(turn.plan),
       sourcesPrompt: turn.sources.length ? sourcesPrompt(turn.sources) : undefined,
       ...(engineV2('cache') && turn.language?.parts ? { languageContextStable: turn.language.parts.stable, languageContextDynamic: turn.language.parts.dynamic } : { languageContext: turn.language?.prompt }),
