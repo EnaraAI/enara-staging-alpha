@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiUrl } from '../services/apiService';
 import { GlowLogo } from '../components/brand/GlowLogo';
 import './bus.css';
+import { useUiDesign } from '../services/useUiDesign';
 
 // Live bus map: the bus supervisor's phone, at /bus. Sign in once with the code from the school (the phone keeps a bus token,
 // never an ENARA session). Start a trip for an assigned route; while it runs, the phone sends its position every 15 seconds and
@@ -55,6 +56,8 @@ async function call<R>(method: string, path: string, body?: unknown, token?: str
 const hm = (d: string | Date, lang: Lang) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(d));
 
 const BusApp: React.FC = () => {
+  const design = useUiDesign();
+  const root = design === 'spark' ? 'bus bus-spark' : 'bus';
   const [lang, setLang] = useState<Lang>(() => (read(LANG_KEY) === 'ar' ? 'ar' : 'en'));
   const t = T[lang];
   const [token, setToken] = useState<string | null>(() => read(TOKEN_KEY));
@@ -81,13 +84,13 @@ const BusApp: React.FC = () => {
   useEffect(() => { void refresh(); }, [refresh]);
 
   if (!token || !me) return (
-    <main className="bus" data-testid="bus-app">
+    <main className={root} data-testid="bus-app">
       <Header t={t} onLang={() => setLang(lang === 'en' ? 'ar' : 'en')} />
       {token && !me ? <p className="bus-muted" role="status">…</p> : <SignIn t={t} note={note} onDone={(tok, home) => { write(TOKEN_KEY, tok); setToken(tok); setMe(home); setNote(null); }} />}
     </main>
   );
   return (
-    <main className="bus" data-testid="bus-app">
+    <main className={root} data-testid="bus-app">
       <Header t={t} onLang={() => setLang(lang === 'en' ? 'ar' : 'en')} />
       <h1 className="bus-h1">{t.hello(me.supervisor.name)}</h1>
       {note && <p className="bus-note" role="status">{note}</p>}

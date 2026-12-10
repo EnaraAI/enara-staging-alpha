@@ -42,3 +42,21 @@
 
 /* The whole window takes the page colour (owner, 25 Nov 2026: only the middle column was filled on a computer). */
 html:has(.bus), body:has(.bus) { background: #F6F4EF; }
+
+/* Redesign step 7 (docs/ux/UX_REDESIGN_PLAN.md): with the Spark design on, the same page takes the Spark colours,
+   borders and corners. Layout and button sizes are unchanged. */
+.bus.bus-spark { --navy: #0B203C; --blue: #2F6BFF; --ok: #047857; --bad: #B91C1C; --warn: #92400E; --muted: #566376; --line: #DCE2EA;
+  background: #FCFCFD; color: #111C2C; }
+.bus.bus-spark .bus-card { border-radius: 12px; box-shadow: 0 1px 2px 0 rgba(0,0,0,.05); }
+.bus.bus-spark .bus-btn { border-color: #D0D8E2; border-radius: 10px; color: #111C2C; }
+.bus.bus-spark .bus-btn--go { color: #fff; border-color: var(--blue); }
+.bus.bus-spark .bus-btn--end { color: #fff; border-color: var(--navy); }
+.bus.bus-spark .bus-btn--warn { background: #FFFBEB; border-color: #FDE3B0; color: var(--warn); }
+.bus.bus-spark .bus-code { border-color: #D0D8E2; border-radius: 10px; }
+.bus.bus-spark .bus-code:focus { box-shadow: 0 0 0 4px #EAF0FF; }
+.bus.bus-spark .bus-lang { border-radius: 999px; }
+.bus.bus-spark .bus-note, .bus.bus-spark .bus-live { background: #ECFDF5; }
+.bus.bus-spark .bus-warn, .bus.bus-spark .bus-live--wait { background: #FFFBEB; }
+.bus.bus-spark .bus-err { background: #FEF2F2; }
+.bus.bus-spark .bus-next { border-color: var(--blue); background: #EAF0FF; border-radius: 12px; }
+html:has(.bus.bus-spark), body:has(.bus.bus-spark) { background: #FCFCFD; }
