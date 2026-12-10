@@ -23,6 +23,9 @@ import {
   updateStudent,
 } from '../services/apiService';
 import { toast } from '../services/toastService';
+import { KpiCard, SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
+import { AlertTriangle as SpAlert, Award as SpAward, TrendingUp as SpTrend, Users as SpUsers } from 'lucide-react';
 import { PendingPhotoQueue, StudentAvatar } from '../components/StudentPhoto';
 import { ArchivedStudentsPanel, confirmAndDeletePermanently, DeletedStudentAlertsPanel, UnplacedStudentsPanel } from '../components/ArchivePanels';
 import { StudentGroupsPanel, useMultiClass } from '../components/StudentGroupsPanel';
@@ -73,6 +76,7 @@ const emptyNewStudent = () => ({
 
 export const StudentManagement: React.FC<StudentManagementProps> = ({ students, setStudents, onViewStudent, onViewDeepAnalytics }) => {
   const [view, setView] = useState<'grid' | 'table'>('grid');
+  const spark = useUiDesign() === 'spark';
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [isMessageModalOpen, setIsMessageModalOpen] = useState(false);
   const [message, setMessage] = useState('');
@@ -440,7 +444,27 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ students, 
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
+      {spark ? (
+        <>
+          <SparkPageHeader eyebrow="People" title="Students" help="Find a student, check how they are doing, and manage their account."
+            actions={(
+              <div className="sp-row">
+                <div className="sp-tabs" role="group" aria-label="View mode" style={{ marginBottom: 0 }}>
+                  <button type="button" aria-selected={view === 'grid'} onClick={() => setView('grid')}>Cards</button>
+                  <button type="button" aria-selected={view === 'table'} onClick={() => setView('table')}>Table</button>
+                </div>
+                <button onClick={() => setIsAddStudentModalOpen(true)} className="sp-btn primary"><Plus size={16} /> Add student</button>
+              </div>
+            )} />
+          <div className="sp-grid k4">
+            <KpiCard label="Students" value={students.length} icon={SpUsers} />
+            <KpiCard label="Excelling" value={students.filter((x) => x.status === 'excelling').length} icon={SpAward} />
+            <KpiCard label="On track" value={students.filter((x) => x.status === 'on track').length} icon={SpTrend} />
+            <KpiCard label="At risk" value={students.filter((x) => x.status === 'at risk').length} icon={SpAlert} tone={students.some((x) => x.status === 'at risk') ? 'warn' : 'default'} />
+          </div>
+        </>
+      ) : (
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex items-start gap-3">
           <button 
@@ -483,8 +507,9 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ students, 
           </button>
         </div>
       </div>
+      )}
 
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row flex-wrap gap-4 items-stretch sm:items-center">
+      <div className={`${spark ? 'sp-card' : 'bg-white rounded-xl border border-slate-200'} p-4 flex flex-col sm:flex-row flex-wrap gap-4 items-stretch sm:items-center`}>
         <div className="relative flex-1 min-w-0 sm:min-w-[300px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input 

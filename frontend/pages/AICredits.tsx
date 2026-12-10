@@ -2,6 +2,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { fetchCreditsReport, CreditsReport } from '../services/apiService';
 import { toast } from '../services/toastService';
+import { KpiCard, SparkPageHeader, SparkTabs } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
+import { Coins, Users as UsersIcon, Wallet } from 'lucide-react';
 import { 
   Download, 
   Search, 
@@ -51,6 +54,7 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
   const [report, setReport] = useState<CreditsReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const spark = useUiDesign() === 'spark';
 
   const loadReport = () => {
     setIsLoading(true);
@@ -159,44 +163,53 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
   ];
   const pctOf = (usage: number, limit: number) => (limit > 0 ? Math.round((usage / limit) * 100) : 0);
   const thCls = 'px-5 py-3 font-semibold';
-  const cardCls = 'bg-white border border-slate-200 rounded-xl';
+  const cardCls = spark ? 'sp-card' : 'bg-white border border-slate-200 rounded-xl';
   const tooltipStyle = { borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' };
 
+  const headerControls = (
+        <div className="flex flex-wrap items-center gap-2">
+      {isEnaraAdmin && (
+        <div className="relative">
+          <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
+          <select
+            aria-label="Institution"
+            value={selectedInstitution}
+            onChange={(e) => setSelectedInstitution(e.target.value)}
+            className="pl-9 pr-8 h-10 rounded-md border border-slate-300 bg-white text-sm font-semibold text-slate-700 outline-none focus:border-teal-600 appearance-none"
+          >
+            <option>{ALL_INSTITUTIONS}</option>
+            {institutionIds.map(id => <option key={id}>{id}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="flex items-center gap-2 px-3 h-10 rounded-md border border-slate-300 bg-white text-sm font-semibold text-slate-700">
+        <Calendar className="text-slate-500" size={16} />
+        Last {report.periodDays} days
+      </div>
+      <button className="h-10 w-10 flex items-center justify-center bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50" aria-label="Download report" title="Download report">
+        <Download size={18} />
+      </button>
+    </div>
+  );
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
       {/* Header */}
+      {spark ? (
+        <SparkPageHeader eyebrow={isEnaraAdmin ? 'Schools' : 'AI tutor'} title="AI credits" help="Monitor AI credit consumption across institutions, classes and individual students." actions={headerControls} />
+      ) : (
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Resource management</p>
           <h1 className="text-3xl font-extrabold text-slate-900 mt-1">AI credits</h1>
           <p className="text-slate-600 mt-1 max-w-2xl">Monitor AI credit consumption across institutions, classes and individual students.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {isEnaraAdmin && (
-            <div className="relative">
-              <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
-              <select
-                aria-label="Institution"
-                value={selectedInstitution}
-                onChange={(e) => setSelectedInstitution(e.target.value)}
-                className="pl-9 pr-8 h-10 rounded-md border border-slate-300 bg-white text-sm font-semibold text-slate-700 outline-none focus:border-teal-600 appearance-none"
-              >
-                <option>{ALL_INSTITUTIONS}</option>
-                {institutionIds.map(id => <option key={id}>{id}</option>)}
-              </select>
-            </div>
-          )}
-          <div className="flex items-center gap-2 px-3 h-10 rounded-md border border-slate-300 bg-white text-sm font-semibold text-slate-700">
-            <Calendar className="text-slate-500" size={16} />
-            Last {report.periodDays} days
-          </div>
-          <button className="h-10 w-10 flex items-center justify-center bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-50" aria-label="Download report" title="Download report">
-            <Download size={18} />
-          </button>
-        </div>
+        {headerControls}
       </div>
+      )}
 
       {/* Tabs */}
+      {spark ? <SparkTabs label="Credit views" tabs={tabs.map((t) => ({ id: t.key, label: t.label }))} active={selectedView} onSelect={(id) => setSelectedView(id as typeof selectedView)} /> : (
       <div className="flex gap-6 border-b border-slate-200" role="tablist">
         {tabs.map(t => (
           <button
@@ -210,8 +223,17 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
           </button>
         ))}
       </div>
+      )}
 
       {/* Stats */}
+      {spark ? (
+        <div className="sp-grid k4">
+          <KpiCard label="Credits used" value={stats[0].value} icon={Coins} tone="ai" note={<span className="sp-meta">last {report.periodDays} days</span>} />
+          <KpiCard label="Average per student" value={stats[1].value} icon={UsersIcon} />
+          <KpiCard label="Remaining balance" value={stats[2].value} icon={Wallet} />
+          <KpiCard label="Near or at the limit" value={rows.filter((r) => r.status === 'blocked' || (r.limit > 0 && r.usage >= r.limit * NEAR_LIMIT_RATIO)).length} icon={ShieldAlert} tone={rows.some((r) => r.status === 'blocked' || (r.limit > 0 && r.usage >= r.limit * NEAR_LIMIT_RATIO)) ? 'warn' : 'default'} note={<span className="sp-meta">students</span>} />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {stats.map((stat, i) => (
           <div key={i} className={`${cardCls} p-5`}>
@@ -220,6 +242,7 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
           </div>
         ))}
       </div>
+      )}
 
       {selectedView === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

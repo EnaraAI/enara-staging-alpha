@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, Circle, Loader2, RefreshCw, Upload, XCircle } from 'lucide-react';
 import { ApiError, apiRequest, apiUrl, getToken } from '../services/apiService';
 import { LangSwitch, initialLang, type Lang } from './LmsSchoolStatus';
+import { SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
 
 // Avatar characters / شخصيات الأفاتار (CONTRACT_AVATAR_FACTORY.md): an admin uploads one photo, a name, a language and a voice; the
 // avatar factory builds the character in six steps. This page shows each step with its picture, the preview video, a publish switch
@@ -267,6 +269,7 @@ const UploadForm: React.FC<{ t: T; lang: Lang; voices: Voice[]; onCreated: (id: 
 export const AvatarCharacters: React.FC = () => {
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = TEXT[lang];
+  const spark = useUiDesign() === 'spark';
   const [list, setList] = useState<Character[] | null>(null);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [off, setOff] = useState(false);
@@ -324,13 +327,21 @@ export const AvatarCharacters: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 p-4 sm:p-8" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="avatar-characters">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'space-y-5 p-4 sm:p-8'} dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="avatar-characters">
+      {spark ? (
+        <>
+          <SparkPageHeader eyebrow={lang === 'ar' ? 'المعلم الذكي' : 'AI tutor'} title={t.title} help={t.intro} actions={<LangSwitch lang={lang} setLang={setLang} />} />
+          {note && <p className="sp-quote" role="status" data-testid="avatar-note">{noteText(note, t)}</p>}
+          {err && !off && <p className="text-sm text-rose-700" role="alert">{err === TEXT.en.failed ? t.failed : err}</p>}
+        </>
+      ) : (
       <section className={card}>
         <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold text-slate-900">{t.title}</h2><LangSwitch lang={lang} setLang={setLang} /></div>
         <p className="text-sm text-slate-600">{t.intro}</p>
         {note && <p className="rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-800" role="status" data-testid="avatar-note">{noteText(note, t)}</p>}
         {err && !off && <p className="text-sm text-rose-700" role="alert">{err === TEXT.en.failed ? t.failed : err}</p>}
       </section>
+      )}
 
       {off ? (
         <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 space-y-1" data-testid="avatar-not-configured">
