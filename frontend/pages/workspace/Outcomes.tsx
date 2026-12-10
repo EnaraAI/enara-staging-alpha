@@ -4,6 +4,9 @@ import { OriginSelector } from '../../components/OriginSelector';
 import { ApiError, fetchClassRoster, fetchOutcomes, fetchStudentTimeline, fetchTeachingClasses } from '../../services/apiService';
 import type { OriginView } from '../../services/roleRouting';
 import { TeachingEffectivenessPanel } from '../../components/TeachingEffectivenessPanel';
+import { KpiCard, SparkBadge, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
+import { CheckCircle2, LifeBuoy, Mic, Users } from 'lucide-react';
 
 // P4 outcomes: what was observed for the students in your scope. "Gap
 // closed" only when an independent, unassisted reassessment verified it;
@@ -37,6 +40,7 @@ export const Outcomes: React.FC<{ allowClassFilter?: boolean; showTimeline?: boo
   const [error, setError] = useState<string | null>(null);
   const [students, setStudents] = useState<{ id: string; name: string }[]>([]);
   const [timeline, setTimeline] = useState<{ name: string; events: any[] } | null>(null);
+  const spark = useUiDesign() === 'spark';
 
   useEffect(() => { if (allowClassFilter) fetchTeachingClasses().then((r) => setClasses(r.classes)).catch(() => setClasses([])); }, [allowClassFilter]);
   useEffect(() => {
@@ -61,6 +65,73 @@ export const Outcomes: React.FC<{ allowClassFilter?: boolean; showTimeline?: boo
 
   // Embedded (academic manager dashboard): stay out of the way when the feature is off.
   if (!allowClassFilter && error === 'Outcomes are not enabled for your school.') return null;
+
+  const filters = (
+    <>
+      <OriginSelector value={origin} onChange={(v) => { setOrigin(v); setPage(1); }} />
+      <select aria-label="Time range" value={days} onChange={(e) => { setDays(Number(e.target.value)); setPage(1); }} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">{RANGES.map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}</select>
+      {allowClassFilter && classes.length > 0 && (
+        <select aria-label="Class" value={classId} onChange={(e) => { setClassId(e.target.value); setPage(1); }} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"><option value="">All my classes</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.courseName}</option>)}</select>
+      )}
+    </>
+  );
+
+  // Enara Spark (docs/ux/UX_REDESIGN_PLAN.md, phase 2). Embedded on a dashboard it drops the page padding.
+  if (spark) return (
+    <div className={`${allowClassFilter ? 'sp-page p-4 sm:p-8' : 'px-4 sm:px-8 pb-8'} sp-stack`} data-testid="outcomes-spark">
+      <SparkPageHeader eyebrow={allowClassFilter ? 'Insights' : undefined} title="Outcomes" help="Observed results. A gap counts as closed only after an independent, unassisted reassessment verifies it." actions={filters} />
+      {origin !== 'live' && <div><SparkBadge tone="warning">{origin === 'demo_seed' ? 'Showing seeded demo data only' : 'Showing live and seeded demo data together'}</SparkBadge></div>}
+      {error ? <SparkCard><p className="sp-empty">{error}</p></SparkCard> : !data ? <p className="sp-empty"><Loader2 size={16} className="animate-spin inline" /> Loading…</p> : (
+        <>
+          <div className="sp-grid k4">
+            <KpiCard label="Students in scope" value={data.scope.students} icon={Users} />
+            <KpiCard label="Results released" value={data.grading.released} icon={CheckCircle2} tone={data.grading.exception ? 'warn' : 'default'} note={`${data.grading.inProgress} grading · ${data.grading.exception} need attention`} />
+            <KpiCard label="Interventions" value={data.interventions.total} icon={LifeBuoy} note={`${data.interventions.reassessed} reassessed · ${data.interventions.observedImprovement} improved`} />
+            <KpiCard label="Speaking exams" value={data.speaking.attempts} icon={Mic} note={`${data.speaking.spokenGraded} spoken · ${data.speaking.accommodationGraded} typed · ${data.speaking.insufficientEvidence} not enough evidence`} />
+          </div>
+          <SparkCard title="Learning objectives" aside={data.objectives.total ? <SparkBadge>{data.objectives.total}</SparkBadge> : undefined}>
+            {!data.objectives.items.length ? <p className="sp-empty">No gaps observed in this period.</p> : (
+              <div className="sp-scroll">
+                <table className="sp-table stack">
+                  <thead><tr><th>Objective</th><th>With a gap</th><th>Closed (verified)</th><th>Not yet verified</th><th className="sp-hide-sm">Median time to understand</th></tr></thead>
+                  <tbody>
+                    {data.objectives.items.map((o: any) => (
+                      <tr key={o.objectiveId}>
+                        <td><div className="t">{o.title ?? o.objectiveId}</div>{o.code && <div className="s">{o.code}</div>}</td>
+                        <td className="tabular-nums">{o.studentsWithGap}<span className="sp-meta sm:hidden"> with a gap</span></td>
+                        <td><SparkBadge tone={o.gapClosed ? 'success' : 'neutral'}>{o.gapClosed} closed</SparkBadge></td>
+                        <td className="tabular-nums">{o.notYetVerified + o.endedUnverified}<span className="sp-meta sm:hidden"> not yet verified</span></td>
+                        <td className="sp-hide-sm tabular-nums">{o.ttuAvailable ? `${Math.round(o.medianActiveSecondsToUnderstand / 60)} min active` : 'Not available yet'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {data.objectives.total > data.objectives.pageSize && (
+              <div className="sp-row" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
+                <button type="button" className="sp-btn secondary sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <button type="button" className="sp-btn secondary sm" disabled={page * data.objectives.pageSize >= data.objectives.total} onClick={() => setPage(page + 1)}>Next</button>
+              </div>
+            )}
+            <p className="sp-meta" style={{ marginTop: 10 }}>{data.note}</p>
+          </SparkCard>
+          <TeachingEffectivenessPanel classId={classId || undefined} origin={origin} />
+          {showTimeline && classId && students.length > 0 && (
+            <SparkCard title="Student timeline">
+              <div className="sp-chips" style={{ marginBottom: 12 }}>{students.map((s) => <button key={s.id} type="button" className="sp-chip" aria-pressed={timeline?.name === s.name} onClick={() => openTimeline(s)}>{s.name}</button>)}</div>
+              {timeline && (
+                <ol className="sp-stack" style={{ gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
+                  {!timeline.events.length && <li className="sp-empty">No events yet for {timeline.name}.</li>}
+                  {timeline.events.map((e, i) => <li key={i}><span className="sp-meta tabular-nums">{new Date(e.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} · </span>{EVENT_LABEL[e.type] ?? e.type}{e.detail?.mode ? ` (${e.detail.mode.replace('_', ' ')})` : ''}</li>)}
+                </ol>
+              )}
+            </SparkCard>
+          )}
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-4">
