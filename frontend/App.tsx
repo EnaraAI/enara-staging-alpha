@@ -430,7 +430,7 @@ const App: React.FC = () => {
   if (onSaudiPath() && (state.role === 'admin' || state.role === 'academic-manager')) {
     return (
       <React.Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-500">…</div>}>
-        <SaudiApp userName={userName} onSignOut={handleLogout} />
+        <SaudiApp userName={userName} onSignOut={handleLogout} design={design} />
       </React.Suspense>
     );
   }
