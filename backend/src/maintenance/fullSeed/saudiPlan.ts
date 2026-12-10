@@ -310,7 +310,7 @@ export function buildSaudiPlan(now: Date): FullSeedPlan {
         const positive = RB() < 0.35 + ability * 0.55; const types = positive ? ['participation', 'discipline', 'cooperation', 'homework', 'initiative', 'respect'] : ['participation_low', 'late', 'homework_missing', 'discipline_issue'];
         const type = types[Math.floor(RB() * types.length)]; const teacherKey = ['math', 'science', 'arabic'][k % 3]; const day = new Date(now.getTime() - (2 + Math.floor(RB() * 26)) * DAY);
         if (day.getUTCDay() === 5 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 2);
-        add('SaBehaviourNote', `${id}:b${k}`, { id: `sab_${saOid(`beh:${id}:${k}`)}`, institutionId: school, studentId: id, teacherId: uid(`sa.${teacherKey}`), kind: positive ? 'positive' : 'followUp', type, date: day.toISOString().slice(0, 10), createdAt: day });
+        add('SaBehaviourNote', `${id}:b${k}`, { id: `sab_${saOid(`beh:${id}:${k}`)}`, institutionId: school, studentId: id, teacherId: uid(`sa.${teacherKey}`), kind: positive ? 'positive' : 'followUp', type, date: riyadhDay(day), createdAt: day });
       }
       // Daily attendance for the last six school weeks (Sunday to Thursday): mostly present, a few absences and late arrivals.
       for (let d = 1; d <= 42; d++) {
