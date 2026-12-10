@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Coins, Loader2 } from 'lucide-react';
+import { KpiCard, SparkBadge, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
 import { OriginSelector } from '../../components/OriginSelector';
 import { fetchUsageBudget, fetchUsageReport, saveCreditLimits, type UsageCredits, type UsageGroup } from '../../services/apiService';
 import type { OriginView } from '../../services/roleRouting';
@@ -13,7 +15,7 @@ const RANGES = [{ days: 7, label: 'Last 7 days' }, { days: 30, label: 'Last 30 d
 const credits = (c: UsageCredits) => (c.status === 'not_configured' ? 'Not configured' : c.status === 'partial' ? `≥ ${c.value} (${c.unknownOperations} unknown)` : String(c.value));
 const BANDS: Record<string, string> = { no_limit: 'No limit set', below_50: 'Under half used', '50_80': 'Over half used', '80_100': 'Over 80% used', reached: 'Limit reached' };
 
-function BudgetPanel() {
+function BudgetPanel({ spark = false }: { spark?: boolean }) {
   const [b, setB] = useState<any>(null);
   const [limits, setLimits] = useState({ dailyCredits: '', monthlyCredits: '', perUserDailyCredits: '' });
   const load = () => fetchUsageBudget().then((r) => {
@@ -28,7 +30,7 @@ function BudgetPanel() {
     saveCreditLimits(body).then(() => { toast.success('Saved', 'Alert limits updated. They do not block AI use.'); load(); }).catch((err) => toast.error('Not saved', (err as Error).message));
   };
   return (
-    <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+    <section className={spark ? 'sp-card p-4 sm:p-5 space-y-2' : 'bg-white border border-slate-200 rounded-xl p-4 space-y-2'}>
       <h2 className="font-semibold text-slate-900">Budget and limits</h2>
       <p className="text-sm text-slate-700">
         Spending policy: <b>{b.policy === 'enforced' ? 'Enforced by ENARA' : b.policy === 'not_enforced' ? 'Not enforced' : 'Not configured'}</b>
@@ -44,9 +46,9 @@ function BudgetPanel() {
           <p className="text-xs text-slate-500">Alert limits (credits). They notify only; they never block AI or grading. Maximum {b.maxMonthlyCredits} per month.</p>
           <div className="flex flex-wrap gap-2 items-end">
             {([['dailyCredits', 'Per day'], ['monthlyCredits', 'Per month'], ['perUserDailyCredits', 'Per person per day']] as const).map(([k, l]) => (
-              <label key={k} className="text-xs">{l}<input type="number" min={0} max={b.maxMonthlyCredits} className="block w-28 border border-slate-300 rounded px-2 py-1 text-sm" value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: e.target.value })} /></label>
+              <label key={k} className="text-xs">{l}<input type="number" min={0} max={b.maxMonthlyCredits} className={spark ? 'sp-in block w-28' : 'block w-28 border border-slate-300 rounded px-2 py-1 text-sm'} value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: e.target.value })} /></label>
             ))}
-            <button onClick={save} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm">Save</button>
+            <button onClick={save} className={spark ? 'sp-btn primary' : 'px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm'}>Save</button>
           </div>
         </div>
       )}
@@ -61,12 +63,73 @@ export const Usage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const spark = useUiDesign() === 'spark';
   useEffect(() => {
     setData(null);
     setError(null);
     fetchUsageReport({ from: new Date(Date.now() - days * 86_400_000).toISOString(), groupBy, origin, page }).then(setData).catch((err) => setError((err as Error).message));
   }, [origin, days, groupBy, page]);
+  const controls = (
+    <>
+      <OriginSelector value={origin} onChange={(v) => { setOrigin(v); setPage(1); }} />
+      <select aria-label="Range" value={days} onChange={(e) => { setDays(Number(e.target.value)); setPage(1); }} className={spark ? 'sp-in w-auto' : 'border border-slate-300 rounded-lg px-2 py-1.5 text-sm'}>{RANGES.map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}</select>
+      <select aria-label="Group by" value={groupBy} onChange={(e) => { setGroupBy(e.target.value as never); setPage(1); }} className={spark ? 'sp-in w-auto' : 'border border-slate-300 rounded-lg px-2 py-1.5 text-sm'}><option value="feature">By tool</option><option value="user">By person</option><option value="day">By day</option></select>
+    </>
+  );
+  const pager = data && data.groups.total > data.groups.pageSize && (
+    <div className="flex justify-end gap-2 text-sm">
+      <button disabled={page <= 1} onClick={() => setPage(page - 1)} className={spark ? 'sp-btn secondary sm' : 'px-2 py-1 border rounded disabled:opacity-40'}>Previous</button>
+      <button disabled={page * data.groups.pageSize >= data.groups.total} onClick={() => setPage(page + 1)} className={spark ? 'sp-btn secondary sm' : 'px-2 py-1 border rounded disabled:opacity-40'}>Next</button>
+    </div>
+  );
+
+  if (spark) {
+    const who = groupBy === 'feature' ? 'Tool' : groupBy === 'user' ? 'Person' : 'Day';
+    return (
+      <div className="sp-page p-4 sm:p-8 sp-stack">
+        <SparkPageHeader eyebrow="AI tutor" title="Usage" help="Measured AI use in your school. Credits follow your ENARA plan; unknown usage is never counted as zero." />
+        <div className="sp-row">{controls}</div>
+        {error ? <p className="sp-empty">{error}</p> : !data ? <div className="flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div> : (
+          <>
+            <div className="sp-grid k4">
+              <KpiCard label="Operations" value={data.total.operations} icon={Activity} note={<span className="sp-meta">{data.total.succeeded} succeeded</span>} />
+              <KpiCard label="Failed or refused" value={data.total.failed + data.total.refused + data.total.cancelled} icon={AlertTriangle} tone={data.total.failed + data.total.refused + data.total.cancelled > 0 ? 'warn' : 'default'} />
+              <KpiCard label="Unpriced / usage unknown" value={`${data.total.unpriced} / ${data.total.usageUnknown}`} icon={CheckCircle2} />
+              <KpiCard label="Credits" value={credits(data.total.credits)} icon={Coins} tone="ai" note={!data.plan.configured ? <span className="sp-meta">No credit plan set yet</span> : undefined} />
+            </div>
+            <div className="sp-row">
+              <SparkBadge tone={data.coverage.status === 'complete' ? 'success' : 'warning'}>Data coverage: {data.coverage.status === 'complete' ? 'complete' : data.coverage.status === 'no_data' ? 'no usage recorded' : 'incomplete'}</SparkBadge>
+              {data.coverage.note && <span className="sp-meta">{data.coverage.note}</span>}
+              {data.originNote && <span className="sp-meta">{data.originNote}</span>}
+            </div>
+            <SparkCard title={`Usage by ${who.toLowerCase()}`}>
+              {!data.groups.items.length ? <p className="sp-empty">No usage in this period.</p> : (
+                <div className="sp-scroll">
+                  <table className="sp-table">
+                    <thead><tr><th>{who}</th><th>Operations</th><th>Failed</th><th>Unpriced</th><th>Usage unknown</th><th>Tokens</th><th>Audio min</th><th>Avatar min</th><th>Credits</th></tr></thead>
+                    <tbody>
+                      {data.groups.items.map((g: UsageGroup) => (
+                        <tr key={g.key}>
+                          <td className="t">{g.label}</td><td className="tabular-nums">{g.operations}</td><td className="tabular-nums">{g.failed + g.refused + g.cancelled}</td>
+                          <td className="tabular-nums">{g.unpriced}</td><td className="tabular-nums">{g.usageUnknown}</td><td className="tabular-nums">{g.units.inputTokens + g.units.outputTokens}</td>
+                          <td className="tabular-nums">{g.units.audioMinutes}</td><td className="tabular-nums">{g.units.avatarMinutes}</td><td className="tabular-nums">{credits(g.credits)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {pager}
+            </SparkCard>
+          </>
+        )}
+        <BudgetPanel spark />
+      </div>
+    );
+  }
+
   return (
+
     <div className="max-w-6xl mx-auto p-6 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -74,9 +137,7 @@ export const Usage: React.FC = () => {
           <p className="text-sm text-slate-600">Measured AI use in your school. Credits follow your ENARA plan; unknown usage is never counted as zero.</p>
         </div>
         <div className="flex flex-wrap gap-2 items-center">
-          <OriginSelector value={origin} onChange={(v) => { setOrigin(v); setPage(1); }} />
-          <select aria-label="Range" value={days} onChange={(e) => { setDays(Number(e.target.value)); setPage(1); }} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">{RANGES.map((r) => <option key={r.days} value={r.days}>{r.label}</option>)}</select>
-          <select aria-label="Group by" value={groupBy} onChange={(e) => { setGroupBy(e.target.value as never); setPage(1); }} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm"><option value="feature">By tool</option><option value="user">By person</option><option value="day">By day</option></select>
+          {controls}
         </div>
       </div>
       <BudgetPanel />
@@ -107,12 +168,7 @@ export const Usage: React.FC = () => {
             </table>
             {!data.groups.items.length && <p className="p-3 text-sm text-slate-600">No usage in this period.</p>}
           </div>
-          {data.groups.total > data.groups.pageSize && (
-            <div className="flex justify-end gap-2 text-sm">
-              <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="px-2 py-1 border rounded disabled:opacity-40">Previous</button>
-              <button disabled={page * data.groups.pageSize >= data.groups.total} onClick={() => setPage(page + 1)} className="px-2 py-1 border rounded disabled:opacity-40">Next</button>
-            </div>
-          )}
+          {pager}
         </>
       )}
     </div>
