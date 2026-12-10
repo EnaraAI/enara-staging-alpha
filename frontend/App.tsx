@@ -5,10 +5,10 @@ import { AccountLink, accountLinkFromLocation } from './pages/AccountLink';
 import { DemoPortal } from './pages/DemoPortal';
 import { StudentLayout, AdminSidebar, Header, staffMenuItems } from './components/Layout';
 import { SparkShell } from './components/spark/SparkShell';
-import { groupNav } from './components/spark/navGroups';
 import { sectionOfPage, studentSections, type StudentSectionId } from './components/spark/studentNav';
 import { teacherSections } from './components/spark/teacherNav';
 import { adminSections } from './components/spark/adminNav';
+import { enaraSections } from './components/spark/enaraNav';
 import { SparkTabs } from './components/spark/Cards';
 import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
@@ -36,7 +36,7 @@ export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionU
 import { getSessionUser as sessionUser } from './services/apiService';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
-import { BookOpen, CheckCircle2, ChevronRight, ClipboardCheck, FolderOpen, Home, LayoutDashboard, LineChart, ListChecks, MessageSquare, MoreHorizontal, Settings, Sparkles, Users } from 'lucide-react';
+import { BookOpen, Building2, CheckCircle2, ChevronRight, ClipboardCheck, FolderOpen, Home, LayoutDashboard, LineChart, ListChecks, MessageSquare, MoreHorizontal, Server, Settings, Sparkles, Users, Wallet } from 'lucide-react';
 
 // Speed (lms-speed-3): every page loads on demand, so the first screen downloads only the shell
 // (sign-in, layout) and the page it shows; PageSuspense shows while a page's code arrives.
@@ -709,10 +709,19 @@ const App: React.FC = () => {
             </PageSuspense>
     );
     if (design === 'spark') {
+      // Redesign step 6: five sections; each keeps its pages as tabs (components/spark/enaraNav.ts).
+      const sections = enaraSections(staffMenuItems({ isEnaraAdmin: true, showLms: lmsEnabled, showParents: parentsAdminEnabled }));
+      const icons: Record<string, typeof Home> = { overview: LayoutDashboard, schools: Building2, money: Wallet, platform: Server, learning: LineChart, more: MoreHorizontal };
+      const section = sectionOfPage(sections, state.page);
       return (
-        <SparkShell groups={groupNav(staffMenuItems({ isEnaraAdmin: true, showLms: lmsEnabled, showParents: parentsAdminEnabled }), 'enara-team')}
-          active={state.page} onNavigate={navigate} userName={userName} roleLabel="ENARA team" scope="enara" onLogout={handleLogout}>
-          <div className="p-4 sm:p-8">{enaraPages}</div>
+        <SparkShell groups={[{ items: sections.map((x) => ({ id: x.id, label: x.label, icon: icons[x.id] ?? MoreHorizontal })) }]}
+          active={section?.id ?? ''}
+          onNavigate={(id) => { const target = sections.find((x) => x.id === id); if (target?.tabs[0]) navigate(target.tabs[0].page); }}
+          userName={userName} roleLabel="ENARA team" scope="enara" onLogout={handleLogout}>
+          <div className="p-4 sm:p-8">
+            {section && <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />}
+            {enaraPages}
+          </div>
         </SparkShell>
       );
     }
