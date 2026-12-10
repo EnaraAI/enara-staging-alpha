@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useUiDesign } from '../services/useUiDesign';
 import { Users } from 'lucide-react';
 import { fetchParentsAdminSchools, setSchoolParentAccess, type ParentAccess, type ParentsAdminStatus, type ParentsSchoolRow } from '../services/apiService';
 import { ParentCodeTools } from './ParentCodeTools';
@@ -44,6 +45,7 @@ const Stat: React.FC<{ label: string; value: number; testId: string }> = ({ labe
 );
 
 export const ParentsAdmin: React.FC<{ status?: ParentsAdminStatus }> = ({ status }) => {
+  const spark = useUiDesign() === 'spark';
   const showUsage = status?.usage !== false;
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = TEXT[lang];
@@ -70,13 +72,14 @@ export const ParentsAdmin: React.FC<{ status?: ParentsAdminStatus }> = ({ status
   const topLine = (s: ParentsSchoolRow) => (s.usage.topScreens.length ? s.usage.topScreens.map((x) => `${t.screens[x.screen] ?? x.screen} (${x.views})`).join(', ') : t.none);
 
   return (
-    <div className="space-y-6" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="parents-admin">
-      <div className="flex items-start justify-between gap-4">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "space-y-6"} dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="parents-admin">
+      <div className={spark ? 'sp-ph' : "flex items-start justify-between gap-4"}>
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2"><Users size={22} />{t.title}</h1>
-          <p className="text-slate-600 mt-1">{!showUsage ? t.subTeacher : data?.canChangeAccess ? t.subEnara : t.subSchool}</p>
+          {spark && <div className="eyebrow">{lang === 'ar' ? 'الأشخاص' : 'People'}</div>}
+          <h1 className={spark ? undefined : "text-2xl font-bold text-slate-900 flex items-center gap-2"}>{!spark && <Users size={22} />}{t.title}</h1>
+          <p className={spark ? undefined : "text-slate-600 mt-1"}>{!showUsage ? t.subTeacher : data?.canChangeAccess ? t.subEnara : t.subSchool}</p>
         </div>
-        <LangSwitch lang={lang} setLang={setLang} />
+        <div className={spark ? 'act' : undefined}><LangSwitch lang={lang} setLang={setLang} /></div>
       </div>
       {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{t.failed} <button type="button" className="underline" onClick={load}>{t.retry}</button></div>}
       {showUsage && !data && !error && <p className="text-slate-500">{t.loading}</p>}

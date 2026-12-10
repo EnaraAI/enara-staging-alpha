@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { useUiDesign } from '../services/useUiDesign';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Link2, Loader2, Pencil, Plus, Sparkles, X } from 'lucide-react';
 import {
@@ -38,6 +39,7 @@ const field = 'w-full h-10 px-3 rounded-md border border-slate-300 bg-white text
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong');
 
 export const LearningObjectives: React.FC = () => {
+  const spark = useUiDesign() === 'spark';
   const [curricula, setCurricula] = useState<CurriculumLite[]>([]);
   const [curriculumId, setCurriculumId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -133,35 +135,35 @@ export const LearningObjectives: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6"}>
+      <div className={spark ? 'sp-ph' : "flex flex-wrap items-end justify-between gap-4"}>
         <div className="max-w-3xl">
-          <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Learning intelligence</p>
-          <h1 className="text-3xl font-extrabold text-slate-900">Learning objectives</h1>
-          <p className="text-slate-600 mt-1">
+          <p className={spark ? 'eyebrow' : "text-xs font-bold uppercase tracking-wide text-teal-700"}>Learning intelligence</p>
+          <h1 className={spark ? undefined : "text-3xl font-extrabold text-slate-900"}>Learning objectives</h1>
+          <p className={spark ? undefined : "text-slate-600 mt-1"}>
             What students should be able to do, in order. Only <strong>approved</strong> objectives are tracked, and only answers to{' '}
             <strong>linked questions</strong> count as evidence. AI proposals stay drafts until someone approves them.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className={spark ? 'act' : "flex flex-wrap gap-2"}>
           <button
             onClick={propose}
             disabled={!curriculumId || extracting}
-            className="h-10 px-4 rounded-md border border-slate-300 bg-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+            className={spark ? 'sp-btn secondary' : "h-10 px-4 rounded-md border border-slate-300 bg-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50"}
           >
             {extracting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />} Propose with AI
           </button>
           <button
             onClick={() => setEditing({ language: 'en', lessonIds: [], prerequisiteObjectiveIds: [] })}
             disabled={!curriculumId}
-            className="h-10 px-4 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50"
+            className={spark ? 'sp-btn primary' : "h-10 px-4 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50"}
           >
             <Plus size={16} aria-hidden="true" /> New objective
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-3 bg-white border border-slate-200 rounded-xl p-4">
+      <div className={spark ? 'sp-card sp-row' : "flex flex-wrap gap-3 bg-white border border-slate-200 rounded-xl p-4"}>
         <label className="text-xs font-semibold text-slate-700 flex flex-col gap-1">
           Curriculum
           <select value={curriculumId} onChange={(e) => setCurriculumId(e.target.value)} className={`${field} min-w-[240px]`}>

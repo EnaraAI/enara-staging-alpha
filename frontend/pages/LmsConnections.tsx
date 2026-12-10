@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useUiDesign } from '../services/useUiDesign';
 import {
   addLmsDeployment,
   approveLmsDeployment,
@@ -60,6 +61,7 @@ const Copy: React.FC<{ label: string; value: string }> = ({ label, value }) => (
 const STATUS_STYLE: Record<string, string> = { active: 'bg-teal-50 text-teal-700', pending: 'bg-amber-50 text-amber-700', disabled: 'bg-slate-100 text-slate-500' };
 
 export const LmsConnections: React.FC = () => {
+  const spark = useUiDesign() === 'spark';
   const isEnara = getSessionUser()?.role === 'enara-admin';
   const [status, setStatus] = useState<LmsStatus | null>(null);
   const [platforms, setPlatforms] = useState<LmsPlatformView[]>([]);
@@ -165,10 +167,13 @@ export const LmsConnections: React.FC = () => {
     );
   }
   return (
-    <div className="p-4 sm:p-8 max-w-5xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">LMS connections</h1>
-        <p className="text-slate-500 mt-1">Connect your school's LMS (Moodle or any LTI 1.3 platform) so teachers and students open ENARA from their courses.</p>
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "p-4 sm:p-8 max-w-5xl mx-auto space-y-8"}>
+      <div className={spark ? 'sp-ph' : undefined}>
+        <div>
+        {spark && <div className="eyebrow">Settings</div>}
+        <h1 className={spark ? undefined : "text-2xl font-bold text-slate-900"}>LMS connections</h1>
+        <p className={spark ? undefined : "text-slate-500 mt-1"}>Connect your school's LMS (Moodle or any LTI 1.3 platform) so teachers and students open ENARA from their courses.</p>
+        </div>
       </div>
 
       {message && <div className={`rounded-lg px-4 py-3 text-sm ${message.ok ? 'bg-teal-50 text-teal-800' : 'bg-red-50 text-red-700'}`}>{message.text}</div>}

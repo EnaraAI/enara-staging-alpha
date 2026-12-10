@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useUiDesign } from '../services/useUiDesign';
 import {
   checkLmsConnectionAgain,
   fetchLmsSchoolStatus,
@@ -207,6 +208,7 @@ export const InviteBox: React.FC<{
 const STATUS_STYLE: Record<string, string> = { ok: 'bg-teal-100 text-teal-800', fail: 'bg-red-100 text-red-800', waiting: 'bg-amber-100 text-amber-800' };
 
 export const LmsSchoolStatus: React.FC<{ institutionId: string; isEnara: boolean }> = ({ institutionId, isEnara }) => {
+  const spark = useUiDesign() === 'spark';
   const [lang, setLang] = useState<Lang>(initialLang);
   const [data, setData] = useState<StatusData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -255,16 +257,17 @@ export const LmsSchoolStatus: React.FC<{ institutionId: string; isEnara: boolean
   const elapsed = timer ? (timer.running ? timer.elapsedMs + (now - loadedAt) : timer.elapsedMs) : 0;
 
   return (
-    <div className="p-4 sm:p-8 max-w-5xl mx-auto space-y-6" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="lms-status-page" data-institution-id={institutionId}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "p-4 sm:p-8 max-w-5xl mx-auto space-y-6"} dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} data-testid="lms-status-page" data-institution-id={institutionId}>
+      <div className={spark ? 'sp-ph' : "flex flex-wrap items-center justify-between gap-3"}>
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">{t.title}</h1>
-          {data && <p className="text-slate-500 mt-1" data-testid="lms-status-school">{data.institution.name} <span className="text-xs" dir="ltr">({data.institution.id})</span></p>}
+          {spark && <div className="eyebrow">{lang === 'ar' ? 'الإعدادات' : 'Settings'}</div>}
+          <h1 className={spark ? undefined : "text-2xl font-bold text-slate-900"}>{t.title}</h1>
+          {data && <p className={spark ? undefined : "text-slate-500 mt-1"} data-testid="lms-status-school">{data.institution.name} <span className="text-xs" dir="ltr">({data.institution.id})</span></p>}
         </div>
-        <div className="flex items-center gap-3">
+        <div className={spark ? 'act' : "flex items-center gap-3"}>
           <LangSwitch lang={lang} setLang={setLang} />
-          <button type="button" className="text-sm font-semibold text-slate-700" onClick={() => void load()} data-testid="lms-status-refresh">{t.refresh}</button>
-          <button type="button" disabled={busy || !data?.platforms.length} className="px-4 py-2 bg-slate-900 text-white rounded-xl text-sm font-bold disabled:opacity-50"
+          <button type="button" className={spark ? 'sp-btn ghost' : "text-sm font-semibold text-slate-700"} onClick={() => void load()} data-testid="lms-status-refresh">{t.refresh}</button>
+          <button type="button" disabled={busy || !data?.platforms.length} className={spark ? 'sp-btn primary' : "px-4 py-2 bg-slate-900 text-white rounded-xl text-sm font-bold disabled:opacity-50"}
             onClick={() => act(async () => { const r = await checkLmsConnectionAgain(institutionId); setData(r.status); })} data-testid="lms-status-check-again">
             {busy ? t.checking : t.checkAgain}
           </button>
