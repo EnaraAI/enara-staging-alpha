@@ -43,6 +43,15 @@ interface AIAssistantProps {
   onStartAssessment?: (id: string) => void;
 }
 
+// "2026-12-12" -> "Dec 12" (the year only when it is not this year).
+export function friendlyDue(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
+  if (!m) return date;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 export const AIAssistant: React.FC<AIAssistantProps> = ({  
   students, 
   assessments, 
@@ -85,15 +94,15 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
         // The welcome is shown to the student only (it is not sent to the tutor): plain words, no internal labels.
         let toDoText: string;
         if (sorted.length === 0) {
-          toDoText = `Hello! 👋 I'm your Enara AI Tutor. You have no assessments waiting. What would you like to review or practise today?\n\n🔗 [Open my courses](#navigate:courses)`;
+          toDoText = `Hello! 👋 I'm your Enara AI Tutor. You have no assessments waiting. What would you like to review or practise today?\n\n[Open my courses](#navigate:courses)`;
         } else {
           toDoText = `Hello! 👋 I'm your Enara AI Tutor. Here is what is coming up, soonest first:\n\n`;
           sorted.slice(0, 5).forEach((item, index) => {
-            const due = item.dueDate ? ` · due **${item.dueDate}**` : '';
-            toDoText += `${index + 1}. **${item.title}** (${item.subject})${due}\n   👉 [Start ${item.title}](#assessment:${item.id})\n`;
+            const due = item.dueDate ? ` · due **${friendlyDue(item.dueDate)}**` : '';
+            toDoText += `${index + 1}. **${item.title}** (${item.subject})${due}\n   [Start ${item.title}](#assessment:${item.id})\n`;
           });
           if (sorted.length > 5) toDoText += `\n…and ${sorted.length - 5} more.\n`;
-          toDoText += `\nWhere would you like to start?\n\n🔗 [See all assessments](#navigate:assessments) | [Open my courses](#navigate:courses)`;
+          toDoText += `\nWhere would you like to start?\n\n[See all assessments](#navigate:assessments)  [Open my courses](#navigate:courses)`;
         }
 
         setMessages(prev => {
