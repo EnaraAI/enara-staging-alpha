@@ -44,7 +44,7 @@ import { lessonPrompt, lessonToken, listenEngine, listenLang, listenSocketUrl, o
 import { Curriculum } from '../models/Curriculum';
 import { sanitizeLanguageSpec } from '../services/languageTeachingContext';
 import { resolveTutorFace } from '../services/tutorFaceService';
-import { avatarSourcesOn, liveCallSources, liveSourcesPrompt } from '../services/liveSources';
+import { avatarSourcesOn, liveCallSearch, liveSourcesPrompt } from '../services/liveSources';
 import type { RetrievedSource } from '../services/curriculumRetrieval';
 import {
   curriculumFromCourse,
@@ -268,8 +268,10 @@ async function loadSessionCourse(session: IAvatarSession): Promise<{ curriculum?
     const tree = await buildCourseTree(session.studentId, session.courseId);
     curriculumId = tree.curriculumId;
     curriculum = curriculumFromCourse(tree, session.lessonId);
-  } catch {
-    // Answer without the curriculum if the course can't be loaded.
+  } catch (error) {
+    // Answer without the curriculum if the course can't be loaded. T6: a failure is not cached, so the next turn tries again.
+    logger.warn('avatar_course_load_failed', { sessionId: session.id, courseId: session.courseId, error: serializeError(error) });
+    return { curriculum, curriculumId };
   }
   if (curriculumCache.size > 200) curriculumCache.delete(curriculumCache.keys().next().value!);
   curriculumCache.set(session.id, { curriculum, curriculumId, at: Date.now() });
@@ -958,9 +960,10 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     : Promise.resolve('');
   // avatarSources: the course passages for this turn (the learner's words; the current lesson's first passages when they match
   // nothing, or for the opening), as the text chat gets them. Runs beside the rest of the setup; never fails the turn.
-  const sourcesP: Promise<RetrievedSource[]> = avatarSourcesOn() && session.studentId
-    ? courseP.then((c) => liveCallSources({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, query: last?.content ?? '' })).catch(() => [])
-    : Promise.resolve([]);
+  const noSearch = { sources: [] as RetrievedSource[], matched: 0, searched: false };
+  const sourcesP: Promise<{ sources: RetrievedSource[]; matched: number; searched: boolean }> = avatarSourcesOn() && session.studentId
+    ? courseP.then((c) => liveCallSearch({ institutionId: session.institutionId, curriculumId: c.curriculumId, lessonId: session.lessonId, query: last?.content ?? '' })).catch(() => noSearch)
+    : Promise.resolve(noSearch);
   // Live call setup (owner, 9 Dec 2026): a language course's context reads start as soon as the course and the stored history are
   // known, alongside the teaching plan, instead of one by one after it (services/languageTeachingContext.ts startLanguageReads).
   const languageReadsP: Promise<LanguageReads | undefined> = session.studentId
@@ -1019,7 +1022,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   done('setupAll');
   const storedRaw = await storedRawP;
   const textbook = await textbookP;
-  const liveSources = await sourcesP;
+  const liveSearch = await sourcesP;
+  const liveSources = liveSearch.sources;
   done('history_textbook_sources');
   const storedHistory = languageHistoryFrom(storedRaw);
   const languagePrep = session.studentId && course.curriculumId
@@ -1326,7 +1330,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     // liveExpressive, every other subject: the hidden grading line (with the language rule in Arabic for an Arabic-medium call).
     // groundedRefusal in the live call too (lessonScope, owner 7 Dec 2026): a subject question the lesson's passages do not cover.
   const liveOutOfScope = lessonScopeOn() && !languagePrep && kind !== 'opening' && kind !== 'nudge' && last?.content
-    ? await outOfScopeTurn({ language: false, answeringPractice: false, text: last.content, sourcesFound: liveSources.length, institutionId: session.institutionId, curriculumId: course.curriculumId ?? undefined }).catch(() => false)
+    // T5: what the search matched, not the lesson passages used as reference when nothing matched; only after a search that ran.
+    ? liveSearch.searched && await outOfScopeTurn({ language: false, answeringPractice: false, text: last.content, sourcesFound: liveSearch.matched, institutionId: session.institutionId, curriculumId: course.curriculumId ?? undefined }).catch(() => false)
     : false;
   const subjectCue = cueCall && !languagePrep ? subjectCueLine((spokenLanguage ?? session.language) === 'arabic') : undefined;
     const modelParams: Parameters<typeof streamDirectTutorModel>[0] = {

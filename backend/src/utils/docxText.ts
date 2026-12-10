@@ -12,7 +12,9 @@ const MAX_ENTRIES = 5000;
 
 export class DocxError extends Error {}
 
-function findEntry(zip: Buffer, wanted: string): Buffer {
+// Reads the ZIP parts whose names pass `wanted` (bounded: entry count, each
+// part's size and the total). Shared by the Word and PowerPoint readers.
+export function zipEntries(zip: Buffer, wanted: (name: string) => boolean, maxTotal = MAX_XML_BYTES): Map<string, Buffer> {
   // End of central directory: last 22..(22+64K) bytes.
   const minEocd = Math.max(0, zip.length - 22 - 0xffff);
   let eocd = -1;
@@ -22,12 +24,14 @@ function findEntry(zip: Buffer, wanted: string): Buffer {
       break;
     }
   }
-  if (eocd < 0) throw new DocxError('Not a valid Word file (no ZIP directory)');
+  if (eocd < 0) throw new DocxError('Not a valid Office file (no ZIP directory)');
   const entries = zip.readUInt16LE(eocd + 10);
   let p = zip.readUInt32LE(eocd + 16);
-  if (entries > MAX_ENTRIES) throw new DocxError('Word file has too many parts');
+  if (entries > MAX_ENTRIES) throw new DocxError('Office file has too many parts');
+  const found = new Map<string, Buffer>();
+  let total = 0;
   for (let n = 0; n < entries; n++) {
-    if (p + 46 > zip.length || zip.readUInt32LE(p) !== 0x02014b50) throw new DocxError('Word file directory is damaged');
+    if (p + 46 > zip.length || zip.readUInt32LE(p) !== 0x02014b50) throw new DocxError('Office file directory is damaged');
     const flags = zip.readUInt16LE(p + 8);
     const method = zip.readUInt16LE(p + 10);
     const compressed = zip.readUInt32LE(p + 20);
@@ -38,22 +42,30 @@ function findEntry(zip: Buffer, wanted: string): Buffer {
     const local = zip.readUInt32LE(p + 42);
     const name = zip.subarray(p + 46, p + 46 + nameLen).toString('utf8');
     p += 46 + nameLen + extraLen + commentLen;
-    if (name !== wanted) continue;
-    if (flags & 0x1) throw new DocxError('Encrypted Word files are not supported');
-    if (size > MAX_XML_BYTES || compressed === 0xffffffff) throw new DocxError('Word document text is too large');
-    if (local + 30 > zip.length || zip.readUInt32LE(local) !== 0x04034b50) throw new DocxError('Word file is damaged');
+    if (!wanted(name)) continue;
+    if (flags & 0x1) throw new DocxError('Encrypted Office files are not supported');
+    if (size > MAX_XML_BYTES || compressed === 0xffffffff) throw new DocxError('Office document text is too large');
+    if (local + 30 > zip.length || zip.readUInt32LE(local) !== 0x04034b50) throw new DocxError('Office file is damaged');
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
     const data = zip.subarray(start, start + compressed);
-    if (data.length !== compressed) throw new DocxError('Word file is truncated');
-    if (method === 0) return data;
-    if (method !== 8) throw new DocxError('Unsupported compression in Word file');
+    if (data.length !== compressed) throw new DocxError('Office file is truncated');
+    if (method !== 0 && method !== 8) throw new DocxError('Unsupported compression in Office file');
     // maxOutputLength stops a decompression bomb.
-    return inflateRawSync(data, { maxOutputLength: MAX_XML_BYTES });
+    const out = method === 0 ? data : inflateRawSync(data, { maxOutputLength: Math.min(MAX_XML_BYTES, maxTotal - total) });
+    total += out.length;
+    if (total > maxTotal) throw new DocxError('Office document text is too large');
+    found.set(name, out);
   }
-  throw new DocxError('Not a Word document (word/document.xml missing)');
+  return found;
 }
 
-const decode = (s: string) =>
+function findEntry(zip: Buffer, wanted: string): Buffer {
+  const part = zipEntries(zip, (name) => name === wanted).get(wanted);
+  if (!part) throw new DocxError('Not a Word document (word/document.xml missing)');
+  return part;
+}
+
+export const decode = (s: string) =>
   s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, e: string) => {
     const k = e.toLowerCase();
     if (k === 'lt') return '<';

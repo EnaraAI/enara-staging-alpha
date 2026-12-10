@@ -7,14 +7,17 @@ import { logger, serializeError } from '../utils/logging';
 import { searchTerms, TERMS_VERSION } from './textSearch';
 import { readUpload } from './uploadStorage';
 import { docxSections } from '../utils/docxText';
+import { pptxSlides } from '../utils/pptxText';
 import { isClearedForProcessing, isDocumentSafetyRequired } from './documentSafety';
 
 // Extracts text from curriculum uploads into cited passages (extract-v1).
 // - PDF (text layer) via unpdf, page by page; plain text and Markdown as is.
 // - Word (.docx, P2) via utils/docxText: sections at headings, labelled
 //   "Section N" because Word files have no fixed pages.
+// - PowerPoint (.pptx) via utils/pptxText: one section per slide, "Slide N",
+//   with the slide's speaker notes.
 // - A PDF with no text layer (scanned) is marked no_text: it needs OCR, which
-//   this version doesn't do. Other types (video, PowerPoint, images) are unsupported.
+//   this version doesn't do. Other types (video, old .ppt, images) are unsupported.
 // - For a school with the documents safety gate (P2), a file is extracted
 //   only once it is attested and scanned clean; otherwise it is 'blocked'.
 // - Arabic lines from PDFs come out in visual order as presentation forms;
@@ -28,13 +31,20 @@ const CHUNK_CHARS = 1000;
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_ATTEMPTS = 3;
 
-function fixRtlLine(line: string) {
+// A run of left-to-right text (Latin words, numbers, and the spaces and
+// punctuation between them) inside a reversed Arabic line.
+const LTR_TOKEN = "[(),.:;'’/%-]*[A-Za-z0-9٠-٩][A-Za-z0-9٠-٩(),.:;'’/%-]*";
+const LTR_RUN = new RegExp(`${LTR_TOKEN}(?:\\s+${LTR_TOKEN})*`, 'g');
+
+// Arabic PDF lines come out in visual order: reverse the line, then put each
+// left-to-right run (an English term, "Unit 3", a date) back the right way (T7).
+export function fixRtlLine(line: string) {
   const n = line.normalize('NFKC');
   const arabic = (n.match(/[؀-ۿ]/g) || []).length;
   const latin = (n.match(/[A-Za-z]/g) || []).length;
   if (arabic <= latin || !/[ﭐ-﷿ﹰ-﻿]/.test(line)) return n;
   const reversed = [...line].reverse().join('').normalize('NFKC');
-  return reversed.replace(/[0-9٠-٩:.,/]+/g, (m) => [...m].reverse().join(''));
+  return reversed.replace(LTR_RUN, (m) => [...m].reverse().join(''));
 }
 
 export function chunkPage(text: string, page?: number) {
@@ -67,11 +77,16 @@ export function chunkPage(text: string, page?: number) {
   return chunks;
 }
 
-export async function extractPages(body: Buffer, fileName: string): Promise<{ pages: string[]; kind: 'pdf' | 'text' | 'docx'; labels?: string[] } | null> {
+export async function extractPages(body: Buffer, fileName: string): Promise<{ pages: string[]; kind: 'pdf' | 'text' | 'docx' | 'pptx'; labels?: string[] } | null> {
   const ext = path.extname(fileName).toLowerCase();
   if (ext === '.docx') {
     const sections = docxSections(body);
     return { pages: sections.map((s) => s.text), kind: 'docx', labels: sections.map((s) => s.label) };
+  }
+  if (ext === '.pptx') {
+    // PowerPoint (T8): one passage group per slide, with its speaker notes.
+    const slides = pptxSlides(body);
+    return { pages: slides.map((s) => s.text), kind: 'pptx', labels: slides.map((s) => s.label) };
   }
   if (ext === '.pdf' || body.subarray(0, 5).toString() === '%PDF-') {
     const { extractText, getDocumentProxy } = await import('unpdf');
@@ -104,6 +119,15 @@ export async function syncCurriculumJobs(curriculum: Pick<ICurriculum, 'id' | 'i
       },
       { upsert: true },
     );
+  }
+  // A file moved to another lesson keeps its job and passages: point them at
+  // the new lesson so lesson-scoped answers find it there (T10).
+  for (const u of uploads) {
+    const moved = await CurriculumFileJob.updateOne(
+      { curriculumId: curriculum.id, fileUrl: u.fileUrl, lessonId: { $ne: u.lessonId } },
+      { $set: { lessonId: u.lessonId } },
+    );
+    if (moved.modifiedCount) await CurriculumChunk.updateMany({ curriculumId: curriculum.id, fileUrl: u.fileUrl }, { $set: { lessonId: u.lessonId } });
   }
   const stale = await CurriculumFileJob.find({ curriculumId: curriculum.id, status: { $ne: 'removed' } }).lean();
   for (const job of stale.filter((j) => !known.has(j.fileUrl))) {
@@ -216,7 +240,7 @@ export function queueCurriculumProcessing(curriculum: Pick<ICurriculum, 'id' | '
     const { isFeatureEnabled } = await import('./featureFlags');
     if (!(await isFeatureEnabled(curriculum.institutionId, 'learning_intelligence_enabled'))) return;
     await syncCurriculumJobs(curriculum);
-    await processCurriculumFiles({ curriculumId: curriculum.id, limit: 2 });
+    await processCurriculumFiles({ curriculumId: curriculum.id, limit: 4 });
   };
   const task = run().catch((error) => logger.warn('curriculum_processing_queue_failed', { error: serializeError(error) }));
   import('@vercel/functions').then(({ waitUntil }) => waitUntil(task)).catch(() => undefined);

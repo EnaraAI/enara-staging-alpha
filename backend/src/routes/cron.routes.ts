@@ -68,7 +68,7 @@ router.get('/daily', async (req: Request, res: Response, next: NextFunction) => 
     };
     await run('evidence', () => processPendingEvidence({ limit: 2000 }));
     await run('ttu', () => maintainTimeToUnderstand());
-    await run('curriculumFiles', () => processCurriculumFiles({ limit: 10 }));
+    await run('curriculumFiles', () => processCurriculumFiles({ limit: 25 }));
     // Safety net: grading retries and Phase 2 updates that are still due.
     await run('grading', () => sweepGrading({ limit: 50 }));
     await run('learningIntelligence', () => sweepLearningIntelligence(100));

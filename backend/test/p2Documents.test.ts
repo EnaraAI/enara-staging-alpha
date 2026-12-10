@@ -144,7 +144,9 @@ describe('extraction', () => {
     expect(pdf!.pages.join(' ').length).toBeGreaterThan(20);
     expect(await extraction.extractPages(Buffer.from('plain text'), 'a.txt')).toEqual({ pages: ['plain text'], kind: 'text' });
     expect((await extraction.extractPages(Buffer.from('# Title'), 'a.md'))!.kind).toBe('text');
-    expect(await extraction.extractPages(Buffer.from('x'), 'a.pptx')).toBeNull();
+    // PowerPoint is read since T8: a damaged one fails (the job is marked failed); video stays unsupported.
+    await expect(extraction.extractPages(Buffer.from('x'), 'a.pptx')).rejects.toThrow(/Office file/);
+    expect(await extraction.extractPages(Buffer.from('x'), 'a.mp4')).toBeNull();
   });
 
   it('reads DOCX into ordered sections at headings, labelled because Word has no fixed pages', async () => {

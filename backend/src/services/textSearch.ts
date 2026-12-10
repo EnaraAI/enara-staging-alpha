@@ -18,7 +18,7 @@ export function normaliseArabic(text: string) {
 // Version of the terms searchTerms produces. Passages stored with an older
 // version are re-tokenised from their text before they are searched.
 // 2: clock times become one term ("8:00 A.M." and "8 am" -> t0800, "6:00 P.M." -> t1800).
-export const TERMS_VERSION = 2;
+export const TERMS_VERSION = 3;
 
 // "8:00 A.M.", "8 am", "6.30 p.m." and plain "14:05". Before v2 these split
 // into "00"/"30" and dropped digits, so a question about a time could never
@@ -38,7 +38,17 @@ function clockTerms(text: string) {
 
 export function searchTerms(text: string): string[] {
   const tokens = clockTerms(normaliseArabic(text.toLowerCase())).split(/[^\p{L}\p{N}]+/u);
-  return tokens
-    .map((t) => (t.startsWith('ال') && t.length > 4 ? t.slice(2) : t)) // Arabic definite article
-    .filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+  return tokens.flatMap(arabicStem).filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+}
+
+// Light Arabic stemming (v3): "والماء", "بالماء", "للماء" and "الماء" all
+// search as "ماء". A leading "و" (and) can also be part of the word itself
+// ("وقت"), so such words keep both forms.
+export function arabicStem(t: string): string[] {
+  const joined = /^(?:وال|بال|كال|فال)/.exec(t);
+  if (joined && t.length - 3 >= 2) return [t.slice(3)];
+  if (t.startsWith('لل') && t.length - 2 >= 3) return [t.slice(2)];
+  if (t.startsWith('ال') && t.length > 4) return [t.slice(2)];
+  if (t.startsWith('و') && t.length >= 5 && /^[؀-ۿ]+$/.test(t)) return [t, ...arabicStem(t.slice(1))];
+  return [t];
 }

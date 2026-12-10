@@ -16,6 +16,8 @@ export const isQuestion = (text: string): boolean => text.trim().length >= 6 && 
 
 const REFUSE_LINE = 'NOT IN THE COURSE MATERIALS: the school\'s materials for this course do not cover this question. Do not answer it, not even briefly and not as general knowledge. Say in one short sentence, in the learner\'s language, that this is not part of the lesson and that you can only help with this lesson, then bring them back with one short question about the lesson. Do not cite any source.';
 export const OUT_OF_SCOPE_LINE = 'NOT IN THE COURSE MATERIALS: the school\'s materials for this course do not cover this question. Start with one short sentence that says so (for example "This isn\'t in your course materials."). Then you may give a short answer from general knowledge, clearly labelled as general knowledge, and suggest checking with the teacher. Do not cite any source.';
+// T1: a chat with no course material linked (no curriculum on the class, or the course could not be loaded this turn).
+export const NO_COURSE_MATERIAL_LINE = 'NO COURSE MATERIAL: this chat is not linked to any of the school\'s course material. Help from general knowledge. If the learner asks about their lesson, their textbook or what their teacher covered, say in one short sentence, in the learner\'s language, that you cannot see their course material here, then help as best you can.';
 /** The line for a flagged turn: lessonScope on (owner, 7 Dec 2026) refuses outright; off, today's general-knowledge answer. */
 export const outOfScopeLine = (): string => (lessonScopeOn() ? REFUSE_LINE : OUT_OF_SCOPE_LINE);
 

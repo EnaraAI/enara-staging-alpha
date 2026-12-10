@@ -26,7 +26,8 @@ vi.mock('../src/services/ingestionService', () => ({
   pollEngineStatus: serviceMocks.pollEngineStatus,
 }));
 
-vi.mock('../src/services/directTutorModel', () => ({
+vi.mock('../src/services/directTutorModel', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/services/directTutorModel')>()),
   queryDirectTutorModel: serviceMocks.queryDirectTutorModel,
   isDirectTutorModelConfigured: serviceMocks.isDirectTutorModelConfigured,
 }));
@@ -228,16 +229,14 @@ describe('tutor reply sources', () => {
     });
   });
 
-  it('uses the default orchestrator course, without foreign section ids, when the curriculum is not linked', async () => {
+  it('answers with the direct model, not another course, when the curriculum is not linked', async () => {
     const student = await seedUnlinkedCourse();
     const res = await ask(student.token, 'How do I solve 2x+3=7?');
 
     expect(res.status).toBe(200);
-    expect(serviceMocks.queryOrchestratorChat).toHaveBeenCalledWith(
-      expect.objectContaining({ course_id: 'default-orchestrator-course', section_ids: undefined })
-    );
-    expect(serviceMocks.queryDirectTutorModel).not.toHaveBeenCalled();
-    expect(res.body.assistantMessage.text).toBe('Remote answer');
+    // T1: no fallback to the school-wide default course (it would answer from another class's material).
+    expect(serviceMocks.queryOrchestratorChat).not.toHaveBeenCalled();
+    expect(res.body.assistantMessage.text).toBe('Direct model answer');
   });
 
   it('falls back to the direct model when the orchestrator returns nothing, and charges for it', async () => {
