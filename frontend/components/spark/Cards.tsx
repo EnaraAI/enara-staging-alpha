@@ -96,3 +96,30 @@ export const SparkProgress: React.FC<{ value: number; label: string; color?: str
     </div>
   );
 };
+
+/** A page's header: small eyebrow, title, one line of help, and the page's main actions on the right. */
+export const SparkPageHeader: React.FC<{ eyebrow?: string; title: React.ReactNode; help?: React.ReactNode; actions?: React.ReactNode }> = ({
+  eyebrow, title, help, actions,
+}) => (
+  <div className="sp-ph">
+    <div>
+      {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+      <h1>{title}</h1>
+      {help && <p>{help}</p>}
+    </div>
+    {actions && <div className="act">{actions}</div>}
+  </div>
+);
+
+/** Quick filters as pressable chips (one chosen at a time), each with an optional count. */
+export const SparkChips: React.FC<{ options: { id: string; label: string; count?: number }[]; value: string; onChange: (id: string) => void; label: string }> = ({
+  options, value, onChange, label,
+}) => (
+  <div className="sp-chips" role="group" aria-label={label}>
+    {options.map((o) => (
+      <button key={o.id || 'all'} type="button" className="sp-chip" aria-pressed={o.id === value} data-filter={o.id || 'all'} onClick={() => onChange(o.id)}>
+        {o.label}{typeof o.count === 'number' && o.count > 0 && <span className="n">{o.count}</span>}
+      </button>
+    ))}
+  </div>
+);

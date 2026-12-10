@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck, Loader2, MessageSquareWarning, PencilLine, Sparkles } from 'lucide-react';
+import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
 import {
   correctSubmissionGrade,
   fetchReviewQueue,
@@ -345,9 +347,11 @@ export const GradingReview: React.FC = () => {
     });
   };
   useEffect(() => { if (!openId) load(); }, [filter, openId]);
-  if (disabled) return <p className="max-w-4xl mx-auto p-8 text-slate-700">The teaching workflow isn't enabled for your school.</p>;
-  if (openId) return <div className="max-w-4xl mx-auto p-6"><SubmissionReview attemptId={openId} onClose={() => setOpenId(null)} /></div>;
+  const spark = useUiDesign() === 'spark';
+  if (disabled) return <p className={spark ? 'sp-page p-4 sm:p-8 sp-muted' : 'max-w-4xl mx-auto p-8 text-slate-700'}>The teaching workflow isn't enabled for your school.</p>;
+  if (openId) return <div className={spark ? 'p-4 sm:p-8 max-w-4xl' : 'max-w-4xl mx-auto p-6'}><SubmissionReview attemptId={openId} onClose={() => setOpenId(null)} /></div>;
   const c = queue?.counts || {};
+  if (spark) return <GradingSpark queue={queue} filter={filter} onFilter={setFilter} onOpen={setOpenId} />;
   return (
     <div className="max-w-5xl mx-auto p-6 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -393,3 +397,59 @@ export const GradingReview: React.FC = () => {
     </div>
   );
 };
+
+// The Enara Spark version of the grading list (docs/ux/UX_REDESIGN_PLAN.md, phase 2). Same queue, same filters,
+// same submission view; laid out as counts first, quick filters, then one row per submission.
+const SPARK_TONE: Record<string, 'danger' | 'warning' | 'success' | 'info' | 'neutral'> = {
+  grading_exception: 'danger', needs_review: 'warning', graded_draft: 'warning', finalized: 'info', released: 'success',
+};
+const when = (d?: string) => (d ? new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+
+function GradingSpark({ queue, filter, onFilter, onOpen }: { queue: any; filter: string; onFilter: (f: string) => void; onOpen: (id: string) => void }) {
+  const c = queue?.counts || {};
+  const n = (k: string) => Number(c[k] ?? 0);
+  const stopped = n('grading_exception');
+  const requests = Number(queue?.openAppeals ?? 0);
+  const byHand = n('needs_review') + n('graded_draft');
+  const counts: Record<string, number> = { grading_exception: stopped, appeals: requests, needs_review: byHand, grading_failed: n('grading_failed') };
+  return (
+    <div className="sp-page p-4 sm:p-8 sp-stack" data-testid="grading-spark">
+      <SparkPageHeader eyebrow="Grading" title="Grading"
+        help="Enara grades every submission, checks it and releases it. You only step in where it asks you to." />
+      <div className="sp-grid k4">
+        <KpiCard label="Grader stopped" value={stopped} icon={AlertTriangle} tone={stopped ? 'warn' : 'default'} note="grade these by hand" />
+        <KpiCard label="Review requests" value={requests} icon={MessageSquareWarning} tone={requests ? 'warn' : 'default'} note="students asked you to look again" />
+        <KpiCard label="Grade by hand" value={byHand} icon={PencilLine} note="open answers waiting for you" />
+        <KpiCard label="Released" value={n('released')} icon={ClipboardCheck} note="results students can see" />
+      </div>
+      <SparkChips label="Show" value={filter} onChange={onFilter}
+        options={FILTERS.map(([id, label]) => ({ id, label, count: counts[id] }))} />
+      <SparkCard title={FILTERS.find(([v]) => v === filter)?.[1] ?? 'Everything'} aside={queue?.items?.length ? <SparkBadge>{queue.items.length}</SparkBadge> : undefined}>
+        {!queue ? <p className="sp-empty"><Loader2 className="w-4 h-4 animate-spin inline" /> Loading…</p> : !queue.items.length ? (
+          <p className="sp-empty">{filter ? 'Nothing here.' : 'No submissions yet. They show here as soon as students hand in work.'}</p>
+        ) : (
+          <div className="sp-scroll">
+            <table className="sp-table stack">
+              <thead><tr><th>Student</th><th>Status</th><th className="sp-hide-sm">Submitted</th><th>Score</th><th aria-label="Open" /></tr></thead>
+              <tbody>
+                {queue.items.map((i: any) => (
+                  <tr key={i.attemptId}>
+                    <td><div className="t">{i.studentName}</div><div className="s" dir="auto">{i.assignmentTitle}</div></td>
+                    <td>
+                      <SparkBadge tone={SPARK_TONE[i.gradingStatus] ?? 'neutral'}>{STATUS[i.gradingStatus] ?? i.gradingStatus}</SparkBadge>{' '}
+                      {i.openAppeals > 0 && <SparkBadge tone="warning">{i.openAppeals} request{i.openAppeals === 1 ? '' : 's'}</SparkBadge>}
+                      {i.exceptionReason && <div className="s">{REASONS[i.exceptionReason] ?? i.exceptionReason}</div>}
+                    </td>
+                    <td className="sp-hide-sm"><span className="tabular-nums">{when(i.submittedAt)}</span>{i.late ? <div className="s">late</div> : null}</td>
+                    <td className="tabular-nums">{i.score !== null && i.score !== undefined ? `${i.score}%` : '–'}</td>
+                    <td className="end" style={{ textAlign: 'end' }}><button type="button" className="sp-btn secondary sm" data-open={i.attemptId} onClick={() => onOpen(i.attemptId)}>Open</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SparkCard>
+    </div>
+  );
+}

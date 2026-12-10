@@ -23,6 +23,8 @@ import { toast } from '../../services/toastService';
 import { SourcePicker } from '../../components/SourcePicker';
 import { UsageChip } from '../../components/UsageChip';
 import { cefrCriteria, type CefrSkill } from './cefrRubric';
+import { SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
 
 // Assessment builder (Phase 3): drafts, questions with points and rubrics,
 // validation, publishing versions. Students only see published versions.
@@ -169,6 +171,7 @@ export const AssessmentBuilder: React.FC = () => {
   const [problems, setProblems] = useState<string[] | null>(null);
   const [versions, setVersions] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const spark = useUiDesign() === 'spark';
 
   const load = () =>
     fetchAuthoringAssessments(filter || undefined)
@@ -267,39 +270,7 @@ export const AssessmentBuilder: React.FC = () => {
     setDoc({ ...doc, questions: qs });
   };
   const editable = doc && doc.lifecycle !== 'archived';
-
-  return (
-    <div className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
-      {aiOpen && <AiDraftForm classes={classes} onClose={() => setAiOpen(false)} onDone={(id) => { setAiOpen(false); load(); open(id); }} />}
-      <aside className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div><h1 className="text-xl font-bold text-slate-900">Assessments</h1>{aiOn ? <UsageChip features={['ai_assessment_draft', 'ai_question_regenerate']} label="AI drafts" /> : <p className="text-xs text-slate-500 mt-1">AI drafts are switched off for your school.</p>}</div>
-          <div className="flex gap-1">
-            {aiOn && <button onClick={() => setAiOpen(true)} className="inline-flex items-center gap-1 text-sm font-semibold text-violet-800 border border-violet-300 rounded-lg px-2 py-1.5"><Sparkles className="w-4 h-4" /> AI</button>}
-            <button onClick={newDraft} className="inline-flex items-center gap-1 text-sm font-semibold text-white bg-slate-900 rounded-lg px-3 py-1.5"><Plus className="w-4 h-4" /> New</button>
-          </div>
-        </div>
-        <select aria-label="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
-          <option value="">All</option><option value="draft">Drafts</option><option value="published">Published</option><option value="archived">Archived</option>
-        </select>
-        {!items.length ? <p className="text-sm text-slate-500">No assessments yet.</p> : (
-          <ul className="space-y-1">
-            {items.map((a) => (
-              <li key={a.id}>
-                <button onClick={() => open(a.id)} className={`w-full text-left rounded-lg px-3 py-2 text-sm border ${doc?.id === a.id ? 'border-indigo-500 bg-indigo-50' : 'border-transparent hover:bg-slate-100'}`}>
-                  <span className="block font-medium text-slate-900 truncate">{a.title}</span>
-                  <span className="text-xs text-slate-500">{LIFECYCLE[a.lifecycle] ?? 'Published'}{a.publishedVersion ? ` · v${a.publishedVersion}` : ''}{a.hasUnpublishedChanges ? ' · unpublished changes' : ''}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </aside>
-
-      <main>
-        {!doc ? (
-          <p className="text-slate-600">Choose an assessment or start a new one.</p>
-        ) : (
+  const editorBody = doc ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2 justify-between">
               <p className="text-sm text-slate-600">
@@ -414,7 +385,87 @@ export const AssessmentBuilder: React.FC = () => {
               </section>
             )}
           </div>
+  ) : null;
+
+  if (spark) {
+    const tone = (l: string) => (l === 'published' ? 'success' : l === 'draft' ? 'warning' : 'neutral') as 'success' | 'warning' | 'neutral';
+    return (
+      <div className="sp-page p-4 sm:p-8 sp-stack" data-testid="builder-spark">
+        {aiOpen && <AiDraftForm classes={classes} onClose={() => setAiOpen(false)} onDone={(id) => { setAiOpen(false); load(); open(id); }} />}
+        {!doc ? (
+          <>
+            <SparkPageHeader eyebrow="Assessments" title="Your assessments"
+              help="Write, check and publish. Students only get a published version, and only when you assign it."
+              actions={<>
+                {aiOn && <button type="button" className="sp-btn secondary" onClick={() => setAiOpen(true)}><Sparkles size={16} /> Draft with AI</button>}
+                <button type="button" className="sp-btn primary" onClick={newDraft}><Plus size={16} /> New assessment</button>
+              </>} />
+            {aiOn ? <div><UsageChip features={['ai_assessment_draft', 'ai_question_regenerate']} label="AI drafts" /></div> : <p className="sp-muted">AI drafts are switched off for your school.</p>}
+            <SparkChips label="Show" value={filter} onChange={setFilter}
+              options={[{ id: '', label: 'All' }, { id: 'draft', label: 'Drafts' }, { id: 'published', label: 'Published' }, { id: 'archived', label: 'Archived' }]} />
+            <SparkCard title={filter ? (LIFECYCLE[filter] ?? 'All') : 'All assessments'} aside={items.length ? <SparkBadge>{items.length}</SparkBadge> : undefined}>
+              {!items.length ? <p className="sp-empty">No assessments yet. Start one with New assessment{aiOn ? ', or let AI draft one for you' : ''}.</p> : (
+                <div className="sp-scroll">
+                  <table className="sp-table stack">
+                    <thead><tr><th>Assessment</th><th>Status</th><th className="sp-hide-sm">Version</th><th aria-label="Open" /></tr></thead>
+                    <tbody>
+                      {items.map((a) => (
+                        <tr key={a.id}>
+                          <td><div className="t" dir="auto">{a.title}</div>{a.subject && <div className="s">{a.subject}</div>}</td>
+                          <td><SparkBadge tone={tone(a.lifecycle)}>{LIFECYCLE[a.lifecycle] ?? 'Published'}</SparkBadge>{a.hasUnpublishedChanges && <> <SparkBadge tone="info">Unpublished changes</SparkBadge></>}</td>
+                          <td className="sp-hide-sm tabular-nums">{a.publishedVersion ? `v${a.publishedVersion}` : '–'}</td>
+                          <td className="end" style={{ textAlign: 'end' }}><button type="button" className="sp-btn secondary sm" data-open={a.id} onClick={() => open(a.id)}>Open</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </SparkCard>
+          </>
+        ) : (
+          <>
+            <div><button type="button" className="sp-btn ghost sm" onClick={() => { if (!dirty || window.confirm('Leave without saving your changes?')) { setDoc(null); setDirty(false); setProblems(null); } }}>← All assessments</button></div>
+            <SparkPageHeader eyebrow={LIFECYCLE[doc.lifecycle] ?? 'New draft'} title={doc.title || 'Untitled assessment'} />
+            <div className="max-w-4xl">{editorBody}</div>
+          </>
         )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
+      {aiOpen && <AiDraftForm classes={classes} onClose={() => setAiOpen(false)} onDone={(id) => { setAiOpen(false); load(); open(id); }} />}
+      <aside className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div><h1 className="text-xl font-bold text-slate-900">Assessments</h1>{aiOn ? <UsageChip features={['ai_assessment_draft', 'ai_question_regenerate']} label="AI drafts" /> : <p className="text-xs text-slate-500 mt-1">AI drafts are switched off for your school.</p>}</div>
+          <div className="flex gap-1">
+            {aiOn && <button onClick={() => setAiOpen(true)} className="inline-flex items-center gap-1 text-sm font-semibold text-violet-800 border border-violet-300 rounded-lg px-2 py-1.5"><Sparkles className="w-4 h-4" /> AI</button>}
+            <button onClick={newDraft} className="inline-flex items-center gap-1 text-sm font-semibold text-white bg-slate-900 rounded-lg px-3 py-1.5"><Plus className="w-4 h-4" /> New</button>
+          </div>
+        </div>
+        <select aria-label="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
+          <option value="">All</option><option value="draft">Drafts</option><option value="published">Published</option><option value="archived">Archived</option>
+        </select>
+        {!items.length ? <p className="text-sm text-slate-500">No assessments yet.</p> : (
+          <ul className="space-y-1">
+            {items.map((a) => (
+              <li key={a.id}>
+                <button onClick={() => open(a.id)} className={`w-full text-left rounded-lg px-3 py-2 text-sm border ${doc?.id === a.id ? 'border-indigo-500 bg-indigo-50' : 'border-transparent hover:bg-slate-100'}`}>
+                  <span className="block font-medium text-slate-900 truncate">{a.title}</span>
+                  <span className="text-xs text-slate-500">{LIFECYCLE[a.lifecycle] ?? 'Published'}{a.publishedVersion ? ` · v${a.publishedVersion}` : ''}{a.hasUnpublishedChanges ? ' · unpublished changes' : ''}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </aside>
+
+      <main>
+        {!doc ? (
+          <p className="text-slate-600">Choose an assessment or start a new one.</p>
+        ) : editorBody}
       </main>
     </div>
   );

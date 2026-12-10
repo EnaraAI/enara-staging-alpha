@@ -150,3 +150,30 @@
 @media (max-width:560px){.spark .sp-hide-sm{display:none}.spark .sp-list>li{flex-wrap:wrap}.spark .sp-list .grow{flex:1 1 55%;min-width:55%}.spark .sp-grid.k4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.spark .sp-kpi{padding:14px}.spark .sp-kpi .v{font-size:24px;line-height:28px}.spark .sp-kpi .trend{display:none}}
 /* Printing (the Saudi tools print reports): only the page itself, without the sidebar and top bar. */
 @media print{.spark.sp-app{display:block;height:auto;overflow:visible}.spark .sp-side,.spark .sp-top,.spark .sp-scrim{display:none!important}.spark .sp-main,.spark .sp-content{overflow:visible;display:block}}
+/* Phase 2: page building blocks (filters, tables) */
+.spark .sp-chips{display:flex;flex-wrap:wrap;gap:8px}
+.spark .sp-chip .n{min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--muted);color:var(--foreground);font:600 12px/20px var(--font-sans);text-align:center}
+.spark .sp-chip[aria-pressed=true] .n{background:rgba(255,255,255,.2);color:#fff}
+.spark .sp-stack{display:flex;flex-direction:column;gap:16px}
+.spark .sp-table{width:100%;border-collapse:collapse;font-size:14px}
+.spark .sp-table th{text-align:start;font:600 12px/16px var(--font-sans);color:var(--muted-foreground);padding:10px 12px;border-bottom:1px solid var(--border);background:var(--muted)}
+.spark .sp-table td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle}
+.spark .sp-table tr:last-child td{border-bottom:0}
+.spark .sp-table tbody tr:hover td{background:#fafbfc}
+.spark .sp-table .t{font-weight:600;color:var(--foreground)}
+.spark .sp-table .s{font-size:12px;color:var(--muted-foreground)}
+.spark .sp-scroll{overflow-x:auto}
+.spark .sp-badge{white-space:nowrap}
+/* Phones: a table marked .stack shows each row as a small card (header hidden, first cell full width). */
+@media (max-width:560px){
+.spark .sp-table.stack thead{display:none}
+.spark .sp-table.stack tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 0;border-bottom:1px solid var(--border)}
+.spark .sp-table.stack tr:last-child{border-bottom:0}
+.spark .sp-table.stack td{padding:0;border:0}
+.spark .sp-table.stack td:first-child{flex:1 1 100%}
+.spark .sp-table.stack td.end{margin-inline-start:auto}
+.spark .sp-table.stack tbody tr:hover td{background:none}
+}
+/* A section's tabs sit right above the page: the page's own top padding shrinks so they read as one. */
+.spark .sp-tabwrap .sp-tabs{margin-bottom:0}
+.spark .sp-tabwrap + .sp-page,.spark .sp-tabwrap + * > .sp-page:first-child{padding-top:20px}
