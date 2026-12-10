@@ -17,6 +17,9 @@ import { toast } from '../services/toastService';
 import { SpeakingExam } from '../components/SpeakingExam';
 import { EngineQuestion, engineShowsStem, type UiLang } from '../components/EngineQuestion';
 import { QuestionImage } from '../components/QuestionImage';
+import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
+import { CalendarClock, CheckCircle2, ListTodo } from 'lucide-react';
 
 // Student assignments (Phase 3): work set by teachers with due dates. Enara
 // grades submissions and shows results as soon as they pass its checks;
@@ -239,6 +242,8 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const dirty = useRef(false);
+  const spark = useUiDesign() === 'spark';
+  const [filter, setFilter] = useState('todo');
 
   const loadList = () => fetchMyAssignments().then((r) => setList(r.assignments)).catch((err) => { toast.error('Could not load assignments', errorText(err)); setList([]); });
   useEffect(() => { loadList(); }, []);
@@ -468,6 +473,47 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
             {r.released && onAskTutor && <button onClick={() => askTutor('result', r.attemptId)} className="mt-3 text-sm text-teal-700 font-semibold">Go over this with the AI tutor</button>}
           </section>
         ))}
+      </div>
+    );
+  }
+
+  if (spark) {
+    const TODO = ['not_started', 'in_progress', 'missing'];
+    const todo = list.filter((a) => TODO.includes(a.status));
+    const done = list.filter((a) => !TODO.includes(a.status));
+    const week = todo.filter((a) => new Date(a.dueAt).getTime() - Date.now() < 7 * 86400000).length;
+    const ready = list.filter((a) => a.status === 'released').length;
+    const shown = filter === 'todo' ? todo : filter === 'done' ? done : list;
+    const tone = (st: string) => (st === 'released' ? 'success' : st === 'missing' ? 'danger' : st === 'grading_delayed' ? 'warning' : st === 'not_started' ? 'neutral' : 'info') as 'success' | 'danger' | 'warning' | 'neutral' | 'info';
+    return (
+      <div className="sp-page sp-stack" data-testid="student-assignments-spark">
+        <SparkPageHeader eyebrow="Assignments" title="Your assignments" help="Work your teachers set. Open one to start it, carry on, or see your result." />
+        <div className="sp-grid k4">
+          <KpiCard label="To do" value={todo.length} icon={ListTodo} note={todo.length ? 'not handed in yet' : 'all handed in'} />
+          <KpiCard label="Due in the next 7 days" value={week} icon={CalendarClock} tone={week ? 'warn' : 'default'} />
+          <KpiCard label="Results ready" value={ready} icon={CheckCircle2} note="released by your teachers" />
+        </div>
+        <SparkChips label="Show" value={filter} onChange={setFilter} options={[{ id: 'todo', label: 'To do', count: todo.length }, { id: 'done', label: 'Handed in', count: done.length }, { id: 'all', label: 'All', count: list.length }]} />
+        <SparkCard>
+          {!shown.length ? (
+            <p className="sp-empty">{!list.length ? 'No assignments yet. Work your teachers set will appear here.' : filter === 'todo' ? 'Nothing to do right now. Well done.' : 'Nothing here yet.'}</p>
+          ) : (
+            <ul className="sp-list">
+              {shown.map((a) => (
+                <li key={a.id}>
+                  <div className="grow">
+                    <div className="t" dir="auto">{a.title}</div>
+                    <div className="s">Due {formatWhen(a.dueAt, a.timeZone)}{a.lateIfSubmittedNow ? ' · now accepted as late' : ''}</div>
+                  </div>
+                  <SparkBadge tone={tone(a.status)}>{STATUS[a.status]?.label ?? a.status}{a.late ? ' · late' : ''}</SparkBadge>
+                  <button type="button" className={`sp-btn ${a.status === 'not_started' || a.status === 'in_progress' ? 'primary' : 'secondary'} sm`} data-open={a.id} onClick={() => open(a.id)}>
+                    {a.status === 'not_started' ? 'Start' : a.status === 'in_progress' ? 'Continue' : 'Open'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SparkCard>
       </div>
     );
   }

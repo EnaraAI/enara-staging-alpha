@@ -143,3 +143,5 @@ body:has(.spark.sp-app) [data-toast=success] svg:first-child{color:#0c8d62}
 body:has(.spark.sp-app) [data-toast=warning]{border-inline-start-color:#db7706}
 body:has(.spark.sp-app) [data-toast=warning] svg:first-child{color:#db7706}
 body:has(.spark.sp-app) [data-toast=info] svg:first-child{color:#2f6bff}
+/* Oversized custom corners on older pages (Results, test screen) follow the Spark card corner. */
+.spark .sp-content [class*="rounded-[2rem]"],.spark .sp-content [class*="rounded-[2.5rem]"],.spark .sp-content [class*="rounded-[3rem]"],.spark .sp-content [class*="rounded-[1.5rem]"]{border-radius:14px}
