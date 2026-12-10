@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useUiDesign } from '../services/useUiDesign';
 import { Bot, ClipboardCheck, Loader2, Mic, Video } from 'lucide-react';
 import { fetchLmsActivity, isLmsPreview, lmsNewTabTarget, type LmsActivityKind, type LmsActivityStatus } from '../services/apiService';
 import { MicProblemNotice, SafariFrameHint, useMicGate } from '../components/MicCheck';
@@ -136,6 +137,7 @@ const Problem: React.FC<{ text: { en: string; ar: string }; code: string; testId
 /** The microphone step (tutor and avatar): a check on click; "Open in a new tab" when the LMS frame blocks it. */
 const MicStep: React.FC<{ kind: LmsActivityKind; feature: MicFeature }> = ({ kind, feature }) => {
   const mic = useMicGate(feature, { showOnLoad: true });
+  const spark = useUiDesign() === 'spark';
   const [result, setResult] = useState<'checking' | 'ok' | 'problem' | null>(null);
   const target = () => lmsNewTabTarget({ page: ACTIVITY_PAGE[kind] });
   const check = async () => {
@@ -146,7 +148,7 @@ const MicStep: React.FC<{ kind: LmsActivityKind; feature: MicFeature }> = ({ kin
   return (
     <section className="space-y-2" aria-label="Microphone">
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={check} disabled={result === 'checking'} className="h-10 px-4 rounded-md border border-slate-300 bg-white text-slate-800 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60">
+        <button type="button" onClick={check} disabled={result === 'checking'} className={spark ? 'sp-btn secondary' : "h-10 px-4 rounded-md border border-slate-300 bg-white text-slate-800 text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"}>
           <Mic size={16} aria-hidden="true" /> Test microphone · <span lang="ar">اختبر الميكروفون</span>
         </button>
         {result && (
@@ -170,6 +172,7 @@ export const LmsActivityStudent: React.FC<{
 }> = ({ kind, classId, onOpenTutor, onAskTutor }) => {
   const { status, failed } = useActivityStatus(kind, classId);
   const [avatarOpen, setAvatarOpen] = useState(false);
+  const spark = useUiDesign() === 'spark';
   const [diagnosticOpen, setDiagnosticOpen] = useState(false);
   const feature = MIC_FEATURE[kind];
   const t = TEXT[kind];
@@ -209,7 +212,7 @@ export const LmsActivityStudent: React.FC<{
         {feature && <MicStep kind={kind} feature={feature} />}
 
         {status?.ready && (
-          <button type="button" data-testid="lms-activity-start" onClick={start} className="h-11 px-5 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold">
+          <button type="button" data-testid="lms-activity-start" onClick={start} className={spark ? 'sp-btn primary' : "h-11 px-5 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold"}>
             {t.startEn} · <span lang="ar">{t.startAr}</span>
           </button>
         )}

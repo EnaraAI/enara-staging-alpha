@@ -483,8 +483,9 @@ const App: React.FC = () => {
 
   if (state.role === 'student') {
     if (state.page === 'taking-assessment' && state.activeAssessment) {
+      // Full screen, no menu. In Spark the test keeps the Spark colours, font and corners (sparkSkin.css).
       return (
-        <div className="min-h-screen bg-slate-50">
+        <div className={design === 'spark' ? 'spark sp-focus' : 'min-h-screen bg-slate-50'}>
           <PageSuspense>
           <AssessmentInterface 
             assessment={state.activeAssessment} 

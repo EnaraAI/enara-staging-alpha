@@ -61,6 +61,8 @@
 .spark .sp-menu hr{border:0;border-top:1px solid var(--border);margin:4px 0}
 .spark .sp-menu .danger{color:var(--danger-text)}
 .spark .sp-content{flex:1;overflow-y:auto;background:var(--background)}
+/* Full-screen pages with no menu (taking a test): the same skin as inside the shell. */
+.spark.sp-focus{min-height:100vh;background:var(--background)}
 .spark .sp-burger{display:none}
 .spark .sp-scrim{display:none}
 @media (max-width:1023px){

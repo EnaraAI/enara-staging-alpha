@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, MessageCircle } from 'lucide-react';
+import { useUiDesign } from '../services/useUiDesign';
 import {
   answerDiagnostic,
   completeDiagnostic,
@@ -33,6 +34,7 @@ export const Diagnostic: React.FC<{
   onClose: () => void;
   onAskTutor?: (prompt: string, sessionId?: string) => void;
 }> = ({ courseId, objectiveIds, title, onClose, onAskTutor }) => {
+  const spark = useUiDesign() === 'spark';
   const [stage, setStage] = useState<'intro' | 'question' | 'report'>('intro');
   const [session, setSession] = useState<DiagnosticView | null>(null);
   const [report, setReport] = useState<any>(null);
@@ -76,7 +78,7 @@ export const Diagnostic: React.FC<{
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <button onClick={onClose} className="text-sm font-semibold text-teal-700 hover:underline">← Back to my progress</button>
+      <button onClick={onClose} className={spark ? 'sp-btn ghost' : "text-sm font-semibold text-teal-700 hover:underline"}>← Back to my progress</button>
 
       {stage === 'intro' && (
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
@@ -86,7 +88,7 @@ export const Diagnostic: React.FC<{
             see where you are. You'll see your results at the end, not after each question. If you leave, you can carry on later.
           </p>
           {error && <p className="m-0 text-rose-700" role="alert">{error}</p>}
-          <button onClick={begin} disabled={busy} className="h-11 px-5 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold inline-flex items-center gap-2 disabled:opacity-50">
+          <button onClick={begin} disabled={busy} className={spark ? 'sp-btn primary' : "h-11 px-5 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold inline-flex items-center gap-2 disabled:opacity-50"}>
             {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />} Start or continue
           </button>
         </section>
@@ -114,10 +116,10 @@ export const Diagnostic: React.FC<{
           </fieldset>
           {error && <p className="m-0 text-rose-700" role="alert">{error}</p>}
           <div className="flex flex-wrap justify-between gap-3">
-            <button onClick={end} disabled={busy} className="h-10 px-4 rounded-md text-sm font-semibold text-slate-600 hover:bg-slate-100">
+            <button onClick={end} disabled={busy} className={spark ? 'sp-btn ghost' : "h-10 px-4 rounded-md text-sm font-semibold text-slate-600 hover:bg-slate-100"}>
               End check now
             </button>
-            <button onClick={submit} disabled={busy || !choice} className="h-11 px-5 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold inline-flex items-center gap-2 disabled:opacity-50">
+            <button onClick={submit} disabled={busy || !choice} className={spark ? 'sp-btn primary' : "h-11 px-5 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold inline-flex items-center gap-2 disabled:opacity-50"}>
               {busy && <Loader2 size={16} className="animate-spin" aria-hidden="true" />} Submit answer
             </button>
           </div>
@@ -163,7 +165,7 @@ export const Diagnostic: React.FC<{
                 {onAskTutor && ['practise', 'review_prerequisite'].includes(row.recommendation.type) && (
                   <button
                     onClick={() => onAskTutor(`Help me with ${row.objective.title}. Start by checking what I already know, then explain step by step.`)}
-                    className="h-9 px-3 rounded-md border border-slate-300 bg-white text-sm font-semibold inline-flex items-center gap-2"
+                    className={spark ? 'sp-btn secondary' : "h-9 px-3 rounded-md border border-slate-300 bg-white text-sm font-semibold inline-flex items-center gap-2"}
                   >
                     <MessageCircle size={14} aria-hidden="true" /> Practise with the AI tutor
                   </button>
@@ -171,7 +173,7 @@ export const Diagnostic: React.FC<{
               </li>
             ))}
           </ul>
-          <button onClick={onClose} className="h-10 px-4 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold">Done</button>
+          <button onClick={onClose} className={spark ? 'sp-btn primary' : "h-10 px-4 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold"}>Done</button>
         </section>
       )}
     </div>
