@@ -4,10 +4,23 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defaultSaConfig, DEFAULT_BEHAVIOUR, validateSaConfig } from '../src/saudi/config';
 import { behaviourMark, BEHAVIOUR_TYPES, checkComment } from '../src/saudi/behaviour/notes';
-import { SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
+import { buildSaudiPlan, SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
+import { riyadhDay } from '../src/saudi/day';
 
 // Saudi pack PR 6: behaviour notes, the behaviour mark and the periodic report.
 describe('the rules (pure)', () => {
+  it('seeded notes are dated on the Riyadh day, so late at night (after 9 PM UTC) every one is still inside the 30-day window', () => {
+    const DAY = 86_400_000;
+    for (const iso of ['2026-12-10T21:10:00Z', '2026-12-10T23:59:00Z', '2026-12-11T00:30:00Z', '2026-12-13T22:00:00Z', '2026-12-14T10:00:00Z']) {
+      const now = new Date(iso); const to = riyadhDay(now); const from = riyadhDay(new Date(Date.parse(`${to}T12:00:00Z`) - 29 * DAY));
+      const notes = buildSaudiPlan(now).docs.filter((d) => d.model === 'SaBehaviourNote');
+      expect(notes.length).toBeGreaterThan(0);
+      for (const n of notes) {
+        expect(n.doc.date, iso).toBe(riyadhDay(n.doc.createdAt as Date));
+        expect((n.doc.date as string) >= from && (n.doc.date as string) <= to, `${iso}: ${n.doc.date} outside ${from}..${to}`).toBe(true);
+      }
+    }
+  });
   it('a fixed list: positive and needs follow-up, each with an area', () => {
     expect(BEHAVIOUR_TYPES.filter((t) => t.kind === 'positive').length).toBeGreaterThanOrEqual(4);
     expect(new Set(BEHAVIOUR_TYPES.map((t) => t.area))).toEqual(new Set(['المشاركة', 'الانضباط', 'التعاون', 'الواجبات', 'المبادرة', 'الاحترام']));
