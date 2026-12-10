@@ -199,21 +199,12 @@ export const Header: React.FC<{
   );
 };
 
-export const AdminSidebar: React.FC<{ 
-  activeTab: string; 
-  onNavigate: (t: string) => void; 
-  isOpen?: boolean; 
-  onClose?: () => void;
-  isEnaraAdmin?: boolean;
-  role?: 'admin' | 'enara-admin';
-  /** Show "LMS connections" (only when the LMS integration is on). */
-  showLms?: boolean;
-  /** Parents P1: show "Parents" (only when PARENT_SETTINGS_ENABLED is on). */
-  showParents?: boolean;
-  showBus?: boolean;
-  /** Saudi pack: the school's Saudi tools at /sa (only when the pack is on for the school). */
-  showSaudi?: boolean;
-}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi }) => {
+export interface StaffMenuItem { id: string; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; workspaceAdminOnly?: boolean }
+
+/** The staff menu (school staff or ENARA team), filtered for the signed-in user. Both designs use it. */
+export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi }: {
+  isEnaraAdmin?: boolean; showLms?: boolean; showParents?: boolean; showBus?: boolean; showSaudi?: boolean;
+}): StaffMenuItem[] {
   const adminMenuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'live-avatars', label: 'Live Avatar Control', icon: Radio },
@@ -282,9 +273,28 @@ export const AdminSidebar: React.FC<{
 
   const isWorkspaceAdmin = getSessionUser()?.role === 'admin';
   const backendRole = getSessionUser()?.role;
-  const menuItems = isEnaraAdmin
+  return isEnaraAdmin
     ? enaraMenuItems
     : adminMenuItems.filter((m) => (!(m as { workspaceAdminOnly?: boolean }).workspaceAdminOnly || isWorkspaceAdmin) && staffPageAllowed(backendRole, m.id));
+
+}
+
+export const AdminSidebar: React.FC<{ 
+  activeTab: string; 
+  onNavigate: (t: string) => void; 
+  isOpen?: boolean; 
+  onClose?: () => void;
+  isEnaraAdmin?: boolean;
+  role?: 'admin' | 'enara-admin';
+  /** Show "LMS connections" (only when the LMS integration is on). */
+  showLms?: boolean;
+  /** Parents P1: show "Parents" (only when PARENT_SETTINGS_ENABLED is on). */
+  showParents?: boolean;
+  showBus?: boolean;
+  /** Saudi pack: the school's Saudi tools at /sa (only when the pack is on for the school). */
+  showSaudi?: boolean;
+}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi }) => {
+  const menuItems = staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi });
 
   const handleNavigate = (id: string) => {
     onNavigate(id);

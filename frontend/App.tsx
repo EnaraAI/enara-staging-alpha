@@ -3,7 +3,10 @@ import React, { useEffect, useState } from 'react';
 import { Login } from './pages/Login';
 import { AccountLink, accountLinkFromLocation } from './pages/AccountLink';
 import { DemoPortal } from './pages/DemoPortal';
-import { StudentLayout, AdminSidebar, Header } from './components/Layout';
+import { StudentLayout, AdminSidebar, Header, staffMenuItems } from './components/Layout';
+import { SparkShell } from './components/spark/SparkShell';
+import { groupNav, type NavGroup } from './components/spark/navGroups';
+import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
 import { LmsPicker, onLmsPickerPath } from './pages/LmsPicker';
 import { LmsEmailOptIn } from './components/LmsEmailOptIn';
@@ -29,7 +32,7 @@ export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionU
 import { getSessionUser as sessionUser } from './services/apiService';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
-import { CheckCircle2, ChevronRight } from 'lucide-react';
+import { BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardCheck, FileCheck, Home, LayoutDashboard, LineChart, Trophy, Users } from 'lucide-react';
 
 // Speed (lms-speed-3): every page loads on demand, so the first screen downloads only the shell
 // (sign-in, layout) and the page it shows; PageSuspense shows while a page's code arrives.
@@ -388,6 +391,8 @@ const App: React.FC = () => {
       .catch(() => undefined)
       .finally(() => setResumingDevice(false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The design switch (classic stays the default): docs/ux/UX_REDESIGN_PLAN.md.
+  const design = useUiDesign();
   // Live bus map: the bus supervisor's phone. Its own sign-in (a code from the school), never an ENARA session.
   if (/^\/bus\/?$/.test(window.location.pathname)) return <React.Suspense fallback={null}><BusApp /></React.Suspense>;
   if (saudiReportToken()) return <React.Suspense fallback={null}><SaudiPublicReport token={saudiReportToken()!} /></React.Suspense>;
@@ -494,46 +499,8 @@ const App: React.FC = () => {
       );
     }
 
-    return (
-      <div className="flex flex-col h-screen overflow-hidden">
-        <LmsFrameBar page={state.page} />
-        <LmsPreviewBanner />
-        <Header 
-          role="student" 
-          userName={userName} 
-          onLogout={handleLogout} 
-        />
-        <div className="flex-1 flex overflow-hidden relative">
-          <div className="flex-1 flex flex-col overflow-hidden">
-            {/* Sub Navigation */}
-            {/* Phone (owner, 7 Dec 2026): tabs scroll sideways, a fade on the right says there is more, the open tab scrolls into view. */}
-            <div className="relative shrink-0">
-            <div className="bg-white border-b border-gray-200 px-4 sm:px-8 py-2 overflow-x-auto whitespace-nowrap no-scrollbar">
-              <div className="flex gap-5 sm:gap-8 pe-6 sm:pe-0">
-                {[['dashboard', 'Home'], ['courses', 'My learning'], ...(progressEnabled ? [['progress', 'My progress']] : []), ...(assignmentsEnabled ? [['assignments-student', 'Assignments']] : []), ...(studyPlanEnabled ? [['study-plan', 'Study plan']] : []), ...(showAssessmentsTab ? [['assessments', 'Assessments']] : []), ['results', 'Results']].map(([tab, label]) => (
-                  <button
-                    key={tab}
-                    data-tour={tab}
-                    ref={state.page === tab ? (el) => { if (el && el.dataset.shown !== '1') { el.dataset.shown = '1'; el.scrollIntoView?.({ block: 'nearest', inline: 'center' }); } } : (el) => { if (el) el.dataset.shown = ''; }}
-                    onClick={() => navigate(tab)}
-                    className={`py-3 px-1 text-sm sm:text-[15px] font-semibold transition-colors border-b-2 ${
-                      state.page === tab 
-                      ? 'border-teal-600 text-teal-700' 
-                      : 'border-transparent text-slate-500 hover:text-slate-700'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-white via-white/80 to-transparent flex items-center justify-end pe-1">
-              <ChevronRight size={18} className="text-slate-400" />
-            </div>
-            </div>
-            
-            <main className="flex-1 overflow-y-auto p-4 sm:p-8">
-            
+    const studentTabs: string[][] = [['dashboard', 'Home'], ['courses', 'My learning'], ...(progressEnabled ? [['progress', 'My progress']] : []), ...(assignmentsEnabled ? [['assignments-student', 'Assignments']] : []), ...(studyPlanEnabled ? [['study-plan', 'Study plan']] : []), ...(showAssessmentsTab ? [['assessments', 'Assessments']] : []), ['results', 'Results']];
+    const studentPages = (
               <PageSuspense>
               {state.page === 'dashboard' && <StudentDashboard onStartAssessment={startAssessment} onNavigate={navigate} onOpenCourse={openCourse} onAskTutor={handleAskTutor} assessments={assessments} />}
               {state.page === 'courses' && <CoursePage initialCourseId={state.sharedCourseId} />}
@@ -581,8 +548,8 @@ const App: React.FC = () => {
                 </div>
               )}
               </PageSuspense>
-            </main>
-          </div>
+    );
+    const studentAssistant = (
           <React.Suspense fallback={null}>
           <AIAssistant 
             students={students} 
@@ -596,6 +563,62 @@ const App: React.FC = () => {
             onStartAssessment={startAssessment}
           />
           </React.Suspense>
+    );
+    if (design === 'spark') {
+      const icons: Record<string, NavGroup['items'][number]['icon']> = { dashboard: Home, courses: BookOpen, progress: LineChart, 'assignments-student': ClipboardCheck, 'study-plan': CalendarDays, assessments: FileCheck, results: Trophy };
+      return (
+        <SparkShell groups={[{ items: studentTabs.map(([id, label]) => ({ id, label, icon: icons[id] ?? Home })) }]} active={state.page} onNavigate={navigate}
+          userName={userName} roleLabel="Student" scope="student" onLogout={handleLogout}
+          banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={studentAssistant}>
+          <div className="p-4 sm:p-8">{studentPages}</div>
+        </SparkShell>
+      );
+    }
+
+    return (
+      <div className="flex flex-col h-screen overflow-hidden">
+        <LmsFrameBar page={state.page} />
+        <LmsPreviewBanner />
+        <Header 
+          role="student" 
+          userName={userName} 
+          onLogout={handleLogout} 
+        />
+        <div className="flex-1 flex overflow-hidden relative">
+          <div className="flex-1 flex flex-col overflow-hidden">
+            {/* Sub Navigation */}
+            {/* Phone (owner, 7 Dec 2026): tabs scroll sideways, a fade on the right says there is more, the open tab scrolls into view. */}
+            <div className="relative shrink-0">
+            <div className="bg-white border-b border-gray-200 px-4 sm:px-8 py-2 overflow-x-auto whitespace-nowrap no-scrollbar">
+              <div className="flex gap-5 sm:gap-8 pe-6 sm:pe-0">
+                {studentTabs.map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    data-tour={tab}
+                    ref={state.page === tab ? (el) => { if (el && el.dataset.shown !== '1') { el.dataset.shown = '1'; el.scrollIntoView?.({ block: 'nearest', inline: 'center' }); } } : (el) => { if (el) el.dataset.shown = ''; }}
+                    onClick={() => navigate(tab)}
+                    className={`py-3 px-1 text-sm sm:text-[15px] font-semibold transition-colors border-b-2 ${
+                      state.page === tab 
+                      ? 'border-teal-600 text-teal-700' 
+                      : 'border-transparent text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div aria-hidden="true" className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-white via-white/80 to-transparent flex items-center justify-end pe-1">
+              <ChevronRight size={18} className="text-slate-400" />
+            </div>
+            </div>
+            
+            <main className="flex-1 overflow-y-auto p-4 sm:p-8">
+            
+              {studentPages}
+            </main>
+          </div>
+          {studentAssistant}
         </div>
       </div>
     );
@@ -603,6 +626,23 @@ const App: React.FC = () => {
 
   if (state.role === 'academic-manager') {
     const page = academicManagerPage(state.page);
+    const amPages = (
+          <PageSuspense>
+          {page === 'dashboard' && <InstitutionAnalytics />}
+          {/* P4: read-only school outcome aggregates (no class filter, no student timeline). */}
+          {page === 'dashboard' && <Outcomes allowClassFilter={false} showTimeline={false} />}
+          {/* Option B: read-only for academic managers (the server returns canEdit=false and rejects writes). */}
+          {page === 'age-bands' && <LearnerAgeBands />}
+          </PageSuspense>
+    );
+    if (design === 'spark') {
+      return (
+        <SparkShell groups={[{ items: ACADEMIC_MANAGER_PAGES.map(({ page: id, label }) => ({ id, label, icon: id === 'dashboard' ? LayoutDashboard : Users })) }]}
+          active={page} onNavigate={navigate} userName={userName} roleLabel="Academic manager" scope="school" onLogout={handleLogout}>
+          {amPages}
+        </SparkShell>
+      );
+    }
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <Header role="academic-manager" userName={userName} onLogout={handleLogout} />
@@ -618,40 +658,14 @@ const App: React.FC = () => {
           ))}
         </div>
         <main className="flex-1 overflow-y-auto">
-          <PageSuspense>
-          {page === 'dashboard' && <InstitutionAnalytics />}
-          {/* P4: read-only school outcome aggregates (no class filter, no student timeline). */}
-          {page === 'dashboard' && <Outcomes allowClassFilter={false} showTimeline={false} />}
-          {/* Option B: read-only for academic managers (the server returns canEdit=false and rejects writes). */}
-          {page === 'age-bands' && <LearnerAgeBands />}
-          </PageSuspense>
+          {amPages}
         </main>
       </div>
     );
   }
 
   if (state.role === 'enara-admin') {
-    return (
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Header 
-          role="enara-admin" 
-          userName={userName} 
-          onLogout={handleLogout} 
-          onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-          onBack={state.page !== 'dashboard' ? () => navigate('dashboard') : undefined}
-        />
-        <div className="flex-1 flex overflow-hidden relative">
-          <AdminSidebar 
-            activeTab={state.page} 
-            onNavigate={navigate} 
-            isOpen={isSidebarOpen}
-            onClose={() => setIsSidebarOpen(false)}
-            isEnaraAdmin={true}
-            role="enara-admin"
-            showLms={lmsEnabled}
-            showParents={parentsAdminEnabled}
-          />
-          <main className="flex-1 overflow-y-auto p-8">
+    const enaraPages = (
             <PageSuspense>
             {state.page === 'dashboard' && <EnaraAdminDashboard onNavigate={navigate} />}
             {state.page === 'revenue' && <RevenueGrowth />}
@@ -676,6 +690,37 @@ const App: React.FC = () => {
             {state.page === 'avatar-characters' && sessionUser()?.role === 'enara-admin' && <AvatarCharacters />}
             {state.page === 'settings' && <div className="p-20 text-center text-slate-400">Platform Global Settings</div>}
             </PageSuspense>
+    );
+    if (design === 'spark') {
+      return (
+        <SparkShell groups={groupNav(staffMenuItems({ isEnaraAdmin: true, showLms: lmsEnabled, showParents: parentsAdminEnabled }), 'enara-team')}
+          active={state.page} onNavigate={navigate} userName={userName} roleLabel="ENARA team" scope="enara" onLogout={handleLogout}>
+          <div className="p-4 sm:p-8">{enaraPages}</div>
+        </SparkShell>
+      );
+    }
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <Header 
+          role="enara-admin" 
+          userName={userName} 
+          onLogout={handleLogout} 
+          onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
+          onBack={state.page !== 'dashboard' ? () => navigate('dashboard') : undefined}
+        />
+        <div className="flex-1 flex overflow-hidden relative">
+          <AdminSidebar 
+            activeTab={state.page} 
+            onNavigate={navigate} 
+            isOpen={isSidebarOpen}
+            onClose={() => setIsSidebarOpen(false)}
+            isEnaraAdmin={true}
+            role="enara-admin"
+            showLms={lmsEnabled}
+            showParents={parentsAdminEnabled}
+          />
+          <main className="flex-1 overflow-y-auto p-8">
+            {enaraPages}
           </main>
           {/* P22: the AI data assistant is for school admins only (server-enforced);
               ENARA admins use the read-only insight pages. */}
@@ -684,30 +729,7 @@ const App: React.FC = () => {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <LmsFrameBar page={state.page} />
-      <LmsPreviewBanner />
-      <Header 
-        role="admin" 
-        userName={userName} 
-        onLogout={handleLogout} 
-        onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-        onBack={state.page !== 'dashboard' ? () => navigate('dashboard') : undefined}
-      />
-      <div className="flex-1 flex overflow-hidden relative">
-        <AdminSidebar 
-          activeTab={state.page} 
-          onNavigate={navigate} 
-          isOpen={isSidebarOpen}
-          onClose={() => setIsSidebarOpen(false)}
-          role="admin"
-          showLms={lmsEnabled}
-            showParents={parentsAdminEnabled}
-          showBus={busAdmin}
-          showSaudi={saudiOn}
-        />
-        <main className="flex-1 overflow-y-auto">
+  const staffPages = (
           <PageSuspense>
           {/* LMS emails (D2): a teacher from the LMS is asked once whether Enara may email them. */}
           {isLmsSession() && !isLmsPreview() && sessionUser()?.role === 'teacher' && <LmsEmailOptIn />}
@@ -775,9 +797,8 @@ const App: React.FC = () => {
             />
           )}
           </PageSuspense>
-        </main>
-        {/* P22: model-backed analytics for school admins only (server-enforced). */}
-        {sessionUser()?.role === 'admin' && (
+  );
+  const staffAssistant = <>{sessionUser()?.role === 'admin' && (
           <React.Suspense fallback={null}>
           <AIAssistant
             students={students}
@@ -789,7 +810,47 @@ const App: React.FC = () => {
             onNavigate={navigate}
           />
           </React.Suspense>
-        )}
+        )}</>;
+  if (design === 'spark') {
+    const backendRole = sessionUser()?.role;
+    const isTeacher = backendRole === 'teacher';
+    return (
+      <SparkShell groups={groupNav(staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn }), 'school-staff')}
+        active={state.page} onNavigate={navigate} userName={userName} roleLabel={isTeacher ? 'Teacher' : 'School admin'} scope={isTeacher ? 'teacher' : 'school'}
+        onLogout={handleLogout} banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={staffAssistant}>
+        {staffPages}
+      </SparkShell>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <LmsFrameBar page={state.page} />
+      <LmsPreviewBanner />
+      <Header 
+        role="admin" 
+        userName={userName} 
+        onLogout={handleLogout} 
+        onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
+        onBack={state.page !== 'dashboard' ? () => navigate('dashboard') : undefined}
+      />
+      <div className="flex-1 flex overflow-hidden relative">
+        <AdminSidebar 
+          activeTab={state.page} 
+          onNavigate={navigate} 
+          isOpen={isSidebarOpen}
+          onClose={() => setIsSidebarOpen(false)}
+          role="admin"
+          showLms={lmsEnabled}
+            showParents={parentsAdminEnabled}
+          showBus={busAdmin}
+          showSaudi={saudiOn}
+        />
+        <main className="flex-1 overflow-y-auto">
+          {staffPages}
+        </main>
+        {/* P22: model-backed analytics for school admins only (server-enforced). */}
+        {staffAssistant}
       </div>
     </div>
   );
