@@ -213,3 +213,21 @@ describe('class teachers picked by the admin', () => {
     expect((await cls('csf-c1')).instructorIds).toEqual([teacherId]);
   });
 });
+
+describe('file status for the Curriculum page', () => {
+  it('says for each lesson file whether the tutor can read it', async () => {
+    const id = await make('teacher', 'Files');
+    const ch = (await cur(id)).chapters[0].id;
+    await M.Curriculum.updateOne({ id }, { $set: { 'chapters.0.uploads': ['/uploads/csf-a.pdf', '/uploads/csf-b.pdf?sig=x', '/uploads/csf-c.pptx'] } });
+    await M.CurriculumFileJob.create({ id: 'csf-j1', institutionId: A, curriculumId: id, lessonId: ch, fileUrl: '/uploads/csf-a.pdf', status: 'done', attempts: 1, chunkCount: 12 });
+    await M.CurriculumFileJob.create({ id: 'csf-j2', institutionId: A, curriculumId: id, lessonId: ch, fileUrl: '/uploads/csf-b.pdf', status: 'no_text', attempts: 1, detail: 'No text found' });
+    const r = await as('teacher').get(`/api/curriculums/${id}/files`);
+    expect(r.status).toBe(200);
+    expect(r.body.files).toEqual([
+      { lessonId: ch, upload: '/uploads/csf-a.pdf', state: 'ready', detail: null, passages: 12 },
+      { lessonId: ch, upload: '/uploads/csf-b.pdf?sig=x', state: 'no_text', detail: 'No text found', passages: null },
+      { lessonId: ch, upload: '/uploads/csf-c.pptx', state: 'not_read', detail: null, passages: null },
+    ]);
+    expect((await as('teacher2').get(`/api/curriculums/${id}/files`)).status).toBe(404);
+  });
+});

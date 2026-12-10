@@ -18,6 +18,7 @@ import {
   getBatchesForAssignment,
   publishCurriculumToClass,
   listCurriculumClasses,
+  listCurriculumFiles,
   setCurriculumClasses,
   setChapterQuiz,
   generateChapterQuiz,
@@ -46,6 +47,7 @@ router.post('/', createCurriculum);
 router.patch('/:id', updateCurriculum);
 router.patch('/:id/deploy', manageSchool, deployCurriculum);
 router.delete('/:id', deleteCurriculum);
+router.get('/:id/files', listCurriculumFiles);
 router.get('/:id/classes', requirePermission('content:publish'), listCurriculumClasses);
 router.put('/:id/classes', requirePermission('content:publish'), setCurriculumClasses);
 router.post('/:id/publish-to-class', requirePermission('content:publish', 'class:teach'), publishCurriculumToClass);

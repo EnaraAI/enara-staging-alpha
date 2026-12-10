@@ -594,6 +594,32 @@ export const getBatchesForAssignment = asyncHandler(async (req: AuthRequest, res
   res.json(result);
 });
 
+// GET /api/curriculums/:id/files: each lesson file and whether the tutor can
+// read it yet, in plain states the Curriculum page shows next to the file.
+const FILE_STATE: Record<string, string> = {
+  done: 'ready', pending: 'reading', processing: 'reading', failed: 'failed',
+  no_text: 'no_text', unsupported: 'unsupported', blocked: 'blocked',
+};
+export const listCurriculumFiles = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const curriculum = await Curriculum.findOne(await curriculumScope(req, { id: req.params.id }, 'read'));
+  if (!curriculum) throw new AppError('Curriculum not found', 404);
+  const jobs = await CurriculumFileJob.find({ institutionId: curriculum.institutionId, curriculumId: curriculum.id, status: { $ne: 'removed' } })
+    .select('fileUrl lessonId status detail scanDetail chunkCount').lean();
+  const byUrl = new Map(jobs.map((j) => [j.fileUrl, j]));
+  const files = curriculum.chapters.flatMap((ch) => (ch.uploads || []).map((u) => {
+    const fileUrl = u.split('?')[0];
+    const job = byUrl.get(fileUrl);
+    return {
+      lessonId: ch.id,
+      upload: u,
+      state: job ? FILE_STATE[job.status] ?? job.status : 'not_read',
+      detail: job ? job.scanDetail ?? job.detail ?? null : null,
+      passages: job?.chunkCount ?? null,
+    };
+  }));
+  res.json({ files });
+});
+
 // ---- Publishing to classes (simple flow) ---------------------------------
 // A class (CourseInstance) is the one place that says which curriculum its
 // students get. The curriculum's group list (assignedBatches) and each group's
