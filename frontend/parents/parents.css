@@ -786,3 +786,16 @@
 .pp-cchart-table thead th { font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .pp-cchart-good { color: var(--emerald); font-weight: 700; }
 .pp-cchart-bad { color: var(--bad); font-weight: 700; }
+
+/* Redesign step 7 (docs/ux/UX_REDESIGN_PLAN.md): with the Spark design on, the same screens take the Spark colours,
+   borders and corners. Light mode only; dark mode keeps its own set. */
+.pp.pp-spark:not([data-theme="dark"]) {
+  --navy: #0B203C; --blue: #2F6BFF; --blue-50: #EAF0FF; --blue-200: #C9D8FF; --brand-100: #EAF0FF; --brand-700: #1F4FD6;
+  --emerald: #047857; --emerald-50: #ECFDF5; --emerald-dot: #0C8D62;
+  --warn: #92400E; --warn-dot: #DB7706; --warn-50: #FFFBEB; --warn-200: #FDE3B0;
+  --bad: #B91C1C; --bad-50: #FEF2F2; --bad-200: #F8C9C9;
+  --text: #111C2C; --text-2: #3A4658; --muted: #566376; --line: #DCE2EA; --line-2: #D0D8E2; --track: #F2F4F8; --row-line: #EEF1F5;
+  --page: #FCFCFD; --card: #FFFFFF; --r-card: 12px;
+  --shadow-1: 0 1px 2px 0 rgba(0,0,0,.05);
+}
+html:has(.pp.pp-spark:not([data-theme="dark"])), body:has(.pp.pp-spark:not([data-theme="dark"])) { background: #FCFCFD; }

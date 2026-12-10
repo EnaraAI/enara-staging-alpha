@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GlowLogo } from '../components/brand/GlowLogo';
 import { SchoolLogo } from '../components/brand/SchoolLogo';
 import './parents.css';
+import { useUiDesign } from '../services/useUiDesign';
 import type { Lang } from './i18n';
 import { parentsApi, schoolApi, schoolZone, setSchoolZone, type LearnerChip } from './api';
 import { Avatar, Icon, Loading, ParentsCtx, makeCtx, ErrorBox } from './ui';
@@ -71,6 +72,7 @@ function usePwaHead(lang: Lang) {
 }
 
 const ParentsApp: React.FC<{ userName?: string; onSignOut: () => void }> = ({ onSignOut }) => {
+  const design = useUiDesign();
   const [lang, setLangState] = useState<Lang>(() => (read(LANG_KEY) === 'ar' ? 'ar' : 'en'));
   // Dark mode: Light, Dark, or follow the phone (the default).
   const [theme, setThemeState] = useState<Theme>(() => { const v = read(THEME_KEY); return v === 'light' || v === 'dark' ? v : 'auto'; });
@@ -194,7 +196,7 @@ const ParentsApp: React.FC<{ userName?: string; onSignOut: () => void }> = ({ on
 
   return (
     <ParentsCtx.Provider value={ctx}>
-      <div className="pp" dir={dir} lang={lang} data-theme={dark ? 'dark' : 'light'} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+      <div className={design === 'spark' ? 'pp pp-spark' : 'pp'} dir={dir} lang={lang} data-theme={dark ? 'dark' : 'light'} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
         <header className="pp-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><GlowLogo product="Parents" size={30} className="pp-logo" /><SchoolLogo size={34} /></div>
           <div className="pp-head-actions">
