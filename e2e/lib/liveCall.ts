@@ -97,7 +97,6 @@ export async function liveCallSession(browser: Browser, opts: { features?: Recor
 
   // Sign in as the student on ENARA's own site.
   await page.goto(`${ENARA}/`);
-  await page.getByRole('tab', { name: 'Student', exact: true }).click();
   await page.locator('#si-email').fill(seedEmail(opts.student ?? LIVE_STUDENT));
   await page.locator('#si-pass').fill(secrets.enaraPassword);
   await page.getByRole('button', { name: 'Continue' }).click();

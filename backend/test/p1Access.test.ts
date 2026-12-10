@@ -134,7 +134,9 @@ describe('teacher: AI Studio authoring and class-scoped publishing', () => {
     const id = (await newCurriculum(T)).body.id;
     expect((await newCurriculum(T, { status: 'deployed' })).status).toBe(403);
     expect((await T.patch(`/api/curriculums/${id}/deploy`)).status).toBe(403);
-    expect((await T.del(`/api/curriculums/${id}`)).status).toBe(403);
+    // Curriculum simple flow (10 Dec): a teacher may delete their own curriculum (not another's).
+    const own = (await newCurriculum(T)).body.id;
+    expect((await T.del(`/api/curriculums/${own}`)).status).toBe(200);
     expect((await T.post(`/api/curriculums/${id}/assign-batch`, { batchId: 'b' })).status).toBe(403);
     expect((await T.get(`/api/curriculums/${id}/batches`)).status).toBe(403);
     // The Workspace Admin grants content:manage_school explicitly.

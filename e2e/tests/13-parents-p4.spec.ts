@@ -39,7 +39,7 @@ async function quiz(title: string) {
 
 test.describe.serial('13 · Parents P4: parent emails through the safety path (captured)', () => {
   test("School A's admin: the parent email switches (new results is off by default); turn new results on", async ({ browser }) => {
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     await page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     const emails = page.getByTestId('ps-emails');
     await expect(emails.getByTestId('ps-email-linkConfirmed')).toBeChecked();

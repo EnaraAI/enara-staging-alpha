@@ -55,7 +55,7 @@ test.describe.serial('43 · Door to door: home pickup point, school confirms, su
     await shot(page, 'bus-43-01-parent-pickup');
 
     // 2. The school confirms it.
-    const staff = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const staff = await enaraUiSession(browser, 'admin.a');
     await staff.page.getByRole('button', { name: 'Bus supervisors', exact: true }).first().click();
     const homes = staff.page.getByTestId('bus-admin-homes');
     await expect(homes).toBeVisible({ timeout: 30_000 });

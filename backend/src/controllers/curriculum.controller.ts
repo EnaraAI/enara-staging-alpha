@@ -10,6 +10,8 @@ import { randomUUID } from 'crypto';
 import { Curriculum } from '../models/Curriculum';
 import { Batch } from '../models/Batch';
 import { CourseInstance } from '../models/CourseInstance';
+import { CurriculumChunk, CurriculumFileJob } from '../models/CurriculumChunk';
+import { syncAssignedBatches, syncGroupCurricula } from '../services/curriculumLinks';
 import { hasPermission } from '../auth/permissions';
 import { isDocumentSafetyRequired } from '../services/documentSafety';
 import { readAttestation, registerDocument } from '../services/documents';
@@ -350,13 +352,25 @@ export const deployCurriculum = asyncHandler(async (req: AuthRequest, res: Respo
   res.json(toCurriculumResponse(curriculum));
 });
 
+// Deleting a curriculum takes it off every class that used it, and removes its
+// course passages and file jobs, so students and the tutor stop seeing it.
+// Teachers may delete only their own, and only while no class they don't teach uses it.
 export const deleteCurriculum = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const curriculum = await Curriculum.findOne(scopedFilter(req, { id: req.params.id }));
+  const curriculum = await Curriculum.findOne(await curriculumScope(req, { id: req.params.id }, 'write'));
   if (!curriculum) throw new AppError('Curriculum not found', 404);
+  const institutionId = curriculum.institutionId;
+  const classes = await CourseInstance.find({ institutionId, curriculumId: curriculum.id }).select('id batchId instructorIds').lean();
+  if (!hasPermission(req, 'content:manage_school') && classes.some((c) => !(c.instructorIds || []).includes(req.user!.id))) {
+    throw new AppError('Another teacher\'s class uses this curriculum. Ask your school admin to delete it.', 409, 'CURRICULUM_IN_USE');
+  }
 
-  await Batch.updateMany(scopedFilter(req, { curriculumId: curriculum.id }), { $unset: { curriculumId: 1 } });
-  await Curriculum.deleteOne(scopedFilter(req, { id: req.params.id }));
-  res.json({ message: 'Curriculum deleted' });
+  await CourseInstance.updateMany({ institutionId, curriculumId: curriculum.id }, { $unset: { curriculumId: 1 } });
+  await Batch.updateMany({ institutionId, curriculumId: curriculum.id }, { $unset: { curriculumId: 1 } });
+  await CurriculumChunk.deleteMany({ institutionId, curriculumId: curriculum.id });
+  await CurriculumFileJob.updateMany({ institutionId, curriculumId: curriculum.id, status: { $ne: 'removed' } }, { $set: { status: 'removed', detail: 'Curriculum deleted' } });
+  await Curriculum.deleteOne({ institutionId, id: curriculum.id });
+  await syncGroupCurricula(institutionId, classes.map((c) => c.batchId));
+  res.json({ message: 'Curriculum deleted', unlinkedClasses: classes.length });
 });
 
 export const assignBatchToCurriculum = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -397,8 +411,11 @@ export const unassignBatchFromCurriculum = asyncHandler(async (req: AuthRequest,
   const batch = await Batch.findOne(scopedFilter(req, { id: req.params.batchId }));
   if (!batch) throw new AppError('Batch not found', 404);
 
-  batch.curriculumId = undefined;
-  await batch.save();
+  // Only a group that follows this curriculum is let go: never clear another curriculum's link.
+  if (batch.curriculumId === curriculum.id) {
+    batch.curriculumId = undefined;
+    await batch.save();
+  }
 
   curriculum.assignedBatches = curriculum.assignedBatches.filter((n) => n !== batch.name);
   curriculum.lastUpdated = formatDate();
@@ -577,52 +594,100 @@ export const getBatchesForAssignment = asyncHandler(async (req: AuthRequest, res
   res.json(result);
 });
 
-// Links a curriculum to a class (P1, content:publish + class:teach). Teachers
-// may publish only their own curriculum, only to a class they teach; school
-// content managers may publish any school curriculum to any school class.
-// This is class-level publishing, not school-wide deployment.
+// ---- Publishing to classes (simple flow) ---------------------------------
+// A class (CourseInstance) is the one place that says which curriculum its
+// students get. The curriculum's group list (assignedBatches) and each group's
+// curriculumId are kept in step from the classes, never set on their own.
+
+// Classes this user may publish to: a teacher's own classes; every class of
+// the school for a school content manager. Archived classes are left out.
+async function publishableClasses(req: AuthRequest, institutionId: string | undefined) {
+  const manager = hasPermission(req, 'content:manage_school');
+  return CourseInstance.find({
+    ...scopedFilter(req, {}),
+    institutionId,
+    archivedAt: { $exists: false },
+    ...(manager ? {} : { instructorIds: req.user!.id }),
+  }).sort({ courseName: 1 }).limit(500).lean();
+}
+
+function publishIfDraft(curriculum: InstanceType<typeof Curriculum>) {
+  if (curriculum.status === 'deployed') return;
+  if (!curriculum.name || !curriculum.summary || !curriculum.chapters.length) {
+    throw new AppError('Add a name, a summary and at least one lesson before publishing', 400, 'CURRICULUM_INCOMPLETE');
+  }
+  curriculum.status = 'deployed';
+  curriculum.deploymentLink = buildDeploymentLink(curriculum.id);
+}
+
+// Links the curriculum to `add` and takes it off `remove` (class ids the
+// caller may publish to), then keeps groups and the curriculum list in step.
+async function linkClasses(req: AuthRequest, curriculum: InstanceType<typeof Curriculum>, add: string[], remove: string[]) {
+  const institutionId = curriculum.institutionId;
+  const allowed = new Map((await publishableClasses(req, institutionId)).map((c) => [c.id, c]));
+  for (const id of [...add, ...remove]) if (!allowed.has(id)) throw new AppError('Class not found', 404, 'CLASS_NOT_FOUND');
+  if (add.length) publishIfDraft(curriculum);
+  const previous = add.map((id) => allowed.get(id)!.curriculumId).filter((c) => c && c !== curriculum.id);
+  const unlinked = remove.filter((id) => allowed.get(id)!.curriculumId === curriculum.id);
+  if (add.length) await CourseInstance.updateMany({ institutionId, id: { $in: add } }, { $set: { curriculumId: curriculum.id } });
+  if (unlinked.length) await CourseInstance.updateMany({ institutionId, id: { $in: unlinked }, curriculumId: curriculum.id }, { $unset: { curriculumId: 1 } });
+  const batches = [...add, ...unlinked].map((id) => allowed.get(id)!.batchId);
+  await syncGroupCurricula(institutionId, batches, add.length ? curriculum.id : undefined);
+  await syncAssignedBatches(institutionId, [curriculum.id, ...previous]);
+  curriculum.lastUpdated = formatDate();
+  await curriculum.save();
+  return (await Curriculum.findOne({ institutionId, id: curriculum.id }))!;
+}
+
+async function classRows(req: AuthRequest, curriculumId: string, institutionId: string | undefined) {
+  const classes = await publishableClasses(req, institutionId);
+  const batchNames = new Map((await Batch.find({ institutionId, id: { $in: classes.map((c) => c.batchId) } }).select('id name').lean()).map((b) => [b.id, b.name]));
+  const otherIds = [...new Set(classes.map((c) => c.curriculumId).filter((c): c is string => Boolean(c) && c !== curriculumId))];
+  const otherNames = new Map((await Curriculum.find({ institutionId, id: { $in: otherIds } }).select('id name').lean()).map((c) => [c.id, c.name]));
+  return classes.map((c) => ({
+    id: c.id,
+    courseName: c.courseName,
+    batchId: c.batchId,
+    batchName: batchNames.get(c.batchId) || null,
+    academicYear: c.academicYear,
+    curriculumId: c.curriculumId || null,
+    curriculumName: c.curriculumId === curriculumId ? null : (c.curriculumId && otherNames.get(c.curriculumId)) || null,
+    linked: c.curriculumId === curriculumId,
+  }));
+}
+
+// GET /api/curriculums/:id/classes: the classes this user may publish to, and
+// which of them use this curriculum now.
+export const listCurriculumClasses = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const curriculum = await Curriculum.findOne(await curriculumScope(req, { id: req.params.id }, 'read'));
+  if (!curriculum) throw new AppError('Curriculum not found', 404);
+  res.json({ classes: await classRows(req, curriculum.id, curriculum.institutionId) });
+});
+
+// PUT /api/curriculums/:id/classes { classIds }: "Publish to these classes".
+// Publishes a draft, links the chosen classes, and takes it off the caller's
+// other classes that used it. Sending the same list twice changes nothing.
+export const setCurriculumClasses = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const body = ensurePlainObject(req.body);
+  rejectMongoOperators(body);
+  const picked = getOptionalStringArray(body, 'classIds', { maxItems: 200, maxLength: 120 });
+  if (!picked) throw new AppError('classIds is required', 400, 'VALIDATION_ERROR');
+  const classIds = [...new Set(picked)];
+  const curriculum = await Curriculum.findOne(await curriculumScope(req, { id: req.params.id }, 'write'));
+  if (!curriculum) throw new AppError('Curriculum not found', 404);
+  const current = (await publishableClasses(req, curriculum.institutionId)).filter((c) => c.curriculumId === curriculum.id).map((c) => c.id);
+  const saved = await linkClasses(req, curriculum, classIds, current.filter((id) => !classIds.includes(id)));
+  res.json({ curriculum: toCurriculumResponse(saved), classes: await classRows(req, saved.id, saved.institutionId) });
+});
+
+// POST /api/curriculums/:id/publish-to-class { classId } (P1): publishes to one
+// more class, keeping the others. Teachers: own curriculum, own class only.
 export const publishCurriculumToClass = asyncHandler(async (req: AuthRequest, res: Response) => {
   const body = ensurePlainObject(req.body);
   rejectMongoOperators(body);
   const classId = getRequiredString(body, 'classId', { max: 120 });
   const curriculum = await Curriculum.findOne(await curriculumScope(req, { id: req.params.id }, 'write'));
   if (!curriculum) throw new AppError('Curriculum not found', 404);
-  const manager = hasPermission(req, 'content:manage_school');
-  const course = await CourseInstance.findOne({
-    ...scopedFilter(req, { id: classId }),
-    institutionId: curriculum.institutionId,
-    ...(manager ? {} : { instructorIds: req.user!.id }),
-  });
-  if (!course) throw new AppError('Class not found', 404, 'CLASS_NOT_FOUND');
-  // Publishing makes it what the class's students see, so the Curriculum page
-  // must say so too (seen 2 Nov: the class switched to a draft while the page
-  // still showed the old curriculum as the published one for that group).
-  if (curriculum.status !== 'deployed') {
-    if (!curriculum.name || !curriculum.summary || !curriculum.chapters.length) {
-      throw new AppError('Add a name, a summary and at least one lesson before publishing', 400, 'CURRICULUM_INCOMPLETE');
-    }
-    curriculum.status = 'deployed';
-    curriculum.deploymentLink = buildDeploymentLink(curriculum.id);
-  }
-  const previousId = course.curriculumId;
-  course.curriculumId = curriculum.id;
-  await course.save();
-  const batch = course.batchId ? await Batch.findOne({ id: course.batchId, institutionId: curriculum.institutionId }) : null;
-  if (batch) {
-    if (!curriculum.assignedBatches.includes(batch.name)) curriculum.assignedBatches.push(batch.name);
-    // The group leaves the old curriculum only when none of its classes still use it.
-    const stillOld = previousId && previousId !== curriculum.id
-      ? await CourseInstance.countDocuments({ institutionId: curriculum.institutionId, batchId: batch.id, curriculumId: previousId })
-      : 0;
-    if (!stillOld) {
-      if (previousId && previousId !== curriculum.id) {
-        await Curriculum.updateOne({ id: previousId, institutionId: curriculum.institutionId }, { $pull: { assignedBatches: batch.name } });
-      }
-      batch.curriculumId = curriculum.id;
-      await batch.save();
-    }
-  }
-  curriculum.lastUpdated = formatDate();
-  await curriculum.save();
-  res.json({ classId: course.id, curriculumId: curriculum.id, curriculum: toCurriculumResponse(curriculum) });
+  const saved = await linkClasses(req, curriculum, [classId], []);
+  res.json({ classId, curriculumId: saved.id, curriculum: toCurriculumResponse(saved) });
 });

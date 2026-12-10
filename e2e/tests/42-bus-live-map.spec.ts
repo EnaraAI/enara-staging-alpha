@@ -37,7 +37,7 @@ test.describe.serial('42 · Live bus map: supervisor phone, school tab, parent m
     await enaraApi.put('/api/school-app/bus-live/stops', admin, { routeKey: KEY, stopName: 'Park Street', ...STOP });
 
     // 1. The school admin's "Bus supervisors" tab.
-    const staff = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const staff = await enaraUiSession(browser, 'admin.a');
     await staff.page.getByRole('button', { name: 'Bus supervisors', exact: true }).first().click();
     const tab = staff.page.getByTestId('bus-admin');
     await expect(tab.getByTestId('bus-admin-settings')).toBeVisible({ timeout: 30_000 });

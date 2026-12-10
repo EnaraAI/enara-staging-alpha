@@ -23,7 +23,7 @@ const progressOf = async (token: string) => enaraApi.get(`/api/parents/learners/
 
 test.describe.serial('12 · Parents P3: results reach parents only after release', () => {
   test("School A's admin: \"Show results to parents\" is \"After the teacher releases them\" by default", async ({ browser }) => {
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     await page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     const settings = page.getByTestId('parent-school-settings');
     await expect(settings.getByTestId('ps-results')).toContainText('Show results to parents');

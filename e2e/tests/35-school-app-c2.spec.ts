@@ -45,7 +45,7 @@ test.describe.serial('35 · Parents school app (c2): bus screens', () => {
     await shot(page, 'school-c2-01-bus');
 
     // The school sends a delay notice on its screen.
-    const staff = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const staff = await enaraUiSession(browser, 'admin.a');
     await staff.page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     const buses = staff.page.getByTestId('sa-buses');
     await expect(buses).toBeVisible({ timeout: 30_000 });

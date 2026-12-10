@@ -56,7 +56,7 @@ test.describe.serial('32 · Parents school app (b2): fee screens', () => {
     await page.locator('.pp-langbtn').click();
 
     // The school marks the overdue instalment paid on its screen.
-    const staff = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const staff = await enaraUiSession(browser, 'admin.a');
     await staff.page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     const fees = staff.page.getByTestId('sa-fees');
     await expect(fees).toBeVisible({ timeout: 30_000 });
