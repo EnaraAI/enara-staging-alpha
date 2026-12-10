@@ -165,6 +165,17 @@ export function directUploadContentType(fileName: string): string | null {
   return type && type.kind === 'document' ? type.mimeTypes[0] : null;
 }
 
+// Course material the AI engine can read: PDF documents and audio. Used for direct
+// course uploads, where the browser PUTs the file straight to storage.
+export const COURSE_UPLOAD_HINT = 'Upload a PDF or an audio file (MP3, WAV, M4A, OGG, FLAC, AAC), up to 50 MB';
+export function courseUploadContentType(fileName: string): string | null {
+  const ext = path.extname(sanitizeFileName(fileName)).toLowerCase();
+  const type = ALLOWED_TYPES[ext];
+  if (!type) return null;
+  if (type.kind === 'audio' || ext === '.pdf') return type.mimeTypes[0];
+  return null;
+}
+
 // Student profile photos: common image types, checked by extension, declared
 // type and magic bytes. Same size limit as other uploads (MAX_UPLOAD_BYTES).
 export const IMAGE_TYPES: Record<string, string[]> = {

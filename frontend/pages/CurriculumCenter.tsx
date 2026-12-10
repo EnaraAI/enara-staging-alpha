@@ -53,6 +53,9 @@ import {
   assignStudentToCourseInstance,
   removeStudentFromCourseInstance,
   uploadCourseFile,
+  courseFileProblem,
+  COURSE_FILE_TYPES,
+  COURSE_FILE_HINT,
   fetchStudents,
   archiveBatch,
   archiveCourseInstance,
@@ -682,6 +685,11 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
 
   // Sends a course file to the AI engine for ingestion.
   const handleInstanceFileUpload = async (inst: CourseInstanceRow, file: File) => {
+    const problem = courseFileProblem(file);
+    if (problem) {
+      toast.error(`Can't upload ${file.name}`, problem);
+      return;
+    }
     setUploadingInstanceId(inst.id);
     try {
       await uploadCourseFile(inst.id, file);
@@ -1298,6 +1306,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                     {uploadingInstanceId === inst.id ? 'Uploading...' : 'Upload Course Material'}
                     <input
                       type="file"
+                      accept={COURSE_FILE_TYPES.join(',')}
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
@@ -1306,6 +1315,7 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
                       }}
                     />
                   </label>
+                  <p className="mt-1.5 text-center text-[11px] text-slate-400" data-testid="course-file-hint">{COURSE_FILE_HINT}</p>
                 </div>
               );
             })}
