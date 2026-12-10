@@ -16,6 +16,7 @@ import { fetchAnalyticsOverview, AnalyticsOverview, ActivityStatus } from '../se
 import { toast } from '../services/toastService';
 import { WeeklySummaryCard } from '../components/proactive/WeeklySummaryCard';
 import { MemoryReportCard } from '../components/MemoryReportCard';
+import { AdminOverviewSpark } from './spark/AdminOverviewSpark';
 
 interface AdminDashboardProps {
   onNavigate: (page: string) => void;
@@ -23,6 +24,8 @@ interface AdminDashboardProps {
   setStudents: React.Dispatch<React.SetStateAction<Student[]>>;
   onViewStudent: (student: Student) => void;
   onViewDeepAnalytics: (student: Student) => void;
+  /** 'spark' (redesign step 5) shows AdminOverviewSpark with the same data; the student list lives under People. */
+  design?: 'classic' | 'spark';
 }
 
 const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : 'Unexpected error');
@@ -43,7 +46,7 @@ const STATUS_STYLES: Record<ActivityStatus, string> = {
   'not started': 'bg-slate-100 text-slate-600',
 };
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, students, onViewStudent, onViewDeepAnalytics }) => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, students, onViewStudent, onViewDeepAnalytics, design = 'classic' }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,6 +111,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, stud
   ] : [];
   const risk = overview?.risk;
   const atRiskCount = risk?.atRiskStudents ?? 0;
+
+  if (design === 'spark') {
+    return <AdminOverviewSpark overview={overview} loading={loading} error={loadError} onNavigate={onNavigate} extras={<><WeeklySummaryCard /><MemoryReportCard /></>} />;
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">

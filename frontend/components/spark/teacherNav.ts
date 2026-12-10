@@ -38,17 +38,25 @@ const SPEC: { id: Exclude<TeacherSectionId, 'more'>; label: string; tabs: { page
   { id: 'ask', label: 'Ask Enara', tabs: [{ page: 'ai-chat', label: 'Ask Enara' }] },
 ];
 
-/** The teacher's sections from the pages their menu offers (ids and labels of staffMenuItems). */
-export function teacherSections(menu: { id: string; label: string }[]): TeacherSection[] {
+export interface SectionSpec<Id extends string> { id: Id; label: string; tabs: { page: string; label: string }[] }
+
+/** Sections from the pages a role's menu offers: each spec keeps only the tabs the menu has, empty sections
+ *  drop out, and every menu page no spec names goes under "More" (so nothing disappears). */
+export function buildSections<Id extends string>(spec: SectionSpec<Id>[], menu: { id: string; label: string }[]): { id: Id | 'more'; label: string; tabs: { page: string; label: string }[] }[] {
   const offered = new Set(menu.map((m) => m.id));
   const used = new Set<string>();
-  const sections: TeacherSection[] = [];
-  for (const s of SPEC) {
-    const tabs = s.tabs.filter((t) => offered.has(t.page));
+  const sections: { id: Id | 'more'; label: string; tabs: { page: string; label: string }[] }[] = [];
+  for (const s of spec) {
+    const tabs = s.tabs.filter((t) => offered.has(t.page) && !used.has(t.page));
     tabs.forEach((t) => used.add(t.page));
     if (tabs.length) sections.push({ id: s.id, label: s.label, tabs });
   }
   const rest = menu.filter((m) => !used.has(m.id)).map((m) => ({ page: m.id, label: m.label }));
   if (rest.length) sections.push({ id: 'more', label: 'More', tabs: rest });
   return sections;
+}
+
+/** The teacher's sections from the pages their menu offers (ids and labels of staffMenuItems). */
+export function teacherSections(menu: { id: string; label: string }[]): TeacherSection[] {
+  return buildSections(SPEC, menu);
 }

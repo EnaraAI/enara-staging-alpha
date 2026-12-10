@@ -7,7 +7,8 @@ import { StudentLayout, AdminSidebar, Header, staffMenuItems } from './component
 import { SparkShell } from './components/spark/SparkShell';
 import { groupNav } from './components/spark/navGroups';
 import { sectionOfPage, studentSections, type StudentSectionId } from './components/spark/studentNav';
-import { teacherSections, type TeacherSectionId } from './components/spark/teacherNav';
+import { teacherSections } from './components/spark/teacherNav';
+import { adminSections } from './components/spark/adminNav';
 import { SparkTabs } from './components/spark/Cards';
 import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
@@ -35,7 +36,7 @@ export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionU
 import { getSessionUser as sessionUser } from './services/apiService';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
-import { BookOpen, CheckCircle2, ChevronRight, ClipboardCheck, FolderOpen, Home, LayoutDashboard, LineChart, ListChecks, MessageSquare, MoreHorizontal, Sparkles, Users } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, ClipboardCheck, FolderOpen, Home, LayoutDashboard, LineChart, ListChecks, MessageSquare, MoreHorizontal, Settings, Sparkles, Users } from 'lucide-react';
 
 // Speed (lms-speed-3): every page loads on demand, so the first screen downloads only the shell
 // (sign-in, layout) and the page it shows; PageSuspense shows while a page's code arrives.
@@ -749,7 +750,7 @@ const App: React.FC = () => {
           <PageSuspense>
           {/* LMS emails (D2): a teacher from the LMS is asked once whether Enara may email them. */}
           {isLmsSession() && !isLmsPreview() && sessionUser()?.role === 'teacher' && <LmsEmailOptIn />}
-          {state.page === 'dashboard' && <AdminDashboard onNavigate={navigate} students={students} setStudents={setStudents} onViewStudent={viewStudentProfile} onViewDeepAnalytics={viewStudentDeepAnalytics} />}
+          {state.page === 'dashboard' && <AdminDashboard onNavigate={navigate} students={students} setStudents={setStudents} onViewStudent={viewStudentProfile} onViewDeepAnalytics={viewStudentDeepAnalytics} design={design} />}
           {state.page === 'course-intelligence' && <CourseTeacherAnalytics onViewStudent={viewStudentDeepAnalytics} />}
           {state.page === 'institution-analytics' && <InstitutionAnalytics />}
           {state.page === 'student-analytics' && state.selectedStudent && (
@@ -831,32 +832,26 @@ const App: React.FC = () => {
     const backendRole = sessionUser()?.role;
     const isTeacher = backendRole === 'teacher';
     const menu = staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn });
-    if (isTeacher) {
-      // Redesign step 4: seven sections; each keeps its pages as tabs (components/spark/teacherNav.ts).
-      const sections = teacherSections(menu);
-      const icons: Record<TeacherSectionId, typeof Home> = {
-        today: Home, classes: Users, assessments: ClipboardCheck, grading: ListChecks, 'lesson-plans': BookOpen, content: FolderOpen, ask: Sparkles, more: MoreHorizontal,
-      };
-      const section = sectionOfPage(sections, state.page);
-      return (
-        <SparkShell groups={[{ items: sections.map((x) => ({ id: x.id, label: x.label, icon: icons[x.id] })) }]}
-          active={section?.id ?? ''}
-          onNavigate={(id) => { const target = sections.find((x) => x.id === id); if (target?.tabs[0]) navigate(target.tabs[0].page); }}
-          userName={userName} roleLabel="Teacher" scope="teacher"
-          onLogout={handleLogout} banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={staffAssistant}>
-          {section && section.tabs.length > 1 && (
-            <div className="px-4 sm:px-8 pt-6">
-              <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />
-            </div>
-          )}
-          {staffPages}
-        </SparkShell>
-      );
-    }
+    // Redesign steps 4 and 5: seven sections each for teachers and school admins; each section keeps its
+    // pages as tabs (components/spark/teacherNav.ts, adminNav.ts).
+    const sections: { id: string; label: string; tabs: { page: string; label: string }[] }[] = isTeacher ? teacherSections(menu) : adminSections(menu);
+    const icons: Record<string, typeof Home> = {
+      today: Home, overview: LayoutDashboard, classes: Users, people: Users, assessments: ClipboardCheck, grading: ListChecks, 'lesson-plans': BookOpen,
+      content: FolderOpen, ask: Sparkles, insights: LineChart, ai: Sparkles, settings: Settings, more: MoreHorizontal,
+    };
+    if (!isTeacher) icons.classes = BookOpen;
+    const section = sectionOfPage(sections, state.page);
     return (
-      <SparkShell groups={groupNav(menu, 'school-staff')}
-        active={state.page} onNavigate={navigate} userName={userName} roleLabel={isTeacher ? 'Teacher' : 'School admin'} scope={isTeacher ? 'teacher' : 'school'}
+      <SparkShell groups={[{ items: sections.map((x) => ({ id: x.id, label: x.label, icon: icons[x.id] ?? MoreHorizontal })) }]}
+        active={section?.id ?? ''}
+        onNavigate={(id) => { const target = sections.find((x) => x.id === id); if (target?.tabs[0]) navigate(target.tabs[0].page); }}
+        userName={userName} roleLabel={isTeacher ? 'Teacher' : 'School admin'} scope={isTeacher ? 'teacher' : 'school'}
         onLogout={handleLogout} banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={staffAssistant}>
+        {section && section.tabs.length > 1 && (
+          <div className="px-4 sm:px-8 pt-6">
+            <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />
+          </div>
+        )}
         {staffPages}
       </SparkShell>
     );
