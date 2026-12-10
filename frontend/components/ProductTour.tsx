@@ -23,7 +23,7 @@ const STEPS: Record<string, Step[]> = {
     WELCOME('your learning space'),
     { target: 'dashboard', title: 'Home', body: 'Your next lesson, what is due soon and your next steps, based on your own work.' },
     { target: 'courses', title: 'My learning', body: 'Your courses and lessons. Every lesson has an AI tutor beside it that explains step by step and adapts to how you learn. You can also talk to it face to face in a live call.' },
-    { target: 'progress', title: 'My progress', body: 'How you are doing on each learning objective, worked out from your submitted answers.' },
+    { target: 'progress', title: 'My progress', body: 'How you are doing on each skill, and what to do next.' },
     { target: 'assignments-student', title: 'Assignments', body: 'Quizzes and work from your teachers, with due dates. While one is open, the tutor gives hints only, not answers.' },
     { target: 'study-plan', title: 'Study plan', body: 'A plan for what to practise next and when.' },
     { target: 'results', title: 'Results', body: 'Your scores and feedback once results are released, with an explanation of anything you missed.' },

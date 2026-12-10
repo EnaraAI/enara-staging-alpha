@@ -6,6 +6,7 @@ import { Award, Compass, TrendingUp as Rising } from 'lucide-react';
 import { AlertTriangle, CheckCircle2, Circle, Loader2, MessageCircle, X } from 'lucide-react';
 import { Diagnostic } from './Diagnostic';
 import { MyTeachingProgress } from '../components/MyTeachingProgress';
+import { StudentProgressSimple } from '../components/StudentProgressSimple';
 import {
   completeIntervention,
   createIntervention,
@@ -15,6 +16,7 @@ import {
   reassessIntervention,
   startIntervention,
   fetchObjectiveMastery,
+  fetchStudentTeachingImpact,
   isFeatureDisabled,
   type KnowledgeMapObjective,
   type MasteryStatus,
@@ -77,6 +79,14 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
   const [plan, setPlan] = useState<any[]>([]);
   const [recs, setRecs] = useState<any[]>([]);
   const spark = useUiDesign() === 'spark';
+  // Skills whose recent assessed answers are clearly better than the earlier ones.
+  const [improving, setImproving] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (studentId !== 'me') return;
+    fetchStudentTeachingImpact('me')
+      .then((r) => setImproving(new Set((r?.objectiveTrends ?? []).filter((t: any) => typeof t.change === 'number' && t.change >= 0.1).map((t: any) => t.objectiveId))))
+      .catch(() => undefined);
+  }, [studentId]);
   const loadPlan = () => {
     if (studentId !== 'me') return;
     fetchMyInterventions()
@@ -173,6 +183,11 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
   const rest = objectives.filter((o) => !gaps.includes(o) && !ready.includes(o));
   const count = (s: MasteryStatus) => objectives.filter((o) => o.masteryStatus === s).length;
 
+  const checkOne = (o: KnowledgeMapObjective) =>
+    o.courseId
+      ? setCheck({ courseId: o.courseId, objectiveIds: [o.id, ...o.weakPrerequisites.map((p) => p.id)], title: `Quick check: ${o.title}` })
+      : setSelected(o);
+
   const Card: React.FC<{ o: KnowledgeMapObjective }> = ({ o }) => (
     <li>
       <button
@@ -196,7 +211,19 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
     </li>
   );
 
+  // The student's own page: plain words, one next step (the detailed map stays for staff).
+  const simple = studentId === 'me' && (
+    <div className={spark ? 'sp-page sp-stack' : 'max-w-5xl mx-auto space-y-6'}>
+      {spark
+        ? <SparkPageHeader eyebrow="Progress" title="My progress" help="How you're doing on the skills in your lessons." />
+        : <div><h1 className="text-3xl font-extrabold text-slate-900">My progress</h1><p className="text-slate-600 mt-1">How you're doing on the skills in your lessons.</p></div>}
+      <StudentProgressSimple objectives={objectives} plan={plan} recs={recs} improving={improving} spark={spark}
+        onOpen={setSelected} onPractise={(o, id) => void practise(o, id)} onCheck={checkOne} />
+    </div>
+  );
+
   return (
+    <>{simple || (
     <div className={spark ? 'sp-page sp-stack' : 'max-w-6xl mx-auto space-y-8'}>
       {spark && (
         <>
@@ -332,6 +359,8 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
           <ul className="m-0 p-0 list-none grid md:grid-cols-2 gap-3 mt-3">{rest.map((o) => <Card key={o.id} o={o} />)}</ul>
         </section>
       )}
+    </div>
+    )}
 
       {selected && (
         <Portal><div className="fixed inset-0 z-[200] bg-black/40 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="objective-detail-title">
@@ -408,7 +437,7 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
           </div>
         </div></Portal>
       )}
-    </div>
+    </>
   );
 };
 
