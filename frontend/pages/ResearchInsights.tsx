@@ -1,4 +1,5 @@
 
+import { useUiDesign } from '../services/useUiDesign';
 import React from 'react';
 import {
   AlertTriangle,
@@ -95,6 +96,7 @@ interface BatchStats {
 }
 
 export const ResearchInsights: React.FC = () => {
+  const spark = useUiDesign() === 'spark';
   const [viewMode, setViewMode] = React.useState<'classes' | 'students'>('classes');
   const [selectedStudentId, setSelectedStudentId] = React.useState<string | null>(null);
   const [selectedBatch, setSelectedBatch] = React.useState<string | null>(null);
@@ -320,13 +322,13 @@ export const ResearchInsights: React.FC = () => {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
       {/* Page header */}
-      <div className="flex flex-wrap gap-4 justify-between items-end">
+      <div className={spark ? 'sp-ph' : 'flex flex-wrap gap-4 justify-between items-end'}>
         <div>
-          <p className="text-sm font-bold text-teal-700 uppercase">Research</p>
-          <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Research and advanced insights</h1>
-          <p className="text-slate-600 mt-1">Computed from submitted assessments, completed lessons and AI tutor activity.</p>
+          <p className={spark ? 'eyebrow' : 'text-sm font-bold text-teal-700 uppercase'}>{spark ? 'Insights' : 'Research'}</p>
+          <h1 className={spark ? undefined : 'text-3xl font-extrabold text-slate-900 mt-1'}>{spark ? 'Research' : 'Research and advanced insights'}</h1>
+          <p className={spark ? undefined : 'text-slate-600 mt-1'}>Computed from submitted assessments, completed lessons and AI tutor activity.</p>
         </div>
         {overview && (
           <span className="text-sm text-slate-600 flex items-center gap-1.5">
@@ -337,12 +339,12 @@ export const ResearchInsights: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-slate-200 flex gap-6" role="tablist">
+      <div className={spark ? 'sp-tabs' : 'border-b border-slate-200 flex gap-6'} role="tablist">
         <button
           role="tab"
           aria-selected={viewMode === 'classes'}
           onClick={() => setViewMode('classes')}
-          className={`-mb-px py-3 border-b-2 text-sm font-bold ${viewMode === 'classes' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
+          className={spark ? undefined : `-mb-px py-3 border-b-2 text-sm font-bold ${viewMode === 'classes' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
         >
           Classes
         </button>
@@ -353,7 +355,7 @@ export const ResearchInsights: React.FC = () => {
             setViewMode('students');
             setSelectedStudentId(null);
           }}
-          className={`-mb-px py-3 border-b-2 text-sm font-bold ${viewMode === 'students' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
+          className={spark ? undefined : `-mb-px py-3 border-b-2 text-sm font-bold ${viewMode === 'students' ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
         >
           Students
         </button>
