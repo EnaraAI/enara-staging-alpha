@@ -59,6 +59,13 @@ test.describe.serial('69 · School admin makes teacher and academic manager acco
     const box = page.getByRole('status', { name: 'Sign-in details' });
     await expect(box).toBeVisible({ timeout: 30_000 });
     await expect(box).toContainText(amEmail);
+    // The confirmation is a short light note at the top centre, under the header.
+    const note = page.getByRole('region', { name: 'Notifications' }).locator('[data-note="success"]');
+    await expect(note).toContainText('Account created');
+    const nb = await note.boundingBox();
+    expect(nb).not.toBeNull();
+    expect(nb!.y).toBeGreaterThanOrEqual(76);
+    expect(Math.abs(nb!.x + nb!.width / 2 - 1366 / 2)).toBeLessThan(40);
     st.amPassword = (await box.getByTestId('temporary-password').innerText()).trim();
     expect(st.amPassword).toMatch(/^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/);
     await shot(page, '69-staff-01-created');

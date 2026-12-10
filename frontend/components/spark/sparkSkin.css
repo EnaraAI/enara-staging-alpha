@@ -130,18 +130,7 @@
 .spark .sp-content .border-slate-300{border-color:#d0d8e2}
 .spark .sp-content .hover\:border-slate-300:hover{border-color:#d0d8e2}
 
-/* Toasts sit outside the shell (fixed, top right). With Spark on they become light cards with a coloured edge. */
-body:has(.spark.sp-app) [data-toast]{background:#fff;color:#111c2c;border:1px solid #dce2ea;border-inline-start:4px solid #2f6bff;border-radius:10px;box-shadow:0 8px 24px -12px rgba(15,28,46,.25);backdrop-filter:none;font-family:Inter,system-ui,sans-serif}
-body:has(.spark.sp-app) [data-toast] h4{color:#111c2c;font-weight:600}
-body:has(.spark.sp-app) [data-toast] p{color:#566376;opacity:1}
-body:has(.spark.sp-app) [data-toast] button{color:#8592a3}
-body:has(.spark.sp-app) [data-toast] button:hover{color:#111c2c;background:#f2f4f8}
-body:has(.spark.sp-app) [data-toast=error]{border-inline-start-color:#ca2121}
-body:has(.spark.sp-app) [data-toast=error] svg:first-child{color:#ca2121}
-body:has(.spark.sp-app) [data-toast=success]{border-inline-start-color:#0c8d62}
-body:has(.spark.sp-app) [data-toast=success] svg:first-child{color:#0c8d62}
-body:has(.spark.sp-app) [data-toast=warning]{border-inline-start-color:#db7706}
-body:has(.spark.sp-app) [data-toast=warning] svg:first-child{color:#db7706}
-body:has(.spark.sp-app) [data-toast=info] svg:first-child{color:#2f6bff}
+/* Notes sit outside the shell (fixed, top centre): with Spark on they use the Spark font. */
+body:has(.spark.sp-app) [data-note]{font-family:Inter,system-ui,sans-serif}
 /* Oversized custom corners on older pages (Results, test screen) follow the Spark card corner. */
 .spark .sp-content [class*="rounded-[2rem]"],.spark .sp-content [class*="rounded-[2.5rem]"],.spark .sp-content [class*="rounded-[3rem]"],.spark .sp-content [class*="rounded-[1.5rem]"]{border-radius:14px}
