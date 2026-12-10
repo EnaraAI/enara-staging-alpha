@@ -1,5 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
+import { SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
 import { SampleBadge } from '../components/SampleBadge';
 import { 
   CheckCircle2, 
@@ -99,6 +101,7 @@ const topicStatus = (score: number) =>
   score >= 90 ? 'Mastered' : score >= 80 ? 'Proficient' : score >= 70 ? 'Review Needed' : 'Struggling';
 
 export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
+  const spark = useUiDesign() === 'spark';
   const [selectedResult, setSelectedResult] = useState<any | null>(null);
   const [isExplaining, setIsExplaining] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'analytics'>('list');
@@ -219,6 +222,13 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      {spark ? (
+        <SparkPageHeader eyebrow="Progress" title="Your results" help="Every marked assessment, with what went well and what to work on next."
+          actions={<div className="sp-tabs" role="tablist" aria-label="View" style={{ marginBottom: 0 }}>
+            <button type="button" role="tab" aria-selected={viewMode === 'list'} className="sp-tab" onClick={() => setViewMode('list')}>History</button>
+            <button type="button" role="tab" aria-selected={viewMode === 'analytics'} className="sp-tab" onClick={() => setViewMode('analytics')}>Analytics</button>
+          </div>} />
+      ) : (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">Test Results</h2>
@@ -239,6 +249,7 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
           </button>
         </div>
       </div>
+      )}
 
       {viewMode === 'analytics' ? (
         <div className="space-y-8">
