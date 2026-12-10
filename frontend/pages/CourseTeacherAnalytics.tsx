@@ -1,4 +1,5 @@
 
+import { useUiDesign } from '../services/useUiDesign';
 import React from 'react';
 import {
   Users,
@@ -93,6 +94,7 @@ const EmptyState: React.FC<{ children: React.ReactNode; className?: string }> = 
 );
 
 export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Student) => void }> = ({ onViewStudent }) => {
+  const spark = useUiDesign() === 'spark';
   const [courseInstances, setCourseInstances] = React.useState<CourseInstance[]>([]);
   const [students, setStudents] = React.useState<Student[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -312,7 +314,7 @@ export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Studen
   const tooltipStyle = TOOLTIP_STYLE;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6 relative">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack relative' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6 relative'}>
       {/* Lesson Plan Generation Form Modal */}
       <AnimatePresence>
         {showLessonPlanForm && (
@@ -614,10 +616,10 @@ export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Studen
       </AnimatePresence>
 
       {/* Page header */}
-      <div className="flex flex-wrap gap-4 justify-between items-end">
+      <div className={spark ? 'sp-ph' : 'flex flex-wrap gap-4 justify-between items-end'}>
         <div className="min-w-0">
-          <p className="text-sm font-bold text-teal-700 uppercase">Course intelligence</p>
-          <h1 className="text-3xl font-extrabold text-slate-900 mt-1">
+          <p className={spark ? 'eyebrow' : 'text-sm font-bold text-teal-700 uppercase'}>{spark ? 'Insights · Courses' : 'Course intelligence'}</p>
+          <h1 className={spark ? undefined : 'text-3xl font-extrabold text-slate-900 mt-1'}>
             {viewMode === 'compare' ? 'Compare courses' : instance.courseName}
           </h1>
           <p className="text-slate-600 mt-1">
@@ -644,7 +646,7 @@ export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Studen
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-slate-200 flex gap-6 overflow-x-auto" role="tablist">
+      <div className={spark ? 'sp-tabs' : 'border-b border-slate-200 flex gap-6 overflow-x-auto'} role="tablist">
         {([
           ['classes', 'Course view'],
           ['students', 'Student matrix'],
@@ -655,7 +657,7 @@ export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Studen
             role="tab"
             aria-selected={viewMode === mode}
             onClick={() => setViewMode(mode)}
-            className={`-mb-px py-3 border-b-2 text-sm font-bold whitespace-nowrap ${
+            className={spark ? undefined : `-mb-px py-3 border-b-2 text-sm font-bold whitespace-nowrap ${
               viewMode === mode ? 'border-teal-600 text-teal-700' : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >

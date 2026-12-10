@@ -1,5 +1,8 @@
 
 import React, { useEffect, useState } from 'react';
+import { BookCheck as SpBook, Coins as SpCoins, MessageCircleQuestion as SpQ, UserCheck as SpUser } from 'lucide-react';
+import { KpiCard, SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
 import {
   TrendingUp,
   AlertTriangle,
@@ -34,6 +37,7 @@ export const InstitutionAnalytics: React.FC = () => {
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const spark = useUiDesign() === 'spark';
 
   useEffect(() => {
     let cancelled = false;
@@ -108,7 +112,10 @@ export const InstitutionAnalytics: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
+      {spark ? (
+        <SparkPageHeader eyebrow="Insights" title="Governance" help={<>AI usage and course health from recorded activity{overview && ` · updated ${new Date(overview.generatedAt).toLocaleString()}`}</>} />
+      ) : (
       <div className="flex flex-wrap justify-between items-end gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Governance</p>
@@ -119,6 +126,7 @@ export const InstitutionAnalytics: React.FC = () => {
           </p>
         </div>
       </div>
+      )}
 
       {loading && (
         <div className="flex items-center gap-2 text-sm text-slate-600">
@@ -138,6 +146,11 @@ export const InstitutionAnalytics: React.FC = () => {
       )}
 
       {/* Top Stats */}
+      {spark ? (
+        <div className="sp-grid k4">
+          {kpis.map((kpi, i) => <KpiCard key={i} label={kpi.label} value={kpi.value} icon={[SpCoins, SpUser, SpQ, SpBook][i] ?? SpCoins} tone={i === 0 ? 'ai' : 'default'} note={<span className="sp-meta">{kpi.note}</span>} />)}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {kpis.map((kpi, i) => (
           <div key={i} className="bg-white border border-slate-200 rounded-xl p-5">
@@ -147,6 +160,7 @@ export const InstitutionAnalytics: React.FC = () => {
           </div>
         ))}
       </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Credit Burn Chart */}

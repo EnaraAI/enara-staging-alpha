@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CalendarClock, ClipboardCheck, Loader2, Target, Users, type LucideIcon } from 'lucide-react';
+import { KpiCard, SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
 import { fetchCurriculums, fetchCurriculumProcessing, fetchSchoolAnalytics, fetchShadowComparison, isFeatureDisabled, processCurriculumFiles } from '../services/apiService';
 import { toast } from '../services/toastService';
 
@@ -16,7 +18,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 const label = (k: string) => STATUS_LABEL[k] ?? k.replace(/_/g, ' ');
 
-const Tile: React.FC<{ title: string; value: React.ReactNode; definition: string }> = ({ title, value, definition }) => (
+const Tile: React.FC<{ title: string; value: React.ReactNode; definition: string; spark?: boolean; icon?: LucideIcon }> = ({ title, value, definition, spark, icon }) => spark && icon ? (
+  <KpiCard label={title} value={value} icon={icon} note={<span className="sp-meta">{definition}</span>} />
+) : (
   <div className="bg-white border border-slate-200 rounded-xl p-4">
     <div className="text-xs font-semibold text-slate-500">{title}</div>
     <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">{value}</div>
@@ -27,7 +31,7 @@ const Tile: React.FC<{ title: string; value: React.ReactNode; definition: string
 const Counts: React.FC<{ title: string; counts: Record<string, number>; definition: string; extra?: React.ReactNode }> = ({ title, counts, definition, extra }) => {
   const entries = Object.entries(counts || {});
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4">
+    <div className="bg-white border border-slate-200 rounded-xl p-4 sp-card">
       <div className="text-sm font-semibold text-slate-800">{title}</div>
       {entries.length ? (
         <ul className="mt-2 space-y-1">
@@ -53,6 +57,7 @@ export const SchoolInsights: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAd
   const [curriculumId, setCurriculumId] = useState('');
   const [files, setFiles] = useState<any[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const spark = useUiDesign() === 'spark';
 
   useEffect(() => {
     fetchCurriculums()
@@ -104,12 +109,16 @@ export const SchoolInsights: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAd
   const m = data?.metrics;
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-6xl mx-auto p-6 space-y-6'}>
       <div className="flex flex-wrap items-end justify-between gap-4">
+        {spark ? (
+          <SparkPageHeader eyebrow="Insights" title="School insights" help="Learning analytics from recorded evidence. Mastery figures are estimates from a scoring rule, not probabilities or grades." />
+        ) : (
         <div>
           <h1 className="text-2xl font-bold text-slate-900">School Insights</h1>
           <p className="text-sm text-slate-600 mt-1">Learning analytics from recorded evidence. Mastery figures are estimates from a scoring rule, not probabilities or grades.</p>
         </div>
+        )}
         {isEnaraAdmin && (
           <label className="text-sm text-slate-700">
             School{' '}
@@ -124,11 +133,11 @@ export const SchoolInsights: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAd
         <div className="flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Tile title="Students with evidence" value={`${m.studentsWithEvidence} of ${m.studentsTotal}`} definition={d.studentsWithEvidence} />
-            <Tile title="Objectives with evidence" value={`${m.objectivesWithEvidence} of ${m.objectivesApproved}`} definition={d.objectivesWithEvidence} />
-            <Tile title="Diagnostics completed (30 days)" value={m.diagnosticsCompletedLast30Days} definition={d.diagnosticsCompletedLast30Days} />
-            <Tile title="Reviews due / overdue" value={`${m.retention.due} / ${m.retention.overdue}`} definition={d.retention} />
+          <div className={spark ? 'sp-grid k4' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4'}>
+            <Tile spark={spark} icon={Users} title="Students with evidence" value={`${m.studentsWithEvidence} of ${m.studentsTotal}`} definition={d.studentsWithEvidence} />
+            <Tile spark={spark} icon={Target} title="Objectives with evidence" value={`${m.objectivesWithEvidence} of ${m.objectivesApproved}`} definition={d.objectivesWithEvidence} />
+            <Tile spark={spark} icon={ClipboardCheck} title="Diagnostics completed (30 days)" value={m.diagnosticsCompletedLast30Days} definition={d.diagnosticsCompletedLast30Days} />
+            <Tile spark={spark} icon={CalendarClock} title="Reviews due / overdue" value={`${m.retention.due} / ${m.retention.overdue}`} definition={d.retention} />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <Counts title="Mastery estimates" counts={m.masteryDistribution} definition={d.masteryDistribution} />

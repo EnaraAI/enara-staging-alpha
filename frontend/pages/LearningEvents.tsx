@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
+import { SparkChips, SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
 import { fetchSchoolEvents, fetchStudents, type LearningEventRecord } from '../services/apiService';
 
 // Admin explorer for the learning event log: what students did, when, and
@@ -47,6 +49,7 @@ export const LearningEvents: React.FC = () => {
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const spark = useUiDesign() === 'spark';
 
   useEffect(() => {
     fetchStudents()
@@ -87,7 +90,15 @@ export const LearningEvents: React.FC = () => {
   const select = 'h-10 px-3 rounded-md border border-slate-300 bg-white text-sm';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
+      {spark ? (
+        <>
+          <SparkPageHeader eyebrow="Insights" title="Learning events"
+            help={<>Every recorded learning action. <strong>Verified</strong> means the server observed it or checked the answer against the key. Tutor replies (AI) and browser-reported time are kept, but never count as verified evidence.</>} />
+          <SparkChips label="Event type" value={filters.type || 'all'} onChange={(id) => setFilters((f) => ({ ...f, type: id === 'all' ? '' : id }))}
+            options={[{ id: 'all', label: 'All events', count: Object.values(counts).reduce((n, c) => n + c.total, 0) }, ...Object.entries(TYPE_LABELS).map(([type, label]) => ({ id: type, label, count: counts[type]?.total ?? 0 }))]} />
+        </>
+      ) : (<>
       <div>
         <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Evidence</p>
         <h1 className="text-3xl font-extrabold text-slate-900">Learning events</h1>
@@ -111,8 +122,9 @@ export const LearningEvents: React.FC = () => {
           </button>
         ))}
       </div>
+      </>)}
 
-      <div className="flex flex-wrap items-end gap-3 bg-white border border-slate-200 rounded-xl p-4">
+      <div className={`flex flex-wrap items-end gap-3 p-4 ${spark ? 'sp-card' : 'bg-white border border-slate-200 rounded-xl'}`}>
         <label className="text-xs font-semibold text-slate-700 flex flex-col gap-1">
           Student
           <select value={filters.studentId} onChange={set('studentId')} className={`${select} min-w-[180px]`}>
