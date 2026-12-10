@@ -1,4 +1,7 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
+import { User } from '../models/User';
+import { syncAssignedBatches, syncGroupCurricula } from '../services/curriculumLinks';
 import { syncClassDeleted, syncClassMember } from '../services/enrollmentSync';
 import { CourseInstance } from '../models/CourseInstance';
 import { Student } from '../models/Student';
@@ -65,6 +68,23 @@ export const getCourseInstance = asyncHandler(async (req: AuthRequest, res: Resp
   res.json(await instanceReply(instance));
 });
 
+// A class shows its curriculum to students: drafts are never linked (publish it first).
+function assertPublished(curriculum: { status?: string }) {
+  if (curriculum.status !== 'deployed') {
+    throw new AppError('Publish the curriculum before linking it to a class', 400, 'CURRICULUM_NOT_PUBLISHED');
+  }
+}
+
+// Class teachers picked by a school admin must be staff who teach, in this school.
+async function assertSchoolTeachers(institutionId: string | undefined, ids: string[]) {
+  if (!ids.length) return;
+  const valid = ids.filter((id) => mongoose.isValidObjectId(id));
+  const found = valid.length
+    ? await User.countDocuments({ _id: { $in: valid }, institutionId, role: { $in: ['teacher', 'admin'] } })
+    : 0;
+  if (found !== ids.length) throw new AppError('Pick teachers from this school', 400, 'INVALID_TEACHER');
+}
+
 export const createCourseInstance = asyncHandler(async (req: AuthRequest, res: Response) => {
   const body = ensurePlainObject(req.body);
   rejectMongoOperators(body);
@@ -91,7 +111,9 @@ export const createCourseInstance = asyncHandler(async (req: AuthRequest, res: R
     const curriculum = await Curriculum.findOne(scopedFilter(req, { id: curriculumId }));
     if (!curriculum) throw new AppError('Curriculum not found', 404);
     assertSameInstitution(req, curriculum);
+    assertPublished(curriculum);
   }
+  await assertSchoolTeachers(institutionId, instructorIds);
 
   const instance = await CourseInstance.create({
     id: generateInstanceId(),
@@ -108,6 +130,10 @@ export const createCourseInstance = asyncHandler(async (req: AuthRequest, res: R
     instructorIds,
   });
 
+  if (instance.curriculumId) {
+    await syncGroupCurricula(institutionId, [batchId], instance.curriculumId);
+    await syncAssignedBatches(institutionId, [instance.curriculumId]);
+  }
   res.status(201).json(toInstanceResponse(instance));
 });
 
@@ -116,6 +142,7 @@ export const updateCourseInstance = asyncHandler(async (req: AuthRequest, res: R
   rejectMongoOperators(body);
   const instance = await CourseInstance.findOne(scopedFilter(req, { id: req.params.id }));
   if (!instance) throw new AppError('Course instance not found', 404);
+  const before = { curriculumId: instance.curriculumId, batchId: instance.batchId };
 
   if (body.courseId !== undefined) instance.courseId = getRequiredId(body, 'courseId');
   if (body.courseName !== undefined) instance.courseName = getRequiredString(body, 'courseName', { max: 160 });
@@ -130,21 +157,29 @@ export const updateCourseInstance = asyncHandler(async (req: AuthRequest, res: R
   }
   if (body.curriculumId !== undefined) {
     const curriculumId = getOptionalId(body, 'curriculumId');
-    if (curriculumId) {
-      const curriculum = await Curriculum.findOne(scopedFilter(req, { id: curriculumId }));
+    if (curriculumId && curriculumId !== instance.curriculumId) {
+      const curriculum = await Curriculum.findOne(scopedFilter(req, { id: curriculumId, institutionId: instance.institutionId }));
       if (!curriculum) throw new AppError('Curriculum not found', 404);
+      assertPublished(curriculum);
     }
     instance.curriculumId = curriculumId;
   }
   if (body.groupId !== undefined) instance.groupId = getOptionalString(body, 'groupId', { max: 80 });
   if (body.instructorIds !== undefined) {
-    instance.instructorIds = getOptionalStringArray(body, 'instructorIds', {
+    const instructorIds = getOptionalStringArray(body, 'instructorIds', {
       maxItems: 100,
       maxLength: 128,
     }) || [];
+    // Teachers already on the class (e.g. from an LMS roster) may stay; new ones must be this school's staff.
+    await assertSchoolTeachers(instance.institutionId, instructorIds.filter((id) => !instance.instructorIds.includes(id)));
+    instance.instructorIds = instructorIds;
   }
 
   await instance.save();
+  if (before.curriculumId !== instance.curriculumId || before.batchId !== instance.batchId) {
+    await syncGroupCurricula(instance.institutionId, [before.batchId, instance.batchId], instance.curriculumId);
+    await syncAssignedBatches(instance.institutionId, [before.curriculumId, instance.curriculumId]);
+  }
   res.json(await instanceReply(instance));
 });
 
