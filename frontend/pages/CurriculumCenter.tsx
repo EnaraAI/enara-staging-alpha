@@ -1,4 +1,5 @@
 
+import { curriculumChanges } from '../services/curriculumChanges';
 import { useUiDesign } from '../services/useUiDesign';
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
@@ -53,6 +54,7 @@ import {
   assignStudentToCourseInstance,
   removeStudentFromCourseInstance,
   uploadCourseFile,
+  ApiError,
   courseFileProblem,
   COURSE_FILE_TYPES,
   COURSE_FILE_HINT,
@@ -390,7 +392,9 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
     try {
       let saved: Curriculum;
       if (editingCurriculum) {
-        saved = (await updateCurriculum(editingCurriculum.id, payload)) as Curriculum;
+        // Only what changed since the window opened, with the revision it started from.
+        const changes = curriculumChanges(editingCurriculum, payload);
+        saved = changes ? ((await updateCurriculum(editingCurriculum.id, changes)) as Curriculum) : editingCurriculum;
       } else {
         saved = (await createCurriculum({ ...payload, status: 'draft' })) as Curriculum;
         // Insert right away so a failed upload below doesn't hide the new record;
@@ -409,7 +413,11 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
       }
       return saved;
     } catch (err) {
-      toast.error('Could not save curriculum', errorMessage(err));
+      if (err instanceof ApiError && err.code === 'CURRICULUM_CHANGED') {
+        toast.error('Someone else saved this curriculum', 'Your changes were not saved. Close it, open it again to see their changes, then redo yours.');
+      } else {
+        toast.error('Could not save curriculum', errorMessage(err));
+      }
       return null;
     } finally {
       setIsSaving(false);
