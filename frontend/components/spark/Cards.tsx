@@ -72,3 +72,27 @@ export const KpiCard: React.FC<{
 export const SparkBadge: React.FC<{ tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'ai'; children: React.ReactNode }> = ({
   tone = 'neutral', children,
 }) => <span className={`sp-badge${tone === 'neutral' ? '' : ` ${tone}`}`}>{children}</span>;
+
+/** A section's tabs (e.g. Home: Today · Study plan). Hidden when the section has a single page. */
+export const SparkTabs: React.FC<{ tabs: { id: string; label: string }[]; active: string; onSelect: (id: string) => void; label: string }> = ({
+  tabs, active, onSelect, label,
+}) => {
+  if (tabs.length < 2) return null;
+  return (
+    <div className="sp-tabs" role="tablist" aria-label={label}>
+      {tabs.map((t) => (
+        <button key={t.id} type="button" role="tab" aria-selected={t.id === active} data-tab={t.id} onClick={() => onSelect(t.id)}>{t.label}</button>
+      ))}
+    </div>
+  );
+};
+
+/** A thin progress bar (0–100). */
+export const SparkProgress: React.FC<{ value: number; label: string; color?: string }> = ({ value, label, color }) => {
+  const v = Math.max(0, Math.min(100, Math.round(value)));
+  return (
+    <div className="sp-progress" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+      <i style={{ width: `${v}%`, ...(color ? { background: color } : {}) }} />
+    </div>
+  );
+};
