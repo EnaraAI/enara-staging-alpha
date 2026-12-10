@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Loader2 } from 'lucide-react';
+import { Copy, Loader2, MailPlus, UserCheck, UserX, Users } from 'lucide-react';
+import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
 import {
   createWorkspaceInvitation, fetchWorkspaceInvitations, fetchWorkspaceUsers, getSessionUser, revokeWorkspaceInvitation, setWorkspaceUserStatus,
   type WorkspaceInvitation, type WorkspaceUser,
@@ -22,6 +24,8 @@ export const People: React.FC = () => {
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const me = getSessionUser();
+  const spark = useUiDesign() === 'spark';
+  const [roleFilter, setRoleFilter] = useState('all');
 
   const load = () => {
     fetchWorkspaceUsers().then((r) => setUsers(r.users)).catch(() => setUsers([]));
@@ -67,7 +71,86 @@ export const People: React.FC = () => {
   };
 
   const open = invites.filter((i) => i.status === 'pending' && !i.expired);
+  const linkBox = link && (
+    <div className={spark ? 'sp-quote' : 'sm:col-span-3 text-sm bg-slate-50 border border-slate-200 rounded-lg p-3'}>
+      <p className="font-semibold text-slate-800">Invitation link (shown once, works once, expires in 7 days)</p>
+      <div className="mt-1 flex gap-2 items-center">
+        <code className="flex-1 truncate text-xs">{link}</code>
+        <button type="button" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success('Copied', ''))} className="p-1.5 rounded-md hover:bg-slate-200" aria-label="Copy the invitation link"><Copy size={16} /></button>
+      </div>
+    </div>
+  );
+  const lockedFor = (u: WorkspaceUser) => u.email === me?.email || (u.role === 'admin' && me?.role !== 'enara-admin');
+
+  if (spark) {
+    const all = users ?? [];
+    const roleIds = ['teacher', 'academic_manager', 'student', 'admin'].filter((r) => all.some((u) => u.role === r));
+    const shown = roleFilter === 'all' ? all : all.filter((u) => u.role === roleFilter);
+    return (
+      <div className="sp-page p-4 sm:p-8 sp-stack">
+        <SparkPageHeader eyebrow="People" title="Accounts" help="Invite teachers, academic managers and students, and disable accounts that should no longer have access." />
+        <div className="sp-grid k4">
+          <KpiCard label="Accounts" value={users ? all.length : '…'} icon={Users} />
+          <KpiCard label="Active" value={users ? all.filter((u) => u.status === 'active').length : '…'} icon={UserCheck} />
+          <KpiCard label="Disabled" value={users ? all.filter((u) => u.status !== 'active').length : '…'} icon={UserX} />
+          <KpiCard label="Open invitations" value={open.length} icon={MailPlus} />
+        </div>
+        <SparkCard title="Invite someone">
+          <form onSubmit={invite} className="sp-stack">
+            <div className="sp-fields">
+              <label>Email<input type="email" required className="sp-in" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@school.edu" /></label>
+              <label>Role<select className="sp-in" value={role} onChange={(e) => setRole(e.target.value)}>
+                {['teacher', 'academic_manager', 'student'].map((r) => <option key={r} value={r}>{ROLES[r]}</option>)}
+              </select></label>
+            </div>
+            <div className="sp-row"><button type="submit" disabled={busy || !email.trim()} className="sp-btn primary">Send invitation</button></div>
+            {linkBox}
+          </form>
+        </SparkCard>
+        {open.length > 0 && (
+          <SparkCard title="Open invitations" aside={<SparkBadge tone="info">{open.length}</SparkBadge>}>
+            <ul className="sp-list">
+              {open.map((i) => (
+                <li key={i.id}>
+                  <div className="grow"><div className="t">{i.email}</div><div className="s">{ROLES[i.role] ?? i.role} · expires {new Date(i.expiresAt).toLocaleDateString()}</div></div>
+                  <button onClick={() => revoke(i)} className="sp-btn ghost sm" style={{ color: 'var(--danger-text)' }}>Revoke</button>
+                </li>
+              ))}
+            </ul>
+          </SparkCard>
+        )}
+        <SparkCard title="Everyone in your school">
+          {!users ? <Loader2 className="animate-spin text-slate-500" aria-label="Loading" /> : (
+            <div className="sp-stack">
+              {roleIds.length > 1 && (
+                <SparkChips label="Filter by role" value={roleFilter} onChange={setRoleFilter}
+                  options={[{ id: 'all', label: 'Everyone', count: all.length }, ...roleIds.map((r) => ({ id: r, label: ROLES[r] ?? r, count: all.filter((u) => u.role === r).length }))]} />
+              )}
+              {!shown.length ? <p className="sp-empty">No accounts yet.</p> : (
+                <table className="sp-table stack">
+                  <caption className="sr-only">Accounts in your school</caption>
+                  <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                  <tbody>
+                    {shown.map((u) => (
+                      <tr key={u.id}>
+                        <td><div className="t">{u.name || '—'}</div><div className="s">{u.email}</div></td>
+                        <td>{ROLES[u.role] ?? u.role}</td>
+                        <td>{u.status === 'active' ? <SparkBadge tone="success">Active</SparkBadge> : <SparkBadge>Disabled</SparkBadge>}</td>
+                        <td className="end">{!lockedFor(u) && <button onClick={() => changeStatus(u)} className="sp-btn ghost sm" style={u.status === 'active' ? { color: 'var(--danger-text)' } : undefined}>{u.status === 'active' ? 'Disable' : 'Enable'}</button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </SparkCard>
+      </div>
+    );
+  }
+
   return (
+
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">People</h1>
@@ -80,15 +163,7 @@ export const People: React.FC = () => {
           {['teacher', 'academic_manager', 'student'].map((r) => <option key={r} value={r}>{ROLES[r]}</option>)}
         </select></label>
         <button type="submit" disabled={busy || !email.trim()} className="px-4 py-2 rounded-lg bg-indigo-700 text-white text-sm font-semibold disabled:opacity-50">Invite</button>
-        {link && (
-          <div className="sm:col-span-3 text-sm bg-slate-50 border border-slate-200 rounded-lg p-3">
-            <p className="font-semibold text-slate-800">Invitation link (shown once, works once, expires in 7 days)</p>
-            <div className="mt-1 flex gap-2 items-center">
-              <code className="flex-1 truncate text-xs">{link}</code>
-              <button type="button" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success('Copied', ''))} className="p-1.5 rounded-md hover:bg-slate-200" aria-label="Copy the invitation link"><Copy size={16} /></button>
-            </div>
-          </div>
-        )}
+        {linkBox}
       </form>
 
       {open.length > 0 && (
@@ -114,8 +189,7 @@ export const People: React.FC = () => {
               <thead className="bg-slate-50 text-left"><tr><th scope="col" className="p-3">Name</th><th scope="col" className="p-3">Email</th><th scope="col" className="p-3">Role</th><th scope="col" className="p-3">Status</th><th scope="col" className="p-3"><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {users.map((u) => {
-                  const self = u.email === me?.email;
-                  const locked = self || (u.role === 'admin' && me?.role !== 'enara-admin');
+                  const locked = lockedFor(u);
                   return (
                     <tr key={u.id} className="border-t border-slate-100">
                       <td className="p-3">{u.name || '—'}</td>

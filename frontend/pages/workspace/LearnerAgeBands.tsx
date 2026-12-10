@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { HelpCircle, Loader2, School, UserRound } from 'lucide-react';
+import { KpiCard, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
 import { fetchAgeBands, setClassAgeBand, setStudentAgeBand, type AgeBandOverview, type LearnerAgeBandValue } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 
@@ -23,19 +25,70 @@ type Props = {
   onSetClass?: (id: string, band: LearnerAgeBandValue | null) => void;
   onSetStudent?: (id: string, band: LearnerAgeBandValue | null) => void;
   busy?: boolean;
+  /** Draw in the Enara Spark design (the page container passes it; tests render the classic view). */
+  spark?: boolean;
 };
 
 // Presentational view (also rendered server-side in tests). Editing controls
 // exist only when the server says this account may edit and handlers are given.
-export const LearnerAgeBandsView: React.FC<Props> = ({ data, onSetClass, onSetStudent, busy }) => {
+export const LearnerAgeBandsView: React.FC<Props> = ({ data, onSetClass, onSetStudent, busy, spark = false }) => {
   const editable = data.canEdit && Boolean(onSetClass && onSetStudent);
   const picker = (label: string, value: LearnerAgeBandValue | null, onChange: (v: LearnerAgeBandValue | null) => void) => (
-    <select className={select} aria-label={label} value={value ?? ''} disabled={busy} onChange={(e) => onChange((e.target.value || null) as LearnerAgeBandValue | null)}>
+    <select className={spark ? 'sp-in w-auto' : select} aria-label={label} value={value ?? ''} disabled={busy} onChange={(e) => onChange((e.target.value || null) as LearnerAgeBandValue | null)}>
       <option value="">Not set</option>
       {data.values.map((v) => <option key={v} value={v}>{LABEL[v]}</option>)}
     </select>
   );
   const className = new Map(data.classes.map((c) => [c.id, c.name]));
+  const classRows = data.classes.map((c) => (
+    <tr key={c.id} className={spark ? undefined : 'border-t border-slate-100'}>
+      <td className={spark ? 't' : 'p-3'}>{c.name}</td>
+      <td className={spark ? undefined : 'p-3'}>{editable ? picker(`Age band for class ${c.name}`, c.ageBand, (v) => onSetClass!(c.id, v)) : (c.ageBand ? LABEL[c.ageBand] : 'Not set')}</td>
+    </tr>
+  ));
+  const studentRows = data.students.map((s) => (
+    <tr key={s.id} className={spark ? undefined : 'border-t border-slate-100'}>
+      <td className={spark ? 't' : 'p-3'}>{s.name}</td>
+      <td className={spark ? undefined : 'p-3'}>{s.classId ? className.get(s.classId) ?? '—' : '—'}</td>
+      <td className={spark ? undefined : 'p-3'}>{editable ? picker(`Own age band for ${s.name}`, s.ageBand, (v) => onSetStudent!(s.id, v)) : (s.ageBand ? LABEL[s.ageBand] : 'Not set')}</td>
+      <td className={spark ? undefined : 'p-3'}><span className="font-semibold">{LABEL[s.effective.ageBand]}</span> <span className="text-slate-500">· {SOURCE[s.effective.source] ?? s.effective.source}</span></td>
+    </tr>
+  ));
+  const notes = (
+    <>
+      {!editable && <p className="text-sm text-slate-500 mt-1" role="note">Read-only view.</p>}
+      {data.adultSchool && <p className="mt-2 text-sm font-semibold text-amber-800" role="note">This school is set to adult learners, so every student is taught as an adult whatever is set below.</p>}
+    </>
+  );
+
+  if (spark) {
+    return (
+      <div className="sp-page p-4 sm:p-8 sp-stack">
+        <SparkPageHeader eyebrow="People" title="Learner age bands"
+          help="A category your school provides for the AI tutor (child, teen or adult), not an exact age. It sets the tutor's tone, examples and step size; it does not change the level or the lesson." />
+        <div className="sp-grid k4">
+          <KpiCard label="Classes with a band" value={`${data.classes.filter((c) => c.ageBand).length} / ${data.classes.length}`} icon={School} />
+          <KpiCard label="Students with their own band" value={`${data.students.filter((s) => s.ageBand).length} / ${data.students.length}`} icon={UserRound} />
+          <KpiCard label="Age unknown to the tutor" value={data.students.filter((s) => s.effective.ageBand === 'unknown').length} icon={HelpCircle} tone={data.students.some((s) => s.effective.ageBand === 'unknown') ? 'warn' : 'default'} />
+        </div>
+        <p className="sp-meta">Which band applies: the school&apos;s adult-learners setting first, then the student&apos;s own band, then their class&apos;s band. With none of these the tutor treats the age as unknown.</p>
+        {notes}
+        <SparkCard title="Classes">
+          {!data.classes.length ? <p className="sp-empty">No classes yet.</p> : (
+            <table className="sp-table stack"><caption className="sr-only">Age band per class</caption>
+              <thead><tr><th scope="col">Class</th><th scope="col">Age band</th></tr></thead><tbody>{classRows}</tbody></table>
+          )}
+        </SparkCard>
+        <SparkCard title="Students">
+          {!data.students.length ? <p className="sp-empty">No students yet.</p> : (
+            <table className="sp-table stack"><caption className="sr-only">Age band per student: own setting and the band in effect</caption>
+              <thead><tr><th scope="col">Student</th><th scope="col">Class</th><th scope="col">Own band</th><th scope="col">In effect</th></tr></thead><tbody>{studentRows}</tbody></table>
+          )}
+        </SparkCard>
+      </div>
+    );
+  }
+
   return (
     <div className="p-4 sm:p-8 max-w-5xl space-y-6">
       <header>
@@ -46,8 +99,7 @@ export const LearnerAgeBandsView: React.FC<Props> = ({ data, onSetClass, onSetSt
         <p className="text-sm text-slate-600 mt-1">
           Which band applies: the school&apos;s adult-learners setting first, then the student&apos;s own band, then their class&apos;s band. With none of these the tutor treats the age as unknown.
         </p>
-        {!editable && <p className="text-sm text-slate-500 mt-1" role="note">Read-only view.</p>}
-        {data.adultSchool && <p className="mt-2 text-sm font-semibold text-amber-800" role="note">This school is set to adult learners, so every student is taught as an adult whatever is set below.</p>}
+        {notes}
       </header>
 
       <section>
@@ -57,12 +109,7 @@ export const LearnerAgeBandsView: React.FC<Props> = ({ data, onSetClass, onSetSt
             <caption className="sr-only">Age band per class</caption>
             <thead className="bg-slate-50 text-left"><tr><th scope="col" className="p-3">Class</th><th scope="col" className="p-3">Age band</th></tr></thead>
             <tbody>
-              {data.classes.map((c) => (
-                <tr key={c.id} className="border-t border-slate-100">
-                  <td className="p-3">{c.name}</td>
-                  <td className="p-3">{editable ? picker(`Age band for class ${c.name}`, c.ageBand, (v) => onSetClass!(c.id, v)) : (c.ageBand ? LABEL[c.ageBand] : 'Not set')}</td>
-                </tr>
-              ))}
+              {classRows}
               {!data.classes.length && <tr><td className="p-3 text-slate-500" colSpan={2}>No classes yet.</td></tr>}
             </tbody>
           </table>
@@ -76,14 +123,7 @@ export const LearnerAgeBandsView: React.FC<Props> = ({ data, onSetClass, onSetSt
             <caption className="sr-only">Age band per student: own setting and the band in effect</caption>
             <thead className="bg-slate-50 text-left"><tr><th scope="col" className="p-3">Student</th><th scope="col" className="p-3">Class</th><th scope="col" className="p-3">Own band</th><th scope="col" className="p-3">In effect</th></tr></thead>
             <tbody>
-              {data.students.map((s) => (
-                <tr key={s.id} className="border-t border-slate-100">
-                  <td className="p-3">{s.name}</td>
-                  <td className="p-3">{s.classId ? className.get(s.classId) ?? '—' : '—'}</td>
-                  <td className="p-3">{editable ? picker(`Own age band for ${s.name}`, s.ageBand, (v) => onSetStudent!(s.id, v)) : (s.ageBand ? LABEL[s.ageBand] : 'Not set')}</td>
-                  <td className="p-3"><span className="font-semibold">{LABEL[s.effective.ageBand]}</span> <span className="text-slate-500">· {SOURCE[s.effective.source] ?? s.effective.source}</span></td>
-                </tr>
-              ))}
+              {studentRows}
               {!data.students.length && <tr><td className="p-3 text-slate-500" colSpan={4}>No students yet.</td></tr>}
             </tbody>
           </table>
@@ -99,6 +139,7 @@ export const LearnerAgeBands: React.FC = () => {
   const [data, setData] = useState<AgeBandOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const spark = useUiDesign() === 'spark';
   const load = () => fetchAgeBands().then((d) => { setData(d); setError(null); }).catch((e) => setError(e?.message || 'Could not load age bands'));
   useEffect(() => { load(); }, []);
 
@@ -119,11 +160,12 @@ export const LearnerAgeBands: React.FC = () => {
 
   if (error) return <div className="p-8 text-sm text-red-700" role="alert">{error}</div>;
   if (!data) return <div className="p-8"><Loader2 className="animate-spin text-slate-500" aria-label="Loading" /></div>;
-  if (!data.canEdit) return <LearnerAgeBandsView data={data} />;
+  if (!data.canEdit) return <LearnerAgeBandsView data={data} spark={spark} />;
   return (
     <LearnerAgeBandsView
       data={data}
       busy={busy}
+      spark={spark}
       onSetClass={(id, v) => save('class', id, data.classes.find((c) => c.id === id)?.ageBand ?? null, v)}
       onSetStudent={(id, v) => save('student', id, data.students.find((s) => s.id === id)?.ageBand ?? null, v)}
     />
