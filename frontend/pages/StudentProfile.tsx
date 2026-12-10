@@ -194,12 +194,6 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
                 Deep Analytics
               </button>
             )}
-            <button className="h-10 px-4 rounded-md border border-slate-300 bg-white text-slate-700 text-sm font-bold hover:bg-slate-50">
-              Export Report
-            </button>
-            <button className="h-10 px-4 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold">
-              Message Student
-            </button>
           </div>
         </div>
 
@@ -809,10 +803,6 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
                       className="w-full pl-12 pr-4 py-3 rounded-lg bg-slate-50 border border-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/20 transition-all font-medium"
                     />
                   </div>
-                  <button className="px-6 py-3 rounded-lg border border-slate-200 text-slate-600 font-bold flex items-center gap-2 hover:bg-slate-50 transition-all">
-                    <Filter size={18} />
-                    Filter
-                  </button>
                 </div>
 
                 <div className="grid gap-4">

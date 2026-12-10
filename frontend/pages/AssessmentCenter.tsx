@@ -56,9 +56,11 @@ interface AssessmentCenterProps {
   assessments: Assessment[];
   setAssessments: React.Dispatch<React.SetStateAction<Assessment[]>>;
   isEnaraAdmin?: boolean;
+  /** Goes to the Assessment Builder, where AI drafts are made and reviewed. */
+  onNavigate?: (page: string) => void;
 }
 
-export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments, setAssessments, isEnaraAdmin }) => {
+export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments, setAssessments, isEnaraAdmin, onNavigate }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -506,33 +508,38 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex items-start gap-3">
-          <button 
-            onClick={() => window.history.back()} 
-            className="mt-1 p-2 text-slate-600 hover:text-slate-900 hover:bg-white border border-transparent hover:border-slate-200 rounded-md transition-colors"
-            title="Go Back"
-            aria-label="Go back"
-          >
-            <ChevronLeft size={24} />
-          </button>
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-teal-700">{staffPageAllowed(getSessionUser()?.role, 'students') ? 'School admin' : 'Teaching'}</p>
             <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Assessment Center</h1>
             <p className="text-slate-600 mt-1">Manage institutional evaluations. Generated questions are generic templates until AI generation ships: review every question before publishing.</p>
           </div>
         </div>
-        <button 
-          onClick={() => {
-            setEditingAssessment(null);
-            setTopic('');
-            setInstructions('');
-            setSelectedCurriculumId('');
-            setSelectedBatchId('');
-            setIsModalOpen(true);
-          }}
-          className="flex items-center justify-center gap-2 px-5 h-11 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold transition-all w-full md:w-auto"
-        >
-          <Sparkles size={18} /> Create with AI
-        </button>
+        <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingAssessment(null);
+              setCreationMode('manual');
+              setTopic('');
+              setInstructions('');
+              setSelectedCurriculumId('');
+              setSelectedBatchId('');
+              setIsModalOpen(true);
+            }}
+            className="flex items-center justify-center gap-2 px-5 h-11 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold transition-all"
+          >
+            <Edit size={18} /> Write questions
+          </button>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('assessment-builder')}
+              className="flex items-center justify-center gap-2 px-5 h-11 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold transition-all"
+            >
+              <Sparkles size={18} /> Create with AI
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Stats Row */}
@@ -815,8 +822,8 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
                   <Plus size={20} />
                 </div>
                 <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-slate-900">Create New Assessment</h2>
-                  <p className="text-xs text-slate-500">Choose your preferred creation method.</p>
+                  <h2 className="text-lg sm:text-xl font-bold text-slate-900">{editingAssessment ? 'Edit assessment' : 'Create New Assessment'}</h2>
+                  <p className="text-xs text-slate-500">{editingAssessment ? 'Change the details, then save.' : 'Write the questions yourself. For AI drafts, use Create with AI.'}</p>
                 </div>
               </div>
               <button 
@@ -825,42 +832,6 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
                 className="p-2 text-slate-500 hover:text-slate-600 disabled:opacity-30"
               >
                 <X size={20} />
-              </button>
-            </div>
-
-            {/* Creation Tabs */}
-            <div className="flex border-b border-slate-100 px-6 sm:px-8 bg-slate-50/50">
-              <button 
-                onClick={() => setCreationMode('ai')}
-                className={`px-4 py-3 text-xs font-bold   transition-all border-b-2 ${creationMode === 'ai' ? 'border-teal-600 text-teal-600' : 'border-transparent text-slate-500 hover:text-slate-600'}`}
-              >
-                <div className="flex items-center gap-2">
-                  <Sparkles size={14} /> Template generator
-                </div>
-              </button>
-              <button 
-                onClick={() => setCreationMode('manual')}
-                className={`px-4 py-3 text-xs font-bold   transition-all border-b-2 ${creationMode === 'manual' ? 'border-teal-600 text-teal-600' : 'border-transparent text-slate-500 hover:text-slate-600'}`}
-              >
-                <div className="flex items-center gap-2">
-                  <Edit size={14} /> Manual Entry
-                </div>
-              </button>
-              <button 
-                onClick={() => setCreationMode('upload')}
-                className={`px-4 py-3 text-xs font-bold   transition-all border-b-2 ${creationMode === 'upload' ? 'border-teal-600 text-teal-600' : 'border-transparent text-slate-500 hover:text-slate-600'}`}
-              >
-                <div className="flex items-center gap-2">
-                  <Plus size={14} /> Upload File
-                </div>
-              </button>
-              <button 
-                onClick={() => setCreationMode('rubric')}
-                className={`px-4 py-3 text-xs font-bold   transition-all border-b-2 ${creationMode === 'rubric' ? 'border-teal-600 text-teal-600' : 'border-transparent text-slate-500 hover:text-slate-600'}`}
-              >
-                <div className="flex items-center gap-2">
-                  <FileText size={14} /> Rubric Engine
-                </div>
               </button>
             </div>
 
@@ -1279,121 +1250,7 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
                 </form>
               )}
 
-              {creationMode === 'upload' && (
-                <div className="p-6 sm:p-6 space-y-8">
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">Curriculum & Batch</label>
-                    <div className="grid grid-cols-2 gap-4">
-                      <select 
-                        required
-                        value={selectedCurriculumId}
-                        onChange={(e) => setSelectedCurriculumId(e.target.value)}
-                        className="w-full px-4 h-11 rounded-md border border-slate-300 focus:border-teal-500 outline-none transition-all bg-white text-sm"
-                      >
-                        <option value="">Select Curriculum</option>
-                        {curriculums.map(c => (
-                          <option key={c.id} value={c.id}>{c.name}</option>
-                        ))}
-                      </select>
-                      <select 
-                        required
-                        value={selectedBatchId}
-                        onChange={(e) => setSelectedBatchId(e.target.value)}
-                        className="w-full px-4 h-11 rounded-md border border-slate-300 focus:border-teal-500 outline-none transition-all bg-white text-sm"
-                      >
-                        <option value="">Select Batch</option>
-                        {batches.map(b => (
-                          <option key={b.id} value={b.id}>{b.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
 
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">Instructions for Students (Optional)</label>
-                    <textarea 
-                      placeholder="e.g., Please ensure you have a calculator ready. You have 30 minutes to complete this test."
-                      value={instructions}
-                      onChange={(e) => setInstructions(e.target.value)}
-                      className="w-full px-4 py-3 rounded-md border border-slate-300 focus:border-teal-500 outline-none transition-all h-24 resize-none text-sm"
-                    />
-                  </div>
-
-                  <div className="border-2 border-dashed border-slate-200 rounded-xl p-6 text-center space-y-4 hover:border-teal-500 hover:bg-teal-50/10 transition-all cursor-pointer relative">
-                    <input 
-                      type="file" 
-                      accept=".pdf,.docx"
-                      onChange={handleFileUpload}
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                    />
-                    <div className="w-16 h-16 bg-slate-50 text-slate-500 rounded-xl flex items-center justify-center mx-auto mb-4">
-                      <Plus size={32} />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-900">Upload Assessment Document</h3>
-                    <p className="text-sm text-slate-500">Support for PDF and DOCX files. AI will parse questions and model answers.</p>
-                    {uploadedFile && (
-                      <div className="mt-4 p-3 bg-teal-50 text-teal-700 rounded-xl font-bold text-sm inline-flex items-center gap-2">
-                        <CheckCircle2 size={16} /> {uploadedFile.name}
-                      </div>
-                    )}
-                  </div>
-
-                </div>
-              )}
-
-              {creationMode === 'rubric' && (
-                <form onSubmit={handleGenerateRubric} className="p-6 sm:p-6 space-y-6">
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">Assessment Topic / Context</label>
-                    <input 
-                      type="text" 
-                      required
-                      placeholder="e.g., Argumentative Essay on Climate Change..."
-                      value={topic}
-                      onChange={(e) => setTopic(e.target.value)}
-                      className="w-full px-4 h-11 rounded-md border border-slate-300 focus:border-teal-500 outline-none transition-all text-sm"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">Learning Objectives / Criteria Focus</label>
-                    <textarea 
-                      placeholder="e.g., Focus on structure, evidence quality, and grammar..."
-                      value={objectives}
-                      onChange={(e) => setObjectives(e.target.value)}
-                      className="w-full px-4 py-3 rounded-md border border-slate-300 focus:border-teal-500 outline-none transition-all h-24 resize-none text-sm"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">Total Points</label>
-                    <input 
-                      type="number" 
-                      min="1"
-                      max="1000"
-                      value={rubricTotalPoints}
-                      onChange={(e) => setRubricTotalPoints(parseInt(e.target.value))}
-                      className="w-full px-4 h-11 rounded-md border border-slate-300 focus:border-teal-500 outline-none transition-all text-sm"
-                    />
-                  </div>
-
-                  <button 
-                    type="submit"
-                    disabled={isGeneratingRubric}
-                    className="w-full py-4 bg-indigo-600 text-white rounded-md font-bold transition-all flex items-center justify-center gap-2 disabled:opacity-50 text-sm sm:text-base"
-                  >
-                    {isGeneratingRubric ? (
-                      <>
-                        <Loader2 size={20} className="animate-spin" /> Generating Rubric...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles size={20} /> Generate template rubric
-                      </>
-                    )}
-                  </button>
-                </form>
-              )}
             </div>
           </div>
         </div>

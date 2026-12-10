@@ -35,6 +35,8 @@ interface StudentManagementProps {
   setStudents: React.Dispatch<React.SetStateAction<Student[]>>;
   onViewStudent: (student: Student) => void;
   onViewDeepAnalytics?: (student: Student) => void;
+  /** Opens People, where students are invited (one by one or from a list). */
+  onImport?: () => void;
 }
 
 interface CourseInstanceItem {
@@ -74,7 +76,7 @@ const emptyNewStudent = () => ({
   password: generateSecurePassword()
 });
 
-export const StudentManagement: React.FC<StudentManagementProps> = ({ students, setStudents, onViewStudent, onViewDeepAnalytics }) => {
+export const StudentManagement: React.FC<StudentManagementProps> = ({ students, setStudents, onViewStudent, onViewDeepAnalytics, onImport }) => {
   const [view, setView] = useState<'grid' | 'table'>('grid');
   const spark = useUiDesign() === 'spark';
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -467,14 +469,6 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ students, 
       ) : (
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex items-start gap-3">
-          <button 
-            onClick={() => window.history.back()} 
-            className="mt-1 p-2 text-slate-600 hover:text-slate-900 hover:bg-white border border-transparent hover:border-slate-200 rounded-md transition-colors"
-            title="Go Back"
-            aria-label="Go back"
-          >
-            <ChevronLeft size={24} />
-          </button>
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-teal-700">School admin</p>
             <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Student Directory</h1>
@@ -502,9 +496,11 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({ students, 
           >
             <Plus size={18} /> Add Student
           </button>
-          <button className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 h-11 rounded-md bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-all">
+          {onImport && (
+          <button type="button" onClick={onImport} className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 h-11 rounded-md bg-white border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-all">
             Import Students
           </button>
+          )}
         </div>
       </div>
       )}

@@ -769,16 +769,6 @@ export const CurriculumCenter: React.FC<{ isEnaraAdmin?: boolean }> = () => {
       )}
       <div className={spark ? 'sp-ph' : "flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6"}>
         <div className="flex items-start gap-3">
-          {!spark && (
-          <button 
-            onClick={() => window.history.back()} 
-            className="mt-1 p-2 text-slate-600 hover:text-slate-900 hover:bg-white border border-transparent hover:border-slate-200 rounded-md transition-colors"
-            title="Go Back"
-            aria-label="Go back"
-          >
-            <ChevronLeft size={24} />
-          </button>
-          )}
           <div>
             <p className={spark ? 'eyebrow' : "text-xs font-bold uppercase tracking-wide text-teal-700"}>{schoolAdmin ? 'School admin' : 'Teaching'}</p>
             <h1 className={spark ? undefined : "text-3xl font-extrabold text-slate-900 mt-1"}>Curriculum Center</h1>

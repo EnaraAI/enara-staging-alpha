@@ -33,7 +33,6 @@ import {
 } from 'recharts';
 import { motion, AnimatePresence } from 'motion/react';
 
-import { generateLessonPlan } from '../services/geminiService';
 import {
   fetchCourseInstances,
   fetchStudents,
@@ -93,7 +92,7 @@ const EmptyState: React.FC<{ children: React.ReactNode; className?: string }> = 
   </div>
 );
 
-export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Student) => void }> = ({ onViewStudent }) => {
+export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Student) => void; onNavigate?: (page: string) => void }> = ({ onViewStudent, onNavigate }) => {
   const spark = useUiDesign() === 'spark';
   const [courseInstances, setCourseInstances] = React.useState<CourseInstance[]>([]);
   const [students, setStudents] = React.useState<Student[]>([]);
@@ -192,70 +191,6 @@ export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Studen
   const hasWeeklyScores = !!analytics?.weeklyScores.some(w => w.avgScore != null);
   const topicsByRate = analytics ? [...analytics.topics].sort((a, b) => b.correctRate - a.correctRate) : [];
 
-  const [isGenerating, setIsGenerating] = React.useState(false);
-  const [showLessonPlanForm, setShowLessonPlanForm] = React.useState(false);
-  const [showLessonPlan, setShowLessonPlan] = React.useState(false);
-  const [activePlan, setActivePlan] = React.useState<any>(null);
-
-  // Form State
-  const [gapDetails, setGapDetails] = React.useState('');
-  const [learningOutcomes, setLearningOutcomes] = React.useState('');
-
-  const handleGenerateLessonPlan = async () => {
-    if (!gapDetails || !learningOutcomes) return;
-
-    setIsGenerating(true);
-    try {
-      const plan = await generateLessonPlan({
-        courseName: instance.courseName,
-        gaps: gapDetails,
-        outcomes: learningOutcomes
-      });
-
-      // Map icons for steps since LLM doesn't return them
-      const stepsWithIcons = plan.steps.map((step: any, i: number) => ({
-        ...step,
-        icon: i === 0 ? Zap : i === 1 ? Target : Users
-      }));
-
-      setActivePlan({ ...plan, steps: stepsWithIcons });
-      setShowLessonPlanForm(false);
-      setShowLessonPlan(true);
-    } catch (error) {
-      console.error("Failed to generate lesson plan:", error);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const openLessonDesignerWithGaps = () => {
-    if (!analytics) return;
-    const gaps = analytics.mostAsked
-      .map(q => `- ${q.lessonTitle ? `${q.lessonTitle}: ` : ''}"${q.text}" (asked ${q.count} times)`)
-      .join('\n');
-    const weakTopics = [...analytics.topics]
-      .sort((a, b) => a.correctRate - b.correctRate)
-      .slice(0, 3)
-      .map(t => `- ${t.topic}: ${t.correctRate}% correct (${t.answers} answers)`)
-      .join('\n');
-    const performanceInsights = analytics.insights
-      .filter(i => i.type === 'warning' || i.type === 'action')
-      .map(i => `- ${i.text}`)
-      .join('\n');
-
-    setGapDetails([
-      gaps && `MOST ASKED TUTOR QUESTIONS (last ${analytics.windowDays} days):\n${gaps}`,
-      weakTopics && `WEAKEST TOPICS:\n${weakTopics}`,
-      performanceInsights && `INSIGHTS:\n${performanceInsights}`,
-    ].filter(Boolean).join('\n\n'));
-    const weakest = [...analytics.topics].sort((a, b) => a.correctRate - b.correctRate)[0];
-    setLearningOutcomes(
-      weakest
-        ? `- Improve accuracy on "${weakest.topic}" (currently ${weakest.correctRate}% correct)\n- Address the most frequently asked tutor questions`
-        : '- Address the most frequently asked tutor questions'
-    );
-    setShowLessonPlanForm(true);
-  };
 
   const toggleCompareId = (id: string) => {
     setSelectedCompareIds(prev =>
@@ -315,190 +250,6 @@ export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Studen
 
   return (
     <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack relative' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6 relative'}>
-      {/* Lesson Plan Generation Form Modal */}
-      <AnimatePresence>
-        {showLessonPlanForm && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowLessonPlanForm(false)}
-              className="fixed inset-0 bg-slate-900/50 z-[60]"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="lesson-plan-form-title"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              className="fixed inset-4 md:inset-auto md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-full md:max-w-2xl md:max-h-[90vh] bg-white rounded-xl border border-slate-200 shadow-xl z-[70] overflow-hidden flex flex-col"
-            >
-              <div className="px-6 py-5 border-b border-slate-200 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold text-teal-700 flex items-center gap-1.5">
-                    <BrainCircuit size={14} />
-                    AI lesson designer
-                  </p>
-                  <h2 id="lesson-plan-form-title" className="text-xl font-extrabold text-slate-900 mt-1">Generate lesson plan</h2>
-                  <p className="text-sm text-slate-600 mt-1">Design targeted interventions based on batch performance.</p>
-                </div>
-                <button
-                  onClick={() => setShowLessonPlanForm(false)}
-                  aria-label="Close"
-                  className="p-2 rounded-md text-slate-500 hover:bg-slate-100"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-5 flex-1 overflow-y-auto">
-                <div>
-                  <label htmlFor="lp-gaps" className={labelCls}>Knowledge gaps</label>
-                  <textarea
-                    id="lp-gaps"
-                    value={gapDetails}
-                    onChange={(e) => setGapDetails(e.target.value)}
-                    placeholder="e.g., Students are struggling to distinguish between factoring methods and the quadratic formula in complex cases."
-                    className={textareaCls}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="lp-outcomes" className={labelCls}>Desired learning outcomes</label>
-                  <textarea
-                    id="lp-outcomes"
-                    value={learningOutcomes}
-                    onChange={(e) => setLearningOutcomes(e.target.value)}
-                    placeholder="e.g., Mastery of complex root identification and 90% resolution rate in the upcoming formative quiz."
-                    className={textareaCls}
-                  />
-                </div>
-
-                <div className="p-4 bg-blue-50 rounded-lg border border-blue-200 flex gap-3">
-                  <Sparkles size={18} className="text-teal-700 shrink-0 mt-0.5" />
-                  <p className="text-sm text-slate-700">
-                    AI drafts the plan from the gaps and outcomes above. Use "Draft a lesson plan for these gaps" to pre-fill them from this course's tutor questions and topic accuracy.
-                  </p>
-                </div>
-              </div>
-
-              <div className="px-6 py-4 border-t border-slate-200 flex flex-wrap justify-end gap-3">
-                <button
-                  onClick={() => setShowLessonPlanForm(false)}
-                  className="h-10 px-4 border border-slate-300 bg-white text-slate-700 rounded-md font-bold hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleGenerateLessonPlan}
-                  disabled={isGenerating || !gapDetails || !learningOutcomes}
-                  className="h-10 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isGenerating ? (
-                    <Activity size={18} className="animate-spin" />
-                  ) : (
-                    <Sparkles size={18} />
-                  )}
-                  {isGenerating ? 'Synthesizing...' : 'Generate plan'}
-                </button>
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-
-      {/* Lesson Plan Result Modal */}
-      <AnimatePresence>
-        {showLessonPlan && activePlan && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowLessonPlan(false)}
-              className="fixed inset-0 bg-slate-900/50 z-[60]"
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="lesson-plan-title"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              className="fixed inset-4 md:inset-auto md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-full md:max-w-2xl md:max-h-[90vh] bg-white rounded-xl border border-slate-200 shadow-xl z-[70] overflow-hidden flex flex-col"
-            >
-              <div className="px-6 py-5 border-b border-slate-200 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold text-teal-700 flex items-center gap-1.5">
-                    <Sparkles size={14} />
-                    Template remediation plan (not AI)
-                  </p>
-                  <h2 id="lesson-plan-title" className="text-xl font-extrabold text-slate-900 mt-1">{activePlan.title}</h2>
-                  <p className="text-sm text-slate-600 mt-1">Targeting knowledge gaps in {activePlan.focus}</p>
-                </div>
-                <button
-                  onClick={() => setShowLessonPlan(false)}
-                  aria-label="Close"
-                  className="p-2 rounded-md text-slate-500 hover:bg-slate-100"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-6 flex-1 overflow-y-auto custom-scrollbar">
-                <section>
-                  <h3 className="text-base font-bold text-slate-900 mb-2">Focus area and strategy</h3>
-                  <p className="text-sm text-slate-700 bg-slate-50 p-4 rounded-lg border border-slate-200">
-                    {activePlan.expectedOutcome}
-                  </p>
-                </section>
-
-                <section>
-                  <h3 className="text-base font-bold text-slate-900 mb-3">Intervention steps</h3>
-                  <ol className="space-y-4">
-                    {activePlan.steps.map((step: any, i: number) => (
-                      <li key={i} className="flex gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-blue-50 text-teal-700 flex items-center justify-center shrink-0">
-                          {step.icon ? <step.icon size={18} /> : <Zap size={18} />}
-                        </div>
-                        <div>
-                          <h4 className="font-bold text-slate-900 text-sm">{step.title}</h4>
-                          <p className="text-sm text-slate-600 mt-0.5">{step.description}</p>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="p-4 rounded-lg border border-slate-200">
-                    <p className="text-sm text-slate-600">Expected lift</p>
-                    <p className="text-2xl font-extrabold text-slate-900">{activePlan.expectedOutcome.includes('%') ? activePlan.expectedOutcome.match(/\d+%/)[0] : '—'}</p>
-                  </div>
-                  <div className="p-4 rounded-lg border border-slate-200">
-                    <p className="text-sm text-slate-600">Timeline</p>
-                    <p className="text-2xl font-extrabold text-slate-900">{activePlan.duration}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="px-6 py-4 border-t border-slate-200 flex flex-wrap justify-end gap-3">
-                <button
-                  onClick={() => setShowLessonPlan(false)}
-                  className="h-10 px-4 border border-slate-300 bg-white text-slate-700 rounded-md font-bold hover:bg-slate-50"
-                >
-                  Save as draft
-                </button>
-                <button className="h-10 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold">
-                  Deploy plan
-                </button>
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
 
       {/* Student Detail Side Panel */}
       <AnimatePresence>
@@ -914,13 +665,16 @@ export const CourseTeacherAnalytics: React.FC<{ onViewStudent?: (student: Studen
               )}
 
               <div className="flex flex-wrap gap-3 mt-1">
+                {onNavigate && (
                 <button
-                  onClick={openLessonDesignerWithGaps}
+                  type="button"
+                  onClick={() => onNavigate('lesson-planner')}
                   className="h-11 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold flex items-center gap-2"
                 >
                   <FileText size={16} />
                   Draft a lesson plan for these gaps
                 </button>
+                )}
                 <button
                   onClick={() => {
                     const event = new CustomEvent('open-ai-assistant', {

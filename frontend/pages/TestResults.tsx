@@ -36,13 +36,14 @@ import {
   Legend
 } from 'recharts';
 import { ExamResult, NextBestAction } from '../types';
-import { generateStudyPlan } from '../services/geminiService';
 import { fetchMyResults, fetchMyResult, fetchMyCourses, fetchMyRecommendations } from '../services/apiService';
 import { toast } from '../services/toastService';
 
 interface TestResultsProps {
   completedIds?: Set<string>;
   onAskTutor: (context: string) => void;
+  /** Opens the student's real study plan page; the button is hidden when the school has it off. */
+  onOpenStudyPlan?: () => void;
 }
 
 // GET /api/me/results item
@@ -100,16 +101,13 @@ const strengthAndWeakness = (r: ResultRecord) => {
 const topicStatus = (score: number) =>
   score >= 90 ? 'Mastered' : score >= 80 ? 'Proficient' : score >= 70 ? 'Review Needed' : 'Struggling';
 
-export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
+export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor, onOpenStudyPlan }) => {
   const spark = useUiDesign() === 'spark';
   const [selectedResult, setSelectedResult] = useState<any | null>(null);
   const [isExplaining, setIsExplaining] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'analytics'>('list');
   const [selectedSubject, setSelectedSubject] = useState<string>('All');
   
-  const [isGeneratingPlan, setIsGeneratingPlan] = useState(false);
-  const [studyPlan, setStudyPlan] = useState<any | null>(null);
-  const [showPlanModal, setShowPlanModal] = useState(false);
 
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -150,18 +148,6 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
     'General': { bg: 'bg-slate-50', text: 'text-slate-700', border: 'border-slate-100', dot: 'bg-slate-500' },
   };
 
-  const handleGenerateStudyPlan = async () => {
-    setIsGeneratingPlan(true);
-    try {
-      const plan = await generateStudyPlan(myCourses, { historicalData, topicBreakdown });
-      setStudyPlan(plan);
-      setShowPlanModal(true);
-    } catch (error) {
-      console.error("Failed to generate study plan:", error);
-    } finally {
-      setIsGeneratingPlan(false);
-    }
-  };
 
   // Historical performance by subject: one chart point per submitted result, oldest first.
   const chronological = [...results].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -401,25 +387,18 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
                   })}
                 </div>
 
+                {onOpenStudyPlan && (
                 <div className="mt-8 pt-6 border-t border-white/10">
-                  <button 
-                    onClick={handleGenerateStudyPlan}
-                    disabled={isGeneratingPlan}
-                    className="w-full py-4 bg-teal-500 text-white rounded-2xl font-bold text-sm hover:bg-teal-400 transition-all shadow-lg shadow-teal-500/20 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  <button
+                    type="button"
+                    onClick={onOpenStudyPlan}
+                    className="w-full py-4 bg-teal-500 text-white rounded-2xl font-bold text-sm hover:bg-teal-400 transition-all shadow-lg shadow-teal-500/20 flex items-center justify-center gap-2"
                   >
-                    {isGeneratingPlan ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        Generating Plan...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles size={18} />
-                        Generate Personalized Study Plan
-                      </>
-                    )}
+                    <Sparkles size={18} />
+                    Open my study plan
                   </button>
                 </div>
+                )}
               </div>
             </div>
           </div>
@@ -495,9 +474,6 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
                   >
                     <Sparkles size={18} />
                     Explanation
-                  </button>
-                  <button className="p-3 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded-xl transition-all">
-                    <ChevronRight size={20} />
                   </button>
                 </div>
               </div>
@@ -646,144 +622,6 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor }) => {
         )}
       </AnimatePresence>
 
-      {/* Study Plan Modal */}
-      <AnimatePresence>
-        {showPlanModal && studyPlan && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6 overflow-hidden">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowPlanModal(false)}
-              className="absolute inset-0 bg-slate-900/40 backdrop-blur-md"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 40 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 40 }}
-              className="relative w-full max-w-4xl bg-white rounded-[3rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-            >
-              {/* Header */}
-              <div className="p-8 border-b border-slate-100 flex justify-between items-center bg-teal-50/30">
-                <div className="flex items-center gap-5">
-                  <div className="w-14 h-14 rounded-3xl bg-teal-600 text-white flex items-center justify-center shadow-xl shadow-teal-900/20">
-                    <Calendar size={28} />
-                  </div>
-                  <div>
-                    <h2 className="text-2xl font-black text-slate-900">{studyPlan.title}</h2>
-                    <div className="flex items-center gap-2">
-                      <Sparkles size={14} className="text-teal-600" />
-                      <p className="text-sm font-bold text-teal-700 tracking-tight">{studyPlan.objective}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Content */}
-              <div id="study-plan-report" className="flex-1 overflow-y-auto p-10 no-scrollbar bg-white">
-                <div className="max-w-3xl mx-auto space-y-20">
-                  <div className="border-b-4 border-slate-900 pb-8">
-                    <h1 className="text-4xl font-black text-slate-900 mb-4">Official Study Roadmap</h1>
-                    <p className="text-lg text-slate-600 font-medium">{studyPlan.objective}</p>
-                    <div className="mt-6 flex flex-wrap gap-3">
-                      {myCourses.map(course => (
-                        <span key={course.id} className="px-3 py-1 bg-slate-100 text-slate-600 text-[10px] font-bold uppercase rounded-lg border border-slate-200">
-                          {course.title}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {studyPlan.weeklySchedule.map((week: any, wIdx: number) => (
-                    <motion.div 
-                      key={wIdx}
-                      initial={{ opacity: 0, y: 30 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: wIdx * 0.2 }}
-                      className="space-y-10"
-                    >
-                      <div className="flex items-center gap-6">
-                        <div className="w-20 h-20 rounded-[2rem] bg-slate-900 text-white flex flex-col items-center justify-center shrink-0 shadow-2xl shadow-slate-900/20">
-                          <span className="text-[10px] font-black uppercase opacity-60">Week</span>
-                          <span className="text-3xl font-black">{week.week}</span>
-                        </div>
-                        <div>
-                          <h3 className="text-2xl font-black text-slate-900 mb-1">{week.focus}</h3>
-                          <p className="text-sm text-slate-500 font-bold uppercase tracking-widest">Primary Objective • Phase {wIdx + 1}</p>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-6 pl-6 border-l-4 border-slate-100">
-                        {week.tasks.map((task: any, tIdx: number) => {
-                          const theme = subjectThemes[task.subject as keyof typeof subjectThemes] || subjectThemes.General;
-                          return (
-                            <motion.div 
-                              key={tIdx}
-                              className="relative"
-                            >
-                              <div className="absolute -left-[30px] top-6 w-2 h-2 rounded-full bg-slate-300" />
-                              <div className="bg-slate-50 p-8 rounded-[2.5rem] border border-slate-200/60 hover:bg-white hover:shadow-xl hover:border-teal-100 transition-all group">
-                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-                                  <div className="flex items-center gap-3">
-                                    <span className={`px-3 py-1 ${theme.bg} ${theme.text} text-[10px] font-black uppercase tracking-widest rounded-xl border ${theme.border}`}>
-                                      {task.day}
-                                    </span>
-                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{task.subject}</span>
-                                  </div>
-                                  <div className="flex items-center gap-2 text-slate-400 font-bold text-[11px] bg-white px-3 py-1 rounded-full border border-slate-100">
-                                    <Clock size={12} className="text-teal-500" />
-                                    {task.estimatedTime} Allocated
-                                  </div>
-                                </div>
-                                <h4 className="text-lg font-black text-slate-900 mb-3 group-hover:text-teal-600 transition-colors">
-                                  {task.topic}
-                                </h4>
-                                <p className="text-slate-600 leading-relaxed font-semibold text-sm">
-                                  {task.description}
-                                </p>
-                              </div>
-                            </motion.div>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  ))}
-
-                  {/* Strategic Insights */}
-                  <div className="bg-slate-50 rounded-[3rem] p-12 border-2 border-slate-900 relative overflow-hidden">
-                    <div className="relative z-10">
-                      <div className="flex items-center gap-4 mb-10">
-                        <div className="w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-xl shadow-slate-900/20">
-                          <Sparkles size={28} />
-                        </div>
-                        <div>
-                          <h3 className="text-3xl font-black text-slate-900">Enara Smart Tips</h3>
-                          <p className="text-slate-500 text-xs font-bold uppercase tracking-widest">Cognitive Mastery Framework</p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                        {studyPlan.tips.map((tip: string, i: number) => (
-                          <div key={i} className="flex items-start gap-5 p-6 bg-white rounded-[2rem] border border-slate-200 group hover:border-slate-900 transition-all">
-                            <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0 font-black text-xs border border-slate-200">
-                              {i + 1}
-                            </div>
-                            <p className="text-sm text-slate-700 leading-relaxed font-bold">{tip}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-20 pb-10 text-center border-t border-slate-100">
-                    <p className="text-[10px] font-black text-slate-300 uppercase tracking-[0.2em] mb-4">Template study plan built from your quiz topics, not written by AI</p>
-                    <div className="w-12 h-1 bg-slate-100 mx-auto rounded-full" />
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

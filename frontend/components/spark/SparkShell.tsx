@@ -2,7 +2,7 @@
 // search, and the user menu with the switch back to the classic design. Shown only when the design
 // switch is 'spark' (services/uiDesign.ts); the pages inside are the same pages the classic design shows.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Compass, LayoutTemplate, LogOut, Menu, Search, X } from 'lucide-react';
+import { Compass, LayoutTemplate, LogOut, Menu, Search, X } from 'lucide-react';
 import { EnaraLogo } from '../brand/EnaraLogo';
 import { useSchoolBrand } from '../brand/SchoolLogo';
 import { ProductTour, startTour } from '../ProductTour';
@@ -165,7 +165,6 @@ export const SparkShell: React.FC<SparkShellProps> = ({
             )}
           </div>
           {showTour && <ProductTour />}
-          <button type="button" className="sp-icon-btn" aria-label={t.notifications}><Bell size={18} /></button>
           <div className="sp-me">
             <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen}>
               <span className="sp-avatar">{initials(userName)}</span>

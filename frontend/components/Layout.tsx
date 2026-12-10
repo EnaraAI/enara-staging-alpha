@@ -9,9 +9,7 @@ import {
   BookOpen, 
   ClipboardCheck, 
   BarChart3, 
-  Settings, 
   LogOut, 
-  Bell, 
   Search,
   Users,
   MessageSquare,
@@ -19,7 +17,6 @@ import {
   PiggyBank,
   Milestone,
   Share2,
-  Check,
   Copy,
   Menu,
   X,
@@ -65,29 +62,7 @@ export const Header: React.FC<{
   onBack?: () => void;
 }> = ({ role, userName, onLogout, onToggleSidebar, onBack }) => {
   const [showMenu, setShowMenu] = useState(false);
-  const [showShareToast, setShowShareToast] = useState(false);
 
-  const handleShareApp = async () => {
-    const url = window.location.origin;
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(url);
-      } else {
-        const textArea = document.createElement("textarea");
-        textArea.value = url;
-        textArea.style.position = "absolute";
-        textArea.style.left = "-999999px";
-        document.body.prepend(textArea);
-        textArea.select();
-        document.execCommand('copy');
-        textArea.remove();
-      }
-      setShowShareToast(true);
-      setTimeout(() => setShowShareToast(false), 3000);
-    } catch (err) {
-      console.error('Failed to copy: ', err);
-    }
-  };
 
   const isEnaraAdmin = role === 'enara-admin';
   const myPhoto = useMyPhoto(role === 'student');
@@ -136,26 +111,6 @@ export const Header: React.FC<{
           <span className="hidden md:inline">Tour</span>
         </button>
         <ProductTour />
-        <button 
-          onClick={handleShareApp}
-          className="flex items-center gap-2 p-1.5 sm:px-3 sm:py-1.5 text-slate-600 hover:bg-slate-100 rounded-lg transition-all text-xs sm:text-sm font-medium border border-slate-200"
-        >
-          <Share2 size={14} />
-          <span className="hidden md:inline">Share App</span>
-        </button>
-
-        {showShareToast && (
-          <div className="fixed top-20 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-4 py-2 rounded-lg shadow-xl text-sm font-medium z-[100] flex items-center gap-2 animate-slide-in">
-            <Check size={14} className="text-emerald-400" />
-            App link copied!
-          </div>
-        )}
-
-        <button className="relative p-1.5 sm:p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors">
-          <Bell size={18} />
-          <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 sm:w-2 sm:h-2 bg-red-500 rounded-full border-2 border-white"></span>
-        </button>
-        
         <div className="relative">
           <button 
             onClick={() => setShowMenu(!showMenu)}
@@ -182,9 +137,6 @@ export const Header: React.FC<{
                   {myPhoto.pending && <p className="mt-1 text-xs text-amber-700">New photo waiting for approval</p>}
                 </div>
               )}
-              <button className="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2">
-                <Settings size={16} /> Settings
-              </button>
               <button 
                 onClick={onLogout}
                 className="w-full px-4 py-2.5 text-left text-sm text-red-600 hover:bg-red-50 flex items-center gap-2 border-t border-gray-50"
