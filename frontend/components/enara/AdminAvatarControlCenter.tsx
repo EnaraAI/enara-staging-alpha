@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { TutorFacePicker } from './TutorFacePicker';
+import { KpiCard, SparkPageHeader } from '../spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Radio, 
@@ -90,6 +92,7 @@ export const AdminAvatarControlCenter: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'config' | 'avatars' | 'analytics' | 'tester'>('avatars');
   // API settings are for Enara admins only; school admins pick tutor faces and see sessions.
   const canEditApi = getSessionUser()?.role === 'enara-admin';
+  const spark = useUiDesign() === 'spark';
   const [avatars, setAvatars] = useState<LiveAvatar[]>([]);
   const [config, setConfig] = useState<AvatarConfig>({
     provider: 'enara-webrtc',
@@ -214,7 +217,21 @@ export const AdminAvatarControlCenter: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
+      {spark && (
+        <>
+          <SparkPageHeader eyebrow="AI tutor" title="Live avatar control" help="Manage avatar settings and review stream sessions."
+            actions={<button onClick={() => setIsTesterOpen(true)} className="sp-btn primary"><Video size={16} /> Test live stream</button>} />
+          <p className="sp-meta"><span className="sp-badge warning">Sample data</span> Settings here are saved in this browser only. Tutor faces are set under Tutor faces.</p>
+          <div className="sp-grid k4">
+            <KpiCard label="Active streams" value={analytics?.activeSessionsCount ?? '—'} icon={Activity} note={<span className="sp-meta">Live sessions</span>} />
+            <KpiCard label="Average latency" value={analytics?.avgLatencyMs != null ? `${analytics.avgLatencyMs} ms` : '—'} icon={Zap} note={<span className="sp-meta">Across streams</span>} />
+            <KpiCard label="Configured avatars" value={avatars.length} icon={Bot} tone="ai" note={<span className="sp-meta">{avatars.filter(a => a.isActive).length} active for students</span>} />
+            <KpiCard label="Default quality" value={<span style={{ fontSize: 22 }}>{config.quality}</span>} icon={Server} note={<span className="sp-meta">Enara Live</span>} />
+          </div>
+        </>
+      )}
+      {!spark && (<>
       {/* Page header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-2xl">
@@ -271,6 +288,8 @@ export const AdminAvatarControlCenter: React.FC = () => {
           <p className="text-xs text-slate-600 mt-1">{config.quality} default quality</p>
         </div>
       </div>
+
+      </>)}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto">
