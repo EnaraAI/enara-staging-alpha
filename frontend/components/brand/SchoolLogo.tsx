@@ -13,3 +13,12 @@ export const SchoolLogo: React.FC<{ className?: string; size?: number }> = ({ cl
   if (!b?.logoDataUrl || !/^data:image\/(png|jpeg);base64,/.test(b.logoDataUrl)) return null;
   return <img src={b.logoDataUrl} alt={b.school?.name ?? ''} title={b.school?.name ?? ''} data-testid="school-logo" className={className} style={{ height: size, width: 'auto', objectFit: 'contain' }} />;
 };
+
+/** The school's name and logo (same single fetch as <SchoolLogo>); null while loading or when unknown. */
+export function useSchoolBrand(): { name: string | null; logoDataUrl: string | null } | null {
+  const [b, setB] = useState<Brand | null>(null);
+  useEffect(() => { let on = true; load().then((x) => { if (on) setB(x); }); return () => { on = false; }; }, []);
+  if (!b) return null;
+  const logo = b.logoDataUrl && /^data:image\/(png|jpeg);base64,/.test(b.logoDataUrl) ? b.logoDataUrl : null;
+  return { name: b.school?.name ?? null, logoDataUrl: logo };
+}
