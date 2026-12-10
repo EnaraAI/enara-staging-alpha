@@ -1445,6 +1445,10 @@ export const setWorkspaceUserStatus = (id: string, status: 'active' | 'disabled'
 export type StaffAccountRole = 'teacher' | 'academic_manager';
 export const createWorkspaceUser = (body: { name?: string; email: string; role: StaffAccountRole; password?: string }) =>
   request<{ user: WorkspaceUser; password: string }>('POST', '/api/workspace/users', body);
+// CSV import: dryRun checks the rows; without it the ready rows are created and each temporary password comes back once.
+export interface StaffImportRow { line: number; name: string; email: string; role?: StaffAccountRole; status: 'ready' | 'created' | 'skipped'; reason?: string; password?: string }
+export const importWorkspaceUsers = (rows: { line: number; name: string; email: string; role: string }[], dryRun: boolean) =>
+  request<{ dryRun: boolean; rows: StaffImportRow[]; ready: number; created: number; skipped: number }>('POST', '/api/workspace/users/import', { rows, dryRun });
 export const resetWorkspaceUserPassword = (id: string) =>
   request<{ id: string; email: string; password: string }>('POST', `/api/workspace/users/${encodeURIComponent(id)}/password`, {});
 export const fetchWorkspaceInvitations = () => request<{ invitations: WorkspaceInvitation[] }>('GET', '/api/workspace/invitations');
