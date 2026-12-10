@@ -26,6 +26,7 @@ import {
 } from '../utils/validation';
 import { DEMO_INSTITUTION_ID, DEMO_USER_EMAILS, isDemoRole } from '../config/demo';
 import { confirmPasswordReset, requestPasswordReset } from '../services/accountTokens';
+import { recordAudit } from '../services/auditTrail';
 
 export function signToken(user: {
   _id: { toString(): string };
@@ -110,6 +111,8 @@ export async function sessionUser(user: InstanceType<typeof User>) {
     studentId: user.studentId,
     institutionId: user.institutionId,
     tourPending: tourPending(user),
+    // A school admin set this account's password: the app asks for a new one first.
+    ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
     uiMode: await uiModeFor(user),
     // P0 item 6: a student account that came from an LMS (the app hides the older "Assessments" tab).
     ...((await isLmsStudentAccount({ id: user._id.toString(), role: user.role, institutionId: user.institutionId })) ? { lmsAccount: true } : {}),
@@ -343,4 +346,27 @@ export const confirmPasswordResetHandler = asyncHandler(async (req: Request, res
   if (!token) throw new AppError('This reset link is invalid, used or expired', 400, 'RESET_TOKEN_INVALID');
   await confirmPasswordReset(token, validatePassword(body.password));
   res.json({ ok: true });
+});
+
+// POST /api/auth/password/change { currentPassword, newPassword }: the signed-in
+// account chooses a new password. Required after a school admin set the
+// password (mustChangePassword); open to everyone otherwise. Other sessions of
+// the account stop, and this one gets a fresh token.
+export const changePassword = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const body = ensurePlainObject(req.body);
+  rejectMongoOperators(body);
+  const current = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+  const next = validatePassword(body.newPassword);
+  const user = await User.findById(req.user!.id).select('+password');
+  if (!user || user.status !== 'active') throw new AppError('Not signed in', 401);
+  if (!current || current.length > 1024 || !(await bcrypt.compare(current, user.password))) {
+    throw new AppError('Your current password is not right', 400, 'WRONG_PASSWORD');
+  }
+  if (next === current) throw new AppError('Choose a password different from the current one', 400, 'SAME_PASSWORD');
+  user.password = await bcrypt.hash(next, getConfig().bcryptRounds);
+  user.mustChangePassword = undefined;
+  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+  await user.save();
+  await recordAudit('password_changed', req.user, { institutionId: user.institutionId, type: 'user', id: user._id.toString() });
+  res.json({ token: signToken(user), user: await sessionUser(user) });
 });

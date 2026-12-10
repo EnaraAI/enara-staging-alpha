@@ -7,6 +7,7 @@ import { isGlobalAdmin, requireInstitutionId } from '../auth/authorization';
 import { Institution } from '../models/Institution';
 import { Invitation } from '../models/AccountToken';
 import { User } from '../models/User';
+import { ADMIN_CREATABLE_ROLES, generateTemporaryPassword, hashPassword } from '../services/staffAccounts';
 import { acceptInvitation, createInvitation, INVITABLE_ROLES } from '../services/accountTokens';
 import { ensurePlainObject, getOptionalString, normalizeEmail, rejectMongoOperators, validatePassword } from '../utils/validation';
 import { getConfig } from '../config/env';
@@ -67,6 +68,55 @@ router.get('/users', asyncHandler(async (req: AuthRequest, res: Response) => {
   res.json({
     users: users.map((u) => ({ id: u._id.toString(), email: u.email, name: u.name, role: u.role, status: u.status, origin: u.origin ?? 'live', permissions: [...permissionsFor({ role: u.role, permissions: u.permissions })], grants: u.permissions ?? [] })),
   });
+}));
+
+// Creates a teacher or academic manager account with a password (no email
+// needed). The password is generated unless the admin types one, is returned
+// in this reply only, and must be changed at the first sign-in. A school admin
+// cannot create another school admin (that stays with ENARA).
+router.post('/users', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const institutionId = await workspaceOf(req);
+  const body = ensurePlainObject(req.body);
+  rejectMongoOperators(body);
+  const role = body.role;
+  if (!(ADMIN_CREATABLE_ROLES as readonly unknown[]).includes(role)) {
+    throw new AppError(`role must be one of: ${ADMIN_CREATABLE_ROLES.join(', ')}`, 400, 'INVALID_ROLE');
+  }
+  const email = normalizeEmail(body.email);
+  const name = getOptionalString(body, 'name', { max: 120 }) || email.split('@')[0];
+  const typed = body.password === undefined || body.password === '' ? undefined : validatePassword(body.password);
+  const password = typed ?? generateTemporaryPassword();
+  if (await User.exists({ email })) throw new AppError('A user with this email already exists', 409, 'USER_EXISTS');
+  const user = await User.create({ email, password: await hashPassword(password), role, name, institutionId, mustChangePassword: true });
+  // An open invitation for the same person is no longer needed.
+  await Invitation.updateMany({ institutionId, email, status: 'pending' }, { $set: { status: 'revoked' } });
+  logger.info('staff_account_created', { userId: user._id.toString(), institutionId, role, createdBy: req.user!.id });
+  await recordAudit('user_created', req.user, { institutionId, type: 'user', id: user._id.toString() }, { role, email, passwordSet: typed ? 'typed' : 'generated' });
+  res.status(201).json({
+    user: { id: user._id.toString(), email: user.email, name: user.name, role: user.role, status: user.status, origin: user.origin ?? 'live', permissions: [...permissionsFor(user)], grants: [] },
+    // Shown once to the admin; only the hash is stored.
+    password,
+  });
+}));
+
+// Gives a teacher or academic manager a new temporary password, for someone
+// who forgot theirs (or has no real email to reset it by). Their open sessions
+// stop at once, and they must choose their own password at the next sign-in.
+router.post('/users/:id/password', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const institutionId = await workspaceOf(req);
+  const body = ensurePlainObject(req.body ?? {});
+  rejectMongoOperators(body);
+  const target = await User.findOne({ _id: /^[a-f0-9]{24}$/.test(String(req.params.id)) ? req.params.id : null, institutionId });
+  if (!target || target.role === 'enara-admin') throw new AppError('User not found', 404, 'NOT_FOUND');
+  if (target._id.toString() === req.user!.id) throw new AppError('Change your own password from your account', 400, 'SELF_PASSWORD_RESET');
+  const allowed = (ADMIN_CREATABLE_ROLES as readonly string[]).includes(target.role) || (target.role === 'admin' && isGlobalAdmin(req));
+  if (!allowed) throw new AppError('You can set a new password for teachers and academic managers only', 403, 'FORBIDDEN');
+  const typed = body.password === undefined || body.password === '' ? undefined : validatePassword(body.password);
+  const password = typed ?? generateTemporaryPassword();
+  await User.updateOne({ _id: target._id }, { $set: { password: await hashPassword(password), mustChangePassword: true }, $inc: { tokenVersion: 1 } });
+  logger.info('staff_password_reset', { userId: target._id.toString(), institutionId, resetBy: req.user!.id });
+  await recordAudit('user_password_reset', req.user, { institutionId, type: 'user', id: target._id.toString() }, { passwordSet: typed ? 'typed' : 'generated' });
+  res.json({ id: target._id.toString(), email: target.email, password });
 }));
 
 // Replaces a user's explicit grants (on top of their role's defaults).

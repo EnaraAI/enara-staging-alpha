@@ -193,6 +193,7 @@ export function createApp() {
   app.use('/api/auth/login', makeLimiter('login', 15 * 60 * 1000, Math.max(1, Number(process.env.LOGIN_RATE_LIMIT_MAX) || 20), 'Too many login attempts'));
   app.use('/api/auth/register', makeLimiter('register', 60 * 60 * 1000, 10, 'Too many registration attempts'));
   app.use('/api/auth/demo-login', makeLimiter('demo-login', 60 * 1000, 10, 'Too many demo login attempts'));
+  app.use('/api/auth/password/change', makeLimiter('password-change', 15 * 60 * 1000, 10, 'Too many password change attempts'));
   app.use('/api/auth/password-reset', makeLimiter('password-reset', 15 * 60 * 1000, 10, 'Too many password reset requests'));
   // Parents Portal: sign-up and link-code redemption, per IP (the per-account lockout is in parents/codes.ts).
   app.use('/api/parents/register', makeLimiter('parent-register', 60 * 60 * 1000, 10, 'Too many registration attempts'));
