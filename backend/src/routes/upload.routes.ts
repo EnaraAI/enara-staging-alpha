@@ -10,7 +10,7 @@ import { COURSE_UPLOAD_ROLES } from '../auth/roles';
 import { currentUser, hasSameInstitution } from '../auth/authorization';
 import { getOptionalId, getRequiredId, rejectMongoOperators } from '../utils/validation';
 import { COURSE_UPLOAD_HINT, MAX_UPLOAD_BYTES, courseUploadContentType, toEngineContentType, validateUploadFile } from '../utils/uploadSecurity';
-import { claimDirectUpload, discardDirectUpload, issueDirectUpload } from '../services/directUpload';
+import { checkUploadRequest, claimDirectUpload, discardDirectUpload, issueDirectUpload } from '../services/directUpload';
 
 const router = Router();
 const upload = multer({
@@ -103,8 +103,10 @@ router.post(
   asyncHandler(async (req: AuthRequest, res: Response) => {
     rejectMongoOperators(req.body);
     const course = await resolveAuthorizedCourseUpload(req, getRequiredId(req.params, 'courseId'));
-    await assertNoSafetyGate(req, course);
     const body = (req.body ?? {}) as Record<string, unknown>;
+    // A wrong type or size gets its plain reason first, whatever the school's settings.
+    checkUploadRequest(body.fileName, body.size, courseUploadContentType, COURSE_UPLOAD_HINT);
+    await assertNoSafetyGate(req, course);
     res.json(await issueDirectUpload(course.institutionId || req.user?.institutionId, body.fileName, body.size, courseUploadContentType, COURSE_UPLOAD_HINT));
   })
 );

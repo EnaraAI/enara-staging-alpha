@@ -10,14 +10,9 @@ import { createDirectUploadUrl, deleteUpload, isRemoteUploadStorage, readUpload 
 
 type ContentTypeOf = (fileName: string) => string | null;
 
-export async function issueDirectUpload(
-  institutionId: string | undefined,
-  fileName: unknown,
-  size: unknown,
-  typeOf: ContentTypeOf = directUploadContentType,
-  typeMessage = 'Upload a PDF, Word, PowerPoint or text file',
-) {
-  if (!isRemoteUploadStorage()) throw new AppError('Direct upload storage is not configured', 503, 'UPLOAD_STORAGE_UNAVAILABLE');
+// The file's type and size, checked before anything else (school settings,
+// storage), so a wrong file always gets the plain reason.
+export function checkUploadRequest(fileName: unknown, size: unknown, typeOf: ContentTypeOf = directUploadContentType, typeMessage = 'Upload a PDF, Word, PowerPoint or text file') {
   const safeFileName = sanitizeFileName(String(fileName || ''));
   const contentType = typeOf(safeFileName);
   if (!contentType) throw new AppError(typeMessage, 415, 'UPLOAD_TYPE_NOT_ALLOWED');
@@ -25,6 +20,18 @@ export async function issueDirectUpload(
   if (!Number.isFinite(bytes) || bytes <= 0 || bytes > MAX_UPLOAD_BYTES) {
     throw new AppError(`File must be ${MAX_UPLOAD_BYTES / 1024 / 1024} MB or smaller`, 413, 'UPLOAD_SIZE_NOT_ALLOWED');
   }
+  return { safeFileName, contentType };
+}
+
+export async function issueDirectUpload(
+  institutionId: string | undefined,
+  fileName: unknown,
+  size: unknown,
+  typeOf: ContentTypeOf = directUploadContentType,
+  typeMessage = 'Upload a PDF, Word, PowerPoint or text file',
+) {
+  const { safeFileName, contentType } = checkUploadRequest(fileName, size, typeOf, typeMessage);
+  if (!isRemoteUploadStorage()) throw new AppError('Direct upload storage is not configured', 503, 'UPLOAD_STORAGE_UNAVAILABLE');
   const storedName = storedUploadName(institutionId, safeFileName);
   const uploadUrl = await createDirectUploadUrl(storedName, contentType);
   return { uploadUrl, storedName, contentType };
