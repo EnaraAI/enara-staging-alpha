@@ -7,6 +7,7 @@ import { StudentLayout, AdminSidebar, Header, staffMenuItems } from './component
 import { SparkShell } from './components/spark/SparkShell';
 import { groupNav } from './components/spark/navGroups';
 import { sectionOfPage, studentSections, type StudentSectionId } from './components/spark/studentNav';
+import { teacherSections, type TeacherSectionId } from './components/spark/teacherNav';
 import { SparkTabs } from './components/spark/Cards';
 import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
@@ -34,7 +35,7 @@ export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionU
 import { getSessionUser as sessionUser } from './services/apiService';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
-import { BookOpen, CheckCircle2, ChevronRight, ClipboardCheck, Home, LayoutDashboard, LineChart, MessageSquare, Users } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, ClipboardCheck, FolderOpen, Home, LayoutDashboard, LineChart, ListChecks, MessageSquare, MoreHorizontal, Sparkles, Users } from 'lucide-react';
 
 // Speed (lms-speed-3): every page loads on demand, so the first screen downloads only the shell
 // (sign-in, layout) and the page it shows; PageSuspense shows while a page's code arrives.
@@ -791,7 +792,7 @@ const App: React.FC = () => {
           {state.page === 'class-assignments' && <ClassAssignments initialClassId={state.lmsTarget?.classId ?? undefined} initialAssignmentId={state.lmsTarget?.assignmentId} />}
           {state.page === 'grading' && <GradingReview />}
           {state.page === 'question-bank' && <QuestionBank />}
-          {state.page === 'teaching' && <TeachingDashboard initialClassId={state.lmsTarget?.classId ?? undefined} />}
+          {state.page === 'teaching' && <TeachingDashboard initialClassId={state.lmsTarget?.classId ?? undefined} design={design} onNavigate={navigate} firstName={userName.split(' ')[0]} />}
           {/* LMS Phase 8: a teacher's view of a tutor, live avatar or diagnostic activity for the course's class. */}
           {lmsActivityOfPage(state.page) && <LmsActivityOverview key={state.page} kind={lmsActivityOfPage(state.page)!} classId={state.lmsTarget?.classId ?? lmsSessionClassId()} />}
           {state.page === 'lesson-planner' && <LessonPlanner />}
@@ -829,8 +830,31 @@ const App: React.FC = () => {
   if (design === 'spark') {
     const backendRole = sessionUser()?.role;
     const isTeacher = backendRole === 'teacher';
+    const menu = staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn });
+    if (isTeacher) {
+      // Redesign step 4: seven sections; each keeps its pages as tabs (components/spark/teacherNav.ts).
+      const sections = teacherSections(menu);
+      const icons: Record<TeacherSectionId, typeof Home> = {
+        today: Home, classes: Users, assessments: ClipboardCheck, grading: ListChecks, 'lesson-plans': BookOpen, content: FolderOpen, ask: Sparkles, more: MoreHorizontal,
+      };
+      const section = sectionOfPage(sections, state.page);
+      return (
+        <SparkShell groups={[{ items: sections.map((x) => ({ id: x.id, label: x.label, icon: icons[x.id] })) }]}
+          active={section?.id ?? ''}
+          onNavigate={(id) => { const target = sections.find((x) => x.id === id); if (target?.tabs[0]) navigate(target.tabs[0].page); }}
+          userName={userName} roleLabel="Teacher" scope="teacher"
+          onLogout={handleLogout} banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={staffAssistant}>
+          {section && section.tabs.length > 1 && (
+            <div className="px-4 sm:px-8 pt-6">
+              <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />
+            </div>
+          )}
+          {staffPages}
+        </SparkShell>
+      );
+    }
     return (
-      <SparkShell groups={groupNav(staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn }), 'school-staff')}
+      <SparkShell groups={groupNav(menu, 'school-staff')}
         active={state.page} onNavigate={navigate} userName={userName} roleLabel={isTeacher ? 'Teacher' : 'School admin'} scope={isTeacher ? 'teacher' : 'school'}
         onLogout={handleLogout} banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={staffAssistant}>
         {staffPages}

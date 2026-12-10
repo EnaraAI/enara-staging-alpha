@@ -45,6 +45,6 @@ export function studentSections(f: StudentFeatures): StudentSection[] {
 }
 
 /** The section a page belongs to; pages outside the menu (an LMS activity, an assessment) belong to none. */
-export function sectionOfPage(sections: StudentSection[], page: string): StudentSection | undefined {
+export function sectionOfPage<S extends { tabs: { page: string }[] }>(sections: S[], page: string): S | undefined {
   return sections.find((s) => s.tabs.some((t) => t.page === page));
 }
