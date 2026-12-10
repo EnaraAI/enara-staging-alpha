@@ -16,6 +16,8 @@ import {
 } from '../services/apiService';
 import { toast } from '../services/toastService';
 import React, { useState, useRef, useEffect } from 'react';
+import { SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
 import { MessageContent } from '../components/MessageContent';
 import { stripMarkdownForSpeech } from '../services/speechText';
 import {
@@ -93,6 +95,7 @@ const errorMessage = (err: unknown, fallback: string) => (err instanceof Error &
 const materialName = (mat: string) => mat.split('?')[0].split('/').pop()?.replace(/^[0-9a-f-]{36}-/i, '') || mat;
 
 export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
+  const spark = useUiDesign() === 'spark';
   const [view, setView] = useState<'selection' | 'overview' | 'lesson'>('selection');
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [isLoadingCourses, setIsLoadingCourses] = useState(true);
@@ -480,10 +483,14 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
     return (
       <div className="min-h-screen">
         <div className="max-w-7xl mx-auto">
+          {spark ? (
+            <div className="mb-6"><SparkPageHeader eyebrow="My courses" title="My learning" help="Pick up where you left off or start something new." /></div>
+          ) : (
           <div className="mb-6 lg:mb-8">
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 mb-1">My learning</h1>
             <p className="text-sm text-slate-600">Pick up where you left off or start something new.</p>
           </div>
+          )}
 
           {isLoadingCourses && (
             <div className="flex items-center gap-2 text-sm text-slate-600 py-12 justify-center">
@@ -521,7 +528,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
                   type="button"
                   onClick={() => handleSelectCourse(course)}
                   disabled={isOpeningCourse}
-                  className="text-left bg-white rounded-lg border border-[#e5e7eb] overflow-hidden hover:shadow-md hover:border-slate-300 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 disabled:opacity-70 group"
+                  className={`text-left ${spark ? 'sp-card sp-hover' : 'bg-white rounded-lg border border-[#e5e7eb] hover:shadow-md hover:border-slate-300'} overflow-hidden transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 disabled:opacity-70 group`}
                 >
                   <div className={`h-28 flex items-center justify-center ${tile}`}>
                     <span className="text-3xl font-bold text-white tracking-wide">{initials(course.subject || course.title)}</span>

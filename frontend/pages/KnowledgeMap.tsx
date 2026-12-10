@@ -1,5 +1,8 @@
 import { createPortal } from 'react-dom';
 import React, { useEffect, useState } from 'react';
+import { KpiCard, SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
+import { Award, Compass, TrendingUp as Rising } from 'lucide-react';
 import { AlertTriangle, CheckCircle2, Circle, Loader2, MessageCircle, X } from 'lucide-react';
 import { Diagnostic } from './Diagnostic';
 import { MyTeachingProgress } from '../components/MyTeachingProgress';
@@ -73,6 +76,7 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
 
   const [plan, setPlan] = useState<any[]>([]);
   const [recs, setRecs] = useState<any[]>([]);
+  const spark = useUiDesign() === 'spark';
   const loadPlan = () => {
     if (studentId !== 'me') return;
     fetchMyInterventions()
@@ -173,7 +177,7 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
     <li>
       <button
         onClick={() => setSelected(o)}
-        className="w-full text-left bg-white border border-slate-200 rounded-xl p-4 hover:border-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600"
+        className={`w-full text-left ${spark ? 'sp-card sp-hover' : 'bg-white border border-slate-200 rounded-xl'} p-4 hover:border-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600`}
       >
         <div className="flex items-start justify-between gap-3">
           <ObjectiveTitle o={o} />
@@ -193,8 +197,19 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
   );
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8">
-      <div>
+    <div className={spark ? 'sp-page sp-stack' : 'max-w-6xl mx-auto space-y-8'}>
+      {spark && (
+        <>
+          <SparkPageHeader eyebrow="Progress" title="My progress" help="What your answers show about each learning objective. The percentage is an estimate, not a grade; it gets more reliable the more you answer." />
+          <div className="sp-grid k4">
+            <KpiCard label="Secure" value={count('mastered') + count('proficient')} icon={Award} note={`of ${objectives.length} objectives`} />
+            <KpiCard label="Still developing" value={count('developing') + count('emerging')} icon={Rising} />
+            <KpiCard label="Gaps to work on" value={gaps.length} icon={AlertTriangle} tone={gaps.length ? 'warn' : 'default'} />
+            <KpiCard label="Ready to learn next" value={ready.length} icon={Compass} />
+          </div>
+        </>
+      )}
+      <div className={spark ? 'hidden' : undefined}>
         <h1 className="text-3xl font-extrabold text-slate-900">My progress</h1>
         <p className="text-slate-600 mt-1 max-w-3xl">
           What your assessment answers show about each learning objective. The percentage is an estimate from your answers so far, not a grade;
@@ -218,7 +233,7 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
       )}
 
       {recs.length > 0 && (
-        <section className="bg-white border border-slate-200 rounded-xl p-4">
+        <section className={spark ? 'sp-card p-4 sm:p-5' : 'bg-white border border-slate-200 rounded-xl p-4'}>
           <h2 className="m-0 text-lg font-bold text-slate-900">Recommended for you</h2>
           <ul className="m-0 mt-3 p-0 list-none space-y-3">
             {recs.map((r) => {
@@ -246,7 +261,7 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
       )}
 
       {plan.length > 0 && (
-        <section className="bg-white border border-slate-200 rounded-xl p-4">
+        <section className={spark ? 'sp-card p-4 sm:p-5' : 'bg-white border border-slate-200 rounded-xl p-4'}>
           <h2 className="m-0 text-lg font-bold text-slate-900">My plan</h2>
           <ul className="m-0 mt-3 p-0 list-none space-y-3">
             {plan.map((i) => (
@@ -288,7 +303,7 @@ export const KnowledgeMap: React.FC<{ studentId?: string; onAskTutor?: (prompt: 
         </section>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className={spark ? 'hidden' : 'grid grid-cols-2 sm:grid-cols-5 gap-3'}>
         {(Object.keys(STATUS) as MasteryStatus[]).map((s) => (
           <div key={s} className="bg-white border border-slate-200 rounded-lg p-3">
             <p className="m-0 text-xs text-slate-600">{STATUS[s].label}</p>
