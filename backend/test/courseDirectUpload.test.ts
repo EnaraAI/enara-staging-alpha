@@ -123,6 +123,30 @@ describe('direct course uploads', () => {
     expect(JSON.stringify(word.body)).toMatch(/PDF or an audio file.*50 MB/);
   });
 
+  it('a wrong type or size gets its plain reason even in a school with the documents gate on', async () => {
+    const { Institution } = await import('../src/models/Institution');
+    const flags = await import('../src/services/featureFlags');
+    await Institution.updateOne({ id: 'instA' }, { $set: { name: 'A', features: { documents_workspace_enabled: true } } }, { upsert: true });
+    flags.forgetFeatureFlags();
+    try {
+      const admin = await tokenFor('admin', 'instA');
+      const word = await request(app).post('/api/upload/course/courseA/file-uploads')
+        .set('Authorization', admin).send({ fileName: 'notes.docx', size: 1000 });
+      expect(word.status).toBe(415);
+      const huge = await request(app).post('/api/upload/course/courseA/file-uploads')
+        .set('Authorization', admin).send({ fileName: 'big.pdf', size: 51 * 1024 * 1024 });
+      expect(huge.status).toBe(413);
+      // A file that is fine is then stopped by the gate, as before.
+      const pdf = await request(app).post('/api/upload/course/courseA/file-uploads')
+        .set('Authorization', admin).send({ fileName: 'unit.pdf', size: 1000 });
+      expect(pdf.status).toBe(409);
+      expect(pdf.body.error.code).toBe('DOCUMENT_SAFETY_GATE');
+    } finally {
+      await Institution.updateOne({ id: 'instA' }, { $unset: { features: 1 } });
+      flags.forgetFeatureFlags();
+    }
+  });
+
   it('refuses files over 50 MB before anything is uploaded', async () => {
     const admin = await tokenFor('admin', 'instA');
     const res = await request(app).post('/api/upload/course/courseA/file-uploads')
