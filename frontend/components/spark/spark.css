@@ -188,3 +188,13 @@
 .spark .sp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .spark .sp-quote{background:var(--muted);border-radius:var(--radius-md);padding:10px 12px;white-space:pre-wrap;font-size:14px}
 .spark .sp-btn:disabled{opacity:.45;cursor:not-allowed}
+/* Ask Enara chat (phase 2). */
+.spark .sp-msgs{gap:12px;min-height:260px}
+.spark .sp-msg{border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.55;max-width:88%}
+.spark .sp-msg.me{background:var(--primary);color:var(--primary-foreground);margin-inline-start:auto;border-end-end-radius:4px}
+.spark .sp-msg.ai{background:var(--muted);color:var(--foreground);border-end-start-radius:4px}
+.spark .sp-msg.ai.warn{background:var(--warning-subtle,#fffbeb);color:var(--warning-text,#92400e)}
+.spark .sp-chat textarea{flex:1;min-height:64px;border:1px solid var(--input);border-radius:var(--radius-md);padding:10px 12px;font:400 14px var(--font-sans);resize:vertical}
+.spark .sp-chat textarea + button{width:48px;border-radius:var(--radius-md);background:var(--primary);color:var(--primary-foreground);display:flex;align-items:center;justify-content:center}
+.spark .sp-chat textarea + button:disabled{opacity:.45}
+@media (max-width:900px){.spark .sp-grid.main.sp-chat{grid-template-columns:minmax(0,1fr)}}

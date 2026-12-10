@@ -14,6 +14,9 @@ import {
 import { UsageChip } from '../../components/UsageChip';
 import { AnalyticsReport } from '../../components/AnalyticsReport';
 import { requestIdOf } from '../../services/apiService';
+import { SparkCard, SparkPageHeader } from '../../components/spark/Cards';
+import { useUiDesign } from '../../services/useUiDesign';
+import { Plus } from 'lucide-react';
 
 // AI Chat (P3): ask questions answered only from approved documents. Shows the
 // server's citations; never shows an answer without them, and explains when
@@ -70,6 +73,7 @@ export const AIChat: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
+  const spark = useUiDesign() === 'spark';
 
   const loadConversations = () => fetchChatConversations().then((r) => setConversations(r.conversations)).catch(() => setConversations([]));
   useEffect(() => {
@@ -108,14 +112,11 @@ export const AIChat: React.FC = () => {
       setTurns(r.conversation.messages.map((m) => ({ role: m.role, text: m.text, status: m.status, citations: m.citations, analytics: m.analytics })));
     }).catch((err) => setFailure(failureOf(err)));
 
-  if (disabled) return <p className="max-w-4xl mx-auto p-8 text-slate-700">AI Chat isn't enabled for your school.</p>;
+  if (disabled) return <p className={spark ? 'sp-page p-4 sm:p-8 sp-muted' : 'max-w-4xl mx-auto p-8 text-slate-700'}>AI Chat isn't enabled for your school.</p>;
   if (!docs) return <div className="p-8 flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
 
-  return (
-    <div className="max-w-6xl mx-auto p-6 grid lg:grid-cols-[260px_1fr] gap-5">
-      <aside className="space-y-4">
-        <section className="bg-white border border-slate-200 rounded-xl p-3">
-          <h2 className="text-sm font-semibold text-slate-800 mb-2">Documents</h2>
+  const docsList = (
+    <>
           {!docs.length && <p className="text-sm text-slate-600">No documents yet. Upload them in Documents.</p>}
           <ul className="space-y-1.5">
             {docs.map((d) => (
@@ -132,9 +133,9 @@ export const AIChat: React.FC = () => {
               No document is approved for AI use yet. A document becomes available once it is uploaded with a rights confirmation and its text is extracted (and, where a malware scanner is configured, once it passes the scan).
             </p>
           )}
-        </section>
-        <section className="bg-white border border-slate-200 rounded-xl p-3">
-          <div className="flex justify-between items-center mb-2"><h2 className="text-sm font-semibold text-slate-800">Conversations</h2><button onClick={() => { setConversationId(undefined); setTurns([]); }} className="text-xs text-indigo-700 font-semibold">New</button></div>
+    </>
+  );
+  const convList = (
           <ul className="space-y-1 text-sm">
             {conversations.map((c) => (
               <li key={c.id} className="flex justify-between gap-2">
@@ -143,21 +144,12 @@ export const AIChat: React.FC = () => {
               </li>
             ))}
           </ul>
-        </section>
-      </aside>
-
-      <main className="space-y-4">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-teal-700">AI Studio</p>
-          <h1 className="text-2xl font-bold text-slate-900">AI Chat</h1>
-          <p className="text-sm text-slate-600">Answers come only from the documents you choose, with their sources. If they don't cover a question, it says so.</p>
-          {analyticsEnabled && <p className="text-sm text-slate-600">With no document selected, ask about your classes (for example "class performance summary for the last month" or "ارسم تطور درجات الفصل خلال آخر 3 تقييمات"). Reports use only classes you may see.</p>}
-          <div className="mt-1"><UsageChip features={['educator_chat']} /></div>
-        </div>
-        <div className="space-y-3" aria-live="polite">
+  );
+  const messages = (
+    <>
           {!turns.length && <p className="text-sm text-slate-500 flex items-center gap-2"><MessageSquare className="w-4 h-4" /> Choose documents and ask a question.</p>}
           {turns.map((t, i) => (
-            <div key={i} className={`rounded-xl p-3 text-sm ${t.role === 'user' ? 'bg-slate-900 text-white ml-12' : t.status === 'answered' || t.analytics?.status === 'answered' ? 'bg-white border border-slate-200 mr-12' : 'bg-amber-50 border border-amber-200 text-amber-900 mr-12'}`}>
+            <div key={i} className={spark ? `sp-msg ${t.role === 'user' ? 'me' : t.status === 'answered' || t.analytics?.status === 'answered' ? 'ai' : 'ai warn'}` : `rounded-xl p-3 text-sm ${t.role === 'user' ? 'bg-slate-900 text-white ml-12' : t.status === 'answered' || t.analytics?.status === 'answered' ? 'bg-white border border-slate-200 mr-12' : 'bg-amber-50 border border-amber-200 text-amber-900 mr-12'}`}>
               {t.analytics ? <AnalyticsReport report={t.analytics} onPickStudent={(studentId) => { const asked = [...turns.slice(0, i)].reverse().find((x) => x.role === 'user'); if (asked) send({ question: asked.text, studentId }); }} /> : <p className="whitespace-pre-wrap">{t.text}</p>}
               {t.citations && t.citations.length > 0 && (
                 <ol className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600 space-y-0.5">
@@ -173,10 +165,62 @@ export const AIChat: React.FC = () => {
               {failure.kind === 'budget' ? 'AI allowance: ' : failure.kind === 'paused' ? 'AI paused: ' : failure.kind === 'provider' ? 'AI error: ' : ''}{failure.message}
             </p>
           )}
-        </div>
-        <div className="flex gap-2">
+    </>
+  );
+  const composer = (
+    <>
           <textarea aria-label="Question" value={question} maxLength={2000} onChange={(e) => setQuestion(e.target.value)} rows={2} placeholder={selected.length ? 'Ask about the selected documents…' : analyticsEnabled ? 'Ask about your classes, or select documents…' : eligible.length ? 'Ask about the selected documents…' : 'No approved document available yet'} disabled={!eligible.length && !analyticsEnabled} className="flex-1 rounded-lg border border-slate-300 p-2 text-sm" />
           <button onClick={() => send()} disabled={busy || !question.trim() || (!selected.length && !analyticsEnabled)} className="px-4 rounded-lg bg-slate-900 text-white disabled:bg-slate-200 disabled:text-slate-500" aria-label="Send"><Send className="w-4 h-4" /></button>
+    </>
+  );
+
+  // Enara Spark (docs/ux/UX_REDESIGN_PLAN.md, phase 2): the conversation first, sources and history beside it.
+  if (spark) return (
+    <div className="sp-page p-4 sm:p-8 sp-stack" data-testid="chat-spark">
+      <SparkPageHeader eyebrow="Ask Enara" title="Ask about your documents"
+        help={analyticsEnabled ? 'Answers come only from the documents you choose, with their sources. With no document chosen, ask about your classes.' : "Answers come only from the documents you choose, with their sources. If they don't cover a question, it says so."}
+        actions={<button type="button" className="sp-btn secondary" onClick={() => { setConversationId(undefined); setTurns([]); }}><Plus size={16} /> New conversation</button>} />
+      <div className="sp-grid main sp-chat">
+        <div className="sp-stack">
+          <SparkCard>
+            <div className="sp-stack sp-msgs" aria-live="polite">{messages}</div>
+          </SparkCard>
+          <SparkCard><div className="sp-row" style={{ alignItems: 'stretch', flexWrap: 'nowrap' }}>{composer}</div><div style={{ marginTop: 8 }}><UsageChip features={['educator_chat']} label="AI chat" /></div></SparkCard>
+        </div>
+        <div className="sp-stack">
+          <SparkCard title="Documents to answer from">{docsList}</SparkCard>
+          <SparkCard title="Conversations">{conversations.length ? convList : <p className="sp-empty">None yet.</p>}</SparkCard>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="max-w-6xl mx-auto p-6 grid lg:grid-cols-[260px_1fr] gap-5">
+      <aside className="space-y-4">
+        <section className="bg-white border border-slate-200 rounded-xl p-3">
+          <h2 className="text-sm font-semibold text-slate-800 mb-2">Documents</h2>
+          {docsList}
+        </section>
+        <section className="bg-white border border-slate-200 rounded-xl p-3">
+          <div className="flex justify-between items-center mb-2"><h2 className="text-sm font-semibold text-slate-800">Conversations</h2><button onClick={() => { setConversationId(undefined); setTurns([]); }} className="text-xs text-indigo-700 font-semibold">New</button></div>
+          {convList}
+        </section>
+      </aside>
+
+      <main className="space-y-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-teal-700">AI Studio</p>
+          <h1 className="text-2xl font-bold text-slate-900">AI Chat</h1>
+          <p className="text-sm text-slate-600">Answers come only from the documents you choose, with their sources. If they don't cover a question, it says so.</p>
+          {analyticsEnabled && <p className="text-sm text-slate-600">With no document selected, ask about your classes (for example "class performance summary for the last month" or "ارسم تطور درجات الفصل خلال آخر 3 تقييمات"). Reports use only classes you may see.</p>}
+          <div className="mt-1"><UsageChip features={['educator_chat']} /></div>
+        </div>
+        <div className="space-y-3" aria-live="polite">
+          {messages}
+        </div>
+        <div className="flex gap-2">
+          {composer}
         </div>
       </main>
     </div>

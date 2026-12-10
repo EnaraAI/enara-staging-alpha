@@ -1,4 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { KpiCard, SparkPageHeader } from '../components/spark/Cards';
+import { useUiDesign } from '../services/useUiDesign';
+import { CheckCircle2, ClipboardCheck, Timer, Users } from 'lucide-react';
 import { OriginSelector } from '../components/OriginSelector';
 import { TeachingEffectivenessPanel } from '../components/TeachingEffectivenessPanel';
 import { OriginView } from '../services/roleRouting';
@@ -44,6 +47,7 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
   const [busy, setBusy] = useState(false);
   // Live data unless deliberately switched; the class list follows the view.
   const [origin, setOrigin] = useState<OriginView>('live');
+  const spark = useUiDesign() === 'spark';
 
   useEffect(() => {
     fetchClasses(origin)
@@ -99,12 +103,21 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
     load();
   };
 
-  if (disabled) return <p className="max-w-4xl mx-auto p-8 text-slate-700">Class learning insights aren't enabled for your school.</p>;
+  if (disabled) return <p className={spark ? 'sp-page p-4 sm:p-8 sp-muted' : 'max-w-4xl mx-auto p-8 text-slate-700'}>Class learning insights aren't enabled for your school.</p>;
   if (!classes) return <Loader2 className="animate-spin text-teal-700 m-8" aria-label="Loading" />;
   if (!classes.length) return <div className="max-w-4xl mx-auto p-8 space-y-3"><OriginSelector value={origin} onChange={setOrigin} /><p className="text-slate-700">No classes to show in this view. Teachers see the classes they teach.</p></div>;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
+      {spark ? (
+        <SparkPageHeader eyebrow="Insights" title="Class insights" help="Where each student stands on each approved objective, from their assessed answers. Statuses are estimates, not grades."
+          actions={<>
+            <OriginSelector value={origin} onChange={setOrigin} />
+            <select aria-label="Class" value={classId} onChange={(e) => setClassId(e.target.value)} className="h-10 px-3 rounded-md border border-slate-300 bg-white text-sm min-w-[200px]">
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.courseName}</option>)}
+            </select>
+          </>} />
+      ) : (
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-3xl">
           <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Learning intelligence</p>
@@ -119,6 +132,7 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
           </select>
         </label>
       </div>
+      )}
 
       {!data ? (
         <Loader2 className="animate-spin text-teal-700" aria-label="Loading" />
@@ -126,6 +140,15 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
         <p className="text-slate-700">This class's curriculum has no approved objectives yet. Add them under Learning Objectives.</p>
       ) : (
         <>
+          {spark ? (
+            <div className="sp-grid k4">
+              <KpiCard label="Students" value={data.studentsShown} icon={Users} />
+              <KpiCard label="Took a quick check" value={`${data.diagnostics.studentsCompleted} / ${data.diagnostics.students}`} icon={ClipboardCheck} />
+              <KpiCard label="Interventions reassessed" value={data.interventions.reassessed} icon={CheckCircle2} note={`${data.interventions.improvedAfterReassessment} improved after`} />
+              <KpiCard label="Median time to understand" value={ttu?.verified?.activeInstructionMinutes?.median != null ? `${ttu.verified.activeInstructionMinutes.median} min` : '—'} icon={Timer}
+                note={ttu ? `${ttu.counts.verified} verified · ${ttu.counts.inProgress} in progress` : 'no data yet'} />
+            </div>
+          ) : (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="bg-white border border-slate-200 rounded-lg p-3">
               <p className="m-0 text-xs text-slate-600">Students</p>
@@ -148,8 +171,9 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
               <p className="m-0 text-xs text-slate-500">{ttu ? `${ttu.counts.verified} verified · ${ttu.counts.inProgress} in progress` : 'no data'}</p>
             </div>
           </div>
+          )}
 
-          <section className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          <section className={spark ? 'sp-card overflow-x-auto' : 'bg-white border border-slate-200 rounded-xl overflow-x-auto'}>
             <h2 className="m-0 px-4 pt-4 text-lg font-bold text-slate-900">Knowledge heatmap</h2>
             <p className="m-0 px-4 text-xs text-slate-600">M mastered · P proficient · D developing · E emerging · – not assessed. Hover or focus a cell for the estimate.</p>
             <table className="mt-3 text-sm border-separate border-spacing-1">
@@ -183,7 +207,7 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
           </section>
 
           <div className="grid lg:grid-cols-2 gap-6">
-            <section className="bg-white border border-slate-200 rounded-xl p-4">
+            <section className={spark ? 'sp-card p-4 sm:p-5' : 'bg-white border border-slate-200 rounded-xl p-4'}>
               <h2 className="m-0 text-lg font-bold text-slate-900">Common gaps</h2>
               {data.commonGaps.length === 0 ? (
                 <p className="text-sm text-slate-600">No gaps shown by assessed answers yet.</p>
@@ -206,7 +230,7 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
               )}
             </section>
 
-            <section className="bg-white border border-slate-200 rounded-xl p-4">
+            <section className={spark ? 'sp-card p-4 sm:p-5' : 'bg-white border border-slate-200 rounded-xl p-4'}>
               <h2 className="m-0 text-lg font-bold text-slate-900">Possible misconceptions to review</h2>
               <p className="m-0 text-xs text-slate-600">Detected from answer patterns; not confirmed until you confirm them.</p>
               {data.misconceptionsToReview.length === 0 ? (
@@ -237,7 +261,7 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
             </section>
           </div>
 
-          <section className="bg-white border border-slate-200 rounded-xl p-4">
+          <section className={spark ? 'sp-card p-4 sm:p-5' : 'bg-white border border-slate-200 rounded-xl p-4'}>
             <h2 className="m-0 text-lg font-bold text-slate-900">Interventions</h2>
             <p className="m-0 text-sm text-slate-600">
               {data.interventions.byStatus.map((s: any) => `${s.count} ${s.status.replace('_', ' ')}`).join(' · ')}
@@ -262,7 +286,7 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
             )}
           </section>
 
-          <section className="bg-white border border-slate-200 rounded-xl p-4">
+          <section className={spark ? 'sp-card p-4 sm:p-5' : 'bg-white border border-slate-200 rounded-xl p-4'}>
             <h2 className="m-0 text-lg font-bold text-slate-900">Baseline to latest</h2>
             <p className="m-0 text-xs text-slate-600">{data.baselineToLatest.note}</p>
             <table className="w-full mt-3 text-sm">
