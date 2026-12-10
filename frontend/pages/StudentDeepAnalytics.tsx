@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { useUiDesign } from '../services/useUiDesign';
 import { SampleBadge } from '../components/SampleBadge';
 import {
   BarChart,
@@ -59,6 +60,7 @@ const topicBar = (rate: number) => (rate >= 80 ? 'bg-emerald-500' : rate >= 50 ?
 const topicBadge = (rate: number) => (rate >= 80 ? 'bg-green-50 text-green-800' : rate >= 50 ? 'bg-blue-50 text-blue-800' : 'bg-red-50 text-red-800');
 
 export const StudentDeepAnalytics: React.FC<{ student: Student; onBack?: () => void }> = ({ student: initialStudent, onBack }) => {
+  const spark = useUiDesign() === 'spark';
   const [student, setStudent] = React.useState<Student>(initialStudent);
 
   // Refresh the selected student so the profile reflects the latest backend data.
@@ -139,22 +141,22 @@ export const StudentDeepAnalytics: React.FC<{ student: Student; onBack?: () => v
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6"}>
+      <div className={spark ? 'sp-ph' : "flex flex-wrap items-end justify-between gap-4"}>
         <div className="flex items-start gap-3">
           {onBack && (
             <button
               onClick={onBack}
               aria-label="Back to student profile"
-              className="mt-1 h-10 w-10 inline-flex items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              className={spark ? 'sp-btn ghost mt-1' : "mt-1 h-10 w-10 inline-flex items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}
             >
               <ChevronRight className="rotate-180" size={20} />
             </button>
           )}
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Student analytics</p>
-            <h1 className="text-3xl font-extrabold text-slate-900">Deep analytics</h1>
-            <p className="text-slate-600 mt-1">
+            {spark ? <div className="eyebrow">Students</div> : <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Student analytics</p>}
+            <h1 className={spark ? undefined : "text-3xl font-extrabold text-slate-900"}>{spark ? `Deep analytics: ${student.name}` : 'Deep analytics'}</h1>
+            <p className={spark ? undefined : "text-slate-600 mt-1"}>
               Measured from recorded activity for {student.name} • {student.id}
               {analytics && <> • updated {new Date(analytics.generatedAt).toLocaleString()}</>}
             </p>
@@ -176,7 +178,7 @@ export const StudentDeepAnalytics: React.FC<{ student: Student; onBack?: () => v
           <p className="text-slate-600 max-w-md mx-auto text-sm">{error || 'No analytics were returned for this student.'}</p>
           <button
             onClick={() => setReloadKey(k => k + 1)}
-            className="mt-6 h-10 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold"
+            className={spark ? 'sp-btn primary mt-6' : "mt-6 h-10 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-md font-bold"}
           >
             Retry
           </button>

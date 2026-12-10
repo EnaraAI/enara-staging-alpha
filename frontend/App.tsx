@@ -6,7 +6,7 @@ import { ChangePassword } from './pages/ChangePassword';
 import { DemoPortal } from './pages/DemoPortal';
 import { StudentLayout, AdminSidebar, Header, staffMenuItems } from './components/Layout';
 import { SparkShell } from './components/spark/SparkShell';
-import { sectionOfPage, studentSections, type StudentSectionId } from './components/spark/studentNav';
+import { sectionOfPage, navPageOf, studentSections, type StudentSectionId } from './components/spark/studentNav';
 import { teacherSections } from './components/spark/teacherNav';
 import { adminSections } from './components/spark/adminNav';
 import { enaraSections } from './components/spark/enaraNav';
@@ -871,7 +871,8 @@ const App: React.FC = () => {
       content: FolderOpen, ask: Sparkles, insights: LineChart, ai: Sparkles, settings: Settings, more: MoreHorizontal,
     };
     if (!isTeacher) icons.classes = BookOpen;
-    const section = sectionOfPage(sections, state.page);
+    const navPage = navPageOf(state.page);
+    const section = sectionOfPage(sections, navPage);
     return (
       <SparkShell groups={[{ items: sections.map((x) => ({ id: x.id, label: x.label, icon: icons[x.id] ?? MoreHorizontal })) }]}
         active={section?.id ?? ''}
@@ -880,7 +881,7 @@ const App: React.FC = () => {
         onLogout={handleLogout} banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={staffAssistant}>
         {section && section.tabs.length > 1 && (
           <div className="px-4 sm:px-8 pt-6 sp-tabwrap">
-            <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />
+            <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={navPage} onSelect={navigate} />
           </div>
         )}
         {staffPages}
