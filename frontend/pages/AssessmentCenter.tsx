@@ -20,8 +20,13 @@ import {
   Globe,
   ExternalLink,
   Upload,
-  FileText
+  FileText,
+  ClipboardList,
+  PlayCircle,
+  CalendarClock
 } from 'lucide-react';
+import { useUiDesign } from '../services/useUiDesign';
+import { KpiCard, SparkPageHeader } from '../components/spark/Cards';
 import { Assessment, Question, AssessmentRecommendation, Student, Rubric, Batch, Curriculum } from '../types';
 import { generateAssessment, getAssessmentRecommendations, generateRubric } from '../services/geminiService';
 import {
@@ -61,6 +66,7 @@ interface AssessmentCenterProps {
 }
 
 export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments, setAssessments, isEnaraAdmin, onNavigate }) => {
+  const spark = useUiDesign() === 'spark';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -504,17 +510,9 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
     return matchesSearch && matchesSubject && matchesDifficulty && matchesStatus && matchesBatch;
   });
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-teal-700">{staffPageAllowed(getSessionUser()?.role, 'students') ? 'School admin' : 'Teaching'}</p>
-            <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Assessment Center</h1>
-            <p className="text-slate-600 mt-1">Manage your assessments. Write questions here, or use Create with AI to draft them in the Assessment Builder. Review every question before publishing.</p>
-          </div>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+  const eyebrow = staffPageAllowed(getSessionUser()?.role, 'students') ? 'School admin' : 'Teaching';
+  const headerActions = (
+    <>
           <button
             type="button"
             onClick={() => {
@@ -526,7 +524,7 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
               setSelectedBatchId('');
               setIsModalOpen(true);
             }}
-            className="flex items-center justify-center gap-2 px-5 h-11 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold transition-all whitespace-nowrap"
+            className={spark ? 'sp-btn secondary' : "flex items-center justify-center gap-2 px-5 h-11 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold transition-all whitespace-nowrap"}
           >
             <Edit size={18} /> Write questions
           </button>
@@ -534,15 +532,46 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
             <button
               type="button"
               onClick={() => onNavigate('assessment-builder')}
-              className="flex items-center justify-center gap-2 px-5 h-11 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold transition-all whitespace-nowrap"
+              className={spark ? 'sp-btn primary' : "flex items-center justify-center gap-2 px-5 h-11 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold transition-all whitespace-nowrap"}
             >
               <Sparkles size={18} /> Create with AI
             </button>
           )}
+    </>
+  );
+
+  return (
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6"}>
+      {spark ? (
+        <SparkPageHeader
+          eyebrow={eyebrow}
+          title="Assessments"
+          help="Check every assessment before students see it. Write questions yourself, or draft them with AI."
+          actions={headerActions}
+        />
+      ) : (
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-teal-700">{eyebrow}</p>
+              <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Assessment Center</h1>
+              <p className="text-slate-600 mt-1">Manage your assessments. Write questions here, or use Create with AI to draft them in the Assessment Builder. Review every question before publishing.</p>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+            {headerActions}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Stats Row */}
+      {spark ? (
+        <div className="sp-grid k4">
+          <KpiCard label="All assessments" value={assessments.length} icon={ClipboardList} />
+          <KpiCard label="Open now" value={assessments.filter(a => a.status === 'active').length} icon={PlayCircle} />
+          <KpiCard label="Coming up" value={assessments.filter(a => a.status === 'upcoming').length} icon={CalendarClock} />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         <div className="bg-white p-6 rounded-xl border border-slate-200">
           <p className="text-sm text-slate-600 mb-1">Total Assessments</p>
@@ -557,11 +586,12 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
           <h3 className="text-3xl font-extrabold text-slate-900">{assessments.filter(a => a.status === 'upcoming').length}</h3>
         </div>
       </div>
+      )}
 
       {/* Filters & Search */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row gap-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+      <div className={spark ? 'sp-card flex flex-col lg:flex-row gap-4 p-4' : "bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row gap-4"}>
+        <div className="relative flex-1 lg:self-start">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={18} />
           <input 
             type="text" 
             placeholder="Search by title or subject..."

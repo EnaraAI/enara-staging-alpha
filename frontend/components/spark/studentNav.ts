@@ -45,6 +45,10 @@ export function studentSections(f: StudentFeatures): StudentSection[] {
 }
 
 /** The section a page belongs to; pages outside the menu (an LMS activity, an assessment) belong to none. */
+/** Pages opened from a list (no tab of their own) light up the section of the list they came from. */
+export const PARENT_PAGE: Record<string, string> = { 'student-profile': 'students', 'student-analytics': 'students' };
+export const navPageOf = (page: string) => PARENT_PAGE[page] ?? page;
+
 export function sectionOfPage<S extends { tabs: { page: string }[] }>(sections: S[], page: string): S | undefined {
   return sections.find((s) => s.tabs.some((t) => t.page === page));
 }

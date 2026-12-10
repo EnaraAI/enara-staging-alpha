@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { useUiDesign } from '../services/useUiDesign';
 import { SampleBadge } from '../components/SampleBadge';
 import { 
   ChevronLeft, 
@@ -65,6 +66,7 @@ const RISK_FLAG_LABELS: Record<RiskFlag, string> = {
 };
 
 export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initialStudent, onBack, onViewDeepAnalytics }) => {
+  const spark = useUiDesign() === 'spark';
   const [student, setStudent] = React.useState<Student>(initialStudent);
 
   // Refresh the selected student so the profile reflects the latest backend data.
@@ -167,28 +169,28 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+    <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : "max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6"}>
         {/* Page header */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className={spark ? 'sp-ph' : "flex flex-wrap items-end justify-between gap-4"}>
           <div className="flex items-start gap-3">
             <button
               onClick={onBack}
               aria-label="Back to students"
-              className="mt-1 h-10 w-10 inline-flex items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              className={spark ? 'sp-btn ghost mt-1' : "mt-1 h-10 w-10 inline-flex items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}
             >
               <ChevronLeft size={20} />
             </button>
             <div>
-              <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Students</p>
-              <h1 className="text-3xl font-extrabold text-slate-900">Student profile</h1>
-              <p className="text-slate-600 mt-1">Scores, activity and tutor usage recorded for this student.</p>
+              {spark ? <div className="eyebrow">Students</div> : <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Students</p>}
+              <h1 className={spark ? undefined : "text-3xl font-extrabold text-slate-900"}>Student profile</h1>
+              <p className={spark ? undefined : "text-slate-600 mt-1"}>Scores, activity and tutor usage recorded for this student.</p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={spark ? 'act' : "flex flex-wrap items-center gap-2"}>
             {onViewDeepAnalytics && (
               <button
                 onClick={onViewDeepAnalytics}
-                className="h-10 px-4 rounded-md border border-slate-300 bg-white text-slate-700 text-sm font-bold hover:bg-slate-50 inline-flex items-center gap-2"
+                className={spark ? 'sp-btn secondary' : "h-10 px-4 rounded-md border border-slate-300 bg-white text-slate-700 text-sm font-bold hover:bg-slate-50 inline-flex items-center gap-2"}
               >
                 <Sparkles size={16} />
                 Deep Analytics
@@ -221,7 +223,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="lg:col-span-2 bg-white rounded-xl p-6 border border-slate-200 flex flex-col md:flex-row gap-8 items-center md:items-start"
+            className={`lg:col-span-2 ${spark ? 'sp-card' : 'bg-white rounded-xl border border-slate-200'} p-6 flex flex-col md:flex-row gap-8 items-center md:items-start`}
           >
             <div className="flex flex-col items-center gap-2 shrink-0">
               <StudentAvatar photoUrl={student.photoUrl} initials={student.avatar} name={student.name} className="w-20 h-20 rounded-full bg-teal-600 text-white text-2xl font-bold" />
