@@ -203,7 +203,7 @@ test.describe.serial('10 · Parents P1: code-first entry, two children in two sc
     await chips(parent).first().click();
     await parent.getByTestId('pp-nav-progress').click();
     await parent.getByTestId('pp-nav-home').click();
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     await page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     const card = page.getByTestId('parents-card');
     await expect(card).toBeVisible();

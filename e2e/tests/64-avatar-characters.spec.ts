@@ -95,7 +95,7 @@ test.describe.serial('64 · Avatar characters (admin only, factory stand-in)', (
 
   test('school admin uploads; the steps run with their pictures; preview; open to teachers; close and reopen; Arabic', async ({ browser }) => {
     test.setTimeout(180_000);
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     await openPage(page);
     await shot(page, 'avatar-64-01-page-en');
     const name = `Huda ${RUN}`;
@@ -155,7 +155,7 @@ test.describe.serial('64 · Avatar characters (admin only, factory stand-in)', (
 
   test('a build that stops at a step: reason and picture shown, publishing blocked, Retry finishes it', async ({ browser }) => {
     test.setTimeout(180_000);
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     await openPage(page);
     const id = await uploadCharacter(page, `Omar [fail] ${RUN}`, 'both', 'e2e-girl-both');
     await expect(stepState(page, 'gestures')).toHaveAttribute('data-state', 'failed', { timeout: 40_000 });
@@ -176,7 +176,7 @@ test.describe.serial('64 · Avatar characters (admin only, factory stand-in)', (
   });
 
   test('factory not configured: the page says so in English and Arabic', async ({ browser }) => {
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     // As on a server without AVATAR_FACTORY_URL / AVATAR_FACTORY_TOKEN: every route answers 503 AVATAR_FACTORY_UNAVAILABLE.
     await page.route(/\/api\/admin\/avatar-characters/, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'AVATAR_FACTORY_UNAVAILABLE', message: 'Avatar factory not configured', reason: 'not_configured' }, message: 'Avatar factory not configured' }) }));
     await openPage(page);
@@ -194,7 +194,7 @@ test.describe.serial('64 · Avatar characters (admin only, factory stand-in)', (
   test('teacher, student and parent never see the menu item; the ENARA admin does', async ({ browser }) => {
     test.setTimeout(180_000);
     // Teacher: the staff portal without the item.
-    const teacher = await enaraUiSession(browser, 'teacher.a1', 'School staff');
+    const teacher = await enaraUiSession(browser, 'teacher.a1');
     await expect(teacher.page.getByRole('button', { name: 'Teaching Dashboard', exact: true }).first()).toBeVisible({ timeout: 30_000 });
     await expect(teacher.page.getByRole('button', { name: 'Avatar characters', exact: true })).toHaveCount(0);
     await expect(teacher.page.getByText('شخصيات الأفاتار')).toHaveCount(0);
@@ -205,7 +205,6 @@ test.describe.serial('64 · Avatar characters (admin only, factory stand-in)', (
     const sp = await sctx.newPage();
     await sp.addLocatorHandler(sp.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
     await sp.goto(`${ENARA}/`);
-    await sp.getByRole('tab', { name: 'Student', exact: true }).click();
     await sp.locator('#si-email').fill(seedEmail(STUDENT));
     await sp.locator('#si-pass').fill(secrets.enaraPassword);
     await sp.getByRole('button', { name: 'Continue' }).click();

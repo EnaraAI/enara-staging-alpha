@@ -55,7 +55,7 @@ test.describe.serial('37 · Parents school app (d2): request and consent screens
     await expect(page.getByTestId('pp-request').filter({ hasText: `Not needed ${RUN}` })).toHaveCount(0);
 
     // The school answers on its screen and sees the signed form.
-    const staff = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const staff = await enaraUiSession(browser, 'admin.a');
     await staff.page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     const inbox = staff.page.getByTestId('sa-requests');
     await expect(inbox).toBeVisible({ timeout: 30_000 });
