@@ -54,6 +54,9 @@ export interface ICurriculum extends Document {
   // Author (P1): teachers may edit only what they created.
   createdBy?: string;
   origin?: 'live' | 'demo_seed';
+  // Goes up by one on every edit to the content (curriculum issue 15). A save
+  // names the revision it started from, so one person can't overwrite another.
+  revision: number;
 }
 
 const quizQuestionSchema = new Schema<IChapterQuizQuestion>(
@@ -116,9 +119,21 @@ const curriculumSchema = new Schema<ICurriculum>(
     enaraCourseId: { type: String },
     createdBy: { type: String, index: true },
     origin: { type: String, enum: ['live', 'demo_seed'], default: 'live' },
+    revision: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
+
+// Content a person edits. Any save that changes one of these (a form save, a
+// file added or removed, a quiz) moves the revision on; class links and
+// publishing do not, so they never make an open editor stale.
+export const CURRICULUM_CONTENT_PATHS = ['name', 'courseName', 'type', 'level', 'languages', 'summary', 'description', 'chapters'] as const;
+curriculumSchema.pre('save', function bumpRevision(next) {
+  if (!this.isNew && CURRICULUM_CONTENT_PATHS.some((p) => this.isModified(p))) {
+    this.revision = (this.revision || 0) + 1;
+  }
+  next();
+});
 
 curriculumSchema.index({ institutionId: 1, status: 1 });
 curriculumSchema.index({ institutionId: 1, updatedAt: -1 });

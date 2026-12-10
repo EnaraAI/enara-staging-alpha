@@ -153,6 +153,8 @@ export interface Curriculum {
   deploymentLink?: string;
   tags?: string[];
   firestoreDocId?: string;
+  // Goes up on every saved edit; a save names it so it can't overwrite another person's.
+  revision?: number;
 }
 
 export interface Batch {

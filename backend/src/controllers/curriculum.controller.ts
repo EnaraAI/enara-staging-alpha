@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { queueCurriculumProcessing } from '../services/curriculumExtraction';
 import { withLiveGroupCounts } from '../services/groupCounts';
 import { sanitizeLanguageSpec } from '../services/languageTeachingContext';
@@ -186,6 +187,16 @@ export const updateCurriculum = asyncHandler(async (req: AuthRequest, res: Respo
   const curriculum = await Curriculum.findOne(await curriculumScope(req, { id: req.params.id }, 'write'));
   if (!curriculum) throw new AppError('Curriculum not found', 404);
 
+  // Issue 15: a save names the revision it started from. If someone saved in
+  // between, nothing is written and the editor is told to reload.
+  const expected = body.revision;
+  if (expected !== undefined) {
+    if (typeof expected !== 'number' || !Number.isInteger(expected) || expected < 0) {
+      throw new AppError('revision must be a whole number', 400, 'VALIDATION_ERROR');
+    }
+    if (expected !== (curriculum.revision || 0)) throw curriculumChanged();
+  }
+
   const allowed = [
     'name',
     'courseName',
@@ -197,15 +208,17 @@ export const updateCurriculum = asyncHandler(async (req: AuthRequest, res: Respo
     'chapters',
   ] as const;
 
-  // Upload paths a client sends back are kept only if they were already in
-  // this curriculum or belong to this school (P22: another school's file can
-  // never be attached, signed or deleted through a curriculum).
+  // Uploaded files (/uploads/…) are added only through the upload routes. A
+  // save may keep, reorder, move or remove the files this curriculum lists now,
+  // never add one: so a removed file can't come back from an old copy of the
+  // form (issue 15), and another school's file can never be attached (P22).
+  // Web links are not stored files and may be added here as before.
   if (Array.isArray(body.chapters)) {
     const listed = new Set(curriculum.chapters.flatMap((c) => c.uploads || []));
     for (const raw of body.chapters as unknown[]) {
       if (raw && typeof raw === 'object' && Array.isArray((raw as { uploads?: unknown }).uploads)) {
         const ch = raw as { uploads: unknown[] };
-        ch.uploads = await ownUploadsOnly(curriculum.institutionId, ch.uploads.filter((u): u is string => typeof u === 'string'), listed);
+        ch.uploads = [...new Set(ch.uploads.filter((u): u is string => typeof u === 'string' && (!u.startsWith('/uploads/') || listed.has(u))))];
       }
     }
   }
@@ -233,10 +246,23 @@ export const updateCurriculum = asyncHandler(async (req: AuthRequest, res: Respo
   }
 
   curriculum.lastUpdated = formatDate();
-  await curriculum.save();
+  // Written only if the revision is still the one read above (no race between
+  // the check and the write).
+  // A curriculum saved before revisions existed has none stored: that counts as 0.
+  if (expected !== undefined) curriculum.$where = { revision: expected === 0 ? { $in: [0, null] } : expected };
+  try {
+    await curriculum.save();
+  } catch (error) {
+    if (error instanceof mongoose.Error.DocumentNotFoundError) throw curriculumChanged();
+    throw error;
+  }
   void queueCurriculumProcessing(curriculum);
   res.json(toCurriculumResponse(curriculum));
 });
+
+function curriculumChanged() {
+  return new AppError('Someone else saved this curriculum while you were editing. Your changes were not saved: close it, open it again, and redo them.', 409, 'CURRICULUM_CHANGED');
+}
 
 // PUT /api/curriculums/:id/chapters/:chapterId/quiz { questions: [{ text, options, correctAnswer, explanation? }] }
 // Sets the lesson's practice quiz; an empty list removes it.

@@ -658,10 +658,16 @@ export const fetchCreditsReport = (institutionId?: string) =>
   request<CreditsReport>('GET', `/api/credits${institutionId ? `?institutionId=${encodeURIComponent(institutionId)}` : ''}`);
 
 // UPLOADS (teacher/admin) — sends a course file to the AI engine for ingestion.
+export { COURSE_FILE_TYPES, COURSE_FILE_MAX_MB, COURSE_FILE_HINT, courseFileProblem } from './courseFile';
+
+// Straight to storage first (no 4.5 MB request limit); the normal upload is the fallback.
 export function uploadCourseFile(courseId: string, file: File) {
-  const form = new FormData();
-  form.append('file', file);
-  return request('POST', `/api/upload/course/${encodeURIComponent(courseId)}`, form, true);
+  const base = `/api/upload/course/${encodeURIComponent(courseId)}`;
+  return directUpload<any>(`${base}/file-uploads`, {}, `${base}/file-uploads/complete`, {}, file, () => {
+    const form = new FormData();
+    form.append('file', file);
+    return request('POST', base, form, true);
+  });
 }
 
 // ANALYTICS (admin) — computed by the backend from recorded activity: submitted

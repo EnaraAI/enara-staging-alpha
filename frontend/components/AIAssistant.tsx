@@ -43,6 +43,15 @@ interface AIAssistantProps {
   onStartAssessment?: (id: string) => void;
 }
 
+// "2026-12-12" -> "Dec 12" (the year only when it is not this year).
+export function friendlyDue(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
+  if (!m) return date;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 export const AIAssistant: React.FC<AIAssistantProps> = ({  
   students, 
   assessments, 
@@ -82,16 +91,18 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
           return getDiffScore(b.difficulty) - getDiffScore(a.difficulty);
         });
 
-        let toDoText = `[PRIMARY CONTEXT - EXTRACTED ASSESSMENT TO-DO LIST]\n`;
+        // The welcome is shown to the student only (it is not sent to the tutor): plain words, no internal labels.
+        let toDoText: string;
         if (sorted.length === 0) {
-          toDoText += `Status: All assessments in your AssessmentCenter store are completed!\n\n`;
-          toDoText += `Hello! 👋 I'm your Enara AI Tutor. All your current assessment deadlines are cleared. What topic would you like to review or practice today?\n\n🔗 [Quick Jump: Open Course Lessons](#navigate:courses)`;
+          toDoText = `Hello! 👋 I'm your Enara AI Tutor. You have no assessments waiting. What would you like to review or practise today?\n\n[Open my courses](#navigate:courses)`;
         } else {
-          sorted.forEach((item, index) => {
-            const priorityBadge = index === 0 ? '🔴 [P1 - High Urgency]' : index === 1 ? '🟡 [P2 - Medium Urgency]' : '🔵 [P3 - Upcoming]';
-            toDoText += `${index + 1}. ${priorityBadge} **${item.title}** (${item.subject}) — Due Date: **${item.dueDate}** | Difficulty: ${item.difficulty}\n   👉 [Quick Jump: Take ${item.title}](#assessment:${item.id})\n`;
+          toDoText = `Hello! 👋 I'm your Enara AI Tutor. Here is what is coming up, soonest first:\n\n`;
+          sorted.slice(0, 5).forEach((item, index) => {
+            const due = item.dueDate ? ` · due **${friendlyDue(item.dueDate)}**` : '';
+            toDoText += `${index + 1}. **${item.title}** (${item.subject})${due}\n   [Start ${item.title}](#assessment:${item.id})\n`;
           });
-          toDoText += `\nHello! 👋 I'm your Enara AI Tutor. I've extracted and prioritized your upcoming assessment due dates from the assessment store above. Let's tackle your top priority task!\n\n🔗 [Quick Jump: View Assessment Center](#navigate:assessments) | [Quick Jump: Go to Courses](#navigate:courses)`;
+          if (sorted.length > 5) toDoText += `\n…and ${sorted.length - 5} more.\n`;
+          toDoText += `\nWhere would you like to start?\n\n[See all assessments](#navigate:assessments)  [Open my courses](#navigate:courses)`;
         }
 
         setMessages(prev => {
@@ -100,7 +111,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
               role: 'ai',
               text: toDoText,
               timestamp: new Date(),
-              topic: 'Prioritized Deadlines'
+              topic: 'Coming up'
             }];
           }
           return prev;
