@@ -19,7 +19,7 @@ test.describe.serial('29 · Parents school app (a3): school admin screens', () =
     const roster = await enaraApi.get('/api/school-app/roster', admin);
     const student = (roster.groups as { students: { id: string }[] }[]).flatMap((g) => g.students)[0].id;
 
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     await page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     const card = page.getByTestId('school-app-admin');
     await expect(card).toBeVisible({ timeout: 30_000 });

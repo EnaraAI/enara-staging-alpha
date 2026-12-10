@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, AtSign, BookOpen, CircleAlert, Eye, EyeOff, GraduationCap, Info, KeyRound, LayoutDashboard, Link2, Lock, UserRound } from 'lucide-react';
 import { clearSession, fetchDemoStatus, fetchParentAuthConfig, googleParentSignIn, login, registerParent, requestPasswordReset, SessionUser, startDemo, type DemoRole } from '../services/apiService';
-import { uiRoleFor, UiRole, LoginChoice } from '../services/roleRouting';
+import { portalForRole, uiRoleFor, UiRole, LoginChoice } from '../services/roleRouting';
 import './Login.css';
 import { EnaraLogo } from '../components/brand/EnaraLogo';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
@@ -9,14 +9,16 @@ import { CodeStart } from '../parents/CodeStart';
 import { EmailSignIn } from '../parents/EmailSignIn';
 
 // Sign-in "Floating Classroom" (redesign concept B). The sign-in flow is the
-// same as before: the backend checks the email and password, and
-// roleRouting decides which portal the account may open from the chosen card.
+// same as before: the backend checks the email and password. One form for
+// everyone (no portal tabs): the account's own role opens its portal
+// (roleRouting.portalForRole). Parents' extra ways in (school code, Google,
+// a new account) sit behind the "Parent?" link, and /parents opens them first.
 
 interface LoginProps {
   onLogin: (role: UiRole, user: SessionUser) => void;
   isSharedCourse?: boolean;
   isSharedAssessment?: boolean;
-  // Opens on this tab (the Parents tab when the URL is /parents...).
+  // 'parent' opens the parents' options first (the URL is /parents...).
   initialPortal?: LoginChoice;
 }
 
@@ -25,15 +27,14 @@ export const PARENT_LINK_INTENT_KEY = 'enara_parent_link_intent';
 
 type Lang = 'en' | 'ar';
 
-const PORTALS: LoginChoice[] = ['student', 'admin', 'enara-admin', 'parent'];
-
 const TEXT = {
   en: {
     heroA: 'Learning that ', heroB: 'moves', heroC: ' with you.',
     heroP: 'Lessons, practice and assessment in one place, with an AI tutor that adapts to every step.',
     welcome: 'Welcome back', sub: 'Sign in to continue learning.',
     shared: 'Sign in to open what was shared with you.',
-    portal: 'Portal', portals: { student: 'Student', admin: 'School staff', 'enara-admin': 'ENARA team', parent: 'Parents' } as Record<LoginChoice, string>,
+    parentEntry: 'Parent?', parentEntryLink: 'Sign in with a school code or create a parent account',
+    backToSignin: 'Student or school staff? Back to sign-in',
     parentSub: 'See how your child is practising, improving and staying safe.',
     parentSignupSub: 'Create your parent account. You will link your child with the code from their school.',
     parentLinkSub: 'Sign in or create a parent account, then enter the code from the school.',
@@ -49,7 +50,7 @@ const TEXT = {
     or: 'or',
     googleFailed: 'Google sign-in did not work. Try again, or use your email and password.',
     googleUnverified: 'Your Google email is not verified. Verify it with Google, or use your email and password.',
-    googleNotParent: 'This email belongs to an ENARA school account, so it cannot be a parent account. Sign in on the Student or School staff tab, or use a different Google account.',
+    googleNotParent: 'This email belongs to an ENARA school account, so it cannot be a parent account. Go back to sign-in and use your email and password, or use a different Google account.',
     googleMismatch: 'This parent account is linked to a different Google account. Use that Google account, or your email and password.',
     googleUnavailable: 'Google sign-in is not available right now. Use your email and password.',
     email: 'Email', emailPh: 'name@school.edu', badEmail: 'Enter an email like name@school.edu.',
@@ -62,7 +63,7 @@ const TEXT = {
     managed: 'Your school manages your account.',
     wrong: "That email and password don't match. Check them and try again.",
     unreachable: 'Could not reach the server. Please try again.',
-    wrongPortal: (chosen: string, right: string) => `This account can't sign in as ${chosen}. Choose "${right}" instead.`,
+    noPortal: "This account can't open ENARA here. Ask your school's administrator.",
     progressLabel: 'Adding fractions', progressNote: 'Practising with your tutor',
     lang: 'Language',
     demoTitle: 'New to Enara? Try the demo', demoSub: 'One click opens your own demo school. No sign-up.',
@@ -74,7 +75,8 @@ const TEXT = {
     heroP: 'الدروس والتدريب والتقييم في مكان واحد، مع مدرّس ذكي بيتكيّف مع كل خطوة.',
     welcome: 'أهلاً بيك تاني', sub: 'سجّل دخولك عشان تكمّل تعلّمك.',
     shared: 'سجّل دخولك عشان تفتح اللي اتشارك معاك.',
-    portal: 'البوابة', portals: { student: 'طالب', admin: 'فريق المدرسة', 'enara-admin': 'فريق إنارة', parent: 'أولياء الأمور' } as Record<LoginChoice, string>,
+    parentEntry: 'وليّ أمر؟', parentEntryLink: 'ادخل بكود المدرسة أو اعمل حساب وليّ أمر',
+    backToSignin: 'طالب أو من فريق المدرسة؟ ارجع لتسجيل الدخول',
     parentSub: 'شوف ابنك بيتدرّب إزاي، وبيتحسّن قد إيه، وإنه في أمان.',
     parentSignupSub: 'اعمل حساب وليّ أمر. هتربط ابنك بالكود اللي من المدرسة.',
     parentLinkSub: 'سجّل دخولك أو اعمل حساب وليّ أمر، وبعدين اكتب الكود اللي من المدرسة.',
@@ -90,7 +92,7 @@ const TEXT = {
     or: 'أو',
     googleFailed: 'الدخول بجوجل ما نفعش. جرّب تاني، أو استخدم الإيميل وكلمة السر.',
     googleUnverified: 'إيميل جوجل بتاعك مش متأكَّد منه. أكّده عند جوجل، أو استخدم الإيميل وكلمة السر.',
-    googleNotParent: 'الإيميل ده تبع حساب مدرسة على إنارة، فمينفعش يبقى حساب وليّ أمر. ادخل من تبويب «طالب» أو «فريق المدرسة»، أو استخدم حساب جوجل تاني.',
+    googleNotParent: 'الإيميل ده تبع حساب مدرسة على إنارة، فمينفعش يبقى حساب وليّ أمر. ارجع لتسجيل الدخول وادخل بالإيميل وكلمة السر، أو استخدم حساب جوجل تاني.',
     googleMismatch: 'حساب وليّ الأمر ده مربوط بحساب جوجل تاني. استخدم حساب جوجل ده، أو الإيميل وكلمة السر.',
     googleUnavailable: 'الدخول بجوجل مش متاح دلوقتي. استخدم الإيميل وكلمة السر.',
     email: 'الإيميل', emailPh: 'name@school.edu', badEmail: 'اكتب إيميل زي name@school.edu.',
@@ -103,7 +105,7 @@ const TEXT = {
     managed: 'مدرستك هي اللي بتدير حسابك.',
     wrong: 'الإيميل وكلمة السر مش متطابقين. راجعهم وجرّب تاني.',
     unreachable: 'مش قادرين نوصل للسيرفر. جرّب تاني.',
-    wrongPortal: (chosen: string, right: string) => `الحساب ده مينفعش يدخل كـ«${chosen}». اختار «${right}».`,
+    noPortal: 'الحساب ده مينفعش يفتح إنارة من هنا. كلّم مسؤول المدرسة.',
     progressLabel: 'جمع الكسور', progressNote: 'بتتدرّب مع المدرّس',
     lang: 'اللغة',
     demoTitle: 'جديد على إنارة؟ جرّب النسخة التجريبية', demoSub: 'بضغطة واحدة تفتح مدرسة تجريبية خاصة بيك. من غير تسجيل.',
@@ -112,24 +114,19 @@ const TEXT = {
   },
 };
 
-// The card an account should use, from its backend role (see roleRouting).
-const PORTAL_FOR_ROLE: Record<string, LoginChoice> = {
-  student: 'student', teacher: 'admin', academic_manager: 'admin', admin: 'admin', 'enara-admin': 'enara-admin', parent: 'parent',
-};
-
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const Login: React.FC<LoginProps> = ({ onLogin, isSharedCourse, isSharedAssessment, initialPortal }) => {
   const [lang, setLang] = useState<Lang>(() => {
     try { return localStorage.getItem('enara_parents_lang') === 'ar' && initialPortal === 'parent' ? 'ar' : 'en'; } catch { return 'en'; }
   });
-  const [portal, setPortal] = useState<LoginChoice>(initialPortal ?? 'student');
+  // The parents' options (code, Google, new account) instead of the sign-in form.
+  const [parentView, setParentView] = useState(initialPortal === 'parent');
   // Parents tab: sign in, or create a parent account; linkIntent opens the code screen next.
   // Parents P1 (codeSignup from the server): 'code' is the code-first entry, the default for the Parents tab.
   const [parentMode, setParentMode] = useState<'signin' | 'signup' | 'code' | 'email'>('signin');
   const [linkIntent, setLinkIntent] = useState(() => { try { return sessionStorage.getItem(PARENT_LINK_INTENT_KEY) === '1'; } catch { return false; } });
   const [name, setName] = useState('');
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -196,22 +193,8 @@ export const Login: React.FC<LoginProps> = ({ onLogin, isSharedCourse, isSharedA
     return () => { root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', leave); };
   }, []);
 
-  const choosePortal = (p: LoginChoice) => { setPortal(p); setAuthError(null); setInfo(null); setFieldError(null); };
-  // Tabs (WAI-ARIA): arrows move and select, Home/End jump; direction follows the page.
-  const onTabKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
-    const fwd = rtl ? 'ArrowLeft' : 'ArrowRight';
-    const back = rtl ? 'ArrowRight' : 'ArrowLeft';
-    let n = -1;
-    if (e.key === fwd) n = (i + 1) % PORTALS.length;
-    else if (e.key === back) n = (i - 1 + PORTALS.length) % PORTALS.length;
-    else if (e.key === 'Home') n = 0;
-    else if (e.key === 'End') n = PORTALS.length - 1;
-    if (n < 0) return;
-    e.preventDefault();
-    choosePortal(PORTALS[n]);
-    tabRefs.current[n]?.focus();
-  };
-  const isParent = portal === 'parent';
+  const openParents = (on: boolean) => { setParentView(on); setAuthError(null); setInfo(null); setFieldError(null); };
+  const isParent = parentView;
   const signingUp = isParent && parentMode === 'signup';
   const codeMode = isParent && codeSignup && parentMode === 'code';
   const emailMode = isParent && emailSignin && parentMode === 'email';
@@ -237,13 +220,12 @@ export const Login: React.FC<LoginProps> = ({ onLogin, isSharedCourse, isSharedA
         return;
       }
       const user = await login(email.trim(), password);
-      const ui = uiRoleFor(user.role, portal);
+      const ui = portalForRole(user.role);
       if (!ui) {
-        // Wrong portal: forget this session locally only. A server logout
-        // would also sign the account out on its other devices.
+        // No portal for this role: forget this session locally only. A server
+        // logout would also sign the account out on its other devices.
         clearSession();
-        const right = PORTAL_FOR_ROLE[user.role];
-        setAuthError(t.wrongPortal(t.portals[portal], right ? t.portals[right] : user.role));
+        setAuthError(t.noPortal);
         return;
       }
       onLogin(ui, user);
@@ -274,8 +256,6 @@ export const Login: React.FC<LoginProps> = ({ onLogin, isSharedCourse, isSharedA
       setIsLoading(false);
     }
   };
-
-  const portalIndex = PORTALS.indexOf(portal);
 
   return (
     <div className="enara-signin" ref={rootRef}>
@@ -325,15 +305,7 @@ export const Login: React.FC<LoginProps> = ({ onLogin, isSharedCourse, isSharedA
           <p>{isSharedCourse || isSharedAssessment ? t.shared : isParent ? (linkIntent ? t.parentLinkSub : signingUp ? t.parentSignupSub : t.parentSub) : t.sub}</p>
         </div>
 
-        <div className="si-seg" role="tablist" aria-label={t.portal} style={{ ['--i' as any]: portalIndex, ['--n' as any]: PORTALS.length }}>
-          <span className="thumb" aria-hidden="true" />
-          {PORTALS.map((p, i) => (
-            <button key={p} type="button" role="tab" id={`si-tab-${p}`} aria-controls="si-panel" aria-selected={portal === p} tabIndex={portal === p ? 0 : -1}
-              ref={(el) => { tabRefs.current[i] = el; }} onKeyDown={(e) => onTabKey(e, i)} onClick={() => choosePortal(p)}>{t.portals[p]}</button>
-          ))}
-        </div>
-
-        <div className="si-panel" id="si-panel" role="tabpanel" aria-labelledby={`si-tab-${portal}`}>
+        <div className="si-panel">
 
         {authError && (
           <div className="si-alert err" role="alert"><CircleAlert size={18} /><span>{authError}</span></div>
@@ -421,6 +393,11 @@ export const Login: React.FC<LoginProps> = ({ onLogin, isSharedCourse, isSharedA
         )}
         </>}
         <p className="si-hint"><Lock size={14} />{isParent ? t.parentManaged : t.managed}</p>
+        {isParent ? (
+          <p className="si-switch"><button type="button" className="si-link" onClick={() => openParents(false)} data-testid="back-to-signin">{t.backToSignin}</button></p>
+        ) : !isSharedCourse && !isSharedAssessment && (
+          <p className="si-switch">{t.parentEntry} <button type="button" className="si-link" onClick={() => openParents(true)} data-testid="open-parents">{t.parentEntryLink}</button></p>
+        )}
         </div>
 
         {demoOpen && !isParent && (

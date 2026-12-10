@@ -25,7 +25,7 @@ const csvRows = async () => ((await maintenance('GET', '/parent-emails?limit=500
 
 test.describe.serial('14 · Parents P5: CSV invitations, one email per parent', () => {
   test("School A's admin turns CSV invites on, checks a CSV (preview) and sends: ONE email for the parent of two children", async ({ browser }) => {
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     const visited: string[] = [];
     page.on('request', (r) => visited.push(r.url()));
     await page.getByRole('button', { name: 'Parents', exact: true }).first().click();

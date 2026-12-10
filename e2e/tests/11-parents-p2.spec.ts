@@ -52,7 +52,7 @@ async function codeFirst(page: Page, code: string) {
 
 test.describe.serial('11 · Parents P2: class code sheet, add your email, second device, merge', () => {
   test("School A's admin: code expiry setting, then a printed class code sheet (shown once, no code in a URL)", async ({ browser }) => {
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     const dialogs: string[] = [];
     page.on('dialog', (d) => { dialogs.push(d.message()); void d.accept(); });
     page.on('request', (r) => visited.push(r.url()));

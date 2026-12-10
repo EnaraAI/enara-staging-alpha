@@ -22,6 +22,18 @@ export function uiRoleFor(backendRole: string, choice: LoginChoice): UiRole | nu
   return ALLOWED[backendRole]?.[choice] ?? null;
 }
 
+// One sign-in form for everyone (no portal tabs): the account's own role picks
+// the portal. ENARA admins open the ENARA portal; academic managers their
+// read-only portal. Unknown roles open nothing.
+const DEFAULT_CHOICE: Record<string, LoginChoice> = {
+  student: 'student', teacher: 'admin', academic_manager: 'admin', admin: 'admin', 'enara-admin': 'enara-admin', parent: 'parent',
+};
+
+export function portalForRole(backendRole: string): UiRole | null {
+  const choice = DEFAULT_CHOICE[backendRole];
+  return choice ? uiRoleFor(backendRole, choice) : null;
+}
+
 // On reload: a stored portal is only trusted if the account may open it.
 export function restoreUiRole(backendRole: string | undefined, saved: string | null): UiRole | null {
   if (!backendRole || !saved) return null;

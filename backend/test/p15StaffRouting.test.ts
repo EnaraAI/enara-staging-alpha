@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCHOOL_ADMIN_PAGES, staffLandingPage, staffPageAllowed, uiRoleFor } from '../../frontend/services/roleRouting';
+import { portalForRole, SCHOOL_ADMIN_PAGES, staffLandingPage, staffPageAllowed, uiRoleFor } from '../../frontend/services/roleRouting';
 
 // P15 (UI journey defect): a teacher signing in through the staff card landed
 // on the school dashboard, whose every data call needs admin rights, and saw
@@ -28,5 +28,19 @@ describe('staff portal routing (frontend services/roleRouting.ts)', () => {
 
   it('school admins keep every staff page', () => {
     for (const p of SCHOOL_ADMIN_PAGES) expect(staffPageAllowed('admin', p), p).toBe(true);
+  });
+});
+
+// One sign-in form (no portal tabs): the account's own role opens its portal.
+describe('sign-in portal from the role (frontend services/roleRouting.ts)', () => {
+  it('each role opens its own portal; unknown roles open nothing', () => {
+    expect(portalForRole('student')).toBe('student');
+    expect(portalForRole('teacher')).toBe('admin');
+    expect(portalForRole('admin')).toBe('admin');
+    expect(portalForRole('academic_manager')).toBe('academic-manager');
+    expect(portalForRole('enara-admin')).toBe('enara-admin');
+    expect(portalForRole('parent')).toBe('parent');
+    expect(portalForRole('bus_supervisor')).toBeNull();
+    expect(portalForRole('')).toBeNull();
   });
 });

@@ -57,7 +57,7 @@ test.describe.serial('41 · Parents school app: saved column mappings', () => {
     const roster = await enaraApi.get('/api/school-app/roster', admin);
     const student = (roster.groups as { students: { id: string }[] }[]).flatMap((g) => g.students)[0].id;
 
-    const { context, page } = await enaraUiSession(browser, 'admin.a', 'School staff');
+    const { context, page } = await enaraUiSession(browser, 'admin.a');
     await page.getByRole('button', { name: 'Parents', exact: true }).first().click();
     await expect(page.getByTestId('school-app-admin')).toBeVisible({ timeout: 30_000 });
     const file = csv([['Yom', 'Code talib', 'Status'], [today, student, 'absent']]);
