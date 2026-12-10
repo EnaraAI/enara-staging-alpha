@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Login } from './pages/Login';
 import { AccountLink, accountLinkFromLocation } from './pages/AccountLink';
+import { ChangePassword } from './pages/ChangePassword';
 import { DemoPortal } from './pages/DemoPortal';
 import { StudentLayout, AdminSidebar, Header, staffMenuItems } from './components/Layout';
 import { SparkShell } from './components/spark/SparkShell';
@@ -14,7 +15,7 @@ import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
 import { LmsPicker, onLmsPickerPath } from './pages/LmsPicker';
 import { LmsEmailOptIn } from './components/LmsEmailOptIn';
-import { isLmsPreview, isLmsSession, lmsSessionClassId, takeLmsTarget, type LmsLandingTarget, fetchLmsStatus, fetchAssessments, fetchKnowledgeMap, fetchMyAssignments, fetchMyStudyPlan, fetchMyAssessments, fetchStudents, getSessionUser, logout, refreshSession, SESSION_EXPIRED_EVENT, SessionUser, getParentDeviceToken, resumeParentDevice, fetchParentsAdminStatus, apiRequest, type ParentsAdminStatus } from './services/apiService';
+import { isLmsPreview, isLmsSession, lmsSessionClassId, takeLmsTarget, type LmsLandingTarget, fetchLmsStatus, fetchAssessments, fetchKnowledgeMap, fetchMyAssignments, fetchMyStudyPlan, fetchMyAssessments, fetchStudents, getSessionUser, logout, refreshSession, SESSION_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, SessionUser, getParentDeviceToken, resumeParentDevice, fetchParentsAdminStatus, apiRequest, type ParentsAdminStatus } from './services/apiService';
 
 // Enara Kids: only for students their school moved to the kids interface. Loaded on demand.
 const KidsApp = React.lazy(() => import('./kids/KidsApp'));
@@ -156,13 +157,21 @@ const App: React.FC = () => {
     };
   });
 
+  // A school admin set this account's password: it chooses its own before anything else loads.
+  const [mustChangePassword, setMustChangePassword] = useState(() => !!getSessionUser()?.mustChangePassword);
+  React.useEffect(() => {
+    const onRequired = () => setMustChangePassword(true);
+    window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, onRequired);
+    return () => window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, onRequired);
+  }, []);
+
   const [kidsMode, setKidsMode] = useState(() => usesKidsApp(restoreUiRole(getSessionUser()?.role, (() => { try { return localStorage.getItem(UI_ROLE_KEY); } catch { return null; } })()), getSessionUser()));
 
   // Staff may move a student to Enara Kids (or back) at any time: re-read the account.
   useEffect(() => {
-    if (state.role !== 'student') return;
+    if (state.role !== 'student' || mustChangePassword) return;
     refreshSession().then(u => setKidsMode(usesKidsApp('student', u)), () => undefined);
-  }, [state.role]);
+  }, [state.role, mustChangePassword]);
 
   const [userName, setUserName] = useState(() => {
     const session = getSessionUser();
@@ -173,7 +182,7 @@ const App: React.FC = () => {
   // Load the signed-in user's data from the backend.
   React.useEffect(() => {
     // The academic manager portal loads only its own read-only analytics.
-    if (!state.role || state.role === 'academic-manager') return;
+    if (!state.role || state.role === 'academic-manager' || mustChangePassword) return;
     // Enara Kids loads its own lists; this layout's lists are not shown then (speed: no repeat call).
     if (state.role === 'student' && kidsMode) return;
     let cancelled = false;
@@ -190,7 +199,7 @@ const App: React.FC = () => {
         .catch(err => console.warn('Could not load students:', err));
     }
     return () => { cancelled = true; };
-  }, [state.role, kidsMode]);
+  }, [state.role, kidsMode, mustChangePassword]);
 
   // Return to the login screen when the backend rejects the session.
   React.useEffect(() => {
@@ -241,6 +250,7 @@ const App: React.FC = () => {
 
     if (role === 'parent' && !onParentsPath()) window.history.pushState({}, '', '/parents');
     setState(prev => ({ ...prev, role, page, activeAssessment, lmsTarget }));
+    setMustChangePassword(!!user.mustChangePassword);
     setKidsMode(usesKidsApp(role, user));
     setUserName(user.name || user.email);
   };
@@ -251,6 +261,7 @@ const App: React.FC = () => {
     setAssessments([]);
     setStudents([]);
     setKidsMode(false);
+    setMustChangePassword(false);
     if (state.role === 'parent') window.history.replaceState({}, '', '/parents');
     setState(prev => ({ ...prev, role: null, page: 'courses', activeAssessment: null, selectedStudent: null }));
   };
@@ -422,6 +433,16 @@ const App: React.FC = () => {
         isSharedCourse={!!state.sharedCourseId} 
         isSharedAssessment={!!state.sharedAssessmentId}
         initialPortal={onParentsPath() ? 'parent' : undefined}
+      />
+    );
+  }
+
+  if (mustChangePassword) {
+    return (
+      <ChangePassword
+        email={getSessionUser()?.email}
+        onDone={(user) => { setMustChangePassword(false); setUserName(user.name || user.email); setKidsMode(usesKidsApp(state.role, user)); }}
+        onSignOut={handleLogout}
       />
     );
   }

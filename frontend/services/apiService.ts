@@ -29,6 +29,8 @@ export interface SessionUser {
   uiMode?: 'standard' | 'kids';
   // P0 item 6: a student account that came from an LMS (while LMS launches are on).
   lmsAccount?: boolean;
+  // A school admin set this account's password: choose a new one before anything else.
+  mustChangePassword?: boolean;
 }
 
 export class ApiError extends Error {
@@ -44,6 +46,8 @@ export class ApiError extends Error {
 
 // Fired when the backend rejects our token, so the app can return to login.
 export const SESSION_EXPIRED_EVENT = 'enara-session-expired';
+// Fired when the backend asks the signed-in account to choose a new password first.
+export const PASSWORD_CHANGE_REQUIRED_EVENT = 'enara-password-change-required';
 
 // Demo sessions live in sessionStorage: closing the browser forgets them.
 const DEMO_KEY = 'enara_demo';
@@ -166,6 +170,9 @@ async function request<T = any>(method: string, path: string, body?: unknown, is
       clearSession();
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
     }
+    if (res.status === 403 && data?.error?.code === 'PASSWORD_CHANGE_REQUIRED') {
+      window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT));
+    }
     throw new ApiError(message, res.status, data?.error?.code);
   }
   // The server's request id (P5 usage chips); not enumerable, so it never
@@ -209,6 +216,13 @@ export async function login(email: string, password: string): Promise<SessionUse
     email: email.trim(),
     password,
   });
+  saveSession(data.token, data.user);
+  return data.user;
+}
+
+// The signed-in account chooses a new password. Other sessions end; this one gets a fresh token.
+export async function changeMyPassword(currentPassword: string, newPassword: string): Promise<SessionUser> {
+  const data = await request<{ token: string; user: SessionUser }>('POST', '/api/auth/password/change', { currentPassword, newPassword });
   saveSession(data.token, data.user);
   return data.user;
 }
@@ -1421,6 +1435,12 @@ export interface WorkspaceUser { id: string; email: string; name?: string; role:
 export interface WorkspaceInvitation { id: string; email: string; role: string; status: string; expiresAt: string; createdAt: string; expired?: boolean }
 export const fetchWorkspaceUsers = () => request<{ users: WorkspaceUser[] }>('GET', '/api/workspace/users');
 export const setWorkspaceUserStatus = (id: string, status: 'active' | 'disabled') => request<{ id: string; status: string }>('PUT', `/api/workspace/users/${encodeURIComponent(id)}/status`, { status });
+// A school admin creates a teacher or academic manager with a password (shown once), or gives one a new password.
+export type StaffAccountRole = 'teacher' | 'academic_manager';
+export const createWorkspaceUser = (body: { name?: string; email: string; role: StaffAccountRole; password?: string }) =>
+  request<{ user: WorkspaceUser; password: string }>('POST', '/api/workspace/users', body);
+export const resetWorkspaceUserPassword = (id: string) =>
+  request<{ id: string; email: string; password: string }>('POST', `/api/workspace/users/${encodeURIComponent(id)}/password`, {});
 export const fetchWorkspaceInvitations = () => request<{ invitations: WorkspaceInvitation[] }>('GET', '/api/workspace/invitations');
 export const createWorkspaceInvitation = (email: string, role: string) => request<{ inviteLink: string; invitation: WorkspaceInvitation }>('POST', '/api/workspace/invitations', { email, role });
 export const revokeWorkspaceInvitation = (id: string) => request<void>('DELETE', `/api/workspace/invitations/${encodeURIComponent(id)}`);

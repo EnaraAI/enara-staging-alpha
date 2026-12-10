@@ -9,7 +9,7 @@ import { User } from '../models/User';
 // changes, no file uploads, no API keys or ingestion.
 const BLOCKED: [RegExp, RegExp][] = [
   [/^(POST|PUT|PATCH|DELETE)$/, /^\/api\/workspace\/(invitations|users)(\/|$)/],
-  [/^POST$/, /^\/api\/auth\/(users|register|password-reset)(\/|$)/],
+  [/^POST$/, /^\/api\/auth\/(users|register|password-reset|password)(\/|$)/],
   [/^POST$/, /^\/api\/students\/?$/],
   [/^(POST|PUT)$/, /^\/api\/(upload|ingestion|integrations)(\/|$)/],
   [/^POST$/, /^\/api\/documents(\/|$)/],

@@ -34,6 +34,16 @@ export function previewWriteRefused(method: string, originalUrl: string): boolea
   return !PREVIEW_WRITE_ALLOWED.has(path);
 }
 
+// An account a school admin set up with a temporary password (or gave a new
+// one) can only change its password, read its session and sign out until it
+// has chosen its own password.
+const PASSWORD_CHANGE_ALLOWED = new Set(['/api/auth/password/change', '/api/auth/session', '/api/auth/logout']);
+export const PASSWORD_CHANGE_REQUIRED_MESSAGE = 'Choose a new password to continue.';
+
+export function passwordChangeBlocks(originalUrl: string): boolean {
+  return !PASSWORD_CHANGE_ALLOWED.has(originalUrl.split('?')[0].replace(/\/+$/, ''));
+}
+
 export interface AuthRequest extends Request {
   user?: AuthPayload;
 }
@@ -57,8 +67,8 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
     const verified = verifyAccessToken(token);
     // lms-speed-5: only the fields used here, as a plain object (no full document per request).
     const user = await User.findById(verified.subject)
-      .select('_id email role studentId institutionId status permissions tokenVersion')
-      .lean<Pick<IUser, 'email' | 'role' | 'studentId' | 'institutionId' | 'status' | 'permissions' | 'tokenVersion'> & { _id: { toString(): string } }>();
+      .select('_id email role studentId institutionId status permissions tokenVersion mustChangePassword')
+      .lean<Pick<IUser, 'email' | 'role' | 'studentId' | 'institutionId' | 'status' | 'permissions' | 'tokenVersion' | 'mustChangePassword'> & { _id: { toString(): string } }>();
     // A logout or password reset since the token was issued revokes it (S-1). A missing status is the schema default, active.
     if (!user || (user.status ?? 'active') !== 'active' || (user.tokenVersion ?? 0) !== verified.tokenVersion) {
       res.status(401).json({
@@ -78,6 +88,14 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
       res.status(403).json({
         error: { code: 'INSTITUTION_SUSPENDED', message: "Your school's ENARA access is suspended. Contact your school administrator.", requestId: req.requestId },
         message: "Your school's ENARA access is suspended.",
+      });
+      return;
+    }
+
+    if (user.mustChangePassword && passwordChangeBlocks(req.originalUrl || req.url)) {
+      res.status(403).json({
+        error: { code: 'PASSWORD_CHANGE_REQUIRED', message: PASSWORD_CHANGE_REQUIRED_MESSAGE, requestId: req.requestId },
+        message: PASSWORD_CHANGE_REQUIRED_MESSAGE,
       });
       return;
     }

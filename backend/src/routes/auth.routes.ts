@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { confirmPasswordResetHandler, createUser, demoLogin, login, logout, register, requestPasswordResetHandler, completeTour, session } from '../controllers/auth.controller';
+import { changePassword, confirmPasswordResetHandler, createUser, demoLogin, login, logout, register, requestPasswordResetHandler, completeTour, session } from '../controllers/auth.controller';
 import { authMiddleware, requireRole } from '../middleware/auth.middleware';
 
 const router = Router();
@@ -12,6 +12,7 @@ router.post('/register', register);
 router.post('/demo-login', demoLogin);
 router.post('/password-reset/request', requestPasswordResetHandler);
 router.post('/password-reset/confirm', confirmPasswordResetHandler);
+router.post('/password/change', authMiddleware, changePassword);
 router.post('/users', authMiddleware, requireRole('admin', 'enara-admin'), createUser);
 
 export default router;
