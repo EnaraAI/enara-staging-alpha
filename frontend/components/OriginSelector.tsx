@@ -1,12 +1,14 @@
 import React from 'react';
-import { getSessionUser } from '../services/apiService';
+import { getSessionUser, isDemoSession } from '../services/apiService';
 import { ORIGIN_LABELS, originOptionsFor, OriginView } from '../services/roleRouting';
 
 // Live / Demo (/ All) switch for teacher and class dashboards, with a
 // persistent label of the data on screen. Renders only the label when the
-// account has no choice to make.
+// account has no choice to make. A demo session is its own school, all of it
+// live: there are no separate demo rows to switch to (the switch would only
+// empty the page).
 export const OriginSelector: React.FC<{ value: OriginView; onChange: (v: OriginView) => void }> = ({ value, onChange }) => {
-  const options = originOptionsFor(getSessionUser()?.role);
+  const options = isDemoSession() ? [] : originOptionsFor(getSessionUser()?.role);
   return (
     <div className="flex flex-wrap items-center gap-2" aria-label="Data shown">
       <span
