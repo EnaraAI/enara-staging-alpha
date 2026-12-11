@@ -50,11 +50,12 @@ beforeEach(async () => {
 
 const start = (role: string, _ip = '') => request(app).post('/api/demo/start').send({ role });
 
+// ClassEnrollment is left out: a copy builds its own from the groups and class lists.
 async function countFor(inst: string) {
   let n = 0;
   for (const name of mongoose.modelNames()) {
     const m = mongoose.model(name);
-    if (m.schema.path('institutionId') && !['AiCall', 'UsageLedger', 'BudgetCounter', 'BudgetReservation', 'AlertEvent', 'AuditEvent', 'DemoSession'].includes(name)) {
+    if (m.schema.path('institutionId') && !['AiCall', 'UsageLedger', 'BudgetCounter', 'BudgetReservation', 'AlertEvent', 'AuditEvent', 'DemoSession', 'ClassEnrollment'].includes(name)) {
       n += await m.countDocuments({ institutionId: inst });
     }
   }
@@ -95,6 +96,65 @@ describe('partner demo portal', () => {
     // And not the other session's or the template's.
     const { Student } = await import('../src/models/Student');
     expect((await Student.find({ institutionId: sa!.institutionId }).lean()).every((s) => !s.id.includes('demo-template'))).toBe(true);
+  });
+
+  it('enrols the copied students in the class when the app reads membership from enrollments (as lms-test does)', async () => {
+    const env = await import('../src/config/env');
+    process.env.ENROLLMENT_READ_FROM = 'student_app,analytics,teacher_app,roster,admin';
+    env.resetConfigForTests();
+    try {
+      const a = await start('student', '10.0.0.4');
+      expect(a.status).toBe(201);
+      const { DemoSession } = await import('../src/models/DemoSession');
+      const inst = (await DemoSession.findOne({ id: a.body.sessionId }).lean())!.institutionId;
+      const { ClassEnrollment } = await import('../src/models/ClassEnrollment');
+      expect(await ClassEnrollment.countDocuments({ institutionId: inst, scope: 'class', status: 'active' })).toBe(6);
+      expect(await ClassEnrollment.countDocuments({ institutionId: inst, scope: 'group', status: 'active' })).toBe(6);
+      expect(await ClassEnrollment.countDocuments({ institutionId: 'demo-template' })).toBe(0);
+      // The student is in the course.
+      const courses = await request(app).get('/api/me/courses').set('Authorization', `Bearer ${a.body.token}`);
+      expect(courses.body.map((c: { title: string }) => c.title)).toEqual(['Everyday English A2']);
+      // The teacher's class and the admin's course list count all six students.
+      const teacher = await request(app).post('/api/demo/switch').set('Authorization', `Bearer ${a.body.token}`).send({ role: 'teacher' });
+      const overview = await request(app).get('/api/teaching/overview?origin=live').set('Authorization', `Bearer ${teacher.body.token}`);
+      expect(overview.status).toBe(200);
+      expect(overview.body.classes.map((c: { students: number }) => c.students)).toEqual([6]);
+      const admin = await request(app).post('/api/demo/switch').set('Authorization', `Bearer ${a.body.token}`).send({ role: 'admin' });
+      const school = await request(app).get('/api/analytics/overview').set('Authorization', `Bearer ${admin.body.token}`);
+      expect(school.status).toBe(200);
+      expect(school.body.courses.map((c: { students: number }) => c.students)).toEqual([6]);
+    } finally {
+      delete process.env.ENROLLMENT_READ_FROM;
+      env.resetConfigForTests();
+    }
+  });
+
+  it('moves the sample activity to today even when the set-up was edited later', async () => {
+    const { copyTemplateSchool } = await import('../src/services/demoSandbox');
+    const { LessonProgress } = await import('../src/models/LessonProgress');
+    const { Curriculum } = await import('../src/models/Curriculum');
+    const { Student } = await import('../src/models/Student');
+    const day = 24 * 3600_000;
+    const now = new Date('2026-12-11T12:00:00Z');
+    // Activity recorded 10 days ago; the course edited 3 days ago.
+    const done = new Date(now.getTime() - 10 * day);
+    const student = (await Student.findOne({ institutionId: 'demo-template' }).lean())!;
+    await LessonProgress.collection.insertOne({ institutionId: 'demo-template', studentId: student.id, lessonId: 'LSN-DEMO-A2-1', completedAt: done, updatedAt: done, createdAt: done } as never);
+    await Curriculum.collection.updateOne({ institutionId: 'demo-template' }, { $set: { updatedAt: new Date(now.getTime() - 3 * day) } });
+    // And some other record touched 2 days ago (not learner activity).
+    const { LearningEvent } = await import('../src/models/LearningEvent');
+    await LearningEvent.collection.insertOne({ id: 'EVT-DEMO-ANCHOR', institutionId: 'demo-template', studentId: student.id, createdAt: new Date(now.getTime() - 2 * day) } as never);
+    try {
+      const inst = 'demo-s-anchortest1';
+      await copyTemplateSchool(inst, now);
+      const copied = (await LessonProgress.collection.findOne({ institutionId: inst })) as { completedAt: Date } | null;
+      expect(copied!.completedAt.toISOString()).toBe(now.toISOString());
+      const { purgeDemoSchool } = await import('../src/services/demoSandbox');
+      await purgeDemoSchool(inst);
+    } finally {
+      await LessonProgress.collection.deleteMany({ institutionId: 'demo-template' });
+      await LearningEvent.collection.deleteMany({ institutionId: 'demo-template' });
+    }
   });
 
   it('switches role inside the same demo, and keeps the session alive while open', async () => {

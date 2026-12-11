@@ -3,7 +3,7 @@
 import React from 'react';
 import { AlertTriangle, ArrowRight, BookOpen, MessageSquare, Sparkles, Target, Users } from 'lucide-react';
 import { KpiCard, SparkBadge, SparkCard, SparkProgress } from '../../components/spark/Cards';
-import { attentionList, coursesByRisk, weekTrend } from '../../components/spark/adminOverviewStats';
+import { attentionList, changeFromLastWeek, coursesByRisk, studentCount, weekTrend } from '../../components/spark/adminOverviewStats';
 import type { AnalyticsOverview } from '../../services/apiService';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v)}%`);
@@ -24,6 +24,8 @@ export const AdminOverviewSpark: React.FC<{
 }> = ({ overview, loading, error, onNavigate, extras }) => {
   const t = overview?.totals;
   const active = weekTrend(overview?.weekly, 'activeStudents');
+  // The last 7 days against the last full week, so the arrow agrees with the number on the card.
+  const activeChange = changeFromLastWeek(t?.activeStudents7d, overview?.weekly, 'activeStudents');
   const questions = weekTrend(overview?.weekly, 'tutorQuestions');
   const attention = attentionList(overview?.risk, overview?.definitions.inactiveAfterDays);
   const atRisk = overview?.risk?.atRiskStudents ?? 0;
@@ -51,8 +53,8 @@ export const AdminOverviewSpark: React.FC<{
 
       <div className="sp-grid k4">
         <KpiCard label="Active this week" value={t ? t.activeStudents7d.toLocaleString() : wait} icon={Users} trend={active.trend}
-          delta={delta(active.change, 'students')}
-          note={t && t.students ? `of ${t.students.toLocaleString()} students` : 'students with any activity'} />
+          delta={delta(activeChange, 'vs last week')}
+          note={t && t.students ? `of ${studentCount(t.students)}` : 'students with any activity'} />
         <KpiCard label="Average score" value={t ? pct(t.avgScore) : wait} icon={Target}
           note={t ? `lesson completion ${pct(t.avgLessonCompletion)}` : undefined} />
         <KpiCard label={`Tutor questions (${overview?.windowDays ?? 30}d)`} value={t ? t.tutorQuestions30d.toLocaleString() : wait} icon={MessageSquare} tone="ai"
@@ -60,8 +62,11 @@ export const AdminOverviewSpark: React.FC<{
         <KpiCard label="Students at risk" value={overview ? atRisk.toLocaleString() : wait} icon={AlertTriangle} tone={atRisk ? 'warn' : 'default'}
           note={overview?.definitions.atRisk ? 'see why below' : undefined} />
       </div>
-      {(active.change !== null || questions.change !== null) && (
-        <p className="sp-muted" style={{ margin: '-4px 0 0', fontSize: 12 }}>Changes compare the last full week with the week before.</p>
+      {(activeChange !== null || questions.change !== null) && (
+        <p className="sp-muted" style={{ margin: '-4px 0 0', fontSize: 12 }}>
+          {activeChange !== null ? 'Active this week counts the last 7 days and compares them with the last full week. ' : ''}
+          {questions.change !== null ? 'Tutor questions compare the last full week with the week before.' : ''}
+        </p>
       )}
 
       <div className="sp-grid two">
@@ -101,7 +106,7 @@ export const AdminOverviewSpark: React.FC<{
                   </li>
                 ))}
               </ul>
-              {perf && perf.noScores > 0 && <p className="sp-muted" style={{ margin: '8px 0 0', fontSize: 12 }}>{perf.noScores} students have no scores yet.</p>}
+              {perf && perf.noScores > 0 && <p className="sp-muted" style={{ margin: '8px 0 0', fontSize: 12 }}>{perf.noScores === 1 ? '1 student has' : `${perf.noScores.toLocaleString()} students have`} no scores yet.</p>}
             </>
           )}
         </SparkCard>
@@ -115,7 +120,7 @@ export const AdminOverviewSpark: React.FC<{
                 <span className="sp-ico" style={{ width: 32, height: 32 }}><BookOpen size={16} /></span>
                 <div className="grow">
                   <div className="t">{c.courseName}</div>
-                  <div className="s">{c.students} students · {c.lessons} lessons · {c.tutorQuestions30d} tutor questions</div>
+                  <div className="s">{studentCount(c.students)} · {c.lessons} {c.lessons === 1 ? 'lesson' : 'lessons'} · {c.tutorQuestions30d} tutor {c.tutorQuestions30d === 1 ? 'question' : 'questions'}</div>
                 </div>
                 <div style={{ width: 140 }} className="sp-hide-sm">
                   <SparkProgress value={c.lessonCompletionRate ?? 0} label={`${c.courseName} lesson completion`} />

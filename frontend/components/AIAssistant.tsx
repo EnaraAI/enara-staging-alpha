@@ -29,6 +29,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Student, Assessment } from '../types';
 
 import { MessageContent } from './MessageContent';
+import { useUiDesign } from '../services/useUiDesign';
 
 interface AIAssistantProps {
   students: Student[];
@@ -72,6 +73,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   };
 
   const isStudent = role === 'student';
+  // The Spark design: a light panel in the page's own colours (classic keeps its dark header).
+  const spark = useUiDesign() === 'spark';
 
   const [isMinimized, setIsMinimized] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'history'>('chat');
@@ -94,9 +97,9 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
         // The welcome is shown to the student only (it is not sent to the tutor): plain words, no internal labels.
         let toDoText: string;
         if (sorted.length === 0) {
-          toDoText = `Hello! 👋 I'm your Enara AI Tutor. You have no assessments waiting. What would you like to review or practise today?\n\n[Open my courses](#navigate:courses)`;
+          toDoText = `${spark ? 'Hello!' : 'Hello! 👋'} I'm your Enara AI Tutor. You have no assessments waiting. What would you like to review or practise today?\n\n[Open my courses](#navigate:courses)`;
         } else {
-          toDoText = `Hello! 👋 I'm your Enara AI Tutor. Here is what is coming up, soonest first:\n\n`;
+          toDoText = `${spark ? 'Hello!' : 'Hello! 👋'} I'm your Enara AI Tutor. Here is what is coming up, soonest first:\n\n`;
           sorted.slice(0, 5).forEach((item, index) => {
             const due = item.dueDate ? ` · due **${friendlyDue(item.dueDate)}**` : '';
             toDoText += `${index + 1}. **${item.title}** (${item.subject})${due}\n   [Start ${item.title}](#assessment:${item.id})\n`;
@@ -297,7 +300,11 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
     await getAIResponse(userMessage);
   };
 
-  const quickActions = isStudent ? [
+  const quickActions = isStudent && spark ? [
+    { icon: null, text: 'Get ready for my next deadline', prompt: "Help me study for my top priority assessment deadline. Break it down step by step and give me 2 practice questions." },
+    { icon: null, text: 'My streak and goals', prompt: "Summarize my active study streak, total learning hours this week, and how close I am to my weekly goal." },
+    { icon: null, text: 'Practise my weakest topic', prompt: "Let's do a targeted 3-minute quiz on my weakest topic from recent assessments." },
+  ] : isStudent ? [
     { icon: <AlertCircle size={14} className="text-rose-500" />, text: "🔴 Prepare Priority Task", prompt: "Help me study for my top priority assessment deadline. Break it down step by step and give me 2 practice questions." },
     { icon: <TrendingUp size={14} className="text-teal-500" />, text: "🔥 Check Streak & Goals", prompt: "Summarize my active study streak, total learning hours this week, and how close I am to my weekly goal." },
     { icon: <Lightbulb size={14} className="text-amber-500" />, text: "🎯 Weak-Area Drill", prompt: "Let's do a targeted 3-minute quiz on my weakest topic from recent assessments." },
@@ -314,9 +321,26 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
           initial={{ x: 400, opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 400, opacity: 0 }}
-          className="fixed inset-0 lg:relative lg:inset-auto w-full lg:w-[400px] h-full bg-white border-l border-slate-200 flex flex-col overflow-hidden z-50 shadow-2xl lg:shadow-none"
+          className={`fixed inset-0 lg:relative lg:inset-auto w-full lg:w-[400px] h-full bg-white border-l border-slate-200 flex flex-col overflow-hidden z-50 shadow-2xl lg:shadow-none${spark ? ' sp-tutor' : ''}`}
+          data-testid="tutor-panel"
         >
           {/* Header */}
+          {spark ? (
+            <div className="sp-tutor-head shrink-0">
+              <div className="sp-tutor-top">
+                <div className="sp-tutor-mark" aria-hidden="true"><Sparkles size={18} /></div>
+                <div className="min-w-0 flex-1">
+                  <h3>{isStudent ? 'Tutor' : 'Data assistant'}</h3>
+                  <p>{isStudent ? 'Ask about your lessons and homework' : 'Questions about your school’s numbers'}</p>
+                </div>
+                <button type="button" className="sp-icon-btn" onClick={() => setIsOpen(false)} aria-label="Close"><X size={18} /></button>
+              </div>
+              <div className="sp-tutor-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>Chat</button>
+                <button type="button" role="tab" aria-selected={activeTab === 'history'} onClick={() => setActiveTab('history')}>History</button>
+              </div>
+            </div>
+          ) : (
           <div className="bg-slate-900 text-white shrink-0">
             <div className="p-6 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -355,14 +379,15 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
               </button>
             </div>
           </div>
+          )}
 
           {activeTab === 'chat' ? (
             <>
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50">
+              <div className={spark ? 'sp-tutor-msgs flex-1 overflow-y-auto' : 'flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50'}>
                 {messages.map((msg, i) => (
                   <div key={`chat-msg-${i}-${msg.timestamp?.getTime() || i}`} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div data-testid={msg.role === 'ai' ? 'tutor-reply' : undefined} className={`max-w-[85%] p-4 rounded-2xl text-sm leading-relaxed ${
+                    <div data-testid={msg.role === 'ai' ? 'tutor-reply' : undefined} className={spark ? `sp-tutor-bubble ${msg.role === 'user' ? 'me' : 'ai'}` : `max-w-[85%] p-4 rounded-2xl text-sm leading-relaxed ${
                       msg.role === 'user' 
                         ? 'bg-slate-900 text-white rounded-tr-none shadow-lg' 
                         : 'bg-white text-slate-700 border border-slate-100 rounded-tl-none shadow-sm'
@@ -378,8 +403,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                         />
                       )}
                       {msg.role === 'ai' && msg.citations?.length ? (
-                        <div className="mt-3 pt-2 border-t border-slate-100 space-y-0.5">
-                          <div className="text-[9px] font-black uppercase tracking-widest text-slate-400">Sources from your course</div>
+                        <div className={spark ? 'sp-tutor-sources' : 'mt-3 pt-2 border-t border-slate-100 space-y-0.5'}>
+                          <div className={spark ? 'h' : 'text-[9px] font-black uppercase tracking-widest text-slate-400'}>Sources from your course</div>
                           {msg.citations.map((c) => (
                             <div key={c.n} className="text-[11px] text-slate-500">
                               [{c.n}] {c.fileName}{c.page ? `, page ${c.page}` : ''}
@@ -387,7 +412,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                           ))}
                         </div>
                       ) : null}
-                      <div className={`text-[8px] mt-2 font-bold uppercase tracking-widest ${msg.role === 'user' ? 'text-white/40' : 'text-slate-400'}`}>
+                      <div className={spark ? 'sp-tutor-time' : `text-[8px] mt-2 font-bold uppercase tracking-widest ${msg.role === 'user' ? 'text-white/40' : 'text-slate-400'}`}>
                         {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {msg.topic}
                       </div>
                     </div>
@@ -395,9 +420,9 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                 ))}
                 {isLoading && (
                   <div className="flex justify-start">
-                    <div className="bg-white p-4 rounded-2xl rounded-tl-none border border-slate-100 shadow-sm flex items-center gap-3">
-                      <Loader2 size={16} className="text-teal-500 animate-spin" />
-                      <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Analyzing...</span>
+                    <div className={spark ? 'sp-tutor-bubble ai flex items-center gap-2' : 'bg-white p-4 rounded-2xl rounded-tl-none border border-slate-100 shadow-sm flex items-center gap-3'}>
+                      <Loader2 size={16} className={spark ? 'animate-spin' : 'text-teal-500 animate-spin'} />
+                      <span className={spark ? 'sp-muted' : 'text-xs font-bold text-slate-400 uppercase tracking-widest'}>{spark ? 'Thinking…' : 'Analyzing...'}</span>
                     </div>
                   </div>
                 )}
@@ -405,12 +430,13 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
               </div>
 
               {/* Quick Actions */}
-              <div className="px-6 py-4 bg-white border-t border-slate-100 overflow-x-auto flex gap-2 shrink-0 no-scrollbar">
+              <div className={spark ? 'sp-tutor-chips shrink-0 no-scrollbar' : 'px-6 py-4 bg-white border-t border-slate-100 overflow-x-auto flex gap-2 shrink-0 no-scrollbar'}>
                 {quickActions.map((action, i) => (
                   <button
                     key={i}
+                    type="button"
                     onClick={() => setInput(action.prompt)}
-                    className="whitespace-nowrap px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 text-[10px] font-bold text-slate-600 hover:bg-teal-50 hover:border-teal-100 hover:text-teal-700 transition-all flex items-center gap-2"
+                    className={spark ? 'sp-chip' : 'whitespace-nowrap px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 text-[10px] font-bold text-slate-600 hover:bg-teal-50 hover:border-teal-100 hover:text-teal-700 transition-all flex items-center gap-2'}
                   >
                     {action.icon}
                     {action.text}
@@ -419,7 +445,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
               </div>
 
               {/* Input */}
-              <div className="p-6 bg-white border-t border-slate-100 shrink-0">
+              <div className={spark ? 'sp-tutor-compose shrink-0' : 'p-6 bg-white border-t border-slate-100 shrink-0'}>
                 {mic.problem && <div className="mb-3"><MicProblemNotice problem={mic.problem} feature="tutor_voice" target={micTarget} /></div>}
                 <div className="relative">
                   <input
@@ -427,15 +453,18 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-                    placeholder="Ask about performance..."
+                    placeholder={isStudent && spark ? 'Ask your tutor…' : 'Ask about performance...'}
+                    aria-label={isStudent ? 'Message your tutor' : 'Message the data assistant'}
                     data-testid="tutor-input"
-                    className="w-full pl-4 pr-24 py-3 rounded-2xl bg-slate-50 border border-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/20 transition-all text-sm font-medium"
+                    className={spark ? 'sp-tutor-input' : 'w-full pl-4 pr-24 py-3 rounded-2xl bg-slate-50 border border-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/20 transition-all text-sm font-medium'}
                   />
                   <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                     {recognitionRef.current && (
                       <button 
+                        type="button"
                         onClick={toggleListening}
-                        className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                        aria-label={isListening ? 'Stop listening' : 'Start voice input'}
+                        className={spark ? `sp-tutor-mic${isListening ? ' on' : ''}` : `w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
                           isListening 
                             ? 'bg-red-500 text-white animate-pulse' 
                             : 'bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600'
@@ -446,18 +475,22 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                       </button>
                     )}
                     <button 
+                      type="button"
                       onClick={handleSend}
                       disabled={!input.trim() || isLoading}
-                      className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                      aria-label="Send"
+                      className={spark ? 'sp-tutor-send' : 'w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all'}
                     >
                       <Send size={16} />
                     </button>
                   </div>
                 </div>
-                <div className="mt-3 flex items-center justify-center gap-2 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-                  <Sparkles size={10} className="text-teal-500" />
-                  Powered by Enara Intelligence
-                </div>
+                {!spark && (
+                  <div className="mt-3 flex items-center justify-center gap-2 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                    <Sparkles size={10} className="text-teal-500" />
+                    Powered by Enara Intelligence
+                  </div>
+                )}
               </div>
             </>
           ) : (

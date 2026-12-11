@@ -17,6 +17,20 @@ export function weekTrend(weekly: WeekRow[] | undefined, metric: WeekMetric): We
   return { trend: n >= 2 ? complete : [], change: n >= 2 ? complete[n - 1] - complete[n - 2] : null };
 }
 
+/**
+ * A "this week" number (the last 7 days) against the last complete week, so the change shown next to
+ * the number always agrees with it. Null without the number or a complete week.
+ */
+export function changeFromLastWeek(current: number | null | undefined, weekly: WeekRow[] | undefined, metric: WeekMetric): number | null {
+  const complete = (weekly ?? []).slice(0, -1);
+  const last = complete[complete.length - 1]?.[metric];
+  if (current === null || current === undefined || !Number.isFinite(current) || !Number.isFinite(last)) return null;
+  return current - (last as number);
+}
+
+/** "1 student", "6 students". */
+export const studentCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'student' : 'students'}`;
+
 export interface RiskCounts { atRiskStudents: number; lowScores: number; inactive: number; overdue: number; notStarted: number }
 
 /** The reasons students need attention, largest first; reasons with nobody in them are left out. */

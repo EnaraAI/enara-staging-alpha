@@ -7,6 +7,7 @@ import { DemoSession } from '../models/DemoSession';
 import { Institution } from '../models/Institution';
 import { BudgetCounter, OrgBudget } from '../models/OrgBudget';
 import { User } from '../models/User';
+import { applyBackfill } from './enrollmentBackfill';
 import { logger, serializeError } from '../utils/logging';
 
 // Partner demo sessions. Each one-click sign-in gets its own school, copied
@@ -25,6 +26,24 @@ const NOT_COPIED = new Set([
 ]);
 // Kept when a session is wiped: what it spent (budgets and reports count it).
 const KEPT_ON_PURGE = new Set(['AiCall', 'UsageLedger', 'BudgetCounter', 'BudgetReservation', 'AlertEvent', 'AuditEvent', 'DemoSession', 'PriceCatalogRow', 'HybridAnchorSet']);
+
+// The school's set-up (accounts, classes, courses, content). Admins edit these
+// long after the sample activity was recorded, so their dates don't pick the
+// anchor: otherwise a later edit pushes the activity days or weeks into the past.
+const SETUP_MODELS = new Set([
+  'Assessment', 'AssessmentVersion', 'Assignment', 'BankItem', 'BankRubric', 'Batch', 'ClassEnrollment', 'CourseInstance',
+  'Curriculum', 'CurriculumChunk', 'CurriculumFileJob', 'ItemFormat', 'KtSubject', 'LearningObjective', 'LessonPlan',
+  'Student', 'StudentClassChoice', 'StudentTutorChoice', 'TutorFace', 'TutorFaceOptions', 'User',
+]);
+
+// What the dashboards count as a learner being active. When the template has
+// any, the newest of these is the anchor, so "Active this week" and the
+// weekly charts start from today.
+const ACTIVITY_DATES: Record<string, (d: Plain) => unknown[]> = {
+  AssessmentAttempt: (d) => [d.submittedAt],
+  LessonProgress: (d) => [d.completedAt],
+  TutorSession: (d) => [d.lastMessageAt, ...((d.messages as Plain[] | undefined) ?? []).map((m) => m?.timestamp)],
+};
 
 // Fixed template accounts (their emails carry the template id, so each copy
 // gets its own addresses).
@@ -53,29 +72,41 @@ export async function copyTemplateSchool(inst: string, now = new Date()): Promis
   }
   if (!docs.get('User')?.length) throw new AppError('The demo is not ready yet', 503, 'DEMO_NOT_READY');
 
-  // New ids for every record, and the newest template date as the anchor
-  // that maps to "now".
+  // New ids for every record, and an anchor date that maps to "now": the
+  // newest learner activity, else the newest non-set-up date, else any date.
   const sfx = crypto.randomBytes(3).toString('hex');
   const exact = new Map<string, string>();
   const objectIds = new Map<string, Types.ObjectId>();
   let anchor = 0;
+  let setupAnchor = 0;
+  let activityAnchor = 0;
+  const latest = (v: unknown, best: number) => (v instanceof Date && v.getTime() <= now.getTime() ? Math.max(best, v.getTime()) : best);
   const newId = (old: string) => (old.includes(DEMO_TEMPLATE_ID) ? old.split(DEMO_TEMPLATE_ID).join(inst) : `${old}-${sfx}`);
   const scanDates = (v: unknown): void => {
     if (v instanceof Date) anchor = Math.max(anchor, v.getTime() <= now.getTime() ? v.getTime() : 0);
     else if (Array.isArray(v)) v.forEach(scanDates);
     else if (v && typeof v === 'object' && !(v instanceof Types.ObjectId) && !Buffer.isBuffer(v)) Object.values(v).forEach(scanDates);
   };
-  for (const rows of docs.values()) {
+  for (const [name, rows] of docs) {
+    const setup = SETUP_MODELS.has(name);
+    const activity = ACTIVITY_DATES[name];
     for (const d of rows) {
+      if (activity) for (const v of activity(d)) activityAnchor = latest(v, activityAnchor);
       if (d._id instanceof Types.ObjectId) {
         const fresh = new Types.ObjectId();
         objectIds.set(d._id.toHexString(), fresh);
         exact.set(d._id.toHexString(), fresh.toHexString());
       }
       if (typeof d.id === 'string' && d.id) exact.set(d.id, newId(d.id));
-      scanDates(d);
+      if (setup) {
+        const before = anchor;
+        scanDates(d);
+        setupAnchor = Math.max(setupAnchor, anchor);
+        anchor = before;
+      } else scanDates(d);
     }
   }
+  anchor = activityAnchor || anchor || setupAnchor;
   const shift = anchor ? now.getTime() - anchor : 0;
   // Ids inside longer strings (keys such as `msg:<session>:<message>`).
   const embedded = [...exact.entries()].filter(([old]) => old.length >= 8).sort((a, b) => b[0].length - a[0].length);
@@ -112,6 +143,11 @@ export async function copyTemplateSchool(inst: string, now = new Date()): Promis
     });
     await model.collection.insertMany(copies, { ordered: false });
   }
+  // Class membership as the app reads it now (one row per student per group
+  // and class), built from the copied groups and class lists. The template
+  // may predate these rows; without them the student sees no course and the
+  // class counts read 0. Idempotent: rows the template already had are kept.
+  await applyBackfill({ institutionId: inst });
   return users;
 }
 

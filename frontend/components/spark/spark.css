@@ -205,3 +205,34 @@
 .spark .sp-card.sp-hover{transition:border-color .15s,box-shadow .15s}.spark .sp-card.sp-hover:hover{border-color:var(--electric);box-shadow:var(--shadow-md,0 4px 12px rgba(15,23,42,.08))}
 .spark .sp-stack>.sp-tabs{align-self:flex-start;max-width:100%}
 .spark [hidden]{display:none!important}
+
+/* Student tutor / data assistant side panel (components/AIAssistant.tsx) in Spark */
+.spark .sp-tutor{background:var(--card)!important;border-color:var(--border)!important;color:var(--foreground)}
+.spark .sp-tutor-head{background:var(--card);border-bottom:1px solid var(--border)}
+.spark .sp-tutor-top{display:flex;align-items:center;gap:12px;padding:14px 16px 10px}
+.spark .sp-tutor-mark{width:36px;height:36px;border-radius:var(--radius-lg);background:var(--electric-subtle);color:var(--electric);display:grid;place-items:center;flex:none}
+.spark .sp-tutor-top h3{margin:0;font:600 15px/20px var(--font-sans);color:var(--foreground)}
+.spark .sp-tutor-top p{margin:0;font-size:12.5px;line-height:16px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spark .sp-tutor-tabs{display:flex;gap:4px;padding:0 12px}
+.spark .sp-tutor-tabs button{border:0;background:none;padding:8px 10px;font:500 13.5px/20px var(--font-sans);color:var(--muted-foreground);border-bottom:2px solid transparent;cursor:pointer}
+.spark .sp-tutor-tabs button[aria-selected=true]{color:var(--electric);border-bottom-color:var(--electric)}
+.spark .sp-tutor-msgs{background:var(--background);padding:16px;display:flex;flex-direction:column;gap:12px}
+.spark .sp-tutor-bubble{max-width:85%;padding:10px 12px;border-radius:12px;font-size:14px;line-height:21px}
+.spark .sp-tutor-bubble.ai{background:var(--card);border:1px solid var(--border);color:var(--foreground);border-start-start-radius:4px}
+.spark .sp-tutor-bubble.me{background:var(--primary);color:var(--primary-foreground);border-start-end-radius:4px}
+.spark .sp-tutor-time{margin-top:6px;font-size:11px;line-height:14px;color:var(--muted-foreground)}
+.spark .sp-tutor-bubble.me .sp-tutor-time{color:rgba(255,255,255,.65)}
+.spark .sp-tutor-sources{margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:12px;color:var(--muted-foreground)}
+.spark .sp-tutor-sources .h{font-weight:600;color:var(--foreground);margin-bottom:2px}
+.spark .sp-tutor-chips{display:flex;gap:8px;overflow-x:auto;padding:10px 16px;border-top:1px solid var(--border);background:var(--card)}
+.spark .sp-chip{white-space:nowrap;border:1px solid var(--border);background:var(--card);color:var(--foreground);border-radius:99px;padding:5px 12px;font:500 12.5px/18px var(--font-sans);cursor:pointer}
+.spark .sp-chip:hover{background:var(--electric-subtle);border-color:var(--electric-subtle);color:var(--electric)}
+.spark .sp-tutor-compose{padding:12px 16px 16px;background:var(--card);border-top:1px solid var(--border)}
+.spark .sp-tutor-input{width:100%;height:42px;padding:0 84px 0 12px;border:1px solid var(--input);border-radius:var(--radius-lg);background:var(--card);font:400 14px var(--font-sans);color:var(--foreground)}
+.spark[dir=rtl] .sp-tutor-input{padding:0 12px 0 84px}
+.spark .sp-tutor-input::placeholder{color:var(--muted-foreground)}
+.spark .sp-tutor-send,.spark .sp-tutor-mic{width:32px;height:32px;border-radius:var(--radius-md);display:grid;place-items:center;border:0;cursor:pointer}
+.spark .sp-tutor-send{background:var(--electric);color:#fff}
+.spark .sp-tutor-send:disabled{opacity:.45;cursor:not-allowed}
+.spark .sp-tutor-mic{background:var(--muted);color:var(--muted-foreground)}
+.spark .sp-tutor-mic.on{background:var(--danger);color:#fff}
