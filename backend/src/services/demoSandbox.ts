@@ -120,7 +120,14 @@ export async function copyTemplateSchool(inst: string, now = new Date()): Promis
   const map = (v: unknown): unknown => {
     if (typeof v === 'string') return mapString(v);
     if (v instanceof Types.ObjectId) return objectIds.get(v.toHexString()) ?? v;
-    if (v instanceof Date) return new Date(v.getTime() + shift);
+    if (v instanceof Date) {
+      // A date that was already past stays past: anchoring on the newest
+      // activity can move later past dates (a due date after the work was
+      // handed in, a grade given later) beyond today, which would hide the
+      // scores until then. Those land on today; real upcoming dates stay ahead.
+      const t = v.getTime();
+      return new Date(t <= now.getTime() && t + shift > now.getTime() ? now.getTime() : t + shift);
+    }
     if (Array.isArray(v)) return v.map(map);
     if (v && typeof v === 'object' && !Buffer.isBuffer(v)) return Object.fromEntries(Object.entries(v as Plain).map(([k, x]) => [mapString(k), map(x)]));
     return v;

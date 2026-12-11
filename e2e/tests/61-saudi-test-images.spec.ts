@@ -18,7 +18,13 @@ test.describe.serial('61 · Saudi pack: images in tests', () => {
   test('teacher: an image-only official item and her own item with an uploaded image; a learner sees both, answers, scores 2/2', async ({ browser }) => {
     test.setTimeout(300_000);
     await maintenance('POST', '/full-seed', { action: 'run-saudi', password: secrets.enaraPassword });
-    const signIn = (email: string) => enaraApi.post<{ token: string; user: Record<string, unknown> }>('/api/auth/login', '', { email, password: secrets.enaraPassword });
+    // The product tour is not under test: mark it done (as "Skip tour" would), or it opens 1.2 s after
+    // the page and covers the answers. The Saudi seed can leave these accounts with the tour pending.
+    const signIn = async (email: string) => {
+      const r = await enaraApi.post<{ token: string; user: Record<string, unknown> }>('/api/auth/login', '', { email, password: secrets.enaraPassword });
+      await enaraApi.post('/api/auth/tour/complete', r.token, {}).catch(() => undefined);
+      return { ...r, user: { ...r.user, tourPending: false } };
+    };
     const teacher = await signIn(TEACHER);
     const stem = `ما محيط المستطيل المرسوم في الصورة بالسنتيمتر؟ (${Date.now() % 100000})`;
 

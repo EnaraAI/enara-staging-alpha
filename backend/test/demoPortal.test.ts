@@ -141,6 +141,12 @@ describe('partner demo portal', () => {
     const student = (await Student.findOne({ institutionId: 'demo-template' }).lean())!;
     await LessonProgress.collection.insertOne({ institutionId: 'demo-template', studentId: student.id, lessonId: 'LSN-DEMO-A2-1', completedAt: done, updatedAt: done, createdAt: done } as never);
     await Curriculum.collection.updateOne({ institutionId: 'demo-template' }, { $set: { updatedAt: new Date(now.getTime() - 3 * day) } });
+    // Work due 4 days ago (after it was handed in), and work due in 5 days.
+    const { Assignment } = await import('../src/models/Assignment');
+    await Assignment.collection.insertMany([
+      { id: 'ASG-DEMO-ANCHOR-1', institutionId: 'demo-template', state: 'closed', dueAt: new Date(now.getTime() - 4 * day) },
+      { id: 'ASG-DEMO-ANCHOR-2', institutionId: 'demo-template', state: 'published', dueAt: new Date(now.getTime() + 5 * day) },
+    ] as never);
     // And some other record touched 2 days ago (not learner activity).
     const { LearningEvent } = await import('../src/models/LearningEvent');
     await LearningEvent.collection.insertOne({ id: 'EVT-DEMO-ANCHOR', institutionId: 'demo-template', studentId: student.id, createdAt: new Date(now.getTime() - 2 * day) } as never);
@@ -149,11 +155,17 @@ describe('partner demo portal', () => {
       await copyTemplateSchool(inst, now);
       const copied = (await LessonProgress.collection.findOne({ institutionId: inst })) as { completedAt: Date } | null;
       expect(copied!.completedAt.toISOString()).toBe(now.toISOString());
+      // A due date that had passed (after the work was handed in) stays past, so its scores count;
+      // an upcoming one stays ahead by the same shift.
+      const dues = (await Assignment.collection.find({ institutionId: inst }).sort({ id: 1 }).toArray()) as unknown as { dueAt: Date }[];
+      expect(dues[0].dueAt.getTime()).toBeLessThanOrEqual(now.getTime());
+      expect(dues[1].dueAt.getTime()).toBe(now.getTime() + 10 * day + 5 * day);
       const { purgeDemoSchool } = await import('../src/services/demoSandbox');
       await purgeDemoSchool(inst);
     } finally {
       await LessonProgress.collection.deleteMany({ institutionId: 'demo-template' });
       await LearningEvent.collection.deleteMany({ institutionId: 'demo-template' });
+      await Assignment.collection.deleteMany({ institutionId: 'demo-template' });
     }
   });
 
