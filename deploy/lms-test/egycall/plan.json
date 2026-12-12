@@ -1,0 +1,38 @@
+{
+ "$comment": "One real call on lms-test with an Egyptian-speaking learner (owner, 12 Dec 2026). A push of this file to claude/lms-avatar-egy-call-run runs .github/workflows/lms-test-egy-call.yml once. run: true runs; false does nothing.",
+ "run": true,
+ "learner": {
+  "email": "hassan.shaker@school.enara.app",
+  "fallback": [
+   "nadine.soliman@school.enara.app"
+  ],
+  "voice": "adult",
+  "subject": "english"
+ },
+ "firstWaitS": 16,
+ "afterTurnS": 24,
+ "turns": [
+  {
+   "parts": [
+    "Hi, my name is",
+    "Mohamed."
+   ],
+   "pauseMs": 500
+  },
+  {
+   "clip": "egy"
+  },
+  {
+   "parts": [
+    "Can you give me one short question about this lesson, please?"
+   ],
+   "pauseMs": 0
+  },
+  {
+   "clip": "egy"
+  },
+  {
+   "clip": "mixed"
+  }
+ ]
+}
