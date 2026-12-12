@@ -89,7 +89,13 @@ test.describe.serial('72 · Progress map: each viewer sees only their own learne
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card.getByTestId('pp-skillmap-subject')).toHaveCount(2);
     // Several subjects: folded until opened.
-    for (const b of await card.getByRole('button', { name: /^Show \d+ skills$/ }).all()) await b.click();
+    // (An opened subject's button reads "Hide skills", so the first one still folded is clicked each time.)
+    const show = card.getByRole('button', { name: /^Show \d+ skills$/ });
+    await expect(show).toHaveCount(2);
+    await show.first().click();
+    await expect(show).toHaveCount(1);
+    await show.first().click();
+    await expect(show).toHaveCount(0);
     await expect(card.getByText(titles.eng)).toBeVisible();
     await expect(card.getByText(titles.math)).toBeVisible();
     await expect(card).not.toContainText('%');
