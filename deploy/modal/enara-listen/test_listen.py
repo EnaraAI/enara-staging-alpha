@@ -462,5 +462,136 @@ check("Whisper lesson prompt rides on every job of the lesson",
 _Wh.kind = "omni"
 check("Omnilingual ignores the prompt (no text input)", listen.Stream(_Wh, "ar", None, prompt="x").lang == "ar")
 
+
+# ------------------------------------------------------------------------------- language check in English lessons (12 Dec)
+# lid_route: what Whisper's language guess decides for one piece of an English lesson
+for (pe, pa, sec), want in [((0.97, 0.01, 3.0), "en"), ((0.02, 0.95, 3.0), "ar"), ((0.45, 0.40, 3.0), "none"),
+                            ((0.30, 0.55, 3.0), "none"), ((0.55, 0.20, 3.0), "none"), ((0.05, 0.90, 0.3), "en"),
+                            ((0.60, 0.10, 2.0), "en"), ((0.30, 0.65, 2.0), "ar")]:
+    got = listen.lid_route(pe, pa, sec)
+    check(f"lid_route p(en) {pe} p(ar) {pa} {sec} s -> {want}", got == want, got)
+
+_Wh.kind = "whisper"
+check("detect on: an English lesson's jobs carry (en, prompt, True)",
+      listen.Stream(_Wh, "en", None, prompt="The water cycle", detect=True).lang == ("en", "The water cycle", True))
+check("detect on, no prompt: (en, None, True)", listen.Stream(_Wh, "en", None, detect=True).lang == ("en", None, True))
+check("detect off (switch off): today's jobs", listen.Stream(_Wh, "en", None, prompt="x y", detect=False).lang == ("en", "x y")
+      and listen.Stream(_Wh, "en", None).lang == "en")
+check("detect only for English lessons", listen.Stream(_Wh, "ar", None, detect=True).lang == "ar")
+_Wh.kind = "omni"
+check("Omnilingual ignores detect", listen.Stream(_Wh, "ar", None, detect=True).lang == "ar")
+check("whisper_job reads every job form",
+      [listen.Listener.whisper_job(x) for x in ("en", ("en", "p"), ("en", "p", True), [("en", None, True)])]
+      == [("en", None, False), ("en", "p", False), ("en", "p", True), ("en", None, True)])
+
+
+class _Rows:
+    """A batch (rows) standing in for a tensor: index_select keeps the chosen rows."""
+    def __init__(self, rows):
+        self.rows = list(rows)
+
+    def index_select(self, dim, idx):
+        return _Rows([self.rows[i] for i in idx])
+
+    def to(self, *a):
+        return self
+
+    shape = property(lambda self: (len(self.rows),))
+
+
+class _LidTorch(FakeTorch):
+    float16 = "f16"
+
+    @staticmethod
+    def tensor(x, device=None):
+        return list(x)
+
+
+class _Out:
+    def __init__(self, last_hidden_state):
+        self.last_hidden_state = last_hidden_state
+
+
+sys.modules.setdefault("transformers", type(sys)("transformers"))
+_mo = type(sys)("transformers.modeling_outputs")
+_mo.BaseModelOutput = _Out
+sys.modules["transformers.modeling_outputs"] = _mo
+
+
+class _Model:
+    """Each audio row is ("en"|"ar"|"mix", text); generate returns what the decode would write, and records its settings."""
+    def __init__(self, fail_lid=False, fail_reuse=False):
+        self.calls, self.fail_lid, self.fail_reuse = [], fail_lid, fail_reuse
+
+    def get_encoder(self):
+        return lambda feats: _Out(feats)
+
+    def generate(self, feats=None, encoder_outputs=None, **kw):
+        if encoder_outputs is not None and self.fail_reuse:
+            raise RuntimeError("no encoder_outputs path")
+        rows = (encoder_outputs.last_hidden_state if encoder_outputs is not None else feats).rows
+        self.calls.append({"n": len(rows), "language": kw.get("language"), "prompt": "prompt_ids" in kw,
+                           "reuse": encoder_outputs is not None})
+        lang = kw.get("language")
+        return [(t if lang in (None, k if k != "mix" else None) else f"<forced {lang}>") for k, t in rows]
+
+
+class _Proc:
+    def __call__(self, audios, sampling_rate, return_tensors):
+        return type("F", (), {"input_features": _Rows(audios)})()
+
+    def get_prompt_ids(self, prompt, return_tensors):
+        return _Rows([prompt])
+
+    def batch_decode(self, ids, skip_special_tokens):
+        return ids
+
+
+def _lid_listener(**kw):
+    Lw = object.__new__(listen.Listener)
+    Lw.kind, Lw.torch, Lw.device, Lw.proc, Lw.model = "whisper", _LidTorch, "cpu", _Proc(), _Model(**kw)
+    P = {"en": (0.95, 0.02), "ar": (0.03, 0.93), "mix": (0.45, 0.42)}
+    Lw.lang_probs = lambda enc: [P[k] for k, _ in enc.rows]
+    return Lw
+
+
+class _Clip(tuple):
+    """An audio clip of 3 s whose decode is known: ("en"|"ar"|"mix", text)."""
+    def __len__(self):
+        return 3 * SR
+
+
+def _clips(*kinds):
+    texts = {"en": "I like apples", "ar": "أنا عايز أروح", "mix": "أنا بحب ال apples"}
+    return [_Clip((k, texts[k])) for k in kinds]
+
+
+Lw = _lid_listener()
+r = Lw.decode_detail(_clips("en", "ar", "mix"), ("en", "fruit, apples", True))
+check("detect: English stays English, with the lesson prompt", r["texts"][0] == "I like apples"
+      and {"n": 1, "language": "en", "prompt": True, "reuse": True} in Lw.model.calls, f"{r} {Lw.model.calls}")
+check("detect: Egyptian comes back in Arabic script, no English prompt", r["texts"][1] == "أنا عايز أروح"
+      and {"n": 1, "language": "ar", "prompt": False, "reuse": True} in Lw.model.calls, f"{r} {Lw.model.calls}")
+check("detect: mixed speech is not forced to a language", r["texts"][2] == "أنا بحب ال apples"
+      and {"n": 1, "language": None, "prompt": False, "reuse": True} in Lw.model.calls, f"{r} {Lw.model.calls}")
+check("detect: routes reported", r["routes"] == ["en", "ar", "none"], r["routes"])
+Lw = _lid_listener()
+r = Lw.decode_detail(_clips("en", "en"), ("en", None, True))
+check("detect: an all-English batch is one decode (no extra decode)", len(Lw.model.calls) == 1 and Lw.model.calls[0]["n"] == 2
+      and r["texts"] == ["I like apples"] * 2, f"{Lw.model.calls}")
+Lw = _lid_listener()
+r = Lw.decode_detail(_clips("en", "ar"), ("en", "fruit"))
+check("switch off: today's decode, English forced for every row (the bug the switch brings back)",
+      r["texts"] == ["I like apples", "<forced en>"] and Lw.model.calls == [{"n": 2, "language": "en", "prompt": True, "reuse": False}],
+      f"{r} {Lw.model.calls}")
+Lw = _lid_listener(fail_reuse=True)
+r = Lw.decode_detail(_clips("ar"), ("en", None, True))
+check("detect: without the encoder-reuse path it encodes again", r["texts"] == ["أنا عايز أروح"], f"{r}")
+Lw = _lid_listener()
+Lw.lang_probs = lambda enc: (_ for _ in ()).throw(RuntimeError("boom"))
+r = Lw.decode_detail(_clips("en", "ar"), ("en", None, True))
+check("detect: a failing language check falls back to today's decode (words never lost)",
+      r["texts"] == ["I like apples", "<forced en>"] and r.get("lid_error") == "RuntimeError", f"{r}")
+
 print(f"listen unit checks: {len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)

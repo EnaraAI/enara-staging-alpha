@@ -1,7 +1,7 @@
 """enara-listen: ENARA's own listening for live lessons (owner's pick, 6 Dec 2026: Meta Omnilingual ASR, omniASR_LLM_1B).
 
 The browser streams the student's microphone here over a websocket while the lesson is live:
-    wss://<this app>/ws?t=<token>      binary PCM16 mono 16 kHz in; JSON out:
+    wss://<this app>/ws?t=<token>[&prompt=<lesson terms>][&detect=1]      binary PCM16 mono 16 kHz in; JSON out:
     {"type": "ready"} once, then {"type": "partial"|"final", "u", "text", "lag_ms", ...}; text {"type": "end"} forces a final.
 The token is minted by the LMS server for one lesson (backend/src/services/ourListen.ts): "v1.<expiry>.<lang>.<session>.<sig>",
 sig = HMAC-SHA256(service key, "v1.<expiry>.<lang>.<session>"). The service key is derived from the CI maintenance token
@@ -143,7 +143,9 @@ class Listen:
 
 
 def make_api(owner, health_body):
-    """The service's web API (both pools): GET /health, POST /warm, the lesson websocket /ws?t=<token>[&prompt=<lesson terms>]."""
+    """The service's web API (both pools): GET /health, POST /warm, the lesson websocket /ws?t=<token>[&prompt=<lesson terms>][&detect=1].
+    detect=1 (English pool, English lessons; the LMS switch ourListenLangDetect): each piece's language is checked first and
+    Arabic speech is written in Arabic (listen.lid_route). Without it: today's decode (English forced)."""
     import asyncio
     import hmac
     import json
@@ -167,14 +169,15 @@ def make_api(owner, health_body):
         return {"ok": True, "ready": True, "load_s": owner.load_s}
 
     @api.websocket("/ws")
-    async def ws(sock: WebSocket, t: str = "", prompt: str = ""):
+    async def ws(sock: WebSocket, t: str = "", prompt: str = "", detect: str = ""):
         who = check_token(t, owner.key, time.time())
         if not who:
             await sock.close(code=4401)
             return
         await sock.accept()
         out: asyncio.Queue = asyncio.Queue()
-        s = L.stream(LANGS[who[0]], on_event=out.put_nowait, prompt=prompt[:400] or None)  # prompt: Whisper only
+        s = L.stream(LANGS[who[0]], on_event=out.put_nowait, prompt=prompt[:400] or None,  # prompt, detect: Whisper only
+                     detect=detect == "1")
         opened = last = time.time()
 
         async def sender():
@@ -242,5 +245,5 @@ if EN["on"]:
 
             def health():
                 return {"ok": True, "engine": "whisper", "model": WHISPER[0][0], "preset": L.preset, "per_card": EN["per_card"],
-                        "gpu": EN["gpu"], "decodes": [L.decodes]}
+                        "gpu": EN["gpu"], "decodes": [L.decodes], "lid": True}  # lid: takes &detect=1 (language check)
             return make_api(self, health)
