@@ -1186,3 +1186,22 @@ Plan: `docs/avatar/PLAN_LIVE_CALL_FIXES.md` (in PR 348). P4 (Egyptian explanatio
 - Open for the owner: parent skill states use work not yet released by the teacher (no score shown); no screens built.
 - Correction to an earlier claim: the E2E workflow does NOT run backend unit tests. DB-backed backend tests are not run by CI; only the
   pure tests I ran locally and the E2E scenarios cover these changes.
+
+## 12 Dec 2026, afternoon: deploys and second round
+
+- PR 348 (board safety, P1): deployed to lms-test 1:23 PM Cairo (commit 453b52bff, sitecheck: deployed, /ready 200).
+- PR 349 (notice + demo bar, P2/P3): deployed 1:27 PM Cairo (commit ac0ce3e7d, same check).
+- PR 350 (progress-map routes, switch PARENT_PROGRESS_MAP_ENABLED): open, E2E running when this was written.
+- PR 352 (progress-map pages, branch claude/lms-progress-map-pages, stacked on 350): parent "Skills map" card in the parents app
+  (Learning > This term; frontend/parents/screens/SkillsMapView.tsx + SkillsMap.tsx), "Time to review" section on the student's
+  existing progress page (StudentProgressSimple.tsx). Unit tests 9 passed; E2E phone test added to 72-progress-map.spec.ts.
+  Owner saw the two parent screenshots (local render). Student section: no screenshot.
+- Owner's second phone test: (a) "getting ready" still seen while the tutor thinks; (b) "Hi my name is Mohamed" heard cut,
+  the tutor confused. PR 351 (branch claude/lms-live-call-hearing):
+  - cause of (b) found in code: enara-listen ends a sentence at end_silence 0.32 s (listen.py), each final was its own turn
+    (avatarVoice.ts heard()), and a 1-2 word final while reply text was queued was dropped as a stray word.
+  - fix: switch liveJoinSpeech (ENARA_ENGINE_V2; on in lms-test flags; features.joinSpeech): voiceText.ts joinContinued joins a
+    final to the turn before it when the tutor has not started speaking since and it is within 8 s.
+  - (a) not reproduced; the deployed rule reads correct. Backstops added (preparingAfterSpeech, preparingAfterTurn(replied)).
+    Possible cause still open: an old page open in his browser.
+  - not done: recognition errors inside the service (a misheard word). Would need a Modal change and measurement; needs his OK.
