@@ -1,0 +1,31 @@
+{
+ "$comment": "Lip sync gate for the generated talking clips (.github/workflows/avatar-genfoot-sync.yml). Owner 7 Dec: full generation only if LSE-C >= 5.0 and |offset| <= 2 (live HD avatar: LSE-C 5.13 / 5.18 at offset 0 / +1). old_lc_real720full = the 3 Dec LongCat clip, reference only. 7 Dec night: 4 clips of the full set (c00 fusha, c01 Egyptian, c02 English, c03 fusha) + a row with the audio advanced 80 ms (the -2 frame LongCat offset of the pilot).",
+ "scorer_sha": "7b535303ec28ed1a966a20f5eda160228504b5c1",
+ "gate": {
+  "lse_c_min": 5.0,
+  "offset_max": 2
+ },
+ "clips": [
+  {
+   "name": "c00",
+   "video": "/genfoot/full/talk/c00.mp4",
+   "wav": "/genfoot/full/talk/c00.wav"
+  },
+  {
+   "name": "c01",
+   "video": "/genfoot/full/talk/c01.mp4",
+   "wav": "/genfoot/full/talk/c01.wav"
+  },
+  {
+   "name": "c02",
+   "video": "/genfoot/full/talk/c02.mp4",
+   "wav": "/genfoot/full/talk/c02.wav"
+  },
+  {
+   "name": "c03",
+   "video": "/genfoot/full/talk/c03.mp4",
+   "wav": "/genfoot/full/talk/c03.wav"
+  }
+ ],
+ "audio_advance_s": 0.08
+}
