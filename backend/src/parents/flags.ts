@@ -17,6 +17,8 @@
 //                               cards (docs/parents/ALL_SUBJECTS_PLAN.md)
 //   PARENT_CSV_INVITES_ENABLED  P5: CSV invitations (plus the school's own "CSV invites"
 //                               setting, default off), one email per parent address
+//   PARENT_PROGRESS_MAP_ENABLED the progress map (services/progressMap.ts): a parent's plain view of their child's skills, reviews due
+//                               on the knowledge map, and a teacher's view narrowed to the subjects they teach the student
 const on = (name: string) => /^(true|1|yes)$/i.test((process.env[name] ?? '').trim());
 
 export const parentSettingsEnabled = () => on('PARENT_SETTINGS_ENABLED');
