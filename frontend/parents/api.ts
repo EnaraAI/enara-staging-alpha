@@ -41,6 +41,12 @@ export interface SubjectFull {
   recommendations: { source: string; items: Rec[] };
 }
 
+// Progress map (PARENT_PROGRESS_MAP_ENABLED): 404 when the switch is off (the card is then not shown).
+export type SkillState = 'mastered' | 'learning' | 'not_started';
+export interface SkillCounts { mastered: number; learning: number; not_started: number; reviewDue: number }
+export interface ProgressMapSkill { id: string; title: string; translations?: { ar?: { title?: string }; en?: { title?: string } }; state: SkillState; reviewDue: boolean }
+export interface ProgressMap { generatedAt: string; available: boolean; subjects: { curriculumId: string; name: string; counts: SkillCounts; skills: ProgressMapSkill[] }[]; totals: SkillCounts }
+
 const L = (id: string) => `/api/parents/learners/${encodeURIComponent(id)}`;
 export const parentsApi = {
   learners: () => apiRequest<{ generatedAt: string; learners: LearnerChip[]; pending: { linkId: string }[]; hiddenBySchool?: number }>('GET', '/api/parents/learners'),
@@ -52,6 +58,7 @@ export const parentsApi = {
   alerts: (id: string) => apiRequest<{ alerts: { mock: boolean; items: Alert[] } }>('GET', `${L(id)}/alerts`),
   report: (id: string) => apiRequest<Report>('GET', `${L(id)}/report`),
   share: (id: string, channel: 'email' | 'whatsapp') => apiRequest<{ ok: boolean; preview?: string; stub?: boolean }>('POST', `${L(id)}/report/share`, { channel }),
+  progressMap: (id: string) => apiRequest<ProgressMap>('GET', `${L(id)}/progress-map`),
   subjects: (id: string) => apiRequest<SubjectsOverview>('GET', `${L(id)}/subjects`),
   subject: (id: string, key: string) => apiRequest<SubjectFull>('GET', `${L(id)}/subjects/${encodeURIComponent(key)}`),
   controls: (id: string) => apiRequest<Controls>('GET', `${L(id)}/controls`),

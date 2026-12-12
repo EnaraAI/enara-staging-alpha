@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Check, MessageCircle, Sparkles, TrendingUp } from 'lucide-react';
+import { ArrowRight, Check, MessageCircle, RotateCcw, Sparkles, TrendingUp } from 'lucide-react';
 import type { KnowledgeMapObjective, MasteryStatus } from '../services/apiService';
 
 // The student's own progress page, in plain words (student view only; a
@@ -49,6 +49,8 @@ export const StudentProgressSimple: React.FC<{
   const practise = by('practise').sort((a, b) => Number(b.isGap) - Number(a.isGap) || (a.masteryEstimate ?? 0) - (b.masteryEstimate ?? 0));
   const got = by('got');
   const fresh = by('new').sort((a, b) => Number(b.readyToLearn) - Number(a.readyToLearn));
+  // Progress map: skills whose review is due (a skill learned before that is time to check again).
+  const review = objectives.filter((o) => o.reviewDue === true);
   const find = (id?: string) => objectives.find((o) => o.id === id);
 
   // One thing to do now: the teacher's ask first, then a suggestion, then the weakest skill, then something new.
@@ -75,10 +77,12 @@ export const StudentProgressSimple: React.FC<{
         <button onClick={() => onOpen(o)} className="flex-1 min-w-[12rem] text-left hover:underline decoration-slate-300 underline-offset-4">
           <Title o={o} />
         </button>
+        {o.reviewDue && <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700" data-testid="review-due"><RotateCcw size={14} aria-hidden="true" /> Review due</span>}
         {improving?.has(o.id) && <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><TrendingUp size={14} aria-hidden="true" /> Getting better</span>}
         <Meter status={o.masteryStatus} />
         {g === 'practise' && <button onClick={() => onPractise(o)} className={link} style={linkStyle}>Practise</button>}
         {g === 'new' && <button onClick={() => onCheck(o)} className={link} style={linkStyle}>Try it</button>}
+        {g === 'got' && !o.needsVerification && o.reviewDue && <button onClick={() => onCheck(o)} className={link} style={linkStyle}>Review now</button>}
         {g === 'got' && o.needsVerification && <button onClick={() => onCheck(o)} className={link} style={linkStyle}>Check again</button>}
       </li>
     );
@@ -129,6 +133,21 @@ export const StudentProgressSimple: React.FC<{
         <section className={`${card} p-5`}>
           <p className="m-0 flex items-center gap-2 text-lg font-bold text-emerald-800"><Check size={20} aria-hidden="true" /> Great work: you've got every skill so far.</p>
           <p className="m-0 mt-1 text-slate-700">A quick check now and then keeps them fresh.</p>
+        </section>
+      )}
+
+      {review.length > 0 && (
+        <section className={`${card} p-5`} data-testid="review-today" aria-labelledby="review-today-title">
+          <h2 id="review-today-title" className="m-0 flex items-center gap-2 text-lg font-bold text-slate-900"><RotateCcw size={18} aria-hidden="true" /> Time to review <span className="text-slate-500 font-semibold">({review.length})</span></h2>
+          <p className="m-0 mt-1 text-sm text-slate-600">A short check keeps what you learned. These are due now.</p>
+          <ul className="m-0 mt-2 p-0 list-none divide-y divide-slate-100">
+            {review.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                <button onClick={() => onOpen(o)} className="flex-1 min-w-[12rem] text-left hover:underline decoration-slate-300 underline-offset-4"><Title o={o} /></button>
+                <button onClick={() => onCheck(o)} className={secondary}>Review now</button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
