@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DEMO_CHANGED_EVENT, demoHeartbeat, endDemo, getSessionUser, isDemoSession, switchDemoRole, type DemoRole } from '../services/apiService';
 import { uiRoleFor } from '../services/roleRouting';
+import { LIVE_CALL_EVENT, liveCallOpen } from '../services/liveCallUi';
+import { DemoBarView } from './DemoBarView';
 
 // Shown on every screen of a partner demo: which role you're in, switching
 // roles inside the same demo school, and ending it (its data is deleted).
 // Keeps the demo alive while the page is open; once the browser closes, the
 // server wipes it a few minutes later.
-const LABELS: Record<DemoRole, string> = { student: 'Student', teacher: 'Teacher', admin: 'School admin' };
 const UI_ROLE_KEY = 'enara_ui_role';
 
 export const DemoBar: React.FC = () => {
@@ -20,6 +21,15 @@ export const DemoBar: React.FC = () => {
     return () => window.removeEventListener(DEMO_CHANGED_EVENT, update);
   }, []);
   const role = getSessionUser()?.role as DemoRole | undefined;
+  // During a live call the bar sat on the answer box and Send (owner's phone test, 12 Dec 2026): it folds into a small tab on the
+  // side, and opens from there when wanted.
+  const [inCall, setInCall] = useState(liveCallOpen);
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    const update = () => { setInCall(liveCallOpen()); setOpened(false); };
+    window.addEventListener(LIVE_CALL_EVENT, update);
+    return () => window.removeEventListener(LIVE_CALL_EVENT, update);
+  }, []);
 
   useEffect(() => {
     if (!demo) return;
@@ -55,32 +65,5 @@ export const DemoBar: React.FC = () => {
     window.location.assign('/demo?ended=1');
   };
 
-  return createPortal(
-    <div
-      role="region"
-      aria-label="Demo controls"
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1000] flex flex-wrap items-center gap-2 rounded-2xl bg-slate-900/95 px-3 py-2 text-sm text-white shadow-xl max-w-[calc(100vw-2rem)]"
-    >
-      <span className="px-2 font-semibold">Demo</span>
-      <span className="hidden sm:inline text-slate-300 pr-1">Deleted when you close the browser</span>
-      <span className="flex rounded-xl bg-slate-800 p-1">
-        {(Object.keys(LABELS) as DemoRole[]).map((r) => (
-          <button
-            key={r}
-            type="button"
-            disabled={busy}
-            aria-pressed={r === role}
-            onClick={() => switchTo(r)}
-            className={`rounded-lg px-3 py-1.5 font-semibold ${r === role ? 'bg-white text-slate-900' : 'text-slate-200 hover:bg-slate-700'}`}
-          >
-            {LABELS[r]}
-          </button>
-        ))}
-      </span>
-      <button type="button" disabled={busy} onClick={end} className="rounded-lg border border-slate-600 px-3 py-1.5 font-semibold hover:bg-slate-800">
-        End demo
-      </button>
-    </div>,
-    document.body,
-  );
+  return createPortal(<DemoBarView role={role} busy={busy} folded={inCall && !opened} inCall={inCall} onOpen={() => setOpened(true)} onFold={() => setOpened(false)} onSwitch={switchTo} onEnd={end} />, document.body);
 };

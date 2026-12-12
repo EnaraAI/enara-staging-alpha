@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isEcho, isRepeatUtterance, REPEAT_WINDOW_MS } from './voiceText.ts';
+import { isEcho, isRepeatUtterance, joinContinued, JOIN_SPEECH_MS, REPEAT_WINDOW_MS } from './voiceText.ts';
 
 // Live calls (2 Nov): each sentence reached the tutor twice while the
 // transcription session was being replaced. One answer per sentence.
@@ -44,4 +44,19 @@ test('English, Arabic and a mix of both are kept', () => {
 test('the ask-again line follows the call language', () => {
   assert.match(notCaughtLine('english'), /didn't catch/);
   assert.match(notCaughtLine('arabic'), /[؀-ۿ]/);
+});
+
+// liveJoinSpeech: the owner's phone test, 12 Dec 2026.
+test('a sentence said in two breaths is one turn: the second part is joined to the first while the tutor has not answered aloud', () => {
+  const first = { text: 'Hi, my name is', at: 1000 };
+  assert.equal(joinContinued('Mohamed', first, false, 2500), 'Hi, my name is Mohamed');
+  assert.equal(joinContinued('Mohamed.', { text: 'Hi, my name is.', at: 1000 }, false, 2500), 'Hi, my name is Mohamed.');
+  assert.equal(joinContinued('محمد', { text: 'أنا اسمي', at: 1000 }, false, 2500), 'أنا اسمي محمد');
+});
+test('not joined: the tutor already started to answer, the turn before is old, or there is none', () => {
+  const first = { text: 'Hi, my name is', at: 1000 };
+  assert.equal(joinContinued('Mohamed', first, true, 2500), 'Mohamed');
+  assert.equal(joinContinued('Mohamed', first, false, 1000 + JOIN_SPEECH_MS + 1), 'Mohamed');
+  assert.equal(joinContinued('Mohamed', null, false, 2500), 'Mohamed');
+  assert.equal(joinContinued('word', { text: 'x'.repeat(600), at: 1000 }, false, 2500), 'word');
 });

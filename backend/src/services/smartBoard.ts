@@ -51,11 +51,12 @@ export type BoardSpec = Exclude<VisualSpec, { kind: 'none' }>;
 // Owner rule (7 Dec 2026): the board is for GRAPHICS and visual explanations ONLY: diagrams, drawings, light animation and visual
 // metaphors that explain the idea, built up step by step with the speech. No text-heavy content (no paragraphs, no summary sentence
 // under the drawing); only short labels on the drawing, and an equation only as part of a visual (a balance for س + 9 = 4). The board
-// shows what the tutor is explaining right now: when the learner asks a question, the learner's question.
+// shows what the tutor is explaining right now. Board safety (12 Dec 2026): it is drawn from the lesson and the tutor's reply only,
+// never from the learner's words (services/boardSafety.ts).
 export const BOARD_FORMAT = `Reply with ONLY one JSON object, no Markdown fences. Write "kind" first, then "title", then the drawing.
 THE BOARD SHOWS GRAPHICS ONLY: a drawing, a diagram or a visual metaphor that explains the idea. No sentences, no paragraphs, no
 summary or note under it, no tables or bullet text. Text only as short labels ON the drawing (at most 4 words each, at most 8 labels)
-and a short title (at most 6 words). Write it in the language of the student's message ("rtl":true when it is in Arabic).
+and a short title (at most 6 words). Write it in the language of the tutor's reply ("rtl":true when it is in Arabic).
 Shapes you may use:
 {"kind":"svg","title":"...","svg":"<svg viewBox=\\"0 0 600 360\\" width=\\"100%\\" xmlns=\\"http://www.w3.org/2000/svg\\">...</svg>"}   (a real picture: a process, a cycle, where things are, particles, forces, a comparison drawn as pictures)
 ${MATH_SPEC_FORMAT}
@@ -74,15 +75,20 @@ THE BOARD IS BUILT UP PART BY PART while the tutor explains, in the order of the
   arrow or path across a label: put the label beside it), 24px margin inside the
   viewBox, white background, blue #0056D2 accents.`;
 
-/** What the board draws: the learner's LATEST question when there is one (the lesson is background only). */
-export function boardDrawPrompt(params: { question: string; context?: string }): string {
+/** What the board draws (owner, 12 Dec 2026: board safety): what the TUTOR's reply explains, inside the lesson. The student's words are
+ *  never given to the drawing model (services/boardSafety.ts: a misheard or off-lesson sentence once became the board's title). */
+export function boardDrawPrompt(params: { tutor: string; lesson?: string; background?: string }): string {
   return (
-    'You draw the smart board next to an AI tutor who is talking with a school student.\n\n' +
-    (params.context ? `<background>${params.context}</background>\n` : '') +
-    `<student_latest_message>${params.question}</student_latest_message>\n\n` +
-    "DRAW WHAT THE STUDENT'S LATEST MESSAGE ASKS ABOUT, with the student's own numbers and words. The lesson and the earlier " +
-    'conversation are background only (use them when the student says "this" or "it"); never draw the lesson topic, or an example from ' +
-    'the format below, instead of the question.\n'
+    'You draw the smart board next to an AI tutor who is talking with a school student (a child).\n\n' +
+    (params.lesson ? `<lesson>${params.lesson}</lesson>\n` : '') +
+    (params.background ? `<tutor_said_before>${params.background}</tutor_said_before>\n` : '') +
+    `<tutor_reply>${params.tutor}</tutor_reply>\n\n` +
+    "DRAW WHAT THE TUTOR'S REPLY EXPLAINS, and only that: its idea, its example, its numbers and its words, inside this lesson. The " +
+    "title and every label use only words from the lesson and from the tutor's reply. You are not shown the student's words: never " +
+    'guess them. What the tutor said before is background only (what "it" refers to). If the reply does not explain something from ' +
+    'the lesson (a greeting, small talk, praise only, asking the student to say it again, bringing the student back to the lesson, a ' +
+    'refusal), reply with exactly {"kind":"none"}. Everything is for children: nothing about smoking, alcohol, drugs, weapons, ' +
+    'violence, or bodies in a sexual way; in doubt, {"kind":"none"}.\n'
   );
 }
 

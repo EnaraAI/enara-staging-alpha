@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RolePlaySceneCard, type SceneCardData } from './RolePlaySceneCard';
 import { ALL_PARTS, newerBoard, SmartScreen } from './SmartScreen';
+import { markLiveCall, PREPARING_START, preparingAfterLine, preparingAfterSpeech, preparingAfterTurn, type PreparingState } from '../../services/liveCallUi';
 import { EnaraMark } from '../brand/EnaraLogo';
 import { X, Loader2, AlertCircle, RefreshCw, Mic, MicOff, Volume2, VolumeX, Captions, CaptionsOff, Clock } from 'lucide-react';
 import { createClient, AnamEvent } from '@anam-ai/js-sdk';
@@ -69,7 +70,8 @@ type AvatarSessionResponse = {
 
 // The server's live call switches (ENARA_ENGINE_V2 liveMute, ...): off means the call looks as before.
 // smartScreen: the board next to the tutor (in place of the Visual Aid panel), changing with each sentence.
-type LiveCallFeatures = { mute?: boolean; captions?: boolean; timeUsed?: boolean; smartScreen?: boolean };
+// joinSpeech (liveJoinSpeech): a sentence said in two breaths reaches the tutor as one turn.
+type LiveCallFeatures = { mute?: boolean; captions?: boolean; timeUsed?: boolean; smartScreen?: boolean; joinSpeech?: boolean };
 
 // liveTimeUsed: the warning shows this long before the call's maximum length.
 const CALL_END_WARNING_SECONDS = 120;
@@ -201,6 +203,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const [tutorSaving, setTutorSaving] = useState<string | null>(null);
   const anamReadyRef = useRef(false);
   const [features, setFeatures] = useState<LiveCallFeatures>({});
+  const featuresRef = useRef<LiveCallFeatures>({});
+  featuresRef.current = features;
   // liveTimeUsed: before the call, the learner's calls today (null when the switch is off); during it, the
   // usage read when this call started, when it started, and a once-a-second tick for the clock.
   // (read again each time the modal opens)
@@ -213,7 +217,15 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   // within a call; a new call starts with both on.
   const [micMuted, setMicMuted] = useState(false);
   // ourVoice: the server is waiting for the teacher's voice (its GPU wakes in up to about 2 minutes): {wait: 'voice'} lines.
+  // Shown only before the tutor's first sound of the call (services/liveCallUi.ts, P2): later sentences send the same lines while
+  // the tutor is talking.
   const [teacherPreparing, setTeacherPreparing] = useState(false);
+  const preparingRef = useRef<PreparingState>(PREPARING_START);
+  const setPreparing = useCallback((next: PreparingState) => {
+    if (next === preparingRef.current) return;
+    preparingRef.current = next;
+    setTeacherPreparing(next.shown);
+  }, []);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const micMutedRef = useRef(false);
   const voiceMutedRef = useRef(false);
@@ -545,7 +557,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     // smartScreen: an unfinished reply's reveals go with it.
     pendingRevealsRef.current = [];
     replyBoardRef.current = { on: false, base: 0, tagged: false, started: 0 };
-    setTeacherPreparing(false);
+    setPreparing(preparingAfterTurn(preparingRef.current));
     caption('tutor', '', 'close');
     setStatus(kind !== 'turn' ? 'Speaking…' : language === 'arabic' ? 'Thinking… (Arabic)' : 'Thinking… (English)');
 
@@ -623,8 +635,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           if (data.board === 'next') { pendingRevealsRef.current.push(data.say.trim()); replyBoardRef.current.tagged = true; }
         }
         // ourVoice: the teacher's voice is still waking up: say so instead of silence; it goes when the sentence plays.
-        if (data.wait === 'voice') setTeacherPreparing(true);
-        else if (typeof data.audio === 'string' || typeof data.avatar === 'number' || typeof data.said === 'number') setTeacherPreparing(false);
+        setPreparing(preparingAfterLine(preparingRef.current, data));
         if (inline && typeof data.audio === 'string') inlineSentences.get(data.s)?.push(decodeBase64(data.audio));
         // avatarLiveTutor: a room sentence sent in pieces: its real length, once it is all in the room.
         if (inline && typeof data.avatar_s === 'number' && typeof data.s === 'number') voice.remoteSeconds(data.s, data.avatar_s);
@@ -651,7 +662,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         return;
       }
       handleLine(buffer);
-      setTeacherPreparing(false);
+      setPreparing(preparingAfterTurn(preparingRef.current, !!reply));
       endInline();
       // ENARA's voice was refused: carry on with the video tutor's voice.
       if (voiceDown) {
@@ -675,7 +686,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         }, 22_000);
       }
     } catch (e) {
-      setTeacherPreparing(false);
+      setPreparing(preparingAfterTurn(preparingRef.current));
       console.error('[AVATAR] Spoken answer failed', e);
       if (!current()) return;
       if (kind !== 'turn') return;
@@ -739,6 +750,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       onHearing: (text) => { clearSilenceTimer(); hearingSinceRef.current ??= Date.now(); caption('learner', text, 'replace'); },
       // liveCaptions: each sentence as its audio starts.
       onSpeaking: (text) => {
+        setPreparing(preparingAfterSpeech(preparingRef.current));
         caption('tutor', text, 'append');
         // smartScreen: the next part appears as its sentence starts (with any earlier one whose sentence was skipped).
         const reply = replyBoardRef.current;
@@ -761,6 +773,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       onListenWaiting: (waiting) => setStatus(waiting ? LISTEN_WAITING : 'Listening…'),
     });
     voiceRef.current = voice;
+    voice.setJoinSpeech(!!featuresRef.current.joinSpeech);
     // liveMute: a reconnect keeps the learner's microphone choice. No microphone: nothing listens (the learner types).
     if (micMutedRef.current || noMicRef.current) voice.setMicMuted(true);
     voice
@@ -1069,6 +1082,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     setLoading(true);
     setError(null);
     if (!reconnect) { setArtifactHtml(null); setScene(null); setBoardRevealed(0); pendingRevealsRef.current = []; }
+    if (!reconnect) setPreparing(PREPARING_START); // a new call: the voice may be waking again
     setTavusUrl(null);
     setProvider(null);
     setStatus(reconnect ? 'Reconnecting…' : 'Starting session…');
@@ -1102,6 +1116,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       const data: AvatarSessionResponse = await res.json();
       sessionIdRef.current = data.session_id;
       setFeatures(data.features ?? {});
+      featuresRef.current = data.features ?? {};
       setExpressiveUi(data.expressive ? { panel: data.expressive.panel === 'left' ? 'left' : 'right' } : null);
       if (data.features?.timeUsed) {
         setCallStartedAt(Date.now());
@@ -1349,6 +1364,13 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     }
   };
 
+  // P3: the partner demo's bar folds into a side tab while the call is open (components/DemoBar.tsx).
+  useEffect(() => {
+    if (!isOpen) return;
+    markLiveCall(true);
+    return () => markLiveCall(false);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   // liveTimeUsed: this call's clock, today's totals (read when the call started, plus this call) and the warning
@@ -1409,7 +1431,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         </div>
 
         {teacherPreparing && (
-          <div role="status" aria-live="polite" data-testid="teacher-preparing" className="absolute top-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-4 py-2 rounded-full bg-slate-800/90 border border-teal-400/40 text-white text-sm shadow-lg">
+          <div role="status" aria-live="polite" data-testid="teacher-preparing" className="shrink-0 flex items-center justify-center gap-2 px-4 py-1.5 bg-slate-800 border-b border-teal-400/30 text-white text-xs sm:text-sm">
             <Loader2 size={16} className="animate-spin text-teal-400" />
             <span lang="ar" dir="rtl">المدرّس بيجهّز…</span>
             <span className="text-slate-300">· Your teacher is getting ready…</span>
