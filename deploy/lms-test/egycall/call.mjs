@@ -163,6 +163,22 @@ async function lesson(browser) {
   writeFileSync(webm, Buffer.alloc(0));
   await page.exposeFunction('__saveChunk', (b64) => { appendFileSync(webm, Buffer.from(b64, 'base64')); return true; });
   page.on('pageerror', (e) => result.errors.length < 30 && result.errors.push(`pageerror ${mask(e.message).slice(0, 200)}`));
+  // What the page could not reach (hosts only, nothing secret): console errors, failed requests, websockets.
+  result.net = [];
+  const note = (x) => { if (result.net.length < 80) result.net.push(x); };
+  const host = (u) => { try { const x = new URL(u); return `${x.protocol}//${x.host}${x.pathname.slice(0, 40)}`; } catch { return '?'; } };
+  page.on('console', (m) => { if (m.type() === 'error' || /\[AVATAR\]|listen|room/i.test(m.text())) note(`console ${m.type()} ${mask(m.text()).slice(0, 220)}`); });
+  page.on('requestfailed', (q) => note(`failed ${host(q.url())} ${q.failure()?.errorText ?? ''}`));
+  page.on('response', (r) => { if (r.status() >= 400 && /\/api\/avatar\//.test(r.url())) note(`http ${r.status()} ${host(r.url())}`); });
+  page.on('websocket', (ws) => {
+    const h = host(ws.url());
+    const t0 = Date.now();
+    let got = 0;
+    note(`ws open ${h}`);
+    ws.on('framereceived', (f) => { if (got++ < 3 && typeof f.payload === 'string') note(`ws ${h} <- ${mask(f.payload).slice(0, 120)}`); });
+    ws.on('close', () => note(`ws close ${h} after ${Math.round((Date.now() - t0) / 1000)} s, ${got} frames in`));
+    ws.on('socketerror', (e) => note(`ws error ${h} ${String(e).slice(0, 120)}`));
+  });
   const calls = [];
   page.on('request', (q) => {
     if (!q.url().endsWith('/api/avatar/query-stream')) return;

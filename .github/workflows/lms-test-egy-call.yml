@@ -83,6 +83,15 @@ jobs:
           sleep 10; kill "$(cat "$RUNNER_TEMP/logs.pid")" 2>/dev/null || true
           { grep -o '"renderer": *"[a-z]*"' "$RUNNER_TEMP/body.log" | sort | uniq -c || echo "no session line in the log"; } | sed 's/^/RENDERER /' | tee -a "$GITHUB_STEP_SUMMARY" | tee "$LESSON_OUT/renderer.txt"
           grep -c "MT_STATS\|MT_BOOT" "$RUNNER_TEMP/body.log" | sed 's/^/MT lines: /' || true
+      - name: State of the call's services (names and states only)
+        if: always() && steps.plan.outputs.run == 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          modal app list --json 2>/dev/null | python3 -c "import json,sys; [print('APP', a.get('Description') or a.get('description'), a.get('State') or a.get('state'), 'tasks', a.get('Tasks') or a.get('tasks')) for a in json.load(sys.stdin) if any(k in str(a).lower() for k in ('enara', 'avatar'))]" || true
+          echo "--- teacher log (last lines)"; grep -viE "token|secret|eyJ" "$RUNNER_TEMP/body.log" | cut -c1-260 | tail -40 || true
+          for app in enara-listen enara-voice; do echo "--- $app (last lines)"; timeout 40 modal app logs "$app" 2>&1 | grep -viE "token|secret|eyJ|t=v1" | cut -c1-260 | tail -25 || true; done
       - name: Artifact (the lesson video, stills, step screens)
         if: always() && steps.plan.outputs.run == 'true'
         uses: actions/upload-artifact@v4
