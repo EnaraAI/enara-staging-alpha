@@ -1099,6 +1099,9 @@ export interface KnowledgeMapObjective {
   readyToLearn: boolean;
   isGap: boolean;
   weakPrerequisites: { id: string; code: string; depth: number }[];
+  // Progress map (PARENT_PROGRESS_MAP_ENABLED): whether this skill's review is due; absent when the switch is off.
+  reviewDue?: boolean;
+  nextReviewAt?: string | null;
 }
 
 export const isFeatureDisabled = (err: unknown) => err instanceof ApiError && err.code === 'FEATURE_DISABLED';

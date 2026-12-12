@@ -54,3 +54,16 @@ test('"Getting better" shows only for improving skills; Arabic titles are shown 
   assert.equal((out.match(/Getting better/g) ?? []).length, 1);
   assert.match(out, /dir="rtl" lang="ar">كتابة وصف قصير/);
 });
+
+// Progress map (PARENT_PROGRESS_MAP_ENABLED): skills whose review is due.
+test('skills due for a review get their own section and a mark; none due, no section', () => {
+  const due = [ob('a', 'Find the main idea', 'mastered', { reviewDue: true }), ob('d', 'Past simple', 'proficient', { reviewDue: false }), ob('e', 'Past continuous', 'not_assessed')];
+  const markup = html(due);
+  const t = text(markup);
+  assert.match(t, /Time to review \(1\)/);
+  assert.match(markup, /data-testid="review-today"[\s\S]*Find the main idea[\s\S]*Review now/);
+  assert.equal((markup.match(/data-testid="review-due"/g) ?? []).length, 1);
+  const none = html(list);
+  assert.doesNotMatch(none, /review-today|review-due/);
+  assert.doesNotMatch(text(none), /Time to review/);
+});

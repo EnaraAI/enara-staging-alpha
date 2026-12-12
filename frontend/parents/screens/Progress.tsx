@@ -8,6 +8,7 @@ import type { SubjectCard, WeeklyStatus } from '../api';
 import { useLive } from '../useLive';
 import { ClassFilter } from '../shared';
 import { MemoryCard } from './MemoryCard';
+import { SkillsMap } from './SkillsMap';
 
 type ProgressProps = { learner: LearnerChip; refreshKey: number; onFetched: (d: Date | null, loading: boolean) => void; subjectKey?: string; english?: boolean; status?: WeeklyStatus | null; subjects?: SubjectCard[]; onPickSubject?: (key: string) => void; onShare?: () => void };
 
@@ -140,6 +141,9 @@ const ProgressAll: React.FC<ProgressProps> = ({ learner, refreshKey, onFetched, 
         <div className="pp-card"><div className="pp-row"><p className="pp-eyebrow">{t.strengths}</p></div>{d.strengths.strengths.map((s, i) => <p key={i} style={{ fontSize: 14, lineHeight: '20px' }}>{bi(s, lang)}</p>)}</div>
         <div className="pp-card"><p className="pp-eyebrow">{t.focusNext}</p>{d.strengths.focusAreas.map((s, i) => <p key={i} style={{ fontSize: 14, lineHeight: '20px' }}>{bi(s, lang)}</p>)}</div>
       </section>}
+
+      {/* Progress map: the child's skills per subject (nothing when the switch is off). */}
+      <SkillsMap learner={learner} refreshKey={refreshKey} />
 
       <MemoryCard studentId={learner.studentId} canEdit={learner.role !== 'view'} />
       </>}

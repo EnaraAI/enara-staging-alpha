@@ -94,6 +94,12 @@ export const T = {
     trendTitle: 'Overall score, last 8 weeks', trendLabel: (a: string, b: string) => `Overall score went from ${a} to ${b} over 8 weeks`, assessmentMark: 'Checkpoint', thisWeekShort: 'This week',
     canDos: (lvl: string) => `${lvl} can-dos`, ofN: (a: string, b: string) => `${a} of ${b}`,
     canDoState: { achieved: 'Achieved', in_progress: 'In progress', not_started: 'Not started' } as Record<string, string>,
+    skillMap: {
+      title: 'Skills map', sub: (name: string) => `What ${name} has learned so far, skill by skill.`,
+      state: { mastered: 'Learned', learning: 'Learning', not_started: 'Not started' } as Record<string, string>,
+      reviewDue: 'Review due', reviewsDue: (n: number, ns: string) => (n === 1 ? '1 skill is due for a review' : `${ns} skills are due for a review`),
+      learnedOf: (a: string, b: string) => `${a} of ${b} skills learned`, showSkills: (n: string) => `Show ${n} skills`, hideSkills: 'Hide skills', empty: 'No skills to show yet.',
+    },
     strengths: 'Strengths', focusNext: 'Focus next', assessments: 'Results', passed: 'Passed', notPassed: 'Keep practising', noAssessments: 'No results yet.', lessonsDone: (n: string) => `${n} lessons completed`,
     // Activity
     activityTitle: 'Activity', last2Weeks: 'Last 2 weeks', daysPractised: (a: string, b: string) => `${a} of ${b} days practised`, practised: 'Practised', upcoming: 'Coming up', missed: 'Not practised',
@@ -265,6 +271,12 @@ export const T = {
     trendTitle: 'الدرجة العامة، آخر ٨ أسابيع', trendLabel: (a: string, b: string) => `ارتفعت الدرجة العامة من ${a} إلى ${b} خلال ٨ أسابيع`, assessmentMark: 'اختبار', thisWeekShort: 'هذا الأسبوع',
     canDos: (lvl: string) => `مهارات ${lvl}`, ofN: (a: string, b: string) => `${a} من ${b}`,
     canDoState: { achieved: 'تحقّقت', in_progress: 'قيد العمل', not_started: 'لم تبدأ بعد' } as Record<string, string>,
+    skillMap: {
+      title: 'خريطة المهارات', sub: (name: string) => `ما تعلّمه ${name} حتى الآن، مهارة بمهارة.`,
+      state: { mastered: 'أتقنها', learning: 'يتعلّمها', not_started: 'لم تبدأ بعد' } as Record<string, string>,
+      reviewDue: 'حان وقت المراجعة', reviewsDue: (n: number, ns: string) => (n === 1 ? 'مهارة واحدة حان وقت مراجعتها' : `${ns} مهارات حان وقت مراجعتها`),
+      learnedOf: (a: string, b: string) => `المهارات المتقنة: ${a} من ${b}`, showSkills: (n: string) => `عرض المهارات (${n})`, hideSkills: 'إخفاء المهارات', empty: 'لا توجد مهارات للعرض بعد.',
+    },
     strengths: 'نقاط القوة', focusNext: 'نركّز على', assessments: 'النتائج', passed: 'ناجح', notPassed: 'يحتاج إلى تدريب', noAssessments: 'لا توجد نتائج بعد.', lessonsDone: (n: string) => `${n} دروس مكتملة`,
     activityTitle: 'النشاط', last2Weeks: 'آخر أسبوعين', daysPractised: (a: string, b: string) => `تدرّب ${a} من ${b} يومًا`, practised: 'تدرّب', upcoming: 'قادم', missed: 'لم يتدرّب',
     allClasses: 'كل الفصول', classFilter: 'عرض النشاط', inClass: (c: string) => `الفصل: ${c}`, noClass: 'دون فصل',

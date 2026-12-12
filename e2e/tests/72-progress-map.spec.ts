@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { enaraApi, login } from '../lib/enara';
+import { ENARA } from '../lib/env';
+import { shot } from '../lib/state';
 
 // Scenario 72 (docs/lms/PLAN_PROGRESS_MAP.md; PARENT_PROGRESS_MAP_ENABLED on, as on lms-test). Who sees what on the progress map:
 //   1. the student: their whole map (every subject), with "review due" on each skill;
@@ -70,6 +72,42 @@ test.describe.serial('72 · Progress map: each viewer sees only their own learne
     await expect(map(st.parent!)).rejects.toThrow(/-> 40[134]/);
     // A teacher or a student cannot use the parent route.
     await expect(enaraApi.get(`/api/parents/learners/${STUDENT}/progress-map`, await login('teacher.a1'))).rejects.toThrow(/-> 403/);
+  });
+
+  test('the parent\'s page on a phone: the skills map card with both subjects, in words only', async ({ browser }) => {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => console.log('[pageerror parent map]', String(e).slice(0, 500)));
+    await page.goto(`${ENARA}/parents`);
+    await page.locator('#si-code').fill(await code('admin.a', STUDENT));
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Yes, open ENARA Parents' }).click();
+    await expect(page.locator('.pp-switcher .pp-chip:not(.pp-chip--add)')).toHaveCount(1, { timeout: 30_000 });
+    await page.getByTestId('pp-nav-progress').click();
+    await page.getByTestId('pp-view-term').click();
+    const card = page.getByTestId('pp-skillmap');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByTestId('pp-skillmap-subject')).toHaveCount(2);
+    // Several subjects: folded until opened.
+    // (An opened subject's button reads "Hide skills", so the first one still folded is clicked each time.)
+    const show = card.getByRole('button', { name: /^Show \d+ skills$/ });
+    await expect(show).toHaveCount(2);
+    await show.first().click();
+    await expect(show).toHaveCount(1);
+    await show.first().click();
+    await expect(show).toHaveCount(0);
+    await expect(card.getByText(titles.eng)).toBeVisible();
+    await expect(card.getByText(titles.math)).toBeVisible();
+    await expect(card).not.toContainText('%');
+    await expect(card).not.toContainText('E2E-MAP-');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await shot(page, '72-parent-skills-map');
+    await context.close();
+  });
+
+  test('the student\'s own page still opens with the map (reviews due are marked when there are any)', async ({ browser }) => {
+    const list = await map(await login(STUDENT.toLowerCase()), 'me');
+    expect(list.every((o) => typeof o.reviewDue === 'boolean')).toBe(true);
   });
 
   test('the class summary: only the class\'s own teacher (and the school\'s admin)', async () => {
