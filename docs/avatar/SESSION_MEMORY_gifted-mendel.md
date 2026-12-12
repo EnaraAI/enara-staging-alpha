@@ -1176,3 +1176,13 @@ Plan: `docs/avatar/PLAN_LIVE_CALL_FIXES.md` (in PR 348). P4 (Egyptian explanatio
   live-call marker on body), `DemoBar.tsx` + `DemoBarView.tsx` (side tab during a call), E2E 67 phone check.
 - Cause of P2 found: `liveSpeech.ts` sends `{wait:'voice'}` for any sentence whose audio is late by 1.5 s, also mid-reply.
 - Not measured: when the board now appears relative to the voice (expected about with the tutor's first words).
+
+## Progress map backend (12 Dec, owner: "اعمل دول", with data separation)
+
+- **PR 350** `claude/lms-progress-map`, switch `PARENT_PROGRESS_MAP_ENABLED` (off by default, on in the lms-test flags + E2E compose).
+- Found already there: learner knowledge map (`/api/learning/students/:id/knowledge-map`), class summary (`/api/learning/classes/:classId/insights`), parent link guard `requireLearner`.
+- Added: `backend/src/services/progressMap.ts` (pure rules), `buildKnowledgeMap` in `learningMastery.controller.ts`, parent route
+  `GET /api/parents/learners/:studentId/progress-map`, `reviewDue` on the map, teacher narrowed to own subjects. E2E scenario 72.
+- Open for the owner: parent skill states use work not yet released by the teacher (no score shown); no screens built.
+- Correction to an earlier claim: the E2E workflow does NOT run backend unit tests. DB-backed backend tests are not run by CI; only the
+  pure tests I ran locally and the E2E scenarios cover these changes.
