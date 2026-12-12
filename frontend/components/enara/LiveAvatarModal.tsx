@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RolePlaySceneCard, type SceneCardData } from './RolePlaySceneCard';
 import { ALL_PARTS, newerBoard, SmartScreen } from './SmartScreen';
-import { markLiveCall, PREPARING_START, preparingAfterLine, preparingAfterTurn, type PreparingState } from '../../services/liveCallUi';
+import { markLiveCall, PREPARING_START, preparingAfterLine, preparingAfterSpeech, preparingAfterTurn, type PreparingState } from '../../services/liveCallUi';
 import { EnaraMark } from '../brand/EnaraLogo';
 import { X, Loader2, AlertCircle, RefreshCw, Mic, MicOff, Volume2, VolumeX, Captions, CaptionsOff, Clock } from 'lucide-react';
 import { createClient, AnamEvent } from '@anam-ai/js-sdk';
@@ -70,7 +70,8 @@ type AvatarSessionResponse = {
 
 // The server's live call switches (ENARA_ENGINE_V2 liveMute, ...): off means the call looks as before.
 // smartScreen: the board next to the tutor (in place of the Visual Aid panel), changing with each sentence.
-type LiveCallFeatures = { mute?: boolean; captions?: boolean; timeUsed?: boolean; smartScreen?: boolean };
+// joinSpeech (liveJoinSpeech): a sentence said in two breaths reaches the tutor as one turn.
+type LiveCallFeatures = { mute?: boolean; captions?: boolean; timeUsed?: boolean; smartScreen?: boolean; joinSpeech?: boolean };
 
 // liveTimeUsed: the warning shows this long before the call's maximum length.
 const CALL_END_WARNING_SECONDS = 120;
@@ -202,6 +203,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const [tutorSaving, setTutorSaving] = useState<string | null>(null);
   const anamReadyRef = useRef(false);
   const [features, setFeatures] = useState<LiveCallFeatures>({});
+  const featuresRef = useRef<LiveCallFeatures>({});
+  featuresRef.current = features;
   // liveTimeUsed: before the call, the learner's calls today (null when the switch is off); during it, the
   // usage read when this call started, when it started, and a once-a-second tick for the clock.
   // (read again each time the modal opens)
@@ -659,7 +662,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         return;
       }
       handleLine(buffer);
-      setPreparing(preparingAfterTurn(preparingRef.current));
+      setPreparing(preparingAfterTurn(preparingRef.current, !!reply));
       endInline();
       // ENARA's voice was refused: carry on with the video tutor's voice.
       if (voiceDown) {
@@ -747,6 +750,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       onHearing: (text) => { clearSilenceTimer(); hearingSinceRef.current ??= Date.now(); caption('learner', text, 'replace'); },
       // liveCaptions: each sentence as its audio starts.
       onSpeaking: (text) => {
+        setPreparing(preparingAfterSpeech(preparingRef.current));
         caption('tutor', text, 'append');
         // smartScreen: the next part appears as its sentence starts (with any earlier one whose sentence was skipped).
         const reply = replyBoardRef.current;
@@ -769,6 +773,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       onListenWaiting: (waiting) => setStatus(waiting ? LISTEN_WAITING : 'Listening…'),
     });
     voiceRef.current = voice;
+    voice.setJoinSpeech(!!featuresRef.current.joinSpeech);
     // liveMute: a reconnect keeps the learner's microphone choice. No microphone: nothing listens (the learner types).
     if (micMutedRef.current || noMicRef.current) voice.setMicMuted(true);
     voice
@@ -1111,6 +1116,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       const data: AvatarSessionResponse = await res.json();
       sessionIdRef.current = data.session_id;
       setFeatures(data.features ?? {});
+      featuresRef.current = data.features ?? {};
       setExpressiveUi(data.expressive ? { panel: data.expressive.panel === 'left' ? 'left' : 'right' } : null);
       if (data.features?.timeUsed) {
         setCallStartedAt(Date.now());

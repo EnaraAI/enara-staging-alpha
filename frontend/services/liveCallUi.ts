@@ -19,9 +19,16 @@ export function preparingAfterLine(state: PreparingState, line: Record<string, u
   if (line.wait === 'voice') return state.heard || state.shown ? state : { shown: true, heard: false };
   return state;
 }
-/** The reply ended, failed or was replaced by a new turn: nothing is being waited for any more. */
-export function preparingAfterTurn(state: PreparingState): PreparingState {
+/** The reply ended, failed or was replaced by a new turn: nothing is being waited for any more. `replied`: the tutor's reply came
+ *  whole, so the tutor has had its first words whatever the stream's lines said (second check, same day: the notice was still seen
+ *  while the tutor was thinking in later turns). */
+export function preparingAfterTurn(state: PreparingState, replied = false): PreparingState {
+  if (replied && !state.heard) return { shown: false, heard: true };
   return state.shown ? { ...state, shown: false } : state;
+}
+/** A sentence of the tutor started to play (or to be said in the room): the tutor has been heard. */
+export function preparingAfterSpeech(state: PreparingState): PreparingState {
+  return state.heard && !state.shown ? state : { shown: false, heard: true };
 }
 
 // P3. The partner demo's bar sat on the answer box and Send during a call. While a live call is open the bar folds into a small tab

@@ -79,3 +79,18 @@ export function isOffLanguage(text: string, code: string | null | undefined): bo
 export function notCaughtLine(language: VoiceLanguage): string {
   return language === 'arabic' ? 'معلش، مسمعتكش كويس. ممكن تقولها تاني؟' : "Sorry, I didn't catch that. Could you say it again?";
 }
+
+// liveJoinSpeech (owner's phone test, 12 Dec 2026: "Hi, my name is Mohamed" reached the tutor as two turns, the name alone as the
+// second, and the tutor answered each half). Our listening ends a sentence at a pause of about a third of a second, so one breath
+// in a sentence makes two "finished" sentences. A sentence that comes before the tutor has said anything in answer to the one
+// before it is the same turn carrying on: it is sent joined to that one (the unfinished reply is replaced, as on any new turn).
+// Nothing waits: the first part is still answered at once, so a sentence said in one go is not slower.
+export const JOIN_SPEECH_MS = 8000;
+const JOIN_MAX_CHARS = 600;
+export interface SentTurn { text: string; at: number }
+/** What to send for `text`: joined to the turn before it when that turn has not been answered aloud yet and is recent. */
+export function joinContinued(text: string, last: SentTurn | null, tutorSpokeSince: boolean, now: number): string {
+  if (!last || tutorSpokeSince || now - last.at > JOIN_SPEECH_MS) return text;
+  const joined = `${last.text.replace(/[.\u06D4]+\s*$/, '')} ${text}`.replace(/\s+/g, ' ').trim();
+  return joined.length > JOIN_MAX_CHARS ? text : joined;
+}
