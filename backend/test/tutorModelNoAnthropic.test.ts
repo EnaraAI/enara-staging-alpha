@@ -128,10 +128,10 @@ describe('the tutor model without an Anthropic key', () => {
     const { generateVisualAid, generateBoard } = await import('../src/services/avatarVisuals');
     expect(await generateVisualAid({ question: 'Draw the water cycle', requested: true })).toBeNull();
     served.create.mockResolvedValue(reply('{"kind":"steps","title":"Water cycle","steps":[]}'));
-    await generateBoard({ question: 'Draw the water cycle' }).catch(() => null);
+    await generateBoard({ tutor: 'The water cycle: the sun heats the sea.' }).catch(() => null);
     expect(anthropic).toEqual({ constructed: 0, calls: 0 });
     delete process.env.TUTOR_LLM_PROVIDER; // no served model: no board at all, and still no Anthropic
-    expect(await generateBoard({ question: 'Draw the water cycle' })).toBeNull();
+    expect(await generateBoard({ tutor: 'The water cycle: the sun heats the sea.' })).toBeNull();
     expect(anthropic).toEqual({ constructed: 0, calls: 0 });
   });
 });

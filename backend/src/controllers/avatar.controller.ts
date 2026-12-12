@@ -58,8 +58,9 @@ import { buildCourseTree } from '../services/studentCourseService';
 import { logger, serializeError } from '../utils/logging';
 import { waitUntil } from '@vercel/functions';
 import { detectLanguage, detectLanguageSwitch } from '../services/avatarLanguage';
-import { generateBoard, generateVisualAid, isVisualRequest, type BoardDrawing, type BoardUpdate } from '../services/avatarVisuals';
+import { generateBoard, generateVisualAid, isVisualRequest, type BoardUpdate } from '../services/avatarVisuals';
 import { boardPrompt, ciSmartScreenOverride, LiveBoard, smartScreenOn } from '../services/smartBoard';
+import { boardSource, mayStartBoard } from '../services/boardSafety';
 import {
   createTranscriptionToken,
   elevenLabsSttModel,
@@ -930,21 +931,8 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   done('policy');
   if (tutorPolicy.policy === 'blocked') throw new AppError('The AI tutor is off while an assignment is open', 403, 'TUTOR_BLOCKED');
 
-  // smartScreen (re-test, 7 Dec 2026: the first board item came 3-6 s into the turn, about 2.4 s of it the drawing model itself): a real
-  // question's board starts NOW, before the teaching plan and the rest of the setup; its versions wait here until the turn puts the
-  // board up (startVisual below, the same question), then follow at once.
-  const earlyBoard = (() => {
-    const q = last?.content;
-    if (!q || kind !== 'turn' || body.speak !== true || !(smartScreenOn() || session.smartScreenTest === true) || tutorPolicy.policy === 'hints_only') return null;
-    if (!isVisualRequest(q) && !wantsAutoVisual(q)) return null;
-    const recent = messages.slice(-4).map((m) => `${m.role === 'user' ? 'Student' : 'Tutor'}: ${m.content}`).join('\n');
-    const id = randomUUID().slice(0, 12);
-    const waiting: BoardUpdate[] = [];
-    let sink: ((u: BoardUpdate) => void) | null = null;
-    const promise = generateBoard({ question: q, context: [session.lessonTitle ? `Lesson: ${session.lessonTitle}` : '', recent].filter(Boolean).join('\n'), id, onUpdate: (u) => (sink ? sink(u) : waiting.push(u)) });
-    // Handed over on the next tick: the reply's headers and its {"visual":"drawing"} line go first (written in the same tick as attach).
-    return { question: q, id, promise, attach: (fn: (u: BoardUpdate) => void) => { setImmediate(() => { sink = fn; waiting.splice(0).forEach(fn); }); } };
-  })();
+  // Board safety (owner, 12 Dec 2026): the board no longer starts here from the student's question. It is drawn from the lesson and
+  // the tutor's reply once the reply's text is written (drawBoard below), so a misheard or off-lesson sentence cannot steer it.
 
   // Independent setup runs in parallel: every millisecond here is silence on the call.
   // Student turns are counted so the tutor puts up a new visual only every few
@@ -1056,8 +1044,68 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   const boardOnScreen = Boolean(session.artifactHtml);
   // Doesn't hold up the spoken answer: the drawing and its bookkeeping run
   // alongside it.
-  const startVisual = (question: string) => {
-    if (visualStarted) return;
+  // Board safety (owner, 12 Dec 2026; services/boardSafety.ts). On a smartScreen call a wanted board is only NOTED here and drawn when
+  // the tutor's reply is written (drawBoard, after the reply's text), from the lesson and the tutor's words: the student's text never
+  // reaches the drawing model. An unclear student turn (noise, another language's letters) starts no new board; the board on screen
+  // stays. The old board is replaced only when the new one's first checked version arrives.
+  let boardWanted = false;
+  const boardAllowed = mayStartBoard({ kind, student: last?.content });
+  const drawBoard = (tutorReply: string) => {
+    if (!boardWanted || !tutorReply.trim()) return;
+    boardWanted = false;
+    const src = boardSource({ lessonTitle, subject: session.subject, messages, tutorReply });
+    const started = AvatarSession.findOneAndUpdate(
+      { id: session.id },
+      { $inc: { visualsShown: 1, visualSeq: 1 }, $set: { lastVisualTurn: turnNo } },
+      { new: true },
+    ).select('visualSeq').lean();
+    const saveBoard = (html: string) => started.then((row) => AvatarSession.updateOne({ id: session.id, visualSeq: row?.visualSeq ?? 0 }, { artifactHtml: html }));
+    let lastSave: Promise<unknown> = Promise.resolve();
+    let announced = false;
+    const onUpdate = (u: BoardUpdate) => {
+      if (!closed && !replyEnded) {
+        // The first checked version: only now does the browser clear the old board for the new one.
+        if (!announced) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+        res.write(JSON.stringify({ boardPage: u.html, boardRev: u.rev }) + '\n');
+      }
+      announced = true;
+      lastSave = lastSave.then(() => saveBoard(u.html)).catch(() => undefined);
+    };
+    const drawn = generateBoard({ tutor: src.tutor, lesson: src.lesson, background: src.background, id: randomUUID().slice(0, 12), onUpdate }).then(async (board) => {
+      if (board) logger.info('smart_board_drawn', { session: session.id, kind: board.kind, parts: board.parts, model: board.model, fallback: board.fallback, ms: board.ms, firstMs: board.firstMs, redo: board.redo });
+      else logger.warn('smart_board_none', { session: session.id, ms: Date.now() - turnStartedAt });
+      await lastSave;
+      if (board && !closed && !replyEnded) {
+        if (!announced) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+        res.write(JSON.stringify({ boardPage: board.html, boardRev: 99 }) + '\n');
+      }
+      if (session.smartScreenTest) {
+        // Proof lessons only: which model drew it, how fast, and the tutor words it was drawn from.
+        const boardLog = board
+          ? { model: board.model, by: board.fallback ? ('fallback' as const) : ('primary' as const), ms: board.ms, firstMs: board.firstMs, kind: board.kind, parts: board.parts, question: src.tutor.slice(0, 300) }
+          : { model: 'none', by: 'none' as const, ms: Date.now() - turnStartedAt, kind: 'none', parts: 0, question: src.tutor.slice(0, 300) };
+        waitUntil(AvatarSession.updateOne({ id: session.id }, { $set: { boardLog } }).catch(() => undefined));
+      }
+      return board?.html ?? null;
+    });
+    waitUntil(
+      Promise.all([started, drawn])
+        .then(([row, html]) => (html ? AvatarSession.updateOne({ id: session.id, visualSeq: row?.visualSeq ?? 0 }, { artifactHtml: html }) : undefined))
+        .catch((error) => logger.warn('avatar_visual_save_failed', { error: serializeError(error) })),
+    );
+  };
+  // Returns whether a drawing was started (or, on a smartScreen call, noted).
+  const startVisual = (question: string): boolean => {
+    if (visualStarted) return false;
+    if (smart) {
+      if (!boardAllowed) {
+        logger.info('smart_board_skipped_unclear_turn', { session: session.id });
+        return false;
+      }
+      visualStarted = true;
+      boardWanted = true;
+      return true;
+    }
     visualStarted = true;
     // The recent conversation says what "this" refers to (e.g. the equation asked about).
     const recent = messages
@@ -1070,39 +1118,13 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       { $unset: { artifactHtml: 1 }, $inc: { visualsShown: 1, visualSeq: 1 }, $set: { lastVisualTurn: turnNo } },
       { new: true },
     ).select('visualSeq').lean();
-    // smartScreen: the board streams (problem 3, 7 Dec 2026): its title, then each finished part, goes to the browser on this reply's
-    // stream at once ({"boardPage"}) and is saved for the polling after the reply; the same board id, a higher rev each time.
-    const saveBoard = (html: string) => started.then((row) => AvatarSession.updateOne({ id: session.id, visualSeq: row?.visualSeq ?? 0 }, { artifactHtml: html }));
-    let lastSave: Promise<unknown> = Promise.resolve();
-    const onUpdate = (u: BoardUpdate) => {
-      if (!closed && !replyEnded) res.write(JSON.stringify({ boardPage: u.html, boardRev: u.rev }) + '\n');
-      lastSave = lastSave.then(() => saveBoard(u.html)).catch(() => undefined);
-    };
-    // The board started early for this very question, else a new one now.
-    const early = smart && earlyBoard && earlyBoard.question === question ? earlyBoard : null;
-    if (early) early.attach(onUpdate);
-    const boardP: Promise<BoardDrawing | null> | null = !smart ? null : early ? early.promise : generateBoard({ question, context, id: randomUUID().slice(0, 12), onUpdate });
-    const drawn = boardP
-      ? boardP.then(async (board) => {
-          if (board) logger.info('smart_board_drawn', { session: session.id, kind: board.kind, parts: board.parts, model: board.model, fallback: board.fallback, ms: board.ms, firstMs: board.firstMs, redo: board.redo });
-          else logger.warn('smart_board_none', { session: session.id, ms: Date.now() - turnStartedAt });
-          await lastSave;
-          if (board && !closed && !replyEnded) res.write(JSON.stringify({ boardPage: board.html, boardRev: 99 }) + '\n');
-          if (session.smartScreenTest) {
-            // Proof lessons only: which model drew it, how fast, and the learner words it was drawn from.
-            const boardLog = board
-              ? { model: board.model, by: board.fallback ? ('fallback' as const) : ('primary' as const), ms: board.ms, firstMs: board.firstMs, kind: board.kind, parts: board.parts, question: question.slice(0, 300) }
-              : { model: 'none', by: 'none' as const, ms: Date.now() - turnStartedAt, kind: 'none', parts: 0, question: question.slice(0, 300) };
-            waitUntil(AvatarSession.updateOne({ id: session.id }, { $set: { boardLog } }).catch(() => undefined));
-          }
-          return board?.html ?? null;
-        })
-      : generateVisualAid({ question, context, requested: true });
+    const drawn = generateVisualAid({ question, context, requested: true });
     waitUntil(
       Promise.all([started, drawn])
         .then(([row, html]) => (html ? AvatarSession.updateOne({ id: session.id, visualSeq: row?.visualSeq ?? 0 }, { artifactHtml: html }) : undefined))
         .catch((error) => logger.warn('avatar_visual_save_failed', { error: serializeError(error) })),
     );
+    return true;
   };
   const visualRequested = Boolean(last && isVisualRequest(last.content));
   // Every call gets a visual: the first real question (not a greeting) draws one
@@ -1195,8 +1217,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
           const reveal = board.next(written);
           // "Look at the board" never comes without a board item: with nothing on the board, a drawing is started now.
           if (reveal && !visualStarted && !boardOnScreen && !closed) {
-            startVisual(last?.content ?? written);
-            res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+            startVisual(last?.content ?? written); // smartScreen: noted; announced with its first checked version
           }
           return reveal;
         }
@@ -1237,7 +1258,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
     }
     speech.say(written);
   };
-  if (visualRequested || autoVisual) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+  if ((visualRequested || autoVisual) && !smart) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
   // liveRolePlay: the scene card for the side panel (null outside a scene), known before the reply is written.
   if ((languagePrep || course.curriculumId) && engineV2('liveRolePlay')) res.write(JSON.stringify({ scene: rolePlayCardOf(scenePrep) }) + '\n');
 
@@ -1463,8 +1484,7 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
       if (trimmed.startsWith(SHOW_VISUAL_MARKER)) {
         headDone = true;
         if (!visualStarted && tutorMayShow) {
-          startVisual(last?.content || lessonTitle || 'this lesson');
-          res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+          if (startVisual(last?.content || lessonTitle || 'this lesson') && !smart) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
         }
         emit(trimmed.slice(SHOW_VISUAL_MARKER.length).trimStart());
       } else if (trimmed.length >= SHOW_VISUAL_MARKER.length || !SHOW_VISUAL_MARKER.startsWith(trimmed)) {
@@ -1481,9 +1501,10 @@ export const streamAvatarAnswer = asyncHandler(async (req: AuthRequest, res: Res
   // The tutor said it is putting something on the screen without the marker:
   // draw it, so its words and the panel agree.
   if (spoken && !visualStarted && tutorMayShow && tutorPolicy.policy !== 'hints_only' && SAYS_ON_SCREEN.test(stripTashkeel(spoken))) {
-    startVisual(spoken.trim());
-    res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
+    if (startVisual(spoken.trim()) && !smart) res.write(JSON.stringify({ visual: 'drawing' }) + '\n');
   }
+  // Board safety: the reply's text is complete; a noted board is drawn now, from the lesson and these words of the tutor.
+  if (smart && !closed) drawBoard(spoken);
 
   if (!spoken) {
     if (reservation) await releaseUsage(reservation);
