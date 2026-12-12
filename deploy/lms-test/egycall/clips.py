@@ -10,8 +10,10 @@ os.makedirs(d, exist_ok=True)
 get("sets/manifest.json", os.path.join(d, "all.json"))
 m = json.load(open(os.path.join(d, "all.json")))
 pick = []
+from collections import Counter
+print("sets:", dict(Counter(x["set"] for x in m)), "egy durations:", sorted(round(x["dur"], 1) for x in m if x["set"] == "egy")[:12])
 for st, n in (("egy", 2), ("mixed", 1)):
-    pick += sorted([x for x in m if x["set"] == st and 3 <= x["dur"] <= 9], key=lambda x: x["dur"])[:n]
+    pick += sorted([x for x in m if x["set"] == st and x["dur"] >= 2.5], key=lambda x: x["dur"])[:n]
 for x in pick:
     get(f"sets/{x['set']}/{x['id']}.wav", os.path.join(d, f"{x['id']}.wav"))
 json.dump(pick, open(os.path.join(d, "manifest.json"), "w"), ensure_ascii=False)

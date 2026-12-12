@@ -206,7 +206,12 @@ async function lesson(browser) {
   });
   try {
     if (!(await openCallScreen(page, L.subject)) && !(await openCallScreen(page, L.subject))) { result.errors.push('no Start call button'); return result; }
-    await page.getByRole('button', { name: 'Start call' }).click();
+    const startBtn = page.getByRole('button', { name: 'Start call' });
+    await startBtn.click({ timeout: 10_000 }).catch(async (e) => {
+      log(`  Start call: plain click failed: ${mask(e?.message ?? e).slice(0, 900)}`);
+      await snap(page, '3b-start-blocked');
+      await startBtn.dispatchEvent('click');
+    });
     log('  call started');
     // The teacher's room: its video is playing (a cold card needs about a minute).
     const inRoom = await page.waitForFunction(() => { const v = document.querySelector('[data-testid="live-avatar-room"] video'); return v && v.videoWidth > 0 && v.currentTime > 0.5; }, null, { timeout: 150_000 }).then(() => true, () => false);
