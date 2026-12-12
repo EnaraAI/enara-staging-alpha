@@ -29,6 +29,13 @@ jobs:
       - name: plan
         id: plan
         run: echo "run=$(python3 -c 'import json;print(str(json.load(open("plan.json"))["run"]).lower())')" >> "$GITHUB_OUTPUT"
+      - name: Listening addresses (health only; no key)
+        run: |
+          for u in listen-web listenen-web; do
+            url="https://mohamedsaberelkholy--enara-listen-$u.us-east.modal.run"
+            echo "ADDR $u health: $(curl -sS -m 120 -o body.txt -w '%{http_code}' "$url/health" || echo fail) $(head -c 300 body.txt | tr '\n' ' ')"
+            echo "ADDR $u ws handshake (no token): $(curl -sS -m 60 -o body.txt -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$url/ws" || echo fail) $(head -c 200 body.txt | tr '\n' ' ')"
+          done
       - uses: actions/setup-node@v4
         if: steps.plan.outputs.run == 'true'
         with:
