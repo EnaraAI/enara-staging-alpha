@@ -39,7 +39,6 @@ export function newerBoard(prev: string | null, next: string): boolean {
 const TEXT = {
   ar: {
     title: 'السبورة الذكية',
-    fresh: 'السبورة',
     step: (at: number, of: number) => `الخطوة ${num(at, 'ar')} من ${num(of, 'ar')}`,
     prev: 'السابقة',
     next: 'التالية',
@@ -55,7 +54,6 @@ const TEXT = {
   },
   en: {
     title: 'Smart Board',
-    fresh: 'Board',
     step: (at: number, of: number) => `Step ${at} of ${of}`,
     prev: 'Previous',
     next: 'Next',
@@ -190,10 +188,14 @@ export const SmartScreen: React.FC<{
         </div>
         <div className="flex items-center gap-3 sm:gap-3.5">
           <div dir={dir} className={lang === 'ar' ? 'text-right' : 'text-left'}>
-            <h2 className="m-0 whitespace-nowrap text-[15px] font-bold leading-tight text-[#071530] sm:text-[17px]">{t.title}</h2>
-            <small data-testid="smart-step-no" className="whitespace-nowrap text-[12px] text-[#55647d] sm:text-[13px]">
-              {at > 0 && parts > 0 ? t.step(at, parts) : t.fresh}
-            </small>
+            {/* Owner, 12 Dec 2026: the name is set as large as the logo next to it, and no "Board" line under it; the step count
+                shows only while there are steps. */}
+            <h2 className="m-0 whitespace-nowrap text-[21px] font-extrabold leading-none tracking-tight text-[#071530] sm:text-[26px]">{t.title}</h2>
+            {at > 0 && parts > 0 && (
+              <small data-testid="smart-step-no" className="mt-1 block whitespace-nowrap text-[12px] leading-none text-[#55647d] sm:text-[13px]">
+                {t.step(at, parts)}
+              </small>
+            )}
           </div>
           <span className="h-7 w-px bg-[#e3e9f3] sm:h-[30px]" aria-hidden="true" />
           <EnaraLogo className="h-7 text-[#071530] sm:h-9" />
