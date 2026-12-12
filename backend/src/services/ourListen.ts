@@ -16,8 +16,8 @@
 //   - Language check in English lessons (owner GO, 12 Dec 2026, STT_LANG_FIX_PLAN): the English pool used to force English, so a
 //     student speaking Egyptian Arabic in an English lesson got English text they never said, and the tutor answered that. With
 //     the switch `ourListenLangDetect` (named-only; on on lms-test) an English lesson's socket asks for &detect=1: the service reads
-//     Whisper's own language guess for each piece and writes Arabic speech in Arabic script (mixed or unclear speech: Whisper picks
-//     the language itself); English keeps the lesson prompt. Off: today's decode. The tutor's English-only reply rule is unchanged.
+//     Whisper's language guess for each piece, Arabic against English only, and always names the language: Arabic speech is
+//     written in Arabic script, English keeps the lesson prompt (Whisper never picks among its other languages: 12 Dec fix). Off: today's decode. The tutor's English-only reply rule is unchanged.
 // Config (process env): ENARA_LISTEN_URL (deploy/lms-test.flags.json; the English pool's address follows from it, or
 // ENARA_LISTEN_URL_EN where a server sets it), ENARA_LISTEN_TOKEN or, when unset, the
 // key derived from MAINTENANCE_CI_TOKEN (HMAC-SHA256 with "enara-listen/v1": the same derivation as .github/workflows/enara-listen.yml).

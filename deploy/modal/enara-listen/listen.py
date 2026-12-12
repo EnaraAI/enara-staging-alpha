@@ -50,25 +50,26 @@ MODELS = {  # name: (weights, revision), (processor and generation settings, rev
 # student speaking Egyptian Arabic in an English lesson got English text they never said (Whisper translates or invents when forced),
 # and the tutor answered that. With the lesson's `detect` on (the LMS switch ourListenLangDetect adds &detect=1 to the socket),
 # every decode of an English lesson first reads Whisper's own language guess (the encoder pass the decode needs anyway, plus one
-# decoder step), then decodes each piece by what was heard:
-#   en       : p(en) >= LID_SURE: English as before, with the lesson prompt
-#   ar       : p(ar) >= LID_SURE: Arabic, in Arabic script (Whisper, language "ar"; no English prompt)
-#   none     : neither sure (mixed or unclear speech): Whisper picks the language itself, no prompt
-# Audio shorter than LID_MIN_S stays on "en" (too short to tell; today's behaviour). The encoder's output is reused, so the check
-# costs one decoder step per batch. Off (no &detect=1): exactly today's decode.
-LID_SURE = 0.6
+# decoder step) for two languages only, Arabic and English, and decodes each piece with that language named explicitly:
+#   ar : Arabic's share of p(ar) + p(en) is at least LID_AR_SHARE: Arabic, in Arabic script (Whisper, language "ar"; no prompt)
+#   en : otherwise: English as before, with the lesson prompt
+# Whisper is never left to pick a language itself (12 Dec, owner's test at 12:06 PM: Egyptian speech in an English lesson came out
+# as Nordic-looking gibberish when Whisper chose freely among its ~99 languages; Egyptian is often guessed as another language, so
+# only ar against en counts, and Arabic wins ties from a 0.3 share). Audio shorter than LID_MIN_S stays on "en" (too short to
+# tell; today's behaviour). Off (no &detect=1): exactly today's decode.
+LID_AR_SHARE = 0.3
 LID_MIN_S = 0.6
 
 
-def lid_route(p_en, p_ar, seconds, sure=LID_SURE, min_s=LID_MIN_S):
-    """The decode for one piece of an English lesson from Whisper's language probabilities: "en", "ar" or "none" (see above)."""
+def lid_route(p_en, p_ar, seconds, ar_share=LID_AR_SHARE, min_s=LID_MIN_S):
+    """The language for one piece of an English lesson, "ar" or "en" only, from Whisper's probabilities of <|en|> and <|ar|>
+    (whatever other language it liked best does not count)."""
     if seconds < min_s:
         return "en"
-    if p_ar >= sure and p_ar > p_en:
-        return "ar"
-    if p_en >= sure:
+    tot = p_en + p_ar
+    if tot <= 0:
         return "en"
-    return "none"
+    return "ar" if p_ar / tot >= ar_share else "en"
 
 
 # Whisper's well-known inventions on silence or noise; a final that is only one of these is dropped.
@@ -270,7 +271,7 @@ class Listener:
         return [(float(r[i_en]), float(r[i_ar])) for r in p.cpu()]
 
     def decode_detail(self, audios, lang, force=None):
-        """Whisper decode with what was decided: {"texts", "routes", "probs", "lid_ms"}. force ("en", "ar" or "none") decodes every
+        """Whisper decode with what was decided: {"texts", "routes", "probs", "lid_ms"}. force ("en" or "ar") decodes every
         row that way after the language check (measuring only). If the language check itself fails, the batch is decoded as today
         (English forced) and "lid_error" is set, so a fault in the check never costs the student their words."""
         torch = self.torch
@@ -304,12 +305,12 @@ class Listener:
         lid_ms = (time.time() - t) * 1000
         routes = [force or lid_route(pe, pa, s) for (pe, pa), s in zip(probs, secs)]
         texts = [""] * len(secs)
-        for route in ("en", "ar", "none"):
+        for route in ("en", "ar"):  # always a named language: Whisper never picks one itself
             rows = [i for i, r in enumerate(routes) if r == route]
             if not rows:
                 continue
             p = prompt if route == "en" else None  # the English lesson terms would pull Arabic speech toward English
-            kw = self._whisper_kw(route if route != "none" else "", p, max(secs[i] for i in rows))
+            kw = self._whisper_kw(route, p, max(secs[i] for i in rows))
             sel = torch.tensor(rows, device=self.device)
             with torch.inference_mode():
                 try:  # reuse the encoder's output: no second encoder pass
