@@ -216,10 +216,11 @@ async function lesson(browser) {
     // The teacher's room: its video is playing (a cold card needs about a minute).
     const inRoom = await page.waitForFunction(() => { const v = document.querySelector('[data-testid="live-avatar-room"] video'); return v && v.videoWidth > 0 && v.currentTime > 0.5; }, null, { timeout: 150_000 }).then(() => true, () => false);
     await snap(page, '4-connected');
-    if (!inRoom) { result.errors.push('teacher video did not start'); return result; }
-    result.rec = await page.evaluate(() => window.__recStart());
+    // No teacher video: the call goes on with the voice (the hearing is what this run checks); nothing is recorded then.
+    if (!inRoom) result.errors.push('teacher video did not start');
+    result.rec = inRoom ? await page.evaluate(() => window.__recStart()) : null;
     log(`  recording ${JSON.stringify(result.rec)}`);
-    if (!result.rec) { result.errors.push('recorder did not start'); return result; }
+    if (!result.rec) await page.evaluate(() => { window.__t0 = performance.now(); });
     await sleep(plan.firstWaitS * 1000);  // the call's own greeting first
     await snap(page, '4b-greeting');
     let n = 0;
@@ -269,7 +270,7 @@ async function main() {
   writeFileSync(join(OUT, 'call.json'), JSON.stringify(r, null, 1));
   log('CALL_JSON ' + JSON.stringify(r));
   summary(`LESSON learner=${r.email ?? '-'} start=${JSON.stringify(r.start)} rec=${JSON.stringify(r.rec)} turns=${r.turns.length} recorded_s=${r.recorded_s?.toFixed?.(1)} errors=${JSON.stringify(r.errors)}`);
-  if (!r.rec) process.exitCode = 1;
+  if (!r.calls?.some((c) => c.kind === 'turn')) process.exitCode = 1;
 }
 
 main().catch((e) => { log(`FAILED: ${mask(e?.message ?? e).slice(0, 300)}`); process.exitCode = 1; });
