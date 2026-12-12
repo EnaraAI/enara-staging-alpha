@@ -188,6 +188,48 @@ describe('engine by lesson language (ourListenEn)', () => {
   });
 });
 
+describe('language check in English lessons (ourListenLangDetect)', () => {
+  const key = createHmac('sha256', CI).update('enara-listen/v1').digest('hex');
+  const cfg = { url: LISTEN_URL, key, urlEn: LISTEN_URL_EN };
+
+  it('only an English lesson on the Whisper pool asks for the check, and only with the switch on', () => {
+    expect(L.listenDetect('whisper', 'en', true)).toBe(true);
+    expect(L.listenDetect('whisper', 'en', false)).toBe(false);
+    expect(L.listenDetect('omni', 'en', true)).toBe(false);
+    for (const lang of ['egy', 'msa', 'none'] as const) expect(L.listenDetect('whisper', lang, true)).toBe(false);
+  });
+
+  it('the Whisper address carries &detect=1 next to the prompt; the Omnilingual one never does', () => {
+    const tok = L.lessonToken(cfg, 's1', 'en');
+    const u = new URL(L.listenSocketUrl(cfg, tok, 'whisper', 'The water cycle', true));
+    expect(u.searchParams.get('detect')).toBe('1');
+    expect(u.searchParams.get('prompt')).toBe('The water cycle');
+    expect(new URL(L.listenSocketUrl(cfg, tok, 'whisper', 'The water cycle')).searchParams.get('detect')).toBeNull();
+    expect(L.listenSocketUrl(cfg, tok, 'omni', undefined, true)).toBe(`wss://enaraai--enara-listen-listen-web.us-east.modal.run/ws?t=${tok}`);
+  });
+
+  it('one English call: switch on asks for the check (prompt kept, token unchanged); switch off is today\'s call (no &detect)', async () => {
+    // one call only: a learner's live calls per day are capped
+    const id = await withSwitch('ourListen,ourListenEn,ourListenLangDetect', async () => {
+      const en = await start('english');
+      expect(en.status, JSON.stringify(en.body)).toBe(200);
+      const t = await sttToken(en.body.session_id);
+      expect(t.body).toMatchObject({ provider: 'enara', lang: 'en', engine: 'whisper', detect: true });
+      const url = new URL(t.body.url);
+      expect(url.searchParams.get('detect')).toBe('1');
+      expect(url.searchParams.get('prompt')).toBe('The water cycle');
+      expect(url.searchParams.get('t')!.split('.')[2]).toBe('en');
+      return en.body.session_id as string;
+    });
+    await withSwitch('ourListen,ourListenEn', async () => {
+      const t = await sttToken(id);
+      expect(t.body).toMatchObject({ lang: 'en', engine: 'whisper', detect: false });
+      expect(new URL(t.body.url).searchParams.get('detect')).toBeNull();
+      expect(new URL(t.body.url).searchParams.get('prompt')).toBe('The water cycle');
+    });
+  });
+});
+
 describe('a live call with ourListen', () => {
   it('switch on: the call start wakes our service, and stt-token is our signed address in the call\'s language', async () => {
     await withSwitch('ourListen', async () => {

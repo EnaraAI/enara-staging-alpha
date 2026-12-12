@@ -9,6 +9,9 @@ process decoded. Prints the numbers as JSON and one line "HEALTH ..."; nothing s
 English pool (7 Dec, listening by lesson language): with ENARA_LISTEN_URL_EN set, the same for the Whisper pool: wake, /health says
 engine whisper (and the main pool says omni), the English clip streamed through it with a non-empty final under 1.5 s.
 ENARA_LISTEN_WANT_EN=1 (listen.json en.on) makes a missing English pool a failure.
+Language check (12 Dec, ourListenLangDetect): when the English pool's /health says lid, the Egyptian clip is streamed through it as
+an English lesson with &detect=1 and must come back in Arabic script, and the English clip with &detect=1 in Latin script, each
+final under 1.5 s. A service without lid (a rollback target from before) skips this part.
 Usage: python smoke.py <clips dir with manifest.json and <id>.wav files>
 Env: ENARA_LISTEN_URL, ENARA_LISTEN_TOKEN (the service key); ENARA_LISTEN_WANT_PROCS / _PRESET / _DECODE: the setting this deploy
 must run (a service from before 7 Dec reports no processes: it counts as 1).
@@ -18,6 +21,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -73,12 +77,12 @@ def speech_end(a):
     return (loud[-1] + 1) * 0.02 if len(loud) else len(a) / 16000
 
 
-async def clip(path, lang, ref, session="smoke", ws_base=None):
+async def clip(path, lang, ref, session="smoke", ws_base=None, extra=""):
     a = sf.read(path, dtype="float32")[0]
     sp1 = speech_end(a)
     pcm = (np.clip(a, -1, 1) * 32767).astype("<i2").tobytes() + bytes(int(1.5 * 16000) * 2)
     try:
-        async with websockets.connect(f"{ws_base or WS}?t={token(lang, session)}", max_size=None) as ws:
+        async with websockets.connect(f"{ws_base or WS}?t={token(lang, session)}{extra}", max_size=None) as ws:
             assert json.loads(await ws.recv())["type"] == "ready"
             ev = []
 
@@ -178,6 +182,19 @@ def main():
         late = [c["final_after_stop_s"] for c in ec if c["final_after_stop_s"] is None or c["final_after_stop_s"] >= FINAL_LIMIT_S]
         if late:
             problems.append(f"English pool: final at or over {FINAL_LIMIT_S} s ({late})")
+        if (ehb or {}).get("lid"):  # the language check: Egyptian speech in an English lesson comes back in Arabic script
+            wsen = URL_EN.replace("https://", "wss://") + "/ws"
+            lc = [dict(asyncio.run(clip(os.path.join(d, m["id"] + ".wav"), "en", m["ref"], "smoke-lid", wsen, "&detect=1")),
+                       set=m["set"]) for m in man if m["set"] in ("egy", "en")]
+            out["english_pool"]["lid_clips"] = lc
+            for c in lc:
+                ar = bool(re.search(r"[\u0600-\u06FF]", c["text"]))
+                if not c["text"] or ar != (c["set"] == "egy"):
+                    problems.append(f"English pool language check: the {c['set']} clip came back "
+                                    f"{'empty' if not c['text'] else 'in Arabic script' if ar else 'in Latin script'}")
+            late = [c["final_after_stop_s"] for c in lc if c["final_after_stop_s"] is None or c["final_after_stop_s"] >= FINAL_LIMIT_S]
+            if late:
+                problems.append(f"English pool language check: final at or over {FINAL_LIMIT_S} s ({late})")
     out["problems"] = problems
     print(json.dumps(out, ensure_ascii=False, indent=1))
     json.dump(out, open(os.path.join(d, "smoke.json"), "w"), ensure_ascii=False, indent=1)
@@ -185,7 +202,10 @@ def main():
             f"student stops: median {out['final_median_s']} s, max {out['final_max_s']} s (limit {FINAL_LIMIT_S} s), "
             f"{run['procs_alive']}/{run['procs']} decode process(es), {run['per_card']} per card, {run['preset']}"
             + (f"; English pool (Whisper): cold start {out['english_pool']['warm']['seconds']} s, final after stop "
-               f"{[c['final_after_stop_s'] for c in out['english_pool']['clips']]} s" if URL_EN else "; no English pool"))
+               f"{[c['final_after_stop_s'] for c in out['english_pool']['clips']]} s"
+               + (f", language check (Egyptian in an English lesson -> Arabic script) final after stop "
+                  f"{[c['final_after_stop_s'] for c in out['english_pool']['lid_clips']]} s" if out["english_pool"].get("lid_clips")
+                  else "") if URL_EN else "; no English pool"))
     print(("HEALTH PASS " if not problems else "HEALTH FAIL ") + line + ("" if not problems else " | " + "; ".join(problems)))
     with open(os.path.join(d, "health_line.txt"), "w") as f:
         f.write(line + ("" if not problems else " | " + "; ".join(problems)))

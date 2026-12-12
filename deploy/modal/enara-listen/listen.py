@@ -46,6 +46,31 @@ MODELS = {  # name: (weights, revision), (processor and generation settings, rev
     "egy": (("mohammedaly22/whisper-large-v3-turbo-egyptian-code-switching", "2d9f6140a9a4e340541a3183e1700bafb336fd75"),
             TURBO),
 }
+# Language check in English lessons (owner GO, 12 Dec 2026, STT_LANG_FIX_PLAN): the English pool used to force language "en", so a
+# student speaking Egyptian Arabic in an English lesson got English text they never said (Whisper translates or invents when forced),
+# and the tutor answered that. With the lesson's `detect` on (the LMS switch ourListenLangDetect adds &detect=1 to the socket),
+# every decode of an English lesson first reads Whisper's own language guess (the encoder pass the decode needs anyway, plus one
+# decoder step), then decodes each piece by what was heard:
+#   en       : p(en) >= LID_SURE: English as before, with the lesson prompt
+#   ar       : p(ar) >= LID_SURE: Arabic, in Arabic script (Whisper, language "ar"; no English prompt)
+#   none     : neither sure (mixed or unclear speech): Whisper picks the language itself, no prompt
+# Audio shorter than LID_MIN_S stays on "en" (too short to tell; today's behaviour). The encoder's output is reused, so the check
+# costs one decoder step per batch. Off (no &detect=1): exactly today's decode.
+LID_SURE = 0.6
+LID_MIN_S = 0.6
+
+
+def lid_route(p_en, p_ar, seconds, sure=LID_SURE, min_s=LID_MIN_S):
+    """The decode for one piece of an English lesson from Whisper's language probabilities: "en", "ar" or "none" (see above)."""
+    if seconds < min_s:
+        return "en"
+    if p_ar >= sure and p_ar > p_en:
+        return "ar"
+    if p_en >= sure:
+        return "en"
+    return "none"
+
+
 # Whisper's well-known inventions on silence or noise; a final that is only one of these is dropped.
 JUNK = re.compile(r"^\s*(?:اشتركوا في القناة|ترجمة نانسي قنقر|شكرا(?:ً)? للمشاهدة|thank you\.?|thanks for watching!?|you|\.+)\s*$",
                   re.I)
@@ -196,28 +221,104 @@ class Listener:
     def decode(self, audios, lang):
         if self.kind == "omni":
             return self._omni(audios, lang)
+        return self.decode_detail(audios, lang)["texts"]
+
+    @staticmethod
+    def whisper_job(lang):
+        """A Whisper job's (language, lesson prompt, detect): the stream's lang is "en", ("en", prompt) or ("en", prompt, True)."""
         if isinstance(lang, list):
             lang = lang[0]
-        prompt = None
-        if isinstance(lang, tuple):  # (language, lesson prompt): see Stream
-            lang, prompt = lang
-        torch = self.torch
-        feats = self.proc(audios, sampling_rate=SR, return_tensors="pt").input_features.to(self.device, torch.float16)
-        longest = max(len(a) for a in audios) / SR
-        kw = {"task": "transcribe", "max_new_tokens": int(min(220, 16 + 14 * longest))}  # stops runaway repeats
+        if isinstance(lang, tuple):
+            lang, prompt, detect = (tuple(lang) + (None, False))[:3]
+            return lang, prompt, bool(detect)
+        return lang, None, False
+
+    def _prompt_ids(self, prompt):
+        cache = self.__dict__.setdefault("_prompts", {})
+        if prompt not in cache:
+            cache[prompt] = self.proc.get_prompt_ids(prompt, return_tensors="pt").to(self.device)
+        return cache[prompt]
+
+    def _whisper_kw(self, lang, prompt, longest):
+        # stops runaway repeats; Arabic (and speech of an unforced language) takes more tokens per second than English
+        en = lang == "en"
+        kw = {"task": "transcribe", "max_new_tokens": int(min(220 if en else 300, 16 + (14 if en else 24) * longest))}
         if lang in ("ar", "en"):
             kw["language"] = lang
         if prompt:  # Whisper's initial prompt: the lesson's key terms make those spellings likelier
-            cache = self.__dict__.setdefault("_prompts", {})
-            if prompt not in cache:
-                cache[prompt] = self.proc.get_prompt_ids(prompt, return_tensors="pt").to(self.device)
-            kw["prompt_ids"] = cache[prompt]
-        with torch.inference_mode():
-            ids = self.model.generate(feats, **kw)
+            kw["prompt_ids"] = self._prompt_ids(prompt)
+        return kw
+
+    def _whisper_text(self, ids, prompt):
         out = [t.strip() for t in self.proc.batch_decode(ids, skip_special_tokens=True)]
         if prompt:  # some versions return the prompt in front of the text
             out = [t[len(prompt):].strip() if t.startswith(prompt) else t for t in out]
         return out
+
+    def lang_probs(self, enc):
+        """Whisper's language guess from the encoder output: one decoder step from <|startoftranscript|>; [(p_en, p_ar)] per row,
+        each a probability over all of Whisper's languages."""
+        torch, gc = self.torch, self.model.generation_config
+        if not hasattr(self, "_lang_ids"):
+            ids = list(gc.lang_to_id.values())
+            self._lang_ids = (torch.tensor(ids, device=self.device), ids.index(gc.lang_to_id["<|en|>"]),
+                              ids.index(gc.lang_to_id["<|ar|>"]))
+        lang_ids, i_en, i_ar = self._lang_ids
+        start = torch.full((enc.shape[0], 1), gc.decoder_start_token_id, dtype=torch.long, device=self.device)
+        logits = self.model(encoder_outputs=(enc,), decoder_input_ids=start).logits[:, -1]
+        p = logits.index_select(-1, lang_ids).float().softmax(-1)
+        return [(float(r[i_en]), float(r[i_ar])) for r in p.cpu()]
+
+    def decode_detail(self, audios, lang, force=None):
+        """Whisper decode with what was decided: {"texts", "routes", "probs", "lid_ms"}. force ("en", "ar" or "none") decodes every
+        row that way after the language check (measuring only). If the language check itself fails, the batch is decoded as today
+        (English forced) and "lid_error" is set, so a fault in the check never costs the student their words."""
+        torch = self.torch
+        lang, prompt, detect = self.whisper_job(lang)
+        feats = self.proc(audios, sampling_rate=SR, return_tensors="pt").input_features.to(self.device, torch.float16)
+        secs = [len(a) / SR for a in audios]
+        if detect and lang == "en":
+            try:
+                return self._decode_lid(feats, secs, prompt, force)
+            except Exception as e:  # noqa: BLE001  (today's decode below)
+                self.lid_errors = getattr(self, "lid_errors", 0) + 1
+                if self.lid_errors <= 3:
+                    print(f"LID_ERROR {type(e).__name__}: {str(e)[:200]}", flush=True)
+                err = type(e).__name__
+        else:
+            err = None
+        with torch.inference_mode():
+            ids = self.model.generate(feats, **self._whisper_kw(lang, prompt, max(secs)))
+        out = {"texts": self._whisper_text(ids, prompt), "routes": [lang or "none"] * len(audios), "probs": None, "lid_ms": 0}
+        if err:
+            out["lid_error"] = err
+        return out
+
+    def _decode_lid(self, feats, secs, prompt, force=None):
+        from transformers.modeling_outputs import BaseModelOutput
+        torch = self.torch
+        t = time.time()
+        with torch.inference_mode():
+            enc = self.model.get_encoder()(feats).last_hidden_state  # the encoder pass the decode needs anyway
+            probs = self.lang_probs(enc)
+        lid_ms = (time.time() - t) * 1000
+        routes = [force or lid_route(pe, pa, s) for (pe, pa), s in zip(probs, secs)]
+        texts = [""] * len(secs)
+        for route in ("en", "ar", "none"):
+            rows = [i for i, r in enumerate(routes) if r == route]
+            if not rows:
+                continue
+            p = prompt if route == "en" else None  # the English lesson terms would pull Arabic speech toward English
+            kw = self._whisper_kw(route if route != "none" else "", p, max(secs[i] for i in rows))
+            sel = torch.tensor(rows, device=self.device)
+            with torch.inference_mode():
+                try:  # reuse the encoder's output: no second encoder pass
+                    ids = self.model.generate(encoder_outputs=BaseModelOutput(last_hidden_state=enc.index_select(0, sel)), **kw)
+                except Exception:  # noqa: BLE001  a transformers version without that path: encode again
+                    ids = self.model.generate(feats.index_select(0, sel), **kw)
+            for i, txt in zip(rows, self._whisper_text(ids, p)):
+                texts[i] = txt
+        return {"texts": texts, "routes": routes, "probs": probs, "lid_ms": round(lid_ms, 1)}
 
     def _omni(self, audios, lang):
         if getattr(self, "direct", False):
@@ -351,9 +452,10 @@ class Listener:
                                                            "stale": stale, "prio": prio}))
             self.cv.notify()
 
-    def stream(self, lang="ar", on_event=None, prompt=None):
-        """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab"."""
-        return Stream(self, lang, on_event, prompt)
+    def stream(self, lang="ar", on_event=None, prompt=None, detect=False):
+        """lang: "ar" (Egyptian), "msa"/"fusha", "en", "" (no hint), or an Omnilingual code such as "arz_Arab".
+        detect (Whisper, English lessons): check each piece's language first (see lid_route)."""
+        return Stream(self, lang, on_event, prompt, detect)
 
     def procs_alive(self):
         """Decode processes still serving (workers > 1); 1 when this process decodes itself."""
@@ -589,10 +691,14 @@ class Stream:
     final only waits for the last piece (the tail). A short tail is decoded with the piece before it as context (only the new
     words are kept); so is a short utterance that starts within `context` seconds of the previous final."""
 
-    def __init__(self, L, lang, on_event, prompt=None):
+    def __init__(self, L, lang, on_event, prompt=None, detect=False):
         self.L, self.lang, self.cb = L, lang, on_event or (lambda e: None)
-        if prompt and getattr(L, "kind", "") == "whisper":  # jobs of one lesson carry its prompt; batches only join equal ones
-            self.lang = (lang, " ".join(str(prompt).split())[:400])
+        whisper = getattr(L, "kind", "") == "whisper"
+        prompt = " ".join(str(prompt).split())[:400] if prompt and whisper else None
+        if whisper and detect and lang == "en":  # an English lesson that checks each piece's language (lid_route)
+            self.lang = (lang, prompt, True)
+        elif prompt:  # jobs of one lesson carry its prompt; batches only join equal ones
+            self.lang = (lang, prompt)
         self.c = L.cfg
         make_vad = getattr(L, "make_vad", None)
         if make_vad is None:

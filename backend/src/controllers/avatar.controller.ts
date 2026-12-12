@@ -40,7 +40,7 @@ import { arabicInEnglishLessonLine, LESSON_SCOPE_LINE, lessonScopeOn } from '../
 import { displayArabic, lowTashkeel, stripTashkeel, tashkeelCoverage, TASHKEEL_LINE } from '../services/tashkeel';
 import { speakFushaNumbers } from '../services/fushaNumbers';
 import { moodOf, ourVoiceOn, warmOurVoice } from '../services/ourVoice';
-import { lessonPrompt, lessonToken, listenEngine, listenLang, listenSocketUrl, ourListenConfig, ourListenOn, warmOurListen } from '../services/ourListen';
+import { lessonPrompt, lessonToken, listenDetect, listenEngine, listenLang, listenSocketUrl, ourListenConfig, ourListenOn, warmOurListen } from '../services/ourListen';
 import { Curriculum } from '../models/Curriculum';
 import { sanitizeLanguageSpec } from '../services/languageTeachingContext';
 import { resolveTutorFace } from '../services/tutorFaceService';
@@ -742,7 +742,8 @@ export const createAvatarSttToken = asyncHandler(async (req: AuthRequest, res: R
     const lang = listenLang(session);
     const engine = listenEngine(cfg, lang);
     const prompt = engine === 'whisper' ? await listenTerms(session) : undefined;
-    res.json({ provider: 'enara', url: listenSocketUrl(cfg, lessonToken(cfg, String(req.params.id), lang), engine, prompt), lang, engine, fallback: elevenLabs });
+    const detect = listenDetect(engine, lang); // ourListenLangDetect: Arabic speech in an English lesson is written in Arabic
+    res.json({ provider: 'enara', url: listenSocketUrl(cfg, lessonToken(cfg, String(req.params.id), lang), engine, prompt, detect), lang, engine, detect, fallback: elevenLabs });
     return;
   }
   if (!isElevenLabsVoiceConfigured()) {

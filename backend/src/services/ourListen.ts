@@ -13,6 +13,11 @@
 //     service: class ListenEn of the same Modal app, so its address is ENARA_LISTEN_URL with -listen-web -> -listenen-web; scale test: 20 students per L4, English WER 3 %, 2.6 EGP per student-hour), Arabic and unknown
 //     lessons with Meta Omnilingual as before. Engine switch `ourListenEn` (named-only): off, or no English address, sends every
 //     lesson to Omnilingual as before. Whisper gets the lesson's own key terms (title and target vocabulary) as its prompt.
+//   - Language check in English lessons (owner GO, 12 Dec 2026, STT_LANG_FIX_PLAN): the English pool used to force English, so a
+//     student speaking Egyptian Arabic in an English lesson got English text they never said, and the tutor answered that. With
+//     the switch `ourListenLangDetect` (named-only; on on lms-test) an English lesson's socket asks for &detect=1: the service reads
+//     Whisper's own language guess for each piece and writes Arabic speech in Arabic script (mixed or unclear speech: Whisper picks
+//     the language itself); English keeps the lesson prompt. Off: today's decode. The tutor's English-only reply rule is unchanged.
 // Config (process env): ENARA_LISTEN_URL (deploy/lms-test.flags.json; the English pool's address follows from it, or
 // ENARA_LISTEN_URL_EN where a server sets it), ENARA_LISTEN_TOKEN or, when unset, the
 // key derived from MAINTENANCE_CI_TOKEN (HMAC-SHA256 with "enara-listen/v1": the same derivation as .github/workflows/enara-listen.yml).
@@ -89,10 +94,16 @@ export function lessonToken(cfg: OurListenConfig, sessionId: string, lang: Liste
   return `${body}.${createHmac('sha256', cfg.key).update(body).digest('hex')}`;
 }
 
-/** The browser's address for one call: the pool for its engine; the Whisper pool also gets the lesson prompt. */
-export const listenSocketUrl = (cfg: OurListenConfig, token: string, engine: ListenEngine = 'omni', prompt?: string): string =>
+/** Whether an English lesson on the Whisper pool asks the service to check each piece's language (switch ourListenLangDetect). */
+export function listenDetect(engine: ListenEngine, lang: ListenLang, switchOn = engineV2('ourListenLangDetect')): boolean {
+  return switchOn && engine === 'whisper' && lang === 'en';
+}
+
+/** The browser's address for one call: the pool for its engine; the Whisper pool also gets the lesson prompt and, with the language
+ *  check on, &detect=1 (Arabic speech written in Arabic instead of forced into English). */
+export const listenSocketUrl = (cfg: OurListenConfig, token: string, engine: ListenEngine = 'omni', prompt?: string, detect = false): string =>
   engine === 'whisper' && cfg.urlEn
-    ? `${cfg.urlEn.replace(/^https:/, 'wss:')}/ws?t=${encodeURIComponent(token)}${prompt ? `&prompt=${encodeURIComponent(prompt)}` : ''}`
+    ? `${cfg.urlEn.replace(/^https:/, 'wss:')}/ws?t=${encodeURIComponent(token)}${prompt ? `&prompt=${encodeURIComponent(prompt)}` : ''}${detect ? '&detect=1' : ''}`
     : `${cfg.url.replace(/^https:/, 'wss:')}/ws?t=${encodeURIComponent(token)}`;
 
 /** Wakes the service at a call's start so the learner's first sentence is not waiting on a cold start; never waits, never fails. */
