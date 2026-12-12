@@ -185,3 +185,46 @@ test('microphone off closes ours; on opens ours again', async () => {
   ready(1);
   voice.stop();
 });
+
+// liveJoinSpeech (owner's phone test, 12 Dec 2026): "Hi, my name is Mohamed" came as two finished sentences.
+test('liveJoinSpeech on: a sentence carrying on before the tutor answers is sent joined; after the tutor spoke, it is a new turn', async () => {
+  reset();
+  const heard: string[] = [];
+  let interrupts = 0;
+  const voice = new AvatarVoice('s1', sink, { onUtterance: (t) => heard.push(t), onInterrupt: () => { interrupts += 1; }, onError() {} });
+  voice.setJoinSpeech(true);
+  const started = voice.startListening();
+  await tick();
+  ready(0);
+  await started;
+  ours[0].h.onFinal('Hi, my name is');
+  // The tutor's reply is on its way (text queued, nothing played yet): one word carrying on is not a stray word.
+  const sentence = voice.sayInline('Hello! What is your name?');
+  ours[0].h.onFinal('Mohamed');
+  assert.deepEqual(heard, ['Hi, my name is', 'Hi, my name is Mohamed']);
+  assert.equal(interrupts, 1);
+  sentence.end();
+  // The tutor answers aloud; what comes next is a turn of its own.
+  const reply = voice.sayInline('Nice to meet you, Mohamed.');
+  reply.push(new Uint8Array(3200));
+  reply.end();
+  await tick(30);
+  await voice.finishTurn();
+  ours[0].h.onFinal('I am from Cairo and I like football');
+  assert.equal(heard[2], 'I am from Cairo and I like football');
+  voice.stop();
+});
+
+test('liveJoinSpeech off (the default): every finished sentence is its own turn, as before', async () => {
+  reset();
+  const heard: string[] = [];
+  const voice = new AvatarVoice('s1', sink, { onUtterance: (t) => heard.push(t), onError() {} });
+  const started = voice.startListening();
+  await tick();
+  ready(0);
+  await started;
+  ours[0].h.onFinal('Hi, my name is');
+  ours[0].h.onFinal('Mohamed and I am ten');
+  assert.deepEqual(heard, ['Hi, my name is', 'Mohamed and I am ten']);
+  voice.stop();
+});

@@ -575,12 +575,13 @@ export const restartAvatarTeacher = asyncHandler(async (req: AuthRequest, res: R
 });
 
 // Live call controls (ENARA_ENGINE_V2 named switches, off by default): only the ones that are on are listed.
-export function liveCallFeatures(test: { smartScreen?: boolean } = {}): { features?: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true } } {
-  const features: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true } = {};
+export function liveCallFeatures(test: { smartScreen?: boolean } = {}): { features?: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true; joinSpeech?: true } } {
+  const features: { mute?: true; captions?: true; timeUsed?: true; smartScreen?: true; joinSpeech?: true } = {};
   if (engineV2('liveMute')) features.mute = true;
   if (engineV2('liveCaptions')) features.captions = true;
   if (engineV2('liveTimeUsed')) features.timeUsed = true;
   if (engineV2('smartScreen') || test.smartScreen) features.smartScreen = true;
+  if (engineV2('liveJoinSpeech')) features.joinSpeech = true;
   return Object.keys(features).length ? { features } : {};
 }
 

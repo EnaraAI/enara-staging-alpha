@@ -5,7 +5,7 @@ import { markRelayDown, relayBase, relayWsBase } from './relay';
 import { connectOurListen, type OurListenConnection } from './ourListen';
 import { stripMarkdownForSpeech } from './speechText';
 
-import { isEcho, isOffLanguage, isRepeatUtterance, languageOfText, REPEAT_WINDOW_MS, toVoiceLanguage, voiceWords as words, type VoiceLanguage } from './voiceText';
+import { isEcho, isOffLanguage, isRepeatUtterance, joinContinued, type SentTurn, languageOfText, REPEAT_WINDOW_MS, toVoiceLanguage, voiceWords as words, type VoiceLanguage } from './voiceText';
 
 export { SentenceSplitter } from './sentenceSplitter';
 export { languageOfText, type VoiceLanguage } from './voiceText';
@@ -110,11 +110,22 @@ export class AvatarVoice {
   private remoteWake: (() => void) | null = null;
   private remoteLengths = new Map<number, { ms: number; reschedule?: () => void }>();
 
+  // liveJoinSpeech (voiceText.ts joinContinued): the last turn sent to the tutor, and whether the tutor has started to say
+  // anything since. Off (the default): every finished sentence is a turn of its own, as before.
+  private joinSpeech = false;
+  private lastSent: SentTurn | null = null;
+  private spokeSinceSent = false;
+
   constructor(
     private readonly sessionId: string,
     private readonly sink: AudioSink,
     private readonly callbacks: VoiceCallbacks,
   ) {}
+
+  /** liveJoinSpeech: the server's switch for this call. */
+  setJoinSpeech(on: boolean): void {
+    this.joinSpeech = on;
+  }
 
   get isSpeaking(): boolean {
     return this.spokenText.length > 0;
@@ -263,14 +274,21 @@ export class AvatarVoice {
       if (!this.isSpeaking) this.callbacks.onNotCaught?.();
       return true;
     }
+    // liveJoinSpeech: the tutor has not started to answer the sentence before this one: the same turn, carrying on.
+    const out = this.joinSpeech ? joinContinued(text, this.lastSent, this.spokeSinceSent, now) : text;
+    const carriesOn = out !== text;
     if (this.isSpeaking) {
       // Real speech over the avatar interrupts it; a stray word or two
-      // (often the avatar's own voice, partly heard) doesn't.
-      if (words(text).length < 3) return true;
+      // (often the avatar's own voice, partly heard) doesn't. A sentence carrying on is never a stray word.
+      if (!carriesOn && words(text).length < 3) return true;
       this.interrupt();
       this.callbacks.onInterrupt?.();
     }
-    this.callbacks.onUtterance(text, toVoiceLanguage(languageCode, text));
+    if (this.joinSpeech) {
+      this.lastSent = { text: out, at: now };
+      this.spokeSinceSent = false;
+    }
+    this.callbacks.onUtterance(out, toVoiceLanguage(languageCode, out));
     return true;
   }
 
@@ -471,6 +489,7 @@ export class AvatarVoice {
       .then(async () => {
         if (this.stopped || generation !== this.generation || remote !== this.remoteEpoch) return;
         try {
+          this.spokeSinceSent = true;
           this.callbacks.onSpeaking?.(clean);
         } catch {
           // captions never stop the voice
@@ -525,6 +544,7 @@ export class AvatarVoice {
 
   /** smartScreen: the learner sent a written answer: like talking over the tutor, it stops the current reply. */
   answerTyped(): void {
+    this.lastSent = null; // a written answer is a turn of its own
     if (!this.isSpeaking) return;
     this.interrupt();
     this.callbacks.onInterrupt?.();
@@ -608,6 +628,7 @@ export class AvatarVoice {
       }
       if (sent === 0 && text) {
         try {
+          this.spokeSinceSent = true;
           this.callbacks.onSpeaking?.(text);
         } catch {
           // captions never stop the voice
