@@ -10,7 +10,8 @@ English pool (7 Dec, listening by lesson language): with ENARA_LISTEN_URL_EN set
 engine whisper (and the main pool says omni), the English clip streamed through it with a non-empty final under 1.5 s.
 ENARA_LISTEN_WANT_EN=1 (listen.json en.on) makes a missing English pool a failure.
 Language check (12 Dec, ourListenLangDetect): when the English pool's /health says lid, the Egyptian clip is streamed through it as
-an English lesson with &detect=1 and must come back in Arabic script, and the English clip with &detect=1 in Latin script, each
+an English lesson with &detect=1 and must come back in Arabic script with no Latin letters at all (12 Dec: a free language
+choice once gave Nordic-looking gibberish), and the English clip with &detect=1 in Latin script, each
 final under 1.5 s. A service without lid (a rollback target from before) skips this part.
 Usage: python smoke.py <clips dir with manifest.json and <id>.wav files>
 Env: ENARA_LISTEN_URL, ENARA_LISTEN_TOKEN (the service key); ENARA_LISTEN_WANT_PROCS / _PRESET / _DECODE: the setting this deploy
@@ -189,9 +190,12 @@ def main():
             out["english_pool"]["lid_clips"] = lc
             for c in lc:
                 ar = bool(re.search(r"[\u0600-\u06FF]", c["text"]))
+                latin = re.findall(r"[A-Za-z\u00C0-\u024F]", c["text"])
                 if not c["text"] or ar != (c["set"] == "egy"):
                     problems.append(f"English pool language check: the {c['set']} clip came back "
                                     f"{'empty' if not c['text'] else 'in Arabic script' if ar else 'in Latin script'}")
+                elif c["set"] == "egy" and latin:
+                    problems.append(f"English pool language check: the Egyptian clip has {len(latin)} Latin letter(s)")
             late = [c["final_after_stop_s"] for c in lc if c["final_after_stop_s"] is None or c["final_after_stop_s"] >= FINAL_LIMIT_S]
             if late:
                 problems.append(f"English pool language check: final at or over {FINAL_LIMIT_S} s ({late})")

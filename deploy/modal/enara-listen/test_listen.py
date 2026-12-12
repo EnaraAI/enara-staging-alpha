@@ -464,10 +464,12 @@ check("Omnilingual ignores the prompt (no text input)", listen.Stream(_Wh, "ar",
 
 
 # ------------------------------------------------------------------------------- language check in English lessons (12 Dec)
-# lid_route: what Whisper's language guess decides for one piece of an English lesson
-for (pe, pa, sec), want in [((0.97, 0.01, 3.0), "en"), ((0.02, 0.95, 3.0), "ar"), ((0.45, 0.40, 3.0), "none"),
-                            ((0.30, 0.55, 3.0), "none"), ((0.55, 0.20, 3.0), "none"), ((0.05, 0.90, 0.3), "en"),
-                            ((0.60, 0.10, 2.0), "en"), ((0.30, 0.65, 2.0), "ar")]:
+# lid_route: what Whisper's language guess decides for one piece of an English lesson: "ar" or "en", never anything else
+for (pe, pa, sec), want in [((0.97, 0.01, 3.0), "en"), ((0.02, 0.95, 3.0), "ar"), ((0.45, 0.40, 3.0), "ar"),
+                            ((0.30, 0.55, 3.0), "ar"), ((0.55, 0.20, 3.0), "en"), ((0.50, 0.25, 3.0), "ar"), ((0.80, 0.10, 3.0), "en"),
+                            ((0.05, 0.90, 0.3), "en"), ((0.0, 0.0, 3.0), "en"),
+                            # the detector's top language is another one (Icelandic, Persian): only ar against en counts
+                            ((0.004, 0.03, 3.0), "ar"), ((0.02, 0.006, 3.0), "en")]:
     got = listen.lid_route(pe, pa, sec)
     check(f"lid_route p(en) {pe} p(ar) {pa} {sec} s -> {want}", got == want, got)
 
@@ -533,7 +535,10 @@ class _Model:
         self.calls.append({"n": len(rows), "language": kw.get("language"), "prompt": "prompt_ids" in kw,
                            "reuse": encoder_outputs is not None})
         lang = kw.get("language")
-        return [(t if lang in (None, k if k != "mix" else None) else f"<forced {lang}>") for k, t in rows]
+        speech = {"is": "ar", "fa": "ar", "mix": "ar"}
+        if lang is None:  # Whisper choosing freely: the bug of 12 Dec
+            return ["Núkkun tæp bætti" if k in ("is", "fa") else t for k, t in rows]
+        return [(t if lang == speech.get(k, k) else f"<forced {lang}>") for k, t in rows]
 
 
 class _Proc:
@@ -550,7 +555,8 @@ class _Proc:
 def _lid_listener(**kw):
     Lw = object.__new__(listen.Listener)
     Lw.kind, Lw.torch, Lw.device, Lw.proc, Lw.model = "whisper", _LidTorch, "cpu", _Proc(), _Model(**kw)
-    P = {"en": (0.95, 0.02), "ar": (0.03, 0.93), "mix": (0.45, 0.42)}
+    # (p_en, p_ar) over all of Whisper's languages; "is"/"fa": Egyptian speech whose top guess was Icelandic / Persian
+    P = {"en": (0.95, 0.02), "ar": (0.03, 0.93), "mix": (0.45, 0.42), "is": (0.01, 0.04), "fa": (0.003, 0.02)}
     Lw.lang_probs = lambda enc: [P[k] for k, _ in enc.rows]
     return Lw
 
@@ -562,7 +568,8 @@ class _Clip(tuple):
 
 
 def _clips(*kinds):
-    texts = {"en": "I like apples", "ar": "أنا عايز أروح", "mix": "أنا بحب ال apples"}
+    texts = {"en": "I like apples", "ar": "أنا عايز أروح", "mix": "أنا بحب ال apples", "is": "أنا عايز أروح",
+             "fa": "أنا عايز أروح"}
     return [_Clip((k, texts[k])) for k in kinds]
 
 
@@ -571,10 +578,15 @@ r = Lw.decode_detail(_clips("en", "ar", "mix"), ("en", "fruit, apples", True))
 check("detect: English stays English, with the lesson prompt", r["texts"][0] == "I like apples"
       and {"n": 1, "language": "en", "prompt": True, "reuse": True} in Lw.model.calls, f"{r} {Lw.model.calls}")
 check("detect: Egyptian comes back in Arabic script, no English prompt", r["texts"][1] == "أنا عايز أروح"
-      and {"n": 1, "language": "ar", "prompt": False, "reuse": True} in Lw.model.calls, f"{r} {Lw.model.calls}")
-check("detect: mixed speech is not forced to a language", r["texts"][2] == "أنا بحب ال apples"
-      and {"n": 1, "language": None, "prompt": False, "reuse": True} in Lw.model.calls, f"{r} {Lw.model.calls}")
-check("detect: routes reported", r["routes"] == ["en", "ar", "none"], r["routes"])
+      and {"n": 2, "language": "ar", "prompt": False, "reuse": True} in Lw.model.calls, f"{r} {Lw.model.calls}")
+check("detect: mixed speech is decoded as Arabic, the language always named", r["texts"][2] == "أنا بحب ال apples"
+      and all(c["language"] in ("ar", "en") for c in Lw.model.calls), f"{r} {Lw.model.calls}")
+check("detect: routes reported", r["routes"] == ["en", "ar", "ar"], r["routes"])
+Lw = _lid_listener()
+r = Lw.decode_detail(_clips("is", "fa", "en"), ("en", "fruit", True))
+check("detect: top guess Icelandic / Persian -> Arabic, never another language",
+      r["routes"] == ["ar", "ar", "en"] and all(c["language"] in ("ar", "en") for c in Lw.model.calls)
+      and r["texts"][:2] == ["أنا عايز أروح"] * 2, f"{r} {Lw.model.calls}")
 Lw = _lid_listener()
 r = Lw.decode_detail(_clips("en", "en"), ("en", None, True))
 check("detect: an all-English batch is one decode (no extra decode)", len(Lw.model.calls) == 1 and Lw.model.calls[0]["n"] == 2
