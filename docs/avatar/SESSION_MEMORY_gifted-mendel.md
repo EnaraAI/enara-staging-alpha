@@ -1162,3 +1162,17 @@ Read from other sessions' branches and PRs. Nothing here was run by me.
 worker to the tutor brain (`/api/avatar/query-stream` → our worker). The backend avatar path still targets the
 Anam provider. Known open quality points from the body work: hand break-ups, 12-degree head clamp.
 No written results/measurements file for the live body mode was found on the branch (fps, delay, cost per hour: unknown).
+
+## Live call fixes after the owner's phone test (12 Dec) — P1, P2, P3
+
+Source: `docs/avatar/LIVE_CALL_HANDOFF.md` (branch `claude/lms-avatar-handoff-doc`). Owner said start at once; no test lessons, nothing on Modal.
+Plan: `docs/avatar/PLAN_LIVE_CALL_FIXES.md` (in PR 348). P4 (Egyptian explanations in English lessons) NOT done: waits for the owner.
+
+- **PR 348** `claude/lms-board-safety` (P1, board safety): new `backend/src/services/boardSafety.ts` (`studentTurnClear`, `boardSource`,
+  `boardGuard`, `mayStartBoard`); `generateBoard({tutor, lesson, background})` has no student-text parameter; every streamed version
+  is checked; `avatar.controller.ts` draws the board after the reply's text (`drawBoard`), early board removed, old board replaced
+  only when the first checked version arrives. Tests: `boardSafety.test.ts`, new cases in `smartBoard.test.ts`.
+- **PR 349** `claude/lms-live-call-overlays` (P2 + P3): `frontend/services/liveCallUi.ts` (notice only before the tutor's first sound;
+  live-call marker on body), `DemoBar.tsx` + `DemoBarView.tsx` (side tab during a call), E2E 67 phone check.
+- Cause of P2 found: `liveSpeech.ts` sends `{wait:'voice'}` for any sentence whose audio is late by 1.5 s, also mid-reply.
+- Not measured: when the board now appears relative to the voice (expected about with the tutor's first words).
