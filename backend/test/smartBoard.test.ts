@@ -10,6 +10,7 @@ const llm = vi.hoisted(() => ({
   created: 0,
   served: 'gemma-4-31b',
   replies: [] as string[],
+  prompts: [] as string[],
 }));
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
@@ -27,13 +28,14 @@ vi.mock('../src/services/llmProvider', async (orig) => ({
     llm.created++;
     return {
       messages: {
-        create: async () => ({
+        create: async (body: { messages: { content: string }[] }) => (llm.prompts.push(body.messages[0].content), {
           model: llm.served,
           stop_reason: 'end_turn',
           content: [{ type: 'text', text: llm.replies.shift() ?? '{"kind":"none"}' }],
         }),
         // The streamed drawing: the reply in small pieces (as the model writes it), then its final message.
-        stream: () => {
+        stream: (body: { messages: { content: string }[] }) => {
+          llm.prompts.push(body.messages[0].content);
           const text = llm.replies.shift() ?? '{"kind":"none"}';
           async function* events() {
             for (let i = 0; i < text.length; i += 7) yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(i, i + 7) } };
@@ -65,6 +67,8 @@ const CYCLE = '<svg viewBox="0 0 600 360" width="100%" xmlns="http://www.w3.org/
   '<g data-step="2"><path class="flow" d="M150 280 C200 200 260 160 300 120" stroke="#0056D2" fill="none"/><text x="200" y="250" font-size="16">Evaporation</text></g>' +
   '<g data-step="3"><ellipse cx="380" cy="90" rx="60" ry="28" fill="#cbd5e1"/><text x="380" y="40" font-size="16">Condensation</text></g>' +
   '<g data-step="4"><line x1="380" y1="130" x2="380" y2="250" stroke="#0056D2"/><text x="440" y="200" font-size="16">Rain</text></g></svg>';
+// What the tutor said (board safety, 12 Dec 2026: the board is drawn from the tutor's words and the lesson, never the student's).
+const RAIN = 'Rain forms in the water cycle. The sun heats the sea and the water evaporates. The vapour cools and condenses into clouds. Then rain falls back down.';
 const steps = (html: string) => [...html.matchAll(/data-step="(\d+)"/g)].map((m) => Number(m[1]));
 async function collect(board: LiveBoard, pieces: string[]): Promise<string> {
   async function* src() { for (const p of pieces) yield p; }
@@ -175,14 +179,14 @@ describe('generateBoard: the tutor model only', () => {
 
   it('no tutor model configured: no board, and never Anthropic', async () => {
     llm.ready = false;
-    expect(await generateBoard({ question: 'How does rain form?' })).toBeNull();
+    expect(await generateBoard({ tutor: RAIN })).toBeNull();
     expect(llm.created).toBe(0);
     expect(anthropicCalls.n).toBe(0);
   });
 
   it('drawn by Gemma: its parts, the model and the time are reported', async () => {
     llm.replies = [JSON.stringify({ kind: 'svg', title: 'Water cycle', svg: CYCLE })];
-    const b = await generateBoard({ question: 'How does rain form?' });
+    const b = await generateBoard({ tutor: RAIN });
     expect(b).toMatchObject({ kind: 'svg', parts: 4, model: 'gemma-4-31b', fallback: false });
     expect(typeof b!.ms).toBe('number');
     expect(anthropicCalls.n).toBe(0);
@@ -191,7 +195,7 @@ describe('generateBoard: the tutor model only', () => {
   it('served by the fallback: reported as fallback', async () => {
     llm.served = 'deepseek-chat';
     llm.replies = [JSON.stringify({ kind: 'equation', title: 'x + 9 = 4', a: 1, b: 9, c: 4, unknown: 'x' })];
-    const b = await generateBoard({ question: 'How do I solve x + 9 = 4?' });
+    const b = await generateBoard({ tutor: 'To solve x + 9 = 4, take 9 away from both sides.' });
     expect(b).toMatchObject({ kind: 'math', model: 'deepseek-chat', fallback: true, parts: 3 });
     expect(anthropicCalls.n).toBe(0);
   });
@@ -244,11 +248,13 @@ describe('graphics only: text boards are repaired or rejected', () => {
     expect(two.html).toContain('x = 4');
     expect(two.html).toContain('÷ 2');
   });
-  it('the drawing prompt puts the learner\'s latest question first, the lesson as background', () => {
-    const p = boardDrawPrompt({ question: 'كيف أحل المعادلة س + 9 = 4؟', context: 'Lesson: Percentages' });
-    expect(p).toContain('<student_latest_message>كيف أحل المعادلة س + 9 = 4؟</student_latest_message>');
-    expect(p).toMatch(/DRAW WHAT THE STUDENT'S LATEST MESSAGE ASKS ABOUT/);
-    expect(p).toMatch(/never draw the lesson topic/);
+  it('the drawing prompt has the lesson and the tutor\'s reply, and no place for the student\'s words', () => {
+    const p = boardDrawPrompt({ tutor: 'لحل المعادلة س + 9 = 4 نطرح 9 من الطرفين.', lesson: 'Lesson: Equations' });
+    expect(p).toContain('<tutor_reply>لحل المعادلة س + 9 = 4 نطرح 9 من الطرفين.</tutor_reply>');
+    expect(p).toContain('<lesson>Lesson: Equations</lesson>');
+    expect(p).toMatch(/DRAW WHAT THE TUTOR'S REPLY EXPLAINS/);
+    expect(p).toMatch(/reply with exactly \{"kind":"none"\}/);
+    expect(p).not.toMatch(/student_latest_message|<student/);
   });
 });
 
@@ -280,7 +286,7 @@ describe('the board while it is being written', () => {
     llm.ready = true; llm.served = 'gemma-4-31b';
     llm.replies = [full];
     const updates: { html: string; parts: number; rev: number }[] = [];
-    const b = await generateBoard({ question: 'How does rain form?', id: 'b1', onUpdate: (u) => updates.push(u) });
+    const b = await generateBoard({ tutor: RAIN, id: 'b1', onUpdate: (u) => updates.push(u) });
     expect(b).toMatchObject({ parts: 4, model: 'gemma-4-31b' });
     expect(updates.map((u) => u.parts)).toEqual([0, 1, 2, 3, 4]);
     expect(updates.every((u) => u.html.includes('<meta name="enara-board-id" content="b1">'))).toBe(true);
@@ -290,9 +296,9 @@ describe('the board while it is being written', () => {
   it('a text board gets one redo; a redo that draws is used, one that is still text gives no board', async () => {
     llm.ready = true;
     llm.replies = [JSON.stringify({ kind: 'steps', title: 'Water cycle', items: ['The sun heats the sea', 'Rain falls'] }), JSON.stringify({ kind: 'svg', title: 'Water cycle', svg: CYCLE })];
-    expect(await generateBoard({ question: 'How does rain form?' })).toMatchObject({ kind: 'svg', redo: true });
+    expect(await generateBoard({ tutor: RAIN })).toMatchObject({ kind: 'svg', redo: true });
     llm.replies = [JSON.stringify({ kind: 'steps', title: 'Water cycle', items: ['a b c', 'd e f'] }), JSON.stringify({ kind: 'table', title: 'T', headers: ['a'], rows: [['b']] })];
-    expect(await generateBoard({ question: 'How does rain form?' })).toBeNull();
+    expect(await generateBoard({ tutor: RAIN })).toBeNull();
   });
 });
 
@@ -317,7 +323,54 @@ describe('re-test fixes', () => {
     const crossed = '<svg viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg"><g data-step="1"><circle cx="100" cy="100" r="30" fill="#fbbf24"/></g>' +
       '<g data-step="2"><text x="300" y="200" font-size="16">Vapour</text><line x1="250" y1="195" x2="380" y2="195" stroke="#0056D2" stroke-width="3"/></g></svg>';
     llm.replies = [JSON.stringify({ kind: 'svg', title: 'Water', svg: crossed }), JSON.stringify({ kind: 'svg', title: 'Water', svg: crossed })];
-    const kept = await generateBoard({ question: 'What happens to water vapour?' });
+    const kept = await generateBoard({ tutor: 'Water vapour rises into the sky.' });
     expect(kept).toMatchObject({ kind: 'svg', parts: 2 });
+  });
+});
+
+// Board safety (owner, 12 Dec 2026): a daily-routines lesson showed a board titled "Smoke Near a Small Nip", drawn from the student's
+// misheard words. The board is drawn from the lesson and the tutor's reply, and every version is checked before it is sent.
+describe('board safety: what the drawing model sees and what may be shown', () => {
+  const ROUTINE = 'Good! In the morning I wake up at seven, then I brush my teeth and eat breakfast.';
+  const lesson = 'Lesson: Daily routines\nSubject: English';
+  const sun = (label: string, second = 'Breakfast') =>
+    '<svg viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg"><g data-step="1"><circle cx="100" cy="100" r="30" fill="#fbbf24"/><text x="100" y="170" font-size="16">' + label + '</text></g>' +
+    '<g data-step="2"><rect x="300" y="80" width="80" height="60" fill="#0056D2"/><text x="340" y="180" font-size="16">' + second + '</text></g></svg>';
+  beforeEach(() => { llm.ready = true; llm.served = 'gemma-4-31b'; llm.replies = []; llm.prompts.length = 0; });
+
+  it('the model is sent the lesson and the tutor\'s reply only', async () => {
+    llm.replies = [JSON.stringify({ kind: 'svg', title: 'My morning routine', svg: sun('Wake up') })];
+    const b = await generateBoard({ tutor: ROUTINE, lesson });
+    expect(b).toMatchObject({ kind: 'svg', parts: 2 });
+    expect(llm.prompts[0]).toContain(ROUTINE);
+    expect(llm.prompts[0]).toContain('Daily routines');
+    expect(llm.prompts[0]).not.toMatch(/student_latest_message|Student:/);
+  });
+  it('"Smoke Near a Small Nip" in a daily-routines lesson: nothing is sent, no board', async () => {
+    llm.replies = [JSON.stringify({ kind: 'svg', title: 'Smoke Near a Small Nip', svg: sun('Smoke', 'Nip') })];
+    const updates: { html: string }[] = [];
+    expect(await generateBoard({ tutor: ROUTINE, lesson, onUpdate: (u) => updates.push(u) })).toBeNull();
+    expect(updates).toEqual([]);
+    expect(llm.created + llm.prompts.length).toBeGreaterThan(0); // the model was asked; its drawing was refused
+    expect(llm.prompts).toHaveLength(1); // and no second try for an unsafe drawing
+  });
+  it('an off-lesson title with harmless words is refused too', async () => {
+    llm.replies = [JSON.stringify({ kind: 'svg', title: 'Football match tonight', svg: sun('Goal', 'Stadium') })];
+    const updates: { html: string }[] = [];
+    expect(await generateBoard({ tutor: ROUTINE, lesson, onUpdate: (u) => updates.push(u) })).toBeNull();
+    expect(updates).toEqual([]);
+  });
+  it('an unsafe label in a later part: the board stops at the last part that passed', async () => {
+    llm.replies = [JSON.stringify({ kind: 'svg', title: 'My morning routine', svg: sun('Wake up', 'Cigarette') })];
+    const updates: { html: string; parts: number }[] = [];
+    const b = await generateBoard({ tutor: ROUTINE, lesson, onUpdate: (u) => updates.push(u) });
+    expect(updates.length).toBeGreaterThan(0);
+    for (const u of updates) expect(u.html).not.toMatch(/Cigarette/i);
+    expect(b?.html ?? '').not.toMatch(/Cigarette/i);
+    expect(b?.parts).toBe(1);
+  });
+  it('without a tutor reply there is no drawing and no model call', async () => {
+    expect(await generateBoard({ tutor: '   ', lesson })).toBeNull();
+    expect(llm.prompts).toHaveLength(0);
   });
 });

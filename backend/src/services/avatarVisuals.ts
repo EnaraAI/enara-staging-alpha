@@ -4,6 +4,7 @@ import { textTokenBound } from './priceCatalog';
 import { getConfig } from '../config/env';
 import { deepseekClient, deepseekReady, tutorModel } from './llmProvider';
 import { BOARD_FORMAT, boardDrawPrompt, partialBoardSpec, renderBoardSpec, repairBoardSpec, type BoardSpec } from './smartBoard';
+import { boardGuard, type BoardSource } from './boardSafety';
 import { logger } from '../utils/logging';
 import { parseVisualSpec, renderVisualSpec, VISUAL_SPEC_FORMAT, type VisualSpec } from './visualSpec';
 import { VISUAL_RULES_EXTRA, contentProblems, fixSvgLayout, svgProblems } from './visualCheck';
@@ -279,20 +280,36 @@ const BOARD_RULES_EXTRA = [
   'Never write people\'s names from the student\'s message (speech-to-text often mishears them).',
   'In a picture: at most 6 objects, each labelled once, the label in clear space above or below its object and never on a line; no decoration.',
 ].join(' ');
-export async function generateBoard(params: { question: string; context?: string; id?: string; onUpdate?: (u: BoardUpdate) => void }): Promise<BoardDrawing | null> {
+/**
+ * Board safety (owner, 12 Dec 2026): the board is drawn from the lesson and the TUTOR's words only (`tutor`, `lesson`, `background`:
+ * boardSafety.boardSource); there is no parameter for the student's text. Every version is checked by boardGuard before it is sent
+ * (the title and each label: nothing unsafe for children, words from the lesson or the tutor). A version that fails is never sent:
+ * the board stops at the last version that passed, or there is no new board at all.
+ */
+export async function generateBoard(params: { tutor: string; lesson?: string; background?: string; id?: string; onUpdate?: (u: BoardUpdate) => void }): Promise<BoardDrawing | null> {
   if (!deepseekReady()) return null;
+  const tutor = params.tutor.trim();
+  if (!tutor) return null;
   const started = Date.now();
   const client = (boardClient ??= deepseekClient(40_000));
   const model = tutorModel()!;
-  const { question, context, id, onUpdate } = params;
-  const conversation = [context, question].filter(Boolean).join('\n');
+  const { lesson, background, id, onUpdate } = params;
+  const source: BoardSource = { lesson: lesson ?? '', background: background ?? '', tutor };
+  const conversation = [lesson, background, tutor].filter(Boolean).join('\n');
   let served = model;
   let rev = 0;
   let firstMs: number | undefined;
-  const arabic = /[\u0600-\u06FF]/.test(question);
+  const arabic = /[\u0600-\u06FF]/.test(tutor);
   const render = (spec: BoardSpec) => renderBoardSpec(arabic && !spec.rtl ? { ...spec, rtl: true } : spec, sanitizeVisualHtml, { isolate: isolateEquations, id, rev: ++rev });
-  const content = (note?: string) => boardDrawPrompt({ question, context }) + BOARD_FORMAT + '\n' + BOARD_RULES_EXTRA + (note ? `\n\n${note}` : '');
-  const bound = (note?: string) => ({ inputTokens: textTokenBound(question, context, BOARD_FORMAT, BOARD_RULES_EXTRA, note ?? '') + 1500, outputTokens: 3000 });
+  const content = (note?: string) => boardDrawPrompt({ tutor, lesson, background }) + BOARD_FORMAT + '\n' + BOARD_RULES_EXTRA + (note ? `\n\n${note}` : '');
+  const bound = (note?: string) => ({ inputTokens: textTokenBound(tutor, lesson, background, BOARD_FORMAT, BOARD_RULES_EXTRA, note ?? '') + 1500, outputTokens: 3000 });
+  // The safety check on what a spec shows (its title and labels). null: it may be shown.
+  const guard = (spec: BoardSpec): string | null => {
+    const pictures = spec.kind === 'list' ? spec.items.map((i) => (i as { picture?: string }).picture ?? '').filter(Boolean) : [];
+    return boardGuard({ title: (spec as { title?: string }).title, labels: [...visualLines(spec as Shown), ...pictures] }, source);
+  };
+  let blocked: string | null = null;
+  let lastGood: { html: string; parts: number; kind: string } | null = null;
   // The first drawing is streamed: each time a new part is finished (or the title), the board gets the drawing so far.
   const askStreamed = async (): Promise<VisualSpec | null> => {
     const out: { final?: Anthropic.Message } = {};
@@ -302,13 +319,17 @@ export async function generateBoard(params: { question: string; context?: string
       const e = event as { type?: string; delta?: { type?: string; text?: string } };
       if (e.type !== 'content_block_delta' || e.delta?.type !== 'text_delta' || !e.delta.text) continue;
       text += e.delta.text;
-      if (!onUpdate || !/[}"\]>]/.test(e.delta.text)) continue; // a part can only finish on one of these
+      if (blocked || !onUpdate || !/[}"\]>]/.test(e.delta.text)) continue; // a part can only finish on one of these
       const partial = partialBoardSpec(text);
       if (!partial) continue;
-      const page = render(repairBoardSpec(partial).spec);
+      const fixed = repairBoardSpec(partial).spec;
+      blocked = guard(fixed);
+      if (blocked) continue; // nothing after a failed version is sent
+      const page = render(fixed);
       if (page.parts <= shown) { rev--; continue; }
       shown = page.parts;
       firstMs ??= Date.now() - started;
+      lastGood = { html: page.html, parts: page.parts, kind: fixed.kind };
       onUpdate({ html: page.html, parts: page.parts, rev, ms: Date.now() - started });
     }
     const final = out.final;
@@ -337,10 +358,22 @@ export async function generateBoard(params: { question: string; context?: string
     const r = repairBoardSpec(c.spec as BoardSpec);
     return { spec: r.spec, problems: [...r.problems, ...c.problems], text: r.problems.length };
   };
+  const fallbackModel = process.env.TUTOR_LLM_FALLBACK_MODEL?.trim();
+  const report = (b: { html: string; parts: number; kind: string }, redo: boolean): BoardDrawing =>
+    ({ html: b.html, parts: b.parts, kind: b.kind, model: served, fallback: Boolean(fallbackModel && served === fallbackModel && served !== model), ms: Date.now() - started, redo, firstMs: firstMs ?? Date.now() - started });
+  // A version failed the safety check: the board stays at the last version that passed (already on screen), else no new board.
+  const stopped = (why: string): BoardDrawing | null => {
+    const kept = lastGood as { html: string; parts: number; kind: string } | null;
+    logger.warn('smart_board_blocked', { why, kept: kept?.parts ?? 0 });
+    return kept ? report(kept, false) : null;
+  };
   try {
     let spec = await askStreamed();
+    if (blocked) return stopped(blocked);
     if (!spec || spec.kind === 'none') return null;
     let checked = check(spec);
+    const firstWhy = guard(checked.spec);
+    if (firstWhy) return stopped(firstWhy);
     let redo = false;
     if (checked.problems.length) {
       redo = true;
@@ -348,7 +381,8 @@ export async function generateBoard(params: { question: string; context?: string
       spec = await ask(`YOUR LAST DRAWING WAS REJECTED. Fix this and keep it a simple picture:\n${checked.problems.map((x) => `- ${x}`).join('\n')}`);
       if (spec && spec.kind !== 'none') {
         const again = check(spec);
-        if (again.text < checked.text || (again.text === checked.text && again.problems.length < checked.problems.length)) checked = again;
+        // The redo replaces the first drawing only when it is better AND passes the safety check itself.
+        if ((again.text < checked.text || (again.text === checked.text && again.problems.length < checked.problems.length)) && !guard(again.spec)) checked = again;
       }
     }
     // Still text: no board (never a text card on the board). Only layout flaws left (a line near a label): the drawing stays, since it
@@ -360,8 +394,7 @@ export async function generateBoard(params: { question: string; context?: string
     const flaws = checked.problems.filter((x) => !x.startsWith('a small '));
     if (flaws.length) logger.info('smart_board_kept_with_layout_flaws', { problems: flaws.length, kind: checked.spec.kind });
     const board = render(checked.spec);
-    const fallbackModel = process.env.TUTOR_LLM_FALLBACK_MODEL?.trim();
-    return { ...board, kind: checked.spec.kind, model: served, fallback: Boolean(fallbackModel && served === fallbackModel && served !== model), ms: Date.now() - started, redo, firstMs: firstMs ?? Date.now() - started };
+    return report({ ...board, kind: checked.spec.kind }, redo);
   } catch (error) {
     logger.warn('smart_board_failed', { message: (error as Error).message });
     return null;
