@@ -1224,3 +1224,15 @@ Plan: `docs/avatar/PLAN_LIVE_CALL_FIXES.md` (in PR 348). P4 (Egyptian explanatio
   credit ran out; not confirmed, I cannot see the billing page). Not caused by PR 351/352.
 - So liveJoinSpeech and the notice fix are still untested in a real call.
 - Cost of my attempts: not measured (billing job uses the old account's token); attempts 1–3 woke the avatar card.
+
+## 12 Dec 2026, 4:00–4:45 PM Cairo
+
+- Owner's phone screenshot (4:00 PM) shows the OLD floating "getting ready" pill (pre PR 349 markup), so his phone was running an
+  old page: told him to close the tab / clear site data. Not yet confirmed by him.
+- PR 353 (branch claude/lms-board-header): smart board name as large as the logo (21 px phone, 26 px wider), no "Board" line and
+  no step count under it (owner asked for both); E2E 67 reads data-step instead. Merged; deploy result below.
+- Ecosystem map for the owner (read-only pass over lms-test-live by three Explore agents): published as a private artifact,
+  https://claude.ai/artifact/3wtTi83AKZqEtphFqXykkk (source: scratchpad enara-ecosystem.html, not in the repo). Second version
+  is one colour-coded board with the student journey, after he said the first was not expressive enough.
+- Finding from that pass: the flags file prices the avatar at 2.70 USD per card-hour split three ways = 0.90 USD per lesson-hour
+  (3 lessons per L40S). That is probably the owner's "47 EGP"; my earlier 46 EGP estimate was one student on an L4.
