@@ -95,7 +95,9 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     expect(enSteps.map((s) => s.step)).toEqual([1, 2, 3, 4]);
     enSteps.forEach((s, i) => expect(s.caption, `part ${s.step} with its sentence`).toContain(enTagged[i]));
     await expect(screen).toHaveAttribute('data-step', '4');
-    await expect(page.getByTestId('smart-step-no')).toHaveText('Step 4 of 4');
+    // Owner, 12 Dec 2026: no step count (and no "Board" line) under the board's name.
+    await expect(page.getByTestId('smart-step-no')).toHaveCount(0);
+    await expect(screen).not.toContainText('Step 4 of 4');
     const frame = page.frameLocator('[data-testid="smart-board-frame"]');
     await expect(frame.getByText('Rain falls back down')).toBeVisible();
     // The captions never show a tag.
@@ -140,7 +142,8 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     arSteps.forEach((s, i) => expect(s.caption).toContain(arTagged[i]));
     await expect(screen).toHaveAttribute('data-lang', 'ar');
     await expect(screen.getByRole('heading', { name: 'السبورة الذكية' })).toBeVisible();
-    await expect(page.getByTestId('smart-step-no')).toHaveText('الخطوة ٣ من ٣');
+    await expect(screen).toHaveAttribute('data-step', '3');
+    await expect(page.getByTestId('smart-step-no')).toHaveCount(0);
     await expect(frame.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(frame.getByText('خروج الحملة من مصر')).toBeVisible();
     await shot(page, '67-smart-screen-ar');
@@ -182,7 +185,7 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     const counted = (await steps(page)).filter((s) => s.parts === 3 && s.step > 0);
     expect(counted.map((s) => s.step)).toEqual([1, 2, 3]);
     counted.forEach((s, i) => expect(s.caption, `part ${s.step} with its sentence`).toContain(sentences[i + 1]));
-    await expect(page.getByTestId('smart-step-no')).toHaveText('Step 3 of 3');
+    await expect(page.getByTestId('smart-screen')).toHaveAttribute('data-step', '3');
     await expect(frame.getByText('Sugar made')).toBeVisible();
     // The same frame all along (the newer versions went into it; it never reloaded).
     expect(await frame.locator('body').evaluate(() => (window as unknown as { __same?: number }).__same)).toBe(1);
