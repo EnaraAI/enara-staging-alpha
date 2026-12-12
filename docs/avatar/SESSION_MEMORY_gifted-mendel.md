@@ -1205,3 +1205,22 @@ Plan: `docs/avatar/PLAN_LIVE_CALL_FIXES.md` (in PR 348). P4 (Egyptian explanatio
   - (a) not reproduced; the deployed rule reads correct. Backstops added (preparingAfterSpeech, preparingAfterTurn(replied)).
     Possible cause still open: an old page open in his browser.
   - not done: recognition errors inside the service (a misheard word). Would need a Modal change and measurement; needs his OK.
+
+## 12 Dec 2026, 2:10–2:55 PM Cairo: owner asked me to try the avatar in Egyptian myself
+
+- PR 351 (join speech + notice backstops): deployed 2:04 PM Cairo (commit d1d8ce840). PR 352 (map pages): deployed 2:27 PM
+  (commit 5adf7ad78); its first E2E failed on my test's own bug (second "Show skills" button renamed after the first click), fixed.
+- Harness: branch claude/lms-avatar-egy-call-run, workflow .github/workflows/lms-test-egy-call.yml, deploy/lms-test/egycall/
+  (call.mjs copied from musetalk/lesson.mjs; real Egyptian/mixed student clips from Modal volume stt-race-work through a fake
+  microphone, one English sentence with a 0.5 s pause; writes what the tutor was sent as heard, replies, board, notice, the
+  page's failed connections). A push of plan.json with run: true runs one call; run: false only checks the listening addresses.
+- 4 call attempts, none produced a heard turn:
+  1. Start call click timed out (harness). 2. call started, no teacher video in 150 s (harness stopped).
+  3. went on without video: status stayed "Getting ready to listen" and "Video connecting" for 4+ minutes, opening reply empty.
+  4. same, with the cause recorded: the listening websocket (English pool) answered 404 on every try.
+- ROOT CAUSE (measured, 2:53 PM Cairo): both listening addresses answer
+  `404 modal-http: workspace ac-tIUD7aXeozEIJKiqmhziof is disabled`. The Modal workspace (mohamedsaberelkholy) is disabled, so
+  listening, the voice and the avatar are all down for every live call on lms-test until the owner re-enables it (likely the
+  credit ran out; not confirmed, I cannot see the billing page). Not caused by PR 351/352.
+- So liveJoinSpeech and the notice fix are still untested in a real call.
+- Cost of my attempts: not measured (billing job uses the old account's token); attempts 1–3 woke the avatar card.
