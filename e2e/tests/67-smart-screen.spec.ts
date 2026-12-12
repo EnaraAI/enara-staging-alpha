@@ -221,7 +221,34 @@ test.describe.serial('67 · Smart screen: the board builds up with the tutor\'s 
     await expect(page.getByTestId('smart-answer')).toBeVisible();
     await expect(page.frameLocator('[data-testid="smart-board-frame"]').getByText('Rain falls back down')).toBeVisible();
     await shot(page, '67-smart-screen-phone');
+
+    // Owner's phone test, 12 Dec 2026 (P3): in a partner demo the demo bar sat on the answer box and Send. During a call it is a
+    // small tab on the side; it opens at the top; after the call the full bar is back at the bottom.
+    await call.context.route(/\/api\/demo\/heartbeat$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage)) { const v = localStorage.getItem(k); if (v !== null) sessionStorage.setItem(k, v); }
+      sessionStorage.setItem('enara_demo', '1');
+      window.dispatchEvent(new Event('enara-demo-changed'));
+    });
+    const tab = page.getByTestId('demo-bar-tab');
+    await expect(tab).toBeVisible();
+    await expect(page.getByTestId('demo-bar')).toHaveCount(0);
+    const apart = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+      a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+    const tabBox = (await tab.boundingBox())!;
+    expect(tabBox.width).toBeLessThanOrEqual(32);
+    for (const id of ['smart-answer', 'smart-send']) expect(apart(tabBox, (await page.getByTestId(id).boundingBox())!), `the demo tab is clear of ${id}`).toBe(true);
+    await tab.click();
+    const bar = page.getByTestId('demo-bar');
+    await expect(bar).toBeVisible();
+    const barBox = (await bar.boundingBox())!;
+    for (const id of ['smart-answer', 'smart-send']) expect(apart(barBox, (await page.getByTestId(id).boundingBox())!), `the opened demo bar is clear of ${id}`).toBe(true);
+    await page.getByTestId('demo-bar-fold').click();
+    await expect(tab).toBeVisible();
+    await shot(page, '67-smart-screen-phone-demo');
     await endCall(call);
+    await expect(page.getByTestId('demo-bar')).toBeVisible();
+    await expect(page.getByTestId('demo-bar-tab')).toHaveCount(0);
     await call.context.close();
   });
 
