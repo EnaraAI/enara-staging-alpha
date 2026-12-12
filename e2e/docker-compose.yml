@@ -181,6 +181,8 @@ services:
       PARENT_CSV_INVITES_ENABLED: "true"
       # Every subject a child studies, per-subject suggestions, no placeholder cards (scenario 20). No model here: written-in-advance text.
       PARENT_ALL_SUBJECTS_ENABLED: "true"
+      # Progress map (scenario 72): the parent's view, reviews due on the map, a teacher's own subjects only.
+      PARENT_PROGRESS_MAP_ENABLED: "true"
       # Parents school app, step (a) (docs/lms/PARENTS_SCHOOL_APP_PLAN.md; scenario 27): each school still turns each section on.
       SCHOOL_APP_TIMETABLE_ENABLED: "true"
       SCHOOL_APP_ANNOUNCEMENTS_ENABLED: "true"

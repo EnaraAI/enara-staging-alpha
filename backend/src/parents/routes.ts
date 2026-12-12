@@ -211,6 +211,27 @@ router.get('/learners/:studentId/sessions/:sessionId/transcript', h(async (req, 
     res.status(410).json({ error: { code: err.code, message: err.message, requestId: req.requestId }, message: err.message, summary: err.summary });
   }
 }));
+// Progress map (PARENT_PROGRESS_MAP_ENABLED; 404 when off): the child's skills per subject, as mastered / learning / not started, with
+// reviews due. Only for a parent with an active link to THIS child (requireLearner: any other student id is refused), and only the
+// plain view (services/progressMap.ts parentMapView: no scores, estimates or evidence).
+router.get('/learners/:studentId/progress-map', h(async (req, res) => {
+  const { progressMapEnabled, parentMapView } = await import('../services/progressMap');
+  if (!progressMapEnabled()) throw new AppError('Not found', 404, 'NOT_FOUND');
+  const ctx = await learner()(req);
+  const institutionId = ctx.link.institutionId ?? ctx.student.institutionId;
+  const { isFeatureEnabled } = await import('../services/featureFlags');
+  // A school without mastery tracking has no map to show.
+  if (!(await isFeatureEnabled(institutionId, 'learning_intelligence_enabled')) || !(await isFeatureEnabled(institutionId, 'mastery_tracking_enabled'))) {
+    res.json({ generatedAt: new Date().toISOString(), available: false, subjects: [], totals: { mastered: 0, learning: 0, not_started: 0, reviewDue: 0 } });
+    return;
+  }
+  const { buildKnowledgeMap } = await import('../controllers/learningMastery.controller');
+  const map = await buildKnowledgeMap({ id: ctx.student.id, institutionId }, { reviews: true });
+  const { Curriculum } = await import('../models/Curriculum');
+  const curricula = await Curriculum.find({ id: { $in: [...new Set(map.objectives.map((o) => o.curriculumId))] } }).select('id name courseName').lean();
+  const names = new Map(curricula.map((c) => [String(c.id), String((c as { courseName?: string }).courseName || c.name || '')]));
+  res.json({ generatedAt: new Date().toISOString(), available: true, ...parentMapView(map.objectives, names) });
+}));
 router.get('/learners/:studentId/alerts', h(async (req, res) => { res.json(await svc.alerts(await learner()(req))); }));
 router.get('/learners/:studentId/report', h(async (req, res) => { res.json({ ...(await svc.weeklyReport(await screen('report')(req))), shareEmail: parentEmailState() }); }));
 router.post('/learners/:studentId/report/share', h(async (req, res) => {

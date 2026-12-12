@@ -4,6 +4,8 @@ import { asyncHandler, AppError } from '../middleware/errorHandler';
 import { LearningEvidence } from '../models/LearningEvidence';
 import { LearningObjective } from '../models/LearningObjective';
 import { MasteryHistory, StudentObjectiveMastery } from '../models/StudentObjectiveMastery';
+import { ObjectiveRetentionState } from '../models/ObjectiveRetentionState';
+import { progressMapEnabled, reviewDue, viewerCurriculumIds } from '../services/progressMap';
 import { invalidateEvidence, recomputeMastery } from '../services/evidenceProcessor';
 import { resolveStudentForRead } from '../services/learningAccess';
 import { MASTERY_MODEL_VERSION } from '../services/masteryModel';
@@ -73,13 +75,21 @@ export const getStudentObjectiveMastery = asyncHandler(async (req: AuthRequest, 
   });
 });
 
-// GET /api/learning/students/:studentId/knowledge-map — objectives with status,
-// prerequisites, what is ready to learn, gaps and weak prerequisites.
-export const getKnowledgeMap = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const student = await resolveStudentForRead(req, String(req.params.studentId));
-  const objectives = await studentObjectives(student);
-  const states = await StudentObjectiveMastery.find({ studentId: student.id, objectiveId: { $in: objectives.map((o) => o.id) } }).lean();
+/**
+ * A student's knowledge map: objectives with status, prerequisites, what is ready to learn, gaps and weak prerequisites.
+ * Progress map switch on (services/progressMap.ts): `curriculumIds` narrows it to those subjects (a teacher's own), and each objective
+ * says whether its review is due. The caller has already checked that the viewer may read this student.
+ */
+export async function buildKnowledgeMap(student: { id: string; institutionId?: string }, opts: { curriculumIds?: string[] | null; reviews?: boolean } = {}) {
+  const all = await studentObjectives(student);
+  const objectives = opts.curriculumIds ? all.filter((o) => opts.curriculumIds!.includes(o.curriculumId)) : all;
+  const ids = objectives.map((o) => o.id);
+  const [states, retention] = await Promise.all([
+    StudentObjectiveMastery.find({ studentId: student.id, objectiveId: { $in: ids } }).lean(),
+    opts.reviews ? ObjectiveRetentionState.find({ studentId: student.id, objectiveId: { $in: ids } }).select('objectiveId scheduled nextReviewAt').lean() : Promise.resolve([]),
+  ]);
   const byObjective = new Map(states.map((s) => [s.objectiveId, s]));
+  const retentionOf = new Map(retention.map((r) => [r.objectiveId, r]));
   const status = (id: string) => byObjective.get(id)?.masteryStatus ?? 'not_assessed';
   const isMet = (id: string) => MET.has(status(id));
   const nodes = objectives.map((o) => ({ id: o.id, status: o.status, prerequisiteObjectiveIds: o.prerequisiteObjectiveIds }));
@@ -89,12 +99,14 @@ export const getKnowledgeMap = asyncHandler(async (req: AuthRequest, res: Respon
   const { getEnrolledInstances } = await import('../services/studentCourseService');
   const courseByCurriculum = new Map<string, string>();
   for (const c of await getEnrolledInstances(student.id)) if (c.curriculumId && !courseByCurriculum.has(c.curriculumId)) courseByCurriculum.set(c.curriculumId, c.id);
-  res.json({
+  const now = new Date();
+  return {
     studentId: student.id,
     modelVersion: MASTERY_MODEL_VERSION,
     objectives: objectives.map((o) => {
       const m = masteryView(o.id, byObjective.get(o.id));
       const gap = GAP.has(m.masteryStatus) && m.evidenceStrength !== 'none';
+      const r = retentionOf.get(o.id);
       return {
         id: o.id,
         code: o.code,
@@ -108,9 +120,24 @@ export const getKnowledgeMap = asyncHandler(async (req: AuthRequest, res: Respon
         readyToLearn: ready.has(o.id),
         isGap: gap,
         weakPrerequisites: gap ? weakPrerequisites(nodes, o.id, isMet).map((p) => ({ id: p.id, code: codeOf.get(p.id), depth: p.depth })) : [],
+        ...(opts.reviews ? { reviewDue: reviewDue(r, now), nextReviewAt: r?.scheduled ? r.nextReviewAt ?? null : null } : {}),
       };
     }),
-  });
+  };
+}
+
+// GET /api/learning/students/:studentId/knowledge-map — objectives with status,
+// prerequisites, what is ready to learn, gaps and weak prerequisites.
+export const getKnowledgeMap = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const student = await resolveStudentForRead(req, String(req.params.studentId));
+  if (!progressMapEnabled()) { res.json(await buildKnowledgeMap(student)); return; }
+  // Progress map: a teacher sees only the subjects they teach this student; reviews due are on the map.
+  let curriculumIds: string[] | null = null;
+  if (req.user!.role === 'teacher') {
+    const { getEnrolledInstances } = await import('../services/studentCourseService');
+    curriculumIds = viewerCurriculumIds({ id: req.user!.id, role: 'teacher' }, await getEnrolledInstances(student.id, 'teacher_rosters'));
+  }
+  res.json(await buildKnowledgeMap(student, { curriculumIds, reviews: true }));
 });
 
 // POST /api/learning/students/:studentId/mastery/recompute — staff; rebuilds from evidence.
