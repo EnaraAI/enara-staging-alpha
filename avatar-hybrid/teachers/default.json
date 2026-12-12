@@ -1,0 +1,24 @@
+{
+ "$comment": "Today's live teacher (character 'default'): built by hand on 7-8 Dec, not by the factory. stage 'live' = nothing to run. calib holds his hand-set numbers in the 1100x550 HD x1.25 canvas: calib.head is hyb/livemotion.py HEAD (the whole-head warp mask, 8 Dec), calib.eyes the calmlive blink region (calmlive.json still.eyes), calib.head_box the head window (meta head_cx / head_h). factory/tests check that these, HEAD, and the factory's own calibration of his canvas agree.",
+ "id": "default",
+ "name": "Today's teacher",
+ "character_id": "",
+ "photo": "avatar-hybrid/inputs/teacher_m2_portrait_sq.png",
+ "consent": "generated face (not a real person)",
+ "voice": {"gender": "m"},
+ "mode": "finetune",
+ "stage": "live",
+ "caps_usd": {"total": 0},
+ "spent_usd": 0,
+ "live": {
+  "hd_dir": "/work/livebody/hdcalmlive125",
+  "hd_mat": "mat_hdcalmlive125",
+  "unet": "/work/mtft/ckpt/unet-6979.pth"
+ },
+ "calib": {
+  "head": {"type": "head", "x": [385, 715], "feather": 90, "chin_y": 335, "neck_y": 400, "neck_x": [470, 630], "neck_feather": 30, "shoulder_y": [255, 315], "center": [550, 205]},
+  "eyes": [455, 160, 645, 235],
+  "blink": [47, 57],
+  "head_box": {"head_cx": 550, "head_h": 550}
+ }
+}

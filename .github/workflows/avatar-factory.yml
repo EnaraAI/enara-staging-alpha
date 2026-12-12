@@ -1,0 +1,251 @@
+# The teacher factory (claude/lms-avatar-factory; plans AVATAR_FACTORY_PLAN + AVATAR_SHARED_MODEL_PLAN): a new live
+# teacher from ONE photo. A push of a teacher config avatar-hybrid/teachers/<id>.json (one teacher per push) runs its
+# "stage" (docs/avatar/FACTORY.md):
+#   dry    stages a + b on the runner's CPU (photo check + 544x704 crop + 1100x550 canvas, auto-calibration), then the
+#          plan and cost of every other stage. The plan job has NO Modal secret and NO Modal package; the gpu and
+#          progress jobs do not start. Zero Modal spend, by construction.
+#   check  a + b only (no Modal either).
+#   all    a + b, then c footage -> e listen -> d train -> f eval -> g card -> h video on the NEW Modal workspace
+#          (MODAL2), each stage: the budget guard (Modal bill of this teacher's apps + the stage's estimate <= the stage
+#          cap and the total cap), its own timeout, fail-fast on a crash-looping runner; a done marker on the volume
+#          lets a rerun resume. Mode shared skips c and d (the shared UNet).
+#   footage | listen | train | eval | card | video   a + b, then only that stage (rerun, ignoring its marker).
+#   live / none   nothing (today's teacher is "live").
+# i. publish is never run here: a separate small PR adds the teacher to live.json (the owner approves after the
+# before / after video). The live app avatar-live-body is never deployed; the card check uses the test app
+# avatar-live-load4f. The old genfoot workflow stays disabled. No secret is printed (Modal output is filtered).
+name: Avatar teacher factory
+on:
+  push:
+    branches: ['claude/lms-avatar-factory', 'claude/lms-avatar-factory-*']
+    paths: ['avatar-hybrid/teachers/*.json']
+  workflow_dispatch:
+    inputs:
+      teacher:
+        description: 'teacher config, e.g. avatar-hybrid/teachers/example.json (its "stage" decides what runs)'
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: avatar-factory
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      teacher: ${{ steps.pick.outputs.teacher }}
+      tid: ${{ steps.plan.outputs.teacher }}
+      stage: ${{ steps.plan.outputs.stage }}
+      stages: ${{ steps.plan.outputs.stages }}
+      run_gpu: ${{ steps.plan.outputs.run_gpu }}
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: pick
+        name: which teacher (one per push)
+        run: |
+          if [ -n "${{ github.event.inputs.teacher }}" ]; then T="${{ github.event.inputs.teacher }}"; else
+            ch=$(git diff --name-only HEAD~1 HEAD -- 'avatar-hybrid/teachers/*.json' 2>/dev/null | grep -v '/_' || true)
+            act=$(for f in $ch; do [ -f "$f" ] && s=$(jq -r .stage "$f") && [ "$s" != live ] && [ "$s" != none ] && echo "$f"; done || true)
+            n=$(echo "$act" | grep -c . || true)
+            [ "$n" -le 1 ] || { echo "::error::one teacher per push (changed: $act)"; exit 1; }
+            T=${act:-$(echo "$ch" | head -1)}
+          fi
+          [ -n "$T" ] && [ -f "$T" ] || { echo "no teacher config changed"; T=avatar-hybrid/teachers/default.json; }
+          echo "teacher=$T" >> "$GITHUB_OUTPUT"; echo "teacher $T: stage $(jq -r .stage "$T"), mode $(jq -r .mode "$T")"
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: CPU tools only (MediaPipe, OpenCV; never the Modal package)
+        timeout-minutes: 8
+        run: |
+          timeout 300 pip install -q mediapipe==0.10.15 numpy==1.26.4 opencv-python-headless==4.10.0.84 Pillow==10.4.0 pytest==8.3.3
+          which ffmpeg || (timeout 300 sudo apt-get -qq update >/dev/null && timeout 300 sudo apt-get -qq install -y ffmpeg >/dev/null)
+          python -c "import importlib.util, sys; sys.exit(1 if importlib.util.find_spec('modal') else 0)" && echo "modal package: not installed (as it must be)"
+      - name: unit tests (CPU)
+        run: GLOG_minloglevel=3 python -W ignore -m pytest avatar-hybrid/factory/tests -q -p no:cacheprovider 2>&1 | grep -vE "^(W0000|I0000)" | tail -15
+      - id: plan
+        name: a. photo + b. calib (CPU) + the plan and cost of every stage
+        run: |
+          mkdir -p out/factory
+          GLOG_minloglevel=3 python -W ignore avatar-hybrid/factory/run.py plan --teacher "${{ steps.pick.outputs.teacher }}" --out out/factory 2>&1 \
+            | grep -vE "^(W0000|I0000)|WARNING: All log|XNNPACK" | tee out/factory/plan_log.txt
+          { echo '### Teacher factory plan'; echo '```'; grep -vE "^\s+(ok|warn|FAIL) " out/factory/plan_log.txt | grep -E "FACTORY|^  |PHOTO|CALIB|DRY_RUN|STOP" | cut -c1-260; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: factory-plan, path: out/factory, retention-days: 14, if-no-files-found: ignore }
+
+  gpu:
+    needs: plan
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.plan.outputs.run_gpu == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}  # the new workspace (docs/lms/MODAL_MOVE.md); never in dry mode
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      PYTHONUNBUFFERED: '1'
+      F: 'token|secret|password|libwebrtc'
+      T: ${{ needs.plan.outputs.teacher }}
+      TID: ${{ needs.plan.outputs.tid }}
+      ALL: ${{ needs.plan.outputs.stage == 'all' && '1' || '0' }}
+      GLOG_minloglevel: '3'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: factory-plan, path: out/factory }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: tools (Modal CLI, measures), pinned sources (Wan2.2 wrapper, SyncNet scorer)
+        timeout-minutes: 12
+        run: |
+          timeout 300 pip install -q modal mediapipe==0.10.15 numpy==1.26.4 opencv-python-headless==4.10.0.84 Pillow==10.4.0
+          which ffmpeg || (timeout 300 sudo apt-get -qq update >/dev/null && timeout 300 sudo apt-get -qq install -y ffmpeg fonts-dejavu-core >/dev/null)
+          # genfoot's Wan2.2 wrapper at its pinned commit (as avatar-genfoot.yml), mt_ft's scorer at its pinned commit
+          git fetch -q --depth 1 origin 07e2ae601bcb8749c8d2f4f0123874b33fdfd930
+          mkdir -p ext && git archive 07e2ae601bcb8749c8d2f4f0123874b33fdfd930 avatar-hybrid/hyb/wan.py | tar -x -C ext
+          sc=$(jq -r .scorer_sha avatar-hybrid/mt_ft.json); git fetch -q --depth 1 origin "$sc"
+          mkdir -p ext/sc && git archive "$sc" deploy/lms-test/musetalk/syncjobs.py deploy/lms-test/musetalk/syncnet_eval.py | tar -x -C ext/sc
+          echo "FAC_SC=$PWD/ext/sc/deploy/lms-test/musetalk" >> "$GITHUB_ENV"
+      - name: SyncNet on the runner (only when f. eval runs)
+        if: contains(fromJSON(needs.plan.outputs.stages), 'eval')
+        timeout-minutes: 10
+        run: |
+          SN="$RUNNER_TEMP/sn"; mkdir -p "$SN"
+          pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q python_speech_features==0.6 scipy==1.13.1
+          git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
+          curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
+          curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
+          echo "FAC_SN=$SN" >> "$GITHUB_ENV"
+      # every GPU stage: skip if done (stage all), the budget guard, then the stage under its own timeout
+      - name: c. talking footage (LongCat 480p head crop, our voice) [guard + run]
+        if: contains(fromJSON(needs.plan.outputs.stages), 'footage')
+        timeout-minutes: 95
+        run: |
+          [ "$ALL" = 1 ] && python avatar-hybrid/factory/run.py done --teacher "$T" --stage footage && exit 0
+          python avatar-hybrid/factory/run.py guard --teacher "$T" --stage footage
+          python avatar-hybrid/factory/run.py run --teacher "$T" --stage footage --out out/factory
+      - name: e. listening still clip + blink (Wan2.2 clip, calmlive set, materials) [guard + run]
+        if: contains(fromJSON(needs.plan.outputs.stages), 'listen')
+        timeout-minutes: 40
+        run: |
+          [ "$ALL" = 1 ] && python avatar-hybrid/factory/run.py done --teacher "$T" --stage listen && exit 0
+          python avatar-hybrid/factory/run.py guard --teacher "$T" --stage listen
+          python avatar-hybrid/factory/run.py run --teacher "$T" --stage listen --out out/factory
+      - name: d. train (1 h H100, best held-out checkpoint) [guard + run]
+        if: contains(fromJSON(needs.plan.outputs.stages), 'train')
+        timeout-minutes: 100
+        run: |
+          [ "$ALL" = 1 ] && python avatar-hybrid/factory/run.py done --teacher "$T" --stage train && exit 0
+          python avatar-hybrid/factory/run.py guard --teacher "$T" --stage train
+          python avatar-hybrid/factory/run.py run --teacher "$T" --stage train --out out/factory
+      - name: f. eval (offline demo render, SyncNet, mouth, hair tear, blinks, head dy; pass / fail) [guard + run]
+        id: eval
+        if: contains(fromJSON(needs.plan.outputs.stages), 'eval')
+        timeout-minutes: 45
+        run: |
+          [ "$ALL" = 1 ] && python avatar-hybrid/factory/run.py done --teacher "$T" --stage eval && exit 0
+          python avatar-hybrid/factory/run.py guard --teacher "$T" --stage eval
+          python avatar-hybrid/factory/run.py run --teacher "$T" --stage eval --out out/factory
+      - name: g. card check on load4f with this teacher [guard + run]
+        if: contains(fromJSON(needs.plan.outputs.stages), 'card')
+        timeout-minutes: 75
+        run: |
+          [ "$ALL" = 1 ] && python avatar-hybrid/factory/run.py done --teacher "$T" --stage card && exit 0
+          python avatar-hybrid/factory/run.py guard --teacher "$T" --stage card
+          python avatar-hybrid/factory/run.py run --teacher "$T" --stage card --out out/factory
+      - name: h. before / after video (also after a failed eval or card check, when the renders exist)
+        if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.stages), 'video') }}
+        timeout-minutes: 15
+        run: |
+          if [ ! -f "out/factory/$TID/eval/render_after.mp4" ]; then
+            mkdir -p "out/factory/$TID/eval"
+            for v in before after; do python - "$v" <<'PY' || true
+          import subprocess, sys, os
+          v = sys.argv[1]; tid = os.environ["TID"]
+          subprocess.run(["modal", "volume", "get", "--force", "avatar-hybrid-work", f"/factory/{tid}/eval/render_{v}.mp4",
+                          f"out/factory/{tid}/eval/render_{v}.mp4"], capture_output=True)
+          PY
+            done
+          fi
+          [ -f "out/factory/$TID/eval/render_after.mp4" ] || { echo "no eval renders: no video"; exit 0; }
+          python avatar-hybrid/factory/run.py run --teacher "$T" --stage video --out out/factory
+      - name: stop this teacher's apps and the card test apps (no warm containers)
+        if: always()
+        run: |
+          for s in foot ft set eval; do modal app stop -y "avatar-fac-${TID//_/-}-$s" 2>&1 | grep -viE "$F" || true; done
+          if ${{ contains(fromJSON(needs.plan.outputs.stages), 'card') }}; then
+            modal app stop -y avatar-live-load4f 2>&1 | grep -viE "$F" || true; modal app stop -y avatar-live-mt-driver 2>&1 | grep -viE "$F" || true
+          fi
+      - name: Modal bill after the run (this teacher's apps, today UTC)
+        if: always()
+        run: |
+          sleep 45
+          modal billing report --for today --json > bill1.json 2>/dev/null || echo '[]' > bill1.json
+          python3 - <<'PY'
+          import json, os
+          try:
+              d = json.load(open("bill1.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          pre = "avatar-fac-" + os.environ["TID"].replace("_", "-") + "-"
+          per = {}
+          for r in rows:
+              n = str(r.get("description") or r.get("object_name") or "")
+              if n.startswith(pre) or n in ("avatar-live-load4f", "avatar-live-mt-driver"):
+                  per[n] = round(per.get(n, 0) + float(r.get("cost") or 0), 3)
+          print("BILL after (today UTC):", json.dumps(per))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: factory-run, path: out/factory, retention-days: 14, if-no-files-found: ignore }
+
+  progress:
+    # real evidence while the gpu job works: the teacher's files on the volume, posted every 5 min as the commit status
+    # "factory-<id>" (gh api REST)
+    needs: plan
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && needs.plan.outputs.run_gpu == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      statuses: write
+      actions: read
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TID: ${{ needs.plan.outputs.tid }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: progress every 5 min
+        run: |
+          mkdir -p prog
+          R=/factory/$TID
+          cnt() { modal volume ls avatar-hybrid-work "$1" 2>/dev/null | grep -cE "$2" || true; }
+          for i in $(seq 1 68); do
+            sleep $([ $i = 1 ] && echo 120 || echo 300)
+            talk=$(cnt "$R/foot/talk" 'c[0-9]+\.mp4'); lis=$(cnt "$R/foot/listen" '\.mp4')
+            set=$(cnt "/livebody/hdf_${TID}_calmlive125" '\.mp4'); ck=$(cnt "$R/mtft/ckpt" 'unet-[0-9]+\.pth'); ev=$(cnt "$R/mtft/eval" '[a-z0-9]')
+            dn=$(modal volume ls avatar-hybrid-work "$R/done" 2>/dev/null | grep -oE '[a-z]+\.json' | sed 's/\.json//' | tr '\n' ' ' || true)
+            up=$(modal app list 2>/dev/null | grep -E "avatar-fac-${TID//_/-}|avatar-live-load4f" | grep -vic stopped || true)
+            run=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs --jq '.jobs[] | select(.name=="gpu") | .status' 2>/dev/null || echo "?")
+            d="$(TZ=Africa/Cairo date '+%-I:%M %p') talk mp4 $talk, listen mp4 $lis, set mp4 $set, ckpt $ck, evals $ev, done: ${dn:-none}; apps up $up; gpu $run"
+            echo "$d" | tee -a prog/progress.txt
+            gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=pending -f context="factory-$TID" -f description="${d:0:139}" >/dev/null 2>&1 || echo "status post failed"
+            [ "$run" = completed ] && break
+          done
+          gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=success -f context="factory-$TID" -f description="done: $(tail -1 prog/progress.txt | cut -c1-120)" >/dev/null 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: factory-progress, path: prog, retention-days: 14, if-no-files-found: ignore }
