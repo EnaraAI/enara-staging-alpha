@@ -213,6 +213,11 @@ th{color:var(--muted-foreground);font-weight:600}
 .note{font-size:13px;color:var(--muted-foreground)}
 .auto{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 0;padding:8px 10px;border-radius:var(--radius);background:var(--info-soft);color:var(--info-text);font-size:14px}
 .auto.warn{background:var(--warning-soft);color:var(--warning-foreground)}
+ul.plain{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:6px;font-size:14px;overflow-wrap:anywhere}
+.reach{margin:10px 0 0}
+.say{margin:4px 0 0;padding:8px 10px;border-radius:var(--radius);background:var(--info-soft);color:var(--info-text);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.callto{margin:10px 0 0}
+.callto .btn{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
 .switch{display:flex;gap:12px;align-items:flex-start;border-top:1px solid var(--border);padding-top:10px}
 .switch input{width:22px;height:22px;min-height:22px;margin-top:2px;flex:none;accent-color:var(--primary)}
 .switch label{margin:0;font-size:15px;color:var(--foreground);font-weight:600}
@@ -254,6 +259,7 @@ dialog form{padding:16px}
   <div id="dueTasks" class="due"></div>
   <div class="chips" id="views" role="group" aria-label="Show leads">
     <button type="button" data-view="review">To review <span class="n" id="c-review">–</span></button>
+    <button type="button" data-view="call">To call <span class="n" id="c-call">–</span></button>
     <button type="button" data-view="queued">Approved <span class="n" id="c-queued">–</span></button>
     <button type="button" data-view="sent">Sent <span class="n" id="c-sent">–</span></button>
     <button type="button" data-view="replied">Replied <span class="n" id="c-replied">–</span></button>

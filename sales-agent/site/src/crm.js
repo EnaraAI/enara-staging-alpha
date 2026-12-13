@@ -25,6 +25,8 @@ function cleanCrmField(k, v, out) {
   if (k === 'autoHold') { if (typeof v !== 'boolean') return false; out.autoHold = v; return true; }
   if (k === 'replyDraft') { if (!isObj(v) || !str(v.subject, 300) || !str(v.body, 8000)) return false; out.replyDraft = { subject: v.subject, body: v.body }; return true; }
   if (k === 'replyStatus') { if (!['drafted', 'approved', 'discarded'].includes(v)) return false; out.replyStatus = v; return true; }
+  if (k === 'calledAt') { if (!iso(v)) return false; out.calledAt = v; return true; }
+  if (k === 'recheck') { if (v !== true) return false; out.recheck = true; return true; }
   return null; // not a CRM field
 }
 
@@ -67,6 +69,8 @@ async function addActivity(db, leadId, kind, text, at, extra = {}) {
 async function logLeadChange(db, id, old, patch, now) {
   if (patch.status !== undefined && patch.status !== old.status)
     await addActivity(db, id, 'status', `Status: ${STATUS_LABEL[old.status] || old.status || '–'} → ${STATUS_LABEL[patch.status] || patch.status}`, now, { from: old.status || '', to: patch.status });
+  if (patch.calledAt !== undefined && patch.calledAt !== old.calledAt) await addActivity(db, id, 'call', "Called the school's office.", now);
+  if (patch.recheck === true && old.recheck !== true) await addActivity(db, id, 'note', 'Asked the agent to look again for the contact.', now);
   const oldStage = old.stage || 'none';
   if (patch.stage !== undefined && patch.stage !== oldStage)
     await addActivity(db, id, 'stage', `Stage: ${STAGE_LABEL[oldStage]} → ${STAGE_LABEL[patch.stage]}`, now, { from: oldStage, to: patch.stage });
@@ -156,7 +160,8 @@ async function addManualLead(db, m, now) {
 
 // CSV of the leads the owner is looking at (work contact fields only). Cells starting with = + - @ (or a tab or CR)
 // get a leading apostrophe so a spreadsheet never runs them as formulas.
-const CSV_COLS = ['org', 'country', 'city', 'segment', 'website', 'contactName', 'contactRole', 'email', 'contactPhone', 'status', 'stage', 'dealValue', 'currency', 'nextStep', 'nextStepDue', 'score', 'lang', 'createdAt', 'lastSentAt', 'repliedAt', 'stageAt'];
+const CSV_COLS = ['org', 'country', 'city', 'segment', 'website', 'contactName', 'contactRole', 'email', 'contactPhone', 'status', 'stage', 'dealValue', 'currency', 'nextStep', 'nextStepDue', 'score', 'lang', 'createdAt', 'lastSentAt', 'repliedAt', 'stageAt', 'missing', 'callAsk', 'otherContacts', 'campuses', 'calledAt'];
+const MISSING_VALUES = new Set(['decision_maker', 'direct_email', 'any_email', 'phone', 'size']);
 function csvCell(v) {
   let s = v === null || v === undefined ? '' : String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
@@ -171,6 +176,13 @@ async function exportCsv(db, ids) {
       const d = JSON.parse(r.data);
       d.lastSentAt = Array.isArray(d.sentLog) && d.sentLog.length ? d.sentLog[d.sentLog.length - 1].at : '';
       d.stage = d.stage || 'none';
+      d.missing = Array.isArray(d.missing) ? d.missing.filter(k => MISSING_VALUES.has(k)).join('; ') : '';
+      d.callAsk = typeof d.callAsk === 'string' ? d.callAsk.slice(0, 200) : '';
+      const cell = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
+      const named = (a, max) => (Array.isArray(a) ? a : []).filter(c => isObj(c) && cell(c.name, 200)).slice(0, max);
+      d.otherContacts = named(d.contacts, 4).map(c => [cell(c.name, 200) + (cell(c.role, 200) ? ' (' + cell(c.role, 200) + ')' : ''), cell(c.email, 200), cell(c.phone, 40)].filter(Boolean).join(' ')).join('; ');
+      d.campuses = named(d.campuses, 15).map(c => [cell(c.name, 200), cell(c.city, 100)].filter(Boolean).join(', ')).join('; ');
+      d.calledAt = typeof d.calledAt === 'string' ? d.calledAt.slice(0, 40) : '';
       rows.push({ d, id: r.id });
     }
   }

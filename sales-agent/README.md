@@ -34,6 +34,18 @@ checks the version it read (optimistic concurrency), so the website and the agen
 | `activity` | `<leadId>-<ms timestamp>` | the lead's log: `{leadId, at, kind, text}`; kinds note, call, meeting, email_in (by the owner) and status, stage (written by the site on every change) |
 | `tasks` | `tsk-...` | `{leadId, title, due (YYYY-MM-DD), done, doneAt}`; overdue and due-today tasks show at the top of Review |
 
+Research gaps and outreach fields on a lead (written by the agent, shown on the lead and in the CSV export):
+
+- `missing` (any of decision_maker, direct_email, any_email, phone, size) and `callAsk` (one sentence: what to ask the
+  school's office for on the phone). Leads with a `callAsk` and a work phone are listed under **To call** in Review.
+- `recheckAt`, `recheckCount`: the agent looks again at incomplete leads (step 3e: every 14 days, at most 3 times).
+- `contacts`: up to 4 other work contacts `{name, role, email, phone, source}`. The agent never emails them.
+- `campuses`: for a school group (one lead per group), up to 15 `{name, city, students, principal}`.
+- `waNote`, `callScript`: a WhatsApp message and a call script for the owner to use himself.
+
+The website sets two fields: `calledAt` (the owner tapped "Called"; the lead leaves **To call**) and `recheck: true`
+("Ask the agent to look again"; the agent clears it).
+
 CRM fields on a lead (added by the website; the agent leaves them alone): `stage` (none, replied, meeting_booked, demo_done,
 proposal_sent, won, lost), `stageAt`, `stageBest` (furthest stage reached, for the funnel), `dealValue`, `currency`
 (EGP, SAR, AED, KWD, QAR, BHD, OMR, IQD, USD), `nextStep`, `nextStepDue`, `repliedStep` (the email a school replied to).

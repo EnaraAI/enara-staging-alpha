@@ -1,6 +1,6 @@
 // Review: today's drafts and every lead list, with the same actions as before, plus tasks due and CSV export.
-const MSG = {hold:'Automatic send held',allowauto:'Automatic send allowed again',replyok:'Reply approved. It goes out with the next run.',replydiscard:'Reply discarded',approve:'Approved. It goes out within the hour.',save:'Saved',unapprove:'Moved back to review',skip:'Skipped',dnc:'Marked do not contact',replied:'Marked as replied',noint:'Marked not interested',reopen:'Back in review',contacted:'Marked as contacted'};
-const EMPTY = {review:'Nothing to review. New drafts appear after each run.',queued:'No approved emails waiting.',sent:'Nothing sent yet.',replied:'No replies marked yet.',closed:'Nothing closed.',manual:'No schools added by hand yet. Use "Add a school".',all:'No leads yet. The first run fills this list.'};
+const MSG = {hold:'Automatic send held',allowauto:'Automatic send allowed again',replyok:'Reply approved. It goes out with the next run.',replydiscard:'Reply discarded',approve:'Approved. It goes out within the hour.',save:'Saved',unapprove:'Moved back to review',skip:'Skipped',dnc:'Marked do not contact',replied:'Marked as replied',noint:'Marked not interested',reopen:'Back in review',contacted:'Marked as contacted',called:'Marked as called',savenote:'Saved',recheck:'The agent looks again on its next run'};
+const EMPTY = {review:'Nothing to review. New drafts appear after each run.',queued:'No approved emails waiting.',sent:'Nothing sent yet.',replied:'No replies marked yet.',closed:'Nothing closed.',manual:'No schools added by hand yet. Use "Add a school".',all:'No leads yet. The first run fills this list.',call:'No calls to make. Leads appear here when the agent needs a name or an email that only a phone call can get.'};
 let view = 'review', country = 'all', q = '';
 const dirty = {}; const busy = new Set(); let pending = false, hold = false;
 const list = $('#list');
@@ -17,6 +17,7 @@ function renderTop() {
   const c = k => leads.filter(l => GROUPS[k].includes(l.status)).length;
   for (const k of Object.keys(GROUPS)) $('#c-' + k).textContent = loaded ? c(k) : '–';
   $('#c-all').textContent = loaded ? leads.length : '–';
+  $('#c-call').textContent = loaded ? leads.filter(needsCall).length : '–';
   $('#today').textContent = sentToday(); $('#cap').textContent = S().sendCapPerDay;
   const n = loaded ? c('review') : 0, b = $('#b-review'); b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
   const last = runs[0], paused = !!S().paused;
@@ -28,11 +29,11 @@ function renderTop() {
 
 const matches = (l, words) => !words || [l.org,l.contactName,l.city,l.email].join(' ').toLowerCase().includes(words);
 function visible() {
-  let L = view === 'all' ? leads.slice() : leads.filter(l => GROUPS[view].includes(l.status));
+  let L = view === 'all' ? leads.slice() : view === 'call' ? leads.filter(needsCall) : leads.filter(l => GROUPS[view].includes(l.status));
   if (country !== 'all') L = L.filter(l => l.country === country);
   if (q) L = L.filter(l => matches(l, q));
   const last = l => (l.sentLog || []).slice(-1)[0]?.at || '';
-  if (view === 'review') L.sort((a,b) => (b.score||0) - (a.score||0) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  if (view === 'review' || view === 'call') L.sort((a,b) => (b.score||0) - (a.score||0) || String(a.createdAt).localeCompare(String(b.createdAt)));
   else if (view === 'sent' || view === 'replied') L.sort((a,b) => last(b).localeCompare(last(a)));
   else L.sort((a,b) => String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
   return L;
@@ -97,12 +98,28 @@ function replyBlock(l) {
     <div class="acts"><button class="btn primary" data-act="replyok"${b}>Approve reply</button><button class="btn ghost" data-act="replydiscard"${b}>Discard</button></div></div>`;
 }
 
+// A lead in the "To call" list: the number to tap, what to ask for, the script, and "Called" when it is done.
+function callCard(l) {
+  const b = busy.has(l.id) ? ' disabled' : '';
+  return `<article class="card" data-id="${esc(l.id)}">
+    <div class="card-top"><h3>${esc(l.org || 'Unnamed organisation')}</h3><button class="btn sm" data-act="open" aria-label="Open ${esc(l.org || 'lead')}">Open</button></div>
+    <div class="meta"><span>${esc(placeOf(l))}</span><span>${esc(SEGMENT_ONE[l.segment] || l.segment || '')}</span>${scoreDots(l)}${statusTag(l.status)}</div>
+    <p class="who">${esc([l.contactName, l.contactRole].filter(Boolean).join(', ') || 'No named contact yet')}</p>
+    <p class="callto"><a class="btn primary" href="tel:${esc(telOf(l.contactPhone))}">Call ${esc(l.contactPhone)}</a></p>
+    ${missingLine(l)}
+    ${outreachBlock(l)}
+    ${notesField(l, 'cl')}
+    <div class="acts"><button class="btn" data-act="called"${b}>Called</button><button class="btn ghost" data-act="savenote"${b}>Save note</button></div>
+  </article>`;
+}
+
 function card(l) {
   const srcs = sourcesOf(l).slice(0, 4);
   return `<article class="card" data-id="${esc(l.id)}">
     <div class="card-top"><h3>${esc(l.org || 'Unnamed organisation')}</h3><button class="btn sm" data-act="open" aria-label="Open ${esc(l.org || 'lead')}">Open</button></div>
-    <div class="meta"><span>${esc(placeOf(l))}</span><span>${esc(SEGMENT_ONE[l.segment] || l.segment || '')}</span>${scoreDots(l)}${statusTag(l.status)}${stageTag(l)}${l.step > 1 ? `<span class="tag warn">${esc(STEP[l.step])}</span>` : ''}${l.bounced ? '<span class="tag bad">Bounced</span>' : ''}</div>
+    <div class="meta"><span>${esc(placeOf(l))}</span><span>${esc(SEGMENT_ONE[l.segment] || l.segment || '')}</span>${scoreDots(l)}${statusTag(l.status)}${stageTag(l)}${l.step > 1 ? `<span class="tag warn">${esc(STEP[l.step])}</span>` : ''}${l.bounced ? '<span class="tag bad">Bounced</span>' : ''}${callAskOf(l) ? '<span class="tag warn">Call first</span>' : ''}</div>
     ${contactLine(l)}
+    ${missingLine(l)}
     ${l.whyFit ? `<p class="why">${esc(l.whyFit)}</p>` : ''}
     ${srcs.length ? `<div class="src">${srcs.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(srcLabel(u))}</a>`).join('')}</div>` : ''}
     ${l.error ? `<div class="err" style="margin-top:8px">Last send failed: ${esc(l.error)}</div>` : ''}
@@ -139,7 +156,7 @@ function renderList() {
   if (hold || (a && list.contains(a) && a.matches('input,textarea'))) { pending = true; return; }
   pending = false;
   const L = visible();
-  list.innerHTML = L.length ? L.map(card).join('') : `<div class="empty">${esc(q || country !== 'all' ? 'No leads match this search.' : EMPTY[view])}</div>`;
+  list.innerHTML = L.length ? L.map(view === 'call' ? callCard : card).join('') : `<div class="empty">${esc(q || country !== 'all' ? 'No leads match this search.' : EMPTY[view])}</div>`;
 }
 renderers.push(renderList);
 
@@ -154,14 +171,18 @@ async function act(id, a) {
   if (a === 'open') return openLead(id);
   const d = dirty[id] || {}, subject = String(d.subject ?? l.draft?.subject ?? '').trim(), body = String(d.body ?? l.draft?.body ?? ''), notes = String(d.notes ?? l.notes ?? '');
   if (a === 'copy') { try { await navigator.clipboard.writeText((subject ? subject + '\n\n' : '') + body); toast('Copied'); } catch { toast('Copy was blocked: select the text and copy it.'); } return; }
+  if (a === 'copywa' || a === 'copycall') { const t = a === 'copywa' ? txt(l.waNote, 600) : txt(l.callScript, 800); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Copy was blocked: select the text and copy it.'); } return; }
   const now = new Date().toISOString(); let patch;
   if (a === 'approve') { if (!l.email) return toast('No email address for this lead.'); if (!subject || !body.trim()) return toast('Add a subject and a message first.'); patch = {status:'approved', draft:{subject, body}, notes, approvedAt:now, error:null}; }
   else if (a === 'save') patch = editableOf(l) ? {draft:{subject, body}, notes} : {notes};
+  else if (a === 'savenote') patch = {notes};
   else if (a === 'unapprove' || a === 'reopen') patch = {status:'drafted'};
   else if (a === 'skip') patch = {status:'skipped', notes};
   else if (a === 'dnc') patch = {status:'do_not_contact', notes};
   else if (a === 'replied') patch = {status:'replied', repliedAt:now, repliedStep:Math.min(3, Math.max(1, l.step || 1)), notes};
   else if (a === 'noint') patch = {status:'not_interested', notes};
+  else if (a === 'called') patch = {calledAt:now, notes};
+  else if (a === 'recheck') patch = {recheck:true};
   else if (a === 'hold') patch = {autoHold:true};
   else if (a === 'allowauto') patch = {autoHold:false};
   else if (a === 'replyok') { const rs = String(d.replySubject ?? l.replyDraft?.subject ?? '').trim(), rb = String(d.replyBody ?? l.replyDraft?.body ?? ''); if (!rs || !rb.trim()) return toast('Add a subject and a message first.'); patch = {replyDraft:{subject:rs, body:rb}, replyStatus:'approved'}; }
