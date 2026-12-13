@@ -156,7 +156,8 @@ async function addManualLead(db, m, now) {
 
 // CSV of the leads the owner is looking at (work contact fields only). Cells starting with = + - @ (or a tab or CR)
 // get a leading apostrophe so a spreadsheet never runs them as formulas.
-const CSV_COLS = ['org', 'country', 'city', 'segment', 'website', 'contactName', 'contactRole', 'email', 'contactPhone', 'status', 'stage', 'dealValue', 'currency', 'nextStep', 'nextStepDue', 'score', 'lang', 'createdAt', 'lastSentAt', 'repliedAt', 'stageAt'];
+const CSV_COLS = ['org', 'country', 'city', 'segment', 'website', 'contactName', 'contactRole', 'email', 'contactPhone', 'status', 'stage', 'dealValue', 'currency', 'nextStep', 'nextStepDue', 'score', 'lang', 'createdAt', 'lastSentAt', 'repliedAt', 'stageAt', 'missing', 'callAsk'];
+const MISSING_VALUES = new Set(['decision_maker', 'direct_email', 'any_email', 'phone', 'size']);
 function csvCell(v) {
   let s = v === null || v === undefined ? '' : String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
@@ -171,6 +172,8 @@ async function exportCsv(db, ids) {
       const d = JSON.parse(r.data);
       d.lastSentAt = Array.isArray(d.sentLog) && d.sentLog.length ? d.sentLog[d.sentLog.length - 1].at : '';
       d.stage = d.stage || 'none';
+      d.missing = Array.isArray(d.missing) ? d.missing.filter(k => MISSING_VALUES.has(k)).join('; ') : '';
+      d.callAsk = typeof d.callAsk === 'string' ? d.callAsk.slice(0, 200) : '';
       rows.push({ d, id: r.id });
     }
   }

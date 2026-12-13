@@ -34,6 +34,9 @@ checks the version it read (optimistic concurrency), so the website and the agen
 | `activity` | `<leadId>-<ms timestamp>` | the lead's log: `{leadId, at, kind, text}`; kinds note, call, meeting, email_in (by the owner) and status, stage (written by the site on every change) |
 | `tasks` | `tsk-...` | `{leadId, title, due (YYYY-MM-DD), done, doneAt}`; overdue and due-today tasks show at the top of Review |
 
+Research gaps on a lead (written by the agent, shown on the lead and in the CSV export): `missing` (any of decision_maker,
+direct_email, any_email, phone, size) and `callAsk` (one sentence: what to ask the school's office for on the phone).
+
 CRM fields on a lead (added by the website; the agent leaves them alone): `stage` (none, replied, meeting_booked, demo_done,
 proposal_sent, won, lost), `stageAt`, `stageBest` (furthest stage reached, for the funnel), `dealValue`, `currency`
 (EGP, SAR, AED, KWD, QAR, BHD, OMR, IQD, USD), `nextStep`, `nextStepDue`, `repliedStep` (the email a school replied to).

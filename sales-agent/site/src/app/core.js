@@ -49,6 +49,11 @@ async function patchLead(id, patch, version) {
 const scoreDots = l => { const s = Math.max(0, Math.min(5, Number(l.score) || 0)); return s ? `<span class="dots" title="Fit ${s} of 5" aria-label="Fit ${s} of 5">${'●'.repeat(s)}${'○'.repeat(5-s)}</span>` : ''; };
 const statusTag = st => `<span class="tag ${STATUS_TONE[st] || ''}">${esc(STATUS[st] || st)}</span>`;
 const stageTag = l => l.stage && l.stage !== 'none' ? `<span class="tag ${l.stage === 'won' ? 'ok' : l.stage === 'lost' ? 'bad' : 'info'}">${esc(STAGE[l.stage] || l.stage)}</span>` : '';
+// What the agent could not find for a lead (fixed values only) and what to ask for on the phone.
+const MISSING = {decision_maker:'the name of the person in charge',direct_email:"the person's own work email",any_email:'a published email',phone:'an office phone',size:'student numbers'};
+const missingOf = l => (Array.isArray(l.missing) ? l.missing : []).filter(k => typeof k === 'string' && Object.hasOwn(MISSING, k));
+const callAskOf = l => typeof l.callAsk === 'string' ? l.callAsk.trim().slice(0, 200) : '';
+const missingLine = l => { const m = missingOf(l), ask = callAskOf(l); return m.length || ask ? `<p class="auto warn"><span>${m.length ? 'Still missing: ' + esc(m.map(k => MISSING[k]).join(', ')) + '. ' : ''}${ask ? `<strong>Call first:</strong> <span dir="auto">${esc(ask)}</span>` : ''}</span></p>` : ''; };
 const placeOf = l => [COUNTRIES[l.country] || l.country, l.city].filter(Boolean).join(' · ');
 
 // Tabs: bottom bar on phones, top bar on wide screens; the hash keeps the tab on reload.

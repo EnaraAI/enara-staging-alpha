@@ -101,8 +101,9 @@ function card(l) {
   const srcs = sourcesOf(l).slice(0, 4);
   return `<article class="card" data-id="${esc(l.id)}">
     <div class="card-top"><h3>${esc(l.org || 'Unnamed organisation')}</h3><button class="btn sm" data-act="open" aria-label="Open ${esc(l.org || 'lead')}">Open</button></div>
-    <div class="meta"><span>${esc(placeOf(l))}</span><span>${esc(SEGMENT_ONE[l.segment] || l.segment || '')}</span>${scoreDots(l)}${statusTag(l.status)}${stageTag(l)}${l.step > 1 ? `<span class="tag warn">${esc(STEP[l.step])}</span>` : ''}${l.bounced ? '<span class="tag bad">Bounced</span>' : ''}</div>
+    <div class="meta"><span>${esc(placeOf(l))}</span><span>${esc(SEGMENT_ONE[l.segment] || l.segment || '')}</span>${scoreDots(l)}${statusTag(l.status)}${stageTag(l)}${l.step > 1 ? `<span class="tag warn">${esc(STEP[l.step])}</span>` : ''}${l.bounced ? '<span class="tag bad">Bounced</span>' : ''}${callAskOf(l) ? '<span class="tag warn">Call first</span>' : ''}</div>
     ${contactLine(l)}
+    ${missingLine(l)}
     ${l.whyFit ? `<p class="why">${esc(l.whyFit)}</p>` : ''}
     ${srcs.length ? `<div class="src">${srcs.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(srcLabel(u))}</a>`).join('')}</div>` : ''}
     ${l.error ? `<div class="err" style="margin-top:8px">Last send failed: ${esc(l.error)}</div>` : ''}
