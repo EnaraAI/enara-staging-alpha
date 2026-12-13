@@ -54,6 +54,33 @@ const MISSING = {decision_maker:'the name of the person in charge',direct_email:
 const missingOf = l => (Array.isArray(l.missing) ? l.missing : []).filter(k => typeof k === 'string' && Object.hasOwn(MISSING, k));
 const callAskOf = l => typeof l.callAsk === 'string' ? l.callAsk.trim().slice(0, 200) : '';
 const missingLine = l => { const m = missingOf(l), ask = callAskOf(l); return m.length || ask ? `<p class="auto warn"><span>${m.length ? 'Still missing: ' + esc(m.map(k => MISSING[k]).join(', ')) + '. ' : ''}${ask ? `<strong>Call first:</strong> <span dir="auto">${esc(ask)}</span>` : ''}</span></p>` : ''; };
+// Other work contacts and a group's schools (written by the agent; shown as plain escaped text).
+const txt = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
+const named = (a, max) => (Array.isArray(a) ? a : []).filter(c => c && typeof c === 'object' && !Array.isArray(c) && txt(c.name, 200)).slice(0, max);
+const contactsOf = l => named(l.contacts, 4), campusesOf = l => named(l.campuses, 15);
+const telOf = p => String(p || '').replace(/[^+0-9]/g, '');
+const phoneLink = p => telOf(p).length >= 6 ? `<a href="tel:${esc(telOf(p))}">${esc(p)}</a>` : esc(p || '');
+const mailOk = e => /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i.test(e);
+function peopleBlock(l) {
+  const C = contactsOf(l), G = campusesOf(l);
+  const person = c => { const e = txt(c.email, 200), p = txt(c.phone, 40); return `<li><span dir="auto"><strong>${esc(txt(c.name, 200))}</strong>${txt(c.role, 200) ? ', ' + esc(txt(c.role, 200)) : ''}</span>${e && mailOk(e) ? ` · <a href="mailto:${esc(e)}">${esc(e)}</a>` : ''}${p ? ' · ' + phoneLink(p) : ''}</li>`; };
+  const campus = c => `<li><span dir="auto"><strong>${esc(txt(c.name, 200))}</strong>${txt(c.city, 100) ? ', ' + esc(txt(c.city, 100)) : ''}</span>${txt(c.students, 20) ? ' · ' + esc(txt(c.students, 20)) + ' students' : ''}${txt(c.principal, 200) ? ` · principal <span dir="auto">${esc(txt(c.principal, 200))}</span>` : ''}</li>`;
+  return (C.length ? `<p class="lbl">Other contacts</p><ul class="plain">${C.map(person).join('')}</ul>` : '') + (G.length ? `<p class="lbl">Schools in this group (${G.length})</p><ul class="plain">${G.map(campus).join('')}</ul>` : '');
+}
+// Leads that need a phone call first: the agent says what to ask for, and the owner has not marked the call as made.
+const needsCall = l => !!callAskOf(l) && telOf(l.contactPhone).length >= 6 && (l.status === 'drafted' || l.status === 'sent') && !l.calledAt;
+// The WhatsApp message and the call script the agent wrote for the owner to use himself.
+function outreachBlock(l) {
+  const wa = txt(l.waNote, 600), cs = txt(l.callScript, 800), lg = langOf(l);
+  if (!wa && !cs) return '';
+  return `<div class="reach">${cs ? `<p class="lbl">Call script</p><p class="say" dir="auto" lang="${lg}">${esc(cs)}</p><div class="acts"><button class="btn" data-act="copycall">Copy script</button></div>` : ''}${wa ? `<p class="lbl">WhatsApp message</p><p class="say" dir="auto" lang="${lg}">${esc(wa)}</p><div class="acts"><button class="btn" data-act="copywa">Copy message</button></div>` : ''}</div>`;
+}
+// "Look again": the owner asks the agent to research an incomplete lead on its next run.
+function recheckLine(l) {
+  if (!missingOf(l).length || !(l.status === 'drafted' || l.status === 'sent')) return '';
+  const n = Number.isInteger(l.recheckCount) ? l.recheckCount : 0, last = l.recheckAt ? `Last look ${esc(fmt(l.recheckAt))}${n ? ` (${n} of 3)` : ''}. ` : '';
+  return l.recheck === true ? `<p class="note">${last}The agent looks again on its next run.</p>` : `<p class="note">${last}<button class="btn" data-act="recheck">Ask the agent to look again</button></p>`;
+}
 const placeOf = l => [COUNTRIES[l.country] || l.country, l.city].filter(Boolean).join(' · ');
 
 // Tabs: bottom bar on phones, top bar on wide screens; the hash keeps the tab on reload.

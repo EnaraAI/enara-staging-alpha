@@ -106,12 +106,25 @@ const lines = txt.replace(/^﻿/, '').trim().split('\r\n');
 t('csv header + rows in order', lines.length === 3 && lines[0].startsWith('org,country,city') && lines[1].startsWith("'=Old School") && lines[2].startsWith('Delta School'));
 t('csv formula escaping', lines[1].includes(",'+Giza,") && lines[1].includes(",'@old.test,") && lines[1].includes(',won,50000,EGP,'));
 t('csv has no notes or drafts', !txt.includes('Body') && !txt.includes('Met at the fair'));
-put('leads', 'miss-test', { org: 'Missing School', country: 'EG', status: 'drafted', missing: ['decision_maker', 'any_email', 'home_phone', 7], callAsk: '=Ask the office who leads academics', createdAt: ago(1) });
-put('leads', 'miss2-test', { org: 'Odd School', country: 'EG', status: 'drafted', missing: 'decision_maker', callAsk: { a: 1 }, createdAt: ago(1) });
+put('leads', 'miss-test', { org: 'Missing School', country: 'EG', status: 'drafted', contactPhone: '+20 2 555 0100', missing: ['decision_maker', 'any_email', 'home_phone', 7], callAsk: '=Ask the office who leads academics', createdAt: ago(1),
+  contacts: [{ name: 'Ms A', role: 'Head of English', email: 'english@miss.test', phone: '' }, { name: '', role: 'nobody' }, 'x', { name: 'Mr B', role: '', email: '', phone: '+20 2 555 0101' }],
+  campuses: [{ name: 'North campus', city: 'Giza', students: 900, principal: 'Ms C' }, { name: 'South campus' }, null] });
+put('leads', 'miss2-test', { org: 'Odd School', country: 'EG', status: 'drafted', missing: 'decision_maker', callAsk: { a: 1 }, contacts: 'x', campuses: { name: 'y' }, calledAt: 5, createdAt: ago(1) });
 r = await post('/api/export', { ids: ['miss-test', 'miss2-test', 'd1-test'] }); txt = await r.text();
-const ml = txt.replace(/^\uFEFF/, '').trim().split('\r\n');
-t('csv missing columns', ml[0].endsWith(',missing,callAsk') && ml[1].endsWith(",decision_maker; any_email,'=Ask the office who leads academics") && ml[2].endsWith(',,') && ml[3].endsWith(',,'));
+const ml = txt.replace(/^﻿/, '').trim().split('\r\n');
+t('csv new columns in the header', ml[0].endsWith(',missing,callAsk,otherContacts,campuses,calledAt'));
+t('csv missing, contacts and campuses', ml[1].endsWith(",decision_maker; any_email,'=Ask the office who leads academics,Ms A (Head of English) english@miss.test; Mr B +20 2 555 0101,\"North campus, Giza; South campus\","));
+t('csv bad shapes become empty', ml[2].endsWith(',,,,,') && ml[3].endsWith(',,,,,'));
+// The website may set only calledAt and recheck; everything the agent writes is refused.
+r = await post('/api/leads/miss-test', { patch: { calledAt: new Date(now).toISOString(), notes: 'asked for the head' }, version: lead('miss-test').version }); t('called ok', r.status === 200 && !!lead('miss-test').calledAt && lead('miss-test').notes === 'asked for the head');
+r = await post('/api/leads/miss-test', { patch: { recheck: true }, version: lead('miss-test').version }); t('look again ok', r.status === 200 && lead('miss-test').recheck === true);
+r = await get('/api/leads/miss-test'); j = await r.json(); t('call and look-again are in the log', j.activity.some(a => a.kind === 'call' && /Called/.test(a.text)) && j.activity.some(a => a.kind === 'note' && /look again/.test(a.text)));
+for (const [name, patch] of [['calledAt not a date', { calledAt: 'nope' }], ['calledAt a number', { calledAt: 5 }], ['recheck false', { recheck: false }], ['recheck text', { recheck: 'yes' }], ['contacts', { contacts: [] }], ['campuses', { campuses: [] }], ['waNote', { waNote: 'hi' }], ['callScript', { callScript: 'hi' }], ['missing', { missing: [] }], ['callAsk', { callAsk: '' }], ['recheckCount', { recheckCount: 0 }], ['contactPhone', { contactPhone: '+20 100 000 0000' }]]) {
+  r = await post('/api/leads/miss-test', { patch, version: lead('miss-test').version }); t('patch ' + name + ' 400', r.status === 400);
+}
+r = await post('/api/leads/miss-test', { patch: { recheck: true }, version: 1 }); t('stale version 409', r.status === 409);
 sq.prepare("DELETE FROM docs WHERE coll = 'leads' AND id IN ('miss-test', 'miss2-test')").run();
+sq.prepare("DELETE FROM docs WHERE coll = 'activity' AND json_extract(data, '$.leadId') = 'miss-test'").run();
 r = await post('/api/leads/d1-test', { patch: { notes: 'He said "hi", then left' }, version: 1 }); t('notes saved', r.status === 200);
 put('leads', 'q-test', { org: 'A, "B" School', country: 'EG', city: 'Line1\nLine2', status: 'manual', createdAt: ago(400) });
 r = await post('/api/export', { ids: ['q-test', 'd1-test'] }); txt = await r.text(); t('csv quoting', txt.includes('"A, ""B"" School",EG,"Line1\nLine2"') && !txt.includes('He said'));

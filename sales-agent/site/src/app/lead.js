@@ -56,6 +56,9 @@ function renderLead() {
         <dt>Found by</dt><dd>${esc(lead.foundBy === 'manual' ? 'You' : lead.foundBy || '–')}${lead.createdAt ? ' · ' + esc(fmt(lead.createdAt)) : ''}</dd>
       </dl>
       ${missingLine(lead)}
+      ${recheckLine(lead)}
+      ${peopleBlock(lead)}
+      ${outreachBlock(lead)}
       ${lead.whyFit ? `<p class="why">${esc(lead.whyFit)}</p>` : ''}
       ${srcs.length ? `<p class="lbl">Sources</p><div class="src">${srcs.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(srcLabel(u))}</a>`).join('')}</div>` : ''}
       ${lead.error ? `<p class="err">Last send failed: ${esc(lead.error)}</p>` : ''}
