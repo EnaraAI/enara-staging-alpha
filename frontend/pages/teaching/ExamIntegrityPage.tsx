@@ -380,35 +380,47 @@ function RuleFacts({ flag, t, qName }: { flag: any; t: IntegrityText; qName: (id
     const c = e.confirm ?? null;
     const state = (flag.confirmation?.state as string | undefined) ?? 'not_sent';
     const one = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+    const objectives = new Set(qs.map((q) => q.objectiveId).filter(Boolean));
     return (
       <div className="space-y-3" data-testid="integrity-rule-facts">
+        {/* In plain words first; the model's numbers are under "Technical details". */}
+        <p className="text-sm font-semibold text-slate-900" data-testid="integrity-uc-summary">
+          {t.uc.summary(e.right, e.items, e.expected, objectives.size <= 1, e.level === 'review')}
+        </p>
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
           <Row label={t.uc.items} value={e.items} />
           <Row label={t.uc.right} value={e.right} />
           <Row label={t.uc.expected} value={one(e.expected)} />
-          <Row label={t.uc.z} value={<span>{one(e.z)} <span className="text-xs font-normal text-slate-500">({t.uc.threshold(e.level === 'review' ? e.thresholds?.review : e.thresholds?.flag, e.level)})</span></span>} />
         </dl>
         {c && (
           <p className="text-sm" data-testid="integrity-confirmation">
             <span className="text-slate-500">{t.uc.confirm}: </span>{isolateName(t.uc.confirmPlan(c.questions ?? 2, c.objectiveTitle ?? null), c.objectiveTitle ?? null)} · <span className="font-semibold">{t.uc.confirmState[state] ?? state}</span>
           </p>
         )}
-        {qs.length > 0 && (
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t.uc.questionsTitle}</h3>
-            <ul className="mt-1 divide-y divide-slate-100 border border-slate-200 rounded-lg">
-              {qs.map((q, i) => (
-                <li key={i} className="px-3 py-2 text-sm flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="integrity-uc-question">
-                  <span className="font-semibold text-slate-900 min-w-[5.5rem]">{qName(q.questionId) ?? q.questionId}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded ${q.right ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{q.right ? t.uc.rightMark : t.uc.wrongMark}</span>
-                  <span><span className="text-slate-500">{t.uc.chance}: </span>{pct(q.p * 100, t.lang)}</span>
-                  <span><span className="text-slate-500">{t.uc.level}: </span>{q.levelSource === 'default' ? t.uc.unknownLevel(q.level) : t.ktLevel(q.level)}</span>
-                  <span className="text-slate-600">{q.classmates ? t.uc.classmates(q.classmatesRightRate, q.classmates) : t.uc.noClassmates(q.classmatesRightRate)}</span>
-                </li>
-              ))}
-            </ul>
+        <details className="group border border-slate-200 rounded-lg" data-testid="integrity-tech">
+          <summary className="cursor-pointer select-none px-3 py-2 min-h-[44px] flex items-center text-sm font-semibold text-slate-700">{t.uc.technical}</summary>
+          <div className="px-3 pb-3 space-y-3">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+              <Row label={t.uc.zPlain} value={<span>{one(e.z)} <span className="text-xs font-normal text-slate-500">({t.uc.threshold(e.level === 'review' ? e.thresholds?.review : e.thresholds?.flag, e.level)})</span></span>} />
+            </dl>
+            {qs.length > 0 && (
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t.uc.questionsTitle}</h3>
+                <ul className="mt-1 divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                  {qs.map((q, i) => (
+                    <li key={i} className="px-3 py-2 text-sm flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="integrity-uc-question">
+                      <span className="font-semibold text-slate-900 min-w-[5.5rem]">{qName(q.questionId) ?? q.questionId}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded ${q.right ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{q.right ? t.uc.rightMark : t.uc.wrongMark}</span>
+                      <span><span className="text-slate-500">{t.uc.chance}: </span>{pct(q.p * 100, t.lang)}</span>
+                      <span><span className="text-slate-500">{t.uc.level}: </span>{q.levelSource === 'default' ? t.uc.unknownLevel(q.level) : t.ktLevel(q.level)}</span>
+                      <span className="text-slate-600">{q.classmates ? t.uc.classmates(q.classmatesRightRate, q.classmates) : t.uc.noClassmates(q.classmatesRightRate)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
-        )}
+        </details>
       </div>
     );
   }

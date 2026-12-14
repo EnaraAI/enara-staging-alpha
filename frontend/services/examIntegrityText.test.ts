@@ -12,7 +12,9 @@ const flat = (o: unknown, path = ''): [string, unknown][] => {
   if (o && typeof o === 'object') return Object.entries(o).flatMap(([k, v]) => flat(v, path ? `${path}.${k}` : k));
   return [[path, o]];
 };
-const sample = (v: unknown): string => (typeof v === 'function' ? String((v as (...a: unknown[]) => unknown)(3, 'محمد', '14 ديسمبر')) : String(v));
+// Functions are called with sample arguments; a few take numbers only.
+const ARGS: Record<string, unknown[]> = { 'uc.summary': [10, 10, 0.9, true, false] };
+const sample = (v: unknown, k = ''): string => (typeof v === 'function' ? String((v as (...a: unknown[]) => unknown)(...(ARGS[k] ?? [3, 'محمد', '14 ديسمبر']))) : String(v));
 
 test('Arabic has every string, right to left, with no English words left', () => {
   assert.equal(ar.dir, 'rtl');
@@ -22,7 +24,7 @@ test('Arabic has every string, right to left, with no English words left', () =>
   assert.deepEqual(arKeys, enKeys);
   for (const [k, v] of flat(ar)) {
     if (k === 'switchTo' || k === 'lang' || k === 'dir') continue;
-    const s = sample(v);
+    const s = sample(v, k);
     assert.match(s, /[؀-ۿ]|^⁦?\+?\d/, `${k} is not Arabic: ${s}`);
     assert.doesNotMatch(s.replace(/[^A-Za-z]+/g, ' '), /[A-Za-z]{2,}/, `${k} has English: ${s}`);
     assert.doesNotMatch(s, /undefined|NaN/, k);
@@ -43,6 +45,14 @@ test('the words the teacher acts on', () => {
   assert.equal(en.reviewedBy('Normal', null, '14 Dec'), 'Normal, 14 Dec.');
   assert.equal(ar.questionN(3), 'السؤال 3');
   assert.equal(ar.more(200, 350), 'تُعرض أحدث 200 من 350.');
+  // The plain summary at the top of an unexpected_correct flag's evidence.
+  assert.equal(ar.uc.summary(10, 10, 0.9, true, false), 'أجاب صحيحًا عن 10 من 10، وكان المتوقع بحسب مستواه في هذا الهدف نحو سؤالٍ واحد. هذا أعلى بكثير من المعتاد.');
+  assert.equal(ar.uc.summary(30, 32, 1.8, false, true), 'أجاب صحيحًا عن 30 من 32، وكان المتوقع بحسب مستواه في هذه الأهداف نحو سؤالين. هذا أعلى من المعتاد.');
+  assert.equal(ar.uc.summary(10, 10, 0.3, true, false), 'أجاب صحيحًا عن 10 من 10، وكان المتوقع بحسب مستواه في هذا الهدف أقل من سؤالٍ واحد. هذا أعلى بكثير من المعتاد.');
+  assert.equal(ar.uc.summary(20, 20, 12.4, true, false), 'أجاب صحيحًا عن 20 من 20، وكان المتوقع بحسب مستواه في هذا الهدف نحو 12 سؤالًا. هذا أعلى بكثير من المعتاد.');
+  assert.equal(en.uc.summary(10, 10, 0.9, true, false), 'Answered 10 of 10 correctly; from their level on this objective, about 1 was expected. This is far above what is usual.');
+  assert.equal(en.uc.summary(10, 10, 3.2, false, true), 'Answered 10 of 10 correctly; from their level on these objectives, about 3 were expected. This is above what is usual.');
+  assert.equal(en.uc.summary(10, 10, 0.2, true, false), 'Answered 10 of 10 correctly; from their level on this objective, fewer than 1 was expected. This is far above what is usual.');
 });
 
 test('durations agree with the number in Arabic; percentages keep their sign after the number', () => {

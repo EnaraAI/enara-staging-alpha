@@ -348,7 +348,7 @@ export const StudentLayout: React.FC<{
             ))}
           </div>
         </div>
-        <main className="flex-1 p-4 sm:p-8">
+        <main className="flex-1 p-4 pb-24 sm:p-8 sm:pb-28">
           {children}
         </main>
       </div>

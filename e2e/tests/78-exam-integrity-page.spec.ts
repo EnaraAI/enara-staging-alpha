@@ -140,13 +140,18 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await expect(detail).toBeVisible();
     await expect(page.getByTestId('integrity-reason')).toHaveText(REASON_AR);
     await expect(page.getByTestId('integrity-reviewed')).toHaveText('لم يُنظر فيه بعد.');
-    // The model's facts: ten typed questions, all right; the confirmation questions planned; the questions by number.
+    // In plain words first: what was right, what was expected, that it is far above the usual.
+    await expect(page.getByTestId('integrity-uc-summary')).toHaveText(/^أجاب صحيحًا عن 10 من 10، وكان المتوقع بحسب مستواه في هذا الهدف (نحو سؤالٍ واحد|أقل من سؤالٍ واحد)\. هذا أعلى بكثير من المعتاد\.$/);
     const facts = page.getByTestId('integrity-rule-facts').first();
     await expect(facts).toContainText('الأسئلة ذات الإجابة المكتوبة');
-    await expect(facts).toContainText('درجة عدم التوقع (z)');
-    await expect(facts).toContainText('التنبيه من 6.13');
     await expect(page.getByTestId('integrity-confirmation')).toContainText('سؤالان قصيران في «');
     await expect(page.getByTestId('integrity-confirmation')).toContainText('لم تُرسل بعد');
+    // The model's numbers (z, its threshold, per question the chance, the level and the classmates) wait under "تفاصيل فنية", closed.
+    await expect(page.getByTestId('integrity-uc-question').first()).toBeHidden();
+    await page.getByTestId('integrity-tech').getByText('تفاصيل فنية').click();
+    await expect(page.getByTestId('integrity-tech')).toContainText('مدى الغرابة (درجة z)');
+    await expect(page.getByTestId('integrity-tech')).toContainText('التنبيه من 6.13');
+    await expect(page.getByTestId('integrity-uc-question').first()).toBeVisible();
     await expect(page.getByTestId('integrity-uc-question')).toHaveCount(10);
     await expect(page.getByTestId('integrity-uc-question').first()).toContainText(/السؤال \d+/);
     await expect(page.getByTestId('integrity-uc-question').first()).toContainText('صحيحة');
@@ -194,6 +199,8 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await expect(page.getByTestId('integrity-normal')).toHaveText('Normal');
     await expect(page.getByTestId('integrity-followup')).toHaveText('Needs follow-up');
     await expect(page.getByTestId('integrity-rule-facts').first()).toContainText('Written-answer questions');
+    await expect(page.getByTestId('integrity-uc-summary')).toHaveText(/^Answered 10 of 10 correctly; from their level on this objective, (about 1|fewer than 1) was expected\. This is far above what is usual\.$/);
+    await expect(page.getByTestId('integrity-tech').locator('summary')).toHaveText('Technical details');
     await expect(page.getByTestId('integrity-confirmation')).toContainText('2 short questions on “');
     await expect(page.getByTestId('integrity-uc-question').first()).toContainText(/Question \d+/);
     await expect(page.getByTestId('integrity-context')).toContainText('Context from this test');
@@ -210,6 +217,8 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await page.getByRole('button', { name: PAGE_LINK }).first().click();
     await expect(page.getByTestId('integrity-page')).toHaveAttribute('dir', 'rtl', { timeout: 30_000 });
     await expect(page.getByTestId('integrity-scope')).toHaveText('المدرسة كلها');
+    // The floating assistant button is not shown here (it would sit over the evidence on a phone).
+    await expect(page.locator('[data-tour="assistant"]')).toHaveCount(0);
     await page.getByTestId('integrity-filter-test').selectOption(st.assessmentId!);
     await expect(page.getByTestId('integrity-flag')).toHaveCount(1, { timeout: 30_000 });
     expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);

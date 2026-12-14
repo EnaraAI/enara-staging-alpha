@@ -873,7 +873,8 @@ const App: React.FC = () => {
           )}
           </PageSuspense>
   );
-  const staffAssistant = <>{sessionUser()?.role === 'admin' && (
+  // Not on the exam integrity page: the floating button would sit over a flag's evidence on a phone.
+  const staffAssistant = <>{sessionUser()?.role === 'admin' && state.page !== 'exam-integrity' && (
           <React.Suspense fallback={null}>
           <AIAssistant
             students={students}
