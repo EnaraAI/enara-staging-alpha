@@ -61,3 +61,28 @@ jobs:
             207) echo "::warning::some daily jobs failed (see the answer above)" ;;
             *) echo "::error::daily job answered HTTP $code"; exit 1 ;;
           esac
+      - name: POST https://lms-test.enara.app/api/exam-integrity-jobs/mishkat
+        # Exam integrity, track B: mcq_copying over every class with a test in the last 7 days (backend/src/examIntegrity/mishkat/
+        # runMcq.ts), in schools with LMS_EXAM_INTEGRITY_SCHOOLS on. Idempotent. The answer holds counts only (no names, no answers).
+        env:
+          CRON_SECRET: ${{ secrets.LMSTEST_CRON_SECRET }}
+        run: |
+          set -uo pipefail
+          if [ -z "${CRON_SECRET:-}" ]; then echo "::warning::LMSTEST_CRON_SECRET is not set; nothing called"; exit 0; fi
+          code=000
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o mishkat.json -w '%{http_code}' --max-time 120 -X POST \
+              -H "Authorization: Bearer ${CRON_SECRET}" https://lms-test.enara.app/api/exam-integrity-jobs/mishkat) || code=000
+            echo "attempt $attempt: HTTP $code"
+            case "$code" in
+              000|502|503|504) [ "$attempt" -lt 3 ] && sleep 20 ;;
+              *) break ;;
+            esac
+          done
+          head -c 2000 mishkat.json; echo
+          echo "exam integrity (track B) job: HTTP $code" >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in
+            200) ;;
+            207) echo "::warning::some classes failed (see the answer above)" ;;
+            *) echo "::error::exam integrity job answered HTTP $code"; exit 1 ;;
+          esac

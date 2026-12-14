@@ -5,6 +5,10 @@
 #   model: minilm  sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 (paraphrase-trained, 118M)
 #          e5s     intfloat/multilingual-e5-small (118M)
 #          e5b     intfloat/multilingual-e5-base (278M)
+#          e5l     intfloat/multilingual-e5-large (560M)
+#          bgem3   BAAI/bge-m3 (568M, CLS pooling)
+#          arast   Omartificial-Intelligence-Space/Arabic-Triplet-Matryoshka-V2 (Arabic only, 135M)
+#          <model>-norm  the same model on Arabic-normalised text
 #          mishkat Mishkat's own encoders: CAMeL-Lab/bert-base-arabic-camelbert-msa (Arabic), microsoft/deberta-v3-base (English)
 import json, os, sys, time, hashlib
 import numpy as np
@@ -23,7 +27,7 @@ def run(kind, texts, maxlen):
     todo = [t for t in dict.fromkeys(texts) if h(t) not in cache]
     print(f'{model} {kind}: {len(texts)} texts, {len(todo)} to embed', flush=True)
     if not todo: return
-    groups = {'': todo} if model != 'mishkat' else {'ar': [t for t in todo if is_arabic(t)], 'en': [t for t in todo if not is_arabic(t)]}
+    groups = {'': todo} if not model.startswith('mishkat') else {'ar': [t for t in todo if is_arabic(t)], 'en': [t for t in todo if not is_arabic(t)]}
     for lang, ts in groups.items():
         if not ts: continue
         emb = Embedder(model, lang or None, maxlen)

@@ -92,3 +92,55 @@ describe('semantic_similarity', () => {
     expect(comparePairs(same, sharedMaterial([]), t)).toEqual([]);
   });
 });
+
+// ---------- step 5: mcq_copying pooled over the class's tests (runMcq.ts)
+import { MCQ_CONFIG, mcqReason, poolExam, type PoolTest } from '../src/examIntegrity/mishkat/runMcq';
+
+/** A class of 12 over two 12-question tests: each pupil right with their own ability, wrong answers spread over the 3 wrong options;
+ * pupils s1 and s2 sit together and hand in the same sheet. */
+function classTests(copy = true): PoolTest[] {
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const opts = ['A', 'B', 'C', 'D'];
+  return [1, 2].map((t) => {
+    const questions = Array.from({ length: 12 }, (_, i) => ({ id: `q${i + 1}`, type: 'multiple-choice', options: opts, correctAnswer: opts[(i + t) % 4] }));
+    const attempts = Array.from({ length: 12 }, (_, s) => {
+      const ability = 0.35 + (s % 6) * 0.1;
+      return { id: `att-${t}-${s}`, studentId: `s${s}`, assessmentId: `AS${t}`, assignmentId: `ASG${t}`, submittedAt: new Date(2026, 11, t, 9, s),
+        answers: questions.map((q) => ({ questionId: q.id, studentAnswer: rnd() < ability ? String(q.correctAnswer) : opts.filter((o) => o !== q.correctAnswer)[Math.floor(rnd() * 3)] })) };
+    });
+    if (copy) attempts[2].answers = attempts[1].answers.map((a) => ({ ...a }));
+    // A short-answer question is never pooled.
+    questions.push({ id: 'w1', type: 'short-answer', options: [], correctAnswer: '24' } as never);
+    return { assignmentId: `ASG${t}`, assessmentId: `AS${t}`, title: `Test ${t}`, subject: 'Maths', at: new Date(2026, 11, t), questions, attempts };
+  });
+}
+
+describe('mcq_copying pooled over tests', () => {
+  it('pools the multiple-choice questions of every test, each pupil once per test, and keeps their latest attempt', () => {
+    const tests = classTests();
+    tests[1].attempts.push({ ...tests[1].attempts[0], id: 'att-2-0-retake', submittedAt: new Date(2026, 11, 3) });
+    const exam = poolExam(tests);
+    expect(exam.items).toHaveLength(24);
+    expect(exam.items.every((i) => !i.endsWith(':w1'))).toBe(true);
+    expect(exam.students).toHaveLength(12);
+    expect(exam.latest.get('s0')!.id).toBe('att-2-0-retake');
+    expect(exam.latest.get('s5')!.id).toBe('att-2-5');
+  });
+  it('the copying pair is raised high, nobody else; without copying nobody is', () => {
+    const flagged = mcqPairs(poolExam(classTests()), MCQ_CONFIG.thresholds).filter((p) => p.strength);
+    expect(flagged.map((p) => [p.a, p.b, p.strength])).toEqual([['s1', 's2', 'high']]);
+    expect(mcqPairs(poolExam(classTests(false)), MCQ_CONFIG.thresholds).filter((p) => p.strength)).toEqual([]);
+  });
+  it('one test alone is too short to judge (fewer than 20 questions)', () => {
+    expect(poolExam(classTests().slice(0, 1)).items.length).toBeLessThan(MCQ_CONFIG.minQuestions);
+  });
+  it('gives the reason in fusha and English, never naming the classmate', () => {
+    const r = mcqReason(7, 24, 2, 3e-6);
+    expect(r.ar).toBe('تطابقت إجاباته الخاطئة مع إجابات أحد زملاء الصف في 7 أسئلة من أصل 24 سؤالًا من أسئلة الاختيار من متعدد التي أجاب عنها كلاهما، في آخر اختبارين للصف. واحتمال حدوث هذا التطابق مصادفةً أقل من 1 في 100,000.');
+    expect(r.en).toBe("Gave the same wrong answer as a classmate on 7 of the 24 multiple-choice questions both answered in the class's last 2 tests. The chance of this by coincidence is below 1 in 100,000.");
+    expect(mcqReason(12, 40, 4, 5e-4).ar).toContain('في 12 سؤالًا من أصل 40 سؤالًا');
+    expect(mcqReason(12, 40, 4, 5e-4).ar).toContain('في آخر 4 اختبارات للصف');
+    expect(mcqReason(5, 22, 1, 5e-4).en).toContain('in this test');
+  });
+});
