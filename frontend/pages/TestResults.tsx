@@ -548,7 +548,7 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor, onOpenStud
                     <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100 relative">
                       <div className="absolute -left-2 top-6 w-4 h-4 bg-slate-50 border-l border-t border-slate-100 rotate-[-45deg]" />
                       <p className="text-sm text-slate-700 leading-relaxed">
-                        Excellent work on the <span className="font-bold text-teal-700">{selectedResult.strength}</span> section. You demonstrated a deep understanding of the core concepts, particularly in how you approached the multi-step problems.
+                        Excellent work on the <bdi className="font-bold text-teal-700">{selectedResult.strength}</bdi> section. You demonstrated a deep understanding of the core concepts, particularly in how you approached the multi-step problems.
                       </p>
                     </div>
                     )}

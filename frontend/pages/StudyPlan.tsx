@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { BidiText } from '../components/BidiText';
 import { Loader2, MessageSquare } from 'lucide-react';
 import { fetchMyStudyPlan, setMyStudyItem, startTutorHandoff } from '../services/apiService';
 import { toast } from '../services/toastService';
@@ -50,8 +51,8 @@ export const StudyPlan: React.FC<{ onAskTutor: (message: string, sessionId?: str
                   {i.dueAt && <span className="sp-meta">Due {new Date(i.dueAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>}
                   {i.effortMinutes ? <span className="sp-meta">· about {i.effortMinutes} min</span> : null}
                 </div>
-                <p style={{ margin: 0, fontWeight: 600 }} dir="auto">{i.title}</p>
-                <p className="sp-meta" style={{ margin: 0, fontSize: 14 }} dir="auto">{i.rationale}</p>
+                <p style={{ margin: 0, fontWeight: 600 }} dir="auto"><BidiText text={i.title} /></p>
+                <p className="sp-meta" style={{ margin: 0, fontSize: 14 }} dir="auto"><BidiText text={i.rationale} /></p>
                 <div className="sp-row" style={{ marginTop: 6 }}>
                   {i.kind === 'assignment' ? (
                     <button type="button" className="sp-btn primary sm" onClick={() => onNavigate('assignments-student')}>Open assignment</button>
@@ -67,7 +68,7 @@ export const StudyPlan: React.FC<{ onAskTutor: (message: string, sessionId?: str
         ))}
         {finished.length > 0 && (
           <SparkCard title="Done or set aside" aside={<SparkBadge>{finished.length}</SparkBadge>}>
-            <ul className="sp-list">{finished.map((i: any) => <li key={i.key}><div className="grow"><div className="t" dir="auto">{i.title}</div><div className="s">{i.status === 'done' ? 'Done' : 'Set aside'}</div></div><button type="button" className="sp-btn ghost sm" onClick={() => mark(i.key, 'todo')}>Put back</button></li>)}</ul>
+            <ul className="sp-list">{finished.map((i: any) => <li key={i.key}><div className="grow"><div className="t" dir="auto"><BidiText text={i.title} /></div><div className="s">{i.status === 'done' ? 'Done' : 'Set aside'}</div></div><button type="button" className="sp-btn ghost sm" onClick={() => mark(i.key, 'todo')}>Put back</button></li>)}</ul>
           </SparkCard>
         )}
       </div>
@@ -88,11 +89,11 @@ export const StudyPlan: React.FC<{ onAskTutor: (message: string, sessionId?: str
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{SOURCE[i.source] ?? i.source}</p>
-                  <p className="font-semibold text-slate-900" dir="auto">{i.title}</p>
+                  <p className="font-semibold text-slate-900" dir="auto"><BidiText text={i.title} /></p>
                 </div>
                 {i.dueAt && <span className="text-xs text-slate-600">Due {new Date(i.dueAt).toLocaleDateString()}</span>}
               </div>
-              <p className="text-sm text-slate-700 mt-1" dir="auto">{i.rationale}</p>
+              <p className="text-sm text-slate-700 mt-1" dir="auto"><BidiText text={i.rationale} /></p>
               {i.effortMinutes ? <p className="text-xs text-slate-500 mt-1">About {i.effortMinutes} minutes (the time limit).</p> : null}
               <div className="flex flex-wrap gap-2 mt-3">
                 {i.kind === 'assignment' ? (
@@ -110,7 +111,7 @@ export const StudyPlan: React.FC<{ onAskTutor: (message: string, sessionId?: str
       {finished.length > 0 && (
         <details className="text-sm text-slate-600">
           <summary className="cursor-pointer">Done or set aside ({finished.length})</summary>
-          <ul className="mt-2 space-y-1">{finished.map((i: any) => <li key={i.key} className="flex justify-between gap-2"><span>{i.title}</span><button onClick={() => mark(i.key, 'todo')} className="text-teal-700">Put back</button></li>)}</ul>
+          <ul className="mt-2 space-y-1">{finished.map((i: any) => <li key={i.key} className="flex justify-between gap-2"><span><BidiText text={i.title} /></span><button onClick={() => mark(i.key, 'todo')} className="text-teal-700">Put back</button></li>)}</ul>
         </details>
       )}
     </div>
