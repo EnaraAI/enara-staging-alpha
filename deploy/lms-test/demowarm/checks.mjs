@@ -60,7 +60,25 @@ if (what === 'turn') {
   const start = await api('/api/avatar/session', { method: 'POST', body: JSON.stringify({ course_id: courseId, lesson_id: lesson?.id, subject: String(course.subject ?? ''), lesson_title: lesson?.title ?? String(course.name ?? ''), preferred_language: 'arabic' }) });
   const sj = await start.json().catch(() => ({}));
   const startMs = Date.now() - t0;
-  if (!sj.session_id) { say(`TURN FAILED: session start HTTP ${start.status} ${sj.code ?? sj.error?.code ?? ''}`); process.exit(1); }
+  if (!sj.session_id) {
+    say(`TURN live call FAILED at ${cairo()} (${who}): session start HTTP ${start.status} ${sj.code ?? sj.error?.code ?? ''} ${typeof sj.message === 'string' ? sj.message.slice(0, 120) : ''}`);
+    // The text tutor (same tutor model, no video): one turn, so the model's latency is still measured.
+    const cs = await api('/api/me/tutor/sessions', { method: 'POST', body: JSON.stringify({ courseId, lessonId: lesson?.id }) });
+    const cj = await cs.json().catch(() => ({}));
+    const tid = cj.id ?? cj.session?.id;
+    if (!tid) { say(`TURN text chat FAILED: session HTTP ${cs.status} ${cj.code ?? ''}`); process.exit(1); }
+    const t1 = Date.now();
+    const r = await api(`/api/me/tutor/sessions/${encodeURIComponent(tid)}/messages/stream`, { method: 'POST', timeoutMs: 180_000, body: JSON.stringify({ text: 'مرحبًا، أنا جاهز للدرس.' }) });
+    let raw = ''; let firstTok = null; const dec = new TextDecoder();
+    if (r.body) for await (const c of r.body) { raw += dec.decode(c, { stream: true }); if (firstTok === null && raw.includes('"type":"token"')) firstTok = Date.now() - t1; }
+    const total = Date.now() - t1;
+    const ev = raw.split('\n').filter((l) => l.startsWith('data: ')).map((l) => { try { return JSON.parse(l.slice(6)); } catch { return {}; } });
+    const done = ev.find((e) => e.type === 'done'); const err = ev.find((e) => e.type === 'error');
+    const text = done?.assistantMessage?.text ?? ev.filter((e) => e.type === 'token').map((e) => e.delta).join('');
+    say(`TURN text chat ${done && text ? 'OK' : 'FAILED'} at ${cairo()} (${who}, ${course.name ?? course.title}, Arabic): HTTP ${r.status}, first words ${firstTok ?? '-'} ms, whole reply ${total} ms, ${String(text ?? '').length} chars, model ${done?.meta?.model ?? done?.assistantMessage?.meta?.model ?? '?'}${err ? `, error ${err.code}` : ''}`);
+    await api(`/api/me/tutor/sessions/${encodeURIComponent(tid)}`, { method: 'DELETE' }).catch(() => undefined);
+    process.exit(1); // the live call is what the demo uses: still a failure
+  }
   let ok = false;
   try {
     const t1 = Date.now();

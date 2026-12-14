@@ -3,6 +3,7 @@
 #   off  nothing runs (the branch can be pushed without starting anything)
 #   dry  the read-only checks (caps, today's spend, test-spend counter), the warm-up for dry_seconds (2 min), then ONE real live-tutor
 #        turn as a 7A seed learner on the warm services; timings to the step summary
+#   checks  the read-only checks and the one live-tutor turn only (no warm-up)
 #   run  the warm-up until end_cairo (2:00 PM), then it stops by itself; refused before 12:25 PM Cairo unless "force": true
 # The warm-up (warm.py) wakes the live teacher's card 0 (the call screen's {clip:"avw"} wake), enara-voice, enara-listen (Arabic and
 # English pools), mishkat-allam (/warm) and tutor-relay, times each cold start, then pings lightly (card every 90 s: it scales down
@@ -47,7 +48,7 @@ jobs:
       - run: pip install -q modal==1.7.0 requests==2.32.3
         if: steps.cfg.outputs.mode != 'off'
       - name: Caps, today's spend, test-spend counter (read only)
-        if: steps.cfg.outputs.mode == 'dry'
+        if: steps.cfg.outputs.mode == 'dry' || steps.cfg.outputs.mode == 'checks'
         continue-on-error: true
         env:
           LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
@@ -64,8 +65,29 @@ jobs:
           export MODE=${{ steps.cfg.outputs.mode }} END_CAIRO=$(jq -r '.end_cairo // "14:00"' $J) DRY_SECONDS=$(jq -r '.dry_seconds // 120' $J)
           [ "$(jq -r '.force // false' $J)" = true ] && export FORCE=1
           python3 deploy/lms-test/demowarm/warm.py 2>&1 | grep --line-buffered -viE "token_id|token_secret|\b(ak|as)-[A-Za-z0-9]{8}"
+      - name: Modal spend today on the workspace (read only)
+        if: always() && steps.cfg.outputs.mode != 'off'
+        continue-on-error: true
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          modal billing report --for today --json 2>/dev/null > bill.json || true
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json
+          try:
+              d = json.load(open("bill.json"))
+          except Exception as e:
+              print("MODAL_BILL not readable", type(e).__name__); raise SystemExit(0)
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          by = {}
+          for r in rows:
+              k = r.get("description") or r.get("object_name") or "?"
+              by[k] = by.get(k, 0) + float(r.get("cost") or 0)
+          print(f"MODAL_BILL today (UTC day) ${sum(by.values()):.2f}: " + ", ".join(f"{k} ${v:.2f}" for k, v in sorted(by.items(), key=lambda x: -x[1])[:12]))
+          PY
       - name: One real live-tutor turn (7A seed learner, warm services)
-        if: always() && steps.cfg.outputs.mode == 'dry' && steps.cfg.outputs.turn == 'true'
+        if: always() && (steps.cfg.outputs.mode == 'dry' || steps.cfg.outputs.mode == 'checks') && steps.cfg.outputs.turn == 'true'
         env:
           LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
         run: node deploy/lms-test/demowarm/checks.mjs turn
