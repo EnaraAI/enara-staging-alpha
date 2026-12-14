@@ -289,13 +289,15 @@ export function checkSeb(req: Request, a: Pick<IAssignment, 'id' | 'format' | 'l
   return { ok: false, reason: inSeb ? 'seb_settings_differ' : 'seb_missing' };
 }
 
+// The student's page shows one of them, in the student's language. The Arabic names the button in Arabic (as the page
+// shows it) and "Safe Exam Browser" once, in brackets, for finding the app in a store.
 export const LOCKED_MESSAGES = {
   seb_missing: {
-    ar: 'هذا امتحان مقفول: لا يُفتح إلا من متصفح الامتحانات الآمن (Safe Exam Browser). ثبّت المتصفح، ثم اضغط «افتح في Safe Exam Browser».',
+    ar: 'هذا امتحان مقفول: لا يُفتح إلا في متصفح الامتحانات الآمن (Safe Exam Browser). ثبّت المتصفح، ثم اضغط «افتح في متصفح الامتحانات الآمن».',
     en: 'This is a locked exam: it opens only in Safe Exam Browser. Install Safe Exam Browser, then press "Open in Safe Exam Browser".',
   },
   seb_settings_differ: {
-    ar: 'أنت في متصفح الامتحانات الآمن، لكن بإعدادات غير إعدادات هذا الامتحان. اضغط «افتح في Safe Exam Browser» لتحميل إعدادات هذا الامتحان، أو اطلب المساعدة من معلمك.',
+    ar: 'أنت في متصفح الامتحانات الآمن، لكن بإعدادات غير إعدادات هذا الامتحان. اضغط «افتح في متصفح الامتحانات الآمن» لتحميل إعدادات هذا الامتحان، أو اطلب المساعدة من معلمك.',
     en: 'You are in Safe Exam Browser, but with settings that are not this exam\'s. Press "Open in Safe Exam Browser" to load this exam\'s settings, or ask your teacher for help.',
   },
 } as const;

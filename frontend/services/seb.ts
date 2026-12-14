@@ -61,6 +61,7 @@ export const isExamRequest = (path: string) => /^\/api\/me\/assignments\/[^/]+(\
 // Read with patterns, not URLSearchParams: SEB may append the link's query to the start URL with '&' or with a second '?'.
 const EXAM_IN_ADDRESS = /[?&]exam=(asg-[0-9a-f-]{36})(?=$|[&?#])/i;
 const CODE_IN_ADDRESS = /[?&#]hc=([A-Za-z0-9_-]{43})(?=$|[&?#])/;
+const LANG_IN_ADDRESS = /[?&#]ul=(ar|en)(?=$|[&?#])/;
 /** The assignment the address asks to open (?exam=<id>, SEB's start page), or null. */
 export function examFromAddress(): string | null {
   try {
@@ -75,15 +76,20 @@ export function examFromAddress(): string | null {
  * tab" code to the seb(s):// link after '??'; SEB (startURLAppendQueryParameter, iOS) appends it to the start URL, and the
  * page trades it once for the student's session. Null unless the address has both the exam and a code.
  */
-export function sebHandoffFromAddress(): { examId: string; code: string } | null {
+export function sebHandoffFromAddress(): { examId: string; code: string; lang: 'ar' | 'en' | null } | null {
   try {
     const examId = examFromAddress();
-    const code = CODE_IN_ADDRESS.exec(window.location.search + window.location.hash)?.[1];
-    return examId && code ? { examId, code } : null;
+    const where = window.location.search + window.location.hash;
+    const code = CODE_IN_ADDRESS.exec(where)?.[1];
+    const lang = (LANG_IN_ADDRESS.exec(where)?.[1] as 'ar' | 'en' | undefined) ?? null;
+    return examId && code ? { examId, code, lang } : null;
   } catch {
     return null;
   }
 }
 
-/** The seb(s):// link with a one-time code SEB appends to the start URL (backend sebSettings: startURLAppendQueryParameter). */
-export const sebLinkWithCode = (openInSebUrl: string, code: string) => `${openInSebUrl}??hc=${encodeURIComponent(code)}`;
+/**
+ * The seb(s):// link with a one-time code SEB appends to the start URL (backend sebSettings: startURLAppendQueryParameter),
+ * and the student's language, so a code that no longer works is explained in it (the page has no session yet).
+ */
+export const sebLinkWithCode = (openInSebUrl: string, code: string, lang: 'ar' | 'en' = 'en') => `${openInSebUrl}??hc=${encodeURIComponent(code)}&ul=${lang}`;
