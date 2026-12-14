@@ -53,6 +53,7 @@ async function contextFor(browser, vp, auth, writes) {
     if (u.host === 'test.enara.app' || u.host === 'www.test.enara.app') return route.abort();
     const m = req.method();
     if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return route.continue();
+    if (!writes && u.host === 'lms-test.enara.app' && m === 'POST' && u.pathname === '/api/sa/spec/preview') return route.continue(); // computes the table, saves nothing
     if (writes && u.host === 'lms-test.enara.app' && ALLOW.some(([am, re]) => am === m && re.test(u.pathname))) {
       if (/\/build$/.test(u.pathname)) { let b = {}; try { b = JSON.parse(req.postData() || '{}'); } catch { /* */ } if (b.useAi !== false) { s.refused.push('spec build with AI'); return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"no AI"}' }); } }
       s.writes.push(`${m} ${u.pathname.replace(/[0-9a-f-]{16,}|[A-Za-z0-9_-]{24,}/g, '<id>')}`);
@@ -241,7 +242,7 @@ mkdirSync(OUT, { recursive: true });
 const admin = await login(ADMIN);
 if (!admin) throw new Error('admin login failed');
 const browser = await chromium.launch();
-const shareUrl = await fill(browser, admin);
+const shareUrl = process.env.SADEMO_RESHOOT_ONLY ? null : await fill(browser, admin);
 if (shareUrl) writeFileSync(join(OUT, 'public_link.txt'), `${shareUrl}\n`); // artifact only, never logged
 for (const vp of ['laptop', 'phone']) await reshoot(browser, vp, await login(ADMIN), shareUrl);
 await browser.close();

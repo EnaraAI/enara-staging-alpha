@@ -28,6 +28,7 @@ jobs:
     env:
       SADEMO_OUT: ${{ github.workspace }}/sademo-out
       SADEMO_PART: ${{ matrix.part }}
+      SADEMO_RESHOOT_ONLY: "1"
     steps:
       - uses: actions/checkout@v4
         with:
