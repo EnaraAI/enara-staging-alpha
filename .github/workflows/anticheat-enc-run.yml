@@ -1,0 +1,40 @@
+# Anti-cheat accuracy test (docs/lms/ANTI_CHEAT_ACCURACY.md): Arabic encoders for semantic_similarity, including Mishkat itself
+# (ALLaM-7B + LoRA r3 from the live grader's volumes, read only), on one L40S on the MODAL2 workspace. Runs on a push to its own branch
+# only. An ephemeral research app: nothing is deployed and the live Mishkat service is untouched. The function stops after 40 minutes
+# at most (spend cap). Texts: research/anti-cheat/run/texts_ar_pub.json, open-licence and synthetic answers only (see ATTRIBUTION).
+# No Anthropic, no lms-test database. test.enara.app is frozen and never called. Nothing secret is printed.
+name: anticheat enc run
+on:
+  push:
+    branches: ['claude/lms-anticheat-enc-run']
+permissions:
+  contents: read
+concurrency:
+  group: anticheat-enc-run
+  cancel-in-progress: false
+jobs:
+  enc:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Embed on Modal
+        run: |
+          set -euo pipefail
+          pip install -q modal
+          modal run research/anti-cheat/enc_modal.py --texts research/anti-cheat/run/texts_ar_pub.json --out "$GITHUB_WORKSPACE/out" 2>&1 | grep -v MODAL_TOKEN
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anticheat-enc-${{ github.run_id }}
+          path: ${{ github.workspace }}/out
+          retention-days: 14
