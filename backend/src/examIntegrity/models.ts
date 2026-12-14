@@ -122,7 +122,7 @@ export interface IExamIntegrityFlag {
   classId?: string | null;
   subject?: string | null;
   assessmentTitle?: string | null;
-  /** What kind of flag, e.g. weak_but_correct, score_jump, speed, tab_leave, paste (track A); free string for other detectors. */
+  /** What kind of flag, e.g. unexpected_correct (track A; score_jump, speed, tab_leave and paste are context); free string for other detectors. */
   type: string;
   /** The detector that raised it: 'rules' (track A); track B uses its own (e.g. 'mishkat'). */
   source: string;

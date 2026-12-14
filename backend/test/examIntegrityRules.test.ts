@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startDb, stopDb } from './kt/helpers';
-import { durationAr, durationEn, hardness, median, paste, scoreJump, speed, tabLeave, weakButCorrect, type PriorLevel } from '../src/examIntegrity/rules';
+import { bandFor, durationAr, durationEn, hardness, median, paste, scoreJump, speed, tabLeave, unexpectedCorrect, type PriorLevel, type RuleQuestion } from '../src/examIntegrity/rules';
 import { RULES } from '../src/examIntegrity/rules.config';
 import { summarizeEvents, type AttemptSummary, type SummaryEvent } from '../src/examIntegrity/summary';
 
 // Exam integrity, step 2 (docs/lms/ANTI_CHEAT.md): the rule-based flags. Pure rules first (thresholds, thin data, the reason
-// sentences in Arabic and English), then the whole run on a real local MongoDB (levels before the test from knowledge tracing and
-// from mastery-v1, earlier scores, classmates' times, events), re-runs and the switch.
+// sentences in Arabic and English), then the whole run on a real local MongoDB (levels before the test from the knowledge tracing
+// ledger and from a kt-v1 replay of the evidence, earlier scores, classmates' times, events), routes, re-runs and the switch.
 
 const T0 = new Date('2026-12-14T09:00:00Z').getTime();
 const at = (s: number) => new Date(T0 + s * 1000).toISOString();
 let seq = 0;
 const ev = (type: string, s: number, extra: Partial<SummaryEvent> = {}): SummaryEvent => ({ type: type as SummaryEvent['type'], at: at(s), seq: seq++, pageId: 'p1', ...extra });
 const emptySummary = (over: Partial<AttemptSummary> = {}): AttemptSummary => ({ events: 0, pages: 1, devices: 1, leaves: 0, hiddenLeaves: 0, blurLeaves: 0, awayMs: 0, longestAwayMs: 0, pastes: 0, pasteChars: 0, copies: 0, firstEventAt: null, lastEventAt: null, questions: [], periods: [], ...over });
-const level = (objectiveId: string, over: Partial<PriorLevel> = {}): PriorLevel => ({ objectiveId, source: 'mastery', weak: true, veryWeak: false, status: 'developing', p: 0.6, evidence: 4, ...over });
+const level = (objectiveId: string, over: Partial<PriorLevel> = {}): PriorLevel => ({ objectiveId, source: 'kt_replay', p: 0.11, evidence: 4, ...over });
 
 describe('words', () => {
   it('Arabic durations agree with the number; English is short', () => {
@@ -44,28 +44,78 @@ describe('hard questions', () => {
   });
 });
 
-describe('weak_but_correct', () => {
-  const qs = [
-    { id: 'q1', objectiveIds: ['O1'], difficulty: 4 },
-    { id: 'q2', objectiveIds: ['O2'], cognitiveLevel: 5 },
-    { id: 'q3', objectiveIds: ['O3'], difficulty: 5 },
-    { id: 'q4', objectiveIds: ['O1'], difficulty: 1 },
-  ];
-  it('one hard question right on a weak objective: low; very weak and several: stronger; wrong or easy answers do not count', () => {
-    const one = weakButCorrect({ questions: qs, answers: [{ questionId: 'q1', correct: true }, { questionId: 'q4', correct: true }], levels: [level('O1')] })!;
-    expect(one).toMatchObject({ type: 'weak_but_correct', strength: 'low' });
-    expect(one.reason.ar).toBe('أجاب إجابةً صحيحة عن سؤالٍ صعبٍ واحد في هدفٍ كان مستواه فيه قبل الاختبار ضعيفًا.');
-    expect(one.reason.en).toBe('Answered 1 hard question correctly on 1 objective where their level before this test was weak.');
-    expect((one.evidence.hits as any[]).map((h) => h.questionId)).toEqual(['q1']);
-    const two = weakButCorrect({ questions: qs, answers: ['q1', 'q2'].map((questionId) => ({ questionId, correct: true })), levels: [level('O1'), level('O2', { veryWeak: true, status: 'emerging' })] })!;
-    expect(two.strength).toBe('medium'); // 1 + 2 points
-    expect(two.reason.ar).toBe('أجاب إجابةً صحيحة عن سؤالين صعبين في هدفين كان مستواه فيهما قبل الاختبار ضعيفًا.');
-    const three = weakButCorrect({ questions: qs, answers: ['q1', 'q2', 'q3'].map((questionId) => ({ questionId, correct: true })), levels: ['O1', 'O2', 'O3'].map((o) => level(o, { veryWeak: true })) })!;
-    expect(three.strength).toBe('high');
-    expect(three.reason.ar).toBe('أجاب إجابةً صحيحة عن 3 أسئلةٍ صعبة في 3 أهداف كان مستواه فيها قبل الاختبار ضعيفًا.');
-    expect(weakButCorrect({ questions: qs, answers: [{ questionId: 'q1', correct: false }], levels: [level('O1')] })).toBeNull();
-    expect(weakButCorrect({ questions: qs, answers: [{ questionId: 'q1', correct: true }], levels: [level('O1', { weak: false })] })).toBeNull();
-    expect(weakButCorrect({ questions: qs, answers: [{ questionId: 'q1', correct: true }], levels: [] })).toBeNull(); // level unknown: nothing
+describe('unexpected_correct (track B model)', () => {
+  // The model by hand: p = sigmoid(logit(L) + logit(d) - logit(0.65)), clipped to [0.02, 0.98].
+  const logit = (x: number) => Math.log(x / (1 - x));
+  const pOf = (L: number, d: number) => Math.min(0.98, Math.max(0.02, 1 / (1 + Math.exp(-(logit(L) + logit(d) - logit(0.65))))));
+  const zOf = (ps: number[], right: number) => (right - ps.reduce((a, b) => a + b, 0)) / Math.sqrt(ps.reduce((a, p) => a + p * (1 - p), 0));
+  const typed = (n: number, objectiveIds = ['O1'], format = 'fill_blank'): RuleQuestion[] => Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, format, objectiveIds }));
+  const allRight = (qs: RuleQuestion[]) => qs.map((q) => ({ questionId: q.id, correct: true }));
+
+  it('10 typed answers right on an objective she was weak in: a medium flag with the model in the evidence', () => {
+    const qs = typed(10);
+    const f = unexpectedCorrect({ questions: qs, answers: allRight(qs), levels: [level('O1')], objectiveTitles: { O1: 'M.7.1 · Fractions' } })!;
+    const p = pOf(0.11, 0.6);
+    expect(f).toMatchObject({ type: 'unexpected_correct', routeKey: 'unexpected_correct', strength: 'medium' });
+    expect(f.evidence).toMatchObject({ level: 'flag', items: 10, right: 10, expected: Math.round(10 * p * 10) / 10, thresholds: { flag: 6.13, review: 3.71, fromItems: 10 } });
+    expect(f.evidence.z).toBeCloseTo(zOf(Array(10).fill(p), 10), 1);
+    expect((f.evidence.questions as any[])[0]).toMatchObject({ questionId: 't1', right: true, level: 0.11, levelSource: 'kt_replay', levelEvidence: 4, objectiveId: 'O1', classmatesRightRate: 0.6, classmates: 0 });
+    expect(f.evidence.confirm).toMatchObject({ questions: 2, objectiveId: 'O1', objectiveTitle: 'M.7.1 · Fractions' });
+    expect(f.reason.ar).toBe('أجاب إجابةً صحيحة عن 10 من 10 أسئلةٍ مكتوبة، والمتوقع بحسب مستواه قبل الاختبار نحو سؤالٍ واحد.');
+    expect(f.reason.en).toBe('Answered 10 of 10 written-answer questions correctly; from their level before this test, about 1 was expected.');
+    // 8 of 10 still far above: the Arabic noun after "من" agrees with 30 too.
+    const eight = unexpectedCorrect({ questions: qs, answers: qs.map((q, i) => ({ questionId: q.id, correct: i < 8 })), levels: [level('O1')] })!;
+    expect(eight.evidence).toMatchObject({ right: 8, level: 'flag' });
+    const many = typed(30);
+    const thirty = unexpectedCorrect({ questions: many, answers: many.map((q, i) => ({ questionId: q.id, correct: i < 25 })), levels: [level('O1', { p: 0.2 })] })!;
+    expect(thirty.reason.ar).toBe(`أجاب إجابةً صحيحة عن 25 من 30 سؤالًا مكتوبًا، والمتوقع بحسب مستواه قبل الاختبار نحو ${Math.round(30 * pOf(0.2, 0.6))}.`);
+  });
+
+  it('only questions that cannot be guessed count, from 10 of them; MCQ and true/false never', () => {
+    const nine = typed(9);
+    expect(unexpectedCorrect({ questions: nine, answers: allRight(nine), levels: [level('O1')] })).toBeNull();
+    const mixed = [...nine, { id: 'm1', format: 'mcq', objectiveIds: ['O1'] }, { id: 'm2', format: 'true_false', objectiveIds: ['O1'] }];
+    expect(unexpectedCorrect({ questions: mixed, answers: allRight(mixed), levels: [level('O1')] })).toBeNull();
+    const ten = [...nine, { id: 'n1', format: 'numeric', objectiveIds: ['O1'] }];
+    expect(unexpectedCorrect({ questions: ten, answers: allRight(ten), levels: [level('O1')] })?.evidence.items).toBe(10);
+    const written = typed(10, ['O1'], 'free_response');
+    expect(unexpectedCorrect({ questions: written, answers: allRight(written), levels: [level('O1')] })?.evidence.items).toBe(10);
+    expect(bandFor(9)).toBeNull();
+    expect([10, 14, 15, 29, 30, 39, 40, 99].map((n) => bandFor(n)!.flagZ)).toEqual([6.13, 6.13, 6.14, 5.99, 6.42, 6.42, 6.41, 6.41]);
+  });
+
+  it('a student with no known level (default 0.5) who gets everything right is not flagged; a level needs 3 pieces of evidence', () => {
+    const qs = typed(10);
+    expect(unexpectedCorrect({ questions: qs, answers: allRight(qs), levels: [] })).toBeNull();
+    expect(unexpectedCorrect({ questions: qs, answers: allRight(qs), levels: [level('O1', { evidence: 2 })] })).toBeNull();
+    // The weakest of a question's objectives counts.
+    const two = typed(10, ['O1', 'O2']);
+    const f = unexpectedCorrect({ questions: two, answers: allRight(two), levels: [level('O1', { p: 0.9 }), level('O2', { p: 0.05, source: 'kt_ledger' })] })!;
+    expect((f.evidence.questions as any[])[0]).toMatchObject({ objectiveId: 'O2', level: 0.05, levelSource: 'kt_ledger' });
+  });
+
+  it('classmates set the difficulty from 5 of them (the student left out); most classmates right makes her right answers expected', () => {
+    const qs = typed(10);
+    const peers = (answers: number, correct: number) => Object.fromEntries(qs.map((q) => [q.id, { answers, correct, times: [] }]));
+    const easy = unexpectedCorrect({ questions: qs, answers: allRight(qs), levels: [level('O1', { p: 0.3 })], peers: peers(10, 10) });
+    expect(easy).toBeNull(); // everyone got them right
+    const hard = unexpectedCorrect({ questions: qs, answers: allRight(qs), levels: [level('O1', { p: 0.3 })], peers: peers(10, 1) })!;
+    expect((hard.evidence.questions as any[])[0]).toMatchObject({ classmatesRightRate: 0.1, classmates: 10 });
+    const few = unexpectedCorrect({ questions: qs, answers: allRight(qs), levels: [level('O1')], peers: peers(4, 0) })!;
+    expect((few.evidence.questions as any[])[0]).toMatchObject({ classmatesRightRate: 0.6, classmates: 0 });
+  });
+
+  it('the review level: only from 30 questions (hidden at first, route unexpected_correct_review); 10-29 questions skip it', () => {
+    const at30 = typed(30);
+    const r = unexpectedCorrect({ questions: at30, answers: allRight(at30), levels: [] })!; // z about 6.1: below 6.42, above 4.72
+    expect(r).toMatchObject({ routeKey: 'unexpected_correct_review', strength: 'medium', evidence: { level: 'review', items: 30 } });
+    expect(r.evidence.z).toBeCloseTo(zOf(Array(30).fill(pOf(0.5, 0.6)), 30), 1);
+    const at25 = typed(25);
+    expect(unexpectedCorrect({ questions: at25, answers: allRight(at25), levels: [] })).toBeNull(); // z about 5.6 < 5.99, no review level
+    // Confirmation: the skill of the right answer the model expected least.
+    const mixed = [...typed(29, ['O1']), { id: 'x1', format: 'fill_blank', objectiveIds: ['O9'] }];
+    const c = unexpectedCorrect({ questions: mixed, answers: allRight(mixed), levels: [level('O9', { p: 0.02 })] })!;
+    expect(c.evidence.confirm).toMatchObject({ questionId: 'x1', objectiveId: 'O9' });
   });
 });
 
@@ -169,14 +219,17 @@ describe('the whole run (database)', () => {
   let run: typeof import('../src/examIntegrity/runRules');
   const evDoc = (attemptId: string, studentId: string, type: string, s: number, extra: Record<string, unknown> = {}) =>
     ({ id: `e-${attemptId}-${seq}`, institutionId: ON, studentId, attemptId, kind: 'assignment', assessmentId: 'AS-1', type, at: new Date(T0 + s * 1000), receivedAt: new Date(), deviceHash: 'd', pageId: `pg-${attemptId}`, seq: seq++, ...extra });
+  // Ten typed questions (q1-q5 on O1, q6-q10 on O2; q1 hard) and one multiple-choice question (q11, not counted by
+  // unexpected_correct).
+  const TYPED = Array.from({ length: 10 }, (_, i) => `q${i + 1}`);
+  const ALL = [...TYPED, 'q11'];
   const QUESTIONS = [
-    { id: 'q1', type: 'multiple-choice', objectiveIds: ['O1'], difficulty: 4 },
-    { id: 'q2', type: 'multiple-choice', objectiveIds: ['O2'], cognitiveLevel: 5 },
-    { id: 'q3', type: 'short-answer', objectiveIds: ['O3'], difficulty: 2 },
-    { id: 'q4', type: 'multiple-choice', objectiveIds: ['O3'], difficulty: 2 },
-    { id: 'q5', type: 'multiple-choice', objectiveIds: ['O3'], difficulty: 2 },
+    ...TYPED.map((id, i) => ({ id, type: 'short-answer', objectiveIds: [i < 5 ? 'O1' : 'O2'], difficulty: i === 0 ? 4 : 2 })),
+    { id: 'q11', type: 'multiple-choice', options: ['a', 'b', 'c', 'd'], objectiveIds: ['O3'], difficulty: 2 },
   ];
   const right = (ids: string[]) => ids.map((questionId) => ({ questionId, questionText: '', studentAnswer: 'x', isCorrect: true, explanation: '', points: 1, maxPoints: 1 }));
+  const wrong = (ids: string[]) => ids.map((questionId) => ({ questionId, questionText: '', studentAnswer: 'y', isCorrect: false, explanation: '', points: 0, maxPoints: 1 }));
+  const KT_PARAMS = { L0: 0.2, T: 0.1, S: 0.1, G: 0.25, H: 7, H0: 7 };
 
   beforeAll(async () => {
     await startDb('examintegrityrules');
@@ -192,12 +245,13 @@ describe('the whole run (database)', () => {
     await M.AssessmentVersion.collection.insertOne({ assessmentId: 'AS-1', version: 1, title: 'Unit test', subject: 'Maths', questions: QUESTIONS });
     await M.Assignment.collection.insertOne({ id: 'ASG-1', institutionId: ON, classId: 'CLS-1', assessmentId: 'AS-1', assessmentVersion: 1, title: 'Unit test', dueAt: new Date(), createdBy: 'T-1' });
     await M.LearningObjective.collection.insertOne({ id: 'O1', code: 'M.7.1', title: 'Fractions', curriculumId: 'C', institutionId: ON });
-    // O1, knowledge tracing: three pieces of evidence before the start, P(mastery) 0.2 (very weak); a later row (after the start) is ignored.
-    for (const [i, p] of [0.15, 0.18, 0.2].entries()) {
-      await M.KtLedgerRow.collection.insertOne({ event_id: `k${i}`, learner_id: STU, skill_id: 'O1', kind: 'evidence', replay_run_id: 'live', source_evidence_id: `ev${i}`, occurred_at: new Date(T0 - (5 - i) * 86_400_000), recorded_at: new Date(T0 - (5 - i) * 86_400_000), p_after: p });
+    // O1, knowledge tracing: three pieces of evidence before the start, the last P(mastery) 0.1 three days before (forgetting moves it
+    // towards L0 by the start); a later row (after the start) is ignored.
+    for (const [i, p] of [0.15, 0.12, 0.1].entries()) {
+      await M.KtLedgerRow.collection.insertOne({ event_id: `k${i}`, learner_id: STU, skill_id: 'O1', kind: 'evidence', replay_run_id: 'live', source_evidence_id: `ev${i}`, occurred_at: new Date(T0 - (5 - i) * 86_400_000), recorded_at: new Date(T0 - (5 - i) * 86_400_000), p_after: p, half_life_after: 7, params: KT_PARAMS });
     }
-    await M.KtLedgerRow.collection.insertOne({ event_id: 'k-late', learner_id: STU, skill_id: 'O1', kind: 'evidence', replay_run_id: 'live', source_evidence_id: 'ev-late', occurred_at: new Date(T0 + 3600_000), recorded_at: new Date(), p_after: 0.9 });
-    // O2, no KT rows: mastery-v1 from four wrong independent answers before the start (emerging).
+    await M.KtLedgerRow.collection.insertOne({ event_id: 'k-late', learner_id: STU, skill_id: 'O1', kind: 'evidence', replay_run_id: 'live', source_evidence_id: 'ev-late', occurred_at: new Date(T0 + 3600_000), recorded_at: new Date(), p_after: 0.9, half_life_after: 7, params: KT_PARAMS });
+    // O2, no KT rows: a kt-v1 replay of four wrong independent answers before the start.
     for (let i = 0; i < 4; i++) {
       await M.LearningEvidence.collection.insertOne({ id: `le${i}`, studentId: STU, objectiveId: 'O2', sourceEventId: `se${i}`, evidenceType: 'independent_assessment', result: 'incorrect', normalizedScore: 0, assistanceLevel: 'none', reliabilityWeight: 1, evidenceVersion: 'x', itemKey: `item${i}`, occurredAt: new Date(T0 - (i + 2) * 86_400_000), recordedAt: new Date() });
     }
@@ -205,17 +259,17 @@ describe('the whole run (database)', () => {
     for (const [i, score] of [40, 45, 50].entries()) {
       await M.AssessmentAttempt.collection.insertOne({ id: `prior-${i}`, studentId: STU, institutionId: ON, assessmentId: `AS-P${i}`, assessmentTitle: `Quiz ${i}`, subject: 'Maths', status: 'submitted', score, startedAt: new Date(T0 - (i + 2) * 86_400_000), submittedAt: new Date(T0 - (i + 2) * 86_400_000 + 600_000), answers: [], history: [] });
     }
-    // Six classmates: q1 and q2 in about 60 s each, everything right.
+    // Six classmates: every question in about 60 s; the typed ones wrong, q11 right.
     for (let c = 0; c < 6; c++) {
       const id = `peer-${c}`;
-      await M.AssessmentAttempt.collection.insertOne({ id, studentId: `S-P${c}`, institutionId: ON, assessmentId: 'AS-1', assignmentId: 'ASG-1', assessmentVersion: 1, subject: 'Maths', status: 'submitted', gradingStatus: 'released', score: 80, startedAt, submittedAt, answers: right(['q1', 'q2', 'q3', 'q4', 'q5']), history: [] });
+      await M.AssessmentAttempt.collection.insertOne({ id, studentId: `S-P${c}`, institutionId: ON, assessmentId: 'AS-1', assignmentId: 'ASG-1', assessmentVersion: 1, subject: 'Maths', status: 'submitted', gradingStatus: 'released', score: 80, startedAt, submittedAt, answers: [...wrong(TYPED), ...right(['q11'])], history: [] });
       const evs = [evDoc(id, `S-P${c}`, 'attempt_opened', 0)];
       let s = 1;
-      for (const q of ['q1', 'q2', 'q3', 'q4', 'q5']) { evs.push(evDoc(id, `S-P${c}`, 'question_opened', s, { questionId: q })); s += 60; evs.push(evDoc(id, `S-P${c}`, 'question_answered', s, { questionId: q })); s += 1; }
+      for (const q of ALL) { evs.push(evDoc(id, `S-P${c}`, 'question_opened', s, { questionId: q })); s += 60; evs.push(evDoc(id, `S-P${c}`, 'question_answered', s, { questionId: q })); s += 1; }
       await M.ExamIntegrityEvent.collection.insertMany(evs);
     }
     // The student: everything right, 90%; q1 in 2 s (others about 40 s), away twice for 100 s, 200 characters pasted into q3.
-    await M.AssessmentAttempt.collection.insertOne({ id: 'A-1', studentId: STU, institutionId: ON, assessmentId: 'AS-1', assessmentTitle: 'Unit test', assignmentId: 'ASG-1', assessmentVersion: 1, subject: 'Maths', status: 'submitted', gradingStatus: 'released', score: 90, startedAt, submittedAt, answers: right(['q1', 'q2', 'q3', 'q4', 'q5']), history: [] });
+    await M.AssessmentAttempt.collection.insertOne({ id: 'A-1', studentId: STU, institutionId: ON, assessmentId: 'AS-1', assessmentTitle: 'Unit test', assignmentId: 'ASG-1', assessmentVersion: 1, subject: 'Maths', status: 'submitted', gradingStatus: 'released', score: 90, startedAt, submittedAt, answers: right(ALL), history: [] });
     const mine = [
       evDoc('A-1', STU, 'attempt_opened', 0), evDoc('A-1', STU, 'question_opened', 1, { questionId: 'q1' }), evDoc('A-1', STU, 'question_answered', 3, { questionId: 'q1' }),
       evDoc('A-1', STU, 'question_opened', 4, { questionId: 'q2' }), evDoc('A-1', STU, 'page_hidden', 10, { questionId: 'q2' }), evDoc('A-1', STU, 'page_visible', 110, { questionId: 'q2', awayMs: 100_000 }),
@@ -223,72 +277,84 @@ describe('the whole run (database)', () => {
       evDoc('A-1', STU, 'question_opened', 141, { questionId: 'q3' }), evDoc('A-1', STU, 'paste', 150, { questionId: 'q3', textLength: 200 }), evDoc('A-1', STU, 'question_answered', 181, { questionId: 'q3', answerLength: 210 }),
       evDoc('A-1', STU, 'question_opened', 182, { questionId: 'q4' }), evDoc('A-1', STU, 'window_blur', 190, { questionId: 'q4' }), evDoc('A-1', STU, 'window_focus', 290, { questionId: 'q4', awayMs: 100_000 }),
       evDoc('A-1', STU, 'question_answered', 322, { questionId: 'q4' }),
-      evDoc('A-1', STU, 'question_opened', 323, { questionId: 'q5' }), evDoc('A-1', STU, 'question_answered', 363, { questionId: 'q5' }),
-      evDoc('A-1', STU, 'attempt_closed', 364),
     ];
+    let t = 323;
+    for (const q of ALL.slice(4)) { mine.push(evDoc('A-1', STU, 'question_opened', t, { questionId: q }), evDoc('A-1', STU, 'question_answered', t + 40, { questionId: q })); t += 41; }
+    mine.push(evDoc('A-1', STU, 'attempt_closed', t));
     await M.ExamIntegrityEvent.collection.insertMany(mine);
   }, 120_000);
   afterAll(async () => { for (const k of ['LMS_EXAM_INTEGRITY_SCHOOLS', 'KT_ENGINE', 'KT_ENGINE_ON_SCHOOLS']) delete process.env[k]; await stopDb(); });
 
-  it('levels before the test: knowledge tracing where it has evidence, mastery-v1 otherwise; thin evidence is left out', async () => {
+  it('levels before the test: the KT ledger with forgetting where KT is on, a kt-v1 replay of the evidence otherwise; thin evidence is left out', async () => {
     const levels = await run.levelsBefore({ studentId: STU, institutionId: ON, startedAt }, ['O1', 'O2', 'O3']);
-    expect(levels).toEqual([
-      { objectiveId: 'O1', source: 'kt', p: 0.2, status: null, evidence: 3, weak: true, veryWeak: true },
-      expect.objectContaining({ objectiveId: 'O2', source: 'mastery', status: 'emerging', evidence: 4, weak: true, veryWeak: true }),
-    ]);
-    // Knowledge tracing off for the school: mastery-v1 only (O1 has no mastery evidence: left out).
+    // O1: 0.1 three days before the start, half-life 7 days: 0.2 - 0.1 * 2^(-3/7).
+    expect(levels[0]).toEqual({ objectiveId: 'O1', source: 'kt_ledger', p: Math.round((0.2 - 0.1 * 2 ** (-3 / 7)) * 1000) / 1000, evidence: 3 });
+    expect(levels[1]).toMatchObject({ objectiveId: 'O2', source: 'kt_replay', evidence: 4 });
+    expect(levels[1].p).toBeLessThan(0.2);
+    expect(levels).toHaveLength(2); // O3: no evidence
+    // Knowledge tracing off for the school: the replay only (O1 has no LearningEvidence: left out).
     process.env.KT_ENGINE_ON_SCHOOLS = 'OTHER';
     process.env.KT_ENGINE = 'off';
-    expect((await run.levelsBefore({ studentId: STU, institutionId: ON, startedAt }, ['O1', 'O2'])).map((l) => l.objectiveId)).toEqual(['O2']);
+    expect((await run.levelsBefore({ studentId: STU, institutionId: ON, startedAt }, ['O1', 'O2'])).map((l) => [l.objectiveId, l.source])).toEqual([['O2', 'kt_replay']]);
     process.env.KT_ENGINE = 'shadow';
     process.env.KT_ENGINE_ON_SCHOOLS = ON;
   });
 
-  it('raises all five flags with their evidence, once; a re-run updates in place and keeps a review', async () => {
+  it('raises unexpected_correct for the teacher and the four context signals, once; a re-run updates in place and keeps a review', async () => {
     const r = await run.runIntegrityRules('A-1');
     expect(r.ran).toBe(true);
-    expect(Object.fromEntries(r.raised.map((f) => [f.type, f.strength]))).toEqual({ weak_but_correct: 'high', score_jump: 'medium', speed: 'medium', tab_leave: 'medium', paste: 'medium' });
+    expect(Object.fromEntries(r.raised.map((f) => [f.type, [f.strength, f.route]]))).toEqual({
+      unexpected_correct: ['medium', 'flag_teacher'], score_jump: ['medium', 'signal_only'], speed: ['medium', 'signal_only'], tab_leave: ['medium', 'signal_only'], paste: ['medium', 'signal_only'],
+    });
     const flags = await M.ExamIntegrityFlag.find({ attemptId: 'A-1' }).lean();
     expect(flags).toHaveLength(5);
-    for (const f of flags) expect(f).toMatchObject({ institutionId: ON, studentId: STU, classId: 'CLS-1', subject: 'Maths', source: 'rules', detectorVersion: 'rules-v1', status: 'new' });
-    const weak = flags.find((f: any) => f.type === 'weak_but_correct');
-    expect(weak.evidence.hits.map((h: any) => [h.questionId, h.levelBefore.source, h.objectiveTitle])).toEqual([['q1', 'kt', 'M.7.1 · Fractions'], ['q2', 'mastery', null]]);
+    for (const f of flags) expect(f).toMatchObject({ institutionId: ON, studentId: STU, classId: 'CLS-1', subject: 'Maths', source: 'rules', detectorVersion: 'rules-v2', status: 'new' });
+    const uc = flags.find((f: any) => f.type === 'unexpected_correct');
+    expect(uc.evidence).toMatchObject({ level: 'flag', items: 10, right: 10, model: 'unexpected-correct-v1' });
+    expect(uc.evidence.questions.find((q: any) => q.questionId === 'q1')).toMatchObject({ levelSource: 'kt_ledger', objectiveId: 'O1', classmatesRightRate: 0.02, classmates: 6 });
+    expect(uc.evidence.questions.find((q: any) => q.questionId === 'q6')).toMatchObject({ levelSource: 'kt_replay', objectiveId: 'O2' });
+    expect(uc.evidence.questions.map((q: any) => q.questionId)).not.toContain('q11');
+    expect(uc.reason.ar).toMatch(/^أجاب إجابةً صحيحة عن 10 من 10 أسئلةٍ مكتوبة، والمتوقع بحسب مستواه قبل الاختبار (أقل من سؤالٍ واحد|نحو سؤالٍ واحد)\.$/);
     expect(flags.find((f: any) => f.type === 'score_jump').evidence).toMatchObject({ score: 90, priorMean: 45, jump: 45 });
     expect(flags.find((f: any) => f.type === 'speed').evidence.hits).toEqual([expect.objectContaining({ questionId: 'q1', ms: 2000, classmates: 6 })]);
     expect(flags.find((f: any) => f.type === 'paste').evidence).toMatchObject({ pasteChars: 200 });
     expect(JSON.stringify(flags)).not.toMatch(/studentAnswer|questionText/);
 
     const { reviewFlag } = await import('../src/examIntegrity/flagStore');
-    await reviewFlag(flags.find((f: any) => f.type === 'tab_leave').id, 'normal', { id: 'T-1', name: 'Teacher' });
+    await reviewFlag(uc.id, 'normal', { id: 'T-1', name: 'Teacher' });
     const again = await run.runIntegrityRules('A-1');
     expect(again.raised).toHaveLength(5);
     const after = await M.ExamIntegrityFlag.find({ attemptId: 'A-1' }).lean();
     expect(after).toHaveLength(5);
-    expect(after.find((f: any) => f.type === 'tab_leave')).toMatchObject({ status: 'normal', reviewedBy: 'T-1' });
+    expect(after.find((f: any) => f.type === 'unexpected_correct')).toMatchObject({ status: 'normal', reviewedBy: 'T-1' });
     expect(after.every((f: any) => f.history.filter((h: any) => h.action === 'raised').length === 1)).toBe(true);
   });
 
-  it('each rule goes where the config routes it (flag_teacher by default); a route change moves the flag and is written to its history', async () => {
-    const before = await M.ExamIntegrityFlag.find({ attemptId: 'A-1' }).lean();
-    expect(before.every((f: any) => f.route === 'flag_teacher')).toBe(true);
+  it('each rule goes where the config routes it; a route change moves the flag and is written to its history', async () => {
     const { RULES } = await import('../src/examIntegrity/rules.config');
     const routes = RULES.routes as Record<string, string>;
     const saved = { ...routes };
     try {
-      routes.weak_but_correct = 'trigger_confirmation';
-      routes.tab_leave = 'signal_only';
+      routes.unexpected_correct = 'trigger_confirmation';
+      routes.tab_leave = 'flag_teacher';
       const r = await run.runIntegrityRules('A-1');
-      expect(Object.fromEntries(r.raised.map((f) => [f.type, f.route]))).toMatchObject({ weak_but_correct: 'trigger_confirmation', tab_leave: 'signal_only', score_jump: 'flag_teacher' });
+      expect(Object.fromEntries(r.raised.map((f) => [f.type, f.route]))).toMatchObject({ unexpected_correct: 'trigger_confirmation', tab_leave: 'flag_teacher', score_jump: 'signal_only' });
       const after = await M.ExamIntegrityFlag.find({ attemptId: 'A-1' }).lean();
-      const weak = after.find((f: any) => f.type === 'weak_but_correct');
-      expect(weak.route).toBe('trigger_confirmation');
-      expect(weak.history.at(-1)).toMatchObject({ action: 'route_changed', from: 'flag_teacher', to: 'trigger_confirmation' });
-      expect(after.find((f: any) => f.type === 'tab_leave')).toMatchObject({ route: 'signal_only', status: 'normal' }); // the review stays
+      const uc = after.find((f: any) => f.type === 'unexpected_correct');
+      expect(uc).toMatchObject({ route: 'trigger_confirmation', status: 'normal' }); // the review stays
+      expect(uc.history.at(-1)).toMatchObject({ action: 'route_changed', from: 'flag_teacher', to: 'trigger_confirmation' });
     } finally {
       Object.assign(routes, saved);
     }
     await run.runIntegrityRules('A-1');
-    expect((await M.ExamIntegrityFlag.find({ attemptId: 'A-1' }).lean()).every((f: any) => f.route === 'flag_teacher')).toBe(true);
+    expect(Object.fromEntries((await M.ExamIntegrityFlag.find({ attemptId: 'A-1' }).lean()).map((f: any) => [f.type, f.route]))).toEqual({
+      unexpected_correct: 'flag_teacher', score_jump: 'signal_only', speed: 'signal_only', tab_leave: 'signal_only', paste: 'signal_only',
+    });
+    // The review level stays hidden until both confirmation questions are wrong (step 8); a re-run then keeps it a teacher flag.
+    expect(run.routeFor({ routeKey: 'unexpected_correct_review' })).toBe('trigger_confirmation');
+    expect(run.routeFor({ routeKey: 'unexpected_correct_review' }, { bothWrong: false })).toBe('trigger_confirmation');
+    expect(run.routeFor({ routeKey: 'unexpected_correct_review' }, { bothWrong: true })).toBe('flag_teacher');
+    expect(run.routeFor({ routeKey: 'unexpected_correct' }, null)).toBe('flag_teacher');
     const { raiseFlag } = await import('../src/examIntegrity/flagStore');
     await expect(raiseFlag({ institutionId: ON, studentId: STU, attemptId: 'A-1', assessmentId: 'AS-1', type: 'paste', source: 'rules', strength: 'low', route: 'nowhere' as never, reason: { ar: 'س', en: 'x' }, evidence: {}, detectorVersion: 'v' })).rejects.toThrow(/route/);
   });

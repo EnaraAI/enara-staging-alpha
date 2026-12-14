@@ -60,3 +60,17 @@ test('durations agree with the number in Arabic; percentages keep their sign aft
   assert.equal(ar.ktLevel(0.32), 'احتمال الإتقان ⁦32٪⁩');
   assert.equal(en.hard.classmates(0.3), '30% of classmates got it right');
 });
+
+test('unexpected_correct: the model facts in plain words; counted nouns agree in Arabic', () => {
+  assert.equal(ar.type.unexpected_correct, 'إجاباتٌ صحيحة غير متوقعة');
+  assert.equal(en.type.unexpected_correct, 'Unexpectedly right answers');
+  assert.equal(ar.uc.classmates(0.1, 6), 'أجاب ⁦10٪⁩ من 6 زملاء صحيحًا');
+  assert.equal(ar.uc.classmates(0.5, 12), 'أجاب ⁦50٪⁩ من 12 زميلًا صحيحًا');
+  assert.equal(en.uc.classmates(0.1, 6), '10% of 6 classmates right');
+  assert.equal(ar.uc.confirmPlan(2, 'الضرب'), 'سؤالان قصيران في «الضرب» تُطرح عليه بهدوء بعد الاختبار');
+  assert.equal(en.uc.confirmPlan(2, null), '2 short questions, asked quietly after the test');
+  assert.equal(ar.uc.threshold(6.13, 'flag'), 'التنبيه من 6.13');
+  assert.equal(en.uc.threshold(4.72, 'review'), 'review level from 4.72');
+  assert.equal(ar.uc.unknownLevel(0.5), 'غير معروف بعد (يُفترض ⁦50٪⁩)');
+  assert.equal(ar.uc.confirmState.both_wrong, 'أخطأ في الاثنين');
+});
