@@ -1,4 +1,5 @@
 import { forLearner, gradeEngineQuestion } from '../assessment/questionBridge';
+import { topicLabel } from '../services/topicLabel';
 import { gradeAnswer } from '../services/assessmentSecurity';
 import { groupClause, studentGroupIds } from '../services/enrollmentReads';
 import { processStudentEvidenceSafely } from '../services/evidenceProcessor';
@@ -74,7 +75,8 @@ async function submittedCount(studentId: string, assessmentId: string) {
 
 // Answers as the student may see them: the key only once it can't help a retake.
 function answersForStudent(answers: IAttemptAnswer[], reveal: boolean) {
-  const plain = answers.map((a) => (typeof (a as any).toObject === 'function' ? (a as any).toObject() : { ...a }));
+  const plain = answers.map((a) => (typeof (a as any).toObject === 'function' ? (a as any).toObject() : { ...a }))
+    .map((a) => (a.topic ? { ...a, topic: topicLabel(a.topic) } : a));
   return reveal ? plain : hideAnswerKey(plain);
 }
 

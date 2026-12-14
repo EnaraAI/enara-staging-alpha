@@ -1,4 +1,5 @@
 import { Assessment } from '../models/Assessment';
+import { topicLabel } from './topicLabel';
 import { Assignment } from '../models/Assignment';
 import { SCORE_WINDOW_DAYS, scoresInWindow } from './scoreMetrics';
 import { AssessmentAttempt } from '../models/AssessmentAttempt';
@@ -396,7 +397,7 @@ function topicAccuracy(attempts: LeanAttempt[]) {
   const topics = new Map<string, { correct: number; total: number }>();
   for (const a of attempts) {
     for (const ans of a.answers || []) {
-      const topic = ans.topic || a.subject || 'General';
+      const topic = topicLabel(ans.topic) || a.subject || 'General';
       const t = topics.get(topic) || { correct: 0, total: 0 };
       t.total++;
       if (ans.isCorrect) t.correct++;

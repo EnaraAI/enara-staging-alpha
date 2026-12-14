@@ -1,0 +1,43 @@
+# SA demo (14 Dec 2026): evidence from the released results of the Saudi demo school SA-RIYADH-DEMO only (maintenance route
+# attempt-evidence-backfill: question_answered events with the live idempotency keys, then the evidence job, mastery-v1 and the KT
+# sync). Dry run, then for real until nothing is pending (idempotent; each call works inside a time budget), then a dry run that
+# must show nothing left.
+# No AI, $0. Runs on a push to its own branch only. lms-test.enara.app only (test.enara.app is frozen and never called). The token
+# comes from the pipeline secret and is never printed. Output: counts only.
+name: lms SA KT backfill
+on:
+  push:
+    branches: ['claude/lms-sa-kt-backfill-run']
+permissions:
+  contents: read
+concurrency:
+  group: lms-sa-kt-backfill
+  cancel-in-progress: false
+jobs:
+  backfill:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Backfill SA-RIYADH-DEMO (dry run, run, run, dry run)
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          call() {
+            for i in 1 2 3 4; do
+              code=$(curl -sS -o out.json -w '%{http_code}' --max-time 290 -X POST "https://lms-test.enara.app/api/maintenance/attempt-evidence-backfill" \
+                -H "Authorization: Bearer ${LMSTEST_MAINTENANCE_TOKEN}" -H 'Content-Type: application/json' \
+                --data "{\"institutionId\":\"SA-RIYADH-DEMO\",\"dryRun\":$1}" || echo 000)
+              if [ "$code" = "200" ]; then echo "dryRun=$1: $(cat out.json)"; echo "- dryRun=$1: \`$(cat out.json)\`" >> "$GITHUB_STEP_SUMMARY"; return 0; fi
+              echo "dryRun=$1: HTTP $code (try $i)"; sleep $((5 * i))
+            done
+            return 1
+          }
+          call true
+          for n in 1 2 3 4 5 6; do
+            call false || continue
+            if [ "$(jq -r '.pending' out.json)" = "0" ] && [ "$(jq -r '.eventsToAdd - .eventsAdded' out.json)" = "0" ]; then break; fi
+          done
+          call true
+          [ "$(jq -r '.pending' out.json)" = "0" ] && [ "$(jq -r '.eventsToAdd' out.json)" = "0" ]
