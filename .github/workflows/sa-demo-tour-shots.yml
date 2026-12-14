@@ -1,0 +1,46 @@
+# Saudi demo guided tour (docs/saudi/SA_DEMO_TOUR.md): screenshots on lms-test.enara.app ONLY, after the deploy
+# (deploy/lms-test/sademo-tour/shots.mjs). Read only: the browser sends GET requests only. Screenshots are NEVER committed:
+# a run artifact with 1-day retention. test.enara.app is frozen and never called. The seed password is a secret and never printed.
+# Runs on a push to its own branch only.
+name: sa lms-test demo tour screenshots
+on:
+  push:
+    branches: ['claude/lms-sa-demo-tour-shots-run']
+permissions:
+  contents: read
+concurrency:
+  group: sa-demo-tour-shots
+  cancel-in-progress: false
+jobs:
+  shots:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: deploy/lms-test/sademo-tour
+    env:
+      TOUR_OUT: ${{ github.workspace }}/tour-out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Screenshots (read only)
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: node shots.mjs
+      - name: Screenshots (artifact, 1 day; never committed)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sademo-tour-${{ github.run_id }}
+          path: ${{ github.workspace }}/tour-out
+          retention-days: 1
