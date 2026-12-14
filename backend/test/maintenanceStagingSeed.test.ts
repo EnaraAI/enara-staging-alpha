@@ -282,3 +282,18 @@ describe('tashkeel eval (POST /tashkeel-eval)', () => {
     expect(r.text).not.toContain('served-model.example');
   });
 });
+
+describe('attempt-evidence backfill (POST /attempt-evidence-backfill)', () => {
+  it('the Saudi demo school only: 400 for any other school, 401 without the token; a dry run writes nothing', async () => {
+    setEnv({ ...HTTP, MAINTENANCE_TOKEN: undefined, SEED_USER_PASSWORD: undefined });
+    const first = await call('post', '/attempt-evidence-backfill', { institutionId: 'LT-SCHOOL-A' });
+    expect([first.status, first.text.slice(0, 120)]).toEqual([400, expect.any(String)]);
+    expect((await call('post', '/attempt-evidence-backfill', {})).status).toBe(400);
+    expect((await call('post', '/attempt-evidence-backfill', { institutionId: 'SA-RIYADH-DEMO' }, 'Bearer wrong')).status).toBe(401);
+    const before = await mongoose.connection.collection('learningevents').countDocuments();
+    const r = await call('post', '/attempt-evidence-backfill', { institutionId: 'SA-RIYADH-DEMO' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ dryRun: true, institutionId: 'SA-RIYADH-DEMO', eventsAdded: 0 });
+    expect(await mongoose.connection.collection('learningevents').countDocuments()).toBe(before);
+  }, 30_000);
+});

@@ -51,6 +51,9 @@ import { User } from '../models/User';
 //   POST /demo-student {action}    create | delete | status: ONE temporary demo learner (demo@lms-test.enara.app) copied from the
 //                                  seed learner nadine.nasser's school and enrollments (owner, 8 Dec 2026; demoStudent.ts). create
 //                                  returns a fresh generated password once (never logged); delete refuses anyone but that account
+//   POST /attempt-evidence-backfill {institutionId: 'SA-RIYADH-DEMO', dryRun?}   evidence from the Saudi demo school's released
+//                                  results (attemptEvidence.ts: question_answered events with the live idempotency keys, the evidence
+//                                  job, mastery-v1, KT); that school only; dryRun (the default) counts only; idempotent; no AI; counts only
 //   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
 
 export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status'] as const;
@@ -101,7 +104,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
 router.use('/mock-lms', mockLmsRouter);
 
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget', '/demo-student'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget', '/demo-student', '/attempt-evidence-backfill'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -214,6 +217,22 @@ router.post('/ai-budget', async (req, res, next) => {
     const out = await stagingAiBudget(action);
     logger.info('maintenance_staging_ai_budget', { action, changed: out.schools.filter((x) => Object.keys(x.changed).length).map((x) => x.institutionId) });
     res.set('Cache-Control', 'no-store');
+    res.json(out);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// SA demo (14 Dec 2026): the attempt-evidence backfill (attemptEvidence.ts) for the Saudi demo school only. Counts only.
+export const ATTEMPT_EVIDENCE_SCHOOLS = ['SA-RIYADH-DEMO'] as const;
+router.post('/attempt-evidence-backfill', async (req, res, next) => {
+  const b = (req.body ?? {}) as { institutionId?: unknown; dryRun?: unknown };
+  if (!ATTEMPT_EVIDENCE_SCHOOLS.includes(b.institutionId as never)) { res.status(400).json({ error: `institutionId: ${ATTEMPT_EVIDENCE_SCHOOLS.join(' | ')}` }); return; }
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { attemptEvidenceBackfill } = await import('./attemptEvidence');
+    const out = await attemptEvidenceBackfill({ institutionId: b.institutionId as string, dryRun: b.dryRun !== false });
+    logger.info('maintenance_attempt_evidence_backfill', { institutionId: out.institutionId, dryRun: out.dryRun, eventsAdded: out.eventsAdded, pending: out.pending });
     res.json(out);
   } catch (e) {
     next(e);
