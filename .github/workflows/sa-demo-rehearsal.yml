@@ -1,4 +1,6 @@
-# Saudi demo rehearsal (owner, 14 Dec 2026). Part "fill" (coordinator, 14 Dec): fill.mjs writes ONE spec, ONE lesson plan, ONE share link and
+# Saudi demo rehearsal (owner, 14 Dec 2026). Part "kt" (14 Dec, after KT on for SA-RIYADH-DEMO): kt.mjs re-shoots student01's progress,
+# study plan and Explanation and the admin dashboard, GET only (every other request refused in the browser), no AI started by it.
+# Part "fill" (coordinator, 14 Dec): fill.mjs writes ONE spec, ONE lesson plan, ONE share link and
 # 3 portfolio items for the demo school through the UI ($0, no AI). Other parts: a DRY, read-only walk through the demo path on lms-test.enara.app ONLY
 # Part "ai" (owner rule 14 Dec: nothing generated live in the demo): ai.mjs pre-generates and saves AI group plans (approved), typed lesson
 # plans, and saved text-tutor chats, on the lms-test tutor model (DeepSeek on Modal, metered, small spend approved; no Anthropic).
@@ -23,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ai]
+        part: [kt]
     defaults:
       run:
         working-directory: deploy/lms-test/sademo
@@ -31,6 +33,7 @@ jobs:
       SADEMO_OUT: ${{ github.workspace }}/sademo-out
       SADEMO_PART: ${{ matrix.part }}
       SADEMO_RESHOOT_ONLY: "1"
+      SADEMO_KT_PART: both
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +49,7 @@ jobs:
       - name: Rehearse (read only)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-        run: case "$SADEMO_PART" in fill) node fill.mjs;; ai) node ai.mjs;; *) node rehearsal.mjs;; esac
+        run: case "$SADEMO_PART" in fill) node fill.mjs;; ai) node ai.mjs;; kt) node kt.mjs;; *) node rehearsal.mjs;; esac
       - name: Screenshots (artifact, 1 day; never committed)
         if: always()
         uses: actions/upload-artifact@v4
