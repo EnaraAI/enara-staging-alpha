@@ -585,10 +585,12 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
           whileTap={{ scale: 0.95 }}
           onClick={() => setIsOpen(true)}
           data-tour="assistant"
-          className="fixed bottom-8 right-8 z-50 w-16 h-16 rounded-full bg-slate-900 text-white shadow-2xl flex items-center justify-center group"
+          aria-label="AI assistant"
+          // Smaller and closer to the corner on phones; pages leave room at the bottom (Layout's main) so it never hides content.
+          className="fixed bottom-4 right-4 sm:bottom-8 sm:right-8 z-50 w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-slate-900 text-white shadow-2xl flex items-center justify-center group"
         >
           <div className="absolute inset-0 rounded-full bg-teal-500/20 animate-ping group-hover:hidden" />
-          <Bot size={28} />
+          <Bot size={28} className="w-6 h-6 sm:w-7 sm:h-7" />
           <div className="absolute -top-2 -right-2 bg-teal-500 text-[10px] font-bold px-2 py-1 rounded-full border-2 border-white">
             LIVE
           </div>

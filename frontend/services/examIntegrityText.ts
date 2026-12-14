@@ -89,7 +89,6 @@ const en = {
     items: 'Written-answer questions',
     right: 'Answered right',
     expected: 'Expected from their level',
-    z: 'How unexpected (z)',
     threshold: (z: number, level: string) => (level === 'review' ? `review level from ${z}` : `flag from ${z}`),
     confirm: 'Confirmation questions',
     confirmPlan: (n: number, skill: string | null) => `${n} short questions${skill ? ` on “${skill}”` : ''}, asked quietly after the test`,
@@ -101,6 +100,13 @@ const en = {
     classmates: (r: number, n: number) => `${Math.round(r * 100)}% of ${n} classmates right`,
     noClassmates: (r: number) => `too few classmates (${Math.round(r * 100)}% assumed)`,
     chance: 'Chance of a right answer',
+    summary: (right: number, items: number, expected: number, oneObjective: boolean, review: boolean) => {
+      const n = Math.round(expected);
+      const exp = n < 1 ? 'fewer than 1 was expected' : `about ${n} ${n === 1 ? 'was' : 'were'} expected`;
+      return `Answered ${right} of ${items} correctly; from their level on ${oneObjective ? 'this objective' : 'these objectives'}, ${exp}. This is ${review ? '' : 'far '}above what is usual.`;
+    },
+    technical: 'Technical details',
+    zPlain: 'How unusual (z score)',
   },
   // weak_but_correct (flags raised before rules-v2)
   levelBefore: 'Level before the test',
@@ -192,7 +198,6 @@ const ar: IntegrityText = {
     items: 'الأسئلة ذات الإجابة المكتوبة',
     right: 'أجاب عنها صحيحًا',
     expected: 'المتوقع بحسب مستواه',
-    z: 'درجة عدم التوقع (z)',
     threshold: (z, level) => (level === 'review' ? `مستوى المراجعة من ${z}` : `التنبيه من ${z}`),
     confirm: 'أسئلة التأكيد',
     confirmPlan: (n, skill) => `${n === 2 ? 'سؤالان قصيران' : `${n} أسئلة قصيرة`}${skill ? ` في «${skill}»` : ''} تُطرح عليه بهدوء بعد الاختبار`,
@@ -204,6 +209,13 @@ const ar: IntegrityText = {
     classmates: (r, n) => `أجاب ${pct(r * 100, 'ar')} من ${countAr(n, { one: 'زميلٍ واحد', two: { nom: 'زميلين', gen: 'زميلين' }, few: 'زملاء', many: 'زميلًا' })} صحيحًا`,
     noClassmates: (r) => `عدد الزملاء قليل (يُفترض ${pct(r * 100, 'ar')})`,
     chance: 'احتمال الإجابة الصحيحة',
+    summary: (right, items, expected, oneObjective, review) => {
+      const n = Math.round(expected);
+      const exp = n < 1 ? 'أقل من سؤالٍ واحد' : n === 1 ? 'نحو سؤالٍ واحد' : n === 2 ? 'نحو سؤالين' : `نحو ${n} ${n <= 10 ? 'أسئلة' : 'سؤالًا'}`;
+      return `أجاب صحيحًا عن ${right} من ${items}، وكان المتوقع بحسب مستواه في ${oneObjective ? 'هذا الهدف' : 'هذه الأهداف'} ${exp}. هذا أعلى ${review ? '' : 'بكثير '}من المعتاد.`;
+    },
+    technical: 'تفاصيل فنية',
+    zPlain: 'مدى الغرابة (درجة z)',
   },
   levelBefore: 'المستوى قبل الاختبار',
   hardBecause: 'سبب الصعوبة',

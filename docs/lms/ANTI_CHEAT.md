@@ -260,6 +260,10 @@ visit follows the browser's language). Works at phone width.
   optional note (the reviewer's name and time are stored, and every decision goes into the flag's history; a decision can be
   changed); the evidence: what the rule looked at (the questions by number, levels before the test, times, earlier scores, paste
   lengths; never student text), the page's recorded facts and each time away; the other flags on the same test.
+  For `unexpected_correct` the evidence starts with one plain line ("أجاب صحيحًا عن 10 من 10، وكان المتوقع بحسب مستواه في هذا
+  الهدف نحو سؤالٍ واحد. هذا أعلى بكثير من المعتاد."), then the questions, right answers, the expected number and the confirmation
+  questions; the model's numbers (z and its threshold, and per question the chance of a right answer, the level before the test
+  and the classmates' rate) are under "تفاصيل فنية / Technical details", closed at first.
 
 Endpoints (same rules as above: the director the whole school, a teacher their classes, everyone else 403, switch off 404):
 
