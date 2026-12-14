@@ -27,6 +27,18 @@ const ACTION_TITLES: Record<string, string> = {
 
 type Candidate = Omit<IStudyItem, 'status' | 'addedAt' | 'updatedAt'>;
 
+/** What a learner sees for an objective: its title, or its code when it has no title. */
+export const objectiveName = (o: { code: string; title?: string | null }) => (o.title && o.title.trim()) || o.code;
+
+/** The pathway's explanation with each objective code replaced by its name (a whole code only, never part of a word). */
+export function namesForCodes(text: string, names: Map<string, string>): string {
+  const codes = [...names.keys()].filter((c) => c && names.get(c) !== c).sort((a, b) => b.length - a.length);
+  if (!codes.length || !text) return text;
+  const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_.-])(${codes.map(esc).join('|')})(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'gu');
+  return text.replace(re, (c) => names.get(c) ?? c);
+}
+
 export async function planCandidates(student: { id: string; institutionId?: string }, now = new Date()): Promise<Candidate[]> {
   const classes = await getEnrolledInstances(student.id);
   const [assignments, interventions, released] = await Promise.all([
@@ -37,8 +49,9 @@ export async function planCandidates(student: { id: string; institutionId?: stri
   // Multi-class step 6 (Q6): the same assessment set in two of a multi-class student's classes once.
   const mine = (await foldForStudent(student.id, assignments.filter((a) => !a.studentIds?.length || a.studentIds.includes(student.id)))).items;
   const attempts = await AssessmentAttempt.find({ studentId: student.id, assignmentId: { $in: mine.map((a) => a.id) } }).select('assignmentId status gradingStatus submittedAt').lean();
+  // Learners see the objective's title; the code only when it has none (SA demo, 14 Dec 2026).
   const codes = new Map(
-    (await LearningObjective.find({ id: { $in: interventions.map((i) => i.objectiveId).filter(Boolean) } }).select('id code').lean()).map((o) => [o.id, o.code]),
+    (await LearningObjective.find({ id: { $in: interventions.map((i) => i.objectiveId).filter(Boolean) } }).select('id code title').lean()).map((o) => [o.id, objectiveName(o)]),
   );
   const out: Candidate[] = [];
 
@@ -98,15 +111,17 @@ export async function planCandidates(student: { id: string; institutionId?: stri
   // Shadow mode: Phase 2 results stay with staff.
   if (flags?.learning_pathways_enabled && !(await isShadowMode(student.institutionId))) {
     const { buildPathway } = await import('./pathways');
-    const recs = (await buildPathway(student, now)).recommendations;
+    const pathway = await buildPathway(student, now);
+    const recs = pathway.recommendations;
+    const names = new Map(pathway.sequence.map((o) => [o.code, objectiveName(o)]));
     const linked = new Set(interventions.map((i) => i.id));
     for (const r of recs) {
       if (r.interventionId && linked.has(r.interventionId)) continue;
       out.push({
         key: `rec:${r.type}:${r.objectiveId}`,
         kind: r.type,
-        title: `${r.type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())}: ${r.objectiveCode}`,
-        rationale: r.explanation,
+        title: `${r.type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())}: ${names.get(r.objectiveCode) ?? r.objectiveCode}`,
+        rationale: namesForCodes(r.explanation, names),
         evidenceIds: r.supportingEvidenceIds,
         objectiveId: r.objectiveId,
         interventionId: r.interventionId,

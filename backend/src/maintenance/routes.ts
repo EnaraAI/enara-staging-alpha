@@ -480,6 +480,18 @@ router.post('/kt-backfill', async (req, res, next) => {
     res.json(await ktBackfill({ dryRun: b.dryRun !== false, institutionId: id(b.institutionId), after: id(b.after), limit: typeof b.limit === 'number' ? b.limit : undefined, report: b.report === true }));
   } catch (e) { next(e); }
 });
+// Evidence from released results (maintenance/attemptEvidence.ts): question_answered events for one school's released attempts,
+// then the evidence job (mastery-v1) and the KT sync for that school. One school per call; dryRun (the default) counts only.
+// Idempotent (the live path's idempotency keys); no AI, $0. Counts only.
+router.post('/attempt-evidence-backfill', async (req, res, next) => {
+  try {
+    const b = (req.body ?? {}) as { institutionId?: unknown; dryRun?: unknown };
+    const institutionId = typeof b.institutionId === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(b.institutionId) ? b.institutionId : null;
+    if (!institutionId) { res.status(400).json({ error: 'institutionId required (one school per call)' }); return; }
+    const { attemptEvidenceBackfill } = await import('./attemptEvidence');
+    res.json(await attemptEvidenceBackfill({ institutionId, dryRun: b.dryRun !== false }));
+  } catch (e) { next(e); }
+});
 // Saudi pack PR 9: the one real AI check after AI was switched on for the demo school. Drafts ONE remedial plan for the demo
 // school's maths test (7A) as its maths teacher, through the normal path (askForJson -> the tutor model, the school's daily cap,
 // the test-spend cap, the usage ledger), and returns the draft and the ledger rows of that call (cost, tokens). Run only by

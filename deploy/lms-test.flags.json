@@ -43,9 +43,9 @@
       "flags": { "KT_ENGINE": "shadow" }
     },
     {
-      "name": "Knowledge tracing Phase 1, on for the test school LT-SCHOOL-A only: the tutor's session plan (review first, next skill, move on at 0.95, stuck) reads the BKT state; GET /api/kt/state; other schools stay in shadow (owner, 29 Nov 2026)",
+      "name": "Knowledge tracing Phase 1, on for the test school LT-SCHOOL-A and the Saudi demo school SA-RIYADH-DEMO (owner, 14 Dec 2026, for the sales demo; rollback: remove SA-RIYADH-DEMO): the tutor's session plan (review first, next skill, move on at 0.95, stuck) reads the BKT state; GET /api/kt/state; other schools stay in shadow (owner, 29 Nov 2026)",
       "docs": "docs/specs/knowledge-tracing-phase1-plan.md",
-      "flags": { "KT_ENGINE_ON_SCHOOLS": "LT-SCHOOL-A" }
+      "flags": { "KT_ENGINE_ON_SCHOOLS": "LT-SCHOOL-A,SA-RIYADH-DEMO" }
     },
     {
       "name": "Saudi pack, PR 0: Saudi school settings (two semesters, mark distribution, classification levels; editable by the school admin) at /sa, on for the Saudi school SA-RIYADH-DEMO only (owner-approved Saudi Phase 1, 30 Nov 2026)",
