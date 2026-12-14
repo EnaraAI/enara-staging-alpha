@@ -2,7 +2,7 @@
 // Uses the trial class 7T (CLS-SA-7T-ENG, teacher reem.alharbi@, learner tester01@) so the sales demo data stays as it is.
 // Step 2: (A) student01 (Arabic screen) opens an Arabic maths quiz: Arabic words, right to left, no notice; nothing submitted and
 // the quiz archived after. (B) tester01 (7T) leaves the page and pastes; the rule-based flags appear for the teacher and the
-// director only. Screenshots at deviceScaleFactor 2.
+// director only. Step 3: (C) the exam integrity page (see pageCheck). Screenshots at deviceScaleFactor 2.
 // Seed accounts sign in with the GitHub secret SEED_USER_PASSWORD. Nothing secret is printed. test.enara.app is frozen: never called.
 import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -60,8 +60,8 @@ async function arabicView(browser) {
     title, subject: 'الرياضيات', curriculumId: 'CUR-SA-MATH', assessmentKind: 'quiz', difficulty: 'Easy', duration: 10, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
     instructions: 'فحص آلي لصفحة الاختبار؛ يُؤرشف بعد الفحص مباشرة.',
     questions: [
-      { id: 'q1', type: 'multiple-choice', text: 'كم يساوي ٣ × ٤؟', options: ['12', '7', '34', '9'], correctAnswer: '12', points: 1, explanation: '' },
-      { id: 'q2', type: 'short-answer', text: 'اكتب ناتج ٨ × ٣ بالأرقام.', correctAnswer: '24', points: 1, explanation: '' },
+      { id: 'q1', type: 'multiple-choice', text: 'كم يساوي 3 × 4؟', options: ['12', '7', '34', '9'], correctAnswer: '12', points: 1, explanation: '' },
+      { id: 'q2', type: 'short-answer', text: 'اكتب ناتج 8 × 3 بالأرقام.', correctAnswer: '24', points: 1, explanation: '' },
     ],
   });
   const assessmentId = (created.body?.assessment ?? created.body)?.id;
@@ -96,6 +96,10 @@ async function arabicView(browser) {
     check('A: no English left on the test page', (await work.getByText(/answered|not saved|^Save$|^Submit$|\bpts?\b/).count()) === 0);
     check('A: no notice of any kind', await noNotice(page));
     check('A: no sideways scroll at phone width', (await page.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    const numbering = await page.locator('fieldset').nth(0).locator('p.font-semibold').evaluate((p) => ({ dir: p.getAttribute('dir'), bdi: p.querySelector('bdi')?.getAttribute('dir'), n: p.querySelector('bdi')?.textContent }));
+    check('A: the question number reads right to left with its Arabic question (1. on the right)', numbering.dir === 'rtl' && numbering.bdi === 'rtl' && numbering.n === '1.', JSON.stringify(numbering));
+    const avatar = (await page.locator('header').getByText(/^[\u0621-\u064A]( [\u0621-\u064A])?$/).first().textContent().catch(() => '')) ?? '';
+    check('A: avatar initials: first and family name, apart (e.g. "ر س")', /^[\u0621-\u064A]( [\u0621-\u064A])?$/.test(avatar.trim()), avatar.trim());
     await page.locator('fieldset').nth(0).getByText('12', { exact: true }).click();
     await page.screenshot({ path: join(OUT, 'shots', 'step2-02-student01-ar-test-phone.png'), fullPage: true });
     await page.getByRole('button', { name: 'تسليم', exact: true }).first().click();
