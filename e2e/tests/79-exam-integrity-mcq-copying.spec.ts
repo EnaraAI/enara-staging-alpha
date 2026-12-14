@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { enaraApi, maintenance } from '../lib/enara';
 import { secrets } from '../lib/env';
 
-// Scenario 77: exam integrity, track B step 5: mcq_copying pooled over a class's tests (backend/src/examIntegrity/mishkat/runMcq.ts;
+// Scenario 79: exam integrity, track B step 5: mcq_copying pooled over a class's tests (backend/src/examIntegrity/mishkat/runMcq.ts;
 // numbers in docs/lms/ANTI_CHEAT_ACCURACY.md). The Saudi demo school has exam integrity on (docker-compose.yml).
 // The maths teacher of 7A gives three 12-question multiple-choice tests to the 12 learners of 7A. Each learner answers on their own
 // (right with their own level, wrong answers spread over the wrong options), except two who sit together and hand in the same answers
@@ -38,7 +38,7 @@ async function token(email: string): Promise<string> {
 const job = () => enaraApi.post('/api/exam-integrity-jobs/mishkat', secrets.maintenanceToken, {});
 const flags = () => enaraApi.get(`/api/exam-integrity-jobs/mishkat/flags?classId=${CLASS}`, secrets.maintenanceToken).then((r: any) => r.flags as any[]);
 
-test.describe.serial('77 · exam integrity: identical wrong answers over a class\'s tests (mcq_copying)', () => {
+test.describe.serial('79 · exam integrity: identical wrong answers over a class\'s tests (mcq_copying)', () => {
   const latestAttempt = new Map<string, string>();
 
   test('three multiple-choice tests for 7A; every learner answers; two hand in the same answers', async () => {
