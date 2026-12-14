@@ -1,7 +1,7 @@
 # The Saudi demo schools' AI caps on lms-test.enara.app ONLY (owner, 7 Dec 2026: the Saudi test learner's tutor answered "This
 # school's AI allowance for now has been reached"). Calls the staging route POST /api/maintenance/ai-budget
 # (backend/src/maintenance/stagingAiBudget.ts): status, then raise (each cap below the staging floor up to it; never lowers a cap,
-# never another school), then status again. Amounts only. The maintenance token reaches the request only as an environment
+# never another school; also the live call's per-call ceiling when missing), then status again. Amounts only. The maintenance token reaches the request only as an environment
 # variable and the Authorization header; it is never printed. test.enara.app is frozen: the guard checks the lms-test server.
 # Runs on a push to its own run branch.
 name: lms-test Saudi AI allowance
@@ -38,7 +38,7 @@ jobs:
             const t = await r.text();
             if (!r.ok) { console.log(`${action}: HTTP ${r.status} ${t.slice(0, 200)}`); process.exit(1); }
             const j = JSON.parse(t);
-            for (const s of j.schools) console.log(`${action.padEnd(6)} ${s.institutionId}: budget ${s.budget}, enforced ${s.enforced}, paused ${s.paused}, caps ${JSON.stringify(s.before)}, changed ${JSON.stringify(s.changed)}, today $${s.spend.today.committedUsd} (unknown $${s.spend.today.unknownUsd}), month $${s.spend.month.committedUsd}, top learner today $${s.spend.topUserTodayUsd}`);
+            for (const s of j.schools) console.log(`${action.padEnd(6)} ${s.institutionId}: budget ${s.budget}, enforced ${s.enforced}, paused ${s.paused}, caps ${JSON.stringify(s.before)}, per-call ${JSON.stringify(s.perCall)}, changed ${JSON.stringify(s.changed)}, today $${s.spend.today.committedUsd} (unknown $${s.spend.today.unknownUsd}), month $${s.spend.month.committedUsd}, top learner today $${s.spend.topUserTodayUsd}`);
           };
           await call('status'); await call('raise'); await call('status');
           JS
