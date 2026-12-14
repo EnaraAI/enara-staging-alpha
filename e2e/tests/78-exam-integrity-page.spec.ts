@@ -144,8 +144,9 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await expect(page.getByTestId('integrity-uc-summary')).toHaveText(/^أجاب صحيحًا عن 10 من 10، وكان المتوقع بحسب مستواه في هذا الهدف (نحو سؤالٍ واحد|أقل من سؤالٍ واحد)\. هذا أعلى بكثير من المعتاد\.$/);
     const facts = page.getByTestId('integrity-rule-facts').first();
     await expect(facts).toContainText('الأسئلة ذات الإجابة المكتوبة');
-    await expect(page.getByTestId('integrity-confirmation')).toContainText('سؤالان قصيران في «');
-    await expect(page.getByTestId('integrity-confirmation')).toContainText('لم تُرسل بعد');
+    await expect(page.getByTestId('integrity-confirmation')).toContainText('أسئلة التأكيد في «');
+    // Step 8: no questions on this objective that she has not seen, so none are asked, and the page says why.
+    await expect(page.getByTestId('integrity-confirmation-result')).toHaveText('لم تُطرح، إذ لا توجد أسئلةٌ كافية على هذا الهدف لم يرها من قبل');
     // The model's numbers (z, its threshold, per question the chance, the level and the classmates) wait under "تفاصيل فنية", closed.
     await expect(page.getByTestId('integrity-uc-question').first()).toBeHidden();
     await page.getByTestId('integrity-tech').getByText('تفاصيل فنية').click();
@@ -201,7 +202,8 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await expect(page.getByTestId('integrity-rule-facts').first()).toContainText('Written-answer questions');
     await expect(page.getByTestId('integrity-uc-summary')).toHaveText(/^Answered 10 of 10 correctly; from their level on this objective, (about 1|fewer than 1) was expected\. This is far above what is usual\.$/);
     await expect(page.getByTestId('integrity-tech').locator('summary')).toHaveText('Technical details');
-    await expect(page.getByTestId('integrity-confirmation')).toContainText('2 short questions on “');
+    await expect(page.getByTestId('integrity-confirmation')).toContainText('Confirmation questions on “');
+    await expect(page.getByTestId('integrity-confirmation-result')).toHaveText('not asked, as there are not enough questions on this objective that they have not seen');
     await expect(page.getByTestId('integrity-uc-question').first()).toContainText(/Question \d+/);
     await expect(page.getByTestId('integrity-context')).toContainText('Context from this test');
     await expect(page.locator('[data-testid="integrity-context-item"][data-type="paste"]')).toContainText('Pasted text into 1 written answer (26 characters pasted).');

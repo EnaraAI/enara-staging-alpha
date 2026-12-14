@@ -104,10 +104,10 @@ export const QuickReview: React.FC<QuickReviewProps> = ({ onClose }) => {
                     onChange={e => setTyped(e.target.value)}
                     disabled={busy || !!feedback}
                     dir="auto"
-                    className="flex-1 h-11 px-3 rounded-md border border-slate-300"
+                    className="flex-1 min-w-0 h-11 px-3 rounded-md border border-slate-300"
                     placeholder="Your answer"
                   />
-                  <button type="submit" disabled={busy || !!feedback || !typed.trim()} className="bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-md px-4 h-11 disabled:opacity-50">
+                  <button type="submit" disabled={busy || !!feedback || !typed.trim()} className="shrink-0 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-md px-4 h-11 disabled:opacity-50">
                     Check
                   </button>
                 </form>
@@ -119,7 +119,7 @@ export const QuickReview: React.FC<QuickReviewProps> = ({ onClose }) => {
                     {feedback.correct ? <Check size={16} aria-hidden="true" /> : <RotateCw size={16} aria-hidden="true" />}
                     {feedback.correct
                       ? feedback.nextInDays === null ? 'Right, and you have this one now.' : `Right! It comes back in ${feedback.nextInDays} days.`
-                      : 'Not quite. It comes back tomorrow.'}
+                      : feedback.nextInDays === null ? 'Not quite.' : 'Not quite. It comes back tomorrow.'}
                   </p>
                   {!feedback.correct && <p className="m-0 mt-1 text-sm text-slate-800" dir="auto">Answer: <strong>{feedback.answer}</strong></p>}
                   {feedback.explanation && <p className="m-0 mt-1 text-sm text-slate-700" dir="auto">{feedback.explanation}</p>}

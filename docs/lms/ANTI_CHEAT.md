@@ -244,6 +244,29 @@ Track B's model (`research/anti-cheat/thresholds.json`, "unexpected_correct"), n
 - Reason, e.g. "أجاب إجابةً صحيحة عن 9 من 10 أسئلةٍ مكتوبة، والمتوقع بحسب مستواه قبل الاختبار نحو 3." / "Answered 9 of 10
   written-answer questions correctly; from their level before this test, about 3 were expected."
 
+### Confirmation questions (step 8)
+
+When an `unexpected_correct` flag is raised at flag or review level (`backend/src/examIntegrity/confirmation.ts`):
+
+- Two typed questions on the objective in `evidence.confirm` (the right answer the model expected least) that the student
+  has not seen: first short-answer questions from the school's other published tests (not drafts or archived ones) that the
+  student never started (answer at most 60 characters on one line, text not repeated from the flagged test), then approved
+  numeric bank items on the objective's code (school or global, plain number, no unit). Picked in a fixed order per flag, so
+  re-runs pick the same ones.
+- They go into the student's normal review queue (`ReviewItem`, `sourceKey` `integrity-confirm:<flagId>:<n>`, due now,
+  topic = objective title), first in the queue so a backlog of older reviews does not hold them back. The student sees an
+  ordinary review exercise ("Start review" on the dashboard); nothing mentions integrity. They add no knowledge-tracing
+  evidence, and each one is retired after its first answer.
+- The flag's `confirmation`: `state` `sent` → `both_wrong` or `not_both_wrong` once both are answered (`right`, `bothWrong`,
+  `answeredAt`), or `skipped` with `why` `no_objective` or `too_few_questions`. History: `confirmation_sent`,
+  `confirmation_skipped`.
+- The page: before sending, what will be asked; once sent, what was asked and the result; not asked, why ("لم تُطرح، إذ لا
+  توجد أسئلةٌ كافية على هذا الهدف لم يرها من قبل").
+- Flag level: the result is evidence only, shown beside the flag ("أجاب صحيحًا عن 1 من 2" / "1 of 2 answered right", "أخطأ في الاثنين" / "both answered wrong").
+- Review level (route `trigger_confirmation`): both wrong moves the flag to `flag_teacher` (history `route_changed`), and the
+  page says why it is shown. Anything else leaves it hidden from the teacher.
+- Never punishes; at most one confirmation per flag (atomic claim on `confirmation: null`).
+
 `summarizeEvents` also gives `periods`: each leave (`from`, `to`, `ms`, `kind` hidden or blur, `questionId`), at most 200.
 
 ## The exam integrity page (step 3)

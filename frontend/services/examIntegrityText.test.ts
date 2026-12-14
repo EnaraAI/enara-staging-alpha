@@ -79,6 +79,10 @@ test('unexpected_correct: the model facts in plain words; counted nouns agree in
   assert.equal(en.uc.classmates(0.1, 6), '10% of 6 classmates right');
   assert.equal(ar.uc.confirmPlan(2, 'الضرب'), 'سؤالان قصيران في «الضرب» تُطرح عليه بهدوء بعد الاختبار');
   assert.equal(en.uc.confirmPlan(2, null), '2 short questions, asked quietly after the test');
+  assert.equal(ar.uc.confirmAsked(2, 'الضرب'), 'طُرح عليه سؤالان قصيران في «الضرب» بعد الاختبار');
+  assert.equal(en.uc.confirmAsked(2, 'Fractions'), '2 short questions on “Fractions” were asked after the test');
+  assert.equal(ar.uc.confirmOn('الضرب'), 'أسئلة التأكيد في «الضرب»');
+  assert.equal(en.uc.confirmOn(null), 'Confirmation questions');
   assert.equal(ar.uc.threshold(6.13, 'flag'), 'التنبيه من 6.13');
   assert.equal(en.uc.threshold(4.72, 'review'), 'review level from 4.72');
   assert.equal(ar.uc.unknownLevel(0.5), 'غير معروف بعد (يُفترض ⁦50٪⁩)');
