@@ -29,6 +29,8 @@ export const MCQ_CONFIG = {
   minClassSize: 10,
   /** Classes with a test submitted in this many days are re-judged each day. */
   sweepDays: 7,
+  /** At most this many of the class's candidate assignments are looked at, newest first, to fill the pool. */
+  scanAssignments: 200,
   thresholds: {
     alpha: 1,
     model: 'joint',
@@ -122,11 +124,24 @@ async function questionsOf(assessmentId: string, version?: number): Promise<Q[]>
   return ((doc?.questions ?? []) as Q[]).map((q) => ({ id: q.id, type: q.type, options: q.options, correctAnswer: q.correctAnswer }));
 }
 
-async function classPool(classId: string, institutionId: string): Promise<PoolTest[]> {
-  const assignments = await Assignment.find({ classId, institutionId }).sort({ opensAt: -1 }).limit(40).select('id assessmentId assessmentVersion title opensAt').lean();
+/** The class's assignments that can hold a class test, as a database filter, so the newest-first scan is not used up by ones that
+ *  never can: drafts, assignments narrowed to a single learner (one student's own work) and spoken-exam formats. (Self-paced tests
+ *  are not assignments, so they are never in a class's pool.) An empty or missing studentIds means the whole class. */
+export const poolCandidateFilter = (classId: string, institutionId: string) => ({
+  classId, institutionId,
+  state: { $ne: 'draft' },
+  format: { $nin: ['conversation', 'english_conversation'] },
+  studentIds: { $not: { $size: 1 } },
+});
+
+export async function classPool(classId: string, institutionId: string): Promise<PoolTest[]> {
+  // Filter first, then count: assignments without multiple-choice questions or with fewer than 2 submitted attempts are skipped as
+  // the scan goes, and only the pool's own limits (POOL_TESTS, POOL_DAYS) or the scan cap stop it.
+  const cursor = Assignment.find(poolCandidateFilter(classId, institutionId)).sort({ opensAt: -1 }).limit(MCQ_CONFIG.scanAssignments)
+    .select('id assessmentId assessmentVersion title opensAt').lean().cursor();
   const out: PoolTest[] = [];
   let newest: number | null = null;
-  for (const as of assignments) {
+  for await (const as of cursor) {
     if (out.length >= MCQ_CONFIG.poolTests) break;
     const at = new Date(as.opensAt ?? 0);
     if (newest !== null && newest - at.getTime() > MCQ_CONFIG.poolDays * 86_400_000) break;
@@ -134,10 +149,11 @@ async function classPool(classId: string, institutionId: string): Promise<PoolTe
     if (!questions.some((q) => q.type === 'multiple-choice')) continue;
     const attempts = await AssessmentAttempt.find({ assignmentId: as.id, institutionId, status: 'submitted' })
       .select('id studentId institutionId assessmentId assessmentTitle assignmentId subject submittedAt answers.questionId answers.studentAnswer').lean() as unknown as AttemptRow[];
-    if (attempts.length < 2) continue;
+    if (new Set(attempts.map((a) => a.studentId)).size < 2) continue;
     newest ??= at.getTime();
     out.push({ assignmentId: as.id, assessmentId: as.assessmentId, title: as.title, subject: attempts[0]?.subject ?? null, at, questions, attempts });
   }
+  await cursor.close();
   return out;
 }
 
