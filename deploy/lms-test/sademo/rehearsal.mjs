@@ -253,6 +253,47 @@ async function leaderPath(browser, vp, auth, ids, bestStudentId) {
   await s.ctx.close();
 }
 
+
+// ---------- run 2: the screens the first run missed (read only)
+async function extraPath(browser, vp, auth) {
+  const s = await contextFor(browser, vp, auth, 'admin');
+  const { page } = s;
+  const go = async (path) => { await page.goto(assertSiteUrl(`${SITE}${path}`), { waitUntil: 'networkidle', timeout: 90_000 }).catch(() => undefined); await sleep(1500); await skipTour(page); };
+  try {
+    // Parent report of the demo learners, opened from the list by name (staff view), and its WhatsApp card (not pressed).
+    for (const [who, name] of [['student01', 'راكان عبدالعزيز ماجد السبيعي'], ['student06', 'هشام خالد يوسف الشهراني']]) {
+      await go('/sa/parents');
+      const row = page.locator('tr').filter({ hasText: name }).getByRole('button').first();
+      if (await row.isVisible().catch(() => false)) {
+        await row.click(); await page.getByTestId('sa-parent-report').first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+        await shot(s, vp, `30_sa_parent_report_${who}`, `staff view, ${name}`);
+        await page.getByTestId('sa-pr-share').scrollIntoViewIfNeeded().catch(() => undefined);
+        await sleep(500);
+        await page.screenshot({ path: join(OUT, vp, `31_sa_parent_whatsapp_card_${who}.png`) }).catch(() => undefined);
+      } else results.push({ vp, file: `30_sa_parent_report_${who}`, note: `row for ${who} not found`, missing: true });
+    }
+    await go('/sa/behaviour');
+    if (await clickFirst(page, [page.getByTestId('sa-beh-tab-report')], 10_000)) { await sleep(2500); await shot(s, vp, '32b_sa_behaviour_report'); }
+    await go('/sa/spec/new');
+    await shot(s, vp, '26_sa_spec_new_editor', 'empty new-table editor, nothing saved');
+    await go('/sa/lessons/new');
+    await shot(s, vp, '28_sa_lesson_new_editor', 'empty new-lesson editor, nothing saved');
+    await go('/sa/curriculum');
+    if (await clickFirst(page, [page.locator('tr').filter({ hasText: 'الإنجليزية' }).getByRole('button'), page.locator('tr').filter({ hasText: 'الإنجليزية' }).locator('a, button')], 8000)) { await sleep(2000); await shot(s, vp, '36b_sa_curriculum_english_book'); }
+    // Admin portal on the phone (the menu opens first; the visible menu item is clicked).
+    if (vp === 'phone') {
+      for (const [id, file] of [['students', '42_admin_students'], ['school-insights', '43_admin_school_insights'], ['class-insights', '44_admin_class_insights'], ['parents-admin', '46_admin_parents']]) {
+        await go('/');
+        await page.locator('header button').first().click({ timeout: 3000 }).catch(() => undefined);
+        await sleep(800);
+        if (await clickFirst(page, [page.locator(`button[data-tour="${id}"]:visible`)], 8000)) { await sleep(2500); await shot(s, vp, file); }
+        else results.push({ vp, file, note: `phone menu item ${id} not reachable`, missing: true });
+      }
+    }
+  } catch (e) { results.push({ vp, file: 'extra', note: `harness error: ${String(e.message).slice(0, 200)}` }); }
+  await s.ctx.close();
+}
+
 // ---------- main
 mkdirSync(OUT, { recursive: true });
 const admin = await login(ADMIN);
@@ -300,6 +341,7 @@ const bestForParent = students.find((d) => d.name === (richest?.name ?? 'student
 
 const browser = await chromium.launch();
 for (const vp of ['laptop', 'phone']) {
+  if (PART === 'extra') { const a = await login(ADMIN); if (a.token) await extraPath(browser, vp, a); save(); continue; }
   if (PART !== 'leader') {
     for (const who of pathStudents) {
       const a = await login(`${who}@${DOMAIN}`);
