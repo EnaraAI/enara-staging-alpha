@@ -4,7 +4,7 @@
 //   Overview           dashboard
 //   People             Accounts · Students · Parents · Bus · Age bands
 //   Classes & courses  Classes (teaching) · Curriculum · Lesson plans · Documents
-//   Assessments        Create · Review · Assign · Grading · Question bank
+//   Assessments        Create · Review · Assign · Grading · Question bank · Exam integrity
 //   Insights           School · Classes · Courses · Outcomes · Objectives · Governance · Research · Learning events
 //   AI tutor           Live avatars · Ask Enara · Characters · AI credits · Usage · Savings
 //   Settings           LMS connections · LMS status · Saudi tools
@@ -27,7 +27,7 @@ const SPEC: SectionSpec<Exclude<AdminSectionId, 'more'>>[] = [
   },
   {
     id: 'assessments', label: 'Assessments',
-    tabs: [{ page: 'assessment-builder', label: 'Create' }, { page: 'assignments', label: 'Review' }, { page: 'class-assignments', label: 'Assign' }, { page: 'grading', label: 'Grading' }, { page: 'question-bank', label: 'Question bank' }],
+    tabs: [{ page: 'assessment-builder', label: 'Create' }, { page: 'assignments', label: 'Review' }, { page: 'class-assignments', label: 'Assign' }, { page: 'grading', label: 'Grading' }, { page: 'question-bank', label: 'Question bank' }, { page: 'exam-integrity', label: 'Exam integrity · سلامة الاختبارات' }],
   },
   {
     id: 'insights', label: 'Insights',

@@ -218,6 +218,30 @@ scores (never student text).
 
 `summarizeEvents` also gives `periods`: each leave (`from`, `to`, `ms`, `kind` hidden or blur, `questionId`), at most 200.
 
+## The exam integrity page (step 3)
+
+"سلامة الاختبارات / Exam integrity" (`frontend/pages/teaching/ExamIntegrityPage.tsx`, page id `exam-integrity`), in the staff menu
+(classic sidebar, and the Assessments section in the Spark design) for a teacher or the director of a school with the switch on
+(`GET /status` answers 200). Fusha Arabic (right to left) or English, chosen on the page (remembered in this browser; the first
+visit follows the browser's language). Works at phone width.
+
+- **List:** the flags in the caller's scope, newest first, with the counts by status (All / New / Needs follow-up / Normal) and
+  filters by class (or self-paced tests), test, strength and kind. Each row: strength, kind, status, the reason, the student, the
+  class, the test and when it was raised.
+- **Detail:** who, which test and when; the reason; the two buttons "طبيعي / Normal" and "يحتاج متابعة / Needs follow-up" with an
+  optional note (the reviewer's name and time are stored, and every decision goes into the flag's history; a decision can be
+  changed); the evidence: what the rule looked at (the questions by number, levels before the test, times, earlier scores, paste
+  lengths; never student text), the page's recorded facts and each time away; the other flags on the same test.
+
+Endpoints (same rules as above: the director the whole school, a teacher their classes, everyone else 403, switch off 404):
+
+- `GET /flags?classId=&assessmentId=&strength=&status=&type=` gives `{ scope, flags, total, more, counts, filters }`. `classId=self`
+  means self-paced tests. Only route `flag_teacher`. A bad filter is 400. At most the newest 2000 flags in scope are read and 200
+  are returned (`more` says when there are more). Filter choices and counts are for everything in scope.
+- `POST /flags/:flagId/review` with `{ status: 'normal' | 'needs_followup', note? }` gives the flag's new status, reviewer name,
+  time and note. A flag the caller may not see (another class, a hidden route, another school) is 404.
+- `GET /attempts/:attemptId` also gives `questionIds` (the test's question ids in order) so the page can say "Question 3".
+
 ## For track C
 
 - Device and two-places checks: read `exam_integrity_events` by `(institutionId, deviceHash, at)` and by `(attemptId)` for

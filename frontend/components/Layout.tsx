@@ -73,6 +73,7 @@ export const Header: React.FC<{
         {onToggleSidebar && (
           <button 
             onClick={onToggleSidebar}
+            aria-label="Menu"
             className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
           >
             <Menu size={18} />
@@ -154,8 +155,8 @@ export const Header: React.FC<{
 export interface StaffMenuItem { id: string; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; workspaceAdminOnly?: boolean }
 
 /** The staff menu (school staff or ENARA team), filtered for the signed-in user. Both designs use it. */
-export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi }: {
-  isEnaraAdmin?: boolean; showLms?: boolean; showParents?: boolean; showBus?: boolean; showSaudi?: boolean;
+export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity }: {
+  isEnaraAdmin?: boolean; showLms?: boolean; showParents?: boolean; showBus?: boolean; showSaudi?: boolean; showIntegrity?: boolean;
 }): StaffMenuItem[] {
   const adminMenuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -175,6 +176,8 @@ export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, sh
     { id: 'class-assignments', label: 'Class Assignments', icon: ClipboardCheck },
     { id: 'grading', label: 'Grading', icon: ListChecks },
     { id: 'question-bank', label: 'Question bank', icon: FileText },
+    // Exam integrity (docs/lms/ANTI_CHEAT.md): teachers and the director of a school with it on (App decides showIntegrity).
+    ...(showIntegrity ? [{ id: 'exam-integrity', label: 'Exam integrity · سلامة الاختبارات', icon: ShieldCheck }] : []),
     { id: 'lesson-planner', label: 'Lesson Planner', icon: BookOpen },
     { id: 'documents', label: 'Documents', icon: FileText },
     { id: 'ai-chat', label: 'AI Chat', icon: MessageSquare },
@@ -245,8 +248,10 @@ export const AdminSidebar: React.FC<{
   showBus?: boolean;
   /** Saudi pack: the school's Saudi tools at /sa (only when the pack is on for the school). */
   showSaudi?: boolean;
-}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi }) => {
-  const menuItems = staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi });
+  /** Exam integrity: the "Exam integrity" page (teachers and the director of a school with it on). */
+  showIntegrity?: boolean;
+}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi, showIntegrity }) => {
+  const menuItems = staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity });
 
   const handleNavigate = (id: string) => {
     onNavigate(id);

@@ -4,7 +4,7 @@
 //
 //   Today         teaching (the teaching dashboard)
 //   Classes       Class insights · Objectives · Outcomes · Parents
-//   Assessments   Create (assessment-builder) · Review (assignments) · Assign (class-assignments) · Question bank
+//   Assessments   Create (assessment-builder) · Review (assignments) · Assign (class-assignments) · Question bank · Exam integrity
 //   Grading       grading
 //   Lesson plans  Lesson planner · Curriculum
 //   Content       documents
@@ -30,7 +30,7 @@ const SPEC: { id: Exclude<TeacherSectionId, 'more'>; label: string; tabs: { page
   },
   {
     id: 'assessments', label: 'Assessments',
-    tabs: [{ page: 'assessment-builder', label: 'Create' }, { page: 'assignments', label: 'Review' }, { page: 'class-assignments', label: 'Assign' }, { page: 'question-bank', label: 'Question bank' }],
+    tabs: [{ page: 'assessment-builder', label: 'Create' }, { page: 'assignments', label: 'Review' }, { page: 'class-assignments', label: 'Assign' }, { page: 'question-bank', label: 'Question bank' }, { page: 'exam-integrity', label: 'Exam integrity · سلامة الاختبارات' }],
   },
   { id: 'grading', label: 'Grading', tabs: [{ page: 'grading', label: 'Grading' }] },
   { id: 'lesson-plans', label: 'Lesson plans', tabs: [{ page: 'lesson-planner', label: 'Lesson planner' }, { page: 'curriculum', label: 'Curriculum' }] },
