@@ -80,6 +80,9 @@ export interface IAssignment extends Document {
   format?: 'written' | 'conversation' | 'english_conversation';
   speaking?: ISpeakingSettings;
   lockedExam?: ILockedExam;
+  // Anti-cheating step 6 (services/examShuffle.ts): each attempt shows the questions and choices in its own order.
+  // Written format only; decided per attempt when it starts (AssessmentAttempt.shuffled).
+  shuffleOrder?: boolean;
   extensions: { studentId: string; dueAt: Date; by: string; at: Date; reason: string }[];
   createdBy: string;
   history: { at: Date; by: string; action: string; detail?: unknown }[];
@@ -117,6 +120,7 @@ const assignmentSchema = new Schema<IAssignment>(
       type: new Schema({ enabled: { type: Boolean, default: false }, configKeys: { type: [String], default: [] }, browserExamKeys: { type: [String], default: [] }, allowedStudentIds: { type: [String], default: [] } }, { _id: false }),
       default: undefined,
     },
+    shuffleOrder: { type: Boolean, default: false },
     extensions: { type: [{ studentId: String, dueAt: Date, by: String, at: Date, reason: String, _id: false }], default: [] },
     createdBy: { type: String, required: true },
     history: { type: [{ at: Date, by: String, action: String, detail: Schema.Types.Mixed, _id: false }], default: [] },

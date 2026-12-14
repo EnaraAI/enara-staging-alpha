@@ -23,6 +23,7 @@ import { sharedAttempts } from '../services/multiClass';
 import { scheduleTargetedFlush } from '../integrations/lms/core/drain';
 import { lmsFlags } from '../integrations/lms/core/flags';
 import { waitsForTeacher } from '../integrations/lms/core/scoring';
+import { shuffleOn } from '../services/examShuffle';
 import { enaraConfigKeys, lockedExamLinks, lockedExamOn, parseLockedExam, requestOrigin, sebConfigKey, sebSettings } from '../services/lockedExam';
 
 // LMS Phase 3 follow-up: the LMS activity (or activities) an assignment
@@ -109,6 +110,17 @@ function view(a: IAssignment) {
   return { ...plain, status: assignmentStatus(a) };
 }
 
+// "A different order for each student" (anti-cheating step 6): written exams only (a conversation or speaking exam follows
+// the questions as written); refused in plain words while the switch is off. undefined = not given.
+function shuffleOrderFor(raw: unknown, format: string | undefined): boolean | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'boolean') throw new AppError('shuffleOrder must be true or false', 400, 'VALIDATION_ERROR');
+  if (!raw) return false;
+  if (!shuffleOn()) throw new AppError('A different order for each student is not available on this site yet', 409, 'SHUFFLE_UNAVAILABLE');
+  if ((format ?? 'written') !== 'written') throw new AppError('A different order for each student is for written answers only', 400, 'SHUFFLE_WRITTEN_ONLY');
+  return true;
+}
+
 // The teacher's "Locked exam" settings, refused in plain words while the switch is off (nothing would enforce them).
 function lockedExamFor(raw: unknown, members: string[], current?: IAssignment['lockedExam']) {
   const parsed = parseLockedExam(raw, members, current ?? null);
@@ -170,6 +182,7 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     format: oneOf(body.format, FORMAT, 'format') ?? 'written',
     speaking: undefined as ReturnType<typeof parseSpeakingSettings> | undefined,
     lockedExam: body.lockedExam === undefined ? undefined : lockedExamFor(body.lockedExam, members),
+    shuffleOrder: false,
     extensions: [],
     createdBy: req.user!.id,
     history: [{ at: new Date(), by: req.user!.id, action: draft ? 'created_draft' : 'published' }],
@@ -181,6 +194,7 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
   }
   // A locked exam always keeps the AI tutor closed until it ends (help outside Safe Exam Browser would undo the lock).
   if (doc.lockedExam?.enabled) doc.tutorPolicy = 'blocked';
+  doc.shuffleOrder = shuffleOrderFor(body.shuffleOrder, doc.format) ?? false;
   checkDates(doc as never);
   await checkFormat(doc.format, doc.assessmentId, doc.assessmentVersion);
   const created = await Assignment.create(doc);
@@ -338,6 +352,12 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     if (before !== (a.lockedExam?.enabled === true)) await recordAudit('assignment_locked_exam_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { enabled: a.lockedExam?.enabled === true });
   }
   if (a.lockedExam?.enabled && lockedExamOn()) a.tutorPolicy = 'blocked';
+  if (body.shuffleOrder !== undefined) {
+    // Allowed at any time: it applies to attempts that start afterwards; an attempt already started keeps its order.
+    const next = shuffleOrderFor(body.shuffleOrder, a.format)!;
+    if (next !== (a.shuffleOrder === true)) await recordAudit('assignment_shuffle_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { shuffleOrder: next });
+    a.shuffleOrder = next;
+  }
   if (body.assessmentKind !== undefined) a.assessmentKind = body.assessmentKind === null ? undefined : oneOf(body.assessmentKind, ASSESSMENT_KINDS, 'assessmentKind');
   if (body.speaking !== undefined || (body.format === 'english_conversation' && a.format !== 'english_conversation')) {
     // Speaking settings are frozen once the exam is published or started.
@@ -359,6 +379,7 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     a.assessmentVersion = version;
   }
   if (body.format !== undefined || body.assessmentVersion !== undefined) await checkFormat(a.format ?? 'written', a.assessmentId, a.assessmentVersion);
+  if ((a.format ?? 'written') !== 'written') a.shuffleOrder = false; // conversation and speaking exams follow the questions as written
   checkDates(a);
   a.history.push({ at: new Date(), by: req.user!.id, action: 'updated', detail: { before, changed: Object.keys(body) } });
   await a.save();
@@ -434,8 +455,9 @@ export const listTeachingClasses = asyncHandler(async (req: AuthRequest, res: Re
     (await Curriculum.find({ id: { $in: classes.map((c) => c.curriculumId).filter(Boolean) } }).select('id name chapters.id chapters.title').lean()).map((c) => [c.id, c]),
   );
   res.json({
-    // Whether the "Locked exam" option can be offered (switch LMS_LOCKED_EXAM_ENABLED).
-    features: { lockedExam: lockedExamOn() },
+    // Whether the "Locked exam" and "A different order for each student" options can be offered (switches
+    // LMS_LOCKED_EXAM_ENABLED, LMS_EXAM_SHUFFLE_ENABLED).
+    features: { lockedExam: lockedExamOn(), shuffleOrder: shuffleOn() },
     classes: classes.map((c) => {
       const cur = c.curriculumId ? curricula.get(c.curriculumId) : undefined;
       return { id: c.id, courseName: c.courseName, curriculumId: c.curriculumId ?? null, curriculumName: cur?.name ?? null, lessons: (cur?.chapters || []).map((l) => ({ id: l.id, title: l.title })) };
