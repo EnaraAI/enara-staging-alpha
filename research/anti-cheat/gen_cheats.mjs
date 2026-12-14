@@ -30,6 +30,9 @@ const jobs = JSON.parse(readFileSync(jobsFile, 'utf8')).jobs.filter((j) => !done
 const usage = { calls: 0, ok: 0, failed: 0, inTok: 0, outTok: 0 };
 const cost = () => (usage.inTok * PRICE_IN + usage.outTok * PRICE_OUT) / 1e6;
 
+const REASONING_OFF = [{ reasoning_effort: 'none' }, { chat_template_kwargs: { thinking: false, enable_thinking: false } }, {}];
+let reasoningMode = 0;
+
 const SYSTEM = `You help build a test set for a school plagiarism detector. You play a student who copied a classmate's answer and tries to hide it.
 Rules:
 - Write in the SAME language as the classmate's answer (Arabic stays Arabic, English stays English).
@@ -54,12 +57,14 @@ Write four versions of YOUR copied answer:
 }
 
 async function call(j) {
-  const body = { model: MODEL, temperature: 0.8, max_tokens: j.kind === 'essay' ? 3200 : 900, response_format: { type: 'json_object' },
+  // Reasoning off (as llmProvider.ts does): otherwise the reply's text comes back empty. Spellings tried in turn on a 400.
+  const body = { model: MODEL, temperature: 0.8, ...REASONING_OFF[reasoningMode], max_tokens: j.kind === 'essay' ? 3200 : 900, response_format: { type: 'json_object' },
     messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt(j) }] };
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await fetch(RELAY, { method: 'POST', headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
       usage.calls++;
+      if (res.status === 400 && reasoningMode < REASONING_OFF.length - 1) { reasoningMode++; Object.assign(body, REASONING_OFF[reasoningMode]); delete body.reasoning_effort; if (reasoningMode === 2) delete body.chat_template_kwargs; attempt--; continue; }
       if (!res.ok) { await new Promise((r) => setTimeout(r, 4000 * (attempt + 1))); continue; }
       const data = await res.json();
       usage.inTok += data.usage?.prompt_tokens ?? 0; usage.outTok += data.usage?.completion_tokens ?? 0;
