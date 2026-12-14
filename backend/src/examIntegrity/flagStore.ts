@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { AppError } from '../middleware/errorHandler';
-import { ExamIntegrityFlag, FLAG_STATUSES, FLAG_STRENGTHS, type FlagStatus, type FlagStrength, type IExamIntegrityFlag } from './models';
+import { ExamIntegrityFlag, FLAG_ROUTES, FLAG_STATUSES, FLAG_STRENGTHS, type FlagRoute, type FlagStatus, type FlagStrength, type IExamIntegrityFlag } from './models';
 
 // The flags store's two writes (docs/lms/ANTI_CHEAT.md), shared by every detector:
 //   raiseFlag   a detector raises (or updates) its flag on one attempt. A flag already reviewed keeps its review; a raise never
@@ -22,6 +22,8 @@ export interface RaiseInput {
   type: string;
   source: string;
   strength: FlagStrength;
+  /** Where it goes (models.ts FLAG_ROUTES); flag_teacher when not given. */
+  route?: FlagRoute;
   score?: number | null;
   reason: { ar: string; en: string };
   evidence: Record<string, unknown>;
@@ -32,6 +34,7 @@ function checkRaise(i: RaiseInput) {
   if (!/^[a-z][a-z0-9_]{1,39}$/.test(i.type)) throw new Error(`flag type "${i.type}" must be snake_case`);
   if (!/^[a-z][a-z0-9_]{1,29}$/.test(i.source)) throw new Error(`flag source "${i.source}" must be snake_case`);
   if (!(FLAG_STRENGTHS as readonly string[]).includes(i.strength)) throw new Error(`flag strength "${i.strength}" is not low, medium or high`);
+  if (i.route !== undefined && !(FLAG_ROUTES as readonly string[]).includes(i.route)) throw new Error(`flag route "${i.route}" is not one of ${FLAG_ROUTES.join(', ')}`);
   if (!i.reason?.ar?.trim() || !i.reason?.en?.trim()) throw new Error('a flag needs its reason in Arabic and English');
   if (!i.institutionId || !i.studentId || !i.attemptId || !i.assessmentId) throw new Error('a flag needs its school, student, attempt and assessment');
   if (Buffer.byteLength(JSON.stringify(i.evidence ?? {})) > MAX_EVIDENCE_BYTES) throw new Error('flag evidence is too large');
@@ -54,22 +57,27 @@ export async function raiseFlag(input: RaiseInput): Promise<IExamIntegrityFlag> 
     subject: input.subject ?? null,
     assessmentTitle: input.assessmentTitle ?? null,
     strength: input.strength,
+    route: input.route ?? 'flag_teacher',
     score: typeof input.score === 'number' ? Math.max(0, Math.min(1, input.score)) : null,
     reason: { ar: input.reason.ar.trim(), en: input.reason.en.trim() },
     evidence: input.evidence ?? {},
     detectorVersion: input.detectorVersion,
   };
-  const previous = await ExamIntegrityFlag.findOne(key).select('strength').lean();
-  const entry = previous
-    ? (previous.strength !== input.strength ? { at: now, by: `system:${input.source}`, action: 'strength_changed', from: previous.strength, to: input.strength } : null)
-    : { at: now, by: `system:${input.source}`, action: 'raised', to: input.strength };
+  const previous = await ExamIntegrityFlag.findOne(key).select('strength route').lean();
+  const by = `system:${input.source}`;
+  const entries = previous
+    ? [
+      ...(previous.strength !== input.strength ? [{ at: now, by, action: 'strength_changed', from: previous.strength, to: input.strength }] : []),
+      ...((previous.route ?? 'flag_teacher') !== set.route ? [{ at: now, by, action: 'route_changed', from: previous.route ?? 'flag_teacher', to: set.route }] : []),
+    ]
+    : [{ at: now, by, action: 'raised', to: input.strength }];
   try {
     const doc = await ExamIntegrityFlag.findOneAndUpdate(
       key,
       {
         $set: set,
         $setOnInsert: { id: `eif_${randomUUID().replace(/-/g, '')}`, status: 'new' },
-        ...(entry ? { $push: { history: entry } } : {}),
+        ...(entries.length ? { $push: { history: { $each: entries } } } : {}),
       },
       { upsert: true, new: true, lean: true },
     );

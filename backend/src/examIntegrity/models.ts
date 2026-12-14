@@ -102,6 +102,12 @@ export const FLAG_STRENGTHS = ['low', 'medium', 'high'] as const;
 export type FlagStrength = (typeof FLAG_STRENGTHS)[number];
 export const FLAG_STATUSES = ['new', 'normal', 'needs_followup'] as const;
 export type FlagStatus = (typeof FLAG_STATUSES)[number];
+/** Where a raised flag goes (set per detector type in its config, e.g. rules.config.ts `routes`):
+ *  flag_teacher          shown to the teacher (own classes) and the director;
+ *  trigger_confirmation  kept out of their view; starts the silent confirmation question (step 8), whose result decides;
+ *  signal_only           stored as a signal only (context for other flags, tuning); never shown on its own. */
+export const FLAG_ROUTES = ['flag_teacher', 'trigger_confirmation', 'signal_only'] as const;
+export type FlagRoute = (typeof FLAG_ROUTES)[number];
 
 export interface IFlagHistory { at: Date; by: string; action: string; from?: string | null; to?: string | null; note?: string | null }
 
@@ -121,6 +127,8 @@ export interface IExamIntegrityFlag {
   /** The detector that raised it: 'rules' (track A); track B uses its own (e.g. 'mishkat'). */
   source: string;
   strength: FlagStrength;
+  /** Where it goes (FLAG_ROUTES). Only flag_teacher reaches the staff views. */
+  route: FlagRoute;
   /** Optional 0..1 score from the detector (for tuning; the page shows strength). */
   score?: number | null;
   /** One clear sentence: fusha Arabic and English. */
@@ -154,6 +162,7 @@ const flagSchema = new Schema<IExamIntegrityFlag>(
     type: { type: String, required: true, match: /^[a-z][a-z0-9_]{1,39}$/ },
     source: { type: String, required: true, match: /^[a-z][a-z0-9_]{1,29}$/ },
     strength: { type: String, enum: FLAG_STRENGTHS, required: true },
+    route: { type: String, enum: FLAG_ROUTES, required: true, default: 'flag_teacher' },
     score: { type: Number, default: null, min: 0, max: 1 },
     reason: {
       type: new Schema({ ar: { type: String, required: true, maxlength: 600 }, en: { type: String, required: true, maxlength: 600 } }, { _id: false }),

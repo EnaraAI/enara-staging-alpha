@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { createIntegrityRecorder, type IntegrityRecorder } from '../services/examIntegrity';
 import { sendIntegrityBatch } from '../services/apiService';
 
 // Exam integrity on the exam pages (docs/lms/ANTI_CHEAT.md): records while an attempt is open, for schools with the switch on
-// (start-attempt response `integrity.enabled`). Nothing changes for the student's answers, timing or grade.
+// (start-attempt response `integrity.enabled`). Nothing changes for the student's answers, timing or grade, and nothing about it is
+// shown to the student (no notice line: the school's decision, 14 Dec 2026).
 
 export interface ExamIntegrityHandle {
   /** A question was shown (one-question pages). */
@@ -69,12 +70,3 @@ export function useExamIntegrity(attemptId: string | null | undefined, enabled: 
     get enabled() { return on; },
   }), [on, watch]);
 }
-
-/** One line under the test's header when recording is on: what is noted and what never is. */
-export const IntegrityNotice: React.FC<{ lang: 'ar' | 'en' }> = ({ lang }) => (
-  <p data-testid="exam-integrity-notice" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} className="text-xs text-slate-500 leading-relaxed m-0">
-    {lang === 'ar'
-      ? 'حرصًا على عدالة الاختبار، تسجّل هذه الصفحة مغادرتك لها ولصق النصوص أو نسخها (دون محتواها). لا تُستخدم الكاميرا ولا الميكروفون.'
-      : 'To keep tests fair, this page notes when you leave it and when you paste or copy text (never the text itself). No camera or microphone is used.'}
-  </p>
-);

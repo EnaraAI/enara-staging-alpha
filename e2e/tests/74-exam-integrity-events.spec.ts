@@ -8,7 +8,7 @@ import { shot } from '../lib/state';
 //   1. a class assignment (all questions on one page), Arabic, phone width: she leaves the page (hidden, then back), switches to
 //      another window, pastes into a written answer, answers and submits;
 //   2. a self-paced test (one question per screen), English, desktop: the same on the second question.
-// Checks: the page tells her what is noted (never the camera or microphone); the events are stored with times, counts and lengths
+// Checks: the page tells her nothing about it (no notice line: the school's decision); the events are stored with times, counts and lengths
 // only (never the pasted text or an answer); the maths teacher and the director see them; the science teacher of the same group,
 // the English teacher, the learner, a parent and another school's director do not; one learner cannot write to another's attempt.
 const SCHOOL_EMAIL = (local: string) => `${local}@riyadh.school.enara.app`;
@@ -79,6 +79,12 @@ async function pasteInto(page: Page, selector: string, text: string) {
   }, text);
 }
 
+// The student is told nothing about the recording (no notice line, in either language).
+async function noNotice(page: Page) {
+  await expect(page.getByTestId('exam-integrity-notice')).toHaveCount(0);
+  await expect(page.getByText(/الكاميرا|الميكروفون|عدالة الاختبار|camera|microphone|keep tests fair/i)).toHaveCount(0);
+}
+
 // The page's last batch (it carries attempt_closed) is sent right after the submit; the browser is closed only once it landed (a real
 // browser keeps a keepalive request going after the page closes, a closed test context does not).
 const lastBatch = (page: Page) => page.waitForResponse((r) => r.url().endsWith('/api/me/exam-integrity/events') && (r.request().postData() ?? '').includes('"attempt_closed"'), { timeout: 30_000 });
@@ -121,20 +127,28 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
     await sp.goto(`${ENARA}/`);
     await sp.getByRole('button', { name: 'Assignments' }).first().click({ timeout: 45_000 });
     await sp.getByRole('button', { name: title }).first().click({ timeout: 30_000 });
+    // Her screen language is Arabic: the assignment page is in Arabic, right to left.
+    await expect(sp.getByRole('button', { name: 'كل الواجبات' })).toBeVisible({ timeout: 30_000 });
+    await expect(sp.getByText(/موعد التسليم .* · سؤالان · درجتان · محاولة واحدة/)).toBeVisible();
     const started = sp.waitForResponse((r) => /\/api\/me\/assignments\/[^/]+\/attempts$/.test(r.url()) && r.request().method() === 'POST');
-    await sp.getByRole('button', { name: 'Start' }).click();
+    await sp.getByRole('button', { name: 'ابدأ', exact: true }).click();
     const start = await (await started).json();
     expect(start.integrity).toEqual({ enabled: true });
     st.assignmentAttempt = start.attempt.id as string;
 
-    // What the page notes, in her language, inside the phone width.
-    const notice = sp.getByTestId('exam-integrity-notice').first();
-    await expect(notice).toBeVisible({ timeout: 30_000 });
-    await expect(notice).toHaveAttribute('dir', 'rtl');
-    await expect(notice).toContainText('لا تُستخدم الكاميرا ولا الميكروفون');
-    expect((await notice.boundingBox())!.width).toBeLessThanOrEqual(390);
+    // Recording is on, and the page says nothing about it (the school's decision: no notice line); still inside the phone width.
+    await expect(sp.locator('fieldset[data-integrity-q="q2"] textarea')).toBeVisible({ timeout: 30_000 });
+    await noNotice(sp);
     expect(await sp.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await shot(sp, 'integrity-74-01-assignment-notice-ar');
+    // The page's own words in Arabic: the counter, the points, the buttons; none of the English ones.
+    const work = sp.getByTestId('assignment-work');
+    await expect(work).toHaveAttribute('dir', 'rtl');
+    await expect(sp.getByTestId('assignment-progress')).toHaveText('أُجيب عن 0 من 2 · لم يُحفظ بعد');
+    await expect(work.getByText('درجة واحدة')).toHaveCount(2);
+    await expect(sp.getByRole('button', { name: 'حفظ', exact: true })).toBeVisible();
+    await expect(sp.getByRole('button', { name: 'تسليم', exact: true })).toBeVisible();
+    await expect(work.getByText(/answered|not saved|^Save$|^Submit$|\bpts?\b/)).toHaveCount(0);
+    await shot(sp, 'integrity-74-01-assignment-ar-phone');
 
     const qs = sp.locator('fieldset');
     await qs.nth(0).getByText('12', { exact: true }).click();
@@ -144,11 +158,23 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
     await sp.locator(box).fill('24');
     await leavePage(sp, 1500);
     await blurWindow(sp, 800);
-    await sp.getByRole('button', { name: 'Submit' }).first().click();
+    await expect(sp.getByTestId('assignment-progress')).toContainText('أُجيب عن 2 من 2');
+    await sp.getByRole('button', { name: 'تسليم', exact: true }).first().click();
+    const dialog = sp.getByRole('dialog');
+    await expect(dialog).toHaveAttribute('dir', 'rtl');
+    await expect(dialog.getByRole('heading', { name: 'هل تريد تسليم إجاباتك؟' })).toBeVisible();
+    await expect(dialog).toContainText('أُجيب عن 2 من 2 من الأسئلة. لا يمكن تغيير الإجابات بعد التسليم.');
+    await expect(dialog.getByRole('button', { name: 'متابعة الحل' })).toBeVisible();
+    await shot(sp, 'integrity-74-01b-assignment-ar-confirm');
     const closed = lastBatch(sp);
-    await sp.getByRole('dialog').getByRole('button', { name: 'Submit' }).click();
+    await dialog.getByRole('button', { name: 'تسليم', exact: true }).click();
     expect((await closed).status()).toBe(200);
     await expect(sp.getByRole('dialog')).toHaveCount(0, { timeout: 30_000 });
+    // The result, in Arabic.
+    await expect(sp.getByRole('heading', { name: 'تسليمك' })).toBeVisible({ timeout: 30_000 });
+    await expect(sp.getByText('2 من 2 درجة')).toBeVisible({ timeout: 60_000 });
+    await expect(sp.getByText('إجابتك:').first()).toBeVisible();
+    await shot(sp, 'integrity-74-01c-assignment-ar-result');
     await sp.context().close();
 
     const view = await closedEvidence(st.assignmentAttempt);
@@ -199,11 +225,11 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
       expect(start.integrity).toEqual({ enabled: true });
       st.selfAttempt = start.attempt.id as string;
 
-      const notice = sp.getByTestId('exam-integrity-notice');
-      await expect(notice).toBeVisible({ timeout: 30_000 });
-      await expect(notice).toHaveAttribute('dir', 'ltr');
-      await expect(notice).toContainText('No camera or microphone is used.');
-      await shot(sp, 'integrity-74-02-self-paced-notice-en');
+      await expect(sp.locator('[data-integrity-q="q1"] button', { hasText: '12' })).toBeVisible({ timeout: 30_000 });
+      await noNotice(sp);
+      await expect(sp.getByText('Question 1 of 2')).toBeVisible(); // English screens keep their words
+      await expect(sp.getByText(/AI Proctored|being monitored/)).toHaveCount(0);
+      await shot(sp, 'integrity-74-02-self-paced-en');
       await sp.locator('[data-integrity-q="q1"] button', { hasText: '12' }).click();
       await sp.locator('button:has(svg.lucide-chevron-right)').click();
       const box = '[data-integrity-q="q2"] textarea';
@@ -216,6 +242,7 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
       await sp.getByRole('button', { name: /Submit/ }).click();
       expect((await closed).status()).toBe(200);
       await expect(sp.getByText('Assessment Completed!')).toBeVisible({ timeout: 60_000 });
+      await expect(sp.getByText('YOUR SCORE')).toBeVisible(); // English screens keep their words
       await sp.context().close();
     } finally {
       await enaraApi.put('/api/me/ui-language', student, { language: 'ar' });
@@ -233,6 +260,60 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
     const q1 = view.summary.questions.find((q: any) => q.questionId === 'q1');
     expect(q1.viewToAnswerMs).toBeGreaterThanOrEqual(0);
     expect(view.summary.questions.find((q: any) => q.questionId === 'q2')).toMatchObject({ leaves: 2, pastes: 1, answerLength: 2 });
+  });
+
+  test('a self-paced test, Arabic, phone width: the start screen, the question screens and the result are in Arabic, right to left', async ({ browser }) => {
+    test.setTimeout(240_000);
+    const title = `اختبار ذاتي: الضرب (${STAMP})`;
+    await enaraApi.post('/api/assessments', await token(DIRECTOR), {
+      title, subject: 'الرياضيات', curriculumId: 'CUR-SA-MATH', studentId: STUDENT_ID, assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', lifecycle: 'published',
+      maxAttempts: 1, answerReveal: 'after-submit', dueDate: new Date(Date.now() + 3 * 3_600_000).toISOString(), instructions: 'أسئلة تجريبية للاختبار الآلي.',
+      questions: [
+        { id: 'q1', type: 'multiple-choice', text: 'كم يساوي ٣ × ٤؟', options: ['12', '7', '34', '9'], correctAnswer: '12', points: 1, explanation: '' },
+        { id: 'q2', type: 'short-answer', text: 'اكتب ناتج ٨ × ٣ بالأرقام.', correctAnswer: '24', points: 1, explanation: '' },
+      ],
+    });
+    const sp = await studentPage(browser, { width: 390, height: 844 }, 'ar-SA');
+    await sp.goto(`${ENARA}/`);
+    const item = sp.getByText(title, { exact: true }).first().locator('xpath=ancestor::*[.//button][1]');
+    await item.getByRole('button').first().click({ timeout: 45_000 });
+    // The start screen.
+    const startBtn = sp.getByRole('button', { name: /ابدأ الاختبار/ });
+    await expect(startBtn).toBeVisible({ timeout: 30_000 });
+    await expect(sp.getByText('15 دقيقة', { exact: true })).toBeVisible();
+    await expect(sp.getByText('سؤالان', { exact: true })).toBeVisible();
+    await expect(sp.getByText('التعليمات')).toBeVisible();
+    await expect(sp.getByRole('button', { name: 'إلغاء والرجوع' })).toBeVisible();
+    await expect(sp.locator('[dir="rtl"]').filter({ has: startBtn })).not.toHaveCount(0);
+    await shot(sp, 'integrity-74-03-self-paced-ar-start');
+    const started = sp.waitForResponse((r) => /\/api\/me\/assessments\/[^/]+\/attempts$/.test(r.url()) && r.request().method() === 'POST');
+    await startBtn.click();
+    expect((await (await started).json()).integrity).toEqual({ enabled: true });
+    // The question screens: Arabic labels, no notice and no "proctored" box.
+    await expect(sp.getByText('السؤال 1 من 2')).toBeVisible({ timeout: 30_000 });
+    await expect(sp.getByText('اختيار من متعدد')).toBeVisible();
+    await expect(sp.getByRole('button', { name: 'الخروج من الاختبار' })).toBeVisible();
+    await noNotice(sp);
+    await expect(sp.getByText(/Proctored|monitored|Question \d of|Complete$/)).toHaveCount(0);
+    expect(await sp.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await shot(sp, 'integrity-74-04-self-paced-ar-question');
+    await sp.locator('[data-integrity-q="q1"] button', { hasText: '12' }).click();
+    await sp.locator('button:has(svg.lucide-chevron-right)').click();
+    await expect(sp.getByText('السؤال 2 من 2')).toBeVisible();
+    await sp.getByPlaceholder('اكتب إجابتك هنا...').fill('24');
+    const closed = lastBatch(sp);
+    await sp.getByRole('button', { name: 'تسليم', exact: true }).click();
+    expect((await closed).status()).toBe(200);
+    // The result.
+    await expect(sp.getByRole('heading', { name: 'اكتمل الاختبار!' })).toBeVisible({ timeout: 60_000 });
+    await expect(sp.getByText('درجتك')).toBeVisible();
+    await expect(sp.getByText(/^\d من 2 صحيحة$/)).toBeVisible(); // the count itself is the grader's business, not this scenario's
+    await expect(sp.getByRole('button', { name: 'عرض الملاحظات المفصّلة' })).toBeVisible();
+    await shot(sp, 'integrity-74-05-self-paced-ar-result');
+    await sp.getByRole('button', { name: 'عرض الملاحظات المفصّلة' }).click();
+    await expect(sp.getByText(/^(صحيحة|خاطئة)$/)).toHaveCount(2);
+    await expect(sp.getByRole('button', { name: 'إنهاء والعودة إلى الصفحة الرئيسية' })).toBeVisible();
+    await sp.context().close();
   });
 
   test('who sees it: the maths teacher and the director; not the other teachers, the learner, a parent or another school', async () => {

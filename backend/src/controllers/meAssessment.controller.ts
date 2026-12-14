@@ -25,6 +25,7 @@ import {
 import { ensurePlainObject, getOptionalNumber, rejectMongoOperators } from '../utils/validation';
 import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { integrityFor } from '../examIntegrity/events';
+import { scheduleIntegrityRules } from '../examIntegrity/runRules';
 
 async function getAssignedAssessments(studentId: string) {
   const student = await getStudentOrThrow(studentId);
@@ -341,6 +342,8 @@ export const submitAssessmentAttempt = asyncHandler(async (req: AuthRequest, res
   ]);
 
   await processStudentEvidenceSafely(studentId);
+  // Exam integrity rules (docs/lms/ANTI_CHEAT.md): in the background, never touching the result.
+  scheduleIntegrityRules(attempt.id, attempt.institutionId);
 
   // Missed questions come back as spaced review (which shows the right answer,
   // so only once the key may be shown); weak topics feed the review offer.

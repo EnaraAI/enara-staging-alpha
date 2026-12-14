@@ -45,9 +45,13 @@ leaving -> "avs" again, every teacher busy (503 at "avs") -> ENARA's voice and "
 gateway and the call's server side are stand-ins in the ENARA container, `maintenance/avatarLiveMock.ts`, built from the live call's
 own parts, and the page's LiveKit room module is replaced by a stand-in the test drives), …, 74 exam integrity events
 (`LMS_EXAM_INTEGRITY_SCHOOLS=SA-RIYADH-DEMO`; `docs/lms/ANTI_CHEAT.md`: a Saudi learner takes a class assignment in Arabic at phone
-width and a self-paced test in English on a desktop, leaves the page, switches window and pastes; the notice is shown; times, counts
+width and a self-paced test in English on a desktop, leaves the page, switches window and pastes; no notice is shown to her; times, counts
 and lengths are stored, never the pasted text or an answer; the maths teacher and the director see them, the science and English
-teachers 404, the learner and a parent 403, another school 404; another learner cannot write to the attempt).
+teachers 404, the learner and a parent 403, another school 404; another learner cannot write to the attempt), 76 exam integrity
+rules (`docs/lms/ANTI_CHEAT.md`: the same learner fails five maths quizzes on a fresh objective, then gets 100% in the app on a
+quiz with a hard question on it, leaving the page three times and pasting into a written answer; the maths teacher and the
+director get four flags (weak_but_correct, score_jump, tab_leave, paste), each with an Arabic and an English reason and its
+evidence; the grade is unchanged and the learner sees nothing; the science teacher 404, the learner and a parent 403).
 
 ## CI
 

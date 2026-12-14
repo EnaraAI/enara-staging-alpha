@@ -11,6 +11,7 @@ import { getFeatureFlags } from './featureFlags';
 import { graderV2On, targetFormPoints } from './graderV2';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from './gradeLedger';
+import { scheduleIntegrityRules } from '../examIntegrity/runRules';
 
 // Grading for assignment attempts (grading-v2). Objective questions are scored
 // here by the answer key. Everything else is graded automatically by
@@ -272,6 +273,8 @@ export async function updateLearningIntelligence(attemptId: string, questions?: 
       await replan({ id: attempt.studentId, institutionId: attempt.institutionId }, `graded:${attempt.id}`);
     }
     await AssessmentAttempt.updateOne({ id: attempt.id }, { $set: { intelligenceStatus: 'done', intelligenceUpdatedAt: new Date() }, $push: { history: { at: new Date(), by: 'system:intelligence', action: 'learning_intelligence_updated' } } });
+    // Exam integrity rules (docs/lms/ANTI_CHEAT.md; switch LMS_EXAM_INTEGRITY_SCHOOLS): in the background, never touching the grade.
+    scheduleIntegrityRules(attempt.id, attempt.institutionId);
     return true;
   } catch (error) {
     const tries = (attempt.intelligenceAttempts ?? 0) + 1;

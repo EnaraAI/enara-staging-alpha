@@ -15,3 +15,8 @@ export function examIntegrityOn(institutionId: string | null | undefined, env: N
 export function examIntegrityOnAnywhere(env: NodeJS.ProcessEnv = process.env): boolean {
   return listOf(env[EXAM_INTEGRITY_FLAG]).length > 0;
 }
+
+/** The schools it is on for (the daily sweep). */
+export function examIntegritySchools(env: NodeJS.ProcessEnv = process.env): string[] {
+  return listOf(env[EXAM_INTEGRITY_FLAG]);
+}
