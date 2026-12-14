@@ -1,5 +1,6 @@
 import type { Model } from 'mongoose';
 import { SaBehaviourNote, SaImport, SaPlan, SaReportShare } from '../saudi/models';
+import { ExamIntegrityEvent, ExamIntegrityFlag } from '../examIntegrity/models';
 import { Invitation, PasswordReset } from '../models/AccountToken';
 import { AiCall } from '../models/AiCall';
 import { Assessment } from '../models/Assessment';
@@ -122,6 +123,8 @@ const DELETE_BY_STUDENT_ID: [string, Model<any>][] = [ // eslint-disable-line @t
   ['tutor_messages', TutorMessage],
   ['tutor_sessions', TutorSession],
   ['avatar_sessions', AvatarSession],
+  ['exam_integrity_events', ExamIntegrityEvent], // anti-cheating track A: the exam page's events
+  ['exam_integrity_flags', ExamIntegrityFlag], // anti-cheating track A: flags about the student's attempts
 ];
 
 export const CONFIRM_PREFIX = 'DELETE ';

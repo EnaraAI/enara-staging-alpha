@@ -156,6 +156,7 @@ These IDs are unique across schools, so they are pulled everywhere.
 | Audio recordings | **None stored.** Speaking exams and pronunciation scoring transcribe audio in memory and do not keep it; tutor voice is streamed. Checked in the code: the only stored files linked to a student are photos | P1 |
 | Photo files (`photoKey`, `pendingPhotoKey`) in storage (R2 or local) | **Deleted**, best effort: a failure is counted and its key listed (`files.failedKeys`, also in the audit record) for a retry | P1 |
 | Learning records: `learning_events`, `learning_evidence`, `learning_interventions`, `lesson_progress`, `objective_retention_states`, `pedagogical_decisions`, `review_items`, `student_misconceptions`, `student_objective_mastery`, `mastery_history`, `study_plans`, `teaching_episodes`, `time_to_understand`, `attendance_records`, `student_credits` | **Deleted** | profiling and derived data, not scores |
+| Exam integrity (anti-cheating, `docs/lms/ANTI_CHEAT.md`): `exam_integrity_events`, `exam_integrity_flags` | **Deleted** | profiling and derived data, not scores |
 | `safety_alerts` about the student | **Kept** (`subjectDeleted: true`, `sessionId` removed), school and ENARA admins only, purged after `SAFETY_ALERT_RETENTION_DAYS` | P2 |
 | `ai_calls` | **Anonymised**: `studentId`, `userId` removed | |
 | `usage_events` | **Anonymised**: `studentId` removed, `userId` = `'erased'` | |

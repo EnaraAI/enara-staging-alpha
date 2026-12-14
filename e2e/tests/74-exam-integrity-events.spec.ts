@@ -1,0 +1,256 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { enaraApi, login, maintenance } from '../lib/enara';
+import { ENARA, secrets } from '../lib/env';
+import { shot } from '../lib/state';
+
+// Scenario 74: exam integrity, step 1 (docs/lms/ANTI_CHEAT.md). The Saudi demo school has recording on (LMS_EXAM_INTEGRITY_SCHOOLS,
+// docker-compose.yml). A learner of 7A takes two tests in ENARA:
+//   1. a class assignment (all questions on one page), Arabic, phone width: she leaves the page (hidden, then back), switches to
+//      another window, pastes into a written answer, answers and submits;
+//   2. a self-paced test (one question per screen), English, desktop: the same on the second question.
+// Checks: the page tells her what is noted (never the camera or microphone); the events are stored with times, counts and lengths
+// only (never the pasted text or an answer); the maths teacher and the director see them; the science teacher of the same group,
+// the English teacher, the learner, a parent and another school's director do not; one learner cannot write to another's attempt.
+const SCHOOL_EMAIL = (local: string) => `${local}@riyadh.school.enara.app`;
+const MATHS = SCHOOL_EMAIL('noura.alotaibi');
+const SCIENCE = SCHOOL_EMAIL('fahad.alshehri'); // teaches 7A too, but not maths
+const ENGLISH = SCHOOL_EMAIL('reem.alharbi'); // teaches only the trial class 7T
+const DIRECTOR = SCHOOL_EMAIL('admin');
+const STUDENT_EMAIL = SCHOOL_EMAIL('student01');
+const STUDENT_ID = 'STU-SA-001';
+const TESTER_EMAIL = SCHOOL_EMAIL('tester01'); // another learner (7T)
+const PARENT_EMAIL = SCHOOL_EMAIL('parent01'); // student01's father
+const PASTED_AR = 'الناتج هو أربعة وعشرون'; // 22 characters; only the length may be stored
+const PASTED_EN = 'the answer is twenty-four'; // 25 characters
+const STAMP = Date.now() % 100000;
+
+type Session = { token: string; user: Record<string, unknown> };
+const sessions = new Map<string, Session>();
+async function signIn(email: string): Promise<Session> {
+  const known = sessions.get(email);
+  if (known) return known;
+  const r = await enaraApi.post<{ token: string; user: Record<string, unknown> }>('/api/auth/login', '', { email, password: secrets.enaraPassword });
+  // The product tour is not under test: mark it done, or it covers the page.
+  await enaraApi.post('/api/auth/tour/complete', r.token, {}).catch(() => undefined);
+  const s = { token: r.token, user: { ...r.user, tourPending: false } };
+  sessions.set(email, s);
+  return s;
+}
+const token = async (email: string) => (await signIn(email)).token;
+
+async function studentPage(browser: Browser, viewport: { width: number; height: number }, locale: string): Promise<Page> {
+  const s = await signIn(STUDENT_EMAIL);
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, locale, viewport });
+  await context.addInitScript(([t, u]) => {
+    localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'student'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}');
+  }, [s.token, JSON.stringify(s.user)] as const);
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.log('[pageerror exam integrity]', String(e).slice(0, 400)));
+  return page;
+}
+
+// The page goes to the background (another app or tab) and comes back after `ms`.
+async function leavePage(page: Page, ms: number) {
+  const setVisibility = (state: 'hidden' | 'visible') => page.evaluate((s) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => s === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  // Going to the background sends what is waiting at once (the page may never come back).
+  const sent = page.waitForResponse((r) => r.url().endsWith('/api/me/exam-integrity/events') && r.request().method() === 'POST', { timeout: 15_000 });
+  await setVisibility('hidden');
+  const res = await sent;
+  expect(res.status()).toBe(200);
+  expect((await res.json()).enabled).toBe(true);
+  await page.waitForTimeout(ms);
+  await setVisibility('visible');
+}
+// Another window takes the focus (the page stays visible), for `ms`.
+async function blurWindow(page: Page, ms: number) {
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.waitForTimeout(ms);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+// A paste into an answer box (the browser's own paste event, with its clipboard text).
+async function pasteInto(page: Page, selector: string, text: string) {
+  await page.locator(selector).evaluate((el, t) => {
+    const dt = new DataTransfer(); dt.setData('text/plain', t);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+const evidence = (attemptId: string, email: string) => token(email).then((t) => enaraApi.get(`/api/exam-integrity/attempts/${attemptId}`, t));
+// Recording is done once the closing event is stored (the last batch goes after the submit).
+async function closedEvidence(attemptId: string) {
+  let view: any;
+  await expect.poll(async () => { view = await evidence(attemptId, DIRECTOR); return view.events.some((e: any) => e.type === 'attempt_closed'); }, { timeout: 60_000 }).toBe(true);
+  return view;
+}
+const types = (view: any) => view.events.map((e: any) => e.type) as string[];
+const nothingStored = (view: any, ...texts: string[]) => {
+  const raw = JSON.stringify(view);
+  for (const t of texts) expect(raw).not.toContain(t);
+  for (const e of view.events) for (const k of Object.keys(e)) expect(['type', 'at', 'seq', 'pageId', 'questionId', 'awayMs', 'textLength', 'answerLength', 'deviceHash', 'ua', 'framed']).toContain(k);
+};
+
+test.describe.serial('74 · exam integrity: events from ENARA tests, seen only by the teacher and the director', () => {
+  const st: { assignmentAttempt?: string; selfAttempt?: string } = {};
+
+  test('a class assignment, Arabic, phone width: leaving, another window and a paste are recorded; no text kept', async ({ browser }) => {
+    test.setTimeout(300_000);
+    await maintenance('POST', '/full-seed', { action: 'run-saudi', password: secrets.enaraPassword });
+    const teacher = await token(MATHS);
+    const title = `اختبار قصير: الضرب (${STAMP})`;
+    const created = await enaraApi.post('/api/assessments', teacher, {
+      title, subject: 'الرياضيات', curriculumId: 'CUR-SA-MATH', assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
+      instructions: 'اختبار قصير لسيناريو الاختبار الآلي.',
+      questions: [
+        { id: 'q1', type: 'multiple-choice', text: 'كم يساوي ٣ × ٤؟', options: ['12', '7', '34', '9'], correctAnswer: '12', points: 1, explanation: '' },
+        { id: 'q2', type: 'short-answer', text: 'اكتب ناتج ٨ × ٣ بالأرقام.', correctAnswer: '24', points: 1, explanation: '' },
+      ],
+    });
+    const assessmentId = (created.assessment ?? created).id as string;
+    await enaraApi.post(`/api/assessments/${assessmentId}/publish`, teacher, {});
+    await enaraApi.post('/api/assignments', teacher, { classId: 'CLS-SA-7A-MATH', studentIds: [STUDENT_ID], assessmentId, title, dueAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), maxAttempts: 1, releasePolicy: 'auto' });
+
+    const sp = await studentPage(browser, { width: 390, height: 844 }, 'ar-SA');
+    await sp.goto(`${ENARA}/`);
+    await sp.getByRole('button', { name: 'Assignments' }).first().click({ timeout: 45_000 });
+    await sp.getByRole('button', { name: title }).first().click({ timeout: 30_000 });
+    const started = sp.waitForResponse((r) => /\/api\/me\/assignments\/[^/]+\/attempts$/.test(r.url()) && r.request().method() === 'POST');
+    await sp.getByRole('button', { name: 'Start' }).click();
+    const start = await (await started).json();
+    expect(start.integrity).toEqual({ enabled: true });
+    st.assignmentAttempt = start.attempt.id as string;
+
+    // What the page notes, in her language, inside the phone width.
+    const notice = sp.getByTestId('exam-integrity-notice').first();
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await expect(notice).toHaveAttribute('dir', 'rtl');
+    await expect(notice).toContainText('لا تُستخدم الكاميرا ولا الميكروفون');
+    expect((await notice.boundingBox())!.width).toBeLessThanOrEqual(390);
+    expect(await sp.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await shot(sp, 'integrity-74-01-assignment-notice-ar');
+
+    const qs = sp.locator('fieldset');
+    await qs.nth(0).getByText('12', { exact: true }).click();
+    const box = 'fieldset[data-integrity-q="q2"] textarea';
+    await sp.locator(box).click();
+    await pasteInto(sp, box, PASTED_AR);
+    await sp.locator(box).fill('24');
+    await leavePage(sp, 1500);
+    await blurWindow(sp, 800);
+    await sp.getByRole('button', { name: 'Submit' }).first().click();
+    await sp.getByRole('dialog').getByRole('button', { name: 'Submit' }).click();
+    await expect(sp.getByRole('dialog')).toHaveCount(0, { timeout: 30_000 });
+    await sp.context().close();
+
+    const view = await closedEvidence(st.assignmentAttempt);
+    expect(view.attempt).toMatchObject({ id: st.assignmentAttempt, studentId: STUDENT_ID, classId: 'CLS-SA-7A-MATH', status: 'submitted' });
+    const t = types(view);
+    for (const want of ['attempt_opened', 'question_opened', 'question_answered', 'paste', 'page_hidden', 'page_visible', 'window_blur', 'window_focus', 'attempt_closed']) expect(t).toContain(want);
+    expect(t[0]).toBe('attempt_opened');
+    expect(t[t.length - 1]).toBe('attempt_closed');
+    const paste = view.events.find((e: any) => e.type === 'paste');
+    expect(paste).toMatchObject({ questionId: 'q2', textLength: PASTED_AR.length });
+    expect(view.events.find((e: any) => e.type === 'page_visible').awayMs).toBeGreaterThanOrEqual(1400);
+    expect(view.events.find((e: any) => e.type === 'question_answered' && e.questionId === 'q2').answerLength).toBe(2);
+    expect(view.events.find((e: any) => e.type === 'question_answered' && e.questionId === 'q1').answerLength ?? null).toBeNull();
+    expect(new Set(view.events.map((e: any) => e.deviceHash)).size).toBe(1);
+    nothingStored(view, PASTED_AR);
+    const s = view.summary;
+    expect(s).toMatchObject({ leaves: 2, hiddenLeaves: 1, blurLeaves: 1, pastes: 1, pasteChars: PASTED_AR.length, pages: 1, devices: 1 });
+    expect(s.awayMs).toBeGreaterThanOrEqual(2100);
+    const q2 = s.questions.find((q: any) => q.questionId === 'q2');
+    expect(q2).toMatchObject({ pastes: 1, pasteChars: PASTED_AR.length, answerLength: 2, leaves: 2 });
+    expect(q2.firstOpenedAt).toBeTruthy();
+    expect(s.questions.find((q: any) => q.questionId === 'q1').firstAnsweredAt).toBeTruthy();
+  });
+
+  test('a self-paced test, English, desktop: one question per screen, the same evidence', async ({ browser }) => {
+    test.setTimeout(240_000);
+    // Self-paced tests are set by the school (teachers give tests through assignments): the director, on the maths curriculum.
+    const title = `E2E integrity self-paced ${STAMP}`;
+    const created = await enaraApi.post('/api/assessments', await token(DIRECTOR), {
+      title, subject: 'Maths', curriculumId: 'CUR-SA-MATH', studentId: STUDENT_ID, assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', lifecycle: 'published',
+      maxAttempts: 1, answerReveal: 'after-submit', dueDate: new Date(Date.now() + 3 * 3_600_000).toISOString(), instructions: 'Fake e2e items.',
+      questions: [
+        { id: 'q1', type: 'multiple-choice', text: 'What is 3 × 4?', options: ['12', '7', '34', '9'], correctAnswer: '12', points: 1, explanation: '' },
+        { id: 'q2', type: 'short-answer', text: 'Write 8 × 3 in digits.', correctAnswer: '24', points: 1, explanation: '' },
+      ],
+    });
+    expect((created.assessment ?? created).id).toBeTruthy();
+    const student = await token(STUDENT_EMAIL);
+    await enaraApi.put('/api/me/ui-language', student, { language: 'en' });
+    try {
+      const sp = await studentPage(browser, { width: 1366, height: 900 }, 'en-US');
+      await sp.goto(`${ENARA}/`);
+      const item = sp.getByText(title, { exact: true }).first().locator('xpath=ancestor::*[.//button][1]');
+      await item.getByRole('button', { name: /^Start( assessment)?$/ }).click({ timeout: 45_000 });
+      const started = sp.waitForResponse((r) => /\/api\/me\/assessments\/[^/]+\/attempts$/.test(r.url()) && r.request().method() === 'POST');
+      await sp.getByRole('button', { name: /Start Assessment/ }).click();
+      const start = await (await started).json();
+      expect(start.integrity).toEqual({ enabled: true });
+      st.selfAttempt = start.attempt.id as string;
+
+      const notice = sp.getByTestId('exam-integrity-notice');
+      await expect(notice).toBeVisible({ timeout: 30_000 });
+      await expect(notice).toHaveAttribute('dir', 'ltr');
+      await expect(notice).toContainText('No camera or microphone is used.');
+      await shot(sp, 'integrity-74-02-self-paced-notice-en');
+      await sp.locator('[data-integrity-q="q1"] button', { hasText: '12' }).click();
+      await sp.locator('button:has(svg.lucide-chevron-right)').click();
+      const box = '[data-integrity-q="q2"] textarea';
+      await expect(sp.locator(box)).toBeVisible();
+      await pasteInto(sp, box, PASTED_EN);
+      await sp.locator(box).fill('24');
+      await blurWindow(sp, 700);
+      await leavePage(sp, 1200);
+      await sp.getByRole('button', { name: /Submit/ }).click();
+      await expect(sp.getByText('Assessment Completed!')).toBeVisible({ timeout: 60_000 });
+      await sp.context().close();
+    } finally {
+      await enaraApi.put('/api/me/ui-language', student, { language: 'ar' });
+    }
+
+    const view = await closedEvidence(st.selfAttempt!);
+    expect(view.attempt).toMatchObject({ id: st.selfAttempt, studentId: STUDENT_ID, assignmentId: null, classId: null, status: 'submitted' });
+    const opened = view.events.filter((e: any) => e.type === 'question_opened').map((e: any) => e.questionId);
+    expect(opened.slice(0, 2)).toEqual(['q1', 'q2']);
+    expect(view.events.find((e: any) => e.type === 'paste')).toMatchObject({ questionId: 'q2', textLength: PASTED_EN.length });
+    expect(view.events.find((e: any) => e.type === 'window_focus')).toMatchObject({ questionId: 'q2' });
+    expect(view.events.find((e: any) => e.type === 'window_focus').awayMs).toBeGreaterThanOrEqual(600);
+    nothingStored(view, PASTED_EN);
+    expect(view.summary).toMatchObject({ leaves: 2, hiddenLeaves: 1, blurLeaves: 1, pastes: 1, pasteChars: PASTED_EN.length });
+    const q1 = view.summary.questions.find((q: any) => q.questionId === 'q1');
+    expect(q1.viewToAnswerMs).toBeGreaterThanOrEqual(0);
+    expect(view.summary.questions.find((q: any) => q.questionId === 'q2')).toMatchObject({ leaves: 2, pastes: 1, answerLength: 2 });
+  });
+
+  test('who sees it: the maths teacher and the director; not the other teachers, the learner, a parent or another school', async () => {
+    const a = st.assignmentAttempt!; const s = st.selfAttempt!;
+    expect(a && s).toBeTruthy();
+    for (const id of [a, s]) {
+      expect((await evidence(id, MATHS)).attempt.id).toBe(id);
+      expect((await evidence(id, DIRECTOR)).attempt.id).toBe(id);
+      await expect(evidence(id, SCIENCE)).rejects.toThrow(/-> 404/);
+      await expect(evidence(id, ENGLISH)).rejects.toThrow(/-> 404/);
+      await expect(evidence(id, STUDENT_EMAIL)).rejects.toThrow(/-> 403/);
+      await expect(evidence(id, PARENT_EMAIL)).rejects.toThrow(/-> 403/);
+      await expect(enaraApi.get(`/api/exam-integrity/attempts/${id}`, await login('admin.a'))).rejects.toThrow(/-> 404/);
+    }
+    expect(await enaraApi.get('/api/exam-integrity/status', await token(DIRECTOR))).toMatchObject({ enabled: true, scope: 'school' });
+    const mine = await enaraApi.get('/api/exam-integrity/status', await token(MATHS));
+    expect(mine).toMatchObject({ enabled: true, scope: 'classes' });
+    expect(mine.classes).toBeGreaterThan(0);
+    await expect(enaraApi.get('/api/exam-integrity/status', await token(STUDENT_EMAIL))).rejects.toThrow(/-> 403/);
+    await expect(enaraApi.get('/api/exam-integrity/status', await token(PARENT_EMAIL))).rejects.toThrow(/-> 403/);
+    // Another school (recording off there): nothing to see.
+    await expect(enaraApi.get('/api/exam-integrity/status', await login('admin.a'))).rejects.toThrow(/-> 404/);
+    // Another learner cannot write to her attempt; a bad batch is refused in plain words.
+    const batch = { attemptId: a, device: 'e2e-device-0001', pageId: 'e2e-page-0001', sentAt: Date.now(), events: [{ type: 'paste', at: Date.now(), seq: 0, textLength: 5 }] };
+    await expect(enaraApi.post('/api/me/exam-integrity/events', await token(TESTER_EMAIL), batch)).rejects.toThrow(/-> 404/);
+    await expect(enaraApi.post('/api/me/exam-integrity/events', await token(STUDENT_EMAIL), { ...batch, events: [{ type: 'screenshot', at: Date.now(), seq: 0 }] })).rejects.toThrow(/-> 400/);
+    await expect(enaraApi.post('/api/me/exam-integrity/events', await token(MATHS), batch)).rejects.toThrow(/-> 403/);
+  });
+});

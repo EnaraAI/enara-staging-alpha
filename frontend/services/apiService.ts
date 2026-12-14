@@ -1281,6 +1281,27 @@ export const saveMyAssignmentDraft = (id: string, attemptId: string, answers: Re
   request<{ savedAt: string }>('PUT', `/api/me/assignments/${enc(id)}/attempts/${enc(attemptId)}/draft`, { answers });
 export const submitMyAssignment = (id: string, attemptId: string, answers: Record<string, string>) =>
   request<any>('POST', `/api/me/assignments/${enc(id)}/attempts/${enc(attemptId)}/submit`, { answers });
+// Exam integrity (docs/lms/ANTI_CHEAT.md): one batch of the exam page's events. Its own fetch, so a failure never signs the student
+// out or shows an error: 'ok' stored, 'retry' (network, busy server) try again later, 'stop' (switch off, attempt closed) stop recording.
+// keepalive on the page's last flush, so it still lands while the page closes.
+export async function sendIntegrityBatch(batch: unknown, opts: { final: boolean }): Promise<'ok' | 'retry' | 'stop'> {
+  const token = getToken();
+  if (!token) return 'stop';
+  try {
+    const res = await fetch(toUrl('/api/me/exam-integrity/events'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(batch),
+      keepalive: opts.final,
+    });
+    if (res.status === 429 || res.status >= 500) return 'retry';
+    if (!res.ok) return 'stop';
+    const data = await res.json().catch(() => null);
+    return data && data.enabled === false ? 'stop' : 'ok';
+  } catch {
+    return 'retry';
+  }
+}
 // Conversation exams: without a message the examiner opens; returns the new turns.
 export const converseMyAssignment = (id: string, attemptId: string, message?: string) =>
   request<{ turns: any[]; state: { index: number; probed: boolean; done: boolean }; questionCount: number }>('POST', `/api/me/assignments/${enc(id)}/attempts/${enc(attemptId)}/conversation`, message === undefined ? {} : { message });

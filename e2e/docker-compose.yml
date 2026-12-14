@@ -213,6 +213,8 @@ services:
       LMS_SA_TIMESAVED_SCHOOLS: SA-RIYADH-DEMO
       LMS_SA_CURRICULUM_SCHOOLS: SA-RIYADH-DEMO
       LMS_SA_NAFS_SCHOOLS: SA-RIYADH-DEMO
+      # Exam integrity (anti-cheating track A), as on lms-test (deploy/lms-test.flags.json; docs/lms/ANTI_CHEAT.md): the Saudi school only. Scenario 74.
+      LMS_EXAM_INTEGRITY_SCHOOLS: SA-RIYADH-DEMO
       # Saudi demo guided tour, as on lms-test (deploy/lms-test.flags.json): only for admin@ and student01@riyadh. Scenario 73; the other
       # scenarios that sign in as these two accounts keep it out of their way (localStorage enara_sa_demo_tour_v1 {hidden:true}).
       LMS_SA_DEMO_TOUR: "true"
