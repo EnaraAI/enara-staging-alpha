@@ -1,0 +1,43 @@
+# Exam integrity (anti-cheating track A; docs/lms/ANTI_CHEAT.md): the check on lms-test.enara.app ONLY after each step deploys
+# (deploy/lms-test/anticheat/check.mjs; trial class 7T). Runs on a push to the run branch below. Screenshots and results.json are
+# uploaded as the artifact anticheat-a-check. test.enara.app is frozen: never called. Secrets are never printed.
+name: lms-test anticheat A check
+on:
+  push:
+    branches: ['claude/lms-anticheat-a-check-run']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-anticheat-a-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: deploy/lms-test/anticheat
+    env:
+      AC_OUT: ${{ github.workspace }}/ac-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Check on lms-test
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: node check.mjs
+      - name: Upload screenshots and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anticheat-a-check
+          path: ${{ github.workspace }}/ac-out
+          retention-days: 14
