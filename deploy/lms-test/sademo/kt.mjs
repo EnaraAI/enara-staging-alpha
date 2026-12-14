@@ -162,8 +162,8 @@ async function ktStudent(browser) {
   const tab = async (id) => { await skipTour(page); return clickFirst(page, [page.locator(`button[data-tour="${id}"]`)], 20_000); };
   await page.goto(assertSiteUrl(`${SITE}/`), { waitUntil: 'networkidle', timeout: 90_000 }).catch(() => undefined);
   await sleep(2000); await skipTour(page);
-  if (await tab('progress')) await shot(s, 'laptop', 'kt_09_student_progress_student01');
-  if (await tab('study-plan')) await shot(s, 'laptop', 'kt_10_student_studyplan_student01');
+  if (await tab('progress')) await shot(s, 'laptop', `${PFX}09_student_progress_student01`);
+  if (await tab('study-plan')) await shot(s, 'laptop', `${PFX}10_student_studyplan_student01`);
   if (await tab('results')) {
     await sleep(2500);
     const btns = page.getByRole('button', { name: /^Explanation$/ });
@@ -171,7 +171,7 @@ async function ktStudent(browser) {
     for (let i = 0; i < n; i++) {
       await btns.nth(i).click().catch(() => undefined);
       await page.getByText(/AI Feedback & Explanations|Key Question Explanations/).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
-      await shot(s, 'laptop', `kt_08c_student_explanation_student01_${i + 1}`);
+      await shot(s, 'laptop', `${PFX}08c_student_explanation_student01_${i + 1}`);
       await page.keyboard.press('Escape').catch(() => undefined);
       await page.locator('button[aria-label*="Close" i], button:has-text("Close")').first().click({ timeout: 2000 }).catch(() => undefined);
       await sleep(800);
@@ -186,7 +186,7 @@ async function ktAdmin(browser) {
   const { page } = s;
   await page.goto(assertSiteUrl(`${SITE}/`), { waitUntil: 'networkidle', timeout: 90_000 }).catch(() => undefined);
   await sleep(2000); await skipTour(page);
-  if (await clickFirst(page, [page.locator('button[data-tour="dashboard"]')], 8000)) { await sleep(4000); await shot(s, 'laptop', 'kt_41_admin_dashboard'); }
+  if (await clickFirst(page, [page.locator('button[data-tour="dashboard"]')], 8000)) { await sleep(4000); await shot(s, 'laptop', `${PFX}41_admin_dashboard`); }
   await s.ctx.close();
 }
 
@@ -208,6 +208,7 @@ mkdirSync(OUT, { recursive: true });
 // SADEMO_KT_PART: student (progress, study plan, Explanation) | admin (dashboard; opening it runs the weekly-summary call, so
 // it is shot late to warm that cache for the demo) | both.
 const KT_PART = process.env.SADEMO_KT_PART || 'student';
+const PFX = process.env.SADEMO_KT_PREFIX || 'kt_';
 const browser = await chromium.launch();
 if (KT_PART !== 'admin') await ktStudent(browser);
 if (KT_PART !== 'student') await ktAdmin(browser);

@@ -33,7 +33,8 @@ jobs:
       SADEMO_OUT: ${{ github.workspace }}/sademo-out
       SADEMO_PART: ${{ matrix.part }}
       SADEMO_RESHOOT_ONLY: "1"
-      SADEMO_KT_PART: both
+      SADEMO_KT_PART: student
+      SADEMO_KT_PREFIX: kt_bidi_
     steps:
       - uses: actions/checkout@v4
         with:
