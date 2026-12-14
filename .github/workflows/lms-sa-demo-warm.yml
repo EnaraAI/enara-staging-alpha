@@ -1,0 +1,71 @@
+# Saudi demo warm-up (14 Dec 2026: SA-RIYADH-DEMO demo at 1:00 PM Cairo on lms-test.enara.app ONLY; test.enara.app is frozen).
+# deploy/lms-test/demowarm/run.json "mode":
+#   off  nothing runs (the branch can be pushed without starting anything)
+#   dry  the read-only checks (caps, today's spend, test-spend counter), the warm-up for dry_seconds (2 min), then ONE real live-tutor
+#        turn as a 7A seed learner on the warm services; timings to the step summary
+#   run  the warm-up until end_cairo (2:00 PM), then it stops by itself; refused before 12:25 PM Cairo unless "force": true
+# The warm-up (warm.py) wakes the live teacher's card 0 (the call screen's {clip:"avw"} wake), enara-voice, enara-listen (Arabic and
+# English pools), mishkat-allam (/warm) and tutor-relay, times each cold start, then pings lightly (card every 90 s: it scales down
+# after 120 s; the rest every 3 min). No deploy, no config change, no Anthropic. Secrets only as secrets.X; never printed.
+name: lms-test Saudi demo warm-up
+on:
+  push:
+    branches: ['claude/lms-sa-demo-warm-run', 'claude/lms-sa-demo-warm-dry']
+    paths: ['deploy/lms-test/demowarm/**', '.github/workflows/lms-sa-demo-warm.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lms-sa-demo-warm-${{ github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  warm:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: cfg
+        run: |
+          J=deploy/lms-test/demowarm/run.json
+          echo "mode=$(jq -r '.mode // "off"' $J)" >> "$GITHUB_OUTPUT"
+          echo "turn=$(jq -r '.turn // false' $J)" >> "$GITHUB_OUTPUT"
+          echo "mode $(jq -r '.mode // "off"' $J) at $(TZ=Africa/Cairo date '+%-I:%M %p') Cairo"
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.mode != 'off'
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.mode != 'off'
+        with: { python-version: '3.11' }
+      - name: Guard (the lms-test server, never test.enara.app)
+        if: steps.cfg.outputs.mode != 'off'
+        run: node deploy/lms-test/cli.mjs guard
+      - run: pip install -q modal==1.7.0 requests==2.32.3
+        if: steps.cfg.outputs.mode != 'off'
+      - name: Caps, today's spend, test-spend counter (read only)
+        if: steps.cfg.outputs.mode == 'dry'
+        continue-on-error: true
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node deploy/lms-test/demowarm/checks.mjs caps
+      - name: Warm-up
+        if: steps.cfg.outputs.mode == 'dry' || steps.cfg.outputs.mode == 'run'
+        env:
+          CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+        run: |
+          set -o pipefail
+          J=deploy/lms-test/demowarm/run.json
+          export MODE=${{ steps.cfg.outputs.mode }} END_CAIRO=$(jq -r '.end_cairo // "14:00"' $J) DRY_SECONDS=$(jq -r '.dry_seconds // 120' $J)
+          [ "$(jq -r '.force // false' $J)" = true ] && export FORCE=1
+          python3 deploy/lms-test/demowarm/warm.py 2>&1 | grep --line-buffered -viE "token_id|token_secret|\b(ak|as)-[A-Za-z0-9]{8}"
+      - name: One real live-tutor turn (7A seed learner, warm services)
+        if: always() && steps.cfg.outputs.mode == 'dry' && steps.cfg.outputs.turn == 'true'
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node deploy/lms-test/demowarm/checks.mjs turn
