@@ -160,30 +160,35 @@ async function flagsCheck(browser) {
   await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 30_000 });
   await context.close();
 
+  // From step 2b (rules-v2) tab_leave and paste are context (signal_only): kept with the attempt, never a flag alone.
+  const V2 = STEPS.includes('2b');
+  const signalsOf = (b) => (V2 ? b?.context : b?.flags) ?? [];
   let view;
   for (let i = 0; i < 45; i++) {
     view = await api(TEACHER, 'GET', `/api/exam-integrity/attempts/${attemptId}`);
-    const t = (view.body?.flags ?? []).map((f) => f.type);
+    const t = signalsOf(view.body).map((f) => f.type);
     if (view.status === 200 && t.includes('tab_leave') && t.includes('paste')) break;
     await sleep(2000);
   }
   const flags = view.body?.flags ?? [];
-  const by = Object.fromEntries(flags.map((f) => [f.type, f]));
-  check('B: the teacher sees tab_leave and paste flags', !!by.tab_leave && !!by.paste, flags.map((f) => `${f.type}:${f.strength}`).join(', '));
+  const signals = signalsOf(view.body);
+  const by = Object.fromEntries(signals.map((f) => [f.type, f]));
+  const where = V2 ? 'as context, not flags' : 'flags';
+  check(`B: the teacher sees tab_leave and paste ${where}`, !!by.tab_leave && !!by.paste && (!V2 || !flags.some((f) => ['tab_leave', 'paste', 'score_jump', 'speed'].includes(f.type))), `flags: ${flags.map((f) => f.type).join(',') || 'none'}; context: ${(view.body?.context ?? []).map((f) => f.type).join(',') || 'none'}`);
   check('B: tab_leave low, 3 leaves', by.tab_leave?.strength === 'low' && by.tab_leave?.evidence?.leaves === 3, `${by.tab_leave?.strength} ${by.tab_leave?.evidence?.leaves}`);
-  check('B: paste low, length only', by.paste?.strength === 'low' && by.paste?.evidence?.pasteChars === PASTED.length && !JSON.stringify(flags).includes(PASTED));
-  for (const f of flags) check(`B: ${f.type} has an Arabic and an English reason`, /[ء-ي]/.test(f.reason?.ar ?? '') && (f.reason?.en ?? '').length > 20 && f.source === 'rules' && f.status === 'new' && f.detectorVersion === 'rules-v1');
+  check('B: paste low, length only', by.paste?.strength === 'low' && by.paste?.evidence?.pasteChars === PASTED.length && !JSON.stringify(view.body).includes(PASTED));
+  for (const f of signals) check(`B: ${f.type} has an Arabic and an English reason`, /[ء-ي]/.test(f.reason?.ar ?? '') && (f.reason?.en ?? '').length > 20 && f.source === 'rules' && f.detectorVersion === (V2 ? 'rules-v2' : 'rules-v1'), `${f.detectorVersion}`);
   const dir = await api(DIRECTOR, 'GET', `/api/exam-integrity/attempts/${attemptId}`);
-  check('B: the director sees the same flags', dir.status === 200 && (dir.body?.flags ?? []).length === flags.length, `status ${dir.status}`);
+  check('B: the director sees the same', dir.status === 200 && (dir.body?.flags ?? []).length === flags.length && signalsOf(dir.body).length === signals.length, `status ${dir.status}`);
   const other = await api(OTHER_TEACHER, 'GET', `/api/exam-integrity/attempts/${attemptId}`);
   check('B: a teacher of another class gets 404', other.status === 404, `status ${other.status}`);
   const self = await api(LEARNER, 'GET', `/api/exam-integrity/attempts/${attemptId}`);
   check('B: the learner gets 403', self.status === 403, `status ${self.status}`);
   const mine = await api(LEARNER, 'GET', `/api/me/assignments/${asg.body?.assignment?.id ?? asg.body?.id}`);
-  check('B: nothing about flags in what the learner gets', mine.status === 200 && !/tab_leave|weak_but_correct|score_jump|detectorVersion|rules-v1/i.test(JSON.stringify(mine.body)), `status ${mine.status}`);
+  check('B: nothing about flags in what the learner gets', mine.status === 200 && !/tab_leave|weak_but_correct|unexpected_correct|score_jump|detectorVersion|rules-v\d/i.test(JSON.stringify(mine.body)), `status ${mine.status}`);
   const arch = await api(TEACHER, 'POST', `/api/assignments/${asg.body?.assignment?.id ?? asg.body?.id}/archive`, {});
   check('B: the check quiz is archived after', arch.status < 300, `status ${arch.status}`);
-  results.step2 = { attemptId, assessmentId, flags: flags.map((f) => ({ type: f.type, strength: f.strength, ar: f.reason?.ar, en: f.reason?.en })) };
+  results.step2 = { attemptId, assessmentId, flags: signals.map((f) => ({ type: f.type, strength: f.strength, ar: f.reason?.ar, en: f.reason?.en })) };
 }
 
 // Step 3: the "سلامة الاختبارات / Exam integrity" page. The 7T teacher (Arabic, desktop) opens it from the menu, filters by part B's
@@ -250,12 +255,128 @@ async function pageCheck(browser) {
   }
 }
 
+// Step 2b: unexpected_correct. In the trial class, a fresh objective (archived after), five failed two-question quizzes on it
+// (through the API, as the app sends them), then 10 of 10 typed answers right: one medium flag for the 7T teacher and the director,
+// with the confirmation planned. The flag detail in Arabic and English (desktop) and at phone width; the flag is then marked
+// "طبيعي" with a note, so it stays out of the director's open list. Every check quiz is archived after.
+async function unexpectedCheck(browser) {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const madeAsg = [];
+  const quiz = async (title, objectiveId, questions) => {
+    const created = await api(TEACHER, 'POST', '/api/assessments', {
+      title, subject: 'English', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
+      instructions: 'A short automatic check (trial class); archived after.', questions: questions.map((q) => ({ points: 1, explanation: '', objectiveIds: [objectiveId], difficulty: 2, ...q })),
+    });
+    const assessmentId = (created.body?.assessment ?? created.body)?.id;
+    await api(TEACHER, 'POST', `/api/assessments/${assessmentId}/publish`, {});
+    const asg = await api(TEACHER, 'POST', '/api/assignments', { classId: CLASS, studentIds: [LEARNER_ID], assessmentId, title, dueAt: new Date(Date.now() + 86_400_000).toISOString(), maxAttempts: 1, releasePolicy: 'auto' });
+    const assignmentId = asg.body?.assignment?.id ?? asg.body?.id;
+    if (assignmentId) madeAsg.push(assignmentId);
+    return { assessmentId, assignmentId };
+  };
+  const takeViaApi = async (assignmentId, answers) => {
+    const started = await api(LEARNER, 'POST', `/api/me/assignments/${assignmentId}/attempts`, {});
+    const attemptId = (started.body?.attempt ?? started.body)?.id;
+    const sub = await api(LEARNER, 'POST', `/api/me/assignments/${assignmentId}/attempts/${attemptId}/submit`, { answers });
+    for (let i = 0; i < 45; i++) {
+      const r = await api(LEARNER, 'GET', `/api/me/assignments/${assignmentId}/attempts/${attemptId}/result`);
+      if (r.body?.released) break;
+      await sleep(2000);
+    }
+    return { attemptId, status: sub.status };
+  };
+
+  const o = await api(TEACHER, 'POST', '/api/learning/objectives', { curriculumId: CURRICULUM, code: `AC-UC-${stamp}`, title: `Automatic integrity check ${stamp} (trial class; archived after)` });
+  const objectiveId = (o.body?.objective ?? o.body)?.id;
+  const ap = objectiveId ? await api(TEACHER, 'POST', `/api/learning/objectives/${objectiveId}/approve`, {}) : { status: 0 };
+  check('D: a fresh check objective in the trial curriculum', o.status < 300 && ap.status < 300, `create ${o.status}, approve ${ap.status}`);
+  if (!objectiveId) return;
+  try {
+    let wrongOk = 0;
+    for (let i = 1; i <= 5; i++) {
+      const a = i + 2;
+      const { assignmentId } = await quiz(`Integrity check practice ${i} (${stamp})`, objectiveId, [
+        { id: 'q1', type: 'multiple-choice', text: `What is ${a} × 3?`, options: [String(a * 3), '1', '2', '0'], correctAnswer: String(a * 3) },
+        { id: 'q2', type: 'multiple-choice', text: `What is ${a} × 4?`, options: [String(a * 4), '1', '2', '0'], correctAnswer: String(a * 4) },
+      ]);
+      if ((await takeViaApi(assignmentId, { q1: '1', q2: '2' })).status < 300) wrongOk++;
+    }
+    check('D: tester01 fails five short quizzes on the objective', wrongOk === 5, `${wrongOk}/5`);
+    const typed = Array.from({ length: 10 }, (_, i) => ({ id: `q${i + 1}`, type: 'short-answer', text: `Write ${i + 3} × ${(i % 4) + 6} in digits.`, correctAnswer: String((i + 3) * ((i % 4) + 6)) }));
+    const title = `Integrity check typed answers (${stamp})`;
+    const { assessmentId, assignmentId } = await quiz(title, objectiveId, typed);
+    const { attemptId } = await takeViaApi(assignmentId, Object.fromEntries(typed.map((q) => [q.id, q.correctAnswer])));
+
+    let view;
+    for (let i = 0; i < 45; i++) {
+      view = await api(TEACHER, 'GET', `/api/exam-integrity/attempts/${attemptId}`);
+      if ((view.body?.flags ?? []).some((f) => f.type === 'unexpected_correct')) break;
+      await sleep(2000);
+    }
+    const uc = (view.body?.flags ?? []).find((f) => f.type === 'unexpected_correct');
+    check('D: one unexpected_correct flag, medium, rules-v2', !!uc && uc.strength === 'medium' && uc.detectorVersion === 'rules-v2' && (view.body?.flags ?? []).length === 1, (view.body?.flags ?? []).map((f) => `${f.type}:${f.strength}:${f.detectorVersion}`).join(', ') || 'none');
+    check('D: evidence: 10 of 10 typed, flag level, the level from before the test', uc?.evidence?.items === 10 && uc?.evidence?.right === 10 && uc?.evidence?.level === 'flag' && uc?.evidence?.z > (uc?.evidence?.thresholds?.flag ?? 99) && (uc?.evidence?.questions ?? []).every((q) => q.level < 0.5), `z ${uc?.evidence?.z}, threshold ${uc?.evidence?.thresholds?.flag}`);
+    check('D: two confirmation questions planned on the objective', uc?.evidence?.confirm?.questions === 2 && uc?.evidence?.confirm?.objectiveId === objectiveId);
+    check('D: reason in Arabic and English', /^أجاب إجابةً صحيحة عن 10 من 10 أسئلةٍ مكتوبة/.test(uc?.reason?.ar ?? '') && /^Answered 10 of 10 written-answer questions correctly/.test(uc?.reason?.en ?? ''), uc?.reason?.ar);
+    const dir = await api(DIRECTOR, 'GET', `/api/exam-integrity/attempts/${attemptId}`);
+    check('D: the director sees it too', dir.status === 200 && (dir.body?.flags ?? []).some((f) => f.type === 'unexpected_correct'), `status ${dir.status}`);
+    for (const [who, email, want] of [['the learner', LEARNER, 403], ['another class\'s teacher', OTHER_TEACHER, 404]]) {
+      const r = await api(email, 'GET', `/api/exam-integrity/attempts/${attemptId}`);
+      check(`D: ${who} gets ${want}`, r.status === want, `status ${r.status}`);
+    }
+    const res = await api(LEARNER, 'GET', `/api/me/assignments/${assignmentId}/attempts/${attemptId}/result`);
+    check('D: the learner\'s result is unchanged and says nothing of it', res.status === 200 && !/unexpected_correct|integrity|detectorVersion/i.test(JSON.stringify(res.body)), `status ${res.status}`);
+
+    // The flag detail: Arabic, then English (desktop), then the director at phone width.
+    const ctx = await staffContext(browser, TEACHER, { width: 1366, height: 900 }, 'ar-SA');
+    const page = await ctx.newPage();
+    await page.goto(`${SITE}/`);
+    await page.getByRole('button', { name: PAGE_LINK }).first().click({ timeout: 60_000 });
+    await page.getByTestId('integrity-page').waitFor({ timeout: 30_000 });
+    await page.getByTestId('integrity-filter-test').selectOption(assessmentId);
+    await page.locator('[data-testid="integrity-flag"][data-type="unexpected_correct"]').first().click({ timeout: 30_000 });
+    await page.getByTestId('integrity-detail').waitFor({ timeout: 30_000 });
+    check('D: the detail in Arabic: the reason, the planned confirmation, one line per question', /أجاب إجابةً صحيحة/.test(await page.getByTestId('integrity-reason').innerText())
+      && await page.getByTestId('integrity-confirmation').isVisible() && (await page.getByTestId('integrity-uc-question').count()) === 10);
+    await page.screenshot({ path: join(OUT, 'shots', 'step2b-01-flag-detail-ar.png'), fullPage: true });
+    await page.getByTestId('integrity-lang').click();
+    await page.getByRole('heading', { name: 'Exam integrity' }).first().waitFor({ timeout: 15_000 });
+    check('D: the detail in English, left to right', (await page.getByTestId('integrity-page').getAttribute('dir')) === 'ltr' && /Answered 10 of 10/.test(await page.getByTestId('integrity-reason').innerText()));
+    await page.screenshot({ path: join(OUT, 'shots', 'step2b-02-flag-detail-en.png'), fullPage: true });
+    await page.getByTestId('integrity-lang').click();
+    await ctx.close();
+    const phone = await staffContext(browser, DIRECTOR, { width: 390, height: 844 }, 'ar-SA');
+    const dp = await phone.newPage();
+    await dp.goto(`${SITE}/`);
+    await dp.getByRole('button', { name: 'Menu' }).click({ timeout: 60_000 });
+    await dp.getByRole('button', { name: PAGE_LINK }).first().click({ timeout: 30_000 });
+    await dp.getByTestId('integrity-page').waitFor({ timeout: 30_000 });
+    await dp.getByTestId('integrity-filter-test').selectOption(assessmentId);
+    await dp.locator('[data-testid="integrity-flag"][data-type="unexpected_correct"]').first().click({ timeout: 30_000 });
+    await dp.getByTestId('integrity-detail').waitFor({ timeout: 30_000 });
+    check('D: phone width, no sideways scroll', (await dp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
+    await dp.screenshot({ path: join(OUT, 'shots', 'step2b-03-flag-detail-phone-ar.png'), fullPage: true });
+    await phone.close();
+
+    const rev = await api(TEACHER, 'POST', `/api/exam-integrity/flags/${uc?.id}/review`, { status: 'normal', note: 'فحص آلي بعد النشر (فصل تجريبي).' });
+    check('D: the check flag is marked "طبيعي"', rev.status === 200, `status ${rev.status}`);
+    results.step2b = { attemptId, assessmentId, flag: uc && { strength: uc.strength, z: uc.evidence?.z, thresholds: uc.evidence?.thresholds, expected: uc.evidence?.expected, ar: uc.reason?.ar, en: uc.reason?.en }, context: (view.body?.context ?? []).map((f) => f.type) };
+  } finally {
+    let archived = 0;
+    for (const id of madeAsg) if ((await api(TEACHER, 'POST', `/api/assignments/${id}/archive`, {})).status < 300) archived++;
+    check('D: the check quizzes are archived after', archived === madeAsg.length, `${archived}/${madeAsg.length}`);
+    const arch = await api(TEACHER, 'PATCH', `/api/learning/objectives/${objectiveId}`, { status: 'archived' });
+    check('D: the check objective is archived after', arch.status < 300, `status ${arch.status}`);
+  }
+}
+
 const STEPS = (process.env.AC_STEPS || '2').split(',');
 const browser = await chromium.launch();
 try {
   if (STEPS.includes('2')) await arabicView(browser);
   await flagsCheck(browser);
   if (STEPS.includes('3')) await pageCheck(browser);
+  if (STEPS.includes('2b')) await unexpectedCheck(browser);
 } catch (e) {
   results.errors.push(String(e?.message ?? e).replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, '<jwt>').slice(0, 500));
   summary(`ERROR ${results.errors.at(-1)}`);
