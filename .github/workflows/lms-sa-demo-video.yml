@@ -1,0 +1,76 @@
+# Saudi demo recording (14 Dec 2026, owner-approved): ONE real live lesson on lms-test.enara.app ONLY, as the trial learner
+# tester01@riyadh (seed password from the GitHub secret, never printed), Unit 9 of the trial English course, scripted learner
+# turns in a synthetic Piper voice. Records the whole page (1440x900) and the teacher stream; finish.py makes demo_lesson.mp4
+# (H.264 30 fps + AAC), teacher.mp4 and 3 stills; up to two takes. Runs on a push of plan.json to its own branch.
+# test.enara.app is frozen and never called. No Anthropic. Secrets only as secrets.X.
+name: lms-test Saudi demo recording
+on:
+  push:
+    branches: ['claude/lms-sa-demo-video-run']
+    paths: ['deploy/lms-test/sademo/plan.json']
+permissions:
+  contents: read
+concurrency:
+  group: lms-sa-demo-video
+  cancel-in-progress: false
+jobs:
+  lesson:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: deploy/lms-test/sademo
+        shell: bash -eo pipefail {0}
+    env:
+      LESSON_OUT: ${{ github.workspace }}/lesson-out
+      PIPER_VOICES: ${{ github.workspace }}/piper-voices
+      TZ: Africa/Cairo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Guard (the lms-test server, never test.enara.app)
+        working-directory: .
+        run: node deploy/lms-test/cli.mjs guard
+      - name: Synthetic learner voices (Piper, English and Arabic), ffmpeg
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q piper-tts==1.8.0 numpy
+          mkdir -p "$PIPER_VOICES"
+          for m in en/en_US/ryan/medium/en_US-ryan-medium ar/ar_JO/kareem/medium/ar_JO-kareem-medium; do b=$(basename "$m")
+            curl -sfL -o "$PIPER_VOICES/$b.onnx" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx"
+            curl -sfL -o "$PIPER_VOICES/$b.onnx.json" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$m.onnx.json"; done
+      - name: Browser (Google Chrome)
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chrome
+      - name: The lesson (sign in, start the call, speak, record)
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: |
+          echo "start $(date '+%-I:%M %p') Cairo"
+          node record.mjs
+          echo "end $(date '+%-I:%M %p') Cairo"
+      - name: demo_lesson.mp4, teacher.mp4, 3 stills
+        if: always()
+        run: if [ -s "$LESSON_OUT/takes.json" ]; then python finish.py "$LESSON_OUT" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "no recording"; fi
+      - name: Artifact (video, stills, take records, step screens; no frames)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sa-demo-lesson-${{ github.run_id }}
+          path: |
+            ${{ github.workspace }}/lesson-out/*.mp4
+            ${{ github.workspace }}/lesson-out/*.png
+            ${{ github.workspace }}/lesson-out/*.json
+            ${{ github.workspace }}/lesson-out/take*/take.json
+            ${{ github.workspace }}/lesson-out/take*/debug/*.png
+          retention-days: 14
