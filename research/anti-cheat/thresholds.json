@@ -1,13 +1,210 @@
 {
-  "_doc": "Recommended thresholds from docs/lms/ANTI_CHEAT_ACCURACY.md (step 4). Detector code: backend/src/examIntegrity/mishkat/.",
-  "semantic_similarity": {
-    "encoder": "intfloat/multilingual-e5-small",
-    "ar": { "rareWeight": 0.25, "bands": [ { "minWords": 15, "maxWords": 39, "medium": 0.23 }, { "minWords": 40, "high": 0.29 } ] },
-    "en": { "rareWeight": 0.25, "bands": [ { "minWords": 15, "maxWords": 39, "medium": 0.33 }, { "minWords": 40, "high": 0.08 } ] }
+ "_doc": "Recommended thresholds from docs/lms/ANTI_CHEAT_ACCURACY.md (step 4). Detector code: backend/src/examIntegrity/mishkat/.",
+ "semantic_similarity": {
+  "encoder": "intfloat/multilingual-e5-small",
+  "ar": {
+   "rareWeight": 0.25,
+   "bands": [
+    {
+     "minWords": 15,
+     "maxWords": 39,
+     "medium": 0.23
+    },
+    {
+     "minWords": 40,
+     "high": 0.29
+    }
+   ]
   },
-  "mcq_copying": {
-    "minQuestions": 20,
-    "minClassSize": 10,
-    "thresholds": { "alpha": 1, "model": "joint", "levels": [ { "strength": "high", "minSame": 5, "maxP": 0.0001 }, { "strength": "medium", "minSame": 4, "maxP": 0.001 } ] }
+  "en": {
+   "rareWeight": 0.25,
+   "bands": [
+    {
+     "minWords": 15,
+     "maxWords": 39,
+     "medium": 0.33
+    },
+    {
+     "minWords": 40,
+     "high": 0.08
+    }
+   ]
   }
+ },
+ "mcq_copying": {
+  "minQuestions": 20,
+  "minClassSize": 10,
+  "thresholds": {
+   "alpha": 1,
+   "model": "joint",
+   "levels": [
+    {
+     "strength": "high",
+     "minSame": 5,
+     "maxP": 0.0001
+    },
+    {
+     "strength": "medium",
+     "minSame": 4,
+     "maxP": 0.001
+    }
+   ]
+  }
+ },
+ "unexpected_correct": {
+  "source": "docs/lms/ANTI_CHEAT_ACCURACY.md 'unexpected_correct'; measured on ASSISTments 2009-10 typed answers (diag_rules_assist.py, diag_unexpected_assist.py)",
+  "items": "non-guessable only: typed numeric / short answer / written, right = marked correct or full points; never multiple choice or true/false",
+  "minItems": 10,
+  "level": {
+   "source": "ENARA KT P(mastery) before the test started, the weakest of the item's objectives with 3+ pieces of evidence; 0.5 when none",
+   "kt": {
+    "L0": 0.2,
+    "T": 0.1,
+    "S": 0.1,
+    "G_freeResponse": 0.02,
+    "G_multipleChoice": 0.25,
+    "minEvidence": 3
+   }
+  },
+  "difficulty": {
+   "source": "production: the item's right rate among classmates on this test (5+ classmates, the student excluded), else 0.6. Measured with every pupil's right rate on the problem (ASSISTments), else 0.6"
+  },
+  "formula": "p_i = sigmoid(logit(L_i) + logit(d_i) - logit(0.65)), logit clipped to [0.02, 0.98]; z = (sum right_i - sum p_i) / sqrt(sum p_i (1 - p_i))",
+  "center": 0.65,
+  "zThresholds": {
+   "innocent_0.1pct": [
+    {
+     "minItems": 10,
+     "maxItems": 29,
+     "z": 6.1
+    },
+    {
+     "minItems": 30,
+     "z": 6.4
+    }
+   ],
+   "innocent_1pct": [
+    {
+     "minItems": 10,
+     "maxItems": 14,
+     "z": 3.7
+    },
+    {
+     "minItems": 15,
+     "maxItems": 19,
+     "z": 4.0
+    },
+    {
+     "minItems": 20,
+     "maxItems": 29,
+     "z": 4.2
+    },
+    {
+     "minItems": 30,
+     "maxItems": 39,
+     "z": 4.7
+    },
+    {
+     "minItems": 40,
+     "z": 5.1
+    }
+   ]
+  },
+  "confirmation": {
+   "question": "the student's next one or two unseen typed items on the skill of the right answer the model least expected",
+   "measured_at_1pct_threshold": {
+    "10": {
+     "fail1_innocent": [
+      59,
+      149
+     ],
+     "fail1_weakCopier": [
+      586,
+      862
+     ],
+     "bothWrong2_innocent": [
+      29,
+      127
+     ],
+     "bothWrong2_weakCopier": [
+      409,
+      774
+     ]
+    },
+    "15": {
+     "fail1_innocent": [
+      42,
+      85
+     ],
+     "fail1_weakCopier": [
+      324,
+      470
+     ],
+     "bothWrong2_innocent": [
+      22,
+      76
+     ],
+     "bothWrong2_weakCopier": [
+      233,
+      426
+     ]
+    },
+    "20": {
+     "fail1_innocent": [
+      19,
+      56
+     ],
+     "fail1_weakCopier": [
+      216,
+      319
+     ],
+     "bothWrong2_innocent": [
+      8,
+      49
+     ],
+     "bothWrong2_weakCopier": [
+      146,
+      272
+     ]
+    },
+    "30": {
+     "fail1_innocent": [
+      11,
+      31
+     ],
+     "fail1_weakCopier": [
+      99,
+      152
+     ],
+     "bothWrong2_innocent": [
+      2,
+      25
+     ],
+     "bothWrong2_weakCopier": [
+      72,
+      139
+     ]
+    },
+    "40": {
+     "fail1_innocent": [
+      3,
+      19
+     ],
+     "fail1_weakCopier": [
+      58,
+      92
+     ],
+     "bothWrong2_innocent": [
+      1,
+      17
+     ],
+     "bothWrong2_weakCopier": [
+      42,
+      81
+     ]
+    }
+   },
+   "note": "at the 0.1% threshold there are only 2-11 flagged innocents per length, too few to measure"
+  }
+ }
 }
