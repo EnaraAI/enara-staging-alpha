@@ -40,7 +40,12 @@ export interface AttemptSummary {
   firstEventAt: string | null;
   lastEventAt: string | null;
   questions: QuestionSummary[];
+  /** Each time away, in time order (at most MAX_PERIODS): the review page's timeline and the tab_leave rule. */
+  periods: AwayPeriod[];
 }
+
+export interface AwayPeriod { from: string; to: string; ms: number; kind: 'hidden' | 'blur'; questionId: string | null; open: boolean }
+export const MAX_PERIODS = 200;
 
 const ms = (d: Date | string) => new Date(d).getTime();
 const iso = (n: number | null) => (n === null ? null : new Date(n).toISOString());
@@ -53,7 +58,7 @@ export function summarizeEvents(events: SummaryEvent[], opts: { endAt?: Date | s
     if (!s) { s = { questionId: id, firstOpenedAt: null, firstAnsweredAt: null, lastAnsweredAt: null, viewToAnswerMs: null, leaves: 0, awayMs: 0, pastes: 0, pasteChars: 0, copies: 0, answerLength: null, _open: null, _ans: null, _last: null }; q.set(id, s); }
     return s;
   };
-  const out: AttemptSummary = { events: events.length, pages: 0, devices: 0, leaves: 0, hiddenLeaves: 0, blurLeaves: 0, awayMs: 0, longestAwayMs: 0, pastes: 0, pasteChars: 0, copies: 0, firstEventAt: null, lastEventAt: null, questions: [] };
+  const out: AttemptSummary = { events: events.length, pages: 0, devices: 0, leaves: 0, hiddenLeaves: 0, blurLeaves: 0, awayMs: 0, longestAwayMs: 0, pastes: 0, pasteChars: 0, copies: 0, firstEventAt: null, lastEventAt: null, questions: [], periods: [] };
   if (!sorted.length) return out;
   out.firstEventAt = iso(ms(sorted[0].at));
   out.lastEventAt = iso(ms(sorted[sorted.length - 1].at));
@@ -62,16 +67,16 @@ export function summarizeEvents(events: SummaryEvent[], opts: { endAt?: Date | s
   const attemptOpenedAt = ms(sorted[0].at);
   const endAt = opts.endAt ? Math.max(ms(opts.endAt), ms(sorted[sorted.length - 1].at)) : ms(sorted[sorted.length - 1].at);
   // Away periods, per page: [start, end, questionId].
-  const away: { from: number; to: number; questionId: string | null }[] = [];
+  const away: { from: number; to: number; questionId: string | null; kind: 'hidden' | 'blur'; open: boolean }[] = [];
   const byPage = new Map<string, SummaryEvent[]>();
   for (const e of sorted) { const l = byPage.get(e.pageId) ?? []; l.push(e); byPage.set(e.pageId, l); }
   for (const list of byPage.values()) {
     let current: string | null = null;
     let hidden: { at: number; q: string | null } | null = null;
     let blur: { at: number; q: string | null } | null = null;
-    const close = (start: { at: number; q: string | null }, at: number, awayMs: number | null | undefined, kind: 'hidden' | 'blur') => {
+    const close = (start: { at: number; q: string | null }, at: number, awayMs: number | null | undefined, kind: 'hidden' | 'blur', open = false) => {
       const dur = Math.max(0, typeof awayMs === 'number' ? awayMs : at - start.at);
-      away.push({ from: start.at, to: start.at + dur, questionId: start.q });
+      away.push({ from: start.at, to: start.at + dur, questionId: start.q, kind, open });
       out.leaves += 1; out[kind === 'hidden' ? 'hiddenLeaves' : 'blurLeaves'] += 1; out.awayMs += dur; out.longestAwayMs = Math.max(out.longestAwayMs, dur);
       if (start.q) { const s = Q(start.q); s.leaves += 1; s.awayMs += dur; }
     };
@@ -116,8 +121,8 @@ export function summarizeEvents(events: SummaryEvent[], opts: { endAt?: Date | s
       }
     }
     // Still away when the events end: until the attempt ended.
-    if (hidden) close(hidden, endAt, null, 'hidden');
-    if (blur) close(blur, endAt, null, 'blur');
+    if (hidden) close(hidden, endAt, null, 'hidden', true);
+    if (blur) close(blur, endAt, null, 'blur', true);
   }
   const awayBetween = (from: number, to: number) => away.reduce((n, p) => n + Math.max(0, Math.min(to, p.to) - Math.max(from, p.from)), 0);
   out.questions = [...q.values()].map((s) => {
@@ -126,5 +131,7 @@ export function summarizeEvents(events: SummaryEvent[], opts: { endAt?: Date | s
     const { _open, _ans, _last, ...rest } = s; // eslint-disable-line @typescript-eslint/no-unused-vars
     return { ...rest, firstOpenedAt: iso(s._open), firstAnsweredAt: iso(s._ans), lastAnsweredAt: iso(s._last), viewToAnswerMs };
   }).sort((a, b) => (a.firstOpenedAt ?? '9').localeCompare(b.firstOpenedAt ?? '9') || a.questionId.localeCompare(b.questionId));
+  out.periods = away.sort((a, b) => a.from - b.from).slice(0, MAX_PERIODS)
+    .map((p) => ({ from: iso(p.from)!, to: iso(p.to)!, ms: p.to - p.from, kind: p.kind, questionId: p.questionId, open: p.open }));
   return out;
 }

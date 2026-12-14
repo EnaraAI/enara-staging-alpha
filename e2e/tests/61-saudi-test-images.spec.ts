@@ -82,7 +82,7 @@ test.describe.serial('61 · Saudi pack: images in tests', () => {
     await sp.goto(`${ENARA}/`);
     await sp.getByRole('button', { name: 'Assignments' }).first().click({ timeout: 45_000 });
     await sp.getByRole('button', { name: t.title }).first().click({ timeout: 30_000 });
-    await sp.getByRole('button', { name: 'Start' }).click();
+    await sp.getByRole('button', { name: 'ابدأ', exact: true }).click(); // her screen language is Arabic
     const img1 = sp.getByTestId('q-image-1'); const img2 = sp.getByTestId('q-image-2');
     await expect(img1).toBeVisible({ timeout: 30_000 });
     await expect(img2).toBeVisible();
@@ -103,8 +103,8 @@ test.describe.serial('61 · Saudi pack: images in tests', () => {
     const officialIndex = (await qs.nth(0).innerText()).includes(stem) ? 1 : 0;
     await qs.nth(officialIndex).getByText('ج', { exact: true }).click();
     await qs.nth(1 - officialIndex).getByText('24', { exact: true }).click();
-    await sp.getByRole('button', { name: 'Submit' }).first().click();
-    await sp.getByRole('dialog').getByRole('button', { name: 'Submit' }).click();
+    await sp.getByRole('button', { name: 'تسليم', exact: true }).first().click();
+    await sp.getByRole('dialog').getByRole('button', { name: 'تسليم', exact: true }).click();
     await sc.close();
 
     let mineView: any;

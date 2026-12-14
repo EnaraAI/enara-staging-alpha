@@ -53,19 +53,19 @@ async function shown(page: Page): Promise<{ text: string; options: string[] }[]>
     options: [...f.querySelectorAll('label span')].map((s) => (s.textContent ?? '').trim()),
   })));
 }
-/** Opens the assignment and starts (or continues) it. */
+/** Opens the assignment and starts (or continues) it. The page follows the student's language (Arabic for student B). */
 async function openExam(page: Page, id: string) {
   await page.goto(`${ENARA}/?exam=${id}`);
   await expect(page.getByRole('heading', { name: ASSIGNMENT })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: /^(Start|Continue)$/ }).click();
-  await expect(page.getByText(/\d+ of 6 answered/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /^(Start|Continue|ابدأ|متابعة)$/ }).click();
+  await expect(page.getByText(/\d+ of 6 answered|أُجيب عن \d+ من 6/)).toBeVisible({ timeout: 30_000 });
 }
 const choose = (page: Page, questionText: string, option: string) =>
   page.locator('fieldset').filter({ hasText: questionText }).getByLabel(option, { exact: true }).check();
 /** "Save", and the server has the answers (PUT …/draft answered 200). */
 async function save(page: Page) {
   const saved = page.waitForResponse((r) => /\/draft$/.test(new URL(r.url()).pathname) && r.request().method() === 'PUT' && r.status() === 200);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: /^(Save|حفظ)$/ }).click();
   await saved;
 }
 const chosen = (page: Page, questionText: string, option: string) =>
@@ -179,9 +179,10 @@ test.describe.serial('76 · a different order for each student: grading unchange
       expect(await shown(second.page)).toEqual(order);
       for (const q of order.slice(0, 2)) await expect(chosen(second.page, q.text, B_PICKS[q.text])).toBeChecked();
       for (const q of order.slice(2)) await choose(second.page, q.text, B_PICKS[q.text]);
-      await second.page.getByRole('button', { name: 'Submit', exact: true }).first().click();
-      await second.page.getByRole('dialog').getByRole('button', { name: 'Submit', exact: true }).click();
-      await expect(second.page.getByRole('heading', { name: 'Your submission' })).toBeVisible({ timeout: 60_000 });
+      // The Arabic UI: the student's test page is in Arabic (anti-cheating step 2).
+      await second.page.getByRole('button', { name: 'تسليم', exact: true }).first().click();
+      await second.page.getByRole('dialog').getByRole('button', { name: 'تسليم', exact: true }).click();
+      await expect(second.page.getByRole('heading', { name: 'تسليمك' })).toBeVisible({ timeout: 60_000 });
       const mine = await enaraApi.get(`/api/me/assignments/${s.shuffle.id}`, tB);
       const resultPath = `/api/me/assignments/${s.shuffle.id}/attempts/${mine.attempts[0].attemptId}/result`;
       await expect.poll(async () => (await enaraApi.get(resultPath, tB)).released, { timeout: 90_000 }).toBe(true);

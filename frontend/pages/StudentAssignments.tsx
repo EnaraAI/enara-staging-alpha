@@ -19,7 +19,8 @@ import { EngineQuestion, engineShowsStem, type UiLang } from '../components/Engi
 import { QuestionImage } from '../components/QuestionImage';
 import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
-import { IntegrityNotice, useExamIntegrity } from '../components/ExamIntegrity';
+import { useExamIntegrity } from '../components/ExamIntegrity';
+import { arabicDateTime, localeOf, studentText, type StudentText } from '../services/studentTestText';
 import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
 import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
 import { inSafeExamBrowser, sebLinkWithCode } from '../services/seb';
@@ -29,7 +30,8 @@ import { isolateLtr } from '../components/BidiText';
 // grades submissions and shows results as soon as they pass its checks;
 // students can ask their teacher to look again at a result.
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong');
+// Server messages are in English: an Arabic screen shows its own words instead.
+const errorText = (err: unknown, t: StudentText) => (t.lang === 'ar' ? t.somethingWrong : err instanceof Error ? err.message : t.somethingWrong);
 
 // Locked exam (backend services/lockedExam.ts): what the server says when this browser may not open the exam.
 type LockedInfo = { reason?: string | null; message?: { ar: string; en: string } | null; openInSebUrl?: string; downloadUrl?: string; quitUrl?: string };
@@ -81,27 +83,30 @@ function LockedExamNotice({ info, assignmentId, lang }: { info: LockedInfo; assi
   );
 }
 
-const STATUS: Record<string, { label: string; tone: string }> = {
-  not_started: { label: 'Not started', tone: 'bg-slate-100 text-slate-700' },
-  in_progress: { label: 'In progress', tone: 'bg-sky-100 text-sky-800' },
-  submitted: { label: 'Submitted', tone: 'bg-indigo-100 text-indigo-800' },
-  grading: { label: 'Submitted · grading', tone: 'bg-indigo-100 text-indigo-800' },
-  grading_delayed: { label: 'Submitted · result delayed', tone: 'bg-amber-100 text-amber-800' },
-  awaiting_review: { label: 'Submitted · being marked', tone: 'bg-indigo-100 text-indigo-800' },
-  graded: { label: 'Marked · not released yet', tone: 'bg-indigo-100 text-indigo-800' },
-  released: { label: 'Results ready', tone: 'bg-emerald-100 text-emerald-800' },
-  missing: { label: 'Missing', tone: 'bg-rose-100 text-rose-800' },
+// Labels are in the learner's screen language (services/studentTestText.ts); the colours are the same in both.
+const STATUS_TONE: Record<string, string> = {
+  not_started: 'bg-slate-100 text-slate-700',
+  in_progress: 'bg-sky-100 text-sky-800',
+  submitted: 'bg-indigo-100 text-indigo-800',
+  grading: 'bg-indigo-100 text-indigo-800',
+  grading_delayed: 'bg-amber-100 text-amber-800',
+  awaiting_review: 'bg-indigo-100 text-indigo-800',
+  graded: 'bg-indigo-100 text-indigo-800',
+  released: 'bg-emerald-100 text-emerald-800',
+  missing: 'bg-rose-100 text-rose-800',
 };
 
-const formatWhen = (iso: string, tz: string) => {
+const formatWhen = (iso: string, tz: string, t: StudentText) => {
+  if (t.lang === 'ar') return arabicDateTime(iso, tz);
+  const locale = localeOf(t.lang);
   try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(iso));
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(iso));
   } catch {
-    return new Date(iso).toLocaleString();
+    return new Date(iso).toLocaleString(locale);
   }
 };
 
-function Countdown({ until, onEnd }: { until: string; onEnd: () => void }) {
+function Countdown({ until, onEnd, t }: { until: string; onEnd: () => void; t: StudentText }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -115,41 +120,41 @@ function Countdown({ until, onEnd }: { until: string; onEnd: () => void }) {
   const s = Math.floor((left % 60000) / 1000);
   return (
     <span className={`inline-flex items-center gap-1 text-sm font-semibold tabular-nums ${left < 120000 ? 'text-rose-700' : 'text-slate-700'}`} role="timer" aria-live="off">
-      <Clock className="w-4 h-4" /> {m}:{String(s).padStart(2, '0')} left
+      <Clock className="w-4 h-4" /> {t.timeLeft(`${m}:${String(s).padStart(2, '0')}`)}
     </span>
   );
 }
 
-function Appeal({ assignmentId, attemptId, questionId, onDone }: { assignmentId: string; attemptId: string; questionId?: string; onDone: () => void }) {
+function Appeal({ assignmentId, attemptId, questionId, onDone, t }: { assignmentId: string; attemptId: string; questionId?: string; onDone: () => void; t: StudentText }) {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!open) return <button onClick={() => setOpen(true)} className="text-xs text-teal-700 font-semibold">Ask your teacher to look again</button>;
+  if (!open) return <button onClick={() => setOpen(true)} className="text-xs text-teal-700 font-semibold">{t.appealAsk}</button>;
   const send = async () => {
     setBusy(true);
     try {
       await appealMyResult(assignmentId, attemptId, message, questionId);
-      toast.success('Sent to your teacher', 'They will reply here.');
+      toast.success(t.appealSent, t.appealReply);
       setOpen(false);
       onDone();
     } catch (err) {
-      toast.error('Not sent', errorText(err));
+      toast.error(t.notSent, errorText(err, t));
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="space-y-2">
-      <textarea aria-label="What should your teacher look at?" dir="auto" className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm" placeholder="What should your teacher look at again, and why?" value={message} onChange={(e) => setMessage(e.target.value)} />
+      <textarea aria-label={t.appealLabel} dir="auto" className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm" placeholder={t.appealPlaceholder} value={message} onChange={(e) => setMessage(e.target.value)} />
       <div className="flex gap-2">
-        <button disabled={busy || !message.trim()} onClick={send} className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-semibold disabled:opacity-50">Send</button>
-        <button onClick={() => setOpen(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs">Cancel</button>
+        <button disabled={busy || !message.trim()} onClick={send} className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-semibold disabled:opacity-50">{t.send}</button>
+        <button onClick={() => setOpen(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs">{t.cancel}</button>
       </div>
     </div>
   );
 }
 
-function Result({ r, assignmentId, onChanged }: { r: any; assignmentId: string; onChanged: () => void }) {
+function Result({ r, assignmentId, onChanged, t, tz }: { r: any; assignmentId: string; onChanged: () => void; t: StudentText; tz: string }) {
   // While grading runs, check back every few seconds until the result is in.
   const reload = useRef(onChanged);
   reload.current = onChanged;
@@ -159,23 +164,23 @@ function Result({ r, assignmentId, onChanged }: { r: any; assignmentId: string; 
     return () => clearInterval(t);
   }, [r.released, r.processing, r.attemptId]);
   if (!r.released) {
-    const when = `Submitted ${new Date(r.submittedAt).toLocaleString()}${r.late ? ' (late)' : ''}.`;
-    if (r.processing === 'delayed') return <p className="text-sm text-amber-800">{when} Your result is taking longer than usual. Your teacher has been told and will check it; no score has been given yet.</p>;
-    if (r.processing === 'with_teacher') return <p className="text-sm text-slate-600">{when} Your teacher is marking this.</p>;
-    return <p className="text-sm text-slate-600 inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> {when} Enara is grading your answers. Your result appears here when it's ready.</p>;
+    const when = t.submittedAt(t.lang === 'ar' ? arabicDateTime(r.submittedAt, tz) : new Date(r.submittedAt).toLocaleString(), !!r.late);
+    if (r.processing === 'delayed') return <p className="text-sm text-amber-800">{when} {t.delayed}</p>;
+    if (r.processing === 'with_teacher') return <p className="text-sm text-slate-600">{when} {t.withTeacher}</p>;
+    return <p className="text-sm text-slate-600 inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> {when} {t.grading}</p>;
   }
   const appealFor = (questionId?: string) => (r.appeals || []).find((p: any) => (p.questionId ?? null) === (questionId ?? null));
   const AppealState = ({ questionId }: { questionId?: string }) => {
     const p = appealFor(questionId);
-    if (!p) return <Appeal assignmentId={assignmentId} attemptId={r.attemptId} questionId={questionId} onDone={onChanged} />;
-    if (p.status === 'open') return <p className="text-xs text-slate-500">You asked your teacher to look again. Waiting for their reply.</p>;
-    return <p className="text-xs text-slate-700 bg-slate-50 rounded p-2" dir="auto"><b>Your teacher {p.status === 'upheld' ? 'agreed' : 'kept the grade'}:</b> {p.response}</p>;
+    if (!p) return <Appeal assignmentId={assignmentId} attemptId={r.attemptId} questionId={questionId} onDone={onChanged} t={t} />;
+    if (p.status === 'open') return <p className="text-xs text-slate-500">{t.appealWaiting}</p>;
+    return <p className="text-xs text-slate-700 bg-slate-50 rounded p-2"><b>{t.appealAnswered(p.status === 'upheld')}</b> <span dir="auto">{p.response}</span></p>;
   };
   return (
     <div className="space-y-3">
       <p className="text-lg font-bold text-slate-900">
-        {r.totalPoints} / {r.maxPoints} points <span className="text-slate-500 font-medium">({r.score}%)</span>
-        {r.late && <span className="ml-2 text-xs font-semibold text-amber-700">submitted late</span>}
+        {t.scoreLine(r.totalPoints, r.maxPoints)} <span className="text-slate-500 font-medium">({t.pct(r.score)})</span>
+        {r.late && <span className="ms-2 text-xs font-semibold text-amber-700">{t.submittedLate}</span>}
       </p>
       {r.overallFeedback && <p className="text-sm bg-emerald-50 border border-emerald-100 rounded-lg p-3 text-slate-800" dir="auto">{r.overallFeedback}</p>}
       <ol className="space-y-3">
@@ -185,25 +190,25 @@ function Result({ r, assignmentId, onChanged }: { r: any; assignmentId: string; 
               <p className="text-sm font-semibold text-slate-900" dir="auto">{i + 1}. {a.questionText}</p>
               <span className="text-sm font-semibold tabular-nums text-slate-700 shrink-0">{a.points ?? '–'} / {a.maxPoints}</span>
             </div>
-            <p className="text-sm text-slate-700 whitespace-pre-wrap" dir="auto"><span className="text-slate-500">Your answer: </span>{String(a.answerText || a.studentAnswer || '—')}</p>
-            {r.answerKeyShown && a.correctAnswer !== undefined && <p className="text-sm text-slate-700">Correct answer: <b>{String(a.correctAnswer)}</b></p>}
+            <p className="text-sm text-slate-700 whitespace-pre-wrap"><span className="text-slate-500">{t.yourAnswer}</span><span dir="auto">{String(a.answerText || a.studentAnswer || '—')}</span></p>
+            {r.answerKeyShown && a.correctAnswer !== undefined && <p className="text-sm text-slate-700">{t.correctAnswer}<b dir="auto">{String(a.correctAnswer)}</b></p>}
             {r.answerKeyShown && a.explanation && <p className="text-sm text-slate-600" dir="auto">{a.explanation}</p>}
-            {a.scoreExplanation && <p className="text-sm text-slate-700" dir="auto"><span className="text-slate-500">Why this score: </span>{a.scoreExplanation}</p>}
-            {a.strengths?.length > 0 && <p className="text-sm text-emerald-800" dir="auto"><span className="font-semibold">What went well: </span>{a.strengths.join(' · ')}</p>}
-            {a.improvements?.length > 0 && <p className="text-sm text-amber-800" dir="auto"><span className="font-semibold">To work on: </span>{a.improvements.join(' · ')}</p>}
+            {a.scoreExplanation && <p className="text-sm text-slate-700"><span className="text-slate-500">{t.whyScore}</span><span dir="auto">{a.scoreExplanation}</span></p>}
+            {a.strengths?.length > 0 && <p className="text-sm text-emerald-800"><span className="font-semibold">{t.wentWell}</span><span dir="auto">{a.strengths.join(' · ')}</span></p>}
+            {a.improvements?.length > 0 && <p className="text-sm text-amber-800"><span className="font-semibold">{t.toWorkOn}</span><span dir="auto">{a.improvements.join(' · ')}</span></p>}
             {a.feedback && <p className="text-sm text-slate-800 bg-slate-50 rounded p-2" dir="auto">{a.feedback}</p>}
             <AppealState questionId={a.questionId} />
           </li>
         ))}
       </ol>
-      {!r.answerKeyShown && <p className="text-xs text-slate-500">Correct answers are shown when the assignment closes, if your teacher allows it.</p>}
+      {!r.answerKeyShown && <p className="text-xs text-slate-500">{t.keyLater}</p>}
     </div>
   );
 }
 
 // Conversation exam: the AI examiner asks each question in turn (and may ask
 // one follow-up); what the student says is recorded as their answer.
-function ConversationExam({ assignmentId, attempt, questionCount, busy, onSubmit }: { assignmentId: string; attempt: any; questionCount: number; busy: boolean; onSubmit: () => void }) {
+function ConversationExam({ assignmentId, attempt, questionCount, busy, onSubmit, t }: { assignmentId: string; attempt: any; questionCount: number; busy: boolean; onSubmit: () => void; t: StudentText }) {
   const [turns, setTurns] = useState<any[]>(attempt.conversation || []);
   const [state, setState] = useState<{ index: number; probed: boolean; done: boolean } | null>(attempt.conversationState);
   const [msg, setMsg] = useState('');
@@ -221,11 +226,11 @@ function ConversationExam({ assignmentId, attempt, questionCount, busy, onSubmit
       if (text) setMsg('');
     } catch (err) {
       setTurns((t) => t.filter((x) => !x.pending));
-      toast.error('Not sent', errorText(err));
+      toast.error(t.notSent, errorText(err, t));
     } finally {
       setSending(false);
     }
-  }, [assignmentId, attempt.id]);
+  }, [assignmentId, attempt.id, t]);
 
   useEffect(() => {
     if (!started.current && !attempt.conversationState) { started.current = true; send(); }
@@ -239,43 +244,43 @@ function ConversationExam({ assignmentId, attempt, questionCount, busy, onSubmit
       <div className="px-5 py-3 border-b border-slate-200 flex items-center gap-3">
         <div className="w-9 h-9 rounded-full bg-teal-700 text-white flex items-center justify-center"><MessagesSquare className="w-4 h-4" aria-hidden="true" /></div>
         <div className="flex-1">
-          <p className="font-semibold text-slate-900 text-sm">AI examiner</p>
-          <p className="text-xs text-slate-500">{done ? 'All questions done' : `Question ${current} of ${questionCount}`} · Answer in your own words</p>
+          <p className="font-semibold text-slate-900 text-sm">{t.examiner}</p>
+          <p className="text-xs text-slate-500">{done ? t.allDone : t.questionOf(current, questionCount)} · {t.ownWords}</p>
         </div>
         <div className="w-40 h-1.5 bg-slate-100 rounded-full overflow-hidden" aria-hidden="true">
           <div className="h-full bg-teal-600 transition-all" style={{ width: `${((done ? questionCount : current - 1) / questionCount) * 100}%` }} />
         </div>
       </div>
       <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-50" aria-live="polite">
-        {turns.map((t, i) => (
-          <div key={i} className={`flex ${t.role === 'student' ? 'justify-end' : 'justify-start'}`}>
-            <div dir="auto" className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${t.role === 'student' ? 'bg-teal-700 text-white rounded-br-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'} ${t.pending ? 'opacity-70' : ''}`}>
-              {t.kind === 'follow_up' && <span className="block text-[11px] font-semibold text-teal-700 mb-0.5">Follow-up</span>}
-              {t.text}
+        {turns.map((turn, i) => (
+          <div key={i} className={`flex ${turn.role === 'student' ? 'justify-end' : 'justify-start'}`}>
+            <div dir="auto" className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${turn.role === 'student' ? 'bg-teal-700 text-white rounded-br-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'} ${turn.pending ? 'opacity-70' : ''}`}>
+              {turn.kind === 'follow_up' && <span className="block text-[11px] font-semibold text-teal-700 mb-0.5">{t.followUp}</span>}
+              {turn.text}
             </div>
           </div>
         ))}
-        {sending && <div className="flex items-center gap-2 text-xs text-slate-500"><Loader2 className="w-3 h-3 animate-spin" /> The examiner is listening…</div>}
+        {sending && <div className="flex items-center gap-2 text-xs text-slate-500"><Loader2 className="w-3 h-3 animate-spin" /> {t.listening}</div>}
         <div ref={endRef} />
       </div>
       {done ? (
         <div className="p-4 border-t border-slate-200 flex items-center justify-between gap-3">
-          <p className="text-sm text-slate-600">Your answers are saved. Submit to have them marked.</p>
-          <button disabled={busy} onClick={onSubmit} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">Submit exam</button>
+          <p className="text-sm text-slate-600">{t.savedSubmit}</p>
+          <button disabled={busy} onClick={onSubmit} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">{t.submitExam}</button>
         </div>
       ) : (
         <form className="p-3 border-t border-slate-200 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (msg.trim() && !sending && state) send(msg.trim()); }}>
           <textarea
-            aria-label="Your answer"
+            aria-label={t.yourAnswerLabel}
             dir="auto"
             rows={2}
             className="flex-1 border border-slate-300 rounded-lg p-2.5 text-sm resize-none"
-            placeholder="Type your answer…"
+            placeholder={t.typeAnswer}
             value={msg}
             onChange={(e) => setMsg(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (msg.trim() && !sending && state) send(msg.trim()); } }}
           />
-          <button type="submit" disabled={!msg.trim() || sending || !state} className="px-4 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-1.5"><Send className="w-4 h-4" aria-hidden="true" /> Send</button>
+          <button type="submit" disabled={!msg.trim() || sending || !state} className="px-4 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-1.5"><Send className="w-4 h-4 rtl:-scale-x-100" aria-hidden="true" /> {t.send}</button>
         </form>
       )}
     </div>
@@ -292,6 +297,12 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const [uiLang, setUiLang] = useState<UiLang>('en');
   useEffect(() => { fetchMe().then((m: any) => { if (m?.uiLanguage === 'ar' || m?.uiLanguage === 'en') setUiLang(m.uiLanguage); }).catch(() => undefined); }, []);
   const switchLang = () => { const next: UiLang = uiLang === 'ar' ? 'en' : 'ar'; setUiLang(next); saveMyUiLanguage(next).catch(() => undefined); };
+  // The page's own words follow the same language (Arabic: right to left).
+  const t = studentText(uiLang);
+  // Arabic screens show dates in the school's clock (Institution.timeZone) even when an assignment was saved with UTC; English as before.
+  const [schoolTz, setSchoolTz] = useState<string | null>(null);
+  const zoneOf = (tz: string) => (t.lang === 'ar' && schoolTz ? schoolTz : tz);
+  const when = (iso: string, tz: string) => formatWhen(iso, zoneOf(tz), t);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -303,7 +314,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   // Exam integrity (docs/lms/ANTI_CHEAT.md): records while an attempt is open, when the school has it on.
   const integrity = useExamIntegrity(openId && work ? work.attempt?.id : null, Boolean(work?.integrity?.enabled));
 
-  const loadList = () => fetchMyAssignments().then((r) => setList(r.assignments)).catch((err) => { toast.error('Could not load assignments', errorText(err)); setList([]); });
+  const loadList = () => fetchMyAssignments().then((r: any) => { if (r.schoolTimeZone) setSchoolTz(r.schoolTimeZone); setList(r.assignments); }).catch((err) => { toast.error(t.couldNotLoad, errorText(err, t)); setList([]); });
   useEffect(() => { loadList(); }, []);
   // Opened from an LMS activity: that assignment straight away.
   useEffect(() => { if (initialAssignmentId) void open(initialAssignmentId); }, [initialAssignmentId]);
@@ -314,9 +325,11 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     setWork(null);
     setLocked(null);
     try {
-      setDetail(await fetchMyAssignment(id));
+      const d = await fetchMyAssignment(id);
+      if (d?.schoolTimeZone) setSchoolTz(d.schoolTimeZone);
+      setDetail(d);
     } catch (err) {
-      toast.error('Could not open assignment', errorText(err));
+      toast.error(t.couldNotOpen, errorText(err, t));
       setOpenId(null);
     }
   };
@@ -324,7 +337,9 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   // Quiet reload (no loading state), for polling and after an appeal.
   const refresh = async (id: string) => {
     try {
-      setDetail(await fetchMyAssignment(id));
+      const d = await fetchMyAssignment(id);
+      if (d?.schoolTimeZone) setSchoolTz(d.schoolTimeZone);
+      setDetail(d);
     } catch {
       // Keep what is shown; the next refresh tries again.
     }
@@ -342,7 +357,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     } catch (err) {
       const refused = lockedFromError(err);
       if (refused) { setLocked(refused); return; }
-      toast.error('Could not start', errorText(err));
+      toast.error(t.couldNotStart, errorText(err, t));
     } finally {
       setBusy(false);
     }
@@ -374,13 +389,13 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     try {
       await submitMyAssignment(openId, work.attempt.id, answers);
       integrity.submitted();
-      toast.success('Submitted', 'Your work was received.');
+      toast.success(t.submitted, t.received);
       setWork(null);
       await Promise.all([open(openId), loadList()]);
     } catch (err) {
       const refused = lockedFromError(err);
       if (refused) setLocked(refused);
-      toast.error('Not submitted', `${refused ? refused.message?.en ?? errorText(err) : errorText(err)} Your saved answers are kept.`);
+      toast.error(t.notSubmitted, t.notSubmittedBody(refused ? refused.message?.[t.lang] ?? errorText(err, t) : errorText(err, t)));
     } finally {
       setBusy(false);
     }
@@ -392,20 +407,19 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
       const r = await startTutorHandoff(kind, refId);
       onAskTutor('', r.sessionId);
     } catch (err) {
-      toast.error('Tutor not available', errorText(err));
+      toast.error(t.tutorUnavailable, errorText(err, t));
     }
   };
 
-  if (list === null) return <div className="p-8 flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
+  if (list === null) return <div className="p-8 flex items-center gap-2 text-slate-500" dir={t.dir} lang={t.lang}><Loader2 className="w-4 h-4 animate-spin" /> {t.loading}</div>;
 
   if (openId && work && work.format === 'english_conversation' && work.speaking) {
     return (
-      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-4">
+      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-4" dir={t.dir} lang={t.lang}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm font-semibold text-slate-700">Speaking exam</p>
-          {work.attempt.expiresAt && work.speakingAttempt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting what you said.'); submit(); }} />}
+          <p className="text-sm font-semibold text-slate-700">{t.speakingExam}</p>
+          {work.attempt.expiresAt && work.speakingAttempt && <Countdown t={t} until={work.attempt.expiresAt} onEnd={() => { toast.info(t.timeUp, t.submittingSpeech); submit(); }} />}
         </div>
-        {integrity.enabled && <IntegrityNotice lang={uiLang} />}
         <SpeakingExam assignmentId={openId} attempt={{ ...work.attempt, speakingStarted: Boolean(work.speakingAttempt) }} settings={work.speaking} busy={busy} onSubmit={submit} />
       </div>
     );
@@ -413,18 +427,18 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
 
   if (openId && work && work.format === 'conversation') {
     return (
-      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-4">
+      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-4" dir={t.dir} lang={t.lang}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm font-semibold text-slate-700">Conversation exam</p>
-          {work.attempt.expiresAt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting your answers.'); submit(); }} />}
+          <p className="text-sm font-semibold text-slate-700">{t.conversationExam}</p>
+          {work.attempt.expiresAt && <Countdown t={t} until={work.attempt.expiresAt} onEnd={() => { toast.info(t.timeUp, t.submittingAnswers); submit(); }} />}
         </div>
-        {integrity.enabled && <IntegrityNotice lang={uiLang} />}
         <ConversationExam
           assignmentId={openId}
           attempt={work.attempt}
           questionCount={work.questions.filter((q) => q.type === 'open-response' || q.type === 'short-answer').length}
           busy={busy}
           onSubmit={submit}
+          t={t}
         />
       </div>
     );
@@ -433,22 +447,21 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   if (openId && work) {
     const answered = work.questions.filter((q) => (answers[q.id] ?? '').trim()).length;
     return (
-      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-5">
+      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-5" dir={t.dir} lang={t.lang} data-testid="assignment-work">
         <div className="flex flex-wrap items-center justify-between gap-3 sticky top-0 bg-slate-50/95 py-2 z-10">
-          <p className="text-sm text-slate-600">{answered} of {work.questions.length} answered · {savedAt ? `saved ${new Date(savedAt).toLocaleTimeString()}` : 'not saved yet'}</p>
+          <p className="text-sm text-slate-600" data-testid="assignment-progress">{t.progress(answered, work.questions.length, savedAt ? new Date(savedAt).toLocaleTimeString(localeOf(t.lang)) : null)}</p>
           {work.questions.some((q: any) => q.type === 'engine') && (
             <button type="button" onClick={switchLang} data-testid="ui-lang" lang={uiLang === 'en' ? 'ar' : 'en'} aria-label={uiLang === 'en' ? 'العربية' : 'English'} className="min-w-[44px] min-h-[36px] px-3 rounded-full border border-slate-300 text-sm font-semibold">{uiLang === 'en' ? 'ع' : 'EN'}</button>
           )}
-          {work.attempt.expiresAt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting your answers.'); submit(); }} />}
+          {work.attempt.expiresAt && <Countdown t={t} until={work.attempt.expiresAt} onEnd={() => { toast.info(t.timeUp, t.submittingAnswers); submit(); }} />}
         </div>
         {locked && <LockedExamNotice info={locked} assignmentId={openId ?? undefined} lang={uiLang} />}
-        {integrity.enabled && <IntegrityNotice lang={uiLang} />}
         {work.questions.map((q: any, i: number) => (
           <fieldset key={q.id} ref={integrity.watch(q.id)} data-integrity-q={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
-            <legend className="sr-only">Question {i + 1}</legend>
+            <legend className="sr-only">{t.questionN(i + 1)}</legend>
             <div className="flex justify-between gap-3">
               <p className="font-semibold text-slate-900" dir="auto"><bdi dir="ltr">{i + 1}.</bdi> {q.type === 'engine' && !engineShowsStem(q) ? '' : q.text}</p>
-              <span className="text-xs text-slate-500 shrink-0">{q.points} pt{q.points === 1 ? '' : 's'}</span>
+              <span className="text-xs text-slate-500 shrink-0">{t.points(q.points)}</span>
             </div>
             {q.passageImage?.url && <QuestionImage image={q.passageImage} testId={`q-passage-image-${i + 1}`} />}
             {q.image?.url && <QuestionImage image={q.image} testId={`q-image-${i + 1}`} />}
@@ -456,17 +469,18 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
               <EngineQuestion q={q} index={i} lang={uiLang} value={answers[q.id] ?? ''} onChange={(v) => { setAnswers({ ...answers, [q.id]: v }); dirty.current = true; integrity.answered(q.id, String(v ?? '').length); }} />
             ) : q.type === 'multiple-choice' || q.type === 'true-false' ? (
               <div className="mt-3 space-y-2">
+                {/* A true/false item with no options answers "True" or "False" (the key's words), shown in the learner's language. */}
                 {(q.type === 'true-false' && !q.options?.length ? ['True', 'False'] : q.options).map((o: string) => (
                   <label key={o} className="flex items-center gap-2 text-sm text-slate-800 border border-slate-200 rounded-lg px-3 py-2 cursor-pointer has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50">
                     <input type="radio" name={`q-${q.id}`} checked={answers[q.id] === o} onChange={() => { setAnswers({ ...answers, [q.id]: o }); dirty.current = true; integrity.answered(q.id); }} />
-                    <span dir="auto">{o}</span>
+                    <span dir="auto">{q.type === 'true-false' && !q.options?.length ? (o === 'True' ? t.trueLabel : t.falseLabel) : o}</span>
                   </label>
                 ))}
               </div>
             ) : (
               <>
                 <textarea
-                  aria-label={`Answer to question ${i + 1}`}
+                  aria-label={t.answerTo(i + 1)}
                   dir="auto"
                   className="mt-3 w-full border border-slate-300 rounded-lg p-3 text-sm min-h-[110px]"
                   value={answers[q.id] ?? ''}
@@ -474,10 +488,10 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
                 />
                 {q.rubric?.criteria?.length > 0 && (
                   <details className="mt-2 text-xs text-slate-600">
-                    <summary className="cursor-pointer">How this is marked</summary>
+                    <summary className="cursor-pointer">{t.howMarked}</summary>
                     <ul className="mt-1 space-y-1">
                       {q.rubric.criteria.map((c: any) => (
-                        <li key={c.id}><b>{c.title}</b> ({c.maxPoints} pts): {c.levels.map((l: any) => `${l.label} ${l.points}`).join(' · ')}</li>
+                        <li key={c.id}><b dir="auto">{c.title}</b> ({t.rubricPoints(c.maxPoints)}): {c.levels.map((l: any) => `${l.label} ${l.points}`).join(' · ')}</li>
                       ))}
                     </ul>
                   </details>
@@ -487,17 +501,17 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           </fieldset>
         ))}
         <div className="flex flex-wrap gap-3">
-          <button onClick={save} className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-semibold">Save</button>
-          <button disabled={busy} onClick={() => setConfirm(true)} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">Submit</button>
+          <button onClick={save} className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-semibold">{t.save}</button>
+          <button disabled={busy} onClick={() => setConfirm(true)} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">{t.submit}</button>
         </div>
         {confirm && createPortal(
-          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-[1000]" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-[1000]" role="dialog" aria-modal="true" aria-labelledby="confirm-title" dir={t.dir} lang={t.lang}>
             <div className="bg-white rounded-xl p-5 max-w-sm w-full space-y-3">
-              <h2 id="confirm-title" className="font-bold text-slate-900">Submit your work?</h2>
-              <p className="text-sm text-slate-600">{answered} of {work.questions.length} questions answered. You can't change answers after submitting.</p>
+              <h2 id="confirm-title" className="font-bold text-slate-900">{t.confirmTitle}</h2>
+              <p className="text-sm text-slate-600">{t.confirmBody(answered, work.questions.length)}</p>
               <div className="flex justify-end gap-2">
-                <button onClick={() => setConfirm(false)} className="px-3 py-2 text-sm rounded-lg border border-slate-300">Keep working</button>
-                <button onClick={submit} className="px-3 py-2 text-sm rounded-lg bg-teal-700 text-white font-semibold">Submit</button>
+                <button onClick={() => setConfirm(false)} className="px-3 py-2 text-sm rounded-lg border border-slate-300">{t.keepWorking}</button>
+                <button onClick={submit} className="px-3 py-2 text-sm rounded-lg bg-teal-700 text-white font-semibold">{t.submit}</button>
               </div>
             </div>
           </div>,
@@ -508,24 +522,23 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   }
 
   if (openId) {
-    if (!detail) return <div className="p-8 flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>;
+    if (!detail) return <div className="p-8 flex items-center gap-2 text-slate-500" dir={t.dir} lang={t.lang}><Loader2 className="w-4 h-4 animate-spin" /> {t.loading}</div>;
     const a = detail.assignment;
     return (
-      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-5">
-        <button onClick={() => { setOpenId(null); loadList(); }} className="inline-flex items-center gap-1 text-sm text-teal-700 font-semibold"><ArrowLeft className="w-4 h-4" /> All assignments</button>
+      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-5" dir={t.dir} lang={t.lang}>
+        <button onClick={() => { setOpenId(null); loadList(); }} className="inline-flex items-center gap-1 text-sm text-teal-700 font-semibold"><ArrowLeft className="w-4 h-4 rtl:-scale-x-100" /> {t.allAssignments}</button>
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h1 className="text-xl font-bold text-slate-900" dir="auto">{a.title}</h1>
-            <span className={`text-xs font-semibold px-2 py-1 rounded ${STATUS[detail.status]?.tone}`}>{STATUS[detail.status]?.label ?? detail.status}</span>
+            <span className={`text-xs font-semibold px-2 py-1 rounded ${STATUS_TONE[detail.status] ?? ''}`}>{t.status[detail.status] ?? detail.status}</span>
           </div>
           {a.instructions && <p className="text-sm text-slate-700 whitespace-pre-wrap" dir="auto">{a.instructions}</p>}
           <p className="text-sm text-slate-600">
-            Due {formatWhen(a.dueAt, a.timeZone)} ({a.timeZone}){a.originalDueAt !== a.dueAt ? ' · extended for you' : ''} · {a.questionCount} questions · {a.totalPoints} points
-            {a.timeLimitMinutes ? ` · ${a.timeLimitMinutes} minutes once you start` : ''} · {a.maxAttempts} attempt{a.maxAttempts === 1 ? '' : 's'}
+            {t.dueLine({ when: when(a.dueAt, a.timeZone), tz: zoneOf(a.timeZone), extended: a.originalDueAt !== a.dueAt, questions: a.questionCount, points: a.totalPoints, minutes: a.timeLimitMinutes, attempts: a.maxAttempts })}
           </p>
-          {a.format === 'english_conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">Speaking exam: you talk with an AI examiner using your microphone. You'll need a working microphone and a quiet place.</p>}
-          {a.format === 'conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">Conversation exam: an AI examiner asks you each question and you answer in your own words. It may ask you to explain a little more, but it can't give hints.</p>}
-          {a.latePolicy === 'accept_late' && a.closesAt && <p className="text-xs text-amber-700">Late work accepted until {formatWhen(a.closesAt, a.timeZone)} and marked late.</p>}
+          {a.format === 'english_conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">{t.speakingInfo}</p>}
+          {a.format === 'conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">{t.conversationInfo}</p>}
+          {a.latePolicy === 'accept_late' && a.closesAt && <p className="text-xs text-amber-700">{t.lateUntil(when(a.closesAt, a.timeZone))}</p>}
           {detail.lockedExam?.allowed && (
             <p lang={uiLang} dir={uiLang === 'ar' ? 'rtl' : 'ltr'} className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2 flex items-center gap-2" data-testid="locked-exam-ok">
               <Lock className="w-4 h-4" aria-hidden="true" /> <span>{LOCKED_TEXT[uiLang].ok}</span>
@@ -535,10 +548,10 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
             <LockedExamNotice info={locked ?? detail.lockedExam} assignmentId={a.id} lang={uiLang} />
           ) : detail.canStart || detail.openAttemptId ? (
             <button disabled={busy} onClick={start} className="mt-2 px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">
-              {detail.openAttemptId ? 'Continue' : detail.attempts.length ? 'Start another attempt' : a.format === 'conversation' ? 'Start conversation exam' : a.format === 'english_conversation' ? 'Start speaking exam' : 'Start'}
+              {detail.openAttemptId ? t.continue : detail.attempts.length ? t.startAnother : a.format === 'conversation' ? t.startConversation : a.format === 'english_conversation' ? t.startSpeaking : t.start}
             </button>
           ) : (
-            !detail.attempts.length && <p className="text-sm text-slate-600">{detail.window?.reason === 'not_open_yet' ? `Opens ${formatWhen(a.opensAt, a.timeZone)}.` : 'This assignment is closed.'}</p>
+            !detail.attempts.length && <p className="text-sm text-slate-600">{detail.window?.reason === 'not_open_yet' ? t.opens(when(a.opensAt, a.timeZone)) : t.closed}</p>
           )}
         </div>
         {detail.lockedExam?.quitUrl && inSafeExamBrowser() && detail.attempts.length > 0 && !detail.openAttemptId && (
@@ -547,13 +560,13 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           </a>
         )}
         {onAskTutor && a.tutorPolicy !== 'blocked' && !detail.attempts.some((r: any) => r.released) && (
-          <button onClick={() => askTutor('assignment', a.id)} className="text-sm text-teal-700 font-semibold">Get help from the AI tutor{a.tutorPolicy === 'hints_only' ? ' (hints only)' : ''}</button>
+          <button onClick={() => askTutor('assignment', a.id)} className="text-sm text-teal-700 font-semibold">{t.tutorHelp(a.tutorPolicy === 'hints_only')}</button>
         )}
         {detail.attempts.map((r: any) => (
           <section key={r.attemptId} className="bg-white border border-slate-200 rounded-xl p-5">
-            <h2 className="text-sm font-semibold text-slate-800 mb-2">Your submission</h2>
-            <Result r={r} assignmentId={a.id} onChanged={() => refresh(a.id)} />
-            {r.released && onAskTutor && <button onClick={() => askTutor('result', r.attemptId)} className="mt-3 text-sm text-teal-700 font-semibold">Go over this with the AI tutor</button>}
+            <h2 className="text-sm font-semibold text-slate-800 mb-2">{t.yourSubmission}</h2>
+            <Result r={r} assignmentId={a.id} onChanged={() => refresh(a.id)} t={t} tz={zoneOf(a.timeZone)} />
+            {r.released && onAskTutor && <button onClick={() => askTutor('result', r.attemptId)} className="mt-3 text-sm text-teal-700 font-semibold">{t.tutorReview}</button>}
           </section>
         ))}
       </div>
@@ -569,28 +582,28 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     const shown = filter === 'todo' ? todo : filter === 'done' ? done : list;
     const tone = (st: string) => (st === 'released' ? 'success' : st === 'missing' ? 'danger' : st === 'grading_delayed' ? 'warning' : st === 'not_started' ? 'neutral' : 'info') as 'success' | 'danger' | 'warning' | 'neutral' | 'info';
     return (
-      <div className="sp-page sp-stack" data-testid="student-assignments-spark">
-        <SparkPageHeader eyebrow="Assignments" title="Your assignments" help="Work your teachers set. Open one to start it, carry on, or see your result." />
+      <div className="sp-page sp-stack" data-testid="student-assignments-spark" dir={t.dir} lang={t.lang}>
+        <SparkPageHeader eyebrow={t.assignments} title={t.yourAssignments} help={t.listHelp} />
         <div className="sp-grid k4">
-          <KpiCard label="To do" value={todo.length} icon={ListTodo} note={todo.length ? 'not handed in yet' : 'all handed in'} />
-          <KpiCard label="Due in the next 7 days" value={week} icon={CalendarClock} tone={week ? 'warn' : 'default'} />
-          <KpiCard label="Results ready" value={ready} icon={CheckCircle2} note="released by your teachers" />
+          <KpiCard label={t.toDo} value={todo.length} icon={ListTodo} note={todo.length ? t.notHandedIn : t.allHandedIn} />
+          <KpiCard label={t.dueNext7} value={week} icon={CalendarClock} tone={week ? 'warn' : 'default'} />
+          <KpiCard label={t.resultsReady} value={ready} icon={CheckCircle2} note={t.releasedByTeachers} />
         </div>
-        <SparkChips label="Show" value={filter} onChange={setFilter} options={[{ id: 'todo', label: 'To do', count: todo.length }, { id: 'done', label: 'Handed in', count: done.length }, { id: 'all', label: 'All', count: list.length }]} />
+        <SparkChips label={t.show} value={filter} onChange={setFilter} options={[{ id: 'todo', label: t.toDo, count: todo.length }, { id: 'done', label: t.handedIn, count: done.length }, { id: 'all', label: t.all, count: list.length }]} />
         <SparkCard>
           {!shown.length ? (
-            <p className="sp-empty">{!list.length ? 'No assignments yet. Work your teachers set will appear here.' : filter === 'todo' ? 'Nothing to do right now. Well done.' : 'Nothing here yet.'}</p>
+            <p className="sp-empty">{!list.length ? t.noAssignments : filter === 'todo' ? t.nothingToDo : t.nothingHere}</p>
           ) : (
             <ul className="sp-list">
               {shown.map((a) => (
                 <li key={a.id}>
                   <div className="grow">
                     <div className="t" dir="auto">{a.title}</div>
-                    <div className="s">Due {formatWhen(a.dueAt, a.timeZone)}{a.lateIfSubmittedNow ? ' · now accepted as late' : ''}{a.lockedExam ? ' · Locked exam (Safe Exam Browser)' : ''}</div>
+                    <div className="s">{t.due(when(a.dueAt, a.timeZone))}{a.lateIfSubmittedNow ? t.nowLate : ''}{a.lockedExam ? t.lockedTag : ''}</div>
                   </div>
-                  <SparkBadge tone={tone(a.status)}>{STATUS[a.status]?.label ?? a.status}{a.late ? ' · late' : ''}</SparkBadge>
+                  <SparkBadge tone={tone(a.status)}>{t.status[a.status] ?? a.status}{a.late ? t.lateTag : ''}</SparkBadge>
                   <button type="button" className={`sp-btn ${a.status === 'not_started' || a.status === 'in_progress' ? 'primary' : 'secondary'} sm`} data-open={a.id} onClick={() => open(a.id)}>
-                    {a.status === 'not_started' ? 'Start' : a.status === 'in_progress' ? 'Continue' : 'Open'}
+                    {a.status === 'not_started' ? t.start : a.status === 'in_progress' ? t.continue : t.open}
                   </button>
                 </li>
               ))}
@@ -602,20 +615,20 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   }
 
   return (
-    <div className="max-w-4xl mx-auto p-4 sm:p-8 space-y-4">
-      <h1 className="text-2xl font-bold text-slate-900">Assignments</h1>
+    <div className="max-w-4xl mx-auto p-4 sm:p-8 space-y-4" dir={t.dir} lang={t.lang}>
+      <h1 className="text-2xl font-bold text-slate-900">{t.assignments}</h1>
       {!list.length ? (
-        <p className="text-slate-600">No assignments yet. Work your teachers set will appear here.</p>
+        <p className="text-slate-600">{t.noAssignments}</p>
       ) : (
         <ul className="space-y-3">
           {list.map((a) => (
             <li key={a.id}>
-              <button onClick={() => open(a.id)} className="w-full text-left bg-white border border-slate-200 rounded-xl p-4 hover:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600">
+              <button onClick={() => open(a.id)} className="w-full text-start bg-white border border-slate-200 rounded-xl p-4 hover:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <span className="font-semibold text-slate-900" dir="auto">{a.title}</span>
-                  <span className={`text-xs font-semibold px-2 py-1 rounded ${STATUS[a.status]?.tone}`}>{STATUS[a.status]?.label ?? a.status}{a.late ? ' · late' : ''}</span>
+                  <span className={`text-xs font-semibold px-2 py-1 rounded ${STATUS_TONE[a.status] ?? ''}`}>{t.status[a.status] ?? a.status}{a.late ? t.lateTag : ''}</span>
                 </div>
-                <p className="text-sm text-slate-600 mt-1">Due {formatWhen(a.dueAt, a.timeZone)}{a.lateIfSubmittedNow ? ' · now accepted as late' : ''}{a.lockedExam ? ' · Locked exam (Safe Exam Browser)' : ''}</p>
+                <p className="text-sm text-slate-600 mt-1">{t.due(when(a.dueAt, a.timeZone))}{a.lateIfSubmittedNow ? t.nowLate : ''}{a.lockedExam ? t.lockedTag : ''}</p>
               </button>
             </li>
           ))}

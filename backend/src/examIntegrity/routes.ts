@@ -3,7 +3,7 @@ import { authMiddleware, type AuthRequest } from '../middleware/auth.middleware'
 import { AppError, asyncHandler } from '../middleware/errorHandler';
 import { AssessmentAttempt } from '../models/AssessmentAttempt';
 import { Student } from '../models/Student';
-import { ExamIntegrityEvent } from './models';
+import { ExamIntegrityEvent, ExamIntegrityFlag } from './models';
 import { attemptInScope, classOfAttempt, scopeOf } from './scope';
 import { summarizeEvents } from './summary';
 import { examIntegrityOnAnywhere } from './switch';
@@ -30,11 +30,14 @@ examIntegrityRoutes.get('/attempts/:attemptId', h(async (req, res) => {
   const attempt = await AssessmentAttempt.findOne({ id: String(req.params.attemptId), institutionId: scope.institutionId })
     .select('id studentId institutionId assessmentId assessmentTitle assignmentId subject status startedAt submittedAt score').lean();
   if (!attempt || !(await attemptInScope(scope, attempt, req.user!.id))) throw new AppError('Not found', 404, 'NOT_FOUND');
-  const [events, student, classId] = await Promise.all([
+  const [events, student, classId, flags] = await Promise.all([
     ExamIntegrityEvent.find({ attemptId: attempt.id }).sort({ at: 1, seq: 1 }).limit(3000)
       .select('-_id type at seq pageId questionId awayMs textLength answerLength deviceHash ua framed').lean(),
     Student.findOne({ id: attempt.studentId }).select('name').lean(),
     classOfAttempt(attempt),
+    // Only flags routed to staff (models.ts FLAG_ROUTES): signals and confirmation triggers stay out of this view.
+    ExamIntegrityFlag.find({ attemptId: attempt.id, route: { $nin: ['trigger_confirmation', 'signal_only'] } }).sort({ createdAt: 1 })
+      .select('-_id id type source strength route score reason evidence status reviewedByName reviewedAt reviewNote confirmation detectorVersion createdAt updatedAt').lean(),
   ]);
   res.json({
     attempt: {
@@ -43,5 +46,6 @@ examIntegrityRoutes.get('/attempts/:attemptId', h(async (req, res) => {
     },
     summary: summarizeEvents(events as never, { endAt: attempt.submittedAt ?? null }),
     events,
+    flags,
   });
 }));

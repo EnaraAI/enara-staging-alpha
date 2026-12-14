@@ -1,5 +1,5 @@
 import { test, expect, type Frame, type Page } from '@playwright/test';
-import { enaraApi, enaraFrame, frameSession, login } from '../lib/enara';
+import { enaraApi, enaraFrame, frameSession, frameToken, login } from '../lib/enara';
 import { moodleCli, moodleProvision, moodleSession } from '../lib/moodle';
 import { activityByName, activityUrl, addThroughPicker } from '../lib/picker';
 import { readState, saveState, shot } from '../lib/state';
@@ -62,18 +62,21 @@ async function start(page: Page, cmid: number, title: string): Promise<Frame> {
   const f = await enaraFrame(page);
   expect((await frameSession(f)).role).toBe('student');
   await expect(f.getByRole('heading', { name: title })).toBeVisible();
-  await f.getByRole('button', { name: /^(Start|Start another attempt|Continue)$/ }).click();
+  // The account's screen language may be Arabic (the Arabic test below switches it): either language's start button.
+  await f.getByRole('button', { name: /^(Start|Start another attempt|Continue|ابدأ|ابدأ محاولة أخرى|متابعة)$/ }).click();
   await expect(q(f, 'q1')).toBeVisible({ timeout: 30_000 });
   return f;
 }
 
-async function submit(f: Frame) {
-  await expect(f.getByText('7 of 7 answered')).toBeVisible();
-  await f.getByRole('button', { name: 'Submit', exact: true }).first().click();
+// The page's own words follow the screen language (services/studentTestText.ts).
+async function submit(f: Frame, lang: 'en' | 'ar' = 'en') {
+  const w = lang === 'ar' ? { answered: 'أُجيب عن 7 من 7', submit: 'تسليم', again: 'ابدأ محاولة أخرى' } : { answered: '7 of 7 answered', submit: 'Submit', again: 'Start another attempt' };
+  await expect(f.getByText(w.answered)).toBeVisible();
+  await f.getByRole('button', { name: w.submit, exact: true }).first().click();
   const dialog = f.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
+  await dialog.getByRole('button', { name: w.submit, exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(f.getByRole('button', { name: /Start another attempt/ })).toBeVisible({ timeout: 60_000 });
+  await expect(f.getByRole('button', { name: w.again, exact: true })).toBeVisible({ timeout: 60_000 });
 }
 
 const grade = (cmid: number) => moodleCli('grade', { course: 'ENARATEST', cmid, user: 'student.test' });
@@ -121,24 +124,31 @@ test.describe.serial('21 · assessment engine: every closed type, English and Ar
     const { page, context } = await moodleSession(browser, 'student.test');
     await page.setViewportSize({ width: 390, height: 844 });
     const f = await start(page, s.engine.cmidAr, TITLE_AR);
-    const lang = f.getByTestId('ui-lang');
-    if ((await lang.innerText()).trim() === 'ع') await lang.click();
-    await expect(q(f, 'q2').getByRole('radio', { name: 'صح' })).toBeVisible();
-    await expect(q(f, 'q4')).toHaveAttribute('dir', 'rtl');
-    await q(f, 'q1').getByLabel('القاهرة', { exact: true }).check();
-    await q(f, 'q2').getByRole('radio', { name: 'خطأ' }).click(); // wrong on purpose
-    await q(f, 'q3').locator('[data-blank="blank_1"]').fill('المَدْرَسَة'); // tashkeel: still right
-    await q(f, 'q3').locator('[data-blank="blank_2"]').fill('البيت');
-    await q(f, 'q4').locator('[data-left="l1"]').selectOption({ label: 'القاهرة' });
-    await q(f, 'q4').locator('[data-left="l2"]').selectOption({ label: 'باريس' });
-    await q(f, 'q4').locator('[data-left="l3"]').selectOption({ label: 'طوكيو' });
-    await q(f, 'q5').getByRole('textbox').first().fill('١٢٠'); // no unit: half
-    await orderItems(f, 'q6', ['a', 'b', 'c', 'd']);
-    await q(f, 'q7').locator('[data-drop="drop_1"]').selectOption('كتبت');
-    const sideways = await f.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(sideways).toBeLessThanOrEqual(1);
-    await shot(page, '21-engine-arabic-phone');
-    await submit(f);
+    try {
+      const lang = f.getByTestId('ui-lang');
+      if ((await lang.innerText()).trim() === 'ع') await lang.click();
+      await expect(f.getByTestId('assignment-work')).toHaveAttribute('dir', 'rtl'); // the page's own words switch too
+      await expect(f.getByRole('button', { name: 'حفظ', exact: true })).toBeVisible();
+      await expect(q(f, 'q2').getByRole('radio', { name: 'صح' })).toBeVisible();
+      await expect(q(f, 'q4')).toHaveAttribute('dir', 'rtl');
+      await q(f, 'q1').getByLabel('القاهرة', { exact: true }).check();
+      await q(f, 'q2').getByRole('radio', { name: 'خطأ' }).click(); // wrong on purpose
+      await q(f, 'q3').locator('[data-blank="blank_1"]').fill('المَدْرَسَة'); // tashkeel: still right
+      await q(f, 'q3').locator('[data-blank="blank_2"]').fill('البيت');
+      await q(f, 'q4').locator('[data-left="l1"]').selectOption({ label: 'القاهرة' });
+      await q(f, 'q4').locator('[data-left="l2"]').selectOption({ label: 'باريس' });
+      await q(f, 'q4').locator('[data-left="l3"]').selectOption({ label: 'طوكيو' });
+      await q(f, 'q5').getByRole('textbox').first().fill('١٢٠'); // no unit: half
+      await orderItems(f, 'q6', ['a', 'b', 'c', 'd']);
+      await q(f, 'q7').locator('[data-drop="drop_1"]').selectOption('كتبت');
+      const sideways = await f.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(sideways).toBeLessThanOrEqual(1);
+      await shot(page, '21-engine-arabic-phone');
+      await submit(f, 'ar');
+    } finally {
+      // The account keeps the language it chose: back to English for the scenarios after this one.
+      await enaraApi.put('/api/me/ui-language', await frameToken(f), { language: 'en' });
+    }
     await expect.poll(() => grade(s.engine.cmidAr).finalgrade, { timeout: 120_000, intervals: [1000, 2000, 3000] }).toBe(80);
     await context.close();
   });

@@ -25,6 +25,18 @@ import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/nami
 import { isLocked, lockedExamStatus } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
 import { orderForAttempt, shuffleOn } from '../services/examShuffle';
+import { Institution } from '../models/Institution';
+import { Student } from '../models/Student';
+import { validZone } from '../schoolApp/schoolTime';
+
+/** The learner's school clock (Institution.timeZone, e.g. Asia/Riyadh), so the page shows dates in the school's time even when an
+ * assignment was saved with UTC; null when the school has none. */
+async function schoolTimeZoneOf(req: AuthRequest): Promise<string | null> {
+  const institutionId = req.user!.institutionId ?? (await Student.findOne({ id: req.user!.studentId }).select('institutionId').lean())?.institutionId;
+  if (!institutionId) return null;
+  const tz = (await Institution.findOne({ id: institutionId }).select('timeZone').lean())?.timeZone;
+  return validZone(tz) ? tz : null;
+}
 
 // Network and clock tolerance around deadlines and time limits.
 export const GRACE_MS = 2 * 60 * 1000;
@@ -125,11 +137,12 @@ function resultView(t: AttemptLike, revealKey: boolean) {
 // GET /api/me/assignments
 export const listMyAssignments = asyncHandler(async (req: AuthRequest, res: Response) => {
   const studentId = req.user!.studentId!;
-  const { items, also } = await visibleAssignmentsFolded(studentId);
+  const [{ items, also }, schoolTimeZone] = await Promise.all([visibleAssignmentsFolded(studentId), schoolTimeZoneOf(req)]);
   const attempts = await AssessmentAttempt.find({ studentId, assignmentId: { $in: items.map((a) => a.id) } })
     .select('assignmentId status gradingStatus submittedAt')
     .lean();
   res.json({
+    schoolTimeZone,
     assignments: items.map((a) => {
       const mine = attempts.filter((t) => t.assignmentId === a.id);
       const w = submissionWindow(a, studentId);
@@ -168,7 +181,9 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
   const w = submissionWindow(a, studentId);
   // Mishkat7B scales to zero: opening work it grades warms it up (fire-and-forget, throttled; switch mishkat7b).
   if (w.open) prewarmMishkat7b(version.questions as unknown[]);
+  const schoolTimeZone = await schoolTimeZoneOf(req);
   res.json({
+    schoolTimeZone,
     assignment: {
       id: a.id,
       title: a.title,

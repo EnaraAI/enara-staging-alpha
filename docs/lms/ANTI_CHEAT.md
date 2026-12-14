@@ -14,7 +14,6 @@ submission, and never tells the student they were flagged. Flags are seen only b
 (`deploy/lms-test.flags.json`); in the e2e stack it is the same (`e2e/docker-compose.yml`, scenario 74). Off for a school means:
 
 - nothing is recorded;
-- the exam page shows no notice;
 - `/api/exam-integrity/*` answers 404 for that school's staff.
 
 When no school has it, the whole `/api/exam-integrity` router is 404. Code: `backend/src/examIntegrity/switch.ts`.
@@ -35,18 +34,14 @@ Not covered:
 - The kids app quizzes (Tutor track).
 
 The start-attempt responses (`POST /api/me/assignments/:id/attempts`, `POST /api/me/assessments/:id/attempts`) carry
-`integrity: { enabled }`. When it is on, the page shows one line to the student, in their language:
-
-- Arabic: "حرصًا على عدالة الاختبار، تسجّل هذه الصفحة مغادرتك لها ولصق النصوص أو نسخها (دون محتواها). لا تُستخدم الكاميرا ولا الميكروفون."
-- English: "To keep tests fair, this page notes when you leave it and when you paste or copy text (never the text itself). No camera or
-  microphone is used."
+`integrity: { enabled }`. The page shows the student **nothing** about it: no notice line, in either language (the owner's
+decision, 14 Dec 2026; step 1 had shipped a one-line notice, removed in step 2).
 
 There is no camera, no microphone, and no screen capture. Answer text and pasted or copied text are **never** sent, only lengths.
 
 ### The client
 
-The client is `frontend/services/examIntegrity.ts` (the recorder) and `frontend/components/ExamIntegrity.tsx` (the hook and the
-notice). How it sends:
+The client is `frontend/services/examIntegrity.ts` (the recorder) and `frontend/components/ExamIntegrity.tsx` (the hook). How it sends:
 
 - Events are queued and sent every 10 s, or at 20 events, in batches of at most 50.
 - A page going to the background sends at once (keepalive), since it may never come back.
@@ -132,7 +127,7 @@ Rules:
 - A period still open at the end runs to `endAt` (the submit).
 - `viewToAnswerMs` never makes an answer look faster than it was.
 
-## Flags (the store; detectors from step 2)
+## Flags (the store)
 
 Collection `exam_integrity_flags`, model `ExamIntegrityFlag`. It is generic: a detector is a `type` + `source` and its evidence is
 JSON.
@@ -143,6 +138,7 @@ JSON.
 | `type` | snake_case, 2–40 characters: `weak_but_correct`, `score_jump`, `speed`, `tab_leave`, `paste` (track A); others for B and C (e.g. `two_places`) |
 | `source` | snake_case, 2–30 characters: who raised it, e.g. `rules` (track A), `mishkat` (track B), `device` (track C) |
 | `strength` | `low`, `medium` or `high` |
+| `route` | where it goes: `flag_teacher` (shown to the teacher and the director), `trigger_confirmation` (kept out of their view; starts the silent confirmation question, step 8) or `signal_only` (stored only: context for other flags and tuning). Only `flag_teacher` flags are returned by the staff endpoints. A change is written to `history` (`route_changed`) |
 | `score` | 0..1, optional (the detector's own number) |
 | `reason` | `{ ar, en }`: one sentence each, Arabic in فصحى, shown to staff |
 | `evidence` | JSON for the review page, at most 20 KB. Facts only (counts, times, levels), never student text |
@@ -150,7 +146,7 @@ JSON.
 | `reviewedBy`, `reviewedByName`, `reviewedAt`, `reviewNote` | the last review |
 | `confirmation` | step 8: the confirmation question's result, shown next to the flag |
 | `detectorVersion` | which version of the detector raised it |
-| `history[]` | `{ at, by, action: raised / strength_changed / reviewed, from, to, note }` |
+| `history[]` | `{ at, by, action: raised / strength_changed / route_changed / reviewed, from, to, note }` |
 
 Indexes:
 
@@ -181,7 +177,46 @@ Both collections are removed when a student is erased (`services/studentErasure.
 Staff endpoints (`/api/exam-integrity`, `Cache-Control: no-store`):
 
 - `GET /status` gives `{ enabled, scope: 'school' | 'classes', classes }`.
-- `GET /attempts/:attemptId` gives `{ attempt, summary, events }`. It is 404 when the attempt is out of scope.
+- `GET /attempts/:attemptId` gives `{ attempt, summary, events, flags }`. It is 404 when the attempt is out of scope. `flags`
+  (route `flag_teacher` only): `id type source strength route score reason evidence status reviewedByName reviewedAt reviewNote
+  confirmation detectorVersion createdAt updatedAt`.
+
+## Rule-based flags (step 2)
+
+Code: `backend/src/examIntegrity/rules.ts` (the rules, pure), `runRules.ts` (gathers the facts from the database), and
+**`rules.config.ts` (every threshold, one file)**. They make no AI calls. Flags have `source: 'rules'` and
+`detectorVersion: RULES_VERSION` (`rules-v1`).
+
+When they run, for schools with the switch on only, in the background (never delaying or changing a grade):
+
+- when a grade is final: class assignments in `services/grading.ts` `updateLearningIntelligence`; self-paced tests at submit;
+- when the page's last batch of events (`attempt_closed`) arrives after the submit;
+- in the daily cron (`/api/cron/daily`, job `examIntegrity`): graded attempts of the last 14 days, again, since classmates who
+  submit later change the class numbers.
+
+**Routing:** `RULES.routes` in `rules.config.ts` sets each rule's `route`. All five are `flag_teacher` for now (the plan). The
+owner may change this after track B's accuracy test (e.g. weak_but_correct with speed or score_jump → `trigger_confirmation`;
+tab_leave and paste → `signal_only`); that is a config change only, and the next run moves existing flags.
+
+Running again is safe: one flag per attempt and rule, updated in place, and a review is never reset. A rule that no longer finds
+anything leaves an existing flag as it is. When the data is too thin, a rule raises nothing.
+
+A question is **hard** when its difficulty (1–5) is at least 4, or its Bloom level (1–6) at least 4, or at most 40% of at least 5
+classmates got it right.
+
+| Type | Raised when | Strength |
+|---|---|---|
+| `weak_but_correct` | a hard question right on an objective where the student's level **before the test started** was weak: knowledge tracing where it is on (P < 0.5; very weak < 0.3; at least 3 pieces of evidence), else mastery-v1 recomputed from the evidence before the start (`emerging` very weak, `developing` weak; at least 3) | 1 point per hit, 2 if very weak: low; 2 points medium; 4 high |
+| `score_jump` | score ≥ 60% and at least 25 points above the average of the student's last 3–5 graded tests in the same subject (other tests, before this one), and at least 2 standard deviations. Not on a retake | +25 low, +35 medium, +50 high |
+| `speed` | a hard question right in at most 35% of the class median time for it (at least 5 classmates' times) and at most 50% of the student's own median on the other questions (at least 3). Under 3 s counts twice | 1 low, 2 medium, 3 high |
+| `tab_leave` | leaves of at least 2 s (page hidden, or another window) | 3 leaves or 60 s away: low; 5 or 180 s medium; 10 or 420 s high |
+| `paste` | pastes of at least 20 characters into written answers | 1 answer or 20 characters: low; 2 or 150 medium; 4 or 500 high |
+
+Each flag has its reason in Arabic (فصحى) and English, e.g. "حصل على 100٪ في هذا الاختبار، ومتوسطه في آخر 5 اختبارات في المادة
+نفسها 0٪." Its evidence holds facts only: question and objective ids, levels before the test, times, counts, lengths and earlier
+scores (never student text).
+
+`summarizeEvents` also gives `periods`: each leave (`from`, `to`, `ms`, `kind` hidden or blur, `questionId`), at most 200.
 
 ## For track C
 
@@ -192,5 +227,5 @@ Staff endpoints (`/api/exam-integrity`, `Cache-Control: no-store`):
 
 ## For track B
 
-- Thresholds for the rule-based flags will be in one config file from step 2, named here when it lands.
+- Thresholds for the rule-based flags: `backend/src/examIntegrity/rules.config.ts`. Bump `RULES_VERSION` with any change.
 - Mishkat flags use `source: 'mishkat'` with their own `type`s, and the same `raiseFlag`.

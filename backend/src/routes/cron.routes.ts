@@ -126,6 +126,11 @@ router.get('/daily', async (req: Request, res: Response, next: NextFunction) => 
     if ((await import('../schoolApp/flags')).siteSectionOn('fees')) await run('schoolFeeReminders', async () => (await import('../schoolApp/fees')).runFeeReminders());
     // Learner memory phase 3 (learnerProfile switch): yesterday's study habits per learner.
     if ((await import('../services/learnerMemory')).learnerProfileOn()) await run('studyHabits', async () => (await import('../services/learnerMemory')).runHabitsRollup());
+    // Exam integrity (docs/lms/ANTI_CHEAT.md): re-check the rule-based flags of recent graded tests (inert unless LMS_EXAM_INTEGRITY_SCHOOLS).
+    if ((await import('../examIntegrity/switch')).examIntegrityOnAnywhere()) {
+      const budgetMs = Math.max(2_000, Math.min(10_000, 58_000 - (Date.now() - startedAt)));
+      await run('examIntegrity', async () => (await import('../examIntegrity/runRules')).sweepIntegrityRules({ budgetMs }));
+    }
     await run('reminders', () => sendReminders({}));
     if (new Date().getUTCDay() === 1) await run('weekly', () => sendWeeklySummaries());
     logger.info('cron_daily', { ...results, failed });

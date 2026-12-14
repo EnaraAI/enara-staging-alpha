@@ -3,6 +3,7 @@ import { AppError } from '../middleware/errorHandler';
 import { AssessmentAttempt } from '../models/AssessmentAttempt';
 import { EVENT_TYPES, ExamIntegrityEvent, type ExamEventType, type IExamIntegrityEvent } from './models';
 import { examIntegrityOn } from './switch';
+import { scheduleIntegrityRules } from './runRules';
 
 // Recording the exam page's events (POST /api/me/exam-integrity/events). The page sends small batches; this checks them, puts each
 // event on the server's clock and stores it once. Nothing here judges anything: flags come later, from the stored events.
@@ -152,6 +153,8 @@ export async function recordBatch(studentId: string, body: unknown, opts: { ua?:
       recorded -= duplicates;
     }
   }
+  // The page's last batch after the submit: the rules look again with every event in (runRules.ts; nothing if not graded yet).
+  if (recorded > 0 && attempt.status === 'submitted' && docs.some((d) => d.type === 'attempt_closed')) scheduleIntegrityRules(attempt.id, attempt.institutionId);
   return { enabled: true, recorded, duplicates, dropped };
 }
 
