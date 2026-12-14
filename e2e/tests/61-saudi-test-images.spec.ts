@@ -29,7 +29,7 @@ test.describe.serial('61 · Saudi pack: images in tests', () => {
     const stem = `ما محيط المستطيل المرسوم في الصورة بالسنتيمتر؟ (${Date.now() % 100000})`;
 
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA', viewport: { width: 390, height: 844 } });
-    await context.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); }, [teacher.token, JSON.stringify(teacher.user)] as const);
+    await context.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}'); }, [teacher.token, JSON.stringify(teacher.user)] as const);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.log('[pageerror saudi images]', String(e).slice(0, 400)));
     await page.goto(`${ENARA}/sa/nafs`);
@@ -76,7 +76,7 @@ test.describe.serial('61 · Saudi pack: images in tests', () => {
     // The learner, on a phone-width screen.
     const student = await signIn(STUDENT_EMAIL);
     const sc = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA', viewport: { width: 390, height: 844 } });
-    await sc.addInitScript(([tk, u]) => { localStorage.setItem('enara_token', tk); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'student'); }, [student.token, JSON.stringify(student.user)] as const);
+    await sc.addInitScript(([tk, u]) => { localStorage.setItem('enara_token', tk); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'student'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}'); }, [student.token, JSON.stringify(student.user)] as const);
     const sp = await sc.newPage();
     sp.on('pageerror', (e) => console.log('[pageerror saudi images student]', String(e).slice(0, 400)));
     await sp.goto(`${ENARA}/`);

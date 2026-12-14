@@ -39,7 +39,7 @@ export const WeeklySummaryCard: React.FC = () => {
         <>
           <p className="m-0 text-slate-800 leading-relaxed" dir="auto">{data.summary}</p>
           <div className="grid gap-4 md:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 p-4">
+            <div className="rounded-lg border border-slate-200 p-4" data-tour="sa-atrisk">
               <h3 className="m-0 text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <AlertTriangle size={15} className="text-orange-700" aria-hidden="true" /> Need attention
               </h3>
@@ -56,7 +56,7 @@ export const WeeklySummaryCard: React.FC = () => {
                 </ul>
               )}
             </div>
-            <div className="rounded-lg border border-slate-200 p-4">
+            <div className="rounded-lg border border-slate-200 p-4" data-tour="sa-reteach">
               <h3 className="m-0 text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <BookOpen size={15} className="text-teal-700" aria-hidden="true" /> Topics to re-teach
               </h3>

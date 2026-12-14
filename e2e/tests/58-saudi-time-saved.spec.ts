@@ -20,7 +20,7 @@ test.describe.serial('58 · Saudi pack: time saved', () => {
     const lesson = await enaraApi.post('/api/sa/lessons', teacher.token, { curriculumId: 'CUR-SA-MATH', title: 'ترتيب الأعداد الصحيحة', lessonId: 'CUR-SA-MATH-L2' });
 
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA' });
-    await context.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); }, [teacher.token, JSON.stringify(teacher.user)] as const);
+    await context.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}'); }, [teacher.token, JSON.stringify(teacher.user)] as const);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.log('[pageerror saudi time]', String(e).slice(0, 400)));
     const started = page.waitForResponse((r) => r.url().includes('/sa/time/start') && r.status() === 201, { timeout: 45_000 });
@@ -54,7 +54,7 @@ test.describe.serial('58 · Saudi pack: time saved', () => {
     await api.dispose();
 
     const ac = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA' });
-    await ac.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); }, [admin.token, JSON.stringify(admin.user)] as const);
+    await ac.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}'); }, [admin.token, JSON.stringify(admin.user)] as const);
     const ap = await ac.newPage();
     await ap.goto(`${ENARA}/sa/time`);
     await expect(ap.getByTestId('sa-time-tasks')).toContainText('تحضير درس', { timeout: 45_000 });

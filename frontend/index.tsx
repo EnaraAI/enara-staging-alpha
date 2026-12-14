@@ -5,6 +5,7 @@ import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ToastContainer';
 import { DemoBar } from './components/DemoBar';
+import { SaDemoTour } from './components/saDemoTour/SaDemoTour';
 // Last, so Tailwind comes after the other CSS (as the former in-browser compiler did).
 import './tailwind.css';
 
@@ -32,6 +33,8 @@ root.render(
       <ToastContainer />
       <App />
       <DemoBar />
+      {/* Saudi demo guided tour: only the two Saudi demo accounts, only while LMS_SA_DEMO_TOUR is on; nothing for anyone else. */}
+      <SaDemoTour />
     </ErrorBoundary>
   </React.StrictMode>
 );

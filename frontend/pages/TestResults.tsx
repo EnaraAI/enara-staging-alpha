@@ -435,7 +435,7 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor, onOpenStud
               className="bg-white rounded-[2rem] p-6 sm:p-8 border border-slate-100 shadow-sm hover:shadow-md transition-all group"
             >
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                <div className="flex items-start gap-4 sm:gap-6">
+                <div className="flex items-start gap-4 sm:gap-6" data-tour={idx === 0 ? 'sa-results-scores' : undefined}>
                   <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 ${
                     result.score >= 90 ? 'bg-emerald-50 text-emerald-600' : 
                     result.score >= 80 ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'

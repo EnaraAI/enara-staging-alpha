@@ -34,7 +34,7 @@ export const TimePage: React.FC<{ school: { name: string; logoDataUrl: string | 
         {school.logoDataUrl ? <img className="sa-logo sa-logo--big" src={school.logoDataUrl} alt="شعار المدرسة" /> : <span className="sa-logo sa-logo--mark sa-logo--big" aria-hidden="true">{school.name.trim()[0]}</span>}
         <div><div className="sa-school-name">{school.name}</div><h1 className="sa-h1">الوقت الموفّر بإنارة{d.wholeSchool ? ': دراسة حالة للمدرسة' : ': وقتي'}</h1><div className="sa-muted">{d.month === 'all' ? 'كل الأشهر' : `شهر ${d.month}`}</div></div>
       </header>
-      <section className="sa-card sa-summary">
+      <section className="sa-card sa-summary" data-tour="sa-time-kpis">
         <div className="sa-kpi"><span>مهام منجزة في إنارة</span><strong data-testid="sa-time-done">{d.totals.done}</strong></div>
         <div className="sa-kpi"><span>الوقت في إنارة</span><strong>{hm(d.totals.minutesInEnara)}</strong></div>
         <div className="sa-kpi"><span>الوقت الموفّر (تقدير)</span><strong data-testid="sa-time-saved">{hm(d.totals.savedMinutes)}</strong></div>

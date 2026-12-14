@@ -29,7 +29,7 @@ export const NextStepsCard: React.FC<NextStepsCardProps> = ({ onAskTutor, onOpen
   };
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="next-steps-title">
+    <section className="flex flex-col gap-3" aria-labelledby="next-steps-title" data-tour="sa-next-steps">
       <div>
         <h2 id="next-steps-title" className="m-0 text-lg font-bold">Your next steps</h2>
         <p className="m-0 mt-1 text-sm text-slate-600">{data.note}</p>

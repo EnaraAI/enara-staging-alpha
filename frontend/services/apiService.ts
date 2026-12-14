@@ -48,6 +48,9 @@ export class ApiError extends Error {
 export const SESSION_EXPIRED_EVENT = 'enara-session-expired';
 // Fired when the backend asks the signed-in account to choose a new password first.
 export const PASSWORD_CHANGE_REQUIRED_EVENT = 'enara-password-change-required';
+// Fired when this tab signs in or out (the Saudi demo tour re-checks who is signed in).
+export const SESSION_CHANGED_EVENT = 'enara-session-changed';
+const sessionChanged = () => { try { window.dispatchEvent(new Event(SESSION_CHANGED_EVENT)); } catch { /* no window */ } };
 
 // Demo sessions live in sessionStorage: closing the browser forgets them.
 const DEMO_KEY = 'enara_demo';
@@ -81,6 +84,7 @@ function saveSession(token: string, user: SessionUser, demo = false) {
   store.setItem(TOKEN_KEY, token);
   store.setItem(USER_KEY, JSON.stringify(user));
   if (demo) sessionStorage.setItem(DEMO_KEY, '1');
+  sessionChanged();
 }
 
 export function clearSession() {
@@ -97,6 +101,7 @@ export function clearSession() {
   } catch {
     // Storage unavailable; nothing to clear.
   }
+  sessionChanged();
 }
 
 // Re-reads the signed-in account (GET /api/auth/session) so changes made by
