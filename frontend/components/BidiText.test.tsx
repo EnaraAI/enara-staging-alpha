@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BidiText } from './BidiText.tsx';
+import { BidiText, isolateLtr } from './BidiText.tsx';
 
 // Run with: node --import tsx --test components/BidiText.test.tsx
 
@@ -22,4 +22,13 @@ test('Arabic punctuation inside a title stays in its run; two titles are two run
 test('English-only and empty text are unchanged', () => {
   assert.equal(html('Learn next: Expressions.'), '<p>Learn next: Expressions.</p>');
   assert.equal(html(''), '<p></p>');
+});
+
+const htmlLtr = (text: string) => renderToStaticMarkup(<p dir="rtl">{isolateLtr(text)}</p>);
+
+test('isolateLtr: a Latin product name inside an Arabic sentence is isolated, with the brackets and full stop outside it', () => {
+  assert.equal(htmlLtr('لا يُفتح إلا في متصفح الامتحانات الآمن (Safe Exam Browser). ثبّت المتصفح.'),
+    '<p dir="rtl">لا يُفتح إلا في متصفح الامتحانات الآمن (<bdi dir="ltr" style="white-space:nowrap">Safe Exam Browser</bdi>). ثبّت المتصفح.</p>');
+  assert.equal(htmlLtr('اضغط «افتح في متصفح الامتحانات الآمن».'), '<p dir="rtl">اضغط «افتح في متصفح الامتحانات الآمن».</p>');
+  assert.equal(htmlLtr(''), '<p dir="rtl"></p>');
 });

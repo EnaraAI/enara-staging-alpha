@@ -23,6 +23,7 @@ import { IntegrityNotice, useExamIntegrity } from '../components/ExamIntegrity';
 import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
 import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
 import { inSafeExamBrowser, sebLinkWithCode } from '../services/seb';
+import { isolateLtr } from '../components/BidiText';
 
 // Student assignments (Phase 3): work set by teachers with due dates. Enara
 // grades submissions and shows results as soon as they pass its checks;
@@ -38,39 +39,44 @@ const lockedFromError = (err: unknown): LockedInfo | null =>
 // "Open in Safe Exam Browser" for a student who came from the LMS (no ENARA password to sign in with inside SEB): the
 // link carries a fresh one-time "Open in new tab" code (60 seconds, used once) that SEB hands to the exam page
 // (services/seb.ts). Anyone else, or if no code can be made, gets the plain link.
-async function openInSeb(e: React.MouseEvent<HTMLAnchorElement>, openInSebUrl: string, assignmentId?: string) {
+async function openInSeb(e: React.MouseEvent<HTMLAnchorElement>, openInSebUrl: string, assignmentId: string | undefined, lang: UiLang) {
   if (!isLmsSession() || !assignmentId) return;
   e.preventDefault();
   let href = openInSebUrl;
   try {
     const code = /[#&]hc=([A-Za-z0-9_-]{43})/.exec(await lmsNewTabUrl(lmsNewTabTarget({ assignmentId })))?.[1];
-    if (code) href = sebLinkWithCode(openInSebUrl, code);
+    if (code) href = sebLinkWithCode(openInSebUrl, code, lang);
   } catch { /* the plain link still opens SEB */ }
   window.location.href = href;
 }
 
-// The refusal page: Arabic first (right to left), then English, the two links, and that the teacher can help.
-function LockedExamNotice({ info, assignmentId }: { info: LockedInfo; assignmentId?: string }) {
+// The refusal page, in the student's language only (uiLang): the server's message, the two links, and that the teacher
+// can help. Arabic is right to left with "Safe Exam Browser" isolated (isolateLtr), so its brackets and full stop stay put.
+const LOCKED_TEXT = {
+  ar: { title: 'امتحان مقفول', open: 'افتح في متصفح الامتحانات الآمن', download: 'حمّل متصفح الامتحانات الآمن', help: 'إذا لم تستطع استخدام المتصفح، أخبر معلمك: يمكنه أن يسمح لك بالامتحان من دونه.', ok: 'امتحان مقفول: تم التحقق من متصفح الامتحانات الآمن.', quit: 'الخروج من متصفح الامتحانات الآمن' },
+  en: { title: 'Locked exam', open: 'Open in Safe Exam Browser', download: 'Download Safe Exam Browser', help: "If you can't use Safe Exam Browser, tell your teacher: they can let you take the exam without it.", ok: 'Locked exam: Safe Exam Browser checked.', quit: 'Exit Safe Exam Browser' },
+} as const;
+
+function LockedExamNotice({ info, assignmentId, lang }: { info: LockedInfo; assignmentId?: string; lang: UiLang }) {
   const differ = info.reason === 'seb_settings_differ';
+  const t = LOCKED_TEXT[lang];
   return (
-    <div className="border border-amber-300 bg-amber-50 rounded-xl p-4 space-y-3" role="alert" data-testid="locked-exam-notice">
-      <p className="flex items-center gap-2 font-bold text-slate-900"><Lock className="w-4 h-4" aria-hidden="true" /> <span lang="ar" dir="rtl">امتحان مقفول</span> · <span>Locked exam</span></p>
-      {info.message?.ar && <p lang="ar" dir="rtl" className="text-sm text-slate-800 leading-relaxed" data-testid="locked-exam-ar">{info.message.ar}</p>}
-      {info.message?.en && <p lang="en" dir="ltr" className="text-sm text-slate-800" data-testid="locked-exam-en">{info.message.en}</p>}
+    <div lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="border border-amber-300 bg-amber-50 rounded-xl p-4 space-y-3" role="alert" data-testid="locked-exam-notice">
+      <p className="flex items-center gap-2 font-bold text-slate-900"><Lock className="w-4 h-4" aria-hidden="true" /> <span>{t.title}</span></p>
+      {info.message?.[lang] && <p className="text-sm text-slate-800 leading-relaxed" data-testid="locked-exam-message">{lang === 'ar' ? isolateLtr(info.message[lang]) : info.message[lang]}</p>}
       <div className="flex flex-wrap gap-2">
         {info.openInSebUrl && (
-          <a href={info.openInSebUrl} onClick={(e) => void openInSeb(e, info.openInSebUrl!, assignmentId)} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold" data-testid="open-in-seb">
-            <bdi lang="ar" dir="rtl">افتح في Safe Exam Browser</bdi> · Open in Safe Exam Browser
+          <a href={info.openInSebUrl} onClick={(e) => void openInSeb(e, info.openInSebUrl!, assignmentId, lang)} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold" data-testid="open-in-seb">
+            {t.open}
           </a>
         )}
         {!differ && info.downloadUrl && (
           <a href={info.downloadUrl} target="_blank" rel="noopener noreferrer" className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800" data-testid="download-seb">
-            <bdi lang="ar" dir="rtl">حمّل Safe Exam Browser</bdi> · Download Safe Exam Browser
+            {t.download}
           </a>
         )}
       </div>
-      <p lang="ar" dir="rtl" className="text-xs text-slate-600">إذا لم تستطع استخدام المتصفح، أخبر معلمك: يمكنه أن يسمح لك بالامتحان من دونه.</p>
-      <p className="text-xs text-slate-600">If you can't use Safe Exam Browser, tell your teacher: they can let you take the exam without it.</p>
+      <p className="text-xs text-slate-600" data-testid="locked-exam-help">{t.help}</p>
     </div>
   );
 }
@@ -435,7 +441,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           )}
           {work.attempt.expiresAt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting your answers.'); submit(); }} />}
         </div>
-        {locked && <LockedExamNotice info={locked} assignmentId={openId ?? undefined} />}
+        {locked && <LockedExamNotice info={locked} assignmentId={openId ?? undefined} lang={uiLang} />}
         {integrity.enabled && <IntegrityNotice lang={uiLang} />}
         {work.questions.map((q: any, i: number) => (
           <fieldset key={q.id} ref={integrity.watch(q.id)} data-integrity-q={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
@@ -521,12 +527,12 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           {a.format === 'conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">Conversation exam: an AI examiner asks you each question and you answer in your own words. It may ask you to explain a little more, but it can't give hints.</p>}
           {a.latePolicy === 'accept_late' && a.closesAt && <p className="text-xs text-amber-700">Late work accepted until {formatWhen(a.closesAt, a.timeZone)} and marked late.</p>}
           {detail.lockedExam?.allowed && (
-            <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2 flex items-center gap-2" data-testid="locked-exam-ok">
-              <Lock className="w-4 h-4" aria-hidden="true" /> <span lang="ar" dir="rtl">امتحان مقفول: تم التحقق من المتصفح.</span> Locked exam: Safe Exam Browser checked.
+            <p lang={uiLang} dir={uiLang === 'ar' ? 'rtl' : 'ltr'} className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2 flex items-center gap-2" data-testid="locked-exam-ok">
+              <Lock className="w-4 h-4" aria-hidden="true" /> <span>{LOCKED_TEXT[uiLang].ok}</span>
             </p>
           )}
           {(locked || (detail.lockedExam?.required && !detail.lockedExam.allowed)) && (detail.canStart || detail.openAttemptId) ? (
-            <LockedExamNotice info={locked ?? detail.lockedExam} assignmentId={a.id} />
+            <LockedExamNotice info={locked ?? detail.lockedExam} assignmentId={a.id} lang={uiLang} />
           ) : detail.canStart || detail.openAttemptId ? (
             <button disabled={busy} onClick={start} className="mt-2 px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">
               {detail.openAttemptId ? 'Continue' : detail.attempts.length ? 'Start another attempt' : a.format === 'conversation' ? 'Start conversation exam' : a.format === 'english_conversation' ? 'Start speaking exam' : 'Start'}
@@ -536,8 +542,8 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           )}
         </div>
         {detail.lockedExam?.quitUrl && inSafeExamBrowser() && detail.attempts.length > 0 && !detail.openAttemptId && (
-          <a href={detail.lockedExam.quitUrl} className="inline-block px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800" data-testid="quit-seb">
-            <bdi lang="ar" dir="rtl">الخروج من Safe Exam Browser</bdi> · Exit Safe Exam Browser
+          <a href={detail.lockedExam.quitUrl} lang={uiLang} dir={uiLang === 'ar' ? 'rtl' : 'ltr'} className="inline-block px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800" data-testid="quit-seb">
+            {LOCKED_TEXT[uiLang].quit}
           </a>
         )}
         {onAskTutor && a.tutorPolicy !== 'blocked' && !detail.attempts.some((r: any) => r.released) && (

@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { sebConfigKey, sebJson, sebSettings, toPlistXml, type PlistDict } from '../src/services/lockedExam';
+import { LOCKED_MESSAGES, sebConfigKey, sebJson, sebSettings, toPlistXml, type PlistDict } from '../src/services/lockedExam';
 
 // Locked exam (anti-cheating step 7, services/lockedExam.ts, docs/lms/LOCKED_EXAM_SEB.md): only Safe Exam Browser with
 // the exam's own settings may start, save or submit it. The Config Key is computed as SEB computes it; the check is
@@ -119,6 +119,17 @@ const sebHeaders = (url: string, key: string, bek?: { url?: string; key: string 
   ...(bek ? { 'X-SafeExamBrowser-RequestHash': sha((bek.url ?? url) + bek.key) } : {}),
 });
 const pageProof = (urls: string[], ck: string, bek?: string) => ({ 'X-Enara-Seb-Page': Buffer.from(JSON.stringify({ urls, ck, bek })).toString('base64url') });
+
+describe('refusal messages (unit)', () => {
+  it('the Arabic names the buttons in Arabic, as the page shows them; "Safe Exam Browser" at most once, in brackets, never in quotes', () => {
+    for (const m of Object.values(LOCKED_MESSAGES)) {
+      expect(m.ar).toContain('«افتح في متصفح الامتحانات الآمن»');
+      expect(m.ar.replace(/ \(Safe Exam Browser\)/, '')).not.toMatch(/[A-Za-z]/);
+      expect(m.en).toContain('"Open in Safe Exam Browser"');
+      expect(m.en).not.toMatch(/[\u0600-\u06FF]/);
+    }
+  });
+});
 
 describe('locked exams', () => {
   it('1. the teacher turns it on: the AI tutor is closed, the links and the Config Key are shown; a normal assignment is unchanged', async () => {
