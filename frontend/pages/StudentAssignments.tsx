@@ -19,13 +19,60 @@ import { EngineQuestion, engineShowsStem, type UiLang } from '../components/Engi
 import { QuestionImage } from '../components/QuestionImage';
 import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
-import { CalendarClock, CheckCircle2, ListTodo } from 'lucide-react';
+import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
+import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
+import { inSafeExamBrowser, sebLinkWithCode } from '../services/seb';
 
 // Student assignments (Phase 3): work set by teachers with due dates. Enara
 // grades submissions and shows results as soon as they pass its checks;
 // students can ask their teacher to look again at a result.
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong');
+
+// Locked exam (backend services/lockedExam.ts): what the server says when this browser may not open the exam.
+type LockedInfo = { reason?: string | null; message?: { ar: string; en: string } | null; openInSebUrl?: string; downloadUrl?: string; quitUrl?: string };
+const lockedFromError = (err: unknown): LockedInfo | null =>
+  err instanceof ApiError && (err.code === 'SEB_REQUIRED' || err.code === 'SEB_SETTINGS_DIFFER') && err.details?.lockedExam ? (err.details as LockedInfo) : null;
+
+// "Open in Safe Exam Browser" for a student who came from the LMS (no ENARA password to sign in with inside SEB): the
+// link carries a fresh one-time "Open in new tab" code (60 seconds, used once) that SEB hands to the exam page
+// (services/seb.ts). Anyone else, or if no code can be made, gets the plain link.
+async function openInSeb(e: React.MouseEvent<HTMLAnchorElement>, openInSebUrl: string, assignmentId?: string) {
+  if (!isLmsSession() || !assignmentId) return;
+  e.preventDefault();
+  let href = openInSebUrl;
+  try {
+    const code = /[#&]hc=([A-Za-z0-9_-]{43})/.exec(await lmsNewTabUrl(lmsNewTabTarget({ assignmentId })))?.[1];
+    if (code) href = sebLinkWithCode(openInSebUrl, code);
+  } catch { /* the plain link still opens SEB */ }
+  window.location.href = href;
+}
+
+// The refusal page: Arabic first (right to left), then English, the two links, and that the teacher can help.
+function LockedExamNotice({ info, assignmentId }: { info: LockedInfo; assignmentId?: string }) {
+  const differ = info.reason === 'seb_settings_differ';
+  return (
+    <div className="border border-amber-300 bg-amber-50 rounded-xl p-4 space-y-3" role="alert" data-testid="locked-exam-notice">
+      <p className="flex items-center gap-2 font-bold text-slate-900"><Lock className="w-4 h-4" aria-hidden="true" /> <span lang="ar" dir="rtl">امتحان مقفول</span> · <span>Locked exam</span></p>
+      {info.message?.ar && <p lang="ar" dir="rtl" className="text-sm text-slate-800 leading-relaxed" data-testid="locked-exam-ar">{info.message.ar}</p>}
+      {info.message?.en && <p lang="en" dir="ltr" className="text-sm text-slate-800" data-testid="locked-exam-en">{info.message.en}</p>}
+      <div className="flex flex-wrap gap-2">
+        {info.openInSebUrl && (
+          <a href={info.openInSebUrl} onClick={(e) => void openInSeb(e, info.openInSebUrl!, assignmentId)} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold" data-testid="open-in-seb">
+            <bdi lang="ar" dir="rtl">افتح في Safe Exam Browser</bdi> · Open in Safe Exam Browser
+          </a>
+        )}
+        {!differ && info.downloadUrl && (
+          <a href={info.downloadUrl} target="_blank" rel="noopener noreferrer" className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800" data-testid="download-seb">
+            <bdi lang="ar" dir="rtl">حمّل Safe Exam Browser</bdi> · Download Safe Exam Browser
+          </a>
+        )}
+      </div>
+      <p lang="ar" dir="rtl" className="text-xs text-slate-600">إذا لم تستطع استخدام المتصفح، أخبر معلمك: يمكنه أن يسمح لك بالامتحان من دونه.</p>
+      <p className="text-xs text-slate-600">If you can't use Safe Exam Browser, tell your teacher: they can let you take the exam without it.</p>
+    </div>
+  );
+}
 
 const STATUS: Record<string, { label: string; tone: string }> = {
   not_started: { label: 'Not started', tone: 'bg-slate-100 text-slate-700' },
@@ -241,6 +288,8 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  // Locked exam: set when the server refused this browser (start, save or submit).
+  const [locked, setLocked] = useState<LockedInfo | null>(null);
   const dirty = useRef(false);
   const spark = useUiDesign() === 'spark';
   const [filter, setFilter] = useState('todo');
@@ -254,6 +303,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     setOpenId(id);
     setDetail(null);
     setWork(null);
+    setLocked(null);
     try {
       setDetail(await fetchMyAssignment(id));
     } catch (err) {
@@ -279,7 +329,10 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
       setWork(r);
       setAnswers(Object.fromEntries(Object.entries(r.attempt.draftAnswers || {}).map(([k, v]) => [k, String(v)])));
       setSavedAt(r.attempt.draftSavedAt);
+      setLocked(null);
     } catch (err) {
+      const refused = lockedFromError(err);
+      if (refused) { setLocked(refused); return; }
       toast.error('Could not start', errorText(err));
     } finally {
       setBusy(false);
@@ -292,8 +345,10 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     try {
       const r = await saveMyAssignmentDraft(openId, work.attempt.id, answers);
       setSavedAt(r.savedAt);
-    } catch {
+    } catch (err) {
       dirty.current = true;
+      const refused = lockedFromError(err);
+      if (refused) setLocked(refused);
     }
   }, [openId, work, answers]);
 
@@ -313,7 +368,9 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
       setWork(null);
       await Promise.all([open(openId), loadList()]);
     } catch (err) {
-      toast.error('Not submitted', `${errorText(err)}. Your saved answers are kept.`);
+      const refused = lockedFromError(err);
+      if (refused) setLocked(refused);
+      toast.error('Not submitted', `${refused ? refused.message?.en ?? errorText(err) : errorText(err)} Your saved answers are kept.`);
     } finally {
       setBusy(false);
     }
@@ -372,6 +429,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           )}
           {work.attempt.expiresAt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting your answers.'); submit(); }} />}
         </div>
+        {locked && <LockedExamNotice info={locked} assignmentId={openId ?? undefined} />}
         {work.questions.map((q: any, i: number) => (
           <fieldset key={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
             <legend className="sr-only">Question {i + 1}</legend>
@@ -455,7 +513,14 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           {a.format === 'english_conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">Speaking exam: you talk with an AI examiner using your microphone. You'll need a working microphone and a quiet place.</p>}
           {a.format === 'conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">Conversation exam: an AI examiner asks you each question and you answer in your own words. It may ask you to explain a little more, but it can't give hints.</p>}
           {a.latePolicy === 'accept_late' && a.closesAt && <p className="text-xs text-amber-700">Late work accepted until {formatWhen(a.closesAt, a.timeZone)} and marked late.</p>}
-          {detail.canStart || detail.openAttemptId ? (
+          {detail.lockedExam?.allowed && (
+            <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2 flex items-center gap-2" data-testid="locked-exam-ok">
+              <Lock className="w-4 h-4" aria-hidden="true" /> <span lang="ar" dir="rtl">امتحان مقفول: تم التحقق من المتصفح.</span> Locked exam: Safe Exam Browser checked.
+            </p>
+          )}
+          {(locked || (detail.lockedExam?.required && !detail.lockedExam.allowed)) && (detail.canStart || detail.openAttemptId) ? (
+            <LockedExamNotice info={locked ?? detail.lockedExam} assignmentId={a.id} />
+          ) : detail.canStart || detail.openAttemptId ? (
             <button disabled={busy} onClick={start} className="mt-2 px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">
               {detail.openAttemptId ? 'Continue' : detail.attempts.length ? 'Start another attempt' : a.format === 'conversation' ? 'Start conversation exam' : a.format === 'english_conversation' ? 'Start speaking exam' : 'Start'}
             </button>
@@ -463,6 +528,11 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
             !detail.attempts.length && <p className="text-sm text-slate-600">{detail.window?.reason === 'not_open_yet' ? `Opens ${formatWhen(a.opensAt, a.timeZone)}.` : 'This assignment is closed.'}</p>
           )}
         </div>
+        {detail.lockedExam?.quitUrl && inSafeExamBrowser() && detail.attempts.length > 0 && !detail.openAttemptId && (
+          <a href={detail.lockedExam.quitUrl} className="inline-block px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800" data-testid="quit-seb">
+            <bdi lang="ar" dir="rtl">الخروج من Safe Exam Browser</bdi> · Exit Safe Exam Browser
+          </a>
+        )}
         {onAskTutor && a.tutorPolicy !== 'blocked' && !detail.attempts.some((r: any) => r.released) && (
           <button onClick={() => askTutor('assignment', a.id)} className="text-sm text-teal-700 font-semibold">Get help from the AI tutor{a.tutorPolicy === 'hints_only' ? ' (hints only)' : ''}</button>
         )}
@@ -503,7 +573,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
                 <li key={a.id}>
                   <div className="grow">
                     <div className="t" dir="auto">{a.title}</div>
-                    <div className="s">Due {formatWhen(a.dueAt, a.timeZone)}{a.lateIfSubmittedNow ? ' · now accepted as late' : ''}</div>
+                    <div className="s">Due {formatWhen(a.dueAt, a.timeZone)}{a.lateIfSubmittedNow ? ' · now accepted as late' : ''}{a.lockedExam ? ' · Locked exam (Safe Exam Browser)' : ''}</div>
                   </div>
                   <SparkBadge tone={tone(a.status)}>{STATUS[a.status]?.label ?? a.status}{a.late ? ' · late' : ''}</SparkBadge>
                   <button type="button" className={`sp-btn ${a.status === 'not_started' || a.status === 'in_progress' ? 'primary' : 'secondary'} sm`} data-open={a.id} onClick={() => open(a.id)}>
@@ -532,7 +602,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
                   <span className="font-semibold text-slate-900" dir="auto">{a.title}</span>
                   <span className={`text-xs font-semibold px-2 py-1 rounded ${STATUS[a.status]?.tone}`}>{STATUS[a.status]?.label ?? a.status}{a.late ? ' · late' : ''}</span>
                 </div>
-                <p className="text-sm text-slate-600 mt-1">Due {formatWhen(a.dueAt, a.timeZone)}{a.lateIfSubmittedNow ? ' · now accepted as late' : ''}</p>
+                <p className="text-sm text-slate-600 mt-1">Due {formatWhen(a.dueAt, a.timeZone)}{a.lateIfSubmittedNow ? ' · now accepted as late' : ''}{a.lockedExam ? ' · Locked exam (Safe Exam Browser)' : ''}</p>
               </button>
             </li>
           ))}

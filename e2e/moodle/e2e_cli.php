@@ -21,6 +21,8 @@
 //                             read functions and a token for it (throwaway Docker site; the token is fake test data)
 //   quiz-setup --course=SHORT --name=N --user=U --answer=True|False   a 1-question true/false quiz (1 attempt, review allowed),
 //                             and U's finished attempt with that answer (the right answer is True)
+//   quiz-seb --course=SHORT --name=N   a 1-question quiz that requires Safe Exam Browser (Moodle's own quizaccess_seb,
+//                             "Yes - Configure manually"), with the plugin's version, the .seb settings Moodle made and its Config Key
 //   school-ws                 parents school app: a read-only service with the Moodle connector's functions and a token
 //   news-post --course=SHORT --subject=S --message=M   a post in the course's Announcements forum
 //   version                   Moodle release
@@ -229,6 +231,62 @@ switch ($cmd) {
         }
         $att = $DB->get_records('quiz_attempts', ['quiz' => $quiz->id, 'userid' => $student->id], 'id DESC', 'id, state');
         out(['quiz' => (int) $quiz->id, 'course' => (int) $course->id, 'user' => (int) $student->id, 'attempts' => array_values(array_map(fn($a) => ['id' => (int) $a->id, 'state' => $a->state], $att))]);
+
+    case 'quiz-seb':
+        // Anti-cheating step 7 (docs/lms/LOCKED_EXAM_SEB.md): a school's quiz with "Require the use of Safe Exam Browser",
+        // set as the quiz form sets it (seb_* fields saved by quizaccess_seb when the quiz is saved). Core APIs only.
+        require_once($CFG->dirroot . '/course/modlib.php');
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+        require_once($CFG->libdir . '/questionlib.php');
+        $course = course_by_short(opt($opts, 'course'));
+        $name = opt($opts, 'name');
+        try {
+            $quiz = $DB->get_record('quiz', ['course' => $course->id, 'name' => $name]);
+            if (!$quiz) {
+                $mi = ['course' => $course->id, 'name' => $name, 'intro' => 'ENARA E2E locked quiz (fake data).', 'introformat' => FORMAT_MOODLE,
+                    'modulename' => 'quiz', 'module' => $DB->get_field('modules', 'id', ['name' => 'quiz'], MUST_EXIST),
+                    'section' => 0, 'visible' => 1, 'visibleoncoursepage' => 1, 'cmidnumber' => '', 'groupmode' => 0, 'groupingid' => 0,
+                    'availability' => null, 'completion' => 0, 'completionview' => 0, 'completionexpected' => 0, 'completionpassgrade' => 0,
+                    'timeopen' => 0, 'timeclose' => 0, 'preferredbehaviour' => 'deferredfeedback', 'attempts' => 1, 'attemptonlast' => 0,
+                    'grademethod' => QUIZ_GRADEHIGHEST, 'decimalpoints' => 2, 'questiondecimalpoints' => -1, 'questionsperpage' => 1,
+                    'shuffleanswers' => 1, 'sumgrades' => 0, 'grade' => 10, 'timelimit' => 0, 'overduehandling' => 'autosubmit', 'graceperiod' => 86400,
+                    'quizpassword' => '', 'subnet' => '', 'browsersecurity' => '', 'delay1' => 0, 'delay2' => 0, 'showuserpicture' => 0,
+                    'showblocks' => 0, 'navmethod' => QUIZ_NAVMETHOD_FREE,
+                    // The quiz form's Safe Exam Browser section: "Yes - Configure manually", the download link shown.
+                    'seb_requiresafeexambrowser' => \quizaccess_seb\settings_provider::USE_SEB_CONFIG_MANUALLY, 'seb_showsebdownloadlink' => 1,
+                    'seb_linkquitseb' => '', 'seb_userconfirmquit' => 1, 'seb_allowuserquitseb' => 1, 'seb_quitpassword' => '', 'seb_allowreloadinexam' => 1,
+                    'seb_showsebtaskbar' => 1, 'seb_showreloadbutton' => 1, 'seb_showtime' => 1, 'seb_showkeyboardlayout' => 1, 'seb_showwificontrol' => 0,
+                    'seb_enableaudiocontrol' => 0, 'seb_muteonstartup' => 0, 'seb_allowcapturecamera' => 0, 'seb_allowcapturemicrophone' => 0,
+                    'seb_allowspellchecking' => 0, 'seb_activateurlfiltering' => 0, 'seb_filterembeddedcontent' => 0,
+                    'seb_expressionsallowed' => '', 'seb_regexallowed' => '', 'seb_expressionsblocked' => '', 'seb_regexblocked' => '', 'seb_allowedbrowserexamkeys' => ''];
+                foreach (['attempt', 'correctness', 'maxmarks', 'marks', 'specificfeedback', 'generalfeedback', 'rightanswer', 'overallfeedback'] as $o) {
+                    foreach (['during', 'immediately', 'open', 'closed'] as $w) $mi[$o . $w] = ($o === 'overallfeedback' && $w === 'during') ? 0 : 1;
+                }
+                $mi = add_moduleinfo((object) $mi, $course);
+                $quiz = $DB->get_record('quiz', ['id' => $mi->instance], '*', MUST_EXIST);
+                $cat = question_make_default_categories([context_course::instance($course->id)]);
+                $form = (object) ['category' => $cat->id, 'name' => 'ENARA E2E locked true/false', 'qtype' => 'truefalse',
+                    'questiontext' => ['text' => 'ENARA E2E: water boils at 100 C at sea level.', 'format' => FORMAT_HTML], 'defaultmark' => 1,
+                    'generalfeedback' => ['text' => '', 'format' => FORMAT_HTML], 'correctanswer' => '1',
+                    'feedbacktrue' => ['text' => '', 'format' => FORMAT_HTML], 'feedbackfalse' => ['text' => '', 'format' => FORMAT_HTML],
+                    'penalty' => 1, 'status' => \core_question\local\bank\question_version_status::QUESTION_STATUS_READY];
+                $q = (object) ['category' => $cat->id, 'qtype' => 'truefalse', 'createdby' => get_admin()->id];
+                $q = question_bank::get_qtype('truefalse')->save_question($q, $form);
+                quiz_add_quiz_question($q->id, $quiz);
+                \mod_quiz\quiz_settings::create($quiz->id)->get_grade_calculator()->recompute_quiz_sumgrades();
+            }
+            $cm = get_coursemodule_from_instance('quiz', $quiz->id, $course->id, false, MUST_EXIST);
+            $settings = \quizaccess_seb\seb_quiz_settings::get_by_quiz_id($quiz->id);
+            out([
+                'quiz' => (int) $quiz->id, 'cmid' => (int) $cm->id,
+                'plugin' => get_config('quizaccess_seb', 'version') ?: null,
+                'requiresafeexambrowser' => $settings ? (int) $settings->get('requiresafeexambrowser') : null,
+                'configKey' => $settings ? $settings->get_config_key() : null,
+                'config' => $settings ? $settings->get_config() : null,
+            ]);
+        } catch (\Throwable $e) {
+            out(['error' => get_class($e) . ': ' . substr($e->getMessage(), 0, 300) . ' @ ' . basename($e->getFile()) . ':' . $e->getLine() . (property_exists($e, 'debuginfo') && $e->debuginfo ? ' | ' . substr((string) $e->debuginfo, 0, 300) : '')]);
+        }
 
     case 'version':
         out(['release' => $CFG->release, 'version' => $CFG->version]);

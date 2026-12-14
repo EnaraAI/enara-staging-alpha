@@ -20,6 +20,7 @@ import { KpiCard, SparkBadge, SparkCard, SparkPageHeader } from '../../component
 import { useUiDesign } from '../../services/useUiDesign';
 import { CheckCircle2, ClipboardList, Clock, UserX } from 'lucide-react';
 import { DEFAULT_SPEAKING, SpeakingAttemptsPanel, SpeakingPreview, SpeakingSettingsFields, speakingPayload } from './SpeakingExamSettings';
+import { LockedExamField, LockedExamPanel } from './LockedExamSettings';
 
 // Class assignments (Phase 3): give a published assessment version to a
 // class, follow real submission statuses, extend, close and release.
@@ -72,13 +73,13 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-function CreateAssignment({ classes, onDone, onClose }: { classes: any[]; onDone: () => void; onClose: () => void }) {
+function CreateAssignment({ classes, lockedAvailable, onDone, onClose }: { classes: any[]; lockedAvailable?: boolean; onDone: () => void; onClose: () => void }) {
   const [assessments, setAssessments] = useState<any[]>([]);
   const now = new Date();
   const [f, setF] = useState<any>({
     classId: classes[0]?.id ?? '', assessmentId: '', title: '', instructions: '',
     opensAt: toLocalInput(now), dueAt: toLocalInput(new Date(now.getTime() + 7 * 86400000)), closesAt: '',
-    latePolicy: 'not_accepted', maxAttempts: 1, timeLimitMinutes: '', answerReveal: 'after-close', tutorPolicy: 'hints_only', format: 'written', draft: false, assessmentKind: '', releasePolicy: 'auto',
+    latePolicy: 'not_accepted', maxAttempts: 1, timeLimitMinutes: '', answerReveal: 'after-close', tutorPolicy: 'hints_only', format: 'written', draft: false, assessmentKind: '', releasePolicy: 'auto', locked: false,
   });
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState(DEFAULT_SPEAKING);
@@ -99,6 +100,7 @@ function CreateAssignment({ classes, onDone, onClose }: { classes: any[]; onDone
         answerReveal: f.answerReveal, tutorPolicy: f.tutorPolicy, format: f.format, draft: f.draft, releasePolicy: f.releasePolicy,
         ...(f.assessmentKind ? { assessmentKind: f.assessmentKind } : {}),
         ...(f.format === 'english_conversation' ? { speaking: speakingPayload(speaking) } : {}),
+        ...(f.locked ? { lockedExam: { enabled: true } } : {}),
       });
       toast.success(f.draft ? 'Saved as draft' : 'Assigned', f.draft ? 'Publish it when ready.' : 'Students will see it from the opening time.');
       onDone();
@@ -134,7 +136,8 @@ function CreateAssignment({ classes, onDone, onClose }: { classes: any[]; onDone
       {f.format === 'english_conversation' && <SpeakingSettingsFields value={speaking} onChange={setSpeaking} classId={f.classId} />}
       {f.format === 'english_conversation' && <SpeakingPreview assessmentId={f.assessmentId} speaking={speaking} />}
       <label className="block text-sm">Counts as<select className={field} value={f.assessmentKind} onChange={(e) => set('assessmentKind', e.target.value)}><option value="">Same as the assessment</option><option value="diagnostic">Diagnostic</option><option value="formative">Formative check</option><option value="quiz">Quiz</option><option value="unit_test">Unit test</option><option value="midterm">Midterm exam</option><option value="final">Final exam</option><option value="teacher_exam">Teacher exam</option><option value="retention_check">Retention check</option><option value="practice">Practice</option></select></label>
-      <label className="block text-sm">AI tutor while open<select className={field} value={f.tutorPolicy} onChange={(e) => set('tutorPolicy', e.target.value)}><option value="hints_only">Hints only</option><option value="allowed">Allowed</option><option value="blocked">Not available</option></select></label>
+      {lockedAvailable && <LockedExamField checked={f.locked} onChange={(v) => setF({ ...f, locked: v, ...(v ? { tutorPolicy: 'blocked' } : {}) })} />}
+      <label className="block text-sm">AI tutor while open<select className={field} value={f.locked ? 'blocked' : f.tutorPolicy} disabled={f.locked} onChange={(e) => set('tutorPolicy', e.target.value)}><option value="hints_only">Hints only</option><option value="allowed">Allowed</option><option value="blocked">Not available</option></select></label>
       <label className="text-sm inline-flex items-center gap-2"><input type="checkbox" checked={f.draft} onChange={(e) => set('draft', e.target.checked)} /> Save as draft (not visible to students)</label>
       <div className="flex justify-end gap-2"><button onClick={onClose} className="px-3 py-2 text-sm rounded-lg border border-slate-300">Cancel</button><button disabled={busy || !f.assessmentId} onClick={save} className="px-3 py-2 text-sm rounded-lg bg-indigo-700 text-white font-semibold disabled:opacity-50">{f.draft ? 'Save draft' : 'Assign'}</button></div>
     </Modal>
@@ -148,6 +151,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
   const [detail, setDetail] = useState<any>(null);
   const [creating, setCreating] = useState(false);
   const [disabled, setDisabled] = useState(false);
+  const [lockedAvailable, setLockedAvailable] = useState(false);
   const [review, setReview] = useState<string | null>(null);
   const [extend, setExtend] = useState<{ studentId: string; name: string } | null>(null);
   const [history, setHistory] = useState<string | null>(null);
@@ -158,6 +162,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
     fetchTeachingClasses()
       .then((r) => {
         setClasses(r.classes);
+        setLockedAvailable((r as { features?: { lockedExam?: boolean } }).features?.lockedExam === true);
         // Opened from an LMS activity: its course's class first.
         const wanted = initialClassId && r.classes.find((c: any) => c.id === initialClassId);
         if (wanted) setClassId(wanted.id);
@@ -195,7 +200,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
   // Modals shared by both designs.
   const dialogs = (
     <>
-      {creating && <CreateAssignment classes={classes} onClose={() => setCreating(false)} onDone={() => { setCreating(false); loadList(); }} />}
+      {creating && <CreateAssignment classes={classes} lockedAvailable={lockedAvailable} onClose={() => setCreating(false)} onDone={() => { setCreating(false); loadList(); }} />}
       {history && detail && <GradeHistory assignmentId={detail.assignment.id} studentId={history} onClose={() => { setHistory(null); openDetail(detail.assignment.id); }} />}
       {extend && detail && (
         <Modal title={`Extension for ${extend.name}`} onClose={() => setExtend(null)}>
@@ -211,7 +216,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
   if (spark) return (
     <AssignmentsSpark classes={classes} classId={classId} onClass={setClassId} list={list} detail={detail}
       onCreate={() => setCreating(true)} onOpen={openDetail} onBack={() => setDetail(null)} act={act}
-      onReview={setReview} onHistory={setHistory} onExtend={setExtend} dialogs={dialogs} />
+      onReview={setReview} onHistory={setHistory} onExtend={setExtend} dialogs={dialogs} lockedAvailable={lockedAvailable} />
   );
 
   return (
@@ -226,7 +231,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
           <button onClick={() => setCreating(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-sm font-semibold"><Plus className="w-4 h-4" /> New assignment</button>
         </div>
       </div>
-      {creating && <CreateAssignment classes={classes} onClose={() => setCreating(false)} onDone={() => { setCreating(false); loadList(); }} />}
+      {creating && <CreateAssignment classes={classes} lockedAvailable={lockedAvailable} onClose={() => setCreating(false)} onDone={() => { setCreating(false); loadList(); }} />}
 
       {!list ? <div className="flex items-center gap-2 text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div> : !list.length ? (
         <p className="text-slate-600">No assignments for this class yet.</p>
@@ -237,7 +242,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
               <li key={a.id}>
                 <button onClick={() => openDetail(a.id)} className={`w-full text-left bg-white border rounded-xl p-3 ${detail?.assignment.id === a.id ? 'border-indigo-500' : 'border-slate-200'}`}>
                   <span className="block font-semibold text-slate-900">{a.title}</span>
-                  <span className="text-xs text-slate-600">{A_STATUS[a.status]} · due {new Date(a.dueAt).toLocaleString()}</span>
+                  <span className="text-xs text-slate-600">{A_STATUS[a.status]} · due {new Date(a.dueAt).toLocaleString()}{a.lockedExam?.enabled ? ' · Locked exam' : ''}</span>
                   <LmsActivityLine activities={a.lmsActivities} archived={a.state === 'archived'} compact />
                 </button>
               </li>
@@ -263,6 +268,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
                 {detail.summary.students} students · {detail.summary.notStarted} not started · {detail.summary.inProgress} in progress · {detail.summary.awaitingReview} awaiting review · {detail.summary.graded} final · {detail.summary.released} released · {detail.summary.missing} missing{detail.summary.late ? ` · ${detail.summary.late} late` : ''}
               </p>
               {detail.assignment.format === 'english_conversation' && <SpeakingAttemptsPanel assignmentId={detail.assignment.id} />}
+              <LockedExamPanel assignment={detail.assignment} roster={detail.roster} available={lockedAvailable} onChanged={() => openDetail(detail.assignment.id)} />
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead><tr className="text-left text-slate-500"><th className="py-1 pr-3">Student</th><th className="py-1 pr-3">Status</th><th className="py-1 pr-3">Due</th><th className="py-1 pr-3">Score</th><th className="py-1"></th></tr></thead>
@@ -311,7 +317,8 @@ const ROSTER_TONE: Record<string, 'danger' | 'warning' | 'success' | 'info' | 'n
 const A_TONE: Record<string, 'success' | 'info' | 'neutral' | 'warning'> = { active: 'success', scheduled: 'info', draft: 'warning', closed: 'neutral', archived: 'neutral' };
 const dt = (d: string) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 
-function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, onOpen, onBack, act, onReview, onHistory, onExtend, dialogs }: {
+function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, onOpen, onBack, act, onReview, onHistory, onExtend, dialogs, lockedAvailable = false }: {
+  lockedAvailable?: boolean;
   classes: any[]; classId: string; onClass: (id: string) => void; list: any[] | null; detail: any; onCreate: () => void; onOpen: (id: string) => void; onBack: () => void;
   act: (fn: () => Promise<any>, ok: string) => Promise<void>; onReview: (id: string) => void; onHistory: (id: string) => void; onExtend: (s: { studentId: string; name: string }) => void; dialogs: React.ReactNode;
 }) {
@@ -336,7 +343,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
                   <tbody>
                     {list.map((x) => (
                       <tr key={x.id}>
-                        <td><div className="t" dir="auto">{x.title}</div><LmsActivityLine activities={x.lmsActivities} archived={x.state === 'archived'} compact /></td>
+                        <td><div className="t" dir="auto">{x.title}</div>{x.lockedExam?.enabled && <div className="s">Locked exam · Safe Exam Browser</div>}<LmsActivityLine activities={x.lmsActivities} archived={x.state === 'archived'} compact /></td>
                         <td><SparkBadge tone={A_TONE[x.status] ?? 'neutral'}>{A_STATUS[x.status] ?? x.status}</SparkBadge></td>
                         <td className="sp-hide-sm tabular-nums">{dt(x.dueAt)}</td>
                         <td className="end" style={{ textAlign: 'end' }}><button type="button" className="sp-btn secondary sm" data-open={x.id} onClick={() => onOpen(x.id)}>Open</button></td>
@@ -368,6 +375,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
             <KpiCard label="Released" value={sm.released} icon={CheckCircle2} note={`of ${sm.students} students`} />
           </div>
           {a.format === 'english_conversation' && <SpeakingAttemptsPanel assignmentId={a.id} />}
+          <LockedExamPanel assignment={a} roster={detail.roster} available={lockedAvailable} onChanged={() => onOpen(a.id)} />
           <SparkCard title="Students" aside={<SparkBadge>{detail.roster.length}</SparkBadge>}>
             <div className="sp-scroll">
               <table className="sp-table stack">

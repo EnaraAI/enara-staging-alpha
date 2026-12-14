@@ -35,6 +35,7 @@ export const isLmsStudent = () => isLmsSession() || getSessionUser()?.lmsAccount
 export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionUser, 'role' | 'uiMode'> | null | undefined) =>
   role === 'student' && user?.role === 'student' && user?.uiMode === 'kids';
 import { getSessionUser as sessionUser } from './services/apiService';
+import { examFromAddress, sebHandoffFromAddress } from './services/seb';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
 import { BookOpen, Building2, CheckCircle2, ChevronRight, ClipboardCheck, FolderOpen, Home, LayoutDashboard, LineChart, ListChecks, MessageSquare, MoreHorizontal, Server, Settings, Sparkles, Users, Wallet } from 'lucide-react';
@@ -133,6 +134,12 @@ const App: React.FC = () => {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
     
+    // Locked exam: Safe Exam Browser starts on /?exam=<assignment> (backend services/lockedExam.ts). The address is kept
+    // as it is (SEB computed its keys for it); the assignment opens once the student is signed in, as an LMS target does.
+    const examId = examFromAddress();
+    if (examId) {
+      try { if (!sessionStorage.getItem('enara_lms_target')) sessionStorage.setItem('enara_lms_target', JSON.stringify({ assignmentId: examId, classId: null })); } catch { /* storage unavailable */ }
+    }
     const session = getSessionUser();
     const savedRole = (() => {
       try { return localStorage.getItem(UI_ROLE_KEY) as AppState['role']; } catch { return null; }
@@ -140,6 +147,11 @@ const App: React.FC = () => {
     // Only a portal the account may open; academic managers always get theirs.
     // An LMS student preview (staff account, read-only session) reopens the student view.
     const role = isLmsPreview() && (session?.role === 'teacher' || session?.role === 'admin') ? 'student' : restoreUiRole(session?.role, savedRole);
+    // Already signed in (a normal browser with the exam link): open that assignment now.
+    const examTarget = examId && role === 'student' && session?.role === 'student' ? takeLmsTarget() : null;
+    if (examTarget?.assignmentId) {
+      return { role, page: 'assignments-student', lmsTarget: examTarget, activeAssessment: null, selectedStudent: null, sharedCourseId: courseId, sharedAssessmentId: assessmentId, completedAssessmentIds: new Set<string>() };
+    }
     return {
       role,
       page: role === 'student' && courseId ? 'courses' : role === 'admin'
@@ -399,6 +411,7 @@ const App: React.FC = () => {
   // Parents P1: a remembered parent device (code-first sign-in) opens the portal
   // without signing in again; the device token is exchanged for a new session.
   const [resumingDevice, setResumingDevice] = useState(() => !state.role && onParentsPath() && !!getParentDeviceToken());
+  const [sebEntry, setSebEntry] = useState(() => sebHandoffFromAddress());
   useEffect(() => {
     if (!resumingDevice) return;
     resumeParentDevice()
@@ -412,6 +425,8 @@ const App: React.FC = () => {
   if (/^\/bus\/?$/.test(window.location.pathname)) return <React.Suspense fallback={null}><BusApp /></React.Suspense>;
   if (saudiReportToken()) return <React.Suspense fallback={null}><SaudiPublicReport token={saudiReportToken()!} /></React.Suspense>;
   if (onLmsLaunchPath()) return <LmsLaunch onReady={handleLogin} />;
+  // Locked exam: an LMS student arriving in Safe Exam Browser with a one-time code (services/seb.ts).
+  if (sebEntry) return <LmsLaunch seb={sebEntry} onReady={(role, user) => { setSebEntry(null); handleLogin(role, user); }} />;
   // LMS Phase 2: the activity picker (a teacher's "Select content" in the LMS).
   if (onLmsPickerPath()) return <LmsPicker />;
 

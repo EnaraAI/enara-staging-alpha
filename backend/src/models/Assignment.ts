@@ -35,6 +35,16 @@ export interface ISpeakingSettings {
   transcriptRetentionDays: number;
 }
 
+// Locked exam (anti-cheating step 7, services/lockedExam.ts): only Safe Exam Browser with this exam's settings may
+// start, save or submit it. configKeys / browserExamKeys: extra keys from the school's own SEB setup (optional; ENARA's
+// own .seb file is always accepted). allowedStudentIds: students the teacher lets in without SEB (never a punishment).
+export interface ILockedExam {
+  enabled: boolean;
+  configKeys: string[];
+  browserExamKeys: string[];
+  allowedStudentIds: string[];
+}
+
 export interface IAssignment extends Document {
   id: string;
   institutionId: string;
@@ -69,6 +79,7 @@ export interface IAssignment extends Document {
   // `speaking` holds its settings, frozen once the assignment is published.
   format?: 'written' | 'conversation' | 'english_conversation';
   speaking?: ISpeakingSettings;
+  lockedExam?: ILockedExam;
   extensions: { studentId: string; dueAt: Date; by: string; at: Date; reason: string }[];
   createdBy: string;
   history: { at: Date; by: string; action: string; detail?: unknown }[];
@@ -102,6 +113,10 @@ const assignmentSchema = new Schema<IAssignment>(
     assessmentKind: { type: String, enum: ASSESSMENT_KINDS },
     format: { type: String, enum: ['written', 'conversation', 'english_conversation'], default: 'written' },
     speaking: { type: Schema.Types.Mixed, default: undefined },
+    lockedExam: {
+      type: new Schema({ enabled: { type: Boolean, default: false }, configKeys: { type: [String], default: [] }, browserExamKeys: { type: [String], default: [] }, allowedStudentIds: { type: [String], default: [] } }, { _id: false }),
+      default: undefined,
+    },
     extensions: { type: [{ studentId: String, dueAt: Date, by: String, at: Date, reason: String, _id: false }], default: [] },
     createdBy: { type: String, required: true },
     history: { type: [{ at: Date, by: String, action: String, detail: Schema.Types.Mixed, _id: false }], default: [] },

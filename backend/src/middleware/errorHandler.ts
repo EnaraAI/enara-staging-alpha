@@ -88,11 +88,14 @@ export function errorHandler(
     });
   }
 
+  // An AppError may carry details the page needs (e.g. a locked exam's links and its Arabic and English message).
+  const details = err instanceof AppError ? (err as AppError & { details?: Record<string, unknown> }).details : undefined;
   res.status(statusCode).json({
     error: {
       code,
       message,
       requestId: req.requestId,
+      ...(details ? { details } : {}),
     },
     message,
   });

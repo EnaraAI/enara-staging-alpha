@@ -23,6 +23,7 @@ import { sharedAttempts } from '../services/multiClass';
 import { scheduleTargetedFlush } from '../integrations/lms/core/drain';
 import { lmsFlags } from '../integrations/lms/core/flags';
 import { waitsForTeacher } from '../integrations/lms/core/scoring';
+import { enaraConfigKeys, lockedExamLinks, lockedExamOn, parseLockedExam, requestOrigin, sebConfigKey, sebSettings } from '../services/lockedExam';
 
 // LMS Phase 3 follow-up: the LMS activity (or activities) an assignment
 // belongs to, for the teacher's views. Nothing (and no query) while LTI is off.
@@ -108,6 +109,20 @@ function view(a: IAssignment) {
   return { ...plain, status: assignmentStatus(a) };
 }
 
+// The teacher's "Locked exam" settings, refused in plain words while the switch is off (nothing would enforce them).
+function lockedExamFor(raw: unknown, members: string[], current?: IAssignment['lockedExam']) {
+  const parsed = parseLockedExam(raw, members, current ?? null);
+  if (parsed.enabled && !lockedExamOn()) throw new AppError('Locked exams (Safe Exam Browser) are not available on this site yet', 409, 'LOCKED_EXAM_UNAVAILABLE');
+  return parsed;
+}
+
+// For the teacher: the links to give students and the Config Key of ENARA's .seb file on this site (to check SEB setups).
+function lockedExamInfo(req: AuthRequest, a: IAssignment) {
+  if (!a.lockedExam?.enabled || !lockedExamOn()) return undefined;
+  const origin = requestOrigin(req);
+  return { ...lockedExamLinks(origin, a.id), configKey: sebConfigKey(sebSettings(origin, a.id, { microphone: a.format === 'english_conversation' })), configKeysAllSites: enaraConfigKeys(a) };
+}
+
 // POST /api/assignments
 export const createAssignment = asyncHandler(async (req: AuthRequest, res: Response) => {
   const body = ensurePlainObject(req.body);
@@ -154,6 +169,7 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     assessmentKind: oneOf(body.assessmentKind, ASSESSMENT_KINDS, 'assessmentKind'),
     format: oneOf(body.format, FORMAT, 'format') ?? 'written',
     speaking: undefined as ReturnType<typeof parseSpeakingSettings> | undefined,
+    lockedExam: body.lockedExam === undefined ? undefined : lockedExamFor(body.lockedExam, members),
     extensions: [],
     createdBy: req.user!.id,
     history: [{ at: new Date(), by: req.user!.id, action: draft ? 'created_draft' : 'published' }],
@@ -163,13 +179,15 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     // The server's exam clock: preparation plus speaking time.
     doc.timeLimitMinutes = Math.ceil(doc.speaking.durationMinutes + doc.speaking.prepSeconds / 60);
   }
+  // A locked exam always keeps the AI tutor closed until it ends (help outside Safe Exam Browser would undo the lock).
+  if (doc.lockedExam?.enabled) doc.tutorPolicy = 'blocked';
   checkDates(doc as never);
   await checkFormat(doc.format, doc.assessmentId, doc.assessmentVersion);
   const created = await Assignment.create(doc);
   logger.info('assignment_created', { assignmentId: created.id, classId: cls.id, assessmentId: assessment.id, version: created.assessmentVersion, by: req.user!.id });
   if (!draft) await notifyAssignmentPublished(created).catch(() => undefined);
-  await recordAudit('assignment_created', req.user, { institutionId: created.institutionId, type: 'assignment', id: created.id }, { releasePolicy: created.releasePolicy });
-  res.status(201).json(view(created));
+  await recordAudit('assignment_created', req.user, { institutionId: created.institutionId, type: 'assignment', id: created.id }, { releasePolicy: created.releasePolicy, ...(created.lockedExam?.enabled ? { lockedExam: true } : {}) });
+  res.status(201).json({ ...view(created), ...(lockedExamInfo(req, created) ? { lockedExamInfo: lockedExamInfo(req, created) } : {}) });
 });
 
 // GET /api/assignments?classId=&status=
@@ -242,8 +260,9 @@ export const getAssignment = asyncHandler(async (req: AuthRequest, res: Response
   });
   const count = (st: string) => roster.filter((r) => r.status === st).length;
   const lms = (await lmsActivities(a.institutionId, [a.id])).get(a.id);
+  const locked = lockedExamInfo(req, a);
   res.json({
-    assignment: lms ? { ...view(a), lmsActivities: lms } : view(a),
+    assignment: { ...view(a), ...(lms ? { lmsActivities: lms } : {}), ...(locked ? { lockedExamInfo: locked } : {}) },
     summary: {
       students: roster.length,
       notStarted: count('not_started'),
@@ -308,6 +327,17 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
   }
   if (body.answerReveal !== undefined) a.answerReveal = oneOf(body.answerReveal, REVEAL, 'answerReveal')!;
   if (body.tutorPolicy !== undefined) a.tutorPolicy = oneOf(body.tutorPolicy, TUTOR, 'tutorPolicy')!;
+  if (body.lockedExam !== undefined) {
+    // Turning it on or off, keys and the students let in without SEB: allowed at any time, also after students
+    // started (a teacher must always be able to unlock an exam for a student who cannot use Safe Exam Browser).
+    const cls = await CourseInstance.findOne({ id: a.classId }).lean();
+    const members = a.studentIds?.length ? a.studentIds : cls ? await classStudentIds(cls) : [];
+    const before = a.lockedExam?.enabled === true;
+    a.lockedExam = lockedExamFor(body.lockedExam, members, a.lockedExam);
+    a.markModified('lockedExam');
+    if (before !== (a.lockedExam?.enabled === true)) await recordAudit('assignment_locked_exam_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { enabled: a.lockedExam?.enabled === true });
+  }
+  if (a.lockedExam?.enabled && lockedExamOn()) a.tutorPolicy = 'blocked';
   if (body.assessmentKind !== undefined) a.assessmentKind = body.assessmentKind === null ? undefined : oneOf(body.assessmentKind, ASSESSMENT_KINDS, 'assessmentKind');
   if (body.speaking !== undefined || (body.format === 'english_conversation' && a.format !== 'english_conversation')) {
     // Speaking settings are frozen once the exam is published or started.
@@ -332,7 +362,8 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
   checkDates(a);
   a.history.push({ at: new Date(), by: req.user!.id, action: 'updated', detail: { before, changed: Object.keys(body) } });
   await a.save();
-  res.json(view(a));
+  const locked = lockedExamInfo(req, a);
+  res.json({ ...view(a), ...(locked ? { lockedExamInfo: locked } : {}) });
 });
 
 async function transition(req: AuthRequest, from: IAssignment['state'][], to: IAssignment['state'], action: string) {
@@ -403,6 +434,8 @@ export const listTeachingClasses = asyncHandler(async (req: AuthRequest, res: Re
     (await Curriculum.find({ id: { $in: classes.map((c) => c.curriculumId).filter(Boolean) } }).select('id name chapters.id chapters.title').lean()).map((c) => [c.id, c]),
   );
   res.json({
+    // Whether the "Locked exam" option can be offered (switch LMS_LOCKED_EXAM_ENABLED).
+    features: { lockedExam: lockedExamOn() },
     classes: classes.map((c) => {
       const cur = c.curriculumId ? curricula.get(c.curriculumId) : undefined;
       return { id: c.id, courseName: c.courseName, curriculumId: c.curriculumId ?? null, curriculumName: cur?.name ?? null, lessons: (cur?.chapters || []).map((l) => ({ id: l.id, title: l.title })) };
