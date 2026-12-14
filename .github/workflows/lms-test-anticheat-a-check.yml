@@ -33,8 +33,8 @@ jobs:
       - name: Check on lms-test
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          AC_STEPS: '2,2b'
-          AC_SHOT: step3b
+          AC_STEPS: '2,2b,8'
+          AC_SHOT: step8
         run: node check.mjs
       - name: Upload screenshots and results
         if: always()
