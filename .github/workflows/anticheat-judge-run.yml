@@ -1,0 +1,38 @@
+# Anti-cheat accuracy test (docs/lms/ANTI_CHEAT_ACCURACY.md), step 4: DeepSeek gives a blind second opinion on raised pairs. Runs on a push to
+# its own branch only. DeepSeek is our tutor model on Modal (the tutor relay); its key is derived from LMSTEST_MAINTENANCE_TOKEN and
+# never printed. No Anthropic, no lms-test database, nothing written anywhere but this run's artifact. Spend guard in the script
+# (AC_BUDGET_USD, priced at the server's upper bound). test.enara.app is frozen and never called.
+name: anticheat judge run
+on:
+  push:
+    branches: ['claude/lms-anticheat-judge-run']
+permissions:
+  contents: read
+concurrency:
+  group: anticheat-judge-run
+  cancel-in-progress: false
+jobs:
+  gen:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Judge the pairs with DeepSeek
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: |
+          set -a; . research/anti-cheat/run/run.env; set +a
+          echo "limit ${AC_LIMIT:-all}, budget ${AC_BUDGET_USD:-1.2}"
+          node research/anti-cheat/judge_pairs.mjs research/anti-cheat/run/judge_jobs.json "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anticheat-verdicts-${{ github.run_id }}
+          path: ${{ github.workspace }}/out
+          retention-days: 30
