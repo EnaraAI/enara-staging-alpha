@@ -48,15 +48,17 @@ own parts, and the page's LiveKit room module is replaced by a stand-in the test
 width and a self-paced test in English on a desktop, leaves the page, switches window and pastes; no notice is shown to her; times, counts
 and lengths are stored, never the pasted text or an answer; the maths teacher and the director see them, the science and English
 teachers 404, the learner and a parent 403, another school 404; another learner cannot write to the attempt), 76 exam integrity
-rules (`docs/lms/ANTI_CHEAT.md`: the same learner fails five maths quizzes on a fresh objective, then gets 100% in the app on a
-quiz with a hard question on it, leaving the page three times and pasting into a written answer; the maths teacher and the
-director get four flags (weak_but_correct, score_jump, tab_leave, paste), each with an Arabic and an English reason and its
-evidence; the grade is unchanged and the learner sees nothing; the science teacher 404, the learner and a parent 403), 78 exam integrity
-page (`docs/lms/ANTI_CHEAT.md`: a learner of 7A leaves the page and pastes in a maths quiz; the maths teacher opens "سلامة
-الاختبارات" from the menu, in Arabic and right to left, sees her classes only, filters by the test, opens the paste flag (reason,
-the question by number, the times away) and marks it "طبيعي", then sees the page in English; the director, at phone width, sees the
-whole school and marks the other flag "يحتاج متابعة"; the science teacher sees neither flag and cannot review them; the learner and a
-parent get 403, and the learner's app has no link).
+rules (`docs/lms/ANTI_CHEAT.md`: the same learner fails five maths quizzes on a fresh objective, then gets 10 of 10 typed answers
+on it right in the app, leaving the page three times and pasting into a written answer; the maths teacher and the director get one
+flag, unexpected_correct (medium, with the model's facts), and three context signals (score_jump, tab_leave, paste: signal_only,
+never listed alone), each with an Arabic and an English reason and its evidence; the grade is unchanged and the learner sees
+nothing; the science teacher 404, the learner and a parent 403), 78 exam integrity page (`docs/lms/ANTI_CHEAT.md`: a learner of 7A,
+weak on a fresh objective, gets 10 of 10 typed answers right, leaving the page and pasting; the maths teacher opens "سلامة
+الاختبارات" from the menu, in Arabic and right to left, sees her classes only, filters by the test, opens the unexpected_correct
+flag (reason, the model's facts, the 2 confirmation questions planned, the questions by number, the context from the same test)
+and marks it "طبيعي", then sees the page in English; the director, at phone width, sees the whole school and marks it "يحتاج
+متابعة"; the science teacher sees no flag and cannot review it; the learner and a parent get 403, and the learner's app has no
+link).
 
 ## CI
 

@@ -3,13 +3,16 @@ import { AssessmentAttempt } from '../models/AssessmentAttempt';
 import { KtLedgerRow } from '../models/KtLedger';
 import { LearningEvidence } from '../models/LearningEvidence';
 import { LearningObjective } from '../models/LearningObjective';
-import { estimateMastery } from '../services/masteryModel';
-import { ktMode } from '../services/kt/ktService';
+import { masteryNow } from '../services/kt/engine';
+import { ruleFor } from '../services/kt/config';
+import { formatOfQuestion, inputsFor } from '../services/kt/evidenceInputs';
+import { resolveParams } from '../services/kt/params';
+import { ktMode, runInputs } from '../services/kt/ktService';
 import { logger, serializeError } from '../utils/logging';
 import { raiseFlag } from './flagStore';
-import { ExamIntegrityEvent, type FlagRoute } from './models';
-import { RULES, RULES_VERSION } from './rules.config';
-import { paste, scoreJump, speed, tabLeave, weakButCorrect, type Peers, type PriorLevel, type RuleAnswer, type RuleFlag, type RuleQuestion } from './rules';
+import { ExamIntegrityEvent, ExamIntegrityFlag, type FlagRoute } from './models';
+import { RULES, RULES_VERSION, type RouteKey } from './rules.config';
+import { paste, scoreJump, speed, tabLeave, unexpectedCorrect, type Peers, type PriorLevel, type RuleAnswer, type RuleFlag, type RuleQuestion } from './rules';
 import { classOfAttempt } from './scope';
 import { summarizeEvents, type SummaryEvent } from './summary';
 import { examIntegrityOn, examIntegritySchools } from './switch';
@@ -31,8 +34,15 @@ type AttemptDoc = {
   answers?: { questionId: string; isCorrect?: boolean; points?: number | null; maxPoints?: number }[];
 };
 
-/** The rule's route from the config (flag_teacher for a type it does not name). */
-export const routeOf = (type: string): FlagRoute => (RULES.routes as Record<string, FlagRoute>)[type] ?? 'flag_teacher';
+/** The rule's route from the config (flag_teacher for a key it does not name). */
+export const routeOf = (key: RouteKey | string): FlagRoute => (RULES.routes as Record<string, FlagRoute>)[key] ?? 'flag_teacher';
+
+/** A review-level unexpected_correct whose confirmation questions were both wrong (step 8) has become a teacher flag: a re-run
+ * keeps it there. Otherwise the config's route. */
+export function routeFor(f: Pick<RuleFlag, 'routeKey'>, confirmation?: { bothWrong?: unknown } | null): FlagRoute {
+  if (f.routeKey === 'unexpected_correct_review' && confirmation?.bothWrong === true) return 'flag_teacher';
+  return routeOf(f.routeKey);
+}
 
 const isGraded = (a: Pick<AttemptDoc, 'status' | 'assignmentId' | 'gradingStatus' | 'score'>) =>
   a.status === 'submitted' && (a.assignmentId ? GRADED.includes(a.gradingStatus ?? '') : typeof a.score === 'number');
@@ -41,11 +51,14 @@ export const answerCorrect = (a: { isCorrect?: boolean; points?: number | null; 
   a.isCorrect === true || (typeof a.points === 'number' && typeof a.maxPoints === 'number' && a.maxPoints > 0 && a.points >= a.maxPoints);
 
 async function questionsOf(a: AttemptDoc): Promise<RuleQuestion[]> {
-  const pick = 'questions.id questions.type questions.objectiveIds questions.difficulty questions.cognitiveLevel';
+  const pick = 'questions.id questions.type questions.options questions.engine.type questions.engine.options questions.objectiveIds questions.difficulty questions.cognitiveLevel';
   const doc = a.assessmentVersion
     ? await AssessmentVersion.findOne({ assessmentId: a.assessmentId, version: a.assessmentVersion }).select(pick).lean()
     : await Assessment.findOne({ id: a.assessmentId }).select(pick).lean();
-  return ((doc?.questions ?? []) as RuleQuestion[]).map((q) => ({ id: q.id, type: q.type, objectiveIds: q.objectiveIds ?? [], difficulty: q.difficulty ?? null, cognitiveLevel: q.cognitiveLevel ?? null }));
+  type Q = RuleQuestion & Parameters<typeof formatOfQuestion>[0];
+  return ((doc?.questions ?? []) as Q[]).map((q) => ({
+    id: q.id, type: q.type, format: formatOfQuestion(q).format, objectiveIds: q.objectiveIds ?? [], difficulty: q.difficulty ?? null, cognitiveLevel: q.cognitiveLevel ?? null,
+  }));
 }
 
 /** Classmates' results on the same test: the same assignment, or (self-paced) the same assessment in the school. */
@@ -75,32 +88,49 @@ async function peersOf(a: AttemptDoc): Promise<Peers> {
   return peers;
 }
 
-/** The student's level on each objective BEFORE the test started: knowledge tracing where it is on and has enough evidence, else
- * mastery-v1 recomputed from the evidence recorded before the start. Objectives with too little evidence are left out. */
+/**
+ * The student's level on each objective BEFORE the test started (not updated during it): P(mastery) from knowledge tracing kt-v1,
+ * with forgetting up to the start. Where KT is on and its ledger has enough evidence before the start, the ledger's last value;
+ * otherwise kt-v1 replayed from the evidence recorded before the start (the same engine, the skill's parameters). Objectives with
+ * fewer than `minEvidence` pieces of evidence are left out (the rule then uses its default level).
+ */
 export async function levelsBefore(a: Pick<AttemptDoc, 'studentId' | 'institutionId' | 'startedAt'>, objectiveIds: string[]): Promise<PriorLevel[]> {
-  const cfg = RULES.weakButCorrect;
+  const min = RULES.unexpectedCorrect.minEvidence;
+  const ids = [...new Set(objectiveIds)];
   const out: PriorLevel[] = [];
-  const kt = ktMode(a.institutionId) === 'on';
-  for (const objectiveId of [...new Set(objectiveIds)]) {
-    if (kt) {
-      const before = { learner_id: a.studentId, skill_id: objectiveId, occurred_at: { $lt: a.startedAt } };
+  const left: string[] = [];
+  const start = new Date(a.startedAt);
+  if (ktMode(a.institutionId) === 'on') {
+    for (const objectiveId of ids) {
+      const before = { learner_id: a.studentId, skill_id: objectiveId, occurred_at: { $lt: start } };
       const evidence = (await KtLedgerRow.distinct('source_evidence_id', { ...before, kind: 'evidence' })).length;
-      if (evidence >= cfg.kt.minEvidence) {
-        // The newest computation for the last evidence before the start (a replay supersedes the first live row).
-        const last = await KtLedgerRow.findOne({ ...before, kind: { $in: ['evidence', 'replay'] } }).sort({ occurred_at: -1, recorded_at: -1 }).select('p_after').lean();
-        if (last) {
-          const p = Math.round(last.p_after * 1000) / 1000;
-          out.push({ objectiveId, source: 'kt', p, status: null, evidence, weak: p < cfg.kt.weakBelow, veryWeak: p < cfg.kt.veryWeakBelow });
-          continue;
-        }
-      }
+      // The newest computation for the last evidence before the start (a replay supersedes the first live row).
+      const last = evidence >= min
+        ? await KtLedgerRow.findOne({ ...before, kind: { $in: ['evidence', 'replay'] } }).sort({ occurred_at: -1, recorded_at: -1 }).select('p_after half_life_after params occurred_at').lean()
+        : null;
+      if (!last) { left.push(objectiveId); continue; }
+      const p = masteryNow({ p: last.p_after, l0: last.params.L0, halfLife: last.half_life_after, lastAt: new Date(last.occurred_at), hFactor: last.params.F }, start);
+      out.push({ objectiveId, source: 'kt_ledger', p: Math.round(p * 1000) / 1000, evidence });
     }
-    const rows = await LearningEvidence.find({ studentId: a.studentId, objectiveId, occurredAt: { $lt: a.startedAt } })
-      .select('id normalizedScore result reliabilityWeight assistanceLevel itemKey occurredAt invalidatedAt').lean();
-    const m = estimateMastery(rows as never);
-    if (m.independentEvidenceCount < cfg.mastery.minIndependentEvidence) continue;
-    out.push({ objectiveId, source: 'mastery', p: m.masteryEstimate, status: m.masteryStatus, evidence: m.independentEvidenceCount,
-      weak: cfg.mastery.weakStatuses.includes(m.masteryStatus), veryWeak: cfg.mastery.veryWeakStatuses.includes(m.masteryStatus) });
+  } else left.push(...ids);
+  if (!left.length) return out;
+
+  const [rows, skills] = await Promise.all([
+    LearningEvidence.find({ studentId: a.studentId, objectiveId: { $in: left }, occurredAt: { $lt: start }, invalidatedAt: { $in: [null] } })
+      .select('id sourceEventId studentId institutionId objectiveId occurredAt evidenceType result normalizedScore assistanceLevel itemKey evidenceVersion').lean(),
+    LearningObjective.find({ id: { $in: left } }).select('id kt skillType').lean(),
+  ]);
+  const inputs = await inputsFor(rows as never);
+  for (const objectiveId of left) {
+    const mine = inputs.filter((x) => x.objectiveId === objectiveId);
+    if (mine.length < min) continue;
+    const o = skills.find((s) => s.id === objectiveId);
+    const params = resolveParams(o?.kt, { youngest: o?.kt?.youngest === true });
+    const { state } = runInputs(mine.map((x) => ({
+      id: x.evidenceId, at: x.occurredAt, score: x.score, confidence: x.confidence, support: x.support, guess: typeof params.G === 'number' ? params.G : x.guess,
+      blame: 1, errorCause: 'concept' as const, freeResponse: x.format === 'free_response', T: params.T, S: params.S, L0: params.L0, H0: params.H,
+    })), params.L0, params.H, ruleFor(o?.skillType));
+    out.push({ objectiveId, source: 'kt_replay', p: Math.round(masteryNow(state, start) * 1000) / 1000, evidence: mine.length });
   }
   return out;
 }
@@ -133,18 +163,16 @@ export async function runIntegrityRules(attemptId: string): Promise<RulesRun> {
   ]);
   const answers: RuleAnswer[] = (a.answers ?? []).map((x) => ({ questionId: x.questionId, correct: answerCorrect(x) }));
   const summary = events.length ? summarizeEvents(events as unknown as SummaryEvent[], { endAt: a.submittedAt ?? null }) : null;
-  const right = new Set(answers.filter((x) => x.correct).map((x) => x.questionId));
-  const objectiveIds = questions.filter((q) => right.has(q.id)).flatMap((q) => q.objectiveIds ?? []);
+  const objectiveIds = questions.filter((q) => q.format && RULES.unexpectedCorrect.formats.includes(q.format)).flatMap((q) => q.objectiveIds ?? []);
   const levels = objectiveIds.length ? await levelsBefore(a, objectiveIds) : [];
-  const weakIds = levels.filter((l) => l.weak).map((l) => l.objectiveId);
-  const titles = weakIds.length
-    ? Object.fromEntries((await LearningObjective.find({ id: { $in: weakIds } }).select('id code title').lean()).map((o) => [o.id, [o.code, o.title].filter(Boolean).join(' · ')]))
+  const titles = objectiveIds.length
+    ? Object.fromEntries((await LearningObjective.find({ id: { $in: [...new Set(objectiveIds)] } }).select('id code title').lean()).map((o) => [o.id, [o.code, o.title].filter(Boolean).join(' · ')]))
     : {};
   // A retake of the same test naturally scores higher: no score_jump then.
   const retake = await AssessmentAttempt.exists({ studentId: a.studentId, assessmentId: a.assessmentId, status: 'submitted', id: { $ne: a.id }, submittedAt: { $lt: a.startedAt } });
 
   const flags: RuleFlag[] = [
-    weakButCorrect({ questions, answers, levels, peers, objectiveTitles: titles }),
+    unexpectedCorrect({ questions, answers, levels, peers, objectiveTitles: titles }),
     retake ? null : scoreJump({ score: a.score, prior: await priorScores(a) }),
     speed({ questions, answers, summary, peers }),
     tabLeave(summary),
@@ -152,13 +180,17 @@ export async function runIntegrityRules(attemptId: string): Promise<RulesRun> {
   ].filter((f): f is RuleFlag => !!f);
 
   const raised: RulesRun['raised'] = [];
+  const confirmed = flags.some((f) => f.routeKey === 'unexpected_correct_review')
+    ? (await ExamIntegrityFlag.findOne({ attemptId: a.id, type: 'unexpected_correct', source: RULES_SOURCE }).select('confirmation').lean())?.confirmation as { bothWrong?: unknown } | null
+    : null;
   for (const f of flags) {
+    const route = routeFor(f, f.type === 'unexpected_correct' ? confirmed : null);
     await raiseFlag({
       institutionId: a.institutionId, studentId: a.studentId, attemptId: a.id, assessmentId: a.assessmentId, assignmentId: a.assignmentId ?? null, classId,
-      subject: a.subject ?? null, assessmentTitle: a.assessmentTitle ?? null, type: f.type, source: RULES_SOURCE, strength: f.strength, route: routeOf(f.type), score: f.score,
+      subject: a.subject ?? null, assessmentTitle: a.assessmentTitle ?? null, type: f.type, source: RULES_SOURCE, strength: f.strength, route, score: f.score,
       reason: f.reason, evidence: f.evidence, detectorVersion: RULES_VERSION,
     });
-    raised.push({ type: f.type, strength: f.strength, route: routeOf(f.type) });
+    raised.push({ type: f.type, strength: f.strength, route });
   }
   return { ran: true, raised };
 }

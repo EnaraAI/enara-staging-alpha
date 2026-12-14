@@ -2,15 +2,17 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { enaraApi, maintenance } from '../lib/enara';
 import { ENARA, secrets } from '../lib/env';
 import { shot } from '../lib/state';
+import { TYPED, assignQuiz, failQuizzes, freshObjective, typeRightAnswers } from '../lib/integrity';
 
-// Scenario 78: exam integrity, step 3 (docs/lms/ANTI_CHEAT.md "The exam integrity page"). In the Saudi demo school (recording on),
-// a learner of 7A takes a maths quiz in the app, leaves the page three times and pastes into her written answer: the rules raise
-// tab_leave and paste. Then:
+// Scenario 78: exam integrity, steps 3 and 2b (docs/lms/ANTI_CHEAT.md "The exam integrity page"). In the Saudi demo school
+// (recording on), a learner of 7A who failed three four-question quizzes on one objective then gets 10 of 10 typed answers on it right in the app,
+// leaving the page three times and pasting into a written answer: the rules raise unexpected_correct (the flag) with tab_leave,
+// paste and score_jump as context. Then:
 //   the maths teacher opens "سلامة الاختبارات" from the menu (Arabic, right to left): her classes only; filters by the test; opens
-//     the paste flag (reason, evidence, the question by number) and marks it "طبيعي"; the list follows; the page also works in
-//     English;
-//   the director opens it at phone width: the whole school; marks the other flag "يحتاج متابعة"; no sideways scrolling;
-//   the science teacher of the same class sees neither flag; the learner and a parent are refused, and the learner's app has no link.
+//     the flag (reason, the model's facts, the confirmation questions planned, the questions by number, the context signals) and
+//     marks it "طبيعي"; the list follows; the page also works in English;
+//   the director opens it at phone width: the whole school; marks the flag "يحتاج متابعة"; no sideways scrolling;
+//   the science teacher of the same class sees no flag; the learner and a parent are refused, and the learner's app has no link.
 const D = 'riyadh.school.enara.app';
 const MATHS = `noura.alotaibi@${D}`;
 const DIRECTOR = `admin@${D}`;
@@ -22,6 +24,7 @@ const CLASS = 'CLS-SA-7A-MATH';
 const STAMP = Date.now() % 100000;
 const TITLE = `اختبار سلامة الصفحة (${STAMP})`;
 const PASTED = 'الناتج أربعة وعشرون بلا شك'; // 26 characters
+const REASON_AR = /^أجاب إجابةً صحيحة عن 10 من 10 أسئلةٍ مكتوبة، والمتوقع بحسب مستواه قبل الاختبار (نحو سؤالٍ واحد|أقل من سؤالٍ واحد)\.$/;
 const PAGE_LINK = 'Exam integrity · سلامة الاختبارات';
 
 type Session = { token: string; user: Record<string, unknown> };
@@ -65,21 +68,13 @@ const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentEl
 test.describe.serial('78 · exam integrity page: the teacher and the director review flags; nobody else sees them', () => {
   const st: { assessmentId?: string; attemptId?: string; studentName?: string; teacherName?: string } = {};
 
-  test('setup: a learner of 7A leaves the page and pastes in a maths quiz; the rules raise tab_leave and paste', async ({ browser }) => {
-    test.setTimeout(300_000);
+  test('setup: a learner of 7A, weak on an objective, gets 10 of 10 typed answers right, leaving the page and pasting; one flag with context', async ({ browser }) => {
+    test.setTimeout(480_000);
     await maintenance('POST', '/full-seed', { action: 'run-saudi', password: secrets.enaraPassword });
     const teacher = await token(MATHS);
-    const created = await enaraApi.post('/api/assessments', teacher, {
-      title: TITLE, subject: 'الرياضيات', curriculumId: 'CUR-SA-MATH', assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
-      instructions: 'اختبار قصير لسيناريو الاختبار الآلي.',
-      questions: [
-        { id: 'q1', type: 'multiple-choice', text: 'كم يساوي ٣ × ٤؟', options: ['12', '7', '34', '9'], correctAnswer: '12', points: 1, explanation: '' },
-        { id: 'q2', type: 'short-answer', text: 'اكتب ناتج ٨ × ٣ بالأرقام.', correctAnswer: '24', points: 1, explanation: '' },
-      ],
-    });
-    st.assessmentId = (created.assessment ?? created).id as string;
-    await enaraApi.post(`/api/assessments/${st.assessmentId}/publish`, teacher, {});
-    await enaraApi.post('/api/assignments', teacher, { classId: CLASS, studentIds: [STUDENT_ID], assessmentId: st.assessmentId, title: TITLE, dueAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), maxAttempts: 1, releasePolicy: 'auto' });
+    const objectiveId = await freshObjective(await token(DIRECTOR), `E2E-EIP-${STAMP}`, 'ضرب الأعداد (سيناريو الصفحة)');
+    await failQuizzes(teacher, await token(STUDENT_EMAIL), { classId: CLASS, studentId: STUDENT_ID, objectiveId, stamp: `ص ${STAMP}`, quizzes: 3, perQuiz: 4 });
+    st.assessmentId = (await assignQuiz(teacher, { title: TITLE, classId: CLASS, studentId: STUDENT_ID, objectiveId, questions: TYPED })).assessmentId;
 
     const sp = await appPage(browser, STUDENT_EMAIL, 'student', { width: 390, height: 844 });
     await sp.getByRole('button', { name: 'Assignments' }).first().click({ timeout: 45_000 });
@@ -87,12 +82,11 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     const startedP = sp.waitForResponse((r) => /\/api\/me\/assignments\/[^/]+\/attempts$/.test(r.url()) && r.request().method() === 'POST');
     await sp.getByRole('button', { name: 'ابدأ', exact: true }).click();
     st.attemptId = (await (await startedP).json()).attempt.id as string;
-    await expect(sp.locator('fieldset[data-integrity-q="q2"] textarea')).toBeVisible({ timeout: 30_000 });
-    await sp.locator('fieldset[data-integrity-q="q1"]').getByText('12', { exact: true }).click();
+    await expect(sp.locator('fieldset[data-integrity-q="q10"] textarea')).toBeVisible({ timeout: 30_000 });
     const box = sp.locator('fieldset[data-integrity-q="q2"] textarea');
     await box.click();
     await box.evaluate((el, t) => { const dt = new DataTransfer(); dt.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, PASTED);
-    await box.fill('24');
+    await typeRightAnswers(sp);
     for (let i = 0; i < 3; i++) await leavePage(sp, 2500);
     await sp.getByRole('button', { name: 'تسليم', exact: true }).first().click();
     const closed = sp.waitForResponse((r) => r.url().endsWith('/api/me/exam-integrity/events') && (r.request().postData() ?? '').includes('"attempt_closed"'), { timeout: 30_000 });
@@ -107,15 +101,19 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await expect.poll(async () => {
       list = await enaraApi.get(`/api/exam-integrity/flags?assessmentId=${encodeURIComponent(st.assessmentId!)}`, teacher);
       return (list.flags as any[]).map((f) => f.type).sort().join(',');
-    }, { timeout: 90_000 }).toBe('paste,tab_leave');
+    }, { timeout: 120_000 }).toBe('unexpected_correct');
     expect(list.scope).toBe('classes');
     st.studentName = list.flags[0].studentName as string;
     expect(st.studentName).toMatch(/[ء-ي]/);
-    expect(list.flags.every((f: any) => f.attemptId === st.attemptId && f.classId === CLASS && f.status === 'new')).toBe(true);
+    expect(list.flags[0]).toMatchObject({ attemptId: st.attemptId, classId: CLASS, status: 'new', strength: 'medium' });
+    expect(list.flags[0].reason.ar).toMatch(REASON_AR);
+    // The context signals are recorded, but never listed as flags.
+    await expect.poll(async () => ((await enaraApi.get(`/api/exam-integrity/attempts/${st.attemptId}`, teacher)).context as any[]).map((f) => f.type).sort().join(','), { timeout: 60_000 })
+      .toBe('paste,score_jump,tab_leave');
     st.teacherName = String((await signIn(MATHS)).user.name ?? '');
   });
 
-  test('the maths teacher: from the menu, Arabic and right to left; filters by the test; opens the paste flag and marks it "طبيعي"', async ({ browser }) => {
+  test('the maths teacher: from the menu, Arabic and right to left; filters by the test; opens the flag with its context and marks it "طبيعي"', async ({ browser }) => {
     test.setTimeout(180_000);
     const page = await appPage(browser, MATHS, 'admin', { width: 1366, height: 900 });
     await page.getByRole('button', { name: PAGE_LINK }).first().click({ timeout: 45_000 });
@@ -128,51 +126,61 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
 
     await page.getByTestId('integrity-filter-test').selectOption(st.assessmentId!);
     const rows = page.getByTestId('integrity-flag');
-    await expect(rows).toHaveCount(2, { timeout: 30_000 });
-    for (const row of await rows.all()) {
-      await expect(row).toContainText(st.studentName!);
-      await expect(row).toContainText(TITLE);
-      await expect(row.getByTestId('integrity-flag-status')).toHaveText('جديد');
-    }
-    const paste = page.locator('[data-testid="integrity-flag"][data-type="paste"]');
-    await expect(paste).toContainText('لصق نص');
-    await expect(paste).toContainText('خفيف');
-    await expect(paste).toContainText(`لصق نصًّا في إجابةٍ مكتوبة واحدة (عدد الأحرف الملصقة ${PASTED.length}).`);
-    await expect(page.locator('[data-testid="integrity-flag"][data-type="tab_leave"]')).toContainText('الخروج من صفحة الاختبار');
+    await expect(rows).toHaveCount(1, { timeout: 30_000 });
+    const row = page.locator('[data-testid="integrity-flag"][data-type="unexpected_correct"]');
+    await expect(row).toContainText(st.studentName!);
+    await expect(row).toContainText(TITLE);
+    await expect(row).toContainText('إجاباتٌ صحيحة غير متوقعة');
+    await expect(row).toContainText('متوسط');
+    await expect(row.getByTestId('integrity-flag-status')).toHaveText('جديد');
     await shot(page, 'integrity-78-01-teacher-list-ar');
 
-    await paste.click();
+    await row.click();
     const detail = page.getByTestId('integrity-detail');
     await expect(detail).toBeVisible();
-    await expect(page.getByTestId('integrity-reason')).toHaveText(`لصق نصًّا في إجابةٍ مكتوبة واحدة (عدد الأحرف الملصقة ${PASTED.length}).`);
+    await expect(page.getByTestId('integrity-reason')).toHaveText(REASON_AR);
     await expect(page.getByTestId('integrity-reviewed')).toHaveText('لم يُنظر فيه بعد.');
-    // The evidence: the question by its number (never the pasted text), and what the page recorded.
-    const facts = page.getByTestId('integrity-rule-facts');
-    await expect(facts).toContainText('السؤال 2');
-    await expect(facts).toContainText(`عدد الأحرف الملصقة: ${PASTED.length}`);
-    await expect(page.getByTestId('integrity-facts')).toContainText('مرات الابتعاد عن الصفحة');
+    // The model's facts: ten typed questions, all right; the confirmation questions planned; the questions by number.
+    const facts = page.getByTestId('integrity-rule-facts').first();
+    await expect(facts).toContainText('الأسئلة ذات الإجابة المكتوبة');
+    await expect(facts).toContainText('درجة عدم التوقع (z)');
+    await expect(facts).toContainText('التنبيه من 6.13');
+    await expect(page.getByTestId('integrity-confirmation')).toContainText('سؤالان قصيران في «');
+    await expect(page.getByTestId('integrity-confirmation')).toContainText('لم تُرسل بعد');
+    await expect(page.getByTestId('integrity-uc-question')).toHaveCount(10);
+    await expect(page.getByTestId('integrity-uc-question').first()).toContainText(/السؤال \d+/);
+    await expect(page.getByTestId('integrity-uc-question').first()).toContainText('صحيحة');
+    await expect(page.getByTestId('integrity-uc-question').first()).toContainText('احتمال الإتقان');
+    // The context from the same test: shown here, never a flag alone.
+    const context = page.getByTestId('integrity-context');
+    await expect(context).toContainText('سياق من هذا الاختبار');
+    await expect(page.getByTestId('integrity-context-item')).toHaveCount(3);
+    await expect(page.locator('[data-testid="integrity-context-item"][data-type="paste"]')).toContainText(`لصق نصًّا في إجابةٍ مكتوبة واحدة (عدد الأحرف الملصقة ${PASTED.length}).`);
+    await expect(page.locator('[data-testid="integrity-context-item"][data-type="paste"]')).toContainText('السؤال 2');
+    await expect(page.locator('[data-testid="integrity-context-item"][data-type="tab_leave"]')).toContainText('الخروج من صفحة الاختبار');
+    await expect(page.locator('[data-testid="integrity-context-item"][data-type="score_jump"]')).toContainText('حصل على 100٪');
     await expect(page.getByTestId('integrity-periods').locator('li')).toHaveCount(3);
     await expect(detail).not.toContainText(PASTED);
-    await expect(page.getByTestId('integrity-other-flag')).toHaveCount(1);
-    await expect(page.getByTestId('integrity-other-flag')).toContainText('الخروج من صفحة الاختبار');
+    await expect(page.getByTestId('integrity-other-flag')).toHaveCount(0);
 
     const reviewed = page.waitForResponse((r) => /\/api\/exam-integrity\/flags\/[^/]+\/review$/.test(r.url()));
-    await page.getByLabel('ملاحظة (اختيارية)').fill('كتبت الإجابة في ملف قبل الاختبار.');
+    await page.getByLabel('ملاحظة (اختيارية)').fill('راجعت الطالبة الدرس مع أخيها قبل الاختبار.');
     await page.getByTestId('integrity-normal').click();
     expect((await reviewed).status()).toBe(200);
     await expect(page.getByTestId('integrity-detail-status')).toHaveText('طبيعي');
     await expect(page.getByTestId('integrity-normal')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('integrity-reviewed')).toContainText(`طبيعي، بقرار ${st.teacherName}`);
-    await expect(page.getByTestId('integrity-reviewed')).toContainText('كتبت الإجابة في ملف قبل الاختبار.');
+    await expect(page.getByTestId('integrity-reviewed')).toContainText('راجعت الطالبة الدرس مع أخيها قبل الاختبار.');
+    await page.getByTestId('integrity-reason').scrollIntoViewIfNeeded();
     await shot(page, 'integrity-78-02-teacher-detail-ar');
 
     // Back to the list: the flag says "طبيعي"; "جديد" no longer lists it.
     await page.getByRole('button', { name: 'كل التنبيهات' }).click();
     await page.getByTestId('integrity-filter-test').selectOption(st.assessmentId!);
-    await expect(page.locator('[data-testid="integrity-flag"][data-type="paste"] [data-testid="integrity-flag-status"]')).toHaveText('طبيعي', { timeout: 30_000 });
+    await expect(row.getByTestId('integrity-flag-status')).toHaveText('طبيعي', { timeout: 30_000 });
     await page.getByTestId('integrity-status-new').click();
-    await expect(page.getByTestId('integrity-flag')).toHaveCount(1);
-    await expect(page.locator('[data-testid="integrity-flag"][data-type="tab_leave"]')).toBeVisible();
+    await expect(page.getByTestId('integrity-flag')).toHaveCount(0);
+    await expect(page.getByTestId('integrity-empty')).toHaveText('لا توجد تنبيهات مطابقة لهذه الاختيارات.');
 
     // The same page in English, left to right.
     await page.getByTestId('integrity-lang').click();
@@ -180,17 +188,22 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await expect(page.getByRole('heading', { name: 'Exam integrity' })).toBeVisible();
     await expect(page.getByTestId('integrity-scope')).toHaveText('Your classes');
     await page.getByTestId('integrity-status-normal').click();
-    await expect(page.locator('[data-testid="integrity-flag"][data-type="paste"]')).toContainText('Pasted text into 1 written answer (26 characters pasted).');
-    await page.locator('[data-testid="integrity-flag"][data-type="paste"]').click();
+    await expect(row).toContainText('Unexpectedly right answers');
+    await expect(row).toContainText(/Answered 10 of 10 written-answer questions correctly; from their level before this test, (about 1|fewer than 1) was expected\./);
+    await row.click();
     await expect(page.getByTestId('integrity-normal')).toHaveText('Normal');
     await expect(page.getByTestId('integrity-followup')).toHaveText('Needs follow-up');
-    await expect(page.getByTestId('integrity-rule-facts')).toContainText('Question 2');
+    await expect(page.getByTestId('integrity-rule-facts').first()).toContainText('Written-answer questions');
+    await expect(page.getByTestId('integrity-confirmation')).toContainText('2 short questions on “');
+    await expect(page.getByTestId('integrity-uc-question').first()).toContainText(/Question \d+/);
+    await expect(page.getByTestId('integrity-context')).toContainText('Context from this test');
+    await expect(page.locator('[data-testid="integrity-context-item"][data-type="paste"]')).toContainText('Pasted text into 1 written answer (26 characters pasted).');
     await shot(page, 'integrity-78-03-teacher-detail-en');
     await page.getByTestId('integrity-lang').click(); // back to Arabic for the next visits in this browser
     await page.context().close();
   });
 
-  test('the director at phone width: the whole school; marks the other flag "يحتاج متابعة"; no sideways scrolling', async ({ browser }) => {
+  test('the director at phone width: the whole school; marks the flag "يحتاج متابعة"; no sideways scrolling', async ({ browser }) => {
     test.setTimeout(180_000);
     const page = await appPage(browser, DIRECTOR, 'admin', { width: 390, height: 844 });
     await page.getByRole('button', { name: 'Menu' }).click({ timeout: 45_000 });
@@ -198,13 +211,14 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
     await expect(page.getByTestId('integrity-page')).toHaveAttribute('dir', 'rtl', { timeout: 30_000 });
     await expect(page.getByTestId('integrity-scope')).toHaveText('المدرسة كلها');
     await page.getByTestId('integrity-filter-test').selectOption(st.assessmentId!);
-    await expect(page.getByTestId('integrity-flag')).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.getByTestId('integrity-flag')).toHaveCount(1, { timeout: 30_000 });
     expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
     await shot(page, 'integrity-78-04-director-list-phone');
 
-    await page.locator('[data-testid="integrity-flag"][data-type="tab_leave"]').click();
-    await expect(page.getByTestId('integrity-reason')).toContainText('ابتعد عن صفحة الاختبار');
-    await expect(page.getByTestId('integrity-facts')).toBeVisible();
+    await page.locator('[data-testid="integrity-flag"][data-type="unexpected_correct"]').click();
+    await expect(page.getByTestId('integrity-reason')).toHaveText(REASON_AR);
+    await expect(page.getByTestId('integrity-detail-status')).toHaveText('طبيعي');
+    await expect(page.getByTestId('integrity-context-item')).toHaveCount(3);
     await page.getByTestId('integrity-followup').click();
     await expect(page.getByTestId('integrity-detail-status')).toHaveText('يحتاج متابعة');
     expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
@@ -213,11 +227,11 @@ test.describe.serial('78 · exam integrity page: the teacher and the director re
 
     const director = await token(DIRECTOR);
     const after = await enaraApi.get(`/api/exam-integrity/flags?assessmentId=${encodeURIComponent(st.assessmentId!)}`, director);
-    expect(Object.fromEntries((after.flags as any[]).map((f) => [f.type, f.status]))).toEqual({ paste: 'normal', tab_leave: 'needs_followup' });
+    expect(Object.fromEntries((after.flags as any[]).map((f) => [f.type, f.status]))).toEqual({ unexpected_correct: 'needs_followup' });
     expect(after.scope).toBe('school');
   });
 
-  test('who else: the science teacher of the same class sees neither flag and cannot review them; the learner and a parent are refused', async () => {
+  test('who else: the science teacher of the same class sees no flag and cannot review it; the learner and a parent are refused', async () => {
     const science = await token(SCIENCE);
     const theirs = await enaraApi.get(`/api/exam-integrity/flags?assessmentId=${encodeURIComponent(st.assessmentId!)}`, science);
     expect(theirs.flags).toEqual([]);

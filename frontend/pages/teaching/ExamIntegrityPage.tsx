@@ -4,6 +4,14 @@ import { fetchIntegrityAttempt, fetchIntegrityFlags, reopenAutoClosedAttempt, re
 import { duration, integrityText, localeOf, pct, type IntegrityLang, type IntegrityText } from '../../services/examIntegrityText';
 import { toast } from '../../services/toastService';
 
+/** A sentence with a name or title in it (a person, an objective): it is isolated (<bdi>), so an Arabic name in English, or the reverse, never pulls
+ *  the date beside it out of order ("Normal, by ريم الحربي, 14 Dec 2026"). The text itself is unchanged. */
+function isolateName(text: string, name: string | null): React.ReactNode {
+  if (!name || !text.includes(name)) return text;
+  const at = text.indexOf(name);
+  return <>{text.slice(0, at)}<bdi>{name}</bdi>{text.slice(at + name.length)}</>;
+}
+
 // Exam integrity, step 3 (docs/lms/ANTI_CHEAT.md "The exam integrity page"): the flags the rules raised, for the teacher (their
 // classes) and the director (the whole school); the server decides who sees what. A flag is evidence, never a verdict: the
 // teacher marks it "Normal" or "Needs follow-up". Fusha Arabic (right to left) or English, chosen on the page; works at phone width.
@@ -247,7 +255,7 @@ function FlagDetail({ flag, t, onOpen }: { flag: IntegrityFlagRow; t: IntegrityT
       <section className={`${card} space-y-3`} aria-labelledby="integrity-decision">
         <h2 id="integrity-decision" className="text-sm font-bold text-slate-900">{t.decision}</h2>
         <p className="text-sm text-slate-600" data-testid="integrity-reviewed">
-          {status === 'new' ? t.notReviewed : t.reviewedBy(t.status[status], review.by, when(review.at, t))}
+          {status === 'new' ? t.notReviewed : isolateName(t.reviewedBy(t.status[status], review.by, when(review.at, t)), review.by)}
           {review.note && <span className="block mt-1 text-slate-700" dir="auto">{review.note}</span>}
         </p>
         {full?.source === 'platform_lock' && (
@@ -255,7 +263,7 @@ function FlagDetail({ flag, t, onOpen }: { flag: IntegrityFlagRow; t: IntegrityT
             {full.evidence?.reopened ? (
               <p className="text-sm text-slate-700" data-testid="integrity-reopened">
                 <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 me-2">{t.reopened}</span>
-                {t.reopenedBy(full.evidence.reopened.byName ?? null, when(full.evidence.reopened.at, t))}
+                {isolateName(t.reopenedBy(full.evidence.reopened.byName ?? null, when(full.evidence.reopened.at, t)), full.evidence.reopened.byName ?? null)}
               </p>
             ) : full.evidence?.reopenable === true && full.evidence?.assignmentId ? (
               <button type="button" disabled={busy} onClick={() => reopen(String(full.evidence.assignmentId))} data-testid="integrity-reopen"
@@ -367,6 +375,43 @@ function RuleFacts({ flag, t, qName }: { flag: any; t: IntegrityText; qName: (id
   const e = flag.evidence ?? {};
   const hits: any[] = Array.isArray(e.hits) ? e.hits : [];
   const box = 'border border-slate-200 rounded-lg p-3 text-sm space-y-1';
+  if (flag.type === 'unexpected_correct' && typeof e.items === 'number') {
+    const qs: any[] = Array.isArray(e.questions) ? e.questions : [];
+    const c = e.confirm ?? null;
+    const state = (flag.confirmation?.state as string | undefined) ?? 'not_sent';
+    const one = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+    return (
+      <div className="space-y-3" data-testid="integrity-rule-facts">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+          <Row label={t.uc.items} value={e.items} />
+          <Row label={t.uc.right} value={e.right} />
+          <Row label={t.uc.expected} value={one(e.expected)} />
+          <Row label={t.uc.z} value={<span>{one(e.z)} <span className="text-xs font-normal text-slate-500">({t.uc.threshold(e.level === 'review' ? e.thresholds?.review : e.thresholds?.flag, e.level)})</span></span>} />
+        </dl>
+        {c && (
+          <p className="text-sm" data-testid="integrity-confirmation">
+            <span className="text-slate-500">{t.uc.confirm}: </span>{isolateName(t.uc.confirmPlan(c.questions ?? 2, c.objectiveTitle ?? null), c.objectiveTitle ?? null)} · <span className="font-semibold">{t.uc.confirmState[state] ?? state}</span>
+          </p>
+        )}
+        {qs.length > 0 && (
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t.uc.questionsTitle}</h3>
+            <ul className="mt-1 divide-y divide-slate-100 border border-slate-200 rounded-lg">
+              {qs.map((q, i) => (
+                <li key={i} className="px-3 py-2 text-sm flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="integrity-uc-question">
+                  <span className="font-semibold text-slate-900 min-w-[5.5rem]">{qName(q.questionId) ?? q.questionId}</span>
+                  <span className={`text-xs px-2 py-0.5 rounded ${q.right ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{q.right ? t.uc.rightMark : t.uc.wrongMark}</span>
+                  <span><span className="text-slate-500">{t.uc.chance}: </span>{pct(q.p * 100, t.lang)}</span>
+                  <span><span className="text-slate-500">{t.uc.level}: </span>{q.levelSource === 'default' ? t.uc.unknownLevel(q.level) : t.ktLevel(q.level)}</span>
+                  <span className="text-slate-600">{q.classmates ? t.uc.classmates(q.classmatesRightRate, q.classmates) : t.uc.noClassmates(q.classmatesRightRate)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
+  }
   if (flag.type === 'weak_but_correct' && hits.length) {
     return (
       <ul className="space-y-2" data-testid="integrity-rule-facts">

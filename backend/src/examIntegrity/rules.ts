@@ -1,21 +1,25 @@
 import type { FlagStrength } from './models';
-import { RULES, type RulesConfig } from './rules.config';
+import { RULES, type RouteKey, type RulesConfig } from './rules.config';
 import type { AttemptSummary } from './summary';
 
 // Exam integrity, step 2: the rule-based flags (docs/lms/ANTI_CHEAT.md). Pure functions: each takes the facts about one attempt
 // and returns a flag (type, strength, score, reason in فصحى and English, evidence) or null. Loading the facts and raising the flags
 // is runRules.ts. Every number comes from rules.config.ts. A rule with too little data to judge returns null.
 
-export interface RuleQuestion { id: string; type?: string; objectiveIds?: string[]; difficulty?: number | null; cognitiveLevel?: number | null }
+/** format: the item format (knowledge tracing's evidenceInputs.ts formatOfQuestion), e.g. mcq, fill_blank, numeric, free_response. */
+export interface RuleQuestion { id: string; type?: string; format?: string; objectiveIds?: string[]; difficulty?: number | null; cognitiveLevel?: number | null }
 export interface RuleAnswer { questionId: string; correct: boolean }
-/** The student's level on one objective BEFORE this test. */
-export interface PriorLevel { objectiveId: string; source: 'kt' | 'mastery'; weak: boolean; veryWeak: boolean; p?: number | null; status?: string | null; evidence: number }
+/** The student's level on one objective BEFORE this test: P(mastery) from knowledge tracing (kt-v1), with forgetting up to the
+ * start. source: the school's KT ledger, or a kt-v1 replay of the evidence where the ledger is off or too thin. */
+export interface PriorLevel { objectiveId: string; source: 'kt_ledger' | 'kt_replay'; p: number; evidence: number }
 /** Classmates' results on each question of the same test (this student left out). */
 export interface PeerQuestion { answers: number; correct: number; times: number[] }
 export type Peers = Record<string, PeerQuestion>;
 
 export interface RuleFlag {
-  type: 'weak_but_correct' | 'score_jump' | 'speed' | 'tab_leave' | 'paste';
+  type: 'unexpected_correct' | 'score_jump' | 'speed' | 'tab_leave' | 'paste';
+  /** The key of its route in rules.config.ts `routes` (the type, or unexpected_correct_review for the review level). */
+  routeKey: RouteKey;
   strength: FlagStrength;
   score: number;
   reason: { ar: string; en: string };
@@ -42,12 +46,6 @@ function lastTestsAr(n: number): string {
   if (n === 1) return 'آخر اختبار';
   if (n === 2) return 'آخر اختبارين';
   return n <= 10 ? `آخر ${n} اختبارات` : `آخر ${n} اختبارًا`;
-}
-/** "في هدفٍ كان مستواه فيه" / "في هدفين ... فيهما" / "في 3 أهداف ... فيها" */
-function objectivesAr(n: number): string {
-  if (n === 1) return 'في هدفٍ كان مستواه فيه';
-  if (n === 2) return 'في هدفين كان مستواه فيهما';
-  return n <= 10 ? `في ${n} أهداف كان مستواه فيها` : `في ${n} هدفًا كان مستواه فيها`;
 }
 export function durationAr(ms: number, c: Case = 'gen'): string {
   const total = Math.max(1, Math.round(ms / 1000));
@@ -86,41 +84,74 @@ export function hardness(q: RuleQuestion, peer: PeerQuestion | undefined, cfg: R
 }
 const peerRate = (p: PeerQuestion | undefined) => (p && p.answers ? round(p.correct / p.answers, 2) : null);
 
-// ---------- weak_but_correct
+// ---------- unexpected_correct
 
-export function weakButCorrect(input: { questions: RuleQuestion[]; answers: RuleAnswer[]; levels: PriorLevel[]; peers?: Peers; objectiveTitles?: Record<string, string> }, cfg: RulesConfig = RULES): RuleFlag | null {
-  const levels = new Map(input.levels.map((l) => [l.objectiveId, l]));
-  const correct = new Set(input.answers.filter((a) => a.correct).map((a) => a.questionId));
-  const hits: Record<string, unknown>[] = [];
-  let points = 0;
-  const objectives = new Set<string>();
-  for (const q of input.questions) {
-    if (!correct.has(q.id)) continue;
-    const hard = hardness(q, input.peers?.[q.id], cfg.hard);
-    if (!hard.length) continue;
-    // The weakest objective of the question that was weak before the test.
-    const weak = (q.objectiveIds ?? []).map((o) => levels.get(o)).filter((l): l is PriorLevel => !!l && l.weak)
-      .sort((a, b) => Number(b.veryWeak) - Number(a.veryWeak) || (a.p ?? 1) - (b.p ?? 1))[0];
-    if (!weak) continue;
-    points += weak.veryWeak ? 2 : 1;
-    objectives.add(weak.objectiveId);
-    hits.push({
-      questionId: q.id, objectiveId: weak.objectiveId, objectiveTitle: input.objectiveTitles?.[weak.objectiveId] ?? null,
-      levelBefore: { source: weak.source, p: weak.p ?? null, status: weak.status ?? null, evidence: weak.evidence, veryWeak: weak.veryWeak },
-      hard, difficulty: q.difficulty ?? null, cognitiveLevel: q.cognitiveLevel ?? null, classmatesCorrectRate: peerRate(input.peers?.[q.id]),
-    });
-  }
-  if (!hits.length) return null;
-  const t = cfg.weakButCorrect.strength;
+/** "9 من 10 أسئلةٍ مكتوبة" / "25 من 30 سؤالًا مكتوبًا" (the noun agrees with the second number). */
+function ofWrittenAr(right: number, n: number): string {
+  if (n === 1) return `${right} من سؤالٍ مكتوب واحد`;
+  if (n === 2) return `${right} من سؤالين مكتوبين`;
+  return n <= 10 ? `${right} من ${n} أسئلةٍ مكتوبة` : `${right} من ${n} سؤالًا مكتوبًا`;
+}
+const logit = (x: number) => Math.log(x / (1 - x));
+const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+const clip = (x: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, x));
+
+/** The band of thresholds for this many questions (null below the first band). */
+export function bandFor(n: number, cfg: RulesConfig['unexpectedCorrect'] = RULES.unexpectedCorrect) {
+  let band: (typeof cfg.bands)[number] | null = null;
+  for (const b of cfg.bands) if (n >= b.minItems) band = b;
+  return band;
+}
+
+export function unexpectedCorrect(input: { questions: RuleQuestion[]; answers: RuleAnswer[]; levels: PriorLevel[]; peers?: Peers; objectiveTitles?: Record<string, string> }, cfg: RulesConfig = RULES): RuleFlag | null {
+  const c = cfg.unexpectedCorrect;
+  const items = input.questions.filter((q) => q.format && c.formats.includes(q.format));
+  const band = bandFor(items.length, c);
+  if (items.length < c.minItems || !band) return null;
+  const levels = new Map(input.levels.filter((l) => l.evidence >= c.minEvidence).map((l) => [l.objectiveId, l]));
+  const right = new Set(input.answers.filter((a) => a.correct).map((a) => a.questionId));
+  const rows = items.map((q) => {
+    // The weakest of the question's objectives with enough evidence; none: the default level.
+    const level = (q.objectiveIds ?? []).map((o) => levels.get(o)).filter((l): l is PriorLevel => !!l).sort((a, b) => a.p - b.p)[0];
+    const peer = input.peers?.[q.id];
+    const peered = !!peer && peer.answers >= c.minPeers;
+    const L = clip(level ? level.p : c.defaultLevel, c.clip);
+    const d = clip(peered ? peer!.correct / peer!.answers : c.defaultPeerRate, c.clip);
+    const p = clip(sigmoid(logit(L) + logit(d) - logit(c.pivot)), c.clip);
+    return {
+      questionId: q.id, right: right.has(q.id), p: round(p, 3),
+      level: round(L, 3), levelSource: level ? level.source : 'default', levelEvidence: level?.evidence ?? 0,
+      objectiveId: level?.objectiveId ?? q.objectiveIds?.[0] ?? null,
+      classmatesRightRate: round(d, 3), classmates: peered ? peer!.answers : 0,
+      pRaw: p,
+    };
+  });
+  const expected = rows.reduce((n, r) => n + r.pRaw, 0);
+  const variance = rows.reduce((n, r) => n + r.pRaw * (1 - r.pRaw), 0);
+  const got = rows.filter((r) => r.right).length;
+  const z = (got - expected) / Math.sqrt(variance);
+  const level: 'flag' | 'review' | null = z >= band.flagZ ? 'flag' : items.length >= c.reviewMinItems && z >= band.reviewZ ? 'review' : null;
+  if (!level) return null;
+  // The confirmation questions ask about the skill of the right answer the model expected least.
+  const least = rows.filter((r) => r.right).sort((a, b) => a.pRaw - b.pRaw)[0];
+  const exp = Math.round(expected);
+  const expAr = exp < 1 ? 'أقل من سؤالٍ واحد' : exp === 1 ? 'نحو سؤالٍ واحد' : exp === 2 ? 'نحو سؤالين' : `نحو ${exp}`;
+  const expEn = exp < 1 ? 'fewer than 1' : `about ${exp}`;
   return {
-    type: 'weak_but_correct',
-    strength: strengthOf(points, t),
-    score: scoreOf(points, t.high),
+    type: 'unexpected_correct',
+    routeKey: level === 'flag' ? 'unexpected_correct' : 'unexpected_correct_review',
+    strength: c.strength,
+    score: round(Math.min(1, z / (band.flagZ * 1.5)), 2),
     reason: {
-      ar: `أجاب إجابةً صحيحة عن ${questionsAr(hits.length)} ${objectivesAr(objectives.size)} قبل الاختبار ضعيفًا.`,
-      en: `Answered ${plural(hits.length, 'hard question')} correctly on ${plural(objectives.size, 'objective')} where their level before this test was weak.`,
+      ar: `أجاب إجابةً صحيحة عن ${ofWrittenAr(got, items.length)}، والمتوقع بحسب مستواه قبل الاختبار ${expAr}.`,
+      en: `Answered ${got} of ${plural(items.length, 'written-answer question')} correctly; from their level before this test, ${expEn} ${exp <= 1 ? 'was' : 'were'} expected.`,
     },
-    evidence: { points, hits },
+    evidence: {
+      level, z: round(z, 2), thresholds: { flag: band.flagZ, review: band.reviewZ, fromItems: band.minItems }, items: items.length, right: got,
+      expected: round(expected, 1), model: 'unexpected-correct-v1',
+      confirm: least ? { questions: c.confirmQuestions, questionId: least.questionId, objectiveId: least.objectiveId, objectiveTitle: least.objectiveId ? input.objectiveTitles?.[least.objectiveId] ?? null : null, p: least.p } : null,
+      questions: rows.sort((a, b) => Number(b.right) - Number(a.right) || a.pRaw - b.pRaw).slice(0, c.evidenceItems).map(({ pRaw: _drop, ...r }) => r),
+    },
   };
 }
 
@@ -139,6 +170,7 @@ export function scoreJump(input: { score: number | null | undefined; prior: { at
   const strength: FlagStrength = jump >= c.jump.high ? 'high' : jump >= c.jump.medium ? 'medium' : 'low';
   return {
     type: 'score_jump',
+    routeKey: 'score_jump',
     strength,
     score: round(Math.min(1, jump / 100), 2),
     reason: {
@@ -176,6 +208,7 @@ export function speed(input: { questions: RuleQuestion[]; answers: RuleAnswer[];
   const fastest = [...hits].sort((a, b) => (a.ms as number) - (b.ms as number))[0];
   return {
     type: 'speed',
+    routeKey: 'speed',
     strength: strengthOf(points, c.strength),
     score: scoreOf(points, c.strength.high),
     reason: {
@@ -206,6 +239,7 @@ export function tabLeave(summary: AttemptSummary | null, cfg: RulesConfig = RULE
   }
   return {
     type: 'tab_leave',
+    routeKey: 'tab_leave',
     strength,
     score: round(Math.min(1, Math.max(leaves / (c.high.leaves * 1.5), awayMs / (c.high.awaySec * 1500))), 2),
     reason: {
@@ -233,6 +267,7 @@ export function paste(summary: AttemptSummary | null, cfg: RulesConfig = RULES):
   const strength: FlagStrength = reach(c.high) ? 'high' : reach(c.medium) ? 'medium' : 'low';
   return {
     type: 'paste',
+    routeKey: 'paste',
     strength,
     score: round(Math.min(1, Math.max(chars / (c.high.chars * 1.5), answers.length / (c.high.answers * 1.5))), 2),
     reason: {

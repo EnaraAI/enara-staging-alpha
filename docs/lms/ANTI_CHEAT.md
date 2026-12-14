@@ -181,11 +181,12 @@ Staff endpoints (`/api/exam-integrity`, `Cache-Control: no-store`):
   (route `flag_teacher` only): `id type source strength route score reason evidence status reviewedByName reviewedAt reviewNote
   confirmation detectorVersion createdAt updatedAt`.
 
-## Rule-based flags (step 2)
+## Rule-based flags (steps 2 and 2b)
 
 Code: `backend/src/examIntegrity/rules.ts` (the rules, pure), `runRules.ts` (gathers the facts from the database), and
 **`rules.config.ts` (every threshold, one file)**. They make no AI calls. Flags have `source: 'rules'` and
-`detectorVersion: RULES_VERSION` (`rules-v1`).
+`detectorVersion: RULES_VERSION` (`rules-v2` since step 2b; `rules-v1` raised `weak_but_correct`, which step 2b replaced with
+`unexpected_correct`; old `weak_but_correct` flags stay as they were and the page still shows them).
 
 When they run, for schools with the switch on only, in the background (never delaying or changing a grade):
 
@@ -194,9 +195,16 @@ When they run, for schools with the switch on only, in the background (never del
 - in the daily cron (`/api/cron/daily`, job `examIntegrity`): graded attempts of the last 14 days, again, since classmates who
   submit later change the class numbers.
 
-**Routing:** `RULES.routes` in `rules.config.ts` sets each rule's `route`. All five are `flag_teacher` for now (the plan). The
-owner may change this after track B's accuracy test (e.g. weak_but_correct with speed or score_jump → `trigger_confirmation`;
-tab_leave and paste → `signal_only`); that is a config change only, and the next run moves existing flags.
+**Routing:** `RULES.routes` in `rules.config.ts` sets each rule's `route` (step 2b, owner-approved):
+
+| Route key | Route | What happens |
+|---|---|---|
+| `unexpected_correct` | `flag_teacher` | z at or above the 0.1% level: a **medium** flag for the teacher and the director. The 2 silent confirmation questions (step 8) are asked too; their result is shown as evidence and does not change the flag |
+| `unexpected_correct_review` | `trigger_confirmation` | z at the 1% review level, **only with 30+ questions**: no flag at first. The 2 confirmation questions are asked; a medium flag only when both are wrong (step 8 sets `confirmation.bothWrong`; a re-run then keeps it `flag_teacher`). Skipped for 10–29 questions |
+| `score_jump`, `speed`, `tab_leave`, `paste` | `signal_only` | context only: stored, shown on another flag's detail ("Context from this test"), never a flag on their own |
+
+Changing a route is a config change only; the next run (the daily sweep covers 14 days) moves existing flags and writes it to
+their history.
 
 Running again is safe: one flag per attempt and rule, updated in place, and a review is never reset. A rule that no longer finds
 anything leaves an existing flag as it is. When the data is too thin, a rule raises nothing.
@@ -206,7 +214,7 @@ classmates got it right.
 
 | Type | Raised when | Strength |
 |---|---|---|
-| `weak_but_correct` | a hard question right on an objective where the student's level **before the test started** was weak: knowledge tracing where it is on (P < 0.5; very weak < 0.3; at least 3 pieces of evidence), else mastery-v1 recomputed from the evidence before the start (`emerging` very weak, `developing` weak; at least 3) | 1 point per hit, 2 if very weak: low; 2 points medium; 4 high |
+| `unexpected_correct` | far more answers right than the student's level **before the test started** and the questions' difficulty predict (track B's model, below). Only questions that cannot be guessed count (typed numeric, short answer, written; never multiple choice or true/false), at least 10 of them | medium |
 | `score_jump` | score ≥ 60% and at least 25 points above the average of the student's last 3–5 graded tests in the same subject (other tests, before this one), and at least 2 standard deviations. Not on a retake | +25 low, +35 medium, +50 high |
 | `speed` | a hard question right in at most 35% of the class median time for it (at least 5 classmates' times) and at most 50% of the student's own median on the other questions (at least 3). Under 3 s counts twice | 1 low, 2 medium, 3 high |
 | `tab_leave` | leaves of at least 2 s (page hidden, or another window) | 3 leaves or 60 s away: low; 5 or 180 s medium; 10 or 420 s high |
@@ -215,6 +223,26 @@ classmates got it right.
 Each flag has its reason in Arabic (فصحى) and English, e.g. "حصل على 100٪ في هذا الاختبار، ومتوسطه في آخر 5 اختبارات في المادة
 نفسها 0٪." Its evidence holds facts only: question and objective ids, levels before the test, times, counts, lengths and earlier
 scores (never student text).
+
+### Unexpected correct answers (`unexpected_correct`, step 2b)
+
+Track B's model (`research/anti-cheat/thresholds.json`, "unexpected_correct"), numbers in `RULES.unexpectedCorrect`:
+
+- For each question that cannot be guessed: p_i = sigmoid(logit(L_i) + logit(d_i) − logit(0.65)), clipped to [0.02, 0.98].
+- L_i: P(mastery) before the start, not updated during the test: knowledge tracing kt-v1 with forgetting up to the start — the
+  KT ledger where KT is on for the school, else kt-v1 replayed from the evidence recorded before the start (same engine, the
+  skill's parameters; L0 0.2, T 0.1, S 0.1, G 0.02 free response, 0.25 multiple choice). The weakest of the question's objectives
+  with at least 3 pieces of evidence; none → 0.5.
+- d_i: classmates' right rate on the question in this test, with at least 5 classmates (the student left out); else 0.6.
+- z = (answers right − Σp_i) / √Σp_i(1 − p_i). Right = marked correct or full points.
+- Thresholds by number of questions (flag ~0.1% of honest students / review ~1%): 10–14: 6.13 / 3.71; 15–19: 6.14 / 4.01;
+  20–29: 5.99 / 4.16; 30–39: 6.42 / 4.72; 40+: 6.41 / 5.12. To be recalibrated on real ENARA data.
+- Evidence: `level` (flag or review), `z`, `thresholds`, `items`, `right`, `expected`, `confirm` (2 questions on the skill of the
+  right answer the model expected least: `questionId`, `objectiveId`, `objectiveTitle`, `p`) and per question `right`, `p`,
+  `level`, `levelSource` (`kt_ledger`, `kt_replay` or `default`), `classmatesRightRate`, `classmates` (at most 60, the least
+  expected right answers first).
+- Reason, e.g. "أجاب إجابةً صحيحة عن 9 من 10 أسئلةٍ مكتوبة، والمتوقع بحسب مستواه قبل الاختبار نحو 3." / "Answered 9 of 10
+  written-answer questions correctly; from their level before this test, about 3 were expected."
 
 `summarizeEvents` also gives `periods`: each leave (`from`, `to`, `ms`, `kind` hidden or blur, `questionId`), at most 200.
 

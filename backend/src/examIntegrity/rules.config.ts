@@ -4,9 +4,9 @@
 //
 // The rules never punish: a flag is evidence for the teacher and the director to look at. When the data is too thin to judge
 // (too few earlier tests, too few classmates, no recorded events), a rule raises nothing.
-import type { FlagRoute } from './models';
+import type { FlagRoute, FlagStrength } from './models';
 
-export const RULES_VERSION = 'rules-v1';
+export const RULES_VERSION = 'rules-v2';
 
 export const RULES = {
   /** A question counts as hard when its difficulty (1-5) or its Bloom level (1-6) is at least this, or when few classmates got it right. */
@@ -18,14 +18,41 @@ export const RULES = {
     minPeers: 5,
   },
 
-  /** weak_but_correct: a hard question answered right on an objective where the student's level BEFORE this test was weak. */
-  weakButCorrect: {
-    /** Knowledge tracing (schools with KT on): P(mastery) from the last ledger row before the test started. */
-    kt: { weakBelow: 0.5, veryWeakBelow: 0.3, minEvidence: 3 },
-    /** mastery-v1 (otherwise, or when KT has too little evidence): the status recomputed from evidence before the test started. */
-    mastery: { weakStatuses: ['emerging', 'developing'] as string[], veryWeakStatuses: ['emerging'] as string[], minIndependentEvidence: 3 },
-    /** Points per hit: 1 for weak, 2 for very weak. Total points to reach each strength. */
-    strength: { medium: 2, high: 4 },
+  /** unexpected_correct (track B's model, docs/lms/ANTI_CHEAT.md "Unexpected correct answers"): far more answers right than the
+   * student's level BEFORE the test and the questions' difficulty predict. Only questions that cannot be guessed count (typed
+   * numeric, short answer, written); right = marked correct or full points.
+   *   p_i = sigmoid(logit(L_i) + logit(d_i) - logit(pivot)), clipped to `clip`
+   *   L_i = P(mastery) before the start (knowledge tracing kt-v1, with forgetting): the weakest of the question's objectives with at
+   *         least `minEvidence` pieces of evidence; none -> `defaultLevel`
+   *   d_i = classmates' right rate on the question (at least `minPeers` classmates, the student left out); else `defaultPeerRate`
+   *   z   = (answers right - sum p_i) / sqrt(sum p_i (1 - p_i))
+   * Thresholds per number of such questions (track B's simulation): `flagZ` lets about 1 in 1000 honest students through, `reviewZ`
+   * about 1 in 100. Recalibrate on real ENARA data later. */
+  unexpectedCorrect: {
+    /** Item formats (evidenceInputs.ts formatOfQuestion) that count: nothing to pick from. */
+    formats: ['fill_blank', 'numeric', 'free_response'] as string[],
+    minItems: 10,
+    minEvidence: 3,
+    defaultLevel: 0.5,
+    minPeers: 5,
+    defaultPeerRate: 0.6,
+    pivot: 0.65,
+    clip: [0.02, 0.98] as [number, number],
+    /** From `minItems` questions up: the z for a flag and for the review level. The last band whose minItems is reached applies. */
+    bands: [
+      { minItems: 10, flagZ: 6.13, reviewZ: 3.71 },
+      { minItems: 15, flagZ: 6.14, reviewZ: 4.01 },
+      { minItems: 20, flagZ: 5.99, reviewZ: 4.16 },
+      { minItems: 30, flagZ: 6.42, reviewZ: 4.72 },
+      { minItems: 40, flagZ: 6.41, reviewZ: 5.12 },
+    ],
+    /** The review level is used only from this many questions (below it, about 2 in 1000 honest students would be asked). */
+    reviewMinItems: 30,
+    strength: 'medium' as FlagStrength,
+    /** Silent confirmation questions (step 8) on the skill of the least expected right answer. "Both wrong" is the confirmation. */
+    confirmQuestions: 2,
+    /** At most this many questions are kept in the evidence (the least expected first). */
+    evidenceItems: 60,
   },
 
   /** score_jump: this test's score far above the student's recent tests in the same subject. */
@@ -78,18 +105,25 @@ export const RULES = {
   },
 
   /** Where each rule's flag goes (models.ts FLAG_ROUTES): flag_teacher (shown to the teacher and the director),
-   * trigger_confirmation (hidden; starts the confirmation question, step 8) or signal_only (stored, never shown alone).
-   * Changing a route needs no code change; a re-run moves existing flags (written to their history). */
+   * trigger_confirmation (hidden; starts the silent confirmation questions, step 8, whose result decides) or signal_only (stored,
+   * never shown alone: context on another flag's detail). Changing a route needs no code change; a re-run moves existing flags
+   * (written to their history).
+   *   unexpected_correct         z at or above the flag level: a medium flag for the teacher; the confirmation questions are asked
+   *                              too, and their result is shown as evidence (it does not change the flag).
+   *   unexpected_correct_review  z at the review level (30+ questions only): no flag at first; a flag only when both confirmation
+   *                              questions are wrong. */
   routes: {
-    weak_but_correct: 'flag_teacher',
-    score_jump: 'flag_teacher',
-    speed: 'flag_teacher',
-    tab_leave: 'flag_teacher',
-    paste: 'flag_teacher',
-  } as Record<'weak_but_correct' | 'score_jump' | 'speed' | 'tab_leave' | 'paste', FlagRoute>,
+    unexpected_correct: 'flag_teacher',
+    unexpected_correct_review: 'trigger_confirmation',
+    score_jump: 'signal_only',
+    speed: 'signal_only',
+    tab_leave: 'signal_only',
+    paste: 'signal_only',
+  } as Record<RouteKey, FlagRoute>,
 
   /** The daily sweep re-checks graded attempts from these last days (classmates who submit later change the class medians). */
   sweep: { days: 14, limit: 500 },
 } as const;
 
 export type RulesConfig = typeof RULES;
+export type RouteKey = 'unexpected_correct' | 'unexpected_correct_review' | 'score_jump' | 'speed' | 'tab_leave' | 'paste';
