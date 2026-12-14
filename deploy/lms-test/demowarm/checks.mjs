@@ -27,12 +27,9 @@ if (what === 'caps') {
     say(`CAPS ${s.institutionId} at ${cairo()}: budget row ${s.budget}, enforced ${s.enforced}, paused ${s.paused}, caps ${JSON.stringify(s.before)}, ` +
       `today $${s.spend.today.committedUsd} (of which unknown-cost $${s.spend.today.unknownUsd}), month $${s.spend.month.committedUsd}, top learner today $${s.spend.topUserTodayUsd}`);
   }
-  const counters = ['test_spend:__environment__', 'test_spend:lms-test-ai-2026-12', 'test_spend:lms-test-ai-2026-11', 'test_spend:lms-test-ai', `SA-RIYADH-DEMO:day:${day}`];
-  const scan = await maint('/release-exposure', { action: 'scan', counters, since: `${day}T00:00:00Z` });
-  say(`TESTSPEND counters (scan, read only): HTTP ${scan.status} ${JSON.stringify(scan.body.counters ?? scan.body.error ?? '')}`);
-  const sim = await maint('/saudi-mishkat-sim', { action: 'sim-errors', run: '20261202154326' });
-  const ts = (sim.body.counters ?? []).filter((c) => String(c.id).startsWith('test_spend:'));
-  say(`TESTSPEND cap $${sim.body.testSpendCapUsd ?? '?'} (HTTP ${sim.status}); counters ${JSON.stringify(ts.map((c) => ({ id: c.id, committedUsd: c.committedUsd, unknownUsd: c.unknownUsd, alerts: c.alerts })))}`);
+  // Which providers this server has (names and states only; read only, $0).
+  const env = await maint('/env-check', {});
+  say(`ENVCHECK HTTP ${env.status}: ${(env.body.checks ?? []).map((c) => `${c.name} [${(c.vars ?? []).join(' ')}] ${c.state}${c.note ? ` (${String(c.note).slice(0, 80)})` : ''}`).join('; ')}`);
   process.exit(b.status === 200 ? 0 : 1);
 }
 
