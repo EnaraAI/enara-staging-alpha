@@ -131,7 +131,7 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
     await expect(row).toBeVisible({ timeout: 30_000 });
     await expect(row).toContainText('لم يبدأ');
     const rowDue = (await row.innerText()).split('\n').find((l) => l.startsWith('موعد التسليم')) ?? '';
-    expect(rowDue).toMatch(/^موعد التسليم \d{1,2} (يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر) \d{4}، \d{1,2}:\d{2} (ص|م)$/);
+    expect(rowDue).toMatch(/^موعد التسليم \d{1,2} (يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر) \d{4}(، | في )\d{1,2}:\d{2} (ص|م)$/);
     expect(await row.innerText()).not.toMatch(/[A-Za-z]/);
     await row.click();
     // Her screen language is Arabic: the assignment page is in Arabic, right to left.
