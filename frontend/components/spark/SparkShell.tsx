@@ -2,6 +2,7 @@
 // search, and the user menu with the switch back to the classic design. Shown only when the design
 // switch is 'spark' (services/uiDesign.ts); the pages inside are the same pages the classic design shows.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { nameInitials } from '../../services/initials';
 import { Compass, LayoutTemplate, LogOut, Menu, Search, X } from 'lucide-react';
 import { EnaraLogo } from '../brand/EnaraLogo';
 import { useSchoolBrand } from '../brand/SchoolLogo';
@@ -40,7 +41,7 @@ export const SHELL_TEXT_AR: ShellText = {
   searchLabel: 'ابحث أو انتقل إلى صفحة', notifications: 'الإشعارات', classic: 'العودة إلى التصميم الكلاسيكي', signOut: 'تسجيل الخروج', yourSchool: 'مدرستك',
 };
 
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+const initials = nameInitials;
 
 export interface SparkShellProps {
   groups: NavGroup[];

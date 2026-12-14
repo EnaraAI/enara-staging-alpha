@@ -111,19 +111,16 @@ export const AssessmentInterface: React.FC<AssessmentInterfaceProps> = ({ assess
       let sessionId = tutorSessionId;
       let text = userMsg;
       if (!sessionId) {
-        const session: any = await createTutorSession(undefined, undefined, `Review: ${assessment.title}`);
+        const session: any = await createTutorSession(undefined, undefined, t.reviewTitle(assessment.title));
         sessionId = session.id as string;
         setTutorSessionId(sessionId);
         // First message of the session carries the mistake being reviewed.
+        // In the learner's language, so the tutor answers in it too.
         text = [
-          'I am reviewing a mistake from my assessment.',
-          `Question: ${tutorContext?.question}`,
-          `My answer: ${tutorContext?.studentAnswer}`,
-          `Correct answer: ${tutorContext?.correctAnswer}`,
-          tutorContext?.explanation ? `Explanation: ${tutorContext.explanation}` : '',
+          ...t.tutorFirstMessage({ question: tutorContext?.question ?? '', studentAnswer: tutorContext?.studentAnswer ?? '', correctAnswer: tutorContext?.correctAnswer ?? '', explanation: tutorContext?.explanation ?? '' }),
           '',
           userMsg,
-        ].filter(line => line !== undefined).join('\n');
+        ].join('\n');
       }
       const reply: any = await sendTutorMessage(sessionId, text, { subject: assessment.subject });
       setTutorMessages(prev => [...prev, { role: 'ai', text: reply.assistantMessage?.text || t.noResponse }]);

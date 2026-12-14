@@ -1,5 +1,6 @@
 
 import React, { useState } from 'react';
+import { nameInitials } from '../services/initials';
 import { EnaraLogo } from './brand/EnaraLogo';
 import { SchoolLogo } from './brand/SchoolLogo';
 import { ProductTour, startTour } from './ProductTour';
@@ -123,7 +124,7 @@ export const Header: React.FC<{
             </div>
             <StudentAvatar
               photoUrl={role === 'student' ? myPhoto.photoUrl : null}
-              initials={userName.split(' ').map(n => n[0]).join('')}
+              initials={nameInitials(userName)}
               name={userName}
               className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full ${isEnaraAdmin ? 'bg-slate-900' : 'bg-teal-600'} text-white text-[10px] sm:text-xs font-bold`}
             />

@@ -20,7 +20,7 @@ import { QuestionImage } from '../components/QuestionImage';
 import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
 import { useExamIntegrity } from '../components/ExamIntegrity';
-import { arabicDateTime, localeOf, studentText, type StudentText } from '../services/studentTestText';
+import { arabicDateTime, localeOf, studentText, textDir, type StudentText } from '../services/studentTestText';
 import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
 import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
 import { inSafeExamBrowser, sebLinkWithCode } from '../services/seb';
@@ -187,7 +187,7 @@ function Result({ r, assignmentId, onChanged, t, tz }: { r: any; assignmentId: s
         {r.answers.map((a: any, i: number) => (
           <li key={a.questionId} className="border border-slate-200 rounded-lg p-3 space-y-1">
             <div className="flex justify-between gap-3">
-              <p className="text-sm font-semibold text-slate-900" dir="auto">{i + 1}. {a.questionText}</p>
+              {(() => { const d = textDir(a.questionText, t.dir); return <p className="text-sm font-semibold text-slate-900" dir={d}><bdi dir={d}>{i + 1}.</bdi> {a.questionText}</p>; })()}
               <span className="text-sm font-semibold tabular-nums text-slate-700 shrink-0">{a.points ?? '–'} / {a.maxPoints}</span>
             </div>
             <p className="text-sm text-slate-700 whitespace-pre-wrap"><span className="text-slate-500">{t.yourAnswer}</span><span dir="auto">{String(a.answerText || a.studentAnswer || '—')}</span></p>
@@ -460,7 +460,13 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           <fieldset key={q.id} ref={integrity.watch(q.id)} data-integrity-q={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
             <legend className="sr-only">{t.questionN(i + 1)}</legend>
             <div className="flex justify-between gap-3">
-              <p className="font-semibold text-slate-900" dir="auto"><bdi dir="ltr">{i + 1}.</bdi> {q.type === 'engine' && !engineShowsStem(q) ? '' : q.text}</p>
+              {(() => {
+                // The number follows its question's direction: "1." on the left of an English question, on the right of an Arabic one
+                // with the period after it (to its left). Isolated, so digits in the question never join it.
+                const stem = q.type === 'engine' && !engineShowsStem(q) ? '' : q.text;
+                const d = textDir(stem, t.dir);
+                return <p className="font-semibold text-slate-900" dir={d}><bdi dir={d}>{i + 1}.</bdi> {stem}</p>;
+              })()}
               <span className="text-xs text-slate-500 shrink-0">{t.points(q.points)}</span>
             </div>
             {q.passageImage?.url && <QuestionImage image={q.passageImage} testId={`q-passage-image-${i + 1}`} />}

@@ -36,6 +36,7 @@ test('Arabic: every key is there, right to left, and no English words are left',
     weakTitle: [['الكسور', 'الجبر']],
     weakBody: [[{ topic: 'الكسور', correct: 1, total: 3 }]],
     tutorHello: [{ question: 'س', studentAnswer: 'أ', correctAnswer: 'ب', explanation: 'شرح' }],
+    tutorFirstMessage: [{ question: 'س', studentAnswer: 'أ', correctAnswer: 'ب', explanation: 'شرح' }], reviewTitle: ['اختبار'],
     timeLeft: ['4:05'], due: ['14 ديسمبر'], lateUntil: ['14 ديسمبر'], opens: ['14 ديسمبر'], submittedAt: ['14 ديسمبر', true],
     greatJob: ['اختبار'], optionLetter: [0], headerLine: ['الرياضيات', 3], progress: [1, 2, '4:05 م'], tutorHelp: [true], appealAnswered: [false],
   };
@@ -103,4 +104,14 @@ test("Arabic dates are in the school's clock, in Arabic words", () => {
   assert.doesNotMatch(riyadh, /[A-Za-z٠-٩]/);
   assert.match(arabicDateTime('2026-12-15T20:59:00Z', 'UTC'), /8:59/);
   assert.equal(ar.dueLine({ when: riyadh, tz: 'Asia/Riyadh', extended: false, questions: 2, points: 2, minutes: null, attempts: 1 }), `موعد التسليم ${riyadh} (توقيت الرياض) · سؤالان · درجتان · محاولة واحدة`);
+});
+
+test('the question number follows its question: right to left for Arabic, left to right for English; the page language otherwise', async () => {
+  const { textDir } = await import('./studentTestText.ts');
+  assert.equal(textDir('كم يساوي ٣ × ٤؟', 'ltr'), 'rtl');
+  assert.equal(textDir('12 + 5 = ? اكتب الناتج', 'ltr'), 'rtl'); // the first letter decides, not the digits
+  assert.equal(textDir('Water boils at…', 'rtl'), 'ltr');
+  assert.equal(textDir('3 × 4 = ?', 'rtl'), 'rtl');
+  assert.equal(textDir('', 'ltr'), 'ltr');
+  assert.equal(textDir(null, 'rtl'), 'rtl');
 });
