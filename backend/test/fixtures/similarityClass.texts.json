@@ -1,0 +1,31 @@
+{
+  "$comment": "Synthetic written answers for the semantic_similarity tests (anti-cheating track B, step 6). Written for these tests; no real student. One class per language answers one question; s8 copies s1 (English: light edits; Arabic: near-identical). Vectors: similarityClass.vectors.json, made with research/anti-cheat/make_sim_fixture.py (multilingual-e5-small, the live service's model and revision).",
+  "en": {
+    "question": "Why is the water cycle important for life on Earth? Explain in your own words.",
+    "modelAnswer": "The water cycle moves water between the oceans, the air and the land, so fresh water keeps returning for living things.",
+    "answers": {
+      "s1": "The water cycle keeps fresh water moving around the planet. The sun heats the sea so water evaporates, rises and cools into clouds, then falls as rain on the land. Rivers and lakes fill up again, so plants, animals and people always get clean water to drink and to grow food, even far away from the ocean.",
+      "s2": "Without the water cycle the land would dry out. Rain is the only way most farms get water, and that rain comes from water that evaporated somewhere else. My grandfather in the village waits for winter rain every year before he plants wheat, because the wells alone are not enough for the whole field.",
+      "s3": "It is important because it cleans the water. When water evaporates the salt and dirt stay behind, so the vapour that forms clouds is pure. When it rains we get fresh water again. This is like a natural filter that works all the time for free, and it is why rain water is not salty like the sea.",
+      "s4": "Living things are mostly water, so they need a steady supply. The cycle also moves heat: evaporation takes energy from hot places and condensation releases it in the clouds, which changes the weather and the climate. If the cycle stopped, some regions would become much hotter and others would not get any rain at all for many years.",
+      "s5": "Plants take water from the soil through their roots and lose it from their leaves, which is called transpiration. This water goes back into the air and helps make clouds. Forests therefore make their own rain in a way, and cutting them down can make a region drier, which hurts the animals and the farmers who live there.",
+      "s6": "Snow on mountains is part of the cycle too. It stores water in winter and melts slowly in spring, feeding rivers when people need water for crops. Many big cities depend on rivers that start as snow, so a warm winter with little snow can mean water shortages in summer for millions of people living downstream.",
+      "s7": "Groundwater is the part of the cycle we cannot see. Rain soaks into the ground and fills spaces between rocks, and people dig wells to reach it. In deserts this hidden water can be thousands of years old. If we pump it faster than the rain refills it, the wells dry up and the land above can even sink.",
+      "s8": "The water cycle keeps fresh water moving around the Earth. The sun warms the sea so the water evaporates, goes up and cools into clouds, and then it falls as rain over the land. Rivers and lakes are filled again, so plants, animals and humans always have clean water to drink and to grow their food, even far from the sea."
+    }
+  },
+  "ar": {
+    "question": "لماذا تعد دورة الماء مهمة للحياة على الأرض؟ اشرح بأسلوبك.",
+    "modelAnswer": "تنقل دورة الماء الماء بين المحيطات والهواء واليابسة فيعود الماء العذب إلى الكائنات الحية باستمرار.",
+    "answers": {
+      "s1": "دورة الماء مهمة لأنها تجعل الماء العذب يتجدد باستمرار، فالشمس تسخن مياه البحر فتتبخر وترتفع إلى أعلى ثم تبرد وتتكثف على شكل غيوم، وبعد ذلك تسقط الأمطار على اليابسة فتمتلئ الأنهار والبحيرات من جديد، وبذلك تحصل النباتات والحيوانات والناس على ماء نظيف للشرب والزراعة حتى في الأماكن البعيدة عن البحر.",
+      "s2": "لولا دورة الماء لجفت الأرض الزراعية، فأغلب المزارع تعتمد على المطر، والمطر يأتي من ماء تبخر في مكان آخر. جدي في القرية ينتظر أمطار الشتاء كل عام قبل أن يزرع القمح، لأن مياه البئر وحدها لا تكفي لري الحقل كله، وإذا تأخر المطر يتأخر الموسم وتقل المحاصيل.",
+      "s3": "أهمية دورة الماء أنها تنقي الماء بطريقة طبيعية، فعندما يتبخر الماء تبقى الأملاح والأوساخ في مكانها ويصعد البخار نقيا ليكون الغيوم، ثم ينزل المطر عذبا. إنها مثل مصفاة كبيرة تعمل طوال الوقت دون أن ندفع شيئا، ولهذا لا يكون ماء المطر مالحا مثل ماء البحر.",
+      "s4": "الكائنات الحية يتكون معظم جسمها من الماء فهي تحتاج إليه دائما. كما أن الدورة تنقل الحرارة، فالتبخر يأخذ الطاقة من المناطق الحارة والتكثف يطلقها في الغيوم، وهذا يؤثر في الطقس والمناخ. ولو توقفت الدورة لأصبحت بعض المناطق أشد حرارة ولما نزل المطر على مناطق أخرى سنوات طويلة.",
+      "s5": "تمتص النباتات الماء من التربة بجذورها وتفقده من أوراقها فيما يسمى النتح، ويعود هذا الماء إلى الهواء ويساعد على تكوين الغيوم. لذلك تصنع الغابات جزءا من مطرها بنفسها، وقطع الأشجار يجعل المنطقة أكثر جفافا فيتضرر الحيوان والمزارع الذي يعيش هناك ويقل الغطاء النباتي.",
+      "s6": "الثلج على قمم الجبال جزء من الدورة أيضا، فهو يخزن الماء في الشتاء ثم يذوب ببطء في الربيع فيغذي الأنهار في الوقت الذي يحتاج فيه الناس إلى الماء للزراعة. وكثير من المدن الكبيرة تعتمد على أنهار تبدأ من الثلوج، فإذا كان الشتاء دافئا قليل الثلج نقص الماء في الصيف.",
+      "s7": "المياه الجوفية هي الجزء الذي لا نراه من الدورة، فالمطر يتسرب في الأرض ويملأ الفراغات بين الصخور، ويحفر الناس الآبار للوصول إليه. وفي الصحراء قد يكون عمر هذا الماء آلاف السنين، وإذا سحبناه أسرع مما يعوضه المطر جفت الآبار وقد تهبط الأرض فوقها أيضا.",
+      "s8": "دورة الماء مهمة لأنها تجعل الماء العذب يتجدد دائما، فالشمس تسخن مياه البحر فتتبخر وترتفع إلى الأعلى ثم تبرد وتتكثف على شكل غيوم، وبعدها تسقط الأمطار على اليابسة فتمتلئ الأنهار والبحيرات من جديد، وبذلك تحصل النباتات والحيوانات والناس على ماء نظيف للشرب والزراعة حتى في الأماكن البعيدة عن البحر."
+    }
+  }
+}
