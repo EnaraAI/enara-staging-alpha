@@ -1,6 +1,7 @@
 // Locked exams (anti-cheating step 7, docs/lms/LOCKED_EXAM_SEB.md): screenshots on lms-test.enara.app ONLY, after a deploy.
 // The seed teacher (teacher.a2) ticks "امتحان مقفول / Locked exam" in New assignment for Science 8A, and the assignment page
-// shows the lock; a seed student of that class (lt-s-a18) opens it in a normal browser and is refused (desktop and phone).
+// shows the lock; a seed student of that class (lt-s-a18) opens it in a normal browser and is refused (desktop and phone),
+// in their UI language only: English, then Arabic (their own setting is put back afterwards).
 // The locked assignment is made once and kept (title below), so the owner can try it on a real iPhone; later runs reuse it.
 // Seed accounts sign in with the shared seed password (GitHub secret SEED_USER_PASSWORD), never printed or written.
 // test.enara.app is frozen: every URL goes through assertSiteUrl (lms-test only).
@@ -97,7 +98,7 @@ try {
     await dialog.locator('label', { hasText: /^Title/ }).locator('input').fill(LOCKED);
     const field = dialog.getByTestId('locked-exam-field');
     const shown = await field.isVisible().catch(() => false);
-    check('teacher sees the "امتحان مقفول / Locked exam" option', shown && /امتحان مقفول/.test(await field.innerText()) && /Locked exam/.test(await field.innerText()));
+    check('teacher sees the "Locked exam" option, in English only (teacher pages are English)', shown && /Locked exam/.test(await field.innerText()) && !/[\u0600-\u06FF]/.test(await field.innerText()));
     if (!shown) throw new Error('the Locked exam option is not shown: is LMS_LOCKED_EXAM_ENABLED on?');
     await field.getByRole('checkbox').check();
     const tutor = dialog.locator('label', { hasText: /^AI tutor while open/ }).locator('select');
@@ -117,7 +118,7 @@ try {
     await panel.waitFor({ timeout: 30_000 });
     const text = await panel.innerText();
     const key = (await panel.getByTestId('locked-exam-config-key').innerText().catch(() => '')).trim();
-    check('assignment page: "Locked exam: on" and a Config Key', /Locked exam: on/.test(text) && /^[0-9a-f]{64}$/.test(key));
+    check('assignment page: "Locked exam: on" and a Config Key, English only', /Locked exam: on/.test(text) && /^[0-9a-f]{64}$/.test(key) && !/[\u0600-\u06FF]/.test(text));
     await panel.scrollIntoViewIfNeeded();
     await shot(page, 'seb-2-teacher-locked-exam-panel');
     results.lockedAssignmentId = existing.id;
@@ -128,23 +129,38 @@ try {
   // ---- the student, in a normal browser: refused (desktop and phone); the server refuses too
   {
     const id = existing.id;
-    for (const [name, viewport] of [['desktop', { width: 1366, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
-      const { context, page } = await signedIn(browser, STUDENT, viewport);
-      await page.goto(assertSiteUrl(`${SITE}/?exam=${id}`));
-      const notice = page.getByTestId('locked-exam-notice');
-      await notice.waitFor({ timeout: 30_000 }).catch(async (e) => { await shot(page, `debug-student-${name}`); throw e; });
-      const ar = page.getByTestId('locked-exam-ar');
-      const ok = /هذا امتحان مقفول/.test(await ar.innerText()) && (await ar.getAttribute('dir')) === 'rtl'
-        && /This is a locked exam/.test(await page.getByTestId('locked-exam-en').innerText())
-        && (await page.getByTestId('download-seb').getAttribute('href')) === 'https://safeexambrowser.org/download_en.html'
-        && (await page.getByTestId('open-in-seb').getAttribute('href')) === `sebs://${new URL(SITE).host}/api/seb/config/${id}.seb`
-        && (await page.getByRole('button', { name: /^(Start|Continue)$/ }).count()) === 0;
-      check(`student refused in a normal browser (${name}): Arabic and English, download link, no Start`, ok);
-      if (name === 'phone') check('phone: no sideways scrolling', (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
-      await shot(page, `seb-${name === 'desktop' ? 3 : 4}-student-refused-${name}`);
-      await context.close();
-    }
+    // One language per UI: the student's uiLanguage (English, then Arabic), desktop and phone; restored afterwards.
     const st = await login(STUDENT);
+    const before = (await api('GET', '/api/me', st)).body?.uiLanguage;
+    try {
+      for (const lang of ['en', 'ar']) {
+        await api('PUT', '/api/me/ui-language', st, { language: lang });
+        for (const [name, viewport] of [['desktop', { width: 1366, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+          const { context, page } = await signedIn(browser, STUDENT, viewport);
+          await page.goto(assertSiteUrl(`${SITE}/?exam=${id}`));
+          const notice = page.getByTestId('locked-exam-notice');
+          await notice.waitFor({ timeout: 30_000 }).catch(async (e) => { await shot(page, `debug-student-${lang}-${name}`); throw e; });
+          await page.waitForFunction((l) => document.querySelector('[data-testid="locked-exam-notice"]')?.getAttribute('lang') === l, lang, { timeout: 15_000 }).catch(() => {});
+          const text = await notice.innerText();
+          const one = lang === 'en'
+            ? /This is a locked exam/.test(text) && !/[\u0600-\u06FF]/.test(text) && (await notice.getAttribute('dir')) === 'ltr'
+              && (await page.getByTestId('open-in-seb').innerText()).trim() === 'Open in Safe Exam Browser'
+            : /هذا امتحان مقفول/.test(text) && !/[A-Za-z]/.test(text.replace(/Safe Exam Browser/g, '')) && (await notice.getAttribute('dir')) === 'rtl'
+              && (await page.getByTestId('open-in-seb').innerText()).trim() === 'افتح في متصفح الامتحانات الآمن';
+          const links = (await page.getByTestId('download-seb').getAttribute('href')) === 'https://safeexambrowser.org/download_en.html'
+            && (await page.getByTestId('open-in-seb').getAttribute('href')) === `sebs://${new URL(SITE).host}/api/seb/config/${id}.seb`
+            && (await page.getByRole('button', { name: /^(Start|Continue)$/ }).count()) === 0;
+          check(`student refused (${lang === 'en' ? 'English' : 'Arabic'} UI, ${name}): that language only, links, no Start`, one && links);
+          const wraps = await notice.evaluate((box) => [box, ...box.querySelectorAll('*')].every((el) => el.scrollWidth <= el.clientWidth + 1 || el.clientWidth === 0));
+          const noSideways = (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1;
+          check(`(${lang}, ${name}) every line fits inside the box; no sideways scrolling`, wraps && noSideways);
+          await shot(page, `seb-${lang === 'en' ? 3 : 5}${name === 'desktop' ? '' : 'b'}-student-refused-${lang}-${name}`);
+          await context.close();
+        }
+      }
+    } finally {
+      await api('PUT', '/api/me/ui-language', st, { language: before === 'ar' ? 'ar' : 'en' });
+    }
     const start = await api('POST', `/api/me/assignments/${id}/attempts`, st, {});
     check('server refuses the start without SEB (403 SEB_REQUIRED)', start.status === 403 && start.body?.error?.code === 'SEB_REQUIRED', start.status);
     const seb = await fetch(assertSiteUrl(`${SITE}/api/seb/config/${id}.seb`), { signal: AbortSignal.timeout(30_000) });
