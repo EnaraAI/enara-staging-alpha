@@ -60,6 +60,7 @@ const StudentAssignments = React.lazy(() => import('./pages/StudentAssignments')
 const StudyPlan = React.lazy(() => import('./pages/StudyPlan').then((m) => ({ default: m.StudyPlan })));
 const AssessmentBuilder = React.lazy(() => import('./pages/teaching/AssessmentBuilder').then((m) => ({ default: m.AssessmentBuilder })));
 const ClassAssignments = React.lazy(() => import('./pages/teaching/ClassAssignments').then((m) => ({ default: m.ClassAssignments })));
+const ExamIntegrityPage = React.lazy(() => import('./pages/teaching/ExamIntegrityPage').then((m) => ({ default: m.ExamIntegrityPage })));
 const GradingReview = React.lazy(() => import('./pages/teaching/GradingReview').then((m) => ({ default: m.GradingReview })));
 const QuestionBank = React.lazy(() => import('./pages/teaching/QuestionBank').then((m) => ({ default: m.QuestionBank })));
 const TeachingDashboard = React.lazy(() => import('./pages/teaching/TeachingDashboard').then((m) => ({ default: m.TeachingDashboard })));
@@ -367,6 +368,15 @@ const App: React.FC = () => {
   useEffect(() => {
     if (state.role !== 'admin' || onSaudiPath()) return setSaudiOn(false);
     apiRequest('GET', '/api/sa/status').then(() => setSaudiOn(true)).catch(() => setSaudiOn(false));
+  }, [state.role]);
+
+  // Exam integrity (docs/lms/ANTI_CHEAT.md): the "Exam integrity" page for teachers and the director of a school with it on (the API
+  // answers 404 when off, 403 for any other role).
+  const [integrityOn, setIntegrityOn] = useState(false);
+  useEffect(() => {
+    const backend = getSessionUser()?.role;
+    if (state.role !== 'admin' || (backend !== 'teacher' && backend !== 'admin')) return setIntegrityOn(false);
+    apiRequest('GET', '/api/exam-integrity/status').then(() => setIntegrityOn(true)).catch(() => setIntegrityOn(false));
   }, [state.role]);
 
   const [isTutorOpen, setIsTutorOpen] = useState(false);
@@ -840,6 +850,7 @@ const App: React.FC = () => {
           {state.page === 'class-assignments' && <ClassAssignments initialClassId={state.lmsTarget?.classId ?? undefined} initialAssignmentId={state.lmsTarget?.assignmentId} />}
           {state.page === 'grading' && <GradingReview />}
           {state.page === 'question-bank' && <QuestionBank />}
+          {state.page === 'exam-integrity' && integrityOn && <ExamIntegrityPage />}
           {state.page === 'teaching' && <TeachingDashboard initialClassId={state.lmsTarget?.classId ?? undefined} design={design} onNavigate={navigate} firstName={userName.split(' ')[0]} />}
           {/* LMS Phase 8: a teacher's view of a tutor, live avatar or diagnostic activity for the course's class. */}
           {lmsActivityOfPage(state.page) && <LmsActivityOverview key={state.page} kind={lmsActivityOfPage(state.page)!} classId={state.lmsTarget?.classId ?? lmsSessionClassId()} />}
@@ -878,7 +889,7 @@ const App: React.FC = () => {
   if (design === 'spark') {
     const backendRole = sessionUser()?.role;
     const isTeacher = backendRole === 'teacher';
-    const menu = staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn });
+    const menu = staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn, showIntegrity: integrityOn });
     // Redesign steps 4 and 5: seven sections each for teachers and school admins; each section keeps its
     // pages as tabs (components/spark/teacherNav.ts, adminNav.ts).
     const sections: { id: string; label: string; tabs: { page: string; label: string }[] }[] = isTeacher ? teacherSections(menu) : adminSections(menu);
@@ -927,6 +938,7 @@ const App: React.FC = () => {
             showParents={parentsAdminEnabled}
           showBus={busAdmin}
           showSaudi={saudiOn}
+          showIntegrity={integrityOn}
         />
         <main className="flex-1 overflow-y-auto">
           {staffPages}

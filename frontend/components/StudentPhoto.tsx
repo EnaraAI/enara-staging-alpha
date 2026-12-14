@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { nameInitials } from '../services/initials';
 import { Camera, Check, Clock, X } from 'lucide-react';
 import {
   approveStudentPhoto,
@@ -13,7 +14,7 @@ import { toast } from '../services/toastService';
 
 export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp';
 
-const initialsOf = (name?: string) => (name || '').split(' ').filter(Boolean).map(n => n[0]).join('').slice(0, 3).toUpperCase();
+const initialsOf = (name?: string) => (name ? nameInitials(name) : '');
 
 /** A student's photo, or their initials when there is none (or it fails to load). */
 export const StudentAvatar: React.FC<{ photoUrl?: string | null; initials?: string; name?: string; className: string }> = ({ photoUrl, initials, name, className }) => {

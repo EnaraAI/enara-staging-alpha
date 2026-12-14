@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { duration, integrityText, pct } from './examIntegrityText.ts';
+
+// The "Exam integrity" page's words: every English string has its Arabic one, the Arabic has no English left, numbers and
+// durations read right.
+const en = integrityText('en');
+const ar = integrityText('ar');
+
+const flat = (o: unknown, path = ''): [string, unknown][] => {
+  if (typeof o === 'function') return [[path, o]];
+  if (o && typeof o === 'object') return Object.entries(o).flatMap(([k, v]) => flat(v, path ? `${path}.${k}` : k));
+  return [[path, o]];
+};
+const sample = (v: unknown): string => (typeof v === 'function' ? String((v as (...a: unknown[]) => unknown)(3, 'محمد', '14 ديسمبر')) : String(v));
+
+test('Arabic has every string, right to left, with no English words left', () => {
+  assert.equal(ar.dir, 'rtl');
+  assert.equal(en.dir, 'ltr');
+  const enKeys = flat(en).map(([k]) => k).sort();
+  const arKeys = flat(ar).map(([k]) => k).sort();
+  assert.deepEqual(arKeys, enKeys);
+  for (const [k, v] of flat(ar)) {
+    if (k === 'switchTo' || k === 'lang' || k === 'dir') continue;
+    const s = sample(v);
+    assert.match(s, /[؀-ۿ]|^⁦?\+?\d/, `${k} is not Arabic: ${s}`);
+    assert.doesNotMatch(s.replace(/[^A-Za-z]+/g, ' '), /[A-Za-z]{2,}/, `${k} has English: ${s}`);
+    assert.doesNotMatch(s, /undefined|NaN/, k);
+  }
+  assert.equal(ar.switchTo, 'English');
+  assert.equal(en.switchTo, 'العربية');
+});
+
+test('the words the teacher acts on', () => {
+  assert.equal(ar.title, 'سلامة الاختبارات');
+  assert.equal(en.title, 'Exam integrity');
+  assert.equal(ar.normal, 'طبيعي');
+  assert.equal(ar.followUp, 'يحتاج متابعة');
+  assert.deepEqual(ar.status, { all: 'الكل', new: 'جديد', normal: 'طبيعي', needs_followup: 'يحتاج متابعة' });
+  assert.deepEqual(ar.strength, { low: 'خفيف', medium: 'متوسط', high: 'قوي' });
+  assert.equal(ar.reviewedBy('طبيعي', 'أ. ريم', '14 ديسمبر'), 'طبيعي، بقرار أ. ريم، 14 ديسمبر.');
+  assert.equal(en.reviewedBy('Normal', 'Ms Reem', '14 Dec'), 'Normal, by Ms Reem, 14 Dec.');
+  assert.equal(en.reviewedBy('Normal', null, '14 Dec'), 'Normal, 14 Dec.');
+  assert.equal(ar.questionN(3), 'السؤال 3');
+  assert.equal(ar.more(200, 350), 'تُعرض أحدث 200 من 350.');
+});
+
+test('durations agree with the number in Arabic; percentages keep their sign after the number', () => {
+  assert.equal(duration(1000, 'ar'), 'ثانية واحدة');
+  assert.equal(duration(2000, 'ar'), 'ثانيتان');
+  assert.equal(duration(7000, 'ar'), '7 ثوانٍ');
+  assert.equal(duration(45_000, 'ar'), '45 ثانية');
+  assert.equal(duration(120_000, 'ar'), 'دقيقتان');
+  assert.equal(duration(200_000, 'ar'), '3 دقائق و20 ثانية');
+  assert.equal(duration(200, 'ar'), 'ثانية واحدة');
+  assert.equal(duration(200_000, 'en'), '3 min 20 s');
+  assert.equal(duration(60_000, 'en'), '1 min');
+  assert.equal(pct(99.6, 'en'), '100%');
+  assert.equal(pct(35, 'ar'), '⁦35٪⁩');
+  assert.equal(ar.ktLevel(0.32), 'احتمال الإتقان ⁦32٪⁩');
+  assert.equal(en.hard.classmates(0.3), '30% of classmates got it right');
+});

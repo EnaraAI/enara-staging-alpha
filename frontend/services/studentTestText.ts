@@ -16,7 +16,16 @@ const minutesAr = (n: number) => countAr(n, 'دقيقة واحدة', 'دقيقت
 const questionsAr = (n: number) => countAr(n, 'سؤال واحد', 'سؤالان', 'أسئلة', 'سؤالًا');
 const attemptsAr = (n: number) => countAr(n, 'محاولة واحدة', 'محاولتان', 'محاولات', 'محاولة');
 
-/** Dates and times: Gregorian, Western digits (as the scores and counters are written). */
+/** The direction of a piece of content from its first strong letter (Arabic or Hebrew: rtl; Latin and the like: ltr); none: fallback.
+ * The question number takes the direction of its question, so "1." reads "١." style in an Arabic question (the period after the
+ * number, on its left) and "1." in an English one. */
+export function textDir(text: string | null | undefined, fallback: 'ltr' | 'rtl'): 'ltr' | 'rtl' {
+  const m = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]|[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]/.exec(text ?? '');
+  return m ? (/[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]/.test(m[0]) ? 'ltr' : 'rtl') : fallback;
+}
+
+/** Numbers the page writes (counters, question numbers, points, dates) use Western digits in Arabic too, as the Saudi pages (/sa) write
+ * their scores, percentages and counts. Content (questions, options) is shown as written. */
 export const localeOf = (lang: StudentLang): string | undefined => (lang === 'ar' ? 'ar-u-nu-latn' : undefined);
 
 // The school's clock in Arabic words ("توقيت الرياض"), as the LMS activity line says it (backend integrations/lms/core/dueDate.ts).
@@ -213,6 +222,10 @@ const en = {
   tutorDown: 'The tutor is unavailable right now.',
   tutorOops: "I'm sorry, I'm having trouble connecting right now. Please try again in a moment.",
   noResponse: 'No response received.',
+  /** The first message of a review session with the tutor: the mistake being reviewed, then the learner's own question. */
+  tutorFirstMessage: (c: { question: string; studentAnswer: string; correctAnswer: string; explanation: string }) =>
+    ['I am reviewing a mistake from my assessment.', `Question: ${c.question}`, `My answer: ${c.studentAnswer}`, `Correct answer: ${c.correctAnswer}`, c.explanation ? `Explanation: ${c.explanation}` : ''],
+  reviewTitle: (title: string) => `Review: ${title}`,
   tutorHello: (c: { question: string; studentAnswer: string; correctAnswer: string; explanation: string }) =>
     `Hi! I'm your AI Tutor. I see you had some trouble with the question: "${c.question}". You answered "${c.studentAnswer}", but the correct answer was "${c.correctAnswer}". ${c.explanation} Would you like me to explain this concept in more detail?`,
 };
@@ -391,6 +404,9 @@ const ar: StudentText = {
   tutorDown: 'المعلم الذكي غير متاح الآن.',
   tutorOops: 'عذرًا، أواجه مشكلة في الاتصال الآن. حاول مرة أخرى بعد قليل.',
   noResponse: 'لم يصل أي رد.',
+  tutorFirstMessage: (c) =>
+    ['أراجع خطأً في اختباري.', `السؤال: ${c.question}`, `إجابتي: ${c.studentAnswer}`, `الإجابة الصحيحة: ${c.correctAnswer}`, c.explanation ? `الشرح: ${c.explanation}` : ''],
+  reviewTitle: (title) => `مراجعة: ${title}`,
   tutorHello: (c) =>
     `مرحبًا! أنا معلمك الذكي. أرى أن السؤال «${c.question}» كان صعبًا عليك؛ فقد أجبت «${c.studentAnswer}»، والإجابة الصحيحة «${c.correctAnswer}». ${c.explanation} هل تريد أن أشرح لك الفكرة بتفصيل أكثر؟`,
 };

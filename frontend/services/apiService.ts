@@ -1311,6 +1311,29 @@ export async function sendIntegrityBatch(batch: unknown, opts: { final: boolean 
     return 'retry';
   }
 }
+// Exam integrity, staff side (step 3, the "Exam integrity" page): teachers (their classes) and the director (the whole school).
+export interface IntegrityFlagRow {
+  id: string; type: string; source: string; strength: 'low' | 'medium' | 'high'; status: 'new' | 'normal' | 'needs_followup'; reason: { ar: string; en: string };
+  studentId: string; studentName: string | null; attemptId: string; assessmentId: string; assessmentTitle: string | null; assignmentId: string | null;
+  classId: string | null; className: string | null; subject: string | null; reviewedByName: string | null; reviewedAt: string | null; createdAt: string;
+  lock?: { reopenable: boolean; reopened: { by?: string; byName?: string | null; at?: string } | null };
+}
+export interface IntegrityFlagList {
+  scope: 'school' | 'classes'; flags: IntegrityFlagRow[]; total: number; more: boolean;
+  counts: { all: number; new: number; normal: number; needs_followup: number };
+  filters: { classes: { id: string; name: string | null }[]; assessments: { id: string; title: string | null }[]; types: string[] };
+}
+export const fetchIntegrityStatus = () => request<{ enabled: boolean; scope: 'school' | 'classes'; classes: number }>('GET', '/api/exam-integrity/status');
+export const fetchIntegrityFlags = (filters: Record<string, string>) => {
+  const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
+  return request<IntegrityFlagList>('GET', `/api/exam-integrity/flags${q ? `?${q}` : ''}`);
+};
+export const fetchIntegrityAttempt = (attemptId: string) => request<any>('GET', `/api/exam-integrity/attempts/${enc(attemptId)}`);
+// Locked exam (track C): reopen an attempt the platform closed on its own (the class's teacher or the director).
+export const reopenAutoClosedAttempt = (assignmentId: string, attemptId: string) =>
+  request<{ attempt: { id: string; status: string; expiresAt: string | null }; flag: any | null }>('POST', `/api/assignments/${enc(assignmentId)}/attempts/${enc(attemptId)}/reopen`, {});
+export const reviewIntegrityFlag = (flagId: string, status: 'normal' | 'needs_followup', note?: string) =>
+  request<{ flag: { id: string; status: string; reviewedByName: string | null; reviewedAt: string | null; reviewNote: string | null } }>('POST', `/api/exam-integrity/flags/${enc(flagId)}/review`, { status, ...(note ? { note } : {}) });
 // Conversation exams: without a message the examiner opens; returns the new turns.
 export const converseMyAssignment = (id: string, attemptId: string, message?: string) =>
   request<{ turns: any[]; state: { index: number; probed: boolean; done: boolean }; questionCount: number }>('POST', `/api/me/assignments/${enc(id)}/attempts/${enc(attemptId)}/conversation`, message === undefined ? {} : { message });
