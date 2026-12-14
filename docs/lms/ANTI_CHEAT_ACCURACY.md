@@ -205,6 +205,18 @@ or excess over the class) is shown for each copy type: light / reworded / disgui
   - **A second opinion from DeepSeek on raised "innocent" pairs** (775 pairs, blind): rejected. It called 15–25% of ordinary
     on-topic pairs "copied" and 36 of 43 independent simulated pairs "copied". It cannot be used to clean labels.
 
+**Live path (step 6, `backend/src/examIntegrity/mishkat/runSimilarity.ts`).**
+- **Daily job:** the same job as mcq_copying. It covers class tests with written answers submitted in the last 2 days, in schools
+  with exam integrity on.
+- **Grouping:** each written question's answers (each student's latest attempt) are split by script. A group needs 6+ answers.
+- **Embedding:** our own service, `deploy/modal/anticheat-embed` (e5-small at the pinned revision, CPU, scales to zero).
+  `MISHKAT_EMBED_ENDPOINT` holds its address; its key is derived (`anticheat-embed/v1`).
+- **Flags:** one per attempt. The reason names the question, never the partner, and the evidence never holds answer text.
+- **Strengths:** English uses the thresholds above (high at 40+ words, medium at 15–39). Arabic is option (a), "near-identical"
+  wording, and its route stays `off` (`ROUTES.ar`): nothing is embedded until the owner chooses.
+- **Live check:** `.github/workflows/anticheat-embed.yml` deploys the service and checks it through the server's own client:
+  401 without a key, vectors equal to this test's reference, and only the copied pair flagged in a synthetic class.
+
 ### writing_level_jump (do not ship)
 
 - **Data.** Real Mishkat7B trait scores (grammar, mechanics, vocabulary, organisation) for 116 simulated students with 3 answers each.
