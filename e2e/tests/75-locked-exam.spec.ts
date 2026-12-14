@@ -7,10 +7,10 @@ import { actAsSeb, configKeyOf, sha256 } from '../lib/seb';
 import { readState, saveState, shot } from '../lib/state';
 
 // Scenario 75 (anti-cheating step 7, docs/lms/LOCKED_EXAM_SEB.md; LMS_LOCKED_EXAM_ENABLED on, as on lms-test):
-//   1. The teacher ticks "امتحان مقفول / Locked exam" in New assignment: the AI tutor closes; the assignment page shows the
+//   1. The teacher ticks "Locked exam" in New assignment (teacher pages are English only): the AI tutor closes; the assignment page shows the
 //      Config Key, which is the key of the .seb file students get.
-//   2. A normal browser is refused on the locked exam (Arabic and English message, download link, "Open in Safe Exam
-//      Browser"), at phone width too, and the server refuses the start itself; the same student starts a normal assignment.
+//   2. A normal browser is refused on the locked exam, in the student's UI language only (English, then Arabic: right to
+//      left, "Safe Exam Browser" isolated), with the download link and "Open in Safe Exam Browser", at phone width too, and the server refuses the start itself; the same student starts a normal assignment.
 //   3. "Safe Exam Browser" starts, answers (English and Arabic questions), submits; the grade is right. The stand-in gives
 //      SEB's JavaScript API (SHA256(page URL + key)) for a key the scenario computes from the .seb file with its OWN code
 //      (lib/seb.ts), so the server's key and this one must agree.
@@ -46,6 +46,10 @@ async function student(browser: Browser, key: string, prepare?: (c: BrowserConte
   await expect.poll(() => page.evaluate(() => !!(sessionStorage.getItem('enara_token') || localStorage.getItem('enara_token'))), { timeout: 30_000 }).toBe(true);
   return { context, page };
 }
+
+const ARABIC = /[\u0600-\u06FF]/;
+/** The text with the one Latin name an Arabic page may show removed: what is left must have no Latin letter. */
+const withoutSebName = (t: string) => t.replace(/Safe Exam Browser/g, '');
 
 /** ENARA's API with any headers (SEB's): status and body, whatever the status. */
 async function raw(method: 'POST' | 'PUT', path: string, token: string, headers: Record<string, string> = {}, data: unknown = {}) {
@@ -101,8 +105,8 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     await dialog.locator('label', { hasText: /^Assessment \(published\)/ }).locator('select').selectOption({ label: `${TITLE} (v1)` });
     await dialog.locator('label', { hasText: /^Title/ }).locator('input').fill(LOCKED);
     const field = dialog.getByTestId('locked-exam-field');
-    await expect(field).toContainText('امتحان مقفول');
     await expect(field).toContainText('Locked exam');
+    expect(await field.innerText()).not.toMatch(ARABIC); // one language: the teacher pages are English
     await field.getByRole('checkbox').check();
     const tutor = dialog.locator('label', { hasText: /^AI tutor while open/ }).locator('select');
     await expect(tutor).toBeDisabled();
@@ -119,6 +123,7 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     await page.getByRole('button', { name: new RegExp(LOCKED) }).first().click();
     const panel = page.getByTestId('locked-exam-panel');
     await expect(panel).toContainText('Locked exam: on');
+    expect(await panel.innerText()).not.toMatch(ARABIC);
     const shownKey = (await panel.getByTestId('locked-exam-config-key').innerText()).trim();
     expect(shownKey).toMatch(/^[0-9a-f]{64}$/);
     // The key the teacher sees is the key of the .seb file students get (computed here with the scenario's own code).
@@ -129,39 +134,68 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     await context.close();
   });
 
-  test('a normal browser is refused on the locked exam (Arabic and English, download link), at phone width too; a normal assignment starts', async ({ browser }) => {
+  test('a normal browser is refused on the locked exam in the student\'s language only (English, then Arabic), at phone width too; a normal assignment starts', async ({ browser }) => {
     const s = readState();
-    const { page, context } = await student(browser, S1.key);
-    await page.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
-    await expect(page.getByRole('heading', { name: LOCKED })).toBeVisible({ timeout: 30_000 });
-    const notice = page.getByTestId('locked-exam-notice');
-    await expect(notice).toBeVisible();
-    await expect(notice.getByTestId('locked-exam-ar')).toContainText('هذا امتحان مقفول');
-    await expect(notice.getByTestId('locked-exam-ar')).toHaveAttribute('dir', 'rtl');
-    await expect(notice.getByTestId('locked-exam-en')).toContainText('This is a locked exam');
-    await expect(notice.getByTestId('download-seb')).toHaveAttribute('href', 'https://safeexambrowser.org/download_en.html');
-    await expect(notice.getByTestId('open-in-seb')).toHaveAttribute('href', `sebs://${new URL(ENARA).host}/api/seb/config/${s.locked.lockedId}.seb`);
-    await expect(page.getByRole('button', { name: /^(Start|Continue)$/ })).toHaveCount(0);
-    await shot(page, '75-student-locked-exam-refused');
-    // The server refuses the start itself (not only the page), and nothing is recorded.
     const t1 = await login(S1.key);
-    const refused = await raw('POST', `/api/me/assignments/${s.locked.lockedId}/attempts`, t1);
-    expect(refused.status).toBe(403);
-    expect(refused.body.error).toMatchObject({ code: 'SEB_REQUIRED', details: { lockedExam: true, reason: 'seb_missing' } });
-    expect((await enaraApi.get(`/api/me/assignments/${s.locked.lockedId}`, t1)).openAttemptId).toBeNull();
-    // The normal assignment, same browser: Start, as before.
-    await page.goto(`${ENARA}/?exam=${s.locked.normalId}`);
-    await expect(page.getByRole('heading', { name: NORMAL })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('locked-exam-notice')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Start', exact: true }).click();
-    await expect(page.getByText('0 of 2 answered')).toBeVisible({ timeout: 30_000 });
-    // Phone width: the refusal fits without sideways scrolling.
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
-    await expect(page.getByTestId('locked-exam-notice')).toBeVisible({ timeout: 30_000 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-    await shot(page, '75-student-locked-exam-refused-phone');
-    await context.close();
+    const setLang = (language: 'ar' | 'en') => enaraApi.put('/api/me/ui-language', t1, { language });
+    await setLang('en');
+    const { page, context } = await student(browser, S1.key);
+    try {
+      await page.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
+      await expect(page.getByRole('heading', { name: LOCKED })).toBeVisible({ timeout: 30_000 });
+      const notice = page.getByTestId('locked-exam-notice');
+      await expect(notice).toBeVisible();
+      // English UI: English only.
+      await expect(notice).toHaveAttribute('lang', 'en');
+      await expect(notice).toHaveAttribute('dir', 'ltr');
+      await expect(notice.getByTestId('locked-exam-message')).toContainText('This is a locked exam');
+      await expect(notice.getByTestId('open-in-seb')).toHaveText('Open in Safe Exam Browser');
+      await expect(notice.getByTestId('download-seb')).toHaveText('Download Safe Exam Browser');
+      expect(await notice.innerText()).not.toMatch(ARABIC);
+      await expect(notice.getByTestId('download-seb')).toHaveAttribute('href', 'https://safeexambrowser.org/download_en.html');
+      await expect(notice.getByTestId('open-in-seb')).toHaveAttribute('href', `sebs://${new URL(ENARA).host}/api/seb/config/${s.locked.lockedId}.seb`);
+      await expect(page.getByRole('button', { name: /^(Start|Continue)$/ })).toHaveCount(0);
+      await shot(page, '75-student-locked-exam-refused-en');
+      // Arabic UI: fusha only, right to left; the one Latin name ("Safe Exam Browser", for the app store) is isolated left to
+      // right, so its brackets and the full stop follow the Arabic.
+      await setLang('ar');
+      await page.reload();
+      await expect(notice).toHaveAttribute('lang', 'ar', { timeout: 30_000 });
+      await expect(notice).toHaveAttribute('dir', 'rtl');
+      await expect(notice.getByTestId('locked-exam-message')).toContainText('هذا امتحان مقفول');
+      await expect(notice.getByTestId('open-in-seb')).toHaveText('افتح في متصفح الامتحانات الآمن');
+      await expect(notice.getByTestId('download-seb')).toHaveText('حمّل متصفح الامتحانات الآمن');
+      await expect(notice.getByTestId('locked-exam-help')).toContainText('أخبر معلمك');
+      expect(withoutSebName(await notice.innerText())).not.toMatch(/[A-Za-z]/);
+      await expect(notice.getByTestId('locked-exam-message').locator('bdi[dir="ltr"]')).toHaveText('Safe Exam Browser');
+      await shot(page, '75-student-locked-exam-refused-ar');
+      // The server refuses the start itself (not only the page), and nothing is recorded.
+      const refused = await raw('POST', `/api/me/assignments/${s.locked.lockedId}/attempts`, t1);
+      expect(refused.status).toBe(403);
+      expect(refused.body.error).toMatchObject({ code: 'SEB_REQUIRED', details: { lockedExam: true, reason: 'seb_missing' } });
+      expect((await enaraApi.get(`/api/me/assignments/${s.locked.lockedId}`, t1)).openAttemptId).toBeNull();
+      // Phone width, both languages: the refusal fits without sideways scrolling.
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const lang of ['ar', 'en'] as const) {
+        await setLang(lang);
+        await page.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
+        await expect(page.getByTestId('locked-exam-notice')).toHaveAttribute('lang', lang, { timeout: 30_000 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+        // Every line of the box wraps inside it (nothing runs past its edge).
+        expect(await page.getByTestId('locked-exam-notice').evaluate((box) => [box, ...box.querySelectorAll('*')].every((el) => el.scrollWidth <= el.clientWidth + 1 || el.clientWidth === 0))).toBe(true);
+        await shot(page, `75-student-locked-exam-refused-phone-${lang}`);
+      }
+      // The normal assignment, same browser: Start, as before.
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await page.goto(`${ENARA}/?exam=${s.locked.normalId}`);
+      await expect(page.getByRole('heading', { name: NORMAL })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('locked-exam-notice')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(page.getByText('0 of 2 answered')).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await setLang('en').catch(() => undefined);
+      await context.close();
+    }
   });
 
   test('in Safe Exam Browser with this exam\'s settings: start, answer the English and Arabic questions, submit; the grade is right', async ({ browser }) => {
@@ -200,8 +234,8 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     await page.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
     const notice = page.getByTestId('locked-exam-notice');
     await expect(notice).toBeVisible({ timeout: 30_000 });
-    await expect(notice.getByTestId('locked-exam-ar')).toContainText('بإعدادات غير إعدادات هذا الامتحان');
-    await expect(notice.getByTestId('locked-exam-en')).toContainText('settings that are not this exam');
+    await expect(notice.getByTestId('locked-exam-message')).toContainText('settings that are not this exam');
+    expect(await notice.innerText()).not.toMatch(ARABIC);
     await expect(notice.getByTestId('download-seb')).toHaveCount(0);
     await expect(notice.getByTestId('open-in-seb')).toBeVisible();
     await context.close();
@@ -268,7 +302,14 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     // The code worked once: the same address again (a reload before the app removed it) asks to go back to the LMS.
     const again = await seb.newPage();
     await again.goto(`${ENARA}/?exam=${lms.id}&hc=${code}`);
-    await expect(again.getByText('Open in Safe Exam Browser" again')).toBeVisible({ timeout: 30_000 });
+    await expect(again.getByTestId('seb-code-expired')).toHaveAttribute('lang', 'en', { timeout: 30_000 });
+    await expect(again.getByText('Open in Safe Exam Browser" again')).toBeVisible();
+    // The link carries the student's language (ul=): an Arabic student is told in Arabic only.
+    await again.goto(`${ENARA}/?exam=${lms.id}&hc=${code}&ul=ar`);
+    const expiredAr = again.getByTestId('seb-code-expired');
+    await expect(expiredAr).toHaveAttribute('dir', 'rtl', { timeout: 30_000 });
+    await expect(expiredAr).toContainText('انتهت صلاحية الرابط');
+    expect(await expiredAr.innerText()).not.toMatch(/[A-Za-z]/);
     await seb.close();
     // SEB may instead join the code with a second '?': read the same way (a fresh code, made as the button does).
     const token = await (async () => {

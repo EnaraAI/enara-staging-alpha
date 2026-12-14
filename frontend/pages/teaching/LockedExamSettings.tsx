@@ -4,7 +4,7 @@ import { updateClassAssignment } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 
 // Locked exam (anti-cheating step 7; backend services/lockedExam.ts, docs/lms/LOCKED_EXAM_SEB.md): the teacher's option
-// "امتحان مقفول / Locked exam". Students can then start, save and submit only in Safe Exam Browser with this exam's
+// "Locked exam" (teacher pages are in English). Students can then start, save and submit only in Safe Exam Browser with this exam's
 // settings. The teacher can let one student in without it, or unlock the exam, at any time (never a punishment).
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong');
@@ -15,13 +15,12 @@ export function LockedExamField({ checked, onChange }: { checked: boolean; onCha
     <div className="border border-slate-200 rounded-lg p-3 space-y-1" data-testid="locked-exam-field">
       <label className="text-sm inline-flex items-center gap-2 font-semibold text-slate-900">
         <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-describedby="locked-exam-help" />
-        <Lock className="w-4 h-4" aria-hidden="true" /> <span lang="ar" dir="rtl">امتحان مقفول</span> / Locked exam
+        <Lock className="w-4 h-4" aria-hidden="true" /> Locked exam
       </label>
       <p id="locked-exam-help" className="text-xs text-slate-600">
-        Students take it only in Safe Exam Browser (free, for Windows, Mac and iPad/iPhone). Other browsers are refused with a message in Arabic and English and a download link.
+        Students take it only in Safe Exam Browser (free, for Windows, Mac and iPad/iPhone). Other browsers are refused with a message in the student's language and a download link.
         The AI tutor stays closed until it ends. You can let a student in without it, or unlock it, at any time.
       </p>
-      <p className="text-xs text-slate-600" lang="ar" dir="rtl">لا يُفتح الامتحان إلا من متصفح الامتحانات الآمن. يمكنك السماح لطالب بالدخول من دونه أو فتح القفل في أي وقت.</p>
     </div>
   );
 }
@@ -50,7 +49,7 @@ export function LockedExamPanel({ assignment, roster, available, onChanged }: { 
   if (!le?.enabled) {
     return (
       <div className="border border-slate-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2" data-testid="locked-exam-panel">
-        <p className="text-sm text-slate-700"><Lock className="w-4 h-4 inline" aria-hidden="true" /> <span lang="ar" dir="rtl">امتحان مقفول</span> / Locked exam: off</p>
+        <p className="text-sm text-slate-700"><Lock className="w-4 h-4 inline" aria-hidden="true" /> Locked exam: off</p>
         {available && assignment.state !== 'archived' && (
           <button disabled={busy} onClick={() => window.confirm('Lock this exam? Students will need Safe Exam Browser to start, save or submit it, and the AI tutor closes until it ends.') && save({ enabled: true }, 'Exam locked')} className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm">Lock this exam</button>
         )}
@@ -62,7 +61,7 @@ export function LockedExamPanel({ assignment, roster, available, onChanged }: { 
   return (
     <div className="border border-amber-300 bg-amber-50 rounded-lg p-3 space-y-2" data-testid="locked-exam-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-slate-900"><Lock className="w-4 h-4 inline" aria-hidden="true" /> <span lang="ar" dir="rtl">امتحان مقفول</span> / Locked exam: on · Safe Exam Browser only</p>
+        <p className="text-sm font-semibold text-slate-900"><Lock className="w-4 h-4 inline" aria-hidden="true" /> Locked exam: on · Safe Exam Browser only</p>
         <button disabled={busy} onClick={() => window.confirm('Unlock this exam for everyone? Any browser can then open it.') && save({ enabled: false }, 'Exam unlocked')} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm">Unlock</button>
       </div>
       {info && (

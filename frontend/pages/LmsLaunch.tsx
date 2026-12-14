@@ -19,17 +19,21 @@ const ROLE_NOT_SUPPORTED = 'ENARA does not open this kind of account from your L
 
 // Locked exam (services/seb.ts sebHandoffFromAddress): Safe Exam Browser opened /?exam=<id> with an "Open in new tab"
 // code appended. The address keeps ?exam=<id> (SEB's keys are for the exam page); only the code is removed.
-type SebHandoff = { examId: string; code: string };
+// A code that no longer works is explained in one language: the student's (sent with the link), else the device's.
+type SebHandoff = { examId: string; code: string; lang?: 'ar' | 'en' | null };
 const SEB_CODE_ERRORS = new Set(['HANDOFF_CODE_INVALID', 'HANDOFF_CODE_EXPIRED', 'HANDOFF_CODE_USED']);
-const SEB_CODE_EXPIRED = 'This link has expired. Go back to the exam page in your LMS and press "Open in Safe Exam Browser" again.';
-const SEB_CODE_EXPIRED_AR = 'انتهت صلاحية الرابط: ارجع إلى صفحة الامتحان في نظام التعلّم، واضغط «افتح في Safe Exam Browser» مرة أخرى.';
+const SEB_CODE_EXPIRED = {
+  en: { title: "We couldn't open ENARA", text: 'This link has expired. Go back to the exam page in your LMS and press "Open in Safe Exam Browser" again.' },
+  ar: { title: 'تعذّر فتح إنارة', text: 'انتهت صلاحية الرابط: ارجع إلى صفحة الامتحان في نظام التعلّم، واضغط «افتح في متصفح الامتحانات الآمن» مرة أخرى.' },
+} as const;
+const deviceLang = (): 'ar' | 'en' => { try { return /^ar\b/i.test(navigator.language) ? 'ar' : 'en'; } catch { return 'en'; } };
 
 export const LmsLaunch: React.FC<{ onReady: (role: UiRole, user: SessionUser) => void; seb?: SebHandoff | null }> = ({ onReady, seb }) => {
   const [error, setError] = useState<string | null>(null);
   // Shown under the message so support can find the cause (e.g. lms_role_not_supported).
   const [reference, setReference] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<{ token: string; target: LmsNewTabTarget } | null>(null);
-  const [errorAr, setErrorAr] = useState<string | null>(null);
+  const [sebExpired, setSebExpired] = useState<'ar' | 'en' | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
@@ -75,8 +79,8 @@ export const LmsLaunch: React.FC<{ onReady: (role: UiRole, user: SessionUser) =>
       .catch((e: Error) => {
         if (e instanceof ApiError && e.code) setReference(e.code.toLowerCase());
         const sebCode = !!seb && e instanceof ApiError && !!e.code && SEB_CODE_ERRORS.has(e.code);
-        if (sebCode) setErrorAr(SEB_CODE_EXPIRED_AR);
-        setError(sebCode ? SEB_CODE_EXPIRED : e.message || 'We could not sign you in. Please open the activity again from your LMS.');
+        if (sebCode) setSebExpired(seb?.lang ?? deviceLang());
+        setError(sebCode ? SEB_CODE_EXPIRED.en.text : e.message || 'We could not sign you in. Please open the activity again from your LMS.');
       });
   }, [onReady, seb]);
 
@@ -85,12 +89,20 @@ export const LmsLaunch: React.FC<{ onReady: (role: UiRole, user: SessionUser) =>
       <div className="max-w-md w-full bg-white rounded-2xl p-8 shadow-sm border border-slate-100 text-center">
         {error ? (
           <>
-            <h1 className="text-xl font-bold text-slate-900 mb-2">We couldn't open ENARA</h1>
-            <p className="text-slate-600">{error}</p>
-            {errorAr && <p lang="ar" dir="rtl" className="text-slate-600 mt-2">{errorAr}</p>}
+            {sebExpired ? (
+              <div lang={sebExpired} dir={sebExpired === 'ar' ? 'rtl' : 'ltr'} data-testid="seb-code-expired">
+                <h1 className="text-xl font-bold text-slate-900 mb-2">{SEB_CODE_EXPIRED[sebExpired].title}</h1>
+                <p className="text-slate-600">{SEB_CODE_EXPIRED[sebExpired].text}</p>
+              </div>
+            ) : (
+              <>
+                <h1 className="text-xl font-bold text-slate-900 mb-2">We couldn't open ENARA</h1>
+                <p className="text-slate-600">{error}</p>
+              </>
+            )}
             {reference && (
-              <p data-testid="lms-launch-reference" className="text-xs text-slate-400 mt-4">
-                Reference code: <code>{reference}</code>
+              <p data-testid="lms-launch-reference" className="text-xs text-slate-400 mt-4" {...(sebExpired === 'ar' ? { lang: 'ar', dir: 'rtl' } : {})}>
+                {sebExpired === 'ar' ? 'رمز المرجع: ' : 'Reference code: '}<code dir="ltr">{reference}</code>
               </p>
             )}
           </>

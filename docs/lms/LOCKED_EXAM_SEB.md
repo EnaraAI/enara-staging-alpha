@@ -1,8 +1,8 @@
 # Locked exams with Safe Exam Browser (anti-cheating step 7)
 
-A teacher can mark an ENARA exam as **امتحان مقفول / Locked exam**. Students can then start, save and submit it only in
+A teacher can mark an ENARA exam as **Locked exam** (Arabic: امتحان مقفول). Students can then start, save and submit it only in
 [Safe Exam Browser](https://safeexambrowser.org/) (SEB), with this exam's settings. Any other browser is refused with a
-message in Arabic and English, a download link, and an "Open in Safe Exam Browser" button.
+message in the student's own UI language (Arabic or English, never both), a download link, and an "Open in Safe Exam Browser" button.
 
 Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at the end.
 
@@ -17,7 +17,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
 
 ## What the teacher does
 
-- **New assignment:** tick "امتحان مقفول / Locked exam". The AI tutor is set to "Not available" for that assignment.
+- **New assignment:** tick "Locked exam" (teacher pages are in English). The AI tutor is set to "Not available" for that assignment.
 - **On the assignment page** (the "Locked exam" panel):
   - **Unlock** at any time.
   - **Allow without Safe Exam Browser:** let named students in from any browser (for a student who has no device that runs SEB).
@@ -30,7 +30,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
 
 ## What the student sees
 
-- **Normal browser:** the refusal (Arabic first, then English) with two buttons, "Open in Safe Exam Browser" and "Download Safe Exam Browser", plus a line saying the teacher can let them take the exam without SEB.
+- **Normal browser:** the refusal in the student's UI language only, with two buttons and a line saying the teacher can let them take the exam without SEB. English: "Open in Safe Exam Browser", "Download Safe Exam Browser". Arabic (right to left): «افتح في متصفح الامتحانات الآمن»، «حمّل متصفح الامتحانات الآمن». The Arabic names the app as "Safe Exam Browser" once, in brackets, isolated left to right so the brackets and full stop stay in place.
   - Reading the assignment and its results is never blocked.
 - **SEB with this exam's settings:** a note "Locked exam: Safe Exam Browser checked", then the exam as usual. After submitting there is an "Exit Safe Exam Browser" link.
 - **SEB with other settings:** told the settings differ, and to press "Open in Safe Exam Browser". It is not told to install SEB.
@@ -43,7 +43,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
   2. It adds the code to the link: `sebs://…/<assignment>.seb??hc=<code>`.
   3. SEB adds it to its start address (the setting `startURLAppendQueryParameter`).
   4. The exam page trades the code once for the student's session and removes it from the address.
-  5. A used or expired code shows "go back and press Open in Safe Exam Browser again" in both languages.
+  5. A used or expired code shows "go back and press Open in Safe Exam Browser again" in the student's language (the link carries it as `ul=ar|en`; otherwise the device language).
 - SEB documents `startURLAppendQueryParameter` as **SEB for iOS (iPad/iPhone) only**.
   - On Windows and Mac, an LMS-only student lands on ENARA's sign-in page and cannot sign in.
   - For them, the teacher uses "Allow without Safe Exam Browser". The teacher panel says so.
@@ -66,7 +66,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
   - **SEB's JavaScript API**, forwarded by the page in `X-Enara-Seb-Page`. SEB for iOS does not add the headers to the page's own requests.
     - The page URL must be on one of ENARA's own sites. It is tried with and without `#…`.
 - **Gated routes:** start, save, submit, the conversation exam and the speaking exam turns (`lockedExamGate` in `me.routes.ts`). Nothing else is gated.
-- **Refusals:** `403 SEB_REQUIRED` (not SEB) or `403 SEB_SETTINGS_DIFFER` (SEB with other settings). Both carry the Arabic and English text and the links. Nothing is recorded against the student.
+- **Refusals:** `403 SEB_REQUIRED` (not SEB) or `403 SEB_SETTINGS_DIFFER` (SEB with other settings). Both carry the Arabic and the English text and the links; the page shows the one for the student's UI language. Nothing is recorded against the student.
 - **Accepted keys:** one per allowed site (lms-test and the KSA site share one server), plus the teacher's own.
 
 ### Limits (said plainly)
@@ -96,7 +96,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
   - Exceptions and unlock, the .seb file, switch off.
 - **E2E:** `e2e/tests/75-locked-exam.spec.ts`.
   - The teacher's option.
-  - Normal browser refused (desktop and phone width); normal assignment allowed.
+  - Normal browser refused (desktop and phone width), in one language per UI: English only, then Arabic only (right to left); normal assignment allowed.
   - "SEB" (a stand-in for SEB's JavaScript API) starts, answers English and Arabic questions, submits and is graded.
   - Settings differ; header path; teacher exception.
   - An LMS student's one-time code into SEB.
@@ -108,7 +108,7 @@ Automation cannot run SEB itself. Please try these once on lms-test, using a see
 
 1. **Install.** Install "SEB" (Safe Exam Browser) from the App Store.
 2. **Lock an exam.** As teacher.a2, on Class assignments, create an assignment with "Locked exam" ticked for Science 8A.
-3. **Normal browser.** As a Science 8A student in Safari, open the exam. Expect the Arabic and English refusal and no Start button.
+3. **Normal browser.** As a Science 8A student in Safari, open the exam. Expect the refusal in your UI language only and no Start button.
 4. **Open in SEB.** Press "Open in Safe Exam Browser" and allow it to open in SEB.
    - Expect: SEB opens ENARA's exam page.
    - Sign in there (this seeded student has a password).
