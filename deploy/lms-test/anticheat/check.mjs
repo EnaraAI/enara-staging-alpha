@@ -229,8 +229,8 @@ async function pageCheck(browser) {
   await page.getByTestId('integrity-detail-status').getByText('طبيعي').waitFor({ timeout: 15_000 });
   await page.screenshot({ path: join(OUT, 'shots', 'step3-02-teacher-detail-ar.png'), fullPage: true });
   await page.getByTestId('integrity-lang').click();
-  await page.getByRole('heading', { name: 'Exam integrity' }).first().waitFor({ timeout: 15_000 });
-  check('C: the same page in English, left to right', (await page.getByTestId('integrity-page').getAttribute('dir')) === 'ltr');
+  await page.locator('[data-testid="integrity-normal"]', { hasText: /^Normal$/ }).waitFor({ timeout: 15_000 });
+  check('C: the same detail in English, left to right', (await page.getByTestId('integrity-page').getAttribute('dir')) === 'ltr' && (await page.getByTestId('integrity-followup').innerText()).trim() === 'Needs follow-up');
   await page.screenshot({ path: join(OUT, 'shots', 'step3-03-teacher-detail-en.png'), fullPage: true });
   await ctx.close();
 
@@ -340,7 +340,7 @@ async function unexpectedCheck(browser) {
       && await page.getByTestId('integrity-confirmation').isVisible() && (await page.getByTestId('integrity-uc-question').count()) === 10);
     await page.screenshot({ path: join(OUT, 'shots', 'step2b-01-flag-detail-ar.png'), fullPage: true });
     await page.getByTestId('integrity-lang').click();
-    await page.getByRole('heading', { name: 'Exam integrity' }).first().waitFor({ timeout: 15_000 });
+    await page.locator('[data-testid="integrity-normal"]', { hasText: /^Normal$/ }).waitFor({ timeout: 15_000 });
     check('D: the detail in English, left to right', (await page.getByTestId('integrity-page').getAttribute('dir')) === 'ltr' && /Answered 10 of 10/.test(await page.getByTestId('integrity-reason').innerText()));
     await page.screenshot({ path: join(OUT, 'shots', 'step2b-02-flag-detail-en.png'), fullPage: true });
     await page.getByTestId('integrity-lang').click();
