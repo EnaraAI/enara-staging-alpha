@@ -126,10 +126,22 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
     const sp = await studentPage(browser, { width: 390, height: 844 }, 'ar-SA');
     await sp.goto(`${ENARA}/`);
     await sp.getByRole('button', { name: 'Assignments' }).first().click({ timeout: 45_000 });
-    await sp.getByRole('button', { name: title }).first().click({ timeout: 30_000 });
+    // The list row: status and due date in Arabic, in the school's clock (Riyadh), Arabic month names, no English.
+    const row = sp.getByRole('button', { name: title }).first();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await expect(row).toContainText('لم يبدأ');
+    const rowDue = (await row.innerText()).split('\n').find((l) => l.startsWith('موعد التسليم')) ?? '';
+    expect(rowDue).toMatch(/^موعد التسليم \d{1,2} (يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر) \d{4}، \d{1,2}:\d{2} (ص|م)$/);
+    expect(await row.innerText()).not.toMatch(/[A-Za-z]/);
+    await row.click();
     // Her screen language is Arabic: the assignment page is in Arabic, right to left.
     await expect(sp.getByRole('button', { name: 'كل الواجبات' })).toBeVisible({ timeout: 30_000 });
-    await expect(sp.getByText(/موعد التسليم .* · سؤالان · درجتان · محاولة واحدة/)).toBeVisible();
+    const dueLine = sp.getByText(/موعد التسليم .* · سؤالان · درجتان · محاولة واحدة/);
+    await expect(dueLine).toBeVisible();
+    // The assignment was saved without a time zone (UTC): the page still says the date in the school's clock, in Arabic.
+    await expect(dueLine).toContainText('(توقيت الرياض)');
+    expect(await dueLine.innerText()).not.toMatch(/[A-Za-z]/);
+    await expect(sp.getByText('لم يبدأ', { exact: true })).toBeVisible();
     const started = sp.waitForResponse((r) => /\/api\/me\/assignments\/[^/]+\/attempts$/.test(r.url()) && r.request().method() === 'POST');
     await sp.getByRole('button', { name: 'ابدأ', exact: true }).click();
     const start = await (await started).json();

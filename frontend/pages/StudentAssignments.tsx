@@ -20,7 +20,7 @@ import { QuestionImage } from '../components/QuestionImage';
 import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
 import { useExamIntegrity } from '../components/ExamIntegrity';
-import { localeOf, studentText, type StudentText } from '../services/studentTestText';
+import { arabicDateTime, localeOf, studentText, type StudentText } from '../services/studentTestText';
 import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
 import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
 import { inSafeExamBrowser, sebLinkWithCode } from '../services/seb';
@@ -97,6 +97,7 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 const formatWhen = (iso: string, tz: string, t: StudentText) => {
+  if (t.lang === 'ar') return arabicDateTime(iso, tz);
   const locale = localeOf(t.lang);
   try {
     return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(iso));
@@ -153,7 +154,7 @@ function Appeal({ assignmentId, attemptId, questionId, onDone, t }: { assignment
   );
 }
 
-function Result({ r, assignmentId, onChanged, t }: { r: any; assignmentId: string; onChanged: () => void; t: StudentText }) {
+function Result({ r, assignmentId, onChanged, t, tz }: { r: any; assignmentId: string; onChanged: () => void; t: StudentText; tz: string }) {
   // While grading runs, check back every few seconds until the result is in.
   const reload = useRef(onChanged);
   reload.current = onChanged;
@@ -163,7 +164,7 @@ function Result({ r, assignmentId, onChanged, t }: { r: any; assignmentId: strin
     return () => clearInterval(t);
   }, [r.released, r.processing, r.attemptId]);
   if (!r.released) {
-    const when = t.submittedAt(new Date(r.submittedAt).toLocaleString(localeOf(t.lang)), !!r.late);
+    const when = t.submittedAt(t.lang === 'ar' ? arabicDateTime(r.submittedAt, tz) : new Date(r.submittedAt).toLocaleString(), !!r.late);
     if (r.processing === 'delayed') return <p className="text-sm text-amber-800">{when} {t.delayed}</p>;
     if (r.processing === 'with_teacher') return <p className="text-sm text-slate-600">{when} {t.withTeacher}</p>;
     return <p className="text-sm text-slate-600 inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> {when} {t.grading}</p>;
@@ -298,7 +299,10 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const switchLang = () => { const next: UiLang = uiLang === 'ar' ? 'en' : 'ar'; setUiLang(next); saveMyUiLanguage(next).catch(() => undefined); };
   // The page's own words follow the same language (Arabic: right to left).
   const t = studentText(uiLang);
-  const when = (iso: string, tz: string) => formatWhen(iso, tz, t);
+  // Arabic screens show dates in the school's clock (Institution.timeZone) even when an assignment was saved with UTC; English as before.
+  const [schoolTz, setSchoolTz] = useState<string | null>(null);
+  const zoneOf = (tz: string) => (t.lang === 'ar' && schoolTz ? schoolTz : tz);
+  const when = (iso: string, tz: string) => formatWhen(iso, zoneOf(tz), t);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -310,7 +314,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   // Exam integrity (docs/lms/ANTI_CHEAT.md): records while an attempt is open, when the school has it on.
   const integrity = useExamIntegrity(openId && work ? work.attempt?.id : null, Boolean(work?.integrity?.enabled));
 
-  const loadList = () => fetchMyAssignments().then((r) => setList(r.assignments)).catch((err) => { toast.error(t.couldNotLoad, errorText(err, t)); setList([]); });
+  const loadList = () => fetchMyAssignments().then((r: any) => { if (r.schoolTimeZone) setSchoolTz(r.schoolTimeZone); setList(r.assignments); }).catch((err) => { toast.error(t.couldNotLoad, errorText(err, t)); setList([]); });
   useEffect(() => { loadList(); }, []);
   // Opened from an LMS activity: that assignment straight away.
   useEffect(() => { if (initialAssignmentId) void open(initialAssignmentId); }, [initialAssignmentId]);
@@ -321,7 +325,9 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     setWork(null);
     setLocked(null);
     try {
-      setDetail(await fetchMyAssignment(id));
+      const d = await fetchMyAssignment(id);
+      if (d?.schoolTimeZone) setSchoolTz(d.schoolTimeZone);
+      setDetail(d);
     } catch (err) {
       toast.error(t.couldNotOpen, errorText(err, t));
       setOpenId(null);
@@ -331,7 +337,9 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   // Quiet reload (no loading state), for polling and after an appeal.
   const refresh = async (id: string) => {
     try {
-      setDetail(await fetchMyAssignment(id));
+      const d = await fetchMyAssignment(id);
+      if (d?.schoolTimeZone) setSchoolTz(d.schoolTimeZone);
+      setDetail(d);
     } catch {
       // Keep what is shown; the next refresh tries again.
     }
@@ -526,7 +534,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           </div>
           {a.instructions && <p className="text-sm text-slate-700 whitespace-pre-wrap" dir="auto">{a.instructions}</p>}
           <p className="text-sm text-slate-600">
-            {t.dueLine({ when: when(a.dueAt, a.timeZone), tz: a.timeZone, extended: a.originalDueAt !== a.dueAt, questions: a.questionCount, points: a.totalPoints, minutes: a.timeLimitMinutes, attempts: a.maxAttempts })}
+            {t.dueLine({ when: when(a.dueAt, a.timeZone), tz: zoneOf(a.timeZone), extended: a.originalDueAt !== a.dueAt, questions: a.questionCount, points: a.totalPoints, minutes: a.timeLimitMinutes, attempts: a.maxAttempts })}
           </p>
           {a.format === 'english_conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">{t.speakingInfo}</p>}
           {a.format === 'conversation' && <p className="text-sm text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">{t.conversationInfo}</p>}
@@ -557,7 +565,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
         {detail.attempts.map((r: any) => (
           <section key={r.attemptId} className="bg-white border border-slate-200 rounded-xl p-5">
             <h2 className="text-sm font-semibold text-slate-800 mb-2">{t.yourSubmission}</h2>
-            <Result r={r} assignmentId={a.id} onChanged={() => refresh(a.id)} t={t} />
+            <Result r={r} assignmentId={a.id} onChanged={() => refresh(a.id)} t={t} tz={zoneOf(a.timeZone)} />
             {r.released && onAskTutor && <button onClick={() => askTutor('result', r.attemptId)} className="mt-3 text-sm text-teal-700 font-semibold">{t.tutorReview}</button>}
           </section>
         ))}

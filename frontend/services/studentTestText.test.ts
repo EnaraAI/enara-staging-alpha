@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { countAr, localeOf, studentText } from './studentTestText.ts';
+import { arabicDateTime, countAr, localeOf, studentText, zoneLabelAr } from './studentTestText.ts';
 
 // The student's test pages in the learner's screen language: English stays as it was; Arabic is fusha, right to left.
 const en = studentText('en');
@@ -32,7 +32,7 @@ test('Arabic: every key is there, right to left, and no English words are left',
   assert.deepEqual(Object.keys(ar.status).sort(), Object.keys(en.status).sort());
   // Each text with sample values (numbers, or the object some of them take); content values are Arabic here.
   const args: Record<string, unknown[]> = {
-    dueLine: [{ when: '14 ديسمبر', tz: '', extended: true, questions: 3, points: 3, minutes: 15, attempts: 2 }],
+    dueLine: [{ when: '14 ديسمبر', tz: 'UTC', extended: true, questions: 3, points: 3, minutes: 15, attempts: 2 }],
     weakTitle: [['الكسور', 'الجبر']],
     weakBody: [[{ topic: 'الكسور', correct: 1, total: 3 }]],
     tutorHello: [{ question: 'س', studentAnswer: 'أ', correctAnswer: 'ب', explanation: 'شرح' }],
@@ -85,7 +85,22 @@ test('Arabic counted nouns agree with the number', () => {
   assert.equal(ar.points(20), '20 درجة');
   assert.equal(ar.points(1.5), '1.5 درجة');
   assert.equal(ar.dueLine({ when: '14 ديسمبر 2026، 4:05 م', tz: 'Asia/Riyadh', extended: true, questions: 3, points: 3, minutes: 15, attempts: 1 }),
-    'موعد التسليم 14 ديسمبر 2026، 4:05 م (Asia/Riyadh) · مُدِّد لك · 3 أسئلة · 3 درجات · 15 دقيقة من بدء الحل · محاولة واحدة');
+    'موعد التسليم 14 ديسمبر 2026، 4:05 م (توقيت الرياض) · مُدِّد لك · 3 أسئلة · 3 درجات · 15 دقيقة من بدء الحل · محاولة واحدة');
   assert.equal(ar.minutes(2), 'دقيقتان');
   assert.equal(ar.questionsCount(1), 'سؤال واحد');
+});
+
+test("Arabic dates are in the school's clock, in Arabic words", () => {
+  assert.equal(zoneLabelAr('Asia/Riyadh'), 'توقيت الرياض');
+  assert.equal(zoneLabelAr('Africa/Cairo'), 'توقيت القاهرة');
+  assert.equal(zoneLabelAr('UTC'), 'بالتوقيت العالمي');
+  assert.equal(zoneLabelAr('America/New_York'), 'توقيت New York'); // a zone with no Arabic name keeps its city
+  // 20:59 UTC is 11:59 PM in Riyadh (UTC+3): the school's time, Gregorian, Western digits, 12-hour clock.
+  const riyadh = arabicDateTime('2026-12-15T20:59:00Z', 'Asia/Riyadh');
+  assert.match(riyadh, /15 ديسمبر 2026/);
+  assert.match(riyadh, /11:59/);
+  assert.match(riyadh, /م$/);
+  assert.doesNotMatch(riyadh, /[A-Za-z٠-٩]/);
+  assert.match(arabicDateTime('2026-12-15T20:59:00Z', 'UTC'), /8:59/);
+  assert.equal(ar.dueLine({ when: riyadh, tz: 'Asia/Riyadh', extended: false, questions: 2, points: 2, minutes: null, attempts: 1 }), `موعد التسليم ${riyadh} (توقيت الرياض) · سؤالان · درجتان · محاولة واحدة`);
 });

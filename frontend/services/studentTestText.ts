@@ -19,6 +19,24 @@ const attemptsAr = (n: number) => countAr(n, 'محاولة واحدة', 'محا�
 /** Dates and times: Gregorian, Western digits (as the scores and counters are written). */
 export const localeOf = (lang: StudentLang): string | undefined => (lang === 'ar' ? 'ar-u-nu-latn' : undefined);
 
+// The school's clock in Arabic words ("توقيت الرياض"), as the LMS activity line says it (backend integrations/lms/core/dueDate.ts).
+const CITY_AR: Record<string, string> = {
+  'Africa/Cairo': 'القاهرة', 'Asia/Riyadh': 'الرياض', 'Asia/Dubai': 'دبي', 'Asia/Kuwait': 'الكويت', 'Asia/Qatar': 'الدوحة', 'Asia/Bahrain': 'البحرين',
+  'Asia/Muscat': 'مسقط', 'Asia/Amman': 'عمّان', 'Asia/Beirut': 'بيروت', 'Asia/Baghdad': 'بغداد', 'Africa/Casablanca': 'الدار البيضاء', 'Africa/Tunis': 'تونس',
+  'Africa/Algiers': 'الجزائر', 'Europe/London': 'لندن',
+};
+export function zoneLabelAr(tz: string): string {
+  if (tz === 'UTC' || tz === 'Etc/UTC') return 'بالتوقيت العالمي';
+  const city = CITY_AR[tz];
+  return city ? `توقيت ${city}` : `توقيت ${tz.split('/').pop()!.replace(/_/g, ' ')}`;
+}
+/** A date and time in Arabic in the given zone: "15 ديسمبر 2026، 11:59 م" (Gregorian calendar, Western digits, 12-hour clock). */
+export function arabicDateTime(iso: string, tz: string): string {
+  const d = new Date(iso);
+  const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true };
+  try { return new Intl.DateTimeFormat('ar-EG-u-ca-gregory-nu-latn', { ...opts, timeZone: tz }).format(d); } catch { return new Intl.DateTimeFormat('ar-EG-u-ca-gregory-nu-latn', opts).format(d); }
+}
+
 const en = {
   lang: 'en' as StudentLang,
   dir: 'ltr' as 'ltr' | 'rtl',
@@ -251,7 +269,7 @@ const ar: StudentText = {
   couldNotOpen: 'تعذّر فتح الواجب',
   allAssignments: 'كل الواجبات',
   dueLine: (a) =>
-    `موعد التسليم ${a.when} (${a.tz})${a.extended ? ' · مُدِّد لك' : ''} · ${questionsAr(a.questions)} · ${pointsAr(a.points)}`
+    `موعد التسليم ${a.when} (${zoneLabelAr(a.tz)})${a.extended ? ' · مُدِّد لك' : ''} · ${questionsAr(a.questions)} · ${pointsAr(a.points)}`
     + `${a.minutes ? ` · ${minutesAr(a.minutes)} من بدء الحل` : ''} · ${attemptsAr(a.attempts)}`,
   speakingInfo: 'اختبار شفهي: تتحدث مع ممتحِنٍ ذكي عبر الميكروفون، فتحتاج إلى ميكروفون يعمل ومكان هادئ.',
   conversationInfo: 'اختبار حواري: يطرح عليك ممتحِنٌ ذكي الأسئلة واحدًا تلو الآخر، فتجيب بأسلوبك. قد يطلب منك توضيحًا أكثر، لكنه لا يعطي تلميحات.',
