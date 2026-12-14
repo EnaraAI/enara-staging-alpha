@@ -1,4 +1,5 @@
-# Saudi demo rehearsal (owner, 14 Dec 2026): a DRY, read-only walk through the demo path on lms-test.enara.app ONLY
+# Saudi demo rehearsal (owner, 14 Dec 2026). Part "fill" (coordinator, 14 Dec): fill.mjs writes ONE spec, ONE lesson plan, ONE share link and
+# 3 portfolio items for the demo school through the UI ($0, no AI). Other parts: a DRY, read-only walk through the demo path on lms-test.enara.app ONLY
 # (deploy/lms-test/sademo/rehearsal.mjs): student and leader screens on a laptop and a phone. The browser sends GET requests only
 # (plus the import dry-run preview, which saves nothing): no import, no AI draft, no share link, no live call, no Anthropic spend.
 # Screenshots show book text, so they are NEVER committed: a run artifact with 1-day retention only. test.enara.app is frozen and
@@ -20,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [extra]
+        part: [fill]
     defaults:
       run:
         working-directory: deploy/lms-test/sademo
@@ -42,7 +43,7 @@ jobs:
       - name: Rehearse (read only)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-        run: node rehearsal.mjs
+        run: if [ "$SADEMO_PART" = fill ]; then node fill.mjs; else node rehearsal.mjs; fi
       - name: Screenshots (artifact, 1 day; never committed)
         if: always()
         uses: actions/upload-artifact@v4
