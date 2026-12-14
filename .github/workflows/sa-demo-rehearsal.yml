@@ -1,0 +1,52 @@
+# Saudi demo rehearsal (owner, 14 Dec 2026): a DRY, read-only walk through the demo path on lms-test.enara.app ONLY
+# (deploy/lms-test/sademo/rehearsal.mjs): student and leader screens on a laptop and a phone. The browser sends GET requests only
+# (plus the import dry-run preview, which saves nothing): no import, no AI draft, no share link, no live call, no Anthropic spend.
+# Screenshots show book text, so they are NEVER committed: a run artifact with 1-day retention only. test.enara.app is frozen and
+# never called. The seed password is a secret and never printed. Runs on a push to its own branch only.
+name: sa lms-test demo rehearsal (dry)
+on:
+  push:
+    branches: ['claude/lms-sa-demo-rehearsal-run']
+permissions:
+  contents: read
+concurrency:
+  group: sa-demo-rehearsal-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  shots:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [student, leader]
+    defaults:
+      run:
+        working-directory: deploy/lms-test/sademo
+    env:
+      SADEMO_OUT: ${{ github.workspace }}/sademo-out
+      SADEMO_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Rehearse (read only)
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: node rehearsal.mjs
+      - name: Screenshots (artifact, 1 day; never committed)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sademo-${{ matrix.part }}-${{ github.run_id }}
+          path: ${{ github.workspace }}/sademo-out
+          retention-days: 1
