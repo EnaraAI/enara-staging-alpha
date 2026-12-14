@@ -337,16 +337,23 @@ async function unexpectedCheck(browser) {
     await page.locator('[data-testid="integrity-flag"][data-type="unexpected_correct"]').first().click({ timeout: 30_000 });
     await page.getByTestId('integrity-detail').waitFor({ timeout: 30_000 });
     const t0 = Date.now();
-    await page.getByTestId('integrity-uc-question').first().waitFor({ timeout: 90_000 });
+    await page.getByTestId('integrity-uc-summary').waitFor({ timeout: 90_000 });
     check('D: the evidence loads', true, `${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    check('D: the detail in Arabic: the reason, the planned confirmation, one line per question', /أجاب إجابةً صحيحة/.test(await page.getByTestId('integrity-reason').innerText())
-      && await page.getByTestId('integrity-confirmation').isVisible() && (await page.getByTestId('integrity-uc-question').count()) === 10);
-    await page.screenshot({ path: join(OUT, 'shots', 'step2b-01-flag-detail-ar.png'), fullPage: true });
+    const summaryAr = (await page.getByTestId('integrity-uc-summary').innerText()).trim();
+    check('D: a plain line first (Arabic)', /^أجاب صحيحًا عن 10 من 10، وكان المتوقع بحسب مستواه في هذا الهدف (نحو سؤالٍ واحد|أقل من سؤالٍ واحد)\. هذا أعلى بكثير من المعتاد\.$/.test(summaryAr), summaryAr);
+    check('D: technical details closed at first; the confirmation in view', !(await page.getByTestId('integrity-uc-question').first().isVisible()) && await page.getByTestId('integrity-confirmation').isVisible()
+      && /أعلى بكثير/.test(await page.getByTestId('integrity-rule-facts').innerText()) && !/درجة z/.test(await page.getByTestId('integrity-rule-facts').innerText()));
+    await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-01-flag-detail-ar.png`), fullPage: true });
+    await page.getByTestId('integrity-tech').locator('summary').click();
+    await page.getByTestId('integrity-uc-question').first().waitFor({ timeout: 15_000 });
+    check('D: "تفاصيل فنية" opens: z and its threshold, one line per question', (await page.getByTestId('integrity-uc-question').count()) === 10 && /مدى الغرابة \(درجة z\)/.test(await page.getByTestId('integrity-tech').innerText()) && /التنبيه من 6\.13/.test(await page.getByTestId('integrity-tech').innerText()));
+    await page.getByTestId('integrity-tech').screenshot({ path: join(OUT, 'shots', `${SHOT}-02-technical-details-ar.png`) });
     await page.getByTestId('integrity-lang').click();
     await page.locator('[data-testid="integrity-normal"]', { hasText: /^Normal$/ }).waitFor({ timeout: 15_000 });
-    await page.getByTestId('integrity-uc-question').first().waitFor({ timeout: 90_000 });
-    check('D: the detail in English, left to right', (await page.getByTestId('integrity-page').getAttribute('dir')) === 'ltr' && /Answered 10 of 10/.test(await page.getByTestId('integrity-reason').innerText()));
-    await page.screenshot({ path: join(OUT, 'shots', 'step2b-02-flag-detail-en.png'), fullPage: true });
+    await page.getByTestId('integrity-uc-summary').waitFor({ timeout: 90_000 });
+    const summaryEn = (await page.getByTestId('integrity-uc-summary').innerText()).trim();
+    check('D: the detail in English, left to right, with its plain line', (await page.getByTestId('integrity-page').getAttribute('dir')) === 'ltr' && /^Answered 10 of 10 correctly; from their level on this objective, (about 1|fewer than 1) was expected\. This is far above what is usual\.$/.test(summaryEn), summaryEn);
+    await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-03-flag-detail-en.png`), fullPage: true });
     await page.getByTestId('integrity-lang').click();
     await ctx.close();
     const phone = await staffContext(browser, DIRECTOR, { width: 390, height: 844 }, 'ar-SA');
@@ -358,9 +365,10 @@ async function unexpectedCheck(browser) {
     await dp.getByTestId('integrity-filter-test').selectOption(assessmentId);
     await dp.locator('[data-testid="integrity-flag"][data-type="unexpected_correct"]').first().click({ timeout: 30_000 });
     await dp.getByTestId('integrity-detail').waitFor({ timeout: 30_000 });
-    await dp.getByTestId('integrity-uc-question').first().waitFor({ timeout: 90_000 });
+    await dp.getByTestId('integrity-uc-summary').waitFor({ timeout: 90_000 });
     check('D: phone width, no sideways scroll', (await dp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
-    await dp.screenshot({ path: join(OUT, 'shots', 'step2b-03-flag-detail-phone-ar.png'), fullPage: true });
+    check('D: no floating assistant button on the page', (await dp.locator('[data-tour="assistant"]').count()) === 0);
+    await dp.screenshot({ path: join(OUT, 'shots', `${SHOT}-04-flag-detail-phone-ar.png`), fullPage: true });
     await phone.close();
 
     const rev = await api(TEACHER, 'POST', `/api/exam-integrity/flags/${uc?.id}/review`, { status: 'normal', note: 'فحص آلي بعد النشر (فصل تجريبي).' });
@@ -376,6 +384,7 @@ async function unexpectedCheck(browser) {
 }
 
 const STEPS = (process.env.AC_STEPS || '2').split(',');
+const SHOT = process.env.AC_SHOT || 'step2b';
 const browser = await chromium.launch();
 try {
   if (STEPS.includes('2')) await arabicView(browser);

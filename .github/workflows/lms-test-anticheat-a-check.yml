@@ -34,6 +34,7 @@ jobs:
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
           AC_STEPS: '2,2b'
+          AC_SHOT: step3b
         run: node check.mjs
       - name: Upload screenshots and results
         if: always()
