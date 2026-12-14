@@ -134,7 +134,7 @@ describe('locked exams', () => {
     const normal = await assign();
     expect(normal.lockedExam).toBeUndefined();
     expect((await s1.post(`/api/me/assignments/${normal.id}/attempts`)).status).toBe(201);
-    expect((await teacher.get('/api/assignments/classes')).body.features).toEqual({ lockedExam: true });
+    expect((await teacher.get('/api/assignments/classes')).body.features).toMatchObject({ lockedExam: true });
   });
 
   it('2. a normal browser is refused with both messages and the links; reading the assignment still works and says why', async () => {
@@ -278,6 +278,6 @@ describe('locked exams', () => {
     const again = await teacher.patch(`/api/assignments/${a.id}`, { lockedExam: { enabled: true } });
     expect(again.status).toBe(409);
     expect(again.body.error.code).toBe('LOCKED_EXAM_UNAVAILABLE');
-    expect((await teacher.get('/api/assignments/classes')).body.features).toEqual({ lockedExam: false });
+    expect((await teacher.get('/api/assignments/classes')).body.features).toMatchObject({ lockedExam: false });
   });
 });

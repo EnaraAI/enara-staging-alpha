@@ -24,6 +24,7 @@ import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 import { isLocked, lockedExamStatus } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
+import { orderForAttempt, shuffleOn } from '../services/examShuffle';
 
 // Network and clock tolerance around deadlines and time limits.
 export const GRACE_MS = 2 * 60 * 1000;
@@ -311,6 +312,8 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
       assignmentId: a.id,
       assessmentVersion: a.assessmentVersion,
       startedAt: now,
+      // A different order for each student (step 6): decided now and kept for this attempt (reload, resume, another device).
+      ...(a.shuffleOrder === true && shuffleOn() && (a.format ?? 'written') === 'written' ? { shuffled: true } : {}),
       expiresAt: limitEnd && limitEnd < lastSubmission ? limitEnd : limitEnd ? lastSubmission : undefined,
       history: [{ at: now, by: req.user!.id, action: 'started' }],
     }).catch(async (error) => {
@@ -334,7 +337,9 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
     },
     format: a.format ?? 'written',
     ...(a.format === 'english_conversation' && a.speaking ? { speaking: publicSettings(a.speaking, studentId), speakingAttempt: open.speaking ? { mode: open.speaking.mode, fallback: open.speaking.fallback ?? null, studentTurns: open.speaking.studentTurns } : null } : {}),
-    questions: questionsForStudent(version.questions as IQuestion[]),
+    // In this attempt's own order when it is shuffled (seeded by its id: the same order on every start, reload or device).
+    // Grading never depends on it: answers are kept by question id and by the choice's own text (or option id).
+    questions: open.shuffled ? orderForAttempt(questionsForStudent(version.questions as IQuestion[]), open.id) : questionsForStudent(version.questions as IQuestion[]),
     dueAt: dueFor(a, studentId),
     // Exam integrity (docs/lms/ANTI_CHEAT.md): whether the page records its events for this school.
     integrity: integrityFor(open.institutionId),

@@ -441,7 +441,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           <fieldset key={q.id} ref={integrity.watch(q.id)} data-integrity-q={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
             <legend className="sr-only">Question {i + 1}</legend>
             <div className="flex justify-between gap-3">
-              <p className="font-semibold text-slate-900" dir="auto">{i + 1}. {q.type === 'engine' && !engineShowsStem(q) ? '' : q.text}</p>
+              <p className="font-semibold text-slate-900" dir="auto"><bdi dir="ltr">{i + 1}.</bdi> {q.type === 'engine' && !engineShowsStem(q) ? '' : q.text}</p>
               <span className="text-xs text-slate-500 shrink-0">{q.points} pt{q.points === 1 ? '' : 's'}</span>
             </div>
             {q.passageImage?.url && <QuestionImage image={q.passageImage} testId={`q-passage-image-${i + 1}`} />}

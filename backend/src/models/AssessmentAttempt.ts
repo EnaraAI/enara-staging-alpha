@@ -120,6 +120,8 @@ export interface IAssessmentAttempt extends Document {
   assessmentVersion?: number;
   // Answers saved before submitting (save/resume).
   draftAnswers?: Record<string, string | number>;
+  // Anti-cheating step 6: this attempt shows questions and choices in its own order, seeded by its id (services/examShuffle.ts).
+  shuffled?: boolean;
   draftSavedAt?: Date;
   // Conversation exams: every turn with the AI examiner, and where it is.
   conversation?: IConversationTurn[];
@@ -212,6 +214,7 @@ const assessmentAttemptSchema = new Schema<IAssessmentAttempt>(
     assignmentId: { type: String, index: true },
     assessmentVersion: Number,
     draftAnswers: { type: Schema.Types.Mixed, default: undefined },
+    shuffled: { type: Boolean, default: undefined },
     draftSavedAt: Date,
     conversation: {
       type: [{ questionId: String, role: { type: String, enum: ['examiner', 'student'] }, kind: { type: String, enum: ['question', 'follow_up', 'closing'] }, text: String, at: Date, source: { type: String, enum: ['speech', 'typed_accommodation'] }, audioSeconds: Number, _id: false }],
