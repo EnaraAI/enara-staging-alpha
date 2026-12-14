@@ -79,6 +79,10 @@ async function pasteInto(page: Page, selector: string, text: string) {
   }, text);
 }
 
+// The page's last batch (it carries attempt_closed) is sent right after the submit; the browser is closed only once it landed (a real
+// browser keeps a keepalive request going after the page closes, a closed test context does not).
+const lastBatch = (page: Page) => page.waitForResponse((r) => r.url().endsWith('/api/me/exam-integrity/events') && (r.request().postData() ?? '').includes('"attempt_closed"'), { timeout: 30_000 });
+
 const evidence = (attemptId: string, email: string) => token(email).then((t) => enaraApi.get(`/api/exam-integrity/attempts/${attemptId}`, t));
 // Recording is done once the closing event is stored (the last batch goes after the submit).
 async function closedEvidence(attemptId: string) {
@@ -141,7 +145,9 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
     await leavePage(sp, 1500);
     await blurWindow(sp, 800);
     await sp.getByRole('button', { name: 'Submit' }).first().click();
+    const closed = lastBatch(sp);
     await sp.getByRole('dialog').getByRole('button', { name: 'Submit' }).click();
+    expect((await closed).status()).toBe(200);
     await expect(sp.getByRole('dialog')).toHaveCount(0, { timeout: 30_000 });
     await sp.context().close();
 
@@ -206,7 +212,9 @@ test.describe.serial('74 · exam integrity: events from ENARA tests, seen only b
       await sp.locator(box).fill('24');
       await blurWindow(sp, 700);
       await leavePage(sp, 1200);
+      const closed = lastBatch(sp);
       await sp.getByRole('button', { name: /Submit/ }).click();
+      expect((await closed).status()).toBe(200);
       await expect(sp.getByText('Assessment Completed!')).toBeVisible({ timeout: 60_000 });
       await sp.context().close();
     } finally {
