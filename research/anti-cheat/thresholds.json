@@ -1,0 +1,13 @@
+{
+  "_doc": "Recommended thresholds from docs/lms/ANTI_CHEAT_ACCURACY.md (step 4). Detector code: backend/src/examIntegrity/mishkat/.",
+  "semantic_similarity": {
+    "encoder": "intfloat/multilingual-e5-small",
+    "ar": { "rareWeight": 0.25, "bands": [ { "minWords": 15, "maxWords": 39, "medium": 0.23 }, { "minWords": 40, "high": 0.29 } ] },
+    "en": { "rareWeight": 0.25, "bands": [ { "minWords": 15, "maxWords": 39, "medium": 0.33 }, { "minWords": 40, "high": 0.08 } ] }
+  },
+  "mcq_copying": {
+    "minQuestions": 20,
+    "minClassSize": 10,
+    "thresholds": { "alpha": 1, "model": "joint", "levels": [ { "strength": "high", "minSame": 5, "maxP": 0.0001 }, { "strength": "medium", "minSame": 4, "maxP": 0.001 } ] }
+  }
+}
