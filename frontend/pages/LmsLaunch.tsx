@@ -17,20 +17,29 @@ const inFrame = isInFrame();
 
 const ROLE_NOT_SUPPORTED = 'ENARA does not open this kind of account from your LMS. Ask your school administrator.';
 
-export const LmsLaunch: React.FC<{ onReady: (role: UiRole, user: SessionUser) => void }> = ({ onReady }) => {
+// Locked exam (services/seb.ts sebHandoffFromAddress): Safe Exam Browser opened /?exam=<id> with an "Open in new tab"
+// code appended. The address keeps ?exam=<id> (SEB's keys are for the exam page); only the code is removed.
+type SebHandoff = { examId: string; code: string };
+const SEB_CODE_ERRORS = new Set(['HANDOFF_CODE_INVALID', 'HANDOFF_CODE_EXPIRED', 'HANDOFF_CODE_USED']);
+const SEB_CODE_EXPIRED = 'This link has expired. Go back to the exam page in your LMS and press "Open in Safe Exam Browser" again.';
+const SEB_CODE_EXPIRED_AR = 'انتهت صلاحية الرابط: ارجع إلى صفحة الامتحان في نظام التعلّم، واضغط «افتح في Safe Exam Browser» مرة أخرى.';
+
+export const LmsLaunch: React.FC<{ onReady: (role: UiRole, user: SessionUser) => void; seb?: SebHandoff | null }> = ({ onReady, seb }) => {
   const [error, setError] = useState<string | null>(null);
   // Shown under the message so support can find the cause (e.g. lms_role_not_supported).
   const [reference, setReference] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<{ token: string; target: LmsNewTabTarget } | null>(null);
+  const [errorAr, setErrorAr] = useState<string | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     const params = new URLSearchParams(window.location.hash.slice(1));
-    const token = params.get('lt');
-    const code = params.get('hc');
-    window.history.replaceState({}, document.title, '/lms/launch');
+    const token = seb ? null : params.get('lt');
+    const code = seb ? seb.code : params.get('hc');
+    const home = seb ? `/?exam=${encodeURIComponent(seb.examId)}` : '/';
+    window.history.replaceState({}, document.title, seb ? home : '/lms/launch');
     if (!token && !code) {
       setError('This link has no sign-in information. Please open the activity again from your LMS.');
       return;
@@ -60,14 +69,16 @@ export const LmsLaunch: React.FC<{ onReady: (role: UiRole, user: SessionUser) =>
           });
           return;
         }
-        window.history.replaceState({}, document.title, '/');
+        window.history.replaceState({}, document.title, home);
         onReady(portal.role, res.user);
       })
       .catch((e: Error) => {
         if (e instanceof ApiError && e.code) setReference(e.code.toLowerCase());
-        setError(e.message || 'We could not sign you in. Please open the activity again from your LMS.');
+        const sebCode = !!seb && e instanceof ApiError && !!e.code && SEB_CODE_ERRORS.has(e.code);
+        if (sebCode) setErrorAr(SEB_CODE_EXPIRED_AR);
+        setError(sebCode ? SEB_CODE_EXPIRED : e.message || 'We could not sign you in. Please open the activity again from your LMS.');
       });
-  }, [onReady]);
+  }, [onReady, seb]);
 
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
@@ -76,6 +87,7 @@ export const LmsLaunch: React.FC<{ onReady: (role: UiRole, user: SessionUser) =>
           <>
             <h1 className="text-xl font-bold text-slate-900 mb-2">We couldn't open ENARA</h1>
             <p className="text-slate-600">{error}</p>
+            {errorAr && <p lang="ar" dir="rtl" className="text-slate-600 mt-2">{errorAr}</p>}
             {reference && (
               <p data-testid="lms-launch-reference" className="text-xs text-slate-400 mt-4">
                 Reference code: <code>{reference}</code>

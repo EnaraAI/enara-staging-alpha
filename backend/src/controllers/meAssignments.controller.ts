@@ -22,6 +22,7 @@ import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from '../services/gradeLedger';
 import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
+import { isLocked, lockedExamStatus } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
 
 // Network and clock tolerance around deadlines and time limits.
@@ -148,6 +149,7 @@ export const listMyAssignments = asyncHandler(async (req: AuthRequest, res: Resp
         ...studentStatus(a, studentId, mine as never),
         canSubmit: w.open,
         lateIfSubmittedNow: w.open && w.late,
+        ...(isLocked(a) ? { lockedExam: true } : {}),
       };
     }),
   });
@@ -183,6 +185,8 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
       questionCount: version.questions.length,
       totalPoints: version.totalPoints,
     },
+    // Locked exam: whether this request comes from Safe Exam Browser with this exam's settings, and the links if not.
+    lockedExam: lockedExamStatus(req, a, studentId),
     ...studentStatus(a, studentId, attempts as never),
     canStart: w.open && submitted.length < a.maxAttempts,
     window: w,

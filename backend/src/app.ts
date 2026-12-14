@@ -42,6 +42,7 @@ import creditsRoutes from './routes/credits.routes';
 import learningRoutes from './routes/learning.routes';
 import ktRoutes from './routes/kt.routes';
 import assignmentsRoutes from './routes/assignments.routes';
+import sebRoutes from './routes/seb.routes';
 import gradingRoutes from './routes/grading.routes';
 import teachingRoutes from './routes/teaching.routes';
 import itemBankRoutes from './routes/itemBank.routes';
@@ -373,6 +374,7 @@ export function createApp() {
   // Knowledge tracing, read-only state and evidence (docs/specs/knowledge-tracing-phase1-plan.md §3).
   app.use('/api/kt', ktRoutes);
   app.use('/api/assignments', assignmentsRoutes);
+  app.use('/api/seb', sebRoutes); // locked exam: the exam's Safe Exam Browser settings file (services/lockedExam.ts)
   app.use('/api/grading', gradingRoutes);
   app.use('/api/teaching', teachingRoutes);
   // Assessment engine P4: the item bank and the question generator (switch assessGen).

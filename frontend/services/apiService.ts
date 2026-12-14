@@ -1,4 +1,5 @@
 import type { ApiKeyValidationResponse } from '../types';
+import { isExamRequest, sebPageHeader, SEB_PAGE_HEADER } from './seb';
 import { OriginView, withOrigin } from './roleRouting';
 import { retryDelayMs } from './retryPolicy';
 import { createInflight } from './inflight';
@@ -36,11 +37,14 @@ export interface SessionUser {
 export class ApiError extends Error {
   status: number;
   code?: string;
+  /** What the page needs to explain a refusal (e.g. a locked exam's Arabic and English message and its links). */
+  details?: Record<string, any>;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, details?: Record<string, any>) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -153,6 +157,11 @@ async function request<T = any>(method: string, path: string, body?: unknown, is
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+  // Locked exams: inside Safe Exam Browser, the exam's requests carry SEB's own key hashes (services/seb.ts).
+  if (isExamRequest(path)) {
+    const seb = await sebPageHeader().catch(() => null);
+    if (seb) headers[SEB_PAGE_HEADER] = seb;
+  }
 
   const res = await sendShared(method, path, headers, body, isForm);
   const text = res.text;
@@ -178,7 +187,7 @@ async function request<T = any>(method: string, path: string, body?: unknown, is
     if (res.status === 403 && data?.error?.code === 'PASSWORD_CHANGE_REQUIRED') {
       window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT));
     }
-    throw new ApiError(message, res.status, data?.error?.code);
+    throw new ApiError(message, res.status, data?.error?.code, data?.error?.details);
   }
   // The server's request id (P5 usage chips); not enumerable, so it never
   // leaks into rendered or re-sent data.

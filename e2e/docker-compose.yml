@@ -146,6 +146,8 @@ services:
       LMS_GRADE_PASSBACK_ENABLED: "true"
       LMS_ROSTER_SYNC_ENABLED: "true"
       LMS_NO_GRADE_ACTIVITIES_ENABLED: "true"
+      # Locked exams (anti-cheating step 7, scenario 75), as on lms-test (deploy/lms-test.flags.json).
+      LMS_LOCKED_EXAM_ENABLED: "true"
       GRADE_LEDGER_ENABLED: "true"
       MAINTENANCE_ENDPOINTS_ENABLED: "true"
       # LMS emails (docs/lms/LMS_EMAILS.md) as on lms-test (test inbox redirect,
