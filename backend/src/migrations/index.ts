@@ -653,6 +653,15 @@ export const MIGRATIONS: Migration[] = [
       await KtSubject.collection.updateMany({ id: { $in: ['ar-l1', 'math', 'sci-physics'] } }, { $addToSet: { frameworks: 'SA-MOE' } });
     },
   },
+  {
+    id: '2026-12-14-exam-integrity-stores',
+    description: 'Anti-cheating track A, step 1 (docs/lms/ANTI_CHEAT.md): indexes of exam_integrity_events (new collection, 180-day expiry of raw events) and exam_integrity_flags (new collection). Nothing existing changed.',
+    up: async () => {
+      const m = await import('../examIntegrity/models');
+      await m.ExamIntegrityEvent.createIndexes();
+      await m.ExamIntegrityFlag.createIndexes();
+    },
+  },
 ];
 
 type TtlCollection = { collectionName: string; indexes(): Promise<{ key: Record<string, unknown>; expireAfterSeconds?: number }[]>; createIndex(key: Record<string, 1>, opts: { expireAfterSeconds: number }): Promise<unknown> };

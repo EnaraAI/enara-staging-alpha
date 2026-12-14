@@ -59,6 +59,7 @@ import { busSupervisorRoutes, parentSchoolRoutes, schoolAppAdminRoutes } from '.
 import { saPublicRoutes, saRoutes } from './saudi/routes';
 import { brandRoutes } from './saudi/brand';
 import { saDemoTourRoutes } from './saudi/demoTour';
+import { examIntegrityRoutes } from './examIntegrity/routes';
 import multiClassRoutes from './routes/multiClass.routes';
 import { ltiRouter, wellKnownRouter } from './integrations/lms/routes';
 import { lmsAdminRouter, lmsConfigProblemRouter } from './integrations/lms/admin/routes';
@@ -397,6 +398,7 @@ export function createApp() {
   app.use('/api/school-brand', brandRoutes); // the school's logo in the header (any signed-in role)
   app.use('/api/sa', saRoutes); // Saudi pack (LMS_SA_*_SCHOOLS, per school; 404 while off)
   app.use('/api/sa-public', saPublicRoutes); // Saudi pack PR 5: a parent report by its signed, expiring link (no sign-in)
+  app.use('/api/exam-integrity', examIntegrityRoutes); // Exam integrity, staff side (LMS_EXAM_INTEGRITY_SCHOOLS, per school; 404 while off)
   app.use('/api/sa-demo-tour', saDemoTourRoutes); // Saudi demo guided tour: on only for the two demo accounts (LMS_SA_DEMO_TOUR)
   app.use('/api/bus', busSupervisorRoutes); // Live bus map: the supervisor's phone (SCHOOL_APP_BUS_LIVE_ENABLED; 404 while off)
   app.use('/api/parents', parentsRoutes);

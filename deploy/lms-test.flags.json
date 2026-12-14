@@ -108,6 +108,11 @@
       "flags": { "AI_UNPAUSED_SCHOOLS": "SA-RIYADH-DEMO:25,SA-JEDDAH-WAAD:25" }
     },
     {
+      "name": "Exam integrity, step 1 (anti-cheating track A; owner go, 14 Dec 2026): the exam page records question open / answer times, leaving the page, pasting and copying (lengths only) and a device hash, in small batches; no camera, no microphone; flags go to the teacher (own classes) and the director (whole school) only, never parents or students, and never punish by themselves; on for SA-RIYADH-DEMO only (rollback: remove it)",
+      "docs": "docs/lms/ANTI_CHEAT.md",
+      "flags": { "LMS_EXAM_INTEGRITY_SCHOOLS": "SA-RIYADH-DEMO" }
+    },
+    {
       "name": "Saudi demo guided tour (saDemoTour; owner, 14 Dec 2026): an Arabic spotlight tour of the read-only sales demo, shown only to admin@ and student01@riyadh.school.enara.app (SA-RIYADH-DEMO); never points at buttons that generate content live, import or call; front end only, no writes",
       "docs": "docs/saudi/SA_DEMO_TOUR.md",
       "flags": { "LMS_SA_DEMO_TOUR": "true" }

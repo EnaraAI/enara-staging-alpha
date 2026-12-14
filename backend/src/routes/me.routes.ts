@@ -10,6 +10,7 @@ import { getMyTutorFace, setMyTutorFace } from '../controllers/tutorFaces.contro
 import { uploadMyPhoto } from '../controllers/studentPhoto.controller';
 import { photoUpload } from '../utils/uploadSecurity';
 import { authMiddleware, requireStudent } from '../middleware/auth.middleware';
+import { recordIntegrityEvents } from '../examIntegrity/controller';
 import { tutorInstitutionLimiter, tutorUserLimiter } from '../middleware/aiRateLimits';
 import { requireFeature } from '../services/featureFlags';
 import {
@@ -91,6 +92,9 @@ const studyPlans = requireFeature('study_plans_enabled');
 router.get('/study-plan', teaching, studyPlans, getMyStudyPlan);
 router.patch('/study-plan/items', teaching, studyPlans, setMyStudyItem);
 router.post('/tutor/handoff', teaching, startTutorHandoff);
+
+// Exam integrity (docs/lms/ANTI_CHEAT.md; LMS_EXAM_INTEGRITY_SCHOOLS): the exam page's events, in small batches.
+router.post('/exam-integrity/events', recordIntegrityEvents);
 
 router.get('/', getMe);
 router.put('/ui-language', setMyUiLanguage);
