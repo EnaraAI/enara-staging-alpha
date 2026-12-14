@@ -181,6 +181,27 @@ who sit together every week leave evidence that adds up, so the live detector ju
     DeBERTa encoders. On the same Arabic subset, with 1 innocent pair in 1,000 raised, e5-small caught light 78%, reworded 44%,
     disguised 31%, while CAMeLBERT caught 71%, 19%, 12%. multilingual-e5-base (2.4× the size) was no better than e5-small.
   - **Sentence-by-sentence alignment:** no steady gain over the whole-answer score.
+
+**Is the encoder the cause? (step 5, `enc_table.py`, 14 Dec, CPU.)** The Arabic test was re-run with six encoders after the same
+normalisation, on the test half, with the threshold set so that 1 innocent pair in 1,000 is raised. The best of the two features (score
+or excess over the class) is shown for each copy type: light / reworded / disguised / half-blended.
+
+| Encoder | 15–39 words | 40+ words | 40+ words, cleanest classes only (14 per type) |
+|---|---|---|---|
+| multilingual-e5-small (current) | 52 / 23 / 9 / 5% | 21 / 8 / 6 / 5% | 100 / 71 / 71 / 100% |
+| e5-small, Arabic normalised | 58 / 20 / 4 / 4% | 26 / 9 / 6 / 5% | 100 / 71 / 79 / 100% |
+| multilingual-e5-large | 41 / 21 / 9 / 6% | 32 / 17 / 12 / 6% | 100 / 79 / 71 / 93% |
+| BGE-M3 | 59 / 26 / 9 / 9% | 27 / 19 / 12 / 9% | 100 / 43 / 50 / 64% |
+| Arabic-specific sentence encoder | 65 / 21 / 10 / 7% | 38 / 20 / 14 / 12% | 86 / 43 / 36 / 57% |
+| Mishkat's encoder (CAMeLBERT) | 53 / 11 / 5 / 4% | 23 / 5 / 0 / 2% | 100 / 36 / 64 / 64% |
+| Mishkat-ALLaM (the 7B model's own states) | pending: Modal is off | | |
+| *English, e5-small, for comparison* | *92 / 37 / 22 / 25%* | *100 / 100 / 100 / 93%* | |
+
+- No encoder makes Arabic as strong as English. Bigger multilingual models, BGE-M3, an Arabic-specific encoder and Mishkat's own
+  encoder all catch about one reworded copy in five on the full data.
+- The gap comes mostly from the Arabic data: on the cleanest classes the current e5-small catches 71% of reworded copies at 40+ words.
+  That is only 14 copies per type, so it is a hint, not a result.
+- So the encoder stays e5-small, and the owner choice above stands. Real ENARA Arabic classes are what will settle it.
   - **A second opinion from DeepSeek on raised "innocent" pairs** (775 pairs, blind): rejected. It called 15–25% of ordinary
     on-topic pairs "copied" and 36 of 43 independent simulated pairs "copied". It cannot be used to clean labels.
 
