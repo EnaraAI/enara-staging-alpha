@@ -6,7 +6,7 @@ import { activityUrl } from '../lib/picker';
 import { actAsSeb, configKeyOf, sha256 } from '../lib/seb';
 import { readState, saveState, shot } from '../lib/state';
 
-// Scenario 74 (anti-cheating step 7, docs/lms/LOCKED_EXAM_SEB.md; LMS_LOCKED_EXAM_ENABLED on, as on lms-test):
+// Scenario 75 (anti-cheating step 7, docs/lms/LOCKED_EXAM_SEB.md; LMS_LOCKED_EXAM_ENABLED on, as on lms-test):
 //   1. The teacher ticks "امتحان مقفول / Locked exam" in New assignment: the AI tutor closes; the assignment page shows the
 //      Config Key, which is the key of the .seb file students get.
 //   2. A normal browser is refused on the locked exam (Arabic and English message, download link, "Open in Safe Exam
@@ -67,7 +67,7 @@ async function sebFile(assignmentId: string): Promise<string> {
   return text;
 }
 
-test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a normal browser, allowed in SEB, never a lock-out; Moodle quiz rule', () => {
+test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a normal browser, allowed in SEB, never a lock-out; Moodle quiz rule', () => {
   test('setup: two students in Science 8A, a published quiz (English and Arabic questions), a normal assignment of another quiz', async () => {
     const admin = await login('admin.a');
     for (const s of [S1, S2]) await enaraApi.post(`/api/multi-class/students/${s.id}/enrollments`, admin, { scope: 'class', targetId: CLASS }, [200, 201, 409]);
@@ -108,7 +108,7 @@ test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a norma
     await expect(tutor).toBeDisabled();
     await expect(tutor).toHaveValue('blocked');
     await field.scrollIntoViewIfNeeded();
-    await shot(page, '74-teacher-locked-exam-option');
+    await shot(page, '75-teacher-locked-exam-option');
     await dialog.getByRole('button', { name: 'Assign', exact: true }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -124,7 +124,7 @@ test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a norma
     // The key the teacher sees is the key of the .seb file students get (computed here with the scenario's own code).
     expect(configKeyOf(await sebFile(created.id))).toBe(shownKey);
     await panel.scrollIntoViewIfNeeded();
-    await shot(page, '74-teacher-locked-exam-panel');
+    await shot(page, '75-teacher-locked-exam-panel');
     saveState({ locked: { ...s.locked, lockedId: created.id } });
     await context.close();
   });
@@ -142,7 +142,7 @@ test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a norma
     await expect(notice.getByTestId('download-seb')).toHaveAttribute('href', 'https://safeexambrowser.org/download_en.html');
     await expect(notice.getByTestId('open-in-seb')).toHaveAttribute('href', `sebs://${new URL(ENARA).host}/api/seb/config/${s.locked.lockedId}.seb`);
     await expect(page.getByRole('button', { name: /^(Start|Continue)$/ })).toHaveCount(0);
-    await shot(page, '74-student-locked-exam-refused');
+    await shot(page, '75-student-locked-exam-refused');
     // The server refuses the start itself (not only the page), and nothing is recorded.
     const t1 = await login(S1.key);
     const refused = await raw('POST', `/api/me/assignments/${s.locked.lockedId}/attempts`, t1);
@@ -160,7 +160,7 @@ test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a norma
     await page.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
     await expect(page.getByTestId('locked-exam-notice')).toBeVisible({ timeout: 30_000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-    await shot(page, '74-student-locked-exam-refused-phone');
+    await shot(page, '75-student-locked-exam-refused-phone');
     await context.close();
   });
 
@@ -177,7 +177,7 @@ test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a norma
     await page.locator('fieldset').filter({ hasText: QUESTIONS[0].text }).getByLabel('100 °C', { exact: true }).check();
     await page.locator('fieldset').filter({ hasText: QUESTIONS[1].text }).getByLabel('صلبة', { exact: true }).check();
     await expect(page.getByText('2 of 2 answered')).toBeVisible();
-    await shot(page, '74-student-in-seb-answering');
+    await shot(page, '75-student-in-seb-answering');
     await page.getByRole('button', { name: 'Submit', exact: true }).first().click();
     const confirm = page.getByRole('dialog');
     await confirm.getByRole('button', { name: 'Submit', exact: true }).click();
@@ -262,7 +262,7 @@ test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a norma
     await expect(page.getByRole('heading', { name: `${LOCKED} (LMS)` })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('locked-exam-ok')).toBeVisible();
     expect(new URL(page.url()).search).toBe(`?exam=${lms.id}`); // the code is gone from the address, the exam page stays
-    await shot(page, '74-lms-student-signed-in-inside-seb');
+    await shot(page, '75-lms-student-signed-in-inside-seb');
     await page.getByRole('button', { name: 'Start', exact: true }).click();
     await expect(page.getByText('0 of 2 answered')).toBeVisible({ timeout: 30_000 });
     // The code worked once: the same address again (a reload before the app removed it) asks to go back to the LMS.
@@ -302,7 +302,7 @@ test.describe.serial('74 · locked exams (Safe Exam Browser): refused in a norma
     await expect(page.getByRole('link', { name: 'Launch Safe Exam Browser' })).toHaveAttribute('href', /^sebs?:\/\//);
     await expect(page.getByRole('button', { name: 'Download Safe Exam Browser' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Attempt quiz' })).toHaveCount(0);
-    await shot(page, '74-moodle-quiz-requires-seb');
+    await shot(page, '75-moodle-quiz-requires-seb');
     await context.close();
   });
 });

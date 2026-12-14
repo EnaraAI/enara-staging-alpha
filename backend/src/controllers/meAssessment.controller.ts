@@ -24,6 +24,7 @@ import {
 } from '../services/assessmentSecurity';
 import { ensurePlainObject, getOptionalNumber, rejectMongoOperators } from '../utils/validation';
 import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
+import { integrityFor } from '../examIntegrity/events';
 
 async function getAssignedAssessments(studentId: string) {
   const student = await getStudentOrThrow(studentId);
@@ -217,6 +218,8 @@ export const startAssessmentAttempt = asyncHandler(async (req: AuthRequest, res:
   res.status(201).json({
     attempt: toPlainObject(attempt),
     assessment: studentView(assessment, content),
+    // Exam integrity (docs/lms/ANTI_CHEAT.md): whether the page records its events for this school.
+    integrity: integrityFor(attempt.institutionId),
   });
 });
 

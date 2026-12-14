@@ -43,7 +43,11 @@ arrives, each sentence's MP3 and gesture to the gateway in order with seq increa
 for them in the browser, barge-in -> interrupt before the next reply, a gateway error -> ENARA's voice for that reply, the teacher
 leaving -> "avs" again, every teacher busy (503 at "avs") -> ENARA's voice and "avs" again after 60 s, "avx:stop" at the end, the visual panel next to the avatar in English and Arabic; no room: nothing sent; the
 gateway and the call's server side are stand-ins in the ENARA container, `maintenance/avatarLiveMock.ts`, built from the live call's
-own parts, and the page's LiveKit room module is replaced by a stand-in the test drives).
+own parts, and the page's LiveKit room module is replaced by a stand-in the test drives), …, 74 exam integrity events
+(`LMS_EXAM_INTEGRITY_SCHOOLS=SA-RIYADH-DEMO`; `docs/lms/ANTI_CHEAT.md`: a Saudi learner takes a class assignment in Arabic at phone
+width and a self-paced test in English on a desktop, leaves the page, switches window and pastes; the notice is shown; times, counts
+and lengths are stored, never the pasted text or an answer; the maths teacher and the director see them, the science and English
+teachers 404, the learner and a parent 403, another school 404; another learner cannot write to the attempt).
 
 ## CI
 

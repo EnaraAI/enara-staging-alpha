@@ -23,6 +23,7 @@ import { recordGradeChange } from '../services/gradeLedger';
 import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 import { isLocked, lockedExamStatus } from '../services/lockedExam';
+import { integrityFor } from '../examIntegrity/events';
 
 // Network and clock tolerance around deadlines and time limits.
 export const GRACE_MS = 2 * 60 * 1000;
@@ -335,6 +336,8 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
     ...(a.format === 'english_conversation' && a.speaking ? { speaking: publicSettings(a.speaking, studentId), speakingAttempt: open.speaking ? { mode: open.speaking.mode, fallback: open.speaking.fallback ?? null, studentTurns: open.speaking.studentTurns } : null } : {}),
     questions: questionsForStudent(version.questions as IQuestion[]),
     dueAt: dueFor(a, studentId),
+    // Exam integrity (docs/lms/ANTI_CHEAT.md): whether the page records its events for this school.
+    integrity: integrityFor(open.institutionId),
   });
   prewarmMishkat7b(version.questions as unknown[]);
 });

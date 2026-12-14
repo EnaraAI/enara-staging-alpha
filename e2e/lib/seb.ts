@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import type { BrowserContext } from '@playwright/test';
 
-// Safe Exam Browser helpers for scenario 74 (locked exams). A SEPARATE implementation from ENARA's server code
+// Safe Exam Browser helpers for scenario 75 (locked exams). A SEPARATE implementation from ENARA's server code
 // (backend/src/services/lockedExam.ts), written from SEB's own description of the Config Key
 // (https://safeexambrowser.org/developer/seb-config-key.html), so the scenario checks the server against it, and checks
 // it against the key Moodle computes for its own SEB quiz settings.

@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Clock, AlertCircle, CheckCircle2, Send, Sparkles, MessageSquare, Bot, X, Loader2 } from 'lucide-react';
 import { Assessment, Question } from '../types';
 import { TutorText } from '../components/TutorText';
-import { startAssessmentAttempt, submitAssessmentAttempt, createTutorSession, sendTutorMessage } from '../services/apiService';
+import { startAssessmentAttempt, submitAssessmentAttempt, createTutorSession, sendTutorMessage, fetchMe } from '../services/apiService';
+import { IntegrityNotice, useExamIntegrity } from '../components/ExamIntegrity';
 import { toast } from '../services/toastService';
 
 interface AssessmentInterfaceProps {
@@ -61,6 +62,10 @@ export const AssessmentInterface: React.FC<AssessmentInterfaceProps> = ({ assess
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const submittingRef = useRef(false);
+  // Exam integrity (docs/lms/ANTI_CHEAT.md): records while the attempt is open, when the school has it on.
+  const [integrityOn, setIntegrityOn] = useState(false);
+  const integrity = useExamIntegrity(hasStarted && !isSubmitted ? attemptId : null, integrityOn);
+  const [uiLang, setUiLang] = useState<'ar' | 'en'>('en');
   const questionCount = questions.length || (assessment as any).questionCount || 0;
   
   // AI Tutor State
@@ -137,6 +142,8 @@ export const AssessmentInterface: React.FC<AssessmentInterfaceProps> = ({ assess
       }
       setQuestions(startedQuestions);
       setAttemptId(res.attempt.id);
+      setIntegrityOn(Boolean(res?.integrity?.enabled));
+      if (res?.integrity?.enabled) fetchMe().then((m: any) => { if (m?.uiLanguage === 'ar' || m?.uiLanguage === 'en') setUiLang(m.uiLanguage); }).catch(() => undefined);
       if (typeof res.assessment.duration === 'number') setTimeLeft(res.assessment.duration * 60);
       setHasStarted(true);
     } catch (err) {
@@ -185,6 +192,7 @@ export const AssessmentInterface: React.FC<AssessmentInterfaceProps> = ({ assess
       ...answers,
       [questions[currentQuestionIndex].id]: optionIndex
     });
+    integrity.answered(questions[currentQuestionIndex].id);
   };
 
   const handleShortAnswerChange = (text: string) => {
@@ -193,7 +201,14 @@ export const AssessmentInterface: React.FC<AssessmentInterfaceProps> = ({ assess
       ...answers,
       [questions[currentQuestionIndex].id]: text
     });
+    integrity.answered(questions[currentQuestionIndex].id, text.length);
   };
+
+  // One question per screen: the one shown is the one opened.
+  const shownQuestionId = hasStarted && !isSubmitted ? questions[currentQuestionIndex]?.id : undefined;
+  useEffect(() => {
+    if (shownQuestionId && integrity.enabled) integrity.opened(shownQuestionId);
+  }, [shownQuestionId, integrity]);
 
   const handleSubmit = async () => {
     if (!attemptId || submittingRef.current || isSubmitted) return;
@@ -201,6 +216,7 @@ export const AssessmentInterface: React.FC<AssessmentInterfaceProps> = ({ assess
     setIsSubmitting(true);
     try {
       const res = (await submitAssessmentAttempt(assessment.id, attemptId, answers)) as SubmitResult;
+      integrity.submitted();
       setResult(res);
       setIsSubmitted(true);
     } catch (err) {
@@ -542,8 +558,10 @@ export const AssessmentInterface: React.FC<AssessmentInterfaceProps> = ({ assess
         </div>
       </div>
 
+      {integrity.enabled && <div className="-mt-6 mb-6"><IntegrityNotice lang={uiLang} /></div>}
+
       {/* Question Card */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100 mb-8">
+      <div data-integrity-q={currentQuestion.id} className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100 mb-8">
         <div className="flex justify-between items-start mb-4">
           <span className="px-2 py-1 rounded bg-slate-100 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
             {currentQuestion.type ? currentQuestion.type.replace('-', ' ') : 'Question'}

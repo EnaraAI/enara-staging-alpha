@@ -19,6 +19,7 @@ import { EngineQuestion, engineShowsStem, type UiLang } from '../components/Engi
 import { QuestionImage } from '../components/QuestionImage';
 import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
+import { IntegrityNotice, useExamIntegrity } from '../components/ExamIntegrity';
 import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
 import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
 import { inSafeExamBrowser, sebLinkWithCode } from '../services/seb';
@@ -279,7 +280,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const [list, setList] = useState<any[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null);
-  const [work, setWork] = useState<{ attempt: any; questions: any[]; format?: string; speaking?: any; speakingAttempt?: any } | null>(null);
+  const [work, setWork] = useState<{ attempt: any; questions: any[]; format?: string; speaking?: any; speakingAttempt?: any; integrity?: { enabled?: boolean } } | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Assessment engine P1b: the learner's screen language for the new question types (saved on the account).
   const [uiLang, setUiLang] = useState<UiLang>('en');
@@ -293,6 +294,8 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const dirty = useRef(false);
   const spark = useUiDesign() === 'spark';
   const [filter, setFilter] = useState('todo');
+  // Exam integrity (docs/lms/ANTI_CHEAT.md): records while an attempt is open, when the school has it on.
+  const integrity = useExamIntegrity(openId && work ? work.attempt?.id : null, Boolean(work?.integrity?.enabled));
 
   const loadList = () => fetchMyAssignments().then((r) => setList(r.assignments)).catch((err) => { toast.error('Could not load assignments', errorText(err)); setList([]); });
   useEffect(() => { loadList(); }, []);
@@ -364,6 +367,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     setConfirm(false);
     try {
       await submitMyAssignment(openId, work.attempt.id, answers);
+      integrity.submitted();
       toast.success('Submitted', 'Your work was received.');
       setWork(null);
       await Promise.all([open(openId), loadList()]);
@@ -395,6 +399,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           <p className="text-sm font-semibold text-slate-700">Speaking exam</p>
           {work.attempt.expiresAt && work.speakingAttempt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting what you said.'); submit(); }} />}
         </div>
+        {integrity.enabled && <IntegrityNotice lang={uiLang} />}
         <SpeakingExam assignmentId={openId} attempt={{ ...work.attempt, speakingStarted: Boolean(work.speakingAttempt) }} settings={work.speaking} busy={busy} onSubmit={submit} />
       </div>
     );
@@ -407,6 +412,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           <p className="text-sm font-semibold text-slate-700">Conversation exam</p>
           {work.attempt.expiresAt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting your answers.'); submit(); }} />}
         </div>
+        {integrity.enabled && <IntegrityNotice lang={uiLang} />}
         <ConversationExam
           assignmentId={openId}
           attempt={work.attempt}
@@ -430,8 +436,9 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           {work.attempt.expiresAt && <Countdown until={work.attempt.expiresAt} onEnd={() => { toast.info('Time is up', 'Submitting your answers.'); submit(); }} />}
         </div>
         {locked && <LockedExamNotice info={locked} assignmentId={openId ?? undefined} />}
+        {integrity.enabled && <IntegrityNotice lang={uiLang} />}
         {work.questions.map((q: any, i: number) => (
-          <fieldset key={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
+          <fieldset key={q.id} ref={integrity.watch(q.id)} data-integrity-q={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
             <legend className="sr-only">Question {i + 1}</legend>
             <div className="flex justify-between gap-3">
               <p className="font-semibold text-slate-900" dir="auto">{i + 1}. {q.type === 'engine' && !engineShowsStem(q) ? '' : q.text}</p>
@@ -440,12 +447,12 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
             {q.passageImage?.url && <QuestionImage image={q.passageImage} testId={`q-passage-image-${i + 1}`} />}
             {q.image?.url && <QuestionImage image={q.image} testId={`q-image-${i + 1}`} />}
             {q.type === 'engine' && q.engine ? (
-              <EngineQuestion q={q} index={i} lang={uiLang} value={answers[q.id] ?? ''} onChange={(v) => { setAnswers({ ...answers, [q.id]: v }); dirty.current = true; }} />
+              <EngineQuestion q={q} index={i} lang={uiLang} value={answers[q.id] ?? ''} onChange={(v) => { setAnswers({ ...answers, [q.id]: v }); dirty.current = true; integrity.answered(q.id, String(v ?? '').length); }} />
             ) : q.type === 'multiple-choice' || q.type === 'true-false' ? (
               <div className="mt-3 space-y-2">
                 {(q.type === 'true-false' && !q.options?.length ? ['True', 'False'] : q.options).map((o: string) => (
                   <label key={o} className="flex items-center gap-2 text-sm text-slate-800 border border-slate-200 rounded-lg px-3 py-2 cursor-pointer has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50">
-                    <input type="radio" name={`q-${q.id}`} checked={answers[q.id] === o} onChange={() => { setAnswers({ ...answers, [q.id]: o }); dirty.current = true; }} />
+                    <input type="radio" name={`q-${q.id}`} checked={answers[q.id] === o} onChange={() => { setAnswers({ ...answers, [q.id]: o }); dirty.current = true; integrity.answered(q.id); }} />
                     <span dir="auto">{o}</span>
                   </label>
                 ))}
@@ -457,7 +464,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
                   dir="auto"
                   className="mt-3 w-full border border-slate-300 rounded-lg p-3 text-sm min-h-[110px]"
                   value={answers[q.id] ?? ''}
-                  onChange={(e) => { setAnswers({ ...answers, [q.id]: e.target.value }); dirty.current = true; }}
+                  onChange={(e) => { setAnswers({ ...answers, [q.id]: e.target.value }); dirty.current = true; integrity.answered(q.id, e.target.value.length); }}
                 />
                 {q.rubric?.criteria?.length > 0 && (
                   <details className="mt-2 text-xs text-slate-600">

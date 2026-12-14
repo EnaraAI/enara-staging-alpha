@@ -82,7 +82,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
   - **Settings → Safe Exam Browser → Require the use of Safe Exam Browser:** "Yes – Configure manually", "Yes – Upload my own config" or "Yes – Use an existing template".
   - **"Show Safe Exam Browser download button":** Yes.
 - **lms-test's MoodleCloud site** (`lms-test-enara.moodlecloud.com`): a teacher sets this by hand in each quiz's settings; nothing in ENARA changes it.
-- **E2E:** scenario 74 creates such a quiz with `e2e_cli.php quiz-seb` and checks two things:
+- **E2E:** scenario 75 creates such a quiz with `e2e_cli.php quiz-seb` and checks two things:
   - Moodle refuses a normal browser (with Moodle's "Launch Safe Exam Browser" and "Download Safe Exam Browser" buttons, and no "Attempt quiz");
   - Moodle's Config Key equals the one `e2e/lib/seb.ts` computes from Moodle's own settings.
 - A Moodle LTI activity that opens a **locked ENARA exam** follows ENARA's rule above, not Moodle's.
@@ -94,7 +94,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
   - Refusal, headers and page paths, other site, settings differ.
   - The school's own keys and Browser Exam Keys.
   - Exceptions and unlock, the .seb file, switch off.
-- **E2E:** `e2e/tests/74-locked-exam.spec.ts`.
+- **E2E:** `e2e/tests/75-locked-exam.spec.ts`.
   - The teacher's option.
   - Normal browser refused (desktop and phone width); normal assignment allowed.
   - "SEB" (a stand-in for SEB's JavaScript API) starts, answers English and Arabic questions, submits and is graded.
