@@ -1,0 +1,44 @@
+# Locked exams (anti-cheating step 7): screenshots and checks on lms-test.enara.app ONLY, after the deploy
+# (deploy/lms-test/seb-shots/shots.mjs). Runs on a push to the run branch below. The PNGs and results.json are an artifact.
+# test.enara.app is frozen: never called. Secrets are never printed.
+name: lms-test locked exam screenshots
+on:
+  push:
+    branches: ['claude/lms-anticheat-seb-shots-run']
+    paths: ['deploy/lms-test/seb-shots/**', '.github/workflows/lms-test-seb-shots.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-seb-shots
+  cancel-in-progress: false
+jobs:
+  shots:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: deploy/lms-test/seb-shots
+    env:
+      SEB_OUT: ${{ github.workspace }}/seb-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Teacher option, assignment page, student refusal
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: node shots.mjs
+      - name: Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seb-shots-${{ github.run_id }}
+          path: ${{ github.workspace }}/seb-out
+          retention-days: 14
