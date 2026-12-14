@@ -65,7 +65,9 @@ async function call(j) {
       usage.inTok += data.usage?.prompt_tokens ?? 0; usage.outTok += data.usage?.completion_tokens ?? 0;
       const txt = data.choices?.[0]?.message?.content ?? '';
       const m = /\{[\s\S]*\}/.exec(txt);
-      const obj = m ? JSON.parse(m[0]) : null;
+      let obj = null;
+      try { obj = m ? JSON.parse(m[0]) : null; } catch { obj = null; }
+      if (debug.length < 6) debug.push({ job: j.id, finish: data.choices?.[0]?.finish_reason ?? null, keys: obj ? Object.keys(obj) : null, head: txt.slice(0, 400) });
       const vs = ['light', 'paraphrase', 'heavy', 'blend'];
       if (!obj || !vs.every((v) => typeof obj[v] === 'string' && obj[v].trim().length > 2)) continue;
       const ar = (t) => (t.match(/[؀-ۿ]/g) || []).length > (t.match(/[A-Za-z]/g) || []).length;
@@ -77,6 +79,7 @@ async function call(j) {
 }
 
 const copies = prev.copies; const failed = prev.failed;
+const debug = [];
 let next = 0; let stopped = false;
 async function worker() {
   while (next < jobs.length) {
@@ -92,5 +95,6 @@ async function worker() {
 }
 await Promise.all(Array.from({ length: CONC }, worker));
 writeFileSync(outFile, JSON.stringify({ copies, failed }));
+writeFileSync(`${outDir}/debug.json`, JSON.stringify(debug, null, 1));
 writeFileSync(`${outDir}/usage.json`, JSON.stringify({ ...usage, upperBoundUsd: Number(cost().toFixed(4)), priceIn: PRICE_IN, priceOut: PRICE_OUT, budget: BUDGET, stoppedAtBudget: stopped }, null, 1));
 console.log(`done: ok ${usage.ok}, failed ${usage.failed}, copies ${copies.length}, tokens in ${usage.inTok} out ${usage.outTok}, upper-bound cost $${cost().toFixed(3)}${stopped ? ' (stopped at budget)' : ''}`);
