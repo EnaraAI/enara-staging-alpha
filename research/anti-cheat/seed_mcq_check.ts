@@ -23,7 +23,7 @@ for (const [cls, list] of byClass) {
   console.log(cls, 'tests', tests.length, 'mcq items', exam.items.length, 'students', exam.students.length, ok ? `flagged ${ps.filter((p) => p.strength).length}, smallest p ${best?.pAdj.toExponential(2)} (same ${best?.sameWrong}/${best?.bothWrong})` : 'not judged');
 }
 
-// The E2E scenario's two extra 12-question tests for 7A maths (e2e/tests/77-exam-integrity-mcq-copying.spec.ts uses the same
+// The E2E scenario's two extra 12-question tests for 7A maths (e2e/tests/79-exam-integrity-mcq-copying.spec.ts uses the same
 // generator): with the seed's own tests, is only the copying pair raised?
 export function e2eAnswers(test: number, studentIndex: number, correct: string[], opts: string[][]): string[] {
   let seed = 1000 * test + 17 * studentIndex + 3;
