@@ -2,7 +2,8 @@
 // Uses the trial class 7T (CLS-SA-7T-ENG, teacher reem.alharbi@, learner tester01@) so the sales demo data stays as it is.
 // Step 2: (A) student01 (Arabic screen) opens an Arabic maths quiz: Arabic words, right to left, no notice; nothing submitted and
 // the quiz archived after. (B) tester01 (7T) leaves the page and pastes; the rule-based flags appear for the teacher and the
-// director only. Step 3: (C) the exam integrity page (see pageCheck). Screenshots at deviceScaleFactor 2.
+// director only. Step 3: (C) the exam integrity page (see pageCheck). Step 2b: (D) unexpected_correct (see unexpectedCheck); with
+// step 8, its confirmation questions (see confirmationCheck). Screenshots at deviceScaleFactor 2.
 // Seed accounts sign in with the GitHub secret SEED_USER_PASSWORD. Nothing secret is printed. test.enara.app is frozen: never called.
 import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -255,6 +256,79 @@ async function pageCheck(browser) {
   }
 }
 
+// Step 8: the confirmation questions. Typed questions on the objective from a test she never took; their texts differ from the
+// flagged test's.
+const CONFIRM_QS = [13, 14, 15].map((a, i) => ({ id: `c${i + 1}`, type: 'short-answer', text: `Write ${a} × ${i + 2} in digits.`, correctAnswer: String(a * (i + 2)) }));
+// After the flag: two of them reach tester01's review queue like any review ("Start review" on her dashboard, nothing says why).
+// She answers the first right and the second wrong in the app; the flag then says "1 of 2" (evidence only at the flag level).
+async function confirmationCheck(browser, attemptId, flagId, practiceId) {
+  let conf;
+  for (let i = 0; i < 30; i++) {
+    conf = ((await api(TEACHER, 'GET', `/api/exam-integrity/attempts/${attemptId}`)).body?.flags ?? []).find((f) => f.id === flagId)?.confirmation;
+    if (conf?.state && conf.state !== 'starting') break;
+    await sleep(2000);
+  }
+  check('8: two confirmation questions sent, from the practice test', conf?.state === 'sent' && conf.items?.length === 2 && conf.items.every((it) => it.from === 'test' && it.assessmentId === practiceId), `${conf?.state} ${conf?.why ?? ''} ${(conf?.items ?? []).map((it) => it.from).join(',')}`);
+  const due = (await api(LEARNER, 'GET', '/api/me/reviews')).body ?? {};
+  const mine = (due.items ?? []).filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
+  check('8: in her review queue, first, saying nothing of why', mine.length === 2 && CONFIRM_QS.some((q) => q.text === due.items[0]?.question) && !/integrity|confirm|flag|cheat/i.test(JSON.stringify((due.items ?? []).map(({ topic, ...rest }) => rest))), `${mine.length} of ${(due.items ?? []).length}`); // topic: the check objective's own title
+
+  const context = await learnerContext(browser, LEARNER, 'en-US');
+  const page = await context.newPage();
+  await page.goto(`${SITE}/`);
+  const start = page.getByRole('button', { name: /Start review/ }).first();
+  let viaApp = 0;
+  try {
+    await start.waitFor({ timeout: 60_000 });
+    check('8: her dashboard offers "Start review"', true);
+    await start.click();
+    const dialog = page.getByRole('dialog', { name: 'Quick review' });
+    await dialog.waitFor({ timeout: 30_000 });
+    for (const want of ['right', 'wrong']) {
+      const text = (await dialog.locator('p.text-lg').first().innerText({ timeout: 15_000 })).trim();
+      const q = CONFIRM_QS.find((c) => text.includes(c.text));
+      if (!q) break;
+      await dialog.getByPlaceholder('Your answer').fill(want === 'right' ? q.correctAnswer : '0');
+      if (want === 'right') {
+        const box = await dialog.getByRole('button', { name: 'Check', exact: true }).boundingBox();
+        check('8: the review fits the phone (the Check button in view)', !!box && box.x >= 0 && box.x + box.width <= 390 + 1, box ? `${Math.round(box.x)}–${Math.round(box.x + box.width)} of 390` : 'no button');
+        await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00-learner-review-en-phone.png`), fullPage: false });
+      }
+      const answered = page.waitForResponse((r) => /\/api\/me\/reviews\/[^/]+\/answer$/.test(r.url()) && r.request().method() === 'POST');
+      await dialog.getByRole('button', { name: 'Check', exact: true }).click();
+      const body = await (await answered).json().catch(() => ({}));
+      if (body.correct === (want === 'right')) viaApp++;
+      await dialog.getByRole('status').waitFor({ timeout: 15_000 });
+      if (want === 'wrong') {
+        check('8: a wrong answer does not promise to come back', (await dialog.getByRole('status').innerText()).trim().startsWith('Not quite.') && !/comes back/.test(await dialog.getByRole('status').innerText()));
+        await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00b-learner-review-wrong-en-phone.png`), fullPage: false });
+      }
+      if (want === 'right') {
+        await dialog.getByRole('button', { name: /^(Next question|Finish)$/ }).click();
+        await dialog.locator('p.text-lg').first().filter({ hasNotText: q.text }).waitFor({ timeout: 15_000 });
+      }
+    }
+    check('8: she answers both in the app (one right, one wrong)', viaApp === 2, `${viaApp}/2`);
+  } catch (e) {
+    check('8: she answers both in the app (one right, one wrong)', false, String(e?.message ?? e).slice(0, 160));
+  }
+  await context.close();
+  if (viaApp < 2) {
+    // So the rest can still be checked: the remaining ones through the API, one right then wrong.
+    const left = ((await api(LEARNER, 'GET', '/api/me/reviews')).body?.items ?? []).filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
+    for (const [n, i] of left.entries()) await api(LEARNER, 'POST', `/api/me/reviews/${i.id}/answer`, { answer: n === 0 && viaApp === 0 ? CONFIRM_QS.find((q) => q.text === i.question).correctAnswer : '0' });
+  }
+  for (let i = 0; i < 15; i++) {
+    conf = ((await api(TEACHER, 'GET', `/api/exam-integrity/attempts/${attemptId}`)).body?.flags ?? []).find((f) => f.id === flagId)?.confirmation;
+    if (conf?.state !== 'sent') break;
+    await sleep(2000);
+  }
+  check('8: the flag says "not both wrong", 1 of 2 right', conf?.state === 'not_both_wrong' && conf.right === 1 && conf.bothWrong === false, `${conf?.state} right ${conf?.right}`);
+  const again = ((await api(LEARNER, 'GET', '/api/me/reviews')).body?.items ?? []).filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
+  check('8: asked once: they do not come back', again.length === 0, `${again.length}`);
+  results.step8 = { state: conf?.state, right: conf?.right, items: (conf?.items ?? []).map((it) => it.from), viaApp };
+}
+
 // Step 2b: unexpected_correct. In the trial class, a fresh objective (archived after), five failed two-question quizzes on it
 // (through the API, as the app sends them), then 10 of 10 typed answers right: one medium flag for the 7T teacher and the director,
 // with the confirmation planned. The flag detail in Arabic and English (desktop) and at phone width; the flag is then marked
@@ -262,6 +336,7 @@ async function pageCheck(browser) {
 async function unexpectedCheck(browser) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
   const madeAsg = [];
+  const madeTests = [];
   const quiz = async (title, objectiveId, questions) => {
     const created = await api(TEACHER, 'POST', '/api/assessments', {
       title, subject: 'English', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
@@ -302,6 +377,18 @@ async function unexpectedCheck(browser) {
       if ((await takeViaApi(assignmentId, { q1: '1', q2: '2' })).status < 300) wrongOk++;
     }
     check('D: tester01 fails five short quizzes on the objective', wrongOk === 5, `${wrongOk}/5`);
+    // Step 8: a published practice test on the objective that tester01 is never given, the source of the confirmation questions.
+    let practiceId = null;
+    if (STEP8) {
+      const pr = await api(TEACHER, 'POST', '/api/assessments', {
+        title: `Integrity check extra practice (${stamp})`, subject: 'English', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Easy', duration: 10, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
+        instructions: 'A short automatic check (trial class); archived after.', questions: CONFIRM_QS.map((q) => ({ points: 1, explanation: '', objectiveIds: [objectiveId], difficulty: 2, ...q })),
+      });
+      practiceId = (pr.body?.assessment ?? pr.body)?.id ?? null;
+      if (practiceId) madeTests.push(practiceId);
+      const pub = practiceId ? await api(TEACHER, 'POST', `/api/assessments/${practiceId}/publish`, {}) : { status: 0 };
+      check('8: a published practice test on the objective, not given to her', pr.status < 300 && pub.status < 300, `create ${pr.status}, publish ${pub.status}`);
+    }
     const typed = Array.from({ length: 10 }, (_, i) => ({ id: `q${i + 1}`, type: 'short-answer', text: `Write ${i + 3} × ${(i % 4) + 6} in digits.`, correctAnswer: String((i + 3) * ((i % 4) + 6)) }));
     const title = `Integrity check typed answers (${stamp})`;
     const { assessmentId, assignmentId } = await quiz(title, objectiveId, typed);
@@ -326,6 +413,7 @@ async function unexpectedCheck(browser) {
     }
     const res = await api(LEARNER, 'GET', `/api/me/assignments/${assignmentId}/attempts/${attemptId}/result`);
     check('D: the learner\'s result is unchanged and says nothing of it', res.status === 200 && !/unexpected_correct|integrity|detectorVersion/i.test(JSON.stringify(res.body)), `status ${res.status}`);
+    if (STEP8) await confirmationCheck(browser, attemptId, uc?.id, practiceId);
 
     // The flag detail: Arabic, then English (desktop), then the director at phone width.
     const ctx = await staffContext(browser, TEACHER, { width: 1366, height: 900 }, 'ar-SA');
@@ -342,7 +430,11 @@ async function unexpectedCheck(browser) {
     const summaryAr = (await page.getByTestId('integrity-uc-summary').innerText()).trim();
     check('D: a plain line first (Arabic)', /^أجاب صحيحًا عن 10 من 10، وكان المتوقع بحسب مستواه في هذا الهدف (نحو سؤالٍ واحد|أقل من سؤالٍ واحد)\. هذا أعلى بكثير من المعتاد\.$/.test(summaryAr), summaryAr);
     check('D: technical details closed at first; the confirmation in view', !(await page.getByTestId('integrity-uc-question').first().isVisible()) && await page.getByTestId('integrity-confirmation').isVisible()
-      && /أعلى بكثير/.test(await page.getByTestId('integrity-rule-facts').innerText()) && !/درجة z/.test(await page.getByTestId('integrity-rule-facts').innerText()));
+      && /أعلى بكثير/.test(await page.getByTestId('integrity-evidence').getByTestId('integrity-rule-facts').innerText()) && !/درجة z/.test(await page.getByTestId('integrity-evidence').getByTestId('integrity-rule-facts').innerText()));
+    if (STEP8) {
+      const r = page.getByTestId('integrity-confirmation-result');
+      check('8: the result beside the flag (Arabic)', (await r.innerText()).trim() === 'أجاب صحيحًا عن 1 من 2' && (await r.getAttribute('data-state')) === 'not_both_wrong', (await r.innerText()).trim());
+    }
     await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-01-flag-detail-ar.png`), fullPage: true });
     await page.getByTestId('integrity-tech').locator('summary').click();
     await page.getByTestId('integrity-uc-question').first().waitFor({ timeout: 15_000 });
@@ -353,6 +445,7 @@ async function unexpectedCheck(browser) {
     await page.getByTestId('integrity-uc-summary').waitFor({ timeout: 90_000 });
     const summaryEn = (await page.getByTestId('integrity-uc-summary').innerText()).trim();
     check('D: the detail in English, left to right, with its plain line', (await page.getByTestId('integrity-page').getAttribute('dir')) === 'ltr' && /^Answered 10 of 10 correctly; from their level on this objective, (about 1|fewer than 1) was expected\. This is far above what is usual\.$/.test(summaryEn), summaryEn);
+    if (STEP8) check('8: the result beside the flag (English)', (await page.getByTestId('integrity-confirmation-result').innerText()).trim() === '1 of 2 answered right');
     await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-03-flag-detail-en.png`), fullPage: true });
     await page.getByTestId('integrity-lang').click();
     await ctx.close();
@@ -378,6 +471,15 @@ async function unexpectedCheck(browser) {
     let archived = 0;
     for (const id of madeAsg) if ((await api(TEACHER, 'POST', `/api/assignments/${id}/archive`, {})).status < 300) archived++;
     check('D: the check quizzes are archived after', archived === madeAsg.length, `${archived}/${madeAsg.length}`);
+    if (STEP8) {
+      let gone = 0;
+      for (const id of madeTests) if ((await api(TEACHER, 'POST', `/api/assessments/${id}/archive`, {})).status < 300) gone++;
+      check('8: the practice test is archived after', gone === madeTests.length, `${gone}/${madeTests.length}`);
+      // Never leave a confirmation question in her queue (only if the check stopped early): answering retires it.
+      const left = ((await api(LEARNER, 'GET', '/api/me/reviews')).body?.items ?? []).filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
+      for (const i of left) await api(LEARNER, 'POST', `/api/me/reviews/${i.id}/answer`, { answer: '0' });
+      check('8: no confirmation question left in her queue', true, `${left.length} cleared`);
+    }
     const arch = await api(TEACHER, 'PATCH', `/api/learning/objectives/${objectiveId}`, { status: 'archived' });
     check('D: the check objective is archived after', arch.status < 300, `status ${arch.status}`);
   }
@@ -385,6 +487,7 @@ async function unexpectedCheck(browser) {
 
 const STEPS = (process.env.AC_STEPS || '2').split(',');
 const SHOT = process.env.AC_SHOT || 'step2b';
+const STEP8 = STEPS.includes('8');
 const browser = await chromium.launch();
 try {
   if (STEPS.includes('2')) await arabicView(browser);
