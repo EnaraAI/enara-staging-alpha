@@ -5,9 +5,11 @@ import { maintenanceAllowed, maintenanceAuthorised } from '../../maintenance/gua
 import { logger, serializeError } from '../../utils/logging';
 import { ExamIntegrityFlag } from '../models';
 import { MISHKAT_SOURCE, sweepMcqCopying } from './runMcq';
+import { sweepSimilarity } from './runSimilarity';
 
-// Exam integrity, track B's daily job (POST /api/exam-integrity-jobs/mishkat): mcq_copying over every class with a recent test, in
-// schools with exam integrity on (runMcq.ts). Called once a day by .github/workflows/lms-test-daily.yml with
+// Exam integrity, track B's daily job (POST /api/exam-integrity-jobs/mishkat): mcq_copying over every class with a recent test
+// (runMcq.ts), then semantic_similarity over every class test with recent written answers (runSimilarity.ts; skipped, and said so,
+// while the embedding service is not configured), in schools with exam integrity on. Called once a day by .github/workflows/lms-test-daily.yml with
 // "Authorization: Bearer <CRON_SECRET>", like /api/cron/daily; on a test deployment (E2E) also with the maintenance token, under the
 // maintenance guards. Idempotent: one flag per (attempt, type, source), updated in place; a review is never reset.
 const router = Router();
@@ -26,9 +28,11 @@ router.post('/mishkat', async (req: Request, res: Response, next: NextFunction) 
   if (!ok) { res.status(401).json({ error: 'Unauthorized' }); return; }
   try {
     const startedAt = Date.now();
-    const mcq = await sweepMcqCopying({ budgetMs: 45_000 });
-    logger.info('exam_integrity_mishkat_daily', { ...mcq, ms: Date.now() - startedAt });
-    res.status(mcq.failed ? 207 : 200).json({ mcq_copying: mcq, ms: Date.now() - startedAt });
+    const mcq = await sweepMcqCopying({ budgetMs: 25_000 });
+    const sim = await sweepSimilarity({ budgetMs: 30_000 });
+    const ms = Date.now() - startedAt;
+    logger.info('exam_integrity_mishkat_daily', { mcq_copying: mcq, semantic_similarity: sim, ms });
+    res.status(mcq.failed || sim.failed ? 207 : 200).json({ mcq_copying: mcq, semantic_similarity: sim, ms });
   } catch (error) {
     logger.error('exam_integrity_mishkat_daily_failed', { error: serializeError(error) });
     next(error);
@@ -42,7 +46,7 @@ router.get('/mishkat/flags', async (req: Request, res: Response, next: NextFunct
   if (!maintenanceAuthorised(req.headers.authorization)) { res.status(401).json({ error: 'Unauthorized' }); return; }
   try {
     const flags = await ExamIntegrityFlag.find({ classId: String(req.query.classId ?? ''), source: MISHKAT_SOURCE })
-      .select('-_id studentId attemptId assignmentId type source strength score reason evidence detectorVersion status').lean();
+      .select('-_id studentId attemptId assignmentId type source strength route score reason evidence detectorVersion status').lean();
     res.json({ flags });
   } catch (error) { next(error); }
 });
