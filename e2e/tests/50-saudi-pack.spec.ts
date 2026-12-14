@@ -42,7 +42,7 @@ test.describe.serial('50 · Saudi pack: the Saudi school and its settings', () =
     test.setTimeout(180_000);
     const admin = await signIn(ADMIN);
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA' });
-    await context.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); }, [admin.token, JSON.stringify(admin.user)] as const);
+    await context.addInitScript(([t, u]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}'); }, [admin.token, JSON.stringify(admin.user)] as const);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.log('[pageerror saudi]', String(e).slice(0, 400)));
     await page.goto(`${ENARA}/sa/settings`);

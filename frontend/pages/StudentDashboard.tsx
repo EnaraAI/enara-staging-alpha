@@ -294,7 +294,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartAsses
       )}
       {/* Hero + Due soon */}
       <section className="flex flex-wrap gap-6 items-stretch">
-        <div className="flex-[2_1_560px] min-w-0 bg-teal-50 rounded-xl p-5 sm:p-8 flex flex-col gap-3.5">
+        <div className="flex-[2_1_560px] min-w-0 bg-teal-50 rounded-xl p-5 sm:p-8 flex flex-col gap-3.5" data-tour="sa-resume">
           <p className="m-0 text-sm font-bold text-teal-600 uppercase tracking-wider">Welcome back, {firstName}</p>
           <h1 className="m-0 text-2xl sm:text-[34px] leading-tight font-extrabold">Pick up where you left off</h1>
 

@@ -77,7 +77,7 @@ export const StudentHomeSpark: React.FC<StudentHomeSparkProps> = (p) => {
       <div className="sp-grid main">
         <SparkCard>
           {p.resume ? (
-            <div className="sp-next">
+            <div className="sp-next" data-tour="sa-resume">
               <span className="eyebrow">Next up · {p.resume.courseTitle}</span>
               <h2>{p.resume.lessonTitle}</h2>
               <span className="sp-muted">

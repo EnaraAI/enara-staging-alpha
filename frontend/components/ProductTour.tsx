@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { completeTour, getSessionUser } from '../services/apiService';
 import { EnaraMark } from './brand/EnaraLogo';
+import { saDemoTourActive } from './saDemoTour/steps';
 
 // Product tour for new accounts, by account level. Each step points at a real
 // menu item (data-tour="<page id>"); a step whose item isn't on the page (the
@@ -90,6 +91,8 @@ export const ProductTour: React.FC = () => {
   const cardRef = useRef<HTMLDivElement>(null);
 
   const begin = useCallback(() => {
+    // The Saudi demo tour is open: this tour stands aside (one tour at a time).
+    if (saDemoTourActive()) return;
     const role = getSessionUser()?.role ?? 'student';
     // All the role's steps; which ones show is decided as the tour goes, so a
     // menu item that loads a moment later still gets its step.

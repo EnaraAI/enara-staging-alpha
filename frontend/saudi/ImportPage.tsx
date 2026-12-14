@@ -55,7 +55,7 @@ export const ImportPage: React.FC = () => {
 
   return (
     <div data-testid="sa-import">
-      <h1 className="sa-h1">استيراد ملفات نور ومدرستي</h1>
+      <h1 className="sa-h1" data-tour="sa-import-intro">استيراد ملفات نور ومدرستي</h1>
       <p className="sa-muted">ارفع ملف Excel (.xlsx) أو CSV كما صدّرته من نور أو مدرستي. تُحفظ الدرجات في سجل الدرجات بوصفها درجات خارجية، ولا يُحفظ رقم الهوية أبداً.</p>
 
       <section className="sa-card">

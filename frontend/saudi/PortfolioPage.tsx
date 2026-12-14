@@ -61,7 +61,7 @@ export const PortfolioPage: React.FC<{ school: { name: string; logoDataUrl: stri
         {isAdmin && <label className="sa-field sa-inline">المعلم<select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} data-testid="sa-pf-teacher"><option value="">ملفي</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
         <button className="sa-btn sa-btn--ghost" onClick={() => window.print()} data-testid="sa-pf-print">طباعة / حفظ PDF</button>
       </div>
-      <header className="sa-print-head">
+      <header className="sa-print-head" data-tour="sa-portfolio-head">
         {school.logoDataUrl ? <img className="sa-logo sa-logo--big" src={school.logoDataUrl} alt="شعار المدرسة" /> : <span className="sa-logo sa-logo--mark sa-logo--big" aria-hidden="true">{school.name.trim()[0]}</span>}
         <div><div className="sa-school-name">{school.name}</div><h1 className="sa-h1">ملف الإنجاز: {p.teacher.name}</h1><div className="sa-muted">الفترة من {p.period.from} إلى {p.period.to} · {total} شاهداً</div></div>
       </header>

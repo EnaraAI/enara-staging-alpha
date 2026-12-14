@@ -63,7 +63,7 @@ const PlanEditor: React.FC<{ content: PlanContent; onSave: (c: PlanContent) => v
 };
 
 const PlanView: React.FC<{ c: PlanContent }> = ({ c }) => (
-  <div className="sa-plan-view">
+  <div className="sa-plan-view" data-tour="sa-plan-view">
     <h4 className="sa-h3">{c.title}</h4>
     <strong>الأهداف</strong><ul>{c.goals.map((g, i) => <li key={i}>{g}</li>)}</ul>
     <strong>الأنشطة</strong>

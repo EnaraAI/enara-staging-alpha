@@ -18,7 +18,7 @@ test.describe.serial('56 · Saudi pack: behaviour notes and the periodic report'
     const teacher = await signIn(TEACHER);
     const open = async (u: { token: string; user: Record<string, unknown> }, path: string) => {
       const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA' });
-      await context.addInitScript(([t, uu]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', uu); localStorage.setItem('enara_ui_role', 'admin'); }, [u.token, JSON.stringify(u.user)] as const);
+      await context.addInitScript(([t, uu]) => { localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', uu); localStorage.setItem('enara_ui_role', 'admin'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}'); }, [u.token, JSON.stringify(u.user)] as const);
       const page = await context.newPage();
       page.on('pageerror', (e) => console.log('[pageerror saudi behaviour]', String(e).slice(0, 400)));
       await page.goto(`${ENARA}${path}`);
