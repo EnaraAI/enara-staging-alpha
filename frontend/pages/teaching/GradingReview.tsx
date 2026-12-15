@@ -16,6 +16,7 @@ import {
 } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 import { GradeHistory } from './GradeHistory';
+import { fmtDateTime, formatWhen } from '../../services/uiFormat';
 
 // Grading oversight (autograde-v1). Enara grades, checks and releases results
 // on its own; this page is where teachers look over that work: submissions
@@ -277,7 +278,7 @@ export const SubmissionReview: React.FC<{ attemptId: string; onClose: () => void
           <button onClick={onClose} className="text-sm text-indigo-700 font-semibold">← Back</button>
           <h2 className="text-lg font-bold text-slate-900 mt-1">{data.student?.name} · {data.assignment.title}</h2>
           <p className="text-sm text-slate-600">
-            {STATUS[st] ?? st} · {data.attempt.totalPoints ?? 0} / {data.attempt.maxPoints} points · submitted {new Date(data.attempt.submittedAt).toLocaleString()}
+            {STATUS[st] ?? st} · {data.attempt.totalPoints ?? 0} / {data.attempt.maxPoints} points · submitted {fmtDateTime(data.attempt.submittedAt)}
             {data.attempt.late ? ' · late' : ''} · version {data.version.version}{data.format === 'conversation' ? ' · conversation exam' : ''}
           </p>
         </div>
@@ -317,7 +318,7 @@ export const SubmissionReview: React.FC<{ attemptId: string; onClose: () => void
       )}
       <details className="text-sm text-slate-600">
         <summary className="cursor-pointer">Grading history</summary>
-        <ul className="mt-2 space-y-1">{data.attempt.history.map((h: any, i: number) => <li key={i}>{new Date(h.at).toLocaleString()} · {h.action.replace(/_/g, ' ')}{h.by?.startsWith('system:') ? ` (${h.by.slice(7)})` : ''}{h.questionId ? ` · ${h.questionId}` : ''}{h.from !== undefined && h.to !== undefined && typeof h.to !== 'object' ? ` · ${h.from} → ${h.to}` : ''}{h.reason ? `: ${h.reason}` : ''}</li>)}</ul>
+        <ul className="mt-2 space-y-1">{data.attempt.history.map((h: any, i: number) => <li key={i}>{fmtDateTime(h.at)} · {h.action.replace(/_/g, ' ')}{h.by?.startsWith('system:') ? ` (${h.by.slice(7)})` : ''}{h.questionId ? ` · ${h.questionId}` : ''}{h.from !== undefined && h.to !== undefined && typeof h.to !== 'object' ? ` · ${h.from} → ${h.to}` : ''}{h.reason ? `: ${h.reason}` : ''}</li>)}</ul>
       </details>
     </div>
   );
@@ -380,7 +381,7 @@ export const GradingReview: React.FC = () => {
                 <tr key={i.attemptId} className="border-t border-slate-100">
                   <td className="p-3 font-medium text-slate-900">{i.studentName}</td>
                   <td className="p-3">{i.assignmentTitle}</td>
-                  <td className="p-3">{new Date(i.submittedAt).toLocaleString()}{i.late ? ' · late' : ''}</td>
+                  <td className="p-3">{fmtDateTime(i.submittedAt)}{i.late ? ' · late' : ''}</td>
                   <td className="p-3">
                     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${TONE[i.gradingStatus] ?? 'bg-slate-100 text-slate-700'}`}>{STATUS[i.gradingStatus] ?? i.gradingStatus}</span>
                     {i.openAppeals > 0 && <span className="ml-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{i.openAppeals} request(s)</span>}
@@ -403,7 +404,7 @@ export const GradingReview: React.FC = () => {
 const SPARK_TONE: Record<string, 'danger' | 'warning' | 'success' | 'info' | 'neutral'> = {
   grading_exception: 'danger', needs_review: 'warning', graded_draft: 'warning', finalized: 'info', released: 'success',
 };
-const when = (d?: string) => (d ? new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+const when = (d?: string) => (d ? formatWhen(d, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
 
 function GradingSpark({ queue, filter, onFilter, onOpen }: { queue: any; filter: string; onFilter: (f: string) => void; onOpen: (id: string) => void }) {
   const c = queue?.counts || {};

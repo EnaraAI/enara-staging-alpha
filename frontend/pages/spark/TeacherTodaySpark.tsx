@@ -4,9 +4,10 @@ import React from 'react';
 import { AlertTriangle, ArrowRight, CalendarClock, ClipboardCheck, ListChecks, UserX, Users } from 'lucide-react';
 import { KpiCard, SparkBadge, SparkCard } from '../../components/spark/Cards';
 import { teacherToday, type TeachingOverview } from '../../components/spark/teacherTodayStats';
+import { formatWhen } from '../../services/uiFormat';
 
-const when = (d?: string | null) => (d ? new Date(d).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
-const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+const when = (d?: string | null) => (d ? formatWhen(d, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+const day = (d?: string | null) => (d ? formatWhen(d, { day: 'numeric', month: 'short' }) : '');
 const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 
 export const TeacherTodaySpark: React.FC<{

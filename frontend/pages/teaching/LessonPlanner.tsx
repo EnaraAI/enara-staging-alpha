@@ -18,6 +18,7 @@ import { SourcePicker } from '../../components/SourcePicker';
 import { UsageChip } from '../../components/UsageChip';
 import { SparkBadge, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
 import { useUiDesign } from '../../services/useUiDesign';
+import { fmtDate } from '../../services/uiFormat';
 
 // Lesson planner (Phase 3): AI drafts a plan from the lesson, objectives and
 // course passages; the teacher edits it. Regenerating a section never touches
@@ -154,7 +155,7 @@ export const LessonPlanner: React.FC = () => {
                 {s.sourceStatus === 'no_supporting_source' && <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">No supporting source in the chosen documents. Check or correct this section.</p>}
               </section>
             ))}
-            {plan.versions?.length > 0 && <p className="text-xs text-slate-500">Saved versions: {plan.versions.map((v: any) => `v${v.version} (${new Date(v.savedAt).toLocaleDateString()})`).join(', ')}</p>}
+            {plan.versions?.length > 0 && <p className="text-xs text-slate-500">Saved versions: {plan.versions.map((v: any) => `v${v.version} (${fmtDate(v.savedAt)})`).join(', ')}</p>}
           </div>
   ) : null;
 

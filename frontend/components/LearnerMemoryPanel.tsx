@@ -5,13 +5,14 @@ import {
   type LearnerProfileView, type SessionSummaryView, type StudyHabitsView, type WhatWorksView,
 } from '../services/apiService';
 import { toast } from '../services/toastService';
+import { fmtDate } from '../services/uiFormat';
 
 // Learner memory phases 2-4 for teachers and school admins: recent sessions, profile (first language and accommodations: school admins edit),
 // study habits, and what has worked. Each section is hidden while its switch is off (404) or empty.
 const NEXT: Record<string, string> = { reteach: 'Reteach the point', finish_item: 'Finish the open exercise', next_point: 'Next point' };
 const ACC: Record<string, string> = { extra_time: 'Extra time', typed_instead_of_voice: 'Typed instead of voice', read_aloud: 'Read aloud', fewer_items: 'Fewer items', larger_text: 'Larger text' };
 const LANG: Record<string, string> = { ar: 'Arabic', en: 'English', fr: 'French', ur: 'Urdu', hi: 'Hindi', tl: 'Tagalog', bn: 'Bengali', fa: 'Persian', tr: 'Turkish', other: 'Other' };
-const day = (s: string) => new Date(s).toLocaleDateString();
+const day = (s: string) => fmtDate(s);
 
 export const LearnerMemoryPanel: React.FC<{ studentId: string }> = ({ studentId }) => {
   const [sessions, setSessions] = React.useState<SessionSummaryView[] | null>(null);

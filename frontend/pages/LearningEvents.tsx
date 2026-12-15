@@ -3,6 +3,7 @@ import { CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 import { SparkChips, SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
 import { fetchSchoolEvents, fetchStudents, type LearningEventRecord } from '../services/apiService';
+import { fmtDateTime } from '../services/uiFormat';
 
 // Admin explorer for the learning event log: what students did, when, and
 // whether each record is verified evidence (checked by the server) or not
@@ -185,7 +186,7 @@ export const LearningEvents: React.FC = () => {
           <tbody>
             {events.map((e) => (
               <tr key={e.id} className="border-t border-slate-100">
-                <td className="px-4 py-2.5 whitespace-nowrap text-slate-700">{new Date(e.at).toLocaleString()}</td>
+                <td className="px-4 py-2.5 whitespace-nowrap text-slate-700">{fmtDateTime(e.at)}</td>
                 <td className="px-4 py-2.5 text-slate-900">{studentName(e.studentId)}</td>
                 <td className="px-4 py-2.5">
                   {TYPE_LABELS[e.type] || e.type}

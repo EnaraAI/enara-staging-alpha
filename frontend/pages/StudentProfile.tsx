@@ -49,6 +49,7 @@ import { toast } from '../services/toastService';
 import { adminSetPhoto, PhotoPicker, StudentAvatar } from '../components/StudentPhoto';
 import { approveStudentPhoto, rejectStudentPhoto } from '../services/apiService';
 import { ParentAccessPanel } from '../components/ParentAccessPanel';
+import { fmtDate } from '../services/uiFormat';
 
 interface StudentProfileProps {
   student: Student;
@@ -57,7 +58,7 @@ interface StudentProfileProps {
 }
 
 const formatPct = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${Math.round(value)}%`);
-const formatDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString() : '—');
+const formatDate = (iso: string | null | undefined) => (iso ? fmtDate(iso) : '—');
 
 const RISK_FLAG_LABELS: Record<RiskFlag, string> = {
   low_scores: 'Average score below 50%',
@@ -114,7 +115,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
       .filter(h => h.score !== null)
       .map((h, i) => ({
         key: i,
-        date: h.date ? new Date(h.date).toLocaleDateString() : '—',
+        date: h.date ? fmtDate(h.date) : '—',
         title: h.title,
         score: h.score as number,
       })),
@@ -529,7 +530,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
                       <h4 className="font-bold text-slate-900">{result.assessmentTitle}</h4>
                       <div className="flex items-center gap-2 text-xs text-slate-600">
                         <Calendar size={12} />
-                        {new Date(result.date).toLocaleDateString()}
+                        {fmtDate(result.date)}
                       </div>
                     </div>
                   </div>
@@ -826,7 +827,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
                           <div className="flex items-center gap-4 text-sm text-slate-600 mt-1">
                             <span className="flex items-center gap-1.5">
                               <Calendar size={14} />
-                              {new Date(result.date).toLocaleDateString()}
+                              {fmtDate(result.date)}
                             </span>
                             {result.answers.length > 0 && (
                               <span className="flex items-center gap-1.5">
@@ -876,7 +877,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
                   </div>
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">{selectedExam.assessmentTitle}</h2>
-                    <p className="text-sm text-slate-600">{new Date(selectedExam.date).toLocaleDateString()} • Detailed Review</p>
+                    <p className="text-sm text-slate-600">{fmtDate(selectedExam.date)} • Detailed Review</p>
                   </div>
                 </div>
                 <button 
@@ -904,7 +905,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({ student: initial
                   </div>
                   <div className="p-6 rounded-xl bg-slate-50 border border-slate-100 text-center">
                     <p className="text-sm text-slate-600 mb-1">Submitted</p>
-                    <p className="text-xl font-extrabold text-slate-900 pt-2">{new Date(selectedExam.date).toLocaleDateString()}</p>
+                    <p className="text-xl font-extrabold text-slate-900 pt-2">{fmtDate(selectedExam.date)}</p>
                   </div>
                 </div>
 

@@ -25,6 +25,7 @@ import { ExamModeField, PlatformLockPanel, RosterLockLine, RosterModeLine, Schoo
 import type { ExamMode } from '../../services/apiService';
 import { ShuffleOrderField, ShuffleOrderPanel } from './ShuffleOrderSettings';
 import { hasWrittenAnswers, SimilarityAlertsField, SimilarityAlertsPanel } from './SimilarityAlertsSettings';
+import { displayZone, fmtDate, fmtDateTime, formatWhen, zoneLabel } from '../../services/uiFormat';
 
 // Class assignments (Phase 3): give a published assessment version to a
 // class, follow real submission statuses, extend, close and release.
@@ -36,11 +37,10 @@ const STATUS: Record<string, string> = {
 };
 const A_STATUS: Record<string, string> = { draft: 'Draft', scheduled: 'Scheduled', active: 'Open', closed: 'Closed', archived: 'Archived' };
 const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-// This page is English, so its dates are too: English month names and AM/PM with Western digits, whatever the browser's language
-// (an Arabic browser would otherwise show "٨:٣٩:٣٩ ص ٢٠٢٦/١٢/٢٢" inside English text).
-const EN_DATES = 'en-US-u-nu-latn';
-const dueText = (d: string) => new Date(d).toLocaleString(EN_DATES, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
-const dayText = (d: string) => new Date(d).toLocaleDateString(EN_DATES, { day: 'numeric', month: 'short', year: 'numeric' });
+// This page is English, so its dates are too (services/uiFormat.ts): English month names and AM/PM with Western digits, whatever the
+// browser's language, on the school's clock (e.g. Riyadh); where the school has none, the zone the assignment was saved with.
+const dueText = (d: string, tz?: string) => fmtDateTime(d, { timeZone: tz });
+const zoneNote = (tz?: string) => zoneLabel(displayZone(tz));
 
 // LMS Phase 3 follow-up: which LMS activity an assignment belongs to, and a
 // warning when that activity may have been deleted in the LMS.
@@ -290,7 +290,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
               <li key={a.id}>
                 <button onClick={() => openDetail(a.id)} className={`w-full text-left bg-white border rounded-xl p-3 ${detail?.assignment.id === a.id ? 'border-indigo-500' : 'border-slate-200'}`}>
                   <span className="block font-semibold text-slate-900">{a.title}</span>
-                  <span className="text-xs text-slate-600">{A_STATUS[a.status]} · due <span data-testid="assignment-due">{dueText(a.dueAt)}</span>{a.lockedExam?.enabled ? ' · Locked exam' : ''}{a.platformLock?.enabled ? ' · In-platform lock' : ''}</span>
+                  <span className="text-xs text-slate-600">{A_STATUS[a.status]} · due <span data-testid="assignment-due">{dueText(a.dueAt, a.timeZone)}</span>{a.lockedExam?.enabled ? ' · Locked exam' : ''}{a.platformLock?.enabled ? ' · In-platform lock' : ''}</span>
                   <LmsActivityLine activities={a.lmsActivities} archived={a.state === 'archived'} compact />
                 </button>
               </li>
@@ -302,7 +302,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">{detail.assignment.title}</h2>
                   <LmsActivityLine activities={detail.assignment.lmsActivities} archived={detail.assignment.state === 'archived'} />
-                  <p className="text-sm text-slate-600">{A_STATUS[detail.assignment.status]} · version {detail.assignment.assessmentVersion} · due {dueText(detail.assignment.dueAt)} ({detail.assignment.timeZone}) · {detail.assignment.releasePolicy === 'manual' ? 'results held until you release them' : 'results released automatically'}</p>
+                  <p className="text-sm text-slate-600">{A_STATUS[detail.assignment.status]} · version {detail.assignment.assessmentVersion} · due {dueText(detail.assignment.dueAt, detail.assignment.timeZone)} (<span data-testid="assignment-zone">{zoneNote(detail.assignment.timeZone)}</span>) · {detail.assignment.releasePolicy === 'manual' ? 'results held until you release them' : 'results released automatically'}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {detail.assignment.state === 'draft' && <button onClick={() => act(() => assignmentAction(detail.assignment.id, 'publish'), 'Published')} className="px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-sm">Publish</button>}
@@ -333,7 +333,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
                           <RosterModeLine row={r} />
                           <RosterLockLine row={r} assignmentId={detail.assignment.id} onChanged={() => { openDetail(detail.assignment.id); loadList(); }} />
                         </td>
-                        <td className="py-1.5 pr-3">{dayText(r.dueAt)}</td>
+                        <td className="py-1.5 pr-3">{fmtDate(r.dueAt, { timeZone: detail.assignment.timeZone })}</td>
                         <td className="py-1.5 pr-3 tabular-nums">{r.score ?? '—'}{r.lmsValueDiffers ? <span className="ml-2 text-xs font-semibold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5">Changed in LMS</span> : null}</td>
                         <td className="py-1.5 space-x-3 whitespace-nowrap">
                           {r.latestAttemptId && <button onClick={() => setReview(r.latestAttemptId)} className="text-indigo-700 font-semibold">Review</button>}
@@ -368,7 +368,7 @@ const ROSTER_TONE: Record<string, 'danger' | 'warning' | 'success' | 'info' | 'n
   missing: 'danger', grading_delayed: 'danger', awaiting_review: 'warning', released: 'success', graded: 'info', submitted: 'info', grading: 'info',
 };
 const A_TONE: Record<string, 'success' | 'info' | 'neutral' | 'warning'> = { active: 'success', scheduled: 'info', draft: 'warning', closed: 'neutral', archived: 'neutral' };
-const dt = (d: string) => new Date(d).toLocaleString(EN_DATES, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+const dt = (d: string, tz?: string) => formatWhen(d, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }, { timeZone: tz });
 
 function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, onOpen, onBack, act, onReview, onHistory, onExtend, dialogs, lockedAvailable = false, shuffleAvailable = false, platformLockAvailable = false, similarityAvailable = false }: {
   lockedAvailable?: boolean;
@@ -402,7 +402,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
                       <tr key={x.id}>
                         <td><div className="t" dir="auto">{x.title}</div>{x.lockedExam?.enabled && <div className="s">Locked exam · Safe Exam Browser</div>}{x.platformLock?.enabled && <div className="s">In-platform lock</div>}<LmsActivityLine activities={x.lmsActivities} archived={x.state === 'archived'} compact /></td>
                         <td><SparkBadge tone={A_TONE[x.status] ?? 'neutral'}>{A_STATUS[x.status] ?? x.status}</SparkBadge></td>
-                        <td className="sp-hide-sm tabular-nums" data-testid="assignment-due">{dt(x.dueAt)}</td>
+                        <td className="sp-hide-sm tabular-nums" data-testid="assignment-due">{dt(x.dueAt, x.timeZone)}</td>
                         <td className="end" style={{ textAlign: 'end' }}><button type="button" className="sp-btn secondary sm" data-open={x.id} onClick={() => onOpen(x.id)}>Open</button></td>
                       </tr>
                     ))}
@@ -416,7 +416,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
         <>
           <div><button type="button" className="sp-btn ghost sm" onClick={onBack}>← All assignments</button></div>
           <SparkPageHeader eyebrow={A_STATUS[a.status] ?? a.status} title={<span dir="auto">{a.title}</span>}
-            help={`Version ${a.assessmentVersion} · due ${dt(a.dueAt)} (${a.timeZone}) · ${a.releasePolicy === 'manual' ? 'results held until you release them' : 'results released automatically'}`}
+            help={`Version ${a.assessmentVersion} · due ${dt(a.dueAt, a.timeZone)} (${zoneNote(a.timeZone)}) · ${a.releasePolicy === 'manual' ? 'results held until you release them' : 'results released automatically'}`}
             actions={<>
               {a.state === 'draft' && <button type="button" className="sp-btn primary" onClick={() => act(() => assignmentAction(a.id, 'publish'), 'Published')}>Publish</button>}
               {a.state === 'published' && <button type="button" className="sp-btn secondary" onClick={() => window.confirm('Close now? Students can no longer submit.') && act(() => assignmentAction(a.id, 'close'), 'Closed')}>Close</button>}
@@ -450,7 +450,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
                         <RosterModeLine row={r} />
                         <RosterLockLine row={r} assignmentId={a.id} onChanged={() => onOpen(a.id)} />
                       </td>
-                      <td className="sp-hide-sm tabular-nums">{new Date(r.dueAt).toLocaleDateString(EN_DATES, { day: 'numeric', month: 'short' })}</td>
+                      <td className="sp-hide-sm tabular-nums">{formatWhen(r.dueAt, { day: 'numeric', month: 'short' }, { timeZone: a.timeZone })}</td>
                       <td className="tabular-nums">{r.score ?? '–'}{r.lmsValueDiffers ? <> <SparkBadge tone="warning">Changed in LMS</SparkBadge></> : null}</td>
                       <td className="end" style={{ textAlign: 'end', whiteSpace: 'nowrap' }}>
                         {r.latestAttemptId && <button type="button" className="sp-btn secondary sm" onClick={() => onReview(r.latestAttemptId)}>Review</button>}{' '}

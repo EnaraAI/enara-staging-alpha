@@ -185,6 +185,12 @@ const App: React.FC = () => {
     if (state.role !== 'student' || mustChangePassword) return;
     refreshSession().then(u => setKidsMode(usesKidsApp('student', u)), () => undefined);
   }, [state.role, mustChangePassword]);
+  // Staff: re-read the account once, so a session saved before the school's clock was sent (schoolTimeZone) gets it.
+  useEffect(() => {
+    if (state.role !== 'admin' && state.role !== 'academic-manager') return;
+    if (mustChangePassword || getSessionUser()?.schoolTimeZone) return;
+    refreshSession().catch(() => undefined);
+  }, [state.role, mustChangePassword]);
 
   const [userName, setUserName] = useState(() => {
     const session = getSessionUser();

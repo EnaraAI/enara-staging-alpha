@@ -7,6 +7,7 @@ import { TeachingEffectivenessPanel } from '../../components/TeachingEffectivene
 import { KpiCard, SparkBadge, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
 import { useUiDesign } from '../../services/useUiDesign';
 import { CheckCircle2, LifeBuoy, Mic, Users } from 'lucide-react';
+import { fmtDateTime, formatWhen } from '../../services/uiFormat';
 
 // P4 outcomes: what was observed for the students in your scope. "Gap
 // closed" only when an independent, unassisted reassessment verified it;
@@ -123,7 +124,7 @@ export const Outcomes: React.FC<{ allowClassFilter?: boolean; showTimeline?: boo
               {timeline && (
                 <ol className="sp-stack" style={{ gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
                   {!timeline.events.length && <li className="sp-empty">No events yet for {timeline.name}.</li>}
-                  {timeline.events.map((e, i) => <li key={i}><span className="sp-meta tabular-nums">{new Date(e.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} · </span>{EVENT_LABEL[e.type] ?? e.type}{e.detail?.mode ? ` (${e.detail.mode.replace('_', ' ')})` : ''}</li>)}
+                  {timeline.events.map((e, i) => <li key={i}><span className="sp-meta tabular-nums">{formatWhen(e.at, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} · </span>{EVENT_LABEL[e.type] ?? e.type}{e.detail?.mode ? ` (${e.detail.mode.replace('_', ' ')})` : ''}</li>)}
                 </ol>
               )}
             </SparkCard>
@@ -194,7 +195,7 @@ export const Outcomes: React.FC<{ allowClassFilter?: boolean; showTimeline?: boo
                 <ol className="space-y-1 text-sm">
                   <li className="font-medium text-slate-800">{timeline.name}</li>
                   {!timeline.events.length && <li className="text-slate-600">No events yet.</li>}
-                  {timeline.events.map((e, i) => <li key={i} className="text-slate-700"><span className="text-xs text-slate-500 tabular-nums">{new Date(e.at).toLocaleString()} · </span>{EVENT_LABEL[e.type] ?? e.type}{e.detail?.mode ? ` (${e.detail.mode.replace('_', ' ')})` : ''}</li>)}
+                  {timeline.events.map((e, i) => <li key={i} className="text-slate-700"><span className="text-xs text-slate-500 tabular-nums">{fmtDateTime(e.at)} · </span>{EVENT_LABEL[e.type] ?? e.type}{e.detail?.mode ? ` (${e.detail.mode.replace('_', ' ')})` : ''}</li>)}
                 </ol>
               )}
             </section>
