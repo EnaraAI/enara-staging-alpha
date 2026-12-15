@@ -30,12 +30,12 @@ jobs:
         run: |
           npm init -y >/dev/null
           npm i --no-save --no-audit --no-fund playwright@1.49.1
-      - name: Set up the exam on lms-test
+      - name: Read the grading (read only)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          MK_MODE: fresh
-          MK_OLD_ASSIGNMENT: asg-56d0621f-4c1e-4a8a-a362-146b3658a1b6
-        run: node setup.mjs
+          MK_ATTEMPT: att-1797319799698-drwf
+          MK_ASSIGNMENT: asg-e8b56614-1870-4550-a84b-0d4186a8da0a
+        run: node inspect.mjs
       - name: Upload screenshots and results
         if: always()
         uses: actions/upload-artifact@v4
