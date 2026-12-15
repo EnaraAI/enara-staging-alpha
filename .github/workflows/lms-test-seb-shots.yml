@@ -35,6 +35,7 @@ jobs:
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
           RUN_SCRIPT: platformlock.mjs
+          PROBE_ASSESSMENT: ASM873294
         run: node "$RUN_SCRIPT"
       - name: Artifact
         if: always()

@@ -159,6 +159,13 @@ try {
     console.log(`note: the lms-test.example school's time zone: ${ltTz ?? 'none (dates in UTC)'}`);
   } catch { /* only a note */ }
 
+  // An earlier run's quiz to look back at (PROBE_ASSESSMENT): how its attempts were closed, from the teacher's flags and roster.
+  if (process.env.PROBE_ASSESSMENT) {
+    const flags = await flagsOf(process.env.PROBE_ASSESSMENT);
+    results.probe = flags.map((f) => ({ type: f.type, source: f.source, attemptId: f.attemptId, why: f.evidence?.why ?? f.evidence?.cause ?? null, closedAt: f.evidence?.closedAt ?? null, lock: f.lock ?? null, createdAt: f.createdAt }));
+    console.log('probe:', JSON.stringify(results.probe));
+  }
+
   // 0. The school default.
   try {
     const dp = await appPage(browser, DIRECTOR, 'admin', DESKTOP, 'en-US');
