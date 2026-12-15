@@ -20,6 +20,7 @@ env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}  # 8 Dec 2026 Modal move: the second account (docs/lms/MODAL_MOVE.md); billing read only
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
+  DIAG_ONLY: ${{ contains(github.event.head_commit.message, '[diag-only]') && '1' || '0' }}
 jobs:
   eval:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
@@ -67,11 +68,33 @@ jobs:
       - name: Modal bill before (bill-only commits)
         if: env.BILL_ONLY == '1'
         run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/mishkat-eval/bill-before.json"
+      - name: Relay diagnosis (diag-only commits; control plane only, no request to any service, no container started)
+        if: env.DIAG_ONLY == '1'
+        run: |
+          cat > "$RUNNER_TEMP/diag.py" <<'EOF'
+          import json, subprocess
+          import modal
+          d = modal.Dict.from_name("tutor-relay-usage")
+          for day in ("2026-12-14", "2026-12-15"):
+              try:
+                  print("RELAY_DICT", day, json.dumps(d.get(day)))
+              except Exception as e:
+                  print("RELAY_DICT", day, "error:", type(e).__name__, str(e)[:200])
+          r = subprocess.run(["modal", "app", "list", "--json"], capture_output=True, text=True)
+          try:
+              for a in json.loads(r.stdout):
+                  if str(a.get("Description") or a.get("description") or a.get("name") or "").startswith(("tutor-relay", "mishkat-allam", "anticheat-embed")):
+                      print("APP", json.dumps(a))
+          except ValueError:
+              print("APP list error:", (r.stderr or r.stdout).strip()[:300])
+          EOF
+          python "$RUNNER_TEMP/diag.py" 2>&1 | grep -viE "token|secret"
+          timeout 25 modal app logs tutor-relay 2>&1 | grep -E "TUTOR_RELAY_DAY|rror|isabled|imit|40[0-9]|50[0-9]" | grep -viE "token|secret" | tail -30 || true
       - run: npm ci --no-audit --no-fund
-        if: env.BILL_ONLY != '1'
+        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
         working-directory: backend
       - name: Data (runner only, pinned)
-        if: env.BILL_ONLY != '1'
+        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/data"; mkdir -p "$D"
@@ -80,7 +103,7 @@ jobs:
           echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/QAES_trait_scores.csv" | sha256sum -c -
           echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/dataset.csv" | sha256sum -c -
       - name: v3b (DeepSeek through the tutor-relay) marks the 50 QAES essays (one batch)
-        if: env.BILL_ONLY != '1'
+        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
         working-directory: backend
         env:
           MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
@@ -90,10 +113,10 @@ jobs:
           EVAL_CONCURRENCY: '4'
         run: npx tsx src/scripts/mishkatEvalV3b.ts 2>&1 | grep --line-buffered -v '"level":"info"'
       - name: Wait for the relay scale-down and the billing report
-        if: always() && env.BILL_ONLY != '1'
+        if: always() && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
         run: sleep 540
       - name: Modal bill after
-        if: always()
+        if: always() && env.DIAG_ONLY != '1'
         run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/mishkat-eval/bill-after.json"
       - uses: actions/upload-artifact@v4
         if: always()
