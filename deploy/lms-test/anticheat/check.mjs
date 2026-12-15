@@ -56,10 +56,10 @@ const noNotice = async (page) => (await page.getByTestId('exam-integrity-notice'
 // She opens it and the submit dialog, then keeps working; nothing is submitted, and the maths teacher archives the quiz after.
 async function arabicView(browser) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-  const title = `فحص آلي للصفحة العربية ${stamp}`;
+  const title = `تمرين قصير ${stamp}`;
   const created = await api(MATHS, 'POST', '/api/assessments', {
     title, subject: 'الرياضيات', curriculumId: 'CUR-SA-MATH', assessmentKind: 'quiz', difficulty: 'Easy', duration: 10, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
-    instructions: 'فحص آلي لصفحة الاختبار؛ يُؤرشف بعد الفحص مباشرة.',
+    instructions: 'تمرين قصير.',
     questions: [
       { id: 'q1', type: 'multiple-choice', text: 'كم يساوي 3 × 4؟', options: ['12', '7', '34', '9'], correctAnswer: '12', points: 1, explanation: '' },
       { id: 'q2', type: 'short-answer', text: 'اكتب ناتج 8 × 3 بالأرقام.', correctAnswer: '24', points: 1, explanation: '' },
@@ -120,10 +120,10 @@ async function arabicView(browser) {
 // graded, the rules raise tab_leave and paste for the teacher and the director, with Arabic and English reasons; others are refused.
 async function flagsCheck(browser) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-  const title = `Integrity rules check ${stamp}`;
+  const title = `Practice check ${stamp}`;
   const created = await api(TEACHER, 'POST', '/api/assessments', {
     title, subject: 'English', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Easy', duration: 10, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
-    instructions: 'A short automatic check of the exam page (trial class).',
+    instructions: 'A short practice check.',
     questions: [
       { id: 'q1', type: 'multiple-choice', text: 'Choose the colour of the sky on a clear day.', options: ['blue', 'green', 'red', 'black'], correctAnswer: 'blue', points: 1, explanation: '' },
       { id: 'q2', type: 'short-answer', text: 'Write the word: blue', correctAnswer: 'blue', points: 1, explanation: '' },
@@ -256,6 +256,8 @@ async function pageCheck(browser) {
   }
 }
 
+// Live-check data has neutral names ("Practice check …", objective code PC-…): no "integrity" text may reach a student screen,
+// even in the trial class.
 // Step 8: the confirmation questions. Typed questions on the objective from a test she never took; their texts differ from the
 // flagged test's.
 const CONFIRM_QS = [13, 14, 15].map((a, i) => ({ id: `c${i + 1}`, type: 'short-answer', text: `Write ${a} × ${i + 2} in digits.`, correctAnswer: String(a * (i + 2)) }));
@@ -372,7 +374,7 @@ async function unexpectedCheck(browser) {
   const quiz = async (title, objectiveId, questions) => {
     const created = await api(TEACHER, 'POST', '/api/assessments', {
       title, subject: 'English', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Easy', duration: 15, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
-      instructions: 'A short automatic check (trial class); archived after.', questions: questions.map((q) => ({ points: 1, explanation: '', objectiveIds: [objectiveId], difficulty: 2, ...q })),
+      instructions: 'A short practice check.', questions: questions.map((q) => ({ points: 1, explanation: '', objectiveIds: [objectiveId], difficulty: 2, ...q })),
     });
     const assessmentId = (created.body?.assessment ?? created.body)?.id;
     await api(TEACHER, 'POST', `/api/assessments/${assessmentId}/publish`, {});
@@ -393,7 +395,7 @@ async function unexpectedCheck(browser) {
     return { attemptId, status: sub.status };
   };
 
-  const o = await api(TEACHER, 'POST', '/api/learning/objectives', { curriculumId: CURRICULUM, code: `AC-UC-${stamp}`, title: `Automatic integrity check ${stamp} (trial class; archived after)` });
+  const o = await api(TEACHER, 'POST', '/api/learning/objectives', { curriculumId: CURRICULUM, code: `PC-${stamp}`, title: `Practice check ${stamp}` });
   const objectiveId = (o.body?.objective ?? o.body)?.id;
   const ap = objectiveId ? await api(TEACHER, 'POST', `/api/learning/objectives/${objectiveId}/approve`, {}) : { status: 0 };
   check('D: a fresh check objective in the trial curriculum', o.status < 300 && ap.status < 300, `create ${o.status}, approve ${ap.status}`);
@@ -402,7 +404,7 @@ async function unexpectedCheck(browser) {
     let wrongOk = 0;
     for (let i = 1; i <= 5; i++) {
       const a = i + 2;
-      const { assignmentId } = await quiz(`Integrity check practice ${i} (${stamp})`, objectiveId, [
+      const { assignmentId } = await quiz(`Practice check ${i} (${stamp})`, objectiveId, [
         { id: 'q1', type: 'multiple-choice', text: `What is ${a} × 3?`, options: [String(a * 3), '1', '2', '0'], correctAnswer: String(a * 3) },
         { id: 'q2', type: 'multiple-choice', text: `What is ${a} × 4?`, options: [String(a * 4), '1', '2', '0'], correctAnswer: String(a * 4) },
       ]);
@@ -413,8 +415,8 @@ async function unexpectedCheck(browser) {
     let practiceId = null;
     if (STEP8) {
       const pr = await api(TEACHER, 'POST', '/api/assessments', {
-        title: `Integrity check extra practice (${stamp})`, subject: 'English', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Easy', duration: 10, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
-        instructions: 'A short automatic check (trial class); archived after.', questions: CONFIRM_QS.map((q) => ({ points: 1, explanation: '', objectiveIds: [objectiveId], difficulty: 2, ...q })),
+        title: `Practice check extra (${stamp})`, subject: 'English', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Easy', duration: 10, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
+        instructions: 'A short practice check.', questions: CONFIRM_QS.map((q) => ({ points: 1, explanation: '', objectiveIds: [objectiveId], difficulty: 2, ...q })),
       });
       practiceId = (pr.body?.assessment ?? pr.body)?.id ?? null;
       if (practiceId) madeTests.push(practiceId);
@@ -422,7 +424,7 @@ async function unexpectedCheck(browser) {
       check('8: a published practice test on the objective, not given to her', pr.status < 300 && pub.status < 300, `create ${pr.status}, publish ${pub.status}`);
     }
     const typed = Array.from({ length: 10 }, (_, i) => ({ id: `q${i + 1}`, type: 'short-answer', text: `Write ${i + 3} × ${(i % 4) + 6} in digits.`, correctAnswer: String((i + 3) * ((i % 4) + 6)) }));
-    const title = `Integrity check typed answers (${stamp})`;
+    const title = `Practice check typed (${stamp})`;
     const { assessmentId, assignmentId } = await quiz(title, objectiveId, typed);
     const { attemptId } = await takeViaApi(assignmentId, Object.fromEntries(typed.map((q) => [q.id, q.correctAnswer])));
 
@@ -523,6 +525,14 @@ const STEP8 = STEPS.includes('8');
 // Read only: what tester01 sees that came from the checks (names below), on each of her pages' data and on her dashboard.
 const CHECK_NAMES = /integrity|AC-UC-|archived after|extra practice|Automatic .*check/i;
 async function auditTester(browser) {
+  if (STEPS.includes('tidy')) {
+    // Archive any check assignment of the trial class that is still open (e.g. from a run that stopped early).
+    const list = await api(TEACHER, 'GET', `/api/assignments?classId=${CLASS}`);
+    const stray = (list.body?.assignments ?? []).filter((a) => /^(Integrity( rules)? check|Practice check) /.test(a.title ?? ''));
+    let done = 0;
+    for (const a of stray) if ((await api(TEACHER, 'POST', `/api/assignments/${a.id}/archive`, {})).status < 300) done++;
+    check('tidy: open check assignments in 7T archived', done === stray.length, `${done}/${stray.length}: ${stray.map((a) => a.title).join('; ')}`);
+  }
   const paths = ['/api/me/dashboard', '/api/me/next-steps', '/api/me/reviews', '/api/me/assignments', '/api/me/results', '/api/me/results/analytics',
     '/api/me/analytics/overview', '/api/me/analytics/subjects', '/api/me/analytics/assessments', '/api/me/recommendations', '/api/me/learning-engine',
     '/api/me/study-plan', '/api/me/events', '/api/me/achievements', '/api/me/assessments', '/api/me/courses'];

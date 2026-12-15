@@ -33,7 +33,7 @@ jobs:
       - name: Check on lms-test
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          AC_STEPS: 'audit'
+          AC_STEPS: 'audit,tidy'
           AC_SHOT: audit
         run: node check.mjs
       - name: Upload screenshots and results
