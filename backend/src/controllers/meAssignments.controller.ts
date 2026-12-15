@@ -20,7 +20,7 @@ import { evidenceFor, publicSettings } from '../services/speakingExam';
 import { foldForStudent } from '../services/multiClass';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from '../services/gradeLedger';
-import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
+import { mishkat7bWarmDue, prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 import { isLocked, lockedExamStatus, sebVerified } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
@@ -525,6 +525,9 @@ export const saveAssignmentDraft = asyncHandler(async (req: AuthRequest, res: Re
   );
   if (!saved) throw new AppError('This attempt is no longer open', 409, 'ATTEMPT_CLOSED');
   res.json({ savedAt: now });
+  // Mishkat7B pre-warm on draft save too (owner, 15 Dec 2026): keeps the model up while the learner writes. At most one call a minute;
+  // the questions are read only when a call is due. Never delays or fails the save.
+  if (mishkat7bWarmDue()) void getVersion(saved.assessmentId, saved.assessmentVersion ?? a.assessmentVersion).then((v) => prewarmMishkat7b(v.questions as unknown[])).catch(() => undefined);
 });
 
 // POST /api/me/assignments/:id/attempts/:attemptId/submit { answers }

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SAUDI_SCHOOL_ID } from '../src/maintenance/fullSeed/saudiPlan';
 
 // Saudi pack PR 16: the Mishkat check's setup, grading step, report and cleanup on the seeded demo school. No model or Mishkat call:
@@ -76,5 +76,41 @@ describe('Mishkat check (in-memory database)', () => {
 
     const done = await C.cleanupCheck(SAUDI_SCHOOL_ID, out.previous);
     expect(done.restored).toEqual({ teaching_workflow_enabled: false, ai_grading_enabled: null });
+  }, 60_000);
+
+  it('Mishkat7B cold at grading time: the run waits for it (background, attempt stays grading_in_progress), then sends the answers to it', async () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, { ENARA_ENGINE_V2: 'mishkat7b', MISHKAT7B_ENDPOINT: 'https://allam.test', MISHKAT7B_TOKEN: 'tok' });
+    const { AssessmentAttempt } = await import('../src/models/AssessmentAttempt');
+    const seen: { path: string; status: string | undefined }[] = [];
+    let attemptId = '';
+    // The service is cold for the first /warm (no answer), up for the second; every /grade is refused (Mishkat unavailable, so the
+    // answer waits for the teacher: v3b is not configured here). Each call records the attempt's status at that moment.
+    let warmCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url).pathname;
+      seen.push({ path, status: (await AssessmentAttempt.findOne({ id: attemptId }).select('gradingStatus').lean())?.gradingStatus });
+      if (path === '/warm') { warmCalls++; if (warmCalls === 1) throw new Error('aborted'); return { ok: true }; }
+      return { ok: false };
+    }));
+    try {
+      const out = await C.setupCheck(SAUDI_SCHOOL_ID, teacherId, ['ar'], new Date(Date.now() + 10_000));
+      if ('error' in out) throw new Error(out.error);
+      attemptId = out.attempts[0].attemptId;
+      const { processAttempt } = await import('../src/services/autoGrading');
+      const started = Date.now();
+      expect(await processAttempt(attemptId)).toBe('review');
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1_900); // one pause between the two /warm calls
+      expect(seen.slice(0, 2)).toEqual([{ path: '/warm', status: 'grading_in_progress' }, { path: '/warm', status: 'grading_in_progress' }]);
+      expect(seen.slice(2).every((c) => c.path === '/grade')).toBe(true);
+      expect(seen.length).toBeGreaterThan(2);
+      const after = await AssessmentAttempt.findOne({ id: attemptId }).lean();
+      expect(after!.gradingStatus).toBe('needs_review');
+      expect(after!.answers[0].mishkat).toMatchObject({ status: 'unavailable', reason: 'http_error' });
+      await C.cleanupCheck(SAUDI_SCHOOL_ID, out.previous);
+    } finally {
+      vi.unstubAllGlobals();
+      process.env = saved;
+    }
   }, 60_000);
 });
