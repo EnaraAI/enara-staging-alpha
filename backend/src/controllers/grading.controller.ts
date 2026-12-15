@@ -27,6 +27,7 @@ import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { gradeLedgerOn, recordGradeChange } from '../services/gradeLedger';
 import { overrideCheck } from '../services/gradingOverride';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
+import { isWaitingText } from '../services/waitingText';
 
 async function loadAttemptForStaff(req: AuthRequest, attemptId: string) {
   const attempt = await AssessmentAttempt.findOne({ id: attemptId, status: 'submitted', assignmentId: { $exists: true } });
@@ -220,6 +221,9 @@ export const scoreAnswer = asyncHandler(async (req: AuthRequest, res: Response) 
     throw new AppError('Give a reason when changing an answer-key score or not following the AI proposal', 400, 'REASON_REQUIRED');
   }
   const feedback = body.feedback !== undefined ? getOptionalString(body, 'feedback', { max: 2000 }) : score.method === 'ai_proposal' ? score.feedback : answer.feedback;
+  // The "waiting for your teacher" lines go once the teacher has scored the answer (services/waitingText.ts).
+  const keptFeedback = isWaitingText(feedback) ? '' : feedback;
+  const clearExplanation = isWaitingText(answer.scoreExplanation);
   const now = new Date();
   const action = score.method === 'ai_proposal' ? 'proposal_accepted' : overridesRule || overridesProposal || engineOverride ? 'override' : 'scored';
   const updated = await AssessmentAttempt.findOneAndUpdate(
@@ -229,7 +233,8 @@ export const scoreAnswer = asyncHandler(async (req: AuthRequest, res: Response) 
         'answers.$[a].points': score.points,
         'answers.$[a].method': score.method,
         'answers.$[a].criterionScores': score.criterionScores,
-        'answers.$[a].feedback': feedback,
+        'answers.$[a].feedback': keptFeedback,
+        ...(clearExplanation ? { 'answers.$[a].scoreExplanation': '' } : {}),
         'answers.$[a].needsReview': false,
         ...(isOpenEngine(q) ? {
           'answers.$[a].flagged': false,

@@ -21,7 +21,6 @@ import { foldForStudent } from '../services/multiClass';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from '../services/gradeLedger';
 import { mishkat7bWarmDue, prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
-import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 import { isLocked, lockedExamStatus, sebVerified } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
 import { scheduleDeviceChecks } from '../examIntegrity/runDeviceChecks';
@@ -150,7 +149,8 @@ function resultView(t: AttemptLike, revealKey: boolean) {
       scoreExplanation: a.scoreExplanation ?? null,
       strengths: a.strengths ?? [],
       improvements: a.improvements ?? [],
-      criterionScores: publicMishkatAnswer({ criterionScores: a.criterionScores }).criterionScores ?? undefined, // never the base model's name (mishkat7b/naming.ts)
+      // Only the score per criterion: never who scored it, its reason or any grader's name (owner, 15 Dec 2026).
+      criterionScores: a.criterionScores?.map((c) => ({ criterionId: c.criterionId, levelId: c.levelId, points: c.points })),
       ...(revealKey ? { correctAnswer: a.correctAnswer, explanation: a.explanation, isCorrect: a.isCorrect } : {}),
     })),
     answerKeyShown: revealKey,

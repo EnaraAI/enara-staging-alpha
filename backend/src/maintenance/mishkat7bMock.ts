@@ -23,12 +23,14 @@ router.post('/grade', (req: Request, res: Response) => {
   if (typeof b.question !== 'string' || !b.question.includes(MARK)) { res.status(503).json({ error: 'not an E2E question' }); return; }
   // A source-grounded request (switch mishkat7bSource): it must carry the source text; each reason names its kind (scenario 63 checks it).
   if (b.source !== undefined && (typeof b.source?.text !== 'string' || !b.source.text.trim() || (b.source.kind !== 'passage' && b.source.kind !== 'transcript'))) { res.status(400).json({ error: 'bad source' }); return; }
-  const tag = b.source ? ` (source: ${String(b.source.kind)})` : '';
+  // Like the real service, reasons are written in the language of the answer: Arabic for an Arabic request (lang ar), else English.
+  const arabic = String((b as { lang?: unknown }).lang ?? '').startsWith('ar');
+  const tag = b.source ? (arabic ? ` (المصدر: ${b.source.kind === 'transcript' ? 'تفريغ التسجيل' : 'النص'})` : ` (source: ${String(b.source.kind)})`) : '';
   const criteria = (Array.isArray(b.rubric) ? b.rubric : []).map((c) => {
     const pts = c.levels.map((l) => l.points).sort((x, y) => x - y);
     return c.id === 'mechanics'
-      ? { id: c.id, level: pts[0], reason: `E2E stand-in: unsure${tag}`, confidence: 0.3 }
-      : { id: c.id, level: pts[pts.length - 1], reason: `E2E stand-in${tag}`, confidence: 0.9 };
+      ? { id: c.id, level: pts[0], reason: `${arabic ? 'بديل الاختبار: غير متأكد' : 'E2E stand-in: unsure'}${tag}`, confidence: 0.3 }
+      : { id: c.id, level: pts[pts.length - 1], reason: `${arabic ? 'تحقّق هذا المعيار في الإجابة (بديل الاختبار).' : 'E2E stand-in'}${tag}`, confidence: 0.9 };
   });
   res.json({ version: MOCK_VERSION, criteria, latency_ms: 1 });
 });

@@ -100,6 +100,6 @@ test.describe.serial('63b · Mishkat7B grades a humanities essay against its pas
     const essay = review.items[0].answer;
     expect(essay).toMatchObject({ points: max, flagged: true, engine: ENGINE, grader: `mishkat:${ENGINE}` });
     expect(essay.criteria.length).toBeGreaterThan(0);
-    for (const c of essay.criteria) expect(c).toMatchObject({ scoredBy: 'mishkat', reason: 'E2E stand-in (source: passage)' });
+    for (const c of essay.criteria) expect(c).toMatchObject({ scoredBy: 'mishkat', reason: 'تحقّق هذا المعيار في الإجابة (بديل الاختبار). (المصدر: النص)' }); // reasons in the answer's language, like the real service
   });
 });
