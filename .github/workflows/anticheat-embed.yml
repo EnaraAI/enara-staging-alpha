@@ -1,12 +1,13 @@
 # anticheat-embed: deploy the embedding service for semantic_similarity (deploy/modal/anticheat-embed, multilingual-e5-small on CPU,
 # scales to zero) to the MODAL2 workspace and check it live through the LMS server's own client (check_live.ts).
-# Runs on a push to its own branch only. Secrets: MODAL2_TOKEN_ID / MODAL2_TOKEN_SECRET (deploy), LMSTEST_MAINTENANCE_TOKEN (the
+# Runs on a push to its own branch only: claude/lms-anticheat-embed-run deploys and checks once; claude/lms-anticheat-embed-bill
+# only prints Modal's billed cost for the app (modal billing report, full hours; no deploy, no container started). Secrets: MODAL2_TOKEN_ID / MODAL2_TOKEN_SECRET (deploy), LMSTEST_MAINTENANCE_TOKEN (the
 # service's Bearer is derived from it: HMAC-SHA256(key = that token, "anticheat-embed/v1"), the same derivation the LMS server makes
 # from its MAINTENANCE_CI_TOKEN, so no new secret is set by hand). Nothing secret is printed. test.enara.app is frozen and never called.
 name: anticheat-embed
 on:
   push:
-    branches: ['claude/lms-anticheat-embed-run']
+    branches: ['claude/lms-anticheat-embed-run', 'claude/lms-anticheat-embed-bill']
 permissions:
   contents: read
 concurrency:
@@ -14,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.ref_name == 'claude/lms-anticheat-embed-run'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -59,3 +60,30 @@ jobs:
         run: |
           npm ci --no-audit --no-fund --loglevel=error
           npx tsx ../deploy/modal/anticheat-embed/check_live.ts
+
+  billing:
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.ref_name == 'claude/lms-anticheat-embed-bill'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Billed cost of anticheat-embed today and yesterday (UTC, full hours)
+        run: |
+          modal billing report --start yesterday --resolution h --show-resources --json > report.json
+          python - <<'EOF'
+          import json
+          rows = json.load(open("report.json"))
+          rows = rows if isinstance(rows, list) else rows.get("data", rows.get("items", []))
+          mine = [r for r in rows if "anticheat-embed" in json.dumps(r)]
+          total = sum(float(r.get("cost", 0) or 0) for r in mine)
+          for r in mine:
+              print(r.get("interval_start") or r.get("interval"), r.get("description") or r.get("object_id"), r.get("cost"), r.get("resources", ""))
+          print(f"anticheat-embed billed: ${total:.4f} over {len(mine)} hourly rows; all apps in the report: ${sum(float(r.get('cost', 0) or 0) for r in rows):.4f}")
+          if rows:
+              print("fields:", sorted(rows[0].keys()))
+          EOF
