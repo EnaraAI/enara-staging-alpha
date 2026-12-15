@@ -10,13 +10,14 @@
 # and the choices; [test] = the ONE test job (needs the committed sa_choice.json) + DeepSeek B and v3b + report; [bill-only].
 # [val-only] = the validation job alone (adapters already on the volume). 15 Dec, 6:55 PM: run 49590797547 trained A and B (both finished);
 # its validation job stopped at the short read-out check (exact equality too strict for batched bf16), now a tolerance check.
+# [essay] = essay exam (owner go 6:04 PM UTC): DeepSeek D + v3b on the LAILA-200 requests (no GPU; r3 scores reused from 49600196559).
 # 7:16 PM: validation run 49596641313 done; choices committed (sa_choice.json, 904672e51) before the test.
 # 15 Dec 2026: dry run 49590437028 passed (test 500 / 50 old, val q1,8,19,21 = 400, rows A 2,108 / B 3,608, prompts identical).
 name: mishkat sa train
 on:
   push:
     branches: ['claude/lms-mishkat-sa-train']
-    paths: ['.github/workflows/mishkat-sa-train.yml', 'scripts/mishkat-sa/**', 'backend/src/scripts/mishkatSa*.ts']
+    paths: ['.github/workflows/mishkat-sa-train.yml', 'scripts/mishkat-sa/**', 'backend/src/scripts/mishkatSa*.ts', 'backend/src/scripts/mishkatEssayDeepseek.ts']
 permissions:
   contents: read
 concurrency:
@@ -29,6 +30,7 @@ env:
   TRAIN: ${{ contains(github.event.head_commit.message, '[train]') && '1' || '0' }}
   TEST: ${{ contains(github.event.head_commit.message, '[test]') && '1' || '0' }}
   VALONLY: ${{ contains(github.event.head_commit.message, '[val-only]') && '1' || '0' }}
+  ESSAY: ${{ contains(github.event.head_commit.message, '[essay]') && '1' || '0' }}
   ROUND: s1
   STOP_USD: '10.40'   # today's whole-workspace spend before this task (about $6.40) + the task's $4 cap
   R3_COMMIT: 3b37b0aa33fa79baea43db925dd84935661c0b0f   # r3's data builder (claude/tutor-mishkat-7b, round 3), read-only
@@ -119,7 +121,7 @@ jobs:
           print(f"prompt check: {n} requests identical")
           EOF
       - name: LAILA-200 regression requests (CPU, runner only; the stage-1 batch)
-        if: env.TEST == '1' && env.BILL_ONLY != '1'
+        if: (env.TEST == '1' || env.ESSAY == '1') && env.BILL_ONLY != '1'
         env: { LE_DATA: '${{ runner.temp }}/data' }
         run: |
           set -euo pipefail
@@ -193,8 +195,19 @@ jobs:
         if: always() && env.TEST == '1' && env.BILL_ONLY != '1'
         env: { LE_DATA: '${{ runner.temp }}/data' }
         run: python scripts/mishkat-sa/sa_report.py "$OUT/test.jsonl" scripts/mishkat-sa/sa_choice.json "$OUT/split.json" "$OUT/results-B.json" "$OUT/results-v3b.json" "$OUT/report.json" | tee "$OUT/report.md"
+      - name: Essay exam (LAILA-200), DeepSeek only, once (direct per-trait prompt D, then the v3b engine); r3's scores are reused
+        if: env.ESSAY == '1' && env.BILL_ONLY != '1'
+        env: { CI_TOKEN: '${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}', STOP_USD: '9.50' }
+        run: |
+          python -c "import hashlib,hmac,os; print('::add-mask::' + hmac.new(os.environ['CI_TOKEN'].encode(), b'tutor-llm/v1', hashlib.sha256).hexdigest())"
+          python "$RUNNER_TEMP/bill.py" "$OUT/bill-before.json"
+          python "$RUNNER_TEMP/guard.py" "$OUT/bill-before.json" 0.9
+          cd backend && set -o pipefail
+          MAINTENANCE_CI_TOKEN="$CI_TOKEN" EVAL_ESSAYS="$RUNNER_TEMP/testreq/laila_test.jsonl" EVAL_OUT="$OUT" EVAL_SPEND_STOP_USD="$STOP_USD" EVAL_V3B_BOUND_USD=3.0 \
+            timeout 3000 npx tsx src/scripts/mishkatEssayDeepseek.ts 2>&1 | grep --line-buffered -v '"level":"info"' | grep -viE "secret|bearer" | cut -c1-500 | tee "$RUNNER_TEMP/essay.log"
+          if grep -qiE "STOP: workspace limit" "$RUNNER_TEMP/essay.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
       - name: Modal bill after
-        if: always() && (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1') && env.BILL_ONLY != '1'
+        if: always() && (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1' || env.ESSAY == '1') && env.BILL_ONLY != '1'
         run: sleep 300; python "$RUNNER_TEMP/bill.py" "$OUT/bill-after.json"
       - uses: actions/upload-artifact@v4
         if: always()
