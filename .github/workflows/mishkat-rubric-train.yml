@@ -22,7 +22,7 @@ env:
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   RUN: ${{ contains(github.event.head_commit.message, '[train-eval]') && '1' || '0' }}
   BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
-  ROUND: c4r1
+  ROUND: c4r2
   STOP_USD: '13.00'
   R3_COMMIT: 3b37b0aa33fa79baea43db925dd84935661c0b0f   # r3's data builder (claude/tutor-mishkat-7b, round 3), read-only
   OUT: ${{ github.workspace }}/out
@@ -79,6 +79,7 @@ jobs:
                   lines = (r.stdout + r.stderr).splitlines(); print("LOG_LINES", len(lines))
                   for l in lines[-80:]: print("LOG", l[:240])
           EOF
+          for d in / /c4r1 /c4r1/c4 /c4r2 /c4r2/c4; do echo "VOL $d:"; timeout 60 modal volume ls mishkat-rubric-train "$d" 2>&1 | grep -viE "secret|token_" | head -20 || true; done
       - name: Data (runner only, pinned)
         if: env.BILL_ONLY != '1'
         run: |
@@ -141,8 +142,8 @@ jobs:
         if: env.RUN == '1'
         run: |
           set -o pipefail; rc=0
-          modal run scripts/mishkat-rubric-train/rt_ft.py --stage train --cfg "{\"round\":\"$ROUND\",\"configs\":[\"c4\"],\"maxMin\":55,\"lr\":5e-5,\"tokensPerBatch\":8192}" \
-            --data "$RUNNER_TEMP/rows" --out "$OUT/train.json" 2>&1 | tee "$RUNNER_TEMP/train.log" | grep -vE "^\s*$" | grep -viE "secret|token_" | cut -c1-400 || rc=$?
+          timeout 3600 modal run scripts/mishkat-rubric-train/rt_ft.py --stage train --cfg "{\"round\":\"$ROUND\",\"configs\":[\"c4\"],\"maxMin\":52,\"lr\":5e-5,\"tokensPerBatch\":8192}" \
+            --data "$RUNNER_TEMP/rows" --out "$OUT/train.json" 2>&1 | tee "$RUNNER_TEMP/train.log" | grep --line-buffered -vE "^\s*$" | grep --line-buffered -viE "secret|token_" | cut -c1-400 || rc=$?
           if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/train.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
           python -c "import json,sys; r=json.load(open(sys.argv[1]))['c4']; print('finished', r.get('finished'), 'steps', r.get('stepsDone'), '/', r.get('stepsPlanned')); sys.exit(0 if r.get('stepsDone',0) >= r.get('checkpoints',{}).get('half',10**9) else 1)" "$OUT/train.json" || { echo "no checkpoint saved; no evaluation"; exit 1; }
           exit $rc

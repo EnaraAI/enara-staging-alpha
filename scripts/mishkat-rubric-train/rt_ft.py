@@ -5,6 +5,9 @@
 #   train  ONE config "c4": warm start from r3, lr 5e-5, 1 epoch, loss on the reply, length-bucketed batches, checkpoints at half and end.
 #   eval   r3 and the end checkpoint (the half one only if training stopped early) on every evaluation set: essays and short answers at
 #          700 tokens, the 500-answer point requests at 32 tokens (the short read-out is checked against 700 tokens on 200 of them).
+# 16 Dec, 1:00 AM: the first training run (49650683875) printed no step in 80 minutes (bill +$0.06 only: most likely the container
+# failed at the first step and the input waited for an L40S); it was cancelled. Now: L40S or A100-40GB, the first 5 steps are logged,
+# and the workflow caps the training call at 60 minutes of wall time.
 # Only ids, levels and probabilities leave Modal; no text. Data come as call arguments from the Actions runner.
 import json, math, os, random, time
 import modal
@@ -28,7 +31,7 @@ REASON = ['لا تذكر الإجابة هذه النقطة.', 'تذكر الإ�
 point_reply = lambda lv: json.dumps({'criteria': {'point_1': {'level': lv, 'reason': REASON[lv]}}}, ensure_ascii=False)
 
 
-@app.function(image=train_img, gpu='L40S', volumes={'/hf': hf, '/ft': ft, '/mine': mine}, timeout=2 * 3600)
+@app.function(image=train_img, gpu=['L40S', 'A100-40GB'], volumes={'/hf': hf, '/ft': ft, '/mine': mine}, timeout=2 * 3600)
 def train(cfg: dict, rows: list) -> dict:
     import torch
     import torch.nn.functional as F
@@ -99,6 +102,7 @@ def train(cfg: dict, rows: list) -> dict:
         loss = total / (tgt != -100).sum()
         loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); sch.step(); opt.zero_grad(); step += 1
         tl.append(loss.item()); del logits, ce, total, loss
+        if step <= 5: print(name, {'step': step, 'loss': round(tl[-1], 4), 'min': round((time.time() - t0) / 60, 2)}, flush=True)
         if step % 25 == 0: log.append({'step': step, 'loss25': round(sum(tl) / len(tl), 4), 'min': round((time.time() - t0) / 60, 1)}); tl = []; print(name, log[-1], flush=True)
         if step in marks: save_adapter(f'{root}/{marks[step]}'); mine.commit(); print(f'{name}: saved {marks[step]} at step {step}', flush=True)
         if time.time() > deadline: stopped = True; break
@@ -160,7 +164,7 @@ def read_output(out, maps):
     return res
 
 
-@app.function(image=vllm_img, gpu='L40S', volumes={'/hf': hf, '/ft': ft, '/mine': mine}, timeout=3600)
+@app.function(image=vllm_img, gpu=['L40S', 'A100-40GB'], volumes={'/hf': hf, '/ft': ft, '/mine': mine}, timeout=3600)
 def evaluate(cfg: dict, sets: dict):
     from transformers import AutoTokenizer
     from vllm import LLM, SamplingParams
