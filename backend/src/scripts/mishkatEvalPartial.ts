@@ -23,10 +23,10 @@ export const TUNE_SEED = SEED + 1;
 const TUNE_Q = 10, PER_Q = 10;
 const BINS: [number, number][] = [[0, 1], [1.5, 2.5], [3, 3.5], [4, 4.5], [5, 5]];
 const STEM = 'سؤال من امتحان الدراسات الاجتماعية (التاريخ) للصف الثالث الثانوي. أجب إجابة قصيرة.';   // as run 2
-const RELAY = process.env.EVAL_RELAY ?? 'https://mohamedsaberelkholy--tutor-relay-web.us-east.modal.run/v1';   // override: local tests only
-const MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+export const RELAY = process.env.EVAL_RELAY ?? 'https://mohamedsaberelkholy--tutor-relay-web.us-east.modal.run/v1';   // override: local tests only
+export const MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
 const EMBED = process.env.EVAL_EMBED ?? 'https://mohamedsaberelkholy--anticheat-embed-web.us-east.modal.run';   // override: local tests only
-const LMS_TEST_V2 = 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,liveParallelGrade,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister,avatarLiveTutor,avatarGestures,smartScreen,fushaTashkeel,mainWake,ourVoice,ourListen,ourListenEn,ourListenLangDetect,avatarSources,lessonScope,liveJoinSpeech';
+export const LMS_TEST_V2 = 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,liveParallelGrade,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister,avatarLiveTutor,avatarGestures,smartScreen,fushaTashkeel,mainWake,ourVoice,ourListen,ourListenEn,ourListenLangDetect,avatarSources,lessonScope,liveJoinSpeech';
 
 const shuffle = <T>(xs: T[], r: () => number): T[] => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -89,10 +89,10 @@ async function methodC(items: Item[], key: string) {
 // B (coordinator, 1:55 PM): ONE direct DeepSeek chat call per test answer through tutor-relay (no engine), a short Arabic prompt listing
 // every content point and asking for a separate yes/no per point. Fixed prompt, nothing tuned. Reasoning off the way the engine's adapter
 // does it (reasoning_effort none; on HTTP 400 the next form, as llmProvider does). No retry of a judgement.
-const B_SYSTEM = 'أنت مصحح لامتحان تاريخ للصف الثالث الثانوي. ستصلك نقاط الإجابة النموذجية مرقمة، ثم إجابة الطالب. '
+export const B_SYSTEM = 'أنت مصحح لامتحان تاريخ للصف الثالث الثانوي. ستصلك نقاط الإجابة النموذجية مرقمة، ثم إجابة الطالب. '
   + 'لكل نقطة على حدة: هل ذكر الطالب معناها، ولو بكلمات مختلفة أو بشكل مختصر؟ احكم على كل نقطة وحدها، ولا تنقل حكم نقطة إلى غيرها. '
   + 'أجب بـ JSON فقط بهذا الشكل: {"points":[{"n":1,"present":true},{"n":2,"present":false}]} ولا تكتب أي شيء آخر.';
-const B_FORMS: Record<string, unknown>[] = [{ reasoning_effort: 'none' }, { chat_template_kwargs: { thinking: false, enable_thinking: false } }, {}];
+export const B_FORMS: Record<string, unknown>[] = [{ reasoning_effort: 'none' }, { chat_template_kwargs: { thinking: false, enable_thinking: false } }, {}];
 async function methodB(items: Item[], key: string, guard: SpendGuard) {
   let form = 0, prompt = 0, completion = 0;
   const results: Record<string, unknown>[] = [], s0 = Date.now(), queue = [...items];
@@ -137,8 +137,8 @@ async function methodB(items: Item[], key: string, guard: SpendGuard) {
 // Spend guard (coordinator, 1:55 PM: the live tutor on lms-test goes down when the workspace hits its limit): stop a method once the
 // workspace's spend today reaches $3.70. The check is Modal's billing report (read at most every 15 answers), plus, while A runs, the GPU
 // time A has used so far at the L40S rate, counted as not yet billed (the report lags). A failed read stops too.
-const SPEND_STOP_USD = 3.7, L40S_USD_PER_SEC = 1.95 / 3600;
-class SpendGuard {
+const SPEND_STOP_USD = Number(process.env.EVAL_SPEND_STOP_USD ?? 3.7), L40S_USD_PER_SEC = 1.95 / 3600;
+export class SpendGuard {
   stopped = false; reads: { at: string; billed: number | null; estUnbilled: number; why: string }[] = []; gpuSince: number | null = null;
   async check(why: string) {
     const { execFileSync } = await import('child_process');
