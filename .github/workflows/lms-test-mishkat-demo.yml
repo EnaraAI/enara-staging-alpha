@@ -30,12 +30,11 @@ jobs:
         run: |
           npm init -y >/dev/null
           npm i --no-save --no-audit --no-fund playwright@1.49.1
-      - name: Read the grading (read only)
+      - name: Grading readiness (read only)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          MK_ATTEMPT: att-1797319799698-drwf
-          MK_ASSIGNMENT: asg-e8b56614-1870-4550-a84b-0d4186a8da0a
-        run: node inspect.mjs
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: node readiness.mjs
       - name: Upload screenshots and results
         if: always()
         uses: actions/upload-artifact@v4
