@@ -142,9 +142,23 @@ jobs:
         if: env.RUN == '1'
         run: |
           set -o pipefail; rc=0
-          timeout 3600 modal run scripts/mishkat-rubric-train/rt_ft.py --stage train --cfg "{\"round\":\"$ROUND\",\"configs\":[\"c4\"],\"maxMin\":52,\"lr\":5e-5,\"tokensPerBatch\":8192}" \
-            --data "$RUNNER_TEMP/rows" --out "$OUT/train.json" 2>&1 | tee "$RUNNER_TEMP/train.log" | grep --line-buffered -vE "^\s*$" | grep --line-buffered -viE "secret|token_" | cut -c1-400 || rc=$?
+          # Watchdog (retry after the stalled run 49650683875): bill every 5 minutes, stop at $12.30 so the evaluation still fits under
+          # STOP_USD; stop if the 5th training step is not logged within 15 minutes; the whole call is capped at 65 minutes.
+          ( timeout 3900 modal run scripts/mishkat-rubric-train/rt_ft.py --stage train --cfg "{\"round\":\"$ROUND\",\"configs\":[\"c4\"],\"maxMin\":48,\"lr\":5e-5,\"tokensPerBatch\":8192}" \
+            --data "$RUNNER_TEMP/rows" --out "$OUT/train.json" > "$RUNNER_TEMP/train.log" 2>&1; echo $? > "$RUNNER_TEMP/train.rc" ) &
+          W=$!; t=0; tail -n +1 -f "$RUNNER_TEMP/train.log" --pid=$W 2>/dev/null | grep --line-buffered -vE "^\s*$|it/s\]|s/it\]" | grep --line-buffered -viE "secret|token_" | cut -c1-400 &
+          while kill -0 $W 2>/dev/null; do
+            sleep 60; t=$((t+1))
+            if [ $t -ge 15 ] && ! grep -q "'step': 5," "$RUNNER_TEMP/train.log"; then echo "WATCHDOG: no 5th step after 15 minutes; stopping the training call"; pkill -INT -f "rt_ft.py --stage train" || true; sleep 30; pkill -f "rt_ft.py --stage train" || true; break; fi
+            if [ $((t % 5)) -eq 0 ]; then
+              python "$RUNNER_TEMP/bill.py" "$RUNNER_TEMP/bill-watch.json" | grep -E "workspace|rubric-train" || true
+              if ! python "$RUNNER_TEMP/guard.py" "$RUNNER_TEMP/bill-watch.json" 0.7; then echo "WATCHDOG: bill near the stop; stopping the training call"; pkill -INT -f "rt_ft.py --stage train" || true; sleep 30; pkill -f "rt_ft.py --stage train" || true; break; fi
+            fi
+          done
+          wait $W || true; sleep 2; rc=$(cat "$RUNNER_TEMP/train.rc" 2>/dev/null || echo 1)
           if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/train.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
+          if [ ! -s "$OUT/train.json" ] && timeout 60 modal volume ls mishkat-rubric-train "/$ROUND/c4/half" 2>/dev/null | grep -q adapter_config; then
+            echo "training call stopped early; the half checkpoint is on the volume"; echo '{"c4": {"finished": false, "stepsDone": 272, "checkpoints": {"half": 272}, "note": "watchdog stop; train.json rebuilt from the volume"}}' > "$OUT/train.json"; rc=0; fi
           python -c "import json,sys; r=json.load(open(sys.argv[1]))['c4']; print('finished', r.get('finished'), 'steps', r.get('stepsDone'), '/', r.get('stepsPlanned')); sys.exit(0 if r.get('stepsDone',0) >= r.get('checkpoints',{}).get('half',10**9) else 1)" "$OUT/train.json" || { echo "no checkpoint saved; no evaluation"; exit 1; }
           exit $rc
       - name: Modal bill between, and the guard

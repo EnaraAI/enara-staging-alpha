@@ -7,7 +7,7 @@
 #          700 tokens, the 500-answer point requests at 32 tokens (the short read-out is checked against 700 tokens on 200 of them).
 # 16 Dec, 1:00 AM: the first training run (49650683875) printed no step in 80 minutes (bill +$0.06 only: most likely the container
 # failed at the first step and the input waited for an L40S); it was cancelled. Now: L40S or A100-40GB, the first 5 steps are logged,
-# and the workflow caps the training call at 60 minutes of wall time.
+# and the workflow caps the training call at 65 minutes of wall time, with a bill and first-steps watchdog.
 # Only ids, levels and probabilities leave Modal; no text. Data come as call arguments from the Actions runner.
 import json, math, os, random, time
 import modal
