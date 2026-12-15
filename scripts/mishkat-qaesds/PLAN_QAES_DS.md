@@ -42,7 +42,7 @@ Per trait: QWK with 95% bootstrap CI (2,000 resamples of essays) for r3 as today
 ## Money
 - Workspace bill today about $9.20 when this started. Stop everything at $12.50, or on any spend-limit or disabled reply. Target under about $3 in total; expected spend is only the v3b test run (about $0.40–0.80) unless fix 2 is triggered.
 
-## Amendment 1 (10:25 PM Cairo, before the test or any new scoring)
+## Amendment 1 (9:54 PM Cairo, before the test or any new scoring; first written with a wrong clock time, 10:25 PM)
 - **Mapping changed from max-QWK cuts to share-matched cuts.** On the dev 50, max-QWK cuts were unstable: nested CV 0.12 / 0.30 / 0.21 / 0.39 / 0.18 (task / grammar / vocabulary / organisation / mechanics), well below their own CV (0.26–0.48).
 - Share-matched cuts put the two cut points where the training essays' level counts equal the training humans' counts. Nested CV: **0.28 / 0.36 / 0.39 / 0.41 / 0.25**. v3b on the same 50: 0.09 / 0.45 / 0.06 / 0.33 / 0.16.
 - This is one extra look at the dev 50 (both mappings, nested CV), so the dev numbers are slightly optimistic. The test is untouched.

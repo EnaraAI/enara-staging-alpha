@@ -31,7 +31,7 @@ def qwk_many(y, L, k=3):
 
 
 def tune_cuts(s, y):
-    """Amendment 1 (10:20 PM, dev nested CV only): cut points that reproduce the training human level shares (counts rounded).
+    """Amendment 1 (9:54 PM Cairo, dev nested CV only): cut points that reproduce the training human level shares (counts rounded).
     More stable than max-QWK cuts on 40 essays (nested CV 0.24-0.42 against 0.12-0.39 on the 5 traits)."""
     n = len(s); ss = np.sort(s); h = np.bincount(y, minlength=3)
     k0 = int(round(h[0] / n * n)); k1 = int(round((h[0] + h[1]) / n * n))
