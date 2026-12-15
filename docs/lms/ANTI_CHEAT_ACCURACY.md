@@ -212,8 +212,14 @@ or excess over the class) is shown for each copy type: light / reworded / disgui
 - **Embedding:** our own service, `deploy/modal/anticheat-embed` (e5-small at the pinned revision, CPU, scales to zero).
   `MISHKAT_EMBED_ENDPOINT` holds its address; its key is derived (`anticheat-embed/v1`).
 - **Flags:** one per attempt. The reason names the question, never the partner, and the evidence never holds answer text.
-- **Strengths:** English uses the thresholds above (high at 40+ words, medium at 15–39). Arabic is option (a), "near-identical"
-  wording, and its route stays `off` (`ROUTES.ar`): nothing is embedded until the owner chooses.
+- **Strengths:** English uses the thresholds above (high at 40+ words, medium at 15–39, nothing under 15). Arabic: the owner chose
+  option (a), "near-identical" answers only (high from 0.29 at 40+ words, medium from 0.23 at 15–39), worded that way.
+- **The teacher's option:** "Alert me when two written answers are nearly identical" / «نبّهني إذا تطابقت إجابتان مكتوبتان تقريبًا»
+  on each assignment with written answers (`Assignment.similarityAlerts`), on by default. It covers both languages. Off: nothing of
+  that assignment is read or embedded. Shown in the teacher's language (the one chosen on the exam integrity page, else the
+  browser's). Students see nothing; the flags go to the teacher and the director, summary first, numbers under "Technical details".
+- **Until the service is deployed** (`MISHKAT_EMBED_ENDPOINT` unset): the job says `notConfigured` and raises nothing, quietly.
+  The E2E stack uses a stand-in in the same container (`maintenance/anticheatEmbedMock.ts`, scenario 80) with the real thresholds.
 - **Live check:** `.github/workflows/anticheat-embed.yml` deploys the service and checks it through the server's own client:
   401 without a key, vectors equal to this test's reference, and only the copied pair flagged in a synthetic class.
 

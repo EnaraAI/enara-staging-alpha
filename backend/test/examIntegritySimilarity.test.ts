@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startDb, stopDb } from './kt/helpers';
 import { decodeVectors, EMBED_LABEL, embedConfig, httpEmbedClient, type EmbedClient } from '../src/examIntegrity/mishkat/embedClient';
 import { deriveServiceKey } from '../src/services/modalWorkspace';
+import { standInVector } from '../src/maintenance/anticheatEmbedMock';
 import { judgeGroups, langOf, ROUTES, runSimilarityForAssignment, similarityGroups, simReason, sweepSimilarity } from '../src/examIntegrity/mishkat/runSimilarity';
 
 const T = JSON.parse(readFileSync(join(__dirname, 'fixtures/similarityClass.texts.json'), 'utf8'));
@@ -42,6 +43,10 @@ describe('embedding client', () => {
     expect(embedConfig({ MISHKAT_EMBED_ENDPOINT: 'https://enaraai--anticheat-embed-web.modal.run', MAINTENANCE_CI_TOKEN: CI } as NodeJS.ProcessEnv)).toBeNull(); // disabled workspace
     expect(embedConfig({ MISHKAT_EMBED_ENDPOINT: WS } as NodeJS.ProcessEnv)).toBeNull(); // no key
     expect(embedConfig({} as NodeJS.ProcessEnv)).toBeNull();
+    // The E2E stand-in's address: refused outside the E2E stack (no switch, or not a *.local test database).
+    const standIn = 'http://127.0.0.1:3001/__e2e/anticheat-embed';
+    expect(embedConfig({ MISHKAT_EMBED_ENDPOINT: standIn, ANTICHEAT_EMBED_TOKEN: 'k'.repeat(40) } as NodeJS.ProcessEnv)).toBeNull();
+    expect(embedConfig({ MISHKAT_EMBED_ENDPOINT: standIn, ANTICHEAT_EMBED_TOKEN: 'k'.repeat(40), LMS_E2E_MOCK_AI: 'true' } as NodeJS.ProcessEnv)).toBeNull();
   });
 
   it('sends batches with the Bearer key, decodes the vectors, retries a 5xx once and never puts the key in an error', async () => {
@@ -82,7 +87,7 @@ describe('answer groups', () => {
     expect(langOf('12 + 7 = 19')).toBeNull();
   });
 
-  it('written questions only, each student\'s latest attempt, Arabic left out while its route is off', () => {
+  it('written questions only, each student\'s latest attempt, both languages on, a language left out when its route is off', () => {
     const en = attemptsOf('en');
     const older = { ...en[0], id: 'att-old', submittedAt: new Date(Date.UTC(2026, 11, 1)), answers: [{ questionId: 'q2', studentAnswer: 'old text' }] };
     const g = similarityGroups(QUESTIONS('en'), [older, ...en]);
@@ -90,17 +95,25 @@ describe('answer groups', () => {
     expect(g[0]).toMatchObject({ questionId: 'q2', questionNumber: 2, lang: 'en' });
     expect(g[0].answers.map((a) => a.id)).not.toContain('att-old');
     expect(g[0].shared).toEqual([T.en.question, T.en.modelAnswer]);
-    expect(ROUTES.ar).toBe('off');
-    expect(similarityGroups(QUESTIONS('ar'), attemptsOf('ar'))).toEqual([]);
-    expect(similarityGroups(QUESTIONS('ar'), attemptsOf('ar'), BOTH_ON)).toHaveLength(1);
+    expect(ROUTES).toEqual(BOTH_ON); // owner decision: Arabic near-identical answers go to the teacher too
+    expect(similarityGroups(QUESTIONS('ar'), attemptsOf('ar'))).toHaveLength(1);
+    expect(similarityGroups(QUESTIONS('ar'), attemptsOf('ar'), { en: 'flag_teacher', ar: 'off' })).toEqual([]);
     expect(similarityGroups(QUESTIONS('en'), en.slice(0, 5))).toEqual([]); // fewer than 6 answers
   });
 });
 
 describe('detector on the real vectors', () => {
-  it('English: only the copied pair, high; Arabic: only the near-identical pair, when switched on', async () => {
+  it('English: only the copied pair, high; Arabic: only the near-identical pair', async () => {
     for (const lang of ['en', 'ar'] as const) {
-      const hits = await judgeGroups(similarityGroups(QUESTIONS(lang), attemptsOf(lang), BOTH_ON), mockClient());
+      const hits = await judgeGroups(similarityGroups(QUESTIONS(lang), attemptsOf(lang)), mockClient());
+      expect(hits.map((h) => [h.pair.studentA, h.pair.studentB, h.pair.strength])).toEqual([['s1', 's8', 'high']]);
+    }
+  });
+
+  it('the E2E stand-in\'s hashed vectors flag the same pair, so scenario 80 checks the real thresholds', async () => {
+    const standIn: EmbedClient = { model: 'stand-in', async embed(texts) { return texts.map(standInVector); } };
+    for (const lang of ['en', 'ar'] as const) {
+      const hits = await judgeGroups(similarityGroups(QUESTIONS(lang), attemptsOf(lang)), standIn);
       expect(hits.map((h) => [h.pair.studentA, h.pair.studentB, h.pair.strength])).toEqual([['s1', 's8', 'high']]);
     }
   });
@@ -123,12 +136,13 @@ describe('runner (database)', () => {
   let M: Models;
   beforeAll(async () => {
     await startDb('examintegritysim');
-    M = { ...(await import('../src/examIntegrity/models')), ...(await import('../src/models/AssessmentAttempt')), ...(await import('../src/models/Assignment')), ...(await import('../src/models/Assessment')) };
+    M = { ...(await import('../src/examIntegrity/models')), ...(await import('../src/models/AssessmentAttempt')), ...(await import('../src/models/Assignment')), ...(await import('../src/models/Assessment')), ...(await import('../src/models/Student')) };
     await M.ExamIntegrityFlag.createIndexes();
   }, 120_000);
   afterAll(async () => { await stopDb(); });
   beforeEach(async () => {
-    for (const m of [M.ExamIntegrityFlag, M.AssessmentAttempt, M.Assignment, M.Assessment, M.AssessmentVersion]) await m.deleteMany({});
+    for (const m of [M.ExamIntegrityFlag, M.AssessmentAttempt, M.Assignment, M.Assessment, M.AssessmentVersion, M.Student]) await m.deleteMany({});
+    await M.Student.collection.insertMany(Object.keys(T.en.answers).map((s) => ({ id: s, name: `Student ${s.toUpperCase()}`, institutionId: ON })));
     for (const lang of ['en', 'ar'] as const) {
       await M.Assessment.collection.insertOne({ id: `AS-${lang}`, title: 'Water', subject: 'Science', questions: QUESTIONS(lang) });
       await M.Assignment.collection.insertOne({ id: `ASG-${lang}`, institutionId: ON, assessmentId: `AS-${lang}`, classId: `CLS-${lang}`, title: 'Water', opensAt: new Date('2026-12-14T08:00:00Z') });
@@ -146,22 +160,37 @@ describe('runner (database)', () => {
     const f = flags.find((x: any) => x.studentId === 's1'); // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(f).toMatchObject({ type: 'semantic_similarity', source: 'mishkat', strength: 'high', route: 'flag_teacher', status: 'new', detectorVersion: 'sim-e5s-v1',
       attemptId: 'att-en-s1', classId: 'CLS-en', reason: simReason('en', 2) });
-    expect(f.evidence.partnerStudentId).toBe('s8');
-    expect(f.evidence.pairs[0]).toMatchObject({ questionId: 'q2', questionNumber: 2, lang: 'en', partnerAttemptId: 'att-en-s8', strength: 'high', classAnswers: 8 });
+    expect(f.evidence).toMatchObject({ partnerStudentId: 's8', partnerName: 'Student S8' });
+    expect(f.evidence.pairs[0]).toMatchObject({ questionId: 'q2', questionNumber: 2, lang: 'en', partnerAttemptId: 'att-en-s8', partnerName: 'Student S8', strength: 'high', classAnswers: 8 });
     const json = JSON.stringify(flags);
     for (const t of Object.values(T.en.answers as Record<string, string>)) expect(json).not.toContain(t.slice(0, 40));
     await runSimilarityForAssignment('ASG-en', ON, mockClient());
     expect(await M.ExamIntegrityFlag.countDocuments({})).toBe(2);
   });
 
-  it('Arabic stays off: nothing is embedded or raised until its route is switched on', async () => {
-    const off = mockClient();
-    expect(await runSimilarityForAssignment('ASG-ar', ON, off)).toMatchObject({ judged: false, skipped: 'too_few_answers', raised: 0 });
-    expect(off.sent).toHaveLength(0);
-    const on = await runSimilarityForAssignment('ASG-ar', ON, mockClient(), BOTH_ON);
-    expect(on).toMatchObject({ judged: true, raised: 2 });
-    const f = await M.ExamIntegrityFlag.findOne({ studentId: 's8' }).lean();
-    expect(f).toMatchObject({ strength: 'high', reason: simReason('ar', 2) });
+  it('Arabic: the near-identical pair goes to the teacher, worded as near-identical', async () => {
+    const r = await runSimilarityForAssignment('ASG-ar', ON, mockClient());
+    expect(r).toMatchObject({ judged: true, pairs: 1, raised: 2 });
+    const flags = await M.ExamIntegrityFlag.find({}).lean();
+    expect(flags.map((f: any) => f.studentId).sort()).toEqual(['s1', 's8']); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const f = flags.find((x: any) => x.studentId === 's8'); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(f).toMatchObject({ strength: 'high', route: 'flag_teacher', reason: simReason('ar', 2) });
+    expect(f.evidence).toMatchObject({ partnerStudentId: 's1', partnerName: 'Student S1', thresholds: [{ minWords: 15, maxWords: 39, medium: 0.23 }, { minWords: 40, high: 0.29 }] });
+    const json = JSON.stringify(flags);
+    for (const t of Object.values(T.ar.answers as Record<string, string>)) expect(json).not.toContain(t.slice(0, 40));
+  });
+
+  it('the teacher\'s option off: nothing of that assignment is read, embedded or flagged, in either language', async () => {
+    await M.Assignment.updateMany({}, { $set: { similarityAlerts: false } });
+    for (const lang of ['en', 'ar'] as const) {
+      const c = mockClient();
+      expect(await runSimilarityForAssignment(`ASG-${lang}`, ON, c)).toMatchObject({ judged: false, skipped: 'alerts_off', raised: 0 });
+      expect(c.sent).toHaveLength(0);
+    }
+    expect(await M.ExamIntegrityFlag.countDocuments({})).toBe(0);
+    // An assignment made before the option existed (no field) counts as on.
+    await M.Assignment.collection.updateOne({ id: 'ASG-en' }, { $unset: { similarityAlerts: '' } });
+    expect(await runSimilarityForAssignment('ASG-en', ON, mockClient())).toMatchObject({ judged: true, raised: 2 });
   });
 
   it('daily sweep: only schools with exam integrity on; says so when the service is not configured', async () => {
@@ -169,7 +198,10 @@ describe('runner (database)', () => {
     expect(await sweepSimilarity({ now, env: {} as NodeJS.ProcessEnv, client: mockClient() })).toMatchObject({ assignments: 0 });
     expect(await sweepSimilarity({ now, env: { LMS_EXAM_INTEGRITY_SCHOOLS: ON } as NodeJS.ProcessEnv })).toMatchObject({ notConfigured: true, raised: 0 });
     const r = await sweepSimilarity({ now, env: { LMS_EXAM_INTEGRITY_SCHOOLS: ON } as NodeJS.ProcessEnv, client: mockClient() });
-    expect(r).toMatchObject({ assignments: 2, judged: 1, raised: 2, failed: 0, skipped: { too_few_answers: 1 } });
+    expect(r).toMatchObject({ assignments: 2, judged: 2, raised: 4, failed: 0 });
+    await M.Assignment.updateOne({ id: 'ASG-ar' }, { $set: { similarityAlerts: false } });
+    const again = await sweepSimilarity({ now, env: { LMS_EXAM_INTEGRITY_SCHOOLS: ON } as NodeJS.ProcessEnv, client: mockClient() });
+    expect(again).toMatchObject({ assignments: 2, judged: 1, failed: 0, skipped: { alerts_off: 1 } });
     const late = await sweepSimilarity({ now: new Date('2026-12-20T12:00:00Z'), env: { LMS_EXAM_INTEGRITY_SCHOOLS: ON } as NodeJS.ProcessEnv, client: mockClient() });
     expect(late.assignments).toBe(0); // nothing submitted in the last 2 days
   });

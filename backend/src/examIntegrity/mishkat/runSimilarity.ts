@@ -1,6 +1,7 @@
 import { Assessment, AssessmentVersion } from '../../models/Assessment';
 import { AssessmentAttempt } from '../../models/AssessmentAttempt';
 import { Assignment } from '../../models/Assignment';
+import { Student } from '../../models/Student';
 import { logger, serializeError } from '../../utils/logging';
 import { raiseFlag } from '../flagStore';
 import type { FlagRoute } from '../models';
@@ -17,14 +18,16 @@ import { wordCount } from './text';
 //   3. a pair past its length band's threshold raises one flag on each student's attempt (source 'mishkat'), naming no one in the
 //      reason; the partner, the question and the numbers are in the evidence. Never any answer text.
 // English: high for answers of 40+ words, medium for 15-39 words; under 15 words never (short answers converge by themselves).
-// Arabic catches only near-identical answers, so it is worded that way and stays off until the owner chooses (ROUTES.ar).
-// Nothing here changes a grade or tells the student anything.
+// Arabic catches only near-identical answers (owner decision: option (a)), so it is worded that way.
+// The teacher decides per assignment: "Alert me when two written answers are nearly identical" (Assignment.similarityAlerts, on by
+// default). Off: nothing of that assignment is embedded or judged, in either language.
+// Nothing here changes a grade or tells the student anything; the flags go to the teacher and the director only.
 
 export const SIM_VERSION = 'sim-e5s-v1';
 export type SimLang = 'en' | 'ar';
-/** Where each language's flags go (models.ts FLAG_ROUTES), or 'off': not judged at all, nothing is embedded. Arabic waits for the
- *  owner's choice (docs/lms/ANTI_CHEAT_ACCURACY.md: option (a) "near-identical answers", or hold until real Arabic classes). */
-export const ROUTES: Record<SimLang, FlagRoute | 'off'> = { en: 'flag_teacher', ar: 'off' };
+/** Where each language's flags go (models.ts FLAG_ROUTES), or 'off': not judged at all, nothing is embedded. Arabic: the owner chose
+ *  option (a), near-identical answers only (docs/lms/ANTI_CHEAT_ACCURACY.md; thresholds 0.29 at 40+ words, 0.23 at 15-39). */
+export const ROUTES: Record<SimLang, FlagRoute | 'off'> = { en: 'flag_teacher', ar: 'flag_teacher' };
 
 export const SIM_CONFIG = {
   /** Assignments with a written answer submitted in this many days are judged again (a late answer changes the class's pairs). */
@@ -133,8 +136,10 @@ async function questionsOf(assessmentId: string, version?: number): Promise<Q[]>
 /** Judges one class test and raises its flags: one per attempt, its strongest pair first; all its pairs in the evidence. */
 export async function runSimilarityForAssignment(assignmentId: string, institutionId: string, client: EmbedClient,
   routes: Record<SimLang, FlagRoute | 'off'> = ROUTES): Promise<{ judged: boolean; skipped?: string; groups: number; pairs: number; raised: number }> {
-  const as = await Assignment.findOne({ id: assignmentId, institutionId }).select('id classId assessmentId assessmentVersion').lean();
+  const as = await Assignment.findOne({ id: assignmentId, institutionId }).select('id classId assessmentId assessmentVersion similarityAlerts').lean();
   if (!as) return { judged: false, skipped: 'no_assignment', groups: 0, pairs: 0, raised: 0 };
+  // The teacher's option (on unless turned off): off = nothing is read, embedded or judged for this assignment.
+  if (as.similarityAlerts === false) return { judged: false, skipped: 'alerts_off', groups: 0, pairs: 0, raised: 0 };
   const questions = await questionsOf(as.assessmentId, as.assessmentVersion);
   if (!questions.some((q) => WRITTEN.has(q.type ?? ''))) return { judged: false, skipped: 'no_written_questions', groups: 0, pairs: 0, raised: 0 };
   const attempts = await AssessmentAttempt.find({ assignmentId, institutionId, status: 'submitted' })
@@ -149,6 +154,9 @@ export async function runSimilarityForAssignment(assignmentId: string, instituti
     per.set(pair.a, [...(per.get(pair.a) ?? []), { hit: h, partner: { attemptId: pair.b, studentId: pair.studentB } }]);
     per.set(pair.b, [...(per.get(pair.b) ?? []), { hit: h, partner: { attemptId: pair.a, studentId: pair.studentA } }]);
   }
+  // The classmate's name for the teacher's evidence (the reason never names anyone).
+  const partnerIds = [...new Set([...per.values()].flatMap((l) => l.map((x) => x.partner.studentId)))];
+  const names = new Map((await Student.find({ id: { $in: partnerIds } }).select('id name').lean()).map((s) => [s.id, s.name ?? null]));
   let raised = 0;
   for (const [attemptId, list] of per) {
     const attempt = byAttempt.get(attemptId);
@@ -164,8 +172,10 @@ export async function runSimilarityForAssignment(assignmentId: string, instituti
       reason: simReason(top.hit.group.lang, top.hit.group.questionNumber),
       evidence: {
         partnerStudentId: top.partner.studentId,
+        partnerName: names.get(top.partner.studentId) ?? null,
         pairs: list.slice(0, 10).map(({ hit: { group: g, pair: p }, partner }) => ({
-          questionId: g.questionId, questionNumber: g.questionNumber, lang: g.lang, partnerStudentId: partner.studentId, partnerAttemptId: partner.attemptId,
+          questionId: g.questionId, questionNumber: g.questionNumber, lang: g.lang, partnerStudentId: partner.studentId, partnerName: names.get(partner.studentId) ?? null,
+          partnerAttemptId: partner.attemptId,
           strength: p.strength, score: r3(p.score), cos: r3(p.cos), excess: r3(p.excess), margin: r3(p.margin), rareExcess: r3(p.rareExcess), sharedPhrases: r3(p.lex),
           words: p.words, classAnswers: g.answers.length,
         })),

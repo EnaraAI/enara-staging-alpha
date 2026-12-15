@@ -74,8 +74,8 @@ test.describe.serial('79 · exam integrity: identical wrong answers over a class
     const run = await job();
     expect(run.mcq_copying.failed).toBe(0);
     expect(run.mcq_copying.judged).toBeGreaterThanOrEqual(1);
-    // semantic_similarity runs in the same job; the E2E stack has no embedding service, so it says so and raises nothing.
-    expect(run.semantic_similarity).toMatchObject({ notConfigured: true, raised: 0, failed: 0 });
+    // semantic_similarity runs in the same job (the embedding stand-in, scenario 80); these tests have no written answers: nothing.
+    expect(run.semantic_similarity).toMatchObject({ raised: 0, failed: 0 });
     const list = await flags();
     const a = STUDENTS[SOURCE].id; const b = STUDENTS[COPIER].id;
     expect(list.map((f) => f.studentId).sort()).toEqual([a, b].sort());

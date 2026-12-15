@@ -74,6 +74,7 @@ import maintenanceRoutes from './maintenance/routes';
 import maintenanceTestSession from './maintenance/testSession';
 import maintenanceStagingSeed from './maintenance/stagingSeed';
 import mishkat7bMock from './maintenance/mishkat7bMock';
+import anticheatEmbedMock from './maintenance/anticheatEmbedMock';
 import avatarFactoryMock from './maintenance/avatarFactoryMock';
 import liveGesturesMock from './maintenance/liveGesturesMock';
 import { avatarGatewayMock, avatarLiveMock } from './maintenance/avatarLiveMock';
@@ -416,6 +417,8 @@ export function createApp() {
   app.use('/api/maintenance', maintenanceRoutes);
   // E2E only: the Mishkat7B stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/mishkat7bMock.ts).
   app.use('/__e2e/mishkat7b', mishkat7bMock);
+  // E2E only: the anti-cheating embedding service stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/anticheatEmbedMock.ts).
+  app.use('/__e2e/anticheat-embed', anticheatEmbedMock);
   // E2E only: the avatar factory stand-in (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/avatarFactoryMock.ts).
   app.use('/__e2e/avatar-factory', avatarFactoryMock);
   // E2E only: the live call's reply stream with gesture tags (404 unless LMS_E2E_MOCK_AI and a *.local database; maintenance/liveGesturesMock.ts).
