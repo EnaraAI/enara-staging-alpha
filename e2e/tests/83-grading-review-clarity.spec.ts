@@ -120,6 +120,7 @@ test.describe.serial('83 · grading review reads plainly: Arabic reasons, "ال�
       }).map((el) => `${el.tagName}.${String(el.className).slice(0, 60)}`);
     });
     expect(overlaps, 'nothing floating sits over the criterion scores and reasons').toEqual([]);
+    await page.evaluate(() => window.scrollTo(0, 0)); // the full-page picture from the top
     expect(await visibleText(page)).not.toMatch(JARGON);
     expect(await sideways(page)).toBeLessThanOrEqual(1);
     await shot(page, 'grading-83-01-teacher-phone-ar');
@@ -144,14 +145,15 @@ test.describe.serial('83 · grading review reads plainly: Arabic reasons, "ال�
     const result = (mine.attempts ?? []).find((t: { attemptId: string }) => t.attemptId === st.attemptId);
     expect(result.released).toBe(true);
     for (const c of result.answers[0].criterionScores) expect(Object.keys(c).sort()).toEqual(['criterionId', 'levelId', 'points']); // no grader, no reason
-    expect(JSON.stringify(result)).not.toMatch(/mishkat|مشكاة|v3b/i);
+    const MARK = '[mishkat7b-e2e]'; // the stand-in's marker in the question text itself, not a grader's name
+    expect(JSON.stringify(result).replaceAll(MARK, '')).not.toMatch(/mishkat|مشكاة|v3b/i);
 
     const page = await appPage(browser, STUDENT.toLowerCase(), 'student');
     await page.getByRole('button', { name: 'Assignments' }).first().click({ timeout: 45_000 });
     await page.getByRole('button', { name: TITLE }).first().click({ timeout: 30_000 });
     await expect(page.getByText(`${done.totalPoints} من ${done.maxPoints} درجة`).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(FEEDBACK).first()).toBeVisible();
-    const text = await visibleText(page);
+    const text = (await visibleText(page)).replaceAll(MARK, '');
     expect(text).not.toMatch(/mishkat|مشكاة|v3b|not shown|بانتظار معلمك|Waiting for your teacher/i);
     expect(text).toContain('إجابتك');
     expect(await sideways(page)).toBeLessThanOrEqual(1);

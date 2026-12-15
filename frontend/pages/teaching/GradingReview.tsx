@@ -17,7 +17,7 @@ import {
 import { toast } from '../../services/toastService';
 import { GradeHistory } from './GradeHistory';
 import { fmtDateTime, formatWhen } from '../../services/uiFormat';
-import { GRADING_LANG_KEY, criterionRows, gradingText, initialGradingLang, type CriterionRow, type GradingLang, type GradingText } from '../../services/gradingReviewText';
+import { GRADING_LANG_KEY, criterionRows, gradingText, isWaitingText, initialGradingLang, type CriterionRow, type GradingLang, type GradingText } from '../../services/gradingReviewText';
 
 // Grading oversight (autograde-v1). Enara grades, checks and releases results
 // on its own; this page is where teachers look over that work: submissions
@@ -81,7 +81,8 @@ export function AnswerReview({ item, attemptId, mode, onChanged, conversation, t
   const [editing, setEditing] = useState(mode === 'score');
   const [levels, setLevels] = useState<Record<string, string>>(Object.fromEntries((a.criterionScores || []).map((c: any) => [c.criterionId, c.levelId])));
   const [points, setPoints] = useState<string>(a.points ?? '');
-  const [feedback, setFeedback] = useState<string>(a.feedback ?? '');
+  // The "waiting for your teacher" placeholder is not the teacher's feedback: the box starts empty (backend/src/services/waitingText.ts).
+  const [feedback, setFeedback] = useState<string>(isWaitingText(a.feedback) ? '' : a.feedback ?? '');
   const [reason, setReason] = useState('');
   // Assessment engine: why a model score was changed (fixed codes, fed to the benchmark).
   const [reasonCode, setReasonCode] = useState('');
@@ -156,8 +157,9 @@ export function AnswerReview({ item, attemptId, mode, onChanged, conversation, t
       )}
       {a.flagged && (
         <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="engine-flag">
-          {t.needsCheck}{(a.flagReasons || []).map((r: string) => t.flags[r] ?? r.replace(/_/g, ' ')).join(' · ')}
-          {typeof a.confidence === 'number' && a.grader !== 'none' ? ` · ${t.confidence(Math.round(a.confidence * 100))}` : ''}
+          {/* With Mishkat's scores in place, "not available" means the second grader; a 0% confidence then says nothing useful. */}
+          {t.needsCheck}{(a.flagReasons || []).map((r: string) => (r === 'model_unavailable' && a.engine ? t.flags.second_unavailable : t.flags[r]) ?? r.replace(/_/g, ' ')).join(' · ')}
+          {typeof a.confidence === 'number' && a.confidence > 0 && a.grader !== 'none' ? ` · ${t.confidence(Math.round(a.confidence * 100))}` : ''}
         </p>
       )}
       {a.feedback && !editing && <Labelled label={t.feedbackSeen} className="text-sm text-slate-700">{a.feedback}</Labelled>}

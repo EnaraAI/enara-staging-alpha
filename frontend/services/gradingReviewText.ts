@@ -5,6 +5,10 @@
 
 export type GradingLang = 'ar' | 'en';
 
+// The lines an answer shows while it waits for the teacher (same text as backend/src/services/waitingText.ts).
+const WAITING = new Set(['سيراجع معلمك هذه الإجابة.', 'Your teacher will check this answer.', 'بانتظار معلمك.', 'Waiting for your teacher.']);
+export const isWaitingText = (s: unknown): boolean => typeof s === 'string' && WAITING.has(s.trim());
+
 export const GRADING_LANG_KEY = 'enara_grading_lang';
 /** The page's language: the one chosen here before, else the one chosen on the exam integrity page, else the device's language. */
 export function initialGradingLang(): GradingLang {
@@ -35,7 +39,7 @@ const en = {
   method: { rule: 'Graded by the answer key', ai: 'Graded by Enara', teacher: 'Graded by the teacher', ai_proposal: 'Graded by the teacher (from Enara’s proposal)', code: 'Graded by fixed rules' } as Record<string, string>,
   gradedByMishkat: 'Graded by Mishkat',
   flags: {
-    low_confidence: 'the grader was not sure', runs_disagree: 'two grading runs disagreed', near_pass_mark: 'close to the pass mark', model_unavailable: 'the grader was not available',
+    low_confidence: 'the grader was not sure', runs_disagree: 'two grading runs disagreed', near_pass_mark: 'close to the pass mark', model_unavailable: 'the grader was not available', second_unavailable: 'the second grader was not available, so only one grader scored it',
     model_error: 'a grading run failed', integrity: 'the answer may contain instructions to the grader', graders_disagree: 'the two graders disagree by 2 or more levels',
   } as Record<string, string>,
   proposalFlags: { possible_integrity_issue: 'the answer may contain instructions to the grader', off_topic: 'the answer may be off the topic' } as Record<string, string>,
@@ -121,7 +125,7 @@ const ar: GradingText = {
   method: { rule: 'صُحّحت بمفتاح الإجابة', ai: 'صحّحتها إنارة', teacher: 'صحّحها المعلم', ai_proposal: 'صحّحها المعلم (من اقتراح إنارة)', code: 'صُحّحت بقواعد ثابتة' },
   gradedByMishkat: 'صحّحه مشكاة',
   flags: {
-    low_confidence: 'لم يكن المصحّح متأكدًا', runs_disagree: 'اختلفت جولتا التصحيح', near_pass_mark: 'قريبة من درجة النجاح', model_unavailable: 'لم يكن المصحّح متاحًا',
+    low_confidence: 'لم يكن المصحّح متأكدًا', runs_disagree: 'اختلفت جولتا التصحيح', near_pass_mark: 'قريبة من درجة النجاح', model_unavailable: 'لم يكن المصحّح متاحًا', second_unavailable: 'لم يكن المصحّح الثاني متاحًا، فصحّحها مصحّح واحد',
     model_error: 'أخفقت إحدى جولات التصحيح', integrity: 'قد تحتوي الإجابة على تعليمات موجّهة إلى المصحّح', graders_disagree: 'اختلف المصحّحان بمستويين أو أكثر',
   },
   proposalFlags: { possible_integrity_issue: 'قد تحتوي الإجابة على تعليمات موجّهة إلى المصحّح', off_topic: 'قد تكون الإجابة خارج الموضوع' },
