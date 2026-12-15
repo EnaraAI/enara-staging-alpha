@@ -337,15 +337,12 @@ try {
     await page.getByTestId('integrity-page').waitFor({ timeout: 30_000 });
     if ((await page.getByTestId('integrity-page').getAttribute('dir')) !== 'rtl') await page.getByTestId('integrity-lang').click();
     await page.getByTestId('integrity-filter-test').selectOption(st.assessmentId);
-    const row = page.locator('[data-testid="integrity-flag"][data-type="auto_closed"]').filter({ hasText: 'أُغلق الاختبار تلقائيًا' }).first();
-    await row.waitFor({ timeout: 30_000 });
-    // Two auto_closed flags for tester01 on this quiz (en reopened, ar open): open the one that can still be reopened.
-    let opened = false;
-    for (const r of await page.locator('[data-testid="integrity-flag"][data-type="auto_closed"]').all()) {
-      await r.click();
-      if (await page.getByTestId('integrity-reopen').isVisible().catch(() => false)) { opened = true; break; }
-      await page.getByTestId('integrity-back').click().catch(() => undefined);
-    }
+    // Two auto_closed flags for tester01 on this quiz (en reopened, ar open): open the Arabic attempt's one, by its id.
+    let arFlag = null;
+    for (let i = 0; i < 20 && !arFlag; i += 1) { arFlag = (await flagsOf(st.assessmentId)).find((f) => f.attemptId === st.arAttempt && f.type === 'auto_closed'); if (!arFlag) await sleep(3000); }
+    const row = page.locator(`[data-testid="integrity-flag"][data-flag-id="${arFlag?.id}"]`);
+    const opened = !!arFlag && await row.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+    if (opened) await row.click();
     const reopen = page.getByTestId('integrity-reopen');
     check('4 (ar, phone): the director\'s integrity page shows the flag with "إعادة فتح"',
       opened && (await text(page.getByTestId('integrity-reason'))) === 'أُغلق الاختبار تلقائيًا بسبب مغادرة الصفحة.' && (await text(reopen)) === 'إعادة فتح' && (await sideways(page)) <= 1);
