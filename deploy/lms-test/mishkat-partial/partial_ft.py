@@ -1,17 +1,18 @@
 # Mishkat partial credit, step 2 (owner GO 15 Dec 2026, PLAN_PARTIAL_CREDIT_2.md; LMS track): a small LoRA round on top of Mishkat r3 that
 # answers "is this point present: yes/no", then an offline evaluation of r3 and the new adapter side by side. Ephemeral `modal run` only.
 # The live service (app mishkat-allam) is never touched: its volumes are mounted READ-ONLY (base weights mishkat-7b-hf; the r3 adapter and
-# the fast tokenizer in mishkat-7b-ft; r3's training data and LAILA's held-out essays in mishkat-7b-data). This script writes only to its
-# own volume "mishkat-partial": checkpoints and the new adapter. No dataset is stored on Modal by this script: the per-point training rows
-# (build_partial.py, AR-ASAG) and the evaluation requests (mishkatPartialReqs.ts) are passed as call arguments from the Actions runner.
+# the fast tokenizer in mishkat-7b-ft). This script writes only to its own volume "mishkat-partial": checkpoints and the new adapter.
+# No dataset is stored on Modal by this script: the per-point training rows (build_partial.py, AR-ASAG), r3's human-marked essay rows and
+# LAILA's 200 held-out essays (build_mix.py, rebuilt with r3's own builder because r3's data volume stayed on the old, disabled workspace)
+# and the evaluation requests (mishkatPartialReqs.ts) are passed as call arguments from the Actions runner.
 # Recipe from the tutor track's finetune_allam.py (read-only): loss on the assistant reply only, length-bucketed batches, AdamW + cosine,
 # warm start from r3 as round 4 did; here 1 epoch, lr 1e-4, on ONE L40S in bf16 (the precision the service runs; a deviation from the
 # plan's "QLoRA", which a 7B model does not need on 48 GB), a checkpoint every `ckptEvery` steps with automatic resume, under `maxMin`.
-# r3's own HUMAN-MARKED essay rows (laila, araes, ellipse, asap2; split train) are mixed in at `mixRatio` so essays do not regress; never
+# r3's own HUMAN-MARKED essay rows (laila minus the 200, araes, ellipse train) are mixed in (about 25%) so essays do not regress; never
 # model-marked, synthetic or DeepSeek-labelled rows, and never the Egyptian history set or QAES (those appear only as evaluation requests).
 # Only numbers, levels and confidences by id leave Modal.
-# Usage: modal run partial_ft.py --stage train --cfg '{"round":"p1","maxMin":75}' --data partial-train.jsonl --out train.json
-#        modal run partial_ft.py --stage eval  --cfg '{"round":"p1"}' --data heldout-arasag.jsonl --reqs DIR --out eval.json
+# Usage: modal run partial_ft.py --stage train --cfg '{"round":"p1","maxMin":75}' --data DIR --out train.json   (partial-train.jsonl, mix.jsonl)
+#        modal run partial_ft.py --stage eval  --cfg '{"round":"p1"}' --data DIR --reqs DIR --out eval.json      (heldout-arasag.jsonl, eval-laila.jsonl)
 import json, math, os, random, time
 import modal
 
@@ -20,7 +21,6 @@ BASE = f"/hf/ft/hub/models--{MODEL.replace('/', '--')}/snapshots/{REV}"   # the 
 USD_L40S = 1.95   # Modal list price per GPU-hour (assumed; the bill is read before and after each job)
 hf = modal.Volume.from_name('mishkat-7b-hf').read_only()
 ft = modal.Volume.from_name('mishkat-7b-ft').read_only()
-data = modal.Volume.from_name('mishkat-7b-data').read_only()
 mine = modal.Volume.from_name('mishkat-partial', create_if_missing=True)
 train_img = (modal.Image.debian_slim(python_version='3.11')
              .pip_install('torch==2.5.1', 'transformers==4.46.3', 'peft==0.13.2', 'accelerate==1.1.1', 'sentencepiece==0.2.0', 'protobuf==5.28.3')
@@ -28,12 +28,12 @@ train_img = (modal.Image.debian_slim(python_version='3.11')
 vllm_img = (modal.Image.debian_slim(python_version='3.11').pip_install('vllm==0.8.5', 'transformers==4.51.3', 'sentencepiece==0.2.0')
             .env({'HF_HOME': '/tmp/hf', 'HF_HUB_OFFLINE': '1', 'VLLM_LOGGING_LEVEL': 'WARNING'}))
 app = modal.App('mishkat-partial-ft')
-MIX_SRC = {'laila', 'araes', 'ellipse', 'asap2'}   # human-marked; r3's arasag rows are left out so the AR-ASAG held-out questions stay clean
+MIX_SRC = {'laila', 'araes', 'ellipse', 'asap2'}   # human-marked only (r3's arasag rows are left out so the AR-ASAG held-out questions stay clean)
 TOK_FILES = ('tokenizer.model', 'tokenizer_config.json', 'special_tokens_map.json', 'tokenizer.json', 'added_tokens.json')
 
 
-@app.function(image=train_img, gpu='L40S', volumes={'/hf': hf, '/ft': ft, '/data': data, '/mine': mine}, timeout=3 * 3600)
-def train(cfg: dict, own: list) -> dict:
+@app.function(image=train_img, gpu='L40S', volumes={'/hf': hf, '/ft': ft, '/mine': mine}, timeout=3 * 3600)
+def train(cfg: dict, own: list, mix: list) -> dict:
     import torch
     from transformers import AutoTokenizer, AutoModelForCausalLM, get_cosine_schedule_with_warmup
     from peft import PeftModel, set_peft_model_state_dict
@@ -47,11 +47,8 @@ def train(cfg: dict, own: list) -> dict:
     model.gradient_checkpointing_enable(); model.enable_input_require_grads()
     model = PeftModel.from_pretrained(model, f"/ft/{cfg.get('initAdapter', 'r3')}", is_trainable=True)   # warm start from r3 (read-only)
     trainable = sum(q.numel() for q in model.parameters() if q.requires_grad)
-    pool = [r for r in (json.loads(l) for l in open('/data/train.jsonl'))
-            if (r.get('meta') or {}).get('src') in MIX_SRC and (r['meta'].get('split') or 'train') == 'train' and len(r.get('messages') or []) == 3]
-    rs = random.Random(20261215); n_mix = int(len(own) * cfg.get('mixRatio', 0.25))
-    ar = [r for r in pool if r['meta'].get('lang', 'ar') == 'ar']; en = [r for r in pool if r['meta'].get('lang') == 'en']
-    n_ar = min(len(ar), int(n_mix * 0.8)); mix = rs.sample(ar, n_ar) + rs.sample(en, min(len(en), n_mix - n_ar))
+    bad = [r['meta'].get('src') for r in mix if r['meta'].get('src') not in MIX_SRC or r['meta'].get('split') != 'train' or len(r['messages']) != 3]
+    if bad or any(r['meta'].get('src') not in ('arasag-point', 'arasag-neg') for r in own): raise SystemExit(f'unexpected rows: {set(bad)}')
     src = {}
     for r in own + mix: s = r['meta']['src']; src[s] = src.get(s, 0) + 1
     MAXLEN = cfg.get('maxLen', 3072); ex = []; skipped = 0
@@ -99,7 +96,7 @@ def train(cfg: dict, own: list) -> dict:
             if os.path.exists(f'{final}/{fn}'): os.remove(f'{final}/{fn}')
         mine.commit()
     sec = time.time() - t0
-    return {'round': rnd, 'examples': len(ex), 'tokens': tokens, 'bySource': src, 'mixPoolHumanMarked': len(pool), 'skippedTooLong': skipped, 'trainable': trainable,
+    return {'round': rnd, 'examples': len(ex), 'tokens': tokens, 'bySource': src, 'skippedTooLong': skipped, 'trainable': trainable,
             'stepsDone': step, 'stepsPlanned': steps, 'resumedFrom': start, 'finished': not stopped, 'log': log, 'gpu': 'L40S', 'gpuSec': round(sec),
             'usd': round(sec * USD_L40S / 3600, 3)}
 
@@ -155,8 +152,8 @@ def read_output(out, maps):
     return res
 
 
-@app.function(image=vllm_img, gpu='L40S', volumes={'/hf': hf, '/ft': ft, '/data': data, '/mine': mine}, timeout=3600)
-def evaluate(cfg: dict, reqs: dict, held: list) -> dict:
+@app.function(image=vllm_img, gpu='L40S', volumes={'/hf': hf, '/ft': ft, '/mine': mine}, timeout=3600)
+def evaluate(cfg: dict, reqs: dict, held: list, laila: list) -> dict:
     from transformers import AutoTokenizer
     from vllm import LLM, SamplingParams
     from vllm.lora.request import LoRARequest
@@ -169,7 +166,6 @@ def evaluate(cfg: dict, reqs: dict, held: list) -> dict:
     llm = LLM(model=BASE, tokenizer='/ft/tokenizer-fast', dtype='bfloat16', max_model_len=4096, gpu_memory_utilization=0.9, enable_lora=True, max_lora_rank=64, max_loras=2)
     load = time.time() - t0
     sp = SamplingParams(temperature=0.0, max_tokens=700, logprobs=5)
-    laila = [json.loads(l) for l in open('/data/eval-laila.jsonl')]
     sets = {**{name: [(r['id'], build_prompt(r['req'])) for r in rows] for name, rows in reqs.items()},
             'heldout_arasag': [(r['meta']['id'], (r['messages'][:2], {'point_1': [0, 1]})) for r in held]}   # already in the serving format
     prompts = {name: [tok.apply_chat_template(b[0], tokenize=False, add_generation_prompt=True) for _, b in rows] for name, rows in sets.items()}
@@ -200,11 +196,11 @@ def evaluate(cfg: dict, reqs: dict, held: list) -> dict:
 @app.local_entrypoint()
 def main(stage: str, cfg: str, data: str, out: str, reqs: str = ''):
     c = json.loads(cfg)
-    rows = [json.loads(l) for l in open(data) if l.strip()]
+    rd = lambda f: [json.loads(l) for l in open(f) if l.strip()]
     if stage == 'train':
-        r = train.remote(c, rows)
+        r = train.remote(c, rd(f'{data}/partial-train.jsonl'), rd(f'{data}/mix.jsonl'))
     else:
-        rq = {name: [json.loads(l) for l in open(f'{reqs}/{name}.jsonl') if l.strip()] for name in ('points', 'qaes')}
-        r = evaluate.remote(c, rq, rows)
+        rq = {name: rd(f'{reqs}/{name}.jsonl') for name in ('points', 'qaes')}
+        r = evaluate.remote(c, rq, rd(f'{data}/heldout-arasag.jsonl'), rd(f'{data}/eval-laila.jsonl'))
     json.dump(r, open(out, 'w'), ensure_ascii=False, indent=1)
     print(json.dumps({k: v for k, v in r.items() if k not in ('log', 'adapters', 'heldMeta')}))

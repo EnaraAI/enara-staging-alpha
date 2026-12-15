@@ -1,8 +1,8 @@
 # Mishkat partial credit, step 2 (owner GO 15 Dec 2026, PLAN_PARTIAL_CREDIT_2.md; LMS track): train a small LoRA on top of Mishkat r3 for
 # per-point yes/no marking, then evaluate r3 and the new adapter side by side, both in ephemeral `modal run` jobs (app mishkat-partial-ft;
 # deploy/lms-test/mishkat-partial/partial_ft.py). The live service (mishkat-allam) is never called, changed or redeployed; its volumes are
-# mounted read-only. Training data: AR-ASAG only (public, human-marked; pinned by sha256) + r3's own human-marked essay rows already on
-# Modal. The Egyptian history set and QAES are downloaded here only to build EVALUATION requests (never trained on). Data stays on the
+# mounted read-only. Training data: AR-ASAG per-point rows (public, human-marked; pinned by sha256) + about 25% of r3's own human-marked
+# essay rows, rebuilt here with r3's builder read from the tutor branch (r3's data volume stayed on the old, disabled workspace). The Egyptian history set and QAES are downloaded here only to build EVALUATION requests (never trained on). Data stays on the
 # runner and is passed to Modal as call arguments; nothing is committed; the artifact holds ids, levels, confidences and numbers, never text.
 # The Modal bill is read before the training job, between the two jobs and after the evaluation job. A workspace-limit or disabled reply
 # stops the run at once. Commit message flags: [train] (train, then evaluate), [eval-only], [bill-only]. Push to its own branch only.
@@ -37,7 +37,23 @@ jobs:
           node-version: 22
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: pip install -q modal==1.7.0
+      - run: pip install -q modal==1.7.0 pandas==2.2.3 numpy==2.1.3
+      - name: r3's data builder and LAILA's held-out id list (read-only checkouts of two tutor branches; nothing is changed there)
+        if: env.EVAL == '1'
+        uses: actions/checkout@v4
+        with:
+          ref: claude/tutor-mishkat-7b
+          path: ro-sft
+          sparse-checkout: deploy/lms-test/mishkat/llm7b
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: env.EVAL == '1'
+        with:
+          ref: claude/tutor-lms-recal-results
+          path: ro-recal
+          sparse-checkout: summary.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Bill script (Modal report, whole workspace today by app, this month)
         run: |
           mkdir -p "$OUT"
@@ -90,6 +106,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pdata" "$RUNNER_TEMP/preq"
           python -I deploy/lms-test/mishkat-partial/build_partial.py --arasag "$RUNNER_TEMP/data/arasag.txt" --out "$RUNNER_TEMP/pdata"
           cp "$RUNNER_TEMP/pdata/partial-stats.json" "$OUT/"
+          (cd "$RUNNER_TEMP" && python "$GITHUB_WORKSPACE/deploy/lms-test/mishkat-partial/build_mix.py" --sft "$GITHUB_WORKSPACE/ro-sft/deploy/lms-test/mishkat/llm7b" \
+            --baseline "$GITHUB_WORKSPACE/ro-recal/summary.json" --n $(( $(wc -l < "$RUNNER_TEMP/pdata/partial-train.jsonl") / 4 )) --out "$RUNNER_TEMP/pdata")
+          cp "$RUNNER_TEMP/pdata/mix-stats.json" "$OUT/"
           (cd backend && EVAL_OUT="$RUNNER_TEMP/preq" EVAL_EXAMS_CSV="$RUNNER_TEMP/data/exams.csv" EVAL_QAES_CSV="$RUNNER_TEMP/data/QAES_trait_scores.csv" EVAL_TEXT_CSV="$RUNNER_TEMP/data/dataset.csv" npx tsx src/scripts/mishkatPartialReqs.ts 2>&1 | grep -v '"level":"info"')
           cp "$RUNNER_TEMP/preq/items.json" "$OUT/"
       - name: Train (one ephemeral GPU job; checkpoints on the mishkat-partial volume)
@@ -97,7 +116,7 @@ jobs:
         run: |
           set -o pipefail; rc=0
           modal run deploy/lms-test/mishkat-partial/partial_ft.py --stage train --cfg "{\"round\":\"$ROUND\",\"maxMin\":80,\"lr\":1e-4,\"mixRatio\":0.25,\"tokensPerBatch\":8192,\"ckptEvery\":100}" \
-            --data "$RUNNER_TEMP/pdata/partial-train.jsonl" --out "$OUT/train.json" 2>&1 | tee "$RUNNER_TEMP/train.log" | grep -vE "^\s*$" | cut -c1-400 || rc=$?
+            --data "$RUNNER_TEMP/pdata" --out "$OUT/train.json" 2>&1 | tee "$RUNNER_TEMP/train.log" | grep -vE "^\s*$" | cut -c1-400 || rc=$?
           if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/train.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
           exit $rc
       - name: Modal bill between the two jobs
@@ -110,7 +129,7 @@ jobs:
             echo "training stopped at its time cap before the end (checkpoint kept); no evaluation"; exit 1; fi
           set -o pipefail; rc=0
           modal run deploy/lms-test/mishkat-partial/partial_ft.py --stage eval --cfg "{\"round\":\"$ROUND\"}" \
-            --data "$RUNNER_TEMP/pdata/heldout-arasag.jsonl" --reqs "$RUNNER_TEMP/preq" --out "$OUT/eval.json" 2>&1 | tee "$RUNNER_TEMP/eval.log" | grep -vE "^\s*$" | cut -c1-400 || rc=$?
+            --data "$RUNNER_TEMP/pdata" --reqs "$RUNNER_TEMP/preq" --out "$OUT/eval.json" 2>&1 | tee "$RUNNER_TEMP/eval.log" | grep -vE "^\s*$" | cut -c1-400 || rc=$?
           if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/eval.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
           exit $rc
       - name: Modal bill after
