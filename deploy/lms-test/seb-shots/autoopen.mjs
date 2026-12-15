@@ -1,8 +1,8 @@
 // Locked exams, "open Safe Exam Browser by itself" (PR #378, docs/lms/LOCKED_EXAM_SEB.md): checks and screenshots on
 // lms-test.enara.app ONLY, after the deploy. The locked exam made by shots.mjs (kept for the iPhone check) is opened by its seed
 // student (lt-s-a18) in a normal browser, English then Arabic UI, desktop and phone: the page tries the sebs:// link with no click
-// ("Opening Safe Exam Browser…"), then after a few seconds shows the usual box (Open / Download / ask the teacher). A reload within
-// two minutes does not try again. The student's own language is put back afterwards.
+// ("Opening Safe Exam Browser…"), then after a few seconds shows the usual box (Open / Download / ask the teacher). A reload of the
+// same tab within two minutes does not try again; a new tab does. The student's own language is put back afterwards.
 // Seed accounts sign in with the shared seed password (GitHub secret SEED_USER_PASSWORD), never printed or written.
 // test.enara.app is frozen: every URL goes through assertSiteUrl (lms-test only).
 import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -86,17 +86,19 @@ try {
         await context.close();
       }
     }
-    // A reload in the same browser within two minutes: no second try (the box straight away). A new tab avoids Chrome's own
-    // "Open …?" question, which stays over the first tab until answered.
+    // A reload of the same tab within two minutes: no second try (the box at once). A new tab tries again (once per exam per tab).
     {
       const { context, page } = await signedIn(browser, STUDENT, { width: 1366, height: 900 });
       await page.goto(assertSiteUrl(`${SITE}/?exam=${id}`));
       await page.getByTestId('seb-auto-opening').waitFor({ timeout: 30_000 });
+      await page.reload();
+      await page.getByTestId('locked-exam-notice').waitFor({ timeout: 30_000 });
+      const again = await page.getByTestId('seb-auto-opening').count();
+      check('a reload of the same tab within two minutes: no second try, the box at once', again === 0);
       const tab = await context.newPage();
       await tab.goto(assertSiteUrl(`${SITE}/?exam=${id}`));
-      await tab.getByTestId('locked-exam-notice').waitFor({ timeout: 30_000 });
-      const again = await tab.getByTestId('seb-auto-opening').count();
-      check('again within two minutes: no second try, the box at once', again === 0 && (await tab.evaluate(() => document.documentElement.dataset.sebAutoOpen ?? null)) === null);
+      const tried = await tab.getByTestId('seb-auto-opening').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      check('a new tab tries again', tried);
       await context.close();
     }
   } finally {
