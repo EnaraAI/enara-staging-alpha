@@ -21,6 +21,7 @@ env:
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
   DIAG_ONLY: ${{ contains(github.event.head_commit.message, '[diag-only]') && '1' || '0' }}
+  RELAY_CHECK: ${{ contains(github.event.head_commit.message, '[relay-check]') && '1' || '0' }}
 jobs:
   eval:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
@@ -91,11 +92,94 @@ jobs:
           python "$RUNNER_TEMP/diag.py" 2>&1 | grep -viE "secret|bearer|proxy_tok|maintenance"
           # Recent relay log lines: exception names and HTTP statuses only; anything that looks like a credential is dropped.
           timeout 25 modal app logs tutor-relay 2>&1 | grep -viE "secret|bearer|authorization|proxy_tok|sk-|ak-|as-" | grep -E "TUTOR_RELAY_DAY|Error|Exception|Traceback|raise|httpx|status|isabled|imit|quota|billing|credit|40[0-9]|50[0-9]" | cut -c1-220 | tail -60 || true
+      - name: Relay check (relay-check commits; ONE test call, and only if it fails, read-only diagnosis; nothing deployed or changed)
+        if: env.RELAY_CHECK == '1'
+        env:
+          CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: |
+          cat > "$RUNNER_TEMP/relay.py" <<'EOF'
+          import hashlib, hmac, json, os, re, sys, time, urllib.error, urllib.request
+          tok = hmac.new(os.environ["CI_TOKEN"].encode(), b"tutor-llm/v1", hashlib.sha256).hexdigest()
+          print("::add-mask::" + tok, flush=True)
+          URL = "https://mohamedsaberelkholy--tutor-relay-web.us-east.modal.run"
+          scrub = lambda s: re.sub(r"(Bearer\s+\S+|wk-\w+|ws-\w+|[0-9a-fA-F]{40,})", "[x]", str(s)).replace("\n", " ")[:400]
+          def call(path, body=None):
+              q = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(), method="GET" if body is None else "POST",
+                                         headers={"Content-Type": "application/json", "Authorization": "Bearer " + tok})
+              t = time.time()
+              try:
+                  with urllib.request.urlopen(q, timeout=150) as r:
+                      return r.status, scrub(r.read().decode(errors="replace")), round(time.time() - t, 1)
+              except urllib.error.HTTPError as e:
+                  return e.code, scrub(e.read().decode(errors="replace")), round(time.time() - t, 1)
+              except Exception as e:  # noqa: BLE001
+                  return 0, f"{type(e).__name__}: {scrub(e)}", round(time.time() - t, 1)
+          if sys.argv[1] == "test":
+              c, b, s = call("/v1/chat/completions", {"model": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "max_tokens": 5,
+                                                      "messages": [{"role": "user", "content": "Reply with the single word: ok"}]})
+              print("RELAY_TEST", c, f"{s}s", b[:300]); open(os.environ["RUNNER_TEMP"] + "/relay_status", "w").write(str(c))
+          else:
+              print("RELAY_UPSTREAM_ROUTE", *call("/upstream"))
+          EOF
+          cat > "$RUNNER_TEMP/ep_probe.py" <<'EOF'
+          # One minimal direct call to the shared endpoint with the relay's own proxy token (a short-lived CPU container, ephemeral app).
+          import json, os, re, time
+          import modal
+          app = modal.App("eval-ep-probe")
+          img = modal.Image.debian_slim(python_version="3.11").pip_install("httpx==0.28.1")
+          @app.function(image=img, cpu=0.25, timeout=240, secrets=[modal.Secret.from_name("tutor-llm-proxy")])
+          def probe(url: str):
+              import httpx
+              scrub = lambda s: re.sub(r"(Bearer\s+\S+|wk-\w+|ws-\w+|[0-9a-fA-F]{40,})", "[x]", str(s)).replace("\n", " ")[:400]
+              h = {"Authorization": "Bearer " + os.environ.get("MODAL_PROXY_TOKEN", "").strip(), "Content-Type": "application/json"}
+              out = {"token_set": bool(os.environ.get("MODAL_PROXY_TOKEN", "").strip())}
+              with httpx.Client(timeout=httpx.Timeout(120.0, connect=20.0)) as c:
+                  model = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+                  for name, method, path in (("models", "GET", "/v1/models"), ("chat", "POST", "/v1/chat/completions")):
+                      t = time.time()
+                      try:
+                          r = c.request(method, url + path, headers=h, json=None if method == "GET" else
+                                        {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]})
+                          out[name] = {"status": r.status_code, "secs": round(time.time() - t, 1), "body": scrub(r.text)[:300]}
+                          if name == "models" and r.status_code == 200:
+                              model = ((r.json().get("data") or [{}])[0].get("id")) or model
+                      except Exception as e:  # noqa: BLE001
+                          out[name] = {"error": type(e).__name__, "msg": scrub(e), "secs": round(time.time() - t, 1)}
+              return out
+          @app.local_entrypoint()
+          def main(url: str):
+              print("EP_PROBE", json.dumps(probe.remote(url)))
+          EOF
+          set +e
+          python "$RUNNER_TEMP/relay.py" test
+          if [ "$(cat "$RUNNER_TEMP/relay_status")" = "200" ]; then echo "RELAY_OK: no diagnosis needed"; exit 0; fi
+          echo "== relay route /upstream (the relay asks the endpoint for its model list)"
+          python "$RUNNER_TEMP/relay.py" upstream
+          echo "== endpoint state (control plane)"
+          modal endpoint info deepseek-tutor --json > "$RUNNER_TEMP/ep.json" 2> "$RUNNER_TEMP/ep.err"; echo "endpoint info rc $?"; head -c 300 "$RUNNER_TEMP/ep.err" | sed -E 's/(wk-|ws-)[A-Za-z0-9]+/[x]/g'
+          python - "$RUNNER_TEMP/ep.json" <<'EOF'
+          import json, re, sys
+          try:
+              d = json.load(open(sys.argv[1]))
+          except Exception as e:  # noqa: BLE001
+              print("EP_INFO unreadable", type(e).__name__); sys.exit(0)
+          keep = {k: v for k, v in (d.items() if isinstance(d, dict) else []) if not re.search(r"token|secret|key", k, re.I)}
+          print("EP_INFO", re.sub(r"(wk-|ws-)\w+", "[x]", json.dumps(keep))[:1500])
+          open(sys.argv[1] + ".url", "w").write(str(d.get("service_url") or "").rstrip("/") if isinstance(d, dict) else "")
+          EOF
+          modal endpoint list --json 2>&1 | sed -E 's/(wk-|ws-)[A-Za-z0-9]+/[x]/g' | head -c 1200; echo
+          echo "== one direct call to the endpoint with the relay's proxy token"
+          if [ -s "$RUNNER_TEMP/ep.json.url" ]; then timeout 300 modal run "$RUNNER_TEMP/ep_probe.py" --url "$(cat "$RUNNER_TEMP/ep.json.url")" 2>&1 | grep -E "EP_PROBE|Error|rror:" | sed -E 's/(wk-|ws-)[A-Za-z0-9]+/[x]/g' | cut -c1-1500; else echo "no endpoint URL"; fi
+          echo "== lms-test's own tutor model ping (one 1-token request from the lms-test server)"
+          curl -sS --max-time 150 -X POST https://lms-test.enara.app/api/maintenance/llm-ping -H "Authorization: Bearer $CI_TOKEN" -w ' HTTP %{http_code}\n' | cut -c1-300
+          echo "== relay log lines (exceptions only; credential-looking text removed)"
+          timeout 30 modal app logs tutor-relay 2>&1 | sed -E 's/(Bearer +[^ ]+|wk-[A-Za-z0-9]+|ws-[A-Za-z0-9]+|[0-9a-fA-F]{40,})/[x]/g' | grep -E "Traceback|Error|Exception|httpx|File \"/root|raise|500|TUTOR_RELAY_DAY" | cut -c1-260 | tail -50 || true
+          exit 0
       - run: npm ci --no-audit --no-fund
-        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
+        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         working-directory: backend
       - name: Data (runner only, pinned)
-        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
+        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/data"; mkdir -p "$D"
@@ -104,7 +188,7 @@ jobs:
           echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/QAES_trait_scores.csv" | sha256sum -c -
           echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/dataset.csv" | sha256sum -c -
       - name: v3b (DeepSeek through the tutor-relay) marks the 50 QAES essays (one batch)
-        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
+        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         working-directory: backend
         env:
           MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
@@ -114,10 +198,10 @@ jobs:
           EVAL_CONCURRENCY: '4'
         run: npx tsx src/scripts/mishkatEvalV3b.ts 2>&1 | grep --line-buffered -v '"level":"info"'
       - name: Wait for the relay scale-down and the billing report
-        if: always() && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
+        if: always() && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         run: sleep 540
       - name: Modal bill after
-        if: always() && env.DIAG_ONLY != '1'
+        if: always() && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/mishkat-eval/bill-after.json"
       - uses: actions/upload-artifact@v4
         if: always()
