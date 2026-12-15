@@ -1,0 +1,20 @@
+# Read-only word count of the public Egyptian short-answer set (Zenodo 18630360) for Mishkat's partial-credit test rows.
+# No secrets, no GPU, no model calls; prints numbers only. Runs on a push to its own branch only (never merged).
+name: mishkat wordcount
+on:
+  push:
+    branches: ['claude/lms-mishkat-wordcount']
+permissions:
+  contents: read
+jobs:
+  wc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/exams.csv" https://zenodo.org/api/records/18630360/files/dataset.csv/content
+          echo "ee04db8b1c476a0faee6191150971492af478e47a64616fdf8f131ad1196206c  $RUNNER_TEMP/exams.csv" | sha256sum -c -
+          python3 scripts/mishkat-wordcount/wc.py "$RUNNER_TEMP/exams.csv" scripts/mishkat-wordcount/rows.json
