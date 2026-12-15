@@ -255,7 +255,10 @@ When an `unexpected_correct` flag is raised at flag or review level (`backend/sr
   re-runs pick the same ones.
 - They go into the student's normal review queue (`ReviewItem`, `sourceKey` `integrity-confirm:<flagId>:<n>`, due now,
   topic = objective title), first in the queue so a backlog of older reviews does not hold them back. The student sees an
-  ordinary review exercise ("Start review" on the dashboard); nothing mentions integrity. They add no knowledge-tracing
+  ordinary exercise ("Start review" on the dashboard): `/api/me/reviews` gives them `kind: "practice"`, Quick review labels
+  them "Practice" / "تدريب", and the next step reads "Short practice questions" (never "questions you missed before"); a
+  wrong answer does not say it comes back. Nothing mentions integrity. Quick review is in the student's screen language
+  (`uiLanguage`: English, or Arabic right to left; `frontend/services/quickReviewText.ts`). They add no knowledge-tracing
   evidence, and each one is retired after its first answer.
 - The flag's `confirmation`: `state` `sent` → `both_wrong` or `not_both_wrong` once both are answered (`right`, `bothWrong`,
   `answeredAt`), or `skipped` with `why` `no_objective` or `too_few_questions`. History: `confirmation_sent`,

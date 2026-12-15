@@ -57,7 +57,8 @@ export async function listDueReviews(studentId: string, limit = 10) {
   const rest = confirm.length < limit
     ? await ReviewItem.find({ ...due, id: { $nin: confirm.map((i) => i.id) } }).sort({ dueAt: 1 }).limit(limit - confirm.length)
     : [];
-  return [...confirm, ...rest].map((i) => ({ id: i.id, topic: i.topic, question: i.question, options: i.options?.length ? i.options : undefined }));
+  // kind: "practice" for the confirmation questions (shown as practice, never why), "review" for a question missed before.
+  return [...confirm, ...rest].map((i) => ({ id: i.id, kind: isConfirmKey(i.sourceKey) ? 'practice' as const : 'review' as const, topic: i.topic, question: i.question, options: i.options?.length ? i.options : undefined }));
 }
 
 function isRightAnswer(item: IReviewItem, given: string | number): boolean {

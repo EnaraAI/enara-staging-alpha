@@ -935,7 +935,7 @@ export type NextStep =
   | { kind: 'tutor'; title: string; detail: string; prompt: string }
   | { kind: 'lesson'; title: string; detail: string; courseId: string; lessonId: string };
 export const fetchNextSteps = () => request<{ note: string; steps: NextStep[] }>('GET', '/api/me/next-steps');
-export interface ReviewQuestion { id: string; topic: string; question: string; options?: string[] }
+export interface ReviewQuestion { id: string; kind?: 'practice' | 'review'; topic: string; question: string; options?: string[] }
 export const fetchDueReviews = () => request<{ items: ReviewQuestion[] }>('GET', '/api/me/reviews');
 export const answerReview = (id: string, answer: string | number) =>
   request<{ correct: boolean; answer: string; explanation: string; nextInDays: number | null }>(
