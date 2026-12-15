@@ -34,7 +34,7 @@ jobs:
       - name: Checks and screenshots (the script named in RUN_SCRIPT)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          RUN_SCRIPT: autoopen.mjs
+          RUN_SCRIPT: platformlock.mjs
         run: node "$RUN_SCRIPT"
       - name: Artifact
         if: always()
