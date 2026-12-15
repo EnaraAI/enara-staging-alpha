@@ -110,7 +110,8 @@ describe('student endpoints', () => {
     expect(due.body.items).toHaveLength(1);
     const steps = await request(app).get('/api/me/next-steps').set('Authorization', auth);
     expect(steps.status).toBe(200);
-    expect(steps.body.steps[0]).toMatchObject({ kind: 'review', count: 1 });
+    expect(steps.body.steps[0]).toMatchObject({ kind: 'review', count: 1, detail: 'Questions you missed before, back so they stick. About 2 minutes.' });
+    expect(due.body.items[0].kind).toBe('review');
     expect(steps.body.note).toContain('Sara');
 
     const answer = await request(app)
@@ -119,6 +120,23 @@ describe('student endpoints', () => {
       .send({ answer: '1' });
     expect(answer.body).toMatchObject({ correct: true });
     expect((await request(app).get('/api/me/reviews').set('Authorization', auth)).body.items).toHaveLength(0);
+  });
+});
+
+describe('practice questions in the review queue (exam integrity step 8)', () => {
+  it('are labelled practice, and the next step says practice, never "missed before"; nothing says why', async () => {
+    const auth = await studentToken('S3');
+    await ReviewItem.create({ id: 'rv-p1', studentId: 'S3', sourceKey: 'integrity-confirm:F1:1', question: '6 × 7?', answer: '42', topic: 'Fractions', dueAt: new Date(Date.now() - 1000) });
+    const due = await request(app).get('/api/me/reviews').set('Authorization', auth);
+    expect(due.body.items.map((i: any) => i.kind)).toEqual(['practice']);
+    expect(JSON.stringify(due.body)).not.toMatch(/integrity|confirm|flag/i);
+    let step = (await request(app).get('/api/me/next-steps').set('Authorization', auth)).body.steps[0];
+    expect(step).toMatchObject({ kind: 'review', count: 1, detail: 'Short practice questions. About 2 minutes.' });
+    await reviews.queueQuizMistakes({ studentId: 'S3', assessmentId: 'quiz1', answers: [wrongAnswer('q1', 'Algebra')], options: {} });
+    await ReviewItem.updateMany({}, { dueAt: new Date(Date.now() - 1000) });
+    step = (await request(app).get('/api/me/next-steps').set('Authorization', auth)).body.steps[0];
+    expect(step).toMatchObject({ count: 2, detail: 'Short practice questions, and ones you missed before. About 2 minutes.' });
+    expect((await request(app).get('/api/me/reviews').set('Authorization', auth)).body.items.map((i: any) => i.kind)).toEqual(['practice', 'review']);
   });
 });
 

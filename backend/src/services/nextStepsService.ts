@@ -21,7 +21,10 @@ export function buildNextSteps(s: LearnerSnapshot): NextStep[] {
     steps.push({
       kind: 'review',
       title: `${s.reviewsDue} quick review question${s.reviewsDue === 1 ? '' : 's'}`,
-      detail: 'Questions you missed before, back so they stick. About 2 minutes.',
+      // Practice questions (exam integrity step 8) were never missed before: the line says practice, and nothing more.
+      detail: !s.practiceDue ? 'Questions you missed before, back so they stick. About 2 minutes.'
+        : s.practiceDue >= s.reviewsDue ? 'Short practice questions. About 2 minutes.'
+          : 'Short practice questions, and ones you missed before. About 2 minutes.',
       count: s.reviewsDue,
     });
   }

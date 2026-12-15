@@ -2,6 +2,7 @@ import { AssessmentAttempt } from '../models/AssessmentAttempt';
 import { AvatarSession } from '../models/AvatarSession';
 import { LessonProgress } from '../models/LessonProgress';
 import { ReviewItem } from '../models/ReviewItem';
+import { CONFIRM_KEY } from '../examIntegrity/confirmation';
 import { TutorSession } from '../models/TutorSession';
 import { buildCourseTree, getEnrolledInstances, getStudentOrThrow } from './studentCourseService';
 
@@ -32,6 +33,8 @@ export interface LearnerSnapshot {
   weakTopics: WeakTopic[];
   recentQuizzes: { title: string; score: number; date: string }[];
   reviewsDue: number;
+  /** Of reviewsDue, the short practice questions (exam integrity step 8's confirmation questions; to the learner, practice). */
+  practiceDue?: number;
   recentTutorTopics: string[];
   lastActiveAt?: Date;
   daysInactive?: number;
@@ -43,7 +46,7 @@ export async function buildLearnerSnapshot(studentId: string): Promise<LearnerSn
   const student = await getStudentOrThrow(studentId);
   const instances = await getEnrolledInstances(studentId);
 
-  const [courses, attempts, reviewsDue, tutorSessions, lastLesson, lastCall] = await Promise.all([
+  const [courses, attempts, reviewsDue, practiceDue, tutorSessions, lastLesson, lastCall] = await Promise.all([
     Promise.all(
       instances.map(async (instance) => {
         try {
@@ -66,6 +69,7 @@ export async function buildLearnerSnapshot(studentId: string): Promise<LearnerSn
     ),
     AssessmentAttempt.find({ studentId, status: 'submitted' }).sort({ submittedAt: -1 }).limit(5).lean(),
     ReviewItem.countDocuments({ studentId, retiredAt: null, dueAt: { $lte: new Date() } }),
+    ReviewItem.countDocuments({ studentId, retiredAt: null, dueAt: { $lte: new Date() }, sourceKey: { $regex: `^${CONFIRM_KEY}:` } }),
     TutorSession.find({ studentId }).sort({ lastMessageAt: -1 }).limit(3).select('title lastMessageAt').lean(),
     LessonProgress.findOne({ studentId, completedAt: { $ne: null } }).sort({ completedAt: -1 }).select('completedAt').lean(),
     AvatarSession.findOne({ studentId }).sort({ createdAt: -1 }).select('createdAt').lean(),
@@ -108,6 +112,7 @@ export async function buildLearnerSnapshot(studentId: string): Promise<LearnerSn
       date: (a.submittedAt || a.startedAt).toISOString().slice(0, 10),
     })),
     reviewsDue,
+    practiceDue,
     recentTutorTopics: tutorSessions.map((s) => s.title).filter((t) => t && t !== 'New chat' && t !== 'AI Tutor chat'),
     lastActiveAt,
     daysInactive: lastActiveAt ? Math.floor((Date.now() - lastActiveAt.getTime()) / DAY) : undefined,

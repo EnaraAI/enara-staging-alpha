@@ -11,8 +11,9 @@ import { SA_MATHS, TYPED, assignQuiz, failQuizzes, freshObjective, typeRightAnsw
 //   unexpected_correct (10 of 10 typed answers right where about 1 was expected from her level): a medium flag;
 //   score_jump (100% after five 0%), tab_leave (3 leaves) and paste: context only (signal_only), shown with the flag, never alone.
 // Each has its reason in Arabic and English and its evidence; the grade is unchanged and the learner sees nothing of it.
-// Step 8: two typed questions on the objective from a test she never took go to her review queue like any review question; she
-// answers both wrong and the flag says "both wrong" (evidence only at this level).
+// Step 8: two typed questions on the objective from a test she never took go to her review queue as practice ("تدريب"); she
+// answers both wrong in "Quick review" (Arabic, her screen language, at phone width) and the flag says "both wrong" (evidence only
+// at this level).
 // (speed needs five classmates' timings, and the review level 30 questions: covered by the backend tests.)
 const D = 'riyadh.school.enara.app';
 const MATHS = `noura.alotaibi@${D}`;
@@ -163,8 +164,52 @@ test.describe.serial('76 · exam integrity: rule-based flags (unexpected_correct
     const mine = due.items.filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
     expect(mine).toHaveLength(2);
     expect(JSON.stringify(due)).not.toMatch(/integrity|confirm|flag|غش|سلامة|تأكيد/i);
-    // Asked once: the answer says so (no "it comes back tomorrow").
-    for (const i of mine) expect(await enaraApi.post<any>(`/api/me/reviews/${i.id}/answer`, student, { answer: '0' })).toMatchObject({ correct: false, nextInDays: null });
+    expect(mine.every((i) => i.kind === 'practice')).toBe(true);
+    // First in her queue; the home page's next step says practice, not "questions you missed before".
+    expect(CONFIRM_QS.some((q) => q.text === due.items[0].question) && CONFIRM_QS.some((q) => q.text === due.items[1].question)).toBe(true);
+    const step = ((await enaraApi.get<{ steps: any[] }>('/api/me/next-steps', student)).steps).find((x) => x.kind === 'review');
+    expect(step.detail).toMatch(/^Short practice questions/);
+
+    // In the app, at phone width: "Quick review" in her screen language (Arabic, right to left); she answers both wrong.
+    const learner = await signIn(STUDENT_EMAIL);
+    const sctx = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await sctx.addInitScript(([tk, u]) => { localStorage.setItem('enara_token', tk); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'student'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}'); }, [learner.token, JSON.stringify(learner.user)] as const);
+    const sp = await sctx.newPage();
+    await sp.goto(`${ENARA}/`);
+    await sp.getByRole('button', { name: /Start review/ }).first().click({ timeout: 45_000 });
+    const box = sp.getByTestId('quick-review');
+    const panel = box.locator('> div');
+    await expect(panel).toHaveAttribute('dir', 'rtl', { timeout: 30_000 });
+    await expect(panel).toHaveAttribute('lang', 'ar');
+    await expect(box.getByRole('heading', { name: 'مراجعة سريعة' })).toBeVisible();
+    for (let n = 1; n <= 2; n++) {
+      await expect(box.getByTestId('quick-review-position')).toContainText(`السؤال ${n} من ${due.items.length}`);
+      await expect(box.getByTestId('quick-review-practice')).toHaveText('تدريب');
+      await expect(box.getByTestId('quick-review-position')).not.toContainText(/فاتك|أخطأت|سلامة|تأكيد|غش/);
+      const question = (await box.getByTestId('quick-review-question').innerText()).trim();
+      expect(CONFIRM_QS.map((q) => q.text)).toContain(question);
+      await box.getByPlaceholder('إجابتك').fill('0');
+      const check = box.getByRole('button', { name: 'تحقّق', exact: true });
+      const cb = await check.boundingBox();
+      expect(cb && cb.x >= 0 && cb.x + cb.width <= 390).toBe(true);
+      if (n === 1) await shot(sp, 'integrity-76-02-practice-ar-phone');
+      await check.click();
+      // Asked once: "not right", with the answer, and no "it comes back tomorrow".
+      await expect(box.getByRole('status')).toContainText('إجابة غير صحيحة.');
+      await expect(box.getByRole('status')).toContainText('الإجابة: ');
+      await expect(box.getByRole('status')).not.toContainText('غدًا');
+      if (n === 1) await shot(sp, 'integrity-76-02b-practice-wrong-ar-phone');
+      if (n === 1 || due.items.length > 2) await box.getByRole('button', { name: n < due.items.length ? 'السؤال التالي' : 'إنهاء' }).click();
+    }
+    if (due.items.length === 2) {
+      await box.getByRole('button', { name: 'إنهاء' }).click();
+      await expect(box.getByTestId('quick-review-done')).toContainText('0/2');
+      await expect(box.getByTestId('quick-review-done')).toContainText('انتهيت لهذا اليوم.');
+      await expect(box.getByTestId('quick-review-done')).not.toContainText('غدًا');
+      await shot(sp, 'integrity-76-02c-practice-done-ar-phone');
+    }
+    expect(await sp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await sctx.close();
     await expect.poll(async () => (((await enaraApi.get(`/api/exam-integrity/attempts/${st.attemptId}`, teacher)).flags as any[]).find((f) => f.type === 'unexpected_correct'))?.confirmation?.state, { timeout: 30_000 }).toBe('both_wrong');
     const after = ((await enaraApi.get(`/api/exam-integrity/attempts/${st.attemptId}`, teacher)).flags as any[]).find((f) => f.type === 'unexpected_correct');
     expect(after).toMatchObject({ route: 'flag_teacher', strength: 'medium', confirmation: { bothWrong: true, right: 0 } });
