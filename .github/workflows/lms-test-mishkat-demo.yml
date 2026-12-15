@@ -26,15 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Browser
-        run: |
-          npm init -y >/dev/null
-          npm i --no-save --no-audit --no-fund playwright@1.49.1
-      - name: Grading readiness (read only)
+      - name: Live check after the grading fix (separate check assignment; the owner's exam is never opened)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
-        run: node readiness.mjs
+          MK_SHA: ''
+        run: node check.mjs
       - name: Upload screenshots and results
         if: always()
         uses: actions/upload-artifact@v4
