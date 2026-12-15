@@ -5,11 +5,12 @@ import { AlertTriangle, ArrowRight, BookOpen, MessageSquare, Sparkles, Target, U
 import { KpiCard, SparkBadge, SparkCard, SparkProgress } from '../../components/spark/Cards';
 import { attentionList, changeFromLastWeek, coursesByRisk, studentCount, weekTrend } from '../../components/spark/adminOverviewStats';
 import type { AnalyticsOverview } from '../../services/apiService';
+import { fmtDateTime, fmtNumber } from '../../services/uiFormat';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v)}%`);
 const delta = (change: number | null, unit: string, upIsGood = true) =>
   change === null ? undefined : {
-    label: `${Math.abs(change).toLocaleString()} ${unit}`,
+    label: `${fmtNumber(Math.abs(change))} ${unit}`,
     direction: (change > 0 ? 'up' : change < 0 ? 'down' : 'flat') as 'up' | 'down' | 'flat',
     good: change === 0 ? undefined : (change > 0) === upIsGood,
   };
@@ -47,19 +48,19 @@ export const AdminOverviewSpark: React.FC<{
         <div>
           <div className="eyebrow">Overview</div>
           <h1>Your school this week</h1>
-          <p>{error ? `Could not load the numbers: ${error}` : overview ? `From recorded activity · updated ${new Date(overview.generatedAt).toLocaleString()}` : 'Loading…'}</p>
+          <p>{error ? `Could not load the numbers: ${error}` : overview ? `From recorded activity · updated ${fmtDateTime(overview.generatedAt)}` : 'Loading…'}</p>
         </div>
       </div>
 
       <div className="sp-grid k4">
-        <KpiCard label="Active this week" value={t ? t.activeStudents7d.toLocaleString() : wait} icon={Users} trend={active.trend}
+        <KpiCard label="Active this week" value={t ? fmtNumber(t.activeStudents7d) : wait} icon={Users} trend={active.trend}
           delta={delta(activeChange, 'vs last week')}
           note={t && t.students ? `of ${studentCount(t.students)}` : 'students with any activity'} />
         <KpiCard label="Average score" value={t ? pct(t.avgScore) : wait} icon={Target}
           note={t ? `lesson completion ${pct(t.avgLessonCompletion)}` : undefined} />
-        <KpiCard label={`Tutor questions (${overview?.windowDays ?? 30}d)`} value={t ? t.tutorQuestions30d.toLocaleString() : wait} icon={MessageSquare} tone="ai"
+        <KpiCard label={`Tutor questions (${overview?.windowDays ?? 30}d)`} value={t ? fmtNumber(t.tutorQuestions30d) : wait} icon={MessageSquare} tone="ai"
           trend={questions.trend} delta={delta(questions.change, 'a week')} note={questions.change === null ? 'asked by students' : undefined} />
-        <KpiCard label="Students at risk" value={overview ? atRisk.toLocaleString() : wait} icon={AlertTriangle} tone={atRisk ? 'warn' : 'default'}
+        <KpiCard label="Students at risk" value={overview ? fmtNumber(atRisk) : wait} icon={AlertTriangle} tone={atRisk ? 'warn' : 'default'}
           note={overview?.definitions.atRisk ? 'see why below' : undefined} />
       </div>
       {(activeChange !== null || questions.change !== null) && (
@@ -77,7 +78,7 @@ export const AdminOverviewSpark: React.FC<{
                 <li key={a.key}>
                   <span className="sp-ico" style={{ width: 32, height: 32 }}><AlertTriangle size={16} /></span>
                   <div className="grow"><div className="t">{a.label}</div></div>
-                  <b className="sp-num">{a.count.toLocaleString()}</b>
+                  <b className="sp-num">{fmtNumber(a.count)}</b>
                 </li>
               ))}
             </ul>
@@ -106,7 +107,7 @@ export const AdminOverviewSpark: React.FC<{
                   </li>
                 ))}
               </ul>
-              {perf && perf.noScores > 0 && <p className="sp-muted" style={{ margin: '8px 0 0', fontSize: 12 }}>{perf.noScores === 1 ? '1 student has' : `${perf.noScores.toLocaleString()} students have`} no scores yet.</p>}
+              {perf && perf.noScores > 0 && <p className="sp-muted" style={{ margin: '8px 0 0', fontSize: 12 }}>{perf.noScores === 1 ? '1 student has' : `${fmtNumber(perf.noScores)} students have`} no scores yet.</p>}
             </>
           )}
         </SparkCard>

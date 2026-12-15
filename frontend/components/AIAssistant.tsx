@@ -30,6 +30,7 @@ import { Student, Assessment } from '../types';
 
 import { MessageContent } from './MessageContent';
 import { useUiDesign } from '../services/useUiDesign';
+import { fmtDate, formatWhen } from '../services/uiFormat';
 
 interface AIAssistantProps {
   students: Student[];
@@ -413,7 +414,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                         </div>
                       ) : null}
                       <div className={spark ? 'sp-tutor-time' : `text-[8px] mt-2 font-bold uppercase tracking-widest ${msg.role === 'user' ? 'text-white/40' : 'text-slate-400'}`}>
-                        {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {msg.topic}
+                        {formatWhen(msg.timestamp, { hour: 'numeric', minute: '2-digit', hour12: true })} • {msg.topic}
                       </div>
                     </div>
                   </div>
@@ -549,7 +550,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                         {msg.topic}
                       </span>
                       <span className="text-[10px] text-slate-400 font-medium">
-                        {msg.timestamp.toLocaleDateString()}
+                        {fmtDate(msg.timestamp)}
                       </span>
                     </div>
                     <p className="text-xs font-bold text-slate-900 group-hover:text-teal-700 transition-colors line-clamp-2">

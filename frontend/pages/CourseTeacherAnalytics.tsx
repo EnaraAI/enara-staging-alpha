@@ -45,6 +45,7 @@ import {
 } from '../services/apiService';
 import { toast } from '../services/toastService';
 import { CourseInstance, Student } from '../types';
+import { formatWhen } from '../services/uiFormat';
 
 type CourseStudentRow = CourseAnalytics['students'][number];
 
@@ -81,7 +82,7 @@ const formatLastActive = (iso: string | null) => {
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
   if (days < 30) return `${days} days ago`;
-  return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatWhen(then, { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
 const initials = (name: string) => name.split(' ').filter(Boolean).map(n => n[0]).join('').slice(0, 3).toUpperCase();

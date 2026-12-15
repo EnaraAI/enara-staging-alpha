@@ -15,6 +15,7 @@ import {
 } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 import { TeacherTodaySpark } from '../spark/TeacherTodaySpark';
+import { fmtDate, fmtDateTime, formatWhen } from '../../services/uiFormat';
 
 // Teaching dashboard (Phase 3): the teacher's classes, review backlog,
 // deadlines and follow-ups; class rosters; learner profiles that keep what was
@@ -31,7 +32,7 @@ const RESULT: Record<string, string> = {
   associated_with_intervention: 'Change in later assessments while this approach was used (an association, not proof it caused it).',
 };
 const CHANNEL: Record<string, string> = { chat: 'chat', stream: 'chat', voice: 'live calls' };
-const when = (d?: string) => (d ? new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+const when = (d?: string) => (d ? formatWhen(d, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
 const SUB: Record<string, string> = {
   not_started: 'Not started', in_progress: 'In progress', submitted: 'Submitted', grading: 'Grading', grading_delayed: 'Grader stopped', awaiting_review: 'Awaiting review', graded: 'Final', released: 'Released', missing: 'Missing',
 };
@@ -140,7 +141,7 @@ function Profile({ studentId, classId, origin, onClose }: { studentId: string; c
               <li key={i.id} className="border-t border-slate-100 pt-2 first:border-0 first:pt-0">
                 <div className="flex flex-wrap justify-between gap-2">
                   <span className="font-medium">{ACTIONS[i.action] ?? i.action}{i.objective?.code ? ` · ${i.objective.code}` : ''}</span>
-                  <span className="text-slate-600">{i.status}{i.dueAt ? ` · due ${new Date(i.dueAt).toLocaleDateString()}` : ''}</span>
+                  <span className="text-slate-600">{i.status}{i.dueAt ? ` · due ${fmtDate(i.dueAt)}` : ''}</span>
                 </div>
                 {i.rationale && <p className="text-xs text-slate-600">Why: {i.rationale}</p>}
                 {i.outcomeNote && <p className="text-xs text-slate-600">Outcome: {i.outcomeNote}</p>}
@@ -217,7 +218,7 @@ export const TeachingDashboard: React.FC<{ initialClassId?: string; design?: 'cl
             {roster.lms && (
               <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600" data-testid="lms-class-roster">
                 <span>
-                  From your LMS{roster.lms.lastRosterSyncAt ? ` · roster synced ${new Date(roster.lms.lastRosterSyncAt).toLocaleString()}` : ' · roster not synced yet'}
+                  From your LMS{roster.lms.lastRosterSyncAt ? ` · roster synced ${fmtDateTime(roster.lms.lastRosterSyncAt)}` : ' · roster not synced yet'}
                   {roster.lms.notStarted ? ` · ${roster.lms.notStarted} not started` : ''}
                   {roster.lms.lastOutcome === 'failed' && roster.lms.lastErrorCode ? ` · last sync failed (${roster.lms.lastErrorCode})` : ''}
                 </span>
@@ -241,7 +242,7 @@ export const TeachingDashboard: React.FC<{ initialClassId?: string; design?: 'cl
                       <td className="p-3 tabular-nums">{s.submitted}</td>
                       <td className="p-3 tabular-nums">{s.late}</td>
                       <td className={`p-3 tabular-nums ${s.missing ? 'text-rose-700 font-semibold' : ''}`}>{s.missing}</td>
-                      <td className="p-3">{s.lastActiveAt ? new Date(s.lastActiveAt).toLocaleDateString() : '—'}</td>
+                      <td className="p-3">{s.lastActiveAt ? fmtDate(s.lastActiveAt) : '—'}</td>
                       <td className="p-3 tabular-nums">{s.openInterventions}</td>
                     </tr>
                   ))}
@@ -280,7 +281,7 @@ export const TeachingDashboard: React.FC<{ initialClassId?: string; design?: 'cl
               <button key={c.id} onClick={() => setClassId(c.id)} className="text-left bg-white border border-slate-200 rounded-xl p-4 hover:border-indigo-400">
                 <div className="font-semibold text-slate-900">{c.courseName}</div>
                 <div className="text-sm text-slate-600 mt-1">{c.students} students · {c.activeAssignments} open · {c.awaitingReview} awaiting review · <span className={c.missing ? 'text-rose-700 font-semibold' : ''}>{c.missing} missing</span></div>
-                {c.nextDue && <div className="text-xs text-slate-500 mt-1">Next due: {c.nextDue.title}, {new Date(c.nextDue.dueAt).toLocaleString()}</div>}
+                {c.nextDue && <div className="text-xs text-slate-500 mt-1">Next due: {c.nextDue.title}, {fmtDateTime(c.nextDue.dueAt)}</div>}
               </button>
             ))}
           </div>
@@ -289,11 +290,11 @@ export const TeachingDashboard: React.FC<{ initialClassId?: string; design?: 'cl
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="bg-white border border-slate-200 rounded-xl p-4">
           <h2 className="text-sm font-semibold text-slate-800">Due in the next 7 days</h2>
-          {!o.upcoming?.length ? <p className="text-sm text-slate-500 mt-2">Nothing due.</p> : <ul className="mt-2 text-sm space-y-1">{o.upcoming.map((u: any) => <li key={u.id} className="flex justify-between"><span>{u.title}</span><span className="text-slate-600">{new Date(u.dueAt).toLocaleString()}</span></li>)}</ul>}
+          {!o.upcoming?.length ? <p className="text-sm text-slate-500 mt-2">Nothing due.</p> : <ul className="mt-2 text-sm space-y-1">{o.upcoming.map((u: any) => <li key={u.id} className="flex justify-between"><span>{u.title}</span><span className="text-slate-600">{fmtDateTime(u.dueAt)}</span></li>)}</ul>}
         </section>
         <section className="bg-white border border-slate-200 rounded-xl p-4">
           <h2 className="text-sm font-semibold text-slate-800">Your follow-ups</h2>
-          {!o.followUps?.length ? <p className="text-sm text-slate-500 mt-2">None open.</p> : <ul className="mt-2 text-sm space-y-1">{o.followUps.map((f: any) => <li key={f.id} className="flex justify-between gap-2"><span>{f.studentName}: {ACTIONS[f.action] ?? f.action}</span><span className={f.overdue ? 'text-rose-700' : 'text-slate-600'}>{f.dueAt ? new Date(f.dueAt).toLocaleDateString() : ''}{f.overdue ? ' · overdue' : ''}</span></li>)}</ul>}
+          {!o.followUps?.length ? <p className="text-sm text-slate-500 mt-2">None open.</p> : <ul className="mt-2 text-sm space-y-1">{o.followUps.map((f: any) => <li key={f.id} className="flex justify-between gap-2"><span>{f.studentName}: {ACTIONS[f.action] ?? f.action}</span><span className={f.overdue ? 'text-rose-700' : 'text-slate-600'}>{f.dueAt ? fmtDate(f.dueAt) : ''}{f.overdue ? ' · overdue' : ''}</span></li>)}</ul>}
         </section>
       </div>
     </div>

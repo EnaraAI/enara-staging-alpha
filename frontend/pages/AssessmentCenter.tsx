@@ -42,6 +42,7 @@ import {
 } from '../services/apiService';
 import { toast } from '../services/toastService';
 import { staffPageAllowed } from '../services/roleRouting';
+import { fmtDate } from '../services/uiFormat';
 
 const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : 'Unexpected error');
 const todayPlus = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -1597,7 +1598,7 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
                             const label = (v: string | number) => (typeof v === 'number' && options?.[v] !== undefined ? options[v] : v);
                             return { ...ans, studentAnswer: label(ans.studentAnswer), correctAnswer: label(ans.correctAnswer) };
                           }),
-                          date: row.submittedAt ? new Date(row.submittedAt).toLocaleDateString() : '',
+                          date: row.submittedAt ? fmtDate(row.submittedAt) : '',
                         } : undefined;
                         const isManuallyGraded = false;
                         const score = row.score;

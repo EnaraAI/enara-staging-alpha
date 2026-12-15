@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Loader2, ShieldCheck } from 'lucide-react';
 import { fetchIntegrityAttempt, fetchIntegrityFlags, reopenAutoClosedAttempt, reviewIntegrityFlag, type IntegrityFlagList, type IntegrityFlagRow } from '../../services/apiService';
-import { duration, integrityText, localeOf, pct, type IntegrityLang, type IntegrityText } from '../../services/examIntegrityText';
+import { duration, integrityText, pct, type IntegrityLang, type IntegrityText } from '../../services/examIntegrityText';
+import { formatWhen } from '../../services/uiFormat';
 import { toast } from '../../services/toastService';
 
 /** A sentence with a name or title in it (a person, an objective): it is isolated (<bdi>), so an Arabic name in English, or the reverse, never pulls
@@ -36,7 +37,7 @@ const STATUS_TONE: Record<string, string> = { new: 'bg-sky-100 text-sky-800', no
 
 const when = (iso: string | null | undefined, t: IntegrityText, opts: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }) => {
   if (!iso) return '—';
-  try { return new Intl.DateTimeFormat(localeOf(t.lang), opts).format(new Date(iso)); } catch { return new Date(iso).toLocaleString(); }
+  return formatWhen(iso, opts, { lang: t.lang }) || '—';
 };
 const typeName = (type: string, t: IntegrityText) => t.type[type] ?? type;
 

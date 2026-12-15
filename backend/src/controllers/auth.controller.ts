@@ -3,6 +3,8 @@ import { recordSignIn } from '../services/signInHistory';
 import { Request, Response } from 'express';
 import { User, UserRole } from '../models/User';
 import { Student } from '../models/Student';
+import { Institution } from '../models/Institution';
+import { validZone } from '../schoolApp/schoolTime';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import { generateStudentId, initialsFromName } from '../utils/idGenerator';
 import { getConfig } from '../config/env';
@@ -103,7 +105,15 @@ export async function uiModeFor(user: { role: string; studentId?: string }): Pro
   return student?.uiMode === 'kids' ? 'kids' : 'standard';
 }
 
+/** A staff member's school clock (Institution.timeZone, e.g. Asia/Riyadh): staff screens show dates on it (frontend services/uiFormat.ts). */
+async function schoolTimeZoneFor(user: { role: string; institutionId?: string | null }): Promise<string | undefined> {
+  if (!user.institutionId || user.role === 'student' || user.role === 'parent') return undefined;
+  const tz = (await Institution.findOne({ id: user.institutionId }).select('timeZone').lean())?.timeZone;
+  return validZone(tz) ? tz : undefined;
+}
+
 export async function sessionUser(user: InstanceType<typeof User>) {
+  const schoolTimeZone = await schoolTimeZoneFor(user);
   return {
     email: user.email,
     role: user.role,
@@ -114,6 +124,7 @@ export async function sessionUser(user: InstanceType<typeof User>) {
     // A school admin set this account's password: the app asks for a new one first.
     ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
     uiMode: await uiModeFor(user),
+    ...(schoolTimeZone ? { schoolTimeZone } : {}),
     // P0 item 6: a student account that came from an LMS (the app hides the older "Assessments" tab).
     ...((await isLmsStudentAccount({ id: user._id.toString(), role: user.role, institutionId: user.institutionId })) ? { lmsAccount: true } : {}),
   };

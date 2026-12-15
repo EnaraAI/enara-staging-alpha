@@ -17,6 +17,7 @@ import {
   type UnplacedStudent,
 } from '../services/apiService';
 import { toast } from '../services/toastService';
+import { fmtDate } from '../services/uiFormat';
 
 // Multi-class step 6 (archiving). Shown only when the matching backend switch
 // is on (fetchArchiveSettings); with both off none of this is rendered.
@@ -163,7 +164,7 @@ export const ArchivedStudentsPanel: React.FC<{ refreshKey?: number; onRestored?:
             <li key={s.id} className="py-3 flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-slate-900 truncate">{s.name}</p>
-                <p className="text-xs text-slate-500 truncate">{s.email}{s.archivedAt ? ` · archived ${new Date(s.archivedAt).toLocaleDateString()}` : ''}</p>
+                <p className="text-xs text-slate-500 truncate">{s.email}{s.archivedAt ? ` · archived ${fmtDate(s.archivedAt)}` : ''}</p>
               </div>
               <button onClick={() => restore(s)} disabled={busy === s.id} className="h-9 px-3 rounded-md bg-white border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 flex items-center gap-1 disabled:opacity-50">
                 <ArchiveRestore size={14} /> Restore
@@ -209,7 +210,7 @@ export const ArchivedGroupsPanel: React.FC<{ refreshKey?: number; onRestored?: (
     <li key={r.id} className="py-3 flex items-center gap-3">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-slate-900 truncate">{kind === 'group' ? r.name : r.courseName}</p>
-        <p className="text-xs text-slate-500">{kind === 'group' ? 'Group' : 'Class'}{r.archivedAt ? ` · archived ${new Date(r.archivedAt).toLocaleDateString()}` : ''}{r.archive?.memberIds ? ` · ${r.archive.memberIds.length} student${r.archive.memberIds.length === 1 ? '' : 's'} at the time` : ''}</p>
+        <p className="text-xs text-slate-500">{kind === 'group' ? 'Group' : 'Class'}{r.archivedAt ? ` · archived ${fmtDate(r.archivedAt)}` : ''}{r.archive?.memberIds ? ` · ${r.archive.memberIds.length} student${r.archive.memberIds.length === 1 ? '' : 's'} at the time` : ''}</p>
       </div>
       <button onClick={() => restore(kind, r)} disabled={busy === r.id} className="h-9 px-3 rounded-md bg-white border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 flex items-center gap-1 disabled:opacity-50">
         <ArchiveRestore size={14} /> Restore
@@ -244,7 +245,7 @@ export const DeletedStudentAlertsPanel: React.FC<{ refreshKey?: number }> = ({ r
           <li key={a.id} className="py-3 space-y-1">
             <p className="text-sm font-semibold text-slate-900">{a.category.replace(/_/g, ' ')}{a.subtype ? ` · ${a.subtype}` : ''}</p>
             {a.excerpt && <p className="text-sm text-slate-700 break-words">{a.excerpt}</p>}
-            <p className="text-xs text-slate-500">Raised {new Date(a.createdAt).toLocaleDateString()} · {a.actionTaken} · removed after {new Date(a.purgeAfter).toLocaleDateString()}</p>
+            <p className="text-xs text-slate-500">Raised {fmtDate(a.createdAt)} · {a.actionTaken} · removed after {fmtDate(a.purgeAfter)}</p>
           </li>
         ))}
       </ul>

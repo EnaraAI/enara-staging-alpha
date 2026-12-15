@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchLmsProblems, LmsOpenProblem, LmsProblemArea, LmsProblemGroup, LmsProblems as LmsProblemsData } from '../services/apiService';
+import { fmtDateTime } from '../services/uiFormat';
 
 // LMS Phase 1b: the "Problems" section of LMS connections. Failed or warned
 // launches, sign-ins, registrations, grade sends and roster syncs in the last
@@ -78,7 +79,7 @@ const initialLang = (): Lang => {
 };
 
 // Western digits in both languages.
-const when = (iso: string | null, lang: Lang) => (iso ? new Date(iso).toLocaleString(lang === 'ar' ? 'ar-u-nu-latn' : undefined) : '—');
+const when = (iso: string | null, lang: Lang) => (iso ? fmtDateTime(iso, { lang }) : '—');
 
 const IdList: React.FC<{ label: string; ids: string[]; total: number; t: (typeof T)['en'] }> = ({ label, ids, total, t }) =>
   ids.length ? (

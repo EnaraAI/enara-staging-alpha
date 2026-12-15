@@ -43,12 +43,13 @@ import {
   RawApiResponse,
 } from '@/services/apiService';
 import { ApiKeyValidationResponse } from '@/types';
+import { fmtDateTime } from '../services/uiFormat';
 
 type IntegrationsTab = 'keys' | 'validate' | 'add' | 'api-integration' | 'tutor-diagnostic' | 'docs';
 
 const errorMessage = (err: unknown, fallback: string) => (err instanceof Error && err.message) || fallback;
 
-const formatDate = (value?: string) => (value ? new Date(value).toLocaleString() : 'Never');
+const formatDate = (value?: string) => (value ? fmtDateTime(value) : 'Never');
 
 export const Integrations: React.FC = () => {
   const [activeTab, setActiveTab] = useState<IntegrationsTab>('keys');

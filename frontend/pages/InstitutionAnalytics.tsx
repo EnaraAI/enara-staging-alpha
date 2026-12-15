@@ -23,9 +23,10 @@ import {
 } from 'recharts';
 import { fetchAnalyticsOverview, AnalyticsOverview } from '../services/apiService';
 import { toast } from '../services/toastService';
+import { fmtDateTime, fmtNumber } from '../services/uiFormat';
 
 const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : 'Unexpected error');
-const formatCredits = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+const formatCredits = (n: number) => fmtNumber(n, { maximumFractionDigits: 1 });
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v}%`);
 
 const SHARE_COLORS = ['#0056D2', '#0b3d91', '#d97706', '#15803d', '#5b8def', '#bcd3f7'];
@@ -97,24 +98,24 @@ export const InstitutionAnalytics: React.FC = () => {
     {
       label: 'Credits per active student',
       value: creditsPerActive !== null ? formatCredits(creditsPerActive) : placeholder,
-      note: totals ? `${totals.activeStudents30d.toLocaleString()} active of ${totals.students.toLocaleString()} enrolled (${windowDays}d)` : `students active in the last ${windowDays} days`
+      note: totals ? `${fmtNumber(totals.activeStudents30d)} active of ${fmtNumber(totals.students)} enrolled (${windowDays}d)` : `students active in the last ${windowDays} days`
     },
     {
       label: `Tutor questions (${windowDays}d)`,
-      value: totals ? totals.tutorQuestions30d.toLocaleString() : placeholder,
+      value: totals ? fmtNumber(totals.tutorQuestions30d) : placeholder,
       note: 'questions students asked the AI tutor'
     },
     {
       label: 'Lesson completion',
       value: totals ? pct(totals.avgLessonCompletion) : placeholder,
-      note: totals ? `${totals.lessonsCompleted.toLocaleString()} lessons completed in total` : 'share of available lessons completed'
+      note: totals ? `${fmtNumber(totals.lessonsCompleted)} lessons completed in total` : 'share of available lessons completed'
     },
   ];
 
   return (
     <div className={spark ? 'sp-page p-4 sm:p-8 sp-stack' : 'max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6'}>
       {spark ? (
-        <SparkPageHeader eyebrow="Insights" title="Governance" help={<>AI usage and course health from recorded activity{overview && ` · updated ${new Date(overview.generatedAt).toLocaleString()}`}</>} />
+        <SparkPageHeader eyebrow="Insights" title="Governance" help={<>AI usage and course health from recorded activity{overview && ` · updated ${fmtDateTime(overview.generatedAt)}`}</>} />
       ) : (
       <div className="flex flex-wrap justify-between items-end gap-4">
         <div>
@@ -122,7 +123,7 @@ export const InstitutionAnalytics: React.FC = () => {
           <h1 className="text-3xl font-extrabold text-slate-900 mt-1">Institutional governance</h1>
           <p className="text-slate-600 mt-1">
             AI usage and course health from recorded activity
-            {overview && ` · updated ${new Date(overview.generatedAt).toLocaleString()}`}
+            {overview && ` · updated ${fmtDateTime(overview.generatedAt)}`}
           </p>
         </div>
       </div>
@@ -316,7 +317,7 @@ export const InstitutionAnalytics: React.FC = () => {
                   <td className="px-5 py-3 font-semibold text-slate-700">
                     {course.activeStudents30d} <span className="text-slate-600 font-normal">of {course.students}</span>
                   </td>
-                  <td className="px-5 py-3 font-semibold text-slate-700">{course.tutorQuestions30d.toLocaleString()}</td>
+                  <td className="px-5 py-3 font-semibold text-slate-700">{fmtNumber(course.tutorQuestions30d)}</td>
                   <td className="px-5 py-3">
                     {course.atRiskStudents > 0 ? (
                       <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold bg-red-50 text-red-700">

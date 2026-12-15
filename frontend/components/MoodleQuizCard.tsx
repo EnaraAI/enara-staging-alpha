@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { fetchMoodleQuizSettings, fetchMoodleQuizzes, fetchObjectives, mapMoodleQuiz, runMoodleQuizImport, saveMoodleQuizToken, setMoodleQuizEnabled, type LearningObjectiveRecord, type MoodleQuizSettingsView, type MoodleQuizView } from '../services/apiService';
+import { fmtDateTime } from '../services/uiFormat';
 
 // Errors to work on from Moodle's own quizzes, for one LMS connection (school admin). Hidden while the switch is off (the API answers 404).
 // The token is write-only: it is typed once, sent to ENARA, stored encrypted and never shown again.
@@ -69,7 +70,7 @@ export const MoodleQuizCard: React.FC<{ platformId: string }> = ({ platformId })
             {quizzes.map((q) => (
               <tr key={q.quizId} className="border-t border-slate-100">
                 <td className="py-1">{q.name}</td>
-                <td>{q.closesAt ? new Date(q.closesAt).toLocaleString() : q.maxAttempts ? `after ${q.maxAttempts} attempt(s)` : 'never'}</td>
+                <td>{q.closesAt ? fmtDateTime(q.closesAt) : q.maxAttempts ? `after ${q.maxAttempts} attempt(s)` : 'never'}</td>
                 <td>{q.reviewAfterClose === null ? '?' : q.reviewAfterClose ? 'yes' : 'no (nothing is imported)'}</td>
                 <td>
                   <select aria-label={`Objective for ${q.name}`} className="border rounded px-1 py-0.5" value={q.objectiveId ?? ''} disabled={busy}
