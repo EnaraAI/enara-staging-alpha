@@ -1,15 +1,15 @@
 # Mishkat eval run (owner request, 15 Dec 2026; LMS track): the LIVE Mishkat7B r3 (Modal app mishkat-allam, the service lms-test
-# uses) scores 50 human-marked Arabic essays it was never trained on (QAES trait scores + QCAW Arabic texts), through the LMS client and
-# rubric (backend/src/scripts/mishkatEvalRun.ts). ONE batch: one cold start, the essays back to back, no retries. The data is downloaded
-# on the runner only (pinned by sha256) and never committed; the artifact holds essay ids and Mishkat's levels, never essay text.
-# The service key is derived from LMSTEST_MAINTENANCE_TOKEN inside the client and never printed. Modal's own bill for mishkat-allam is
-# read before and after. Runs on a push to its own branch only (never merged). A commit message with [bill-only] reads the bill and
+# uses) marks human-marked answers it was never trained on, through the LMS client and rubric. Run 1 (49517163828): 50 QAES essays
+# (mishkatEvalRun.ts). Run 2 (now): 50 answers to 5 real Egyptian exam questions with teacher marks (mishkatEvalExams.ts; Zenodo
+# 18630360). ONE batch: one cold start (no /warm, no /health: the first answer rides it), the rest back to back, no retries. The data
+# is downloaded on the runner only (pinned by sha256) and never committed; the artifact holds row ids and Mishkat's levels, never text.
+# The service key is derived from LMSTEST_MAINTENANCE_TOKEN inside the client and never printed. Modal's bill is read once, after. Runs on a push to its own branch only (never merged). A commit message with [bill-only] reads the bill and
 # sends nothing. lms-test resources only; test.enara.app is frozen and never called.
 name: mishkat eval run
 on:
   push:
     branches: ['claude/lms-mishkat-eval-run']
-    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts']
+    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts', 'backend/src/scripts/mishkatEvalExams.ts']
 permissions:
   contents: read
 concurrency:
@@ -63,7 +63,8 @@ jobs:
           print(f"TOTAL workspace this month: ${month:.4f}")
           json.dump({"mishkat_hours": mk, "apps_today": dict(apps), "hours_today": dict(hours), "workspace_today": sum(apps.values()), "workspace_month": month}, open(sys.argv[1], "w"), indent=1)
           EOF
-      - name: Modal bill before
+      - name: Modal bill before (bill-only commits)
+        if: env.BILL_ONLY == '1'
         run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/mishkat-eval/bill-before.json"
       - run: npm ci --no-audit --no-fund
         if: env.BILL_ONLY != '1'
@@ -73,21 +74,18 @@ jobs:
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/data"; mkdir -p "$D"
-          curl -sSfL --retry 3 -o "$D/QAES_trait_scores.csv" https://gitlab.com/bigirqu/qaes/-/raw/fe748d39fc30b8debb7da7e5db66d01fbf47388b/QAES_trait_scores.csv
-          curl -sSfL --retry 3 -o "$D/dataset.csv" https://raw.githubusercontent.com/dinhieufam/arabic_aes/94a393b8fe6df11c779282ccdd7bc39ac175eba4/dataset.csv
-          echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/QAES_trait_scores.csv" | sha256sum -c -
-          echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/dataset.csv" | sha256sum -c -
-      - name: Live Mishkat r3 scores the sample (one batch)
+          curl -sSfL --retry 3 -o "$D/exams.csv" https://zenodo.org/api/records/18630360/files/dataset.csv/content
+          echo "ee04db8b1c476a0faee6191150971492af478e47a64616fdf8f131ad1196206c  $D/exams.csv" | sha256sum -c -
+      - name: Live Mishkat r3 marks the 5 exams (one batch)
         if: env.BILL_ONLY != '1'
         working-directory: backend
         env:
           MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
           MISHKAT7B_ENDPOINT: https://mohamedsaberelkholy--mishkat-allam-mishkat-web.us-east.modal.run
-          EVAL_QAES_CSV: ${{ runner.temp }}/data/QAES_trait_scores.csv
-          EVAL_TEXT_CSV: ${{ runner.temp }}/data/dataset.csv
+          EVAL_EXAMS_CSV: ${{ runner.temp }}/data/exams.csv
           EVAL_OUT: ${{ github.workspace }}/mishkat-eval
           EVAL_CONCURRENCY: '4'
-        run: npx tsx src/scripts/mishkatEvalRun.ts
+        run: npx tsx src/scripts/mishkatEvalExams.ts
       - name: Wait for the scale-down (300 s idle) and the billing report
         if: always() && env.BILL_ONLY != '1'
         run: sleep 540
