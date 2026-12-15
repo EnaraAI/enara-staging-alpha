@@ -4,6 +4,7 @@ import { AssessmentAttempt } from '../models/AssessmentAttempt';
 import { CLIENT_EVENT_TYPES, ExamIntegrityEvent, type ExamEventType, type IExamIntegrityEvent } from './models';
 import { examIntegrityOn } from './switch';
 import { scheduleIntegrityRules } from './runRules';
+import { scheduleDeviceChecks } from './runDeviceChecks';
 
 // Recording the exam page's events (POST /api/me/exam-integrity/events). The page sends small batches; this checks them, puts each
 // event on the server's clock and stores it once. Nothing here judges anything: flags come later, from the stored events.
@@ -154,7 +155,11 @@ export async function recordBatch(studentId: string, body: unknown, opts: { ua?:
     }
   }
   // The page's last batch after the submit: the rules look again with every event in (runRules.ts; nothing if not graded yet).
-  if (recorded > 0 && attempt.status === 'submitted' && docs.some((d) => d.type === 'attempt_closed')) scheduleIntegrityRules(attempt.id, attempt.institutionId);
+  if (recorded > 0 && attempt.status === 'submitted' && docs.some((d) => d.type === 'attempt_closed')) {
+    scheduleIntegrityRules(attempt.id, attempt.institutionId);
+    // The device flags look again too (runDeviceChecks.ts; nothing while LMS_EXAM_DEVICE_FLAGS_ENABLED is off).
+    scheduleDeviceChecks(attempt.id, attempt.institutionId);
+  }
   return { enabled: true, recorded, duplicates, dropped };
 }
 
