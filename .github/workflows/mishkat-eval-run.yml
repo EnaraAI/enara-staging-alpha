@@ -88,8 +88,9 @@ jobs:
           except ValueError:
               print("APP list error:", (r.stderr or r.stdout).strip()[:300])
           EOF
-          python "$RUNNER_TEMP/diag.py" 2>&1 | grep -viE "token|secret"
-          timeout 25 modal app logs tutor-relay 2>&1 | grep -E "TUTOR_RELAY_DAY|rror|isabled|imit|40[0-9]|50[0-9]" | grep -viE "token|secret" | tail -30 || true
+          python "$RUNNER_TEMP/diag.py" 2>&1 | grep -viE "secret|bearer|proxy_tok|maintenance"
+          # Recent relay log lines: exception names and HTTP statuses only; anything that looks like a credential is dropped.
+          timeout 25 modal app logs tutor-relay 2>&1 | grep -viE "secret|bearer|authorization|proxy_tok|sk-|ak-|as-" | grep -E "TUTOR_RELAY_DAY|Error|Exception|Traceback|raise|httpx|status|isabled|imit|quota|billing|credit|40[0-9]|50[0-9]" | cut -c1-220 | tail -60 || true
       - run: npm ci --no-audit --no-fund
         if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1'
         working-directory: backend
