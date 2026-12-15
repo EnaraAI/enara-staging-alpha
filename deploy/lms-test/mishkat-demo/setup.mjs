@@ -224,8 +224,58 @@ async function main() {
   summary(`Mishkat health: ${JSON.stringify(results.mishkatHealth)}`);
 }
 
+// Fix (9:26 AM Cairo): the look check's open attempt on the archived twin blocks every other assignment of ASM750569 (one open
+// attempt per learner and assessment; an archived assignment cannot be reopened, and no route abandons an attempt). So: a fresh copy
+// of the same exam (new assessment, new assignment for tester01), the blocked assignment archived (it has no attempt), and the fresh
+// one started once through the API so it is proved to open the five questions. That attempt is on the owner's own assignment: Start
+// resumes it (nothing typed, nothing submitted, no time limit).
+async function fresh() {
+  const OLD = process.env.MK_OLD_ASSIGNMENT;
+  const created = await api(TEACHER, 'POST', '/api/assessments', {
+    title: TITLE, subject: 'العلوم', curriculumId: CURRICULUM, assessmentKind: 'quiz', difficulty: 'Medium', duration: 60, status: 'active', lifecycle: 'published',
+    maxAttempts: 3, answerReveal: 'after-submit', language: 'ar',
+    instructions: 'أجب عن الأسئلة الخمسة بفقرات قصيرة بالعربية الفصحى. الأسئلة من امتحان شهادة دبلوم التعليم العام في سلطنة عُمان، مادة العلوم والبيئة (2014/2015م).',
+    questions: Q.map((q) => ({ id: q.id, type: 'engine', text: q.text, engine: { type: q.kind, domain: 'science', language: 'ar', answer_key: { content_points: q.points, model_answer: q.model } } })),
+  });
+  const assessment = created.body?.assessment ?? created.body;
+  results.assessmentId = assessment?.id;
+  check('fresh copy of the assessment', created.status < 300 && !!assessment?.id, `status ${created.status}`);
+  if (!assessment?.id) return;
+  await api(TEACHER, 'POST', `/api/assessments/${assessment.id}/publish`, {});
+  const got = await api(TEACHER, 'GET', `/api/assessments/${assessment.id}`);
+  const qs = (got.body?.assessment ?? got.body)?.questions ?? [];
+  check('same five items and points (7, 6, 6, 6, 7)', JSON.stringify(qs.map((q) => q.points)) === JSON.stringify(EXPECTED_POINTS) && qs.every((q) => q.engine?.domain === 'science'), JSON.stringify(qs.map((q) => q.points)));
+  const due = new Date(Date.now() + 14 * 86_400_000).toISOString();
+  const a = await api(TEACHER, 'POST', '/api/assignments', { classId: CLASS, studentIds: [LEARNER_ID], assessmentId: assessment.id, title: TITLE, dueAt: due, timeZone: 'Asia/Riyadh', maxAttempts: 3, releasePolicy: 'auto', tutorPolicy: 'blocked' });
+  const A = a.body?.assignment ?? a.body;
+  results.assignmentId = A?.id;
+  check('fresh assignment for tester01 (7T)', a.status < 300 && !!A?.id, `status ${a.status}`);
+  if (!A?.id) return;
+  const ad = (await api(TEACHER, 'GET', `/api/assignments/${A.id}`)).body;
+  const d = ad?.assignment ?? ad ?? {};
+  check('normal exam: no lock, no shuffle, no time limit', !d.lockedExam?.enabled && d.shuffleOrder !== true && !d.timeLimitMinutes && d.state === 'published');
+  if (OLD) {
+    const before = await api(LEARNER, 'GET', `/api/me/assignments/${OLD}`);
+    check('the blocked assignment had no attempt of its own', before.status === 200 && !before.body?.openAttemptId && (before.body?.attempts ?? []).length === 0, `status ${before.status}`);
+    const arch = await api(TEACHER, 'POST', `/api/assignments/${OLD}/archive`, {});
+    check('the blocked assignment is archived', arch.status < 300, `status ${arch.status}`);
+  }
+  const started = await api(LEARNER, 'POST', `/api/me/assignments/${A.id}/attempts`, {});
+  results.startStatus = started.status;
+  const sq = started.body?.questions ?? [];
+  results.attemptId = started.body?.attempt?.id;
+  check('Start on the fresh exam opens the five questions (no answer, no submit)', started.status === 201 && sq.length === 5 && !!started.body?.attempt?.id, `status ${started.status}, ${sq.length} questions${started.status >= 300 ? ` ${JSON.stringify(started.body).slice(0, 200)}` : ''}`);
+  const again = await api(LEARNER, 'POST', `/api/me/assignments/${A.id}/attempts`, {});
+  check('pressing Start again resumes the same attempt', again.status < 300 && again.body?.attempt?.id === results.attemptId, `status ${again.status}`);
+  const mine = await api(LEARNER, 'GET', `/api/me/assignments/${A.id}`);
+  check('nothing submitted; one open attempt, his own', mine.status === 200 && (mine.body?.attempts ?? []).length === 0 && mine.body?.openAttemptId === results.attemptId);
+  const list = await api(LEARNER, 'GET', '/api/me/assignments');
+  const rows = Array.isArray(list.body?.assignments) ? list.body.assignments.filter((r) => r.title === TITLE) : [];
+  check('tester01 sees one exam with this title, the fresh one', rows.length === 1 && rows[0].id === A.id, `${rows.length} row(s)`);
+}
+
 try {
-  await main();
+  if (process.env.MK_MODE === 'fresh') await fresh(); else await main();
 } catch (e) {
   results.errors.push(String(e?.message ?? e).slice(0, 500));
   summary(`ERROR ${String(e?.message ?? e).slice(0, 300)}`);
