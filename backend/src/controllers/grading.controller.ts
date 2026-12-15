@@ -14,7 +14,7 @@ import { LearningEvidence } from '../models/LearningEvidence';
 import { Student } from '../models/Student';
 import { loadAssignmentForStaff } from './assignments.controller';
 import { getVersion } from '../services/assessmentVersions';
-import { finalizeAttempt, gradingStatusAfterScoring, releaseAttempt, totals } from '../services/grading';
+import { evidenceKeyBase, finalizeAttempt, gradingStatusAfterScoring, releaseAttempt, totals } from '../services/grading';
 import { kickGrading } from '../services/autoGrading';
 import { invalidateEvidence, processStudentEvidenceSafely } from '../services/evidenceProcessor';
 import { isFeatureEnabled } from '../services/featureFlags';
@@ -392,7 +392,9 @@ export const correctGrade = asyncHandler(async (req: AuthRequest, res: Response)
   await lmsResultChanged(attempt.id, 'corrected');
 
   // Evidence: invalidate what the old score produced, record the new one.
-  const keys = [`attempt:${attempt.id}:q:${questionId}`, ...Array.from({ length: corrections - 1 }, (_, i) => `attempt:${attempt.id}:q:${questionId}:c${i + 1}`)];
+  // A reopened attempt's grade has its own keys (grading.ts evidenceKeyBase); corrections before the reopen were invalidated then.
+  const base = evidenceKeyBase(attempt);
+  const keys = [`${base}:q:${questionId}`, ...Array.from({ length: corrections - 1 }, (_, i) => `${base}:q:${questionId}:c${i + 1}`)];
   const oldEvents = await LearningEvent.find({ idempotencyKey: { $in: keys } }).select('id').lean();
   const oldEvidence = await LearningEvidence.find({ sourceEventId: { $in: oldEvents.map((e) => e.id) }, invalidatedAt: { $exists: false } }).select('id').lean();
   for (const e of oldEvidence) await invalidateEvidence(e.id, req.user!.id, `grade corrected: ${reason}`);
@@ -410,7 +412,7 @@ export const correctGrade = asyncHandler(async (req: AuthRequest, res: Response)
       refs: { assessmentId: attempt.assessmentId, attemptId: attempt.id, questionId, assignmentId: attempt.assignmentId },
       outcome: { correct: fraction >= 1, score: Math.round(fraction * 1000) / 1000 },
       objectiveIds,
-      idempotencyKey: `attempt:${attempt.id}:q:${questionId}:c${corrections}`,
+      idempotencyKey: `${base}:q:${questionId}:c${corrections}`,
       at: attempt.submittedAt || now,
     },
   ]);

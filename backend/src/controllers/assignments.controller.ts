@@ -24,6 +24,8 @@ import { scheduleTargetedFlush } from '../integrations/lms/core/drain';
 import { lmsFlags } from '../integrations/lms/core/flags';
 import { waitsForTeacher } from '../integrations/lms/core/scoring';
 import { shuffleOn } from '../services/examShuffle';
+import { heartbeatLost, isPlatformLocked, platformLockOn } from '../services/platformLock';
+import { closeIfSilent } from './meAssignments.controller';
 import { enaraConfigKeys, lockedExamLinks, lockedExamOn, parseLockedExam, requestOrigin, sebConfigKey, sebSettings } from '../services/lockedExam';
 
 // LMS Phase 3 follow-up: the LMS activity (or activities) an assignment
@@ -121,6 +123,24 @@ function shuffleOrderFor(raw: unknown, format: string | undefined): boolean | un
   return true;
 }
 
+// "In-platform lock" (services/platformLock.ts): written exams only; refused in plain words while the switch is off. undefined = not given.
+function platformLockFor(raw: unknown, format: string | undefined): { enabled: boolean } | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw) || typeof (raw as { enabled?: unknown }).enabled !== 'boolean') {
+    throw new AppError('platformLock must be { enabled: true | false }', 400, 'VALIDATION_ERROR');
+  }
+  const enabled = (raw as { enabled: boolean }).enabled;
+  if (!enabled) return { enabled: false };
+  if (!platformLockOn()) throw new AppError('The in-platform lock is not available on this site yet', 409, 'PLATFORM_LOCK_UNAVAILABLE');
+  if ((format ?? 'written') !== 'written') throw new AppError('The in-platform lock is for written answers only', 400, 'PLATFORM_LOCK_WRITTEN_ONLY');
+  return { enabled: true };
+}
+
+// One exam mode at a time: Normal, In-platform lock or Locked exam (Safe Exam Browser).
+function checkOneMode(a: { platformLock?: { enabled?: boolean }; lockedExam?: { enabled?: boolean } }) {
+  if (a.platformLock?.enabled && a.lockedExam?.enabled) throw new AppError('Choose one exam mode: in-platform lock or locked exam (Safe Exam Browser)', 400, 'EXAM_MODE_CONFLICT');
+}
+
 // The teacher's "Locked exam" settings, refused in plain words while the switch is off (nothing would enforce them).
 function lockedExamFor(raw: unknown, members: string[], current?: IAssignment['lockedExam']) {
   const parsed = parseLockedExam(raw, members, current ?? null);
@@ -182,6 +202,7 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     format: oneOf(body.format, FORMAT, 'format') ?? 'written',
     speaking: undefined as ReturnType<typeof parseSpeakingSettings> | undefined,
     lockedExam: body.lockedExam === undefined ? undefined : lockedExamFor(body.lockedExam, members),
+    platformLock: undefined as { enabled: boolean } | undefined,
     shuffleOrder: false,
     extensions: [],
     createdBy: req.user!.id,
@@ -194,13 +215,17 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
   }
   // A locked exam always keeps the AI tutor closed until it ends (help outside Safe Exam Browser would undo the lock).
   if (doc.lockedExam?.enabled) doc.tutorPolicy = 'blocked';
+  doc.platformLock = platformLockFor(body.platformLock, doc.format);
+  checkOneMode(doc);
+  // In-platform lock: the AI tutor stays closed too (opening it would leave the exam page).
+  if (doc.platformLock?.enabled) doc.tutorPolicy = 'blocked';
   doc.shuffleOrder = shuffleOrderFor(body.shuffleOrder, doc.format) ?? false;
   checkDates(doc as never);
   await checkFormat(doc.format, doc.assessmentId, doc.assessmentVersion);
   const created = await Assignment.create(doc);
   logger.info('assignment_created', { assignmentId: created.id, classId: cls.id, assessmentId: assessment.id, version: created.assessmentVersion, by: req.user!.id });
   if (!draft) await notifyAssignmentPublished(created).catch(() => undefined);
-  await recordAudit('assignment_created', req.user, { institutionId: created.institutionId, type: 'assignment', id: created.id }, { releasePolicy: created.releasePolicy, ...(created.lockedExam?.enabled ? { lockedExam: true } : {}) });
+  await recordAudit('assignment_created', req.user, { institutionId: created.institutionId, type: 'assignment', id: created.id }, { releasePolicy: created.releasePolicy, ...(created.lockedExam?.enabled ? { lockedExam: true } : {}), ...(created.platformLock?.enabled ? { platformLock: true } : {}) });
   res.status(201).json({ ...view(created), ...(lockedExamInfo(req, created) ? { lockedExamInfo: lockedExamInfo(req, created) } : {}) });
 });
 
@@ -235,9 +260,15 @@ export const getAssignment = asyncHandler(async (req: AuthRequest, res: Response
   const a = await loadAssignmentForStaff(req, String(req.params.id));
   const cls = await CourseInstance.findOne({ id: a.classId }).lean();
   const memberIds = a.studentIds?.length ? a.studentIds : cls ? await classStudentIds(cls) : [];
+  // In-platform lock: a test whose page went silent too long is closed before the teacher sees it (server-authoritative).
+  if (isPlatformLocked(a)) {
+    for (const open of await AssessmentAttempt.find({ assignmentId: a.id, status: 'in-progress', 'platformLock.acceptedAt': { $ne: null } }).limit(500)) {
+      if (heartbeatLost(open)) await closeIfSilent(a, open).catch((error) => logger.warn('platform_lock_close_failed', { attemptId: open.id, error: String(error?.message ?? error) }));
+    }
+  }
   const [students, attempts] = await Promise.all([
     Student.find({ id: { $in: memberIds } }).select('id name').sort({ name: 1 }).lean(),
-    AssessmentAttempt.find({ assignmentId: a.id }).select('id studentId status gradingStatus submittedAt score totalPoints maxPoints isLate anonymised').lean(),
+    AssessmentAttempt.find({ assignmentId: a.id }).select('id studentId status gradingStatus submittedAt score totalPoints maxPoints isLate anonymised createdAt platformLock reopenCount').lean(),
   ]);
   const byStudent = new Map<string, typeof attempts>();
   for (const t of attempts) byStudent.set(t.studentId, [...(byStudent.get(t.studentId) ?? []), t]);
@@ -269,6 +300,8 @@ export const getAssignment = asyncHandler(async (req: AuthRequest, res: Response
       gradingStatus: latest?.gradingStatus ?? null,
       newerAttemptWaiting: !!lastReleased,
       lastReleasedScore: lastReleased ? lastReleased.score ?? null : null,
+      // In-platform lock: the student's latest attempt was closed by it (why and when), and whether it can be reopened here.
+      ...lockRow(mine as never),
       ...(lmsDiffers ? { lmsValueDiffers: lmsDiffers.has(s.id) } : {}),
     };
   });
@@ -294,6 +327,21 @@ export const getAssignment = asyncHandler(async (req: AuthRequest, res: Response
     ...(lmsDiffers ? { gradeLedger: true } : {}),
   });
 });
+
+type LockedAttemptRow = { id: string; status: string; createdAt?: Date; platformLock?: { closes?: number; reopens?: { at: Date; byName?: string | null }[]; closedAt?: Date | null; why?: string | null } };
+/** The roster's in-platform lock line for one student: their latest attempt's automatic close, or its last reopen. */
+function lockRow(mine: LockedAttemptRow[]) {
+  const latest = [...mine].sort((x, y) => new Date(y.createdAt ?? 0).getTime() - new Date(x.createdAt ?? 0).getTime())[0];
+  const lock = latest?.platformLock;
+  if (!latest || !lock || !(lock.closes ?? 0)) return {};
+  const reopens = lock.reopens ?? [];
+  const closed = latest.status === 'submitted' && (lock.closes ?? 0) > reopens.length;
+  const last = reopens[reopens.length - 1];
+  return {
+    autoClosed: closed ? { attemptId: latest.id, why: lock.why ?? null, at: lock.closedAt ?? null, reopenable: true } : null,
+    ...(!closed && last ? { reopened: { attemptId: latest.id, at: last.at, byName: last.byName ?? null } } : {}),
+  };
+}
 
 // PDPL P1: kept results of permanently deleted students (absent unless one was
 // deleted). Counted as aggregates; listed one by one, without name, only when
@@ -352,6 +400,16 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     if (before !== (a.lockedExam?.enabled === true)) await recordAudit('assignment_locked_exam_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { enabled: a.lockedExam?.enabled === true });
   }
   if (a.lockedExam?.enabled && lockedExamOn()) a.tutorPolicy = 'blocked';
+  if (body.platformLock !== undefined) {
+    // Allowed at any time: it applies to attempts that start afterwards (an attempt already started keeps how it started).
+    const next = platformLockFor(body.platformLock, a.format)!;
+    const before = a.platformLock?.enabled === true;
+    a.platformLock = next;
+    a.markModified('platformLock');
+    if (before !== next.enabled) await recordAudit('assignment_platform_lock_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { enabled: next.enabled });
+  }
+  checkOneMode(a);
+  if (a.platformLock?.enabled && platformLockOn()) a.tutorPolicy = 'blocked';
   if (body.shuffleOrder !== undefined) {
     // Allowed at any time: it applies to attempts that start afterwards; an attempt already started keeps its order.
     const next = shuffleOrderFor(body.shuffleOrder, a.format)!;
@@ -380,6 +438,7 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
   }
   if (body.format !== undefined || body.assessmentVersion !== undefined) await checkFormat(a.format ?? 'written', a.assessmentId, a.assessmentVersion);
   if ((a.format ?? 'written') !== 'written') a.shuffleOrder = false; // conversation and speaking exams follow the questions as written
+  if ((a.format ?? 'written') !== 'written' && a.platformLock?.enabled) a.platformLock = { enabled: false };
   checkDates(a);
   a.history.push({ at: new Date(), by: req.user!.id, action: 'updated', detail: { before, changed: Object.keys(body) } });
   await a.save();
@@ -457,7 +516,7 @@ export const listTeachingClasses = asyncHandler(async (req: AuthRequest, res: Re
   res.json({
     // Whether the "Locked exam" and "A different order for each student" options can be offered (switches
     // LMS_LOCKED_EXAM_ENABLED, LMS_EXAM_SHUFFLE_ENABLED).
-    features: { lockedExam: lockedExamOn(), shuffleOrder: shuffleOn() },
+    features: { lockedExam: lockedExamOn(), shuffleOrder: shuffleOn(), platformLock: platformLockOn() },
     classes: classes.map((c) => {
       const cur = c.curriculumId ? curricula.get(c.curriculumId) : undefined;
       return { id: c.id, courseName: c.courseName, curriculumId: c.curriculumId ?? null, curriculumName: cur?.name ?? null, lessons: (cur?.chapters || []).map((l) => ({ id: l.id, title: l.title })) };

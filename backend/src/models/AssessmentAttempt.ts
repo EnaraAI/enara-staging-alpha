@@ -101,6 +101,17 @@ export interface IAppeal {
   resolvedAt?: Date;
 }
 
+// In-platform lock (services/platformLock.ts): the attempt's own record of the lock. lastBeatAt is the page's last heartbeat on
+// the server's clock; closedAt/why the last automatic close; closes and reopens count them (a reopen undoes one close).
+export interface IAttemptPlatformLock {
+  acceptedAt?: Date;
+  lastBeatAt?: Date;
+  closedAt?: Date | null;
+  why?: 'page_hidden' | 'fullscreen_exit' | 'heartbeat_lost' | null;
+  closes: number;
+  reopens: { at: Date; by: string; byName?: string | null; expiresAt?: Date | null }[];
+}
+
 export interface IAssessmentAttempt extends Document {
   id: string;
   assessmentId: string;
@@ -129,6 +140,10 @@ export interface IAssessmentAttempt extends Document {
   speaking?: ISpeakingAttempt;
   // Time limit: the attempt can't be submitted after this.
   expiresAt?: Date;
+  platformLock?: IAttemptPlatformLock;
+  // How many times a teacher reopened this attempt after it was submitted (in-platform lock). Learning evidence keys carry it,
+  // so a reopened attempt's new grade gives new evidence (the old evidence is invalidated at the reopen).
+  reopenCount?: number;
   isLate?: boolean;
   gradingStatus?: GradingStatus;
   totalPoints?: number;
@@ -223,6 +238,15 @@ const assessmentAttemptSchema = new Schema<IAssessmentAttempt>(
     conversationState: { type: { index: Number, probed: Boolean, done: Boolean, _id: false }, default: undefined },
     speaking: { type: Schema.Types.Mixed, default: undefined },
     expiresAt: Date,
+    platformLock: {
+      type: new Schema({
+        acceptedAt: Date, lastBeatAt: Date, closedAt: { type: Date, default: null }, why: { type: String, enum: ['page_hidden', 'fullscreen_exit', 'heartbeat_lost', null], default: null },
+        closes: { type: Number, default: 0 },
+        reopens: { type: [{ at: Date, by: String, byName: String, expiresAt: Date, _id: false }], default: [] },
+      }, { _id: false }),
+      default: undefined,
+    },
+    reopenCount: { type: Number, default: undefined },
     isLate: Boolean,
     gradingStatus: { type: String, enum: GRADING_STATUSES },
     totalPoints: Number,

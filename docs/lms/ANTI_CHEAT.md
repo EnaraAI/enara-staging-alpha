@@ -321,7 +321,7 @@ only where SEB is installed. Schools install it centrally, so students never ins
   - Example: `[{"protocol":"sebs","allowed_origins":["https://<school>.enara.app"]},{"protocol":"seb","allowed_origins":["https://<school>.enara.app"]}]`.
   - Set it through Intune or GPO (`Software\Policies\Google\Chrome` or `…\Microsoft\Edge`), or through the Google Admin console.
   - Without it, the student answers the question each time, unless they tick "Always allow".
-- **Chromebooks:** SEB does not exist for ChromeOS. Use the in-platform lock instead (being built), or the teacher's "Allow without Safe Exam Browser".
+- **Chromebooks:** SEB does not exist for ChromeOS. Use the in-platform lock instead (`docs/lms/PLATFORM_LOCK.md`), or the teacher's "Allow without Safe Exam Browser".
 - **Limits:**
   - The browser has the last word: it asks first (unless the policy above is set), and does nothing when SEB is missing. Either way the student sees the usual box with "Open in Safe Exam Browser" after 3.5 seconds.
   - It does not open SEB by itself for a student who came from Moodle on a computer. SEB there cannot take the one-time sign-in code, so they would land on a sign-in page they cannot use. Their teacher uses "Allow without Safe Exam Browser". On iPad it works.
@@ -333,6 +333,9 @@ only where SEB is installed. Schools install it centrally, so students never ins
   `pages`/`devices`. IP addresses are not stored. If C needs them, store a hash, never the address.
 - Shuffling and Safe Exam Browser do not change these stores. Raise C's flags with `source: 'device'` (or another snake_case
   name).
+- In-platform lock (`docs/lms/PLATFORM_LOCK.md`): an automatic close writes the server's own event `attempt_auto_closed`
+  (page and device `server`, never accepted from a page; left out of the summary's page and device counts) and raises a high
+  flag `auto_closed` with `source: 'platform_lock'`. Its `evidence.reopenable` and `evidence.reopened` drive the Reopen button.
 
 ## For track B
 

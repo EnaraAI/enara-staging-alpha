@@ -64,6 +64,8 @@ export interface IInstitution extends Document {
   // Saudi pack (docs/saudi/SAUDI_PACK.md; LMS_SA_PACK_SCHOOLS): the school's Saudi settings (semesters, mark distribution,
   // classification levels), edited by the school admin. Unset = the defaults in saudi/config.ts. Read through saudi/config.ts only.
   saPack?: Record<string, unknown>;
+  // The director's default exam mode for new assignments (services/platformLock.ts): Normal until changed.
+  examSettings?: { defaultMode?: 'normal' | 'platform_lock' | 'locked_exam'; updatedAt?: Date; updatedBy?: string };
 }
 
 const institutionSchema = new Schema<IInstitution>(
@@ -92,6 +94,7 @@ const institutionSchema = new Schema<IInstitution>(
       ealLearners: Boolean,
     },
     saPack: { type: Schema.Types.Mixed, default: undefined },
+    examSettings: { type: { defaultMode: { type: String, enum: ['normal', 'platform_lock', 'locked_exam'] }, updatedAt: Date, updatedBy: String, _id: false }, default: undefined },
   },
   { timestamps: true }
 );

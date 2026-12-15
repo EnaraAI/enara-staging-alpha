@@ -25,6 +25,7 @@ import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/nami
 import { isLocked, lockedExamStatus } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
 import { orderForAttempt, shuffleOn } from '../services/examShuffle';
+import { LOCK_ACTOR, LOCK_WHYS, PLATFORM_LOCK_BEAT_MS, PLATFORM_LOCK_LOST_MS, heartbeatLost, isPlatformLocked, recordAutoClose, type LockWhy } from '../services/platformLock';
 import { Institution } from '../models/Institution';
 import { Student } from '../models/Student';
 import { validZone } from '../schoolApp/schoolTime';
@@ -40,6 +41,17 @@ async function schoolTimeZoneOf(req: AuthRequest): Promise<string | null> {
 
 // Network and clock tolerance around deadlines and time limits.
 export const GRACE_MS = 2 * 60 * 1000;
+
+// In-platform lock (services/platformLock.ts): written exams only.
+const lockedHere = (a: IAssignment) => isPlatformLocked(a) && (a.format ?? 'written') === 'written';
+const lockTimes = { beatEveryMs: PLATFORM_LOCK_BEAT_MS, lostAfterMs: PLATFORM_LOCK_LOST_MS };
+type LockRecord = { closes?: number; reopens?: unknown[]; closedAt?: Date | null; why?: string | null } | null | undefined;
+/** Closed by the lock and not reopened since. */
+const closedByLock = (lock: LockRecord) => !!lock && (lock.closes ?? 0) > (lock.reopens?.length ?? 0);
+const withDetails = (e: AppError, details: Record<string, unknown>) => Object.assign(e, { details });
+const lockClosedError = (lock: LockRecord) =>
+  withDetails(new AppError('This test was closed because you left the page. Your teacher can reopen it.', 409, 'PLATFORM_LOCK_CLOSED'), { platformLock: true, why: lock?.why ?? null, closedAt: lock?.closedAt ?? null });
+const lockConfirmError = () => withDetails(new AppError('Read the rules of this test and confirm them to start', 409, 'PLATFORM_LOCK_CONFIRM'), { platformLock: true });
 
 async function visibleAssignmentsFolded(studentId: string) {
   const classes = await getEnrolledInstances(studentId);
@@ -164,6 +176,7 @@ export const listMyAssignments = asyncHandler(async (req: AuthRequest, res: Resp
         canSubmit: w.open,
         lateIfSubmittedNow: w.open && w.late,
         ...(isLocked(a) ? { lockedExam: true } : {}),
+        ...(lockedHere(a) ? { platformLock: true } : {}),
       };
     }),
   });
@@ -174,8 +187,16 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
   const studentId = req.user!.studentId!;
   const a = await loadMine(studentId, String(req.params.id));
   const version = await getVersion(a.assessmentId, a.assessmentVersion);
+  const locked = lockedHere(a);
+  if (locked) {
+    // A page that went silent too long is closed before anything is shown (server-authoritative).
+    const open = await AssessmentAttempt.findOne({ studentId, assignmentId: a.id, status: 'in-progress' });
+    if (open) await closeIfSilent(a, open);
+  }
   const attempts = await AssessmentAttempt.find({ studentId, assignmentId: a.id }).sort({ createdAt: 1 }).lean();
   const submitted = attempts.filter((t) => t.status === 'submitted');
+  const latestAttempt = attempts[attempts.length - 1];
+  const lockClosed = locked && latestAttempt?.status === 'submitted' && closedByLock(latestAttempt.platformLock) ? latestAttempt.platformLock : null;
   kickGrading(submitted.filter((t) => t.gradingStatus !== 'released').map((t) => t.id));
   const reveal = mayRevealKey(a, studentId, submitted.length);
   const w = submissionWindow(a, studentId);
@@ -204,8 +225,10 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
     // Locked exam: whether this request comes from Safe Exam Browser with this exam's settings, and the links if not.
     lockedExam: lockedExamStatus(req, a, studentId),
     ...studentStatus(a, studentId, attempts as never),
-    canStart: w.open && submitted.length < a.maxAttempts,
+    canStart: w.open && submitted.length < a.maxAttempts && !lockClosed,
     window: w,
+    // In-platform lock: the warning comes before Start; a test it closed says so (and waits for the teacher to reopen it).
+    ...(locked ? { platformLock: { enabled: true, ...lockTimes, closed: lockClosed ? { why: lockClosed.why ?? null, at: lockClosed.closedAt ?? null } : null } } : {}),
     openAttemptId: attempts.find((t) => t.status === 'in-progress')?.id ?? null,
     attempts: submitted.map((t) => resultView(t as never, reveal)),
   });
@@ -218,7 +241,7 @@ type AttemptDoc = InstanceType<typeof AssessmentAttempt>;
 // evaluated by the grader, and the result is released as soon as it passes
 // validation. Schools that turned AI grading off grade open answers by hand
 // (needs_review). Idempotent: a repeated submit returns the first submission.
-async function submitAttempt(a: IAssignment, attempt: AttemptDoc, answers: Record<string, string | number>, by: string, note?: string) {
+export async function submitAttempt(a: IAssignment, attempt: AttemptDoc, answers: Record<string, string | number>, by: string, note?: string) {
   const version = await getVersion(a.assessmentId, attempt.assessmentVersion ?? a.assessmentVersion);
   const questions = version.questions as IQuestion[];
   // A speaking exam is graded only on what the student said to the examiner
@@ -297,12 +320,99 @@ async function closeExpired(a: IAssignment, attempt: AttemptDoc) {
   return submitAttempt(a, attempt, (attempt.draftAnswers as Record<string, string | number>) || {}, 'system:time-limit', 'time limit reached; saved answers submitted');
 }
 
+/**
+ * The in-platform lock closes an open attempt: a real submit of the answers so far (the saved draft, plus what the leaving page
+ * sent), recorded on the attempt (why, when, how many closes) and for the school's exam integrity. Only once: a second close, or a
+ * student's own submit that got there first, changes nothing.
+ */
+export async function closeForLeaving(a: IAssignment, attempt: AttemptDoc, why: LockWhy, lastAnswers?: Record<string, string | number>) {
+  if (attempt.status !== 'in-progress') return attempt;
+  const now = new Date();
+  const claimed = await AssessmentAttempt.findOneAndUpdate(
+    { id: attempt.id, status: 'in-progress', 'platformLock.acceptedAt': { $ne: null } },
+    { $set: { 'platformLock.closedAt': now, 'platformLock.why': why, 'platformLock.acceptedAt': null }, $inc: { 'platformLock.closes': 1 } },
+    { new: true },
+  );
+  if (!claimed) return (await AssessmentAttempt.findOne({ id: attempt.id })) ?? attempt;
+  const answers = { ...((claimed.draftAnswers as Record<string, string | number>) || {}), ...(lastAnswers ?? {}) };
+  const notes: Record<LockWhy, string> = {
+    page_hidden: 'in-platform lock: the student left the page; answers so far submitted',
+    fullscreen_exit: 'in-platform lock: the student left full screen; answers so far submitted',
+    heartbeat_lost: 'in-platform lock: the test page went silent; saved answers submitted',
+  };
+  // Not a close after all (the student's own submit landed first, or the submit failed): the claim is given back.
+  const giveBack = (open: boolean) =>
+    AssessmentAttempt.updateOne(
+      { id: attempt.id },
+      { $set: { 'platformLock.closedAt': null, 'platformLock.why': null, ...(open ? { 'platformLock.acceptedAt': attempt.platformLock?.acceptedAt ?? now } : {}) }, $inc: { 'platformLock.closes': -1 } },
+    );
+  let result: AttemptDoc;
+  try {
+    result = await submitAttempt(a, claimed, answers, LOCK_ACTOR, notes[why]);
+  } catch (error) {
+    // Still open (nothing was submitted): it stays open and confirmed, so the student's page carries on; the next silence closes it.
+    const still = await AssessmentAttempt.findOne({ id: attempt.id }).select('status').lean();
+    if (still?.status === 'in-progress') await giveBack(true);
+    throw error;
+  }
+  const submittedBy = [...(result.history ?? [])].reverse().find((h) => h.action === 'submitted')?.by;
+  if (submittedBy !== LOCK_ACTOR) {
+    await giveBack(false);
+    return (await AssessmentAttempt.findOne({ id: attempt.id })) ?? result;
+  }
+  await recordAutoClose(a, result, { why, closedAt: now, closes: claimed.platformLock?.closes ?? 1 });
+  return result;
+}
+
+/** The daily sweep: locked attempts whose page went silent too long and that no request has closed yet. */
+export async function sweepSilentLocks(opts: { limit?: number } = {}) {
+  const cutoff = new Date(Date.now() - PLATFORM_LOCK_LOST_MS);
+  const due = await AssessmentAttempt.find({ status: 'in-progress', 'platformLock.acceptedAt': { $ne: null }, 'platformLock.lastBeatAt': { $lt: cutoff } }).limit(opts.limit ?? 500);
+  let closed = 0;
+  for (const attempt of due) {
+    const a = attempt.assignmentId ? await Assignment.findOne({ id: attempt.assignmentId }) : null;
+    if (!a || !lockedHere(a) || !heartbeatLost(attempt)) continue;
+    const r = await closeIfSilent(a, attempt);
+    if (r.status === 'submitted') closed += 1;
+  }
+  return { checked: due.length, closed };
+}
+
+/**
+ * A locked attempt whose page went silent too long is closed now (server-authoritative; checked on every request). One already
+ * past its time limit is closed by the time limit instead (saved answers, and nothing for the teacher to reopen).
+ */
+export async function closeIfSilent(a: IAssignment, attempt: AttemptDoc) {
+  if (!lockedHere(a)) return attempt;
+  const current = await closeExpired(a, attempt);
+  if (!heartbeatLost(current)) return current;
+  return closeForLeaving(a, current, 'heartbeat_lost');
+}
+
 // POST /api/me/assignments/:id/attempts — starts, or returns the open attempt.
 export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res: Response) => {
   const studentId = req.user!.studentId!;
   const a = await loadMine(studentId, String(req.params.id));
   let open = await AssessmentAttempt.findOne({ studentId, assignmentId: a.id, status: 'in-progress' });
   if (open) open = await closeExpired(a, open);
+  // An attempt that started before the lock was switched on stays as it started (like the order of questions).
+  const locked = lockedHere(a) && !(open && open.status === 'in-progress' && !open.platformLock);
+  if (locked) {
+    if (open && open.status === 'in-progress') open = await closeIfSilent(a, open);
+    // Closed by the lock and not reopened: no new attempt either (the teacher reopens this one).
+    const latest = open?.status === 'in-progress' ? open : await AssessmentAttempt.findOne({ studentId, assignmentId: a.id }).sort({ createdAt: -1 });
+    if (latest && latest.status === 'submitted' && closedByLock(latest.platformLock)) throw lockClosedError(latest.platformLock);
+    // The warning comes first: no question is sent before the student confirms it.
+    if ((req.body as { platformLockAccepted?: unknown } | undefined)?.platformLockAccepted !== true) throw lockConfirmError();
+    if (open && open.status === 'in-progress') {
+      const now = new Date();
+      open = (await AssessmentAttempt.findOneAndUpdate(
+        { id: open.id, status: 'in-progress' },
+        { $set: { 'platformLock.acceptedAt': now, 'platformLock.lastBeatAt': now }, $push: { history: { at: now, by: req.user!.id, action: 'platform_lock_accepted' } } },
+        { new: true },
+      )) ?? open;
+    }
+  }
   const version = await getVersion(a.assessmentId, a.assessmentVersion);
   if (!open || open.status !== 'in-progress') {
     const w = submissionWindow(a, studentId);
@@ -330,7 +440,8 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
       // A different order for each student (step 6): decided now and kept for this attempt (reload, resume, another device).
       ...(a.shuffleOrder === true && shuffleOn() && (a.format ?? 'written') === 'written' ? { shuffled: true } : {}),
       expiresAt: limitEnd && limitEnd < lastSubmission ? limitEnd : limitEnd ? lastSubmission : undefined,
-      history: [{ at: now, by: req.user!.id, action: 'started' }],
+      ...(locked ? { platformLock: { acceptedAt: now, lastBeatAt: now, closedAt: null, why: null, closes: 0, reopens: [] } } : {}),
+      history: [{ at: now, by: req.user!.id, action: 'started' }, ...(locked ? [{ at: now, by: req.user!.id, action: 'platform_lock_accepted' }] : [])],
     }).catch(async (error) => {
       if ((error as { code?: number }).code !== 11000) throw error;
       // A parallel start on this assignment: use it. Otherwise the student has
@@ -358,6 +469,8 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
     dueAt: dueFor(a, studentId),
     // Exam integrity (docs/lms/ANTI_CHEAT.md): whether the page records its events for this school.
     integrity: integrityFor(open.institutionId),
+    // In-platform lock: the page sends a heartbeat this often; the server closes the test when it hears none for lostAfterMs.
+    ...(locked ? { platformLock: { enabled: true, ...lockTimes } } : {}),
   });
   prewarmMishkat7b(version.questions as unknown[]);
 });
@@ -369,6 +482,7 @@ export const saveAssignmentDraft = asyncHandler(async (req: AuthRequest, res: Re
   if (a.format === 'english_conversation') throw new AppError('Speaking exams save what you say to the examiner', 409, 'SPEAKING_EXAM');
   const answers = normalizeAnswers(ensurePlainObject(req.body).answers);
   const now = new Date();
+  const lockOn = lockedHere(a) && !!(await lockCheck(a, studentId, String(req.params.attemptId)));
   const saved = await AssessmentAttempt.findOneAndUpdate(
     {
       id: String(req.params.attemptId),
@@ -377,7 +491,7 @@ export const saveAssignmentDraft = asyncHandler(async (req: AuthRequest, res: Re
       status: 'in-progress',
       $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gte: new Date(now.getTime() - GRACE_MS) } }],
     },
-    { $set: { draftAnswers: answers, draftSavedAt: now } },
+    { $set: { draftAnswers: answers, draftSavedAt: now, ...(lockOn ? { 'platformLock.lastBeatAt': now } : {}) } },
     { new: true },
   );
   if (!saved) throw new AppError('This attempt is no longer open', 409, 'ATTEMPT_CLOSED');
@@ -391,6 +505,12 @@ export const submitAssignmentAttempt = asyncHandler(async (req: AuthRequest, res
   const attempt = await AssessmentAttempt.findOne({ id: String(req.params.attemptId), studentId, assignmentId: a.id });
   if (!attempt) throw new AppError('Attempt not found', 404);
   let result = attempt;
+  if (attempt.status === 'in-progress' && lockedHere(a) && attempt.platformLock) {
+    // Server-authoritative: a page that went silent too long is closed with what was saved, not with what it sends now.
+    const checked = await closeIfSilent(a, attempt);
+    if (checked.status !== 'in-progress') throw lockClosedError(checked.platformLock);
+    if (!attempt.platformLock?.acceptedAt) throw lockConfirmError();
+  }
   if (attempt.status === 'in-progress') {
     const body = ensurePlainObject(req.body);
     const now = Date.now();
@@ -410,6 +530,60 @@ export const submitAssignmentAttempt = asyncHandler(async (req: AuthRequest, res
   }
   const submitted = await AssessmentAttempt.countDocuments({ studentId, assignmentId: a.id, status: 'submitted' });
   res.json({ receipt: { attemptId: result.id, submittedAt: result.submittedAt, late: !!result.isLate }, result: resultView(result as never, mayRevealKey(a, studentId, submitted)) });
+});
+
+/**
+ * The open locked attempt a lock request is about: closed now if silent too long (409), or not confirmed yet (409). Null for an
+ * attempt that started before the lock was switched on (no lock for it).
+ */
+async function lockCheck(a: IAssignment, studentId: string, attemptId: string) {
+  const attempt = await AssessmentAttempt.findOne({ id: attemptId, studentId, assignmentId: a.id });
+  if (!attempt) throw new AppError('Attempt not found', 404);
+  if (!attempt.platformLock) return null;
+  if (attempt.status !== 'in-progress') {
+    if (closedByLock(attempt.platformLock)) throw lockClosedError(attempt.platformLock);
+    throw new AppError('This attempt is no longer open', 409, 'ATTEMPT_CLOSED');
+  }
+  const checked = await closeIfSilent(a, attempt);
+  if (checked.status !== 'in-progress') throw lockClosedError(checked.platformLock);
+  if (!attempt.platformLock?.acceptedAt) throw lockConfirmError();
+  return attempt;
+}
+
+// POST /api/me/assignments/:id/attempts/:attemptId/heartbeat — the locked exam page is still open and in front (every few seconds).
+export const lockHeartbeat = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const studentId = req.user!.studentId!;
+  const a = await loadMine(studentId, String(req.params.id));
+  if (!lockedHere(a)) throw new AppError('This test has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
+  const attempt = await lockCheck(a, studentId, String(req.params.attemptId));
+  if (!attempt) throw new AppError('This attempt has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
+  const now = new Date();
+  await AssessmentAttempt.updateOne({ id: attempt.id, status: 'in-progress' }, { $set: { 'platformLock.lastBeatAt': now } });
+  res.json({ ok: true, at: now, ...lockTimes });
+});
+
+// POST /api/me/assignments/:id/attempts/:attemptId/leave { why, answers? } — the page was hidden or left full screen: the test closes
+// now and the answers so far are submitted (the page sends what it has, unsaved changes too).
+export const lockLeave = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const studentId = req.user!.studentId!;
+  const a = await loadMine(studentId, String(req.params.id));
+  if (!lockedHere(a)) throw new AppError('This test has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
+  const body = ensurePlainObject(req.body ?? {});
+  const why = typeof body.why === 'string' && (LOCK_WHYS as readonly string[]).includes(body.why) && body.why !== 'heartbeat_lost' ? (body.why as LockWhy) : null;
+  if (!why) throw new AppError('why must be page_hidden or fullscreen_exit', 400, 'VALIDATION_ERROR');
+  const answers = body.answers === undefined ? undefined : normalizeAnswers(body.answers);
+  const found = await AssessmentAttempt.findOne({ id: String(req.params.attemptId), studentId, assignmentId: a.id });
+  if (!found) throw new AppError('Attempt not found', 404);
+  // Over the time limit already: the time limit closes it (saved answers only), not the lock.
+  const attempt = found.status === 'in-progress' ? await closeExpired(a, found) : found;
+  if (attempt.status !== 'in-progress' || !attempt.platformLock?.acceptedAt) {
+    // Already closed or submitted, never confirmed, or started before the lock: nothing to close.
+    res.json({ closed: closedByLock(attempt.platformLock), why: attempt.platformLock?.why ?? null });
+    return;
+  }
+  // Silent too long before this signal: that is the cause (the saved answers count, not what the page sends now).
+  const result = heartbeatLost(attempt) ? await closeForLeaving(a, attempt, 'heartbeat_lost') : await closeForLeaving(a, attempt, why, answers);
+  res.json({ closed: closedByLock(result.platformLock), why: result.platformLock?.why ?? null });
 });
 
 // GET /api/me/assignments/:id/attempts/:attemptId/result — only once released.

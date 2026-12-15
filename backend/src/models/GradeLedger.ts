@@ -43,6 +43,9 @@ export const LEDGER_REASONS = [
   // Saudi pack PR 1 (docs/saudi/SAUDI_PACK.md): a grade imported from a school system (Noor / Madrasati). attemptId is then
   // 'ext:<source>:<subject>:<semester>:<studentId>' (no ENARA attempt) and questionId the component key or 'total'.
   'external_import',
+  // In-platform lock (services/platformLock.ts): a teacher reopened an attempt the platform had closed; its grade is undone
+  // until the student submits again.
+  'reopened',
 ] as const;
 export type LedgerReason = (typeof LEDGER_REASONS)[number];
 

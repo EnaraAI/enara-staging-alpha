@@ -21,6 +21,8 @@ import {
   saveAssignmentDraft,
   startAssignmentAttempt,
   submitAssignmentAttempt,
+  lockHeartbeat,
+  lockLeave,
   converseAssignmentAttempt,
 } from '../controllers/meAssignments.controller';
 import { getMyStudyPlan, setMyStudyItem, startTutorHandoff } from '../controllers/meStudyPlan.controller';
@@ -83,6 +85,9 @@ router.post('/assignments/:id/attempts', teaching, lockedExamGate, startAssignme
 router.put('/assignments/:id/attempts/:attemptId/draft', teaching, lockedExamGate, saveAssignmentDraft);
 router.post('/assignments/:id/attempts/:attemptId/submit', teaching, lockedExamGate, submitAssignmentAttempt);
 router.post('/assignments/:id/attempts/:attemptId/conversation', teaching, lockedExamGate, converseAssignmentAttempt);
+// In-platform lock (services/platformLock.ts): the exam page's heartbeat, and its "the student left" signal.
+router.post('/assignments/:id/attempts/:attemptId/heartbeat', teaching, lockHeartbeat);
+router.post('/assignments/:id/attempts/:attemptId/leave', teaching, lockLeave);
 // P4 speaking exams: recorded replies go through the server (STT/TTS metered).
 const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AUDIO_BYTES, files: 1, fields: 5 } });
 router.post('/assignments/:id/attempts/:attemptId/speaking/begin', teaching, lockedExamGate, beginSpeaking);

@@ -25,6 +25,7 @@ import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
 import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
 import { SEB_AUTO_OPEN_WAIT_MS, inSafeExamBrowser, onAppleMobile, sebLinkWithCode, shouldAutoOpenSeb } from '../services/seb';
 import { isolateLtr } from '../components/BidiText';
+import { LOCK_TEXT, PlatformLockClosed, PlatformLockOn, PlatformLockWarning, enterFullscreen, exitFullscreen, usePlatformLock } from '../components/PlatformLock';
 
 // Student assignments (Phase 3): work set by teachers with due dates. Enara
 // grades submissions and shows results as soon as they pass its checks;
@@ -37,6 +38,9 @@ const errorText = (err: unknown, t: StudentText) => (t.lang === 'ar' ? t.somethi
 type LockedInfo = { reason?: string | null; message?: { ar: string; en: string } | null; openInSebUrl?: string; downloadUrl?: string; quitUrl?: string };
 const lockedFromError = (err: unknown): LockedInfo | null =>
   err instanceof ApiError && (err.code === 'SEB_REQUIRED' || err.code === 'SEB_SETTINGS_DIFFER') && err.details?.lockedExam ? (err.details as LockedInfo) : null;
+// In-platform lock (components/PlatformLock.tsx): the server closed this test (the student left the page), or wants the rules confirmed.
+const lockClosedError = (err: unknown) => err instanceof ApiError && err.code === 'PLATFORM_LOCK_CLOSED';
+const lockConfirmError = (err: unknown) => err instanceof ApiError && err.code === 'PLATFORM_LOCK_CONFIRM';
 
 // "Open in Safe Exam Browser" for a student who came from the LMS (no ENARA password to sign in with inside SEB): the
 // link carries a fresh one-time "Open in new tab" code (60 seconds, used once) that SEB hands to the exam page
@@ -217,7 +221,7 @@ function Result({ r, assignmentId, onChanged, t, tz }: { r: any; assignmentId: s
           <li key={a.questionId} className="border border-slate-200 rounded-lg p-3 space-y-1">
             <div className="flex justify-between gap-3">
               {(() => { const d = textDir(a.questionText, t.dir); return <p className="text-sm font-semibold text-slate-900" dir={d}><bdi dir={d}>{i + 1}.</bdi> {a.questionText}</p>; })()}
-              <span className="text-sm font-semibold tabular-nums text-slate-700 shrink-0">{a.points ?? '–'} / {a.maxPoints}</span>
+              <span className="text-sm font-semibold tabular-nums text-slate-700 shrink-0" dir="ltr">{a.points ?? '–'} / {a.maxPoints}</span>
             </div>
             <p className="text-sm text-slate-700 whitespace-pre-wrap"><span className="text-slate-500">{t.yourAnswer}</span><span dir="auto">{String(a.answerText || a.studentAnswer || '—')}</span></p>
             {r.answerKeyShown && a.correctAnswer !== undefined && <p className="text-sm text-slate-700">{t.correctAnswer}<b dir="auto">{String(a.correctAnswer)}</b></p>}
@@ -320,7 +324,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const [list, setList] = useState<any[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null);
-  const [work, setWork] = useState<{ attempt: any; questions: any[]; format?: string; speaking?: any; speakingAttempt?: any; integrity?: { enabled?: boolean } } | null>(null);
+  const [work, setWork] = useState<{ attempt: any; questions: any[]; format?: string; speaking?: any; speakingAttempt?: any; integrity?: { enabled?: boolean }; platformLock?: { enabled?: boolean; beatEveryMs?: number } } | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Assessment engine P1b: the learner's screen language for the new question types (saved on the account).
   const [uiLang, setUiLang] = useState<UiLang>('en');
@@ -342,6 +346,17 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   const [filter, setFilter] = useState('todo');
   // Exam integrity (docs/lms/ANTI_CHEAT.md): records while an attempt is open, when the school has it on.
   const integrity = useExamIntegrity(openId && work ? work.attempt?.id : null, Boolean(work?.integrity?.enabled));
+  // In-platform lock: the rules shown before Start; while the test is open, leaving the page closes it (the server decides).
+  const [lockWarning, setLockWarning] = useState(false);
+  const lockClosed = useRef<() => void>(() => undefined);
+  const lock = usePlatformLock({
+    assignmentId: openId,
+    attemptId: openId && work ? work.attempt?.id ?? null : null,
+    enabled: Boolean(work?.platformLock?.enabled),
+    beatEveryMs: work?.platformLock?.beatEveryMs,
+    answers,
+    onClosed: () => lockClosed.current(),
+  });
 
   const loadList = () => fetchMyAssignments().then((r: any) => { if (r.schoolTimeZone) setSchoolTz(r.schoolTimeZone); setList(r.assignments); }).catch((err) => { toast.error(t.couldNotLoad, errorText(err, t)); setList([]); });
   useEffect(() => { loadList(); }, []);
@@ -353,6 +368,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     setDetail(null);
     setWork(null);
     setLocked(null);
+    setLockWarning(false);
     try {
       const d = await fetchMyAssignment(id);
       if (d?.schoolTimeZone) setSchoolTz(d.schoolTimeZone);
@@ -374,22 +390,40 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     }
   };
 
-  const start = async () => {
+  const start = async (platformLockAccepted = false) => {
     if (!openId) return;
     setBusy(true);
     try {
-      const r = await startMyAssignment(openId);
-      setWork(r);
+      const r = await startMyAssignment(openId, { platformLockAccepted });
       setAnswers(Object.fromEntries(Object.entries(r.attempt.draftAnswers || {}).map(([k, v]) => [k, String(v)])));
+      setWork(r);
       setSavedAt(r.attempt.draftSavedAt);
       setLocked(null);
+      setLockWarning(false);
     } catch (err) {
       const refused = lockedFromError(err);
       if (refused) { setLocked(refused); return; }
+      if (platformLockAccepted) exitFullscreen();
+      if (lockConfirmError(err)) { setLockWarning(true); return; }
+      if (lockClosedError(err)) { setLockWarning(false); await refresh(openId); return; }
       toast.error(t.couldNotStart, errorText(err, t));
     } finally {
       setBusy(false);
     }
+  };
+  // The student confirmed the rules: full screen first (only allowed inside this click), then the test.
+  const confirmLockAndStart = () => {
+    enterFullscreen();
+    void start(true);
+  };
+  // The server closed the test (the page was left, or went silent): out of full screen, and the page shows what happened.
+  lockClosed.current = () => {
+    lock.disarm();
+    exitFullscreen();
+    integrity.submitted();
+    setConfirm(false);
+    setWork(null);
+    if (openId) void Promise.all([open(openId), loadList()]);
   };
 
   const save = useCallback(async () => {
@@ -400,6 +434,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
       setSavedAt(r.savedAt);
     } catch (err) {
       dirty.current = true;
+      if (lockClosedError(err)) { lockClosed.current(); return; }
       const refused = lockedFromError(err);
       if (refused) setLocked(refused);
     }
@@ -415,13 +450,18 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
     if (!openId || !work) return;
     setBusy(true);
     setConfirm(false);
+    // The page itself ends the attempt: the lock stands down first (a submit is never "leaving").
+    lock.disarm();
     try {
       await submitMyAssignment(openId, work.attempt.id, answers);
       integrity.submitted();
+      exitFullscreen();
       toast.success(t.submitted, t.received);
       setWork(null);
       await Promise.all([open(openId), loadList()]);
     } catch (err) {
+      if (lockClosedError(err)) { lockClosed.current(); return; }
+      lock.rearm();
       const refused = lockedFromError(err);
       if (refused) setLocked(refused);
       toast.error(t.notSubmitted, t.notSubmittedBody(refused ? refused.message?.[t.lang] ?? errorText(err, t) : errorText(err, t)));
@@ -485,6 +525,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           {work.attempt.expiresAt && <Countdown t={t} until={work.attempt.expiresAt} onEnd={() => { toast.info(t.timeUp, t.submittingAnswers); submit(); }} />}
         </div>
         {locked && <LockedExamNotice info={locked} assignmentId={openId ?? undefined} lang={uiLang} />}
+        {work.platformLock?.enabled && <PlatformLockOn lang={uiLang} />}
         {work.questions.map((q: any, i: number) => (
           <fieldset key={q.id} ref={integrity.watch(q.id)} data-integrity-q={q.id} className="bg-white border border-slate-200 rounded-xl p-4">
             <legend className="sr-only">{t.questionN(i + 1)}</legend>
@@ -579,10 +620,14 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
               <Lock className="w-4 h-4" aria-hidden="true" /> <span>{LOCKED_TEXT[uiLang].ok}</span>
             </p>
           )}
-          {(locked || (detail.lockedExam?.required && !detail.lockedExam.allowed)) && (detail.canStart || detail.openAttemptId) ? (
+          {detail.platformLock?.closed ? (
+            <PlatformLockClosed lang={uiLang} why={detail.platformLock.closed.why} when={detail.platformLock.closed.at ? when(detail.platformLock.closed.at, a.timeZone) : null} />
+          ) : (locked || (detail.lockedExam?.required && !detail.lockedExam.allowed)) && (detail.canStart || detail.openAttemptId) ? (
             <LockedExamNotice info={locked ?? detail.lockedExam} assignmentId={a.id} lang={uiLang} />
+          ) : lockWarning && detail.platformLock?.enabled && (detail.canStart || detail.openAttemptId) ? (
+            <PlatformLockWarning lang={uiLang} resume={!!detail.openAttemptId} busy={busy} onConfirm={confirmLockAndStart} onCancel={() => setLockWarning(false)} />
           ) : detail.canStart || detail.openAttemptId ? (
-            <button disabled={busy} onClick={start} className="mt-2 px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">
+            <button disabled={busy} onClick={() => (detail.platformLock?.enabled ? setLockWarning(true) : void start())} className="mt-2 px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50" data-testid="assignment-start">
               {detail.openAttemptId ? t.continue : detail.attempts.length ? t.startAnother : a.format === 'conversation' ? t.startConversation : a.format === 'english_conversation' ? t.startSpeaking : t.start}
             </button>
           ) : (
@@ -634,7 +679,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
                 <li key={a.id}>
                   <div className="grow">
                     <div className="t" dir="auto">{a.title}</div>
-                    <div className="s">{t.due(when(a.dueAt, a.timeZone))}{a.lateIfSubmittedNow ? t.nowLate : ''}{a.lockedExam ? t.lockedTag : ''}</div>
+                    <div className="s">{t.due(when(a.dueAt, a.timeZone))}{a.lateIfSubmittedNow ? t.nowLate : ''}{a.lockedExam ? t.lockedTag : ''}{a.platformLock ? LOCK_TEXT[uiLang].tag : ''}</div>
                   </div>
                   <SparkBadge tone={tone(a.status)}>{t.status[a.status] ?? a.status}{a.late ? t.lateTag : ''}</SparkBadge>
                   <button type="button" className={`sp-btn ${a.status === 'not_started' || a.status === 'in_progress' ? 'primary' : 'secondary'} sm`} data-open={a.id} onClick={() => open(a.id)}>
@@ -663,7 +708,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
                   <span className="font-semibold text-slate-900" dir="auto">{a.title}</span>
                   <span className={`text-xs font-semibold px-2 py-1 rounded ${STATUS_TONE[a.status] ?? ''}`}>{t.status[a.status] ?? a.status}{a.late ? t.lateTag : ''}</span>
                 </div>
-                <p className="text-sm text-slate-600 mt-1">{t.due(when(a.dueAt, a.timeZone))}{a.lateIfSubmittedNow ? t.nowLate : ''}{a.lockedExam ? t.lockedTag : ''}</p>
+                <p className="text-sm text-slate-600 mt-1">{t.due(when(a.dueAt, a.timeZone))}{a.lateIfSubmittedNow ? t.nowLate : ''}{a.lockedExam ? t.lockedTag : ''}{a.platformLock ? LOCK_TEXT[uiLang].tag : ''}</p>
               </button>
             </li>
           ))}

@@ -61,8 +61,9 @@ export interface LmsScore {
   scoreGiven?: number;
   scoreMaximum: number;
   comment: string;
-  activityProgress: 'Submitted' | 'Completed';
-  gradingProgress: 'FullyGraded' | 'PendingManual';
+  /** InProgress / NotReady: a teacher reopened the attempt (in-platform lock); no score until it is submitted again. */
+  activityProgress: 'Submitted' | 'Completed' | 'InProgress';
+  gradingProgress: 'FullyGraded' | 'PendingManual' | 'NotReady';
   levelScheme?: string;
   levelLabel?: string;
 }
@@ -216,6 +217,13 @@ export function toLmsScore(attempt: ScoreAttempt, opts: { questions?: ScoreQuest
     gradingProgress: 'FullyGraded',
     ...levelFields,
   };
+}
+
+/** In-platform lock (services/platformLock.ts): a teacher reopened the attempt, so the gradebook cell is cleared (no score)
+ * until the student submits again. */
+export const REOPENED_COMMENT = 'Reopened by the teacher. The student is finishing the test in ENARA; no score until it is submitted again.';
+export function reopenedScore(scoreMaximum: number | null | undefined): LmsScore {
+  return { scoreMaximum: finite(scoreMaximum) && scoreMaximum > 0 ? round2(scoreMaximum) : 100, comment: REOPENED_COMMENT, activityProgress: 'InProgress', gradingProgress: 'NotReady' };
 }
 
 /** Owner decision G2: the line added to a re-sent released result while a newer attempt waits for the teacher. */

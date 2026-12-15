@@ -131,6 +131,8 @@ router.get('/daily', async (req: Request, res: Response, next: NextFunction) => 
       const budgetMs = Math.max(2_000, Math.min(10_000, 58_000 - (Date.now() - startedAt)));
       await run('examIntegrity', async () => (await import('../examIntegrity/runRules')).sweepIntegrityRules({ budgetMs }));
     }
+    // In-platform lock: tests whose page went silent and that nobody has opened since are closed (each request closes its own too).
+    if ((await import('../services/platformLock')).platformLockOn()) await run('platformLock', async () => (await import('../controllers/meAssignments.controller')).sweepSilentLocks({ limit: 500 }));
     await run('reminders', () => sendReminders({}));
     if (new Date().getUTCDay() === 1) await run('weekly', () => sendWeeklySummaries());
     logger.info('cron_daily', { ...results, failed });

@@ -1,4 +1,4 @@
-import type { ExamEventType } from './models';
+import { SERVER_ONLY_EVENT_TYPES, type ExamEventType } from './models';
 
 // One attempt's events in numbers (pure): what the review page shows and what the rules read (step 2).
 //
@@ -51,7 +51,8 @@ const ms = (d: Date | string) => new Date(d).getTime();
 const iso = (n: number | null) => (n === null ? null : new Date(n).toISOString());
 
 export function summarizeEvents(events: SummaryEvent[], opts: { endAt?: Date | string | null } = {}): AttemptSummary {
-  const sorted = [...events].sort((a, b) => ms(a.at) - ms(b.at) || (a.pageId === b.pageId ? a.seq - b.seq : 0));
+  // The server's own events (the in-platform lock's automatic close) are no page and no device: left out of the summary.
+  const sorted = events.filter((e) => !SERVER_ONLY_EVENT_TYPES.includes(e.type)).sort((a, b) => ms(a.at) - ms(b.at) || (a.pageId === b.pageId ? a.seq - b.seq : 0));
   const q = new Map<string, QuestionSummary & { _open: number | null; _ans: number | null; _last: number | null }>();
   const Q = (id: string) => {
     let s = q.get(id);
