@@ -13,6 +13,8 @@ import { gradeAnswer } from './assessmentSecurity';
 import { graderV2On, spellingIsTarget, targetFormPoints, useErrorCorrectionCheck } from './graderV2';
 import { AUTO_GRADED, getVersion, questionPoints } from './assessmentVersions';
 import { isAiConfigured } from './aiJson';
+import { waitForMishkat7b } from '../assessment/grading-engine/mishkat7b/client';
+import { gradedByMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { isFeatureEnabled } from './featureFlags';
 import { totals, updateLearningIntelligence } from './grading';
 import { questionObjectiveIds, type EvalPolicy } from './gradingProposals';
@@ -353,6 +355,16 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
     if (legacyTodo.length) {
       if (!(await isFeatureEnabled(attempt.institutionId, 'ai_grading_enabled'))) throw new GradingError('ai_grading_off', 'AI grading is turned off for this school', false);
       if (!isAiConfigured()) throw new GradingError('ai_unavailable', 'AI is not configured', true);
+    }
+    // Mishkat7B cold start (owner, 15 Dec 2026): when an answer here goes to Mishkat7B, wait (up to ~3 minutes, in this background run)
+    // until the service is up, so a submit after it scaled down still gets Mishkat's levels. The attempt stays grading_in_progress (the
+    // learner's page keeps showing "being marked" and updates by itself); the lease is renewed after the wait. Not up in time: v3b alone.
+    if (engineV2('mishkat7b') && engineTodo.some((a) => { const q = byId.get(a.questionId); return !!q && !!q.rubric?.criteria?.length && gradedByMishkat7b(q as never); })) {
+      const w = await waitForMishkat7b();
+      if (w.configured) {
+        logger.info('mishkat7b_ready_wait', { attemptId: attempt.id, ready: w.ready, waitedMs: w.waitedMs, calls: w.calls });
+        await AssessmentAttempt.updateOne({ id: attempt.id, gradingStatus: 'grading_in_progress', gradingRuns: attempt.gradingRuns }, { $set: { gradingLeaseUntil: new Date(Date.now() + LEASE_MS) } });
+      }
     }
     const objectives = todo.length
       ? (await LearningObjective.find({ id: { $in: [...new Set(questions.flatMap(questionObjectiveIds))] } }).select('id title').lean()).map((o) => ({ id: o.id, title: o.title }))

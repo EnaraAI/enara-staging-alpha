@@ -193,12 +193,68 @@ describe('the client', () => {
   });
 });
 
+describe('waiting for a cold service before grading (waitForMishkat7b)', () => {
+  const env = { MISHKAT7B_ENDPOINT: 'https://allam.test/', MISHKAT7B_TOKEN: 'tok' };
+  // A fake clock: sleep() and each call move it on; nothing really waits.
+  const clock = () => { let t = 0; return { now: () => t, sleep: async (ms: number) => { t += ms; }, add: (ms: number) => { t += ms; } }; };
+  it('a warm service: ready on the first call, no pause', async () => {
+    const k = clock();
+    const f = vi.fn(async () => ({ ok: true }));
+    const r = await C.waitForMishkat7b({ env, fetchImpl: f as never, now: k.now, sleep: k.sleep });
+    expect(r).toEqual({ ready: true, waitedMs: 0, calls: 1, configured: true });
+    const [url, init] = (f.mock.calls[0] as unknown) as [string, RequestInit];
+    expect(url).toBe('https://allam.test/warm');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+  });
+  it('a cold service: calls again with growing pauses until it answers (here after ~2.5 minutes)', async () => {
+    const k = clock();
+    // Each call to a cold service is held until it is aborted (here 30 s); the service is up after 150 s.
+    const f = vi.fn(async (_u: string, init: RequestInit) => {
+      if (k.now() >= 150_000) return { ok: true };
+      k.add(30_000); void init; throw new Error('aborted');
+    });
+    const r = await C.waitForMishkat7b({ env, fetchImpl: f as never, now: k.now, sleep: k.sleep });
+    expect(r.ready).toBe(true);
+    expect(r.waitedMs).toBeGreaterThanOrEqual(150_000);
+    expect(r.waitedMs).toBeLessThanOrEqual(C.READY_WAIT_MS);
+    expect(r.calls).toBe(f.mock.calls.length);
+    expect(r.calls).toBeLessThanOrEqual(6);
+  });
+  it('never up: stops at the ~3 minute window with a bounded number of calls (then v3b alone)', async () => {
+    const k = clock();
+    const f = vi.fn(async () => { k.add(1_000); return { ok: false }; });
+    const r = await C.waitForMishkat7b({ env, fetchImpl: f as never, now: k.now, sleep: k.sleep });
+    expect(C.READY_WAIT_MS).toBe(180_000);
+    expect(r.ready).toBe(false);
+    expect(r.waitedMs).toBeLessThanOrEqual(180_000);
+    expect(r.waitedMs).toBeGreaterThanOrEqual(170_000);
+    expect(r.calls).toBeLessThanOrEqual(15);
+  });
+  it('the per-call timeout never runs past the window', async () => {
+    const k = clock();
+    const timeouts: number[] = [];
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => { timeouts.push(ms); return new AbortController().signal; });
+    const f = vi.fn(async () => { k.add(timeouts[timeouts.length - 1]); throw new Error('aborted'); });
+    await C.waitForMishkat7b({ env, fetchImpl: f as never, now: k.now, sleep: k.sleep, totalMs: 90_000 });
+    spy.mockRestore();
+    expect(timeouts[0]).toBe(60_000);
+    expect(timeouts).toHaveLength(2);
+    expect(timeouts[1]).toBe(28_000); // 90 s - 60 s held - 2 s pause
+  });
+  it('not configured: no call, not ready', async () => {
+    const f = vi.fn();
+    expect(await C.waitForMishkat7b({ env: {}, fetchImpl: f as never })).toEqual({ ready: false, waitedMs: 0, calls: 0, configured: false });
+    expect(f).not.toHaveBeenCalled();
+  });
+});
+
 describe('pre-warm', () => {
   const env = { ...process.env };
   beforeEach(() => { W.resetMishkat7bWarmForTests(); process.env.ENARA_ENGINE_V2 = 'mishkat7b'; process.env.MISHKAT7B_ENDPOINT = 'https://allam.test'; process.env.MISHKAT7B_TOKEN = 'tok'; });
   afterEach(() => { vi.unstubAllGlobals(); process.env = { ...env }; });
   const essayQ = { type: 'engine', engine: { type: 'essay', domain: 'language', language: 'ar' } };
-  it('POST /warm once for work with a Mishkat7B item, then not again for 5 minutes; never for other work or with the switch off', async () => {
+  it('POST /warm once for work with a Mishkat7B item, then not again for 1 minute; never for other work or with the switch off', async () => {
     const f = vi.fn(async () => ({ ok: true }));
     vi.stubGlobal('fetch', f);
     const t = 1_000_000_000_000;
@@ -208,9 +264,18 @@ describe('pre-warm', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(f).toHaveBeenCalledTimes(1);
     expect((f.mock.calls[0] as unknown as [string])[0]).toBe('https://allam.test/warm');
-    expect(W.prewarmMishkat7b([essayQ], t + 4 * 60_000)).toBe(false);
-    expect(W.prewarmMishkat7b([essayQ], t + 5 * 60_000)).toBe(true);
+    expect(W.WARM_EVERY_MS).toBe(60_000);
+    expect(W.mishkat7bWarmDue(t + 59_000)).toBe(false);
+    expect(W.prewarmMishkat7b([essayQ], t + 59_000)).toBe(false);
+    expect(W.mishkat7bWarmDue(t + 60_000)).toBe(true);
+    expect(W.prewarmMishkat7b([essayQ], t + 60_000)).toBe(true);
+    // A learner saving a draft every few seconds for 10 minutes: at most one call a minute.
+    W.resetMishkat7bWarmForTests(); f.mockClear();
+    let sent = 0;
+    for (let s = 0; s < 600; s += 5) if (W.mishkat7bWarmDue(t + s * 1000) && W.prewarmMishkat7b([essayQ], t + s * 1000)) sent++;
+    expect(sent).toBe(10);
     process.env.ENARA_ENGINE_V2 = 'assessGrading';
+    expect(W.mishkat7bWarmDue(t + 20 * 60_000)).toBe(false);
     expect(W.prewarmMishkat7b([essayQ], t + 20 * 60_000)).toBe(false);
   });
   it('spoken items and items judged against a source are not Mishkat7B\'s', () => {

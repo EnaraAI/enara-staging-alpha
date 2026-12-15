@@ -6,7 +6,7 @@
 //   GET  <MISHKAT7B_ENDPOINT>/health
 //   POST <MISHKAT7B_ENDPOINT>/warm    (starts a container; the reply is not needed)
 // Both settings are secrets set on Vercel for lms-test only; when either is missing the client says "unavailable". It never throws: a
-// timeout (10 s: a cold start takes 2-3 minutes and is not waited for), an HTTP error, a network error or a reply that does not match
+// timeout (10 s per grading call; a cold start, 2-3 minutes, is waited for once per attempt BEFORE grading by waitForMishkat7b), an HTTP error, a network error or a reply that does not match
 // the contract are all "unavailable", and the answer keeps v3b's grade. No retries on the grading path. Nothing is logged here (the
 // caller logs reasons and counts; never the answer, the question or the token).
 import { derivedKey } from '../../../services/modalWorkspace';
@@ -103,4 +103,39 @@ export async function warmMishkat7b(opts: { fetchImpl?: typeof fetch; env?: Node
   } catch {
     return false;
   }
+}
+
+// Cold start at grading time (owner, 15 Dec 2026): the service scales to zero and needs 2-3 minutes to load, so a submit that comes
+// after it scaled down used to lose Mishkat (every grading call timed out at 10 s). Before an attempt's answers are graded, the grading
+// run (in the background; the learner keeps seeing "being marked") waits for the service: POST /warm, which the service itself answers
+// once its model is loaded (a request to a cold service is held until a container is up), repeated with a short pause until it answers
+// 2xx or READY_WAIT_MS has passed. A warm service answers the first call at once. Never throws; without the settings it returns at once.
+export const READY_WAIT_MS = 180_000;
+// Long enough that a request is nearly always waiting at the service while it loads (pauses are short); Modal holds a web request up to 150 s.
+export const READY_CALL_TIMEOUT_MS = 60_000;
+export const READY_PAUSES_MS = [2_000, 5_000, 10_000, 15_000];
+export interface Mishkat7bReady { ready: boolean; waitedMs: number; calls: number; configured: boolean }
+export async function waitForMishkat7b(opts: { totalMs?: number; callTimeoutMs?: number; pausesMs?: number[]; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<Mishkat7bReady> {
+  const cfg = mishkat7bConfig(opts.env);
+  if (!cfg) return { ready: false, waitedMs: 0, calls: 0, configured: false };
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); (t as { unref?: () => void }).unref?.(); }));
+  const pauses = opts.pausesMs ?? READY_PAUSES_MS;
+  const callTimeout = opts.callTimeoutMs ?? READY_CALL_TIMEOUT_MS;
+  const start = now();
+  const deadline = start + (opts.totalMs ?? READY_WAIT_MS);
+  let calls = 0;
+  for (;;) {
+    const left = deadline - now();
+    if (left <= 0) break;
+    calls++;
+    try {
+      const res = await (opts.fetchImpl ?? fetch)(`${cfg.base}/warm`, { method: 'POST', headers: { Authorization: `Bearer ${cfg.token}` }, signal: AbortSignal.timeout(Math.max(1, Math.min(callTimeout, left))) });
+      if (res.ok) return { ready: true, waitedMs: now() - start, calls, configured: true };
+    } catch { /* not up yet */ }
+    const pause = Math.min(pauses[Math.min(calls - 1, pauses.length - 1)] ?? 0, deadline - now());
+    if (pause <= 0) break;
+    await sleep(pause);
+  }
+  return { ready: false, waitedMs: now() - start, calls, configured: true };
 }

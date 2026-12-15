@@ -27,8 +27,11 @@ export function setAiCallGuard(next: AiCallGuard | null) {
   guard = next;
 }
 
+// Whether askForJson can run: the provider it actually calls is configured. With the tutor provider switch on (DeepSeek / our own
+// served model, llmProvider.ts) that is that provider's endpoint, model and key; otherwise the Anthropic key. lms-test runs on our
+// own model with no Anthropic key, so checking only ANTHROPIC_API_KEY kept v3b grading switched off there (owner, 15 Dec 2026).
 export function isAiConfigured() {
-  return Boolean(getConfig().anthropicApiKey);
+  return deepseekReady() || Boolean(getConfig().anthropicApiKey);
 }
 
 function parseJson(text: string): unknown {
@@ -54,13 +57,13 @@ export async function askForJson<T>(params: {
   allowFallback?: boolean;
 }): Promise<{ value: T; model: string }> {
   const config = getConfig();
-  if (!config.anthropicApiKey) throw new AppError('AI is not configured', 503, 'AI_UNAVAILABLE');
+  // Tutor provider switch (llmProvider.ts): DeepSeek / our own model on lms-test while the Anthropic key is replaced (grading and checks included).
+  const ds = deepseekReady();
+  if (!ds && !config.anthropicApiKey) throw new AppError('AI is not configured', 503, 'AI_UNAVAILABLE');
   // The SDK never retries on its own: the gateway retries once (each attempt
   // metered), except under a spending guard, where each HTTP request has to
-  // pass through reserve() first.
-  client ??= new Anthropic({ apiKey: config.anthropicApiKey, timeout: 55_000, maxRetries: 0 });
-  // Tutor provider switch (llmProvider.ts): DeepSeek on lms-test while the Anthropic key is replaced (grading and checks included).
-  const ds = deepseekReady();
+  // pass through reserve() first. The Anthropic client is made only when Anthropic is the provider.
+  if (!ds) client ??= new Anthropic({ apiKey: config.anthropicApiKey, timeout: 55_000, maxRetries: 0 });
   const useClient = ds ? deepseekClient(55_000) : client;
   const model = ds ? tutorModel()! : params.model ?? config.anthropicTutorModel;
   let lastError = '';
@@ -87,7 +90,8 @@ export async function askForJson<T>(params: {
         op,
       ).catch(async (error) => {
         // modelFallback (not under a spending guard: the guard reserved one request): one more try with the fallback key and/or model.
-        if (guard || params.allowFallback === false || !modelFallbackOn() || !hasFallback() || !shouldFallBack(error)) throw error;
+        // Never to Anthropic without an Anthropic key (lms-test: our own model only, no Anthropic spend).
+        if (guard || params.allowFallback === false || !modelFallbackOn() || !hasFallback() || !shouldFallBack(error) || !(fallbackKey() ?? config.anthropicApiKey)) throw error;
         const fbModel = fallbackModel() ?? (ds ? params.model ?? config.anthropicTutorModel : model); // a fallback always goes to Anthropic
         return meteredMessage(
           { feature: params.feature, modelName: fbModel, institutionId: params.institutionId, refs: params.refs, maxAttempts: 1, bound: { inputTokens: textTokenBound(params.system, params.user), outputTokens: params.maxTokens } },
