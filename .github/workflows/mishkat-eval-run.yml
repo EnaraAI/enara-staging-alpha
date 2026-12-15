@@ -10,7 +10,7 @@ name: mishkat eval run
 on:
   push:
     branches: ['claude/lms-mishkat-eval-run']
-    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts', 'backend/src/scripts/mishkatEvalExams.ts', 'backend/src/scripts/mishkatEvalV3b.ts', 'backend/src/scripts/mishkatEvalPartial.ts']
+    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts', 'backend/src/scripts/mishkatEvalExams.ts', 'backend/src/scripts/mishkatEvalV3b.ts', 'backend/src/scripts/mishkatEvalPartial.ts', 'backend/src/scripts/mishkatEvalProb.ts']
 permissions:
   contents: read
 concurrency:
@@ -22,7 +22,8 @@ env:
   BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
   DIAG_ONLY: ${{ contains(github.event.head_commit.message, '[diag-only]') && '1' || '0' }}
   RELAY_CHECK: ${{ contains(github.event.head_commit.message, '[relay-check]') && '1' || '0' }}
-  PARTIAL: ${{ contains(github.event.head_commit.message, '[partial ') && '1' || '0' }}
+  PARTIAL: ${{ (contains(github.event.head_commit.message, '[partial ') || contains(github.event.head_commit.message, '[prob]')) && '1' || '0' }}
+  PROB: ${{ contains(github.event.head_commit.message, '[prob]') && '1' || '0' }}
 jobs:
   eval:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
@@ -67,8 +68,8 @@ jobs:
           print(f"TOTAL workspace this month: ${month:.4f}")
           json.dump({"mishkat_hours": mk, "apps_today": dict(apps), "hours_today": dict(hours), "workspace_today": sum(apps.values()), "workspace_month": month}, open(sys.argv[1], "w"), indent=1)
           EOF
-      - name: Modal bill before (bill-only commits)
-        if: env.BILL_ONLY == '1'
+      - name: Modal bill before (bill-only and prob commits)
+        if: env.BILL_ONLY == '1' || env.PROB == '1'
         run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/mishkat-eval/bill-before.json"
       - name: Relay diagnosis (diag-only commits; control plane only, no request to any service, no container started)
         if: env.DIAG_ONLY == '1'
@@ -193,8 +194,18 @@ jobs:
           curl -sSfL --retry 3 -o "$D/dataset.csv" https://raw.githubusercontent.com/dinhieufam/arabic_aes/94a393b8fe6df11c779282ccdd7bc39ac175eba4/dataset.csv
           echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/QAES_trait_scores.csv" | sha256sum -c -
           echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/dataset.csv" | sha256sum -c -
+      - name: Mishkat alone, per-point probabilities (prob commits; one batch, one cold start; mishkat-allam only called)
+        if: env.PROB == '1'
+        working-directory: backend
+        env:
+          MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          MISHKAT7B_ENDPOINT: https://mohamedsaberelkholy--mishkat-allam-mishkat-web.us-east.modal.run
+          EVAL_EXAMS_CSV: ${{ runner.temp }}/data/exams.csv
+          EVAL_OUT: ${{ github.workspace }}/mishkat-eval
+          EVAL_CONCURRENCY: '16'
+        run: npx tsx src/scripts/mishkatEvalProb.ts 2>&1 | grep --line-buffered -v '"level":"info"'
       - name: Partial credit, step 1 (the methods named in the commit message, e.g. [partial C,A]; one batch each)
-        if: env.PARTIAL == '1' && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
+        if: env.PARTIAL == '1' && env.PROB != '1' && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         working-directory: backend
         env:
           MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
