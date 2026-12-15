@@ -4,7 +4,7 @@
 #   mech_med   hamza dropped on ~40% of hamza words, taa marbuta -> ha on ~35%, alif maqsura/ya swapped on ~35%, half the punctuation gone
 #              -> mechanics 1
 #   mech_high  ~90% / 75% / 75%, all punctuation gone, letter slips in ~8% of words                       -> mechanics 0
-#   gram_med   one agreement/case/colloquial error in ~35% of sentences                                     -> grammar 1
+#   gram_med   one agreement/case/colloquial error in ~35% of sentences (runs over 20 words cut into ~15-word pieces) -> grammar 1
 #   gram_high  one or two such errors in ~85% of sentences                                                  -> grammar 0
 #   para_shuffle  paragraphs in random order (>= 3 paragraphs)                                             -> organisation 1
 #   sent_shuffle  sentences in random order across the essay                                               -> organisation 0
@@ -40,27 +40,46 @@ def mech(text, r, ph, pt, pa, pp, slip=0.0):
     return ''.join(out)
 
 
-def gram_sentence(s, r, k):
-    ws = s.split(' ')
-    for _ in range(k):
-        idx = list(range(len(ws))); r.shuffle(idx); done = False
-        for i in idx:
-            core = ws[i].strip('.,،؛:!؟?')
-            pre = 'و' if core.startswith('و') and core[1:] in dict(SWAPS) else ''
-            base = core[len(pre):]
-            if r.random() < 0.25:
-                sub = dict(COLLOQ_SUB).get(base)
-                if sub: ws[i] = ws[i].replace(core, pre + sub); done = True; break
-            if base in dict(SWAPS): ws[i] = ws[i].replace(core, pre + dict(SWAPS)[base]); done = True; break
-            if len(base) > 5 and base.endswith('ون'): ws[i] = ws[i].replace(core, pre + base[:-2] + 'ين'); done = True; break
-            if len(base) > 5 and base.startswith('ال') and base.endswith('ين'): ws[i] = ws[i].replace(core, pre + base[:-2] + 'ون'); done = True; break
-        if not done: break
+def word_error(core, r):
+    """One grammar error on a word, or None: agreement (this/that, he/she, was/were, verb person/gender prefix, adjective gender),
+    case (sound plural -oon/-een), or a colloquial form (about a quarter of the time when one applies)."""
+    pre = 'و' if core.startswith('و') and len(core) > 3 else ''
+    base = core[len(pre):]
+    sw = dict(SWAPS); cs = dict(COLLOQ_SUB)
+    if base in cs and r.random() < 0.25: return pre + cs[base]
+    if core in sw: return sw[core]
+    if base in sw: return pre + sw[base]
+    if len(base) > 5 and base.endswith('ون'): return pre + base[:-2] + 'ين'
+    if len(base) > 5 and base.endswith('ين') and base.startswith('ال'): return pre + base[:-2] + 'ون'
+    if len(base) >= 4 and base[0] in 'يت' and not base.startswith(('ال', 'تم', 'يم')): return pre + ('ت' if base[0] == 'ي' else 'ي') + base[1:]
+    if len(base) >= 6 and base.startswith('ال') and base.endswith('ة'): return pre + base[:-1]
+    return None
+
+
+def units(text):
+    """Sentences, with any run of more than 20 words cut into pieces of about 15 (many essays use few full stops)."""
+    out = []
+    for part in re.split(r'((?<=[\.\!\?؟])\s+|\n+)', text):
+        if not part.strip(): out.append(part); continue
+        ws = part.split(' ')
+        if len(ws) <= 20: out.append(part); continue
+        for i in range(0, len(ws), 15): out.append(' '.join(ws[i:i + 15]) + (' ' if i + 15 < len(ws) else ''))
+    return out
+
+
+def gram_unit(u, r, k):
+    ws = u.split(' '); idx = list(range(len(ws))); r.shuffle(idx); n = 0
+    for i in idx:
+        if n >= k: break
+        core = ws[i].strip('.,،؛:!؟?')
+        if len(core) < 2: continue
+        new = word_error(core, r)
+        if new and new != core: ws[i] = ws[i].replace(core, new); n += 1
     return ' '.join(ws)
 
 
 def gram(text, r, share, kmax):
-    parts = re.split(r'((?<=[\.\!\?؟])\s+|\n+)', text)
-    return ''.join(gram_sentence(p, r, r.randint(1, kmax)) if p.strip() and r.random() < share else p for p in parts)
+    return ''.join(gram_unit(p, r, r.randint(1, kmax)) if p.strip() and r.random() < share else p for p in units(text))
 
 
 def make(sources, others, seed=C.SEED, per_source=3):

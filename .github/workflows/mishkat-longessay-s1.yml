@@ -4,8 +4,8 @@
 #   default push   DRY: downloads the public data (pinned by sha256 / commit) on the runner, builds the corrupted essays and the one r3
 #                  request batch, prints the counts. No Modal call at all.
 #   [bill-only]    reads the Modal bill once (whole workspace, today), nothing else.
-#   [gpu-s1]       the stage-1 GPU job: reads the bill first and runs ONLY if today's spend + the job's estimate stays under $3.60;
-#                  otherwise it stops and says it is waiting for the daily reset. Then ONE ephemeral `modal run` (r3_probs_job.py:
+#   [gpu-s1]       the stage-1 GPU job: reads the bill first and runs ONLY if today's spend + the job's estimate stays under LIMIT_USD;
+#                  otherwise it stops. (The owner lifted the $3.60 guard on 15 Dec 2026 after adding credit; LIMIT_USD is a sanity stop.) Then ONE ephemeral `modal run` (r3_probs_job.py:
 #                  the r3 weights from the volumes, read-only; inference only; one cold start; one batch; no retries; 20-min hard cap),
 #                  and the bill once after. The artifact holds ids and numbers only (r3's levels and per-level probabilities), never text.
 # The data (QAES, LAILA, the Egyptian exam answers) are downloaded on the runner only and never committed. test.enara.app is frozen.
@@ -24,7 +24,7 @@ env:
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
   GPU: ${{ contains(github.event.head_commit.message, '[gpu-s1]') && '1' || '0' }}
-  LIMIT_USD: '3.60'
+  LIMIT_USD: '25.00'   # 15 Dec 2026: the owner added credit and lifted the $3.60/day guard; kept only as a sanity stop, the bill is still read before and after
   JOB_EST_USD: '0.45'
 jobs:
   s1:

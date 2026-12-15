@@ -115,8 +115,7 @@ def load_qaes():
 def qwk(a, b, k=3):
     a = np.asarray(a, int); b = np.asarray(b, int); n = len(a)
     if n == 0: return float('nan')
-    O = np.zeros((k, k))
-    for x, y in zip(a, b): O[x, y] += 1
+    O = np.bincount(a * k + b, minlength=k * k).reshape(k, k).astype(float)
     W = np.array([[(i - j) ** 2 / (k - 1) ** 2 for j in range(k)] for i in range(k)])
     E = np.outer(O.sum(1), O.sum(0)) / n
     den = (W * E).sum()
