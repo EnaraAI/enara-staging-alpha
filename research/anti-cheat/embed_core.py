@@ -15,6 +15,8 @@ MODELS = {
     'mishkat:ar': 'CAMeL-Lab/bert-base-arabic-camelbert-msa',
     'mishkat:en': 'microsoft/deberta-v3-base',
 }
+# The live service's pinned model revision (deploy/modal/anticheat-embed/app.py); the accuracy test used the same snapshot.
+E5S_REVISION = '614241f622f53c4eeff9890bdc4f31cfecc418b3'
 AR = re.compile(r'[؀-ۿ]')
 _DIAC = re.compile(r'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]')
 
@@ -30,15 +32,15 @@ def is_arabic(t):
     return bool(letters) and sum(1 for c in letters if AR.match(c)) / len(letters) > 0.3
 
 class Embedder:
-    def __init__(self, model, lang=None, maxlen=256, device='cpu'):
+    def __init__(self, model, lang=None, maxlen=256, device='cpu', revision=None):
         from transformers import AutoTokenizer, AutoModel
         self.norm = model.endswith('-norm')
         model = model.removesuffix('-norm')
         name = MODELS[f'{model}:{lang}'] if model == 'mishkat' else MODELS[model]
         self.prefix = 'query: ' if model in ('e5s', 'e5b', 'e5l') else ''
         self.cls = model == 'bgem3'
-        self.tok = AutoTokenizer.from_pretrained(name)
-        self.model = AutoModel.from_pretrained(name).float().eval().to(device)
+        self.tok = AutoTokenizer.from_pretrained(name, revision=revision)
+        self.model = AutoModel.from_pretrained(name, revision=revision).float().eval().to(device)
         self.device = device
         self.maxlen = maxlen
         torch.set_num_threads(max(1, torch.get_num_threads()))

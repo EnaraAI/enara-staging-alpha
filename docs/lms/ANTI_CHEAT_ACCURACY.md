@@ -205,6 +205,27 @@ or excess over the class) is shown for each copy type: light / reworded / disgui
   - **A second opinion from DeepSeek on raised "innocent" pairs** (775 pairs, blind): rejected. It called 15–25% of ordinary
     on-topic pairs "copied" and 36 of 43 independent simulated pairs "copied". It cannot be used to clean labels.
 
+**Live path (step 6, `backend/src/examIntegrity/mishkat/runSimilarity.ts`).**
+- **Daily job:** the same job as mcq_copying. It covers class tests with written answers submitted in the last 2 days, in schools
+  with exam integrity on.
+- **Grouping:** each written question's answers (each student's latest attempt) are split by script. A group needs 6+ answers.
+- **Embedding:** our own service, `deploy/modal/anticheat-embed` (e5-small at the pinned revision, CPU, scales to zero).
+  `MISHKAT_EMBED_ENDPOINT` holds its address; its key is derived (`anticheat-embed/v1`).
+- **Flags:** one per attempt. The reason names the question, never the partner, and the evidence never holds answer text.
+- **Strengths:** English uses the thresholds above (high at 40+ words, medium at 15–39, nothing under 15). Arabic: the owner chose
+  option (a), "near-identical" answers only (high from 0.29 at 40+ words, medium from 0.23 at 15–39), worded that way.
+- **The teacher's option:** "Alert me when two written answers are nearly identical" / «نبّهني إذا تطابقت إجابتان مكتوبتان تقريبًا»
+  on each assignment with written answers (`Assignment.similarityAlerts`), on by default. It covers both languages. Off: nothing of
+  that assignment is read or embedded. Shown in the teacher's language (the one chosen on the exam integrity page, else the
+  browser's). Students see nothing; the flags go to the teacher and the director, summary first, numbers under "Technical details".
+- **Service:** deployed and live-checked on 15 Dec 2026 at 9:10 AM Cairo (run 49484549673): 401 without a key, the 16 reference
+  vectors equal to the accuracy test's (lowest cosine 1.00000), only the copied pair flagged in English and Arabic. Frugal
+  settings: 1 CPU, no warm container, one container at most, gone 60 s after the last request (cold call 1.5 s, warm 0.15 s).
+- **Without `MISHKAT_EMBED_ENDPOINT`** the job says `notConfigured` and raises nothing, quietly (the rollback). The E2E stack uses
+  a stand-in in the same container (`maintenance/anticheatEmbedMock.ts`, scenario 81) with the real thresholds.
+- **Live check:** `.github/workflows/anticheat-embed.yml` deploys the service and checks it through the server's own client:
+  401 without a key, vectors equal to this test's reference, and only the copied pair flagged in a synthetic class.
+
 ### writing_level_jump (do not ship)
 
 - **Data.** Real Mishkat7B trait scores (grammar, mechanics, vocabulary, organisation) for 116 simulated students with 3 answers each.

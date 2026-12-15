@@ -13,7 +13,7 @@ const flat = (o: unknown, path = ''): [string, unknown][] => {
   return [[path, o]];
 };
 // Functions are called with sample arguments; a few take numbers only.
-const ARGS: Record<string, unknown[]> = { 'uc.summary': [10, 10, 0.9, true, false] };
+const ARGS: Record<string, unknown[]> = { 'uc.summary': [10, 10, 0.9, true, false], 'sim.summary': [2, 'ريم', true], 'sim.wordsPair': [57, 61], 'sim.threshold': [0.29] };
 const sample = (v: unknown, k = ''): string => (typeof v === 'function' ? String((v as (...a: unknown[]) => unknown)(...(ARGS[k] ?? [3, 'محمد', '14 ديسمبر']))) : String(v));
 
 test('Arabic has every string, right to left, with no English words left', () => {
@@ -53,6 +53,18 @@ test('the words the teacher acts on', () => {
   assert.equal(en.uc.summary(10, 10, 0.9, true, false), 'Answered 10 of 10 correctly; from their level on this objective, about 1 was expected. This is far above what is usual.');
   assert.equal(en.uc.summary(10, 10, 3.2, false, true), 'Answered 10 of 10 correctly; from their level on these objectives, about 3 were expected. This is above what is usual.');
   assert.equal(en.uc.summary(10, 10, 0.2, true, false), 'Answered 10 of 10 correctly; from their level on this objective, fewer than 1 was expected. This is far above what is usual.');
+});
+
+test('nearly identical written answers: the plain summary and the teacher\'s option', () => {
+  assert.equal(ar.type.semantic_similarity, 'إجابتان مكتوبتان متطابقتان تقريبًا');
+  assert.equal(en.type.semantic_similarity, 'Nearly identical written answers');
+  assert.equal(ar.sim.summary(2, 'ريم', true), 'السؤال 2: إجابته وإجابة ريم شبه متطابقتين، ونادرًا ما تتقارب إجابتان كُتبت كلٌّ منهما على حدة إلى هذا الحد.');
+  assert.equal(ar.sim.summary(2, null, false), 'السؤال 2: إجابته وإجابة أحد زملائه متقاربتان في المعنى تقاربًا أكبر بكثير مما تكون عليه إجابات هذا الصف عادةً.');
+  assert.equal(en.sim.summary(2, 'Reem', true), "Question 2: this answer and Reem's are near-identical. Answers written separately are rarely this close.");
+  assert.equal(en.sim.summary(2, null, false), "Question 2: this answer and a classmate's are much closer in meaning than answers in this class usually are to each other.");
+  assert.equal(ar.option.label, 'نبّهني إذا تطابقت إجابتان مكتوبتان تقريبًا');
+  assert.equal(en.option.label, 'Alert me when two written answers are nearly identical');
+  for (const t of [ar, en]) assert.match(t.option.help, /15/);
 });
 
 test('durations agree with the number in Arabic; percentages keep their sign after the number', () => {

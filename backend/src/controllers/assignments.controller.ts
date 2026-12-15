@@ -26,6 +26,7 @@ import { waitsForTeacher } from '../integrations/lms/core/scoring';
 import { shuffleOn } from '../services/examShuffle';
 import { heartbeatLost, isPlatformLocked, platformLockOn, schoolExamSettings } from '../services/platformLock';
 import { closeIfSilent } from './meAssignments.controller';
+import { examIntegrityOn } from '../examIntegrity/switch';
 import { enaraConfigKeys, lockedExamLinks, lockedExamOn, parseLockedExam, requestOrigin, sebConfigKey, sebSettings } from '../services/lockedExam';
 
 // LMS Phase 3 follow-up: the LMS activity (or activities) an assignment
@@ -141,6 +142,14 @@ function checkOneMode(a: { platformLock?: { enabled?: boolean }; lockedExam?: { 
   if (a.platformLock?.enabled && a.lockedExam?.enabled) throw new AppError('Choose one exam mode: in-platform lock or locked exam (Safe Exam Browser)', 400, 'EXAM_MODE_CONFLICT');
 }
 
+// "Alert me when two written answers are nearly identical" (anti-cheating step 6, examIntegrity/mishkat/runSimilarity.ts).
+// On by default; only true or false is accepted. undefined = not given.
+function similarityAlertsFor(raw: unknown): boolean | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'boolean') throw new AppError('similarityAlerts must be true or false', 400, 'VALIDATION_ERROR');
+  return raw;
+}
+
 // The teacher's "Locked exam" settings, refused in plain words while the switch is off (nothing would enforce them).
 function lockedExamFor(raw: unknown, members: string[], current?: IAssignment['lockedExam']) {
   const parsed = parseLockedExam(raw, members, current ?? null);
@@ -212,6 +221,7 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     lockedExam: body.lockedExam === undefined ? undefined : lockedExamFor(body.lockedExam, members),
     platformLock: undefined as { enabled: boolean } | undefined,
     shuffleOrder: false,
+    similarityAlerts: similarityAlertsFor(body.similarityAlerts) ?? true,
     extensions: [],
     createdBy: req.user!.id,
     history: [{ at: new Date(), by: req.user!.id, action: draft ? 'created_draft' : 'published' }],
@@ -317,8 +327,12 @@ export const getAssignment = asyncHandler(async (req: AuthRequest, res: Response
   const count = (st: string) => roster.filter((r) => r.status === st).length;
   const lms = (await lmsActivities(a.institutionId, [a.id])).get(a.id);
   const locked = lockedExamInfo(req, a);
+  // "Alert me when two written answers are nearly identical": offered where the school has exam integrity, on written answers.
+  const writtenAnswers = examIntegrityOn(a.institutionId) && (a.format ?? 'written') === 'written'
+    ? await getVersion(a.assessmentId, a.assessmentVersion).then((v) => (v.questions as { type?: string }[]).some((q) => q.type === 'short-answer' || q.type === 'open-response')).catch(() => false)
+    : undefined;
   res.json({
-    assignment: { ...view(a), ...(lms ? { lmsActivities: lms } : {}), ...(locked ? { lockedExamInfo: locked } : {}) },
+    assignment: { ...view(a), ...(lms ? { lmsActivities: lms } : {}), ...(locked ? { lockedExamInfo: locked } : {}), ...(writtenAnswers !== undefined ? { writtenAnswers } : {}) },
     summary: {
       students: roster.length,
       notStarted: count('not_started'),
@@ -430,6 +444,12 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     if (next !== (a.shuffleOrder === true)) await recordAudit('assignment_shuffle_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { shuffleOrder: next });
     a.shuffleOrder = next;
   }
+  if (body.similarityAlerts !== undefined) {
+    // Allowed at any time: the next check (every few minutes) follows it; flags already raised stay.
+    const next = similarityAlertsFor(body.similarityAlerts)!;
+    if (next !== (a.similarityAlerts !== false)) await recordAudit('assignment_similarity_alerts_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { similarityAlerts: next });
+    a.similarityAlerts = next;
+  }
   if (body.assessmentKind !== undefined) a.assessmentKind = body.assessmentKind === null ? undefined : oneOf(body.assessmentKind, ASSESSMENT_KINDS, 'assessmentKind');
   if (body.speaking !== undefined || (body.format === 'english_conversation' && a.format !== 'english_conversation')) {
     // Speaking settings are frozen once the exam is published or started.
@@ -531,7 +551,7 @@ export const listTeachingClasses = asyncHandler(async (req: AuthRequest, res: Re
     // Whether the "Locked exam" and "A different order for each student" options can be offered (switches
     // LMS_LOCKED_EXAM_ENABLED, LMS_EXAM_SHUFFLE_ENABLED; "Locked exam" also needs the director's "Safe Exam Browser is installed").
     // lockedExamPanel: an existing locked exam's panel (unlock, links) is shown whenever the switch is on.
-    features: { lockedExam: lockedExamOn() && (await schoolExamSettings(user.institutionId)).sebInstalled, lockedExamPanel: lockedExamOn(), shuffleOrder: shuffleOn(), platformLock: platformLockOn() },
+    features: { lockedExam: lockedExamOn() && (await schoolExamSettings(user.institutionId)).sebInstalled, lockedExamPanel: lockedExamOn(), shuffleOrder: shuffleOn(), platformLock: platformLockOn(), similarityAlerts: examIntegrityOn(user.institutionId ?? (typeof req.query.institutionId === 'string' ? req.query.institutionId : null)) },
     classes: classes.map((c) => {
       const cur = c.curriculumId ? curricula.get(c.curriculumId) : undefined;
       return { id: c.id, courseName: c.courseName, curriculumId: c.curriculumId ?? null, curriculumName: cur?.name ?? null, lessons: (cur?.chapters || []).map((l) => ({ id: l.id, title: l.title })) };
