@@ -8,6 +8,7 @@
 #                  otherwise it stops. (The owner lifted the $3.60 guard on 15 Dec 2026 after adding credit; LIMIT_USD is a sanity stop.) Then ONE ephemeral `modal run` (r3_probs_job.py:
 #                  the r3 weights from the volumes, read-only; inference only; one cold start; one batch; no retries; 20-min hard cap),
 #                  and the bill once after. The artifact holds ids and numbers only (r3's levels and per-level probabilities), never text.
+# 15 Dec 2026, 4:04 PM: run 49557992977 was refused (workspace spend limit); the owner raised the limit, so the job runs again.
 # The data (QAES, LAILA, the Egyptian exam answers) are downloaded on the runner only and never committed. test.enara.app is frozen.
 name: mishkat longessay s1
 on:
