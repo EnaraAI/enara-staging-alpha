@@ -7,6 +7,7 @@
 # No DeepSeek, no Anthropic. Data are downloaded on the runner only (pinned), passed to Modal as call arguments, never committed; the
 # artifact holds ids, levels, probabilities, counts and bills, never text. The Modal bill is read before, between and after; a
 # workspace-limit or disabled reply stops the run at once.
+# 15 Dec 2026: dry run 49570877591 passed (rows 2,900, validation 320, evaluation requests identical to stage 1, points 1,440).
 # Commit flags: default push = DRY (data + rows + requests, counts only, no Modal); [train] = train then evaluate; [eval-only]; [bill-only].
 name: mishkat midlen train
 on:
