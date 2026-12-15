@@ -8,6 +8,7 @@
 # workspace-limit or disabled reply stops the run at once; every paid step first checks today's whole-workspace bill against STOP_USD.
 # Commit flags: default push = DRY (data, split, rows, requests: counts only, no Modal); [train] = train A and B, then the validation job
 # and the choices; [test] = the ONE test job (needs the committed sa_choice.json) + DeepSeek B and v3b + report; [bill-only].
+# 15 Dec 2026: dry run 49590437028 passed (test 500 / 50 old, val q1,8,19,21 = 400, rows A 2,108 / B 3,608, prompts identical).
 name: mishkat sa train
 on:
   push:
