@@ -66,7 +66,10 @@ async function createAssessment(teacher: string, title: string, lang: 'ar' | 'en
   const created = await enaraApi.post('/api/assessments', teacher, {
     title, subject: 'العلوم', curriculumId: 'CUR-SA-MATH', assessmentKind: 'quiz', difficulty: 'Easy', duration: 20, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
     instructions: 'سؤال مكتوب لسيناريو الاختبار الآلي.',
-    questions: [{ id: 'q1', type: 'open-response', text: T[lang].question, modelAnswer: T[lang].modelAnswer, correctAnswer: T[lang].modelAnswer, points: 4, explanation: '' }],
+    questions: [{
+      id: 'q1', type: 'open-response', text: T[lang].question, modelAnswer: T[lang].modelAnswer, explanation: '',
+      rubric: { criteria: [{ id: 'c1', title: lang === 'ar' ? 'الفكرة' : 'Ideas', levels: [{ id: 'l0', label: lang === 'ar' ? 'لم تتحقق' : 'Not yet', points: 0 }, { id: 'l1', label: lang === 'ar' ? 'جزئيًا' : 'Some', points: 2 }, { id: 'l2', label: lang === 'ar' ? 'كاملة' : 'Full', points: 4 }] }] },
+    }],
   });
   const assessmentId = (created.assessment ?? created).id as string;
   await enaraApi.post(`/api/assessments/${assessmentId}/publish`, teacher, {});
