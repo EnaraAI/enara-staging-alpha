@@ -638,10 +638,10 @@ const browser = await chromium.launch();
 try {
   if (STEPS.includes('progress')) await progressRecord(browser, 'before', process.env.AC_HOME_SHOTS === 'before');
   if (STEPS.includes('cleanup-plan')) await cleanupRun();
-  if (STEPS.includes('cleanup-apply') && STEPS.includes('progress')) await progressRecord(browser, 'after', process.env.AC_HOME_SHOTS === 'after');
+  if ((STEPS.includes('cleanup-apply') && STEPS.includes('progress')) || STEPS.includes('progress-after')) await progressRecord(browser, 'after', process.env.AC_HOME_SHOTS === 'after');
   if (STEPS.includes('audit')) await auditTester(browser);
   if (STEPS.includes('2')) await arabicView(browser);
-  if (!STEPS.some((x) => ['audit', 'progress', 'cleanup-plan'].includes(x))) await flagsCheck(browser);
+  if (!STEPS.some((x) => ['audit', 'progress', 'progress-after', 'cleanup-plan'].includes(x))) await flagsCheck(browser);
   if (STEPS.includes('3')) await pageCheck(browser);
   if (STEPS.includes('2b')) await unexpectedCheck(browser);
 } catch (e) {
