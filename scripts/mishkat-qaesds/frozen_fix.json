@@ -1,0 +1,56 @@
+{
+ "version": "qaes-fix1",
+ "rule": "per trait: score from r3 probs (base), minus slope*log(words), then cuts -> levels 0/1/2",
+ "traits": {
+  "task_completion": {
+   "cand": "mean_logit",
+   "base": "mean_logit",
+   "slope": 0.0,
+   "cuts": [
+    -0.2378180697122983,
+    3.3363415623125343
+   ],
+   "train_qwk": 0.32014833127317677
+  },
+  "grammar_accuracy": {
+   "cand": "half_len",
+   "base": "half",
+   "slope": 3.920763212450568,
+   "cuts": [
+    -23.08782513611031,
+    -21.004490649205138
+   ],
+   "train_qwk": 0.4402985074626865
+  },
+  "vocabulary_range": {
+   "cand": "mean_logit",
+   "base": "mean_logit",
+   "slope": 0.0,
+   "cuts": [
+    0.22619080160221722,
+    4.061913826234756
+   ],
+   "train_qwk": 0.437570303712036
+  },
+  "organisation": {
+   "cand": "mean_logit",
+   "base": "mean_logit",
+   "slope": 0.0,
+   "cuts": [
+    2.2777565301710467,
+    4.125923008727533
+   ],
+   "train_qwk": 0.5471014492753623
+  },
+  "mechanics": {
+   "cand": "own_logit_len",
+   "base": "own_logit",
+   "slope": 6.153799947095183,
+   "cuts": [
+    -36.529112113854254,
+    -33.78661533138354
+   ],
+   "train_qwk": 0.295774647887324
+  }
+ }
+}
