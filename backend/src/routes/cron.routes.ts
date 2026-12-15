@@ -130,6 +130,9 @@ router.get('/daily', async (req: Request, res: Response, next: NextFunction) => 
     if ((await import('../examIntegrity/switch')).examIntegrityOnAnywhere()) {
       const budgetMs = Math.max(2_000, Math.min(10_000, 58_000 - (Date.now() - startedAt)));
       await run('examIntegrity', async () => (await import('../examIntegrity/runRules')).sweepIntegrityRules({ budgetMs }));
+      // Device flags (docs/lms/EXAM_DEVICE_FLAGS.md): a classmate on the same device may submit later (inert unless LMS_EXAM_DEVICE_FLAGS_ENABLED).
+      const devices = await import('../examIntegrity/runDeviceChecks');
+      if (devices.deviceFlagsOn()) await run('examDeviceFlags', () => devices.sweepDeviceChecks({ budgetMs: Math.max(2_000, Math.min(10_000, 58_000 - (Date.now() - startedAt))) }));
     }
     // In-platform lock: tests whose page went silent and that nobody has opened since are closed (each request closes its own too).
     if ((await import('../services/platformLock')).platformLockOn()) await run('platformLock', async () => (await import('../controllers/meAssignments.controller')).sweepSilentLocks({ limit: 500 }));

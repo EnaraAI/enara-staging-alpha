@@ -121,6 +121,11 @@
       "flags": { "MISHKAT_EMBED_ENDPOINT": "https://mohamedsaberelkholy--anticheat-embed-web.us-east.modal.run" }
     },
     {
+      "name": "Anti-cheating step 6, device flags (track C; owner go, 14 Dec 2026): two_places (one attempt worked on from two devices at the same time, back and forth) and same_device (one device used for two students' attempts at the same test), raised with source 'device' in the exam integrity flags store for the schools in LMS_EXAM_INTEGRITY_SCHOOLS; flags only, never punish; one move to another device, two tabs, or Moodle and its own tab on one computer raise nothing (rollback: remove it)",
+      "docs": "docs/lms/EXAM_DEVICE_FLAGS.md",
+      "flags": { "LMS_EXAM_DEVICE_FLAGS_ENABLED": "true" }
+    },
+    {
       "name": "Saudi demo guided tour (saDemoTour; owner, 14 Dec 2026): an Arabic spotlight tour of the read-only sales demo, shown only to admin@ and student01@riyadh.school.enara.app (SA-RIYADH-DEMO); never points at buttons that generate content live, import or call; front end only, no writes",
       "docs": "docs/saudi/SA_DEMO_TOUR.md",
       "flags": { "LMS_SA_DEMO_TOUR": "true" }

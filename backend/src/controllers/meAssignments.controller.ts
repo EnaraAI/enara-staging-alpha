@@ -24,6 +24,7 @@ import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 import { isLocked, lockedExamStatus, sebVerified } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
+import { scheduleDeviceChecks } from '../examIntegrity/runDeviceChecks';
 import { orderForAttempt, shuffleOn } from '../services/examShuffle';
 import { LOCK_ACTOR, LOCK_WHYS, PLATFORM_LOCK_BEAT_MS, PLATFORM_LOCK_LOST_MS, heartbeatLost, isPlatformLocked, recordAutoClose, type LockWhy } from '../services/platformLock';
 import { Institution } from '../models/Institution';
@@ -323,6 +324,8 @@ export async function submitAttempt(a: IAssignment, attempt: AttemptDoc, answers
   // LMS grade passback (inert unless switched on): a hand-graded or held
   // submission shows as pending in the LMS; automatic grading reports itself.
   else await lmsResultChanged(claimed.id, 'submitted');
+  // Device flags (docs/lms/EXAM_DEVICE_FLAGS.md): in the background, never touching the result. Nothing while a switch is off.
+  scheduleDeviceChecks(claimed.id, claimed.institutionId);
   return claimed;
 }
 

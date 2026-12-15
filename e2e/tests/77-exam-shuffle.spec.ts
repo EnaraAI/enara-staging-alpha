@@ -3,7 +3,7 @@ import { enaraApi, enaraUiSession, login, seedEmail } from '../lib/enara';
 import { ENARA, secrets } from '../lib/env';
 import { readState, saveState, shot } from '../lib/state';
 
-// Scenario 76 (anti-cheating step 6, docs/lms/EXAM_SHUFFLE.md; LMS_EXAM_SHUFFLE_ENABLED on, as on lms-test):
+// Scenario 77 (anti-cheating step 6, docs/lms/EXAM_SHUFFLE.md; LMS_EXAM_SHUFFLE_ENABLED on, as on lms-test):
 //   1. The teacher's New assignment has "A different order for each student", ticked by default for written answers; the
 //      assignment page says so.
 //   2. Two students see the questions and the choices in different orders. "True / False" and "All of the above" / "كل ما
@@ -81,7 +81,7 @@ function checkKeptPlaces(order: { text: string; options: string[] }[]) {
   for (const q of order) expect([...q.options].sort()).toEqual([...QUESTIONS.find((x) => x.text === q.text)!.options].sort());
 }
 
-test.describe.serial('76 · a different order for each student: grading unchanged (English and Arabic), same order on reload and resume', () => {
+test.describe.serial('77 · a different order for each student: grading unchanged (English and Arabic), same order on reload and resume', () => {
   test('setup: two students in Science 8A and a published quiz (English and Arabic questions)', async () => {
     const admin = await login('admin.a');
     for (const s of [A, B]) await enaraApi.post(`/api/multi-class/students/${s.id}/enrollments`, admin, { scope: 'class', targetId: CLASS }, [200, 201, 409]);
@@ -116,7 +116,7 @@ test.describe.serial('76 · a different order for each student: grading unchange
     await format.selectOption('written');
     await expect(dialog.getByTestId('shuffle-order-field').getByRole('checkbox')).toBeChecked();
     await dialog.getByTestId('shuffle-order-field').scrollIntoViewIfNeeded();
-    await shot(page, '76-teacher-shuffle-option');
+    await shot(page, '77-teacher-shuffle-option');
     await dialog.getByRole('button', { name: 'Assign', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     const teacher = await login('teacher.a2');
@@ -125,7 +125,7 @@ test.describe.serial('76 · a different order for each student: grading unchange
     await page.getByRole('button', { name: new RegExp(ASSIGNMENT) }).first().click();
     await expect(page.getByTestId('shuffle-order-panel')).toContainText('Question order: different for each student');
     await page.getByTestId('shuffle-order-panel').scrollIntoViewIfNeeded();
-    await shot(page, '76-teacher-shuffle-panel');
+    await shot(page, '77-teacher-shuffle-panel');
     saveState({ shuffle: { ...s.shuffle, id: created.id } });
     await context.close();
   });
@@ -140,7 +140,7 @@ test.describe.serial('76 · a different order for each student: grading unchange
     checkKeptPlaces(order);
     for (const q of order.slice(0, 3)) await choose(page, q.text, RIGHT[q.text]);
     await save(page);
-    await shot(page, '76-student-a-order');
+    await shot(page, '77-student-a-order');
     await page.reload();
     await openExam(page, s.shuffle.id);
     expect(await shown(page)).toEqual(order);
@@ -171,7 +171,7 @@ test.describe.serial('76 · a different order for each student: grading unchange
       expect(order).not.toEqual(s.shuffle.orderA);
       for (const q of order.slice(0, 2)) await choose(first.page, q.text, B_PICKS[q.text]);
       await save(first.page);
-      await shot(first.page, '76-student-b-order-ar');
+      await shot(first.page, '77-student-b-order-ar');
       await first.context.close();
       // A second device (a new sign-in): the same order, the saved answers still chosen.
       const second = await student(browser, B.key);
