@@ -1,6 +1,6 @@
 # Plan: rubric-conditioned marking of r3 (inference only)
 
-Written 15 Dec 2026, about 10:50 PM Cairo, before any scoring. Owner-approved goal; owner correction at 10:26 PM: Mishkat follows a small, known set of **education-system rubrics**, so results are reported per system.
+Written 15 Dec 2026, 10:34 PM Cairo, before any scoring (dry run 49640992019: split reproduced on the runner, 4,590 requests). Owner-approved goal; owner correction at 10:26 PM: Mishkat follows a small, known set of **education-system rubrics**, so results are reported per system.
 
 ## Rules
 - Branch `claude/lms-mishkat-rubric-cond` (LMS track). No PR, nothing ships. Nothing live: the `mishkat-allam` app is never called or redeployed, no /health.
