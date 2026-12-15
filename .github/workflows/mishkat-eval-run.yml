@@ -34,26 +34,34 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q -U modal
-      - name: Bill script (mishkat-allam rows of Modal's report for today, hourly)
+      - name: Bill script (Modal report, whole workspace today by app and hour, mishkat-allam hourly, this month)
         run: |
           mkdir -p "$GITHUB_WORKSPACE/mishkat-eval"
           cat > "$RUNNER_TEMP/bill.py" <<'EOF'
-          import json, subprocess, sys
-          r = subprocess.run(["modal", "billing", "report", "--for", "today", "--resolution", "h", "--json"], capture_output=True, text=True)
-          try:
-              d = json.loads(r.stdout)
-          except ValueError:
-              print("no billing report"); sys.exit(0)
-          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
-          tot, out = 0.0, []
+          import collections, json, subprocess, sys
+          def report(period, res=None):
+              cmd = ["modal", "billing", "report", "--for", period, "--json"] + (["--resolution", res] if res else [])
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              try:
+                  d = json.loads(r.stdout)
+              except ValueError:
+                  print(f"no billing report for {period}: {r.stderr.strip()[:200]}"); return []
+              return d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          name = lambda row: str(row.get("description") or row.get("object_name") or row.get("app_name") or "")
+          when = lambda row: str(row.get("interval_start") or row.get("interval") or row.get("start") or "")[:25]
+          rows = report("today", "h")
+          apps, hours, mk = collections.Counter(), collections.Counter(), []
           for row in rows:
-              name = str(row.get("description") or row.get("object_name") or row.get("app_name") or "")
-              if name.startswith("mishkat-allam"):
-                  c = float(row.get("cost") or 0); tot += c
-                  when = str(row.get("interval_start") or row.get("interval") or row.get("start") or "")[:25]
-                  out.append({"hour": when, "cost": c, "name": name}); print(f"HOUR {when:25s} {c:8.4f}  {name}")
-          print(f"TOTAL mishkat-allam today: ${tot:.4f}")
-          json.dump({"rows": out, "total": tot}, open(sys.argv[1], "w"), indent=1)
+              c = float(row.get("cost") or 0); apps[name(row)] += c; hours[when(row)] += c
+              if name(row).startswith("mishkat-allam"):
+                  mk.append({"hour": when(row), "cost": c}); print(f"HOUR {when(row):25s} {c:8.4f}  {name(row)}")
+          for h in sorted(hours): print(f"WS_HOUR {h:25s} {hours[h]:8.4f}")
+          for a, c in apps.most_common(): print(f"WS_APP {c:8.4f}  {a}")
+          print(f"TOTAL mishkat-allam today: ${sum(x['cost'] for x in mk):.4f}")
+          print(f"TOTAL workspace today: ${sum(apps.values()):.4f}")
+          month = sum(float(r.get("cost") or 0) for r in report("this month"))
+          print(f"TOTAL workspace this month: ${month:.4f}")
+          json.dump({"mishkat_hours": mk, "apps_today": dict(apps), "hours_today": dict(hours), "workspace_today": sum(apps.values()), "workspace_month": month}, open(sys.argv[1], "w"), indent=1)
           EOF
       - name: Modal bill before
         run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/mishkat-eval/bill-before.json"
