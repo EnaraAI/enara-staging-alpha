@@ -143,8 +143,17 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     try {
       await page.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
       await expect(page.getByRole('heading', { name: LOCKED })).toBeVisible({ timeout: 30_000 });
+      // First it opens Safe Exam Browser by itself (no click): the page follows the sebs:// link with this exam's settings.
+      // There is no SEB here, so nothing happens and after a few seconds the usual box shows.
+      const opening = page.getByTestId('seb-auto-opening');
+      await expect(opening).toHaveText(/Opening Safe Exam Browser/);
+      await expect(opening).toHaveAttribute('lang', 'en');
+      expect(await opening.innerText()).not.toMatch(ARABIC);
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.sebAutoOpen ?? '')).toBe(`sebs://${new URL(ENARA).host}/api/seb/config/${s.locked.lockedId}.seb`);
+      await shot(page, '75-student-locked-exam-opening-en');
       const notice = page.getByTestId('locked-exam-notice');
       await expect(notice).toBeVisible();
+      await expect(opening).toHaveCount(0);
       // English UI: English only.
       await expect(notice).toHaveAttribute('lang', 'en');
       await expect(notice).toHaveAttribute('dir', 'ltr');
@@ -160,7 +169,9 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
       // right, so its brackets and the full stop follow the Arabic.
       await setLang('ar');
       await page.reload();
+      // A reload in the same tab does not try again (once per exam per tab every two minutes): the box shows at once.
       await expect(notice).toHaveAttribute('lang', 'ar', { timeout: 30_000 });
+      await expect(page.getByTestId('seb-auto-opening')).toHaveCount(0);
       await expect(notice).toHaveAttribute('dir', 'rtl');
       await expect(notice.getByTestId('locked-exam-message')).toContainText('هذا امتحان مقفول');
       await expect(notice.getByTestId('open-in-seb')).toHaveText('افتح في متصفح الامتحانات الآمن');
@@ -169,6 +180,15 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
       expect(withoutSebName(await notice.innerText())).not.toMatch(/[A-Za-z]/);
       await expect(notice.getByTestId('locked-exam-message').locator('bdi[dir="ltr"]')).toHaveText('Safe Exam Browser');
       await shot(page, '75-student-locked-exam-refused-ar');
+      // A new tab tries again, in Arabic.
+      const tab = await context.newPage();
+      await tab.goto(`${ENARA}/?exam=${s.locked.lockedId}`);
+      await expect(tab.getByTestId('seb-auto-opening')).toHaveText(/جارٍ فتح متصفح الامتحانات الآمن/, { timeout: 30_000 });
+      await expect(tab.getByTestId('seb-auto-opening')).toHaveAttribute('dir', 'rtl');
+      expect(await tab.getByTestId('seb-auto-opening').innerText()).not.toMatch(/[A-Za-z]/);
+      await shot(tab, '75-student-locked-exam-opening-ar');
+      await expect(tab.getByTestId('locked-exam-notice')).toHaveAttribute('lang', 'ar');
+      await tab.close();
       // The server refuses the start itself (not only the page), and nothing is recorded.
       const refused = await raw('POST', `/api/me/assignments/${s.locked.lockedId}/attempts`, t1);
       expect(refused.status).toBe(403);
@@ -185,13 +205,18 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
         expect(await page.getByTestId('locked-exam-notice').evaluate((box) => [box, ...box.querySelectorAll('*')].every((el) => el.scrollWidth <= el.clientWidth + 1 || el.clientWidth === 0))).toBe(true);
         await shot(page, `75-student-locked-exam-refused-phone-${lang}`);
       }
-      // The normal assignment, same browser: Start, as before.
-      await page.setViewportSize({ width: 1366, height: 900 });
-      await page.goto(`${ENARA}/?exam=${s.locked.normalId}`);
-      await expect(page.getByRole('heading', { name: NORMAL })).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId('locked-exam-notice')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Start', exact: true }).click();
-      await expect(page.getByText('0 of 2 answered')).toBeVisible({ timeout: 30_000 });
+      // The normal assignment, same browser: Start, as before. In a new tab: the tab that followed the sebs:// link still
+      // holds the browser's own "Open …?" question (Chrome asks before it opens an app; a student answers it, the test
+      // robot cannot, and until it is answered that tab takes no clicks).
+      const normal = await context.newPage();
+      await normal.addLocatorHandler(normal.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+      await normal.goto(`${ENARA}/?exam=${s.locked.normalId}`);
+      await expect(normal.getByRole('heading', { name: NORMAL })).toBeVisible({ timeout: 30_000 });
+      await expect(normal.getByTestId('locked-exam-notice')).toHaveCount(0);
+      await expect(normal.getByTestId('seb-auto-opening')).toHaveCount(0);
+      expect(await normal.evaluate(() => document.documentElement.dataset.sebAutoOpen ?? null)).toBeNull();
+      await normal.getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(normal.getByText('0 of 2 answered')).toBeVisible({ timeout: 30_000 });
     } finally {
       await setLang('en').catch(() => undefined);
       await context.close();
@@ -238,6 +263,9 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     expect(await notice.innerText()).not.toMatch(ARABIC);
     await expect(notice.getByTestId('download-seb')).toHaveCount(0);
     await expect(notice.getByTestId('open-in-seb')).toBeVisible();
+    // Already in SEB (with other settings): it never tries to open SEB again by itself.
+    await expect(page.getByTestId('seb-auto-opening')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.dataset.sebAutoOpen ?? null)).toBeNull();
     await context.close();
 
     const t2 = await login(S2.key);
@@ -277,6 +305,10 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     // In the LMS frame (a normal browser): refused; "Open in Safe Exam Browser" asks for a one-time code for this exam.
     await frame.goto(`${ENARA}/?exam=${lms.id}`);
     await expect(frame.getByTestId('locked-exam-notice')).toBeVisible({ timeout: 30_000 });
+    // On a computer it does not open SEB by itself for a student who came from the LMS (SEB there cannot take the one-time
+    // code, so it would open on a sign-in page they cannot use); the box shows at once.
+    await expect(frame.getByTestId('seb-auto-opening')).toHaveCount(0);
+    expect(await frame.evaluate(() => document.documentElement.dataset.sebAutoOpen ?? null)).toBeNull();
     const minted = moodle.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/lms/launch/handoff' && r.request().method() === 'POST');
     await frame.getByTestId('open-in-seb').click();
     const res = await minted;

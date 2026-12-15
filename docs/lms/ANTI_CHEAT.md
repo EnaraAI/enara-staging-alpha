@@ -300,6 +300,33 @@ Endpoints (same rules as above: the director the whole school, a teacher their c
   time and note. A flag the caller may not see (another class, a hidden route, another school) is 404.
 - `GET /attempts/:attemptId` also gives `questionIds` (the test's question ids in order) so the page can say "Question 3".
 
+## Installing Safe Exam Browser for a whole school (locked exams)
+
+A locked exam opens SEB by itself when the student opens it in a normal browser (`docs/lms/LOCKED_EXAM_SEB.md`). That works
+only where SEB is installed. Schools install it centrally, so students never install it themselves.
+
+- **Windows (Intune, Configuration Manager or Group Policy):**
+  - Deploy the official installer (`SEB_x.y.z_SetupBundle.exe`, from safeexambrowser.org) silently: `SEB_x.y.z_SetupBundle.exe /install /quiet /norestart`.
+  - It registers the `seb://` and `sebs://` links.
+  - Nothing exam-specific is needed: each ENARA exam carries its own settings (the `.seb` file).
+- **macOS (Apple Business Manager or Apple School Manager, plus an MDM such as Jamf or Intune):**
+  - Assign "Safe Exam Browser" from the Mac App Store as a device app, or push the `.pkg` from safeexambrowser.org.
+  - Start SEB once on a test Mac and note which permissions macOS asks for. Grant the ones an MDM can grant in advance with a PPPC profile for SEB.
+- **iPad (Apple School Manager plus an MDM):**
+  - Assign Safe Exam Browser from the App Store ("SafeExamBrowser") as a device app.
+  - Optional: Automatic Assessment Configuration lets SEB lock the iPad with no extra profile.
+  - iPad/iPhone is also where students who came from Moodle sign in inside SEB with the one-time code.
+- **Chrome and Edge (all platforms):**
+  - The policy `AutoLaunchProtocolsFromOrigins` stops the browser's "Open Safe Exam Browser?" question, for ENARA only.
+  - Example: `[{"protocol":"sebs","allowed_origins":["https://<school>.enara.app"]},{"protocol":"seb","allowed_origins":["https://<school>.enara.app"]}]`.
+  - Set it through Intune or GPO (`Software\Policies\Google\Chrome` or `…\Microsoft\Edge`), or through the Google Admin console.
+  - Without it, the student answers the question each time, unless they tick "Always allow".
+- **Chromebooks:** SEB does not exist for ChromeOS. Use the in-platform lock instead (being built), or the teacher's "Allow without Safe Exam Browser".
+- **Limits:**
+  - The browser has the last word: it asks first (unless the policy above is set), and does nothing when SEB is missing. Either way the student sees the usual box with "Open in Safe Exam Browser" after 3.5 seconds.
+  - It does not open SEB by itself for a student who came from Moodle on a computer. SEB there cannot take the one-time sign-in code, so they would land on a sign-in page they cannot use. Their teacher uses "Allow without Safe Exam Browser". On iPad it works.
+  - Safari on iPad/iPhone: still to be confirmed on the owner's iPhone.
+
 ## For track C
 
 - Device and two-places checks: read `exam_integrity_events` by `(institutionId, deviceHash, at)` and by `(attemptId)` for
