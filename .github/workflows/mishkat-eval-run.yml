@@ -10,7 +10,7 @@ name: mishkat eval run
 on:
   push:
     branches: ['claude/lms-mishkat-eval-run']
-    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts', 'backend/src/scripts/mishkatEvalExams.ts', 'backend/src/scripts/mishkatEvalV3b.ts']
+    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts', 'backend/src/scripts/mishkatEvalExams.ts', 'backend/src/scripts/mishkatEvalV3b.ts', 'backend/src/scripts/mishkatEvalPartial.ts']
 permissions:
   contents: read
 concurrency:
@@ -22,6 +22,7 @@ env:
   BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
   DIAG_ONLY: ${{ contains(github.event.head_commit.message, '[diag-only]') && '1' || '0' }}
   RELAY_CHECK: ${{ contains(github.event.head_commit.message, '[relay-check]') && '1' || '0' }}
+  PARTIAL: ${{ contains(github.event.head_commit.message, '[partial ') && '1' || '0' }}
 jobs:
   eval:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
@@ -183,12 +184,34 @@ jobs:
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/data"; mkdir -p "$D"
+          if [ "$PARTIAL" = 1 ]; then
+            curl -sSfL --retry 3 -o "$D/exams.csv" https://zenodo.org/api/records/18630360/files/dataset.csv/content
+            echo "ee04db8b1c476a0faee6191150971492af478e47a64616fdf8f131ad1196206c  $D/exams.csv" | sha256sum -c -
+            exit 0
+          fi
           curl -sSfL --retry 3 -o "$D/QAES_trait_scores.csv" https://gitlab.com/bigirqu/qaes/-/raw/fe748d39fc30b8debb7da7e5db66d01fbf47388b/QAES_trait_scores.csv
           curl -sSfL --retry 3 -o "$D/dataset.csv" https://raw.githubusercontent.com/dinhieufam/arabic_aes/94a393b8fe6df11c779282ccdd7bc39ac175eba4/dataset.csv
           echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/QAES_trait_scores.csv" | sha256sum -c -
           echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/dataset.csv" | sha256sum -c -
+      - name: Partial credit, step 1 (the methods named in the commit message, e.g. [partial C,A]; one batch each)
+        if: env.PARTIAL == '1' && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
+        working-directory: backend
+        env:
+          MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          MISHKAT7B_ENDPOINT: https://mohamedsaberelkholy--mishkat-allam-mishkat-web.us-east.modal.run
+          EVAL_EXAMS_CSV: ${{ runner.temp }}/data/exams.csv
+          EVAL_OUT: ${{ github.workspace }}/mishkat-eval
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          export EVAL_METHODS=$(printf '%s' "$MSG" | grep -oE '\[partial [ABC,]+\]' | head -1 | grep -oE '[ABC,]+')
+          echo "methods: $EVAL_METHODS"
+          # The relay's own token count for today (Modal Dict, control plane), before and after: B's exact tokens.
+          relay_day() { python -c "import json,modal; print('RELAY_DICT_$1', json.dumps(modal.Dict.from_name('tutor-relay-usage').get('2026-12-15')))" 2>&1 | grep -viE "secret|token_id"; }
+          relay_day before
+          npx tsx src/scripts/mishkatEvalPartial.ts 2>&1 | grep --line-buffered -v '"level":"info"' | grep --line-buffered -v engine_grading_run_failed
+          relay_day after
       - name: v3b (DeepSeek through the tutor-relay) marks the 50 QAES essays (one batch)
-        if: env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
+        if: env.PARTIAL != '1' && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         working-directory: backend
         env:
           MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
