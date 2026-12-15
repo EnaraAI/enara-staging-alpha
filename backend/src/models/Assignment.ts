@@ -91,6 +91,9 @@ export interface IAssignment extends Document {
   // Anti-cheating step 6 (services/examShuffle.ts): each attempt shows the questions and choices in its own order.
   // Written format only; decided per attempt when it starts (AssessmentAttempt.shuffled).
   shuffleOrder?: boolean;
+  // Anti-cheating step 6 (examIntegrity/mishkat/runSimilarity.ts): "Alert me when two written answers are nearly identical".
+  // On by default (owner decision); false = no similarity check runs for this assignment. Teacher and director see the flags only.
+  similarityAlerts?: boolean;
   extensions: { studentId: string; dueAt: Date; by: string; at: Date; reason: string }[];
   createdBy: string;
   history: { at: Date; by: string; action: string; detail?: unknown }[];
@@ -130,6 +133,7 @@ const assignmentSchema = new Schema<IAssignment>(
     },
     platformLock: { type: new Schema({ enabled: { type: Boolean, default: false } }, { _id: false }), default: undefined },
     shuffleOrder: { type: Boolean, default: false },
+    similarityAlerts: { type: Boolean, default: true },
     extensions: { type: [{ studentId: String, dueAt: Date, by: String, at: Date, reason: String, _id: false }], default: [] },
     createdBy: { type: String, required: true },
     history: { type: [{ at: Date, by: String, action: String, detail: Schema.Types.Mixed, _id: false }], default: [] },

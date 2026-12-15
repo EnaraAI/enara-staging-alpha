@@ -48,7 +48,7 @@ const en = {
   typeLabel: 'Kind',
   allTypes: 'All kinds',
   strength: { low: 'Low', medium: 'Medium', high: 'High' } as Record<string, string>,
-  type: { unexpected_correct: 'Unexpectedly right answers', weak_but_correct: 'Weak, yet right on hard questions', score_jump: 'Score jump', speed: 'Unusually fast answers', tab_leave: 'Left the test page', paste: 'Pasted text', auto_closed: 'Test closed automatically' } as Record<string, string>,
+  type: { unexpected_correct: 'Unexpectedly right answers', weak_but_correct: 'Weak, yet right on hard questions', score_jump: 'Score jump', speed: 'Unusually fast answers', tab_leave: 'Left the test page', paste: 'Pasted text', auto_closed: 'Test closed automatically', semantic_similarity: 'Nearly identical written answers', mcq_copying: 'Same choices as a classmate' } as Record<string, string>,
   loading: 'Loading…',
   loadFailed: 'Could not load the flags.',
   retry: 'Try again',
@@ -140,6 +140,44 @@ const en = {
   closedAt: 'Closed at',
   closes: 'Times closed',
   cause: { page_hidden: 'left the page', fullscreen_exit: 'left full screen', heartbeat_lost: 'the test page lost its connection' } as Record<string, string>,
+  // semantic_similarity (track B step 6): two written answers to the same question, nearly identical
+  sim: {
+    summary: (q: number | string, partner: string | null, near: boolean) => {
+      const both = `this answer and ${partner ? `${partner}'s` : "a classmate's"}`;
+      return near
+        ? `Question ${q}: ${both} are near-identical. Answers written separately are rarely this close.`
+        : `Question ${q}: ${both} are much closer in meaning than answers in this class usually are to each other.`;
+    },
+    caution: 'Look at both answers before deciding: one of them may have shown the other their answer, or they may have studied together.',
+    question: 'Question',
+    classmate: 'Classmate',
+    lengths: 'Words in the two answers',
+    wordsPair: (a: number, b: number) => `${a} and ${b}`,
+    compared: 'Answers compared in this class',
+    language: 'Language of the answers',
+    langName: { ar: 'Arabic', en: 'English' } as Record<string, string>,
+    alsoClose: 'Also close',
+    alsoItem: (q: string, partner: string | null) => `${q}, with ${partner ?? 'a classmate'}`,
+    score: 'Closeness score',
+    threshold: (x: number) => `flag from ${x}`,
+    cos: 'Similarity of meaning (cosine)',
+    excess: 'Above their usual closeness to the class',
+    margin: 'Ahead of the next closest classmate',
+    rare: 'Shared rare wording',
+    phrases: 'Shared phrases',
+    model: 'Model',
+  },
+  // The teacher's option on an assignment with written answers (pages/teaching/SimilarityAlertsSettings.tsx)
+  option: {
+    label: 'Alert me when two written answers are nearly identical',
+    help: 'Enara compares the written answers on this assignment, in Arabic and in English, and tells you and the school director when two are nearly identical. Answers under 15 words are not compared. Students see nothing, and grades do not change.',
+    on: 'Alerts for nearly identical written answers: on',
+    off: 'Alerts for nearly identical written answers: off',
+    turnOn: 'Turn on',
+    turnOff: 'Turn off',
+    savedOn: 'You will be alerted when two written answers are nearly identical.',
+    savedOff: 'No alerts for nearly identical written answers on this assignment.',
+  },
 };
 
 export type IntegrityText = typeof en;
@@ -163,7 +201,7 @@ const ar: IntegrityText = {
   typeLabel: 'النوع',
   allTypes: 'كل الأنواع',
   strength: { low: 'خفيف', medium: 'متوسط', high: 'قوي' },
-  type: { unexpected_correct: 'إجاباتٌ صحيحة غير متوقعة', weak_but_correct: 'ضعيف وأجاب صحيحًا عن أسئلة صعبة', score_jump: 'قفزة في الدرجة', speed: 'سرعة غير معتادة في الإجابة', tab_leave: 'الخروج من صفحة الاختبار', paste: 'لصق نص', auto_closed: 'أُغلق الاختبار تلقائيًا' },
+  type: { unexpected_correct: 'إجاباتٌ صحيحة غير متوقعة', weak_but_correct: 'ضعيف وأجاب صحيحًا عن أسئلة صعبة', score_jump: 'قفزة في الدرجة', speed: 'سرعة غير معتادة في الإجابة', tab_leave: 'الخروج من صفحة الاختبار', paste: 'لصق نص', auto_closed: 'أُغلق الاختبار تلقائيًا', semantic_similarity: 'إجابتان مكتوبتان متطابقتان تقريبًا', mcq_copying: 'اختيارات مطابقة لاختيارات زميل' },
   loading: 'جارٍ التحميل…',
   loadFailed: 'تعذّر تحميل التنبيهات.',
   retry: 'حاول مرة أخرى',
@@ -253,6 +291,42 @@ const ar: IntegrityText = {
   closedAt: 'وقت الإغلاق',
   closes: 'مرات الإغلاق',
   cause: { page_hidden: 'مغادرة الصفحة', fullscreen_exit: 'الخروج من وضع ملء الشاشة', heartbeat_lost: 'انقطاع اتصال صفحة الاختبار' },
+  sim: {
+    summary: (q, partner, near) => {
+      const both = `إجابته وإجابة ${partner ?? 'أحد زملائه'}`;
+      return near
+        ? `السؤال ${q}: ${both} شبه متطابقتين، ونادرًا ما تتقارب إجابتان كُتبت كلٌّ منهما على حدة إلى هذا الحد.`
+        : `السؤال ${q}: ${both} متقاربتان في المعنى تقاربًا أكبر بكثير مما تكون عليه إجابات هذا الصف عادةً.`;
+    },
+    caution: 'اطّلع على الإجابتين قبل أن تقرّر: فربما أطلع أحدهما الآخر على إجابته، وربما ذاكرا معًا.',
+    question: 'السؤال',
+    classmate: 'الزميل',
+    lengths: 'عدد كلمات الإجابتين',
+    wordsPair: (a, b) => `${a} و${b}`,
+    compared: 'عدد الإجابات التي قورنت في الصف',
+    language: 'لغة الإجابتين',
+    langName: { ar: 'العربية', en: 'الإنجليزية' },
+    alsoClose: 'متقاربة أيضًا',
+    alsoItem: (q, partner) => `${q}، مع ${partner ?? 'أحد زملائه'}`,
+    score: 'درجة التقارب',
+    threshold: (x) => `التنبيه من ${x}`,
+    cos: 'تشابه المعنى (جيب التمام)',
+    excess: 'الزيادة على تقاربه المعتاد مع الصف',
+    margin: 'الفارق عن أقرب زميل يليه',
+    rare: 'كلمات نادرة مشتركة',
+    phrases: 'عبارات مشتركة',
+    model: 'النموذج',
+  },
+  option: {
+    label: 'نبّهني إذا تطابقت إجابتان مكتوبتان تقريبًا',
+    help: 'تقارن إنارة الإجابات المكتوبة في هذا الواجب، بالعربية والإنجليزية، وتنبّهك أنت ومدير المدرسة إذا تطابقت إجابتان تقريبًا. لا تُقارن الإجابات التي تقل عن 15 كلمة. لا يرى الطلاب شيئًا، ولا تتغير الدرجات.',
+    on: 'التنبيه عند تطابق إجابتين مكتوبتين تقريبًا: مُفعَّل',
+    off: 'التنبيه عند تطابق إجابتين مكتوبتين تقريبًا: غير مُفعَّل',
+    turnOn: 'تفعيل',
+    turnOff: 'إيقاف',
+    savedOn: 'ستُنبَّه إذا تطابقت إجابتان مكتوبتان تقريبًا.',
+    savedOff: 'لا تنبيه عند تطابق الإجابات المكتوبة في هذا الواجب.',
+  },
 };
 
 export const integrityText = (lang: IntegrityLang): IntegrityText => (lang === 'ar' ? ar : en);

@@ -7,6 +7,7 @@
 // "anticheat-embed/v1", the same derivation as .github/workflows/anticheat-embed.yml). No address or no key: semantic_similarity
 // does not run (the daily job says so).
 import { derivedKey, MODAL_WS, onDisabledWorkspace } from '../../services/modalWorkspace';
+import { mockAiOn } from '../../saudi/nafs/nafsModel';
 
 export const EMBED_LABEL = 'anticheat-embed/v1';
 export const EMBED_MODEL = 'intfloat/multilingual-e5-small';
@@ -17,13 +18,16 @@ export const EMBED_BATCH = 64;
 export const EMBED_MAX_CHARS = 4000;
 
 const URL_OK = new RegExp(`^https://${MODAL_WS}--anticheat-embed-web(\\.[a-z0-9-]{1,30})?\\.modal\\.run$`);
+/** The E2E stand-in in the same container (maintenance/anticheatEmbedMock.ts), accepted only where it exists (E2E stack). */
+const STAND_IN = /^http:\/\/127\.0\.0\.1:\d{2,5}\/__e2e\/anticheat-embed$/;
 
 export interface EmbedConfig { url: string; key: string }
 export interface EmbedClient { model: string; embed(texts: string[]): Promise<Float32Array[]> }
 
 export function embedConfig(env: NodeJS.ProcessEnv = process.env): EmbedConfig | null {
   const url = (env.MISHKAT_EMBED_ENDPOINT || '').trim().replace(/\/+$/, '');
-  if (!URL_OK.test(url) || onDisabledWorkspace(url)) return null;
+  const standIn = STAND_IN.test(url) && env.LMS_E2E_MOCK_AI === 'true' && (() => { try { return mockAiOn(env); } catch { return false; } })();
+  if (!standIn && (!URL_OK.test(url) || onDisabledWorkspace(url))) return null;
   const own = (env.ANTICHEAT_EMBED_TOKEN || '').trim();
   const key = own.length >= 32 ? own : derivedKey(EMBED_LABEL, env);
   return key ? { url, key } : null;

@@ -439,6 +439,56 @@ function RuleFacts({ flag, t, qName }: { flag: any; t: IntegrityText; qName: (id
       </div>
     );
   }
+  if (flag.type === 'semantic_similarity' && Array.isArray(e.pairs) && e.pairs.length) {
+    // Track B step 6 (backend examIntegrity/mishkat/runSimilarity.ts): the closest pair first, in plain words; the numbers below.
+    const [top, ...rest] = e.pairs as any[];
+    const partner: string | null = top.partnerName ?? null;
+    const q = qName(top.questionId) ?? t.questionN(top.questionNumber);
+    const near = top.lang === 'ar';
+    const two = (x: number) => (typeof x === 'number' ? x.toFixed(2) : '—');
+    const band = (Array.isArray(e.thresholds) ? e.thresholds : []).find((b: any) => {
+      const w = Math.min(...(top.words ?? [0]));
+      return w >= b.minWords && (b.maxWords == null || w <= b.maxWords);
+    });
+    const th = band ? band[top.strength] : undefined;
+    return (
+      <div className="space-y-3" data-testid="integrity-rule-facts">
+        <p className="text-sm font-semibold text-slate-900" data-testid="integrity-sim-summary">
+          {isolateName(t.sim.summary(top.questionNumber, partner, near), partner)}
+        </p>
+        <p className="text-sm text-slate-700">{t.sim.caution}</p>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+          <Row label={t.sim.question} value={q} />
+          <Row label={t.sim.classmate} value={<bdi>{partner ?? top.partnerStudentId}</bdi>} />
+          {Array.isArray(top.words) && <Row label={t.sim.lengths} value={t.sim.wordsPair(top.words[0], top.words[1])} />}
+          <Row label={t.sim.compared} value={top.classAnswers} />
+          <Row label={t.sim.language} value={t.sim.langName[top.lang] ?? top.lang} />
+        </dl>
+        {rest.length > 0 && (
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t.sim.alsoClose}</h3>
+            <ul className="mt-1 space-y-1 text-sm text-slate-700">
+              {rest.map((p, i) => <li key={i}>{isolateName(t.sim.alsoItem(qName(p.questionId) ?? t.questionN(p.questionNumber), p.partnerName ?? null), p.partnerName ?? null)}</li>)}
+            </ul>
+          </div>
+        )}
+        <details className="group border border-slate-200 rounded-lg" data-testid="integrity-tech">
+          <summary className="cursor-pointer select-none px-3 py-2 min-h-[44px] flex items-center text-sm font-semibold text-slate-700">{t.uc.technical}</summary>
+          <div className="px-3 pb-3">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+              <Row label={t.sim.score} value={<span>{two(top.score)}{th !== undefined && <span className="text-xs font-normal text-slate-500"> ({t.sim.threshold(th)})</span>}</span>} />
+              <Row label={t.sim.cos} value={two(top.cos)} />
+              <Row label={t.sim.excess} value={two(top.excess)} />
+              <Row label={t.sim.margin} value={two(top.margin)} />
+              <Row label={t.sim.rare} value={two(top.rareExcess)} />
+              <Row label={t.sim.phrases} value={two(top.sharedPhrases)} />
+              {e.encoder && <Row label={t.sim.model} value={<bdi dir="ltr" className="text-xs break-all">{String(e.encoder)}</bdi>} />}
+            </dl>
+          </div>
+        </details>
+      </div>
+    );
+  }
   if (flag.type === 'weak_but_correct' && hits.length) {
     return (
       <ul className="space-y-2" data-testid="integrity-rule-facts">
