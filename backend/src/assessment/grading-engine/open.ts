@@ -6,6 +6,7 @@
 //   - the two runs differ by more than 1 point on any criterion;
 //   - the answer may contain instructions to the grader.
 // The "within 1 point of the pass mark" flag needs the whole attempt and is applied by the caller (attemptBoundaryFlag).
+// The long Arabic essay flag (switch LMS_MISHKAT_LONG_ESSAY_REVIEW, off by default; longEssay.ts) is applied by the caller too.
 // Rules-first (switch rulesFirst, off by default; docs/tutor/RULES_FIRST_GRADING_PLAN.md §2): code rules run first. When they decide
 // every criterion (a blank answer, the wrong script, the question copied) the grade is code's alone: no model call, confidence 1,
 // grader 'code'. Otherwise the model scores only what code left open; code scores stand, and confidence and flags are the model's share.
@@ -23,7 +24,9 @@ import { gradeWithMishkat7b, type Mishkat7bResult } from './mishkat7b/client';
 import { engineId7b, mergeMishkat7b, mishkat7bTarget, rubricForMishkat7b } from './mishkat7b/merge';
 
 export const CONFIDENCE_FLAG = 0.7;
-export const FLAG_REASONS = ['model_unavailable', 'model_error', 'low_confidence', 'runs_disagree', 'integrity', 'near_pass_mark', 'graders_disagree'] as const;
+// long_essay_review: an Arabic essay at or above the length threshold (switch LMS_MISHKAT_LONG_ESSAY_REVIEW, longEssay.ts; added by the
+// caller, autoGrading.ts): always the teacher's to release.
+export const FLAG_REASONS = ['model_unavailable', 'model_error', 'low_confidence', 'runs_disagree', 'integrity', 'near_pass_mark', 'graders_disagree', 'long_essay_review'] as const;
 export type FlagReason = (typeof FLAG_REASONS)[number];
 
 export interface OpenGrade {

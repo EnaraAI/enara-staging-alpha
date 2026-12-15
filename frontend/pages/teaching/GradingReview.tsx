@@ -92,7 +92,10 @@ export function AnswerReview({ item, attemptId, mode, onChanged, conversation, t
   const proposal = a.method === 'ai' && ev?.status === 'proposed' ? ev : null;
   const engineCriteria = q.type === 'engine' && Array.isArray(a.criteria) && a.criteria.length > 0 ? a.criteria : undefined;
   const rows = engineCriteria || proposal?.criteria?.length ? criterionRows(q.rubric?.criteria, engineCriteria, proposal?.criteria, t) : [];
-  const gradedBy = a.engine ? t.gradedByMishkat : a.method ? (a.grader === 'code' && (a.criteria || []).some((c: any) => c.scoredBy === 'code') ? t.method.code : t.method[a.method] ?? null) : null;
+  // A long Arabic essay (flag long_essay_review) gets its own plain line; the other flag reasons stay in "Needs your check".
+  const longEssay = (a.flagReasons || []).includes('long_essay_review');
+  const otherFlags: string[] = (a.flagReasons || []).filter((r: string) => r !== 'long_essay_review');
+  const gradedBy = a.engine ? t.gradedByMishkat :a.method ? (a.grader === 'code' && (a.criteria || []).some((c: any) => c.scoredBy === 'code') ? t.method.code : t.method[a.method] ?? null) : null;
 
   const save = async () => {
     setBusy(true);
@@ -155,10 +158,12 @@ export function AnswerReview({ item, attemptId, mode, onChanged, conversation, t
           {proposal?.flags?.length > 0 && <p className="text-xs text-slate-500">{t.flagsLine}{proposal.flags.map((f: string) => t.proposalFlags[f] ?? f.replace(/_/g, ' ')).join(' · ')}</p>}
         </div>
       )}
-      {a.flagged && (
+      {/* A long Arabic essay always waits for the teacher (switch LMS_MISHKAT_LONG_ESSAY_REVIEW): its own plain line. */}
+      {a.flagged && longEssay && <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="long-essay-flag">{t.longEssay}</p>}
+      {a.flagged && (otherFlags.length > 0 || !longEssay) && (
         <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="engine-flag">
           {/* With Mishkat's scores in place, "not available" means the second grader; a 0% confidence then says nothing useful. */}
-          {t.needsCheck}{(a.flagReasons || []).map((r: string) => (r === 'model_unavailable' && a.engine ? t.flags.second_unavailable : t.flags[r]) ?? r.replace(/_/g, ' ')).join(' · ')}
+          {t.needsCheck}{otherFlags.map((r: string) => (r === 'model_unavailable' && a.engine ? t.flags.second_unavailable : t.flags[r]) ?? r.replace(/_/g, ' ')).join(' · ')}
           {typeof a.confidence === 'number' && a.confidence > 0 && a.grader !== 'none' ? ` · ${t.confidence(Math.round(a.confidence * 100))}` : ''}
         </p>
       )}

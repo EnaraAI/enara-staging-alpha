@@ -44,6 +44,8 @@ const en = {
   } as Record<string, string>,
   proposalFlags: { possible_integrity_issue: 'the answer may contain instructions to the grader', off_topic: 'the answer may be off the topic' } as Record<string, string>,
   needsCheck: 'Needs your check: ',
+  // A long Arabic essay (switch LMS_MISHKAT_LONG_ESSAY_REVIEW): its own plain line, not one of the "Needs your check" reasons.
+  longEssay: 'Long essay: needs teacher review before the grade is released.',
   confidence: (n: number) => `confidence ${n}%`,
   studentAnswer: 'Student’s answer',
   studentAnswerSpoken: 'Student’s answer (said to the AI examiner)',
@@ -130,6 +132,7 @@ const ar: GradingText = {
   },
   proposalFlags: { possible_integrity_issue: 'قد تحتوي الإجابة على تعليمات موجّهة إلى المصحّح', off_topic: 'قد تكون الإجابة خارج الموضوع' },
   needsCheck: 'تحتاج إلى مراجعتك: ',
+  longEssay: 'مقال طويل: يحتاج مراجعة المعلم قبل اعتماد الدرجة',
   confidence: (n: number) => `الثقة ${n}٪`,
   studentAnswer: 'إجابة الطالب',
   studentAnswerSpoken: 'إجابة الطالب (قالها للممتحن الآلي)',

@@ -1,6 +1,7 @@
 import { gradeEngineQuestion, isOpenEngine, isCodeEngine, rubricExtrasOf } from '../assessment/questionBridge';
 import { gradeCode } from '../assessment/grading-engine/graders/code';
 import { gradeOpenAnswer, nearPassMark, rulesFor } from '../assessment/grading-engine/open';
+import { withLongEssayReview } from '../assessment/grading-engine/longEssay';
 import type { OpenItem } from '../assessment/grading-engine/graders/domains';
 import { engineV2 } from './engineV2';
 import { recordAlert } from './auditTrail';
@@ -397,7 +398,10 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
       }
       if (isOpenEngine(q)) {
         const maxByCriterion = Object.fromEntries((q.rubric?.criteria || []).map((c) => [c.id, c.maxPoints]));
-        const g = await gradeOpenAnswer({ attempt, item: openItemOf(q), answer: a.studentAnswer, uiLanguage, maxByCriterion, modelReady: engineModelReady, rubric: q.rubric?.criteria, context: gradingContext });
+        const item = openItemOf(q);
+        // Long Arabic essays (switch LMS_MISHKAT_LONG_ESSAY_REVIEW, off by default; longEssay.ts): the grade is computed as always and
+        // shown to the teacher as a suggestion, but flagged 'long_essay_review', so the attempt waits for the teacher (never released here).
+        const g = withLongEssayReview(await gradeOpenAnswer({ attempt, item, answer: a.studentAnswer, uiLanguage, maxByCriterion, modelReady: engineModelReady, rubric: q.rubric?.criteria, context: gradingContext }), item, a.studentAnswer);
         if (g.proposalId) evaluations.set(q.id, { id: g.proposalId, attemptId: attempt.id, questionId: q.id, status: 'proposed', objectiveIds: [] } as unknown as Evaluation);
         // No feedback written (no grader, or Mishkat7B scored it while v3b was unavailable): the teacher writes it.
         const blank = g.grader === 'none' || !g.feedback;
