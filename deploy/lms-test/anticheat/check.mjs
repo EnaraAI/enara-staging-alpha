@@ -259,8 +259,9 @@ async function pageCheck(browser) {
 // Step 8: the confirmation questions. Typed questions on the objective from a test she never took; their texts differ from the
 // flagged test's.
 const CONFIRM_QS = [13, 14, 15].map((a, i) => ({ id: `c${i + 1}`, type: 'short-answer', text: `Write ${a} × ${i + 2} in digits.`, correctAnswer: String(a * (i + 2)) }));
-// After the flag: two of them reach tester01's review queue like any review ("Start review" on her dashboard, nothing says why).
-// She answers the first right and the second wrong in the app; the flag then says "1 of 2" (evidence only at the flag level).
+// After the flag: two of them reach tester01's review queue as practice ("Start review" on her dashboard, nothing says why).
+// She answers the first right in the app in English, and the second wrong in Arabic (her screen language switched for it, then
+// back to English); the flag then says "1 of 2" (evidence only at the flag level).
 async function confirmationCheck(browser, attemptId, flagId, practiceId) {
   let conf;
   for (let i = 0; i < 30; i++) {
@@ -273,46 +274,77 @@ async function confirmationCheck(browser, attemptId, flagId, practiceId) {
   const mine = (due.items ?? []).filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
   check('8: in her review queue, first, saying nothing of why', mine.length === 2 && CONFIRM_QS.some((q) => q.text === due.items[0]?.question) && !/integrity|confirm|flag|cheat/i.test(JSON.stringify((due.items ?? []).map(({ topic, ...rest }) => rest))), `${mine.length} of ${(due.items ?? []).length}`); // topic: the check objective's own title
 
-  const context = await learnerContext(browser, LEARNER, 'en-US');
-  const page = await context.newPage();
-  await page.goto(`${SITE}/`);
-  const start = page.getByRole('button', { name: /Start review/ }).first();
+  check('8: labelled practice in the queue', mine.every((i) => i.kind === 'practice'), mine.map((i) => i.kind).join(','));
+  const step = ((await api(LEARNER, 'GET', '/api/me/next-steps')).body?.steps ?? []).find((x) => x.kind === 'review');
+  check('8: the next step says practice, not "missed before"', /^Short practice questions/.test(step?.detail ?? ''), step?.detail);
+
+  // The first in English (her screen language), answered right; then her screen in Arabic for the second, answered wrong
+  // (her language is set back to English after, in any case).
   let viaApp = 0;
+  const qText = (dialog) => dialog.getByTestId('quick-review-question').innerText({ timeout: 15_000 }).then((x) => x.trim());
+  const openReview = async (locale) => {
+    const context = await learnerContext(browser, LEARNER, locale);
+    const page = await context.newPage();
+    await page.goto(`${SITE}/`);
+    await page.getByRole('button', { name: /Start review/ }).first().click({ timeout: 60_000 });
+    const dialog = page.getByTestId('quick-review');
+    await dialog.getByTestId('quick-review-question').waitFor({ timeout: 30_000 });
+    return { context, page, dialog };
+  };
+  const answerOne = async (page, dialog) => {
+    const answered = page.waitForResponse((r) => /\/api\/me\/reviews\/[^/]+\/answer$/.test(r.url()) && r.request().method() === 'POST');
+    await dialog.locator('form button[type="submit"]').click();
+    const body = await (await answered).json().catch(() => ({}));
+    await dialog.getByRole('status').waitFor({ timeout: 15_000 });
+    return body;
+  };
   try {
-    await start.waitFor({ timeout: 60_000 });
-    check('8: her dashboard offers "Start review"', true);
-    await start.click();
-    const dialog = page.getByRole('dialog', { name: 'Quick review' });
-    await dialog.waitFor({ timeout: 30_000 });
-    for (const want of ['right', 'wrong']) {
-      const text = (await dialog.locator('p.text-lg').first().innerText({ timeout: 15_000 })).trim();
-      const q = CONFIRM_QS.find((c) => text.includes(c.text));
-      if (!q) break;
-      await dialog.getByPlaceholder('Your answer').fill(want === 'right' ? q.correctAnswer : '0');
-      if (want === 'right') {
-        const box = await dialog.getByRole('button', { name: 'Check', exact: true }).boundingBox();
-        check('8: the review fits the phone (the Check button in view)', !!box && box.x >= 0 && box.x + box.width <= 390 + 1, box ? `${Math.round(box.x)}–${Math.round(box.x + box.width)} of 390` : 'no button');
-        await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00-learner-review-en-phone.png`), fullPage: false });
-      }
-      const answered = page.waitForResponse((r) => /\/api\/me\/reviews\/[^/]+\/answer$/.test(r.url()) && r.request().method() === 'POST');
-      await dialog.getByRole('button', { name: 'Check', exact: true }).click();
-      const body = await (await answered).json().catch(() => ({}));
-      if (body.correct === (want === 'right')) viaApp++;
-      await dialog.getByRole('status').waitFor({ timeout: 15_000 });
-      if (want === 'wrong') {
-        check('8: a wrong answer does not promise to come back', (await dialog.getByRole('status').innerText()).trim().startsWith('Not quite.') && !/comes back/.test(await dialog.getByRole('status').innerText()));
-        await page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00b-learner-review-wrong-en-phone.png`), fullPage: false });
-      }
-      if (want === 'right') {
-        await dialog.getByRole('button', { name: /^(Next question|Finish)$/ }).click();
-        await dialog.locator('p.text-lg').first().filter({ hasNotText: q.text }).waitFor({ timeout: 15_000 });
-      }
+    const en = await openReview('en-US');
+    check('8: her dashboard offers "Start review"; the window in English, left to right', (await en.dialog.locator('> div').getAttribute('dir')) === 'ltr' && await en.dialog.getByRole('heading', { name: 'Quick review' }).isVisible());
+    const t1 = await qText(en.dialog);
+    const first = CONFIRM_QS.find((c) => t1 === c.text);
+    check('8: the first is a practice question, labelled "Practice"', !!first && (await en.dialog.getByTestId('quick-review-practice').innerText()).trim() === 'Practice' && !/missed/i.test(await en.dialog.getByTestId('quick-review-position').innerText()), t1);
+    await en.dialog.getByPlaceholder('Your answer').fill(first?.correctAnswer ?? '0');
+    const box = await en.dialog.getByRole('button', { name: 'Check', exact: true }).boundingBox();
+    check('8: the review fits the phone (the Check button in view)', !!box && box.x >= 0 && box.x + box.width <= 390 + 1, box ? `${Math.round(box.x)}–${Math.round(box.x + box.width)} of 390` : 'no button');
+    await en.page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00-learner-practice-en-phone.png`), fullPage: false });
+    const r1 = await answerOne(en.page, en.dialog);
+    if (r1.correct === true) viaApp++;
+    check('8: right: "Right!" (no "you have this one now")', (await en.dialog.getByRole('status').innerText()).trim() === 'Right!');
+    await en.dialog.getByRole('button', { name: 'Close review' }).click();
+    await en.context.close();
+
+    const lang = await api(LEARNER, 'PUT', '/api/me/ui-language', { language: 'ar' });
+    check('8: her screen language set to Arabic for the second', lang.status === 200, `status ${lang.status}`);
+    const ar = await openReview('ar-SA');
+    const panel = ar.dialog.locator('> div');
+    check('8: the window in Arabic, right to left', (await panel.getAttribute('dir')) === 'rtl' && (await panel.getAttribute('lang')) === 'ar' && await ar.dialog.getByRole('heading', { name: 'مراجعة سريعة' }).isVisible());
+    const t2 = await qText(ar.dialog);
+    const second = CONFIRM_QS.find((c) => t2 === c.text);
+    const pos = (await ar.dialog.getByTestId('quick-review-position').innerText()).trim();
+    check('8: the second, labelled "تدريب", numbers in Western digits', !!second && second !== first && /^السؤال 1 من \d+ · تدريب/.test(pos), pos);
+    await ar.dialog.getByPlaceholder('إجابتك').fill('0');
+    await ar.page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00b-learner-practice-ar-phone.png`), fullPage: false });
+    const r2 = await answerOne(ar.page, ar.dialog);
+    if (r2.correct === false) viaApp++;
+    const said = (await ar.dialog.getByRole('status').innerText()).trim();
+    check('8: wrong: "إجابة غير صحيحة." with the answer, and no promise to come back', said.startsWith('إجابة غير صحيحة.') && said.includes('الإجابة:') && !/غدًا|يعود/.test(said), said.replace(/\s+/g, ' '));
+    await ar.page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00c-learner-practice-wrong-ar-phone.png`), fullPage: false });
+    if (/^السؤال 1 من 1 /.test(pos)) {
+      await ar.dialog.getByRole('button', { name: 'إنهاء' }).click();
+      const done = (await ar.dialog.getByTestId('quick-review-done').innerText()).trim();
+      check('8: the last screen in Arabic, nothing about coming back', /0\/1/.test(done) && done.includes('انتهيت لهذا اليوم.') && !/غدًا|تعود/.test(done), done.replace(/\s+/g, ' '));
+      await ar.page.screenshot({ path: join(OUT, 'shots', `${SHOT}-00d-learner-practice-done-ar-phone.png`), fullPage: false });
     }
+    check('8: no sideways scroll (Arabic, phone)', (await ar.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
+    await ar.context.close();
     check('8: she answers both in the app (one right, one wrong)', viaApp === 2, `${viaApp}/2`);
   } catch (e) {
     check('8: she answers both in the app (one right, one wrong)', false, String(e?.message ?? e).slice(0, 160));
+  } finally {
+    const back = await api(LEARNER, 'PUT', '/api/me/ui-language', { language: 'en' });
+    check('8: her screen language is English again', back.status === 200, `status ${back.status}`);
   }
-  await context.close();
   if (viaApp < 2) {
     // So the rest can still be checked: the remaining ones through the API, one right then wrong.
     const left = ((await api(LEARNER, 'GET', '/api/me/reviews')).body?.items ?? []).filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
