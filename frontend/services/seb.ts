@@ -93,3 +93,39 @@ export function sebHandoffFromAddress(): { examId: string; code: string; lang: '
  * and the student's language, so a code that no longer works is explained in it (the page has no session yet).
  */
 export const sebLinkWithCode = (openInSebUrl: string, code: string, lang: 'ar' | 'en' = 'en') => `${openInSebUrl}??hc=${encodeURIComponent(code)}&ul=${lang}`;
+
+// Opening SEB by itself (the owner, 14 Dec 2026): when the locked exam's page loads outside SEB, the page follows the seb(s)://
+// link at once, with no click; where SEB is installed (a school-managed device) the student does nothing. If nothing happens
+// within SEB_AUTO_OPEN_WAIT_MS the usual box shows (download + open). It tries once per exam per tab every two minutes: a
+// reload or Back does not try again and again, and on iPhone Safari shows an error box when SEB is not installed.
+export const SEB_AUTO_OPEN_WAIT_MS = 3500;
+export const SEB_AUTO_OPEN_EVERY_MS = 2 * 60 * 1000;
+const AUTO_KEY = (assignmentId: string) => `enara_seb_auto_${assignmentId}`;
+type SmallStore = Pick<Storage, 'getItem' | 'setItem'>;
+const tabStore = (): SmallStore | null => { try { return window.sessionStorage; } catch { return null; } };
+const triedHere = new Map<string, number>();
+
+/** Whether to open SEB by itself for this exam now (and remember that it tried). Never inside SEB. */
+export function shouldAutoOpenSeb(assignmentId: string, opts: { store?: SmallStore | null; now?: number; inSeb?: boolean } = {}): boolean {
+  if (opts.inSeb ?? inSafeExamBrowser()) return false;
+  const now = opts.now ?? Date.now();
+  const store = opts.store === undefined ? tabStore() : opts.store;
+  const tries = [triedHere.get(assignmentId)];
+  try { const saved = store?.getItem(AUTO_KEY(assignmentId)); if (saved) tries.push(Number(saved)); } catch { /* storage blocked: memory only */ }
+  if (tries.some((t) => typeof t === 'number' && Number.isFinite(t) && now - t >= 0 && now - t < SEB_AUTO_OPEN_EVERY_MS)) return false;
+  triedHere.set(assignmentId, now);
+  try { store?.setItem(AUTO_KEY(assignmentId), String(now)); } catch { /* memory only */ }
+  return true;
+}
+
+/**
+ * iPad or iPhone (iPadOS also says "Macintosh", but has a touch screen). Only SEB for iOS passes the one-time code to the exam
+ * page (startURLAppendQueryParameter), so only there can a student who came from the LMS sign in inside SEB.
+ */
+export function onAppleMobile(nav: Pick<Navigator, 'userAgent' | 'maxTouchPoints'> | undefined = typeof navigator === 'undefined' ? undefined : navigator): boolean {
+  if (!nav) return false;
+  return /\b(iPad|iPhone|iPod)\b/.test(nav.userAgent) || (/\bMacintosh\b/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1);
+}
+
+/** Forgets the tries (tests). */
+export const resetSebAutoOpen = () => triedHere.clear();

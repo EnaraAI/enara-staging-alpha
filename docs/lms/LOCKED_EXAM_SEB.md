@@ -30,6 +30,16 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
 
 ## What the student sees
 
+- **Normal browser, first:** the page opens SEB by itself. It shows "Opening Safe Exam Browser…" («جارٍ فتح متصفح الامتحانات الآمن…») and follows the `sebs://` link with this exam's settings, with no click (`frontend/services/seb.ts` `shouldAutoOpenSeb`).
+  - It tries once per exam per tab, then again only after two minutes. A reload in the same tab shows the box at once.
+  - It never tries inside SEB (SEB with other settings gets its own message, below).
+  - It does not try for a student who came from the LMS on a computer. SEB there cannot take the one-time code (below), so it would open on a sign-in page they cannot use. On iPad/iPhone it does try.
+  - The browser decides what happens next:
+    - Chrome and Edge ask "Open Safe Exam Browser?" first, also in a page framed by Moodle. A school can skip that question with the browser policy below.
+    - Until the student answers, that tab takes no clicks; either answer frees it. Automated tests cannot answer, so they move on in a new tab.
+    - If SEB is not installed, the browser usually does nothing. Safari on iPhone shows an error box.
+  - After 3.5 seconds the usual box shows (below), so a student is never left waiting.
+  - Central install for schools: `docs/lms/ANTI_CHEAT.md`, "Installing Safe Exam Browser for a whole school".
 - **Normal browser:** the refusal in the student's UI language only, with two buttons and a line saying the teacher can let them take the exam without SEB. English: "Open in Safe Exam Browser", "Download Safe Exam Browser". Arabic (right to left): «افتح في متصفح الامتحانات الآمن»، «حمّل متصفح الامتحانات الآمن». The Arabic names the app as "Safe Exam Browser" once, in brackets, isolated left to right so the brackets and full stop stay in place.
   - Reading the assignment and its results is never blocked.
 - **SEB with this exam's settings:** a note "Locked exam: Safe Exam Browser checked", then the exam as usual. After submitting there is an "Exit Safe Exam Browser" link.

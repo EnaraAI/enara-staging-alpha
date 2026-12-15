@@ -23,7 +23,7 @@ import { useExamIntegrity } from '../components/ExamIntegrity';
 import { arabicDateTime, localeOf, studentText, textDir, type StudentText } from '../services/studentTestText';
 import { CalendarClock, CheckCircle2, ListTodo, Lock } from 'lucide-react';
 import { ApiError, isLmsSession, lmsNewTabTarget, lmsNewTabUrl } from '../services/apiService';
-import { inSafeExamBrowser, sebLinkWithCode } from '../services/seb';
+import { SEB_AUTO_OPEN_WAIT_MS, inSafeExamBrowser, onAppleMobile, sebLinkWithCode, shouldAutoOpenSeb } from '../services/seb';
 import { isolateLtr } from '../components/BidiText';
 
 // Student assignments (Phase 3): work set by teachers with due dates. Enara
@@ -41,27 +41,56 @@ const lockedFromError = (err: unknown): LockedInfo | null =>
 // "Open in Safe Exam Browser" for a student who came from the LMS (no ENARA password to sign in with inside SEB): the
 // link carries a fresh one-time "Open in new tab" code (60 seconds, used once) that SEB hands to the exam page
 // (services/seb.ts). Anyone else, or if no code can be made, gets the plain link.
+async function sebHref(openInSebUrl: string, assignmentId: string | undefined, lang: UiLang): Promise<string> {
+  if (!isLmsSession() || !assignmentId) return openInSebUrl;
+  try {
+    const code = /[#&]hc=([A-Za-z0-9_-]{43})/.exec(await lmsNewTabUrl(lmsNewTabTarget({ assignmentId })))?.[1];
+    if (code) return sebLinkWithCode(openInSebUrl, code, lang);
+  } catch { /* the plain link still opens SEB */ }
+  return openInSebUrl;
+}
+
 async function openInSeb(e: React.MouseEvent<HTMLAnchorElement>, openInSebUrl: string, assignmentId: string | undefined, lang: UiLang) {
   if (!isLmsSession() || !assignmentId) return;
   e.preventDefault();
-  let href = openInSebUrl;
-  try {
-    const code = /[#&]hc=([A-Za-z0-9_-]{43})/.exec(await lmsNewTabUrl(lmsNewTabTarget({ assignmentId })))?.[1];
-    if (code) href = sebLinkWithCode(openInSebUrl, code, lang);
-  } catch { /* the plain link still opens SEB */ }
-  window.location.href = href;
+  window.location.href = await sebHref(openInSebUrl, assignmentId, lang);
 }
 
 // The refusal page, in the student's language only (uiLang): the server's message, the two links, and that the teacher
 // can help. Arabic is right to left with "Safe Exam Browser" isolated (isolateLtr), so its brackets and full stop stay put.
 const LOCKED_TEXT = {
-  ar: { title: 'امتحان مقفول', open: 'افتح في متصفح الامتحانات الآمن', download: 'حمّل متصفح الامتحانات الآمن', help: 'إذا لم تستطع استخدام المتصفح، أخبر معلمك: يمكنه أن يسمح لك بالامتحان من دونه.', ok: 'امتحان مقفول: تم التحقق من متصفح الامتحانات الآمن.', quit: 'الخروج من متصفح الامتحانات الآمن' },
-  en: { title: 'Locked exam', open: 'Open in Safe Exam Browser', download: 'Download Safe Exam Browser', help: "If you can't use Safe Exam Browser, tell your teacher: they can let you take the exam without it.", ok: 'Locked exam: Safe Exam Browser checked.', quit: 'Exit Safe Exam Browser' },
+  ar: { title: 'امتحان مقفول', opening: 'جارٍ فتح متصفح الامتحانات الآمن…', open: 'افتح في متصفح الامتحانات الآمن', download: 'حمّل متصفح الامتحانات الآمن', help: 'إذا لم تستطع استخدام المتصفح، أخبر معلمك: يمكنه أن يسمح لك بالامتحان من دونه.', ok: 'امتحان مقفول: تم التحقق من متصفح الامتحانات الآمن.', quit: 'الخروج من متصفح الامتحانات الآمن' },
+  en: { title: 'Locked exam', opening: 'Opening Safe Exam Browser…', open: 'Open in Safe Exam Browser', download: 'Download Safe Exam Browser', help: "If you can't use Safe Exam Browser, tell your teacher: they can let you take the exam without it.", ok: 'Locked exam: Safe Exam Browser checked.', quit: 'Exit Safe Exam Browser' },
 } as const;
 
 function LockedExamNotice({ info, assignmentId, lang }: { info: LockedInfo; assignmentId?: string; lang: UiLang }) {
   const differ = info.reason === 'seb_settings_differ';
   const t = LOCKED_TEXT[lang];
+  // Outside SEB (not SEB with other settings): follow the seb(s):// link by itself first (services/seb.ts shouldAutoOpenSeb);
+  // the box below shows after SEB_AUTO_OPEN_WAIT_MS, or at once when it already tried in this tab. Not for a student who came
+  // from the LMS on a computer: SEB there cannot take the one-time code, so it would open on a sign-in page they cannot use
+  // (their teacher uses "Allow without Safe Exam Browser"); on iPad/iPhone it can.
+  const auto = !differ && !!info.openInSebUrl && !!assignmentId && (!isLmsSession() || onAppleMobile());
+  const [opening, setOpening] = useState(auto);
+  useEffect(() => {
+    if (!auto || !assignmentId || !shouldAutoOpenSeb(assignmentId)) { setOpening(false); return; }
+    let cancelled = false;
+    const timer = setTimeout(() => { cancelled = true; setOpening(false); }, SEB_AUTO_OPEN_WAIT_MS);
+    void sebHref(info.openInSebUrl!, assignmentId, lang).then((href) => {
+      if (cancelled) return;
+      document.documentElement.dataset.sebAutoOpen = href.replace(/[?&]hc=[^&]*/, '?hc=…'); // what was tried (checks; the one-time code left out)
+      window.location.href = href;
+    });
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [auto, assignmentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (opening) {
+    return (
+      <div lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="border border-amber-300 bg-amber-50 rounded-xl p-4 space-y-2" role="status" data-testid="seb-auto-opening">
+        <p className="flex items-center gap-2 font-bold text-slate-900"><Lock className="w-4 h-4" aria-hidden="true" /> <span>{t.title}</span></p>
+        <p className="flex items-center gap-2 text-sm text-slate-800"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> <span>{t.opening}</span></p>
+      </div>
+    );
+  }
   return (
     <div lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="border border-amber-300 bg-amber-50 rounded-xl p-4 space-y-3" role="alert" data-testid="locked-exam-notice">
       <p className="flex items-center gap-2 font-bold text-slate-900"><Lock className="w-4 h-4" aria-hidden="true" /> <span>{t.title}</span></p>
