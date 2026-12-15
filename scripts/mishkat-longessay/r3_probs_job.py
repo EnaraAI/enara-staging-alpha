@@ -35,6 +35,9 @@ def build_prompt(req):   # app.py build_prompt, r3 (no source section)
     return [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': user}], maps
 
 
+isdig = lambda t: bool(t) and t.isascii() and t.isdigit()   # ASCII digits only ('²'.isdigit() is True; run 49555802223 failed on it)
+
+
 def read_output(out, maps):
     """app.py read_output, plus the full distribution over each criterion's valid level digits (top-20 logprobs at the level position)."""
     text = out.text; toks = out.logprobs or []
@@ -53,18 +56,18 @@ def read_output(out, maps):
         if k >= 0:
             m = s.find('"level"', k)
             for start, d, lp in offs:
-                if start >= m + 7 and d and d.strip().isdigit():
+                if start >= m + 7 and d and isdig(d.strip()):
                     p, p5 = [0.0] * len(pts), [0.0] * len(pts)
                     for v in lp.values():
                         t = (v.decoded_token or '').strip()
-                        if t.isdigit() and int(t) < len(pts):
+                        if isdig(t) and int(t) < len(pts):
                             p[int(t)] += math.exp(v.logprob)
                             if v.rank is not None and v.rank <= 5: p5[int(t)] += math.exp(v.logprob)
                     mass = sum(p)
                     if mass > 0: probs = [round(x / mass, 6) for x in p]
                     if sum(p5) > 0: probs5 = [x / sum(p5) for x in p5]
                     break
-        ok = isinstance(lvl, int) or (isinstance(lvl, str) and str(lvl).isdigit())
+        ok = (isinstance(lvl, int) and not isinstance(lvl, bool)) or (isinstance(lvl, str) and isdig(lvl))
         li = min(max(int(lvl), 0), len(pts) - 1) if ok else None
         conf = round(probs5[li], 3) if (li is not None and probs5) else (0.0 if li is None else None)
         res.append({'id': cid, 'level_index': li, 'level': pts[li] if li is not None else None, 'probs': probs, 'digit_mass': None if mass is None else round(mass, 6), 'confidence': conf})
@@ -99,8 +102,11 @@ def score(items: list):
         rows = []
         for it, o, mp in zip(part, outs, maps):
             c = o.outputs[0]
+            try: crit = read_output(c, mp); err = None
+            except Exception as e:   # noqa: BLE001  one unreadable output never stops the batch
+                crit = [{'id': k, 'level_index': None, 'level': None, 'probs': None, 'digit_mass': None, 'confidence': 0.0} for k in mp]; err = type(e).__name__
             rows.append({'id': it['id'], 'group': it['group'], 'prompt_tokens': len(o.prompt_token_ids), 'output_tokens': len(c.token_ids), 'finish': c.finish_reason,
-                         'criteria': read_output(c, mp)})
+                         'criteria': crit, **({'parse_error': err} if err else {})})
         yield {'rows': rows, 'chunkSec': round(time.time() - t1, 1), 'elapsedSec': round(time.time() - t0, 1)}
 
 
