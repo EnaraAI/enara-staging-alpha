@@ -21,6 +21,7 @@ env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   RUN: ${{ contains(github.event.head_commit.message, '[train-eval]') && '1' || '0' }}
+  BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
   ROUND: c4r1
   STOP_USD: '13.00'
   R3_COMMIT: 3b37b0aa33fa79baea43db925dd84935661c0b0f   # r3's data builder (claude/tutor-mishkat-7b, round 3), read-only
@@ -58,7 +59,28 @@ jobs:
           ok = b["ok"] and b["workspace_today"] + need < stop
           print(f"GUARD today ${b['workspace_today']:.2f} + next step up to ${need:.2f} vs stop ${stop:.2f}: {'RUN' if ok else 'STOP'}"); sys.exit(0 if ok else 1)
           EOF
+      - name: Bill only, the app state, and stop OUR ephemeral app if it is still running (never the live mishkat-allam)
+        if: env.BILL_ONLY == '1'
+        run: |
+          python "$RUNNER_TEMP/bill.py" "$OUT/bill-now.json"
+          modal app list --json > "$RUNNER_TEMP/apps.json" 2>/dev/null || true
+          python - "$RUNNER_TEMP/apps.json" <<'EOF'
+          import json, subprocess, sys
+          try: apps = json.load(open(sys.argv[1]))
+          except Exception: apps = []
+          for a in apps:
+              name = str(a.get("Description") or a.get("description") or a.get("name") or ""); state = str(a.get("State") or a.get("state") or "")
+              aid = str(a.get("App ID") or a.get("app_id") or a.get("id") or "")
+              if name.startswith("mishkat-rubric-train"):
+                  print("APP", name, state, aid, a.get("Tasks") or a.get("tasks"), a.get("Created at") or a.get("created_at"), a.get("Stopped at") or a.get("stopped_at"))
+                  if "stopped" not in state.lower() and aid:
+                      r = subprocess.run(["modal", "app", "stop", aid], capture_output=True, text=True); print("STOPPED OUR APP", aid, r.returncode)
+                  r = subprocess.run(["timeout", "90", "modal", "app", "logs", aid], capture_output=True, text=True)
+                  keep = [l for l in r.stdout.splitlines() if l.startswith("c4") or "examples" in l or "saved" in l or "Traceback" in l or "Error" in l]
+                  print("\n".join(l[:300] for l in keep[-60:]))
+          EOF
       - name: Data (runner only, pinned)
+        if: env.BILL_ONLY != '1'
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/data"; mkdir -p "$D"
@@ -80,14 +102,17 @@ jobs:
           git show "$R3_COMMIT:deploy/lms-test/mishkat/llm7b/build_sft.py" > "$RUNNER_TEMP/ro-sft/build_sft.py"
           git show "$R3_COMMIT:deploy/lms-test/mishkat/llm7b/fusha_rules.py" > "$RUNNER_TEMP/ro-sft/fusha_rules.py"
       - run: npm ci --no-audit --no-fund
+        if: env.BILL_ONLY != '1'
         working-directory: backend
       - name: The 500 test answers' point requests (mishkatSaSplit.ts, the fixed split of PLAN_SA.md)
+        if: env.BILL_ONLY != '1'
         working-directory: backend
         run: |
           set -euo pipefail
           SA_OUT="$OUT/sa" SA_PRIVATE="$RUNNER_TEMP/priv" EVAL_EXAMS_CSV="$RUNNER_TEMP/data/exams.csv" npx tsx src/scripts/mishkatSaSplit.ts 2>&1 | grep -v '"level":"info"' | cut -c1-600
           python -c "import json,sys; s=json.load(open(sys.argv[1])); assert s['valQuestions']==['1','8','19','21'] and s['test']['n']==500, s['valQuestions']" "$OUT/sa/split.json"
       - name: Training rows and evaluation requests (CPU, runner only), prompt check
+        if: env.BILL_ONLY != '1'
         env: { LE_DATA: '${{ runner.temp }}/data' }
         run: |
           set -euo pipefail
