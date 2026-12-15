@@ -106,6 +106,20 @@ test.describe.serial('83 · grading review reads plainly: Arabic reasons, "ال�
       await expect(row.getByTestId('criterion-technical')).toHaveCount(0); // one grader only: nothing to compare
     }
     await expect(page.getByTestId('graded-by')).toHaveText('صحّحه مشكاة');
+    // The floating assistant button is not shown here, so nothing sits over the scores and reasons on a phone.
+    await expect(page.locator('[data-tour="assistant"]')).toHaveCount(0);
+    await page.getByTestId('how-graded').scrollIntoViewIfNeeded();
+    // Anything fixed or sticky below the top bar that overlaps the criterion scores and reasons on screen (both in screen coordinates).
+    const overlaps = await page.evaluate(() => {
+      const b = document.querySelector('[data-testid="how-graded"]')!.getBoundingClientRect();
+      return [...document.querySelectorAll<HTMLElement>('body *')].filter((el) => {
+        const st = getComputedStyle(el);
+        if (!(st.position === 'fixed' || st.position === 'sticky') || st.visibility === 'hidden' || st.display === 'none') return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top > 120 && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+      }).map((el) => `${el.tagName}.${String(el.className).slice(0, 60)}`);
+    });
+    expect(overlaps, 'nothing floating sits over the criterion scores and reasons').toEqual([]);
     expect(await visibleText(page)).not.toMatch(JARGON);
     expect(await sideways(page)).toBeLessThanOrEqual(1);
     await shot(page, 'grading-83-01-teacher-phone-ar');
