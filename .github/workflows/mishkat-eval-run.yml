@@ -10,7 +10,7 @@ name: mishkat eval run
 on:
   push:
     branches: ['claude/lms-mishkat-eval-run']
-    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts', 'backend/src/scripts/mishkatEvalExams.ts', 'backend/src/scripts/mishkatEvalV3b.ts', 'backend/src/scripts/mishkatEvalPartial.ts', 'backend/src/scripts/mishkatEvalProb.ts']
+    paths: ['.github/workflows/mishkat-eval-run.yml', 'backend/src/scripts/mishkatEvalRun.ts', 'backend/src/scripts/mishkatEvalExams.ts', 'backend/src/scripts/mishkatEvalV3b.ts', 'backend/src/scripts/mishkatEvalPartial.ts', 'backend/src/scripts/mishkatEvalProb.ts', 'backend/src/scripts/mishkatEvalV3bTest.ts']
 permissions:
   contents: read
 concurrency:
@@ -24,11 +24,12 @@ env:
   RELAY_CHECK: ${{ contains(github.event.head_commit.message, '[relay-check]') && '1' || '0' }}
   PARTIAL: ${{ (contains(github.event.head_commit.message, '[partial ') || contains(github.event.head_commit.message, '[prob]')) && '1' || '0' }}
   PROB: ${{ contains(github.event.head_commit.message, '[prob]') && '1' || '0' }}
+  V3B_TEST: ${{ contains(github.event.head_commit.message, '[v3b-test]') && '1' || '0' }}  # QAES test: v3b on the 145 held-back essays, once
 jobs:
   eval:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,9 +69,18 @@ jobs:
           print(f"TOTAL workspace this month: ${month:.4f}")
           json.dump({"mishkat_hours": mk, "apps_today": dict(apps), "hours_today": dict(hours), "workspace_today": sum(apps.values()), "workspace_month": month}, open(sys.argv[1], "w"), indent=1)
           EOF
-      - name: Modal bill before (bill-only and prob commits)
-        if: env.BILL_ONLY == '1' || env.PROB == '1'
+      - name: Modal bill before (bill-only, prob and v3b-test commits)
+        if: env.BILL_ONLY == '1' || env.PROB == '1' || env.V3B_TEST == '1'
         run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/mishkat-eval/bill-before.json"
+      - name: Spend guard (v3b-test; owner stop line $12.50 today, this run can cost up to about $1)
+        if: env.V3B_TEST == '1'
+        run: |
+          python - "$GITHUB_WORKSPACE/mishkat-eval/bill-before.json" <<'EOF'
+          import json, sys
+          t = float(json.load(open(sys.argv[1])).get("workspace_today") or 0)
+          print(f"workspace today before: ${t:.4f}")
+          if t >= 11.5: print("STOP: too close to the $12.50 stop line"); sys.exit(1)
+          EOF
       - name: Relay diagnosis (diag-only commits; control plane only, no request to any service, no container started)
         if: env.DIAG_ONLY == '1'
         run: |
@@ -221,8 +231,19 @@ jobs:
           relay_day before
           npx tsx src/scripts/mishkatEvalPartial.ts 2>&1 | grep --line-buffered -v '"level":"info"' | grep --line-buffered -v engine_grading_run_failed
           relay_day after
+      - name: v3b (DeepSeek through the tutor-relay) marks the 145 held-back QAES essays (v3b-test commits; one batch, once)
+        if: env.V3B_TEST == '1'
+        working-directory: backend
+        env:
+          MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+          EVAL_QAES_CSV: ${{ runner.temp }}/data/QAES_trait_scores.csv
+          EVAL_TEXT_CSV: ${{ runner.temp }}/data/dataset.csv
+          EVAL_OUT: ${{ github.workspace }}/mishkat-eval
+          EVAL_CONCURRENCY: '4'
+          EVAL_SPEND_BOUND_USD: '3'
+        run: npx tsx src/scripts/mishkatEvalV3bTest.ts 2>&1 | grep --line-buffered -v '"level":"info"'
       - name: v3b (DeepSeek through the tutor-relay) marks the 50 QAES essays (one batch)
-        if: env.PARTIAL != '1' && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
+        if: env.V3B_TEST != '1' && env.PARTIAL != '1' && env.BILL_ONLY != '1' && env.DIAG_ONLY != '1' && env.RELAY_CHECK != '1'
         working-directory: backend
         env:
           MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
