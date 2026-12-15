@@ -76,8 +76,8 @@ jobs:
                   if "stopped" not in state.lower() and aid:
                       r = subprocess.run(["modal", "app", "stop", aid], capture_output=True, text=True); print("STOPPED OUR APP", aid, r.returncode)
                   r = subprocess.run(["timeout", "90", "modal", "app", "logs", aid], capture_output=True, text=True)
-                  keep = [l for l in r.stdout.splitlines() if l.startswith("c4") or "examples" in l or "saved" in l or "Traceback" in l or "Error" in l]
-                  print("\n".join(l[:300] for l in keep[-60:]))
+                  lines = (r.stdout + r.stderr).splitlines(); print("LOG_LINES", len(lines))
+                  for l in lines[-80:]: print("LOG", l[:240])
           EOF
       - name: Data (runner only, pinned)
         if: env.BILL_ONLY != '1'
