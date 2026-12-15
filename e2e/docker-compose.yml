@@ -233,7 +233,7 @@ services:
       MISHKAT7B_ENDPOINT: http://127.0.0.1:3001/__e2e/mishkat7b
       MISHKAT7B_TOKEN: e2e-stand-in-not-a-secret
       # semantic_similarity (anti-cheating track B step 6): the embedding service stand-in in this same container
-      # (maintenance/anticheatEmbedMock.ts; 404 unless LMS_E2E_MOCK_AI and a *.local database). Scenarios 79 and 80.
+      # (maintenance/anticheatEmbedMock.ts; 404 unless LMS_E2E_MOCK_AI and a *.local database). Scenarios 79 and 81.
       MISHKAT_EMBED_ENDPOINT: http://127.0.0.1:3001/__e2e/anticheat-embed
       ANTICHEAT_EMBED_TOKEN: e2e-stand-in-not-a-secret-anticheat-embed
       # Avatar characters (scenario 64): the avatar factory stand-in in this same container (maintenance/avatarFactoryMock.ts; 404 unless

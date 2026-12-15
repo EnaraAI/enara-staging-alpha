@@ -222,7 +222,7 @@ or excess over the class) is shown for each copy type: light / reworded / disgui
   vectors equal to the accuracy test's (lowest cosine 1.00000), only the copied pair flagged in English and Arabic. Frugal
   settings: 1 CPU, no warm container, one container at most, gone 60 s after the last request (cold call 1.5 s, warm 0.15 s).
 - **Without `MISHKAT_EMBED_ENDPOINT`** the job says `notConfigured` and raises nothing, quietly (the rollback). The E2E stack uses
-  a stand-in in the same container (`maintenance/anticheatEmbedMock.ts`, scenario 80) with the real thresholds.
+  a stand-in in the same container (`maintenance/anticheatEmbedMock.ts`, scenario 81) with the real thresholds.
 - **Live check:** `.github/workflows/anticheat-embed.yml` deploys the service and checks it through the server's own client:
   401 without a key, vectors equal to this test's reference, and only the copied pair flagged in a synthetic class.
 

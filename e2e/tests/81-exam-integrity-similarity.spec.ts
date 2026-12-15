@@ -5,7 +5,7 @@ import { enaraApi, maintenance } from '../lib/enara';
 import { ENARA, secrets } from '../lib/env';
 import { shot } from '../lib/state';
 
-// Scenario 80: exam integrity, track B step 6: semantic_similarity (backend/src/examIntegrity/mishkat/runSimilarity.ts; numbers in
+// Scenario 81: exam integrity, track B step 6: semantic_similarity (backend/src/examIntegrity/mishkat/runSimilarity.ts; numbers in
 // docs/lms/ANTI_CHEAT_ACCURACY.md). Owner decision: Arabic flags near-identical answers only; the teacher decides per assignment with
 // "Alert me when two written answers are nearly identical" (on by default). The embedding service is the E2E stand-in in the same
 // container (maintenance/anticheatEmbedMock.ts, docker-compose.yml); the detector and its thresholds are the real ones.
@@ -95,7 +95,7 @@ async function assignInApp(page: Page, assessmentTitle: string, title: string, l
   if (untick) { await box.uncheck(); await expect(box).not.toBeChecked(); }
   await field.scrollIntoViewIfNeeded();
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
-  await shot(page, lang === 'ar' ? '80-01-teacher-option-ar-phone' : '80-02-teacher-option-en-phone');
+  await shot(page, lang === 'ar' ? '81-01-teacher-option-ar-phone' : '81-02-teacher-option-en-phone');
   await dialog.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 30_000 });
 }
@@ -104,7 +104,7 @@ const job = () => enaraApi.post('/api/exam-integrity-jobs/mishkat', secrets.main
 const simFlags = () => enaraApi.get(`/api/exam-integrity-jobs/mishkat/flags?classId=${CLASS}`, secrets.maintenanceToken)
   .then((r: any) => (r.flags as any[]).filter((f) => f.type === 'semantic_similarity'));
 
-test.describe.serial('80 · exam integrity: nearly identical written answers (semantic_similarity), the teacher\'s option', () => {
+test.describe.serial('81 · exam integrity: nearly identical written answers (semantic_similarity), the teacher\'s option', () => {
   const st: { assessments: Record<string, string>; assignments: Record<string, string> } = { assessments: {}, assignments: {} };
 
   test('setup: three written-answer assessments for 7A', async () => {
@@ -220,14 +220,14 @@ test.describe.serial('80 · exam integrity: nearly identical written answers (se
     await expect(tech.getByText('درجة التقارب')).toBeHidden();
     await page.getByTestId('integrity-reason').scrollIntoViewIfNeeded();
     expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
-    await shot(page, '80-03-integrity-flag-ar-phone');
+    await shot(page, '81-03-integrity-flag-ar-phone');
     await tech.getByText('تفاصيل فنية').click();
     await expect(tech).toContainText('درجة التقارب');
     await expect(tech).toContainText('التنبيه من 0.29');
     await expect(tech).toContainText('تشابه المعنى (جيب التمام)');
     await tech.scrollIntoViewIfNeeded();
     expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
-    await shot(page, '80-04-integrity-flag-ar-phone-details');
+    await shot(page, '81-04-integrity-flag-ar-phone-details');
     await page.context().close();
   });
 

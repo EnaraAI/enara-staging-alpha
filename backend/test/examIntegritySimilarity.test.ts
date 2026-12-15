@@ -110,7 +110,7 @@ describe('detector on the real vectors', () => {
     }
   });
 
-  it('the E2E stand-in\'s hashed vectors flag the same pair, so scenario 80 checks the real thresholds', async () => {
+  it('the E2E stand-in\'s hashed vectors flag the same pair, so scenario 81 checks the real thresholds', async () => {
     const standIn: EmbedClient = { model: 'stand-in', async embed(texts) { return texts.map(standInVector); } };
     for (const lang of ['en', 'ar'] as const) {
       const hits = await judgeGroups(similarityGroups(QUESTIONS(lang), attemptsOf(lang)), standIn);
