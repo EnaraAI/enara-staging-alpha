@@ -1,0 +1,149 @@
+# Mishkat rubric training round, 4 common criteria (owner GO 15 Dec 2026, 11:14 PM Cairo; LMS track; branch claude/lms-mishkat-rubric-train,
+# never merged, no PR). Plan: scripts/mishkat-rubric-train/PLAN_RUBRIC_TRAIN.md (committed before any training, 507e56245).
+# Modal app "mishkat-rubric-train" with its own volume. The live service (mishkat-allam), tutor-relay and lms-test are never called,
+# changed or redeployed; no /health. No DeepSeek, no Anthropic. Data are downloaded on the runner only (pinned) and passed to Modal as
+# call arguments; never committed. The artifact holds ids, levels, probabilities, counts and bills, never text.
+# Every paid step first checks today's whole-workspace bill against STOP_USD (owner: $13.00); a limit or disabled reply stops the run.
+#   default push   DRY: data, split, rows, evaluation requests, prompt check (counts only, no Modal).
+#   [train-eval]   train c4 (one ephemeral GPU job), bill, then ONE evaluation job (r3 + the end checkpoint), bill after.
+# test.enara.app is frozen.
+name: mishkat rubric train
+on:
+  push:
+    branches: ['claude/lms-mishkat-rubric-train']
+    paths: ['.github/workflows/mishkat-rubric-train.yml', 'scripts/mishkat-rubric-train/**']
+permissions:
+  contents: read
+concurrency:
+  group: mishkat-rubric-train
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+  RUN: ${{ contains(github.event.head_commit.message, '[train-eval]') && '1' || '0' }}
+  ROUND: c4r1
+  STOP_USD: '13.00'
+  R3_COMMIT: 3b37b0aa33fa79baea43db925dd84935661c0b0f   # r3's data builder (claude/tutor-mishkat-7b, round 3), read-only
+  OUT: ${{ github.workspace }}/out
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0 pandas==2.2.3 numpy==2.1.3
+      - name: Bill script and the guard
+        run: |
+          mkdir -p "$OUT"
+          cat > "$RUNNER_TEMP/bill.py" <<'EOF'
+          import collections, json, subprocess, sys
+          r = subprocess.run(["modal", "billing", "report", "--for", "today", "--resolution", "h", "--json"], capture_output=True, text=True)
+          try: d = json.loads(r.stdout); rows = d if isinstance(d, list) else d.get("data", d.get("rows", [])); ok = True
+          except ValueError: print(f"no billing report: {r.stderr.strip()[:200]}"); rows = []; ok = False
+          name = lambda row: str(row.get("description") or row.get("object_name") or row.get("app_name") or "")
+          apps = collections.Counter()
+          for row in rows: apps[name(row)] += float(row.get("cost") or 0)
+          for a, c in apps.most_common(): print(f"WS_APP {c:8.4f}  {a}")
+          print(f"TOTAL workspace today: ${sum(apps.values()):.4f}")
+          json.dump({"ok": ok, "apps_today": dict(apps), "workspace_today": sum(apps.values())}, open(sys.argv[1], "w"), indent=1)
+          EOF
+          cat > "$RUNNER_TEMP/guard.py" <<'EOF'
+          import json, os, sys
+          b = json.load(open(sys.argv[1])); need = float(sys.argv[2]); stop = float(os.environ["STOP_USD"])
+          ok = b["ok"] and b["workspace_today"] + need < stop
+          print(f"GUARD today ${b['workspace_today']:.2f} + next step up to ${need:.2f} vs stop ${stop:.2f}: {'RUN' if ok else 'STOP'}"); sys.exit(0 if ok else 1)
+          EOF
+      - name: Data (runner only, pinned)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/data"; mkdir -p "$D"
+          curl -sSfL --retry 3 -o "$D/qaes_scores.csv" https://gitlab.com/bigirqu/qaes/-/raw/fe748d39fc30b8debb7da7e5db66d01fbf47388b/QAES_trait_scores.csv
+          curl -sSfL --retry 3 -o "$D/qaes_texts.csv" https://raw.githubusercontent.com/dinhieufam/arabic_aes/94a393b8fe6df11c779282ccdd7bc39ac175eba4/dataset.csv
+          curl -sSfL --retry 3 -o "$D/exams.csv" https://zenodo.org/api/records/18630360/files/dataset.csv/content
+          curl -sSfL --retry 3 -o "$D/arasag.txt" "https://raw.githubusercontent.com/leilaouahrani/AR-ASAG-Dataset/d9456f694656f9a6730fda14bbfbc4769cdbbdb5/TXT-%20Version/Questions-%20Model%20Answers%20-%20Student%20Answers%20-%20Grade1-%20Grade2-%20%20Average%20Gold.txt"
+          cp "$D/arasag.txt" /tmp/arasag.txt   # r3's builder reads /tmp/arasag.txt: the pinned file, never a fresh download
+          git clone -q https://gitlab.com/bigirqu/laila.git "$D/laila" && git -C "$D/laila" checkout -q 91a682de4dbab3fdcb58aef9cbaa35bf8ab2bf77
+          ln -sfn "$D/laila" /tmp/laila
+          echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/qaes_scores.csv" | sha256sum -c -
+          echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/qaes_texts.csv" | sha256sum -c -
+          echo "ee04db8b1c476a0faee6191150971492af478e47a64616fdf8f131ad1196206c  $D/exams.csv" | sha256sum -c -
+          echo "b1bb693f0a0967a36e3efb878620e4d18e2492e9cf6b84f6706ce21e5f6f3381  $D/arasag.txt" | sha256sum -c -
+          echo "008cccf8eeb493496a288b465cbf7a8990646235fa20a0ce1ff7489d3c90e6e2  $D/laila/essays_and_scores/all_essays_with_indivdual_rater_scores.csv" | sha256sum -c -
+          git fetch -q --depth 1 origin claude/tutor-lms-recal-results && git show FETCH_HEAD:summary.json > "$D/laila_heldout_summary.json"
+          echo "817831540442bec0c4637d7f6fad22dc2d4bff3aa14242b09e96da7d6d413f73  $D/laila_heldout_summary.json" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ro-sft" && git fetch -q origin "$R3_COMMIT"
+          git show "$R3_COMMIT:deploy/lms-test/mishkat/llm7b/build_sft.py" > "$RUNNER_TEMP/ro-sft/build_sft.py"
+          git show "$R3_COMMIT:deploy/lms-test/mishkat/llm7b/fusha_rules.py" > "$RUNNER_TEMP/ro-sft/fusha_rules.py"
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: The 500 test answers' point requests (mishkatSaSplit.ts, the fixed split of PLAN_SA.md)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          SA_OUT="$OUT/sa" SA_PRIVATE="$RUNNER_TEMP/priv" EVAL_EXAMS_CSV="$RUNNER_TEMP/data/exams.csv" npx tsx src/scripts/mishkatSaSplit.ts 2>&1 | grep -v '"level":"info"' | cut -c1-600
+          python -c "import json,sys; s=json.load(open(sys.argv[1])); assert s['valQuestions']==['1','8','19','21'] and s['test']['n']==500, s['valQuestions']" "$OUT/sa/split.json"
+      - name: Training rows and evaluation requests (CPU, runner only), prompt check
+        env: { LE_DATA: '${{ runner.temp }}/data' }
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP" && python "$GITHUB_WORKSPACE/scripts/mishkat-rubric-train/rt_build.py" --sft "$RUNNER_TEMP/ro-sft" --baseline "$LE_DATA/laila_heldout_summary.json" \
+             --priv "$RUNNER_TEMP/priv" --rows "$RUNNER_TEMP/rows" --reqs "$RUNNER_TEMP/reqs") | cut -c1-1500
+          cp "$RUNNER_TEMP/rows/build-stats.json" "$OUT/"
+          wc -l "$RUNNER_TEMP/reqs"/*.jsonl "$RUNNER_TEMP/rows/train-c4.jsonl"
+          python - "$RUNNER_TEMP/reqs" "$RUNNER_TEMP/rows/train-c4.jsonl" <<'EOF'
+          import glob, json, sys
+          sys.path[:0] = ["scripts/mishkat-longessay", "scripts/mishkat-rubric-train"]
+          import common as C, rt_ft as F
+          n = 0
+          for f in glob.glob(sys.argv[1] + "/*.jsonl"):
+              for l in list(open(f))[:40]:
+                  r = json.loads(l)["req"]; assert C.build_messages(r) == F.build_prompt(r)[0]; n += 1
+          rows = [json.loads(l) for l in open(sys.argv[2])]
+          assert all(r["meta"]["src"] in F.SRC and len(r["messages"]) == 3 for r in rows)
+          print(f"prompt check: {n} evaluation requests identical to the served prompt; {len(rows)} rows well formed")
+          EOF
+      - name: Modal bill before, and the guard
+        if: env.RUN == '1'
+        run: |
+          python "$RUNNER_TEMP/bill.py" "$OUT/bill-before.json"
+          python "$RUNNER_TEMP/guard.py" "$OUT/bill-before.json" 2.0
+      - name: Train c4 (ONE ephemeral GPU job; checkpoints on the mishkat-rubric-train volume)
+        if: env.RUN == '1'
+        run: |
+          set -o pipefail; rc=0
+          modal run scripts/mishkat-rubric-train/rt_ft.py --stage train --cfg "{\"round\":\"$ROUND\",\"configs\":[\"c4\"],\"maxMin\":55,\"lr\":5e-5,\"tokensPerBatch\":8192}" \
+            --data "$RUNNER_TEMP/rows" --out "$OUT/train.json" 2>&1 | tee "$RUNNER_TEMP/train.log" | grep -vE "^\s*$" | grep -viE "secret|token_" | cut -c1-400 || rc=$?
+          if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/train.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
+          python -c "import json,sys; r=json.load(open(sys.argv[1]))['c4']; print('finished', r.get('finished'), 'steps', r.get('stepsDone'), '/', r.get('stepsPlanned')); sys.exit(0 if r.get('stepsDone',0) >= r.get('checkpoints',{}).get('half',10**9) else 1)" "$OUT/train.json" || { echo "no checkpoint saved; no evaluation"; exit 1; }
+          exit $rc
+      - name: Modal bill between, and the guard
+        if: env.RUN == '1'
+        run: |
+          sleep 120; python "$RUNNER_TEMP/bill.py" "$OUT/bill-between.json"
+          python "$RUNNER_TEMP/guard.py" "$OUT/bill-between.json" 0.6
+      - name: Evaluation (r3 + the end checkpoint, or half if training stopped early; ONE ephemeral GPU job)
+        if: env.RUN == '1'
+        run: |
+          set -o pipefail; rc=0
+          CK=$(python -c "import json,sys; print('c4-end' if json.load(open(sys.argv[1]))['c4'].get('finished') else 'c4-half')" "$OUT/train.json"); echo "evaluating r3 and $CK"
+          timeout 3000 modal run scripts/mishkat-rubric-train/rt_ft.py --stage eval --cfg "{\"round\":\"$ROUND\",\"candidates\":[\"r3\",\"$CK\"]}" \
+            --reqs "$RUNNER_TEMP/reqs" --out "$OUT/eval.jsonl" 2>&1 | tee "$RUNNER_TEMP/eval.log" | grep -E "RT_EVAL|rror|disabled|limit|billing" | grep -viE "secret|token_" | cut -c1-600 || rc=$?
+          if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/eval.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
+          exit $rc
+      - name: Modal bill after
+        if: always() && env.RUN == '1'
+        run: sleep 300; python "$RUNNER_TEMP/bill.py" "$OUT/bill-after.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mishkat-rubric-train-${{ github.run_id }}
+          path: |
+            ${{ env.OUT }}/*.json
+            ${{ env.OUT }}/*.jsonl
+          retention-days: 14
+          if-no-files-found: ignore
