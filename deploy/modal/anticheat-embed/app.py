@@ -40,7 +40,8 @@ if CORE is not None:
 app = modal.App("anticheat-embed", image=image)
 
 
-@app.function(cpu=2.0, memory=2048, min_containers=0, scaledown_window=300, timeout=300, max_containers=2,
+# Frugal (owner, 15 Dec): CPU only, no warm container, one container at most, gone 60 s after the last request.
+@app.function(cpu=1.0, memory=2048, min_containers=0, scaledown_window=60, timeout=300, max_containers=1,
               secrets=[modal.Secret.from_name("anticheat-embed-auth")])
 @modal.concurrent(max_inputs=4)
 @modal.asgi_app()
