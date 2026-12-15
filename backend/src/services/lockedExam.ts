@@ -13,7 +13,10 @@ import type { IAssignment, ILockedExam } from '../models/Assignment';
 // for the page URL), which the exam page forwards because SEB on iOS does not add the headers to the page's own fetches.
 // The Config Key is computed here from the .seb file ENARA serves for the exam, exactly as SEB computes it (SEB-JSON of the
 // settings, SHA256), so the teacher does not have to paste anything. Switch: LMS_LOCKED_EXAM_ENABLED (off = no exam is locked).
-// Never a punishment: a refused request changes nothing, the teacher can let one student in without SEB or unlock the exam.
+// Never a lock-out (owner decision, 15 Dec 2026): a request without SEB is not refused. The student takes the exam under the
+// in-platform lock instead (services/platformLock.ts: the rules first, heartbeats, leaving the page closes it, the teacher reopens),
+// enforced by the server; the attempt records which mode was used (examModes). Teachers are offered "Locked exam" only when the
+// director says SEB is installed on the school's devices (Institution.examSettings.sebInstalled).
 
 export function lockedExamOn(source: NodeJS.ProcessEnv = process.env): boolean {
   return String(source.LMS_LOCKED_EXAM_ENABLED ?? '').trim().toLowerCase() === 'true';
@@ -268,10 +271,9 @@ export type SebCheck =
   | { ok: true; via: 'exception' | 'headers' | 'page' }
   | { ok: false; reason: 'seb_missing' | 'seb_settings_differ' };
 
-/** Whether this request may use the locked exam. Pure: reads the request and the assignment, writes nothing. */
+/** Whether this request comes from SEB with this exam's settings. Pure: reads the request and the assignment, writes nothing. */
 export function checkSeb(req: Request, a: Pick<IAssignment, 'id' | 'format' | 'lockedExam'>, studentId: string): SebCheck {
   const le = a.lockedExam;
-  if (le?.allowedStudentIds?.includes(studentId)) return { ok: true, via: 'exception' };
   const configKeys = [...enaraConfigKeys(a), ...(le?.configKeys ?? [])];
   const beks = le?.browserExamKeys ?? [];
   // A teacher who listed Browser Exam Keys wants those SEB builds only: the BEK must match too (as Moodle does).
@@ -284,52 +286,51 @@ export function checkSeb(req: Request, a: Pick<IAssignment, 'id' | 'format' | 'l
   const page = readPageProof(req);
   if (page?.ck && ok(pageUrlCandidates(page.urls), page.ck, page.bek)) return { ok: true, via: 'page' };
 
+  // The teacher's earlier "let this student in without SEB" (kept for old data): not SEB, so the in-platform lock applies.
+  if (le?.allowedStudentIds?.includes(studentId)) return { ok: true, via: 'exception' };
+
   // In SEB (a hash arrived, or SEB's user agent) but with other settings: say so, so the student is not told to install it.
   const inSeb = !!(headerCk || headerBek || page?.ck || page?.bek || /\bSEB\//.test(String(req.get('user-agent') || '')));
   return { ok: false, reason: inSeb ? 'seb_settings_differ' : 'seb_missing' };
 }
 
-// The student's page shows one of them, in the student's language. The Arabic names the button in Arabic (as the page
-// shows it) and "Safe Exam Browser" once, in brackets, for finding the app in a store.
+/** Safe Exam Browser with this exam's settings, verified on this request (the teacher's old exception is not SEB). */
+export function sebVerified(req: Request, a: Pick<IAssignment, 'id' | 'format' | 'lockedExam'>, studentId: string): boolean {
+  const c = checkSeb(req, a, studentId);
+  return c.ok && c.via !== 'exception';
+}
+
+// The student's page shows one of them, in the student's language only (fusha Arabic). The Arabic names the buttons in Arabic
+// (as the page shows them) and "Safe Exam Browser" once, in brackets, for finding the app in a store. Never a dead end: both say
+// the student can continue with the in-platform lock.
 export const LOCKED_MESSAGES = {
   seb_missing: {
-    ar: 'هذا امتحان مقفول: لا يُفتح إلا في متصفح الامتحانات الآمن (Safe Exam Browser). ثبّت المتصفح، ثم اضغط «افتح في متصفح الامتحانات الآمن».',
-    en: 'This is a locked exam: it opens only in Safe Exam Browser. Install Safe Exam Browser, then press "Open in Safe Exam Browser".',
+    ar: 'هذا الامتحان مُعَدّ لمتصفح الامتحانات الآمن (Safe Exam Browser). إن لم يكن المتصفح مثبّتًا على هذا الجهاز، فاضغط «المتابعة بالقفل داخل المنصة»: يبقى الاختبار في هذه الصفحة، ومغادرتها تُغلقه وتُسلّم إجاباتك.',
+    en: 'This exam is meant for Safe Exam Browser. If it is not installed on this device, press "Continue with the in-platform lock": the test stays on this page, and leaving the page closes it and submits your answers.',
   },
   seb_settings_differ: {
-    ar: 'أنت في متصفح الامتحانات الآمن، لكن بإعدادات غير إعدادات هذا الامتحان. اضغط «افتح في متصفح الامتحانات الآمن» لتحميل إعدادات هذا الامتحان، أو اطلب المساعدة من معلمك.',
-    en: 'You are in Safe Exam Browser, but with settings that are not this exam\'s. Press "Open in Safe Exam Browser" to load this exam\'s settings, or ask your teacher for help.',
+    ar: 'أنت في متصفح الامتحانات الآمن، لكن بإعدادات غير إعدادات هذا الامتحان. اضغط «افتح في متصفح الامتحانات الآمن» لتحميل إعدادات هذا الامتحان، أو اضغط «المتابعة بالقفل داخل المنصة».',
+    en: 'You are in Safe Exam Browser, but with settings that are not this exam\'s. Press "Open in Safe Exam Browser" to load this exam\'s settings, or press "Continue with the in-platform lock".',
   },
 } as const;
 
-/** The refusal: 403 with a code, both messages and the links (the page shows them; nothing is recorded against the student). */
-export class LockedExamError extends AppError {
-  details: Record<string, unknown>;
-  constructor(reason: 'seb_missing' | 'seb_settings_differ', links: ReturnType<typeof lockedExamLinks>) {
-    const m = LOCKED_MESSAGES[reason];
-    super(`${m.en} / ${m.ar}`, 403, reason === 'seb_missing' ? 'SEB_REQUIRED' : 'SEB_SETTINGS_DIFFER');
-    this.details = { lockedExam: true, reason, message: { ar: m.ar, en: m.en }, ...links };
-  }
-}
-
-/** What the exam page shows about the lock (GET /api/me/assignments/:id), without refusing the read. */
+/**
+ * What the exam page shows about Safe Exam Browser (GET /api/me/assignments/:id). allowed: SEB with this exam's settings on this
+ * request. Otherwise the page tries SEB first, then offers the in-platform lock (fallback), never a refusal.
+ */
 export function lockedExamStatus(req: Request, a: Pick<IAssignment, 'id' | 'format' | 'lockedExam'>, studentId: string) {
   if (!isLocked(a)) return null;
   const check = checkSeb(req, a, studentId);
+  const verified = check.ok && check.via !== 'exception';
+  const reason = verified ? null : check.ok ? 'seb_missing' : check.reason;
   const links = lockedExamLinks(requestOrigin(req), a.id);
   return {
     required: true,
-    allowed: check.ok,
-    via: check.ok ? check.via : null,
-    reason: check.ok ? null : check.reason,
-    message: check.ok ? null : { ...LOCKED_MESSAGES[check.reason] },
+    allowed: verified,
+    via: verified ? check.via : null,
+    reason,
+    fallback: verified ? null : 'platform_lock',
+    message: reason ? { ...LOCKED_MESSAGES[reason] } : null,
     ...links,
   };
-}
-
-/** Throws the refusal when the assignment is locked and this request is not from SEB with this exam's settings. */
-export function assertSebAccess(req: Request, a: Pick<IAssignment, 'id' | 'format' | 'lockedExam'>, studentId: string): void {
-  if (!isLocked(a)) return;
-  const check = checkSeb(req, a, studentId);
-  if (!check.ok) throw new LockedExamError(check.reason, lockedExamLinks(requestOrigin(req), a.id));
 }

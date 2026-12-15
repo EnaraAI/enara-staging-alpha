@@ -144,6 +144,10 @@ export interface IAssessmentAttempt extends Document {
   // How many times a teacher reopened this attempt after it was submitted (in-platform lock). Learning evidence keys carry it,
   // so a reopened attempt's new grade gives new evidence (the old evidence is invalidated at the reopen).
   reopenCount?: number;
+  // The exam mode(s) this attempt was actually taken in, set by the server at each start or resume (meAssignments modeFor):
+  // 'seb' (Safe Exam Browser verified), 'platform_lock' (the in-platform lock, also the fallback on a Safe Exam Browser exam
+  // without it) or 'normal'. In order, each once; the teacher sees them on the assignment page.
+  examModes?: ('seb' | 'platform_lock' | 'normal')[];
   isLate?: boolean;
   gradingStatus?: GradingStatus;
   totalPoints?: number;
@@ -247,6 +251,7 @@ const assessmentAttemptSchema = new Schema<IAssessmentAttempt>(
       default: undefined,
     },
     reopenCount: { type: Number, default: undefined },
+    examModes: { type: [{ type: String, enum: ['seb', 'platform_lock', 'normal'] }], default: undefined },
     isLate: Boolean,
     gradingStatus: { type: String, enum: GRADING_STATUSES },
     totalPoints: Number,

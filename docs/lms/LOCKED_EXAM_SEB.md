@@ -1,8 +1,16 @@
 # Locked exams with Safe Exam Browser (anti-cheating step 7)
 
-A teacher can mark an ENARA exam as **Locked exam** (Arabic: امتحان مقفول). Students can then start, save and submit it only in
-[Safe Exam Browser](https://safeexambrowser.org/) (SEB), with this exam's settings. Any other browser is refused with a
-message in the student's own UI language (Arabic or English, never both), a download link, and an "Open in Safe Exam Browser" button.
+A teacher can mark an ENARA exam as **Locked exam** (Arabic: امتحان مقفول). Students then take it in
+[Safe Exam Browser](https://safeexambrowser.org/) (SEB), with this exam's settings.
+
+**Never a lock-out (owner decision, 15 Dec 2026).** A student without SEB is never refused. They take the exam under the
+in-platform lock instead (`docs/lms/PLATFORM_LOCK.md`): they confirm the rules first, the page sends heartbeats, leaving the
+page closes and submits the test, and the teacher reopens it with one click. The server enforces this: a request without SEB on
+a locked exam gets the in-platform lock, never the plain flow. The attempt records the mode used (`examModes`: `seb`,
+`platform_lock`), and the teacher sees it on the assignment page.
+
+**Only where SEB is installed.** Teachers are offered "Locked exam" only when the director ticks "Safe Exam Browser is installed
+on our school's devices" (off by default). Existing locked exams keep working when it is off, through the fallback.
 
 Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at the end.
 
@@ -17,10 +25,18 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
 
 ## What the teacher does
 
-- **New assignment:** tick "Locked exam" (teacher pages are in English). The AI tutor is set to "Not available" for that assignment.
+- **The director first:** on Class assignments, tick "Safe Exam Browser is installed on our school's devices"
+  (`Institution.examSettings.sebInstalled`, `PUT /api/assignments/exam-settings { sebInstalled }`, the director only). Off by
+  default. While it is off, teachers see Normal and In-platform lock only, and the API refuses a new locked exam with
+  `409 SEB_NOT_INSTALLED` (changing or unlocking an existing one is always allowed). Turning it off moves a "Locked exam" school
+  default back to Normal.
+- **New assignment:** Exam mode "Locked exam (Safe Exam Browser)" (teacher pages are in English). The AI tutor is set to "Not available" for that assignment.
 - **On the assignment page** (the "Locked exam" panel):
   - **Unlock** at any time.
-  - **Allow without Safe Exam Browser:** let named students in from any browser (for a student who has no device that runs SEB).
+  - The roster says how each student took it: "Taken in: Safe Exam Browser", "Taken in: In-platform lock", or both in order.
+    A test the fallback lock closed shows "Closed automatically" with **Reopen**, as for the in-platform lock.
+  - The old "Allow without Safe Exam Browser" is gone: a student without SEB takes the exam under the in-platform lock. Students
+    already listed (`allowedStudentIds`, kept for old data) are treated the same way.
   - The links: "Open in Safe Exam Browser" (`sebs://…`), the settings file (`…/api/seb/config/<assignment>.seb`), and the SEB download page.
   - The **Config Key** of the settings file, to check a school's SEB setup.
 - **API:** `lockedExam` on `POST /api/assignments` and `PATCH /api/assignments/:id`:
@@ -40,10 +56,17 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
     - If SEB is not installed, the browser usually does nothing. Safari on iPhone shows an error box.
   - After 3.5 seconds the usual box shows (below), so a student is never left waiting.
   - Central install for schools: `docs/lms/ANTI_CHEAT.md`, "Installing Safe Exam Browser for a whole school".
-- **Normal browser:** the refusal in the student's UI language only, with two buttons and a line saying the teacher can let them take the exam without SEB. English: "Open in Safe Exam Browser", "Download Safe Exam Browser". Arabic (right to left): «افتح في متصفح الامتحانات الآمن»، «حمّل متصفح الامتحانات الآمن». The Arabic names the app as "Safe Exam Browser" once, in brackets, isolated left to right so the brackets and full stop stay in place.
+- **Normal browser, then:** the box in the student's UI language only. It says they can continue in the platform's locked mode,
+  with three buttons. English: "Open in Safe Exam Browser", "Download Safe Exam Browser", "Continue with the in-platform lock".
+  Arabic (right to left, fusha): «افتح في متصفح الامتحانات الآمن»، «حمّل متصفح الامتحانات الآمن»، «المتابعة بالقفل داخل المنصة».
+  The Arabic names the app as "Safe Exam Browser" once, in brackets, isolated left to right so the brackets and full stop stay in place.
+  - "Continue with the in-platform lock" shows the in-platform lock's rules; the student confirms them and takes the exam under it.
   - Reading the assignment and its results is never blocked.
 - **SEB with this exam's settings:** a note "Locked exam: Safe Exam Browser checked", then the exam as usual. After submitting there is an "Exit Safe Exam Browser" link.
-- **SEB with other settings:** told the settings differ, and to press "Open in Safe Exam Browser". It is not told to install SEB.
+- **SEB with other settings:** told the settings differ, and to press "Open in Safe Exam Browser" (or continue with the in-platform lock). It is not told to install SEB.
+- **Changing mode during an attempt:** an attempt started under the fallback and resumed in SEB carries on there (the lock's clock
+  stops, since SEB keeps the student on the exam). An attempt started in SEB and opened in a normal browser asks for the rules first;
+  save and submit wait for that.
 
 ### Students who came from Moodle (no ENARA password)
 
@@ -56,7 +79,7 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
   5. A used or expired code shows "go back and press Open in Safe Exam Browser again" in the student's language (the link carries it as `ul=ar|en`; otherwise the device language).
 - SEB documents `startURLAppendQueryParameter` as **SEB for iOS (iPad/iPhone) only**.
   - On Windows and Mac, an LMS-only student lands on ENARA's sign-in page and cannot sign in.
-  - For them, the teacher uses "Allow without Safe Exam Browser". The teacher panel says so.
+  - They take the exam under the in-platform lock instead. The teacher panel says so.
 
 ## How the check works (backend `services/lockedExam.ts`)
 
@@ -75,8 +98,12 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
     - URLs tried: the host the student used, every allowed site, and the `/api/railway/…` form of front ends built that way.
   - **SEB's JavaScript API**, forwarded by the page in `X-Enara-Seb-Page`. SEB for iOS does not add the headers to the page's own requests.
     - The page URL must be on one of ENARA's own sites. It is tried with and without `#…`.
-- **Gated routes:** start, save, submit, the conversation exam and the speaking exam turns (`lockedExamGate` in `me.routes.ts`). Nothing else is gated.
-- **Refusals:** `403 SEB_REQUIRED` (not SEB) or `403 SEB_SETTINGS_DIFFER` (SEB with other settings). Both carry the Arabic and the English text and the links; the page shows the one for the student's UI language. Nothing is recorded against the student.
+- **The mode of each request** (`modeFor` in `meAssignments.controller.ts`): SEB verified → `seb`; otherwise → the in-platform lock
+  (start needs `platformLockAccepted`, then heartbeats; save, submit, the conversation exam and the speaking turns check it). This
+  works whether or not `LMS_EXAM_PLATFORM_LOCK_ENABLED` is on. The mode is added to the attempt's `examModes` at each start or resume.
+- **No refusals any more:** `GET /api/me/assignments/:id` gives `lockedExam { required, allowed, reason: seb_missing |
+  seb_settings_differ, fallback: 'platform_lock', message: { ar, en }, links }` and `platformLock { enabled }`; the page shows the
+  message for the student's UI language. A non-SEB start without the rules confirmed is `409 PLATFORM_LOCK_CONFIRM`.
 - **Accepted keys:** one per allowed site (lms-test and the KSA site share one server), plus the teacher's own.
 
 ### Limits (said plainly)
@@ -101,14 +128,18 @@ Moodle quizzes have their own SEB rule (Moodle's `quizaccess_seb`), covered at t
 
 - **Backend:** `backend/test/lockedExam.test.ts`.
   - Key algorithm and pinned key.
-  - Refusal, headers and page paths, other site, settings differ.
+  - The fallback (no refusal, the rules first), headers and page paths, other site, settings differ.
   - The school's own keys and Browser Exam Keys.
-  - Exceptions and unlock, the .seb file, switch off.
+  - The old exception is not SEB; unlock; the .seb file; switch off.
+  - Without SEB all the way (graded, roster mode, reopen, resumed in SEB); started in SEB then a normal browser.
+  - The director's "Safe Exam Browser is installed" setting (off: not offered, refused; existing exams keep working).
 - **E2E:** `e2e/tests/75-locked-exam.spec.ts`.
   - The teacher's option.
-  - Normal browser refused (desktop and phone width), in one language per UI: English only, then Arabic only (right to left); normal assignment allowed.
-  - "SEB" (a stand-in for SEB's JavaScript API) starts, answers English and Arabic questions, submits and is graded.
-  - Settings differ; header path; teacher exception.
+  - The director's setting: off hides "Locked exam"; on offers it.
+  - Normal browser (desktop and phone width), one language per UI: the box with "Continue with the in-platform lock"; the student
+    continues under the lock, leaves the page, it closes and is graded; the teacher sees "Taken in: In-platform lock".
+  - "SEB" (a stand-in for SEB's JavaScript API) starts, answers English and Arabic questions, submits and is graded; the teacher sees "Taken in: Safe Exam Browser".
+  - Settings differ; header path.
   - An LMS student's one-time code into SEB.
   - Moodle's quiz rule.
 
@@ -118,7 +149,7 @@ Automation cannot run SEB itself. Please try these once on lms-test, using a see
 
 1. **Install.** Install "SEB" (Safe Exam Browser) from the App Store.
 2. **Lock an exam.** As teacher.a2, on Class assignments, create an assignment with "Locked exam" ticked for Science 8A.
-3. **Normal browser.** As a Science 8A student in Safari, open the exam. Expect the refusal in your UI language only and no Start button.
+3. **Normal browser.** As a Science 8A student in Safari, open the exam. Expect the box in your UI language only, with "Continue with the in-platform lock" (no plain Start button).
 4. **Open in SEB.** Press "Open in Safe Exam Browser" and allow it to open in SEB.
    - Expect: SEB opens ENARA's exam page.
    - Sign in there (this seeded student has a password).

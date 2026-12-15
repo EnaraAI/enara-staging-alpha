@@ -24,7 +24,7 @@ import { scheduleTargetedFlush } from '../integrations/lms/core/drain';
 import { lmsFlags } from '../integrations/lms/core/flags';
 import { waitsForTeacher } from '../integrations/lms/core/scoring';
 import { shuffleOn } from '../services/examShuffle';
-import { heartbeatLost, isPlatformLocked, platformLockOn } from '../services/platformLock';
+import { heartbeatLost, isPlatformLocked, platformLockOn, schoolExamSettings } from '../services/platformLock';
 import { closeIfSilent } from './meAssignments.controller';
 import { enaraConfigKeys, lockedExamLinks, lockedExamOn, parseLockedExam, requestOrigin, sebConfigKey, sebSettings } from '../services/lockedExam';
 
@@ -148,6 +148,14 @@ function lockedExamFor(raw: unknown, members: string[], current?: IAssignment['l
   return parsed;
 }
 
+// "Locked exam (Safe Exam Browser)" is offered only when the director says SEB is installed on the school's devices. Existing
+// locked exams keep working when it is off: a student without SEB takes them under the in-platform lock.
+async function assertSebInstalled(institutionId: string | null | undefined) {
+  if (!(await schoolExamSettings(institutionId)).sebInstalled) {
+    throw new AppError('Safe Exam Browser is not installed on this school\'s devices (the director\'s exam settings): choose Normal or In-platform lock', 409, 'SEB_NOT_INSTALLED');
+  }
+}
+
 // For the teacher: the links to give students and the Config Key of ENARA's .seb file on this site (to check SEB setups).
 function lockedExamInfo(req: AuthRequest, a: IAssignment) {
   if (!a.lockedExam?.enabled || !lockedExamOn()) return undefined;
@@ -217,6 +225,7 @@ export const createAssignment = asyncHandler(async (req: AuthRequest, res: Respo
   if (doc.lockedExam?.enabled) doc.tutorPolicy = 'blocked';
   doc.platformLock = platformLockFor(body.platformLock, doc.format);
   checkOneMode(doc);
+  if (doc.lockedExam?.enabled) await assertSebInstalled(cls.institutionId);
   // In-platform lock: the AI tutor stays closed too (opening it would leave the exam page).
   if (doc.platformLock?.enabled) doc.tutorPolicy = 'blocked';
   doc.shuffleOrder = shuffleOrderFor(body.shuffleOrder, doc.format) ?? false;
@@ -261,14 +270,14 @@ export const getAssignment = asyncHandler(async (req: AuthRequest, res: Response
   const cls = await CourseInstance.findOne({ id: a.classId }).lean();
   const memberIds = a.studentIds?.length ? a.studentIds : cls ? await classStudentIds(cls) : [];
   // In-platform lock: a test whose page went silent too long is closed before the teacher sees it (server-authoritative).
-  if (isPlatformLocked(a)) {
+  if (isPlatformLocked(a) || (a.lockedExam?.enabled && lockedExamOn())) {
     for (const open of await AssessmentAttempt.find({ assignmentId: a.id, status: 'in-progress', 'platformLock.acceptedAt': { $ne: null } }).limit(500)) {
       if (heartbeatLost(open)) await closeIfSilent(a, open).catch((error) => logger.warn('platform_lock_close_failed', { attemptId: open.id, error: String(error?.message ?? error) }));
     }
   }
   const [students, attempts] = await Promise.all([
     Student.find({ id: { $in: memberIds } }).select('id name').sort({ name: 1 }).lean(),
-    AssessmentAttempt.find({ assignmentId: a.id }).select('id studentId status gradingStatus submittedAt score totalPoints maxPoints isLate anonymised createdAt platformLock reopenCount').lean(),
+    AssessmentAttempt.find({ assignmentId: a.id }).select('id studentId status gradingStatus submittedAt score totalPoints maxPoints isLate anonymised createdAt platformLock reopenCount examModes').lean(),
   ]);
   const byStudent = new Map<string, typeof attempts>();
   for (const t of attempts) byStudent.set(t.studentId, [...(byStudent.get(t.studentId) ?? []), t]);
@@ -328,16 +337,19 @@ export const getAssignment = asyncHandler(async (req: AuthRequest, res: Response
   });
 });
 
-type LockedAttemptRow = { id: string; status: string; createdAt?: Date; platformLock?: { closes?: number; reopens?: { at: Date; byName?: string | null }[]; closedAt?: Date | null; why?: string | null } };
+type LockedAttemptRow = { id: string; status: string; createdAt?: Date; examModes?: string[]; platformLock?: { closes?: number; reopens?: { at: Date; byName?: string | null }[]; closedAt?: Date | null; why?: string | null } };
 /** The roster's in-platform lock line for one student: their latest attempt's automatic close, or its last reopen. */
 function lockRow(mine: LockedAttemptRow[]) {
   const latest = [...mine].sort((x, y) => new Date(y.createdAt ?? 0).getTime() - new Date(x.createdAt ?? 0).getTime())[0];
+  // The mode(s) the latest attempt was actually taken in, set by the server (Safe Exam Browser, the in-platform lock, or normal).
+  const modes = latest?.examModes?.length ? { examModes: latest.examModes } : {};
   const lock = latest?.platformLock;
-  if (!latest || !lock || !(lock.closes ?? 0)) return {};
+  if (!latest || !lock || !(lock.closes ?? 0)) return modes;
   const reopens = lock.reopens ?? [];
   const closed = latest.status === 'submitted' && (lock.closes ?? 0) > reopens.length;
   const last = reopens[reopens.length - 1];
   return {
+    ...modes,
     autoClosed: closed ? { attemptId: latest.id, why: lock.why ?? null, at: lock.closedAt ?? null, reopenable: true } : null,
     ...(!closed && last ? { reopened: { attemptId: latest.id, at: last.at, byName: last.byName ?? null } } : {}),
   };
@@ -396,6 +408,8 @@ export const updateAssignment = asyncHandler(async (req: AuthRequest, res: Respo
     const members = a.studentIds?.length ? a.studentIds : cls ? await classStudentIds(cls) : [];
     const before = a.lockedExam?.enabled === true;
     a.lockedExam = lockedExamFor(body.lockedExam, members, a.lockedExam);
+    // Turning it on needs Safe Exam Browser on the school's devices; changing or unlocking an existing one never does.
+    if (!before && a.lockedExam?.enabled) await assertSebInstalled(a.institutionId);
     a.markModified('lockedExam');
     if (before !== (a.lockedExam?.enabled === true)) await recordAudit('assignment_locked_exam_changed', req.user, { institutionId: a.institutionId, type: 'assignment', id: a.id }, { enabled: a.lockedExam?.enabled === true });
   }
@@ -515,8 +529,9 @@ export const listTeachingClasses = asyncHandler(async (req: AuthRequest, res: Re
   );
   res.json({
     // Whether the "Locked exam" and "A different order for each student" options can be offered (switches
-    // LMS_LOCKED_EXAM_ENABLED, LMS_EXAM_SHUFFLE_ENABLED).
-    features: { lockedExam: lockedExamOn(), shuffleOrder: shuffleOn(), platformLock: platformLockOn() },
+    // LMS_LOCKED_EXAM_ENABLED, LMS_EXAM_SHUFFLE_ENABLED; "Locked exam" also needs the director's "Safe Exam Browser is installed").
+    // lockedExamPanel: an existing locked exam's panel (unlock, links) is shown whenever the switch is on.
+    features: { lockedExam: lockedExamOn() && (await schoolExamSettings(user.institutionId)).sebInstalled, lockedExamPanel: lockedExamOn(), shuffleOrder: shuffleOn(), platformLock: platformLockOn() },
     classes: classes.map((c) => {
       const cur = c.curriculumId ? curricula.get(c.curriculumId) : undefined;
       return { id: c.id, courseName: c.courseName, curriculumId: c.curriculumId ?? null, curriculumName: cur?.name ?? null, lessons: (cur?.chapters || []).map((l) => ({ id: l.id, title: l.title })) };

@@ -35,7 +35,8 @@ import { LOCK_TEXT, PlatformLockClosed, PlatformLockOn, PlatformLockWarning, ent
 const errorText = (err: unknown, t: StudentText) => (t.lang === 'ar' ? t.somethingWrong : err instanceof Error ? err.message : t.somethingWrong);
 
 // Locked exam (backend services/lockedExam.ts): what the server says when this browser may not open the exam.
-type LockedInfo = { reason?: string | null; message?: { ar: string; en: string } | null; openInSebUrl?: string; downloadUrl?: string; quitUrl?: string };
+// fallback 'platform_lock': never a dead end, the student can continue under the in-platform lock (the server enforces it).
+type LockedInfo = { reason?: string | null; message?: { ar: string; en: string } | null; openInSebUrl?: string; downloadUrl?: string; quitUrl?: string; fallback?: string | null };
 const lockedFromError = (err: unknown): LockedInfo | null =>
   err instanceof ApiError && (err.code === 'SEB_REQUIRED' || err.code === 'SEB_SETTINGS_DIFFER') && err.details?.lockedExam ? (err.details as LockedInfo) : null;
 // In-platform lock (components/PlatformLock.tsx): the server closed this test (the student left the page), or wants the rules confirmed.
@@ -60,20 +61,21 @@ async function openInSeb(e: React.MouseEvent<HTMLAnchorElement>, openInSebUrl: s
   window.location.href = await sebHref(openInSebUrl, assignmentId, lang);
 }
 
-// The refusal page, in the student's language only (uiLang): the server's message, the two links, and that the teacher
-// can help. Arabic is right to left with "Safe Exam Browser" isolated (isolateLtr), so its brackets and full stop stay put.
+// The box when Safe Exam Browser did not open, in the student's language only (uiLang): the server's message, the two links, and
+// "Continue with the in-platform lock" (never a dead end). Arabic is right to left with "Safe Exam Browser" isolated (isolateLtr),
+// so its brackets and full stop stay put.
 const LOCKED_TEXT = {
-  ar: { title: 'امتحان مقفول', opening: 'جارٍ فتح متصفح الامتحانات الآمن…', open: 'افتح في متصفح الامتحانات الآمن', download: 'حمّل متصفح الامتحانات الآمن', help: 'إذا لم تستطع استخدام المتصفح، أخبر معلمك: يمكنه أن يسمح لك بالامتحان من دونه.', ok: 'امتحان مقفول: تم التحقق من متصفح الامتحانات الآمن.', quit: 'الخروج من متصفح الامتحانات الآمن' },
-  en: { title: 'Locked exam', opening: 'Opening Safe Exam Browser…', open: 'Open in Safe Exam Browser', download: 'Download Safe Exam Browser', help: "If you can't use Safe Exam Browser, tell your teacher: they can let you take the exam without it.", ok: 'Locked exam: Safe Exam Browser checked.', quit: 'Exit Safe Exam Browser' },
+  ar: { title: 'امتحان مقفول', opening: 'جارٍ فتح متصفح الامتحانات الآمن…', open: 'افتح في متصفح الامتحانات الآمن', download: 'حمّل متصفح الامتحانات الآمن', continue: 'المتابعة بالقفل داخل المنصة', ok: 'امتحان مقفول: تم التحقق من متصفح الامتحانات الآمن.', quit: 'الخروج من متصفح الامتحانات الآمن' },
+  en: { title: 'Locked exam', opening: 'Opening Safe Exam Browser…', open: 'Open in Safe Exam Browser', download: 'Download Safe Exam Browser', continue: 'Continue with the in-platform lock', ok: 'Locked exam: Safe Exam Browser checked.', quit: 'Exit Safe Exam Browser' },
 } as const;
 
-function LockedExamNotice({ info, assignmentId, lang }: { info: LockedInfo; assignmentId?: string; lang: UiLang }) {
+function LockedExamNotice({ info, assignmentId, lang, onContinue }: { info: LockedInfo; assignmentId?: string; lang: UiLang; onContinue?: () => void }) {
   const differ = info.reason === 'seb_settings_differ';
   const t = LOCKED_TEXT[lang];
   // Outside SEB (not SEB with other settings): follow the seb(s):// link by itself first (services/seb.ts shouldAutoOpenSeb);
   // the box below shows after SEB_AUTO_OPEN_WAIT_MS, or at once when it already tried in this tab. Not for a student who came
   // from the LMS on a computer: SEB there cannot take the one-time code, so it would open on a sign-in page they cannot use
-  // (their teacher uses "Allow without Safe Exam Browser"); on iPad/iPhone it can.
+  // (they continue with the in-platform lock); on iPad/iPhone it can.
   const auto = !differ && !!info.openInSebUrl && !!assignmentId && (!isLmsSession() || onAppleMobile());
   const [opening, setOpening] = useState(auto);
   useEffect(() => {
@@ -111,7 +113,11 @@ function LockedExamNotice({ info, assignmentId, lang }: { info: LockedInfo; assi
           </a>
         )}
       </div>
-      <p className="text-xs text-slate-600" data-testid="locked-exam-help">{t.help}</p>
+      {info.fallback === 'platform_lock' && onContinue && (
+        <button type="button" onClick={onContinue} className="px-4 py-2 rounded-lg border border-teal-700 bg-white text-sm font-semibold text-teal-800" data-testid="seb-fallback-continue">
+          {t.continue}
+        </button>
+      )}
     </div>
   );
 }
@@ -622,10 +628,11 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
           )}
           {detail.platformLock?.closed ? (
             <PlatformLockClosed lang={uiLang} why={detail.platformLock.closed.why} when={detail.platformLock.closed.at ? when(detail.platformLock.closed.at, a.timeZone) : null} />
-          ) : (locked || (detail.lockedExam?.required && !detail.lockedExam.allowed)) && (detail.canStart || detail.openAttemptId) ? (
-            <LockedExamNotice info={locked ?? detail.lockedExam} assignmentId={a.id} lang={uiLang} />
           ) : lockWarning && detail.platformLock?.enabled && (detail.canStart || detail.openAttemptId) ? (
             <PlatformLockWarning lang={uiLang} resume={!!detail.openAttemptId} busy={busy} onConfirm={confirmLockAndStart} onCancel={() => setLockWarning(false)} />
+          ) : (locked || (detail.lockedExam?.required && !detail.lockedExam.allowed)) && (detail.canStart || detail.openAttemptId) ? (
+            // Safe Exam Browser first (it opens by itself); then the box, with "Continue with the in-platform lock".
+            <LockedExamNotice info={locked ?? detail.lockedExam} assignmentId={a.id} lang={uiLang} onContinue={detail.platformLock?.enabled ? () => setLockWarning(true) : undefined} />
           ) : detail.canStart || detail.openAttemptId ? (
             <button disabled={busy} onClick={() => (detail.platformLock?.enabled ? setLockWarning(true) : void start())} className="mt-2 px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50" data-testid="assignment-start">
               {detail.openAttemptId ? t.continue : detail.attempts.length ? t.startAnother : a.format === 'conversation' ? t.startConversation : a.format === 'english_conversation' ? t.startSpeaking : t.start}

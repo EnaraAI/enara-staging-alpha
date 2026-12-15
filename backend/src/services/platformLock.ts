@@ -37,6 +37,18 @@ export const LOCK_ACTOR = 'system:platform-lock';
 export type ExamMode = 'normal' | 'platform_lock' | 'locked_exam';
 export const EXAM_MODES: readonly ExamMode[] = ['normal', 'platform_lock', 'locked_exam'];
 
+/**
+ * The director's exam settings for a school: the default mode for new assignments, and whether Safe Exam Browser is installed on
+ * the school's devices (off unless the director turned it on; then "Locked exam (Safe Exam Browser)" is not offered to teachers).
+ */
+export async function schoolExamSettings(institutionId: string | null | undefined): Promise<{ defaultMode: ExamMode; sebInstalled: boolean }> {
+  if (!institutionId) return { defaultMode: 'normal', sebInstalled: false };
+  const { Institution } = await import('../models/Institution');
+  const school = await Institution.findOne({ id: institutionId }).select('examSettings').lean();
+  const mode = school?.examSettings?.defaultMode;
+  return { defaultMode: mode && (EXAM_MODES as readonly string[]).includes(mode) ? mode : 'normal', sebInstalled: school?.examSettings?.sebInstalled === true };
+}
+
 /** Is the lock enforced for this assignment? (Set on it, and the switch on.) */
 export function isPlatformLocked(a: Pick<IAssignment, 'platformLock'> | null | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
   return a?.platformLock?.enabled === true && platformLockOn(env);

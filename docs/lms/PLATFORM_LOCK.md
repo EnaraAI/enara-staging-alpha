@@ -8,7 +8,9 @@ Each assignment has one exam mode:
 
 - **Normal:** any browser, nothing locked.
 - **In-platform lock:** this page.
-- **Locked exam (Safe Exam Browser):** `docs/lms/LOCKED_EXAM_SEB.md`.
+- **Locked exam (Safe Exam Browser):** `docs/lms/LOCKED_EXAM_SEB.md`. A student without Safe Exam Browser takes it under this
+  lock (its fallback, any format, whether or not this page's switch is on). Offered only when the director ticks "Safe Exam
+  Browser is installed on our school's devices".
 
 ## The switch
 

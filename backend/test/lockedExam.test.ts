@@ -74,7 +74,7 @@ afterAll(async () => {
 });
 
 let n = 0;
-async function bearer(role: 'student' | 'teacher', studentId?: string) {
+async function bearer(role: 'student' | 'teacher' | 'admin', studentId?: string) {
   n += 1;
   const email = `${role}${n}@x.com`;
   const user = await M.User.create({ email, password: 'x', role, name: email, status: 'active', institutionId: 'instA', studentId });
@@ -97,7 +97,8 @@ beforeEach(async () => {
   await mongoose.connection.collection('rate_limits').deleteMany({});
   (await import('../src/services/featureFlags')).forgetFeatureFlags();
   process.env.LMS_LOCKED_EXAM_ENABLED = 'true';
-  await M.Institution.create({ id: 'instA', name: 'A', features: { teaching_workflow_enabled: true } });
+  // The director says Safe Exam Browser is installed on the school's devices (off by default: see test 13).
+  await M.Institution.create({ id: 'instA', name: 'A', features: { teaching_workflow_enabled: true }, examSettings: { sebInstalled: true } });
   await M.Curriculum.create({ id: 'cur', name: 'Maths', courseName: 'Maths', institutionId: 'instA', summary: 's', lastUpdated: '2026-01-01', status: 'deployed', assignedBatches: ['b'], chapters: [] });
   teacher = await bearer('teacher');
   await M.CourseInstance.create({ id: 'cls', courseId: 'm', courseName: 'Maths 7', institutionId: 'instA', academicYear: '2026', batchId: 'b', curriculumId: 'cur', studentIds: [], instructorIds: [teacher.id], visibility: 'student' });
@@ -120,16 +121,20 @@ const sebHeaders = (url: string, key: string, bek?: { url?: string; key: string 
 });
 const pageProof = (urls: string[], ck: string, bek?: string) => ({ 'X-Enara-Seb-Page': Buffer.from(JSON.stringify({ urls, ck, bek })).toString('base64url') });
 
-describe('refusal messages (unit)', () => {
-  it('the Arabic names the buttons in Arabic, as the page shows them; "Safe Exam Browser" at most once, in brackets, never in quotes', () => {
+describe('messages (unit)', () => {
+  it('never a dead end: both offer the in-platform lock; the Arabic names the buttons in Arabic; "Safe Exam Browser" at most once, in brackets', () => {
     for (const m of Object.values(LOCKED_MESSAGES)) {
-      expect(m.ar).toContain('«افتح في متصفح الامتحانات الآمن»');
+      expect(m.ar).toContain('«المتابعة بالقفل داخل المنصة»');
       expect(m.ar.replace(/ \(Safe Exam Browser\)/, '')).not.toMatch(/[A-Za-z]/);
-      expect(m.en).toContain('"Open in Safe Exam Browser"');
+      expect(m.en).toContain('"Continue with the in-platform lock"');
       expect(m.en).not.toMatch(/[\u0600-\u06FF]/);
     }
+    expect(LOCKED_MESSAGES.seb_settings_differ.ar).toContain('«افتح في متصفح الامتحانات الآمن»');
+    expect(LOCKED_MESSAGES.seb_settings_differ.en).toContain('"Open in Safe Exam Browser"');
   });
 });
+const CONFIRM = { platformLockAccepted: true };
+const modesOf = async (attemptId: string) => ((await M.AssessmentAttempt.findOne({ id: attemptId }).lean()) as any).examModes;
 
 describe('locked exams', () => {
   it('1. the teacher turns it on: the AI tutor is closed, the links and the Config Key are shown; a normal assignment is unchanged', async () => {
@@ -145,21 +150,29 @@ describe('locked exams', () => {
     const normal = await assign();
     expect(normal.lockedExam).toBeUndefined();
     expect((await s1.post(`/api/me/assignments/${normal.id}/attempts`)).status).toBe(201);
-    expect((await teacher.get('/api/assignments/classes')).body.features).toMatchObject({ lockedExam: true });
+    expect((await teacher.get('/api/assignments/classes')).body.features).toMatchObject({ lockedExam: true, lockedExamPanel: true });
   });
 
-  it('2. a normal browser is refused with both messages and the links; reading the assignment still works and says why', async () => {
+  it('2. a normal browser is never refused: the page offers the in-platform lock; no question before its rules are confirmed', async () => {
     const a = await assign({ lockedExam: { enabled: true } });
-    const r = await s1.post(`/api/me/assignments/${a.id}/attempts`);
-    expect(r.status).toBe(403);
-    expect(r.body.error.code).toBe('SEB_REQUIRED');
-    expect(r.body.error.details).toMatchObject({ lockedExam: true, reason: 'seb_missing', downloadUrl: 'https://safeexambrowser.org/download_en.html', openInSebUrl: `sebs://exam.school.test/api/seb/config/${a.id}.seb` });
-    expect(r.body.error.details.message.ar).toMatch(/امتحان مقفول/);
-    expect(r.body.error.details.message.en).toMatch(/locked exam/);
-    expect(await M.AssessmentAttempt.countDocuments({})).toBe(0);
     const read = await s1.get(`/api/me/assignments/${a.id}`);
     expect(read.status).toBe(200);
-    expect(read.body.lockedExam).toMatchObject({ required: true, allowed: false, reason: 'seb_missing' });
+    expect(read.body.lockedExam).toMatchObject({
+      required: true, allowed: false, reason: 'seb_missing', fallback: 'platform_lock',
+      downloadUrl: 'https://safeexambrowser.org/download_en.html', openInSebUrl: `sebs://exam.school.test/api/seb/config/${a.id}.seb`,
+    });
+    expect(read.body.lockedExam.message.ar).toContain('«المتابعة بالقفل داخل المنصة»');
+    expect(read.body.platformLock).toMatchObject({ enabled: true, beatEveryMs: 5000, lostAfterMs: 30000, closed: null });
+    expect(read.body.canStart).toBe(true);
+    const r = await s1.post(`/api/me/assignments/${a.id}/attempts`);
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
+    expect(await M.AssessmentAttempt.countDocuments({})).toBe(0);
+    const ok = await s1.post(`/api/me/assignments/${a.id}/attempts`, CONFIRM);
+    expect(ok.status).toBe(201);
+    expect(ok.body.platformLock).toMatchObject({ enabled: true });
+    expect(ok.body.questions).toHaveLength(1);
+    expect(await modesOf(ok.body.attempt.id)).toEqual(['platform_lock']);
     expect((await s1.get('/api/me/assignments')).body.assignments[0].lockedExam).toBe(true);
   });
 
@@ -170,11 +183,15 @@ describe('locked exams', () => {
     const startPath = `/api/me/assignments/${a.id}/attempts`;
     const start = await s1.post(startPath, {}, sebHeaders(url(startPath), key));
     expect(start.status).toBe(201);
+    expect(start.body.platformLock).toBeUndefined(); // SEB: no in-platform lock
     const att = start.body.attempt.id;
+    expect(await modesOf(att)).toEqual(['seb']);
     const draftPath = `/api/me/assignments/${a.id}/attempts/${att}/draft`;
     expect((await s1.put(draftPath, { answers: { q1: '4' } }, sebHeaders(url(draftPath), key))).status).toBe(200);
-    // The same attempt from a normal browser: refused (it can't be finished outside SEB).
-    expect((await s1.put(draftPath, { answers: { q1: '3' } })).status).toBe(403);
+    // The same attempt from a normal browser: only under the in-platform lock, confirmed first (never the plain flow).
+    const outside = await s1.put(draftPath, { answers: { q1: '3' } });
+    expect(outside.status).toBe(409);
+    expect(outside.body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
     const submitPath = `/api/me/assignments/${a.id}/attempts/${att}/submit`;
     const sub = await s1.post(submitPath, { answers: { q1: '4' } }, sebHeaders(url(submitPath), key));
     expect(sub.status).toBe(200);
@@ -191,8 +208,8 @@ describe('locked exams', () => {
     const b = await assign({ lockedExam: { enabled: true } });
     const q = `/api/me/assignments/${b.id}/attempts`;
     const wrongUrl = await s2.post(q, {}, sebHeaders(`${SITE}/api/me/assignments/other/attempts`, keyFor(SITE, b.id)));
-    expect(wrongUrl.status).toBe(403);
-    expect(wrongUrl.body.error.code).toBe('SEB_SETTINGS_DIFFER');
+    expect(wrongUrl.status).toBe(409);
+    expect(wrongUrl.body.error.code).toBe('PLATFORM_LOCK_CONFIRM'); // not SEB with this exam's settings: the in-platform lock
     // A front end built with VITE_API_URL=/api/railway: SEB hashed /api/railway/<path>, its proxy forwards /api/<path>.
     expect((await s2.post(q, {}, sebHeaders(`${SITE}/api/railway/me/assignments/${b.id}/attempts`, keyFor(SITE, b.id)))).status).toBe(201);
   });
@@ -201,14 +218,17 @@ describe('locked exams', () => {
     const a = await assign({ lockedExam: { enabled: true } });
     const p = `/api/me/assignments/${a.id}/attempts`;
     const other = await s1.post(p, {}, sebHeaders(`${SITE}${p}`, 'f'.repeat(64)));
-    expect(other.status).toBe(403);
-    expect(other.body.error.code).toBe('SEB_SETTINGS_DIFFER');
-    expect(other.body.error.details.message.ar).toMatch(/بإعدادات غير إعدادات هذا الامتحان/);
-    const ua = await s1.post(p, {}, { 'User-Agent': 'Mozilla/5.0 (iPhone) SEB/3.4' });
-    expect(ua.body.error.code).toBe('SEB_SETTINGS_DIFFER');
-    // A key for another exam does not open this one.
+    expect(other.status).toBe(409);
+    expect(other.body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
+    const g = `/api/me/assignments/${a.id}`;
+    const told = await s1.get(g, sebHeaders(`${SITE}${g}`, 'f'.repeat(64)));
+    expect(told.body.lockedExam).toMatchObject({ allowed: false, reason: 'seb_settings_differ', fallback: 'platform_lock' });
+    expect(told.body.lockedExam.message.ar).toMatch(/بإعدادات غير إعدادات هذا الامتحان/);
+    const ua = await s1.get(g, { 'User-Agent': 'Mozilla/5.0 (iPhone) SEB/3.4' });
+    expect(ua.body.lockedExam.reason).toBe('seb_settings_differ');
+    // A key for another exam does not open this one in SEB mode.
     const b = await assign({ lockedExam: { enabled: true } });
-    expect((await s1.post(p, {}, sebHeaders(`${SITE}${p}`, keyFor(SITE, b.id)))).status).toBe(403);
+    expect((await s1.post(p, {}, sebHeaders(`${SITE}${p}`, keyFor(SITE, b.id)))).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
   });
 
   it("6. SEB's JavaScript API values forwarded by the page (iOS): the page URL must be on this site; with or without #fragment", async () => {
@@ -222,9 +242,9 @@ describe('locked exams', () => {
     // A page on another site is ignored (its hash proves nothing about this site).
     await M.AssessmentAttempt.deleteMany({});
     const foreign = 'https://evil.test/?exam=x';
-    expect((await s1.post(p, {}, pageProof([foreign], sha(foreign + key)))).status).toBe(403);
+    expect((await s1.post(p, {}, pageProof([foreign], sha(foreign + key)))).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
     // Malformed proof headers are ignored, never an error.
-    expect((await s1.post(p, {}, { 'X-Enara-Seb-Page': 'not-base64-json' })).body.error.code).toBe('SEB_REQUIRED');
+    expect((await s1.post(p, {}, { 'X-Enara-Seb-Page': 'not-base64-json' })).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
     const status = await s1.get(`/api/me/assignments/${a.id}`, pageProof([page], sha(page + key)));
     expect(status.body.lockedExam).toMatchObject({ required: true, allowed: true, via: 'page' });
   });
@@ -238,7 +258,7 @@ describe('locked exams', () => {
     expect((await s1.post(p, {}, sebHeaders(`${SITE}${p}`, own))).status).toBe(201);
     const b = await assign({ lockedExam: { enabled: true, browserExamKeys: [bek] } });
     const q = `/api/me/assignments/${b.id}/attempts`;
-    expect((await s2.post(q, {}, sebHeaders(`${SITE}${q}`, keyFor(SITE, b.id)))).status).toBe(403);
+    expect((await s2.post(q, {}, sebHeaders(`${SITE}${q}`, keyFor(SITE, b.id)))).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
     expect((await s2.post(q, {}, sebHeaders(`${SITE}${q}`, keyFor(SITE, b.id), { key: bek }))).status).toBe(201);
     const bad = await teacher.post('/api/assessments', { title: 'x', subject: 'Math', curriculumId: 'cur', lifecycle: 'published', questions: [MCQ] });
     const refused = await teacher.post('/api/assignments', { assessmentId: bad.body.id, classId: 'cls', dueAt: new Date(Date.now() + 86_400_000).toISOString(), lockedExam: { enabled: true, configKeys: ['not-a-key'] } });
@@ -246,21 +266,24 @@ describe('locked exams', () => {
     expect(refused.body.message).toMatch(/64 characters/);
   });
 
-  it('8. never a lock-out: the teacher lets one student in without SEB, or unlocks the exam after students started', async () => {
+  it('8. never a lock-out: without SEB the in-platform lock (the old "without SEB" exception is not SEB); the teacher can unlock', async () => {
     const a = await assign({ lockedExam: { enabled: true } });
     const p = `/api/me/assignments/${a.id}/attempts`;
-    expect((await s1.post(p)).status).toBe(403);
+    expect((await s1.post(p)).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
     const outsider = await teacher.patch(`/api/assignments/${a.id}`, { lockedExam: { allowedStudentIds: ['nobody'] } });
     expect(outsider.status).toBe(400);
     const allow = await teacher.patch(`/api/assignments/${a.id}`, { lockedExam: { allowedStudentIds: ['stu1'] } });
     expect(allow.status).toBe(200);
-    expect(allow.body.lockedExam).toMatchObject({ enabled: true, allowedStudentIds: ['stu1'] });
-    expect((await s1.post(p)).status).toBe(201);
-    expect((await s2.post(p)).status).toBe(403);
-    expect((await s1.get(`/api/me/assignments/${a.id}`)).body.lockedExam).toMatchObject({ allowed: true, via: 'exception' });
+    // Kept for old data, but a student without SEB still takes it under the in-platform lock (never the plain flow).
+    expect((await s1.post(p)).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
+    expect((await s1.get(`/api/me/assignments/${a.id}`)).body.lockedExam).toMatchObject({ allowed: false, via: null, fallback: 'platform_lock' });
+    expect((await s1.post(p, CONFIRM)).status).toBe(201);
     const off = await teacher.patch(`/api/assignments/${a.id}`, { lockedExam: { enabled: false } });
     expect(off.body.lockedExam.enabled).toBe(false);
-    expect((await s2.post(p)).status).toBe(201);
+    const plain = await s2.post(p);
+    expect(plain.status).toBe(201);
+    expect(plain.body.platformLock).toBeUndefined();
+    expect(await modesOf(plain.body.attempt.id)).toEqual(['normal']);
     expect((await s2.get(`/api/me/assignments/${a.id}`)).body.lockedExam).toBeNull();
   });
 
@@ -290,5 +313,95 @@ describe('locked exams', () => {
     expect(again.status).toBe(409);
     expect(again.body.error.code).toBe('LOCKED_EXAM_UNAVAILABLE');
     expect((await teacher.get('/api/assignments/classes')).body.features).toMatchObject({ lockedExam: false });
+  });
+
+  it('11. without SEB: the in-platform lock all the way (graded), the teacher sees the mode and reopens; resumed in SEB the lock stops', async () => {
+    const a = await assign({ lockedExam: { enabled: true } });
+    const base = `/api/me/assignments/${a.id}/attempts`;
+    const att = (await s1.post(base, CONFIRM)).body.attempt.id;
+    expect((await s1.post(`${base}/${att}/heartbeat`)).status).toBe(200);
+    expect((await s1.put(`${base}/${att}/draft`, { answers: { q1: '4' } })).status).toBe(200);
+    const left = await s1.post(`${base}/${att}/leave`, { why: 'page_hidden', answers: { q1: '4' } });
+    expect(left.body).toEqual({ closed: true, why: 'page_hidden' });
+    const closed = (await M.AssessmentAttempt.findOne({ id: att }).lean()) as any;
+    expect(closed.status).toBe('submitted');
+    expect(closed.answers[0]).toMatchObject({ questionId: 'q1', isCorrect: true });
+    // The teacher's roster: the mode used, and the automatic close with Reopen.
+    const row = (await teacher.get(`/api/assignments/${a.id}`)).body.roster.find((r: any) => r.studentId === 'stu1');
+    expect(row).toMatchObject({ examModes: ['platform_lock'], autoClosed: { attemptId: att, why: 'page_hidden' } });
+    expect((await s1.post(base, CONFIRM)).body.error.code).toBe('PLATFORM_LOCK_CLOSED');
+    expect((await teacher.post(`/api/assignments/${a.id}/attempts/${att}/reopen`)).status).toBe(200);
+    // Resumed in Safe Exam Browser: no lock there (SEB keeps the student on the exam), its clock stops; the mode is recorded.
+    const key = keyFor(SITE, a.id);
+    const inSeb = await s1.post(base, {}, sebHeaders(`${SITE}${base}`, key));
+    expect(inSeb.status).toBe(201);
+    expect(inSeb.body.attempt.id).toBe(att);
+    expect(inSeb.body.platformLock).toBeUndefined();
+    let doc = (await M.AssessmentAttempt.findOne({ id: att }).lean()) as any;
+    expect(doc.examModes).toEqual(['platform_lock', 'seb']);
+    expect(doc.platformLock.acceptedAt).toBeNull();
+    const hb = `${base}/${att}/heartbeat`;
+    expect((await s1.post(hb, {}, sebHeaders(`${SITE}${hb}`, key))).body.error.code).toBe('NOT_PLATFORM_LOCKED');
+    // Out of SEB again: the rules first.
+    expect((await s1.put(`${base}/${att}/draft`, { answers: { q1: '4' } })).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
+    expect((await s1.post(base, CONFIRM)).status).toBe(201);
+    const sub = await s1.post(`${base}/${att}/submit`, { answers: { q1: '4' } });
+    expect(sub.status).toBe(200);
+    doc = (await M.AssessmentAttempt.findOne({ id: att }).lean()) as any;
+    expect(doc.answers[0]).toMatchObject({ isCorrect: true });
+    expect(doc.examModes).toEqual(['platform_lock', 'seb']);
+  });
+
+  it('12. started in SEB, then a normal browser: save and submit wait for the lock to be confirmed; then it is the in-platform lock', async () => {
+    const a = await assign({ lockedExam: { enabled: true } });
+    const base = `/api/me/assignments/${a.id}/attempts`;
+    const key = keyFor(SITE, a.id);
+    const att = (await s1.post(base, {}, sebHeaders(`${SITE}${base}`, key))).body.attempt.id;
+    expect((await s1.put(`${base}/${att}/draft`, { answers: { q1: '3' } })).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
+    expect((await s1.post(`${base}/${att}/submit`, { answers: { q1: '3' } })).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
+    expect((await s1.post(`${base}/${att}/heartbeat`)).body.error.code).toBe('PLATFORM_LOCK_CONFIRM');
+    expect(((await M.AssessmentAttempt.findOne({ id: att }).lean()) as any).status).toBe('in-progress');
+    const resumed = await s1.post(base, CONFIRM);
+    expect(resumed.body).toMatchObject({ attempt: { id: att }, platformLock: { enabled: true } });
+    const doc = (await M.AssessmentAttempt.findOne({ id: att }).lean()) as any;
+    expect(doc.examModes).toEqual(['seb', 'platform_lock']);
+    expect(doc.platformLock).toMatchObject({ closes: 0, reopens: [] });
+    expect(doc.platformLock.acceptedAt).toBeTruthy();
+    expect((await s1.put(`${base}/${att}/draft`, { answers: { q1: '4' } })).status).toBe(200);
+    expect((await s1.post(`${base}/${att}/leave`, { why: 'fullscreen_exit' })).body).toEqual({ closed: true, why: 'fullscreen_exit' });
+    const row = (await teacher.get(`/api/assignments/${a.id}`)).body.roster.find((r: any) => r.studentId === 'stu1');
+    expect(row.examModes).toEqual(['seb', 'platform_lock']);
+  });
+
+  it('13. the director\'s "Safe Exam Browser is installed": off by default (Locked exam not offered, refused); existing locked exams keep working', async () => {
+    await M.Institution.updateOne({ id: 'instA' }, { $unset: { examSettings: 1 } });
+    const existing = await M.Assignment.create({
+      id: 'asg-existing', institutionId: 'instA', classId: 'cls', assessmentId: (await assign()).assessmentId, assessmentVersion: 1, title: 'Old locked exam',
+      state: 'published', opensAt: new Date(Date.now() - 60_000), dueAt: new Date(Date.now() + 86_400_000), timeZone: 'UTC', latePolicy: 'not_accepted', maxAttempts: 1,
+      releasePolicy: 'auto', answerReveal: 'after-close', tutorPolicy: 'blocked', format: 'written', lockedExam: { enabled: true, configKeys: [], browserExamKeys: [], allowedStudentIds: [] },
+      extensions: [], createdBy: teacher.id, history: [],
+    });
+    const settings = await teacher.get('/api/assignments/exam-settings');
+    expect(settings.body).toMatchObject({ sebInstalled: false, sebAvailable: true, modes: ['normal'], canChange: false });
+    expect((await teacher.get('/api/assignments/classes')).body.features).toMatchObject({ lockedExam: false, lockedExamPanel: true });
+    const created = await teacher.post('/api/assessments', { title: 'x', subject: 'Math', curriculumId: 'cur', lifecycle: 'published', questions: [MCQ] });
+    const refused = await teacher.post('/api/assignments', { assessmentId: created.body.id, classId: 'cls', dueAt: new Date(Date.now() + 86_400_000).toISOString(), lockedExam: { enabled: true } });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('SEB_NOT_INSTALLED');
+    // The existing locked exam: a student without SEB takes it under the in-platform lock; the teacher can still change or unlock it.
+    expect((await s1.post(`/api/me/assignments/${existing.id}/attempts`, CONFIRM)).body.platformLock).toMatchObject({ enabled: true });
+    expect((await teacher.patch(`/api/assignments/${existing.id}`, { title: 'Old locked exam (renamed)' })).status).toBe(200);
+    expect((await teacher.patch(`/api/assignments/${existing.id}`, { lockedExam: { enabled: false } })).status).toBe(200);
+    expect((await teacher.patch(`/api/assignments/${existing.id}`, { lockedExam: { enabled: true } })).body.error.code).toBe('SEB_NOT_INSTALLED');
+    // Only the director changes it; with it on, "Locked exam" is offered and can be the default; off again, that default goes back to Normal.
+    expect((await teacher.put('/api/assignments/exam-settings', { sebInstalled: true })).status).toBe(403);
+    const director = await bearer('admin');
+    expect((await director.put('/api/assignments/exam-settings', { defaultMode: 'locked_exam' })).body.error.code).toBe('EXAM_MODE_UNAVAILABLE');
+    const on = await director.put('/api/assignments/exam-settings', { sebInstalled: true, defaultMode: 'locked_exam' });
+    expect(on.body).toMatchObject({ sebInstalled: true, defaultMode: 'locked_exam', modes: ['normal', 'locked_exam'] });
+    expect((await teacher.get('/api/assignments/classes')).body.features).toMatchObject({ lockedExam: true });
+    expect((await teacher.post('/api/assignments', { assessmentId: created.body.id, classId: 'cls', dueAt: new Date(Date.now() + 86_400_000).toISOString(), lockedExam: { enabled: true } })).status).toBe(201);
+    const off = await director.put('/api/assignments/exam-settings', { sebInstalled: false });
+    expect(off.body).toMatchObject({ sebInstalled: false, defaultMode: 'normal' });
   });
 });

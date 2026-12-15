@@ -21,7 +21,7 @@ import { useUiDesign } from '../../services/useUiDesign';
 import { CheckCircle2, ClipboardList, Clock, UserX } from 'lucide-react';
 import { DEFAULT_SPEAKING, SpeakingAttemptsPanel, SpeakingPreview, SpeakingSettingsFields, speakingPayload } from './SpeakingExamSettings';
 import { LockedExamPanel } from './LockedExamSettings';
-import { ExamModeField, PlatformLockPanel, RosterLockLine, SchoolExamDefault, useExamSettings } from './PlatformLockSettings';
+import { ExamModeField, PlatformLockPanel, RosterLockLine, RosterModeLine, SchoolExamDefault, useExamSettings } from './PlatformLockSettings';
 import type { ExamMode } from '../../services/apiService';
 import { ShuffleOrderField, ShuffleOrderPanel } from './ShuffleOrderSettings';
 
@@ -92,8 +92,12 @@ function CreateAssignment({ classes, lockedAvailable, shuffleAvailable, platform
   // Exam mode: starts with the school's default (the director's choice; Normal until changed), until the teacher picks one.
   const [examSettings] = useExamSettings();
   const [modeTouched, setModeTouched] = useState(false);
+  // "Locked exam" only when the director says Safe Exam Browser is installed on the school's devices (the server's list of modes).
+  const offered = examSettings?.modes;
   const modes: ExamMode[] = (['normal', 'platform_lock', 'locked_exam'] as ExamMode[]).filter((m) =>
-    m === 'normal' || (m === 'platform_lock' ? platformLockAvailable && f.format === 'written' : lockedAvailable));
+    m === 'normal' || (m === 'platform_lock' ? platformLockAvailable && f.format === 'written' : lockedAvailable && (!offered || offered.includes('locked_exam'))));
+  // A mode the school no longer offers goes back to Normal.
+  useEffect(() => { if (!modes.includes(f.mode)) setF((x: any) => ({ ...x, mode: 'normal' })); }, [modes.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!modeTouched && examSettings && modes.includes(examSettings.defaultMode) && f.mode !== examSettings.defaultMode) setF((x: any) => ({ ...x, mode: examSettings.defaultMode }));
   }, [examSettings, modeTouched]);
@@ -180,18 +184,25 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
   const spark = useUiDesign() === 'spark';
 
   useEffect(() => {
+    const features = (r: any) => {
+      setLockedAvailable((r as { features?: { lockedExam?: boolean } }).features?.lockedExam === true);
+      setShuffleAvailable((r as { features?: { shuffleOrder?: boolean } }).features?.shuffleOrder === true);
+      setPlatformLockAvailable((r as { features?: { platformLock?: boolean } }).features?.platformLock === true);
+    };
     fetchTeachingClasses()
       .then((r) => {
         setClasses(r.classes);
-        setLockedAvailable((r as { features?: { lockedExam?: boolean } }).features?.lockedExam === true);
-        setShuffleAvailable((r as { features?: { shuffleOrder?: boolean } }).features?.shuffleOrder === true);
-        setPlatformLockAvailable((r as { features?: { platformLock?: boolean } }).features?.platformLock === true);
+        features(r);
         // Opened from an LMS activity: its course's class first.
         const wanted = initialClassId && r.classes.find((c: any) => c.id === initialClassId);
         if (wanted) setClassId(wanted.id);
         else if (r.classes[0]) setClassId(r.classes[0].id);
       })
       .catch((err) => { if (isFeatureDisabled(err)) setDisabled(true); setClasses([]); });
+    // The director changed the school's exam settings ("Safe Exam Browser is installed"): the options follow.
+    const again = () => { fetchTeachingClasses().then(features).catch(() => undefined); };
+    window.addEventListener('enara-exam-settings', again);
+    return () => window.removeEventListener('enara-exam-settings', again);
   }, []);
   const loadList = () => classId && fetchClassAssignments(classId).then((r) => setList(r.assignments)).catch((err) => toast.error('Could not load', errorText(err)));
   useEffect(() => { setList(null); setDetail(null); loadList(); }, [classId]);
@@ -294,7 +305,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
               {detail.assignment.format === 'english_conversation' && <SpeakingAttemptsPanel assignmentId={detail.assignment.id} />}
               <ShuffleOrderPanel assignment={detail.assignment} available={shuffleAvailable} onChanged={() => openDetail(detail.assignment.id)} />
               <PlatformLockPanel assignment={detail.assignment} available={platformLockAvailable} onChanged={() => openDetail(detail.assignment.id)} />
-              {!detail.assignment.platformLock?.enabled && <LockedExamPanel assignment={detail.assignment} roster={detail.roster} available={lockedAvailable} onChanged={() => openDetail(detail.assignment.id)} />}
+              {!detail.assignment.platformLock?.enabled && <LockedExamPanel assignment={detail.assignment} available={lockedAvailable} onChanged={() => openDetail(detail.assignment.id)} />}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead><tr className="text-left text-slate-500"><th className="py-1 pr-3">Student</th><th className="py-1 pr-3">Status</th><th className="py-1 pr-3">Due</th><th className="py-1 pr-3">Score</th><th className="py-1"></th></tr></thead>
@@ -305,6 +316,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
                         <td className="py-1.5 pr-3">
                           {STATUS[r.status] ?? r.status}{r.late ? ' · late' : ''}
                           {r.newerAttemptWaiting && <span className="block text-xs text-amber-800" data-testid="newer-attempt-waiting">Newer attempt waiting for review{r.lastReleasedScore != null ? ` (released result: ${r.lastReleasedScore})` : ''}</span>}
+                          <RosterModeLine row={r} />
                           <RosterLockLine row={r} assignmentId={detail.assignment.id} onChanged={() => { openDetail(detail.assignment.id); loadList(); }} />
                         </td>
                         <td className="py-1.5 pr-3">{new Date(r.dueAt).toLocaleDateString()}</td>
@@ -407,7 +419,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
           {a.format === 'english_conversation' && <SpeakingAttemptsPanel assignmentId={a.id} />}
           <ShuffleOrderPanel assignment={a} available={shuffleAvailable} onChanged={() => onOpen(a.id)} />
           <PlatformLockPanel assignment={a} available={platformLockAvailable} onChanged={() => onOpen(a.id)} />
-          {!a.platformLock?.enabled && <LockedExamPanel assignment={a} roster={detail.roster} available={lockedAvailable} onChanged={() => onOpen(a.id)} />}
+          {!a.platformLock?.enabled && <LockedExamPanel assignment={a} available={lockedAvailable} onChanged={() => onOpen(a.id)} />}
           <SparkCard title="Students" aside={<SparkBadge>{detail.roster.length}</SparkBadge>}>
             <div className="sp-scroll">
               <table className="sp-table stack">
@@ -419,6 +431,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
                       <td>
                         <SparkBadge tone={ROSTER_TONE[r.status] ?? 'neutral'}>{STATUS[r.status] ?? r.status}</SparkBadge>{r.late && <> <SparkBadge tone="warning">late</SparkBadge></>}
                         {r.newerAttemptWaiting && <div className="s" data-testid="newer-attempt-waiting">Newer attempt waiting for review{r.lastReleasedScore != null ? ` (released result: ${r.lastReleasedScore})` : ''}</div>}
+                        <RosterModeLine row={r} />
                         <RosterLockLine row={r} assignmentId={a.id} onChanged={() => onOpen(a.id)} />
                       </td>
                       <td className="sp-hide-sm tabular-nums">{new Date(r.dueAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</td>
