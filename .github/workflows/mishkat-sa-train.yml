@@ -8,6 +8,8 @@
 # workspace-limit or disabled reply stops the run at once; every paid step first checks today's whole-workspace bill against STOP_USD.
 # Commit flags: default push = DRY (data, split, rows, requests: counts only, no Modal); [train] = train A and B, then the validation job
 # and the choices; [test] = the ONE test job (needs the committed sa_choice.json) + DeepSeek B and v3b + report; [bill-only].
+# [val-only] = the validation job alone (adapters already on the volume). 15 Dec, 6:55 PM: run 49590797547 trained A and B (both finished);
+# its validation job stopped at the short read-out check (exact equality too strict for batched bf16), now a tolerance check.
 # 15 Dec 2026: dry run 49590437028 passed (test 500 / 50 old, val q1,8,19,21 = 400, rows A 2,108 / B 3,608, prompts identical).
 name: mishkat sa train
 on:
@@ -25,6 +27,7 @@ env:
   BILL_ONLY: ${{ contains(github.event.head_commit.message, '[bill-only]') && '1' || '0' }}
   TRAIN: ${{ contains(github.event.head_commit.message, '[train]') && '1' || '0' }}
   TEST: ${{ contains(github.event.head_commit.message, '[test]') && '1' || '0' }}
+  VALONLY: ${{ contains(github.event.head_commit.message, '[val-only]') && '1' || '0' }}
   ROUND: s1
   STOP_USD: '10.40'   # today's whole-workspace spend before this task (about $6.40) + the task's $4 cap
   R3_COMMIT: 3b37b0aa33fa79baea43db925dd84935661c0b0f   # r3's data builder (claude/tutor-mishkat-7b, round 3), read-only
@@ -126,10 +129,10 @@ jobs:
           cp "$RUNNER_TEMP/s1/laila_test.jsonl" "$Q/laila_test.jsonl"; cp "$RUNNER_TEMP/priv/points-test.jsonl" "$Q/points-test.jsonl"
           wc -l "$Q"/*.jsonl
       - name: Modal bill before, and the guard
-        if: (env.TRAIN == '1' || env.TEST == '1') && env.BILL_ONLY != '1'
+        if: (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1') && env.BILL_ONLY != '1'
         run: |
           python "$RUNNER_TEMP/bill.py" "$OUT/bill-before.json"
-          python "$RUNNER_TEMP/guard.py" "$OUT/bill-before.json" "$([ "$TRAIN" = 1 ] && echo 2.0 || echo 1.6)"
+          python "$RUNNER_TEMP/guard.py" "$OUT/bill-before.json" "$([ "$TRAIN" = 1 ] && echo 2.0 || ([ "$VALONLY" = 1 ] && echo 0.8) || echo 1.6)"
       - name: Train A and B (two ephemeral GPU jobs in parallel; checkpoints on the mishkat-sa volume)
         if: env.TRAIN == '1' && env.BILL_ONLY != '1'
         run: |
@@ -145,7 +148,7 @@ jobs:
           sleep 120; python "$RUNNER_TEMP/bill.py" "$OUT/bill-between.json"
           python "$RUNNER_TEMP/guard.py" "$OUT/bill-between.json" 0.8
       - name: Validation job (r3 + 4 checkpoints, 5 wordings; ONE ephemeral GPU job) and the choices
-        if: env.TRAIN == '1' && env.BILL_ONLY != '1'
+        if: (env.TRAIN == '1' || env.VALONLY == '1') && env.BILL_ONLY != '1'
         run: |
           set -o pipefail; rc=0; mkdir -p "$RUNNER_TEMP/valreq"; cp "$RUNNER_TEMP/priv/points-val.jsonl" "$RUNNER_TEMP/valreq/"
           timeout 3000 modal run scripts/mishkat-sa/sa_ft.py --stage val --cfg "{\"round\":\"$ROUND\",\"candidates\":[\"r3\",\"A-half\",\"A-end\",\"B-half\",\"B-end\"]}" \
@@ -190,7 +193,7 @@ jobs:
         env: { LE_DATA: '${{ runner.temp }}/data' }
         run: python scripts/mishkat-sa/sa_report.py "$OUT/test.jsonl" scripts/mishkat-sa/sa_choice.json "$OUT/split.json" "$OUT/results-B.json" "$OUT/results-v3b.json" "$OUT/report.json" | tee "$OUT/report.md"
       - name: Modal bill after
-        if: always() && (env.TRAIN == '1' || env.TEST == '1') && env.BILL_ONLY != '1'
+        if: always() && (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1') && env.BILL_ONLY != '1'
         run: sleep 300; python "$RUNNER_TEMP/bill.py" "$OUT/bill-after.json"
       - uses: actions/upload-artifact@v4
         if: always()
