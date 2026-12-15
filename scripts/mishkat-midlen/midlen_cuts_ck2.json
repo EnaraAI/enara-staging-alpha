@@ -1,0 +1,47 @@
+{
+ "adapter": "ck2",
+ "lambda": 0.5,
+ "tuned_on": "LAILA-200 essays outside 150-250 words (n = 134)",
+ "traits": {
+  "task_completion": {
+   "cuts": [
+    0.5,
+    1.1
+   ],
+   "tune_qwk": 0.8396452203294382,
+   "tune_share_gap": 0.014925373134328374
+  },
+  "grammar_accuracy": {
+   "cuts": [
+    0.55,
+    1.575
+   ],
+   "tune_qwk": 0.8112676056338028,
+   "tune_share_gap": 0.0
+  },
+  "vocabulary_range": {
+   "cuts": [
+    0.05,
+    1.5
+   ],
+   "tune_qwk": 0.8290193219103171,
+   "tune_share_gap": 0.014925373134328374
+  },
+  "organisation": {
+   "cuts": [
+    0.15,
+    1.725
+   ],
+   "tune_qwk": 0.8351580760241112,
+   "tune_share_gap": 0.02985074626865669
+  },
+  "mechanics": {
+   "cuts": [
+    0.5,
+    1.9
+   ],
+   "tune_qwk": 0.7457139117916503,
+   "tune_share_gap": 0.16417910447761194
+  }
+ }
+}
