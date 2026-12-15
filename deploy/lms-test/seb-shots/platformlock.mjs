@@ -344,6 +344,9 @@ try {
     const opened = !!arFlag && await row.waitFor({ timeout: 30_000 }).then(() => true, () => false);
     if (opened) await row.click();
     const reopen = page.getByTestId('integrity-reopen');
+    // The flag's page loads after the click: read it once it is there.
+    await page.getByTestId('integrity-reason').waitFor({ timeout: 30_000 }).catch(() => undefined);
+    await reopen.waitFor({ timeout: 30_000 }).catch(() => undefined);
     check('4 (ar, phone): the director\'s integrity page shows the flag with "إعادة فتح"',
       opened && (await text(page.getByTestId('integrity-reason'))) === 'أُغلق الاختبار تلقائيًا بسبب مغادرة الصفحة.' && (await text(reopen)) === 'إعادة فتح' && (await sideways(page)) <= 1);
     await reopen.scrollIntoViewIfNeeded().catch(() => undefined);
