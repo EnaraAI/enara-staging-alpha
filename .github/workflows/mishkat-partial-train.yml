@@ -1,0 +1,124 @@
+# Mishkat partial credit, step 2 (owner GO 15 Dec 2026, PLAN_PARTIAL_CREDIT_2.md; LMS track): train a small LoRA on top of Mishkat r3 for
+# per-point yes/no marking, then evaluate r3 and the new adapter side by side, both in ephemeral `modal run` jobs (app mishkat-partial-ft;
+# deploy/lms-test/mishkat-partial/partial_ft.py). The live service (mishkat-allam) is never called, changed or redeployed; its volumes are
+# mounted read-only. Training data: AR-ASAG only (public, human-marked; pinned by sha256) + r3's own human-marked essay rows already on
+# Modal. The Egyptian history set and QAES are downloaded here only to build EVALUATION requests (never trained on). Data stays on the
+# runner and is passed to Modal as call arguments; nothing is committed; the artifact holds ids, levels, confidences and numbers, never text.
+# The Modal bill is read before the training job, between the two jobs and after the evaluation job. A workspace-limit or disabled reply
+# stops the run at once. Commit message flags: [train] (train, then evaluate), [eval-only], [bill-only]. Push to its own branch only.
+name: mishkat partial train
+on:
+  push:
+    branches: ['claude/lms-mishkat-partial-train']
+    paths: ['.github/workflows/mishkat-partial-train.yml', 'deploy/lms-test/mishkat-partial/**', 'backend/src/scripts/mishkatPartialReqs.ts']
+permissions:
+  contents: read
+concurrency:
+  group: mishkat-partial-train
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}  # 8 Dec 2026 Modal move: the second account (docs/lms/MODAL_MOVE.md)
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+  TRAIN: ${{ contains(github.event.head_commit.message, '[train]') && '1' || '0' }}
+  EVAL: ${{ (contains(github.event.head_commit.message, '[train]') || contains(github.event.head_commit.message, '[eval-only]')) && '1' || '0' }}
+  ROUND: p1
+  OUT: ${{ github.workspace }}/partial-out
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Bill script (Modal report, whole workspace today by app, this month)
+        run: |
+          mkdir -p "$OUT"
+          cat > "$RUNNER_TEMP/bill.py" <<'EOF'
+          import collections, json, subprocess, sys
+          def report(period, res=None):
+              cmd = ["modal", "billing", "report", "--for", period, "--json"] + (["--resolution", res] if res else [])
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              try:
+                  d = json.loads(r.stdout)
+              except ValueError:
+                  print(f"no billing report for {period}: {r.stderr.strip()[:200]}"); return []
+              return d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          name = lambda row: str(row.get("description") or row.get("object_name") or row.get("app_name") or "")
+          when = lambda row: str(row.get("interval_start") or row.get("interval") or row.get("start") or "")[:25]
+          rows = report("today", "h")
+          apps, hours = collections.Counter(), collections.Counter()
+          for row in rows:
+              c = float(row.get("cost") or 0); apps[name(row)] += c; hours[when(row)] += c
+              if name(row).startswith(("mishkat-partial", "mishkat-allam")): print(f"HOUR {when(row):25s} {c:8.4f}  {name(row)}")
+          for a, c in apps.most_common(): print(f"WS_APP {c:8.4f}  {a}")
+          print(f"TOTAL mishkat-partial-ft today: ${sum(c for a, c in apps.items() if a.startswith('mishkat-partial')):.4f}")
+          print(f"TOTAL workspace today: ${sum(apps.values()):.4f}")
+          month = sum(float(r.get("cost") or 0) for r in report("this month"))
+          print(f"TOTAL workspace this month: ${month:.4f}")
+          json.dump({"apps_today": dict(apps), "hours_today": dict(hours), "workspace_today": sum(apps.values()), "workspace_month": month}, open(sys.argv[1], "w"), indent=1)
+          EOF
+      - name: Modal bill before
+        run: python "$RUNNER_TEMP/bill.py" "$OUT/bill-before.json"
+      - run: npm ci --no-audit --no-fund
+        if: env.EVAL == '1'
+        working-directory: backend
+      - name: Data (runner only, pinned by sha256)
+        if: env.EVAL == '1'
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/data"; mkdir -p "$D"
+          curl -sSfL --retry 3 -o "$D/arasag.txt" 'https://raw.githubusercontent.com/leilaouahrani/AR-ASAG-Dataset/master/TXT-%20Version/Questions-%20Model%20Answers%20-%20Student%20Answers%20-%20Grade1-%20Grade2-%20%20Average%20Gold.txt'
+          echo "b1bb693f0a0967a36e3efb878620e4d18e2492e9cf6b84f6706ce21e5f6f3381  $D/arasag.txt" | sha256sum -c -
+          curl -sSfL --retry 3 -o "$D/exams.csv" https://zenodo.org/api/records/18630360/files/dataset.csv/content
+          echo "ee04db8b1c476a0faee6191150971492af478e47a64616fdf8f131ad1196206c  $D/exams.csv" | sha256sum -c -
+          curl -sSfL --retry 3 -o "$D/QAES_trait_scores.csv" https://gitlab.com/bigirqu/qaes/-/raw/fe748d39fc30b8debb7da7e5db66d01fbf47388b/QAES_trait_scores.csv
+          curl -sSfL --retry 3 -o "$D/dataset.csv" https://raw.githubusercontent.com/dinhieufam/arabic_aes/94a393b8fe6df11c779282ccdd7bc39ac175eba4/dataset.csv
+          echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/QAES_trait_scores.csv" | sha256sum -c -
+          echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/dataset.csv" | sha256sum -c -
+      - name: Build the training rows (AR-ASAG only) and the evaluation requests
+        if: env.EVAL == '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pdata" "$RUNNER_TEMP/preq"
+          python -I deploy/lms-test/mishkat-partial/build_partial.py --arasag "$RUNNER_TEMP/data/arasag.txt" --out "$RUNNER_TEMP/pdata"
+          cp "$RUNNER_TEMP/pdata/partial-stats.json" "$OUT/"
+          (cd backend && EVAL_OUT="$RUNNER_TEMP/preq" EVAL_EXAMS_CSV="$RUNNER_TEMP/data/exams.csv" EVAL_QAES_CSV="$RUNNER_TEMP/data/QAES_trait_scores.csv" EVAL_TEXT_CSV="$RUNNER_TEMP/data/dataset.csv" npx tsx src/scripts/mishkatPartialReqs.ts 2>&1 | grep -v '"level":"info"')
+          cp "$RUNNER_TEMP/preq/items.json" "$OUT/"
+      - name: Train (one ephemeral GPU job; checkpoints on the mishkat-partial volume)
+        if: env.TRAIN == '1'
+        run: |
+          set -o pipefail; rc=0
+          modal run deploy/lms-test/mishkat-partial/partial_ft.py --stage train --cfg "{\"round\":\"$ROUND\",\"maxMin\":80,\"lr\":1e-4,\"mixRatio\":0.25,\"tokensPerBatch\":8192,\"ckptEvery\":100}" \
+            --data "$RUNNER_TEMP/pdata/partial-train.jsonl" --out "$OUT/train.json" 2>&1 | tee "$RUNNER_TEMP/train.log" | grep -vE "^\s*$" | cut -c1-400 || rc=$?
+          if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/train.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
+          exit $rc
+      - name: Modal bill between the two jobs
+        if: always() && env.TRAIN == '1'
+        run: sleep 120; python "$RUNNER_TEMP/bill.py" "$OUT/bill-between.json"
+      - name: Evaluate r3 and the new adapter (one ephemeral GPU job, one cold start)
+        if: env.EVAL == '1'
+        run: |
+          if [ "$TRAIN" = 1 ] && ! python -c "import json,sys; sys.exit(0 if json.load(open('$OUT/train.json')).get('finished') or json.load(open('$OUT/train.json')).get('note') else 1)"; then
+            echo "training stopped at its time cap before the end (checkpoint kept); no evaluation"; exit 1; fi
+          set -o pipefail; rc=0
+          modal run deploy/lms-test/mishkat-partial/partial_ft.py --stage eval --cfg "{\"round\":\"$ROUND\"}" \
+            --data "$RUNNER_TEMP/pdata/heldout-arasag.jsonl" --reqs "$RUNNER_TEMP/preq" --out "$OUT/eval.json" 2>&1 | tee "$RUNNER_TEMP/eval.log" | grep -vE "^\s*$" | cut -c1-400 || rc=$?
+          if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/eval.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
+          exit $rc
+      - name: Modal bill after
+        if: always() && env.EVAL == '1'
+        run: sleep 300; python "$RUNNER_TEMP/bill.py" "$OUT/bill-after.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mishkat-partial-${{ github.run_id }}
+          path: ${{ env.OUT }}
+          retention-days: 14
