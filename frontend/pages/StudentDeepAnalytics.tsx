@@ -30,9 +30,10 @@ import { getStudent, fetchStudentAnalytics, StudentAnalytics, StudentActivityMet
 import { toast } from '../services/toastService';
 import { ErrorsToWorkOnPanel } from '../components/ErrorsToWorkOnPanel';
 import { LearnerMemoryPanel } from '../components/LearnerMemoryPanel';
+import { fmtDate, fmtDateTime } from '../services/uiFormat';
 
 const formatPct = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${Math.round(value)}%`);
-const formatDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString() : '—');
+const formatDate = (iso: string | null | undefined) => (iso ? fmtDate(iso) : '—');
 
 const STATUS_STYLES: Record<string, string> = {
   excelling: 'bg-green-50 text-green-800',
@@ -158,7 +159,7 @@ export const StudentDeepAnalytics: React.FC<{ student: Student; onBack?: () => v
             <h1 className={spark ? undefined : "text-3xl font-extrabold text-slate-900"}>{spark ? `Deep analytics: ${student.name}` : 'Deep analytics'}</h1>
             <p className={spark ? undefined : "text-slate-600 mt-1"}>
               Measured from recorded activity for {student.name} • {student.id}
-              {analytics && <> • updated {new Date(analytics.generatedAt).toLocaleString()}</>}
+              {analytics && <> • updated {fmtDateTime(analytics.generatedAt)}</>}
             </p>
           </div>
         </div>

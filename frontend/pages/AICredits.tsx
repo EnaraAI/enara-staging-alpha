@@ -26,6 +26,7 @@ import {
   LineChart,
   Line
 } from 'recharts';
+import { fmtNumber } from '../services/uiFormat';
 
 const ALL_INSTITUTIONS = 'All Institutions';
 const NEAR_LIMIT_RATIO = 0.8;
@@ -43,7 +44,7 @@ const FEATURE_LABELS: Record<string, string> = {
 function formatCredits(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 10_000) return `${Math.round(value / 1000)}K`;
-  return value.toLocaleString();
+  return fmtNumber(value);
 }
 
 export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }) => {
@@ -267,7 +268,7 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
                   <div className="flex justify-between items-end gap-2 text-sm">
                     <div>
                       <p className="font-semibold text-slate-900">{course.name}</p>
-                      <p className="text-xs text-slate-600">{course.events.toLocaleString()} requests</p>
+                      <p className="text-xs text-slate-600">{fmtNumber(course.events)} requests</p>
                     </div>
                     <span className="font-bold text-slate-900">{formatCredits(course.usage)} <span className="text-xs text-slate-600 font-normal">credits</span></span>
                   </div>
@@ -423,7 +424,7 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
                   {usageByInstitution.map((inst, i) => (
                     <tr key={i} className="border-t border-slate-100 hover:bg-slate-50">
                       <td className="px-5 py-3 font-semibold text-slate-900">{inst.name}</td>
-                      <td className="px-5 py-3 text-slate-700">{inst.students.toLocaleString()}</td>
+                      <td className="px-5 py-3 text-slate-700">{fmtNumber(inst.students)}</td>
                       <td className="px-5 py-3 font-bold text-slate-900">{formatCredits(inst.usage)}</td>
                       <td className="px-5 py-3 text-slate-700">{formatCredits(inst.limit)}</td>
                       <td className="px-5 py-3">
@@ -502,13 +503,13 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
                   <td className="px-5 py-3 text-slate-700">{user.course}</td>
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900">{user.usage.toLocaleString()}</span>
+                      <span className="font-bold text-slate-900">{fmtNumber(user.usage)}</span>
                       <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                         <div className={`h-full ${user.status === 'Warning' ? 'bg-amber-600' : 'bg-teal-600'}`} style={{ width: `${Math.min(100, pctOf(user.usage, user.limit))}%` }} />
                       </div>
                     </div>
                   </td>
-                  <td className="px-5 py-3 text-slate-700">{user.limit.toLocaleString()}</td>
+                  <td className="px-5 py-3 text-slate-700">{fmtNumber(user.limit)}</td>
                   <td className="px-5 py-3">
                     <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${
                       user.status === 'Blocked' ? 'bg-red-50 text-red-700' : user.status === 'Warning' ? 'bg-orange-50 text-orange-800' : 'bg-green-50 text-green-700'
@@ -522,7 +523,7 @@ export const AICredits: React.FC<{ isEnaraAdmin?: boolean }> = ({ isEnaraAdmin }
           </table>
         </div>
         <div className="px-5 py-3 border-t border-slate-100 text-xs text-slate-600">
-          Showing up to 20 of {rows.length.toLocaleString()} students
+          Showing up to 20 of {fmtNumber(rows.length)} students
         </div>
       </div>
     </div>

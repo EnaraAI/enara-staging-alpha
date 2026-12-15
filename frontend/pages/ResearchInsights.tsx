@@ -41,10 +41,11 @@ import {
   ActivityStatus,
 } from '../services/apiService';
 import { toast } from '../services/toastService';
+import { fmtDateTime, fmtNumber } from '../services/uiFormat';
 
 // ---- Formatting helpers (null → "—") ----
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v}%`);
-const num = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString());
+const num = (v: number | null | undefined) => (v === null || v === undefined ? '—' : fmtNumber(v));
 const mean = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const round1 = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
 
@@ -306,7 +307,7 @@ export const ResearchInsights: React.FC = () => {
         {overview && (
           <span className="text-sm text-slate-600 flex items-center gap-1.5">
             <Clock size={14} />
-            Updated {new Date(overview.generatedAt).toLocaleString()} · {overview.windowDays}-day window
+            Updated {fmtDateTime(overview.generatedAt)} · {overview.windowDays}-day window
           </span>
         )}
       </div>

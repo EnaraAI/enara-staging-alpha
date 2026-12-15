@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Link2, Trash2, UserMinus } from 'lucide-react';
 import { createParentCode, fetchParentCodes, removeParentLink, revokeParentCode, type ParentCodeList } from '../services/apiService';
+import { displayZone, fmtDate, fmtDateTime, zoneLabel } from '../services/uiFormat';
 
 // Why a parent link ended (backend PARENT_LINK_END_REASONS).
 const ENDED_LABEL: Record<string, string> = {
@@ -78,7 +79,7 @@ export const ParentAccessPanel: React.FC<{ studentId: string; studentName: strin
               {copied ? <><Check size={16} />Copied</> : <><Copy size={16} />Copy</>}
             </button>
           </div>
-          <p className="text-xs text-slate-600">Expires {new Date(fresh.expiresAt).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' })} (Cairo).
+          <p className="text-xs text-slate-600">Expires {fmtDateTime(fresh.expiresAt, { timeZone: 'Africa/Cairo' })} ({zoneLabel(displayZone('Africa/Cairo'))}).
             {fresh.emailed && (fresh.emailed.ok ? ' Emailed to the parent.' : ` Email not sent (${fresh.emailed.reason}).`)}</p>
         </div>
       )}
@@ -89,7 +90,7 @@ export const ParentAccessPanel: React.FC<{ studentId: string; studentName: strin
           <ul className="divide-y divide-slate-100">
             {data.codes.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span><code dir="ltr">…{c.hint}</code> · expires {new Date(c.expiresAt).toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo' })}</span>
+                <span><code dir="ltr">…{c.hint}</code> · expires {fmtDate(c.expiresAt, { timeZone: 'Africa/Cairo' })}</span>
                 <button type="button" onClick={() => revokeParentCode(studentId, c.id).then(load, (e) => setError(e?.message))} className="h-11 px-3 rounded-md border border-slate-300 text-slate-700 inline-flex items-center gap-1.5 font-semibold">
                   <Trash2 size={14} />Revoke
                 </button>
@@ -124,7 +125,7 @@ export const ParentAccessPanel: React.FC<{ studentId: string; studentName: strin
             <ul className="divide-y divide-slate-100">
               {data.links.filter((l) => l.status === 'ended').map((l) => (
                 <li key={l.linkId} className="py-2 text-sm text-slate-500">
-                  <span className="font-semibold">{l.parentName}</span>{l.endedAt ? ` · ended ${new Date(l.endedAt).toLocaleDateString()}` : ''}{l.endReason ? ` · ${ENDED_LABEL[l.endReason] ?? l.endReason}` : ''}
+                  <span className="font-semibold">{l.parentName}</span>{l.endedAt ? ` · ended ${fmtDate(l.endedAt)}` : ''}{l.endReason ? ` · ${ENDED_LABEL[l.endReason] ?? l.endReason}` : ''}
                 </li>
               ))}
             </ul>

@@ -1,3 +1,4 @@
+import { fmtNumber } from '../../services/uiFormat';
 // The numbers on the school admin's Spark Overview cards (step 5), from the same analytics overview the
 // classic dashboard loads (GET /analytics/overview). Pure so it can be unit-tested; nothing is invented.
 
@@ -29,7 +30,7 @@ export function changeFromLastWeek(current: number | null | undefined, weekly: W
 }
 
 /** "1 student", "6 students". */
-export const studentCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'student' : 'students'}`;
+export const studentCount = (n: number) => `${fmtNumber(n)} ${n === 1 ? 'student' : 'students'}`;
 
 export interface RiskCounts { atRiskStudents: number; lowScores: number; inactive: number; overdue: number; notStarted: number }
 

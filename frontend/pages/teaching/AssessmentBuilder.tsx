@@ -25,6 +25,7 @@ import { UsageChip } from '../../components/UsageChip';
 import { cefrCriteria, type CefrSkill } from './cefrRubric';
 import { SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../../components/spark/Cards';
 import { useUiDesign } from '../../services/useUiDesign';
+import { fmtDateTime } from '../../services/uiFormat';
 
 // Assessment builder (Phase 3): drafts, questions with points and rubrics,
 // validation, publishing versions. Students only see published versions.
@@ -380,7 +381,7 @@ export const AssessmentBuilder: React.FC = () => {
             {versions.length > 0 && (
               <section className="bg-white border border-slate-200 rounded-xl p-4">
                 <h2 className="text-sm font-semibold text-slate-800">Published versions</h2>
-                <ul className="mt-2 text-sm text-slate-700 space-y-1">{versions.map((v) => <li key={v.version}>v{v.version} · {v.totalPoints} points · {new Date(v.publishedAt).toLocaleString()}</li>)}</ul>
+                <ul className="mt-2 text-sm text-slate-700 space-y-1">{versions.map((v) => <li key={v.version}>v{v.version} · {v.totalPoints} points · {fmtDateTime(v.publishedAt)}</li>)}</ul>
                 <p className="text-xs text-slate-500 mt-2">Assignments keep the version they were given with; later edits create new versions.</p>
               </section>
             )}

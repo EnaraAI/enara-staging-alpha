@@ -32,6 +32,7 @@ import {
 } from '../services/apiService';
 import { LmsProblems } from './LmsProblems';
 import { MoodleQuizCard } from '../components/MoodleQuizCard';
+import { fmtDate, fmtDateTime } from '../services/uiFormat';
 
 // "LMS connections" (Phase 1a): register an LMS by hand (LTI 1.3), see its
 // status, deployments and launches, and the school's seats. A school admin's
@@ -218,7 +219,7 @@ export const LmsConnections: React.FC = () => {
           {newLink && (
             <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/50 p-4" data-testid="lms-registration-link">
               <Copy label="Moodle link" value={newLink.url} />
-              <p className="text-xs text-slate-500">Shown only once. Works once, until {new Date(newLink.expiresAt).toLocaleString()}. The connection will be {newLink.willBe === 'active' ? 'active straight away' : 'pending until ENARA approves it'}.</p>
+              <p className="text-xs text-slate-500">Shown only once. Works once, until {fmtDateTime(newLink.expiresAt)}. The connection will be {newLink.willBe === 'active' ? 'active straight away' : 'pending until ENARA approves it'}.</p>
               <ol className="mt-3 list-decimal pl-5 text-sm text-slate-700 space-y-1">
                 <li>Send the link to the Moodle site administrator.</li>
                 <li>In Moodle: <b>Site administration › Plugins › Activity modules › External tool › Manage tools</b>.</li>
@@ -236,9 +237,9 @@ export const LmsConnections: React.FC = () => {
                 {links.slice(0, 10).map((l) => (
                   <li key={l.id} className="flex flex-wrap items-center gap-2">
                     <span className={`text-xs font-bold uppercase px-2 py-0.5 rounded ${l.status === 'used' ? 'bg-teal-50 text-teal-700' : l.status === 'unused' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{l.status}</span>
-                    <span>made {new Date(l.createdAt).toLocaleString()}{isEnara ? ` · school ${l.institutionId}` : ''}</span>
-                    {l.status === 'unused' && <span className="text-xs text-slate-500">expires {new Date(l.expiresAt).toLocaleDateString()}</span>}
-                    {l.usedAt && <span className="text-xs text-slate-500">used {new Date(l.usedAt).toLocaleString()}</span>}
+                    <span>made {fmtDateTime(l.createdAt)}{isEnara ? ` · school ${l.institutionId}` : ''}</span>
+                    {l.status === 'unused' && <span className="text-xs text-slate-500">expires {fmtDate(l.expiresAt)}</span>}
+                    {l.usedAt && <span className="text-xs text-slate-500">used {fmtDateTime(l.usedAt)}</span>}
                     {l.lastErrorCode && l.status === 'unused' && <span className="text-xs text-red-700">last try failed: <code>{l.lastErrorCode}</code></span>}
                     {l.status === 'unused' && (
                       <button disabled={busy} className="text-xs font-semibold text-red-700" onClick={() => window.confirm('Cancel this link? It will stop working.') && act(() => revokeLmsRegistrationLink(l.id), 'Link cancelled.')}>
@@ -306,7 +307,7 @@ export const LmsConnections: React.FC = () => {
                 <span className="text-xs text-slate-500">{p.vendor} · client {p.clientId}{p.registeredVia === 'dynamic' ? ' · connected with a link' : ''}{p.hasPublicKey ? ' · pasted public key' : ''}{isEnara ? ` · school ${p.institutionId}` : ''}</span>
               </div>
               <p className="text-sm text-slate-600 mt-1">
-                {p.launchCount} launches ({p.cookielessLaunchCount} without cookies{p.storageLaunchCount ? `, ${p.storageLaunchCount} through the LMS page storage` : ''}){p.lastLaunchAt ? ` · last ${new Date(p.lastLaunchAt).toLocaleString()}` : ''}
+                {p.launchCount} launches ({p.cookielessLaunchCount} without cookies{p.storageLaunchCount ? `, ${p.storageLaunchCount} through the LMS page storage` : ''}){p.lastLaunchAt ? ` · last ${fmtDateTime(p.lastLaunchAt)}` : ''}
               </p>
               <p className="text-sm text-slate-600">
                 Deployments:{' '}
@@ -325,8 +326,8 @@ export const LmsConnections: React.FC = () => {
                   <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700" data-testid="lms-grade-sync">
                     <span className="font-semibold">Grades to the LMS:</span> {g.pending + g.processing} waiting · {g.sent} sent ·{' '}
                     <span className={g.dead ? 'text-red-700 font-semibold' : ''}>{g.dead} failed</span>
-                    {g.lastSentAt ? ` · last sent ${new Date(g.lastSentAt).toLocaleString()}` : ''}
-                    {g.lastErrorCode && <> · last error <code className="bg-white px-1 rounded">{g.lastErrorCode}</code>{g.lastErrorAt ? ` (${new Date(g.lastErrorAt).toLocaleString()})` : ''}</>}
+                    {g.lastSentAt ? ` · last sent ${fmtDateTime(g.lastSentAt)}` : ''}
+                    {g.lastErrorCode && <> · last error <code className="bg-white px-1 rounded">{g.lastErrorCode}</code>{g.lastErrorAt ? ` (${fmtDateTime(g.lastErrorAt)})` : ''}</>}
                     {!!g.activitiesMayBeDeleted?.length && (
                       <div className="mt-1 text-amber-800" data-testid="lms-activities-may-be-deleted">
                         <span className="font-semibold">LMS activity may have been deleted ({g.activitiesMayBeDeleted.length}):</span>{' '}
@@ -361,12 +362,12 @@ export const LmsConnections: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-xs text-slate-600">
-                        {!c.rosterAvailable ? 'The LMS did not offer its roster service (Names and Role Provisioning) for this course.' : c.lastRosterSyncAt ? `Last roster sync ${new Date(c.lastRosterSyncAt).toLocaleString()}` : 'Roster not synced yet.'}
+                        {!c.rosterAvailable ? 'The LMS did not offer its roster service (Names and Role Provisioning) for this course.' : c.lastRosterSyncAt ? `Last roster sync ${fmtDateTime(c.lastRosterSyncAt)}` : 'Roster not synced yet.'}
                         {c.sync?.outcome && ` · ${c.sync.outcome}${c.sync.trigger ? ` (${c.sync.trigger})` : ''}: ${c.sync.added ?? 0} added, ${c.sync.reactivated ?? 0} back, ${c.sync.removed ?? 0} removed, ${c.sync.unchanged ?? 0} unchanged`}
                         {(c.sync?.conflicts ?? 0) > 0 && ` · ${c.sync!.conflicts} role conflicts`}
                         {(c.sync?.deferred ?? 0) > 0 && ` · ${c.sync!.deferred} more next run`}
                         {(c.sync?.suppressed ?? 0) > 0 && ` · ${c.sync!.suppressed} skipped (permanently deleted at the school's request)`}
-                        {c.sync?.lastErrorCode && <> · last error <code className="bg-slate-50 px-1 rounded">{c.sync.lastErrorCode}</code>{c.sync.lastErrorAt ? ` (${new Date(c.sync.lastErrorAt).toLocaleString()})` : ''}</>}
+                        {c.sync?.lastErrorCode && <> · last error <code className="bg-slate-50 px-1 rounded">{c.sync.lastErrorCode}</code>{c.sync.lastErrorAt ? ` (${fmtDateTime(c.sync.lastErrorAt)})` : ''}</>}
                       </p>
                       <div className="flex flex-wrap gap-3 mt-1">
                         {c.rosterAvailable && (
@@ -387,7 +388,7 @@ export const LmsConnections: React.FC = () => {
                       </div>
                       {notStarted[c.id] && (
                         <ul className="mt-1 list-disc pl-5 text-xs text-slate-600" data-testid="lms-not-started-list">
-                          {notStarted[c.id].map((n) => <li key={n.lmsUserId}>{n.name ?? n.lmsUserId} <span className="text-slate-400">· listed since {new Date(n.listedSince).toLocaleDateString()}</span></li>)}
+                          {notStarted[c.id].map((n) => <li key={n.lmsUserId}>{n.name ?? n.lmsUserId} <span className="text-slate-400">· listed since {fmtDate(n.listedSince)}</span></li>)}
                         </ul>
                       )}
                     </div>

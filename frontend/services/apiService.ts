@@ -32,6 +32,8 @@ export interface SessionUser {
   lmsAccount?: boolean;
   // A school admin set this account's password: choose a new one before anything else.
   mustChangePassword?: boolean;
+  // Staff: the school's clock (e.g. Asia/Riyadh); staff screens show dates on it (services/uiFormat.ts).
+  schoolTimeZone?: string;
 }
 
 export class ApiError extends Error {
@@ -114,7 +116,9 @@ export async function refreshSession(): Promise<SessionUser | null> {
   const token = getToken();
   if (!token) return null;
   const res = await request<{ user: SessionUser }>('GET', '/api/auth/session');
-  if (res?.user) saveSession(token, res.user);
+  // A demo session stays in this tab (sessionStorage), as it was saved.
+  const demo = (() => { try { return sessionStorage.getItem(DEMO_KEY) === '1'; } catch { return false; } })();
+  if (res?.user) saveSession(token, res.user, demo);
   return res?.user ?? null;
 }
 

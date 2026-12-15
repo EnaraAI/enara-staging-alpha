@@ -13,6 +13,7 @@ import {
   setLmsPlatformPublicKey,
 } from '../services/apiService';
 import { LmsProblems } from './LmsProblems';
+import { fmtDateTime } from '../services/uiFormat';
 
 // LMS step 2: the school connection status page (S5: school admins for their
 // own school, ENARA admins for any school; never teachers). The checklist
@@ -114,7 +115,7 @@ export const initialLang = (): Lang => {
   }
 };
 
-const when = (iso: string | null | undefined, lang: Lang) => (iso ? new Date(iso).toLocaleString(lang === 'ar' ? 'ar-u-nu-latn' : undefined) : '—');
+const when = (iso: string | null | undefined, lang: Lang) => (iso ? fmtDateTime(iso, { lang }) : '—');
 
 export function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -172,7 +173,7 @@ export const InviteBox: React.FC<{
           <button type="button" className={btn} onClick={() => doCopy('link', url)} data-testid="lms-invite-copy-link">{copied === 'link' ? 'Copied ✓' : 'Copy'}</button>
         </div>
         <p className="text-xs text-slate-500 mt-1" data-testid="lms-invite-expiry" data-expires-at={expiresAt}>
-          Shown only once. Works once, until {new Date(expiresAt).toLocaleString()}. · يظهر مرة واحدة فقط ويعمل مرة واحدة.
+          Shown only once. Works once, until {fmtDateTime(expiresAt)}. · يظهر مرة واحدة فقط ويعمل مرة واحدة.
         </p>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">

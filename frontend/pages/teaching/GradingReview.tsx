@@ -16,7 +16,8 @@ import {
 } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 import { GradeHistory } from './GradeHistory';
-import { GRADING_LANG_KEY, criterionRows, gradingLocale, gradingText, initialGradingLang, type CriterionRow, type GradingLang, type GradingText } from '../../services/gradingReviewText';
+import { fmtDateTime, formatWhen } from '../../services/uiFormat';
+import { GRADING_LANG_KEY, criterionRows, gradingText, initialGradingLang, type CriterionRow, type GradingLang, type GradingText } from '../../services/gradingReviewText';
 
 // Grading oversight (autograde-v1). Enara grades, checks and releases results
 // on its own; this page is where teachers look over that work: submissions
@@ -33,7 +34,8 @@ const TONE: Record<string, string> = {
 // In Arabic the page uses the Arabic font the integrity, Saudi and parents' pages load (the app's own stack has none).
 const ARABIC_FONT: React.CSSProperties = { fontFamily: "'IBM Plex Sans Arabic', 'Source Sans 3', system-ui, sans-serif" };
 const pageFont = (t: GradingText) => (t.lang === 'ar' ? ARABIC_FONT : undefined);
-const whenText = (d: string | undefined, t: GradingText) => (d ? new Date(d).toLocaleString(gradingLocale(t.lang)) : '');
+// Dates in the page's language with Western digits, on the school's clock (services/uiFormat.ts, PR #385).
+const whenText = (d: string | undefined, t: GradingText) => fmtDateTime(d, { lang: t.lang });
 
 /** The page's language (teacher's screen language), with a switch; remembered on this device. */
 function useGradingLang(): [GradingText, () => void] {
@@ -308,7 +310,7 @@ export const SubmissionReview: React.FC<{ attemptId: string; onClose: () => void
       )}
       <details className="text-sm text-slate-600">
         <summary className="cursor-pointer">{t.history}</summary>
-        <ul className="mt-2 space-y-1" dir="ltr">{data.attempt.history.map((h: any, i: number) => <li key={i} className="break-words">{new Date(h.at).toLocaleString()} · {h.action.replace(/_/g, ' ')}{h.by?.startsWith('system:') ? ` (${h.by.slice(7)})` : ''}{h.questionId ? ` · ${h.questionId}` : ''}{h.from !== undefined && h.to !== undefined && typeof h.to !== 'object' ? ` · ${h.from} → ${h.to}` : ''}{h.reason ? `: ${h.reason}` : ''}</li>)}</ul>
+        <ul className="mt-2 space-y-1" dir="ltr">{data.attempt.history.map((h: any, i: number) => <li key={i} className="break-words">{fmtDateTime(h.at)} · {h.action.replace(/_/g, ' ')}{h.by?.startsWith('system:') ? ` (${h.by.slice(7)})` : ''}{h.questionId ? ` · ${h.questionId}` : ''}{h.from !== undefined && h.to !== undefined && typeof h.to !== 'object' ? ` · ${h.from} → ${h.to}` : ''}{h.reason ? `: ${h.reason}` : ''}</li>)}</ul>
       </details>
     </div>
   );
@@ -392,7 +394,7 @@ export const GradingReview: React.FC = () => {
 const SPARK_TONE: Record<string, 'danger' | 'warning' | 'success' | 'info' | 'neutral'> = {
   grading_exception: 'danger', needs_review: 'warning', graded_draft: 'warning', finalized: 'info', released: 'success',
 };
-const when = (d: string | undefined, t: GradingText) => (d ? new Date(d).toLocaleString(gradingLocale(t.lang) ?? undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+const when = (d: string | undefined, t: GradingText) => (d ? formatWhen(d, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }, { lang: t.lang }) : '');
 
 function GradingSpark({ queue, filter, onFilter, onOpen, t, onLang }: { queue: any; filter: string; onFilter: (f: string) => void; onOpen: (id: string) => void; t: GradingText; onLang: () => void }) {
   const c = queue?.counts || {};

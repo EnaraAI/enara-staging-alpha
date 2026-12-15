@@ -8,6 +8,7 @@ import {
 } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 import { StaffImport } from './StaffImport';
+import { fmtDate } from '../../services/uiFormat';
 
 // People (Workspace Admin, P22): the school's accounts and invitations.
 // Create a teacher or academic manager with a password (shown once; they
@@ -196,7 +197,7 @@ export const People: React.FC = () => {
             <ul className="sp-list">
               {open.map((i) => (
                 <li key={i.id}>
-                  <div className="grow"><div className="t">{i.email}</div><div className="s">{ROLES[i.role] ?? i.role} · expires {new Date(i.expiresAt).toLocaleDateString()}</div></div>
+                  <div className="grow"><div className="t">{i.email}</div><div className="s">{ROLES[i.role] ?? i.role} · expires {fmtDate(i.expiresAt)}</div></div>
                   <button onClick={() => revoke(i)} className="sp-btn ghost sm" style={{ color: 'var(--danger-text)' }}>Revoke</button>
                 </li>
               ))}
@@ -271,7 +272,7 @@ export const People: React.FC = () => {
           <ul className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white">
             {open.map((i) => (
               <li key={i.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                <span className="min-w-0 truncate">{i.email} · {ROLES[i.role] ?? i.role} · expires {new Date(i.expiresAt).toLocaleDateString()}</span>
+                <span className="min-w-0 truncate">{i.email} · {ROLES[i.role] ?? i.role} · expires {fmtDate(i.expiresAt)}</span>
                 <button onClick={() => revoke(i)} className="text-red-700 font-semibold">Revoke</button>
               </li>
             ))}

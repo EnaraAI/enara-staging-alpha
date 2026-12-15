@@ -17,7 +17,6 @@ export function initialGradingLang(): GradingLang {
   return typeof navigator !== 'undefined' && /^ar\b/i.test(navigator.language || '') ? 'ar' : 'en';
 }
 
-export const gradingLocale = (lang: GradingLang) => (lang === 'ar' ? 'ar-u-nu-latn' : undefined);
 
 const en = {
   lang: 'en' as GradingLang,

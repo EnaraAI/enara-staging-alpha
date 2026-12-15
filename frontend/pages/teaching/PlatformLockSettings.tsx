@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Lock, ShieldAlert } from 'lucide-react';
 import { fetchExamSettings, reopenAutoClosedAttempt, saveExamSettings, updateClassAssignment, type ExamMode, type ExamSettings } from '../../services/apiService';
 import { toast } from '../../services/toastService';
+import { formatWhen } from '../../services/uiFormat';
 
 // Exam mode (anti-cheating track C; backend services/platformLock.ts, docs/lms/PLATFORM_LOCK.md): Normal, In-platform lock, or
 // Locked exam (Safe Exam Browser), one per assignment. The director sets the school's default for New assignment (Normal until
@@ -24,7 +25,7 @@ const WHY: Record<string, string> = {
   heartbeat_lost: 'the test page lost its connection',
 };
 export const lockWhyText = (why: string | null | undefined) => `Closed automatically: ${WHY[why ?? ''] ?? 'the student left the page'}`;
-const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+const when = (iso: string | null | undefined) => (iso ? formatWhen(iso, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
 
 /** "Exam mode" in New assignment: only the modes this site offers (the in-platform lock for written answers only). */
 export function ExamModeField({ value, modes, onChange }: { value: ExamMode; modes: ExamMode[]; onChange: (m: ExamMode) => void }) {

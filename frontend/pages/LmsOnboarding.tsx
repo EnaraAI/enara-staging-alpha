@@ -8,6 +8,7 @@ import {
   sendLmsInviteEmail,
 } from '../services/apiService';
 import { InviteBox, LmsSchoolStatus } from './LmsSchoolStatus';
+import { fmtDateTime } from '../services/uiFormat';
 
 // LMS step 2 (ENARA admins): "New school". One form makes the school, its
 // school-admin invitation (the existing invitation flow) and a one-URL Moodle
@@ -165,7 +166,7 @@ export const LmsOnboarding: React.FC = () => {
               <li key={r.id} className="py-2 flex flex-wrap items-center gap-3 text-sm" data-testid="lms-onboarding-row" data-institution-id={r.institutionId}>
                 <span className="font-semibold text-slate-900">{r.name ?? r.institutionId}</span>
                 <span className="text-xs text-slate-500" dir="ltr">{r.institutionId}</span>
-                <span className="text-xs text-slate-500">made {new Date(r.createdAt).toLocaleString()}{r.inviteSentAt ? ` · invite sent ${new Date(r.inviteSentAt).toLocaleString()}` : ' · invite not sent yet'}</span>
+                <span className="text-xs text-slate-500">made {fmtDateTime(r.createdAt)}{r.inviteSentAt ? ` · invite sent ${fmtDateTime(r.inviteSentAt)}` : ' · invite not sent yet'}</span>
                 <span className="text-xs text-slate-500">{r.connections} connection{r.connections === 1 ? '' : 's'}{r.lastCheckOutcome ? ` · last check: ${r.lastCheckOutcome}` : ''}</span>
                 <button type="button" className="text-sm font-semibold text-teal-700" onClick={() => setOpen(open === r.institutionId ? null : r.institutionId)} data-testid="lms-onboarding-open-status">
                   {open === r.institutionId ? 'Hide status' : 'Status'}

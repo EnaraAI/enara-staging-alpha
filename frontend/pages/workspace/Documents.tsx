@@ -16,6 +16,7 @@ import { toast } from '../../services/toastService';
 import { KpiCard, SparkBadge, SparkCard, SparkPageHeader } from '../../components/spark/Cards';
 import { useUiDesign } from '../../services/useUiDesign';
 import { AlertTriangle, CheckCircle2, Files } from 'lucide-react';
+import { fmtDateTime, formatWhen } from '../../services/uiFormat';
 
 // Documents (P2): teaching materials with honest scan and extraction states.
 // Nothing here says a file is safe or processed unless the server says so.
@@ -159,7 +160,7 @@ export const Documents: React.FC = () => {
                         <tr key={d.uploadId}>
                           <td>
                             <div className="t" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><FileText size={16} style={{ color: 'var(--muted-foreground)', flex: 'none' }} />{d.fileName}</div>
-                            <div className="s">{d.uploadedAt ? new Date(d.uploadedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}{d.origin === 'demo_seed' ? ' · Demo data' : ''}</div>
+                            <div className="s">{d.uploadedAt ? formatWhen(d.uploadedAt, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '—'}{d.origin === 'demo_seed' ? ' · Demo data' : ''}</div>
                           </td>
                           <td className="sp-hide-sm">{d.curriculumName}{d.lessonTitle ? ` · ${d.lessonTitle}` : ''}</td>
                           <td style={{ maxWidth: 320 }}>
@@ -233,7 +234,7 @@ export const Documents: React.FC = () => {
                       {d.origin === 'demo_seed' && <span className="mt-1 inline-block text-[11px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">Demo data</span>}
                     </td>
                     <td className="p-3 text-slate-700">{d.curriculumName}{d.lessonTitle ? ` · ${d.lessonTitle}` : ''}</td>
-                    <td className="p-3 text-slate-600">{d.uploadedAt ? new Date(d.uploadedAt).toLocaleString() : '—'}</td>
+                    <td className="p-3 text-slate-600">{d.uploadedAt ? fmtDateTime(d.uploadedAt) : '—'}</td>
                     <td className="p-3">
                       <span className={`text-xs font-semibold px-2 py-1 rounded-full ${s.tone}`}>{s.label}</span>
                       {(d.detail || s.help) && <p className="text-xs text-slate-500 mt-1 max-w-xs">{d.detail || s.help}</p>}

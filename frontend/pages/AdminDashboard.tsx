@@ -17,6 +17,7 @@ import { toast } from '../services/toastService';
 import { WeeklySummaryCard } from '../components/proactive/WeeklySummaryCard';
 import { MemoryReportCard } from '../components/MemoryReportCard';
 import { AdminOverviewSpark } from './spark/AdminOverviewSpark';
+import { fmtDateTime, fmtNumber } from '../services/uiFormat';
 
 interface AdminDashboardProps {
   onNavigate: (page: string) => void;
@@ -89,15 +90,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, stud
 
   const placeholder = loading ? '…' : '—';
   const stats: Array<{ label: string; value: string; note: string }> = [
-    { label: 'Students', value: totals ? totals.students.toLocaleString() : placeholder, note: 'enrolled students' },
+    { label: 'Students', value: totals ? fmtNumber(totals.students) : placeholder, note: 'enrolled students' },
     {
       label: 'Active this week',
-      value: totals ? totals.activeStudents7d.toLocaleString() : placeholder,
+      value: totals ? fmtNumber(totals.activeStudents7d) : placeholder,
       note: totals && totals.students ? `${Math.round((totals.activeStudents7d / totals.students) * 100)}% of students, any recorded activity` : 'any recorded activity in the last 7 days',
     },
     { label: 'Average score', value: totals ? pct(totals.avgScore) : placeholder, note: 'mean of students\' submitted assessment scores' },
     { label: 'Lesson completion', value: totals ? pct(totals.avgLessonCompletion) : placeholder, note: 'share of available lessons completed' },
-    { label: `Tutor questions (${overview?.windowDays ?? 30}d)`, value: totals ? totals.tutorQuestions30d.toLocaleString() : placeholder, note: 'questions students asked the AI tutor' },
+    { label: `Tutor questions (${overview?.windowDays ?? 30}d)`, value: totals ? fmtNumber(totals.tutorQuestions30d) : placeholder, note: 'questions students asked the AI tutor' },
   ];
 
   const perf = overview?.performance;
@@ -124,7 +125,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, stud
             <h1 className="text-3xl font-extrabold text-slate-900">School overview</h1>
             <p className="text-slate-600 mt-1">
               {overview
-                ? `Computed from recorded activity · updated ${new Date(overview.generatedAt).toLocaleString()}`
+                ? `Computed from recorded activity · updated ${fmtDateTime(overview.generatedAt)}`
                 : 'Computed from recorded activity'}
             </p>
           </div>
@@ -167,7 +168,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, stud
         ))}
         <div className="bg-orange-50 border border-orange-200 rounded-xl p-5 text-orange-800">
           <p className="text-sm">At risk</p>
-          <p className="text-3xl font-extrabold mt-1">{risk ? atRiskCount.toLocaleString() : placeholder}</p>
+          <p className="text-3xl font-extrabold mt-1">{risk ? fmtNumber(atRiskCount) : placeholder}</p>
           <p className="text-xs mt-2">students flagged by score, inactivity or overdue work</p>
         </div>
       </section>
@@ -207,7 +208,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate, stud
                 <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 11}} />
                 <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 11}} />
                 <Tooltip
-                  formatter={(value: number) => [value.toLocaleString(), activeMetric.unit]}
+                  formatter={(value: number) => [fmtNumber(value), activeMetric.unit]}
                   labelFormatter={(label: string) => `Week of ${label}`}
                   cursor={{fill: '#f5f7fa'}}
                   contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}

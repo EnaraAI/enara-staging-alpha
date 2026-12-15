@@ -12,7 +12,8 @@ import { shot } from '../lib/state';
 // The maths teacher of 7A (phone width):
 //   - with her browser and the exam integrity page in Arabic, New assignment (an English form) still shows the option in English
 //     (one language per screen: the option follows the page it is on), ticked; she assigns an Arabic written question with it on;
-//     the class's assignment list keeps English dates with Western digits (no "٨:٣٩ ص");
+//     the class's assignment list keeps English dates with Western digits (no "٨:٣٩ ص"), and the assignment's page gives its due
+//     time on the school's clock, "Riyadh time" (services/uiFormat.ts; the session carries schoolTimeZone);
 //   - in English, the option in English; she unticks it for a second assignment of the same question;
 //   - a third assignment (an English written question) is made through the API with the default (on).
 // Eight learners of 7A answer each assignment (backend/test/fixtures/similarityClass.texts.json: a class answering on its own, except
@@ -88,6 +89,24 @@ async function expectEnglishDates(page: Page) {
   }
 }
 
+const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/;
+const flat = (s: string) => s.replace(/[\s\u202f\u00a0]+/g, ' ');
+const openAssignment = (page: Page, id: string, title: string) =>
+  page.locator(`[data-open="${id}"]`).or(page.getByRole('button', { name: new RegExp(title.replace(/[()]/g, '\\$&')) })).first().click();
+
+/** The assignment's page, with the browser in Arabic: the due time in English, on Riyadh's clock, labelled "Riyadh time"; no
+ *  Arabic-Indic digit anywhere on the page. */
+async function expectRiyadhDue(page: Page, a: { id: string; title: string; dueAt: string }) {
+  await openAssignment(page, a.id, a.title);
+  await expect(page.getByText(/Riyadh time/).first()).toBeVisible({ timeout: 30_000 });
+  const riyadh = (o: Intl.DateTimeFormatOptions) => flat(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, ...o }).format(new Date(a.dueAt)));
+  const body = flat(await page.locator('body').innerText());
+  expect(body).not.toMatch(ARABIC_DIGITS);
+  expect(body.includes(riyadh({ year: 'numeric' })) || body.includes(riyadh({})), `due ${riyadh({ year: 'numeric' })} on the page`).toBe(true);
+  expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
+  await shot(page, '81-06-assignment-riyadh-time-arabic-browser-phone');
+}
+
 /** New assignment in the teacher's app (browser in `lang`): the option's block, in English like the form, ticked by default; untick
  *  it when asked; Assign. */
 async function assignInApp(page: Page, assessmentTitle: string, title: string, lang: 'ar' | 'en', untick: boolean) {
@@ -137,6 +156,8 @@ test.describe.serial('81 · exam integrity: nearly identical written answers (se
     test.setTimeout(240_000);
     const ar = await teacherPage(browser, 'ar');
     await assignInApp(ar, TITLES.arOn, TITLES.arOn, 'ar', false);
+    const made1 = ((await enaraApi.get(`/api/assignments?classId=${CLASS}`, await token(MATHS))).assignments as any[]).find((a) => a.title === TITLES.arOn);
+    await expectRiyadhDue(ar, made1);
     await ar.context().close();
     const en = await teacherPage(browser, 'en');
     await assignInApp(en, TITLES.arOff, TITLES.arOff, 'en', true);
@@ -151,7 +172,7 @@ test.describe.serial('81 · exam integrity: nearly identical written answers (se
     st.assignments.arOff = off.id;
     // The assignment's page says it is off, in English, with a button to turn it on.
     // Spark design: the row's "Open" button (data-open); classic design: the row itself is a button named by the title.
-    await en.locator(`[data-open="${off.id}"]`).or(en.getByRole('button', { name: new RegExp(TITLES.arOff.replace(/[()]/g, '\\$&')) })).first().click();
+    await openAssignment(en, off.id, TITLES.arOff);
     const panel = en.getByTestId('similarity-alerts-panel');
     await expect(panel).toHaveAttribute('data-on', 'false', { timeout: 30_000 });
     await expect(panel).toContainText('Alerts for nearly identical written answers: off');
