@@ -1,3 +1,5 @@
+// Run 3b (15 Dec, 1:40 PM Cairo; coordinator OK for one extra batch): the relay answered again after the Modal limit was raised, so the
+// same batch runs once more, now recording the HTTP status and reply text of any failed model call.
 // Mishkat eval run 3 (owner request, 15 Dec 2026): v3b, the real ENARA engine (gradeOpenAnswer: two runs, combined, the same prompts and
 // checks as for learners), marks the SAME 50 QAES essays (seed 20261215) that Mishkat r3 marked in run 49517163828, on DeepSeek V4.1 Flash
 // through our tutor-relay (the lms-test settings: TUTOR_LLM_PROVIDER=own, the relay endpoint and model; the relay key is derived from
@@ -36,6 +38,24 @@ async function main() {
   const expect = '3,4,17,19,21,24,27,31,39,45,49,51,58,60,61,65,70,72,76,90,92,96,103,106,107,108,109,110,115,116,118,121,124,128,133,137,138,144,149,159,166,184,187,188,194,196,197,199,211,220';
   if (ids.join(',') !== expect) throw new Error('the sample differs from run 49517163828');
   console.log(`sample: seed ${SEED}, ${ids.length} essays, same ids as the r3 run`);
+
+  // Run 3 lost the relay's error text (only a code was kept). Every model HTTP call now goes through a recorder: for a failed call, the
+  // HTTP status and the first 200 characters of the reply (credential-looking text removed), or the exception name and cause code.
+  // Never the request. Counts per status, and the first 5 examples.
+  const fails: Record<string, number> = {}, failSamples: string[] = [];
+  const scrub = (s: string) => s.replace(/(Bearer\s+\S+|wk-\w+|ws-\w+|[0-9a-fA-F]{40,})/g, '[x]').replace(/\s+/g, ' ').slice(0, 200);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const note = (k: string, d: string) => { fails[k] = (fails[k] ?? 0) + 1; if (failSamples.length < 5) failSamples.push(`${k}: ${d}`); };
+    try {
+      const res = await realFetch(u, init);
+      if (!res.ok) note(`HTTP ${res.status}`, scrub(await res.clone().text().catch(() => '')));
+      return res;
+    } catch (e) {
+      note(`fetch ${e instanceof Error ? e.name : 'error'}`, scrub(String((e as { cause?: { code?: string } })?.cause?.code ?? (e instanceof Error ? e.message : ''))));
+      throw e;
+    }
+  }) as typeof fetch;
 
   const mongo = await MongoMemoryServer.create();
   process.env.MONGODB_URI = mongo.getUri();
@@ -79,7 +99,7 @@ async function main() {
   await Promise.all(Array.from({ length: conc }, worker));
   setAiCallGuard(null);
   const ok = results.filter((r) => r.status === 'ok').length;
-  const summary = { seed: SEED, n: ids.length, ok, failed: results.length - ok, modelCalls: calls, refusedCalls: refused, estUsdUpperBound: Math.round(estUsd * 10000) / 10000, model: MODEL, concurrency: conc, scoringSec: Math.round((Date.now() - s0) / 1000), startedUtc: new Date(s0).toISOString(), endedUtc: new Date().toISOString() };
+  const summary = { seed: SEED, n: ids.length, ok, failed: results.length - ok, modelCalls: calls, refusedCalls: refused, estUsdUpperBound: Math.round(estUsd * 10000) / 10000, httpFailures: fails, httpFailureSamples: failSamples, model: MODEL, concurrency: conc, scoringSec: Math.round((Date.now() - s0) / 1000), startedUtc: new Date(s0).toISOString(), endedUtc: new Date().toISOString() };
   fs.writeFileSync(path.join(out, 'results3.json'), JSON.stringify({ summary, results: results.sort((a, b) => Number(a.id) - Number(b.id)) }, null, 1));
   console.log(`summary: ${JSON.stringify(summary)}`);
   await mongoose.disconnect(); await mongo.stop();
