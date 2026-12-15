@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { enaraApi, maintenance } from '../lib/enara';
 import { ENARA, secrets } from '../lib/env';
 import { shot } from '../lib/state';
-import { TYPED, assignQuiz, failQuizzes, freshObjective, typeRightAnswers } from '../lib/integrity';
+import { SA_MATHS, TYPED, assignQuiz, failQuizzes, freshObjective, typeRightAnswers } from '../lib/integrity';
 
 // Scenario 76: exam integrity, steps 2 and 2b (docs/lms/ANTI_CHEAT.md): the rule-based flags. In the Saudi demo school (recording
 // on), a learner of 7A fails five short maths quizzes on one objective (her level on it is then weak), then takes a sixth in the app
@@ -11,6 +11,8 @@ import { TYPED, assignQuiz, failQuizzes, freshObjective, typeRightAnswers } from
 //   unexpected_correct (10 of 10 typed answers right where about 1 was expected from her level): a medium flag;
 //   score_jump (100% after five 0%), tab_leave (3 leaves) and paste: context only (signal_only), shown with the flag, never alone.
 // Each has its reason in Arabic and English and its evidence; the grade is unchanged and the learner sees nothing of it.
+// Step 8: two typed questions on the objective from a test she never took go to her review queue like any review question; she
+// answers both wrong and the flag says "both wrong" (evidence only at this level).
 // (speed needs five classmates' timings, and the review level 30 questions: covered by the backend tests.)
 const D = 'riyadh.school.enara.app';
 const MATHS = `noura.alotaibi@${D}`;
@@ -47,6 +49,13 @@ async function leavePage(page: Page, ms: number) {
   await setVisibility('visible');
 }
 
+// Step 8: typed questions on the objective in a test she never took; two of them become the confirmation questions.
+const CONFIRM_QS = [
+  { id: 'c1', type: 'short-answer', text: 'اكتب ناتج 13 × 3 بالأرقام.', correctAnswer: '39' },
+  { id: 'c2', type: 'short-answer', text: 'اكتب ناتج 14 × 2 بالأرقام.', correctAnswer: '28' },
+  { id: 'c3', type: 'short-answer', text: 'اكتب ناتج 15 × 4 بالأرقام.', correctAnswer: '60' },
+];
+
 test.describe.serial('76 · exam integrity: rule-based flags (unexpected_correct, with context) for the teacher and the director', () => {
   const st: { attemptId?: string; assignmentId?: string } = {};
 
@@ -56,6 +65,12 @@ test.describe.serial('76 · exam integrity: rule-based flags (unexpected_correct
     const objectiveId = await freshObjective(await token(DIRECTOR), `E2E-EI-${STAMP}`, 'ضرب الأعداد (سيناريو آلي)');
     const student = await token(STUDENT_EMAIL);
     await failQuizzes(await token(MATHS), student, { classId: CLASS, studentId: STUDENT_ID, objectiveId, stamp: STAMP });
+    // A published practice test on the objective that she is never given: the source of the confirmation questions (step 8).
+    const practice = await enaraApi.post<any>('/api/assessments', await token(MATHS), {
+      title: `تمرين إضافي على الضرب (${STAMP})`, ...SA_MATHS, assessmentKind: 'quiz', difficulty: 'Easy', duration: 10, status: 'active', maxAttempts: 1, answerReveal: 'after-submit',
+      instructions: 'أسئلة إضافية لسيناريو الاختبار الآلي.', questions: CONFIRM_QS.map((q) => ({ points: 1, explanation: '', objectiveIds: [objectiveId], difficulty: 2, ...q })),
+    });
+    await enaraApi.post(`/api/assessments/${(practice.assessment ?? practice).id}/publish`, await token(MATHS), {});
 
     // The sixth, in the app: ten typed answers on the objective, and an easy multiple-choice question.
     const title = `اختبار الوحدة: الضرب (${STAMP})`;
@@ -131,6 +146,48 @@ test.describe.serial('76 · exam integrity: rule-based flags (unexpected_correct
     // The page lists the flag only, never a context signal on its own.
     const list = await enaraApi.get(`/api/exam-integrity/flags?assessmentId=${encodeURIComponent(view.attempt.assessmentId)}`, await token(MATHS));
     expect((list.flags as any[]).map((f) => f.type)).toEqual(['unexpected_correct']);
+  });
+
+  test('step 8: two confirmation questions in her review queue like any review (nothing says why); both wrong: the flag says so, and stays as it was', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const teacher = await token(MATHS);
+    const student = await token(STUDENT_EMAIL);
+    let uc: any;
+    await expect.poll(async () => {
+      uc = ((await enaraApi.get(`/api/exam-integrity/attempts/${st.attemptId}`, teacher)).flags as any[]).find((f) => f.type === 'unexpected_correct');
+      return uc?.confirmation?.state;
+    }, { timeout: 60_000 }).toBe('sent');
+    expect(uc.confirmation.items).toHaveLength(2);
+    expect(uc.confirmation.items.every((i: any) => i.from === 'test')).toBe(true);
+    const due = await enaraApi.get<{ items: any[] }>('/api/me/reviews', student);
+    const mine = due.items.filter((i) => CONFIRM_QS.some((q) => q.text === i.question));
+    expect(mine).toHaveLength(2);
+    expect(JSON.stringify(due)).not.toMatch(/integrity|confirm|flag|غش|سلامة|تأكيد/i);
+    // Asked once: the answer says so (no "it comes back tomorrow").
+    for (const i of mine) expect(await enaraApi.post<any>(`/api/me/reviews/${i.id}/answer`, student, { answer: '0' })).toMatchObject({ correct: false, nextInDays: null });
+    await expect.poll(async () => (((await enaraApi.get(`/api/exam-integrity/attempts/${st.attemptId}`, teacher)).flags as any[]).find((f) => f.type === 'unexpected_correct'))?.confirmation?.state, { timeout: 30_000 }).toBe('both_wrong');
+    const after = ((await enaraApi.get(`/api/exam-integrity/attempts/${st.attemptId}`, teacher)).flags as any[]).find((f) => f.type === 'unexpected_correct');
+    expect(after).toMatchObject({ route: 'flag_teacher', strength: 'medium', confirmation: { bothWrong: true, right: 0 } });
+    // Asked once: they never come back.
+    expect(((await enaraApi.get<{ items: any[] }>('/api/me/reviews', student)).items).filter((i) => CONFIRM_QS.some((q) => q.text === i.question))).toHaveLength(0);
+    // The teacher sees the result beside the flag, in Arabic.
+    const s = await signIn(MATHS);
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ar-SA', viewport: { width: 1366, height: 900 } });
+    await context.addInitScript(([t, u]) => {
+      localStorage.setItem('enara_token', t); localStorage.setItem('enara_user', u); localStorage.setItem('enara_ui_role', 'admin'); localStorage.setItem('enara_sa_demo_tour_v1', '{"hidden":true}');
+    }, [s.token, JSON.stringify(s.user)] as const);
+    const page = await context.newPage();
+    await page.goto(`${ENARA}/`);
+    await page.getByRole('button', { name: 'Exam integrity · سلامة الاختبارات' }).first().click({ timeout: 45_000 });
+    await page.getByTestId('integrity-filter-test').selectOption((await enaraApi.get<any>(`/api/exam-integrity/attempts/${st.attemptId}`, teacher)).attempt.assessmentId);
+    await page.locator('[data-testid="integrity-flag"][data-type="unexpected_correct"]').first().click({ timeout: 30_000 });
+    const result = page.getByTestId('integrity-confirmation-result');
+    await expect(result).toHaveText('أخطأ في الاثنين', { timeout: 30_000 });
+    await expect(result).toHaveAttribute('data-state', 'both_wrong');
+    await expect(page.getByTestId('integrity-confirmation')).toContainText('طُرح عليه سؤالان قصيران في «');
+    await expect(page.getByTestId('integrity-shown-because')).toHaveCount(0); // flag level: evidence only
+    await shot(page, 'integrity-76-03-confirmation-both-wrong-ar');
+    await context.close();
   });
 
   test('who sees the flags: the teacher and the director; not another teacher, the learner or a parent', async () => {

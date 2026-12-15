@@ -3,6 +3,7 @@ import { recordLearningEvent } from './learningEvents';
 import { randomUUID } from 'crypto';
 import { ReviewItem, IReviewItem } from '../models/ReviewItem';
 import type { IAttemptAnswer } from '../models/AssessmentAttempt';
+import { CONFIRM_KEY, isConfirmKey, recordConfirmationAnswer } from '../examIntegrity/confirmation';
 
 // Spaced review: a question answered wrong comes back the next day, then after
 // 3, 7, 14 and 30 days while it keeps being answered right; a wrong answer
@@ -49,10 +50,14 @@ export async function queueQuizMistakes(params: {
 }
 
 export async function listDueReviews(studentId: string, limit = 10) {
-  const items = await ReviewItem.find({ studentId, retiredAt: null, dueAt: { $lte: new Date() } })
-    .sort({ dueAt: 1 })
-    .limit(limit);
-  return items.map((i) => ({ id: i.id, topic: i.topic, question: i.question, options: i.options?.length ? i.options : undefined }));
+  const due = { studentId, retiredAt: null, dueAt: { $lte: new Date() } };
+  // Confirmation questions (exam integrity, step 8) come first, so a backlog of older reviews never holds them back; to the
+  // learner they look like any other review question.
+  const confirm = await ReviewItem.find({ ...due, sourceKey: { $regex: `^${CONFIRM_KEY}:` } }).sort({ dueAt: 1 }).limit(limit);
+  const rest = confirm.length < limit
+    ? await ReviewItem.find({ ...due, id: { $nin: confirm.map((i) => i.id) } }).sort({ dueAt: 1 }).limit(limit - confirm.length)
+    : [];
+  return [...confirm, ...rest].map((i) => ({ id: i.id, topic: i.topic, question: i.question, options: i.options?.length ? i.options : undefined }));
 }
 
 function isRightAnswer(item: IReviewItem, given: string | number): boolean {
@@ -71,7 +76,12 @@ export async function answerReview(studentId: string, id: string, given: string 
   const item = await ReviewItem.findOne({ id, studentId, retiredAt: null });
   if (!item) return null;
   const correct = isRightAnswer(item, given);
-  if (correct) {
+  // A confirmation question (exam integrity, step 8) is asked once: it never comes back, and only its first answer counts.
+  const confirm = isConfirmKey(item.sourceKey);
+  if (confirm) {
+    item.streak = correct ? 1 : 0;
+    item.retiredAt = new Date();
+  } else if (correct) {
     item.streak += 1;
     if (item.streak >= INTERVALS.length) item.retiredAt = new Date();
     item.intervalDays = INTERVALS[Math.min(item.streak, INTERVALS.length - 1)];
@@ -82,6 +92,7 @@ export async function answerReview(studentId: string, id: string, given: string 
   item.dueAt = dueIn(item.intervalDays);
   item.lastReviewedAt = new Date();
   await item.save();
+  if (confirm) await recordConfirmationAnswer(item.sourceKey, item.id, correct);
 
   const index = Number(item.answer);
   const answerText =

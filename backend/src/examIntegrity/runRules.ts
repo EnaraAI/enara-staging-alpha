@@ -9,6 +9,7 @@ import { formatOfQuestion, inputsFor } from '../services/kt/evidenceInputs';
 import { resolveParams } from '../services/kt/params';
 import { ktMode, runInputs } from '../services/kt/ktService';
 import { logger, serializeError } from '../utils/logging';
+import { startConfirmation } from './confirmation';
 import { raiseFlag } from './flagStore';
 import { ExamIntegrityEvent, ExamIntegrityFlag, type FlagRoute } from './models';
 import { RULES, RULES_VERSION, type RouteKey } from './rules.config';
@@ -185,11 +186,13 @@ export async function runIntegrityRules(attemptId: string): Promise<RulesRun> {
     : null;
   for (const f of flags) {
     const route = routeFor(f, f.type === 'unexpected_correct' ? confirmed : null);
-    await raiseFlag({
+    const doc = await raiseFlag({
       institutionId: a.institutionId, studentId: a.studentId, attemptId: a.id, assessmentId: a.assessmentId, assignmentId: a.assignmentId ?? null, classId,
       subject: a.subject ?? null, assessmentTitle: a.assessmentTitle ?? null, type: f.type, source: RULES_SOURCE, strength: f.strength, route, score: f.score,
       reason: f.reason, evidence: f.evidence, detectorVersion: RULES_VERSION,
     });
+    // Step 8: the two confirmation questions, once per flag (at the flag level as evidence; at the review level they decide).
+    if (f.type === 'unexpected_correct') await startConfirmation(doc.id);
     raised.push({ type: f.type, strength: f.strength, route });
   }
   return { ran: true, raised };

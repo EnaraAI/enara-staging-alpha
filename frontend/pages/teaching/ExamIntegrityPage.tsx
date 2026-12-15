@@ -378,7 +378,11 @@ function RuleFacts({ flag, t, qName }: { flag: any; t: IntegrityText; qName: (id
   if (flag.type === 'unexpected_correct' && typeof e.items === 'number') {
     const qs: any[] = Array.isArray(e.questions) ? e.questions : [];
     const c = e.confirm ?? null;
-    const state = (flag.confirmation?.state as string | undefined) ?? 'not_sent';
+    const conf = (flag.confirmation ?? {}) as { state?: string; right?: number; items?: unknown[]; why?: string };
+    const state = conf.state ?? 'not_sent';
+    const result = state === 'not_both_wrong' && typeof conf.right === 'number' ? t.uc.confirmRight(conf.right, conf.items?.length ?? 2)
+      : state === 'skipped' && conf.why ? t.uc.confirmSkipped[conf.why] ?? t.uc.confirmState.skipped
+      : t.uc.confirmState[state] ?? state;
     const one = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
     const objectives = new Set(qs.map((q) => q.objectiveId).filter(Boolean));
     return (
@@ -387,6 +391,7 @@ function RuleFacts({ flag, t, qName }: { flag: any; t: IntegrityText; qName: (id
         <p className="text-sm font-semibold text-slate-900" data-testid="integrity-uc-summary">
           {t.uc.summary(e.right, e.items, e.expected, objectives.size <= 1, e.level === 'review')}
         </p>
+        {e.level === 'review' && state === 'both_wrong' && <p className="text-sm text-slate-700" data-testid="integrity-shown-because">{t.uc.shownBecause}</p>}
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
           <Row label={t.uc.items} value={e.items} />
           <Row label={t.uc.right} value={e.right} />
@@ -394,7 +399,17 @@ function RuleFacts({ flag, t, qName }: { flag: any; t: IntegrityText; qName: (id
         </dl>
         {c && (
           <p className="text-sm" data-testid="integrity-confirmation">
-            <span className="text-slate-500">{t.uc.confirm}: </span>{isolateName(t.uc.confirmPlan(c.questions ?? 2, c.objectiveTitle ?? null), c.objectiveTitle ?? null)} · <span className="font-semibold">{t.uc.confirmState[state] ?? state}</span>
+            {/* Before: what will be asked. Sent or answered: what was asked, and the result. Not asked: why. */}
+            {state === 'skipped' ? (
+              <span className="text-slate-500">{isolateName(t.uc.confirmOn(c.objectiveTitle ?? null), c.objectiveTitle ?? null)}: </span>
+            ) : (
+              <>
+                <span className="text-slate-500">{t.uc.confirm}: </span>
+                {isolateName((state === 'not_sent' || state === 'starting' ? t.uc.confirmPlan : t.uc.confirmAsked)(c.questions ?? 2, c.objectiveTitle ?? null), c.objectiveTitle ?? null)}
+                {' · '}
+              </>
+            )}
+            <span className="font-semibold" data-testid="integrity-confirmation-result" data-state={state}>{result}</span>
           </p>
         )}
         <details className="group border border-slate-200 rounded-lg" data-testid="integrity-tech">
