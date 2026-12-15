@@ -20,6 +20,7 @@ import {
   listMyAssignments,
   saveAssignmentDraft,
   startAssignmentAttempt,
+  attemptLockGate,
   submitAssignmentAttempt,
   lockHeartbeat,
   lockLeave,
@@ -70,7 +71,6 @@ import {
   getAchievements,
 } from '../controllers/meDashboard.controller';
 
-import { lockedExamGate } from '../middleware/lockedExam.middleware';
 const router = Router();
 
 router.use(authMiddleware, requireStudent);
@@ -81,17 +81,17 @@ router.use('/tutor', tutorUserLimiter(), tutorInstitutionLimiter());
 const teaching = requireFeature('teaching_workflow_enabled');
 router.get('/assignments', teaching, listMyAssignments);
 router.get('/assignments/:id', teaching, getMyAssignment);
-router.post('/assignments/:id/attempts', teaching, lockedExamGate, startAssignmentAttempt);
-router.put('/assignments/:id/attempts/:attemptId/draft', teaching, lockedExamGate, saveAssignmentDraft);
-router.post('/assignments/:id/attempts/:attemptId/submit', teaching, lockedExamGate, submitAssignmentAttempt);
-router.post('/assignments/:id/attempts/:attemptId/conversation', teaching, lockedExamGate, converseAssignmentAttempt);
+router.post('/assignments/:id/attempts', teaching, startAssignmentAttempt);
+router.put('/assignments/:id/attempts/:attemptId/draft', teaching, saveAssignmentDraft);
+router.post('/assignments/:id/attempts/:attemptId/submit', teaching, submitAssignmentAttempt);
+router.post('/assignments/:id/attempts/:attemptId/conversation', teaching, attemptLockGate, converseAssignmentAttempt);
 // In-platform lock (services/platformLock.ts): the exam page's heartbeat, and its "the student left" signal.
 router.post('/assignments/:id/attempts/:attemptId/heartbeat', teaching, lockHeartbeat);
 router.post('/assignments/:id/attempts/:attemptId/leave', teaching, lockLeave);
 // P4 speaking exams: recorded replies go through the server (STT/TTS metered).
 const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_AUDIO_BYTES, files: 1, fields: 5 } });
-router.post('/assignments/:id/attempts/:attemptId/speaking/begin', teaching, lockedExamGate, beginSpeaking);
-router.post('/assignments/:id/attempts/:attemptId/speaking/turn', teaching, lockedExamGate, tutorUserLimiter(), audioUpload.single('audio'), speakingTurn);
+router.post('/assignments/:id/attempts/:attemptId/speaking/begin', teaching, attemptLockGate, beginSpeaking);
+router.post('/assignments/:id/attempts/:attemptId/speaking/turn', teaching, attemptLockGate, tutorUserLimiter(), audioUpload.single('audio'), speakingTurn);
 router.get('/assignments/:id/attempts/:attemptId/result', teaching, getMyAssignmentResult);
 router.post('/assignments/:id/attempts/:attemptId/appeals', teaching, appealMyResult);
 const studyPlans = requireFeature('study_plans_enabled');

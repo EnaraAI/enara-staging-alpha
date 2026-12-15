@@ -11,7 +11,7 @@ import { recordGradeChange } from '../services/gradeLedger';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { lockedExamOn } from '../services/lockedExam';
 import { examIntegrityOn } from '../examIntegrity/switch';
-import { EXAM_MODES, REOPEN_UNSET, draftFromAnswers, markFlagReopened, platformLockOn, timeAfterReopen, undoAttemptEvidence, type ExamMode } from '../services/platformLock';
+import { EXAM_MODES, REOPEN_UNSET, draftFromAnswers, markFlagReopened, platformLockOn, schoolExamSettings, timeAfterReopen, undoAttemptEvidence, type ExamMode } from '../services/platformLock';
 import { ensurePlainObject } from '../utils/validation';
 import { logger } from '../utils/logging';
 import { loadAssignmentForStaff } from './assignments.controller';
@@ -105,30 +105,56 @@ export const reopenAutoClosedAttempt = asyncHandler(async (req: AuthRequest, res
   res.json({ attempt: { id: updated.id, status: updated.status, expiresAt: updated.expiresAt ?? null }, flag: flag ?? null });
 });
 
-// The director's default exam mode for new assignments (Normal until changed). Teachers read it (New assignment starts with it).
-const modesOffered = (): ExamMode[] => EXAM_MODES.filter((m) => m === 'normal' || (m === 'platform_lock' ? platformLockOn() : lockedExamOn()));
+// The director's exam settings: the default exam mode for new assignments (Normal until changed), and "Safe Exam Browser is
+// installed on our school's devices" (off until changed; only then are teachers offered "Locked exam"). Teachers read them.
+const modesOffered = (sebInstalled: boolean): ExamMode[] =>
+  EXAM_MODES.filter((m) => m === 'normal' || (m === 'platform_lock' ? platformLockOn() : lockedExamOn() && sebInstalled));
 
 export async function schoolExamDefault(institutionId: string | null | undefined): Promise<ExamMode> {
-  if (!institutionId) return 'normal';
-  const school = await Institution.findOne({ id: institutionId }).select('examSettings').lean();
-  const mode = (school?.examSettings?.defaultMode ?? 'normal') as ExamMode;
-  return modesOffered().includes(mode) ? mode : 'normal';
+  const settings = await schoolExamSettings(institutionId);
+  return modesOffered(settings.sebInstalled).includes(settings.defaultMode) ? settings.defaultMode : 'normal';
+}
+
+async function settingsView(institutionId: string | null | undefined, canChange: boolean) {
+  const settings = await schoolExamSettings(institutionId);
+  const modes = modesOffered(settings.sebInstalled);
+  return {
+    defaultMode: modes.includes(settings.defaultMode) ? settings.defaultMode : 'normal',
+    modes,
+    sebInstalled: settings.sebInstalled,
+    // Whether the site offers locked exams at all (switch LMS_LOCKED_EXAM_ENABLED): the director's setting is shown only then.
+    sebAvailable: lockedExamOn(),
+    canChange,
+  };
 }
 
 // GET /api/assignments/exam-settings
 export const getExamSettings = asyncHandler(async (req: AuthRequest, res: Response) => {
-  res.json({ defaultMode: await schoolExamDefault(req.user!.institutionId), modes: modesOffered(), canChange: req.user!.role === 'admin' });
+  res.json(await settingsView(req.user!.institutionId, req.user!.role === 'admin'));
 });
 
-// PUT /api/assignments/exam-settings { defaultMode } — the director only.
+// PUT /api/assignments/exam-settings { defaultMode?, sebInstalled? } — the director only.
 export const setExamSettings = asyncHandler(async (req: AuthRequest, res: Response) => {
   const user = req.user!;
-  if (user.role !== 'admin' || !user.institutionId) throw new AppError('Only the director can change the school default', 403, 'FORBIDDEN');
+  if (user.role !== 'admin' || !user.institutionId) throw new AppError('Only the director can change the school\'s exam settings', 403, 'FORBIDDEN');
   const body = ensurePlainObject(req.body);
-  const mode = body.defaultMode;
-  if (typeof mode !== 'string' || !(EXAM_MODES as readonly string[]).includes(mode)) throw new AppError('defaultMode must be normal, platform_lock or locked_exam', 400, 'VALIDATION_ERROR');
-  if (!modesOffered().includes(mode as ExamMode)) throw new AppError('This exam mode is not available on this site yet', 409, 'EXAM_MODE_UNAVAILABLE');
-  await Institution.updateOne({ id: user.institutionId }, { $set: { 'examSettings.defaultMode': mode, 'examSettings.updatedAt': new Date(), 'examSettings.updatedBy': user.id } });
-  await recordAudit('school_exam_default_changed', user, { institutionId: user.institutionId, type: 'institution', id: user.institutionId }, { defaultMode: mode });
-  res.json({ defaultMode: mode, modes: modesOffered(), canChange: true });
+  if (body.defaultMode === undefined && body.sebInstalled === undefined) throw new AppError('Send defaultMode or sebInstalled', 400, 'VALIDATION_ERROR');
+  if (body.sebInstalled !== undefined && typeof body.sebInstalled !== 'boolean') throw new AppError('sebInstalled must be true or false', 400, 'VALIDATION_ERROR');
+  const before = await schoolExamSettings(user.institutionId);
+  const sebInstalled = typeof body.sebInstalled === 'boolean' ? body.sebInstalled : before.sebInstalled;
+  let mode = before.defaultMode;
+  if (body.defaultMode !== undefined) {
+    if (typeof body.defaultMode !== 'string' || !(EXAM_MODES as readonly string[]).includes(body.defaultMode)) throw new AppError('defaultMode must be normal, platform_lock or locked_exam', 400, 'VALIDATION_ERROR');
+    if (!modesOffered(sebInstalled).includes(body.defaultMode as ExamMode)) {
+      throw new AppError(body.defaultMode === 'locked_exam' && lockedExamOn() ? 'Turn on "Safe Exam Browser is installed on our school\'s devices" first' : 'This exam mode is not available on this site yet', 409, 'EXAM_MODE_UNAVAILABLE');
+    }
+    mode = body.defaultMode as ExamMode;
+  }
+  // Safe Exam Browser no longer installed: a "Locked exam" default goes back to Normal (existing locked exams keep working: a student
+  // without SEB takes them under the in-platform lock).
+  if (mode === 'locked_exam' && !sebInstalled) mode = 'normal';
+  await Institution.updateOne({ id: user.institutionId }, { $set: { 'examSettings.defaultMode': mode, 'examSettings.sebInstalled': sebInstalled, 'examSettings.updatedAt': new Date(), 'examSettings.updatedBy': user.id } });
+  if (mode !== before.defaultMode) await recordAudit('school_exam_default_changed', user, { institutionId: user.institutionId, type: 'institution', id: user.institutionId }, { defaultMode: mode });
+  if (sebInstalled !== before.sebInstalled) await recordAudit('school_seb_installed_changed', user, { institutionId: user.institutionId, type: 'institution', id: user.institutionId }, { sebInstalled });
+  res.json(await settingsView(user.institutionId, true));
 });

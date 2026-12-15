@@ -1362,9 +1362,11 @@ export const reopenAutoClosedAttempt = (assignmentId: string, attemptId: string)
   request<{ attempt: { id: string; status: string; expiresAt: string | null }; flag: any | null }>('POST', `/api/assignments/${enc(assignmentId)}/attempts/${enc(attemptId)}/reopen`, {});
 // The school's default exam mode for new assignments (the director sets it; teachers start New assignment with it).
 export type ExamMode = 'normal' | 'platform_lock' | 'locked_exam';
-export const fetchExamSettings = () => request<{ defaultMode: ExamMode; modes: ExamMode[]; canChange: boolean }>('GET', '/api/assignments/exam-settings');
-export const saveExamSettings = (defaultMode: ExamMode) =>
-  request<{ defaultMode: ExamMode; modes: ExamMode[]; canChange: boolean }>('PUT', '/api/assignments/exam-settings', { defaultMode });
+// The school's exam settings (the director changes them): the default exam mode, and whether Safe Exam Browser is installed on the
+// school's devices (only then is "Locked exam" offered; sebAvailable: the site offers locked exams at all).
+export type ExamSettings = { defaultMode: ExamMode; modes: ExamMode[]; canChange: boolean; sebInstalled?: boolean; sebAvailable?: boolean };
+export const fetchExamSettings = () => request<ExamSettings>('GET', '/api/assignments/exam-settings');
+export const saveExamSettings = (change: { defaultMode?: ExamMode; sebInstalled?: boolean }) => request<ExamSettings>('PUT', '/api/assignments/exam-settings', change);
 export const reviewIntegrityFlag = (flagId: string, status: 'normal' | 'needs_followup', note?: string) =>
   request<{ flag: { id: string; status: string; reviewedByName: string | null; reviewedAt: string | null; reviewNote: string | null } }>('POST', `/api/exam-integrity/flags/${enc(flagId)}/review`, { status, ...(note ? { note } : {}) });
 // Conversation exams: without a message the examiner opens; returns the new turns.

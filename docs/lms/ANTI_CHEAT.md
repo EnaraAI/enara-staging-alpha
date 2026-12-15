@@ -321,11 +321,27 @@ only where SEB is installed. Schools install it centrally, so students never ins
   - Example: `[{"protocol":"sebs","allowed_origins":["https://<school>.enara.app"]},{"protocol":"seb","allowed_origins":["https://<school>.enara.app"]}]`.
   - Set it through Intune or GPO (`Software\Policies\Google\Chrome` or `…\Microsoft\Edge`), or through the Google Admin console.
   - Without it, the student answers the question each time, unless they tick "Always allow".
-- **Chromebooks:** SEB does not exist for ChromeOS. Use the in-platform lock instead (`docs/lms/PLATFORM_LOCK.md`), or the teacher's "Allow without Safe Exam Browser".
+- **Chromebooks:** SEB does not exist for ChromeOS. Use the in-platform lock (`docs/lms/PLATFORM_LOCK.md`); on a locked exam, a Chromebook student continues under it (below).
 - **Limits:**
   - The browser has the last word: it asks first (unless the policy above is set), and does nothing when SEB is missing. Either way the student sees the usual box with "Open in Safe Exam Browser" after 3.5 seconds.
-  - It does not open SEB by itself for a student who came from Moodle on a computer. SEB there cannot take the one-time sign-in code, so they would land on a sign-in page they cannot use. Their teacher uses "Allow without Safe Exam Browser". On iPad it works.
+  - It does not open SEB by itself for a student who came from Moodle on a computer. SEB there cannot take the one-time sign-in code, so they would land on a sign-in page they cannot use. They continue under the in-platform lock. On iPad it works.
   - Safari on iPad/iPhone: still to be confirmed on the owner's iPhone.
+
+## Never a lock-out: a locked exam without Safe Exam Browser (owner decision, 15 Dec 2026)
+
+- **Fallback:** on a "Locked exam (Safe Exam Browser)" assignment, a request without a valid SEB Config Key / Browser Exam Key is
+  not refused. The student takes the exam under the in-platform lock: the same rules first, heartbeats, closing on a tab or app
+  switch, and the teacher's one-click reopen. The server enforces it (questions only after the rules are confirmed; heartbeats
+  required), never the plain flow. SEB's auto-open still runs first; the box after it says, in the student's UI language only
+  (fusha Arabic), that they can continue in the platform's locked mode, with a "Continue with the in-platform lock" button.
+- **Mode on the attempt:** the server records the mode(s) used on the attempt (`AssessmentAttempt.examModes`: `seb`,
+  `platform_lock`, `normal`, in order). The assignment page's roster shows "Taken in: Safe Exam Browser" or "Taken in: In-platform
+  lock" (both in order when the student switched). The fallback lock's automatic close raises the same `auto_closed` flag.
+- **Director setting:** "Safe Exam Browser is installed on our school's devices" (`Institution.examSettings.sebInstalled`), off
+  by default. Only when it is on do teachers see "Locked exam (Safe Exam Browser)"; otherwise Normal and In-platform lock. The API
+  refuses a new locked exam with `409 SEB_NOT_INSTALLED`. Existing locked exams in a school with it off keep working through the fallback.
+- **Details and tests:** `docs/lms/LOCKED_EXAM_SEB.md`, `backend/test/lockedExam.test.ts` (tests 2, 8, 11 to 13),
+  `e2e/tests/75-locked-exam.spec.ts`, `e2e/tests/80-platform-lock.spec.ts`.
 
 ## For track C
 

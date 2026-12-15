@@ -65,7 +65,9 @@ export interface IInstitution extends Document {
   // classification levels), edited by the school admin. Unset = the defaults in saudi/config.ts. Read through saudi/config.ts only.
   saPack?: Record<string, unknown>;
   // The director's default exam mode for new assignments (services/platformLock.ts): Normal until changed.
-  examSettings?: { defaultMode?: 'normal' | 'platform_lock' | 'locked_exam'; updatedAt?: Date; updatedBy?: string };
+  // The director's exam settings: the default exam mode for new assignments, and whether Safe Exam Browser is installed on the
+  // school's devices (off by default: then teachers are not offered "Locked exam (Safe Exam Browser)").
+  examSettings?: { defaultMode?: 'normal' | 'platform_lock' | 'locked_exam'; sebInstalled?: boolean; updatedAt?: Date; updatedBy?: string };
 }
 
 const institutionSchema = new Schema<IInstitution>(
@@ -94,7 +96,7 @@ const institutionSchema = new Schema<IInstitution>(
       ealLearners: Boolean,
     },
     saPack: { type: Schema.Types.Mixed, default: undefined },
-    examSettings: { type: { defaultMode: { type: String, enum: ['normal', 'platform_lock', 'locked_exam'] }, updatedAt: Date, updatedBy: String, _id: false }, default: undefined },
+    examSettings: { type: { defaultMode: { type: String, enum: ['normal', 'platform_lock', 'locked_exam'] }, sebInstalled: Boolean, updatedAt: Date, updatedBy: String, _id: false }, default: undefined },
   },
   { timestamps: true }
 );

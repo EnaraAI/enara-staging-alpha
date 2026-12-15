@@ -149,6 +149,8 @@ test.describe.serial('80 · in-platform lock: rules first, leaving closes and su
       await expect(mode).toBeVisible();
       expect(await mode.innerText()).not.toMatch(ARABIC_LETTERS); // teacher pages are English
       await expect(dialog.getByTestId('exam-mode-platform_lock').getByRole('radio')).toBeChecked({ timeout: 15_000 });
+      // "Locked exam (Safe Exam Browser)" is not offered: this school's director has not said SEB is installed on its devices.
+      await expect(dialog.getByTestId('exam-mode-locked_exam')).toHaveCount(0);
       const tutor = dialog.locator('label', { hasText: /^AI tutor while open/ }).locator('select');
       await expect(tutor).toBeDisabled();
       await expect(tutor).toHaveValue('blocked');
@@ -252,6 +254,8 @@ test.describe.serial('80 · in-platform lock: rules first, leaving closes and su
     const row = page.locator('tr', { hasText: st.enName! });
     const closedLine = row.getByTestId('roster-auto-closed');
     await expect(closedLine).toContainText('Closed automatically: the student left the test page', { timeout: 30_000 });
+    // The mode the server recorded for her attempt.
+    await expect(row.getByTestId('roster-exam-mode')).toHaveText('Taken in: In-platform lock');
     await closedLine.scrollIntoViewIfNeeded();
     await bothWidths(page, 'teacher-reopen-en', 'desktop');
     const reopened = page.waitForResponse((r) => r.url().endsWith(`/attempts/${st.enAttempt}/reopen`));
@@ -340,7 +344,8 @@ test.describe.serial('80 · in-platform lock: rules first, leaving closes and su
     await page.getByRole('button', { name: PAGE_LINK }).first().click();
     await expect(page.getByTestId('integrity-page')).toHaveAttribute('dir', 'rtl', { timeout: 30_000 });
     await page.getByTestId('integrity-filter-test').selectOption(st.assessmentId!);
-    const row = page.locator('[data-testid="integrity-flag"][data-type="auto_closed"]', { hasText: st.arName! });
+    // This run's test only (the list can show other flags for a moment before the filter applies).
+    const row = page.locator('[data-testid="integrity-flag"][data-type="auto_closed"]', { hasText: st.arName! }).filter({ hasText: TITLES.ar });
     await expect(row).toContainText('أُغلق الاختبار تلقائيًا', { timeout: 30_000 });
     await row.click();
     await expect(page.getByTestId('integrity-reason')).toHaveText('أُغلق الاختبار تلقائيًا بسبب مغادرة الصفحة.');

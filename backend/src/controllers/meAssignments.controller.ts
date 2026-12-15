@@ -1,5 +1,5 @@
 import { forLearner } from '../assessment/questionBridge';
-import { Response } from 'express';
+import { NextFunction, Response } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import { randomUUID } from 'crypto';
@@ -22,7 +22,7 @@ import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from '../services/gradeLedger';
 import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
-import { isLocked, lockedExamStatus } from '../services/lockedExam';
+import { isLocked, lockedExamStatus, sebVerified } from '../services/lockedExam';
 import { integrityFor } from '../examIntegrity/events';
 import { orderForAttempt, shuffleOn } from '../services/examShuffle';
 import { LOCK_ACTOR, LOCK_WHYS, PLATFORM_LOCK_BEAT_MS, PLATFORM_LOCK_LOST_MS, heartbeatLost, isPlatformLocked, recordAutoClose, type LockWhy } from '../services/platformLock';
@@ -44,6 +44,17 @@ export const GRACE_MS = 2 * 60 * 1000;
 
 // In-platform lock (services/platformLock.ts): written exams only.
 const lockedHere = (a: IAssignment) => isPlatformLocked(a) && (a.format ?? 'written') === 'written';
+/** Attempts on this assignment can be under the lock: an in-platform lock assignment, or a Safe Exam Browser exam (its fallback). */
+const lockCapable = (a: IAssignment) => isLocked(a) || lockedHere(a);
+export type AttemptMode = 'seb' | 'platform_lock' | 'normal';
+/**
+ * The exam mode of this request, decided by the server: on a Safe Exam Browser exam, 'seb' when SEB with this exam's settings is
+ * verified, otherwise the in-platform lock (never a refusal, never the plain flow); on an in-platform lock assignment, the lock.
+ */
+function modeFor(req: AuthRequest, a: IAssignment, studentId: string): AttemptMode {
+  if (isLocked(a)) return sebVerified(req, a, studentId) ? 'seb' : 'platform_lock';
+  return lockedHere(a) ? 'platform_lock' : 'normal';
+}
 const lockTimes = { beatEveryMs: PLATFORM_LOCK_BEAT_MS, lostAfterMs: PLATFORM_LOCK_LOST_MS };
 type LockRecord = { closes?: number; reopens?: unknown[]; closedAt?: Date | null; why?: string | null } | null | undefined;
 /** Closed by the lock and not reopened since. */
@@ -187,8 +198,9 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
   const studentId = req.user!.studentId!;
   const a = await loadMine(studentId, String(req.params.id));
   const version = await getVersion(a.assessmentId, a.assessmentVersion);
-  const locked = lockedHere(a);
-  if (locked) {
+  const mode = modeFor(req, a, studentId);
+  const locked = mode === 'platform_lock';
+  if (lockCapable(a)) {
     // A page that went silent too long is closed before anything is shown (server-authoritative).
     const open = await AssessmentAttempt.findOne({ studentId, assignmentId: a.id, status: 'in-progress' });
     if (open) await closeIfSilent(a, open);
@@ -196,7 +208,7 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
   const attempts = await AssessmentAttempt.find({ studentId, assignmentId: a.id }).sort({ createdAt: 1 }).lean();
   const submitted = attempts.filter((t) => t.status === 'submitted');
   const latestAttempt = attempts[attempts.length - 1];
-  const lockClosed = locked && latestAttempt?.status === 'submitted' && closedByLock(latestAttempt.platformLock) ? latestAttempt.platformLock : null;
+  const lockClosed = lockCapable(a) && latestAttempt?.status === 'submitted' && closedByLock(latestAttempt.platformLock) ? latestAttempt.platformLock : null;
   kickGrading(submitted.filter((t) => t.gradingStatus !== 'released').map((t) => t.id));
   const reveal = mayRevealKey(a, studentId, submitted.length);
   const w = submissionWindow(a, studentId);
@@ -228,7 +240,8 @@ export const getMyAssignment = asyncHandler(async (req: AuthRequest, res: Respon
     canStart: w.open && submitted.length < a.maxAttempts && !lockClosed,
     window: w,
     // In-platform lock: the warning comes before Start; a test it closed says so (and waits for the teacher to reopen it).
-    ...(locked ? { platformLock: { enabled: true, ...lockTimes, closed: lockClosed ? { why: lockClosed.why ?? null, at: lockClosed.closedAt ?? null } : null } } : {}),
+    // On a Safe Exam Browser exam without SEB, this is its fallback (lockedExam.fallback).
+    ...(locked || lockClosed ? { platformLock: { enabled: locked, ...lockTimes, closed: lockClosed ? { why: lockClosed.why ?? null, at: lockClosed.closedAt ?? null } : null } } : {}),
     openAttemptId: attempts.find((t) => t.status === 'in-progress')?.id ?? null,
     attempts: submitted.map((t) => resultView(t as never, reveal)),
   });
@@ -334,7 +347,9 @@ export async function closeForLeaving(a: IAssignment, attempt: AttemptDoc, why: 
     { new: true },
   );
   if (!claimed) return (await AssessmentAttempt.findOne({ id: attempt.id })) ?? attempt;
-  const answers = { ...((claimed.draftAnswers as Record<string, string | number>) || {}), ...(lastAnswers ?? {}) };
+  // A conversation or speaking exam (a Safe Exam Browser exam's fallback) submits exactly what was said, as its own submit does.
+  const typed = (a.format ?? 'written') === 'written' ? lastAnswers ?? {} : {};
+  const answers = { ...((claimed.draftAnswers as Record<string, string | number>) || {}), ...typed };
   const notes: Record<LockWhy, string> = {
     page_hidden: 'in-platform lock: the student left the page; answers so far submitted',
     fullscreen_exit: 'in-platform lock: the student left full screen; answers so far submitted',
@@ -371,7 +386,7 @@ export async function sweepSilentLocks(opts: { limit?: number } = {}) {
   let closed = 0;
   for (const attempt of due) {
     const a = attempt.assignmentId ? await Assignment.findOne({ id: attempt.assignmentId }) : null;
-    if (!a || !lockedHere(a) || !heartbeatLost(attempt)) continue;
+    if (!a || !lockCapable(a) || !heartbeatLost(attempt)) continue;
     const r = await closeIfSilent(a, attempt);
     if (r.status === 'submitted') closed += 1;
   }
@@ -383,7 +398,7 @@ export async function sweepSilentLocks(opts: { limit?: number } = {}) {
  * past its time limit is closed by the time limit instead (saved answers, and nothing for the teacher to reopen).
  */
 export async function closeIfSilent(a: IAssignment, attempt: AttemptDoc) {
-  if (!lockedHere(a)) return attempt;
+  if (!lockCapable(a)) return attempt;
   const current = await closeExpired(a, attempt);
   if (!heartbeatLost(current)) return current;
   return closeForLeaving(a, current, 'heartbeat_lost');
@@ -395,23 +410,36 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
   const a = await loadMine(studentId, String(req.params.id));
   let open = await AssessmentAttempt.findOne({ studentId, assignmentId: a.id, status: 'in-progress' });
   if (open) open = await closeExpired(a, open);
-  // An attempt that started before the lock was switched on stays as it started (like the order of questions).
-  const locked = lockedHere(a) && !(open && open.status === 'in-progress' && !open.platformLock);
-  if (locked) {
+  const mode = modeFor(req, a, studentId);
+  // On an in-platform lock assignment, an attempt that started before the lock was switched on stays as it started (like the
+  // order of questions). On a Safe Exam Browser exam without SEB the lock always applies (its fallback), also to an attempt that
+  // started in SEB.
+  const locked = mode === 'platform_lock' && (isLocked(a) || !(open && open.status === 'in-progress' && !open.platformLock));
+  if (lockCapable(a)) {
     if (open && open.status === 'in-progress') open = await closeIfSilent(a, open);
-    // Closed by the lock and not reopened: no new attempt either (the teacher reopens this one).
+    // Closed by the lock and not reopened: no new attempt either (the teacher reopens this one), in any mode.
     const latest = open?.status === 'in-progress' ? open : await AssessmentAttempt.findOne({ studentId, assignmentId: a.id }).sort({ createdAt: -1 });
     if (latest && latest.status === 'submitted' && closedByLock(latest.platformLock)) throw lockClosedError(latest.platformLock);
+  }
+  if (locked) {
     // The warning comes first: no question is sent before the student confirms it.
     if ((req.body as { platformLockAccepted?: unknown } | undefined)?.platformLockAccepted !== true) throw lockConfirmError();
     if (open && open.status === 'in-progress') {
       const now = new Date();
+      const lockSet = open.platformLock
+        ? { 'platformLock.acceptedAt': now, 'platformLock.lastBeatAt': now }
+        : { platformLock: { acceptedAt: now, lastBeatAt: now, closedAt: null, why: null, closes: 0, reopens: [] } };
       open = (await AssessmentAttempt.findOneAndUpdate(
         { id: open.id, status: 'in-progress' },
-        { $set: { 'platformLock.acceptedAt': now, 'platformLock.lastBeatAt': now }, $push: { history: { at: now, by: req.user!.id, action: 'platform_lock_accepted' } } },
+        { $set: lockSet, $addToSet: { examModes: mode }, $push: { history: { at: now, by: req.user!.id, action: 'platform_lock_accepted' } } },
         { new: true },
       )) ?? open;
     }
+  } else if (open && open.status === 'in-progress') {
+    // Resumed in Safe Exam Browser (or without a lock): the lock's clock stops, since SEB keeps the student on the exam; leaving
+    // SEB later asks for the rules again. The mode is recorded either way.
+    const pause = mode === 'seb' && open.platformLock?.acceptedAt ? { $set: { 'platformLock.acceptedAt': null } } : {};
+    open = (await AssessmentAttempt.findOneAndUpdate({ id: open.id, status: 'in-progress' }, { ...pause, $addToSet: { examModes: mode } }, { new: true })) ?? open;
   }
   const version = await getVersion(a.assessmentId, a.assessmentVersion);
   if (!open || open.status !== 'in-progress') {
@@ -441,6 +469,7 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
       ...(a.shuffleOrder === true && shuffleOn() && (a.format ?? 'written') === 'written' ? { shuffled: true } : {}),
       expiresAt: limitEnd && limitEnd < lastSubmission ? limitEnd : limitEnd ? lastSubmission : undefined,
       ...(locked ? { platformLock: { acceptedAt: now, lastBeatAt: now, closedAt: null, why: null, closes: 0, reopens: [] } } : {}),
+      examModes: [mode],
       history: [{ at: now, by: req.user!.id, action: 'started' }, ...(locked ? [{ at: now, by: req.user!.id, action: 'platform_lock_accepted' }] : [])],
     }).catch(async (error) => {
       if ((error as { code?: number }).code !== 11000) throw error;
@@ -482,7 +511,7 @@ export const saveAssignmentDraft = asyncHandler(async (req: AuthRequest, res: Re
   if (a.format === 'english_conversation') throw new AppError('Speaking exams save what you say to the examiner', 409, 'SPEAKING_EXAM');
   const answers = normalizeAnswers(ensurePlainObject(req.body).answers);
   const now = new Date();
-  const lockOn = lockedHere(a) && !!(await lockCheck(a, studentId, String(req.params.attemptId)));
+  const lockOn = modeFor(req, a, studentId) === 'platform_lock' && !!(await lockCheck(a, studentId, String(req.params.attemptId), isLocked(a)));
   const saved = await AssessmentAttempt.findOneAndUpdate(
     {
       id: String(req.params.attemptId),
@@ -505,7 +534,9 @@ export const submitAssignmentAttempt = asyncHandler(async (req: AuthRequest, res
   const attempt = await AssessmentAttempt.findOne({ id: String(req.params.attemptId), studentId, assignmentId: a.id });
   if (!attempt) throw new AppError('Attempt not found', 404);
   let result = attempt;
-  if (attempt.status === 'in-progress' && lockedHere(a) && attempt.platformLock) {
+  if (attempt.status === 'in-progress' && modeFor(req, a, studentId) === 'platform_lock' && (attempt.platformLock || isLocked(a))) {
+    // Without Safe Exam Browser on its exam, an attempt that started in SEB confirms the in-platform lock first.
+    if (!attempt.platformLock) throw lockConfirmError();
     // Server-authoritative: a page that went silent too long is closed with what was saved, not with what it sends now.
     const checked = await closeIfSilent(a, attempt);
     if (checked.status !== 'in-progress') throw lockClosedError(checked.platformLock);
@@ -534,12 +565,16 @@ export const submitAssignmentAttempt = asyncHandler(async (req: AuthRequest, res
 
 /**
  * The open locked attempt a lock request is about: closed now if silent too long (409), or not confirmed yet (409). Null for an
- * attempt that started before the lock was switched on (no lock for it).
+ * attempt that started before the lock was switched on (no lock for it), unless the lock is required (a Safe Exam Browser exam
+ * without SEB: an attempt that started in SEB confirms the lock first).
  */
-async function lockCheck(a: IAssignment, studentId: string, attemptId: string) {
+export async function lockCheck(a: IAssignment, studentId: string, attemptId: string, required = false) {
   const attempt = await AssessmentAttempt.findOne({ id: attemptId, studentId, assignmentId: a.id });
   if (!attempt) throw new AppError('Attempt not found', 404);
-  if (!attempt.platformLock) return null;
+  if (!attempt.platformLock) {
+    if (required && attempt.status === 'in-progress') throw lockConfirmError();
+    return null;
+  }
   if (attempt.status !== 'in-progress') {
     if (closedByLock(attempt.platformLock)) throw lockClosedError(attempt.platformLock);
     throw new AppError('This attempt is no longer open', 409, 'ATTEMPT_CLOSED');
@@ -550,12 +585,24 @@ async function lockCheck(a: IAssignment, studentId: string, attemptId: string) {
   return attempt;
 }
 
+/**
+ * The routes that answer inside an attempt besides save and submit (conversation and speaking turns): under the lock, the same
+ * check as a save (closed if silent too long, confirmed first). Safe Exam Browser never refuses a request any more: without it, the
+ * in-platform lock applies (services/lockedExam.ts).
+ */
+export const attemptLockGate = asyncHandler(async (req: AuthRequest, _res: Response, next: NextFunction) => {
+  const studentId = req.user!.studentId!;
+  const a = await loadMine(studentId, String(req.params.id));
+  if (modeFor(req, a, studentId) === 'platform_lock') await lockCheck(a, studentId, String(req.params.attemptId), isLocked(a));
+  next();
+});
+
 // POST /api/me/assignments/:id/attempts/:attemptId/heartbeat — the locked exam page is still open and in front (every few seconds).
 export const lockHeartbeat = asyncHandler(async (req: AuthRequest, res: Response) => {
   const studentId = req.user!.studentId!;
   const a = await loadMine(studentId, String(req.params.id));
-  if (!lockedHere(a)) throw new AppError('This test has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
-  const attempt = await lockCheck(a, studentId, String(req.params.attemptId));
+  if (modeFor(req, a, studentId) !== 'platform_lock') throw new AppError('This test has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
+  const attempt = await lockCheck(a, studentId, String(req.params.attemptId), isLocked(a));
   if (!attempt) throw new AppError('This attempt has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
   const now = new Date();
   await AssessmentAttempt.updateOne({ id: attempt.id, status: 'in-progress' }, { $set: { 'platformLock.lastBeatAt': now } });
@@ -567,7 +614,7 @@ export const lockHeartbeat = asyncHandler(async (req: AuthRequest, res: Response
 export const lockLeave = asyncHandler(async (req: AuthRequest, res: Response) => {
   const studentId = req.user!.studentId!;
   const a = await loadMine(studentId, String(req.params.id));
-  if (!lockedHere(a)) throw new AppError('This test has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
+  if (modeFor(req, a, studentId) !== 'platform_lock') throw new AppError('This test has no in-platform lock', 409, 'NOT_PLATFORM_LOCKED');
   const body = ensurePlainObject(req.body ?? {});
   const why = typeof body.why === 'string' && (LOCK_WHYS as readonly string[]).includes(body.why) && body.why !== 'heartbeat_lost' ? (body.why as LockWhy) : null;
   if (!why) throw new AppError('why must be page_hidden or fullscreen_exit', 400, 'VALIDATION_ERROR');
