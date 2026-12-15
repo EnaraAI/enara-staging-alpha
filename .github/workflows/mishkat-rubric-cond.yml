@@ -1,0 +1,119 @@
+# Rubric-conditioned marking of r3 (owner-approved goal, 15 Dec 2026; LMS track; branch claude/lms-mishkat-rubric-cond, never merged,
+# no PR). Scripts: scripts/mishkat-rubric/ (plan PLAN_RUBRIC_COND.md, fixed split split.json, both committed before any scoring).
+# Nothing live: the live `mishkat-allam` app, tutor-relay and lms-test are never called, deployed or changed; no /health. No DeepSeek,
+# no Anthropic. No training: inference only.
+#   default push   DRY: downloads the public data (pinned by sha256 / commit) on the runner, builds the one request batch, prints counts.
+#   [gpu-rc]       reads the Modal bill first and runs ONLY if today's workspace spend + the job's estimate stays under LIMIT_USD (12.50,
+#                  the owner's stop); then ONE ephemeral `modal run` (rc_job.py: r3 read-only, one cold start, one batch, no retries),
+#                  then the bill after. Two artifacts: rc-pick (the parts the variant is chosen on) and rc-sealed (held-out parts and
+#                  LAILA-200, opened only after the choice is committed). Ids and numbers only, never text.
+# test.enara.app is frozen.
+name: mishkat rubric cond
+on:
+  push:
+    branches: ['claude/lms-mishkat-rubric-cond']
+    paths: ['.github/workflows/mishkat-rubric-cond.yml', 'scripts/mishkat-rubric/**']
+permissions:
+  contents: read
+concurrency:
+  group: mishkat-rubric-cond
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+  GPU: ${{ contains(github.event.head_commit.message, '[gpu-rc]') && '1' || '0' }}
+  LIMIT_USD: '12.50'   # owner's stop for today (workspace bill)
+  JOB_EST_USD: '0.90'
+jobs:
+  rc:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q numpy==2.2.6 modal
+      - name: Bill script (whole workspace today, by app; this month)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cat > "$RUNNER_TEMP/bill.py" <<'EOF'
+          import collections, json, subprocess, sys
+          def report(period, res=None):
+              r = subprocess.run(["modal", "billing", "report", "--for", period, "--json"] + (["--resolution", res] if res else []), capture_output=True, text=True)
+              try: d = json.loads(r.stdout)
+              except ValueError: print(f"no billing report for {period}: {r.stderr.strip()[:200]}"); return None
+              return d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          name = lambda row: str(row.get("description") or row.get("object_name") or row.get("app_name") or "")
+          rows = report("today", "h"); ok = rows is not None; apps = collections.Counter()
+          for row in rows or []: apps[name(row)] += float(row.get("cost") or 0)
+          for a, c in apps.most_common(): print(f"WS_APP {c:8.4f}  {a}")
+          print(f"TOTAL workspace today: ${sum(apps.values()):.4f}")
+          json.dump({"ok": ok, "apps_today": dict(apps), "workspace_today": sum(apps.values())}, open(sys.argv[1], "w"), indent=1)
+          EOF
+      - name: Data (runner only, pinned)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/data"; mkdir -p "$D"
+          curl -sSfL --retry 3 -o "$D/qaes_scores.csv" https://gitlab.com/bigirqu/qaes/-/raw/fe748d39fc30b8debb7da7e5db66d01fbf47388b/QAES_trait_scores.csv
+          curl -sSfL --retry 3 -o "$D/qaes_texts.csv" https://raw.githubusercontent.com/dinhieufam/arabic_aes/94a393b8fe6df11c779282ccdd7bc39ac175eba4/dataset.csv
+          curl -sSfL --retry 3 -o "$D/exams.csv" https://zenodo.org/api/records/18630360/files/dataset.csv/content
+          curl -sSfL --retry 3 -o "$D/arasag.txt" "https://raw.githubusercontent.com/leilaouahrani/AR-ASAG-Dataset/d9456f694656f9a6730fda14bbfbc4769cdbbdb5/TXT-%20Version/Questions-%20Model%20Answers%20-%20Student%20Answers%20-%20Grade1-%20Grade2-%20%20Average%20Gold.txt"
+          git clone -q https://gitlab.com/bigirqu/laila.git "$D/laila" && git -C "$D/laila" checkout -q 91a682de4dbab3fdcb58aef9cbaa35bf8ab2bf77
+          echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/qaes_scores.csv" | sha256sum -c -
+          echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/qaes_texts.csv" | sha256sum -c -
+          echo "ee04db8b1c476a0faee6191150971492af478e47a64616fdf8f131ad1196206c  $D/exams.csv" | sha256sum -c -
+          echo "b1bb693f0a0967a36e3efb878620e4d18e2492e9cf6b84f6706ce21e5f6f3381  $D/arasag.txt" | sha256sum -c -
+          echo "008cccf8eeb493496a288b465cbf7a8990646235fa20a0ce1ff7489d3c90e6e2  $D/laila/essays_and_scores/all_essays_with_indivdual_rater_scores.csv" | sha256sum -c -
+          git fetch -q --depth 1 origin claude/tutor-lms-recal-results && git show FETCH_HEAD:summary.json > "$D/laila_heldout_summary.json"
+      - name: Check the committed split, then build the one request batch (CPU)
+        env: { LE_DATA: '${{ runner.temp }}/data' }
+        run: |
+          set -euo pipefail
+          cp scripts/mishkat-rubric/split.json "$RUNNER_TEMP/split.committed.json"
+          python scripts/mishkat-rubric/rc_split.py
+          cmp scripts/mishkat-rubric/split.json "$RUNNER_TEMP/split.committed.json" && echo "split reproduces the committed one"
+          python scripts/mishkat-rubric/rc_build.py "$RUNNER_TEMP/requests.jsonl"
+          echo "requests sha256: $(sha256sum "$RUNNER_TEMP/requests.jsonl" | cut -c1-16)"
+      - name: Bill before, and the spend guard
+        if: env.GPU == '1'
+        run: |
+          python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/out/bill-before.json"
+          python - <<'EOF'
+          import json, os
+          b = json.load(open(os.environ["GITHUB_WORKSPACE"] + "/out/bill-before.json"))
+          lim, est = float(os.environ["LIMIT_USD"]), float(os.environ["JOB_EST_USD"])
+          go = b["ok"] and b["workspace_today"] + est < lim
+          print(f"GUARD today ${b['workspace_today']:.2f} + job ~${est:.2f} {'<' if go else '>='} ${lim:.2f}: {'RUN' if go else 'STOP (no GPU job started)'}")
+          open(os.environ["GITHUB_ENV"], "a").write(f"GO={'1' if go else '0'}\n")
+          EOF
+      - name: r3 on every variant (ONE ephemeral modal run; inference only)
+        if: env.GPU == '1' && env.GO == '1'
+        run: |
+          set -o pipefail
+          mkdir -p "$GITHUB_WORKSPACE/pick" "$GITHUB_WORKSPACE/sealed"
+          timeout 2400 modal run scripts/mishkat-rubric/rc_job.py --requests "$RUNNER_TEMP/requests.jsonl" --out-pick "$GITHUB_WORKSPACE/pick/pick.jsonl" --out-sealed "$GITHUB_WORKSPACE/sealed/sealed.jsonl" 2>&1 \
+            | grep -E "RC_JOB|Error|rror:|disabled|limit|billing" | grep -viE "secret|token" | cut -c1-600 || true
+          wc -l "$GITHUB_WORKSPACE/pick/pick.jsonl" "$GITHUB_WORKSPACE/sealed/sealed.jsonl" || true
+      - name: Wait for the billing report
+        if: always() && env.GPU == '1' && env.GO == '1'
+        run: sleep 300
+      - name: Bill after
+        if: always() && env.GPU == '1' && env.GO == '1'
+        run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/out/bill-after.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc-pick-${{ github.run_id }}
+          path: |
+            ${{ github.workspace }}/out
+            ${{ github.workspace }}/pick
+          retention-days: 14
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc-sealed-${{ github.run_id }}
+          path: ${{ github.workspace }}/sealed
+          retention-days: 14
+          if-no-files-found: ignore
