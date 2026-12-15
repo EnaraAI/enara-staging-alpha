@@ -10,6 +10,7 @@
 # and the choices; [test] = the ONE test job (needs the committed sa_choice.json) + DeepSeek B and v3b + report; [bill-only].
 # [val-only] = the validation job alone (adapters already on the volume). 15 Dec, 6:55 PM: run 49590797547 trained A and B (both finished);
 # its validation job stopped at the short read-out check (exact equality too strict for batched bf16), now a tolerance check.
+# 7:16 PM: validation run 49596641313 done; choices committed (sa_choice.json, 904672e51) before the test.
 # 15 Dec 2026: dry run 49590437028 passed (test 500 / 50 old, val q1,8,19,21 = 400, rows A 2,108 / B 3,608, prompts identical).
 name: mishkat sa train
 on:
