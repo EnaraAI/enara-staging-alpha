@@ -520,10 +520,46 @@ async function unexpectedCheck(browser) {
 const STEPS = (process.env.AC_STEPS || '2').split(',');
 const SHOT = process.env.AC_SHOT || 'step2b';
 const STEP8 = STEPS.includes('8');
+// Read only: what tester01 sees that came from the checks (names below), on each of her pages' data and on her dashboard.
+const CHECK_NAMES = /integrity|AC-UC-|archived after|extra practice|Automatic .*check/i;
+async function auditTester(browser) {
+  const paths = ['/api/me/dashboard', '/api/me/next-steps', '/api/me/reviews', '/api/me/assignments', '/api/me/results', '/api/me/results/analytics',
+    '/api/me/analytics/overview', '/api/me/analytics/subjects', '/api/me/analytics/assessments', '/api/me/recommendations', '/api/me/learning-engine',
+    '/api/me/study-plan', '/api/me/events', '/api/me/achievements', '/api/me/assessments', '/api/me/courses'];
+  results.audit = {};
+  for (const path of paths) {
+    const r = await api(LEARNER, 'GET', path);
+    const text = JSON.stringify(r.body ?? null);
+    const hits = [...new Set((text.match(/"[^"]{0,160}(integrity|AC-UC-|archived after|extra practice)[^"]{0,160}"/gi) ?? []))];
+    results.audit[path] = { status: r.status, hits: hits.length, samples: hits.slice(0, 8) };
+    summary(`AUDIT ${path} ${r.status} hits=${hits.length}`);
+  }
+  for (const [locale, name] of [['en-US', 'audit-01-tester01-dashboard-en-phone']]) {
+    const context = await learnerContext(browser, LEARNER, locale);
+    const page = await context.newPage();
+    await page.goto(`${SITE}/`);
+    await page.getByRole('button', { name: /My learning/ }).first().waitFor({ timeout: 60_000 });
+    await sleep(4000);
+    const body = await page.locator('body').innerText();
+    results.audit.dashboardText = body.split('\n').filter((l) => CHECK_NAMES.test(l)).slice(0, 20);
+    await page.screenshot({ path: join(OUT, 'shots', `${name}.png`), fullPage: true });
+    for (const tab of ['My progress', 'Assignments']) {
+      const b = page.getByRole('button', { name: tab }).first();
+      if (await b.count()) {
+        await b.click(); await sleep(4000);
+        results.audit[`page:${tab}`] = (await page.locator('body').innerText()).split('\n').filter((l) => CHECK_NAMES.test(l)).slice(0, 20);
+        await page.screenshot({ path: join(OUT, 'shots', `audit-02-tester01-${tab.replace(/\s+/g, '-').toLowerCase()}-en-phone.png`), fullPage: true });
+      }
+    }
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
+  if (STEPS.includes('audit')) await auditTester(browser);
   if (STEPS.includes('2')) await arabicView(browser);
-  await flagsCheck(browser);
+  if (!STEPS.includes('audit')) await flagsCheck(browser);
   if (STEPS.includes('3')) await pageCheck(browser);
   if (STEPS.includes('2b')) await unexpectedCheck(browser);
 } catch (e) {
