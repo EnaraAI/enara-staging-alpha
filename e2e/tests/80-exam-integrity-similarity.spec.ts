@@ -133,7 +133,8 @@ test.describe.serial('80 · exam integrity: nearly identical written answers (se
     st.assignments.arOn = on.id;
     st.assignments.arOff = off.id;
     // The assignment's page says it is off, in English, with a button to turn it on.
-    await en.getByRole('button', { name: new RegExp(TITLES.arOff.replace(/[()]/g, '\\$&')) }).first().click();
+    // Spark design: the row's "Open" button (data-open); classic design: the row itself is a button named by the title.
+    await en.locator(`[data-open="${off.id}"]`).or(en.getByRole('button', { name: new RegExp(TITLES.arOff.replace(/[()]/g, '\\$&')) })).first().click();
     const panel = en.getByTestId('similarity-alerts-panel');
     await expect(panel).toHaveAttribute('data-on', 'false', { timeout: 30_000 });
     await expect(panel).toContainText('Alerts for nearly identical written answers: off');
