@@ -36,6 +36,11 @@ const STATUS: Record<string, string> = {
 };
 const A_STATUS: Record<string, string> = { draft: 'Draft', scheduled: 'Scheduled', active: 'Open', closed: 'Closed', archived: 'Archived' };
 const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+// This page is English, so its dates are too: English month names and AM/PM with Western digits, whatever the browser's language
+// (an Arabic browser would otherwise show "٨:٣٩:٣٩ ص ٢٠٢٦/١٢/٢٢" inside English text).
+const EN_DATES = 'en-US-u-nu-latn';
+const dueText = (d: string) => new Date(d).toLocaleString(EN_DATES, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+const dayText = (d: string) => new Date(d).toLocaleDateString(EN_DATES, { day: 'numeric', month: 'short', year: 'numeric' });
 
 // LMS Phase 3 follow-up: which LMS activity an assignment belongs to, and a
 // warning when that activity may have been deleted in the LMS.
@@ -164,7 +169,7 @@ function CreateAssignment({ classes, lockedAvailable, shuffleAvailable, platform
       {f.format === 'english_conversation' && <SpeakingPreview assessmentId={f.assessmentId} speaking={speaking} />}
       <label className="block text-sm">Counts as<select className={field} value={f.assessmentKind} onChange={(e) => set('assessmentKind', e.target.value)}><option value="">Same as the assessment</option><option value="diagnostic">Diagnostic</option><option value="formative">Formative check</option><option value="quiz">Quiz</option><option value="unit_test">Unit test</option><option value="midterm">Midterm exam</option><option value="final">Final exam</option><option value="teacher_exam">Teacher exam</option><option value="retention_check">Retention check</option><option value="practice">Practice</option></select></label>
       {shuffleAvailable && f.format === 'written' && <ShuffleOrderField checked={f.shuffle} onChange={(v) => set('shuffle', v)} />}
-      {showSimilarity && <SimilarityAlertsField checked={f.similarity} onChange={(v) => set('similarity', v)} />}
+      {showSimilarity && <SimilarityAlertsField lang="en" checked={f.similarity} onChange={(v) => set('similarity', v)} />}
       <ExamModeField value={f.mode} modes={modes} onChange={(m) => { setModeTouched(true); setF({ ...f, mode: m, ...(m !== 'normal' ? { tutorPolicy: 'blocked' } : {}) }); }} />
       <label className="block text-sm">AI tutor while open<select className={field} value={locked ? 'blocked' : f.tutorPolicy} disabled={locked} onChange={(e) => set('tutorPolicy', e.target.value)}><option value="hints_only">Hints only</option><option value="allowed">Allowed</option><option value="blocked">Not available</option></select></label>
       <label className="text-sm inline-flex items-center gap-2"><input type="checkbox" checked={f.draft} onChange={(e) => set('draft', e.target.checked)} /> Save as draft (not visible to students)</label>
@@ -285,7 +290,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
               <li key={a.id}>
                 <button onClick={() => openDetail(a.id)} className={`w-full text-left bg-white border rounded-xl p-3 ${detail?.assignment.id === a.id ? 'border-indigo-500' : 'border-slate-200'}`}>
                   <span className="block font-semibold text-slate-900">{a.title}</span>
-                  <span className="text-xs text-slate-600">{A_STATUS[a.status]} · due {new Date(a.dueAt).toLocaleString()}{a.lockedExam?.enabled ? ' · Locked exam' : ''}{a.platformLock?.enabled ? ' · In-platform lock' : ''}</span>
+                  <span className="text-xs text-slate-600">{A_STATUS[a.status]} · due <span data-testid="assignment-due">{dueText(a.dueAt)}</span>{a.lockedExam?.enabled ? ' · Locked exam' : ''}{a.platformLock?.enabled ? ' · In-platform lock' : ''}</span>
                   <LmsActivityLine activities={a.lmsActivities} archived={a.state === 'archived'} compact />
                 </button>
               </li>
@@ -297,7 +302,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">{detail.assignment.title}</h2>
                   <LmsActivityLine activities={detail.assignment.lmsActivities} archived={detail.assignment.state === 'archived'} />
-                  <p className="text-sm text-slate-600">{A_STATUS[detail.assignment.status]} · version {detail.assignment.assessmentVersion} · due {new Date(detail.assignment.dueAt).toLocaleString()} ({detail.assignment.timeZone}) · {detail.assignment.releasePolicy === 'manual' ? 'results held until you release them' : 'results released automatically'}</p>
+                  <p className="text-sm text-slate-600">{A_STATUS[detail.assignment.status]} · version {detail.assignment.assessmentVersion} · due {dueText(detail.assignment.dueAt)} ({detail.assignment.timeZone}) · {detail.assignment.releasePolicy === 'manual' ? 'results held until you release them' : 'results released automatically'}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {detail.assignment.state === 'draft' && <button onClick={() => act(() => assignmentAction(detail.assignment.id, 'publish'), 'Published')} className="px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-sm">Publish</button>}
@@ -313,7 +318,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
               {detail.assignment.format === 'english_conversation' && <SpeakingAttemptsPanel assignmentId={detail.assignment.id} />}
               <ShuffleOrderPanel assignment={detail.assignment} available={shuffleAvailable} onChanged={() => openDetail(detail.assignment.id)} />
               <PlatformLockPanel assignment={detail.assignment} available={platformLockAvailable} onChanged={() => openDetail(detail.assignment.id)} />
-              <SimilarityAlertsPanel assignment={detail.assignment} available={similarityAvailable && detail.assignment.writtenAnswers === true} onChanged={() => openDetail(detail.assignment.id)} />
+              <SimilarityAlertsPanel lang="en" assignment={detail.assignment} available={similarityAvailable && detail.assignment.writtenAnswers === true} onChanged={() => openDetail(detail.assignment.id)} />
               {!detail.assignment.platformLock?.enabled && <LockedExamPanel assignment={detail.assignment} available={lockedAvailable} onChanged={() => openDetail(detail.assignment.id)} />}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -328,7 +333,7 @@ export const ClassAssignments: React.FC<{ initialClassId?: string; initialAssign
                           <RosterModeLine row={r} />
                           <RosterLockLine row={r} assignmentId={detail.assignment.id} onChanged={() => { openDetail(detail.assignment.id); loadList(); }} />
                         </td>
-                        <td className="py-1.5 pr-3">{new Date(r.dueAt).toLocaleDateString()}</td>
+                        <td className="py-1.5 pr-3">{dayText(r.dueAt)}</td>
                         <td className="py-1.5 pr-3 tabular-nums">{r.score ?? '—'}{r.lmsValueDiffers ? <span className="ml-2 text-xs font-semibold text-amber-800 bg-amber-100 rounded px-1.5 py-0.5">Changed in LMS</span> : null}</td>
                         <td className="py-1.5 space-x-3 whitespace-nowrap">
                           {r.latestAttemptId && <button onClick={() => setReview(r.latestAttemptId)} className="text-indigo-700 font-semibold">Review</button>}
@@ -363,7 +368,7 @@ const ROSTER_TONE: Record<string, 'danger' | 'warning' | 'success' | 'info' | 'n
   missing: 'danger', grading_delayed: 'danger', awaiting_review: 'warning', released: 'success', graded: 'info', submitted: 'info', grading: 'info',
 };
 const A_TONE: Record<string, 'success' | 'info' | 'neutral' | 'warning'> = { active: 'success', scheduled: 'info', draft: 'warning', closed: 'neutral', archived: 'neutral' };
-const dt = (d: string) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+const dt = (d: string) => new Date(d).toLocaleString(EN_DATES, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 
 function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, onOpen, onBack, act, onReview, onHistory, onExtend, dialogs, lockedAvailable = false, shuffleAvailable = false, platformLockAvailable = false, similarityAvailable = false }: {
   lockedAvailable?: boolean;
@@ -397,7 +402,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
                       <tr key={x.id}>
                         <td><div className="t" dir="auto">{x.title}</div>{x.lockedExam?.enabled && <div className="s">Locked exam · Safe Exam Browser</div>}{x.platformLock?.enabled && <div className="s">In-platform lock</div>}<LmsActivityLine activities={x.lmsActivities} archived={x.state === 'archived'} compact /></td>
                         <td><SparkBadge tone={A_TONE[x.status] ?? 'neutral'}>{A_STATUS[x.status] ?? x.status}</SparkBadge></td>
-                        <td className="sp-hide-sm tabular-nums">{dt(x.dueAt)}</td>
+                        <td className="sp-hide-sm tabular-nums" data-testid="assignment-due">{dt(x.dueAt)}</td>
                         <td className="end" style={{ textAlign: 'end' }}><button type="button" className="sp-btn secondary sm" data-open={x.id} onClick={() => onOpen(x.id)}>Open</button></td>
                       </tr>
                     ))}
@@ -429,7 +434,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
           {a.format === 'english_conversation' && <SpeakingAttemptsPanel assignmentId={a.id} />}
           <ShuffleOrderPanel assignment={a} available={shuffleAvailable} onChanged={() => onOpen(a.id)} />
           <PlatformLockPanel assignment={a} available={platformLockAvailable} onChanged={() => onOpen(a.id)} />
-          <SimilarityAlertsPanel assignment={a} available={similarityAvailable && a.writtenAnswers === true} onChanged={() => onOpen(a.id)} />
+          <SimilarityAlertsPanel lang="en" assignment={a} available={similarityAvailable && a.writtenAnswers === true} onChanged={() => onOpen(a.id)} />
           {!a.platformLock?.enabled && <LockedExamPanel assignment={a} available={lockedAvailable} onChanged={() => onOpen(a.id)} />}
           <SparkCard title="Students" aside={<SparkBadge>{detail.roster.length}</SparkBadge>}>
             <div className="sp-scroll">
@@ -445,7 +450,7 @@ function AssignmentsSpark({ classes, classId, onClass, list, detail, onCreate, o
                         <RosterModeLine row={r} />
                         <RosterLockLine row={r} assignmentId={a.id} onChanged={() => onOpen(a.id)} />
                       </td>
-                      <td className="sp-hide-sm tabular-nums">{new Date(r.dueAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</td>
+                      <td className="sp-hide-sm tabular-nums">{new Date(r.dueAt).toLocaleDateString(EN_DATES, { day: 'numeric', month: 'short' })}</td>
                       <td className="tabular-nums">{r.score ?? '–'}{r.lmsValueDiffers ? <> <SparkBadge tone="warning">Changed in LMS</SparkBadge></> : null}</td>
                       <td className="end" style={{ textAlign: 'end', whiteSpace: 'nowrap' }}>
                         {r.latestAttemptId && <button type="button" className="sp-btn secondary sm" onClick={() => onReview(r.latestAttemptId)}>Review</button>}{' '}

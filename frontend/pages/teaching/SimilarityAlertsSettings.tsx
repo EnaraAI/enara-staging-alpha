@@ -7,17 +7,9 @@ import { toast } from '../../services/toastService';
 // "Alert me when two written answers are nearly identical" (anti-cheating step 6; backend examIntegrity/mishkat/runSimilarity.ts,
 // Assignment.similarityAlerts): on by default; off, no similarity check runs for the assignment. The flags go to the teacher and the
 // director on the exam integrity page; students see nothing. Shown only where the school has exam integrity on, for assignments with
-// written answers. One language per block: the teacher's language for exam integrity (the choice made on that page), else the
-// browser's; Arabic in fusha, right to left.
-
-const LANG_KEY = 'enara_integrity_lang';
-export function teacherIntegrityLang(): IntegrityLang {
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    if (saved === 'ar' || saved === 'en') return saved;
-  } catch { /* private window */ }
-  return typeof navigator !== 'undefined' && /^ar\b/i.test(navigator.language || '') ? 'ar' : 'en';
-}
+// written answers. One language per screen: the block takes the language of the page it sits on (`lang`), never the choice made on
+// the exam integrity page or the browser's language. The teacher's assignment pages are English, so it is English there; a page in
+// Arabic passes lang="ar" (fusha, right to left).
 
 const WRITTEN = new Set(['short-answer', 'open-response']);
 /** Does this assessment (as the authoring list returns it) have a question answered in writing? */
@@ -27,8 +19,8 @@ export const hasWrittenAnswers = (assessment: { questions?: { type?: string }[] 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : '');
 
 /** The checkbox in "New assignment" (on by default). */
-export function SimilarityAlertsField({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  const t = integrityText(teacherIntegrityLang());
+export function SimilarityAlertsField({ checked, onChange, lang = 'en' }: { checked: boolean; onChange: (v: boolean) => void; lang?: IntegrityLang }) {
+  const t = integrityText(lang);
   return (
     <div className="border border-slate-200 rounded-lg p-3 space-y-1" data-testid="similarity-alerts-field" dir={t.dir} lang={t.lang}>
       <label className="text-sm flex items-start gap-2 font-semibold text-slate-900">
@@ -41,9 +33,9 @@ export function SimilarityAlertsField({ checked, onChange }: { checked: boolean;
 }
 
 /** On an assignment's page: whether it is on, and a button to turn it off or on (the next check follows it). */
-export function SimilarityAlertsPanel({ assignment, available, onChanged }: { assignment: any; available: boolean; onChanged: () => void }) {
+export function SimilarityAlertsPanel({ assignment, available, onChanged, lang = 'en' }: { assignment: any; available: boolean; onChanged: () => void; lang?: IntegrityLang }) {
   const [busy, setBusy] = useState(false);
-  const t = integrityText(teacherIntegrityLang());
+  const t = integrityText(lang);
   if (!available || (assignment.format ?? 'written') !== 'written') return null;
   const on = assignment.similarityAlerts !== false;
   const save = async (next: boolean) => {

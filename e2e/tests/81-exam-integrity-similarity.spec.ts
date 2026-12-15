@@ -10,14 +10,17 @@ import { shot } from '../lib/state';
 // "Alert me when two written answers are nearly identical" (on by default). The embedding service is the E2E stand-in in the same
 // container (maintenance/anticheatEmbedMock.ts, docker-compose.yml); the detector and its thresholds are the real ones.
 // The maths teacher of 7A (phone width):
-//   - in Arabic, New assignment shows the option in fusha, ticked; she assigns an Arabic written question with it on;
+//   - with her browser and the exam integrity page in Arabic, New assignment (an English form) still shows the option in English
+//     (one language per screen: the option follows the page it is on), ticked; she assigns an Arabic written question with it on;
+//     the class's assignment list keeps English dates with Western digits (no "٨:٣٩ ص");
 //   - in English, the option in English; she unticks it for a second assignment of the same question;
 //   - a third assignment (an English written question) is made through the API with the default (on).
 // Eight learners of 7A answer each assignment (backend/test/fixtures/similarityClass.texts.json: a class answering on its own, except
 // STU-SA-008, who hands in STU-SA-001's answer). The daily job runs. Checks: exactly STU-SA-001 and STU-SA-008 are flagged, high, on
 // the two assignments with the option on, the Arabic one worded "near-identical"; nothing on the assignment with it off (not even
 // embedded); no answer text in a flag; the learners see nothing; the teacher reads the Arabic flag on the exam integrity page at phone
-// width (plain summary first, the numbers under "تفاصيل فنية"); running the job again changes nothing.
+// width (plain summary first, in an Arabic font, with a full space before the classmate's name; the numbers under "تفاصيل فنية");
+// running the job again changes nothing.
 const D = 'riyadh.school.enara.app';
 const MATHS = `noura.alotaibi@${D}`;
 const CLASS = 'CLS-SA-7A-MATH';
@@ -27,7 +30,6 @@ const COPIER = STUDENTS[7].id;
 const STAMP = Date.now() % 100000;
 const T = JSON.parse(readFileSync(join(__dirname, '../../backend/test/fixtures/similarityClass.texts.json'), 'utf8')) as Record<'en' | 'ar', { question: string; modelAnswer: string; answers: Record<string, string> }>;
 const TITLES = { arOn: `دورة الماء: إجابة مكتوبة (${STAMP})`, arOff: `دورة الماء: إجابة مكتوبة، بلا تنبيه (${STAMP})`, en: `The water cycle: written answer (${STAMP})` };
-const OPTION_AR = 'نبّهني إذا تطابقت إجابتان مكتوبتان تقريبًا';
 const OPTION_EN = 'Alert me when two written answers are nearly identical';
 const REASON_AR = 'إجابته المكتوبة عن السؤال 1 شبه مطابقة لإجابة أحد زملاء الصف عن السؤال نفسه.';
 const PAGE_LINK = 'Exam integrity · سلامة الاختبارات';
@@ -76,7 +78,18 @@ async function createAssessment(teacher: string, title: string, lang: 'ar' | 'en
   return assessmentId;
 }
 
-/** New assignment in the teacher's app: the option's block, ticked by default; untick it when asked; Assign. */
+/** The class's assignment list is English: its due dates too, with Western digits, whatever the browser's language. */
+async function expectEnglishDates(page: Page) {
+  const dues = page.getByTestId('assignment-due');
+  await expect(dues).not.toHaveCount(0, { timeout: 30_000 });
+  for (const d of await dues.allTextContents()) {
+    expect(d, `due date "${d}"`).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9\u0600-\u06FF]/);
+    expect(d, `due date "${d}"`).toMatch(/^[A-Z][a-z]{2}\s\d{1,2}(,\s\d{4})?,\s\d{1,2}:\d{2}\s(AM|PM)$/);
+  }
+}
+
+/** New assignment in the teacher's app (browser in `lang`): the option's block, in English like the form, ticked by default; untick
+ *  it when asked; Assign. */
 async function assignInApp(page: Page, assessmentTitle: string, title: string, lang: 'ar' | 'en', untick: boolean) {
   await page.goto(`${ENARA}/?page=class-assignments&class=${CLASS}`);
   await page.getByRole('button', { name: 'New assignment' }).click({ timeout: 45_000 });
@@ -85,19 +98,23 @@ async function assignInApp(page: Page, assessmentTitle: string, title: string, l
   await dialog.locator('label', { hasText: /^Assessment \(published\)/ }).locator('select').selectOption({ label: `${assessmentTitle} (v1)` });
   await dialog.locator('label', { hasText: /^Title/ }).locator('input').fill(title);
   const field = dialog.getByTestId('similarity-alerts-field');
-  await expect(field).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-  await expect(field).toContainText(lang === 'ar' ? OPTION_AR : OPTION_EN);
-  // One language per block: no English in the Arabic one, no Arabic in the English one.
-  expect(/[A-Za-z]{2,}/.test((await field.textContent()) ?? '')).toBe(lang === 'en');
-  expect(/[؀-ۿ]/.test((await field.textContent()) ?? '')).toBe(lang === 'ar');
+  // One language per screen: the form is English, so the option is too, even with the browser and the integrity page in Arabic.
+  await expect(field).toHaveAttribute('dir', 'ltr');
+  await expect(field).toHaveAttribute('lang', 'en');
+  await expect(field).toContainText(OPTION_EN);
+  expect(/[؀-ۿ]/.test((await field.textContent()) ?? '')).toBe(false);
   const box = field.getByTestId('similarity-alerts-checkbox');
   await expect(box).toBeChecked();
   if (untick) { await box.uncheck(); await expect(box).not.toBeChecked(); }
   await field.scrollIntoViewIfNeeded();
   expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
-  await shot(page, lang === 'ar' ? '81-01-teacher-option-ar-phone' : '81-02-teacher-option-en-phone');
+  await shot(page, lang === 'ar' ? '81-01-teacher-option-arabic-browser-phone' : '81-02-teacher-option-en-phone');
   await dialog.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(title, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  await expectEnglishDates(page);
+  expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
+  if (lang === 'ar') await shot(page, '81-05-class-dates-arabic-browser-phone');
 }
 
 const job = () => enaraApi.post('/api/exam-integrity-jobs/mishkat', secrets.maintenanceToken, {});
@@ -116,7 +133,7 @@ test.describe.serial('81 · exam integrity: nearly identical written answers (se
     st.assessments.en = await createAssessment(teacher, TITLES.en, 'en');
   });
 
-  test('the teacher at phone width: the option in fusha, ticked by default; in English, unticked for the second assignment', async ({ browser }) => {
+  test('the teacher at phone width: the option in English on the English form (even in an Arabic browser), ticked by default; unticked for the second assignment', async ({ browser }) => {
     test.setTimeout(240_000);
     const ar = await teacherPage(browser, 'ar');
     await assignInApp(ar, TITLES.arOn, TITLES.arOn, 'ar', false);
@@ -218,6 +235,24 @@ test.describe.serial('81 · exam integrity: nearly identical written answers (se
     // The numbers wait under "تفاصيل فنية", closed.
     const tech = page.getByTestId('integrity-tech');
     await expect(tech.getByText('درجة التقارب')).toBeHidden();
+    // In Arabic the page uses an Arabic font, and the space before the classmate's name (isolated in <bdi>) is a full space, as
+    // wide as the one after "السؤال 1:" (it used to all but vanish: "وإجابةراكان").
+    await page.evaluate(async () => { await document.fonts.load("16px 'IBM Plex Sans Arabic'", 'إجابة'); await document.fonts.ready; });
+    expect(await page.getByTestId('integrity-page').evaluate((el) => getComputedStyle(el).fontFamily)).toContain('IBM Plex Sans Arabic');
+    const gap = await page.getByTestId('integrity-sim-summary').evaluate((p) => {
+      const bdi = p.querySelector('bdi');
+      const before = bdi?.previousSibling;
+      if (!bdi || !before || before.nodeType !== Node.TEXT_NODE) return null;
+      const text = before.textContent ?? '';
+      const width = (i: number) => { const r = document.createRange(); r.setStart(before, i); r.setEnd(before, i + 1); return r.getBoundingClientRect().width; };
+      return { endsWithSpace: text.endsWith(' '), boundary: width(text.length - 1), normal: width(text.indexOf(' ')), font: document.fonts.check("16px 'IBM Plex Sans Arabic'", 'إ') };
+    });
+    console.log('[similarity] space before the name', JSON.stringify(gap));
+    expect(gap).not.toBeNull();
+    expect(gap!.endsWithSpace).toBe(true);
+    expect(gap!.font).toBe(true);
+    expect(gap!.normal).toBeGreaterThan(2);
+    expect(gap!.boundary).toBeGreaterThanOrEqual(gap!.normal * 0.9);
     await page.getByTestId('integrity-reason').scrollIntoViewIfNeeded();
     expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(1);
     await shot(page, '81-03-integrity-flag-ar-phone');
