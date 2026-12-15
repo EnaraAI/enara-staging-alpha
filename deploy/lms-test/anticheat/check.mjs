@@ -599,6 +599,13 @@ async function cleanupRun() {
   const again = await maint({ action: 'plan', assessmentIds: CLEANUP_IDS });
   const left = again.body?.counts ?? {};
   check('cleanup: nothing left after', again.status === 200 && !left.assessment_attempts && !left.learning_events && !left.learning_evidence_invalidated && !left.review_items && !left.study_plan_items, JSON.stringify(left));
+  await cleanupRebuild();
+}
+// Her mastery and knowledge tracing from what is left (idempotent; its own call, inside the server's time limit).
+async function cleanupRebuild() {
+  const r = await maint({ action: 'rebuild' });
+  results.cleanup = { ...(results.cleanup ?? {}), rebuild: r.body };
+  check('cleanup: mastery and KT rebuilt', r.status === 200, `status ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
 }
 async function progressRecord(browser, label, withArabic) {
   const out = {};
@@ -638,10 +645,11 @@ const browser = await chromium.launch();
 try {
   if (STEPS.includes('progress')) await progressRecord(browser, 'before', process.env.AC_HOME_SHOTS === 'before');
   if (STEPS.includes('cleanup-plan')) await cleanupRun();
+  if (STEPS.includes('cleanup-rebuild')) { await cleanupRebuild(); await cleanupRebuild(); }
   if ((STEPS.includes('cleanup-apply') && STEPS.includes('progress')) || STEPS.includes('progress-after')) await progressRecord(browser, 'after', process.env.AC_HOME_SHOTS === 'after');
   if (STEPS.includes('audit')) await auditTester(browser);
   if (STEPS.includes('2')) await arabicView(browser);
-  if (!STEPS.some((x) => ['audit', 'progress', 'progress-after', 'cleanup-plan'].includes(x))) await flagsCheck(browser);
+  if (!STEPS.some((x) => ['audit', 'progress', 'progress-after', 'cleanup-plan', 'cleanup-rebuild'].includes(x))) await flagsCheck(browser);
   if (STEPS.includes('3')) await pageCheck(browser);
   if (STEPS.includes('2b')) await unexpectedCheck(browser);
 } catch (e) {
