@@ -196,6 +196,18 @@ try {
   await api(LEARNER, 'PUT', '/api/me/ui-language', { language: 'en' });
   {
     const page = await appPage(browser, LEARNER, 'student', DESKTOP, 'en-US');
+    // What the page sent and did, in order (to explain any close that should not have happened).
+    const trace = [];
+    const t0 = Date.now();
+    page.on('request', (r) => { const u = new URL(r.url()).pathname; if (/\/(leave|heartbeat|draft|submit)$/.test(u)) trace.push(`${Date.now() - t0}ms ${r.method()} ${u.split('/').pop()} ${u.endsWith('/leave') ? r.postData()?.match(/"why":"[a-z_]+"/)?.[0] ?? '' : ''}`); });
+    page.on('response', (r) => { const u = new URL(r.url()).pathname; if (/\/(leave|heartbeat)$/.test(u)) trace.push(`${Date.now() - t0}ms ${r.status()} ${u.split('/').pop()}`); });
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) trace.push(`${Date.now() - t0}ms navigated ${new URL(f.url()).search}`); });
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') trace.push(`${Date.now() - t0}ms console.${m.type()} ${m.text().slice(0, 200)}`); });
+    await page.exposeFunction('__fsTrace', (x) => trace.push(`${Date.now() - t0}ms ${x}`));
+    await page.addInitScript(() => {
+      document.addEventListener('fullscreenchange', () => window.__fsTrace?.(`fullscreenchange ${!!document.fullscreenElement}`));
+      document.addEventListener('visibilitychange', () => window.__fsTrace?.(`visibility ${document.visibilityState}`));
+    });
     await page.goto(assertSiteUrl(`${SITE}/?exam=${st.en}`));
     await page.getByTestId('assignment-start').click({ timeout: 45_000 });
     const warning = page.getByTestId('platform-lock-warning');
@@ -219,7 +231,14 @@ try {
     await page.evaluate(() => { window.dispatchEvent(new Event('blur')); document.dispatchEvent(new Event('blur')); });
     const beat = await page.waitForResponse((r) => r.url().endsWith(`/attempts/${st.enAttempt}/heartbeat`), { timeout: 15_000 }).then((r) => r.status(), () => 0);
     await sleep(12_000);
-    const stillOpen = (await page.getByTestId('assignment-work').count()) === 1 && (await api(LEARNER, 'GET', `/api/me/assignments/${st.en}`)).body?.openAttemptId === st.enAttempt;
+    const workShown = (await page.getByTestId('assignment-work').count()) === 1;
+    const mineNow = (await api(LEARNER, 'GET', `/api/me/assignments/${st.en}`)).body;
+    const stillOpen = workShown && mineNow?.openAttemptId === st.enAttempt;
+    results.blurTrace = { workShown, openAttemptId: mineNow?.openAttemptId ?? null, closed: mineNow?.platformLock?.closed ?? null, trace: [...trace] };
+    if (!stillOpen) {
+      await shot(page, 'lock-debug-after-blur');
+      console.log('blur trace:', JSON.stringify(results.blurTrace));
+    }
     check('1: a blur alone (12 s, heartbeats on) never closes the test', beat === 200 && stillOpen, { heartbeat: beat });
     const left = page.waitForResponse((r) => r.url().endsWith(`/attempts/${st.enAttempt}/leave`));
     await setVisibility(page, 'hidden');
