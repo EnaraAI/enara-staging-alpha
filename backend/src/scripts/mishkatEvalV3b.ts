@@ -1,0 +1,88 @@
+// Mishkat eval run 3 (owner request, 15 Dec 2026): v3b, the real ENARA engine (gradeOpenAnswer: two runs, combined, the same prompts and
+// checks as for learners), marks the SAME 50 QAES essays (seed 20261215) that Mishkat r3 marked in run 49517163828, on DeepSeek V4.1 Flash
+// through our tutor-relay (the lms-test settings: TUTOR_LLM_PROVIDER=own, the relay endpoint and model; the relay key is derived from
+// MAINTENANCE_CI_TOKEN, "tutor-llm/v1", never printed). No Anthropic: no Anthropic key is set and no fallback is allowed. Mishkat is
+// never called (no rubric passed, mishkat7b/mishkatSplit off). Nothing stored: a throwaway in-memory database, store:false. One batch,
+// no batch retries, no /health; a call guard counts every model call and stops at a spend bound. Output: essay ids and v3b's criterion
+// points only, never essay text. Run only by .github/workflows/mishkat-eval-run.yml on claude/lms-mishkat-eval-run (never merged).
+import fs from 'fs';
+import path from 'path';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import mongoose from 'mongoose';
+import { drawSample, parseCsv, SEED, TASKS } from './mishkatEvalRun';
+
+const RELAY = 'https://mohamedsaberelkholy--tutor-relay-web.us-east.modal.run/v1';
+const MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+// lms-test's ENARA_ENGINE_V2 (deploy/lms-test.flags.json) without the two Mishkat switches: v3b alone.
+const LMS_TEST_V2 = 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,liveParallelGrade,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister,avatarLiveTutor,avatarGestures,smartScreen,fushaTashkeel,mainWake,ourVoice,ourListen,ourListenEn,ourListenLangDetect,avatarSources,lessonScope,liveJoinSpeech';
+const SPEND_BOUND_USD = Number(process.env.EVAL_SPEND_BOUND_USD ?? 3); // upper-bound estimate at the default prices ($1 / $4 per M tokens)
+const SCORING_CAP_MS = 25 * 60_000;
+
+async function main() {
+  const out = process.env.EVAL_OUT ?? 'mishkat-eval';
+  fs.mkdirSync(out, { recursive: true });
+  if (!process.env.MAINTENANCE_CI_TOKEN && !process.env.EVAL_LOCAL_KEY) throw new Error('MAINTENANCE_CI_TOKEN is not set');
+  for (const k of ['ANTHROPIC_API_KEY', 'MODEL_FALLBACK_API_KEY', 'TUTOR_LLM_FALLBACK_ENDPOINT', 'TUTOR_LLM_FALLBACK_MODEL', 'TUTOR_LLM_FALLBACK_API_KEY', 'MISHKAT7B_ENDPOINT', 'MISHKAT7B_TOKEN']) delete process.env[k];
+  Object.assign(process.env, {
+    TUTOR_LLM_PROVIDER: 'own', TUTOR_LLM_ENDPOINT: process.env.EVAL_RELAY ?? RELAY, TUTOR_LLM_MODEL: MODEL, ENARA_ENGINE_V2: LMS_TEST_V2,
+    NODE_ENV: 'test', JWT_SECRET: 'eval-jwt-secret-32-characters-minimum-xx', INGEST_HMAC_SECRET: 'eval-hmac-secret-32-characters-minimum-xx', CORS_ALLOWED_ORIGINS: 'http://localhost:5173',
+    ...(process.env.EVAL_LOCAL_KEY ? { TUTOR_LLM_API_KEY: process.env.EVAL_LOCAL_KEY } : {}),
+  });
+
+  const scores = parseCsv(fs.readFileSync(process.env.EVAL_QAES_CSV ?? 'QAES_trait_scores.csv', 'utf8'));
+  const texts = parseCsv(fs.readFileSync(process.env.EVAL_TEXT_CSV ?? 'dataset.csv', 'utf8'));
+  const textOf = new Map(texts.map((x) => [x.essay_id, x]));
+  const { ids } = drawSample(scores);
+  const expect = '3,4,17,19,21,24,27,31,39,45,49,51,58,60,61,65,70,72,76,90,92,96,103,106,107,108,109,110,115,116,118,121,124,128,133,137,138,144,149,159,166,184,187,188,194,196,197,199,211,220';
+  if (ids.join(',') !== expect) throw new Error('the sample differs from run 49517163828');
+  console.log(`sample: seed ${SEED}, ${ids.length} essays, same ids as the r3 run`);
+
+  const mongo = await MongoMemoryServer.create();
+  process.env.MONGODB_URI = mongo.getUri();
+  await mongoose.connect(mongo.getUri());
+  const { setAiCallGuard } = await import('../services/aiJson');
+  const { deepseekReady } = await import('../services/llmProvider');
+  const { gradeOpenAnswer } = await import('../assessment/grading-engine/open');
+  const { rubricFor } = await import('../assessment/rubrics/templates');
+  if (!deepseekReady()) throw new Error('the relay is not configured');
+  // Every model HTTP call passes reserve(): counted, and refused past the spend bound (under a guard the gateway makes one attempt and
+  // never falls back). v3b's own second try on an unusable reply is part of the engine and is counted too.
+  let calls = 0, estUsd = 0, refused = 0;
+  setAiCallGuard({
+    reserve: () => { if (estUsd >= SPEND_BOUND_USD) { refused++; throw new Error('spend bound reached'); } calls++; return String(calls); },
+    settle: (_t, cost) => { estUsd += cost ?? 0; },
+  });
+  const rubric = rubricFor('language', 'essay', 'ar')!;
+  const maxByCriterion = Object.fromEntries(rubric.criteria.map((c) => [c.id, c.maxPoints]));
+  const conc = Math.max(1, Math.min(8, Number(process.env.EVAL_CONCURRENCY ?? 4)));
+  const queue = [...ids], results: Record<string, unknown>[] = [], s0 = Date.now();
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      if (Date.now() - s0 > SCORING_CAP_MS) { results.push({ id, status: 'skipped_cap' }); continue; }
+      const t = textOf.get(id)!, st = Date.now();
+      try {
+        const g = await gradeOpenAnswer({
+          attempt: { id: `qaes-${id}` }, item: { questionId: `qaes-${t.essay_set}`, stem: TASKS[t.essay_set], type: 'essay', domain: 'language', language: 'ar' } as never,
+          answer: t.text, uiLanguage: 'ar', maxByCriterion, modelReady: true, options: { store: false, allowFallback: false },
+        });
+        const ms = Date.now() - st;
+        const runs = (g.runs ?? []).map((r) => ({ status: r.status, error: r.error ? String(r.error).slice(0, 160) : undefined, model: r.modelName, points: Object.fromEntries(r.criterionScores.map((c) => [c.criterionId, c.points])) }));
+        const ok = g.grader !== 'none' && g.criterionScores.length > 0;
+        results.push({ id, status: ok ? 'ok' : 'failed', ms, grader: g.grader, points: Object.fromEntries(g.criterionScores.map((c) => [c.criterionId, c.points])), flagged: g.flagged, flagReasons: g.flagReasons, confidence: g.confidence, runs });
+        console.log(`essay ${id}: ${ok ? 'ok' : 'failed'} ${ms} ms ${g.criterionScores.map((c) => `${c.criterionId}=${c.points}`).join(' ')} ${ok ? '' : runs.map((r) => r.error ?? r.status).join(' | ')}`);
+      } catch (e) {
+        results.push({ id, status: 'failed', ms: Date.now() - st, error: e instanceof Error ? e.message.slice(0, 200) : 'error' });
+        console.log(`essay ${id}: failed ${e instanceof Error ? e.message.slice(0, 200) : 'error'}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: conc }, worker));
+  setAiCallGuard(null);
+  const ok = results.filter((r) => r.status === 'ok').length;
+  const summary = { seed: SEED, n: ids.length, ok, failed: results.length - ok, modelCalls: calls, refusedCalls: refused, estUsdUpperBound: Math.round(estUsd * 10000) / 10000, model: MODEL, concurrency: conc, scoringSec: Math.round((Date.now() - s0) / 1000), startedUtc: new Date(s0).toISOString(), endedUtc: new Date().toISOString() };
+  fs.writeFileSync(path.join(out, 'results3.json'), JSON.stringify({ summary, results: results.sort((a, b) => Number(a.id) - Number(b.id)) }, null, 1));
+  console.log(`summary: ${JSON.stringify(summary)}`);
+  await mongoose.disconnect(); await mongo.stop();
+}
+
+main().catch((e) => { console.error(`failed: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); });

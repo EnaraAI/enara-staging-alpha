@@ -20,7 +20,7 @@ const CALL_TIMEOUT_MS = 180_000;
 const HEALTH_TIMEOUT_MS = 420_000;
 const SCORING_CAP_MS = 15 * 60_000;
 // The two QCAW tasks (TOEFL prompts, as given in the QAES paper), in Arabic as the LMS would show them. r3's prompt uses the task text.
-const TASKS: Record<string, string> = {
+export const TASKS: Record<string, string> = {
   '1': 'هل توافق أم لا على العبارة التالية: «جعلت الهواتف ورسائل البريد الإلكتروني التواصل بين الناس أقل طابعًا شخصيًا». اكتب مقالًا تستخدم فيه أسبابًا وأمثلة محددة لدعم رأيك.',
   '2': 'هل توافق أم لا على العبارة التالية: «مكّنت التكنولوجيا طلاب اليوم من تعلّم معلومات أكثر بسرعة». اكتب مقالًا تستخدم فيه أسبابًا وأمثلة محددة لدعم رأيك.',
 };
