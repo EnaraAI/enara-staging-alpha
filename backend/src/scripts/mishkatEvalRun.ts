@@ -1,3 +1,4 @@
+// Run 49517163828 (15 Dec 2026, 12:19 PM Cairo): 49/50 scored; this commit only re-reads the bill.
 // Mishkat eval run (owner request, 15 Dec 2026): the LIVE Mishkat7B r3 (mishkat-allam on Modal, the service lms-test uses) scores a
 // fixed random sample of 50 human-marked Arabic essays it never saw in training (QAES trait scores + the QCAW Arabic essay texts), through
 // the LMS's own client and rubric (mishkat7b/client.ts, rubrics/templates.ts language essay, mishkat7b/merge.ts rubricForMishkat7b).
