@@ -25,6 +25,12 @@ function initialLang(): IntegrityLang {
   return typeof navigator !== 'undefined' && /^ar\b/i.test(navigator.language || '') ? 'ar' : 'en';
 }
 
+// In Arabic the page sets an Arabic font (loaded in index.html, as the Saudi, parents' and login pages do). The app's stack has none,
+// so Arabic used to fall back to whatever the device has, and a space next to a name in <bdi> could come from the Latin font and
+// all but vanish ("وإجابةراكان"). One Arabic font for the letters and the spaces keeps every gap a full space.
+const ARABIC_FONT: React.CSSProperties = { fontFamily: "'IBM Plex Sans Arabic', 'Source Sans 3', system-ui, sans-serif" };
+const pageFont = (t: IntegrityText) => (t.lang === 'ar' ? ARABIC_FONT : undefined);
+
 const STRENGTH_TONE: Record<string, string> = { high: 'bg-rose-100 text-rose-800 border-rose-200', medium: 'bg-amber-100 text-amber-900 border-amber-200', low: 'bg-slate-100 text-slate-700 border-slate-200' };
 const STATUS_TONE: Record<string, string> = { new: 'bg-sky-100 text-sky-800', normal: 'bg-emerald-100 text-emerald-800', needs_followup: 'bg-orange-100 text-orange-900' };
 
@@ -63,7 +69,7 @@ export const ExamIntegrityPage: React.FC = () => {
 
   if (opened) {
     return (
-      <div className="max-w-4xl mx-auto p-4 sm:p-8 space-y-4" dir={t.dir} lang={t.lang} data-testid="integrity-page">
+      <div className="max-w-4xl mx-auto p-4 sm:p-8 space-y-4" dir={t.dir} lang={t.lang} style={pageFont(t)} data-testid="integrity-page">
         <div className="flex items-center justify-between gap-3">
           <button type="button" onClick={() => { setOpened(null); load(); }} className="inline-flex items-center gap-1 min-h-[40px] text-sm font-semibold text-teal-700">
             <ArrowLeft className="w-4 h-4 rtl:-scale-x-100" aria-hidden="true" /> {t.back}
@@ -79,7 +85,7 @@ export const ExamIntegrityPage: React.FC = () => {
   const select = 'w-full min-h-[40px] border border-slate-300 rounded-lg px-2 bg-white text-sm text-slate-800';
   const filtered = Object.values(filters).some(Boolean);
   return (
-    <div className="max-w-5xl mx-auto p-4 sm:p-8 space-y-4" dir={t.dir} lang={t.lang} data-testid="integrity-page">
+    <div className="max-w-5xl mx-auto p-4 sm:p-8 space-y-4" dir={t.dir} lang={t.lang} style={pageFont(t)} data-testid="integrity-page">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2"><ShieldCheck className="w-6 h-6 text-teal-700 shrink-0" aria-hidden="true" /> {t.title}</h1>
