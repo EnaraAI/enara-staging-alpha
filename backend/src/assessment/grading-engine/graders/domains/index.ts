@@ -29,7 +29,9 @@ export const SPOKEN_NOTE =
   'letters or how words are written, and do not penalise transcription artifacts (missing punctuation, fillers such as um, false starts, ' +
   'repeated words, homophones, run-on sentences). Never judge pronunciation, accent, intonation or the sound of the speech: there is no ' +
   'audio evidence, only the transcript. Judge what the learner said: task completion, grammar, vocabulary and how ideas are organised. ';
-export const PROMPT_VERSION = 'engine-v3c';
+// engine-v3d (owner, 15 Dec 2026): each criterion's rationale (read by the teacher) is written in the exam's language: Arabic exams in
+// Modern Standard Arabic, English exams in English (it used to come back in English for Arabic exams). Same calls, same tokens budget.
+export const PROMPT_VERSION = 'engine-v3d';
 export const ERROR_CODES: Record<'language' | 'math' | 'science' | 'humanities' | 'listening', string[]> = {
   language: [
     // English
@@ -114,6 +116,10 @@ export const RULES_NOTE =
 const FORMAT = 'Reply with JSON only: {"criteria":[{"criterionId":"...","levelId":"...","evidence":["exact quote"],"rationale":"..."}],"errorCodes":["..."],"confidence":0.0,"scoreExplanation":"...","strengths":["..."],"improvements":["..."],"feedback":"...","flags":["possible_integrity_issue"|"off_topic"]}';
 
 const LANG_NAME = (l: string) => (l.startsWith('ar') ? 'Arabic' : 'English');
+/** The language of each criterion's rationale: the exam's (the item's) language, fusha for Arabic; never the learner's screen language. */
+export const rationaleLanguage = (itemLang: string): string => (String(itemLang ?? '').toLowerCase().startsWith('ar') ? 'Arabic (Modern Standard Arabic, fusha)' : 'English');
+export const rationaleNote = (itemLang: string): string =>
+  `Write each criterion's rationale in ${rationaleLanguage(itemLang)}: one or two plain sentences for the teacher on why that level was chosen, with no criterion ids, level ids or point numbers. `;
 const AR = /[؀-ۿ]/;
 
 export interface OpenItem { questionId: string; stem: string; type: 'short_answer' | 'essay' | 'math_steps'; domain: 'language' | 'math' | 'science' | 'humanities' | 'listening'; language: string; solution?: string; points?: string[]; units?: boolean; source?: string; spoken?: boolean; final?: { value: number | string; tolerance_abs?: number; tolerance_rel?: number; unit?: string | null } }
@@ -199,7 +205,7 @@ export async function gradeOpenRun(p: { attempt: { id: string; institutionId?: s
   try {
     const { value, model } = await askForJson({
       feature: 'ai_grading', institutionId: p.attempt.institutionId, refs: { attemptId: p.attempt.id }, maxTokens: 2500, ...(p.options?.allowFallback === false ? { allowFallback: false } : {}),
-      system: `${item.spoken ? SPOKEN_NOTE : ''}${SYSTEM[item.domain](LANG_NAME(p.uiLanguage), LANG_NAME(item.language))} ${p.rules ? RULES_NOTE : ''}${FORMAT}`,
+      system: `${item.spoken ? SPOKEN_NOTE : ''}${SYSTEM[item.domain](LANG_NAME(p.uiLanguage), LANG_NAME(item.language))} ${p.rules ? RULES_NOTE : ''}${rationaleNote(item.language)}${FORMAT}`,
       user,
       validate: (raw) => { extras = checkExtras(raw, item.domain, p.uiLanguage, item.spoken === true); return validateProposal(raw, modelRubric as never, answerText); },
     });

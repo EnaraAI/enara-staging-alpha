@@ -24,6 +24,7 @@ import { notifyResultsReleased } from './teachingNotifications';
 import { logger } from '../utils/logging';
 import { lmsResultChanged } from '../integrations/lms/core/gradeEvents';
 import { recordGradeChange } from './gradeLedger';
+import { WAITING_EXPLANATION, WAITING_FEEDBACK } from './waitingText';
 
 // Automatic grading (autograde-v1). Every submitted assignment attempt is
 // graded, validated, finalized and released without a teacher in the way:
@@ -403,8 +404,9 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
         answers.push({
           ...a, points: g.points, method: g.grader === 'code' ? 'rule' : 'ai', needsReview: g.flagged, proposalId: g.proposalId,
           criterionScores: g.criterionScores,
-          feedback: blank ? 'Your teacher will check this answer.' : g.feedback,
-          scoreExplanation: blank ? 'Waiting for your teacher.' : g.scoreExplanation,
+          // In the learner's language (owner, 15 Dec 2026: no English line in an Arabic result).
+          feedback: blank ? WAITING_FEEDBACK[uiLanguage] : g.feedback,
+          scoreExplanation: blank ? WAITING_EXPLANATION[uiLanguage] : g.scoreExplanation,
           strengths: g.strengths, improvements: g.improvements,
           criteria: g.criteria, errorCodes: g.errorCodes, confidence: g.confidence, flagged: g.flagged, flagReasons: g.flagReasons, grader: g.grader,
           ...(g.engine ? { engine: g.engine } : {}),
