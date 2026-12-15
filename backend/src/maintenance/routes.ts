@@ -641,31 +641,9 @@ router.post('/saudi-demo-test', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// Clean-up of the anti-cheating live checks' data on the trial learner tester01@ (testerCheckCleanup.ts). Body:
-//   { action: 'candidates' }                      her attempts by assessment, with titles (nothing changes)
-//   { action: 'plan', assessmentIds: [...] }      dry run: counts and ids per collection (nothing changes)
-//   { action: 'apply', assessmentIds: [...] }     one transaction, then her mastery and knowledge tracing are rebuilt
-// Run only by .github/workflows/lms-test-anticheat-a-check.yml (its "cleanup" mode).
-router.post('/tester-check-cleanup', async (req, res, next) => {
-  try {
-    const c = await import('./testerCheckCleanup');
-    const b = (req.body ?? {}) as { action?: unknown; assessmentIds?: unknown };
-    try {
-      if (b.action === 'candidates') { res.json(await c.cleanupCandidates()); return; }
-      if (b.action === 'plan') { res.json(await c.planCleanup(b.assessmentIds)); return; }
-      if (b.action === 'apply') {
-        const out = await c.applyCleanup(b.assessmentIds);
-        logger.info('maintenance_tester_check_cleanup', { studentId: out.plan.studentId, counts: out.plan.counts });
-        res.json(out);
-        return;
-      }
-      res.status(400).json({ error: 'action: candidates, plan or apply' });
-    } catch (e) {
-      if (e instanceof c.CleanupRefused) { res.status(409).json({ error: e.message }); return; }
-      throw e;
-    }
-  } catch (e) { next(e); }
-});
+// Clean-up of the anti-cheating live checks' data on the trial learner tester01@ (testerCheckCleanup.ts; also served on the KSA
+// lms-test server by stagingSeed.ts). Dry run (plan) first; apply in one transaction.
+router.post('/tester-check-cleanup', async (req, res, next) => (await import('./testerCheckCleanup')).testerCheckCleanupRoute(req, res, next));
 
 router.post('/saudi-mishkat-sim', async (req, res, next) => {
   try {
