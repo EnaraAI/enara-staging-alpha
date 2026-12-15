@@ -1,0 +1,44 @@
+# Mishkat live demo (owner, 15 Dec 2026): sets up a real Arabic essay exam (Oman, Science and Environment, with the ministry's model
+# answers) on lms-test.enara.app ONLY for tester01 in the trial class 7T, and looks at it on a phone without submitting
+# (deploy/lms-test/mishkat-demo/setup.mjs). Runs on a push to the run branch below; never merged. Screenshots and results.json are
+# uploaded as the artifact mishkat-demo. test.enara.app is frozen: never called. Secrets are never printed.
+name: lms-test mishkat demo
+on:
+  push:
+    branches: ['claude/lms-mishkat-demo-run']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-mishkat-demo
+  cancel-in-progress: false
+jobs:
+  setup:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: deploy/lms-test/mishkat-demo
+    env:
+      MK_OUT: ${{ github.workspace }}/mk-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Set up the exam on lms-test
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: node setup.mjs
+      - name: Upload screenshots and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mishkat-demo
+          path: ${{ github.workspace }}/mk-out
+          retention-days: 14
