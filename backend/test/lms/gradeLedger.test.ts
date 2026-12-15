@@ -623,8 +623,9 @@ describe('(f) append-only, and PDPL permanent deletion', () => {
     const pdplStart = ledgerSrc.indexOf('export async function anonymiseGradeLedger');
     expect(pdplStart).toBeGreaterThan(0);
     for (const m of ledgerSrc.matchAll(/(GradeLedgerEntry|GradeSyncLog)\s*\.\s*collection/g)) expect(m.index!).toBeGreaterThan(pdplStart);
-    // Attempts: deleted only by PDPL erasure (and the local dev seed, which wipes a dev database).
-    expect(offenders.attempts.sort()).toEqual(['scripts/seed.ts', 'services/studentErasure.ts']);
+    // Attempts: deleted only by PDPL erasure (and the local dev seed, which wipes a dev database, and the lms-test-only clean-up
+    // of the live checks' attempts on the one trial learner, which refuses any other database, learner or assessment).
+    expect(offenders.attempts.sort()).toEqual(['maintenance/testerCheckCleanup.ts', 'scripts/seed.ts', 'services/studentErasure.ts']);
   });
 
   it('PDPL: the kept result\'s entries move to its anonymous ID and new attempt ID, free text dropped; the rest is deleted', async () => {
