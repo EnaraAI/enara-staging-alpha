@@ -26,11 +26,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Live check after the grading fix (separate check assignment; the owner's exam is never opened)
+      - name: Browser
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Live check after the grading review clean-up (separate check assignment; the owner's exam is never opened)
         env:
           SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
-          MK_SHA: ''
-        run: node check.mjs
+          MK_SHA: 'fe6ab51c3100'
+        run: node clarity.mjs
       - name: Upload screenshots and results
         if: always()
         uses: actions/upload-artifact@v4
