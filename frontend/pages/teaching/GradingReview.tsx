@@ -171,7 +171,7 @@ export function AnswerReview({ item, attemptId, mode, onChanged, conversation, t
                   {c.levels.map((l: any) => (
                     <label key={l.id} className="text-xs border border-slate-300 rounded-lg px-2 py-1 cursor-pointer has-[:checked]:bg-indigo-50 has-[:checked]:border-indigo-500">
                       <input type="radio" className="me-1" name={`${q.id}-${c.id}`} checked={levels[c.id] === l.id} onChange={() => setLevels({ ...levels, [c.id]: l.id })} />
-                      <bdi dir="auto">{l.label}</bdi> <bdi dir="ltr">({l.points})</bdi>
+                      <bdi dir="auto">{l.label}</bdi>{String(l.label).trim() !== String(l.points) && <> <bdi dir="ltr">({l.points})</bdi></>}
                     </label>
                   ))}
                 </div>
