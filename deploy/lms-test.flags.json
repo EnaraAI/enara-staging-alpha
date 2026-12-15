@@ -116,6 +116,11 @@
       "flags": { "LMS_EXAM_INTEGRITY_SCHOOLS": "SA-RIYADH-DEMO" }
     },
     {
+      "name": "Exam integrity, track B step 6 (semantic_similarity; owner decision 15 Dec 2026: Arabic near-identical answers only, the teacher's per-assignment option on by default): our embedding service (multilingual-e5-small, CPU, scales to zero, deploy/modal/anticheat-embed), live-checked 15 Dec 2026 9:10 AM Cairo; its key is derived on the server from MAINTENANCE_CI_TOKEN (\"anticheat-embed/v1\"), nothing secret here. Only schools in LMS_EXAM_INTEGRITY_SCHOOLS. Rollback: remove it (the daily job then skips quietly)",
+      "docs": "docs/lms/ANTI_CHEAT_ACCURACY.md",
+      "flags": { "MISHKAT_EMBED_ENDPOINT": "https://mohamedsaberelkholy--anticheat-embed-web.us-east.modal.run" }
+    },
+    {
       "name": "Saudi demo guided tour (saDemoTour; owner, 14 Dec 2026): an Arabic spotlight tour of the read-only sales demo, shown only to admin@ and student01@riyadh.school.enara.app (SA-RIYADH-DEMO); never points at buttons that generate content live, import or call; front end only, no writes",
       "docs": "docs/saudi/SA_DEMO_TOUR.md",
       "flags": { "LMS_SA_DEMO_TOUR": "true" }
