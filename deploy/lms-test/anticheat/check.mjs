@@ -565,15 +565,87 @@ async function auditTester(browser) {
   }
 }
 
+
+// Clean-up of the checks' data on tester01 (POST /api/maintenance/tester-check-cleanup, maintenance token from the environment,
+// never printed). 'cleanup-plan' is the dry run: her assessments (candidates) and, for the exact ids in AC_CLEANUP_IDS, what would
+// change. 'cleanup-apply' applies it for the same ids, only when the dry run lists every id as a check of hers and transactions are
+// on. 'progress' records her Home and My progress text (before and after), and with AC_HOME_SHOTS her Home in English and Arabic.
+const MTOKEN = process.env.LMSTEST_MAINTENANCE_TOKEN || '';
+const CLEANUP_IDS = (process.env.AC_CLEANUP_IDS || '').split(',').map((x) => x.trim()).filter(Boolean);
+async function maint(body) {
+  if (MTOKEN.length < 32) throw new Error('LMSTEST_MAINTENANCE_TOKEN is not set');
+  const r = await site('/api/maintenance/tester-check-cleanup', { method: 'POST', headers: { Authorization: `Bearer ${MTOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+async function cleanupRun() {
+  const cand = await maint({ action: 'candidates' });
+  check('cleanup: candidates listed', cand.status === 200, `status ${cand.status}, ${cand.body?.attempts ?? '?'} attempts`);
+  results.cleanup = { candidates: cand.body };
+  for (const a of cand.body?.assessments ?? []) summary(`CAND ${a.assessmentId} check=${a.check} attempts=${a.attempts} ${a.title}`);
+  if (!CLEANUP_IDS.length) return;
+  const plan = await maint({ action: 'plan', assessmentIds: CLEANUP_IDS });
+  results.cleanup.plan = plan.body;
+  check('cleanup: dry run accepted every id', plan.status === 200, `status ${plan.status} ${plan.body?.error ?? ''}`);
+  if (plan.status !== 200) return;
+  summary(`PLAN transactions=${plan.body.transactions} ${JSON.stringify(plan.body.counts)}`);
+  const checkIds = new Set((cand.body?.assessments ?? []).filter((a) => a.check).map((a) => a.assessmentId));
+  check('cleanup: every id is one of her check assessments', CLEANUP_IDS.every((id) => checkIds.has(id)), CLEANUP_IDS.filter((id) => !checkIds.has(id)).join(', '));
+  check('cleanup: transactions available', plan.body.transactions === true);
+  if (!STEPS.includes('cleanup-apply')) return;
+  if (!results.checks.every((c) => c.ok)) { check('cleanup: apply skipped (a dry-run check failed)', false); return; }
+  const out = await maint({ action: 'apply', assessmentIds: CLEANUP_IDS });
+  results.cleanup.apply = out.body && { counts: out.body.plan?.counts, rebuilt: out.body.rebuilt, error: out.body.error };
+  check('cleanup: applied', out.status === 200, `status ${out.status} ${out.body?.error ?? ''}`);
+  const again = await maint({ action: 'plan', assessmentIds: CLEANUP_IDS });
+  const left = again.body?.counts ?? {};
+  check('cleanup: nothing left after', again.status === 200 && !left.assessment_attempts && !left.learning_events && !left.learning_evidence_invalidated && !left.review_items && !left.study_plan_items, JSON.stringify(left));
+}
+async function progressRecord(browser, label, withArabic) {
+  const out = {};
+  for (const path of ['/api/me/dashboard', '/api/me/analytics/overview', '/api/me/courses']) {
+    const r = await api(LEARNER, 'GET', path);
+    out[path] = { status: r.status, body: JSON.stringify(r.body ?? null).slice(0, 6000) };
+  }
+  const shots = withArabic ? [['en-US', 'en'], ['ar-SA', 'ar']] : [['en-US', 'en']];
+  try {
+    for (const [locale, lang] of shots) {
+      if (lang === 'ar') check('progress: her screen language set to Arabic', (await api(LEARNER, 'PUT', '/api/me/ui-language', { language: 'ar' })).status === 200);
+      const context = await learnerContext(browser, LEARNER, locale);
+      const page = await context.newPage();
+      const dash = page.waitForResponse((r) => r.url().includes('/api/me/dashboard'), { timeout: 60_000 }).catch(() => null);
+      await page.goto(`${SITE}/`);
+      await dash;
+      await sleep(6000);
+      out[`dir-${lang}`] = await page.evaluate(() => document.documentElement.getAttribute('dir') || getComputedStyle(document.body).direction);
+      out[`sideways-${lang}`] = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      out[`home-${lang}`] = (await page.locator('body').innerText()).split('\n').filter((l) => l.trim()).slice(0, 150);
+      await page.screenshot({ path: join(OUT, 'shots', `progress-${label}-home-${lang}-phone.png`), fullPage: true });
+      const tab = page.getByRole('button', { name: /^(My progress|تقدّمي|تقدمي)$/ }).first();
+      if (await tab.count()) {
+        await tab.click(); await sleep(5000);
+        out[`progress-${lang}`] = (await page.locator('body').innerText()).split('\n').filter((l) => l.trim()).slice(0, 150);
+        await page.screenshot({ path: join(OUT, 'shots', `progress-${label}-myprogress-${lang}-phone.png`), fullPage: true });
+      }
+      await context.close();
+    }
+  } finally {
+    if (shots.length > 1) check('progress: her screen language is English again', (await api(LEARNER, 'PUT', '/api/me/ui-language', { language: 'en' })).status === 200);
+  }
+  results[`progress_${label}`] = out;
+}
+
 const browser = await chromium.launch();
 try {
+  if (STEPS.includes('progress')) await progressRecord(browser, 'before', process.env.AC_HOME_SHOTS === 'before');
+  if (STEPS.includes('cleanup-plan')) await cleanupRun();
+  if (STEPS.includes('cleanup-apply') && STEPS.includes('progress')) await progressRecord(browser, 'after', process.env.AC_HOME_SHOTS === 'after');
   if (STEPS.includes('audit')) await auditTester(browser);
   if (STEPS.includes('2')) await arabicView(browser);
-  if (!STEPS.includes('audit')) await flagsCheck(browser);
+  if (!STEPS.some((x) => ['audit', 'progress', 'cleanup-plan'].includes(x))) await flagsCheck(browser);
   if (STEPS.includes('3')) await pageCheck(browser);
   if (STEPS.includes('2b')) await unexpectedCheck(browser);
 } catch (e) {
-  results.errors.push(String(e?.message ?? e).replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, '<jwt>').slice(0, 500));
+  results.errors.push(String(e?.message ?? e).replace(/eyJ[\w-]+\.[\w-]+\.[\w-]*/g, '<jwt>').split(MTOKEN || '\u0000').join('***').slice(0, 500));
   summary(`ERROR ${results.errors.at(-1)}`);
 } finally {
   await browser.close();
