@@ -11,7 +11,7 @@ import { AGS_SCOPE } from './capabilities';
 import { lmsFlags } from './flags';
 import { LMS_VALUE_DIFFERS, lmsSlotHeld, recordGradeSyncTry } from './gradeSyncLog';
 import { TARGET_PARAM } from './pageTargets';
-import { effectivePolicy, pickForPolicy, toLmsScore, withNewerAttemptWaiting, type LmsScore, type ScoreAttempt, type ScoreCourse, type ScoreQuestion } from './scoring';
+import { effectivePolicy, pickForPolicy, reopenedScore, toLmsScore, withNewerAttemptWaiting, type LmsScore, type ScoreAttempt, type ScoreCourse, type ScoreQuestion } from './scoring';
 
 // The grade outbox (plan §5, Phase 3): lms_grade_sync_jobs.
 //
@@ -77,8 +77,10 @@ async function linkedStudent(studentId: string, institutionId: string, context: 
 
 /** The send-time re-check of a job (plan: check at enqueue AND before sending). Returns a code when it must not be sent. */
 async function sendTimeProblem(job: ILmsGradeSyncJob): Promise<string | null> {
-  const attempt = await AssessmentAttempt.findOne({ id: job.enaraAttemptId }).select('studentId institutionId assignmentId status anonymised').lean();
-  if (!attempt || attempt.institutionId !== job.institutionId || attempt.anonymised || attempt.status !== 'submitted') return 'not_eligible';
+  const attempt = await AssessmentAttempt.findOne({ id: job.enaraAttemptId }).select('studentId institutionId assignmentId status anonymised reopenCount').lean();
+  // The "reopened" clear (NotReady) is for an attempt still in progress after a reopen; anything else needs a submitted attempt.
+  const clearing = job.gradingProgress === 'NotReady' && attempt?.status === 'in-progress' && (attempt.reopenCount ?? 0) > 0;
+  if (!attempt || attempt.institutionId !== job.institutionId || attempt.anonymised || (attempt.status !== 'submitted' && !clearing)) return 'not_eligible';
   const link = job.resourceLinkId ? await LmsResourceLink.findOne({ id: job.resourceLinkId, institutionId: job.institutionId }).select('enaraActivityId contextId lineItemGoneAt').lean() : null;
   if (!link || link.enaraActivityId !== attempt.assignmentId || link.contextId !== job.contextId) return 'not_eligible';
   if (link.lineItemGoneAt) return LINE_ITEM_GONE;
@@ -115,6 +117,15 @@ export interface LinkResult {
   lastReleased?: { attemptId: string; score: LmsScore };
 }
 
+/** A reopened attempt of this student on the link's work, still in progress, with the test's full marks. */
+async function reopenedAttemptOf(link: ILmsResourceLink, studentId: string): Promise<{ id: string; maxPoints: number | null } | null> {
+  const open = await AssessmentAttempt.findOne({ assignmentId: link.enaraActivityId, studentId, institutionId: link.institutionId, status: 'in-progress', reopenCount: { $gte: 1 } })
+    .select('id assessmentId assessmentVersion anonymised').lean();
+  if (!open || open.anonymised) return null;
+  const v = await AssessmentVersion.findOne({ assessmentId: open.assessmentId, version: open.assessmentVersion }).select('totalPoints').lean();
+  return { id: open.id, maxPoints: (v as { totalPoints?: number } | null)?.totalPoints ?? null };
+}
+
 /** The result this LMS user's gradebook cell should show for the link (scoring policy), or null. */
 export async function linkResult(link: ILmsResourceLink, studentId: string): Promise<LinkResult | null> {
   if (!link.enaraActivityId) return null;
@@ -125,6 +136,10 @@ export async function linkResult(link: ILmsResourceLink, studentId: string): Pro
     .sort({ submittedAt: -1 })
     .limit(20)
     .lean()) as unknown as AttemptRow[];
+  // In-platform lock: an attempt a teacher reopened is the student's latest (a reopen needs that); its old score is cleared from
+  // the gradebook (latest policy, or best with nothing else to send) until it is submitted again.
+  const reopened = await reopenedAttemptOf(link, studentId);
+  if (reopened && (effectivePolicy(link) === 'latest' || !attempts.length)) return { attemptId: reopened.id, score: reopenedScore(reopened.maxPoints) };
   if (!attempts.length) return null;
   const versions = [...new Set(attempts.map((a) => a.assessmentVersion).filter((v): v is number => typeof v === 'number'))];
   const rows = versions.length ? await AssessmentVersion.find({ assessmentId: assignment.assessmentId, version: { $in: versions } }).select('version questions.id questions.type questions.topic questions.rubric').lean() : [];
@@ -285,8 +300,10 @@ export async function enqueueForLink(link: ILmsResourceLink, studentId: string, 
 /** A result changed (submitted, graded, released, corrected): queue it for every LMS placement of its assignment. */
 export async function enqueueForAttempt(attemptId: string, reason: string): Promise<{ jobIds: string[]; outcomes: EnqueueOutcome[] }> {
   if (!passbackOn()) return { jobIds: [], outcomes: [] };
-  const attempt = await AssessmentAttempt.findOne({ id: attemptId }).select('id studentId institutionId assignmentId status anonymised origin').lean();
-  if (!attempt?.assignmentId || !attempt.institutionId || attempt.anonymised || attempt.origin === 'demo_seed' || attempt.status !== 'submitted') return { jobIds: [], outcomes: [] };
+  const attempt = await AssessmentAttempt.findOne({ id: attemptId }).select('id studentId institutionId assignmentId status anonymised origin reopenCount').lean();
+  // A reopened attempt (in progress again) is sent too: its cell is cleared (linkResult).
+  const reopened = attempt?.status === 'in-progress' && (attempt.reopenCount ?? 0) > 0;
+  if (!attempt?.assignmentId || !attempt.institutionId || attempt.anonymised || attempt.origin === 'demo_seed' || (attempt.status !== 'submitted' && !reopened)) return { jobIds: [], outcomes: [] };
   const links = await LmsResourceLink.find({ institutionId: attempt.institutionId, enaraActivityId: attempt.assignmentId }).limit(20).lean();
   const jobIds: string[] = [];
   const outcomes: EnqueueOutcome[] = [];

@@ -1285,7 +1285,35 @@ export const decideLmsGrade = (assignmentId: string, studentId: string, resource
 
 export const fetchMyAssignments = () => request<{ assignments: any[] }>('GET', '/api/me/assignments');
 export const fetchMyAssignment = (id: string) => request<any>('GET', `/api/me/assignments/${enc(id)}`);
-export const startMyAssignment = (id: string) => request<any>('POST', `/api/me/assignments/${enc(id)}/attempts`);
+// In-platform lock (docs/lms/PLATFORM_LOCK.md): a locked test starts only once the student has confirmed its rules.
+export const startMyAssignment = (id: string, opts: { platformLockAccepted?: boolean } = {}) =>
+  request<any>('POST', `/api/me/assignments/${enc(id)}/attempts`, opts.platformLockAccepted ? { platformLockAccepted: true } : undefined);
+/**
+ * In-platform lock signals from the exam page: the heartbeat (every few seconds) and "left the page" (hidden, full screen left,
+ * page closed). Their own fetch, like the integrity batches: a failure never signs the student out or shows an error toast.
+ * keepalive, so "left" still lands while the page is closing. 'closed' = the server closed (or had closed) this test.
+ */
+export async function sendPlatformLockSignal(
+  id: string, attemptId: string, kind: 'heartbeat' | 'leave', body: Record<string, unknown> = {},
+): Promise<'ok' | 'closed' | 'retry' | 'stop'> {
+  const token = getToken();
+  if (!token) return 'stop';
+  try {
+    const res = await fetch(toUrl(`/api/me/assignments/${enc(id)}/attempts/${enc(attemptId)}/${kind}`), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      keepalive: kind === 'leave',
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok) return kind === 'leave' ? (data?.closed ? 'closed' : 'ok') : 'ok';
+    if (data?.error?.code === 'PLATFORM_LOCK_CLOSED') return 'closed';
+    if (res.status === 429 || res.status >= 500) return 'retry';
+    return 'stop';
+  } catch {
+    return 'retry';
+  }
+}
 export const saveMyAssignmentDraft = (id: string, attemptId: string, answers: Record<string, string>) =>
   request<{ savedAt: string }>('PUT', `/api/me/assignments/${enc(id)}/attempts/${enc(attemptId)}/draft`, { answers });
 export const submitMyAssignment = (id: string, attemptId: string, answers: Record<string, string>) =>
@@ -1332,6 +1360,11 @@ export const fetchIntegrityAttempt = (attemptId: string) => request<any>('GET', 
 // Locked exam (track C): reopen an attempt the platform closed on its own (the class's teacher or the director).
 export const reopenAutoClosedAttempt = (assignmentId: string, attemptId: string) =>
   request<{ attempt: { id: string; status: string; expiresAt: string | null }; flag: any | null }>('POST', `/api/assignments/${enc(assignmentId)}/attempts/${enc(attemptId)}/reopen`, {});
+// The school's default exam mode for new assignments (the director sets it; teachers start New assignment with it).
+export type ExamMode = 'normal' | 'platform_lock' | 'locked_exam';
+export const fetchExamSettings = () => request<{ defaultMode: ExamMode; modes: ExamMode[]; canChange: boolean }>('GET', '/api/assignments/exam-settings');
+export const saveExamSettings = (defaultMode: ExamMode) =>
+  request<{ defaultMode: ExamMode; modes: ExamMode[]; canChange: boolean }>('PUT', '/api/assignments/exam-settings', { defaultMode });
 export const reviewIntegrityFlag = (flagId: string, status: 'normal' | 'needs_followup', note?: string) =>
   request<{ flag: { id: string; status: string; reviewedByName: string | null; reviewedAt: string | null; reviewNote: string | null } }>('POST', `/api/exam-integrity/flags/${enc(flagId)}/review`, { status, ...(note ? { note } : {}) });
 // Conversation exams: without a message the examiner opens; returns the new turns.

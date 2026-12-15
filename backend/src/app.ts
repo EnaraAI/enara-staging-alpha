@@ -244,11 +244,16 @@ export function createApp() {
   // trip before each spoken sentence. The per-IP ceiling below still applies.
   const callOwnLimiter = (req: Request) =>
     req.method === 'POST' && (req.path === '/avatar/speak' || req.path === '/avatar/query-stream' || /^\/avatar\/session\/[^/]+\/stt-token$/.test(req.path));
+  // In-platform lock (services/platformLock.ts): the exam page's heartbeat (every 5 s) and its "left" signal have their own
+  // per-user limit, and skip the per-IP ceiling too: a whole year group in an exam behind one school address must never be
+  // refused (a refused heartbeat would close a student's test).
+  const lockOwnLimiter = (req: Request) => req.method === 'POST' && /^\/me\/assignments\/[^/]+\/attempts\/[^/]+\/(heartbeat|leave)$/.test(req.path);
+  app.post(['/api/me/assignments/:id/attempts/:attemptId/heartbeat', '/api/me/assignments/:id/attempts/:attemptId/leave'], makeLimiter('platform-lock', 60 * 1000, 120, 'Too many requests', true, undefined, true));
   // API_RATE_LIMIT_MAX: 300 per minute per verified user unless set (the E2E stack, where one admin account drives many
   // scenarios back to back, sets it higher; with a faster front end it went over 300 in a minute).
   const apiUserMax = Math.max(1, Number(process.env.API_RATE_LIMIT_MAX) || 300);
-  app.use('/api', makeLimiter('api', 60 * 1000, apiUserMax, 'Too many API requests', 'verified', (req) => learningOwnLimiter(req) || callOwnLimiter(req), true));
-  app.use('/api', makeLimiter('api-ip', 60 * 1000, 3000, 'Too many API requests from this network', false, learningOwnLimiter, true));
+  app.use('/api', makeLimiter('api', 60 * 1000, apiUserMax, 'Too many API requests', 'verified', (req) => learningOwnLimiter(req) || callOwnLimiter(req) || lockOwnLimiter(req), true));
+  app.use('/api', makeLimiter('api-ip', 60 * 1000, 3000, 'Too many API requests from this network', false, (req) => learningOwnLimiter(req) || lockOwnLimiter(req), true));
 
   app.use(express.json({ limit: config.requestBodyLimit, verify: captureRawBody }));
   app.use(express.urlencoded({ extended: false, limit: config.formBodyLimit, verify: captureRawBody }));

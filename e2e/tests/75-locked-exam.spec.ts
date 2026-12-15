@@ -104,10 +104,11 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): refused in a norma
     await dialog.locator('label', { hasText: /^Class/ }).locator('select').selectOption(CLASS);
     await dialog.locator('label', { hasText: /^Assessment \(published\)/ }).locator('select').selectOption({ label: `${TITLE} (v1)` });
     await dialog.locator('label', { hasText: /^Title/ }).locator('input').fill(LOCKED);
-    const field = dialog.getByTestId('locked-exam-field');
+    // "Exam mode": Normal, In-platform lock, or Locked exam (Safe Exam Browser).
+    const field = dialog.getByTestId('exam-mode-locked_exam');
     await expect(field).toContainText('Locked exam');
-    expect(await field.innerText()).not.toMatch(ARABIC); // one language: the teacher pages are English
-    await field.getByRole('checkbox').check();
+    expect(await dialog.getByTestId('exam-mode-field').innerText()).not.toMatch(ARABIC); // one language: the teacher pages are English
+    await field.getByRole('radio').check();
     const tutor = dialog.locator('label', { hasText: /^AI tutor while open/ }).locator('select');
     await expect(tutor).toBeDisabled();
     await expect(tutor).toHaveValue('blocked');

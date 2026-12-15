@@ -22,8 +22,13 @@ export const EVENT_TYPES = [
   'paste', // text pasted into a written answer (length only)
   'copy', // text copied from the exam page (length only)
   'attempt_closed', // the page left the attempt (submitted, or the page was closed)
+  'attempt_auto_closed', // server only: the in-platform lock closed and submitted the attempt (track C, services/platformLock.ts)
 ] as const;
 export type ExamEventType = (typeof EVENT_TYPES)[number];
+/** Written by the server itself (pageId "server"); a batch from a page that names one is refused (400). */
+export const SERVER_ONLY_EVENT_TYPES: readonly ExamEventType[] = ['attempt_auto_closed'];
+/** What an exam page may send. */
+export const CLIENT_EVENT_TYPES: readonly ExamEventType[] = EVENT_TYPES.filter((t) => !SERVER_ONLY_EVENT_TYPES.includes(t));
 export const ATTEMPT_KINDS = ['assessment', 'assignment'] as const;
 export type AttemptKind = (typeof ATTEMPT_KINDS)[number];
 

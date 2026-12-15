@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import { AppError } from '../middleware/errorHandler';
 import { AssessmentAttempt } from '../models/AssessmentAttempt';
-import { EVENT_TYPES, ExamIntegrityEvent, type ExamEventType, type IExamIntegrityEvent } from './models';
+import { CLIENT_EVENT_TYPES, ExamIntegrityEvent, type ExamEventType, type IExamIntegrityEvent } from './models';
 import { examIntegrityOn } from './switch';
 import { scheduleIntegrityRules } from './runRules';
 
@@ -49,7 +49,7 @@ export function parseBatch(body: unknown): IncomingBatch {
     const field = `events[${i}]`;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(field);
     const e = raw as Record<string, unknown>;
-    if (typeof e.type !== 'string' || !(EVENT_TYPES as readonly string[]).includes(e.type)) throw bad(`${field}.type`);
+    if (typeof e.type !== 'string' || !(CLIENT_EVENT_TYPES as readonly string[]).includes(e.type)) throw bad(`${field}.type`);
     if (typeof e.at !== 'number' || !Number.isFinite(e.at) || e.at <= 0) throw bad(`${field}.at`);
     if (!intIn(e.seq, 0, 1_000_000)) throw bad(`${field}.seq`);
     let questionId: string | null = null;

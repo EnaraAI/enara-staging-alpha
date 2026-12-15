@@ -168,8 +168,12 @@ export async function releaseAttempt(attempt: AttemptDoc, by: string) {
 // grader (after validation) as AI-graded. Questions without objective links
 // give no objective evidence. Idempotent (event keys); throws on failure so
 // the caller can retry it on its own.
+/** The start of an attempt's evidence keys: a reopened attempt (in-platform lock) gives new keys for its new grade. */
+export const evidenceKeyBase = (attempt: { id: string; reopenCount?: number | null }) => (attempt.reopenCount ? `attempt:${attempt.id}:r${attempt.reopenCount}` : `attempt:${attempt.id}`);
+
 export async function recordAttemptEvidence(attempt: AttemptDoc, questions: IQuestion[], subject?: string) {
   const byId = new Map(questions.map((q) => [q.id, q]));
+  const base = evidenceKeyBase(attempt);
   const at = attempt.submittedAt || new Date();
   // Rubric criteria scored separately (open responses graded by the automatic
   // grader or a teacher) give evidence for their own objectives at their own
@@ -187,7 +191,7 @@ export async function recordAttemptEvidence(attempt: AttemptDoc, questions: IQue
       const fraction = Math.min(1, Math.max(0, (scored.points || 0) / max));
       return [{
         objectiveIds,
-        idempotencyKey: `attempt:${attempt.id}:q:${a.questionId}:c:${c.id}`,
+        idempotencyKey: `${base}:q:${a.questionId}:c:${c.id}`,
         studentId: attempt.studentId,
         institutionId: attempt.institutionId,
         type: 'question_answered' as const,
@@ -216,7 +220,7 @@ export async function recordAttemptEvidence(attempt: AttemptDoc, questions: IQue
       const fraction = a.maxPoints ? (a.points || 0) / a.maxPoints : 0;
       return {
         objectiveIds,
-        idempotencyKey: `attempt:${attempt.id}:q:${a.questionId}`,
+        idempotencyKey: `${base}:q:${a.questionId}`,
         studentId: attempt.studentId,
         institutionId: attempt.institutionId,
         type: 'question_answered' as const,
@@ -243,7 +247,7 @@ export async function recordAttemptEvidence(attempt: AttemptDoc, questions: IQue
       refs: { assessmentId: attempt.assessmentId, attemptId: attempt.id, assignmentId: attempt.assignmentId },
       outcome: { score: attempt.score },
       objectiveIds: [],
-      idempotencyKey: `attempt:${attempt.id}:submitted`,
+      idempotencyKey: `${base}:submitted`,
       at,
     },
   ], { throwOnError: true });

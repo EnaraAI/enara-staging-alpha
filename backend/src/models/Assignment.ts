@@ -45,6 +45,13 @@ export interface ILockedExam {
   allowedStudentIds: string[];
 }
 
+// In-platform lock (anti-cheating, owner 14 Dec 2026; services/platformLock.ts): the student confirms a warning first; leaving
+// the exam page (another tab or app, the page hidden, full screen left, or the page silent for PLATFORM_LOCK_LOST_MS) closes and
+// submits the attempt. The teacher can reopen it. An assignment is Normal, In-platform lock or Locked exam (SEB), never two.
+export interface IPlatformLock {
+  enabled: boolean;
+}
+
 export interface IAssignment extends Document {
   id: string;
   institutionId: string;
@@ -80,6 +87,7 @@ export interface IAssignment extends Document {
   format?: 'written' | 'conversation' | 'english_conversation';
   speaking?: ISpeakingSettings;
   lockedExam?: ILockedExam;
+  platformLock?: IPlatformLock;
   // Anti-cheating step 6 (services/examShuffle.ts): each attempt shows the questions and choices in its own order.
   // Written format only; decided per attempt when it starts (AssessmentAttempt.shuffled).
   shuffleOrder?: boolean;
@@ -120,6 +128,7 @@ const assignmentSchema = new Schema<IAssignment>(
       type: new Schema({ enabled: { type: Boolean, default: false }, configKeys: { type: [String], default: [] }, browserExamKeys: { type: [String], default: [] }, allowedStudentIds: { type: [String], default: [] } }, { _id: false }),
       default: undefined,
     },
+    platformLock: { type: new Schema({ enabled: { type: Boolean, default: false } }, { _id: false }), default: undefined },
     shuffleOrder: { type: Boolean, default: false },
     extensions: { type: [{ studentId: String, dueAt: Date, by: String, at: Date, reason: String, _id: false }], default: [] },
     createdBy: { type: String, required: true },

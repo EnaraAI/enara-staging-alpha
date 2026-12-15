@@ -27,6 +27,7 @@ export const REASON_LABEL: Record<string, string> = {
   lms_change_reverted: 'LMS value matches again',
   kept_lms_value: 'Kept the LMS value',
   kept_enara_value: 'Kept the ENARA value',
+  reopened: 'Reopened by a teacher (closed automatically before)',
 };
 const SYNC_LABEL: Record<string, string> = { sent: 'Sent to the LMS', retried: 'Sent to the LMS after retrying', failed: 'Not sent yet (will retry)', dead: 'Not sent' };
 const GRADED_BY: Record<string, string> = { auto: 'automatic', teacher: 'teacher', regrade: 'regrade' };
