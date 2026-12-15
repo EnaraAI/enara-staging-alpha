@@ -10,7 +10,7 @@ vi.mock('../src/config/env', async (orig) => {
   return { ...actual, getConfig: () => ({ mongoUri: cfg.mongoUri }) };
 });
 
-import { applyCleanup, cleanupCandidates, CleanupRefused, planCleanup } from '../src/maintenance/testerCheckCleanup';
+import { applyCleanup, cleanupCandidates, CleanupRefused, planCleanup, rebuildAfterCleanup } from '../src/maintenance/testerCheckCleanup';
 import { Assessment } from '../src/models/Assessment';
 import { AssessmentAttempt } from '../src/models/AssessmentAttempt';
 import { Assignment } from '../src/models/Assignment';
@@ -86,6 +86,7 @@ describe('tester check clean-up (maintenance)', () => {
     await expect(planCleanup(['ASM-CHECK'])).rejects.toBeInstanceOf(CleanupRefused);
     await expect(cleanupCandidates()).rejects.toBeInstanceOf(CleanupRefused);
     await expect(applyCleanup(['ASM-CHECK'])).rejects.toBeInstanceOf(CleanupRefused);
+    await expect(rebuildAfterCleanup()).rejects.toBeInstanceOf(CleanupRefused);
   });
 
   it('refuses ids that are not check assessments of the trial school, and bad input', async () => {
@@ -145,5 +146,10 @@ describe('tester check clean-up (maintenance)', () => {
     // Applying again finds nothing left to change.
     const again = await planCleanup(['ASM-CHECK']);
     expect(again.counts.assessment_attempts + again.counts.learning_events + again.counts.learning_evidence_invalidated + again.counts.review_items).toBe(0);
+    // Then the rebuild: mastery on the objective whose evidence was invalidated (not the real one); idempotent.
+    const rebuilt = await rebuildAfterCleanup();
+    expect(rebuilt.mastery).toBe(1);
+    expect((await rebuildAfterCleanup()).mastery).toBe(1);
+    expect((await LearningEvidence.findOne({ id: 'LE-REAL' }).lean())!.invalidatedAt).toBeUndefined();
   });
 });

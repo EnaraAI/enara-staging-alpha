@@ -642,7 +642,7 @@ router.post('/saudi-demo-test', async (req, res, next) => {
 });
 
 // Clean-up of the anti-cheating live checks' data on the trial learner tester01@ (testerCheckCleanup.ts; also served on the KSA
-// lms-test server by stagingSeed.ts). Dry run (plan) first; apply in one transaction.
+// lms-test server by stagingSeed.ts). Dry run (plan) first; apply in one transaction; then rebuild (mastery and KT).
 router.post('/tester-check-cleanup', async (req, res, next) => (await import('./testerCheckCleanup')).testerCheckCleanupRoute(req, res, next));
 
 router.post('/saudi-mishkat-sim', async (req, res, next) => {

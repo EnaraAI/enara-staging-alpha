@@ -54,9 +54,9 @@ import { User } from '../models/User';
 //   POST /attempt-evidence-backfill {institutionId: 'SA-RIYADH-DEMO', dryRun?}   evidence from the Saudi demo school's released
 //                                  results (attemptEvidence.ts: question_answered events with the live idempotency keys, the evidence
 //                                  job, mastery-v1, KT); that school only; dryRun (the default) counts only; idempotent; no AI; counts only
-//   POST /tester-check-cleanup {action, assessmentIds?}   candidates | plan | apply: the anti-cheating live checks' data on the one
-//                                  trial learner tester01@ (STU-SA-T01), only for the check assessments named by id; plan (the dry
-//                                  run) writes nothing; apply is one transaction, then her mastery and KT are rebuilt (testerCheckCleanup.ts)
+//   POST /tester-check-cleanup {action, assessmentIds?}   candidates | plan | apply | rebuild: the anti-cheating live checks' data on
+//                                  the one trial learner tester01@ (STU-SA-T01), only for the check assessments named by id; plan (the
+//                                  dry run) writes nothing; apply is one transaction; rebuild then redoes her mastery and KT (testerCheckCleanup.ts)
 //   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
 
 export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status'] as const;
