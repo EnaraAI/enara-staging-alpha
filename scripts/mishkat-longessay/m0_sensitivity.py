@@ -14,7 +14,8 @@ corr = {c['id']: c for c in json.load(open(corr_path))}
 
 def E(d, t):
     c = next(c for c in d['criteria'] if c['id'] == t)
-    return (float(np.dot(c['probs'], range(3))) if c['probs'] else None), c['level_index']
+    lv = c['level_index'] if c['level_index'] is not None or not c.get('probs') else int(np.argmax(c['probs']))   # unreadable JSON: the greedy digit = argmax
+    return (float(np.dot(c['probs'], range(3))) if c.get('probs') else None), lv
 
 
 res = {'sens': {}, 'corrupt': {}}

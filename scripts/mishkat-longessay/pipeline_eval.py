@@ -30,7 +30,10 @@ LONG = 200
 R3 = {}
 if r3_path and os.path.exists(r3_path):
     for l in open(r3_path):
-        d = json.loads(l); R3[d['id']] = d
+        d = json.loads(l)
+        for c in d['criteria']:   # JSON wrapper unreadable but the level digit was generated: the digit is greedy = argmax of its probabilities
+            if c['level_index'] is None and c.get('probs'): c['level_index'] = int(np.argmax(c['probs'])); c['unreadable'] = True
+        R3[d['id']] = d
 else:   # no GPU job yet: r3_raw for the quick-test 50 from the live run (levels and live confidence only)
     live = json.load(open(os.path.join(C.DATA, 'r3_live_qaes50.json')))
     for x in live['results']:
@@ -59,11 +62,19 @@ def near_dup(key_id, text, batch):
     return best
 
 
+CHECKS_V2 = os.environ.get('LE_CHECKS_V2')   # path to checks_v2.json: off-topic v2 (paragraph margin) and copy v2 (phrase markers) replace v1
+V2 = json.load(open(CHECKS_V2)) if CHECKS_V2 else None
+
+
 def checks(fk, r, batch):
     f = FE[fk]
-    off = f['sim_margin'] is not None and f['sim_margin'] < CK['offtopic']['tau_margin']
     dup = near_dup(r['id'], r['text'], batch)
-    copy = f['prompt_copy_5g'] >= CK['copy']['tau_prompt_5g'] or f['web_markers'] >= CK['copy']['web_markers_min'] or dup >= CK['copy']['near_dup_8g']
+    if V2:
+        g = V2['flags'][fk]; off = g['offtopic_v2']
+        copy = f['prompt_copy_5g'] >= CK['copy']['tau_prompt_5g'] or g['web_v2'] >= V2['copy_v2']['min_markers'] or dup >= CK['copy']['near_dup_8g']
+    else:
+        off = f['sim_margin'] is not None and f['sim_margin'] < CK['offtopic']['tau_margin']
+        copy = f['prompt_copy_5g'] >= CK['copy']['tau_prompt_5g'] or f['web_markers'] >= CK['copy']['web_markers_min'] or dup >= CK['copy']['near_dup_8g']
     req = F.required_words(r['prompt']); ratio = len(F.words(r['text'])) / req if req else None
     short = {t: bool(ratio is not None and rh is not None and ratio < rh) for t, rh in CK['length']['rho'].items()}
     return {'offtopic': bool(off), 'copy': bool(copy), 'short': short, 'len_ratio': ratio, 'near_dup': round(dup, 3), 'web_markers': f['web_markers'],
