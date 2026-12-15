@@ -297,3 +297,28 @@ describe('attempt-evidence backfill (POST /attempt-evidence-backfill)', () => {
     expect(await mongoose.connection.collection('learningevents').countDocuments()).toBe(before);
   }, 30_000);
 });
+
+describe('tester check clean-up (POST /tester-check-cleanup, testerCheckCleanup.ts)', () => {
+  it('served here behind the token; refuses anything but a check test of the trial school; apply needs transactions', async () => {
+    setEnv({ ...HTTP, MAINTENANCE_TOKEN: undefined, SEED_USER_PASSWORD: undefined });
+    expect((await call('post', '/tester-check-cleanup', { action: 'candidates' }, 'Bearer wrong')).status).toBe(401);
+    expect((await call('post', '/tester-check-cleanup', {})).status).toBe(400);
+    const c = await call('post', '/tester-check-cleanup', { action: 'candidates' });
+    expect([c.status, c.body.studentId]).toEqual([200, 'STU-SA-T01']);
+    const db = mongoose.connection;
+    await db.collection('assessments').insertMany([
+      { id: 'ASM-SC-CHECK', title: 'Practice check 1 (202612150300)', institutionId: 'SA-RIYADH-DEMO', questions: [] },
+      { id: 'ASM-SC-REAL', title: 'Unit 1: Greetings', institutionId: 'SA-RIYADH-DEMO', questions: [] },
+    ]);
+    await db.collection('assessmentattempts').insertOne({ id: 'ATT-SC-CHECK', assessmentId: 'ASM-SC-CHECK', assessmentTitle: 'Practice check 1 (202612150300)', studentId: 'STU-SA-T01', status: 'submitted' });
+    const bad = await call('post', '/tester-check-cleanup', { action: 'plan', assessmentIds: ['ASM-SC-REAL'] });
+    expect([bad.status, bad.body.error]).toEqual([409, expect.stringContaining('ASM-SC-REAL')]);
+    const plan = await call('post', '/tester-check-cleanup', { action: 'plan', assessmentIds: ['ASM-SC-CHECK'] });
+    expect(plan.status).toBe(200);
+    expect(plan.body.ids.attempts).toEqual(['ATT-SC-CHECK']);
+    expect(plan.body.transactions).toBe(false); // a standalone test server
+    const apply = await call('post', '/tester-check-cleanup', { action: 'apply', assessmentIds: ['ASM-SC-CHECK'] });
+    expect(apply.status).toBe(409);
+    expect(await db.collection('assessmentattempts').countDocuments({ id: 'ATT-SC-CHECK' })).toBe(1);
+  }, 30_000);
+});

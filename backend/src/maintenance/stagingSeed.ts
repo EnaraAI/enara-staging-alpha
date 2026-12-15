@@ -54,6 +54,9 @@ import { User } from '../models/User';
 //   POST /attempt-evidence-backfill {institutionId: 'SA-RIYADH-DEMO', dryRun?}   evidence from the Saudi demo school's released
 //                                  results (attemptEvidence.ts: question_answered events with the live idempotency keys, the evidence
 //                                  job, mastery-v1, KT); that school only; dryRun (the default) counts only; idempotent; no AI; counts only
+//   POST /tester-check-cleanup {action, assessmentIds?}   candidates | plan | apply: the anti-cheating live checks' data on the one
+//                                  trial learner tester01@ (STU-SA-T01), only for the check assessments named by id; plan (the dry
+//                                  run) writes nothing; apply is one transaction, then her mastery and KT are rebuilt (testerCheckCleanup.ts)
 //   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
 
 export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status'] as const;
@@ -104,7 +107,7 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
 router.use('/mock-lms', mockLmsRouter);
 
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget', '/demo-student', '/attempt-evidence-backfill'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget', '/demo-student', '/attempt-evidence-backfill', '/tester-check-cleanup'].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -238,6 +241,9 @@ router.post('/attempt-evidence-backfill', async (req, res, next) => {
     next(e);
   }
 });
+
+// Anti-cheating checks' data on the trial learner (testerCheckCleanup.ts: its own guard too, this learner and named check tests only).
+router.post('/tester-check-cleanup', async (req, res, next) => (await import('./testerCheckCleanup')).testerCheckCleanupRoute(req, res, next));
 
 router.post('/demo-student', async (req, res, next) => {
   const action = (req.body as { action?: unknown } | undefined)?.action;

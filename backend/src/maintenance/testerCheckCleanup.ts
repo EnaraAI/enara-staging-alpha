@@ -1,3 +1,4 @@
+import type { NextFunction, Request, Response } from 'express';
 import mongoose, { type ClientSession } from 'mongoose';
 import { getConfig } from '../config/env';
 import { Assessment } from '../models/Assessment';
@@ -16,11 +17,15 @@ import { ExamIntegrityEvent, ExamIntegrityFlag } from '../examIntegrity/models';
 import { recomputeMastery } from '../services/evidenceProcessor';
 import { syncLearner } from '../services/kt/ktService';
 import { forgetLearnerSnapshot } from '../services/learnerSnapshot';
+import { logger } from '../utils/logging';
 import { TEST_CLUSTER_HOST_PREFIX, mongoHost } from './guards';
+import { stagingSeedAllowed } from './stagingSeed';
 
 // Clean-up of the data the anti-cheating live checks (deploy/lms-test/anticheat/check.mjs) left on the trial learner tester01@
 // (STU-SA-T01, trial class 7T) on lms-test.enara.app, so her screens look normal again for demos. Behind the maintenance auth
-// (routes.ts), and in here too: lms-test's database only, this one learner only, and only the assessments named by id in the
+// (served by routes.ts on the old test cluster and by stagingSeed.ts on the KSA lms-test server, each behind its own guard), and in
+// here too: lms-test's database only (the test cluster, or the isolated staging server that stagingSeedAllowed() accepts), this one
+// learner only, and only the assessments named by id in the
 // request, each of which must be a check assessment of her school (its title is the cross-check, never the selector).
 // Dry run by default: counts per collection and the ids it would change; nothing is written. apply: one transaction, then her
 // mastery and knowledge tracing are rebuilt from what is left.
@@ -41,8 +46,10 @@ const REASON = 'cleanup of live-check test data (anticheat checks, trial class)'
 export class CleanupRefused extends Error {}
 
 function guard(): void {
-  const host = mongoHost(getConfig().mongoUri) ?? '';
-  if (!host.startsWith(TEST_CLUSTER_HOST_PREFIX)) throw new CleanupRefused('lms-test database only');
+  const uri = getConfig().mongoUri;
+  if ((mongoHost(uri) ?? '').startsWith(TEST_CLUSTER_HOST_PREFIX)) return;
+  if (stagingSeedAllowed(process.env, uri)) return;
+  throw new CleanupRefused('lms-test database only');
 }
 
 /** Her attempts, with each assessment's title and whether it looks like a check (to choose the ids from; nothing changes). */
@@ -169,4 +176,28 @@ export async function applyCleanup(assessmentIds: unknown): Promise<{ plan: Clea
   const kt = await syncLearner(sid, { institutionId: CLEANUP_SCHOOL, force: true });
   forgetLearnerSnapshot(sid);
   return { plan, rebuilt: { mastery: plan.objectiveIds.length, kt } };
+}
+
+/** POST /api/maintenance/tester-check-cleanup (both maintenance routers, after their guard and token check). Body:
+ *   { action: 'candidates' }                   her attempts by assessment, with titles (nothing changes)
+ *   { action: 'plan', assessmentIds: [...] }   dry run: counts and ids per collection (nothing changes)
+ *   { action: 'apply', assessmentIds: [...] }  one transaction, then her mastery and knowledge tracing are rebuilt
+ * Run only by .github/workflows/lms-test-anticheat-a-check.yml (its clean-up modes). */
+export async function testerCheckCleanupRoute(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const b = (req.body ?? {}) as { action?: unknown; assessmentIds?: unknown };
+  res.set('Cache-Control', 'no-store');
+  try {
+    if (b.action === 'candidates') { res.json(await cleanupCandidates()); return; }
+    if (b.action === 'plan') { res.json(await planCleanup(b.assessmentIds)); return; }
+    if (b.action === 'apply') {
+      const out = await applyCleanup(b.assessmentIds);
+      logger.info('maintenance_tester_check_cleanup', { studentId: out.plan.studentId, counts: out.plan.counts });
+      res.json(out);
+      return;
+    }
+    res.status(400).json({ error: 'action: candidates, plan or apply' });
+  } catch (e) {
+    if (e instanceof CleanupRefused) { res.status(409).json({ error: e.message }); return; }
+    next(e);
+  }
 }
