@@ -12,6 +12,9 @@
 # its validation job stopped at the short read-out check (exact equality too strict for batched bf16), now a tolerance check.
 # [essay] = essay exam (owner go 6:04 PM UTC): DeepSeek D + v3b on the LAILA-200 requests (no GPU; r3 scores reused from 49600196559).
 # 7:16 PM: validation run 49596641313 done; choices committed (sa_choice.json, 904672e51) before the test.
+# Many-point round (PLAN_MP.md, 15 Dec 2026, 8:58 PM Cairo; r3 only, no training): [mp-diag] = r3 on the non-test training questions
+# with 2+ points (v1,v2,v3,v5,v6,v7) and on dev (v6,v7); [mp-test] = r3 on the test points with ONLY the wordings named in the committed
+# scripts/mishkat-sa/mp_choice.json (skipped if none are new). Spend stop for this round: $11.00 for today's whole workspace.
 # 15 Dec 2026: dry run 49590437028 passed (test 500 / 50 old, val q1,8,19,21 = 400, rows A 2,108 / B 3,608, prompts identical).
 name: mishkat sa train
 on:
@@ -31,8 +34,10 @@ env:
   TEST: ${{ contains(github.event.head_commit.message, '[test]') && '1' || '0' }}
   VALONLY: ${{ contains(github.event.head_commit.message, '[val-only]') && '1' || '0' }}
   ESSAY: ${{ contains(github.event.head_commit.message, '[essay]') && '1' || '0' }}
+  MPDIAG: ${{ contains(github.event.head_commit.message, '[mp-diag]') && '1' || '0' }}
+  MPTEST: ${{ contains(github.event.head_commit.message, '[mp-test]') && '1' || '0' }}
   ROUND: s1
-  STOP_USD: '10.40'   # today's whole-workspace spend before this task (about $6.40) + the task's $4 cap
+  STOP_USD: '11.00'   # owner's stop for the many-point round (today's workspace was about $8.87); earlier rounds used 10.40
   R3_COMMIT: 3b37b0aa33fa79baea43db925dd84935661c0b0f   # r3's data builder (claude/tutor-mishkat-7b, round 3), read-only
   OUT: ${{ github.workspace }}/out
 jobs:
@@ -132,10 +137,10 @@ jobs:
           cp "$RUNNER_TEMP/s1/laila_test.jsonl" "$Q/laila_test.jsonl"; cp "$RUNNER_TEMP/priv/points-test.jsonl" "$Q/points-test.jsonl"
           wc -l "$Q"/*.jsonl
       - name: Modal bill before, and the guard
-        if: (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1') && env.BILL_ONLY != '1'
+        if: (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1' || env.MPDIAG == '1' || env.MPTEST == '1') && env.BILL_ONLY != '1'
         run: |
           python "$RUNNER_TEMP/bill.py" "$OUT/bill-before.json"
-          python "$RUNNER_TEMP/guard.py" "$OUT/bill-before.json" "$([ "$TRAIN" = 1 ] && echo 2.0 || ([ "$VALONLY" = 1 ] && echo 0.8) || echo 1.6)"
+          python "$RUNNER_TEMP/guard.py" "$OUT/bill-before.json" "$([ "$TRAIN" = 1 ] && echo 2.0 || ([ "$VALONLY" = 1 ] && echo 0.8) || ([ "$MPDIAG$MPTEST" != 00 ] && echo 0.5) || echo 1.6)"
       - name: Train A and B (two ephemeral GPU jobs in parallel; checkpoints on the mishkat-sa volume)
         if: env.TRAIN == '1' && env.BILL_ONLY != '1'
         run: |
@@ -158,6 +163,30 @@ jobs:
             --reqs "$RUNNER_TEMP/valreq" --out "$OUT/val.jsonl" 2>&1 | tee "$RUNNER_TEMP/val.log" | grep -E "SA_EVAL|rror|disabled|limit|billing" | grep -viE "secret|token_" | cut -c1-600 || rc=$?
           if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/val.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
           python scripts/mishkat-sa/sa_choose.py "$OUT/val.jsonl" "$OUT/split.json" "$OUT/sa_choice.json"
+          exit $rc
+      - name: Many-point diagnosis (r3 only; non-test training questions with 2+ points + dev v6/v7; ONE ephemeral GPU job)
+        if: env.MPDIAG == '1' && env.BILL_ONLY != '1'
+        run: |
+          set -o pipefail; rc=0; Q="$RUNNER_TEMP/mpreq"; mkdir -p "$Q"
+          cp "$RUNNER_TEMP/priv/points-ntmp.jsonl" "$RUNNER_TEMP/priv/points-valx.jsonl" "$Q/"; wc -l "$Q"/*.jsonl
+          timeout 2400 modal run scripts/mishkat-sa/sa_ft.py --stage mpdiag --cfg "{\"round\":\"$ROUND\",\"candidates\":[\"r3\"]}" --reqs "$Q" --out "$OUT/mpdiag.jsonl" 2>&1 \
+            | tee "$RUNNER_TEMP/mpdiag.log" | grep -E "SA_EVAL|rror|disabled|limit|billing" | grep -viE "secret|token_" | cut -c1-600 || rc=$?
+          if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/mpdiag.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
+          exit $rc
+      - name: Many-point test (r3, ONLY the new wordings named in the committed mp_choice.json; once)
+        if: env.MPTEST == '1' && env.BILL_ONLY != '1'
+        run: |
+          set -o pipefail; rc=0; Q="$RUNNER_TEMP/mptest"; mkdir -p "$Q"
+          python - "$RUNNER_TEMP/priv/points-testx.jsonl" "$Q/points-testx.jsonl" <<'EOF'
+          import json, sys
+          want = set(json.load(open('scripts/mishkat-sa/mp_choice.json'))['newTestWordings'])
+          rows = [l for l in open(sys.argv[1]) if l.strip() and json.loads(l)['id'].split(':')[-1] in want]
+          open(sys.argv[2], 'w').writelines(rows); print(f'test requests for {sorted(want)}: {len(rows)}')
+          EOF
+          if [ ! -s "$Q/points-testx.jsonl" ]; then echo "the choice uses cached wordings only; no GPU"; exit 0; fi
+          timeout 2400 modal run scripts/mishkat-sa/sa_ft.py --stage mptest --cfg "{\"round\":\"$ROUND\",\"candidates\":[\"r3\"]}" --reqs "$Q" --out "$OUT/mptest.jsonl" 2>&1 \
+            | tee "$RUNNER_TEMP/mptest.log" | grep -E "SA_EVAL|rror|disabled|limit|billing" | grep -viE "secret|token_" | cut -c1-600 || rc=$?
+          if grep -qiE "workspace.*(disabled|limit)|spend limit|billing limit|quota" "$RUNNER_TEMP/mptest.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
           exit $rc
       - name: Test job (r3 + the committed choice; 500 answers x 5 wordings + LAILA-200; ONE ephemeral GPU job)
         if: env.TEST == '1' && env.BILL_ONLY != '1'
@@ -207,7 +236,7 @@ jobs:
             timeout 3000 npx tsx src/scripts/mishkatEssayDeepseek.ts 2>&1 | grep --line-buffered -v '"level":"info"' | grep -viE "secret|bearer" | cut -c1-500 | tee "$RUNNER_TEMP/essay.log"
           if grep -qiE "STOP: workspace limit" "$RUNNER_TEMP/essay.log"; then echo "STOP: workspace limit or disabled reply"; exit 1; fi
       - name: Modal bill after
-        if: always() && (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1' || env.ESSAY == '1') && env.BILL_ONLY != '1'
+        if: always() && (env.TRAIN == '1' || env.TEST == '1' || env.VALONLY == '1' || env.ESSAY == '1' || env.MPDIAG == '1' || env.MPTEST == '1') && env.BILL_ONLY != '1'
         run: sleep 300; python "$RUNNER_TEMP/bill.py" "$OUT/bill-after.json"
       - uses: actions/upload-artifact@v4
         if: always()
