@@ -27,8 +27,8 @@ import { stagingSeedAllowed } from './stagingSeed';
 // here too: lms-test's database only (the test cluster, or the isolated staging server that stagingSeedAllowed() accepts), this one
 // learner only, and only the assessments named by id in the
 // request, each of which must be a check assessment of her school (its title is the cross-check, never the selector).
-// Dry run by default: counts per collection and the ids it would change; nothing is written. apply: one transaction, then her
-// mastery and knowledge tracing are rebuilt from what is left.
+// Dry run by default: counts per collection and the ids it would change; nothing is written. apply: one transaction. rebuild (a
+// separate call, so each stays well inside the server's time limit): her mastery and knowledge tracing from what is left.
 //   Deleted: her attempts on those assessments, their grading proposals and shadow results, the learning events about them (and
 //   about review questions that came from them), those review questions, the exam-integrity flags and page events of those
 //   attempts, the error-to-work-on sources from them (an error with no source left is deleted), study-plan items about them,
@@ -140,8 +140,8 @@ export async function planCleanup(assessmentIds: unknown): Promise<CleanupPlan> 
   };
 }
 
-/** Applies the plan in one transaction, then rebuilds her mastery and knowledge tracing. Refuses without transactions. */
-export async function applyCleanup(assessmentIds: unknown): Promise<{ plan: CleanupPlan; rebuilt: { mastery: number; kt: unknown } }> {
+/** Applies the plan in one transaction (then call rebuildAfterCleanup). Refuses without transactions. */
+export async function applyCleanup(assessmentIds: unknown): Promise<{ plan: CleanupPlan }> {
   const plan = await planCleanup(assessmentIds);
   if (!plan.transactions) throw new CleanupRefused('the database does not support transactions; nothing was changed');
   const sid = CLEANUP_STUDENT;
@@ -171,17 +171,27 @@ export async function applyCleanup(assessmentIds: unknown): Promise<{ plan: Clea
   } finally {
     await session.endSession();
   }
-  // Rebuilt from what is left (outside the transaction: they read the committed data).
-  for (const objectiveId of plan.objectiveIds) await recomputeMastery(sid, objectiveId, 'maintenance:check-cleanup', CLEANUP_SCHOOL);
+  forgetLearnerSnapshot(sid);
+  return { plan };
+}
+
+/** Her mastery on every objective whose evidence this clean-up invalidated, then her knowledge tracing (which records each
+ *  invalidation once and replays). Idempotent: run again, it recomputes the same and KT has no new invalidations. */
+export async function rebuildAfterCleanup(): Promise<{ mastery: number; kt: unknown }> {
+  guard();
+  const sid = CLEANUP_STUDENT;
+  const objectiveIds = (await LearningEvidence.distinct('objectiveId', { studentId: sid, invalidationReason: REASON })) as string[];
+  for (const objectiveId of objectiveIds) await recomputeMastery(sid, objectiveId, 'maintenance:check-cleanup', CLEANUP_SCHOOL);
   const kt = await syncLearner(sid, { institutionId: CLEANUP_SCHOOL, force: true });
   forgetLearnerSnapshot(sid);
-  return { plan, rebuilt: { mastery: plan.objectiveIds.length, kt } };
+  return { mastery: objectiveIds.length, kt };
 }
 
 /** POST /api/maintenance/tester-check-cleanup (both maintenance routers, after their guard and token check). Body:
  *   { action: 'candidates' }                   her attempts by assessment, with titles (nothing changes)
  *   { action: 'plan', assessmentIds: [...] }   dry run: counts and ids per collection (nothing changes)
- *   { action: 'apply', assessmentIds: [...] }  one transaction, then her mastery and knowledge tracing are rebuilt
+ *   { action: 'apply', assessmentIds: [...] }  one transaction
+ *   { action: 'rebuild' }                      then her mastery and knowledge tracing from what is left (idempotent)
  * Run only by .github/workflows/lms-test-anticheat-a-check.yml (its clean-up modes). */
 export async function testerCheckCleanupRoute(req: Request, res: Response, next: NextFunction): Promise<void> {
   const b = (req.body ?? {}) as { action?: unknown; assessmentIds?: unknown };
@@ -195,7 +205,13 @@ export async function testerCheckCleanupRoute(req: Request, res: Response, next:
       res.json(out);
       return;
     }
-    res.status(400).json({ error: 'action: candidates, plan or apply' });
+    if (b.action === 'rebuild') {
+      const out = await rebuildAfterCleanup();
+      logger.info('maintenance_tester_check_rebuild', { mastery: out.mastery });
+      res.json(out);
+      return;
+    }
+    res.status(400).json({ error: 'action: candidates, plan, apply or rebuild' });
   } catch (e) {
     if (e instanceof CleanupRefused) { res.status(409).json({ error: e.message }); return; }
     next(e);
