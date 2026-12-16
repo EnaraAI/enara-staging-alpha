@@ -47,6 +47,7 @@ Three sign-in accounts that show an on-screen guided tour. The tour explains eve
   - `guide-status`: counts the records;
   - `run-guide`: writes or refreshes them;
   - `remove-guide`: removes exactly its own records and takes the teacher off the classes.
+- On the KSA lms-test server, these maintenance calls are answered by `backend/src/maintenance/stagingSeed.ts`. There, `ensure-saudi` and `guide-status` are served, and removal is not.
 - Code: `backend/src/maintenance/fullSeed/guidePlan.ts` and `run.ts`. Gate: `backend/src/guideTour/gate.ts`.
 
 ## Checks
