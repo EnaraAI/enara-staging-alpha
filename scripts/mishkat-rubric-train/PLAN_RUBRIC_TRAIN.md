@@ -68,3 +68,14 @@ Owner GO 15 Dec 2026, 11:14 PM Cairo, with one change (below). This version was 
 ## Cost and guard
 - Training: about 35–45 minutes on one L40S, about $1.2–1.5. Evaluation: one job, about $0.3–0.4. **Total about $1.6–1.9.**
 - Spend stop: today's workspace bill (about $9.90 at the start) + the next step must stay under **$13.00**. Stop at once on any limit or disabled reply.
+
+## Amendment, 16 Dec (owner GO at 10:02 AM Cairo; the spend limit was raised by only $3)
+- **Hard cap: $2.20 of new spend** for training and evaluation together. It is measured as the change in the whole-workspace Modal bill from the reading just before training.
+- **Trimmed to fit the cap:** training runs 420 of the 544 steps, a fixed random subset of the length-bucketed batches with seed 11, with checkpoints at 210 and 420. It also stops after 40 minutes of training.
+- **Evaluation order:** the LAILA-200 trait gate first, then the 500-answer short-answer gate, then the rest. If the cap stops the evaluation early, the gates are kept.
+- **Watchdog:**
+  - reads the bill every 5 minutes during training, and every 2 minutes during evaluation;
+  - stops if no 5th training step appears within 15 minutes;
+  - caps the training call at 65 minutes;
+  - stops at once, without retrying, on any spend-limit or disabled reply.
+- Everything else in this plan stands.

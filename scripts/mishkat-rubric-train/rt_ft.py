@@ -74,6 +74,7 @@ def train(cfg: dict, rows: list) -> dict:
         cur.append(e)
     if cur: batches.append(cur)
     random.Random(11).shuffle(batches)
+    batches = batches[:cfg.get('maxSteps', len(batches))]   # 16 Dec: the $2.20 cap trims the round to 420 of 544 steps (a random subset of batches)
     steps = len(batches); tokens = sum(len(b) for b, _, _ in ex)
     marks = {round(steps / 2): 'half', steps: 'end'}
     opt = torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=cfg.get('lr', 5e-5), weight_decay=0.0)
@@ -200,10 +201,12 @@ def evaluate(cfg: dict, sets: dict):
     ds = sorted(diffs); med = ds[len(ds) // 2] if ds else 1.0; far = sum(d > 0.05 for d in diffs)
     yield {'shortReadCheck': {'n': len(pts), 'withP1': len(diffs), 'sameLevel': lvl, 'exactSame': sum(d == 0 for d in diffs), 'medianDiff': med, 'maxDiff': max(ds) if ds else None, 'over005': far}}
     if len(diffs) < len(pts) - 2 or far > 0.02 * len(pts) or med > 0.01: raise SystemExit('the short read-out differs from the full one')
-    for name in cands:
-        for g, items in sets.items():
-            ts = time.time(); rows = run(items, name, 32 if g.startswith('points') else 700)
-            yield {'adapter': name, 'group': g, 'rows': rows, 'sec': round(time.time() - ts, 1)}
+    # the gates first (LAILA-200 trait gate, then the 500-answer short-answer gate), so a cap stop keeps them; then the rest
+    new = [c for c in cands if c != 'r3'][0]; first = [(new, 'laila200_c4'), ('r3', 'laila200_e0'), (new, 'points-test'), ('r3', 'points-test')]
+    order = [x for x in first if x[1] in sets] + [(n, g) for n in (new, 'r3') for g in sets if (n, g) not in first]
+    for name, g in order:
+        items = sets[g]; ts = time.time(); rows = run(items, name, 32 if g.startswith('points') else 700)
+        yield {'adapter': name, 'group': g, 'rows': rows, 'sec': round(time.time() - ts, 1)}
     yield {'done': True, 'gpuSec': round(time.time() - t0), 'usd': round((time.time() - t0) * USD_L40S / 3600, 3)}
 
 
