@@ -131,6 +131,11 @@
       "flags": { "LMS_SA_DEMO_TOUR": "true" }
     },
     {
+      "name": "Guide accounts' tour (owner GO, 16 Dec 2026): an on-screen tour of every page and main button, in Egyptian Arabic or English (the tour's ع / EN button), shown only to guide.student@, guide.teacher@ and guide.admin@school.enara.app (the full-seed school SCH-NVIS); points at paid actions only to explain them and presses nothing; front end only, no writes. Rollback: remove it (nothing is shown)",
+      "docs": "docs/lms/GUIDE_TOUR.md",
+      "flags": { "LMS_GUIDE_TOUR": "true" }
+    },
+    {
       "name": "Saudi pack, PR 18: 25 database connections per instance on lms-test instead of 10, so a burst of requests (30 gradings at the end of a lesson) waits less for a free connection and gets fewer 'The service is busy' answers (owner-approved, 2 Dec 2026)",
       "docs": "docs/saudi/SAUDI_PACK.md",
       "flags": { "MONGO_MAX_POOL_SIZE": "25" }

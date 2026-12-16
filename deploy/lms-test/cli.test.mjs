@@ -97,6 +97,11 @@ test('saudi-seed: asks the site to ensure the Saudi school (token sent, never pr
   const refused = run(['saudi-seed'], { ...baseScenario(), saudi: { status: 409, body: { error: 'SEED_USER_PASSWORD is not set on the server; nothing was created' } } });
   assert.equal(refused.status, 1);
   assert.match(refused.outputs.reason, /SEED_USER_PASSWORD is not set/);
+  // The guide accounts ride on the same step (docs/lms/GUIDE_TOUR.md).
+  const guide = run(['saudi-seed'], { ...baseScenario(), saudi: { body: { batch: 'saudi-v1', ran: false, total: 512, guide: { batch: 'guide-v1', ran: true, total: 115, teacherClasses: 3 } } } });
+  assert.match(guide.summary, /Guide accounts \(guide-v1\): written now, 115 records; the guide teacher teaches 3 classes/);
+  const skipped = run(['saudi-seed'], { ...baseScenario(), saudi: { body: { batch: 'saudi-v1', ran: false, total: 512, guide: { ran: false, skipped: 'Run the full seed first' } } } });
+  assert.match(skipped.stdout, /Guide accounts \(\?\): skipped: Run the full seed first/);
 });
 
 test('seed-password-sync: the password goes only in the POST body with the token; counts only; never printed', () => {

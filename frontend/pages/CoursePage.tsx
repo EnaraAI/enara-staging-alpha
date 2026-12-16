@@ -599,6 +599,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
           <button
             type="button"
             onClick={() => setIsLiveAvatarOpen(true)}
+            data-tour="guide-live"
             className="px-2 py-1.5 rounded-md border border-[#e5e7eb] text-teal-700 text-xs font-bold flex items-center gap-1.5 hover:bg-teal-50 transition-colors"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-pulse" aria-hidden="true" />
@@ -727,6 +728,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
             <button
               type="button"
               onClick={handleVisualize}
+              data-tour="guide-visualize"
               className="whitespace-nowrap px-2.5 py-1 rounded-md border border-[#e5e7eb] text-slate-700 text-xs font-semibold hover:bg-slate-50 flex items-center gap-1.5"
             >
               <ImageIcon size={13} aria-hidden="true" /> Visualize
@@ -745,6 +747,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
             <label htmlFor="tutor-input" className="sr-only">Message the AI tutor</label>
             <textarea
               id="tutor-input"
+              data-tour="guide-tutor-input"
               value={inputText}
               onChange={e => setInputText(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), handleSendMessage())}

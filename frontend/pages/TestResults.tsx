@@ -470,6 +470,7 @@ export const TestResults: React.FC<TestResultsProps> = ({ onAskTutor, onOpenStud
                 <div className="flex items-center gap-3">
                   <button 
                     onClick={() => handleExplain(result)}
+                    data-tour="guide-explain"
                     className="flex-1 sm:flex-none px-6 py-3 bg-teal-50 text-teal-700 rounded-xl font-bold text-sm hover:bg-teal-100 transition-all flex items-center justify-center gap-2 border border-teal-100"
                   >
                     <Sparkles size={18} />

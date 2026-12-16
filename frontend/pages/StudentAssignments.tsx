@@ -335,7 +335,7 @@ export const StudentAssignments: React.FC<{ onAskTutor?: (message: string, sessi
   // Assessment engine P1b: the learner's screen language for the new question types (saved on the account).
   const [uiLang, setUiLang] = useState<UiLang>('en');
   useEffect(() => { fetchMe().then((m: any) => { if (m?.uiLanguage === 'ar' || m?.uiLanguage === 'en') setUiLang(m.uiLanguage); }).catch(() => undefined); }, []);
-  const switchLang = () => { const next: UiLang = uiLang === 'ar' ? 'en' : 'ar'; setUiLang(next); saveMyUiLanguage(next).catch(() => undefined); };
+  const switchLang = () => { const next: UiLang = uiLang === 'ar' ? 'en' : 'ar'; setUiLang(next); saveMyUiLanguage(next).catch(() => undefined); try { window.dispatchEvent(new CustomEvent('enara:ui-lang', { detail: next })); } catch { /* old browser */ } };
   // The page's own words follow the same language (Arabic: right to left).
   const t = studentText(uiLang);
   // Arabic screens show dates in the school's clock (Institution.timeZone) even when an assignment was saved with UTC; English as before.

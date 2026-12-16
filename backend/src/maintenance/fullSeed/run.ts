@@ -279,3 +279,67 @@ export async function ensureWaadSeed(now = new Date(), env: NodeJS.ProcessEnv = 
   const out = await runWaadSeed(undefined, now, env);
   return { batch: WAAD_BATCH, ran: true, total: out.total };
 }
+
+/** Guide accounts (guidePlan.ts; docs/lms/GUIDE_TOUR.md): a student, a teacher and an admin of the full-seed school SCH-NVIS, with
+ *  their own batch (guide-v1), removed on their own. The school must be there already (the full seed); `withSchool` (the E2E stack
+ *  only, which has no full seed) first writes that one school exactly as the full seed does. Password: the one in the body (at least
+ *  8 characters) or, without one, the server's SEED_USER_PASSWORD; never returned, logged or stored (only its bcrypt hash). Besides
+ *  its own documents it changes one thing: the guide teacher is added to the instructors of Grade 7A's three classes. */
+export async function runGuideSeed(password?: string, { withSchool = false }: { withSchool?: boolean } = {}, now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; school: string; counts: Record<string, number>; total: number; schoolWritten: number; teacherClasses: number; users: Omit<SeedUser, 'key' | 'userId'>[]; copiedFrom: string }> {
+  const pw = typeof password === 'string' && password.length ? password : seedPassword(env);
+  if (pw.length < 8) throw new SeedRefused('password (at least 8 characters) is required; nothing was created');
+  const { buildGuidePlan, fullSeedRunTime, GUIDE_BATCH, GUIDE_CLASSES, GUIDE_SCHOOL, GUIDE_SCHOOL_ID, guideUserId } = await import('./guidePlan');
+  const hash = await bcrypt.hash(pw, 10);
+  const registry = mongoose.connection.collection(REGISTRY);
+  const write = async (byCollection: Map<string, { model: Model<any>; rows: Record<string, any>[] }>, batch: string) => {
+    const counts: Record<string, number> = {};
+    for (const [coll, { model, rows }] of byCollection) {
+      for (let i = 0; i < rows.length; i += 500) {
+        const chunk = rows.slice(i, i + 500);
+        await registry.bulkWrite(chunk.map((r) => ({ updateOne: { filter: { _id: `${coll}:${String(r._id)}` as any }, update: { $setOnInsert: { collection: coll, ref: r._id, batch, createdAt: new Date() } }, upsert: true } })), { ordered: false });
+        await model.collection.bulkWrite(chunk.map((r) => ({ replaceOne: { filter: { _id: r._id }, replacement: r, upsert: true } })), { ordered: false });
+      }
+      counts[coll] = rows.length;
+    }
+    return counts;
+  };
+  let school = await Institution.findOne({ id: GUIDE_SCHOOL_ID }).select('createdAt').lean<{ createdAt?: Date }>();
+  let schoolWritten = 0;
+  if (!school) {
+    if (!withSchool) throw new SeedRefused(`Run the full seed first: the school ${GUIDE_SCHOOL_ID} is not here; nothing was written`);
+    // The full seed's own documents for this one school (same ids, same batch), so the guide accounts have their 8 weeks.
+    const { byCollection, problems } = preparePlan(now, hash, undefined, buildPlan(now, { schools: [GUIDE_SCHOOL] }));
+    if (problems.length) throw new SeedRefused(`The school plan has ${problems.length} invalid documents; nothing was written. First: ${problems.slice(0, 5).join(' | ')}`);
+    schoolWritten = Object.values(await write(byCollection, SEED_BATCH)).reduce((a, n) => a + n, 0);
+    forgetFeatureFlags(GUIDE_SCHOOL_ID);
+    school = await Institution.findOne({ id: GUIDE_SCHOOL_ID }).select('createdAt').lean<{ createdAt?: Date }>();
+  }
+  const runAt = school?.createdAt ? fullSeedRunTime(school.createdAt) : now;
+  const built = buildGuidePlan(runAt > now ? now : runAt);
+  const { byCollection, problems } = preparePlan(now, hash, undefined, built);
+  if (problems.length) throw new SeedRefused(`The guide plan has ${problems.length} invalid documents; nothing was written. First: ${problems.slice(0, 5).join(' | ')}`);
+  const counts = await write(byCollection, GUIDE_BATCH);
+  const teacher = guideUserId('teacher');
+  const r = await CourseInstance.collection.updateMany({ id: { $in: [...GUIDE_CLASSES] }, institutionId: GUIDE_SCHOOL_ID }, { $addToSet: { instructorIds: teacher } } as any);
+  return { batch: GUIDE_BATCH, school: GUIDE_SCHOOL_ID, counts, total: built.docs.length, schoolWritten, teacherClasses: r.matchedCount, users: built.users.map(({ key: _k, userId: _u, ...u }) => u), copiedFrom: built.source.studentId };
+}
+
+/** The deploy step (with ensure-saudi): writes the guide accounts only when their batch is not in the database yet; when it is, it
+ *  only makes sure the guide teacher still teaches Grade 7A (a re-run of the full seed rewrites those classes). Never writes the school. */
+export async function ensureGuideSeed(now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ batch: string; ran: boolean; total: number; teacherClasses?: number }> {
+  const { GUIDE_BATCH, GUIDE_CLASSES, GUIDE_SCHOOL_ID, guideUserId } = await import('./guidePlan');
+  const st = await fullSeedStatus(GUIDE_BATCH);
+  if (st.total > 0) {
+    const r = await CourseInstance.collection.updateMany({ id: { $in: [...GUIDE_CLASSES] }, institutionId: GUIDE_SCHOOL_ID }, { $addToSet: { instructorIds: guideUserId('teacher') } } as any);
+    return { batch: GUIDE_BATCH, ran: false, total: st.total, teacherClasses: r.matchedCount };
+  }
+  const out = await runGuideSeed(undefined, {}, now, env);
+  return { batch: GUIDE_BATCH, ran: true, total: out.total, teacherClasses: out.teacherClasses };
+}
+
+/** Removes exactly the guide batch, and the guide teacher from Grade 7A's instructors. The school and everyone else stay. */
+export async function removeGuideSeed(): Promise<{ batch: string; deleted: Record<string, number>; registryRowsDeleted: number; teacherClasses: number }> {
+  const { GUIDE_BATCH, GUIDE_CLASSES, GUIDE_SCHOOL_ID, guideUserId } = await import('./guidePlan');
+  const r = await CourseInstance.collection.updateMany({ id: { $in: [...GUIDE_CLASSES] }, institutionId: GUIDE_SCHOOL_ID }, { $pull: { instructorIds: guideUserId('teacher') } } as any);
+  return { ...(await removeFullSeed(GUIDE_BATCH)), teacherClasses: r.modifiedCount };
+}

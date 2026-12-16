@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { completeTour, getSessionUser } from '../services/apiService';
 import { EnaraMark } from './brand/EnaraLogo';
 import { saDemoTourActive } from './saDemoTour/steps';
+import { guideTourActive, guideTourEnabled, startGuideTour } from './guideTour/steps';
 
 // Product tour for new accounts, by account level. Each step points at a real
 // menu item (data-tour="<page id>"); a step whose item isn't on the page (the
@@ -91,6 +92,8 @@ export const ProductTour: React.FC = () => {
   const cardRef = useRef<HTMLDivElement>(null);
 
   const begin = useCallback(() => {
+    // The guide accounts (components/guideTour): their own tour of every page, started here instead (Tour / Help & tour buttons).
+    if (guideTourEnabled()) { if (!guideTourActive()) startGuideTour(); return; }
     // The Saudi demo tour is open: this tour stands aside (one tour at a time).
     if (saDemoTourActive()) return;
     const role = getSessionUser()?.role ?? 'student';

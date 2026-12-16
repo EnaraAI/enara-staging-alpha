@@ -398,8 +398,8 @@ export const AssessmentBuilder: React.FC = () => {
             <SparkPageHeader eyebrow="Assessments" title="Your assessments"
               help="Write, check and publish. Students only get a published version, and only when you assign it."
               actions={<>
-                {aiOn && <button type="button" className="sp-btn secondary" onClick={() => setAiOpen(true)}><Sparkles size={16} /> Draft with AI</button>}
-                <button type="button" className="sp-btn primary" onClick={newDraft}><Plus size={16} /> New assessment</button>
+                {aiOn && <button type="button" className="sp-btn secondary" onClick={() => setAiOpen(true)} data-tour="guide-ai-draft"><Sparkles size={16} /> Draft with AI</button>}
+                <button type="button" className="sp-btn primary" onClick={newDraft} data-tour="guide-new-assessment"><Plus size={16} /> New assessment</button>
               </>} />
             {aiOn ? <div><UsageChip features={['ai_assessment_draft', 'ai_question_regenerate']} label="AI drafts" /></div> : <p className="sp-muted">AI drafts are switched off for your school.</p>}
             <SparkChips label="Show" value={filter} onChange={setFilter}
@@ -442,8 +442,8 @@ export const AssessmentBuilder: React.FC = () => {
         <div className="flex items-center justify-between">
           <div><h1 className="text-xl font-bold text-slate-900">Assessments</h1>{aiOn ? <UsageChip features={['ai_assessment_draft', 'ai_question_regenerate']} label="AI drafts" /> : <p className="text-xs text-slate-500 mt-1">AI drafts are switched off for your school.</p>}</div>
           <div className="flex gap-1">
-            {aiOn && <button onClick={() => setAiOpen(true)} className="inline-flex items-center gap-1 text-sm font-semibold text-violet-800 border border-violet-300 rounded-lg px-2 py-1.5"><Sparkles className="w-4 h-4" /> AI</button>}
-            <button onClick={newDraft} className="inline-flex items-center gap-1 text-sm font-semibold text-white bg-slate-900 rounded-lg px-3 py-1.5"><Plus className="w-4 h-4" /> New</button>
+            {aiOn && <button onClick={() => setAiOpen(true)} data-tour="guide-ai-draft" className="inline-flex items-center gap-1 text-sm font-semibold text-violet-800 border border-violet-300 rounded-lg px-2 py-1.5"><Sparkles className="w-4 h-4" /> AI</button>}
+            <button onClick={newDraft} data-tour="guide-new-assessment" className="inline-flex items-center gap-1 text-sm font-semibold text-white bg-slate-900 rounded-lg px-3 py-1.5"><Plus className="w-4 h-4" /> New</button>
           </div>
         </div>
         <select aria-label="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm">

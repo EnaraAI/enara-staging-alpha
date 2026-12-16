@@ -167,11 +167,33 @@ router.post('/full-seed', async (req, res, next) => {
       } catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
       return;
     }
+    // Guide accounts (docs/lms/GUIDE_TOUR.md, owner GO 16 Dec 2026): run-guide (password in the body, else SEED_USER_PASSWORD; never
+    // logged; school: true writes the full-seed school first when it is missing, for the E2E stack), remove-guide, guide-status;
+    // ensure-saudi also ensures them.
+    if (action === 'guide-status') { const { GUIDE_BATCH } = await import('./fullSeed/guidePlan'); res.json(await fullSeedStatus(GUIDE_BATCH)); return; }
+    if (action === 'remove-guide') {
+      const { removeGuideSeed } = await import('./fullSeed/run');
+      const out = await removeGuideSeed();
+      logger.info('maintenance_guide_seed_remove', { registryRowsDeleted: out.registryRowsDeleted });
+      res.json(out);
+      return;
+    }
+    if (action === 'run-guide') {
+      const { runGuideSeed } = await import('./fullSeed/run');
+      try {
+        const b = req.body as { password?: unknown; school?: unknown };
+        const out = await runGuideSeed(typeof b?.password === 'string' ? b.password : undefined, { withSchool: b?.school === true });
+        logger.info('maintenance_guide_seed', { total: out.total, schoolWritten: out.schoolWritten });
+        res.json(out);
+      } catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
+      return;
+    }
     if (action === 'run-saudi' || action === 'ensure-saudi') {
-      const { runSaudiSeed, ensureSaudiSeed, ensureWaadSeed } = await import('./fullSeed/run');
+      const { runSaudiSeed, ensureSaudiSeed, ensureWaadSeed, ensureGuideSeed } = await import('./fullSeed/run');
       try {
         const pw = (req.body as { password?: unknown })?.password;
-        const out = action === 'run-saudi' ? await runSaudiSeed(typeof pw === 'string' ? pw : undefined) : { ...(await ensureSaudiSeed()), waad: await ensureWaadSeed().catch((e) => { if (e instanceof SeedRefused) return { ran: false, skipped: e.message }; throw e; }) };
+        const skipped = (e: unknown) => { if (e instanceof SeedRefused) return { ran: false, skipped: e.message }; throw e; };
+        const out = action === 'run-saudi' ? await runSaudiSeed(typeof pw === 'string' ? pw : undefined) : { ...(await ensureSaudiSeed()), waad: await ensureWaadSeed().catch(skipped), guide: await ensureGuideSeed().catch(skipped) };
         logger.info('maintenance_saudi_seed', { action, total: out.total });
         res.json(out);
       } catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
@@ -182,7 +204,7 @@ router.post('/full-seed', async (req, res, next) => {
       catch (e) { if (e instanceof SeedRefused) { res.status(409).json({ error: e.message }); return; } throw e; }
       return;
     }
-    if (action !== 'run') { res.status(400).json({ error: "action must be 'run', 'run-school-app', 'remove', 'status', 'run-family', 'remove-family', 'family-status', 'run-saudi', 'ensure-saudi', 'remove-saudi', 'saudi-status', 'run-waad', 'remove-waad' or 'waad-status'" }); return; }
+    if (action !== 'run') { res.status(400).json({ error: "action must be 'run', 'run-school-app', 'remove', 'status', 'run-family', 'remove-family', 'family-status', 'run-saudi', 'ensure-saudi', 'remove-saudi', 'saudi-status', 'run-waad', 'remove-waad', 'waad-status', 'run-guide', 'remove-guide' or 'guide-status'" }); return; }
     try {
       const out = await runFullSeed();
       logger.info('maintenance_full_seed_run', { total: out.total });

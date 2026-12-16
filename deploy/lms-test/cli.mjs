@@ -8,7 +8,7 @@
 //   node deploy/lms-test/cli.mjs wait-server <sha> [--timeout 1200]
 //   node deploy/lms-test/cli.mjs check-site
 //   node deploy/lms-test/cli.mjs maintenance migrate|setup|run
-//   node deploy/lms-test/cli.mjs saudi-seed            (the Saudi school, once per seed batch; docs/saudi/SAUDI_PACK.md)
+//   node deploy/lms-test/cli.mjs saudi-seed            (the Saudi school, once per seed batch; docs/saudi/SAUDI_PACK.md; also Waad and the guide accounts)
 //   node deploy/lms-test/cli.mjs seed-password-sync [--dry-run]   (every seed account gets SEED_USER_PASSWORD; counts only)
 //   node deploy/lms-test/cli.mjs seed-signin-check <email>...     (password sign-in with SEED_USER_PASSWORD; HTTP status only)
 //   node deploy/lms-test/cli.mjs report
@@ -173,6 +173,9 @@ async function saudiSeed() {
   // The Waad Academy demo school rides on the same step (batch, written now or already there, or why it was skipped).
   const w = r.json.waad;
   if (w) { const wl = `Waad school (${w.batch ?? '?'}): ${w.skipped ? `skipped: ${String(w.skipped).slice(0, 160)}` : w.ran ? `written now, ${w.total} records` : `already there, ${w.total} records`}`; console.log(wl); summary(`**${wl}**`); }
+  // The guide accounts (docs/lms/GUIDE_TOUR.md) ride on it too: written once into the full-seed school, then only checked.
+  const g = r.json.guide;
+  if (g) { const gl = `Guide accounts (${g.batch ?? '?'}): ${g.skipped ? `skipped: ${String(g.skipped).slice(0, 160)}` : g.ran ? `written now, ${g.total} records` : `already there, ${g.total} records`}${typeof g.teacherClasses === 'number' ? `; the guide teacher teaches ${g.teacherClasses} classes` : ''}`; console.log(gl); summary(`**${gl}**`); }
 }
 
 /** Never let a secret reach the log, the outputs or the summary, even inside a server message. */
