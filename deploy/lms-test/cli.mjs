@@ -175,6 +175,8 @@ async function saudiSeed() {
   if (w) { const wl = `Waad school (${w.batch ?? '?'}): ${w.skipped ? `skipped: ${String(w.skipped).slice(0, 160)}` : w.ran ? `written now, ${w.total} records` : `already there, ${w.total} records`}`; console.log(wl); summary(`**${wl}**`); }
   // The guide accounts (docs/lms/GUIDE_TOUR.md) ride on it too: written once into the full-seed school, then only checked.
   const g = r.json.guide;
+  // No guide part at all: a server from before the guide accounts answered (e.g. the old one, just before the switch-over).
+  if (!g) { const nl = 'Guide accounts: not in the server\'s answer (an older server answered); the next run makes them'; console.log(nl); summary(`**${nl}**`); }
   if (g) { const gl = `Guide accounts (${g.batch ?? '?'}): ${g.skipped ? `skipped: ${String(g.skipped).slice(0, 160)}` : g.ran ? `written now, ${g.total} records` : `already there, ${g.total} records`}${typeof g.teacherClasses === 'number' ? `; the guide teacher teaches ${g.teacherClasses} classes` : ''}`; console.log(gl); summary(`**${gl}**`); }
 }
 
