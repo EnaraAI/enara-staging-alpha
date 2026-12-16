@@ -131,6 +131,14 @@ describe('HTTP on the staging server', () => {
     expect(st.status).toBe(200);
     expect(st.body.total).toBeGreaterThan(1000);
     expect((await call('post', '/full-seed', { action: 'remove-waad' })).status).toBe(400);
+    // The guide accounts ride on the same step (docs/lms/GUIDE_TOUR.md): reported, never silent; without the full-seed school
+    // they are skipped with the reason. guide-status counts them; remove-guide is not served here.
+    expect(first.body.guide).toBeDefined();
+    expect(first.body.guide.ran === true || typeof first.body.guide.skipped === 'string').toBe(true);
+    const gs = await call('post', '/full-seed', { action: 'guide-status' });
+    expect(gs.status).toBe(200);
+    expect(typeof gs.body.total).toBe('number');
+    expect((await call('post', '/full-seed', { action: 'remove-guide' })).status).toBe(400);
   }, 120_000);
 
   it('refuses a password in the body (only the server password is used)', async () => {

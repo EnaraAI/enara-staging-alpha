@@ -6,7 +6,7 @@ import { logger } from '../utils/logging';
 import { maintenanceAllowed, maintenanceAuthorised, maintenanceTokens } from './guards';
 import { productionMarker } from './testSession';
 import { seedLmsTest } from './lmsTestSeed';
-import { REGISTRY, SeedRefused, ensureSaudiSeed, ensureWaadSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, runWaadSeed, saudiBatches, seedPassword, waadBatches } from './fullSeed/run';
+import { REGISTRY, SeedRefused, ensureGuideSeed, ensureSaudiSeed, ensureWaadSeed, fullSeedStatus, runFamilySeed, runFullSeed, runSaudiSeed, runSchoolAppSeed, runWaadSeed, saudiBatches, seedPassword, waadBatches } from './fullSeed/run';
 import { runEnvCheck } from './envCheck';
 import { SyncRefused, syncSeedPasswords } from './seedPasswordSync';
 import { BUDGET_ERROR_CODES } from '../services/aiBudget';
@@ -36,7 +36,8 @@ import { User } from '../models/User';
 // password in its body. Removing seed data, the family seed with its own password and every other maintenance route are NOT served here.
 //   POST /seed-lms-test            the E2E and health-check accounts (LT-SCHOOL-A/B, @lms-test.example)
 //   POST /full-seed {action}       run | run-school-app | run-family | run-saudi | ensure-saudi | run-waad | status | family-status | saudi-status | waad-status
-//                                  (ensure-saudi also ensures the Waad Academy demo school, owner 6 Dec 2026)
+//                                  | guide-status (ensure-saudi also ensures the Waad Academy demo school, owner 6 Dec 2026, and the three
+//                                  guide accounts in the full-seed school, owner 16 Dec 2026, docs/lms/GUIDE_TOUR.md)
 //   GET  /seed-counts              users per role, schools, courses and the weeks of history (counts only, no names or emails)
 //   POST /env-check                read-only check of every environment variable (names and states only)
 //   POST /seed-password-sync {password, dryRun?}   every seed account (seed_registry users and @lms-test.example) gets this password's
@@ -59,7 +60,7 @@ import { User } from '../models/User';
 //                                  dry run) writes nothing; apply is one transaction; rebuild then redoes her mastery and KT (testerCheckCleanup.ts)
 //   /mock-lms/*                    the mock LMS the health check talks to (its protocol endpoints have their own checks; mockLms.ts)
 
-export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status'] as const;
+export const STAGING_SEED_ACTIONS = ['run', 'run-school-app', 'run-family', 'run-saudi', 'ensure-saudi', 'run-waad', 'status', 'family-status', 'saudi-status', 'waad-status', 'guide-status'] as const;
 
 /** The routes here exist: not the test cluster, switched on, a token configured, an isolated staging server, no production marker. */
 export function stagingSeedAllowed(env: NodeJS.ProcessEnv, mongoUri: string): boolean {
@@ -140,6 +141,7 @@ router.post('/full-seed', async (req, res, next) => {
     if (action === 'status') { res.json(await fullSeedStatus()); return; }
     if (action === 'family-status') { const { FAMILY_BATCH } = await import('./fullSeed/familyPlan'); res.json(await fullSeedStatus(FAMILY_BATCH)); return; }
     if (action === 'saudi-status') { const all = await Promise.all((await saudiBatches()).map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
+    if (action === 'guide-status') { const { GUIDE_BATCH } = await import('./fullSeed/guidePlan'); res.json(await fullSeedStatus(GUIDE_BATCH)); return; }
     if (action === 'waad-status') { const all = await Promise.all((await waadBatches()).map((b) => fullSeedStatus(b))); res.json({ batches: all, total: all.reduce((n, b) => n + b.total, 0) }); return; }
     let out: { total?: number; counts?: Record<string, number> };
     if (action === 'run') out = await runFullSeed();
@@ -150,8 +152,11 @@ router.post('/full-seed', async (req, res, next) => {
     else {
       // The Saudi school, then the Waad school (its own batch). A Waad refusal never fails the Saudi step: it is reported.
       const saudi = await ensureSaudiSeed();
-      const waad = await ensureWaadSeed().catch((e) => { if (e instanceof SeedRefused) return { ran: false, skipped: e.message }; throw e; });
-      out = { ...saudi, waad } as typeof out;
+      const skipped = (e: unknown) => { if (e instanceof SeedRefused) return { ran: false, skipped: e.message }; throw e; };
+      const waad = await ensureWaadSeed().catch(skipped);
+      // The guide accounts (docs/lms/GUIDE_TOUR.md): written once into the full-seed school; refused (reported) when it is not there.
+      const guide = await ensureGuideSeed().catch(skipped);
+      out = { ...saudi, waad, guide } as typeof out;
     }
     logger.info('maintenance_full_seed_staging', { action, total: out.total ?? null });
     res.json(out);
