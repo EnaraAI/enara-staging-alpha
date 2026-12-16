@@ -102,6 +102,8 @@ test('saudi-seed: asks the site to ensure the Saudi school (token sent, never pr
   assert.match(guide.summary, /Guide accounts \(guide-v1\): written now, 115 records; the guide teacher teaches 3 classes/);
   const skipped = run(['saudi-seed'], { ...baseScenario(), saudi: { body: { batch: 'saudi-v1', ran: false, total: 512, guide: { ran: false, skipped: 'Run the full seed first' } } } });
   assert.match(skipped.stdout, /Guide accounts \(\?\): skipped: Run the full seed first/);
+  // An older server (no guide part in its answer) is named, not passed over in silence.
+  assert.match(run(['saudi-seed'], { ...baseScenario(), saudi: { body: { batch: 'saudi-v1', ran: false, total: 512 } } }).stdout, /Guide accounts: not in the server's answer/);
 });
 
 test('seed-password-sync: the password goes only in the POST body with the token; counts only; never printed', () => {
