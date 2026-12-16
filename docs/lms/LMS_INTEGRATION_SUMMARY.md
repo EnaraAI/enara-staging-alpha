@@ -54,6 +54,9 @@ As of 18 Nov 2026 (Cairo time). Repo: `EnaraAI/enara-staging-alpha`. Live branch
 **Problems view**
 - Every LMS failure code has plain English and Arabic help.
 
+**Guide accounts (16 Dec 2026)**
+- Three accounts with an on-screen guided tour in Egyptian Arabic, or English with the ع/EN toggle: `guide.student@`, `guide.teacher@` and `guide.admin@school.enara.app` (Nile Valley). The tour explains every page and main button and never presses a paid one. Switch `LMS_GUIDE_TOUR`, lms-test only. Details: `GUIDE_TOUR.md`.
+
 ## 2. Phases and steps, in the order built
 
 | # | Step | What it delivered | Status |

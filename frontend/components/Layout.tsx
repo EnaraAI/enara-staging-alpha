@@ -75,6 +75,7 @@ export const Header: React.FC<{
           <button 
             onClick={onToggleSidebar}
             aria-label="Menu"
+            data-tour="guide-menu-button"
             className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
           >
             <Menu size={18} />
@@ -116,6 +117,7 @@ export const Header: React.FC<{
         <div className="relative">
           <button 
             onClick={() => setShowMenu(!showMenu)}
+            data-tour="guide-account"
             className="flex items-center gap-2 sm:gap-3 pl-1.5 sm:pl-2 pr-1 py-1 hover:bg-slate-100 rounded-full transition-colors"
           >
             <div className="flex flex-col items-end hidden md:flex">
@@ -285,7 +287,7 @@ export const AdminSidebar: React.FC<{
           </button>
         </div>
 
-        <nav className="px-3 flex-1 space-y-1 overflow-y-auto">
+        <nav className="px-3 flex-1 space-y-1 overflow-y-auto" data-tour="guide-menu">
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

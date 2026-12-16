@@ -1,0 +1,48 @@
+# Guide accounts' tour (docs/lms/GUIDE_TOUR.md): a screenshot of every tour step for the three guide accounts, on lms-test.enara.app
+# ONLY (deploy/lms-test/guide-tour/shots.mjs). Runs on a push to the run branch below. The browser only presses the tour's own Next
+# button, so nothing is written and no paid action runs (no call, no AI draft, no message to the tutor). test.enara.app is frozen:
+# every URL goes through assertSiteUrl. The password reaches the script only as an environment variable and travels only in the
+# HTTPS sign-in request; it is never printed (GitHub masks it). The PNGs, results.json and INDEX.md are the run's artifact.
+name: lms-test guide tour screenshots
+on:
+  push:
+    branches: ['claude/lms-guide-tour-shots-run']
+permissions:
+  contents: read
+concurrency:
+  group: lms-test-guide-tour-shots
+  cancel-in-progress: false
+jobs:
+  shots:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GUIDE_OUT: ${{ github.workspace }}/guide-out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Guard (the lms-test server, never test.enara.app)
+        run: node deploy/lms-test/cli.mjs guard
+      - name: Browser (Chromium)
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=${{ runner.temp }}/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Sign in as each guide account and walk the tour
+        env:
+          SEED_USER_PASSWORD: ${{ secrets.SEED_USER_PASSWORD }}
+        run: node deploy/lms-test/guide-tour/shots.mjs
+      - name: Artifact (a PNG of every step, results.json, INDEX.md)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guide-tour-shots-${{ github.run_id }}
+          path: ${{ github.workspace }}/guide-out
+          retention-days: 14

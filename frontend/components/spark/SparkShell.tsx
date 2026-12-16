@@ -109,7 +109,7 @@ export const SparkShell: React.FC<SparkShellProps> = ({
             <small>{roleLabel}</small>
           </div>
         </div>
-        <nav className="sp-nav">
+        <nav className="sp-nav" data-tour="guide-menu">
           {groups.map((g, gi) => (
             <React.Fragment key={g.title ?? `g${gi}`}>
               {g.title && <div className="sp-nav-g">{g.title}</div>}
@@ -167,7 +167,7 @@ export const SparkShell: React.FC<SparkShellProps> = ({
           </div>
           {showTour && <ProductTour />}
           <div className="sp-me">
-            <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen}>
+            <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen} data-tour="guide-account">
               <span className="sp-avatar">{initials(userName)}</span>
               <span className="who"><b>{userName}</b><span>{roleLabel}</span></span>
             </button>
@@ -183,7 +183,7 @@ export const SparkShell: React.FC<SparkShellProps> = ({
           </div>
         </header>
         <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
-          <main className="sp-content">{children}</main>
+          <main className="sp-content" data-tour="guide-content">{children}</main>
           {aside}
         </div>
       </div>

@@ -60,6 +60,7 @@ import { busSupervisorRoutes, parentSchoolRoutes, schoolAppAdminRoutes } from '.
 import { saPublicRoutes, saRoutes } from './saudi/routes';
 import { brandRoutes } from './saudi/brand';
 import { saDemoTourRoutes } from './saudi/demoTour';
+import { guideTourRoutes } from './guideTour/gate';
 import { examIntegrityRoutes } from './examIntegrity/routes';
 import examIntegrityJobRoutes from './examIntegrity/mishkat/jobs.routes';
 import multiClassRoutes from './routes/multiClass.routes';
@@ -410,6 +411,7 @@ export function createApp() {
   app.use('/api/exam-integrity-jobs', examIntegrityJobRoutes); // Exam integrity, track B's daily job (CRON_SECRET; runMcq.ts)
   app.use('/api/exam-integrity', examIntegrityRoutes); // Exam integrity, staff side (LMS_EXAM_INTEGRITY_SCHOOLS, per school; 404 while off)
   app.use('/api/sa-demo-tour', saDemoTourRoutes); // Saudi demo guided tour: on only for the two demo accounts (LMS_SA_DEMO_TOUR)
+  app.use('/api/guide-tour', guideTourRoutes); // Guide accounts' tour: on only for the three guide accounts (LMS_GUIDE_TOUR)
   app.use('/api/bus', busSupervisorRoutes); // Live bus map: the supervisor's phone (SCHOOL_APP_BUS_LIVE_ENABLED; 404 while off)
   app.use('/api/parents', parentsRoutes);
   app.use('/api/multi-class', multiClassRoutes);
