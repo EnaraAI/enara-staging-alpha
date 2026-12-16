@@ -12,6 +12,10 @@
 // Mishkat split (switch mishkatSplit, off by default, named only; docs/tutor/MISHKAT_SPLIT_PLAN.md): for a written language answer,
 // Mishkat (a trained scorer on its own service) is called in parallel with the two v3b runs and its allowed criteria replace v3b's
 // (mishkat/merge.ts). Off, or Mishkat unavailable: exactly today's grade.
+// School system rubric (switch LMS_MISHKAT_SYSTEM_RUBRIC, off by default; systemRubric.ts): the caller passes the school's system only
+// when the switch is on and the system is known. Then an Arabic short answer with an answer key is asked about point by point (cutoff
+// 0.52; or, with LMS_MISHKAT_SYSTEM_RUBRIC_ANSWER_KEY, once more with the answer-key wording), and the grade carries `systemRubric`: the
+// final marks restated on the school's rubric. No system: exactly today's grade.
 import { gradeOpenRun, type CriterionScore, type OpenItem, type RunResult, type RunOptions } from './graders/domains';
 import { runRules, type RulesResult } from './rules';
 import { engineV2 } from '../../services/engineV2';
@@ -21,6 +25,7 @@ import { mishkatTarget } from './mishkat/manifest';
 import { mergeMishkat } from './mishkat/merge';
 import { gradeWithMishkat7b, type Mishkat7bResult } from './mishkat7b/client';
 import { engineId7b, mergeMishkat7b, mishkat7bTarget, rubricForMishkat7b } from './mishkat7b/merge';
+import { answerKeyMark, answerKeyOn, answerKeyRequest, combinePointCalls, pointRequest, shortAnswerPlan, systemViewFor, type SystemId, type SystemRubricView } from './systemRubric';
 
 export const CONFIDENCE_FLAG = 0.7;
 export const FLAG_REASONS = ['model_unavailable', 'model_error', 'low_confidence', 'runs_disagree', 'integrity', 'near_pass_mark', 'graders_disagree'] as const;
@@ -35,6 +40,8 @@ export interface OpenGrade {
   // Mishkat split diagnostics (teacher/ops only): what the scorer did for this answer and how long its call took (ms), whether or not
   // it changed the grade. Absent when Mishkat was not asked.
   mishkat?: { status: 'used' | 'unchanged' | 'unavailable' | 'not_eligible'; reason?: string; ms?: number; version?: string };
+  // The final marks restated on the school's education-system rubric (switch LMS_MISHKAT_SYSTEM_RUBRIC; systemRubric.ts). Teacher view.
+  systemRubric?: SystemRubricView;
   // The engine id when a trained scorer graded at least one criterion: `<scorer version>+v3b` (mishkatSplit) or
   // `mishkat@<round>` (mishkat7b; naming.ts); absent otherwise.
   engine?: string;
@@ -112,11 +119,23 @@ export type RubricCriteria = { id: string; title?: string; levels?: { id?: strin
 
 /** Grades one open answer: two runs, combined, flagged when needed. A model that is not available gives a flagged blank grade.
  *  With mishkat7b on (and the question's rubric given), Mishkat7B grades in parallel and its levels are final (mishkat7b/merge.ts). */
-export async function gradeOpenAnswer(p: { attempt: { id: string; institutionId?: string; assignmentId?: string }; item: OpenItem; answer: unknown; uiLanguage: 'ar' | 'en'; maxByCriterion: Record<string, number>; modelReady: boolean; options?: RunOptions; rubric?: RubricCriteria; context?: { subject?: string; gradeLevel?: string } }): Promise<OpenGrade> {
+export async function gradeOpenAnswer(p: { attempt: { id: string; institutionId?: string; assignmentId?: string }; item: OpenItem; answer: unknown; uiLanguage: 'ar' | 'en'; maxByCriterion: Record<string, number>; modelReady: boolean; options?: RunOptions; rubric?: RubricCriteria; context?: { subject?: string; gradeLevel?: string }; system?: SystemId | null }): Promise<OpenGrade> {
+  if (!p.system) return gradeOpen(p);
+  // School system rubric (switch LMS_MISHKAT_SYSTEM_RUBRIC; the caller passes a known system only when it is on).
+  const sys: SystemCtx = { answerKeyMark: null };
+  const g = await gradeOpen(p, sys);
+  const view = systemViewFor(p.system, p.item, g.criteria, sys.answerKeyMark);
+  return view ? { ...g, systemRubric: view } : g;
+}
+
+/** What the system-rubric path learns while grading: the answer-key call's mark (sub-switch LMS_MISHKAT_SYSTEM_RUBRIC_ANSWER_KEY). */
+interface SystemCtx { answerKeyMark: number | null }
+
+async function gradeOpen(p: Parameters<typeof gradeOpenAnswer>[0], sys?: SystemCtx): Promise<OpenGrade> {
   const rules = engineV2('rulesFirst') ? rulesFor(p.item, p.answer, p.maxByCriterion) : undefined;
   if (rules?.allDecided) return codeGrade(rules, p.maxByCriterion, p.uiLanguage);
   // Mishkat7B (switch mishkat7b) starts first so it runs in parallel with v3b, and also when v3b is not available.
-  const m7 = engineV2('mishkat7b') && p.rubric?.length ? startMishkat7b(p) : null;
+  const m7 = engineV2('mishkat7b') && p.rubric?.length ? startMishkat7b(p, sys) : null;
   const blank = () => combineRuns([{ proposalId: '', status: 'failed', criterionScores: [], points: 0, confidence: 0, errorCodes: [], feedback: '', scoreExplanation: '', strengths: [], improvements: [], flags: [], error: 'AI_UNAVAILABLE' }], p.maxByCriterion);
   if (!p.modelReady) return m7 ? m7(blank()) : blank();
   if (m7) {
@@ -147,7 +166,7 @@ export async function gradeOpenAnswer(p: { attempt: { id: string; institutionId?
 const gradeLevelOf = (g: string | undefined): string | number => { const s = (g ?? '').trim().slice(0, 40); return /^\d{1,2}$/.test(s) ? Number(s) : s; };
 
 /** Starts the Mishkat7B call for an eligible item and returns the step that merges its reply into v3b's grade; null when not eligible. */
-function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0]): ((v3b: OpenGrade) => Promise<OpenGrade>) | null {
+function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0], sys?: SystemCtx): ((v3b: OpenGrade) => Promise<OpenGrade>) | null {
   const target = mishkat7bTarget(p.item, { sources: engineV2('mishkat7bSource') });
   if (!target) return null;
   const rubric = rubricForMishkat7b(p.rubric ?? []);
@@ -157,15 +176,24 @@ function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0]): ((v3b: OpenGr
   const lang = String(p.item.language ?? '').toLowerCase().slice(0, 2) || 'ar';
   const started = Date.now();
   let ms: number | undefined;
-  const call: Promise<Mishkat7bResult> = gradeWithMishkat7b({
+  const request = {
     lang, type: target.type, subject: (p.context?.subject ?? '').slice(0, 100), grade_level: gradeLevelOf(p.context?.gradeLevel),
     question: p.item.stem ?? '', ...(p.item.solution ? { model_answer: p.item.solution } : {}), ...(target.source ? { source: target.source } : {}), rubric, answer: String(p.answer ?? ''),
-  }).catch(() => ({ status: 'unavailable' as const, reason: 'network_error' as const })).then((r) => { ms = Date.now() - started; return r; });
+  };
+  const ask = (req: typeof request): Promise<Mishkat7bResult> => gradeWithMishkat7b(req).catch(() => ({ status: 'unavailable' as const, reason: 'network_error' as const }));
+  // School system rubric only (sys given): an Arabic short answer with an answer key gets its extra calls, in parallel with today's one.
+  const plan = sys ? shortAnswerPlan(p.item, rubric, answerKeyOn()) : null;
+  const call: Promise<Mishkat7bResult> = (!plan
+    ? ask(request)
+    : plan.mode === 'points'
+      ? Promise.all([ask(request), ...plan.points.map((pt) => ask(pointRequest(request, pt.text)))]).then(([single, ...pts]) => combinePointCalls(single, plan, pts))
+      : Promise.all([ask(request), ask(answerKeyRequest(request, p.item.solution?.trim() || plan.points.map((pt) => pt.text).join('، ')))]).then(([single, key]) => { sys!.answerKeyMark = answerKeyMark(key); return single; })
+  ).then((r) => { ms = Date.now() - started; return r; });
   return async (v3b) => {
     const m = await call;
     const { grade, log } = mergeMishkat7b(v3b, m, { maxByCriterion: p.maxByCriterion, levelsByCriterion });
     // Counts and criterion ids only: never the answer, the question or the token.
-    logger.info('mishkat7b', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log, ms, ...(m.status === 'ok' && m.serverMs !== undefined ? { serverMs: m.serverMs } : {}) });
+    logger.info('mishkat7b', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log, ms, ...(m.status === 'ok' && m.serverMs !== undefined ? { serverMs: m.serverMs } : {}), ...(plan ? { systemPlan: plan.mode, points: plan.points.length } : {}) });
     return { ...grade, mishkat: { status: log.status, ...(log.reason ? { reason: log.reason } : {}), ...(ms !== undefined ? { ms } : {}), ...(log.version ? { version: engineId7b(log.version) } : {}) } };
   };
 }

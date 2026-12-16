@@ -1,4 +1,5 @@
 import { Schema, model, Document } from 'mongoose';
+import type { SystemRubricView } from '../assessment/grading-engine/systemRubric';
 
 export interface IAttemptAnswer {
   questionId: string;
@@ -40,6 +41,9 @@ export interface IAttemptAnswer {
   engine?: string;
   // Mishkat split diagnostics (teacher/ops only): status, reason, the scorer call's time in ms, its version.
   mishkat?: { status: string; reason?: string; ms?: number; version?: string };
+  // The grader's marks restated on the school's education-system rubric (switch LMS_MISHKAT_SYSTEM_RUBRIC, off by default;
+  // assessment/grading-engine/systemRubric.ts). Teacher view only; the score itself is unchanged.
+  systemRubric?: SystemRubricView;
   feedbackText?: string;
   // The learner's answer to an engine question in plain words (option texts, not ids). Their own data: removed with them.
   answerText?: string;
@@ -206,6 +210,7 @@ const attemptAnswerSchema = new Schema<IAttemptAnswer>(
     grader: String,
     engine: { type: String, maxlength: 120 },
     mishkat: { type: new Schema({ status: { type: String, maxlength: 20 }, reason: { type: String, maxlength: 40 }, ms: Number, version: { type: String, maxlength: 100 } }, { _id: false }), default: undefined },
+    systemRubric: { type: Schema.Types.Mixed, default: undefined },
     feedbackText: { type: String, maxlength: 4000 },
     answerText: { type: String, maxlength: 4000 },
     teacherOverride: {

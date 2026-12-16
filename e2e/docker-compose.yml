@@ -223,6 +223,10 @@ services:
       LMS_EXAM_INTEGRITY_SCHOOLS: SA-RIYADH-DEMO
       # Device flags (anti-cheating track C step 6, docs/lms/EXAM_DEVICE_FLAGS.md), as on lms-test. Scenario 82.
       LMS_EXAM_DEVICE_FLAGS_ENABLED: "true"
+      # Marks on the school's education-system rubric (backend/src/assessment/grading-engine/systemRubric.ts): on in this stack ONLY; off
+      # on lms-test (not in deploy/lms-test.flags.json) until the owner's go. Its sub-switch LMS_MISHKAT_SYSTEM_RUBRIC_ANSWER_KEY stays
+      # off here too (the per-point cutoff is the default). Scenario 85 (the Saudi demo school: a Saudi pack school is the Saudi system).
+      LMS_MISHKAT_SYSTEM_RUBRIC: "true"
       # Saudi demo guided tour, as on lms-test (deploy/lms-test.flags.json): only for admin@ and student01@riyadh. Scenario 73; the other
       # scenarios that sign in as these two accounts keep it out of their way (localStorage enara_sa_demo_tour_v1 {hidden:true}).
       LMS_SA_DEMO_TOUR: "true"

@@ -74,6 +74,34 @@ export const CriterionItem: React.FC<{ row: CriterionRow; t: GradingText }> = ({
   </li>
 );
 
+/** The grader's marks restated on the school's education-system rubric (switch LMS_MISHKAT_SYSTEM_RUBRIC; backend
+ *  grading-engine/systemRubric.ts): the system's criteria and converted marks, in the page's language. */
+export const SystemRubricBox: React.FC<{ view: any; t: GradingText }> = ({ view, t }) => {
+  const s = t.system;
+  const name = s.names[view?.system];
+  if (!name || !Array.isArray(view?.criteria)) return null;
+  const fmt = (n: number) => String(Math.round(n * 10) / 10);
+  return (
+    <div className="border border-teal-200 bg-teal-50/60 rounded-lg p-3 text-sm space-y-1" data-testid="system-rubric" data-system={view.system}>
+      <p className="font-semibold text-teal-900" data-testid="system-rubric-title">{s.title(name)}</p>
+      {view.kind === 'short_answer' && typeof view.mark === 'number' && <p className="text-slate-800 tabular-nums" data-testid="system-rubric-mark">{s.mark(Number(fmt(view.mark)), view.markMax ?? 5)}</p>}
+      <ul className="divide-y divide-teal-100">
+        {view.criteria.map((c: any) => (
+          <li key={c.code} className="py-1" data-testid="system-criterion" data-criterion={c.code}>
+            <span className="font-semibold text-slate-900">{s.criteria[c.code] ?? c.code}</span>
+            <span className="text-slate-800 tabular-nums">{' · '}{s.level(c.level, c.max)}</span>
+            {Array.isArray(c.band) && c.scaleMax ? <span className="text-xs text-slate-600">{' · '}{s.castBand(c.band[0], c.band[1], c.scaleMax)}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {view.kind === 'essay' && <p className="text-slate-800 tabular-nums" data-testid="system-rubric-total">{s.total(view.percent)}</p>}
+      <p className="text-xs text-slate-600" data-testid="system-rubric-note">
+        {view.kind === 'short_answer' ? (view.method === 'answer_key' ? s.answerKeyNote : s.pointsNote) : view.system === 'qa_cast' ? s.castNote : s.equalWeights}
+      </p>
+    </div>
+  );
+};
+
 export function AnswerReview({ item, attemptId, mode, onChanged, conversation, t }: { item: any; attemptId: string; mode: 'score' | 'correct' | 'view'; onChanged: () => void; conversation?: any[] | null; t: GradingText }) {
   const q = item.question;
   const a = item.answer || {};
@@ -155,6 +183,7 @@ export function AnswerReview({ item, attemptId, mode, onChanged, conversation, t
           {proposal?.flags?.length > 0 && <p className="text-xs text-slate-500">{t.flagsLine}{proposal.flags.map((f: string) => t.proposalFlags[f] ?? f.replace(/_/g, ' ')).join(' · ')}</p>}
         </div>
       )}
+      {a.systemRubric && <SystemRubricBox view={a.systemRubric} t={t} />}
       {a.flagged && (
         <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="engine-flag">
           {/* With Mishkat's scores in place, "not available" means the second grader; a 0% confidence then says nothing useful. */}

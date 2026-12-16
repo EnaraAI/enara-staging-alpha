@@ -15,6 +15,7 @@ import { AUTO_GRADED, getVersion, questionPoints } from './assessmentVersions';
 import { isAiConfigured } from './aiJson';
 import { waitForMishkat7b } from '../assessment/grading-engine/mishkat7b/client';
 import { gradedByMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
+import { systemOfSchool, systemRubricOn } from '../assessment/grading-engine/systemRubric';
 import { isFeatureEnabled } from './featureFlags';
 import { totals, updateLearningIntelligence } from './grading';
 import { questionObjectiveIds, type EvalPolicy } from './gradingProposals';
@@ -353,6 +354,12 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
       : 'en';
     // Mishkat7B (switch mishkat7b) is told the subject and the learner's grade with each answer.
     const gradingContext = { subject: String(version.subject ?? attempt.subject ?? ''), gradeLevel: String(learner?.grade ?? '') };
+    // School system rubric (switch LMS_MISHKAT_SYSTEM_RUBRIC, off by default; grading-engine/systemRubric.ts): the school's education
+    // system, read only when the switch is on and an engine answer needs grading. Off, or an unknown system: nothing is passed (today's
+    // grading exactly).
+    const system = systemRubricOn() && engineTodo.length
+      ? systemOfSchool(await (await import('../models/Institution')).Institution.findOne({ id: attempt.institutionId }).select('id country').lean())
+      : null;
     if (legacyTodo.length) {
       if (!(await isFeatureEnabled(attempt.institutionId, 'ai_grading_enabled'))) throw new GradingError('ai_grading_off', 'AI grading is turned off for this school', false);
       if (!isAiConfigured()) throw new GradingError('ai_unavailable', 'AI is not configured', true);
@@ -397,7 +404,7 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
       }
       if (isOpenEngine(q)) {
         const maxByCriterion = Object.fromEntries((q.rubric?.criteria || []).map((c) => [c.id, c.maxPoints]));
-        const g = await gradeOpenAnswer({ attempt, item: openItemOf(q), answer: a.studentAnswer, uiLanguage, maxByCriterion, modelReady: engineModelReady, rubric: q.rubric?.criteria, context: gradingContext });
+        const g = await gradeOpenAnswer({ attempt, item: openItemOf(q), answer: a.studentAnswer, uiLanguage, maxByCriterion, modelReady: engineModelReady, rubric: q.rubric?.criteria, context: gradingContext, ...(system ? { system } : {}) });
         if (g.proposalId) evaluations.set(q.id, { id: g.proposalId, attemptId: attempt.id, questionId: q.id, status: 'proposed', objectiveIds: [] } as unknown as Evaluation);
         // No feedback written (no grader, or Mishkat7B scored it while v3b was unavailable): the teacher writes it.
         const blank = g.grader === 'none' || !g.feedback;
@@ -411,6 +418,7 @@ export async function processAttempt(attemptId: string, now = new Date()): Promi
           criteria: g.criteria, errorCodes: g.errorCodes, confidence: g.confidence, flagged: g.flagged, flagReasons: g.flagReasons, grader: g.grader,
           ...(g.engine ? { engine: g.engine } : {}),
           ...(g.mishkat ? { mishkat: g.mishkat } : {}),
+          ...(g.systemRubric ? { systemRubric: g.systemRubric } : {}),
           ...(blank ? {} : { feedbackText: g.feedback }),
         } as IAttemptAnswer);
         history.push({ at: now, by: GRADER, action: g.flagged ? 'engine_flagged' : 'engine_evaluated', questionId: q.id, to: g.points, reason: g.flagged ? g.flagReasons.join(', ') : g.grader === 'code' ? `code: ${g.criteria[0]?.rule ?? ''}` : `runs: ${g.runs.map((r) => r.points).join(', ')}` });
