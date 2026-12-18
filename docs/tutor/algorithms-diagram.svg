@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1240" viewBox="0 0 900 1240" font-family="DejaVu Sans, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#39424E"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="900" height="1240" fill="#FFFFFF"/>
+
+  <!-- Title -->
+  <text x="440" y="52" font-size="34" font-weight="bold" fill="#1F2933" text-anchor="middle">How the tutor algorithms fit</text>
+
+  <!-- Part 1: prediction -->
+  <text x="40" y="100" font-size="24" font-weight="bold" fill="#2F6DB5">1. Prediction (planned)</text>
+
+  <rect x="190" y="118" width="500" height="66" rx="14" fill="#F1F2F4" stroke="#5A6270" stroke-width="2.5"/>
+  <text x="440" y="160" font-size="26" fill="#1F2933" text-anchor="middle">Learner data + assessments</text>
+
+  <line x1="440" y1="184" x2="440" y2="214" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="190" y="218" width="500" height="92" rx="14" fill="#E8F1FB" stroke="#2F6DB5" stroke-width="2.5"/>
+  <text x="440" y="256" font-size="27" font-weight="bold" fill="#1F2933" text-anchor="middle">Knowledge tracing</text>
+  <text x="440" y="292" font-size="24" fill="#1F2933" text-anchor="middle">per skill and outcome</text>
+
+  <line x1="440" y1="310" x2="440" y2="340" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="190" y="344" width="500" height="92" rx="14" fill="#E8F1FB" stroke="#2F6DB5" stroke-width="2.5"/>
+  <text x="440" y="382" font-size="27" font-weight="bold" fill="#1F2933" text-anchor="middle">Predicted score + range</text>
+  <text x="440" y="418" font-size="24" fill="#1F2933" text-anchor="middle">e.g. 78% (66-88%)</text>
+
+  <!-- branches from prediction -->
+  <path d="M320,436 L220,484" fill="none" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+  <path d="M560,436 L660,484" fill="none" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="40" y="488" width="360" height="88" rx="14" fill="#FFF4E0" stroke="#C98A1B" stroke-width="2.5"/>
+  <text x="220" y="524" font-size="26" font-weight="bold" fill="#1F2933" text-anchor="middle">Early warning</text>
+  <text x="220" y="558" font-size="24" fill="#1F2933" text-anchor="middle">to the teacher</text>
+
+  <rect x="480" y="488" width="360" height="88" rx="14" fill="#E8F1FB" stroke="#2F6DB5" stroke-width="2.5"/>
+  <text x="660" y="524" font-size="26" font-weight="bold" fill="#1F2933" text-anchor="middle">p_hat</text>
+  <text x="660" y="558" font-size="24" fill="#1F2933" text-anchor="middle">expected chance right</text>
+
+  <!-- p_hat down the right edge into Reward -->
+  <path d="M840,532 L876,532 L876,916 L846,916" fill="none" stroke="#2F6DB5" stroke-width="3" stroke-dasharray="9,6" marker-end="url(#arrow)"/>
+
+  <!-- divider -->
+  <line x1="40" y1="612" x2="840" y2="612" stroke="#C9CED6" stroke-width="2"/>
+
+  <!-- Part 2: bandit -->
+  <text x="40" y="652" font-size="24" font-weight="bold" fill="#2E8B57">2. Method picker (bandit)</text>
+  <text x="840" y="652" font-size="22" fill="#5A6270" text-anchor="end">shadow mode</text>
+
+  <!-- left column -->
+  <rect x="40" y="672" width="360" height="66" rx="14" fill="#F1F2F4" stroke="#5A6270" stroke-width="2.5"/>
+  <text x="220" y="714" font-size="26" fill="#1F2933" text-anchor="middle">Rules guardrails</text>
+
+  <line x1="220" y1="738" x2="220" y2="766" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="40" y="770" width="360" height="66" rx="14" fill="#F1F2F4" stroke="#5A6270" stroke-width="2.5"/>
+  <text x="220" y="812" font-size="26" fill="#1F2933" text-anchor="middle">Allowed methods</text>
+
+  <line x1="220" y1="836" x2="220" y2="864" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="40" y="868" width="360" height="96" rx="14" fill="#E9F6EE" stroke="#2E8B57" stroke-width="2.5"/>
+  <text x="220" y="906" font-size="27" font-weight="bold" fill="#1F2933" text-anchor="middle">Thompson pick</text>
+  <text x="220" y="944" font-size="22" fill="#2B4F3A" text-anchor="middle">θ ~ Beta(α, β), pick max θ</text>
+
+  <line x1="220" y1="964" x2="220" y2="1002" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="40" y="1006" width="360" height="66" rx="14" fill="#E9F6EE" stroke="#2E8B57" stroke-width="2.5"/>
+  <text x="220" y="1048" font-size="26" fill="#1F2933" text-anchor="middle">Tutor reply</text>
+
+  <!-- across the bottom -->
+  <line x1="400" y1="1039" x2="476" y2="1039" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- right column, going up -->
+  <rect x="480" y="1006" width="360" height="66" rx="14" fill="#E9F6EE" stroke="#2E8B57" stroke-width="2.5"/>
+  <text x="660" y="1048" font-size="26" fill="#1F2933" text-anchor="middle">Learner's answers</text>
+
+  <line x1="660" y1="1006" x2="660" y2="968" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="480" y="868" width="360" height="96" rx="14" fill="#E9F6EE" stroke="#2E8B57" stroke-width="2.5"/>
+  <text x="660" y="906" font-size="27" font-weight="bold" fill="#1F2933" text-anchor="middle">Reward</text>
+  <text x="660" y="944" font-size="22" fill="#2B4F3A" text-anchor="middle">r = 0.6·now + 0.4·later</text>
+
+  <line x1="660" y1="868" x2="660" y2="840" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <rect x="480" y="770" width="360" height="66" rx="14" fill="#E9F6EE" stroke="#2E8B57" stroke-width="2.5"/>
+  <text x="660" y="812" font-size="26" fill="#1F2933" text-anchor="middle">Update counts</text>
+
+  <!-- loop back: Update counts to Thompson pick, through the gap -->
+  <path d="M480,803 L440,803 L440,916 L404,916" fill="none" stroke="#39424E" stroke-width="3" marker-end="url(#arrow)"/>
+
+  <!-- footer -->
+  <text x="440" y="1128" font-size="22" fill="#5A6270" text-anchor="middle">Shadow mode: the bandit only logs; students see no change.</text>
+  <text x="440" y="1162" font-size="22" fill="#5A6270" text-anchor="middle">A live share needs Mohamed's go.</text>
+  <text x="440" y="1206" font-size="22" fill="#5A6270" text-anchor="middle">Dashed line: the prediction gives the reward its p_hat.</text>
+</svg>
