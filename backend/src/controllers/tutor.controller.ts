@@ -5,7 +5,7 @@ import { resolveSessionClassId } from '../services/sessionClass';
 import { assignmentTutorPolicy, policyRule } from '../services/tutorHandoff';
 import { isFeatureEnabled, isShadowMode } from '../services/featureFlags';
 import { citationsIn, retrieveCurriculumSources, sourcesPrompt, type RetrievedSource } from '../services/curriculumRetrieval';
-import { buildTeachingContext, type ObjectiveContext } from '../services/learningContext';
+import { buildTeachingContext, noCourseBrief, type ObjectiveContext } from '../services/learningContext';
 import { registerLine, replyRegister } from '../services/arabicRegister';
 import { currentKeyVerdict, independentSuccessItem, type LanguageTeachingContext, type LanguageTurnEvidence } from '../services/languageTeachingContext';
 import { engineV2 } from '../services/engineV2';
@@ -94,24 +94,40 @@ export const getTutorSession = asyncHandler(async (req: AuthRequest, res: Respon
 
 export const createTutorSession = asyncHandler(async (req: AuthRequest, res: Response) => {
   const studentId = req.user!.studentId!;
-  const {
-    courseId,
-    lessonId,
-    title,
-    teachingMethod = 'socratic',
-  } = req.body as {
+  const body = req.body as {
     courseId?: string;
     lessonId?: string;
     title?: string;
     teachingMethod?: TeachingMethod;
+    /** panelContext: the course (or LMS class) and lesson the floating panel was opened on; ignored while the switch is off. */
+    panelCourseId?: string;
+    panelLessonId?: string;
   };
+  const { title, teachingMethod = 'socratic' } = body;
+  let { courseId, lessonId } = body;
 
   let lessonTitle: string | undefined;
   let curriculumId: string | undefined;
+  let courseTitle: string | undefined;
 
-  if (courseId) {
+  if (!courseId && engineV2('panelContext') && typeof body.panelCourseId === 'string' && body.panelCourseId) {
+    // The panel's context is a hint: a course the student can't open, or a lesson not in it, opens an ordinary chat instead.
+    try {
+      const course = await buildCourseTree(studentId, body.panelCourseId);
+      courseId = course.id;
+      courseTitle = course.title;
+      curriculumId = course.curriculumId;
+      const lesson = typeof body.panelLessonId === 'string' ? course.modules.flatMap((m) => m.lessons).find((l) => l.id === body.panelLessonId) : undefined;
+      lessonId = lesson?.id;
+      lessonTitle = lesson?.title;
+    } catch {
+      courseId = undefined;
+      lessonId = undefined;
+    }
+  } else if (courseId) {
     const course = await buildCourseTree(studentId, courseId);
     curriculumId = course.curriculumId;
+    courseTitle = course.title;
     if (lessonId) {
       const lesson = course.modules.flatMap((m) => m.lessons).find((l) => l.id === lessonId);
       if (!lesson) throw new AppError('Lesson not found in course', 404);
@@ -144,7 +160,9 @@ export const createTutorSession = asyncHandler(async (req: AuthRequest, res: Res
     },
   ]);
 
-  res.status(201).json(await toSessionResponse(session));
+  const out = await toSessionResponse(session);
+  // panelContext: what the panel's header shows ("Math · Fractions"); not stored.
+  res.status(201).json(engineV2('panelContext') && courseTitle ? { ...out, panelContext: { courseTitle, ...(lessonTitle ? { lessonTitle } : {}) } } : out);
 });
 
 export const deleteTutorSession = asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -192,6 +210,8 @@ interface TutorTurn {
   sources: RetrievedSource[];
   // Set when the orchestrator should be asked first.
   orchestrator?: Parameters<typeof queryOrchestratorChat>[0];
+  /** panelContext: the learner brief for a turn with no objective and no course (prompt, and the assessment texts the reply guard removes). Not stored. */
+  brief?: { prompt: string; guardTexts: string[] };
   // The teaching plan (ped-v2) and the metadata stored on the reply.
   plan?: ObjectiveContext | null;
   // Language courses (ltc-v1): context and moves for this turn.
@@ -255,6 +275,8 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
   // The curriculum of a course resolved (and enrolment-checked) in this turn;
   // the language context reads only this one, never an id stored on the session.
   let resolvedCurriculumId: string | undefined;
+  // panelContext: the course's current lesson (first not completed), for a session with a course but no lesson.
+  let currentLessonId: string | undefined;
 
   if (courseId) {
     try {
@@ -265,6 +287,7 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
       curriculumSummary = curriculumSummary || course.curriculumSummary;
       enaraCourseId = course.enaraCourseId;
       curriculum = curriculumFromCourse(course, lessonId);
+      if (!lessonId) currentLessonId = course.modules.flatMap((m) => m.lessons).find((l) => l.status === 'active')?.id;
       if (lessonId) {
         const lesson = course.modules.flatMap((m) => m.lessons).find((l) => l.id === lessonId);
         if (lesson) {
@@ -346,7 +369,13 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
     tutorSessionId: session.id,
     channel: req.path.endsWith('/stream') ? 'stream' : 'chat',
     ...(engineV2('planner2') ? { history: languageHistory, currentMessage: text.trim(), currentVerdict: await currentKeyVerdict({ institutionId: session.institutionId, curriculumId: resolvedCurriculumId, lessonId: session.lessonId, message: text.trim(), history: languageHistory }) } : {}),
+    ...(engineV2('panelContext') && resolvedCurriculumId && !session.lessonId ? { curriculumId: resolvedCurriculumId, currentLessonId } : {}),
   });
+  // panelContext: no objective and no course (the panel opened from the dashboard): the learner brief still reaches the tutor.
+  if (!turn.plan && !resolvedCurriculumId) {
+    const brief = await noCourseBrief({ institutionId: session.institutionId, studentId, sessionId: session.id, firstTurn: !earlier.some((m) => m.role === 'user') });
+    if (brief) turn.brief = brief;
+  }
   // Language course: labelled learner/lesson context and this turn's teaching
   // moves. Built from server-side records only (session owner, enrolled course,
   // the school's own curriculum). Like a plan, it needs the direct model.
@@ -433,7 +462,7 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
       history,
       teachingMethod: method,
       curriculum,
-      pedagogy: arbitratePedagogy([turn.plan?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? outOfScopeLine() : undefined, lessonScopeOn() && !noCourseMaterial ? LESSON_SCOPE_LINE : undefined, noCourseMaterial && !turn.language ? NO_COURSE_MATERIAL_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, engineV2('arabicRegister') && !turn.language ? registerLine(replyRegister(turn.text, (earlier as { role: string; text: string }[]).filter((m) => m.role === 'user').map((m) => m.text))) : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
+      pedagogy: arbitratePedagogy([turn.plan?.prompt, turn.brief?.prompt, ...extraRules, turn.subjectGrading ? SUBJECT_GRADE_LINE : undefined, turn.outOfScope ? outOfScopeLine() : undefined, lessonScopeOn() && !noCourseMaterial ? LESSON_SCOPE_LINE : undefined, noCourseMaterial && !turn.language ? NO_COURSE_MATERIAL_LINE : undefined, turn.injection === 'learner' ? INJECTION_NOTE : undefined, engineV2('arabicRegister') && !turn.language ? registerLine(replyRegister(turn.text, (earlier as { role: string; text: string }[]).filter((m) => m.role === 'user').map((m) => m.text))) : undefined, turn.spoken && turn.language ? spokenLines(turn.text).trim() : undefined, rolePlayActive(turn.rolePlay) || turn.rolePlay?.phase === 'after' ? rolePlayLine(turn.rolePlay!) : undefined].filter(Boolean).join('\n\n') || undefined, Boolean(turn.language)),
       planActive: Boolean(turn.plan),
       sourcesPrompt: turn.sources.length ? sourcesPrompt(turn.sources) : undefined,
       ...(engineV2('cache') && turn.language?.parts ? { languageContextStable: turn.language.parts.stable, languageContextDynamic: turn.language.parts.dynamic } : { languageContext: turn.language?.prompt }),
@@ -496,8 +525,9 @@ async function finishTutorTurn(turn: TutorTurn, reply: TutorReply | null) {
     if (sg.fixed) { aiResult = { ...aiResult, answer: sg.text }; rolePlayFixed = true; }
   }
   // workOn (learner memory phase 1): never the learner's own assessment questions in a tutor reply (the brief's errors; server-side texts).
-  if (reply && turn.plan?.workOn?.guardTexts.length) {
-    const ex = removeExamItems(aiResult.answer, turn.plan.workOn.guardTexts);
+  const guardTexts = [...(turn.plan?.workOn?.guardTexts ?? []), ...(turn.brief?.guardTexts ?? [])];
+  if (reply && guardTexts.length) {
+    const ex = removeExamItems(aiResult.answer, guardTexts);
     if (ex.removed) { aiResult = { ...aiResult, answer: ex.text }; preAttemptRemoved += ex.removed; }
   }
   const citations = citationsIn(aiResult.answer, turn.sources);

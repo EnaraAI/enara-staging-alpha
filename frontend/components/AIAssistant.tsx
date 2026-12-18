@@ -1,4 +1,4 @@
-import { askDataAssistant, createTutorSession, lmsNewTabTarget, sendTutorMessage } from '../services/apiService';
+import { askDataAssistant, createTutorSession, lmsNewTabTarget, sendTutorMessage, type TutorPanelContext } from '../services/apiService';
 import { MicProblemNotice, useMicGate } from './MicCheck';
 import { classifySpeechRecognitionError, isInFrame } from '../services/micCheck';
 import { toast } from '../services/toastService';
@@ -22,7 +22,8 @@ import {
   ChevronDown,
   Zap,
   ArrowRight,
-  ExternalLink
+  ExternalLink,
+  BookOpen
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { TutorThinking, TutorSuggestions, TutorReactionBadge, asTutorReaction, langOf } from './tutor/TutorMotion';
@@ -43,6 +44,8 @@ interface AIAssistantProps {
   externalSessionId?: string | null;
   onNavigate?: (page: string) => void;
   onStartAssessment?: (id: string) => void;
+  /** panelContext: the course (or LMS class) and lesson the student is on; a new tutor session starts when it changes. */
+  panelContext?: TutorPanelContext | null;
 }
 
 // "2026-12-12" -> "Dec 12" (the year only when it is not this year).
@@ -63,7 +66,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   externalMessage,
   externalSessionId,
   onNavigate,
-  onStartAssessment
+  onStartAssessment,
+  panelContext
 }) => {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
@@ -151,6 +155,26 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   const processedExternalRef = useRef<string | null>(null);
   // Students chat through their backend tutor session (/api/me/tutor/sessions).
   const tutorSessionIdRef = useRef<string | null>(null);
+  // panelContext: what this chat is on ("Math · Fractions"), from the page or the server; general = the student chose an ordinary chat.
+  const [contextLabel, setContextLabel] = useState<{ courseTitle: string; lessonTitle?: string } | null>(null);
+  const [general, setGeneral] = useState(false);
+  const contextKey = panelContext ? `${panelContext.courseId}|${panelContext.lessonId ?? ''}` : '';
+  const contextKeyRef = useRef(contextKey);
+  useEffect(() => {
+    if (contextKeyRef.current === contextKey) return;
+    contextKeyRef.current = contextKey;
+    // Another course or lesson: the next message starts a session there (an assessment-review session passed in stays).
+    if (!externalSessionId) tutorSessionIdRef.current = null;
+    setGeneral(false);
+    setContextLabel(null);
+  }, [contextKey]);
+  const activeContext = isStudent && !general ? panelContext ?? null : null;
+  const shownLabel = activeContext ? (contextLabel ?? (activeContext.courseTitle ? { courseTitle: activeContext.courseTitle, lessonTitle: activeContext.lessonTitle } : null)) : null;
+  const chooseGeneral = () => {
+    setGeneral(true);
+    setContextLabel(null);
+    if (!externalSessionId) tutorSessionIdRef.current = null;
+  };
 
 
   useEffect(() => {
@@ -176,8 +200,9 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   const getStudentTutorResponse = async (userMessage: string) => {
     try {
       if (!tutorSessionIdRef.current) {
-        const session: any = await createTutorSession(undefined, undefined, 'AI Tutor chat');
+        const session: any = await createTutorSession(undefined, undefined, 'AI Tutor chat', activeContext);
         tutorSessionIdRef.current = session.id as string;
+        if (session?.panelContext?.courseTitle) setContextLabel(session.panelContext);
       }
       const result: any = await sendTutorMessage(tutorSessionIdRef.current!, userMessage);
       const reply = result.assistantMessage;
@@ -338,6 +363,13 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                 </div>
                 <button type="button" className="tm-sheet-icon" onClick={() => setIsOpen(false)} aria-label="Close"><X size={18} /></button>
               </div>
+              {shownLabel && (
+                <div className="tm-sheet-context" data-testid="tutor-panel-context">
+                  <BookOpen size={13} aria-hidden="true" />
+                  <span className="tm-sheet-context-text">{shownLabel.courseTitle}{shownLabel.lessonTitle ? ` · ${shownLabel.lessonTitle}` : ''}</span>
+                  <button type="button" onClick={chooseGeneral} aria-label="Chat about anything instead">General</button>
+                </div>
+              )}
               <div className="tm-sheet-seg" role="tablist" data-tab={activeTab} data-testid="tutor-panel-tabs">
                 <span className="tm-sheet-knob" aria-hidden="true" />
                 <button type="button" role="tab" aria-selected={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>Chat</button>
