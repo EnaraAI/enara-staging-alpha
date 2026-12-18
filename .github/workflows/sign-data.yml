@@ -28,7 +28,7 @@ jobs:
         with: { python-version: '3.11' }
       - run: pip install -q modal==1.7.0
       - name: Download, keypoints, manifest (Modal, CPU only)
-        run: modal run research/sign-language/modal_data.py --stage all
+        run: modal run research/sign-language/modal_data.py --stage plan --karsl frames
       - name: Billed cost of enara-sign-data so far (UTC, full hours; the last hour may not be in yet)
         if: always()
         continue-on-error: true

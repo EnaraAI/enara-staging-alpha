@@ -33,10 +33,12 @@ VOL_NAME = "enara-sign-data"
 DATA = "/data"
 
 KARSL_RAW = "1R8ZI6a1xgRNqUThDFA-X4RT7FJh9WeRr"
-KARSL100_FRAMES = "1s79m5iD_guAWtiQ-tButqZNWXYPQJPCa"  # reported only (alternative if the raw folder is too big)
+KARSL100_FRAMES = "1s79m5iD_guAWtiQ-tButqZNWXYPQJPCa"  # KArSL-100 RGB frames: the default KArSL source since Dec 18
 ISHARAH_SAMPLE = "1rWb4SKT1GqA5Y6_S_0Vb-H9AaX1kBSWf"
 SIGN_LO, SIGN_HI = 71, 170  # KArSL-100
 KARSL_CAP_GB = 40.0
+FRAMES_CAP_GB = 30.0
+FRAMES_MAX_LOOSE = 20000
 ISHARAH_CAP_GB = 15.0
 
 VIDEO = (".mp4", ".avi", ".mkv", ".mov", ".webm", ".m4v", ".mpg", ".mpeg", ".wmv")
@@ -238,12 +240,9 @@ def kp_dest(raw_path):
 
 
 # -------------------------------------------------------------------------------------------------------------------- plan
-@app.function(image=dl_image, volumes={DATA: vol}, cpu=0.25, memory=512, timeout=5400)
-def plan_sources():
-    sess = _session()
-    plan = {"sources": {}}
-
-    # KArSL raw: only signs 0071-0170; prune other sign folders and depth/skeleton streams while listing.
+def plan_karsl_raw(sess):
+    """KArSL raw videos: only signs 0071-0170; prune other sign folders and depth/skeleton streams while listing.
+    Kept so the raw archives can be retried later (--karsl raw); Drive refused them on Dec 18 (per-file download quota)."""
     prune = lambda n: (folder_sign(n) is not None and not in_range(folder_sign(n))) or bool(SKIP_PART.search(n))  # noqa: E731
     files, folders, trunc, st = walk(sess, KARSL_RAW, prune=prune)
     vids = [f for f in files if f["kind"] == "video" and in_range(f["sign"]) and not SKIP_PART.search(f["rel"])]
@@ -287,7 +286,56 @@ def plan_sources():
             a["size"] = probe_size(sess, a["id"])
         k["frames_folder"] = {"tree": tree_summary(fo), "kinds": kinds(ff), "listing": fst,
                               "archives": [f"{a['rel']}  {a.get('size', -1) / GB:.2f} GB" for a in fa[:30]]}
-    plan["sources"]["karsl"] = k
+    return k
+
+
+def plan_karsl_frames(sess, full=False):
+    """KArSL-100 RGB frames folder (already only signs 0071-0170). Lists it, reads sizes, and decides.
+    Archives: every archive's size is read; the total must be under FRAMES_CAP_GB. Loose images: per-file Drive downloads
+    are only taken up to FRAMES_MAX_LOOSE files. Everything lands under raw/karsl/rgb_frames/."""
+    files, folders, trunc, st = walk(sess, KARSL100_FRAMES, max_listings=4000 if full else 300, max_depth=99 if full else 4)
+    arch = [f for f in files if f["kind"] == "archive"]
+    loose = [f for f in files if f["kind"] in ("image", "video")]
+    k = {"source": "rgb_frames", "listing": st, "tree": tree_summary(folders, depth=4, limit=80), "kinds": kinds(files),
+         "truncated_folders": trunc[:20], "n_truncated": len(trunc), "examples": [f["rel"] for f in (arch or loose or files)[:10]]}
+    for f in files:
+        f["rel"] = "rgb_frames/" + f["rel"]
+    if arch:
+        for a in arch[:300]:
+            a["size"] = probe_size(sess, a["id"])
+            time.sleep(0.3)
+        total = sum(max(a.get("size", -1), 0) for a in arch)
+        k.update(archives=[f"{a['rel']}  {a.get('size', -1) / GB:.3f} GB" for a in arch[:300]], n_archives=len(arch),
+                 archives_total_gb=round(total / GB, 3), loose_files=len(loose))
+        if len(arch) > 300 or any(a.get("size", -1) < 0 for a in arch):
+            k.update(status="stop", reason="archive sizes could not all be read")
+        elif st["cap_hit"]:
+            k.update(status="stop", reason="listing cap hit; folder not fully listed")
+        elif total > FRAMES_CAP_GB * GB:
+            k.update(status="stop", reason=f"frames archives total {total / GB:.2f} GB, over the {FRAMES_CAP_GB:.0f} GB cap")
+        else:
+            docs = [f for f in files if f["kind"] == "other"]
+            k.update(status="ok", download=[{**a, "source": "karsl"} for a in arch + docs])
+    elif loose:
+        est, n = estimate(sess, loose, sample=60)
+        k.update(loose_files=len(loose), est_gb=round(est / GB, 3) if est >= 0 else None, size_sampled=n)
+        if st["cap_hit"] or len(loose) > FRAMES_MAX_LOOSE:
+            k.update(status="stop", reason=f"frames are loose files ({len(loose)}+ listed"
+                     f"{', listing cut at the cap' if st['cap_hit'] else ''}); too many for per-file Drive downloads")
+        elif est > FRAMES_CAP_GB * GB:
+            k.update(status="stop", reason=f"frames estimated at {est / GB:.1f} GB, over the {FRAMES_CAP_GB:.0f} GB cap")
+        else:
+            k.update(status="ok", download=[{**f, "source": "karsl"} for f in files])
+    else:
+        k.update(status="stop", reason="no archives or frames found")
+    return k
+
+
+@app.function(image=dl_image, volumes={DATA: vol}, cpu=0.25, memory=512, timeout=5400)
+def plan_sources(karsl_source="frames"):
+    sess = _session()
+    plan = {"sources": {}}
+    plan["sources"]["karsl"] = plan_karsl_frames(sess) if karsl_source == "frames" else plan_karsl_raw(sess)
 
     # Isharah public sample: everything in the folder.
     files, folders, trunc, st = walk(sess, ISHARAH_SAMPLE, max_listings=800)
@@ -626,7 +674,7 @@ CPU_RATE, MEM_RATE = 0.0000131, 0.00000222  # USD per physical core-second / per
 
 
 @app.local_entrypoint()
-def main(stage: str = "all"):
+def main(stage: str = "all", karsl: str = "frames"):
     spend = {"secs": 0.0, "usd": 0.0}
 
     def add(r):
@@ -634,11 +682,11 @@ def main(stage: str = "all"):
             spend["secs"] += r["secs"]
             spend["usd"] += r["secs"] * (r["cpu"] * CPU_RATE + r["mem_gb"] * MEM_RATE)
 
-    plan = plan_sources.remote()
+    plan = plan_sources.remote(karsl)
     for name, s in plan["sources"].items():
         print(f"\n== PLAN {name}: {s['status']}" + (f" ({s['reason']})" if s.get("reason") else ""))
-        for key in ("kinds", "listing", "videos_in_range", "videos_unknown_sign", "est_gb", "size_sampled", "n_truncated",
-                    "archives_total_gb", "per_sign_archives"):
+        for key in ("source", "kinds", "listing", "videos_in_range", "videos_unknown_sign", "est_gb", "size_sampled", "n_truncated",
+                    "n_archives", "archives_total_gb", "loose_files", "per_sign_archives"):
             if key in s:
                 print(f"  {key}: {s[key]}")
         print("  tree:\n    " + "\n    ".join(s["tree"]))
@@ -646,7 +694,7 @@ def main(stage: str = "all"):
             print("  folders with exactly 50 entries (may be cut by Drive):", s["truncated_folders"][:10])
         print("  examples:", s["examples"])
         if s.get("archives"):
-            print("  archives:\n    " + "\n    ".join(s["archives"][:40]))
+            print("  archives:\n    " + "\n    ".join(s["archives"][:300]))
         if s.get("frames_folder"):
             ff = s["frames_folder"]
             print("  KArSL-100 frames folder:", ff["kinds"], ff["listing"])
