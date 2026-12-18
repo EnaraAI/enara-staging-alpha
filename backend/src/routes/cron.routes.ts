@@ -124,6 +124,9 @@ router.get('/daily', async (req: Request, res: Response, next: NextFunction) => 
     if ((await import('../schoolApp/moodleSync')).moodleSyncOn()) await run('schoolAppMoodle', async () => (await import('../schoolApp/moodleSync')).runMoodleSyncDaily());
     // Parents school app (b): fee reminders 7 days and 1 day before a due date (inert unless SCHOOL_APP_FEES_ENABLED).
     if ((await import('../schoolApp/flags')).siteSectionOn('fees')) await run('schoolFeeReminders', async () => (await import('../schoolApp/fees')).runFeeReminders());
+    // Self-evolving ENARA (docs/tutor/SELF_EVOLVING_PLAN.md): item difficulty, repeated mistakes, explanation outcomes; each job only when
+    // its switch is on (code only, no AI, $0; nothing a student or teacher sees changes).
+    if ((await import('../services/selfEvolve/run')).selfEvolveAnyOn()) await run('selfEvolve', async () => (await import('../services/selfEvolve/run')).runSelfEvolve());
     // Learner memory phase 3 (learnerProfile switch): yesterday's study habits per learner.
     if ((await import('../services/learnerMemory')).learnerProfileOn()) await run('studyHabits', async () => (await import('../services/learnerMemory')).runHabitsRollup());
     // Exam integrity (docs/lms/ANTI_CHEAT.md): re-check the rule-based flags of recent graded tests (inert unless LMS_EXAM_INTEGRITY_SCHOOLS).
